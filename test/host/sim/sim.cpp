@@ -8,6 +8,7 @@
 //     unless a reboot, a crash or a new pairing dropped it,
 //   - values and states never go back, and end up equal on both sides,
 //   - a frame that was used once never has an effect again,
+//   - a lost answer costs only time,
 //   - nothing is left to do once the losses stop.
 //
 // Usage: sim <shard> <shards> [seed to trace]
@@ -176,22 +177,10 @@ class World {
       step();
     }
     calm();
-    const uint64_t limit = g_now + 400000;
-    uint64_t good_since = 0;
-    while (g_now < limit && g_failures == 0) {
-      step();
-      if (!settled()) {
-        good_since = 0;
-      } else if (good_since == 0) {
-        good_since = g_now;
-      } else if (g_now - good_since > 1500) {
-        break;
-      }
-    }
-    if (g_failures > 0) return;
-    if (good_since == 0) explain_unsettled();
-    final_checks();
-    check_silence();
+    settle();
+    if (g_failures == 0) check_lost_answers();
+    if (g_failures == 0) final_checks();
+    if (g_failures == 0) check_silence();
   }
 
  private:
@@ -298,6 +287,7 @@ class World {
             used ? " (seen before)" : "");
     }
     if (effects.refused == Error::OtherEpoch) ++g_totals.resyncs;
+    if (lose_first_answers_ && answered_.insert(bytes).second) effects.send.clear();
     if (used && (!effects.publish.empty() || !effects.save.empty() || !effects.erase.empty())) {
       violated("a frame that the bridge had used had an effect again");
     }
@@ -741,6 +731,37 @@ class World {
     settings_ = Settings{0, 0, 0, 0, 0, 0, 3};
   }
 
+  void settle() {
+    const uint64_t limit = g_now + 400000;
+    uint64_t good_since = 0;
+    while (g_now < limit && g_failures == 0) {
+      step();
+      if (!settled()) {
+        good_since = 0;
+      } else if (good_since == 0) {
+        good_since = g_now;
+      } else if (g_now - good_since > 1500) {
+        return;
+      }
+    }
+    if (g_failures == 0) explain_unsettled();
+  }
+
+  // The radio loses the first answer to every packet. That must not cost
+  // anything but time: each event arrives, and each device knows it.
+  void check_lost_answers() {
+    for (Node& node : nodes_) node.give_ups_in_a_row = 0;
+    const uint64_t gave_up = g_totals.gave_up;
+    lose_first_answers_ = true;
+    for (Node& node : nodes_) {
+      while (!node.session && g_failures == 0) step();
+      for (int i = 0; i < 3 && node.events < 250; ++i) add_event(node);
+    }
+    settle();
+    lose_first_answers_ = false;
+    if (g_totals.gave_up != gave_up) violated("a lost answer made a device give up");
+  }
+
   bool in_step(const Node& node) {
     const CommandLog& log = commands_[node.config.mac];
     const auto known = bridge_flash_.find(node.config.mac);
@@ -842,6 +863,8 @@ class World {
 
   Random random_;
   Settings settings_{};
+  bool lose_first_answers_ = false;
+  std::unordered_set<std::string> answered_;
   bool calm_ = false;   // no losses, attacks or crashes any more
   bool quiet_ = false;  // and no inputs
   std::string code_;
