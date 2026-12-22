@@ -10,6 +10,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(BUILD)/obj/lib/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o test_component.o platform.o check.o)
 TEST_OBJS := $(patsubst test/host/%.cpp,$(BUILD)/obj/test/%.o,$(wildcard test/host/*.cpp))
 
 CXX := g++
@@ -32,7 +33,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: test sim $(SIM_RUNS) target bridge test-device clean
+.PHONY: test sim $(SIM_RUNS) target bridge bridge-sim test-device clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -52,6 +53,10 @@ target:
 
 bridge: $(ESPHOME_INSTALLED) firmware/secrets.yaml
 	$(ESPHOME) compile firmware/bridge.yaml
+
+# Runs the bridge's ESPHome component on this computer.
+bridge-sim: $(BUILD)/bridge_sim
+	$(BUILD)/bridge_sim
 
 test-device: examples/test-device/include/secrets.h
 	$(PIO) run -d examples/test-device
@@ -92,6 +97,9 @@ $(BUILD)/host_tests: $(LIB_OBJS) $(TEST_OBJS) $(MBEDCRYPTO)
 $(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -Wl,--wrap=$(SEAL) -o $@ $^
 
+$(BUILD)/bridge_sim: $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
+	$(CXX) $(LDFLAGS) -o $@ $^
+
 $(BUILD)/dump_vectors: $(BUILD)/obj/tools/dump_vectors.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
@@ -111,8 +119,21 @@ $(BUILD)/obj/sim/%.o: test/host/sim/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
+# As ESPHome compiles it, but with exceptions, which stand for a restart.
+$(BRIDGE_SIM_OBJS): private CPPFLAGS += -DUSE_ESP32 -Itest/bridge_component/fake -Icomponents/espnow2mqtt
+$(BRIDGE_SIM_OBJS): private CXXFLAGS := $(filter-out -std=c++17 -fno-exceptions,$(CXXFLAGS)) -std=c++20 \
+	-Wno-unused-parameter
+
+$(BUILD)/obj/bridge_sim/component.o: components/espnow2mqtt/espnow2mqtt.cpp
+$(BUILD)/obj/bridge_sim/test_component.o: test/bridge_component/test_component.cpp
+$(BUILD)/obj/bridge_sim/platform.o: test/bridge_component/fake/platform.cpp
+$(BUILD)/obj/bridge_sim/check.o: test/host/check.cpp
+$(BRIDGE_SIM_OBJS):
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+
 $(BUILD)/obj/tools/%.o: tools/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
--include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d
+-include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d

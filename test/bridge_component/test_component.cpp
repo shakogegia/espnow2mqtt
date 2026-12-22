@@ -1,0 +1,742 @@
+// Runs the ESPHome component as it is in the firmware, with the real library on both sides of the radio. Only ESPHome,
+// ESP-IDF, the broker and the air are simulated. E2M_TRACE=1 prints the component's log.
+
+#include <memory>
+
+#include "../host/check.h"
+#include "espnow2mqtt.h"
+#include "espnow2mqtt/device.h"
+
+using namespace e2m;
+
+namespace {
+
+constexpr uint8_t RELAY = 1, BUTTON = 2, LEVEL = 3;
+constexpr const char *CODE = "sim-pairing-code";
+const std::string EPOCH = "espnow2mqtt/epoch";
+
+Description describe(const std::string &name) {
+  Description d;
+  d.name = name;
+  Entity relay;
+  relay.id = RELAY;
+  relay.kind = EntityKind::Switch;
+  relay.key = "relay";
+  relay.name = "Relay";
+  Entity button;
+  button.id = BUTTON;
+  button.kind = EntityKind::Event;
+  button.key = "button";
+  button.name = "Button";
+  button.options = {"press"};
+  Entity level;
+  level.id = LEVEL;
+  level.kind = EntityKind::Sensor;
+  level.key = "level";
+  level.name = "Level";
+  d.entities = {relay, button, level};
+  return d;
+}
+
+struct Program {
+  esphome::espnow::ESPNowComponent radio;
+  esphome::mqtt::MQTTClientComponent mqtt;
+  esphome::espnow2mqtt::Espnow2MqttComponent component;
+};
+
+struct Node {
+  DeviceConfig config;
+  DeviceFlash flash;
+  std::optional<DeviceSession> session;
+  uint8_t channel = 0;
+  int rssi = -40;
+  std::vector<ReportItem> commands;
+  std::map<std::string, std::vector<std::optional<std::string>>> states;
+  std::vector<Notice> notices;
+
+  std::string id() const { return mac_text(this->config.mac); }
+  std::string record() const { return "e2m_devices/" + this->id(); }
+  std::string topic(const std::string &rest) const { return "espnow2mqtt/" + this->id() + "/" + rest; }
+  std::string discovery() const { return discovery_topic(this->config.mac); }
+};
+
+class World {
+ public:
+  explicit World(size_t devices = 1, bool listening = true) {
+    chip = Chip{};
+    chip.transmit = [this](const Frame &frame) { this->bridge_sends_(frame); };
+    for (size_t i = 0; i < devices; i++) {
+      Node &node = this->nodes_.emplace_back();
+      node.config.mac = {0x02, 0, 0, 0, 0, static_cast<uint8_t>(i + 1)};
+      node.config.description = describe("Node " + std::to_string(i + 1));
+      node.config.listening = listening;
+      node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+    }
+    this->start();
+    this->run(3500);  // the bridge ignores every frame for 3 s
+  }
+
+  ~World() {
+    std::vector<std::string> secrets = {CODE};
+    for (const auto &[key, value] : chip.flash) {
+      if (key.starts_with("e2m_devices/") && value.size() >= 4)
+        secrets.push_back(check::show(Bytes(value.begin(), value.begin() + 4)));
+    }
+    for (const std::string &line : chip.log) {
+      for (const std::string &secret : secrets)
+        CHECK(line.find(secret) == std::string::npos);
+    }
+    CHECK(chip.most_peers <= 1);
+    CHECK_EQ(chip.double_subscriptions, 0u);
+  }
+
+  Node &node(size_t i = 0) { return this->nodes_[i]; }
+  Program &program() { return *this->program_; }
+
+  void start() {
+    this->program_.reset();
+    this->program_ = std::make_unique<Program>();
+    esphome::mqtt::global_mqtt_client = &this->program_->mqtt;
+    this->program_->component.set_parent(&this->program_->radio);
+    chip.written = chip.flash;
+    chip.peers.clear();
+    chip.client_topics.clear();
+    chip.to_client.clear();
+    chip.on_air.clear();
+    this->guard_([this] { this->program_->component.setup(); });
+  }
+
+  void run(uint32_t ms) {
+    this->run_until([] { return false; }, ms);
+  }
+
+  template<typename F> bool run_until(F &&done, uint32_t ms) {
+    for (const uint64_t end = chip.now + ms; chip.now < end;) {
+      if (done())
+        return true;
+      chip.now++;
+      if (chip.now % 16 == 0 || this->program_->radio.wakes_loop())
+        this->loop_bridge_();
+      for (Node &node : this->nodes_)
+        this->carry_out_(node, node.session->tick(chip.now));
+    }
+    return done();
+  }
+
+  void from_home(const std::string &topic, const std::string &payload, bool retain = false) {
+    if (retain && payload.empty()) {
+      chip.retained.erase(topic);
+    } else if (retain) {
+      chip.retained[topic] = payload;
+    }
+    if (chip.client_topics.count(topic) > 0)
+      chip.to_client.push_back({topic, payload, 0, false});
+  }
+
+  void press_pair(Node &node, bool with_code = false) {
+    if (with_code)
+      this->from_home(kPairingCodeTopic, CODE);
+    this->from_home(kPermitJoinTopic, "ON");
+    this->run(100);
+    CHECK(node.session->start_pairing().ok());
+  }
+
+  bool pair(Node &node) {
+    this->press_pair(node);
+    return this->run_until([&] { return this->works(node); }, 20000);
+  }
+
+  // Both sides are done, and Home Assistant shows the device
+  bool works(const Node &node) const {
+    return node.session->paired() && node.session->idle() && chip.retained.count(node.discovery()) > 0 &&
+           chip.client_topics.count(node.topic("set/relay")) > 0;
+  }
+
+  size_t frames_sent() const { return this->seqs_.size(); }
+
+  int restarts = 0;
+  std::function<bool(const Node &)> loses_answer = [](const Node &) { return false; };
+
+ private:
+  template<typename F> void guard_(F &&f) {
+    try {
+      f();
+    } catch (const Restart &) {
+      this->restarts++;
+      this->start();
+    }
+  }
+
+  void loop_bridge_() {
+    this->guard_([this] {
+      Program &program = *this->program_;
+      program.mqtt.loop();
+      program.radio.loop();
+      if (!program.component.is_failed())
+        program.component.loop();
+    });
+  }
+
+  void bridge_sends_(const Frame &frame) {
+    // Only a restart with an old epoch gives two frames the same nonce
+    const Seq seq = peek_header(frame.bytes)->seq;
+    CHECK(this->seqs_.emplace(seq.epoch, seq.counter).second);
+    uint32_t epoch = 0;
+    memcpy(&epoch, chip.flash.at(EPOCH).data(), sizeof epoch);
+    CHECK_EQ(seq.epoch, epoch);
+    for (Node &node : this->nodes_) {
+      if (node.config.mac == frame.to && node.channel == CHANNEL && !this->loses_answer(node))
+        this->carry_out_(node, node.session->receive(frame.bytes, chip.now));
+    }
+  }
+
+  void carry_out_(Node &node, DeviceEffects effects) {
+    if (effects.save)
+      node.flash = *effects.save;
+    std::move(effects.commands.begin(), effects.commands.end(), std::back_inserter(node.commands));
+    for (StateValue &state : effects.states)
+      node.states[state.path].push_back(std::move(state.value));
+    if (effects.channel)
+      node.channel = *effects.channel;
+    if (effects.send && node.channel == CHANNEL)
+      chip.on_air.push_back({node.config.mac, effects.send->to, effects.send->bytes, node.rssi});
+    if (!effects.notice)
+      return;
+    node.notices.push_back(*effects.notice);
+    if (*effects.notice == Notice::Paired) {
+      // The bridge may only confirm a key that a restart can't lose
+      auto record = chip.flash.find(node.record());
+      REQUIRE(record != chip.flash.end());
+      CHECK(std::equal(node.flash.key.bytes.begin(), node.flash.key.bytes.end(), record->second.begin()));
+    }
+  }
+
+  static constexpr uint8_t CHANNEL = 6;
+
+  std::deque<Node> nodes_;
+  std::unique_ptr<Program> program_;
+  std::set<std::pair<uint32_t, uint32_t>> seqs_;
+};
+
+size_t count_published(const std::string &topic, const std::string &payload) {
+  return std::count_if(chip.published.begin(), chip.published.end(), [&](const Chip::Message &message) {
+    return message.topic == topic && message.payload == payload;
+  });
+}
+
+size_t count_log(const std::string &part) {
+  return std::count_if(chip.log.begin(), chip.log.end(),
+                       [&](const std::string &line) { return line.find(part) != std::string::npos; });
+}
+
+size_t count_notices(const Node &node, Notice notice) {
+  return std::count(node.notices.begin(), node.notices.end(), notice);
+}
+
+// A value goes from the device to Home Assistant, and a command comes back.
+bool is_useful(World &world, Node &node) {
+  static float number = 100;
+  number++;
+  const std::string state = "{\"level\":" + std::to_string(static_cast<int>(number)) + "}";
+  if (!node.session->set_value(LEVEL, number).ok() ||
+      !world.run_until([&] { return count_published(node.topic("state"), state) == 1; }, 10000)) {
+    return false;
+  }
+  world.run_until([&] { return world.works(node); }, 10000);
+  node.commands.clear();
+  world.from_home(node.topic("set/relay"), "ON");
+  world.run(500);
+  if (!node.config.listening)
+    node.session->poll();
+  // After a restart, the bridge learns only from the next Hello that a device listens. It comes every 50 s.
+  world.run_until([&] { return !node.commands.empty(); }, 55 * 1000);
+  world.run(5000);
+  return node.commands.size() == 1 && node.commands[0].entity_id == RELAY && node.commands[0].value == Value(true);
+}
+
+}  // namespace
+
+// Pairing
+
+TEST(pairs_with_a_code_from_home_assistant_and_survives_a_restart) {
+  World world;
+  Node &node = world.node();
+  node.config.pairing_code = CODE;
+  node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+  world.press_pair(node, true);
+  CHECK(world.run_until([&] { return world.works(node); }, 20000));
+  CHECK(count_notices(node, Notice::Paired) == 1);
+  CHECK(chip.retained[kBridgeStateTopic].find("\"permit_join\":\"OFF\"") != std::string::npos);
+  CHECK(is_useful(world, node));
+
+  world.start();
+  CHECK(world.run_until([&] { return chip.client_topics.count(node.topic("set/relay")) > 0; }, 1000));
+  world.run(3500);
+  CHECK(is_useful(world, node));
+  CHECK(count_notices(node, Notice::Paired) == 1);
+}
+
+TEST(a_power_cut_at_any_moment_of_a_pairing_is_harmless) {
+  int cuts = 0;
+  for (int moment = 0;; moment++) {
+    World world;
+    Node &node = world.node();
+    world.press_pair(node);
+    chip.cut_after = moment;
+    world.run_until([&] { return world.works(node) && world.restarts > 0; }, 10000);
+    const bool was_cut = world.restarts > 0;
+    chip.cut_after = -1;
+    // Nobody could remove a device from Home Assistant that the bridge does not know
+    CHECK(chip.retained.count(node.discovery()) <= chip.flash.count(node.record()));
+    // After the cut, the pairing went through or it did not. Then the user tries again.
+    if (!world.run_until([&] { return world.works(node); }, 65000))
+      CHECK(world.pair(node));
+    CHECK(is_useful(world, node));
+    if (!was_cut)
+      break;
+    cuts++;
+  }
+  CHECK(cuts > 10);
+}
+
+TEST(a_new_pairing_replaces_the_old_key) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  const Bytes old = chip.flash[node.record()];
+  node.flash = DeviceFlash{};
+  node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+  REQUIRE(world.pair(node));
+  CHECK(chip.flash[node.record()] != old);
+  world.start();
+  world.run(3500);
+  CHECK(is_useful(world, node));
+}
+
+TEST(a_retained_permit_join_opens_nothing) {
+  World world;
+  world.from_home(kPermitJoinTopic, "ON", true);
+  world.run(100);
+  world.from_home(kPermitJoinTopic, "OFF");
+  world.run(100);
+  CHECK(chip.retained.count(kPermitJoinTopic) == 1);
+
+  auto is_open = [] { return chip.retained[kBridgeStateTopic].find("\"permit_join\":\"ON\"") != std::string::npos; };
+  chip.broker_up = false;
+  world.run(100);
+  chip.broker_up = true;
+  CHECK(!world.run_until(is_open, 1000));
+  chip.retained[kPermitJoinTopic] = "ON";
+  world.start();
+  CHECK(!world.run_until(is_open, 1000));
+  CHECK(chip.retained.count(kPermitJoinTopic) == 0);
+
+  world.from_home(kPermitJoinTopic, "ON");
+  CHECK(world.run_until(is_open, 1000));
+}
+
+TEST(a_retained_forget_does_not_undo_every_pairing) {
+  World world;
+  Node &node = world.node();
+  world.from_home(node.topic("set/e2m_forget"), "PRESS", true);
+  REQUIRE(world.pair(node));
+  world.run(1000);
+  CHECK(world.works(node));
+  CHECK(is_useful(world, node));
+}
+
+// Commands, states and events
+
+TEST(a_command_applies_once_even_if_answers_get_lost) {
+  for (bool listening : {true, false}) {
+    World world(1, listening);
+    Node &node = world.node();
+    REQUIRE(world.pair(node));
+    int frames = 0;
+    world.loses_answer = [&](const Node &) { return ++frames % 3 != 0; };
+    for (int i = 0; i < 10; i++) {
+      world.from_home(node.topic("set/relay"), i % 2 == 0 ? "ON" : "OFF");
+      world.run(200);
+      if (!listening)
+        node.session->poll();
+      world.run(8000);
+    }
+    REQUIRE(node.commands.size() == 10);
+    for (int i = 0; i < 10; i++)
+      CHECK(node.commands[i].value == Value(i % 2 == 0));
+  }
+}
+
+TEST(an_event_and_a_call_reach_mqtt_once) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  int frames = 0;
+  world.loses_answer = [&](const Node &) { return ++frames % 2 != 0; };
+  CHECK(node.session->add_event(BUTTON, 0).ok());
+  CHECK(node.session->add_call(Call{"light.toggle", "light.desk", ""}).ok());
+  CHECK(world.run_until([&] { return node.session->idle(); }, 10000));
+  CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), 1u);
+  const Message call = call_message(node.config.mac, Call{"light.toggle", "light.desk", ""});
+  CHECK_EQ(count_published(call.topic, call.payload), 1u);
+  for (const Chip::Message &message : chip.published)
+    CHECK_EQ(message.qos, message.retain ? 0 : 1);
+}
+
+TEST(a_power_cut_at_any_moment_of_an_event_is_never_silent) {
+  int answered = 0, given_up = 0;
+  for (int moment = 0;; moment++) {
+    World world;
+    Node &node = world.node();
+    REQUIRE(world.pair(node));
+    chip.cut_after = moment;
+    CHECK(node.session->add_event(BUTTON, 0).ok());
+    world.run_until([&] { return node.session->idle(); }, 10000);
+    const size_t events = count_published(node.topic("event/button"), R"({"event_type":"press"})");
+    if (count_notices(node, Notice::GaveUp) == 0) {
+      CHECK_EQ(events, 1u);
+      answered++;
+    } else {
+      CHECK(events <= 1);
+      given_up++;
+    }
+    if (world.restarts == 0)
+      break;
+  }
+  CHECK(answered > 0 && given_up > 0);
+}
+
+TEST(a_watched_state_arrives_and_follows_changes) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  const std::string topic = "statestream/light/desk/state";
+  world.from_home(topic, "on", true);
+  CHECK(node.session->watch({"light.desk"}).ok());
+  auto &values = node.states["light.desk"];
+  auto shows = [&](const char *value) {
+    return world.run_until([&] { return !values.empty() && values.back() == value; }, 5000);
+  };
+  CHECK(shows("on"));
+  world.from_home(topic, "off", true);
+  CHECK(shows("off"));
+
+  // The broker sends what changed meanwhile
+  chip.broker_up = false;
+  world.run(1000);
+  world.from_home(topic, "unavailable", true);
+  chip.broker_up = true;
+  CHECK(shows("unavailable"));
+}
+
+// Forget
+
+TEST(forget_removes_the_device_everywhere) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  world.from_home(node.topic("set/e2m_forget"), "PRESS");
+  world.run(200);
+  auto is_gone = [&] {
+    return chip.retained.count(node.discovery()) == 0 && chip.flash.count(node.record()) == 0 &&
+           chip.client_topics.count(node.topic("set/relay")) == 0 &&
+           chip.client_topics.count(node.topic("set/e2m_forget")) == 0;
+  };
+  CHECK(is_gone());
+  world.start();
+  world.run(3500);
+  chip.published.clear();
+  CHECK(node.session->add_event(BUTTON, 0).ok());
+  world.run(10000);
+  CHECK(is_gone());
+  CHECK(std::none_of(chip.published.begin(), chip.published.end(),
+                     [&](const Chip::Message &message) { return message.topic.starts_with(node.topic("")); }));
+  CHECK(world.pair(node));
+}
+
+TEST(a_failed_erase_keeps_the_device_until_the_next_forget) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  chip.write_fails = [&](const std::string &key) { return key == node.record(); };
+  world.from_home(node.topic("set/e2m_forget"), "PRESS");
+  world.run(3500);
+  CHECK_EQ(world.restarts, 1);
+  CHECK(chip.retained.count(node.discovery()) == 1);
+  CHECK(is_useful(world, node));
+
+  chip.write_fails = [](const std::string &) { return false; };
+  world.from_home(node.topic("set/e2m_forget"), "PRESS");
+  world.run(200);
+  CHECK(chip.retained.count(node.discovery()) == 0);
+  CHECK_EQ(world.restarts, 1);
+}
+
+// MQTT comes and goes
+
+TEST(an_event_waits_for_the_broker) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  chip.retained.clear();  // the broker restarted without its database
+  chip.broker_up = false;
+  world.run(100);
+  CHECK(node.session->add_event(BUTTON, 0).ok());
+  world.run(1000);
+  CHECK(!node.session->idle());
+  chip.broker_up = true;
+  CHECK(world.run_until([&] { return node.session->idle(); }, 5000));
+  CHECK_EQ(count_notices(node, Notice::GaveUp), 0u);
+  CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), 1u);
+  CHECK(chip.retained.count(node.discovery()) == 1);
+  CHECK(is_useful(world, node));
+}
+
+TEST(a_forgotten_device_leaves_home_assistant_after_the_connection_is_back) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  chip.publish_fails = true;
+  world.from_home(node.topic("set/e2m_forget"), "PRESS");
+  world.run(200);
+  chip.broker_up = false;
+  world.run(60 * 1000);
+  CHECK(chip.retained.count(node.discovery()) == 1);
+  chip.publish_fails = false;
+  chip.broker_up = true;
+  world.run(200);
+  CHECK(chip.retained.count(node.discovery()) == 0);
+}
+
+TEST(an_old_event_does_not_fire_when_the_connection_is_back) {
+  World world(2);
+  REQUIRE(world.pair(world.node(0)));
+  REQUIRE(world.pair(world.node(1)));
+  world.run(1000);
+  chip.publish_fails = true;
+  // The removal can't expire, and the event waits behind it
+  world.from_home(world.node(0).topic("set/e2m_forget"), "PRESS");
+  world.run(100);
+  CHECK(world.node(1).session->add_event(BUTTON, 0).ok());
+  world.run(100);
+  chip.broker_up = false;
+  world.run(60 * 1000);
+  chip.publish_fails = false;
+  chip.broker_up = true;
+  world.run(1000);
+  CHECK(chip.retained.count(world.node(0).discovery()) == 0);
+  CHECK_EQ(count_published(world.node(1).topic("event/button"), R"({"event_type":"press"})"), 0u);
+}
+
+TEST(after_a_connect_devices_are_announced_one_per_loop) {
+  World world(3);
+  for (size_t i = 0; i < 3; i++)
+    REQUIRE(world.pair(world.node(i)));
+  chip.broker_up = false;
+  world.run(100);
+  chip.published.clear();
+  chip.broker_up = true;
+  size_t most = 0;
+  for (int i = 0; i < 20; i++) {
+    const size_t before = chip.published.size();
+    world.run(16);
+    size_t announced = 0;
+    for (size_t j = before; j < chip.published.size(); j++)
+      announced += chip.published[j].topic.find("homeassistant/device/espnow2mqtt_02") == 0;
+    most = std::max(most, announced);
+  }
+  CHECK_EQ(most, 1u);
+  for (size_t i = 0; i < 3; i++)
+    CHECK(is_useful(world, world.node(i)));
+}
+
+// Flash
+
+TEST(a_pairing_that_can_not_be_saved_did_not_happen) {
+  for (bool full : {false, true}) {
+    World world;
+    Node &node = world.node();
+    if (full) {
+      chip.flash_entries = chip.used_entries() + 20;
+    } else {
+      chip.write_fails = [&](const std::string &key) { return key == node.record(); };
+    }
+    CHECK(!world.pair(node));
+    CHECK(world.restarts == 1);
+    CHECK(!node.session->paired());
+    CHECK(chip.flash.count(node.record()) == 0);
+    chip.write_fails = [](const std::string &) { return false; };
+    chip.flash_entries = Chip{}.flash_entries;
+    world.run(60 * 1000);
+    CHECK(world.pair(node));
+    CHECK(is_useful(world, node));
+  }
+}
+
+TEST(a_failed_new_pairing_leaves_the_old_one_working) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  chip.write_fails = [&](const std::string &key) { return key == node.record(); };
+  world.press_pair(node);
+  world.run(75 * 1000);
+  CHECK_EQ(world.restarts, 1);
+  CHECK(is_useful(world, node));
+}
+
+TEST(a_description_that_can_not_be_saved_is_asked_for_again) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  const Bytes before = chip.flash[node.record()];
+  chip.write_fails = [&](const std::string &key) { return key == node.record(); };
+  node.config.description.name = "Renamed";
+  node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+  CHECK(is_useful(world, node));
+  CHECK_EQ(world.restarts, 0);
+  CHECK(count_log("Can't save") >= 1);
+  CHECK(chip.flash[node.record()] == before);
+
+  chip.write_fails = [](const std::string &) { return false; };
+  world.start();
+  world.run(3500);
+  CHECK(is_useful(world, node));
+  CHECK(chip.flash[node.record()] != before);
+  CHECK(chip.retained[node.discovery()].find("Renamed") != std::string::npos);
+}
+
+TEST(without_a_saved_epoch_the_bridge_stays_silent) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  chip.write_fails = [](const std::string &key) { return key == EPOCH; };
+  world.start();
+  CHECK(world.program().component.is_failed());
+  chip.published.clear();
+  CHECK(node.session->add_event(BUTTON, 0).ok());
+  world.run(10000);
+  CHECK(chip.published.empty());
+  CHECK(count_notices(node, Notice::GaveUp) > 0);
+}
+
+TEST(a_lost_epoch_takes_the_old_keys_with_it) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  chip.flash.erase(EPOCH);
+  world.start();
+  CHECK(!world.program().component.is_failed());
+  CHECK(chip.flash.count(node.record()) == 0);
+  CHECK(chip.flash.count(EPOCH) == 1);
+}
+
+TEST(a_broken_record_costs_only_its_device) {
+  World world(2);
+  REQUIRE(world.pair(world.node(0)));
+  REQUIRE(world.pair(world.node(1)));
+  chip.flash[world.node(0).record()].resize(7);
+  world.start();
+  world.run(3500);
+  CHECK(is_useful(world, world.node(1)));
+  CHECK(world.pair(world.node(0)));
+}
+
+TEST(all_devices_with_the_largest_descriptions_fit_the_flash) {
+  World world(0);
+  for (uint8_t i = 0; i < kMaxDevices; i++)
+    chip.flash["e2m_devices/" + mac_text({2, 0, 0, 0, 0, i})] = Bytes(16 + kMaxStoredDescription);
+  chip.written = chip.flash;
+  CHECK(chip.used_entries() < chip.flash_entries / 4);
+}
+
+// Overload
+
+TEST(a_stalled_broker_repeats_no_event_and_loses_none_in_silence) {
+  constexpr size_t DEVICES = 3;  // the events of two fill the queue
+  // Devices wait for an answer during the first stall, and give up during the second
+  for (uint32_t stall : {500, 10000}) {
+    World world(DEVICES);
+    for (size_t i = 0; i < DEVICES; i++)
+      REQUIRE(world.pair(world.node(i)));
+    world.run(1000);
+    chip.publish_fails = true;
+    chip.published.clear();
+    for (size_t i = 0; i < DEVICES; i++) {
+      world.node(i).notices.clear();
+      for (size_t j = 0; j < kMaxQueuedEvents; j++)
+        CHECK(world.node(i).session->add_event(BUTTON, 0).ok());
+    }
+    world.run(200);
+    for (int i = 0; i < 200; i++)
+      world.from_home(world.node().topic("set/relay"), "ON");
+    world.run(stall - 200);
+    CHECK(count_log("the queue is full") >= 200);
+
+    const size_t sent_before = world.frames_sent();
+    chip.publish_fails = false;
+    world.run(100);
+    if (stall > kRequestLifetimeMs)
+      CHECK_EQ(world.frames_sent(), sent_before);  // nobody waits for the old answers
+    world.run(20000);
+    CHECK(world.node().commands.empty());
+    size_t given_up = 0;
+    for (size_t i = 0; i < DEVICES; i++) {
+      const Node &node = world.node(i);
+      const size_t events = count_published(node.topic("event/button"), R"({"event_type":"press"})");
+      const bool gave_up = count_notices(node, Notice::GaveUp) > 0;
+      given_up += gave_up;
+      CHECK(gave_up ? events <= kMaxQueuedEvents : events == kMaxQueuedEvents);
+    }
+    CHECK_EQ(given_up, stall < 1000 ? 0u : DEVICES);
+    CHECK(is_useful(world, world.node()));
+  }
+}
+
+TEST(more_controls_than_the_ram_can_hold_are_left_out) {
+  World world;
+  Description large;
+  large.name = "n";
+  for (uint8_t id = 0; id < kMaxStoredEntities; id++) {
+    Entity e;
+    e.id = id;
+    e.kind = EntityKind::Switch;
+    e.key = "k" + std::to_string(id);
+    e.name = "n";
+    large.entities.push_back(e);
+  }
+  const Bytes encoded = *encode(large);
+  for (uint8_t i = 0; i < 8; i++) {
+    Bytes record(16, i);
+    record.insert(record.end(), encoded.begin(), encoded.end());
+    chip.flash["e2m_devices/" + mac_text({2, 0, 0, 0, 1, i})] = record;
+  }
+  world.start();
+  world.run(3500);
+  CHECK_EQ(chip.client_topics.size(), 320u);
+  CHECK(count_log("320 topics are the limit") > 0);
+  CHECK(chip.client_topics.count(kPermitJoinTopic) == 1);
+}
+
+TEST(a_radio_that_stops_reporting_restarts_the_bridge) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  chip.send_reports = false;
+  CHECK(node.session->add_event(BUTTON, 0).ok());
+  world.run(9000);
+  CHECK_EQ(world.restarts, 0);
+  world.run(2000);
+  CHECK_EQ(world.restarts, 1);
+  chip.send_reports = true;
+  world.run(3500);
+  CHECK(is_useful(world, node));
+}
+
+TEST(frames_of_other_projects_stay_available_to_other_handlers) {
+  World world;
+  const Bytes foreign = check::text("something else entirely");
+  esphome::espnow::ESPNowRecvInfo::RxControl control{-40};
+  const Mac from = {2, 0, 0, 0, 0, 9};
+  const esphome::espnow::ESPNowRecvInfo info{from.data(), BRIDGE_MAC.data(), &control};
+  CHECK(!world.program().component.on_unknown_peer(info, foreign.data(), foreign.size()));
+}

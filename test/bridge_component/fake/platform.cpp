@@ -1,0 +1,305 @@
+#include "platform.h"
+
+#include <cstdarg>
+#include <cstdlib>
+
+Chip chip;
+
+namespace {
+
+// Handles are indexes into this list, plus 1
+std::vector<std::string> &namespaces() {
+  static std::vector<std::string> names;
+  return names;
+}
+
+std::string path(nvs_handle_t handle, const char *key) { return namespaces().at(handle - 1) + "/" + key; }
+
+e2m::Mac mac_of(const uint8_t *bytes) {
+  e2m::Mac mac;
+  std::copy_n(bytes, mac.size(), mac.begin());
+  return mac;
+}
+
+}  // namespace
+
+const char *esp_err_to_name(esp_err_t err) {
+  switch (err) {
+    case ESP_OK:
+      return "ESP_OK";
+    case ESP_ERR_NVS_NOT_FOUND:
+      return "ESP_ERR_NVS_NOT_FOUND";
+    case ESP_ERR_NVS_NOT_ENOUGH_SPACE:
+      return "ESP_ERR_NVS_NOT_ENOUGH_SPACE";
+    default:
+      return "ESP_FAIL";
+  }
+}
+
+esp_err_t nvs_open(const char *name, nvs_open_mode_t, nvs_handle_t *handle) {
+  if (strlen(name) > 15)
+    return ESP_ERR_NVS_KEY_TOO_LONG;
+  namespaces().push_back(name);
+  *handle = namespaces().size();
+  return ESP_OK;
+}
+
+esp_err_t nvs_commit(nvs_handle_t) {
+  chip.effect();
+  chip.flash = chip.written;
+  return ESP_OK;
+}
+
+esp_err_t nvs_get_blob(nvs_handle_t handle, const char *key, void *out, size_t *size) {
+  auto found = chip.written.find(path(handle, key));
+  if (found == chip.written.end())
+    return ESP_ERR_NVS_NOT_FOUND;
+  const size_t room = *size;
+  *size = found->second.size();
+  if (out == nullptr)
+    return ESP_OK;
+  if (room < *size)
+    return ESP_ERR_NVS_INVALID_LENGTH;
+  memcpy(out, found->second.data(), *size);
+  return ESP_OK;
+}
+
+esp_err_t nvs_set_blob(nvs_handle_t handle, const char *key, const void *data, size_t size) {
+  chip.effect();
+  if (strlen(key) > 15)
+    return ESP_ERR_NVS_KEY_TOO_LONG;
+  if (chip.write_fails(path(handle, key)))
+    return ESP_FAIL;
+  // The old version goes only after the new one is complete
+  if (chip.used_entries() + 2 + (size + 31) / 32 > chip.flash_entries)
+    return ESP_ERR_NVS_NOT_ENOUGH_SPACE;
+  const auto *bytes = static_cast<const uint8_t *>(data);
+  chip.written[path(handle, key)].assign(bytes, bytes + size);
+  return ESP_OK;
+}
+
+esp_err_t nvs_get_u32(nvs_handle_t handle, const char *key, uint32_t *value) {
+  size_t size = sizeof *value;
+  return nvs_get_blob(handle, key, value, &size);
+}
+
+esp_err_t nvs_set_u32(nvs_handle_t handle, const char *key, uint32_t value) {
+  return nvs_set_blob(handle, key, &value, sizeof value);
+}
+
+esp_err_t nvs_erase_key(nvs_handle_t handle, const char *key) {
+  chip.effect();
+  if (chip.write_fails(path(handle, key)))
+    return ESP_FAIL;
+  return chip.written.erase(path(handle, key)) == 1 ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
+}
+
+esp_err_t nvs_erase_all(nvs_handle_t handle) {
+  std::erase_if(chip.written, [&](const auto &entry) { return entry.first.starts_with(path(handle, "")); });
+  return ESP_OK;
+}
+
+esp_err_t nvs_get_stats(const char *, nvs_stats_t *stats) {
+  stats->available_entries = chip.flash_entries - std::min(chip.flash_entries, chip.used_entries());
+  return ESP_OK;
+}
+
+esp_err_t nvs_entry_find_in_handle(nvs_handle_t handle, nvs_type_t, nvs_iterator_t *it) {
+  const std::string prefix = path(handle, "");
+  auto *found = new nvs_opaque_iterator_t;
+  for (const auto &[key, value] : chip.written) {
+    if (key.starts_with(prefix))
+      found->keys.insert(found->keys.begin(), key.substr(prefix.size()));
+  }
+  *it = found;
+  if (!found->keys.empty())
+    return ESP_OK;
+  nvs_release_iterator(found);
+  *it = nullptr;
+  return ESP_ERR_NVS_NOT_FOUND;
+}
+
+esp_err_t nvs_entry_next(nvs_iterator_t *it) {
+  (*it)->keys.pop_back();
+  if (!(*it)->keys.empty())
+    return ESP_OK;
+  nvs_release_iterator(*it);
+  *it = nullptr;
+  return ESP_ERR_NVS_NOT_FOUND;
+}
+
+esp_err_t nvs_entry_info(nvs_iterator_t it, nvs_entry_info_t *info) {
+  snprintf(info->key, sizeof info->key, "%s", it->keys.back().c_str());
+  return ESP_OK;
+}
+
+void nvs_release_iterator(nvs_iterator_t it) { delete it; }
+
+esp_err_t esp_wifi_get_mac(wifi_interface_t, uint8_t *mac) {
+  std::copy(BRIDGE_MAC.begin(), BRIDGE_MAC.end(), mac);
+  return ESP_OK;
+}
+
+bool esp_now_is_peer_exist(const uint8_t *mac) { return chip.peers.count(mac_of(mac)) > 0; }
+
+void write_log(char level, const char *format, ...) {
+  char line[512];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(line, sizeof line, format, args);
+  va_end(args);
+  chip.log.push_back(std::string(1, level) + " " + line);
+  static const bool trace = getenv("E2M_TRACE") != nullptr;
+  if (trace)
+    printf("%8llu %s\n", static_cast<unsigned long long>(chip.now), chip.log.back().c_str());
+}
+
+namespace esphome {
+
+Application App;
+
+char *format_mac_addr_upper(const uint8_t *mac, char *output) {
+  snprintf(output, MAC_ADDRESS_PRETTY_BUFFER_SIZE, "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3],
+           mac[4], mac[5]);
+  return output;
+}
+
+bool parse_hex(const char *str, uint8_t *data, size_t count) {
+  if (strlen(str) < 2 * count)
+    return false;
+  for (size_t i = 0; i < count; i++) {
+    const std::string digits(str + 2 * i, 2);
+    if (digits.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+      return false;
+    data[i] = std::stoi(digits, nullptr, 16);
+  }
+  return true;
+}
+
+namespace mqtt {
+
+MQTTClientComponent *global_mqtt_client = nullptr;
+
+namespace {
+
+void send_subscribe(const std::string &topic) {
+  chip.client_topics.insert(topic);
+  if (auto found = chip.retained.find(topic); found != chip.retained.end())
+    chip.to_client.push_back({topic, found->second, 0, true});
+}
+
+}  // namespace
+
+void MQTTClientComponent::subscribe(const std::string &topic, std::function<void(StringRef, StringRef)> callback,
+                                    uint8_t) {
+  chip.effect();
+  chip.double_subscriptions += std::count_if(this->subscriptions_.begin(), this->subscriptions_.end(),
+                                             [&](const Subscription &s) { return s.topic == topic; });
+  this->subscriptions_.push_back({topic, std::move(callback)});
+  if (this->connected_)
+    send_subscribe(topic);
+}
+
+void MQTTClientComponent::unsubscribe(const std::string &topic) {
+  std::erase_if(this->subscriptions_, [&](const Subscription &s) { return s.topic == topic; });
+  if (this->connected_)
+    chip.client_topics.erase(topic);
+}
+
+bool MQTTClientComponent::publish(const std::string &topic, const std::string &payload, uint8_t qos, bool retain) {
+  if (!this->connected_ || !chip.broker_up || chip.publish_fails)
+    return false;
+  chip.effect();
+  chip.published.push_back({topic, payload, qos, retain});
+  if (retain && payload.empty()) {
+    chip.retained.erase(topic);
+  } else if (retain) {
+    chip.retained[topic] = payload;
+  }
+  return true;
+}
+
+void MQTTClientComponent::loop() {
+  if (this->connected_ != chip.broker_up) {
+    this->connected_ = chip.broker_up;
+    if (!this->connected_) {
+      chip.client_topics.clear();
+      chip.to_client.clear();
+      this->on_disconnect_(MQTTClientDisconnectReason::TCP_DISCONNECTED);
+      return;
+    }
+    for (const Subscription &subscription : this->subscriptions_)
+      send_subscribe(subscription.topic);
+    this->on_connect_(false);
+  }
+  for (size_t waiting = chip.to_client.size(); waiting > 0; waiting--) {
+    const Chip::Message message = std::move(chip.to_client.front());
+    chip.to_client.pop_front();
+    // Without the zero after a string, as the real payload may come
+    const std::vector<char> payload(message.payload.begin(), message.payload.end());
+    const std::vector<Subscription> subscriptions = this->subscriptions_;
+    for (const Subscription &subscription : subscriptions) {
+      if (subscription.topic == message.topic)
+        subscription.callback({message.topic.c_str(), message.topic.size()}, {payload.data(), payload.size()});
+    }
+  }
+}
+
+}  // namespace mqtt
+
+namespace espnow {
+
+esp_err_t ESPNowComponent::add_peer(const uint8_t *mac) {
+  chip.peers.insert(mac_of(mac));
+  chip.most_peers = std::max(chip.most_peers, chip.peers.size());
+  return ESP_OK;
+}
+
+esp_err_t ESPNowComponent::del_peer(const uint8_t *mac) {
+  chip.peers.erase(mac_of(mac));
+  return ESP_OK;
+}
+
+esp_err_t ESPNowComponent::send(const uint8_t *mac, const std::vector<uint8_t> &payload, send_callback_t callback) {
+  if (!esp_now_is_peer_exist(mac) || payload.size() > e2m::kMaxFrame)
+    return ESP_FAIL;
+  this->queue_.push_back({{mac_of(mac), payload}, std::move(callback)});
+  return ESP_OK;
+}
+
+void ESPNowComponent::loop() {
+  // The real queue has room for 15 frames
+  std::vector<Chip::Received> received = std::exchange(chip.on_air, {});
+  if (received.size() > 15)
+    received.resize(15);
+  for (const Chip::Received &frame : received) {
+    if (this->unknown_peer_ == nullptr)
+      break;
+    ESPNowRecvInfo::RxControl control{frame.rssi};
+    const ESPNowRecvInfo info{frame.from.data(), frame.to.data(), &control};
+    if (!esp_now_is_peer_exist(info.src_addr))
+      this->unknown_peer_->on_unknown_peer(info, frame.bytes.data(), frame.bytes.size());
+    // Not else: a handler that adds the peer gets the frame twice
+    if (esp_now_is_peer_exist(info.src_addr)) {
+      if (frame.to == e2m::kBroadcast) {
+        this->broadcast_->on_broadcast(info, frame.bytes.data(), frame.bytes.size());
+      } else {
+        this->receive_->on_receive(info, frame.bytes.data(), frame.bytes.size());
+      }
+    }
+  }
+  if (this->in_the_air_ && chip.send_reports) {
+    const Outgoing sent = std::move(*this->in_the_air_);
+    this->in_the_air_.reset();
+    sent.callback(ESP_OK);
+  }
+  if (!this->in_the_air_ && !this->queue_.empty()) {
+    this->in_the_air_ = std::move(this->queue_.front());
+    this->queue_.pop_front();
+    chip.effect();
+    chip.transmit(this->in_the_air_->frame);
+  }
+}
+
+}  // namespace espnow
+}  // namespace esphome

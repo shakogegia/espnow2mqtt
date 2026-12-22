@@ -1,0 +1,282 @@
+// What the component uses of ESPHome and ESP-IDF, on a simulated chip. It behaves as in ESPHome 2026.12.2 where the
+// component depends on it. The other headers in this folder only lead here.
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "espnow2mqtt/protocol.h"
+
+using esp_err_t = int;
+using nvs_handle_t = uint32_t;
+
+constexpr esp_err_t ESP_OK = 0;
+constexpr esp_err_t ESP_FAIL = -1;
+constexpr esp_err_t ESP_ERR_NVS_NOT_FOUND = 0x1102;
+constexpr esp_err_t ESP_ERR_NVS_NOT_ENOUGH_SPACE = 0x1105;
+constexpr esp_err_t ESP_ERR_NVS_KEY_TOO_LONG = 0x1109;
+constexpr esp_err_t ESP_ERR_NVS_INVALID_LENGTH = 0x110c;
+
+// Thrown where the real chip starts again
+struct Restart {
+  const char *why;
+};
+
+// Everything outside the bridge's program: what survives its restart, and what the tests do to it
+struct Chip {
+  using Blobs = std::map<std::string, e2m::Bytes>;  // "namespace/key"
+
+  uint64_t now = 0;
+
+  Blobs flash;    // committed
+  Blobs written;  // gone after a restart, unless committed
+  size_t flash_entries = 112 * 126;
+  std::function<bool(const std::string &key)> write_fails = [](const std::string &) { return false; };
+
+  // A power cut, that many effects from now. Negative for never.
+  int cut_after = -1;
+  void effect() {
+    if (this->cut_after >= 0 && this->cut_after-- == 0)
+      throw Restart{"power cut"};
+  }
+
+  // The radio
+  struct Received {
+    e2m::Mac from, to;
+    e2m::Bytes bytes;
+    int rssi;
+  };
+  std::vector<Received> on_air;  // to the bridge
+  std::function<void(const e2m::Frame &)> transmit;
+  std::set<e2m::Mac> peers;
+  size_t most_peers = 0;
+  bool send_reports = true;
+
+  // The broker
+  struct Message {
+    std::string topic, payload;
+    int qos;
+    bool retain;
+  };
+  bool broker_up = true;
+  bool publish_fails = false;
+  std::map<std::string, std::string> retained;
+  std::vector<Message> published;  // by the bridge
+  std::deque<Message> to_client;
+  std::set<std::string> client_topics;
+  size_t double_subscriptions = 0;  // ESPHome calls back once for each
+
+  std::vector<std::string> log;
+
+  size_t used_entries() const {
+    size_t used = 0;
+    for (const auto &[key, value] : this->written)
+      used += value.size() <= 8 ? 1 : 2 + (value.size() + 31) / 32;
+    return used;
+  }
+};
+extern Chip chip;
+
+// nvs.h
+
+struct nvs_stats_t {
+  size_t available_entries;
+};
+struct nvs_entry_info_t {
+  char key[16];
+};
+struct nvs_opaque_iterator_t {
+  std::vector<std::string> keys;
+};
+using nvs_iterator_t = nvs_opaque_iterator_t *;
+enum nvs_open_mode_t { NVS_READWRITE };
+enum nvs_type_t { NVS_TYPE_BLOB };
+
+const char *esp_err_to_name(esp_err_t err);
+esp_err_t nvs_open(const char *name, nvs_open_mode_t mode, nvs_handle_t *handle);
+esp_err_t nvs_commit(nvs_handle_t handle);
+esp_err_t nvs_get_blob(nvs_handle_t handle, const char *key, void *out, size_t *size);
+esp_err_t nvs_set_blob(nvs_handle_t handle, const char *key, const void *data, size_t size);
+esp_err_t nvs_get_u32(nvs_handle_t handle, const char *key, uint32_t *value);
+esp_err_t nvs_set_u32(nvs_handle_t handle, const char *key, uint32_t value);
+esp_err_t nvs_erase_key(nvs_handle_t handle, const char *key);
+esp_err_t nvs_erase_all(nvs_handle_t handle);
+esp_err_t nvs_get_stats(const char *partition, nvs_stats_t *stats);
+esp_err_t nvs_entry_find_in_handle(nvs_handle_t handle, nvs_type_t type, nvs_iterator_t *it);
+esp_err_t nvs_entry_next(nvs_iterator_t *it);
+esp_err_t nvs_entry_info(nvs_iterator_t it, nvs_entry_info_t *info);
+void nvs_release_iterator(nvs_iterator_t it);
+
+// esp_wifi.h and esp_now.h
+
+inline constexpr e2m::Mac BRIDGE_MAC = {0x34, 0x85, 0x18, 0x0D, 0x0E, 0x0F};
+enum wifi_interface_t { WIFI_IF_STA };
+esp_err_t esp_wifi_get_mac(wifi_interface_t interface, uint8_t *mac);
+bool esp_now_is_peer_exist(const uint8_t *mac);
+
+// esphome/core
+
+void write_log(char level, const char *format, ...) __attribute__((format(printf, 2, 3)));
+#define ESP_LOGE(tag, ...) write_log('E', __VA_ARGS__)
+#define ESP_LOGW(tag, ...) write_log('W', __VA_ARGS__)
+#define ESP_LOGD(tag, ...) write_log('D', __VA_ARGS__)
+#define ESP_LOGCONFIG(tag, ...) write_log('C', __VA_ARGS__)
+#define LOG_STR_ARG(s) (s)
+
+namespace esphome {
+
+inline uint32_t millis() { return static_cast<uint32_t>(chip.now); }
+inline uint64_t millis_64() { return chip.now; }
+
+constexpr size_t MAC_ADDRESS_PRETTY_BUFFER_SIZE = 18;
+char *format_mac_addr_upper(const uint8_t *mac, char *output);
+bool parse_hex(const char *str, uint8_t *data, size_t count);
+
+namespace setup_priority {
+inline constexpr float LATE = -100.0f;
+}
+
+template<typename T> class Parented {
+ public:
+  void set_parent(T *parent) { this->parent_ = parent; }
+
+ protected:
+  T *parent_{nullptr};
+};
+
+class Component {
+ public:
+  virtual ~Component() = default;
+  virtual void setup() {}
+  virtual void loop() {}
+  virtual void dump_config() {}
+  virtual float get_setup_priority() const { return 0; }
+  void mark_failed() { this->failed_ = true; }
+  bool is_failed() const { return this->failed_; }
+
+ private:
+  bool failed_{false};
+};
+
+class Application {
+ public:
+  [[noreturn]] void safe_reboot() { throw Restart{"safe_reboot"}; }
+};
+extern Application App;
+
+class StringRef {
+ public:
+  StringRef(const char *s, size_t n) : base_(s), len_(n) {}
+  const char *c_str() const { return this->base_; }
+  size_t size() const { return this->len_; }
+  bool starts_with(const char *prefix) const {
+    return std::string_view(this->base_, this->len_).substr(0, strlen(prefix)) == prefix;
+  }
+
+ private:
+  const char *base_;
+  size_t len_;
+};
+
+namespace mqtt {
+
+enum class MQTTClientDisconnectReason { TCP_DISCONNECTED };
+
+class MQTTClientComponent {
+ public:
+  bool is_connected() const { return this->connected_; }
+  void set_on_connect(std::function<void(bool)> callback) { this->on_connect_ = std::move(callback); }
+  void set_on_disconnect(std::function<void(MQTTClientDisconnectReason)> callback) {
+    this->on_disconnect_ = std::move(callback);
+  }
+  void subscribe(const std::string &topic, std::function<void(StringRef, StringRef)> callback, uint8_t qos = 0);
+  void unsubscribe(const std::string &topic);
+  bool publish(const std::string &topic, const std::string &payload, uint8_t qos = 0, bool retain = false);
+  bool publish(const std::string &topic, const char *payload, size_t size, uint8_t qos = 0, bool retain = false) {
+    return this->publish(topic, std::string(payload, size), qos, retain);
+  }
+  void loop();
+
+ private:
+  struct Subscription {
+    std::string topic;
+    std::function<void(StringRef, StringRef)> callback;
+  };
+
+  // A component that failed in setup() sets none of the callbacks
+  std::function<void(bool)> on_connect_ = [](bool) {};
+  std::function<void(MQTTClientDisconnectReason)> on_disconnect_ = [](MQTTClientDisconnectReason) {};
+  std::vector<Subscription> subscriptions_;
+  bool connected_{false};
+};
+extern MQTTClientComponent *global_mqtt_client;
+
+}  // namespace mqtt
+
+namespace espnow {
+
+struct ESPNowRecvInfo {
+  const uint8_t *src_addr;
+  const uint8_t *des_addr;
+  struct RxControl {
+    int rssi;
+  } *rx_ctrl;
+};
+
+class ESPNowUnknownPeerHandler {
+ public:
+  virtual bool on_unknown_peer(const ESPNowRecvInfo &info, const uint8_t *data, uint16_t size) = 0;
+};
+class ESPNowReceivedPacketHandler {
+ public:
+  virtual bool on_receive(const ESPNowRecvInfo &info, const uint8_t *data, uint16_t size) = 0;
+};
+class ESPNowBroadcastHandler {
+ public:
+  virtual bool on_broadcast(const ESPNowRecvInfo &info, const uint8_t *data, uint16_t size) = 0;
+};
+
+inline const char *espnow_error_to_str(esp_err_t err) { return esp_err_to_name(err); }
+
+class ESPNowComponent {
+ public:
+  using send_callback_t = std::function<void(esp_err_t)>;
+
+  void register_unknown_peer_handler(ESPNowUnknownPeerHandler *handler) { this->unknown_peer_ = handler; }
+  void register_receive_handler(ESPNowReceivedPacketHandler *handler) { this->receive_ = handler; }
+  void register_broadcast_handler(ESPNowBroadcastHandler *handler) { this->broadcast_ = handler; }
+  esp_err_t add_peer(const uint8_t *mac);
+  esp_err_t del_peer(const uint8_t *mac);
+  esp_err_t send(const uint8_t *mac, const std::vector<uint8_t> &payload, send_callback_t callback);
+  void loop();
+  // A frame, a send report and send() start the main loop at once. Otherwise it runs every 16 ms.
+  bool wakes_loop() const {
+    return !chip.on_air.empty() || (this->in_the_air_ ? chip.send_reports : !this->queue_.empty());
+  }
+
+ private:
+  struct Outgoing {
+    e2m::Frame frame;
+    send_callback_t callback;
+  };
+
+  ESPNowUnknownPeerHandler *unknown_peer_{nullptr};
+  ESPNowReceivedPacketHandler *receive_{nullptr};
+  ESPNowBroadcastHandler *broadcast_{nullptr};
+  std::deque<Outgoing> queue_;
+  std::optional<Outgoing> in_the_air_;
+};
+
+}  // namespace espnow
+}  // namespace esphome
