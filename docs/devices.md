@@ -1,0 +1,62 @@
+# Make a device
+
+A device needs an ESP32 with Wi-Fi. It never joins your Wi-Fi network. There are two ways to write one, and both use the same library.
+
+| | ESPHome YAML | Arduino or ESP-IDF |
+|---|---|---|
+| Good for | Anything that ESPHome has a component for | Batteries, custom code |
+| Examples | [`sensor.yaml`](../examples/esphome/sensor.yaml), [`battery.yaml`](../examples/esphome/battery.yaml) | [`mains`](../examples/mains/src/main.cpp), [`battery`](../examples/battery/src/main.cpp) |
+
+ESPHome starts more slowly than a small sketch, so a device that wakes often gets less battery life with it.
+
+## ESPHome
+
+Write a normal ESPHome config without `wifi`, `api`, `ota` and `mqtt`, and list the entities that Home Assistant should see. Names, units and icons come from the entities themselves.
+
+```yaml
+espnow2mqtt_device:
+  pairing_code: !secret pairing_code   # optional
+  expire_after: 30min                  # optional
+  sensors: [temperature]
+  switches: [relay]
+  watch:
+    - entity_id: light.desk
+      on_value:
+        - logger.log: "The light has changed"
+```
+
+- The lists are `sensors`, `binary_sensors`, `text_sensors`, `events`, `switches`, `numbers`, `selects` and `buttons`.
+- The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
+- `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
+- There is no `ota`, so you update the device over USB.
+
+## Arduino
+
+```cpp
+#include <Arduino.h>
+#include "espnow2mqtt/esp32_device.h"
+
+e2m::Esp32Device device({.name = "Sensor"});
+
+void setup() {
+  uint8_t temperature = device.add({.key = "temperature", .name = "Temperature", .unit = "°C"});
+  device.begin();
+  device.set(temperature, temperatureRead());
+  device.sleep({.ms = 5 * 60 * 1000});
+}
+
+void loop() {
+  device.loop();
+  delay(1);
+}
+```
+
+[`device_driver.h`](../lib/espnow2mqtt/src/espnow2mqtt/device_driver.h) describes every function.
+
+## Rules for both
+
+- **Keys.** The key identifies an entity in Home Assistant. In ESPHome it is the entity's `id`, unless you set `key`. A new `name` keeps the entity. A new key makes a new one.
+- **Pairing.** A device without a bridge looks for one by itself. On mains power it does so until it finds one. On a battery it looks for a minute after a reset, not after a wake.
+- **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes.
+- **Power loss.** A power loss can drop an event or a command, but never repeats one.
+- **Expiry.** With an expiry time, sensors become unavailable when reports stop. Set it to at least two or three times the report interval.
