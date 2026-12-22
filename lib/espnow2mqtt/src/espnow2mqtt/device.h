@@ -1,0 +1,221 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "espnow2mqtt/crypto.h"
+#include "espnow2mqtt/description.h"
+#include "espnow2mqtt/error.h"
+#include "espnow2mqtt/payloads.h"
+#include "espnow2mqtt/protocol.h"
+#include "espnow2mqtt/replay.h"
+
+namespace e2m {
+
+constexpr size_t kMaxQueuedEvents = 16;
+constexpr uint32_t kPairingMs = 60 * 1000;
+
+struct DeviceConfig {
+  Mac mac;
+  Description description;
+  std::string pairing_code;  // the user types the same one into Home Assistant; empty for none
+  bool listening = false;    // the radio stays on, so the bridge can reach the device any time
+};
+
+// What the device keeps in flash. All zero on a new device. Store it as one
+// blob, and commit it before anything else in the same DeviceEffects.
+struct DeviceFlash {
+  uint32_t epoch = 0;
+  Seq applied;  // the last batch of commands
+  Key key{};
+  Mac bridge{};
+  uint8_t paired = 0;
+  uint8_t channel = 0;  // the bridge's last one, 0 if unknown
+};
+
+// What the device keeps in RTC memory during deep sleep.
+struct DeviceRtc {
+  uint32_t check = 0;
+  uint32_t counter = 0;
+  uint32_t bridge_epoch = 0;
+  DeviceFlash flash;
+  uint8_t failed_searches = 0;
+  uint8_t searches_to_skip = 0;
+  uint8_t unused[2] = {};
+};
+
+enum class Notice : uint8_t {
+  // The bridge did not answer. Queued events and calls are dropped, and the
+  // ones already sent may or may not have arrived. Queued values stay.
+  GaveUp,
+  Paired,
+  PairingFailed,
+  WrongPairingCode,
+};
+
+struct StateValue {
+  std::string path;
+  std::optional<std::string> value;  // nullopt if Home Assistant published none
+};
+
+// What the caller must do, in the order of the members.
+struct DeviceEffects {
+  // If this can't be committed to flash, do nothing else and restart. It is
+  // what keeps nonces and commands from repeating after a power loss.
+  std::optional<DeviceFlash> save;
+  std::vector<ReportItem> commands;  // set these controls
+  std::vector<StateValue> states;
+  std::optional<uint8_t> channel;  // switch the radio before sending
+  std::optional<Frame> send;
+  std::optional<Notice> notice;
+};
+
+// A device's side of the protocol, without radio, flash or a clock. The inputs
+// only queue. tick() and receive() say what to do. now_ms is the time in
+// milliseconds of a clock that doesn't go back while the session lives.
+class DeviceSession {
+ public:
+  // After every reset except a wake from deep sleep. Raises the epoch, and
+  // the first tick() asks to save it.
+  static Result<DeviceSession> boot(DeviceConfig config, const DeviceFlash& flash);
+
+  // After deep sleep. Clears rtc, so that a crash from here on leads to
+  // boot() and never back to a counter that was used. Fails with NoSavedState
+  // if rtc does not hold what sleep() returned: call boot() then.
+  static Result<DeviceSession> wake(DeviceConfig config, DeviceRtc& rtc);
+
+  // Ends the session. Keep the result in RTC memory and go to sleep. What is
+  // still queued is lost, so wait for idle().
+  DeviceRtc sleep();
+
+  // Nothing to do until the next input. A device that isn't listening can
+  // sleep. Also true after GaveUp.
+  bool idle() const;
+
+  bool paired() const { return flash_.paired != 0; }
+
+  // Looks for a bridge that permits joining, for at most kPairingMs. The old
+  // pairing stays until the bridge has used the new one.
+  Result<void> start_pairing();
+
+  // The newest value of an entity replaces one that is still queued.
+  Result<void> set_value(uint8_t entity_id, Value value);
+  // The option is an index into the entity's options. Events never merge.
+  Result<void> add_event(uint8_t entity_id, uint8_t option);
+  Result<void> add_call(Call call);
+
+  // Asks for Home Assistant states. They arrive in DeviceEffects::states. A
+  // listening device also gets later changes, until the next watch().
+  Result<void> watch(const std::vector<std::string>& paths);
+
+  // Asks for commands. Not needed around a Report, whose answer says if there
+  // are any, nor on a listening device.
+  void poll();
+
+  DeviceEffects receive(ByteView frame, uint64_t now_ms);
+  DeviceEffects tick(uint64_t now_ms);
+
+ private:
+  using Outgoing = std::variant<ReportItem, Call>;
+
+  // The one packet that waits for its answer. Resends are the same bytes.
+  struct Request {
+    PacketType type;
+    uint32_t counter;
+    Bytes frame;
+    uint64_t first_sent;
+    uint64_t next_send;
+    size_t sends = 0;
+    size_t items = 0;                // how many of outbox_ are in it
+    std::vector<std::string> asked;  // the paths in a Hello
+  };
+
+  struct Attempt {
+    uint8_t channel;
+    uint32_t wait_ms;
+  };
+
+  struct Watched {
+    std::string path;
+    bool answered = false;  // in this round of Hellos
+    bool settled = false;   // in any round
+  };
+
+  struct Link {
+    Key key;
+    Mac bridge;
+  };
+
+  struct Pairing {
+    KeyPair keys;
+    Bytes frame;
+    uint64_t deadline = 0;
+    uint64_t next_send = 0;
+    size_t sends = 0;
+    bool wrong_code = false;
+    std::optional<Link> trial;  // derived, but the bridge has not used it yet
+  };
+
+  DeviceSession(DeviceConfig config, Bytes description, const DeviceFlash& flash, Seq next);
+  static Result<Bytes> check(const DeviceConfig& config);
+
+  std::optional<Link> link() const;
+  void start(uint64_t now, DeviceEffects& out);
+  void start_describe(uint64_t now, DeviceEffects& out);
+  void start_outbox(uint64_t now, DeviceEffects& out);
+  void start_hello(uint64_t now, DeviceEffects& out);
+  bool wants_hello(uint64_t now) const;
+  void begin(PacketType type, ByteView payload, uint64_t now, DeviceEffects& out);
+  std::optional<Attempt> attempt(size_t sends) const;
+  void transmit(uint64_t now, DeviceEffects& out);
+  void tune(uint8_t channel, DeviceEffects& out);
+  void give_up(uint64_t now, DeviceEffects& out);
+  void release();
+
+  void on_answer(ByteView frame, uint64_t now, DeviceEffects& out);
+  void on_hello_answer(const Packet& packet, uint64_t now, DeviceEffects& out);
+  void on_states(const std::vector<std::optional<std::string>>& values, uint64_t now,
+                 DeviceEffects& out);
+  void on_pair_resp(ByteView frame);
+  void seek_bridge(uint64_t now, DeviceEffects& out);
+
+  bool is_event(const Outgoing& item) const;
+  Result<void> queue_event(Outgoing item);
+  void save_in(DeviceEffects& out);
+
+  DeviceConfig config_;
+  Bytes description_;
+  DeviceFlash flash_;
+  bool unsaved_ = false;
+  bool ended_ = false;
+
+  SeqCounter seq_;
+  uint32_t bridge_epoch_ = 0;
+  uint8_t radio_channel_ = 0;  // 0 until the first tune()
+  std::optional<Request> request_;
+  uint8_t unused_answers_ = 0;  // in a row, each asked to send again
+
+  std::vector<Outgoing> outbox_;
+  std::optional<size_t> next_part_;  // of the description
+  std::optional<Seq> confirm_;
+  bool hello_due_ = false;
+  bool nudged_ = false;
+  bool hello_was_last_ = true;
+  std::optional<uint64_t> last_hello_;
+  std::vector<Watched> watched_;
+  uint64_t ask_at_ = 0;
+  std::optional<uint64_t> unknown_after_;  // from then on, unknown is an answer
+
+  bool stalled_ = false;  // gave up, and nothing new to do since
+  uint64_t resume_at_ = 0;
+  uint8_t failed_searches_ = 0;
+  uint8_t searches_to_skip_ = 0;
+
+  std::optional<Pairing> pairing_;
+};
+
+}  // namespace e2m

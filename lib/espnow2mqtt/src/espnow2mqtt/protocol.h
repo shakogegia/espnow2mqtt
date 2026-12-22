@@ -81,6 +81,12 @@ struct Packet {
   Bytes payload;
 };
 
+// A frame to send, and the MAC address of the radio that it goes to.
+struct Frame {
+  Mac to;
+  Bytes bytes;
+};
+
 // Parses and checks the header without authenticating it.
 Result<Header> peek_header(ByteView frame);
 

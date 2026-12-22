@@ -47,6 +47,9 @@ enum class Error : uint8_t {
   PairingBusy,
   TooFarAway,
   TooManyDevices,
+  NotPaired,
+  QueueFull,
+  NoSavedState,
 };
 
 inline const char* error_name(Error error) {
@@ -60,9 +63,9 @@ inline const char* error_name(Error error) {
       "Unsupported",    "Replayed",      "OutOfCounters", "BadPath",
       "BadAction",      "ReservedKey",   "OtherEpoch",   "Offline",
       "JustBooted",     "PairingClosed", "PairingBusy",  "TooFarAway",
-      "TooManyDevices",
+      "TooManyDevices", "NotPaired",     "QueueFull",    "NoSavedState",
   };
-  static_assert(std::size(kNames) == static_cast<size_t>(Error::TooManyDevices) + 1);
+  static_assert(std::size(kNames) == static_cast<size_t>(Error::NoSavedState) + 1);
   return kNames[static_cast<size_t>(error)];
 }
 

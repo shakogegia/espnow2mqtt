@@ -42,11 +42,6 @@ struct RadioInfo {
   int rssi;
 };
 
-struct Frame {
-  Mac to;
-  Bytes bytes;
-};
-
 struct Publish {
   std::string topic;
   std::string payload;

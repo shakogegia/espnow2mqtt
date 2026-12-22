@@ -1,0 +1,668 @@
+#include <algorithm>
+#include <set>
+
+#include "check.h"
+#include "espnow2mqtt/device.h"
+#include "espnow2mqtt/pairing.h"
+
+using namespace e2m;
+
+namespace {
+
+const Mac kDeviceMac = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3};
+const Mac kBridgeMac = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
+const Key kKey = {{7, 7, 7}};
+constexpr uint8_t kHome = 6;
+
+enum Id : uint8_t { kTemperature = 1, kDoor, kButton, kRelay };
+
+DeviceConfig config(bool listening = false) {
+  DeviceConfig c;
+  c.mac = kDeviceMac;
+  c.listening = listening;
+  c.description.name = "Node";
+  auto add = [&](uint8_t id, EntityKind kind, const char* key) {
+    Entity e;
+    e.id = id;
+    e.kind = kind;
+    e.key = key;
+    c.description.entities.push_back(e);
+  };
+  add(kTemperature, EntityKind::Sensor, "temperature");
+  add(kDoor, EntityKind::BinarySensor, "door");
+  add(kButton, EntityKind::Event, "button");
+  c.description.entities.back().options = {"press", "hold"};
+  add(kRelay, EntityKind::Switch, "relay");
+  return c;
+}
+
+DeviceFlash paired_flash() {
+  DeviceFlash flash;
+  flash.epoch = 4;
+  flash.key = kKey;
+  flash.bridge = kBridgeMac;
+  flash.paired = 1;
+  flash.channel = kHome;
+  return flash;
+}
+
+// What an application does with a session, and a bridge that answers by hand.
+struct Rig {
+  DeviceSession session;
+  uint64_t now = 100;
+  DeviceFlash flash = paired_flash();
+  uint32_t bridge_epoch = 9;
+  uint32_t bridge_counter = 0;
+  Key key = kKey;
+  DeviceEffects last;  // of the last step
+
+  explicit Rig(DeviceSession s) : session(std::move(s)) {}
+  explicit Rig(bool listening = false)
+      : session(*DeviceSession::boot(config(listening), paired_flash())) {}
+
+  DeviceEffects& keep(DeviceEffects effects) {
+    if (effects.save) flash = *effects.save;
+    last = std::move(effects);
+    return last;
+  }
+
+  DeviceEffects& tick(uint64_t ms = 0) {
+    now += ms;
+    return keep(session.tick(now));
+  }
+
+  // The packet that the last step sent.
+  Packet sent() {
+    CHECK(last.send.has_value());
+    if (!last.send) return Packet{};
+    Result<Packet> packet = open(key, last.send->bytes);
+    CHECK(packet.ok());
+    return packet ? *packet : Packet{};
+  }
+
+  Bytes sealed(PacketType type, ByteView payload, uint32_t peer_epoch) {
+    const Header header{type, kBridgeMac, Seq{bridge_epoch, bridge_counter++}, peer_epoch, 0, 2};
+    Result<Bytes> frame = seal(key, header, payload);
+    return frame ? *frame : Bytes();
+  }
+
+  DeviceEffects& hear(PacketType type, ByteView payload) {
+    ++now;
+    return keep(session.receive(sealed(type, payload, flash.epoch), now));
+  }
+  DeviceEffects& hear(const Ack& ack) { return hear(PacketType::Ack, encode(ack)); }
+  DeviceEffects& hear(const State& state) { return hear(PacketType::State, encode(state)); }
+  DeviceEffects& hear(const Set& set) { return hear(PacketType::Set, *encode(set)); }
+
+  // Answers the last packet.
+  DeviceEffects& ack() { return hear(Ack{sent().header.seq.counter}); }
+
+  Hello hello() {
+    Packet packet = sent();
+    CHECK_EQ(packet.header.type, PacketType::Hello);
+    Result<Hello> hello = decode_hello(packet.payload);
+    CHECK(hello.ok());
+    return hello ? *hello : Hello{};
+  }
+
+  std::vector<ReportItem> report() {
+    Packet packet = sent();
+    CHECK_EQ(packet.header.type, PacketType::Report);
+    Result<Report> report = decode_report(packet.payload);
+    CHECK(report.ok());
+    return report ? report->items : std::vector<ReportItem>{};
+  }
+
+  // Lets a request go unanswered until the session gives up. Returns the
+  // channels that it tried, without repeats in a row.
+  std::vector<uint8_t> ignore() {
+    std::vector<uint8_t> channels;
+    for (int i = 0; i < 10000 && !(last.notice == Notice::GaveUp); ++i) {
+      if (last.channel) channels.push_back(*last.channel);
+      tick(1);
+    }
+    CHECK(last.notice == Notice::GaveUp);
+    return channels;
+  }
+};
+
+Ack flag(uint32_t in_reply_to, bool Ack::*member) {
+  Ack ack{in_reply_to};
+  ack.*member = true;
+  return ack;
+}
+
+}  // namespace
+
+// Epoch, counter and sleep
+
+TEST(device_saves_a_raised_epoch_before_its_first_frame) {
+  Rig rig;
+  CHECK(!rig.session.idle());
+  REQUIRE_OK(rig.session.set_value(kTemperature, 21.5f));
+  DeviceEffects& first = rig.tick();
+  REQUIRE(first.save.has_value());
+  CHECK_EQ(first.save->epoch, 5u);
+  CHECK(first.channel == kHome);
+  CHECK(first.send->to == kBridgeMac);
+  Packet packet = rig.sent();
+  CHECK(packet.header.seq == Seq{5, 0});
+  CHECK_EQ(packet.header.peer_epoch, 0u);
+  CHECK(rig.report() == std::vector<ReportItem>{{kTemperature, 21.5f}});
+  CHECK(!rig.tick(10).save.has_value());
+}
+
+TEST(device_continues_its_counter_after_deep_sleep_only_once) {
+  Rig rig;
+  REQUIRE_OK(rig.session.set_value(kTemperature, 1.0f));
+  rig.tick();
+  const Seq used = rig.sent().header.seq;
+  rig.ack();
+  CHECK(rig.session.idle());
+
+  DeviceRtc rtc = rig.session.sleep();
+  CHECK(rig.session.set_value(kTemperature, 2.0f).ok());
+  CHECK(!rig.tick(1000).send.has_value());
+
+  DeviceRtc copy = rtc;
+  Result<DeviceSession> woken = DeviceSession::wake(config(), rtc);
+  REQUIRE_OK(woken);
+  Rig second(std::move(*woken));
+  REQUIRE_OK(second.session.set_value(kTemperature, 3.0f));
+  DeviceEffects& effects = second.tick();
+  CHECK(!effects.save.has_value());
+  second.sent();
+  const Header header = second.sent().header;
+  CHECK_EQ(header.seq.epoch, used.epoch);
+  CHECK(used < header.seq);
+  CHECK_EQ(header.peer_epoch, 9u);
+
+  // wake() cleared the memory, so a crash now leads to a new epoch.
+  CHECK_ERROR(DeviceSession::wake(config(), rtc), Error::NoSavedState);
+  copy.counter ^= 1;
+  CHECK_ERROR(DeviceSession::wake(config(), copy), Error::NoSavedState);
+  DeviceRtc never_used{};
+  CHECK_ERROR(DeviceSession::wake(config(), never_used), Error::NoSavedState);
+}
+
+TEST(a_session_that_never_saved_its_epoch_has_nothing_to_sleep_with) {
+  Rig rig;
+  DeviceRtc rtc = rig.session.sleep();
+  CHECK_ERROR(DeviceSession::wake(config(), rtc), Error::NoSavedState);
+}
+
+TEST(device_refuses_a_config_that_the_bridge_would_refuse) {
+  DeviceConfig c = config();
+  c.description.entities[0].key = "e2m_x";
+  CHECK_ERROR(DeviceSession::boot(c, DeviceFlash{}), Error::ReservedKey);
+  c = config();
+  c.description.entities[0].key = "Bad";
+  CHECK_ERROR(DeviceSession::boot(c, DeviceFlash{}), Error::BadKey);
+  c = config();
+  c.pairing_code = std::string(33, 'x');
+  CHECK_ERROR(DeviceSession::boot(c, DeviceFlash{}), Error::TooLarge);
+}
+
+// Requests
+
+TEST(device_resends_the_same_bytes_until_its_answer_arrives) {
+  Rig rig;
+  REQUIRE_OK(rig.session.add_event(kButton, 1));
+  Bytes frame = rig.tick().send->bytes;
+  CHECK(!rig.tick(49).send.has_value());
+  DeviceEffects& resent = rig.tick(1);
+  REQUIRE(resent.send.has_value());
+  CHECK_EQ(resent.send->bytes, frame);
+  CHECK(resent.send->to == kBroadcast);
+
+  const uint32_t counter = rig.sent().header.seq.counter;
+  rig.hear(Ack{counter + 1});
+  CHECK(!rig.session.idle());
+  Bytes other_boot = rig.sealed(PacketType::Ack, encode(Ack{counter}), rig.flash.epoch - 1);
+  rig.session.receive(other_boot, rig.now);
+  CHECK(!rig.session.idle());
+  Bytes forged = rig.sealed(PacketType::Ack, encode(Ack{counter}), rig.flash.epoch);
+  forged.back() ^= 1;
+  rig.session.receive(forged, rig.now);
+  CHECK(!rig.session.idle());
+
+  rig.hear(Ack{counter});
+  CHECK(rig.session.idle());
+  CHECK(!rig.tick(5000).send.has_value());
+}
+
+TEST(resync_sends_the_same_content_with_the_new_epoch_and_a_new_counter) {
+  Rig rig;
+  REQUIRE_OK(rig.session.add_event(kButton, 1));
+  rig.tick();
+  const Header old = rig.sent().header;
+  rig.hear(flag(old.seq.counter, &Ack::resync));
+  const Header renewed = rig.sent().header;
+  CHECK(old.seq < renewed.seq);
+  CHECK_EQ(renewed.peer_epoch, 9u);
+  CHECK(rig.report() == std::vector<ReportItem>{{kButton, EnumIndex{1}}});
+  rig.ack();
+  CHECK(rig.session.idle());
+}
+
+TEST(a_late_resync_does_not_send_an_event_again) {
+  Rig rig;
+  REQUIRE_OK(rig.session.add_event(kButton, 1));
+  rig.tick();
+  const uint32_t counter = rig.sent().header.seq.counter;
+  rig.now += kRequestLifetimeMs - 1;
+  rig.hear(flag(counter, &Ack::resync));
+  CHECK(rig.last.notice == Notice::GaveUp);
+  CHECK(!rig.last.send.has_value());
+  CHECK(!rig.tick(1000).send.has_value());
+}
+
+TEST(describe_again_sends_the_description_and_then_the_report) {
+  Rig rig;
+  REQUIRE_OK(rig.session.set_value(kDoor, true));
+  rig.tick();
+  rig.hear(flag(rig.sent().header.seq.counter, &Ack::describe_again));
+  Packet describe = rig.sent();
+  CHECK_EQ(describe.header.type, PacketType::Describe);
+  DescribeAssembler assembler;
+  Result<std::optional<Bytes>> encoded =
+      assembler.add(describe.header.desc_hash, describe.payload);
+  REQUIRE_OK(encoded);
+  REQUIRE(encoded->has_value());
+  CHECK(*decode_description(**encoded) == config().description);
+  rig.ack();
+  CHECK(rig.report() == std::vector<ReportItem>{{kDoor, true}});
+  rig.ack();
+  CHECK(rig.session.idle());
+}
+
+TEST(a_bridge_that_never_uses_a_packet_does_not_keep_the_device_awake) {
+  Rig rig;
+  REQUIRE_OK(rig.session.add_event(kButton, 0));
+  rig.tick();
+  int answers = 0;
+  while (rig.last.send && answers < 100) {
+    ++answers;
+    rig.hear(flag(rig.sent().header.seq.counter, &Ack::resync));
+  }
+  CHECK_EQ(answers, 6);
+  CHECK(rig.last.notice == Notice::GaveUp);
+  CHECK(rig.session.idle());
+}
+
+// Queue
+
+TEST(newest_value_wins_and_events_never_merge) {
+  Rig rig;
+  REQUIRE_OK(rig.session.set_value(kTemperature, 1.0f));
+  REQUIRE_OK(rig.session.add_event(kButton, 0));
+  REQUIRE_OK(rig.session.add_event(kButton, 0));
+  REQUIRE_OK(rig.session.set_value(kTemperature, 2.0f));
+  rig.tick();
+  CHECK(rig.report() == (std::vector<ReportItem>{
+                            {kTemperature, 2.0f}, {kButton, EnumIndex{0}}, {kButton, EnumIndex{0}}}));
+
+  // The value in the air stays what it was. The next one follows.
+  REQUIRE_OK(rig.session.set_value(kTemperature, 3.0f));
+  REQUIRE_OK(rig.session.set_value(kTemperature, 4.0f));
+  CHECK(rig.report()[0] == (ReportItem{kTemperature, 2.0f}));
+  rig.ack();
+  CHECK(rig.report() == std::vector<ReportItem>{{kTemperature, 4.0f}});
+  rig.ack();
+  CHECK(rig.session.idle());
+}
+
+TEST(a_value_that_was_replaced_in_the_air_is_not_sent_again) {
+  Rig rig;
+  REQUIRE_OK(rig.session.set_value(kTemperature, 1.0f));
+  rig.tick();
+  REQUIRE_OK(rig.session.set_value(kTemperature, 2.0f));
+  rig.hear(flag(rig.sent().header.seq.counter, &Ack::resync));
+  CHECK(rig.report() == std::vector<ReportItem>{{kTemperature, 2.0f}});
+}
+
+TEST(events_and_calls_keep_their_order) {
+  Rig rig;
+  REQUIRE_OK(rig.session.add_event(kButton, 0));
+  REQUIRE_OK(rig.session.add_call(Call{"light.toggle", "light.desk", ""}));
+  REQUIRE_OK(rig.session.add_event(kButton, 1));
+  rig.tick();
+  CHECK(rig.report() == std::vector<ReportItem>{{kButton, EnumIndex{0}}});
+  rig.ack();
+  Result<Call> call = decode_call(rig.sent().payload);
+  CHECK_EQ(rig.sent().header.type, PacketType::Call);
+  REQUIRE_OK(call);
+  CHECK_EQ(call->action, std::string("light.toggle"));
+  rig.ack();
+  CHECK(rig.report() == std::vector<ReportItem>{{kButton, EnumIndex{1}}});
+}
+
+TEST(device_refuses_inputs_that_the_bridge_would_refuse) {
+  Rig rig;
+  CHECK_ERROR(rig.session.set_value(99, true), Error::UnknownEntity);
+  CHECK_ERROR(rig.session.set_value(kButton, EnumIndex{0}), Error::BadValue);
+  CHECK_ERROR(rig.session.set_value(kTemperature, std::string(64, 'x')), Error::BadString);
+  CHECK_ERROR(rig.session.add_event(kButton, 2), Error::BadValue);
+  CHECK_ERROR(rig.session.add_event(kDoor, 0), Error::BadValue);
+  CHECK_ERROR(rig.session.add_call(Call{"light", "", ""}), Error::BadAction);
+  CHECK_ERROR(rig.session.watch({"light/desk"}), Error::BadPath);
+  CHECK_ERROR(rig.session.watch(std::vector<std::string>(20, "sensor.a_long_name")),
+              Error::TooLarge);
+  for (size_t i = 0; i < kMaxQueuedEvents; ++i) CHECK(rig.session.add_event(kButton, 0).ok());
+  CHECK_ERROR(rig.session.add_event(kButton, 0), Error::QueueFull);
+  CHECK(rig.session.set_value(kDoor, true).ok());
+
+  Rig fresh(*DeviceSession::boot(config(), DeviceFlash{}));
+  CHECK_ERROR(fresh.session.add_event(kButton, 0), Error::NotPaired);
+  CHECK(fresh.session.set_value(kDoor, true).ok());
+  CHECK(!fresh.tick().send.has_value());
+  CHECK(fresh.session.idle());
+}
+
+// Channel search
+
+TEST(device_searches_every_channel_and_then_gives_up) {
+  Rig rig;
+  REQUIRE_OK(rig.session.add_event(kButton, 0));
+  REQUIRE_OK(rig.session.set_value(kDoor, true));
+  const uint64_t start = rig.now;
+  rig.tick();
+  std::vector<uint8_t> channels = rig.ignore();
+  CHECK(rig.now - start < kRequestLifetimeMs);
+  CHECK_EQ(channels[0], kHome);
+  CHECK_EQ((std::set<uint8_t>(channels.begin(), channels.end()).size()), 13u);
+  CHECK(rig.session.idle());
+  CHECK(!rig.tick(100000).send.has_value());
+
+  // The event is gone. The value is still true and goes out with the next input.
+  REQUIRE_OK(rig.session.set_value(kTemperature, 1.0f));
+  rig.tick();
+  CHECK(rig.report() == (std::vector<ReportItem>{{kDoor, true}, {kTemperature, 1.0f}}));
+}
+
+TEST(device_remembers_the_channel_where_it_was_answered) {
+  Rig rig;
+  REQUIRE_OK(rig.session.set_value(kDoor, true));
+  rig.tick();
+  while (rig.last.channel != 11) rig.tick(1);
+  rig.ack();
+  REQUIRE(rig.last.save.has_value());
+  CHECK_EQ(rig.last.save->channel, 11);
+
+  DeviceRtc rtc = rig.session.sleep();
+  Rig woken(*DeviceSession::wake(config(), rtc));
+  REQUIRE_OK(woken.session.set_value(kDoor, false));
+  CHECK(woken.tick().channel == 11);
+}
+
+TEST(device_searches_less_often_while_the_bridge_is_gone) {
+  std::vector<size_t> tried;
+  DeviceRtc rtc;
+  Rig rig;
+  for (int wake = 0; wake < 14; ++wake) {
+    REQUIRE_OK(rig.session.set_value(kDoor, true));
+    rig.tick();
+    tried.push_back(rig.ignore().size());
+    rtc = rig.session.sleep();
+    Result<DeviceSession> next = DeviceSession::wake(config(), rtc);
+    REQUIRE_OK(next);
+    rig = Rig(std::move(*next));
+  }
+  std::string pattern;
+  for (size_t channels : tried) pattern += channels > 1 ? 'S' : '.';
+  CHECK_EQ(pattern, std::string("S.S...S......."));
+}
+
+// Commands
+
+TEST(a_batch_is_applied_once_and_saved_first) {
+  Rig rig;
+  rig.session.poll();
+  rig.tick();
+  CHECK(!rig.hello().confirm.has_value());
+  Set set{Ack{rig.sent().header.seq.counter}, Seq{9, 77}, {{kRelay, true}, {200, true}}};
+  rig.hear(set);
+  CHECK(rig.last.commands == std::vector<ReportItem>{{kRelay, true}});
+  REQUIRE(rig.last.save.has_value());
+  CHECK(rig.last.save->applied == set.batch);
+  CHECK(rig.hello().confirm == set.batch);
+
+  // The bridge did not get the confirm.
+  set.ack.in_reply_to = rig.sent().header.seq.counter;
+  rig.hear(set);
+  CHECK(rig.last.commands.empty());
+  CHECK(rig.hello().confirm == set.batch);
+  rig.ack();
+  CHECK(rig.session.idle());
+
+  // Nor does a power loss apply it again.
+  Rig rebooted(*DeviceSession::boot(config(), rig.flash));
+  rebooted.flash = rig.flash;
+  rebooted.session.poll();
+  rebooted.tick();
+  set.ack.in_reply_to = rebooted.sent().header.seq.counter;
+  rebooted.hear(set);
+  CHECK(rebooted.last.commands.empty());
+  CHECK(rebooted.hello().confirm == set.batch);
+}
+
+TEST(waiting_commands_are_fetched_right_after_a_report) {
+  Rig rig;
+  REQUIRE_OK(rig.session.set_value(kDoor, true));
+  rig.tick();
+  rig.hear(flag(rig.sent().header.seq.counter, &Ack::commands_waiting));
+  CHECK(!rig.hello().listening);
+}
+
+TEST(constant_reports_do_not_hold_up_a_hello) {
+  Rig rig;
+  rig.session.poll();
+  std::string sent;
+  for (int i = 0; i < 4; ++i) {
+    REQUIRE_OK(rig.session.set_value(kTemperature, static_cast<float>(i)));
+    if (i == 0) rig.tick();
+    sent += rig.sent().header.type == PacketType::Hello ? 'H' : 'R';
+    REQUIRE_OK(rig.session.set_value(kTemperature, 100.0f + static_cast<float>(i)));
+    rig.ack();
+  }
+  CHECK_EQ(sent, std::string("RHRR"));
+}
+
+// Listening
+
+TEST(a_listening_device_says_hello_at_least_every_minute) {
+  Rig rig(true);
+  rig.tick();
+  CHECK(rig.hello().listening);
+  rig.ack();
+  uint64_t quiet = 0;
+  while (!rig.tick(100).send && quiet < 100000) quiet += 100;
+  CHECK(quiet > 30000);
+  CHECK(quiet < 60000);
+}
+
+TEST(a_nudge_asks_for_one_hello_per_second) {
+  Rig rig(true);
+  rig.tick();
+  // Arrives before the answer, which may be older than the news.
+  const uint32_t counter = rig.sent().header.seq.counter;
+  rig.hear(flag(0, &Ack::nudge));
+  CHECK(!rig.last.send.has_value());
+  rig.hear(Ack{counter});
+  CHECK(!rig.last.send.has_value());
+  uint64_t waited = 0;
+  while (!rig.tick(10).send && waited < 5000) waited += 10;
+  CHECK(waited >= 970 && waited <= 1000);
+  rig.ack();
+  CHECK(!rig.tick(5000).send.has_value());
+  rig.hear(flag(0, &Ack::nudge));
+  CHECK(rig.hello().listening);
+
+  Rig sleepy;
+  sleepy.tick();
+  CHECK(!sleepy.hear(flag(0, &Ack::nudge)).send.has_value());
+}
+
+TEST(a_listening_device_tries_again_by_itself) {
+  Rig rig(true);
+  rig.tick();
+  rig.ignore();
+  uint64_t waited = 0;
+  while (!rig.tick(100).send && waited < 60000) waited += 100;
+  CHECK(waited >= 3000 && waited <= 5000);
+}
+
+// States
+
+TEST(an_unknown_state_is_asked_for_again_and_then_final) {
+  Rig rig;
+  REQUIRE_OK(rig.session.watch({"light.a", "light.b"}));
+  const uint64_t start = rig.now;
+  rig.tick();
+  CHECK(rig.hello().paths == (std::vector<std::string>{"light.a", "light.b"}));
+  rig.hear(State{Ack{rig.sent().header.seq.counter}, {std::nullopt, "on"}});
+  REQUIRE(rig.last.states.size() == 1);
+  CHECK_EQ(rig.last.states[0].path, std::string("light.b"));
+  CHECK(rig.last.states[0].value == "on");
+  CHECK(!rig.last.send.has_value());
+  CHECK(!rig.tick(149).send.has_value());
+
+  int asked = 0;
+  while (!rig.session.idle() && asked < 100) {
+    if (!rig.tick(1).send) continue;
+    ++asked;
+    CHECK(rig.hello().paths == std::vector<std::string>{"light.a"});
+    rig.hear(State{Ack{rig.sent().header.seq.counter}, {std::nullopt}});
+  }
+  REQUIRE(rig.last.states.size() == 1);
+  CHECK(!rig.last.states[0].value.has_value());
+  CHECK(rig.now - start < 1000);
+  CHECK(asked >= 3 && asked <= 6);
+}
+
+TEST(states_that_did_not_fit_are_asked_for_at_once) {
+  Rig rig(true);
+  const std::vector<std::string> all = {"light.a", "light.b", "light.c", "light.d"};
+  REQUIRE_OK(rig.session.watch(all));
+  rig.tick();
+  for (int round = 0; round < 2; ++round) {
+    CHECK(rig.hello().paths == all);
+    rig.hear(State{Ack{rig.sent().header.seq.counter}, {"1", "2"}});
+    CHECK_EQ(rig.last.states.size(), 2u);
+    // The answered ones stay in the list, because the bridge watches it.
+    CHECK(rig.hello().paths ==
+          (std::vector<std::string>{"light.c", "light.d", "light.a", "light.b"}));
+    rig.hear(State{Ack{rig.sent().header.seq.counter}, {"3", "4"}});
+    CHECK_EQ(rig.last.states.size(), 2u);
+    CHECK(rig.session.idle());
+    rig.now += 2000;
+    rig.hear(flag(0, &Ack::nudge));
+  }
+}
+
+// Pairing
+
+namespace {
+
+struct PairingRig : Rig {
+  KeyPair bridge_keys = *generate_key_pair();
+  std::string code;
+
+  explicit PairingRig(const DeviceFlash& from, std::string device_code = "")
+      : Rig(*DeviceSession::boot(with_code(std::move(device_code)), from)) {
+    flash = from;
+    CHECK(session.start_pairing().ok());
+    tick();
+  }
+
+  static DeviceConfig with_code(std::string code) {
+    DeviceConfig c = config();
+    c.pairing_code = std::move(code);
+    return c;
+  }
+
+  // Answers the PairReq in the last step and takes the new key.
+  DeviceEffects& respond() {
+    Result<Packet> request = open_plain(last.send->bytes);
+    CHECK(request.ok() && request->header.type == PacketType::PairReq);
+    CHECK(last.send->to == kBroadcast);
+    PublicKey device_key = *decode_pair_req(request->payload);
+    PairingResult result = *derive_pairing(
+        *shared_secret(bridge_keys.private_key, device_key),
+        PairingTranscript{device_key, bridge_keys.public_key, kDeviceMac, kBridgeMac, code});
+    key = result.key;
+    const Header header{PacketType::PairResp, kBridgeMac, Seq{77, bridge_counter++}, flash.epoch,
+                        0, 2};
+    Bytes payload = encode(PairResp{device_key, bridge_keys.public_key, result.confirm});
+    return keep(session.receive(*frame_plain(header, payload), ++now));
+  }
+};
+
+}  // namespace
+
+TEST(device_pairs_and_keeps_the_key_once_the_bridge_used_it) {
+  PairingRig rig(DeviceFlash{}, "1234");
+  rig.code = "1234";
+  CHECK(rig.last.save.has_value());
+  CHECK(!rig.session.paired());
+  rig.respond();
+  CHECK(!rig.last.save.has_value());
+  CHECK_EQ(rig.sent().header.type, PacketType::Describe);
+  // The PairResp named epoch 77, but nothing authenticates it.
+  CHECK_EQ(rig.sent().header.peer_epoch, 0u);
+
+  rig.hear(flag(rig.sent().header.seq.counter, &Ack::resync));
+  CHECK(!rig.last.save.has_value());
+  CHECK_EQ(rig.sent().header.peer_epoch, 9u);
+  rig.ack();
+  CHECK(rig.last.notice == Notice::Paired);
+  REQUIRE(rig.last.save.has_value());
+  CHECK(rig.flash.key.bytes == rig.key.bytes);
+  CHECK(rig.flash.bridge == kBridgeMac);
+  CHECK(rig.session.paired());
+  CHECK(rig.session.idle());
+}
+
+TEST(device_keeps_its_old_key_when_pairing_fails) {
+  PairingRig rig(paired_flash());
+  rig.respond();
+  // The bridge rebooted and forgot the new key.
+  bool failed = false;
+  std::set<uint8_t> channels;
+  for (int i = 0; i < 70000 && !failed; ++i) {
+    rig.tick(1);
+    if (rig.last.channel) channels.insert(*rig.last.channel);
+    failed = rig.last.notice == Notice::PairingFailed;
+  }
+  CHECK(failed);
+  CHECK_EQ(channels.size(), 13u);
+  CHECK(rig.flash.key.bytes == kKey.bytes);
+  CHECK(rig.session.idle());
+
+  rig.key = kKey;
+  REQUIRE_OK(rig.session.set_value(kDoor, true));
+  rig.tick();
+  CHECK(rig.report() == std::vector<ReportItem>{{kDoor, true}});
+}
+
+TEST(device_refuses_a_bridge_without_the_code) {
+  PairingRig rig(paired_flash(), "1234");
+  rig.code = "4321";
+  rig.respond();
+  CHECK(!rig.last.save.has_value());
+  CHECK(!rig.last.send.has_value());
+  while (!rig.last.notice) rig.tick(100);
+  CHECK(rig.last.notice == Notice::WrongPairingCode);
+  CHECK(rig.flash.key.bytes == kKey.bytes);
+}
+
+TEST(device_ignores_an_answer_to_another_device) {
+  PairingRig rig{DeviceFlash{}};
+  PairingRig other{DeviceFlash{}};
+  other.respond();
+  const Header header{PacketType::PairResp, kBridgeMac, Seq{77, 0}, 1, 0, 2};
+  PublicKey stranger{};
+  stranger[0] = 9;
+  Bytes payload = encode(PairResp{stranger, rig.bridge_keys.public_key, {}});
+  CHECK(!rig.keep(rig.session.receive(*frame_plain(header, payload), ++rig.now)).send);
+}
