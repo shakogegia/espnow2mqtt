@@ -20,15 +20,26 @@ LDFLAGS := -fsanitize=address,undefined
 
 PIO := pio
 
-.PHONY: test target clean
+# The simulation runs as separate targets, so that make -j spreads it out.
+# E2M_SIM_SEEDS=5000 make -j4 sim runs it for longer.
+SIM_SHARDS := 0 1 2 3
+SIM_RUNS := $(SIM_SHARDS:%=sim-%)
+SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-test: $(BUILD)/host_tests $(BUILD)/dump_vectors
+.PHONY: test sim $(SIM_RUNS) target clean
+
+test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
 	@if python3 -c 'import cryptography' 2>/dev/null; then \
 		$(BUILD)/dump_vectors | python3 -I tools/check_vectors.py; \
 	else \
 		echo "check_vectors: skipped, python3 has no cryptography package"; \
 	fi
+
+sim: $(SIM_RUNS)
+
+$(SIM_RUNS): sim-%: $(BUILD)/sim
+	$(BUILD)/sim $* $(words $(SIM_SHARDS))
 
 target:
 	$(PIO) run -d test/target
@@ -52,6 +63,9 @@ $(MBEDCRYPTO): $(MBEDTLS_EXTRACTED)
 $(BUILD)/host_tests: $(LIB_OBJS) $(TEST_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
+$(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(LIB_OBJS) $(MBEDCRYPTO)
+	$(CXX) $(LDFLAGS) -Wl,--wrap=$(SEAL) -o $@ $^
+
 $(BUILD)/dump_vectors: $(BUILD)/obj/tools/dump_vectors.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
@@ -67,8 +81,12 @@ $(BUILD)/obj/test/%.o: test/host/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
+$(BUILD)/obj/sim/%.o: test/host/sim/%.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+
 $(BUILD)/obj/tools/%.o: tools/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
--include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BUILD)/obj/tools/dump_vectors.d
+-include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d

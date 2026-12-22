@@ -206,7 +206,7 @@ Result<void> DeviceSession::start_pairing() {
 
 DeviceEffects DeviceSession::tick(uint64_t now) {
   DeviceEffects out;
-  if (ended_) return out;
+  if (ended_ || save_epoch(out)) return out;
   if (request_ && now >= request_->next_send) transmit(now, out);
   if (!request_) start(now, out);
   save_in(out);
@@ -215,7 +215,7 @@ DeviceEffects DeviceSession::tick(uint64_t now) {
 
 DeviceEffects DeviceSession::receive(ByteView frame, uint64_t now) {
   DeviceEffects out;
-  if (ended_) return out;
+  if (ended_ || save_epoch(out)) return out;
   // From this moment a bridge that rebooted may answer. It can't know whether
   // it used the packet before.
   if (request_ && now - request_->first_sent >= kRequestLifetimeMs) give_up(now, out);
@@ -229,6 +229,13 @@ DeviceEffects DeviceSession::receive(ByteView frame, uint64_t now) {
   if (!request_) start(now, out);
   save_in(out);
   return out;
+}
+
+// Only boot() leaves something to save between two calls: the new epoch. It
+// goes out alone, so that no nonce is used before the epoch is in flash.
+bool DeviceSession::save_epoch(DeviceEffects& out) {
+  save_in(out);
+  return out.save.has_value();
 }
 
 void DeviceSession::save_in(DeviceEffects& out) {

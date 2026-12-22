@@ -56,9 +56,12 @@ struct Rig {
   Key key = kKey;
   DeviceEffects last;  // of the last step
 
-  explicit Rig(DeviceSession s) : session(std::move(s)) {}
+  // Takes the step that saves the epoch, if there is one.
+  explicit Rig(DeviceSession s) : session(std::move(s)) {
+    if (!session.idle()) tick();
+  }
   explicit Rig(bool listening = false)
-      : session(*DeviceSession::boot(config(listening), paired_flash())) {}
+      : Rig(*DeviceSession::boot(config(listening), paired_flash())) {}
 
   DeviceEffects& keep(DeviceEffects effects) {
     if (effects.save) flash = *effects.save;
@@ -137,19 +140,26 @@ Ack flag(uint32_t in_reply_to, bool Ack::*member) {
 // Epoch, counter and sleep
 
 TEST(device_saves_a_raised_epoch_before_its_first_frame) {
-  Rig rig;
-  CHECK(!rig.session.idle());
-  REQUIRE_OK(rig.session.set_value(kTemperature, 21.5f));
-  DeviceEffects& first = rig.tick();
+  Result<DeviceSession> session = DeviceSession::boot(config(), paired_flash());
+  REQUIRE_OK(session);
+  CHECK(!session->idle());
+  REQUIRE_OK(session->set_value(kTemperature, 21.5f));
+  DeviceEffects first = session->tick(1);
   REQUIRE(first.save.has_value());
   CHECK_EQ(first.save->epoch, 5u);
-  CHECK(first.channel == kHome);
-  CHECK(first.send->to == kBridgeMac);
-  Packet packet = rig.sent();
-  CHECK(packet.header.seq == Seq{5, 0});
-  CHECK_EQ(packet.header.peer_epoch, 0u);
-  CHECK(rig.report() == std::vector<ReportItem>{{kTemperature, 21.5f}});
-  CHECK(!rig.tick(10).save.has_value());
+  CHECK(!first.send.has_value());
+
+  DeviceEffects second = session->tick(1);
+  CHECK(!second.save.has_value());
+  CHECK(second.channel == kHome);
+  REQUIRE(second.send.has_value());
+  CHECK(second.send->to == kBridgeMac);
+  Result<Packet> packet = open(kKey, second.send->bytes);
+  REQUIRE_OK(packet);
+  CHECK(packet->header.seq == Seq{5, 0});
+  CHECK_EQ(packet->header.peer_epoch, 0u);
+  CHECK(decode_report(packet->payload)->items ==
+        std::vector<ReportItem>{{kTemperature, 21.5f}});
 }
 
 TEST(device_continues_its_counter_after_deep_sleep_only_once) {
@@ -186,8 +196,7 @@ TEST(device_continues_its_counter_after_deep_sleep_only_once) {
 }
 
 TEST(a_session_that_never_saved_its_epoch_has_nothing_to_sleep_with) {
-  Rig rig;
-  DeviceRtc rtc = rig.session.sleep();
+  DeviceRtc rtc = DeviceSession::boot(config(), paired_flash())->sleep();
   CHECK_ERROR(DeviceSession::wake(config(), rtc), Error::NoSavedState);
 }
 
@@ -437,7 +446,6 @@ TEST(a_batch_is_applied_once_and_saved_first) {
 
   // Nor does a power loss apply it again.
   Rig rebooted(*DeviceSession::boot(config(), rig.flash));
-  rebooted.flash = rig.flash;
   rebooted.session.poll();
   rebooted.tick();
   set.ack.in_reply_to = rebooted.sent().header.seq.counter;
@@ -570,7 +578,6 @@ struct PairingRig : Rig {
 
   explicit PairingRig(const DeviceFlash& from, std::string device_code = "")
       : Rig(*DeviceSession::boot(with_code(std::move(device_code)), from)) {
-    flash = from;
     CHECK(session.start_pairing().ok());
     tick();
   }
@@ -603,7 +610,6 @@ struct PairingRig : Rig {
 TEST(device_pairs_and_keeps_the_key_once_the_bridge_used_it) {
   PairingRig rig(DeviceFlash{}, "1234");
   rig.code = "1234";
-  CHECK(rig.last.save.has_value());
   CHECK(!rig.session.paired());
   rig.respond();
   CHECK(!rig.last.save.has_value());

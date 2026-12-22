@@ -79,8 +79,9 @@ struct DeviceEffects {
 // milliseconds of a clock that doesn't go back while the session lives.
 class DeviceSession {
  public:
-  // After every reset except a wake from deep sleep. Raises the epoch, and
-  // the first tick() asks to save it.
+  // After every reset except a wake from deep sleep. Raises the epoch. The
+  // first tick() only asks to save it, and the session uses it from the next
+  // call on.
   static Result<DeviceSession> boot(DeviceConfig config, const DeviceFlash& flash);
 
   // After deep sleep. Clears rtc, so that a crash from here on leads to
@@ -185,6 +186,7 @@ class DeviceSession {
 
   bool is_event(const Outgoing& item) const;
   Result<void> queue_event(Outgoing item);
+  bool save_epoch(DeviceEffects& out);
   void save_in(DeviceEffects& out);
 
   DeviceConfig config_;

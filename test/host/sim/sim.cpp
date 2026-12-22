@@ -1,0 +1,923 @@
+// Runs a real Bridge and several real DeviceSessions over a radio that loses,
+// doubles, delays and reorders frames, while an attacker replays recorded
+// frames and every node crashes at any point. Checks after every step that
+//
+//   - no nonce seals two different contents under one key,
+//   - every event reaches MQTT once if its device got the answer, and never twice,
+//   - every command is applied at most once, in order, and the last one is applied
+//     unless a reboot, a crash or a new pairing dropped it,
+//   - values and states never go back, and end up equal on both sides,
+//   - a frame that was used once never has an effect again,
+//   - nothing is left to do once the losses stop.
+//
+// Usage: sim <shard> <shards> [seed to trace]
+// E2M_SIM_SEEDS sets how many seeds all shards run together.
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <deque>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <unordered_set>
+
+#include "espnow2mqtt/bridge.h"
+#include "espnow2mqtt/device.h"
+
+// The linker sends every call of e2m::ccm_seal() here (--wrap in the Makefile).
+#define SEAL_SYMBOL "_ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_"
+e2m::Result<e2m::Bytes> real_seal(const e2m::Key&, const e2m::Nonce&, e2m::ByteView,
+                                  e2m::ByteView) asm("__real_" SEAL_SYMBOL);
+e2m::Result<e2m::Bytes> watched_seal(const e2m::Key&, const e2m::Nonce&, e2m::ByteView,
+                                     e2m::ByteView) asm("__wrap_" SEAL_SYMBOL);
+
+using namespace e2m;
+
+namespace {
+
+uint64_t g_now = 0;
+uint64_t g_seed = 0;
+bool g_trace = false;
+int g_failures = 0;
+
+void trace(const char* format, ...) __attribute__((format(printf, 1, 2)));
+void trace(const char* format, ...) {
+  if (!g_trace) return;
+  std::printf("%8llu  ", static_cast<unsigned long long>(g_now));
+  va_list args;
+  va_start(args, format);
+  std::vprintf(format, args);
+  va_end(args);
+  std::printf("\n");
+}
+
+void violated(const char* format, ...) __attribute__((format(printf, 1, 2)));
+void violated(const char* format, ...) {
+  ++g_failures;
+  std::printf("VIOLATED seed %llu at %llu ms: ", static_cast<unsigned long long>(g_seed),
+              static_cast<unsigned long long>(g_now));
+  va_list args;
+  va_start(args, format);
+  std::vprintf(format, args);
+  va_end(args);
+  std::printf("\n");
+}
+
+struct Random {
+  uint64_t state;
+
+  uint64_t next() {
+    uint64_t z = (state += 0x9E3779B97F4A7C15ull);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    return z ^ (z >> 31);
+  }
+  uint32_t below(uint32_t n) { return static_cast<uint32_t>(next() % n); }
+  uint32_t between(uint32_t low, uint32_t high) { return low + below(high - low + 1); }
+  bool chance(double p) { return static_cast<double>(next() >> 11) * 0x1p-53 < p; }
+};
+
+// How often each thing happened, to show that the runs exercise it.
+struct Totals {
+  uint64_t seals = 0, frames = 0, lost = 0, replays = 0, replays_of_used = 0, resyncs = 0;
+  uint64_t bridge_reboots = 0, bridge_crashes = 0, device_sleeps = 0, device_cold = 0;
+  uint64_t device_crashes = 0, mqtt_drops = 0, pairings = 0, forgets = 0;
+  uint64_t events = 0, events_acked = 0, events_unsure = 0, events_unsure_seen = 0;
+  uint64_t commands = 0, applied = 0, gave_up = 0, states = 0, nudges = 0;
+};
+Totals g_totals;
+
+std::map<std::pair<std::array<uint8_t, 16>, Nonce>, Bytes> g_sealed;
+
+struct Air {
+  uint64_t at;
+  uint8_t channel;
+  Mac from;
+  Mac to;
+  Bytes bytes;
+};
+
+struct Settings {
+  double loss, twice, slow, attack, crash, reboot;
+  uint32_t delay_ms;
+};
+
+constexpr uint32_t kHeartbeatMs = 50 * 1000;
+
+constexpr uint8_t kCount = 1, kDoor = 2, kButton = 3, kLevel = 4, kPress = 5;
+
+struct Node {
+  DeviceConfig config;
+  int version = 0;
+  DeviceFlash flash;
+  DeviceRtc rtc;
+  std::optional<DeviceSession> session;
+  uint8_t channel = 0;
+  uint64_t wake_at = 0;
+  uint64_t next_input = 0;
+  uint32_t give_ups_in_a_row = 0;
+  bool wants_pairing = true;
+
+  // The application's own state.
+  int count = 0;
+  bool door = false;
+  float level = 0;
+  bool report_all = true;
+
+  // Bookkeeping for the checks.
+  int events = 0;                 // issued, numbered from 0
+  std::set<int> open;             // queued, not known to be answered
+  std::set<int> unsure;           // the session gave up or crashed
+  std::map<int, int> published;   // event -> how often
+  int last_event_seen = -1;
+  int count_seen = -1;
+  std::string door_seen;
+  std::string level_seen;
+  int presses = 0;
+  std::map<std::string, int> states;
+  std::set<std::string> watched;
+  std::unordered_set<std::string> used;
+};
+
+std::string text(const Bytes& bytes) { return std::string(bytes.begin(), bytes.end()); }
+
+class World {
+ public:
+  World(uint64_t seed, int device_count) : random_{seed * 7919 + 1} {
+    settings_.loss = 0.05 * random_.below(9);
+    settings_.twice = 0.05 * random_.below(5);
+    settings_.slow = 0.02 * random_.below(3);
+    settings_.attack = random_.below(4) * 0.004;
+    settings_.crash = random_.below(3) * 0.01;
+    settings_.reboot = random_.below(4) * 0.00002;
+    settings_.delay_ms = random_.between(1, 60);
+    code_ = random_.chance(0.5) ? "sim-pairing-code" : "";
+    nodes_.resize(static_cast<size_t>(device_count));
+    for (size_t i = 0; i < nodes_.size(); ++i) {
+      Node& node = nodes_[i];
+      node.config.mac = {0x02, 0, 0, 0, 0, static_cast<uint8_t>(i + 1)};
+      node.config.listening = i % 2 == 1;
+      node.config.pairing_code = code_;
+      describe(node);
+      node.wake_at = random_.below(500);
+    }
+    for (int i = 0; i < 6; ++i) set_home_state(i);
+    boot_bridge();
+    connect_at_ = g_now + 100;
+  }
+
+  void run() {
+    const uint64_t end = g_now + 45000;
+    while (g_now < end && g_failures == 0) {
+      disturb();
+      step();
+    }
+    calm();
+    const uint64_t limit = g_now + 400000;
+    uint64_t good_since = 0;
+    while (g_now < limit && g_failures == 0) {
+      step();
+      if (!settled()) {
+        good_since = 0;
+      } else if (good_since == 0) {
+        good_since = g_now;
+      } else if (g_now - good_since > 1500) {
+        break;
+      }
+    }
+    if (g_failures > 0) return;
+    if (good_since == 0) explain_unsettled();
+    final_checks();
+    check_silence();
+  }
+
+ private:
+  // The bridge and its surroundings
+
+  void boot_bridge() {
+    bridge_channel_ = static_cast<uint8_t>(random_.chance(0.3) || bridge_channel_ == 0
+                                               ? random_.between(1, 13)
+                                               : bridge_channel_);
+    ++bridge_epoch_;
+    bridge_.emplace(kBridge, bridge_epoch_, g_now);
+    for (const auto& [mac, saved] : bridge_flash_) bridge_->restore(DeviceRecord{mac, saved});
+    connected_ = false;
+    subscriptions_.clear();
+    to_bridge_.clear();
+    trace("bridge boots with epoch %u on channel %u", bridge_epoch_, bridge_channel_);
+  }
+
+  void reboot_bridge() {
+    // Every command that no device has applied is gone.
+    for (auto& [mac, sent] : commands_) sent.dropped_up_to = sent.last;
+    boot_bridge();
+    connect_at_ = g_now + random_.between(1, random_.chance(0.2) ? 6000 : 500);
+  }
+
+  // Does what the bridge says, or crashes at any point of it.
+  void carry_out(Effects effects) {
+    enum { kSave, kPublish, kSend, kDone };
+    const bool anything = !effects.save.empty() || !effects.erase.empty() ||
+                          !effects.publish.empty() || !effects.send.empty();
+    const int stop = anything && random_.chance(settings_.crash)
+                         ? static_cast<int>(random_.below(3))
+                         : kDone;
+    if (stop > kSave) {
+      for (const DeviceRecord& record : effects.save) bridge_flash_[record.mac] = record.saved;
+      for (const Mac& mac : effects.erase) bridge_flash_.erase(mac);
+    }
+    if (stop > kPublish) {
+      for (const std::string& topic : effects.unsubscribe) subscriptions_.erase(topic);
+      for (const std::string& topic : effects.subscribe) {
+        subscriptions_.insert(topic);
+        auto retained = broker_.find(topic);
+        if (retained != broker_.end()) tell_bridge(topic, retained->second);
+      }
+      for (const Publish& p : effects.publish) at_home(p);
+    }
+    if (stop > kSend) {
+      for (const Frame& frame : effects.send) transmit(kBridge, bridge_channel_, frame);
+    }
+    if (stop != kDone) {
+      trace("bridge crashes");
+      ++g_totals.bridge_crashes;
+      reboot_bridge();
+    }
+  }
+
+  void tell_bridge(const std::string& topic, const std::string& payload) {
+    if (!connected_) return;
+    const uint64_t at = g_now + random_.between(2, 60);
+    to_bridge_.push_back({to_bridge_.empty() ? at : std::max(at, to_bridge_.back().at), topic,
+                          payload});
+  }
+
+  void step_bridge() {
+    if (!connected_ && g_now >= connect_at_) {
+      connected_ = true;
+      trace("MQTT connects");
+      carry_out(bridge_->on_mqtt_connected());
+      return;
+    }
+    if (!to_bridge_.empty() && g_now >= to_bridge_.front().at) {
+      const FromHome message = std::move(to_bridge_.front());
+      to_bridge_.pop_front();
+      if (subscriptions_.count(message.topic) == 0) return;
+      Effects effects = bridge_->on_mqtt_message(message.topic, message.payload, g_now);
+      if (message.command && !effects.refused) {
+        commands_[*message.command].last = message.number;
+        ++g_totals.commands;
+      }
+      if (!effects.erase.empty()) {
+        ++g_totals.forgets;
+        drop_commands(effects.erase[0]);
+        pair_again(effects.erase[0]);
+      }
+      g_totals.nudges += effects.send.size();
+      carry_out(std::move(effects));
+      return;
+    }
+    if (g_now % 10 == 0) carry_out(bridge_->tick(g_now));
+  }
+
+  void bridge_hears(const Air& air) {
+    const std::string bytes = text(air.bytes);
+    const bool used = used_by_bridge_.count(bytes) > 0;
+    if (used) ++g_totals.replays_of_used;
+    const int rssi = -static_cast<int>(random_.between(30, 59));
+    Effects effects = bridge_->receive(air.bytes, RadioInfo{air.from, rssi}, g_now);
+    if (g_trace) {
+      Result<Header> h = peek_header(air.bytes);
+      trace("bridge hears type %d %u/%u peer %u from %02x: %s, publishes %zu%s",
+            h ? static_cast<int>(h->type) : -1, h ? h->seq.epoch : 0, h ? h->seq.counter : 0,
+            h ? h->peer_epoch : 0, air.from[5],
+            effects.refused ? error_name(*effects.refused) : "ok", effects.publish.size(),
+            used ? " (seen before)" : "");
+    }
+    if (effects.refused == Error::OtherEpoch) ++g_totals.resyncs;
+    if (used && (!effects.publish.empty() || !effects.save.empty() || !effects.erase.empty())) {
+      violated("a frame that the bridge had used had an effect again");
+    }
+    if (!effects.refused) used_by_bridge_.insert(bytes);
+    for (const DeviceRecord& record : effects.save) {
+      auto known = bridge_flash_.find(record.mac);
+      if (known == bridge_flash_.end() || known->second.key.bytes != record.saved.key.bytes) {
+        ++g_totals.pairings;
+        drop_commands(record.mac);
+      }
+    }
+    carry_out(std::move(effects));
+  }
+
+  // Home Assistant and the broker
+
+  void set_home_state(int i) {
+    ++home_states_[i];
+    const std::string id = std::to_string(i);
+    const std::string topic = i % 2 == 0 ? "statestream/sensor/s" + id + "/state"
+                                         : "statestream/light/s" + id + "/level";
+    const std::string value = std::to_string(home_states_[i]);
+    broker_[topic] = i % 2 == 0 ? value : "\"" + value + "\"";
+    if (subscriptions_.count(topic) > 0) tell_bridge(topic, broker_[topic]);
+  }
+
+  static std::string path(int i) {
+    return i % 2 == 0 ? "sensor.s" + std::to_string(i) : "light.s" + std::to_string(i) + "#level";
+  }
+
+  void at_home(const Publish& p) {
+    if (!connected_) return;
+    trace("  MQTT %s %s", p.topic.c_str(), p.payload.substr(0, 90).c_str());
+    if (p.payload.find("sim-pairing-code") != std::string::npos) {
+      violated("the pairing code was published");
+    }
+    if (p.retain) broker_[p.topic] = p.payload;
+    if (p.topic == kBridgeStateTopic) {
+      permit_join_ = p.payload.find(R"("permit_join":"ON")") != std::string::npos;
+    }
+    for (Node& node : nodes_) {
+      const std::string base = "espnow2mqtt/" + mac_text(node.config.mac) + "/";
+      if (p.topic.rfind(base, 0) != 0) continue;
+      const bool call = p.topic == base + "call";
+      if (!call && broker_[discovery_topic(node.config.mac)].empty()) {
+        violated("%s came before the discovery message", p.topic.c_str());
+      }
+      if (call) {
+        event_arrived(node, number_after(p.payload, "n\\\":"));
+      } else if (p.topic == base + "event/button") {
+        event_arrived(node, number_after(p.payload, ":\"e"));
+      } else if (p.topic == base + "state") {
+        values_arrived(node, p.payload);
+      }
+    }
+  }
+
+  static int number_after(const std::string& payload, const std::string& mark) {
+    const size_t at = payload.find(mark);
+    return at == std::string::npos ? -1 : std::atoi(payload.c_str() + at + mark.size());
+  }
+
+  void event_arrived(Node& node, int n) {
+    if (n < 0 || n >= node.events) violated("an event that no device sent: %d", n);
+    if (++node.published[n] > 1) violated("event %d was published twice", n);
+    if (n <= node.last_event_seen) violated("event %d came after %d", n, node.last_event_seen);
+    node.last_event_seen = n;
+  }
+
+  static std::string json_value(const std::string& payload, const std::string& key) {
+    const std::string mark = "\"" + key + "\":";
+    const size_t at = payload.find(mark);
+    if (at == std::string::npos) return "";
+    const size_t start = at + mark.size();
+    return payload.substr(start, payload.find_first_of(",}", start) - start);
+  }
+
+  void values_arrived(Node& node, const std::string& payload) {
+    if (const std::string v = json_value(payload, "count"); !v.empty()) {
+      const int count = std::atoi(v.c_str());
+      if (count < node.count_seen) violated("a value went back from %d to %d", node.count_seen, count);
+      node.count_seen = count;
+    }
+    if (const std::string v = json_value(payload, "door"); !v.empty()) node.door_seen = v;
+    if (const std::string v = json_value(payload, "level"); !v.empty()) node.level_seen = v;
+  }
+
+  struct CommandLog {
+    int next = 1;
+    int last = 0;           // the newest that the bridge accepted
+    int dropped_up_to = 0;  // may never arrive, up to and including this one
+    int applied = 0;
+    int presses = 0;
+  };
+
+  // The user presses Forget to pair the device anew.
+  void pair_again(const Mac& mac) {
+    for (Node& node : nodes_) {
+      if (node.config.mac != mac) continue;
+      node.wants_pairing = true;
+      if (node.session) (void)node.session->start_pairing();
+    }
+  }
+
+  void drop_commands(const Mac& mac) { commands_[mac].dropped_up_to = commands_[mac].last; }
+
+  // Home Assistant sets the level to a number that it never used before, or
+  // presses the button.
+  void send_command(Node& node) {
+    CommandLog& log = commands_[node.config.mac];
+    const bool press = random_.chance(0.3);
+    const std::string topic = command_topic(node.config.mac, press ? "press" : "level");
+    if (!connected_ || subscriptions_.count(topic) == 0) return;
+    if (press) {
+      ++log.presses;
+      tell_bridge(topic, "PRESS");
+      return;
+    }
+    tell_bridge(topic, std::to_string(log.next));
+    to_bridge_.back().command = node.config.mac;
+    to_bridge_.back().number = log.next++;
+  }
+
+  // Devices
+
+  void describe(Node& node) {
+    Description d;
+    d.name = "Node " + std::to_string(node.version);
+    d.model = std::string(63, 'm');
+    d.sw_version = std::to_string(node.version);
+    auto add = [&](uint8_t id, EntityKind kind, const char* key) -> Entity& {
+      Entity e;
+      e.id = id;
+      e.kind = kind;
+      e.key = key;
+      e.name = key;
+      d.entities.push_back(e);
+      return d.entities.back();
+    };
+    add(kCount, EntityKind::Sensor, "count");
+    add(kDoor, EntityKind::BinarySensor, "door");
+    Entity& button = add(kButton, EntityKind::Event, "button");
+    for (int i = 0; i < 250; ++i) button.options.push_back("e" + std::to_string(i));
+    add(kLevel, EntityKind::Number, "level").range = Range{0, 1e6f, 1};
+    add(kPress, EntityKind::Button, "press");
+    if (node.version % 2 == 1) add(9, EntityKind::TextSensor, "extra");
+    node.config.description = std::move(d);
+  }
+
+  void start_session(Node& node) {
+    node.watched.clear();
+    Result<DeviceSession> session = DeviceSession::wake(node.config, node.rtc);
+    if (!session) {
+      session = DeviceSession::boot(node.config, node.flash);
+      node.report_all = true;
+    }
+    if (!session) {
+      violated("the session did not start: %s", error_name(session.error()));
+      return;
+    }
+    node.session.emplace(std::move(*session));
+    node.channel = 0;
+    node.next_input = g_now;
+    if (node.wants_pairing) (void)node.session->start_pairing();
+    trace("device %02x starts, epoch %u", node.config.mac[5], node.flash.epoch);
+  }
+
+  void cold_boot(Node& node, uint32_t downtime_ms) {
+    ++g_totals.device_cold;
+    node.unsure.insert(node.open.begin(), node.open.end());
+    node.open.clear();
+    node.session.reset();
+    // RTC memory is empty or still holds what was there.
+    if (random_.chance(0.5)) node.rtc = DeviceRtc{};
+    node.wake_at = g_now + downtime_ms;
+    if (!calm_ && random_.chance(0.2)) {
+      ++node.version;
+      describe(node);
+      drop_commands(node.config.mac);
+    }
+  }
+
+  // What the application does while it is awake.
+  void use_session(Node& node) {
+    DeviceSession& session = *node.session;
+    if (!calm_ && random_.chance(0.5)) {
+      ++node.count;
+      (void)session.set_value(kCount, node.count);
+    }
+    if (!calm_ && random_.chance(0.2)) {
+      node.door = !node.door;
+      (void)session.set_value(kDoor, node.door);
+    }
+    if (node.report_all) {
+      node.report_all = false;
+      (void)session.set_value(kCount, node.count);
+      (void)session.set_value(kDoor, node.door);
+      (void)session.set_value(kLevel, node.level);
+    }
+    if (!calm_ && random_.chance(0.6) && node.events < 250) add_event(node);
+    if (!calm_ && random_.chance(0.3)) {
+      std::vector<std::string> paths;
+      for (int i = 0; i < 6; ++i) {
+        if (random_.chance(0.5)) paths.push_back(path(i));
+      }
+      if (random_.chance(0.2)) paths.push_back("sensor.missing");
+      if (session.watch(paths)) node.watched = {paths.begin(), paths.end()};
+    }
+    if (!node.config.listening) session.poll();
+  }
+
+  void add_event(Node& node) {
+    const int n = node.events;
+    Result<void> queued =
+        random_.chance(0.5)
+            ? node.session->add_event(kButton, static_cast<uint8_t>(n))
+            : node.session->add_call(Call{"light.toggle", "", "{\"n\":" + std::to_string(n) + "}"});
+    if (!queued) return;
+    trace("device %02x queues event %d", node.config.mac[5], n);
+    ++node.events;
+    ++g_totals.events;
+    node.open.insert(n);
+  }
+
+  void step_device(Node& node) {
+    if (!node.session) {
+      if (g_now >= node.wake_at && !quiet_) start_session(node);
+      return;
+    }
+    if (g_now >= node.next_input && !quiet_) {
+      use_session(node);
+      node.next_input = g_now + random_.between(100, 3000);
+    }
+    if (g_now % 3 == 0) carry_out(node, node.session->tick(g_now));
+    if (!node.session || !node.session->idle()) return;
+    g_totals.events_acked += node.open.size();
+    for (int n : node.open) {
+      if (node.published[n] != 1) violated("event %d was answered but not published", n);
+    }
+    node.open.clear();
+    if (node.config.listening) return;
+    node.rtc = node.session->sleep();
+    node.session.reset();
+    node.wake_at = g_now + random_.between(50, 4000);
+    ++g_totals.device_sleeps;
+    trace("device %02x sleeps", node.config.mac[5]);
+  }
+
+  void carry_out(Node& node, DeviceEffects effects) {
+    enum { kSave, kCommands, kSend, kDone };
+    const bool anything = effects.save || effects.send || !effects.commands.empty();
+    const int stop = anything && random_.chance(settings_.crash)
+                         ? static_cast<int>(random_.below(3))
+                         : kDone;
+    if (stop > kSave && effects.save) node.flash = *effects.save;
+    if (stop > kCommands) {
+      for (const ReportItem& command : effects.commands) apply(node, command);
+      for (const StateValue& state : effects.states) state_arrived(node, state);
+    } else if (!effects.commands.empty()) {
+      drop_commands(node.config.mac);  // the batch counts as applied
+    }
+    if (stop > kSend) {
+      if (effects.channel) node.channel = *effects.channel;
+      if (effects.send) transmit(node.config.mac, node.channel, *effects.send);
+      if (effects.notice) notice(node, *effects.notice);
+    }
+    if (stop != kDone) {
+      trace("device %02x crashes", node.config.mac[5]);
+      ++g_totals.device_crashes;
+      cold_boot(node, random_.below(300));
+    }
+  }
+
+  void apply(Node& node, const ReportItem& command) {
+    CommandLog& log = commands_[node.config.mac];
+    ++g_totals.applied;
+    if (command.entity_id == kPress) {
+      if (++node.presses > log.presses) violated("a press was applied twice");
+      return;
+    }
+    const float* level = std::get_if<float>(&command.value);
+    const int number = level ? static_cast<int>(*level) : -1;
+    trace("device %02x applies %d", node.config.mac[5], number);
+    if (number <= log.applied) violated("command %d was applied after %d", number, log.applied);
+    if (number >= log.next) violated("command %d was never sent", number);
+    log.applied = number;
+    node.level = static_cast<float>(number);
+    (void)node.session->set_value(kLevel, node.level);
+  }
+
+  void state_arrived(Node& node, const StateValue& state) {
+    ++g_totals.states;
+    if (!state.value) return;
+    const int value = std::atoi(state.value->c_str());
+    int& last = node.states[state.path];
+    if (value < last) violated("%s went back from %d to %d", state.path.c_str(), last, value);
+    last = value;
+  }
+
+  void notice(Node& node, Notice notice) {
+    trace("device %02x notices %d", node.config.mac[5], static_cast<int>(notice));
+    switch (notice) {
+      case Notice::GaveUp:
+        ++g_totals.gave_up;
+        node.unsure.insert(node.open.begin(), node.open.end());
+        node.open.clear();
+        node.report_all = true;
+        // The user pairs a device again when it stays silent for long.
+        if (++node.give_ups_in_a_row < 12) return;
+        node.wants_pairing = true;
+        (void)node.session->start_pairing();
+        return;
+      case Notice::Paired:
+        node.give_ups_in_a_row = 0;
+        node.wants_pairing = false;
+        node.report_all = true;
+        node.next_input = g_now;
+        return;
+      case Notice::PairingFailed:
+      case Notice::WrongPairingCode:
+        (void)node.session->start_pairing();
+        return;
+    }
+  }
+
+  void device_hears(Node& node, const Air& air) {
+    if (!node.session) return;
+    const std::string bytes = text(air.bytes);
+    const bool used = node.used.count(bytes) > 0;
+    if (used) ++g_totals.replays_of_used;
+    DeviceEffects effects = node.session->receive(air.bytes, g_now);
+    const bool effect = !effects.commands.empty() || !effects.states.empty() ||
+                        effects.notice == Notice::Paired;
+    if (used && effect) violated("a frame that a device had used had an effect again");
+    if (effect) node.used.insert(bytes);
+    if (effects.send) node.give_ups_in_a_row = 0;
+    carry_out(node, std::move(effects));
+  }
+
+  // Radio
+
+  void transmit(const Mac& from, uint8_t channel, const Frame& frame) {
+    ++g_totals.frames;
+    if (recorded_.size() < 4000) recorded_.push_back(frame);
+    for (int copies = random_.chance(settings_.twice) ? 2 : 1; copies > 0; --copies) {
+      if (random_.chance(settings_.loss)) {
+        ++g_totals.lost;
+        continue;
+      }
+      uint32_t delay = random_.between(1, settings_.delay_ms);
+      if (random_.chance(settings_.slow)) delay += random_.below(4000);
+      air_.push_back(Air{g_now + delay, channel, from, frame.to, frame.bytes});
+    }
+  }
+
+  void deliver() {
+    for (size_t i = 0; i < air_.size();) {
+      if (air_[i].at > g_now) {
+        ++i;
+        continue;
+      }
+      const Air air = std::move(air_[i]);
+      air_[i] = std::move(air_.back());
+      air_.pop_back();
+      const bool all = air.to == kBroadcast;
+      if (air.from != kBridge && (all || air.to == kBridge) && air.channel == bridge_channel_) {
+        bridge_hears(air);
+      }
+      for (Node& node : nodes_) {
+        if (air.from != node.config.mac && (all || air.to == node.config.mac) &&
+            air.channel == node.channel) {
+          device_hears(node, air);
+        }
+      }
+    }
+  }
+
+  // The attacker hears everything and sends any of it again, as it was or
+  // with a bit changed, to everyone on every channel.
+  void attack() {
+    if (recorded_.empty()) return;
+    const size_t recent = std::min<size_t>(recorded_.size(), 30);
+    const size_t index = random_.chance(0.5)
+                             ? recorded_.size() - 1 - random_.below(static_cast<uint32_t>(recent))
+                             : random_.below(static_cast<uint32_t>(recorded_.size()));
+    Frame frame = recorded_[index];
+    if (random_.chance(0.1)) {
+      frame.bytes[random_.below(static_cast<uint32_t>(frame.bytes.size()))] ^=
+          static_cast<uint8_t>(1 << random_.below(8));
+    }
+    ++g_totals.replays;
+    air_.push_back(Air{g_now, bridge_channel_, kAttacker, frame.to, frame.bytes});
+    for (const Node& node : nodes_) {
+      if (node.session && node.channel != bridge_channel_ && frame.to == node.config.mac) {
+        air_.push_back(Air{g_now, node.channel, kAttacker, frame.to, frame.bytes});
+      }
+    }
+  }
+
+  // Time
+
+  void step(uint32_t ms = 1) {
+    g_now += ms;
+    deliver();
+    step_bridge();
+    for (Node& node : nodes_) step_device(node);
+    if (g_now % 500 == 0 && !permit_join_ && connected_ &&
+        std::any_of(nodes_.begin(), nodes_.end(), [](const Node& n) { return n.wants_pairing; })) {
+      if (!code_.empty()) tell_bridge(kPairingCodeTopic, code_);
+      tell_bridge(kPermitJoinTopic, "ON");
+    }
+  }
+
+  void disturb() {
+    if (random_.chance(settings_.attack)) attack();
+    if (random_.chance(0.002)) set_home_state(static_cast<int>(random_.below(6)));
+    Node& node = nodes_[random_.below(static_cast<uint32_t>(nodes_.size()))];
+    if (random_.chance(0.002)) send_command(node);
+    if (random_.chance(settings_.reboot)) {
+      ++g_totals.bridge_reboots;
+      reboot_bridge();
+    }
+    if (random_.chance(0.00004)) {
+      ++g_totals.mqtt_drops;
+      trace("MQTT disconnects");
+      bridge_->on_mqtt_disconnected();
+      connected_ = false;
+      subscriptions_.clear();
+      to_bridge_.clear();
+      connect_at_ = g_now + random_.between(50, 3000);
+    }
+    if (random_.chance(0.0001) && node.session) cold_boot(node, random_.below(2000));
+    if (random_.chance(0.00001)) {
+      tell_bridge(command_topic(node.config.mac, kForgetKey), "PRESS");
+    }
+  }
+
+  void calm() {
+    trace("the losses stop");
+    calm_ = true;
+    settings_ = Settings{0, 0, 0, 0, 0, 0, 3};
+  }
+
+  bool in_step(const Node& node) {
+    const CommandLog& log = commands_[node.config.mac];
+    const auto known = bridge_flash_.find(node.config.mac);
+    return !node.wants_pairing && known != bridge_flash_.end() &&
+           known->second.key.bytes == node.flash.key.bytes && node.count_seen == node.count &&
+           node.door_seen == (node.door ? "\"ON\"" : "\"OFF\"") && node.level_seen == level_text(node) &&
+           node.open.empty() && (!node.session || node.session->idle()) &&
+           (log.applied >= log.last || log.dropped_up_to >= log.last);
+  }
+
+  static std::string level_text(const Node& node) {
+    return std::to_string(static_cast<int>(node.level));
+  }
+
+  bool settled() {
+    return connected_ && to_bridge_.empty() && air_.empty() &&
+           std::all_of(nodes_.begin(), nodes_.end(), [this](const Node& n) { return in_step(n); }) &&
+           listeners_know_the_states();
+  }
+
+  // A listening device knows the newest value of every path that it was last
+  // told about by the bridge.
+  bool listeners_know_the_states() {
+    for (const Node& node : nodes_) {
+      if (!node.config.listening) continue;
+      for (int i = 0; i < 6; ++i) {
+        auto known = node.states.find(path(i));
+        if (known != node.states.end() && watches(node, path(i)) &&
+            known->second != home_states_[i]) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  bool watches(const Node& node, const std::string& wanted) const {
+    return node.session && node.watched.count(wanted) > 0;
+  }
+
+  void explain_unsettled() {
+    for (const Node& node : nodes_) {
+      const CommandLog& log = commands_[node.config.mac];
+      std::printf("  device %02x: idle %d, count %d/%d, door %s/%d, level %s/%s, open %zu, "
+                  "commands %d of %d (dropped %d), pairing %d\n",
+                  node.config.mac[5], !node.session || node.session->idle(), node.count_seen,
+                  node.count, node.door_seen.c_str(), node.door, node.level_seen.c_str(),
+                  level_text(node).c_str(), node.open.size(), log.applied, log.last,
+                  log.dropped_up_to, node.wants_pairing);
+    }
+    violated("the two sides did not settle");
+  }
+
+  void final_checks() {
+    for (Node& node : nodes_) {
+      for (int n = 0; n < node.events; ++n) {
+        const int times = node.published[n];
+        if (node.unsure.count(n) > 0) {
+          ++g_totals.events_unsure;
+          g_totals.events_unsure_seen += times;
+        } else if (times != 1) {
+          violated("event %d of device %02x was published %d times", n, node.config.mac[5], times);
+        }
+      }
+    }
+  }
+
+  // With no new input, only the heartbeats of the listening devices are left.
+  void check_silence() {
+    quiet_ = true;
+    // The first heartbeat may still find out that the bridge rebooted.
+    run_quietly(60000);
+    const uint64_t frames = g_totals.frames;
+    run_quietly(kHeartbeatMs);
+    const uint64_t listening = nodes_.size() / 2;
+    const uint64_t sent = g_totals.frames - frames;
+    if (sent != 2 * listening) {
+      violated("%llu frames in a quiet heartbeat of %llu listening devices",
+               static_cast<unsigned long long>(sent), static_cast<unsigned long long>(listening));
+    }
+  }
+
+  void run_quietly(uint32_t ms) {
+    constexpr uint32_t kStride = 30;  // all periods in step() divide a multiple of it
+    g_now += kStride - g_now % kStride;
+    for (uint32_t i = 0; i < ms / kStride; ++i) step(kStride);
+  }
+
+  struct FromHome {
+    uint64_t at;
+    std::string topic;
+    std::string payload;
+    std::optional<Mac> command = std::nullopt;
+    int number = 0;
+  };
+
+  const Mac kBridge = {0x02, 0xBB, 0, 0, 0, 0};
+  const Mac kAttacker = {0x02, 0xEE, 0, 0, 0, 0};
+
+  Random random_;
+  Settings settings_{};
+  bool calm_ = false;   // no losses, attacks or crashes any more
+  bool quiet_ = false;  // and no inputs
+  std::string code_;
+
+  std::optional<Bridge> bridge_;
+  uint32_t bridge_epoch_ = 0;
+  uint8_t bridge_channel_ = 0;
+  std::map<Mac, SavedDevice> bridge_flash_;
+  std::unordered_set<std::string> used_by_bridge_;
+
+  bool connected_ = false;
+  uint64_t connect_at_ = 0;
+  bool permit_join_ = false;
+  std::set<std::string> subscriptions_;
+  std::map<std::string, std::string> broker_;
+  std::deque<FromHome> to_bridge_;
+  std::map<int, int> home_states_;
+  std::map<Mac, CommandLog> commands_;
+
+  std::vector<Node> nodes_;
+  std::vector<Air> air_;
+  std::vector<Frame> recorded_;
+};
+
+}  // namespace
+
+Result<Bytes> watched_seal(const Key& key, const Nonce& nonce, ByteView aad, ByteView plaintext) {
+  ++g_totals.seals;
+  Bytes content(aad.begin(), aad.end());
+  content.insert(content.end(), plaintext.begin(), plaintext.end());
+  auto [known, added] = g_sealed.emplace(std::make_pair(key.bytes, nonce), content);
+  if (!added && known->second != content) violated("a nonce was used for two contents");
+  return real_seal(key, nonce, aad, plaintext);
+}
+
+int main(int argc, char** argv) {
+  const uint64_t shard = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 0;
+  const uint64_t shards = argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 1;
+  const char* wanted = std::getenv("E2M_SIM_SEEDS");
+  const uint64_t seeds = wanted ? std::strtoull(wanted, nullptr, 10) : 120;
+  auto run = [](uint64_t seed) {
+    g_seed = seed;
+    g_now = 0;
+    g_sealed.clear();
+    World(seed, 2 + static_cast<int>(seed % 3)).run();
+  };
+  if (argc > 3) {
+    g_trace = true;
+    run(std::strtoull(argv[3], nullptr, 10));
+    return g_failures == 0 ? 0 : 1;
+  }
+  uint64_t ran = 0;
+  for (uint64_t seed = shard; seed < seeds && g_failures == 0; seed += shards, ++ran) run(seed);
+  const Totals& t = g_totals;
+  std::printf("sim %llu/%llu: %llu seeds, %llu frames, %llu lost, %llu replayed (%llu after use), "
+              "%llu resyncs\n"
+              "  bridge: %llu reboots, %llu crashes, %llu MQTT drops. devices: %llu sleeps, "
+              "%llu cold boots, %llu crashes, %llu pairings, %llu forgotten, %llu gave up\n"
+              "  events: %llu, %llu answered, %llu unsure of which %llu arrived. commands: %llu, "
+              "%llu applied. %llu states, %llu nudges, %llu seals\n",
+              (unsigned long long)shard, (unsigned long long)shards, (unsigned long long)ran,
+              (unsigned long long)t.frames, (unsigned long long)t.lost,
+              (unsigned long long)t.replays, (unsigned long long)t.replays_of_used,
+              (unsigned long long)t.resyncs, (unsigned long long)t.bridge_reboots,
+              (unsigned long long)t.bridge_crashes, (unsigned long long)t.mqtt_drops,
+              (unsigned long long)t.device_sleeps, (unsigned long long)t.device_cold,
+              (unsigned long long)t.device_crashes, (unsigned long long)t.pairings,
+              (unsigned long long)t.forgets, (unsigned long long)t.gave_up,
+              (unsigned long long)t.events, (unsigned long long)t.events_acked,
+              (unsigned long long)t.events_unsure, (unsigned long long)t.events_unsure_seen,
+              (unsigned long long)t.commands, (unsigned long long)t.applied,
+              (unsigned long long)t.states, (unsigned long long)t.nudges,
+              (unsigned long long)t.seals);
+  if (g_failures == 0 && t.seals == 0) {
+    std::printf("sim: no seal was checked, the linker did not wrap it\n");
+    return 1;
+  }
+  return g_failures == 0 ? 0 : 1;
+}
