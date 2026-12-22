@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import esphome.codegen as cg
-from esphome.components.esp32 import add_idf_sdkconfig_option
+from esphome.components.esp32 import add_idf_sdkconfig_option, require_mbedtls_curve25519
 from esphome.components.espnow import (
     CONF_MAX_PAYLOAD_SIZE,
     DOMAIN as ESPNOW_DOMAIN,
@@ -110,6 +110,7 @@ async def to_code(config: ConfigType) -> None:
     cg.add_library("espnow2mqtt", None, LIBRARY.as_uri())
     # Packets use AES-CCM, and pairing X25519
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_CCM_C", True)
+    require_mbedtls_curve25519()
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECDH_C", True)
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED", True)
 

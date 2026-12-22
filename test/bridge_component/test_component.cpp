@@ -237,9 +237,9 @@ size_t count_notices(const Node &node, Notice notice) {
 bool is_useful(World &world, Node &node) {
   static float number = 100;
   number++;
-  const std::string state = "{\"level\":" + std::to_string(static_cast<int>(number)) + "}";
+  const std::string state = std::to_string(static_cast<int>(number));
   if (!node.session->set_value(LEVEL, number).ok() ||
-      !world.run_until([&] { return count_published(node.topic("state"), state) == 1; }, 10000)) {
+      !world.run_until([&] { return count_published(node.topic("state/level"), state) == 1; }, 10000)) {
     return false;
   }
   world.run_until([&] { return world.works(node); }, 10000);

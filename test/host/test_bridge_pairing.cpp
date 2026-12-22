@@ -164,7 +164,7 @@ TEST(the_old_key_works_until_the_new_one_is_used) {
   Joiner stranger;
   receive(bridge, stranger.request());
   Bytes last = before.report(Report{{{1, 1.0f}}});
-  CHECK_EQ(payload_on(receive(bridge, last), kState), std::string(R"({"temperature":1})"));
+  CHECK_EQ(payload_on(receive(bridge, last), kState), std::string("1"));
 
   REQUIRE_OK(joiner.accept(receive(bridge, joiner.request(), kNow + 5000)));
   Bytes early = joiner.device.report(Report{{{1, 2.0f}}});

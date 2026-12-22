@@ -165,7 +165,7 @@ inline std::string payload_on(const Effects& effects, const std::string& topic) 
 }
 
 inline const std::string kHallTopic = "homeassistant/device/espnow2mqtt_246f28a1b2c3/config";
-inline const std::string kState = "espnow2mqtt/246f28a1b2c3/state";
+inline const std::string kState = "espnow2mqtt/246f28a1b2c3/state/temperature";
 inline const std::string kEvent = "espnow2mqtt/246f28a1b2c3/event/button";
 inline const std::string kDiagnostics = "espnow2mqtt/246f28a1b2c3/diagnostics";
 

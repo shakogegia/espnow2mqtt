@@ -1,0 +1,113 @@
+"""Gives the bridge's messages to Home Assistant's own MQTT entities."""
+
+import logging
+import os
+import subprocess
+
+import pytest
+from homeassistant.helpers import device_registry as dr
+from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
+
+BEFORE = {
+    "sensor.test_temp": "21.5",
+    "binary_sensor.test_door": "on",
+    "sensor.test_status": 'say "hi"',
+    "number.test_level": "5",
+    "switch.test_relay": "on",
+    "select.test_mode": "eco",
+}
+
+
+@pytest.fixture
+def expected_lingering_timers():
+    return True  # Home Assistant's MQTT client keeps a periodic timer
+
+
+@pytest.fixture(scope="session")
+def messages():
+    out = subprocess.run(
+        [os.environ["DUMP_MESSAGES"]], check=True, capture_output=True, text=True
+    ).stdout
+    found = {}
+    for line in out.splitlines():
+        name, topic, payload = line.split("\t")
+        found.setdefault(name, []).append((topic, payload))
+    return found
+
+
+@pytest.fixture
+async def send(hass, mqtt_mock, messages, caplog):
+    async def send(name):
+        for topic, payload in messages[name]:
+            async_fire_mqtt_message(hass, topic, payload)
+            await hass.async_block_till_done()
+        problems = [
+            text
+            for text in (r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING)
+            if any(ours in text for ours in ("espnow2mqtt", "Template", "sensor.test", "Invalid"))
+        ]
+        assert not problems
+
+    await send("bridge")
+    await send("device")
+    # The broker retains it. These tests have no broker, so it comes last.
+    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
+    await hass.async_block_till_done()
+    return send
+
+
+def states(hass, entity_ids):
+    return {entity_id: hass.states.get(entity_id).state for entity_id in entity_ids}
+
+
+async def test_every_entity_appears_on_a_device_behind_the_bridge(hass, send):
+    assert hass.states.get("button.test_restart")
+    assert hass.states.get("button.test_forget")
+    devices = {next(iter(d.identifiers))[1]: d for d in dr.async_get(hass).devices}
+    device = devices["espnow2mqtt_a10203040506"]
+    bridge = devices["espnow2mqtt_bridge_b10203040506"]
+    assert device.via_device_id == bridge.id
+
+
+async def test_a_report_sets_the_states_and_fires_the_event(hass, send):
+    await send("full")
+    assert states(hass, BEFORE) == BEFORE
+    assert hass.states.get("event.test_button").attributes["event_type"] == "hold"
+
+
+async def test_a_partial_report_leaves_the_other_entities_alone(hass, send):
+    await send("full")
+    await send("partial")
+    assert states(hass, BEFORE) == {**BEFORE, "sensor.test_temp": "22.5"}
+
+
+async def test_an_unknown_value_shows_as_unknown(hass, send):
+    await send("full")
+    await send("unknown")
+    assert states(hass, BEFORE) == dict.fromkeys(BEFORE, "unknown")
+
+
+async def test_a_changed_description_removes_and_moves_entities(hass, send):
+    await send("full")
+    await send("changed")
+    assert hass.states.get("sensor.test_temp") is None
+    assert hass.states.get("binary_sensor.test_door") is None
+    assert hass.states.get("sensor.test_door") is not None
+    assert hass.states.get("switch.test_relay").state == "on"
+
+
+async def test_diagnostics_and_bridge_state(hass, send):
+    await send("diagnostics")
+    await send("bridge_state")
+    found = states(
+        hass,
+        [
+            "sensor.test_signal_strength",
+            "sensor.test_packet_loss",
+            "switch.espnow2mqtt_bridge_permit_join",
+            "sensor.espnow2mqtt_bridge_last_pairing",
+            "binary_sensor.espnow2mqtt_bridge_connectivity",
+        ],
+    )
+    assert list(found.values()) == ["-61", "3", "on", 'Hall "node"', "on"]
+    assert hass.states.get("sensor.test_last_seen").state not in ("unknown", "unavailable")

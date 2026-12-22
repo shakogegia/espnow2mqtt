@@ -149,8 +149,7 @@ std::string component(const Mac& device, const Description& description, const E
       .string("unique_id", device_id(device) + "_" + entity.key);
   switch (p.feed) {
     case Feed::State:
-      c.string("state_topic", state_topic(device))
-          .string("value_template", "{{ value_json['" + entity.key + "'] }}");
+      c.string("state_topic", state_topic(device, entity.key));
       break;
     case Feed::Event:
       c.string("state_topic", event_topic(device, entity.key))
@@ -278,13 +277,13 @@ std::string removal_payload(const Mac& device, const Mac& bridge, const Descript
 
 std::string config_topic(const std::string& id) { return "homeassistant/device/" + id + "/config"; }
 
-std::string state_value(const Entity& entity, const Value& value) {
-  if (const bool* b = std::get_if<bool>(&value)) return quote(*b ? "ON" : "OFF");
+std::string state_text(const Entity& entity, const Value& value) {
+  if (const bool* b = std::get_if<bool>(&value)) return *b ? "ON" : "OFF";
   if (const int32_t* i = std::get_if<int32_t>(&value)) return std::to_string(*i);
-  if (const float* f = std::get_if<float>(&value)) return number(*f);
-  if (const std::string* s = std::get_if<std::string>(&value)) return quote(*s);
-  if (const EnumIndex* e = std::get_if<EnumIndex>(&value)) return quote(entity.options[e->index]);
-  return "null";
+  if (const std::string* s = std::get_if<std::string>(&value)) return *s;
+  if (const EnumIndex* e = std::get_if<EnumIndex>(&value)) return entity.options[e->index];
+  if (const float* f = std::get_if<float>(&value); f && std::isfinite(*f)) return number(*f);
+  return "None";  // unknown, for every platform of Home Assistant that has a state
 }
 
 }  // namespace
@@ -302,7 +301,9 @@ std::string bridge_id(const Mac& bridge) { return "espnow2mqtt_bridge_" + mac_te
 
 std::string discovery_topic(const Mac& device) { return config_topic(device_id(device)); }
 
-std::string state_topic(const Mac& device) { return "espnow2mqtt/" + mac_text(device) + "/state"; }
+std::string state_topic(const Mac& device, std::string_view key) {
+  return "espnow2mqtt/" + mac_text(device) + "/state/" + std::string(key);
+}
 
 std::string event_topic(const Mac& device, std::string_view key) {
   return "espnow2mqtt/" + mac_text(device) + "/event/" + std::string(key);
@@ -384,24 +385,20 @@ std::vector<Message> device_discovery(const Mac& device, const Mac& bridge,
 
 Result<std::vector<Message>> report_messages(const Mac& device, const Description& description,
                                              const Report& report) {
-  JsonObject state;
+  std::vector<Message> messages;
   std::vector<Message> events;
   for (const ReportItem& item : report.items) {
     if (Result<void> checked = check_item(description, item); !checked) return checked.error();
     const Entity& entity = *find_entity(description, item.entity_id);
     const Feed feed = platform(entity.kind).feed;
-    if (feed == Feed::None || std::holds_alternative<Unknown>(item.value)) continue;
-    const std::string value = state_value(entity, item.value);
-    if (feed == Feed::Event) {
+    std::string text = state_text(entity, item.value);
+    if (feed == Feed::State) {
+      messages.push_back({state_topic(device, entity.key), std::move(text)});
+    } else if (feed == Feed::Event && !std::holds_alternative<Unknown>(item.value)) {
       events.push_back(
-          {event_topic(device, entity.key), JsonObject().raw("event_type", value).str()});
-    } else {
-      state.raw(entity.key, value);
+          {event_topic(device, entity.key), JsonObject().string("event_type", text).str()});
     }
   }
-
-  std::vector<Message> messages;
-  if (!state.empty()) messages.push_back({state_topic(device), state.str()});
   messages.insert(messages.end(), events.begin(), events.end());
   return messages;
 }

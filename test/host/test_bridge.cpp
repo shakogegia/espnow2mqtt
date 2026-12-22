@@ -42,8 +42,7 @@ std::string hall_payload(const std::string& components) {
 const std::string kTemperature =
     R"("temperature":{"platform":"sensor","name":"Temperature",)"
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_temperature",)"
-    R"("state_topic":"espnow2mqtt/246f28a1b2c3/state",)"
-    R"("value_template":"{{ value_json['temperature'] }}"})";
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/state/temperature"})";
 const std::string kButton =
     R"("button":{"platform":"event","name":"Button",)"
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_button",)"
@@ -131,7 +130,7 @@ TEST(bridge_publishes_report_values_and_events) {
   Bridge bridge = ready_bridge(device);
 
   Effects value = receive(bridge, device.report(Report{{{1, 21.5f}}}));
-  CHECK_EQ(payload_on(value, kState), std::string(R"({"temperature":21.5})"));
+  CHECK_EQ(payload_on(value, kState), std::string("21.5"));
   CHECK(value.save.empty());
   CHECK(!value.publish.back().retain);
   Result<Answer> answer = opened(device, value);
@@ -185,7 +184,7 @@ TEST(bridge_keeps_the_old_description_when_a_new_one_is_invalid) {
 
   device.counter = broken.counter;
   CHECK_EQ(payload_on(receive(bridge, device.report(Report{{{1, 1.0f}}})), kState),
-           std::string(R"({"temperature":1})"));
+           std::string("1"));
 }
 
 TEST(bridge_limits_what_a_description_can_hold) {
@@ -243,8 +242,7 @@ TEST(bridge_removes_a_component_before_it_changes_platform) {
            hall_payload(kTemperature +
                         R"(,"button":{"platform":"binary_sensor","name":"Button",)"
                         R"("unique_id":"espnow2mqtt_246f28a1b2c3_button",)"
-                        R"("state_topic":"espnow2mqtt/246f28a1b2c3/state",)"
-                        R"("value_template":"{{ value_json['button'] }}"})"));
+                        R"("state_topic":"espnow2mqtt/246f28a1b2c3/state/button"})"));
 }
 
 TEST(bridge_updates_an_entity_in_place_when_the_platform_stays) {

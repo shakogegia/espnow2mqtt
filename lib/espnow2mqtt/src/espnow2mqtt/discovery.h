@@ -25,7 +25,7 @@ std::string device_id(const Mac& device);
 std::string bridge_id(const Mac& bridge);
 
 std::string discovery_topic(const Mac& device);
-std::string state_topic(const Mac& device);
+std::string state_topic(const Mac& device, std::string_view key);
 std::string event_topic(const Mac& device, std::string_view key);
 std::string command_topic(const Mac& device, std::string_view key);
 
@@ -61,8 +61,9 @@ std::vector<Message> device_discovery(const Mac& device, const Mac& bridge,
                                       const Description& description,
                                       const Description* previous = nullptr);
 
-// The state message, if the report has state values, then one message per
-// event. Fails when an item does not fit the description.
+// One message per state value, then one per event. Each state has its own topic,
+// because a report rarely has all of them. Fails when an item does not fit the
+// description.
 Result<std::vector<Message>> report_messages(const Mac& device, const Description& description,
                                              const Report& report);
 

@@ -1,0 +1,577 @@
+// Runs a DeviceDriver on a simulated chip against a real Bridge. The chip can
+// lose power at any call, its flash can fail, and its RTC memory can go bad.
+
+#include <algorithm>
+#include <deque>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+
+#include "check.h"
+#include "espnow2mqtt/bridge.h"
+#include "espnow2mqtt/device_driver.h"
+
+using namespace e2m;
+
+namespace {
+
+const Mac kDeviceMac = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3};
+const Mac kBridgeMac = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
+constexpr uint8_t kHome = 12;
+const std::string kPrefix = "espnow2mqtt/246f28a1b2c3/";
+constexpr int kNever = -1;
+
+struct Air {
+  uint64_t now = 100000;
+  std::optional<Bridge> bridge;
+  uint32_t bridge_epoch = 0;
+  bool answers = true;  // false: the bridge is out of range
+  std::vector<Publish> published;
+  std::deque<Bytes> to_device;
+
+  // The content of each sequence number. A second content for one of them
+  // would repeat a nonce.
+  std::map<std::pair<uint32_t, uint32_t>, Bytes> sent;
+
+  Air() { start_bridge(); }
+
+  void start_bridge() {
+    bridge.emplace(kBridgeMac, ++bridge_epoch, now);
+    keep(bridge->on_mqtt_connected());
+    now += kRequestLifetimeMs;
+    keep(bridge->tick(now));
+  }
+
+  void keep(Effects effects) {
+    for (Publish& p : effects.publish) published.push_back(std::move(p));
+    for (Frame& frame : effects.send) to_device.push_back(std::move(frame.bytes));
+  }
+
+  void mqtt(const std::string& topic, const std::string& payload) {
+    keep(bridge->on_mqtt_message(topic, payload, now));
+  }
+
+  std::vector<std::string> on(const std::string& topic) const {
+    std::vector<std::string> payloads;
+    for (const Publish& p : published) {
+      if (p.topic == topic) payloads.push_back(p.payload);
+    }
+    return payloads;
+  }
+
+  // The last value of a key in the state messages.
+  std::string state(const std::string& key) const {
+    const std::vector<std::string> values = on(kPrefix + "state/" + key);
+    return values.empty() ? "(none)" : values.back();
+  }
+};
+
+struct Chip final : DevicePort {
+  explicit Chip(Air& radio) : air(radio) {}
+
+  Air& air;
+
+  // What survives.
+  DeviceFlash flash;
+  DeviceRtc memory;
+  WakeReason reason = WakeReason::Reset;
+
+  // What doesn't.
+  bool powered = true;
+  bool radio = false;
+  uint8_t channel = 0;
+  std::optional<Sleep> asleep;
+  bool restarting = false;
+
+  int power_lost_at = kNever;  // the call that doesn't happen any more
+  int calls = 0;
+  int saves = 0;
+  int failing_save = kNever;
+  bool readable = true;
+  int radio_starts = 0;
+
+  bool step() {
+    if (powered && calls++ == power_lost_at) powered = false;
+    return powered;
+  }
+
+  void reset(WakeReason why) {
+    reason = why;
+    powered = true;
+    radio = false;
+    channel = 0;
+    air.to_device.clear();
+    asleep.reset();
+    restarting = false;
+    power_lost_at = kNever;
+  }
+
+  Mac mac() override { return kDeviceMac; }
+  uint64_t now_ms() override { return air.now; }
+  WakeReason wake_reason() override { return reason; }
+  DeviceRtc& rtc() override { return memory; }
+  void log(const char*) override {}
+
+  std::optional<DeviceFlash> load() override {
+    return readable ? std::optional(flash) : std::nullopt;
+  }
+  bool save(const DeviceFlash& next) override {
+    if (!step()) return false;
+    if (saves++ == failing_save) return false;
+    flash = next;
+    return true;
+  }
+
+  bool start_radio() override {
+    if (!step()) return false;
+    ++radio_starts;
+    return radio = true;
+  }
+  void stop_radio() override { radio = false; }
+  void set_channel(uint8_t next) override {
+    if (step()) channel = next;
+  }
+
+  void send(const Frame& frame) override {
+    if (!step()) return;
+    CHECK(radio);
+    CHECK(!restarting);
+    const Result<Header> header = peek_header(frame.bytes);
+    REQUIRE_OK(header);
+    CHECK_EQ(header->seq.epoch, flash.epoch);  // committed first, and never an older one
+    const auto [at, fresh] =
+        air.sent.emplace(std::pair(header->seq.epoch, header->seq.counter), frame.bytes);
+    CHECK(fresh || at->second == frame.bytes);
+
+    if (!air.answers || channel != kHome) return;
+    air.keep(air.bridge->receive(frame.bytes, RadioInfo{kDeviceMac, -40}, air.now));
+  }
+  std::optional<Bytes> receive() override {
+    CHECK(radio);
+    if (!powered || air.to_device.empty()) return std::nullopt;
+    Bytes frame = std::move(air.to_device.front());
+    air.to_device.pop_front();
+    return frame;
+  }
+
+  void deep_sleep(const Sleep& sleep) override {
+    CHECK(!radio);
+    if (step()) asleep = sleep;
+  }
+  void restart() override { restarting = true; }
+};
+
+// A device with one entity of each sort. It starts again with every start().
+struct Node {
+  Air& air;
+  Chip chip{air};
+  bool stays_awake = false;
+  std::string code;
+  bool has_controls = true;
+  std::vector<std::string> watched;
+
+  std::unique_ptr<DeviceDriver> driver;
+  uint8_t temperature = 0, button = 0, relay = 0, level = 0;
+  std::vector<bool> relay_commands;
+  std::vector<float> level_commands;
+  std::vector<std::string> states;
+  std::vector<Notice> notices;
+
+  explicit Node(Air& a) : air(a) {}
+
+  static Entity entity(EntityKind kind, const char* key) {
+    Entity e;
+    e.kind = kind;
+    e.key = key;
+    e.name = key;
+    return e;
+  }
+
+  void start(WakeReason why = WakeReason::Reset, int power_lost_at = kNever) {
+    chip.reset(why);
+    chip.calls = 0;
+    chip.power_lost_at = power_lost_at;
+    DeviceOptions options;
+    options.name = "Node";
+    options.pairing_code = code;
+    options.stays_awake = stays_awake;
+    driver = std::make_unique<DeviceDriver>(chip, options);
+    temperature = driver->add(entity(EntityKind::Sensor, "temperature"));
+    Entity e = entity(EntityKind::Event, "button");
+    e.options = {"press", "hold"};
+    button = driver->add(e);
+    if (has_controls) {
+      relay = driver->add(entity(EntityKind::Switch, "relay"), [this](const Value& value) {
+        if (chip.step()) relay_commands.push_back(std::get<bool>(value));
+      });
+      e = entity(EntityKind::Number, "level");
+      e.range = Range{0, 100, 1};
+      level = driver->add(e, [this](const Value& value) {
+        if (chip.step()) level_commands.push_back(std::get<float>(value));
+        driver->set(level, 10);  // as far as this one goes
+      });
+    }
+    for (const std::string& path : watched) {
+      driver->watch(path, [this, path](const std::optional<std::string>& state) {
+        states.push_back(path + "=" + state.value_or("?"));
+      });
+    }
+    driver->on_notice([this](Notice notice) { notices.push_back(notice); });
+    driver->begin();
+  }
+
+  bool running() const { return chip.powered && !chip.asleep && !chip.restarting; }
+
+  // Runs until the device sleeps, restarts, loses power or has nothing to do.
+  uint32_t run(uint32_t limit_ms = 200000) {
+    const uint64_t since = air.now;
+    while (running() && air.now - since < limit_ms) {
+      air.keep(air.bridge->tick(air.now));
+      driver->loop();
+      if (stays_awake && driver->idle()) break;
+      ++air.now;
+    }
+    return static_cast<uint32_t>(air.now - since);
+  }
+
+  void pass(uint32_t ms) {
+    for (uint32_t i = 0; i < ms; i += 5) {
+      driver->loop();
+      air.now += 5;
+      air.keep(air.bridge->tick(air.now));
+    }
+  }
+
+  void permit_join() { air.mqtt("espnow2mqtt/bridge/set/permit_join", "ON"); }
+
+  // Pairs and goes to sleep.
+  void pair() {
+    permit_join();
+    start();
+    driver->set(temperature, 20);
+    driver->sleep({60000, {}});
+    run();
+  }
+};
+
+using Strings = std::vector<std::string>;
+
+}  // namespace
+
+TEST(driver_pairs_a_new_device_by_itself_and_continues_after_deep_sleep) {
+  Air air;
+  Node node(air);
+  node.pair();
+  REQUIRE(node.chip.asleep.has_value());
+  CHECK(node.notices == std::vector<Notice>{Notice::Paired});
+  CHECK_EQ(air.state("temperature"), std::string("20"));
+  CHECK_EQ(node.chip.asleep->ms, uint64_t{60000});
+
+  const uint32_t epoch = node.chip.flash.epoch;
+  const int saves = node.chip.saves;
+  node.start(WakeReason::Timer);
+  node.driver->set(node.temperature, 21.5);
+  node.driver->fire(node.button, "hold");
+  node.driver->sleep({60000, WakePin{4, Pull::Up}});
+  CHECK(node.run() < 100);
+  REQUIRE(node.chip.asleep.has_value());
+  CHECK(node.chip.asleep->pin.has_value());
+  CHECK_EQ(air.state("temperature"), std::string("21.5"));
+  CHECK(air.on(kPrefix + "event/button") == Strings{"{\"event_type\":\"hold\"}"});
+  CHECK_EQ(node.chip.flash.epoch, epoch);
+  CHECK_EQ(node.chip.saves, saves);  // a wake costs no flash
+}
+
+TEST(driver_sends_nothing_and_restarts_when_the_flash_fails) {
+  Air air;
+  Node node(air);
+  node.chip.failing_save = 0;
+  node.permit_join();
+  node.start();
+  node.run();
+  CHECK(node.chip.restarting);
+  CHECK(air.sent.empty());
+
+  // A flash that can't be read must not look like a new device.
+  Node unreadable(air);
+  unreadable.chip.readable = false;
+  unreadable.start();
+  unreadable.run();
+  CHECK(unreadable.chip.restarting);
+  CHECK(air.sent.empty());
+}
+
+TEST(driver_does_not_obey_a_command_that_it_could_not_save) {
+  Air air;
+  Node node(air);
+  node.pair();
+  air.mqtt(kPrefix + "set/relay", "ON");
+  node.chip.failing_save = node.chip.saves;
+  node.start(WakeReason::Timer);
+  node.driver->sleep({60000, {}});
+  node.run();
+  CHECK(node.chip.restarting);
+  CHECK(node.relay_commands.empty());
+
+  node.start();
+  node.driver->sleep({60000, {}});
+  node.run();
+  CHECK(node.relay_commands == std::vector<bool>{true});
+  CHECK_EQ(air.state("relay"), std::string("ON"));
+}
+
+// The chip's send() checks that no nonce repeats and that its epoch is in flash.
+TEST(driver_survives_a_power_loss_at_every_call) {
+  int interrupted = 0, call_lost = 0, call_twice = 0, command_lost = 0, command_twice = 0;
+  for (int at = 0;; ++at) {
+    Air air;
+    Node node(air);
+    node.pair();
+    air.mqtt(kPrefix + "set/relay", "ON");
+    air.mqtt(kPrefix + "set/level", "70");
+    // A cold boot, which has more to save than a wake.
+    node.start(at % 2 ? WakeReason::Timer : WakeReason::Reset, at / 2);
+    node.driver->set(node.temperature, 1);
+    node.driver->call({"script.once", "", ""});
+    node.driver->sleep({60000, {}});
+    node.run();
+    const bool cut = !node.chip.powered;
+    interrupted += cut;
+
+    for (int again = 0; again < 2; ++again) {
+      // The bootloader clears RTC memory after a power loss. The driver must not rely on it.
+      node.start(cut && again == 0 ? WakeReason::Reset : WakeReason::Timer);
+      node.driver->set(node.temperature, 2 + again);
+      node.driver->sleep({60000, {}});
+      node.run();
+      CHECK(node.chip.asleep.has_value());
+      CHECK_EQ(air.state("temperature"), std::to_string(2 + again));
+    }
+
+    const size_t calls = air.on(kPrefix + "call").size();
+    call_lost += calls == 0;
+    call_twice += calls > 1;
+    command_lost += node.relay_commands.empty();
+    command_twice += node.relay_commands.size() > 1 || node.level_commands.size() > 1;
+    if (!cut) {
+      CHECK_EQ(calls, size_t{1});
+      CHECK_EQ(node.relay_commands.size(), size_t{1});
+    }
+    if (!cut && at % 2) break;
+  }
+  CHECK(interrupted > 20);
+  CHECK(call_lost > 0);  // or the power loss came too late to matter
+  CHECK(command_lost > 0);
+  CHECK_EQ(call_twice, 0);
+  CHECK_EQ(command_twice, 0);
+}
+
+TEST(driver_boots_when_the_rtc_memory_is_damaged) {
+  Air air;
+  Node node(air);
+  node.pair();
+  for (size_t bit = 0; bit < 8 * sizeof(DeviceRtc); bit += 7) {
+    const uint32_t epoch = node.chip.flash.epoch;
+    reinterpret_cast<uint8_t*>(&node.chip.memory)[bit / 8] ^= 1 << bit % 8;
+    node.start(WakeReason::Timer);
+    node.driver->set(node.temperature, static_cast<int>(bit));
+    node.driver->sleep({60000, {}});
+    node.run();
+    CHECK(node.chip.asleep.has_value());
+    CHECK_EQ(node.chip.flash.epoch, epoch + 1);
+    CHECK_EQ(air.state("temperature"), std::to_string(bit));
+  }
+}
+
+TEST(driver_does_not_trust_the_rtc_memory_after_a_reset) {
+  Air air;
+  Node node(air);
+  node.pair();
+  const uint32_t epoch = node.chip.flash.epoch;
+  node.start(WakeReason::Reset);
+  node.run(100);
+  CHECK_EQ(node.chip.flash.epoch, epoch + 1);
+}
+
+TEST(driver_sleeps_only_when_everything_is_done) {
+  Air air;
+  Node node(air);
+  node.pair();
+  air.mqtt(kPrefix + "set/relay", "ON");
+  node.start(WakeReason::Timer);
+  for (int i = 0; i < 5; ++i) {
+    node.driver->call({"script.step", "", "{\"n\":" + std::to_string(i) + "}"});
+  }
+  node.driver->sleep({60000, {}});
+
+  air.answers = false;
+  for (int i = 0; i < 200; ++i, ++air.now) node.driver->loop();
+  CHECK(!node.chip.asleep.has_value());
+
+  air.answers = true;
+  node.run();
+  CHECK(node.chip.asleep.has_value());
+  CHECK_EQ(air.on(kPrefix + "call").size(), size_t{5});
+  CHECK(node.relay_commands == std::vector<bool>{true});
+  CHECK_EQ(air.state("relay"), std::string("ON"));
+}
+
+TEST(driver_sleeps_soon_when_the_bridge_is_gone) {
+  Air air;
+  Node node(air);
+  node.pair();
+  air.answers = false;
+  node.start(WakeReason::Timer);
+  node.driver->set(node.temperature, 1);
+  node.driver->sleep({60000, {}});
+  CHECK(node.run() < 3500);
+  CHECK(node.chip.asleep.has_value());
+  CHECK(node.notices.back() == Notice::GaveUp);
+
+  node.start(WakeReason::Timer);
+  node.driver->set(node.temperature, 2);
+  node.driver->sleep({60000, {}});
+  CHECK(node.run() < 500);  // no second search right away
+}
+
+TEST(driver_picks_up_commands_without_anything_to_report) {
+  Air air;
+  Node node(air);
+  node.pair();
+  air.mqtt(kPrefix + "set/relay", "ON");
+  node.start(WakeReason::Timer);
+  node.driver->sleep({60000, {}});
+  node.run();
+  CHECK(node.relay_commands == std::vector<bool>{true});
+}
+
+TEST(driver_without_controls_wakes_without_the_radio) {
+  Air air;
+  Node node(air);
+  node.has_controls = false;
+  node.pair();
+  const int starts = node.chip.radio_starts;
+  node.start(WakeReason::Pin);
+  node.driver->sleep({60000, {}});
+  CHECK(node.run() < 5);
+  CHECK(node.chip.asleep.has_value());
+  CHECK_EQ(node.chip.radio_starts, starts);
+}
+
+TEST(driver_reports_a_command_or_what_the_handler_made_of_it) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.permit_join();
+  node.start();
+  node.run();
+  node.pass(100);
+  air.mqtt(kPrefix + "set/relay", "ON");
+  air.mqtt(kPrefix + "set/level", "70");
+  node.pass(1500);
+  CHECK(node.relay_commands == std::vector<bool>{true});
+  CHECK(node.level_commands == std::vector<float>{70});
+  CHECK_EQ(air.state("relay"), std::string("ON"));
+  CHECK_EQ(air.state("level"), std::string("10"));
+
+  // The report is not a command: nothing comes back.
+  const size_t messages = air.on(kPrefix + "state").size();
+  node.pass(10000);
+  CHECK_EQ(air.on(kPrefix + "state").size(), messages);
+  CHECK_EQ(node.relay_commands.size(), size_t{1});
+}
+
+TEST(driver_on_mains_power_looks_for_a_bridge_until_it_finds_one) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.code = "right";
+  node.start();
+  node.pass(3 * kPairingMs);
+  CHECK(!node.driver->paired());
+  air.mqtt("espnow2mqtt/bridge/set/pairing_code", "wrong");
+  node.permit_join();
+  node.pass(2 * kPairingMs);
+  CHECK(!node.driver->paired());
+  CHECK(std::count(node.notices.begin(), node.notices.end(), Notice::WrongPairingCode) > 0);
+  air.mqtt("espnow2mqtt/bridge/set/pairing_code", "right");
+  node.permit_join();
+  node.pass(kPairingMs);
+  CHECK(node.driver->paired());
+}
+
+TEST(driver_on_a_battery_looks_for_a_bridge_only_after_a_reset) {
+  Air air;
+  Node node(air);
+  node.start();
+  CHECK(node.driver->pairing());
+  node.driver->sleep({60000, {}});
+  CHECK(node.run() < kPairingMs + 1000);
+  CHECK(!node.driver->pairing());
+  REQUIRE(node.chip.asleep.has_value());
+
+  const int starts = node.chip.radio_starts;
+  node.start(WakeReason::Timer);
+  node.driver->set(node.temperature, 1);
+  node.driver->sleep({60000, {}});
+  CHECK(node.run() < 5);
+  CHECK(node.chip.asleep.has_value());
+  CHECK_EQ(node.chip.radio_starts, starts);
+}
+
+TEST(driver_hands_out_states_and_later_changes) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.watched = {"light.desk", "sun.sun", "light.desk"};
+  node.permit_join();
+  node.start();
+  while (!node.driver->paired()) node.pass(5);
+  node.pass(100);
+  air.mqtt("statestream/light/desk/state", "on");
+  node.pass(1500);
+  std::sort(node.states.begin(), node.states.end());
+  CHECK(node.states == Strings{"light.desk=on", "light.desk=on", "sun.sun=?"});
+  node.states.clear();
+  air.mqtt("statestream/light/desk/state", "off");
+  node.pass(1500);
+  CHECK(node.states == Strings{"light.desk=off", "light.desk=off"});
+  node.pass(120000);  // it asks again every 50 s, and nothing has changed
+  CHECK_EQ(node.states.size(), size_t{2});
+}
+
+TEST(driver_refuses_what_it_cannot_send) {
+  Air air;
+  Node node(air);
+  node.pair();
+  node.start();
+  DeviceDriver& driver = *node.driver;
+  CHECK(driver.set(node.temperature, NAN));
+  CHECK(!driver.set(99, 1));
+  CHECK(!driver.set(node.button, 1));
+  CHECK(!driver.set(node.temperature, std::string(64, 'x')));
+  CHECK(!driver.fire(node.button, "triple"));
+  CHECK(!driver.fire(node.temperature, "press"));
+  CHECK(!driver.call({"not an action", "", ""}));
+  CHECK(!driver.watch("light/desk", {}));
+  CHECK(driver.fire(node.button, "press"));
+
+  DeviceDriver bad(node.chip, DeviceOptions{});
+  bad.add(Node::entity(EntityKind::Sensor, "Bad Key"));
+  CHECK(!bad.begin());
+  CHECK(!bad.set(1, 1));
+}
+
+TEST(any_number_or_text_becomes_a_value) {
+  CHECK(to_value(true) == Value(true));
+  CHECK(to_value(5) == Value(int32_t{5}));
+  CHECK(to_value(5u) == Value(int32_t{5}));
+  CHECK(to_value(int64_t{1} << 40) == Value(0x1p40f));
+  CHECK(to_value(21.5) == Value(21.5f));
+  CHECK(to_value(NAN) == Value(Unknown{}));
+  CHECK(to_value("text") == Value(std::string("text")));
+  CHECK(to_value(std::string("text")) == Value(std::string("text")));
+  CHECK(to_value(EnumIndex{2}) == Value(EnumIndex{2}));
+  CHECK(to_value(Unknown{}) == Value(Unknown{}));
+}

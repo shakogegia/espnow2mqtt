@@ -160,7 +160,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/bridge/availability` | bridge to HA | yes | `online` or `offline`. The broker publishes `offline` as the bridge's last will |
 | `homeassistant/device/espnow2mqtt_<mac>/config` | bridge to HA | yes | Device-based discovery. One message holds the device and all its entities, with `via_device` set to the bridge |
 | `homeassistant/device/espnow2mqtt_bridge_<mac>/config` | bridge to HA | yes | Discovery of the bridge itself, with its pairing controls |
-| `espnow2mqtt/<mac>/state` | bridge to HA | no | JSON object of entity values |
+| `espnow2mqtt/<mac>/state/<key>` | bridge to HA | no | The value of one entity, as text |
 | `espnow2mqtt/<mac>/event/<key>` | bridge to HA | no | `{"event_type": …}` |
 | `espnow2mqtt/<mac>/set/<key>` | HA to bridge | no | New value for a control. Queued for the device |
 | `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The Home Assistant package runs it |

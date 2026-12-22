@@ -345,8 +345,12 @@ class World {
         event_arrived(node, number_after(p.payload, "n\\\":"));
       } else if (p.topic == base + "event/button") {
         event_arrived(node, number_after(p.payload, ":\"e"));
-      } else if (p.topic == base + "state") {
-        values_arrived(node, p.payload);
+      } else if (p.topic == base + "state/count") {
+        count_arrived(node, std::atoi(p.payload.c_str()));
+      } else if (p.topic == base + "state/door") {
+        node.door_seen = p.payload;
+      } else if (p.topic == base + "state/level") {
+        node.level_seen = p.payload;
       }
     }
   }
@@ -363,24 +367,11 @@ class World {
     node.last_event_seen = n;
   }
 
-  static std::string json_value(const std::string& payload, const std::string& key) {
-    const std::string mark = "\"" + key + "\":";
-    const size_t at = payload.find(mark);
-    if (at == std::string::npos) return "";
-    const size_t start = at + mark.size();
-    return payload.substr(start, payload.find_first_of(",}", start) - start);
-  }
-
-  void values_arrived(Node& node, const std::string& payload) {
-    if (const std::string v = json_value(payload, "count"); !v.empty()) {
-      const int count = std::atoi(v.c_str());
-      if (count < node.count_seen) {
-        violated("a value went back from %d to %d", node.count_seen, count);
-      }
-      node.count_seen = count;
+  void count_arrived(Node& node, int count) {
+    if (count < node.count_seen) {
+      violated("a value went back from %d to %d", node.count_seen, count);
     }
-    if (const std::string v = json_value(payload, "door"); !v.empty()) node.door_seen = v;
-    if (const std::string v = json_value(payload, "level"); !v.empty()) node.level_seen = v;
+    node.count_seen = count;
   }
 
   struct CommandLog {
@@ -793,7 +784,7 @@ class World {
     const auto known = bridge_flash_.find(node.config.mac);
     return !node.wants_pairing && node.give_ups_in_a_row == 0 && known != bridge_flash_.end() &&
            known->second.key.bytes == node.flash.key.bytes && node.count_seen == node.count &&
-           node.door_seen == (node.door ? "\"ON\"" : "\"OFF\"") &&
+           node.door_seen == (node.door ? "ON" : "OFF") &&
            node.level_seen == level_text(node) &&
            node.open.empty() && (!node.session || node.session->idle()) &&
            (log.applied >= log.last || log.dropped_up_to >= log.last);

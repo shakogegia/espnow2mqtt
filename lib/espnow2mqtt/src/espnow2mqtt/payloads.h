@@ -61,9 +61,9 @@ Result<Bytes> encode(const Hello& hello);
 Result<Hello> decode_hello(ByteView payload);
 
 struct Call {
-  std::string action;
-  std::string entity_id;  // may be empty
-  std::string data;       // the JSON text of an object, may be empty
+  std::string action{};
+  std::string entity_id{};  // may be empty
+  std::string data{};       // the JSON text of an object, may be empty
 };
 
 Result<Bytes> encode(const Call& call);

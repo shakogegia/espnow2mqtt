@@ -1,0 +1,319 @@
+import json
+from pathlib import Path
+import re
+from typing import Any
+
+from esphome import automation
+import esphome.codegen as cg
+from esphome.components import (
+    binary_sensor,
+    button,
+    event,
+    number,
+    select,
+    sensor,
+    switch,
+    text_sensor,
+)
+from esphome.components.const import CONF_BUTTONS
+from esphome.components.deep_sleep import DeepSleepComponent
+from esphome.components.esp32 import (
+    only_on_variant,
+    request_wifi,
+    require_mbedtls_curve25519,
+    require_mbedtls_tls_extras,
+)
+from esphome.components.wifi import NO_WIFI_VARIANTS
+import esphome.config_validation as cv
+from esphome.const import (
+    CONF_ACTION,
+    CONF_ATTRIBUTE,
+    CONF_BINARY_SENSORS,
+    CONF_DATA,
+    CONF_ENTITY_ID,
+    CONF_EXPIRE_AFTER,
+    CONF_ID,
+    CONF_KEY,
+    CONF_ON_VALUE,
+    CONF_RUN_DURATION,
+    CONF_SENSORS,
+    CONF_SWITCHES,
+    CONF_TEXT_SENSORS,
+    CONF_TRIGGER_ID,
+)
+from esphome.core import ID, Lambda
+from esphome.cpp_generator import MockObj, TemplateArgsType
+import esphome.final_validate as fv
+from esphome.types import ConfigType
+
+AUTO_LOAD = ["json"]
+DEPENDENCIES = ["esp32"]
+
+CONF_DEEP_SLEEP_ID = "deep_sleep_id"
+CONF_EVENTS = "events"
+CONF_NUMBERS = "numbers"
+CONF_PAIRING_CODE = "pairing_code"
+CONF_SELECTS = "selects"
+CONF_SLEEP_WHEN_DELIVERED = "sleep_when_delivered"
+CONF_WATCH = "watch"
+
+LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
+
+# Limits of the library
+MAX_ENTITIES = 64  # kMaxStoredEntities
+MAX_PAIRING_CODE = 32
+MAX_CALL_DATA = 200  # a call must fit into one packet, together with the names in it
+
+KEY_PATTERN = re.compile(r"[a-z0-9_]{1,32}")
+NAME_PATTERN = re.compile(r"[a-z0-9_]+")
+RESERVED_PREFIX = "e2m_"
+
+espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
+Espnow2MqttDevice = espnow2mqtt_device_ns.class_("Espnow2MqttDevice", cg.Component)
+StateTrigger = automation.Trigger.template(cg.std_string)
+CallAction = espnow2mqtt_device_ns.class_("CallAction", automation.Action)
+PairAction = espnow2mqtt_device_ns.class_("PairAction", automation.Action)
+
+ENTITY_LISTS = {
+    CONF_SENSORS: sensor.Sensor,
+    CONF_BINARY_SENSORS: binary_sensor.BinarySensor,
+    CONF_TEXT_SENSORS: text_sensor.TextSensor,
+    CONF_EVENTS: event.Event,
+    CONF_SWITCHES: switch.Switch,
+    CONF_NUMBERS: number.Number,
+    CONF_SELECTS: select.Select,
+    CONF_BUTTONS: button.Button,
+}
+
+
+def _key(value: Any) -> str:
+    value = cv.string_strict(value)
+    if not KEY_PATTERN.fullmatch(value) or value.startswith(RESERVED_PREFIX):
+        raise cv.Invalid(
+            f"'{value}' can't be a key. Use 1 to 32 characters from a-z, 0-9 and _, "
+            f"and don't start with {RESERVED_PREFIX}"
+        )
+    return value
+
+
+def _entity_schema(entity_class: MockObj) -> cv.Schema:
+    def add_key(config: ConfigType) -> ConfigType:
+        if CONF_KEY in config:
+            return config
+        try:
+            return {**config, CONF_KEY: _key(config[CONF_ID].id.lower())}
+        except cv.Invalid as err:
+            raise cv.Invalid(f"{err}. Give this entity another one with 'key:'") from err
+
+    return cv.maybe_simple_value(
+        {
+            cv.Required(CONF_ID): cv.use_id(entity_class),
+            cv.Optional(CONF_KEY): _key,
+        },
+        add_key,
+        key=CONF_ID,
+    )
+
+
+def _entities(config: ConfigType) -> list[tuple[str, int, ConfigType]]:
+    return [
+        (name, index, entity)
+        for name in ENTITY_LISTS
+        for index, entity in enumerate(config[name])
+    ]
+
+
+def _check_entities(config: ConfigType) -> ConfigType:
+    entities = _entities(config)
+    if len(entities) > MAX_ENTITIES:
+        raise cv.Invalid(f"A device can have {MAX_ENTITIES} entities, not {len(entities)}")
+    seen: set[str] = set()
+    for name, index, entity in entities:
+        if (key := entity[CONF_KEY]) in seen:
+            raise cv.Invalid(f"Two entities have the key '{key}'", path=[name, index])
+        seen.add(key)
+    return config
+
+
+def _pairing_code(value: Any) -> str:
+    value = cv.string_strict(value)
+    if not 0 < len(value.encode()) <= MAX_PAIRING_CODE:
+        raise cv.Invalid(f"The pairing code must have 1 to {MAX_PAIRING_CODE} bytes")
+    return value
+
+
+def _dotted_name(value: Any) -> str:
+    value = cv.string_strict(value)
+    parts = value.split(".")
+    if len(parts) != 2 or not all(NAME_PATTERN.fullmatch(part) for part in parts):
+        raise cv.Invalid(f"'{value}' must look like light.desk, in lowercase")
+    return value
+
+
+def _attribute(value: Any) -> str:
+    value = cv.string_strict(value)
+    if not NAME_PATTERN.fullmatch(value) or value == "state":
+        raise cv.Invalid(
+            f"'{value}' can't be watched. An attribute has only a-z, 0-9 and _, "
+            "and the state itself needs no attribute"
+        )
+    return value
+
+
+WATCH_SCHEMA = cv.Schema(
+    {
+        cv.Required(CONF_ENTITY_ID): _dotted_name,
+        cv.Optional(CONF_ATTRIBUTE): _attribute,
+        cv.Required(CONF_ON_VALUE): automation.validate_automation(
+            {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(StateTrigger)}, single=True
+        ),
+    }
+)
+
+CONFIG_SCHEMA = cv.All(
+    cv.Schema(
+        {
+            cv.GenerateID(): cv.declare_id(Espnow2MqttDevice),
+            cv.Optional(CONF_PAIRING_CODE): cv.sensitive(_pairing_code),
+            cv.Optional(CONF_EXPIRE_AFTER): cv.All(
+                cv.positive_time_period_seconds,
+                cv.Range(min=cv.TimePeriod(seconds=1), max=cv.TimePeriod(seconds=65535)),
+            ),
+            **{
+                cv.Optional(name, default=[]): cv.ensure_list(_entity_schema(entity_class))
+                for name, entity_class in ENTITY_LISTS.items()
+            },
+            cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
+            cv.OnlyWith(CONF_DEEP_SLEEP_ID, "deep_sleep"): cv.use_id(DeepSleepComponent),
+            cv.Optional(CONF_SLEEP_WHEN_DELIVERED, default=False): cv.boolean,
+        }
+    ).extend(cv.COMPONENT_SCHEMA),
+    _check_entities,
+    only_on_variant(unsupported=list(NO_WIFI_VARIANTS), msg_prefix="ESP-NOW"),
+)
+
+
+def _final_validate(config: ConfigType) -> ConfigType:
+    full_config = fv.full_config.get()
+    for other in ("wifi", "espnow"):
+        if other in full_config:
+            raise cv.Invalid(
+                f"espnow2mqtt_device uses the radio itself, so remove '{other}' and everything "
+                "that needs a network, such as api, mqtt and ota. The device reaches Home "
+                "Assistant through the bridge"
+            )
+
+    if config[CONF_SLEEP_WHEN_DELIVERED]:
+        path = [CONF_SLEEP_WHEN_DELIVERED]
+        if CONF_DEEP_SLEEP_ID not in config:
+            raise cv.Invalid("This needs the 'deep_sleep' component", path=path)
+        if CONF_RUN_DURATION not in full_config["deep_sleep"]:
+            raise cv.Invalid(
+                "This needs a 'run_duration' under 'deep_sleep', or a sensor that fails "
+                "keeps the device awake",
+                path=path,
+            )
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = _final_validate
+
+
+async def to_code(config: ConfigType) -> None:
+    cg.add_library("espnow2mqtt", None, LIBRARY.as_uri())
+    request_wifi()
+    require_mbedtls_curve25519()
+    require_mbedtls_tls_extras(["CONFIG_MBEDTLS_CCM_C"])
+
+    var = cg.new_Pvariable(config[CONF_ID])
+    await cg.register_component(var, config)
+
+    if CONF_PAIRING_CODE in config:
+        cg.add(var.set_pairing_code(config[CONF_PAIRING_CODE]))
+    if CONF_EXPIRE_AFTER in config:
+        cg.add(var.set_expire_after(config[CONF_EXPIRE_AFTER].total_seconds))
+    if CONF_DEEP_SLEEP_ID in config:
+        cg.add(var.set_deep_sleep(await cg.get_variable(config[CONF_DEEP_SLEEP_ID])))
+        cg.add(var.set_sleep_when_delivered(config[CONF_SLEEP_WHEN_DELIVERED]))
+
+    for _, _, entity in _entities(config):
+        cg.add(var.add(entity[CONF_KEY], await cg.get_variable(entity[CONF_ID])))
+
+    for watch in config[CONF_WATCH]:
+        path = watch[CONF_ENTITY_ID]
+        if CONF_ATTRIBUTE in watch:
+            path += f"#{watch[CONF_ATTRIBUTE]}"
+        trigger = cg.new_Pvariable(watch[CONF_ON_VALUE][CONF_TRIGGER_ID])
+        cg.add(var.add_watch(path, trigger))
+        await automation.build_automation(
+            trigger, [(cg.std_string, "x")], watch[CONF_ON_VALUE]
+        )
+
+
+# Actions
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, Lambda):
+        return cv.lambda_(value)
+    try:
+        json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError) as err:
+        raise cv.Invalid(f"Home Assistant can't get this value: {err}") from err
+    return value
+
+
+def _json_text(data: dict[str, Any]) -> str:
+    return json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+
+
+def _call_data(value: Any) -> dict[str, Any]:
+    value = cv.Schema({cv.string_strict: _json_value})(value)
+    fixed = {key: item for key, item in value.items() if not isinstance(item, Lambda)}
+    if (size := len(_json_text(fixed).encode())) > MAX_CALL_DATA:
+        raise cv.Invalid(f"The data has {size} bytes as JSON, but only {MAX_CALL_DATA} fit")
+    return value
+
+
+CALL_SCHEMA = cv.Schema(
+    {
+        cv.GenerateID(): cv.use_id(Espnow2MqttDevice),
+        cv.Required(CONF_ACTION): cv.templatable(_dotted_name),
+        cv.Optional(CONF_ENTITY_ID): cv.templatable(_dotted_name),
+        cv.Optional(CONF_DATA, default={}): _call_data,
+    }
+)
+
+
+@automation.register_action(
+    "espnow2mqtt_device.call", CallAction, CALL_SCHEMA, synchronous=True
+)
+async def call_to_code(
+    config: ConfigType, action_id: ID, template_arg: cg.TemplateArguments, args: TemplateArgsType
+) -> MockObj:
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    cg.add(var.set_action(await cg.templatable(config[CONF_ACTION], args, cg.std_string)))
+    if CONF_ENTITY_ID in config:
+        entity_id = await cg.templatable(config[CONF_ENTITY_ID], args, cg.std_string)
+        cg.add(var.set_entity_id(entity_id))
+    for key, value in config[CONF_DATA].items():
+        if isinstance(value, Lambda):
+            cg.add(var.add_data(key, await cg.process_lambda(value, args)))
+        else:
+            cg.add(var.add_json(key, _json_text(value)))
+    return var
+
+
+@automation.register_action(
+    "espnow2mqtt_device.pair",
+    PairAction,
+    automation.maybe_simple_id({cv.GenerateID(): cv.use_id(Espnow2MqttDevice)}),
+    synchronous=True,
+)
+async def pair_to_code(
+    config: ConfigType, action_id: ID, template_arg: cg.TemplateArguments, args: TemplateArgsType
+) -> MockObj:
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    return var

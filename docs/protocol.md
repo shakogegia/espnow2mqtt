@@ -446,7 +446,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 |---|---|---|---|
 | `homeassistant/device/espnow2mqtt_<mac>/config` | bridge to Home Assistant | yes | [Discovery payload](#discovery-payload). Empty after **Forget** |
 | `homeassistant/device/espnow2mqtt_bridge_<mac>/config` | bridge to Home Assistant | yes | [Bridge discovery message](#bridge-discovery-message) |
-| `espnow2mqtt/<mac>/state` | bridge to Home Assistant | no | [State message](#state-and-event-messages) |
+| `espnow2mqtt/<mac>/state/<key>` | bridge to Home Assistant | no | [State message](#state-and-event-messages) |
 | `espnow2mqtt/<mac>/event/<key>` | bridge to Home Assistant | no | [Event message](#state-and-event-messages) |
 | `espnow2mqtt/<mac>/call` | bridge to Home Assistant | no | [Call message](#call-message) |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
@@ -503,7 +503,6 @@ Every component has these keys, in this order, when they apply.
 | `name` | Entity `name` | Always |
 | `unique_id` | `espnow2mqtt_<mac>_<key>` | Always |
 | `state_topic` | From the kind table | When the kind table names one |
-| `value_template` | `{{ value_json['<key>'] }}` | When `state_topic` is the state topic |
 | `event_types` | Entity `options` | `Event` |
 | `command_topic` | `espnow2mqtt/<mac>/set/<key>` | When the kind table says yes |
 | `options` | Entity `options` | `Select` |
@@ -515,7 +514,6 @@ Every component has these keys, in this order, when they apply.
 | `icon` | Entity `icon` | When present |
 | `expire_after` | `expire_after_s` | When the kind table says yes and `expire_after_s` is above 0 |
 
-- `value_template` uses `value_json['<key>']`, not `value_json.<key>`. The dot form fails for a key that starts with a digit, and it returns a dict method for keys such as `values` or `update`.
 - Only the `sensor` and `binary_sensor` platforms accept `expire_after`.
 - The optional entity fields pass through unchanged. Home Assistant drops keys that a platform does not support.
 
@@ -580,17 +578,18 @@ The removal message works only while Home Assistant is connected to the broker. 
 
 ### State and event messages
 
-One report becomes at most one state message and one event message per `Event` item. The state message comes first.
+One report becomes one state message per item that has a state, and one event message per `Event` item. The state messages come first.
 
-The state message goes to `espnow2mqtt/<mac>/state`. It is a JSON object with one key per item. An item is in the object when its entity has a state topic and its tag is not `Unknown`. The bridge sends no state message when no item qualifies.
+A state message goes to `espnow2mqtt/<mac>/state/<key>`. Its payload is the value as plain text. Each entity has its own topic because a report rarely has every value. With one JSON object for all of them, Home Assistant blanks the text sensors that a report leaves out and logs a warning for every missing value.
 
-| Tag | JSON value |
+| Tag | Payload |
 |---|---|
-| `Bool` | `"ON"` or `"OFF"` |
+| `Unknown` | `None`, which Home Assistant shows as unknown |
+| `Bool` | `ON` or `OFF` |
 | `I32` | Number |
-| `F32` | Number, in the shortest form that reads back as the same `f32`. NaN and infinities become `null` |
-| `Str` | String |
-| `Enum` | The option string at that index |
+| `F32` | Number, in the shortest form that reads back as the same `f32`. NaN and infinities become `None` |
+| `Str` | The text. The text `None` therefore also shows as unknown |
+| `Enum` | The option at that index |
 
 An event message goes to `espnow2mqtt/<mac>/event/<key>` for each `Event` item with an `Enum` tag. Its payload is `{"event_type":"<option>"}`. An `Event` item with the `Unknown` tag sends nothing.
 
@@ -599,6 +598,7 @@ Items for `Button` entities are ignored. Mapping fails with `UnknownEntity` when
 Example for a report with a temperature of 21.5, motion on, and the `double` event of a button:
 
 ```
-espnow2mqtt/246f28a1b2c3/state         {"temperature":21.5,"motion":"ON"}
-espnow2mqtt/246f28a1b2c3/event/button  {"event_type":"double"}
+espnow2mqtt/246f28a1b2c3/state/temperature  21.5
+espnow2mqtt/246f28a1b2c3/state/motion       ON
+espnow2mqtt/246f28a1b2c3/event/button       {"event_type":"double"}
 ```

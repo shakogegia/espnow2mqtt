@@ -1,0 +1,216 @@
+"""What espnow2mqtt_device accepts, refuses and generates. Compiles nothing.
+
+Run it with ESPHome's Python: `make test-yaml`.
+"""
+
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+BASE = f"""
+esphome: {{name: test}}
+esp32: {{variant: esp32c3, framework: {{type: esp-idf}}}}
+logger:
+external_components:
+  - source: {{type: local, path: {ROOT / "components"}}}
+    components: [espnow2mqtt_device]
+sensor:
+  - {{platform: template, id: Temperature, name: Outside, accuracy_decimals: 1}}
+  - {{platform: template, id: humidity, name: Humidity}}
+  - {{platform: template, id: {"long_" * 7}, name: Long}}
+switch:
+  - {{platform: template, id: relay, name: Relay, optimistic: true}}
+"""
+
+
+def esphome(command: list[str], text: str) -> tuple[int, str, str]:
+    """The exit code, the output and the generated main.cpp, if any."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "test.yaml"
+        path.write_text(text)
+        run = subprocess.run(
+            [sys.executable, "-m", "esphome", *command, str(path)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "ESPHOME_DATA_DIR": folder},
+        )
+        generated = "\n".join(p.read_text() for p in Path(folder).rglob("src/main.cpp"))
+        # A long message is wrapped
+        return run.returncode, " ".join((run.stdout + run.stderr).split()), generated
+
+
+class Refused(unittest.TestCase):
+    def refuse(self, text: str, message: str, base: str = BASE) -> None:
+        code, output, _ = esphome(["config"], base + text)
+        self.assertNotEqual(code, 0, "it was accepted")
+        self.assertIn(message, output)
+
+    def test_wifi(self):
+        self.refuse(
+            "wifi: {ssid: a, password: abcdefgh}\nespnow2mqtt_device: {sensors: [humidity]}",
+            "espnow2mqtt_device uses the radio itself, so remove 'wifi'",
+        )
+
+    def test_espnow(self):
+        self.refuse(
+            "espnow: {channel: 1}\nespnow2mqtt_device: {sensors: [humidity]}",
+            "espnow2mqtt_device uses the radio itself, so remove 'espnow'",
+        )
+
+    def test_a_list_with_another_kind_of_entity(self):
+        self.refuse(
+            "espnow2mqtt_device: {switches: [humidity]}", "doesn't inherit from switch_::Switch"
+        )
+
+    def test_an_unknown_id(self):
+        self.refuse("espnow2mqtt_device: {sensors: [nothing]}", "Couldn't find ID 'nothing'")
+
+    def test_an_id_that_is_too_long_for_a_key(self):
+        self.refuse(f"espnow2mqtt_device: {{sensors: [{'long_' * 7}]}}", "with 'key:'")
+
+    def test_a_bad_or_reserved_key(self):
+        for key in ("Outside", "a-b", "e2m_signal"):
+            with self.subTest(key):
+                self.refuse(
+                    f"espnow2mqtt_device: {{sensors: [{{id: humidity, key: {key}}}]}}",
+                    "can't be a key",
+                )
+
+    def test_a_key_twice(self):
+        self.refuse(
+            "espnow2mqtt_device: {sensors: [humidity], switches: [{id: relay, key: humidity}]}",
+            "Two entities have the key 'humidity'",
+        )
+
+    def test_a_long_pairing_code(self):
+        self.refuse(
+            f"espnow2mqtt_device: {{pairing_code: {'x' * 33}}}", "must have 1 to 32 bytes"
+        )
+
+    def test_bad_paths(self):
+        for watch in ("entity_id: light", "entity_id: light.Desk", "entity_id: a.b.c"):
+            with self.subTest(watch):
+                self.refuse(
+                    f"espnow2mqtt_device: {{watch: [{{{watch}, on_value: []}}]}}",
+                    "must look like light.desk",
+                )
+        self.refuse(
+            "espnow2mqtt_device: {watch: [{entity_id: a.b, attribute: state, on_value: []}]}",
+            "can't be watched",
+        )
+
+    def test_sleep_when_delivered_without_deep_sleep(self):
+        self.refuse(
+            "espnow2mqtt_device: {sleep_when_delivered: true}", "needs the 'deep_sleep' component"
+        )
+
+    def test_sleep_when_delivered_without_a_limit(self):
+        self.refuse(
+            "deep_sleep: {sleep_duration: 1min}\nespnow2mqtt_device: {sleep_when_delivered: true}",
+            "needs a 'run_duration'",
+        )
+
+    def test_a_call_that_does_not_fit(self):
+        self.refuse(
+            f"""
+espnow2mqtt_device:
+interval:
+  - interval: 1min
+    then:
+      - espnow2mqtt_device.call: {{action: a.b, data: {{text: {'x' * 200}}}}}
+""",
+            "but only 200 fit",
+        )
+
+    def test_a_chip_without_wifi(self):
+        self.refuse(
+            "espnow2mqtt_device:", "ESP-NOW is not available on", BASE.replace("esp32c3", "esp32h2")
+        )
+
+
+class Examples(unittest.TestCase):
+    def test_are_accepted(self):
+        for path in sorted((ROOT / "examples" / "esphome").glob("*.yaml")):
+            with self.subTest(path.name):
+                text = path.read_text().replace("../../components", str(ROOT / "components"))
+                code, output, _ = esphome(["config"], text)
+                self.assertEqual(code, 0, output)
+
+
+class Generated(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        code, output, cls.main = esphome(
+            ["compile", "--only-generate"],
+            BASE
+            + """
+deep_sleep: {run_duration: 10s, sleep_duration: 1min}
+espnow2mqtt_device:
+  id: bridge
+  pairing_code: kitchen
+  expire_after: 2h
+  sleep_when_delivered: true
+  switches: relay
+  sensors:
+    - Temperature
+    - {id: humidity, key: old_name}
+  watch:
+    - {entity_id: sun.sun, on_value: [logger.log: sun]}
+    - {entity_id: light.desk, attribute: brightness, on_value: [logger.log: {format: "%s", args: [x.c_str()]}]}
+interval:
+  - interval: 1min
+    then:
+      - espnow2mqtt_device.pair:
+      - espnow2mqtt_device.call:
+          action: light.turn_on
+          entity_id: light.desk
+          data:
+            transition: 1.5
+            flash: "yes"
+            rgb_color: [255, 0, 0]
+            force: true
+            brightness: !lambda return id(humidity).state;
+""",
+        )
+        if code != 0:
+            raise AssertionError(output)
+
+    def has(self, *lines: str) -> None:
+        for line in lines:
+            if line not in self.main:
+                self.fail(f"main.cpp has no {line}")
+
+    def test_options(self):
+        self.has(
+            'bridge->set_pairing_code("kitchen");',
+            "bridge->set_expire_after(7200);",
+            "bridge->set_sleep_when_delivered(true);",
+        )
+
+    def test_keys_come_from_ids(self):
+        added = re.findall(r'bridge->add\("(\w+)", (\w+)\);', self.main)
+        self.assertEqual(
+            added, [("temperature", "Temperature"), ("old_name", "humidity"), ("relay", "relay")]
+        )
+
+    def test_paths(self):
+        self.has('bridge->add_watch("sun.sun", ', 'bridge->add_watch("light.desk#brightness", ')
+
+    def test_data_keeps_its_types(self):
+        self.has(
+            '->add_json("transition", "1.5");',
+            '->add_json("flash", "\\042yes\\042");',
+            '->add_json("rgb_color", "[255,0,0]");',
+            '->add_json("force", "true");',
+            '->add_data("brightness", []()',
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

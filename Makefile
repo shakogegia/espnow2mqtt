@@ -21,6 +21,8 @@ LDFLAGS := -fsanitize=address,undefined
 
 PIO := pio
 
+HA_VENV := $(BUILD)/ha-venv
+
 ESPHOME_VERSION := 2026.12.2
 ESPHOME_VENV := $(BUILD)/esphome-venv
 ESPHOME := $(ESPHOME_VENV)/bin/esphome
@@ -33,7 +35,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: test sim $(SIM_RUNS) target bridge bridge-sim test-device clean
+.PHONY: test sim $(SIM_RUNS) target bridge bridge-sim examples esphome-examples test-yaml test-ha clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -58,25 +60,42 @@ bridge: $(ESPHOME_INSTALLED) firmware/secrets.yaml
 bridge-sim: $(BUILD)/bridge_sim
 	$(BUILD)/bridge_sim
 
-test-device: examples/test-device/include/secrets.h
-	$(PIO) run -d examples/test-device
+# Arduino devices.
+examples:
+	$(PIO) run -d examples/mains
+	$(PIO) run -d examples/battery
+
+# ESPHome devices.
+esphome-examples: $(ESPHOME_INSTALLED)
+	$(ESPHOME) compile examples/esphome/sensor.yaml
+	$(ESPHOME) compile examples/esphome/battery.yaml
+
+# What the ESPHome component accepts, refuses and generates. Compiles nothing.
+test-yaml: $(ESPHOME_INSTALLED)
+	$(ESPHOME_VENV)/bin/python test/esphome/test_device_yaml.py
+
+# The blueprint and the bridge's messages in Home Assistant itself.
+test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages
+	DUMP_MESSAGES=$(CURDIR)/$(BUILD)/dump_messages $(HA_VENV)/bin/python -m pytest -q \
+		-p no:cacheprovider -o asyncio_mode=auto home-assistant/tests
+
+$(HA_VENV)/.installed: home-assistant/tests/requirements.txt
+	python3 -m venv $(HA_VENV)
+	$(HA_VENV)/bin/pip install --quiet -r $<
+	touch $@
 
 clean:
-	rm -rf $(BUILD) test/target/.pio examples/test-device/.pio
+	rm -rf $(BUILD) test/target/.pio examples/*/.pio
 
 $(ESPHOME_INSTALLED):
 	python3 -m venv $(ESPHOME_VENV)
 	$(ESPHOME_VENV)/bin/pip install --quiet esphome==$(ESPHOME_VERSION)
 	touch $@
 
-# These have no prerequisites, so make never touches a secrets file that exists.
+# It has no prerequisites, so make never touches a secrets file that exists.
 firmware/secrets.yaml:
 	cp firmware/secrets.example.yaml $@
 	@echo "Created $@ with placeholders. Fill it in before you flash the bridge."
-
-examples/test-device/include/secrets.h:
-	cp examples/test-device/include/secrets.example.h $@
-	@echo "Created $@ with a placeholder. Set the key before you flash the device."
 
 $(MBEDTLS_TARBALL):
 	@mkdir -p $(@D)
@@ -100,7 +119,7 @@ $(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(LIB_OBJS) $(MBEDCRYPTO)
 $(BUILD)/bridge_sim: $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
-$(BUILD)/dump_vectors: $(BUILD)/obj/tools/dump_vectors.o $(LIB_OBJS) $(MBEDCRYPTO)
+$(BUILD)/dump_vectors $(BUILD)/dump_messages: $(BUILD)/%: $(BUILD)/obj/tools/%.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
 # Only crypto.cpp sees the mbedTLS headers.
@@ -136,4 +155,4 @@ $(BUILD)/obj/tools/%.o: tools/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
--include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d
+-include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d $(BUILD)/obj/tools/dump_messages.d
