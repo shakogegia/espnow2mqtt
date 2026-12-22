@@ -121,7 +121,7 @@ Both sides keep an older key until the new one has worked. Someone who sends a `
 
 The code never goes back to Home Assistant, into the log, or over the radio.
 
-A device is removed from Home Assistant's device page, or with a **Forget** button on the device. The bridge then deletes the device record.
+The **Forget** button on a device's page removes it. The bridge deletes the device record and removes the device from Home Assistant. If you delete the device only in Home Assistant, the bridge doesn't notice and announces it again after the next reconnect.
 
 ### What this does not protect against
 
