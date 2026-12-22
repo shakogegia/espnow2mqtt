@@ -1,0 +1,187 @@
+#pragma once
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "espnow2mqtt/description.h"
+#include "espnow2mqtt/device.h"
+#include "espnow2mqtt/payloads.h"
+#include "espnow2mqtt/protocol.h"
+#include "espnow2mqtt/report.h"
+
+namespace e2m {
+
+enum class WakeReason : uint8_t { Reset, Timer, Pin };  // Reset is any start that isn't a wake
+
+enum class Pull : uint8_t { None, Up, Down };
+
+// Wakes the device when the level of the pin changes. A button that is held or
+// a door that stays open doesn't wake it again and again.
+struct WakePin {
+  uint8_t gpio = 0;
+  Pull pull = Pull::None;
+};
+
+struct Sleep {
+  uint64_t ms = 0;  // 0 for no limit
+  std::optional<WakePin> pin;
+};
+
+// What DeviceDriver needs from the chip. esp32_device.h has the real one, and
+// the host tests simulate one that loses power at any call.
+class DevicePort {
+ public:
+  virtual Mac mac() = 0;
+  virtual uint64_t now_ms() = 0;
+  virtual WakeReason wake_reason() = 0;
+  virtual DeviceRtc& rtc() = 0;
+
+  // A new device has DeviceFlash{}. nullopt if the flash can't be read.
+  virtual std::optional<DeviceFlash> load() = 0;
+  // True once a power loss can't undo it.
+  virtual bool save(const DeviceFlash& flash) = 0;
+
+  virtual bool start_radio() = 0;
+  virtual void stop_radio() = 0;
+  virtual void set_channel(uint8_t channel) = 0;
+  virtual void send(const Frame& frame) = 0;
+  virtual std::optional<Bytes> receive() = 0;  // the oldest frame that waits, if any
+
+  virtual void deep_sleep(const Sleep& sleep) = 0;
+  virtual void restart() = 0;
+  virtual void log(const char* text) = 0;
+
+ protected:
+  ~DevicePort() = default;
+};
+
+struct DeviceOptions {
+  std::string name;
+  std::string model;
+  std::string sw_version;
+  std::string pairing_code;     // the user types the same one into Home Assistant; may be empty
+  uint16_t expire_after_s = 0;  // then its values become unavailable; 0 for never
+  // The radio stays on, so commands and states arrive at once. For mains power.
+  bool stays_awake = false;
+};
+
+// Any number, text, bool or EnumIndex as a Value. NaN is an unknown value.
+template <class T>
+Value to_value(const T& value) {
+  if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, EnumIndex> ||
+                std::is_same_v<T, Value> || std::is_same_v<T, Unknown>) {
+    return value;
+  } else if constexpr (std::is_arithmetic_v<T>) {
+    if (std::is_integral_v<T> && static_cast<double>(value) >= INT32_MIN &&
+        static_cast<double>(value) <= INT32_MAX) {
+      return static_cast<int32_t>(value);
+    }
+    const float number = static_cast<float>(value);
+    return std::isnan(number) ? Value() : Value(number);
+  } else {
+    return std::string(value);
+  }
+}
+
+// A device: its entities, what to do on commands and states, and the whole
+// protocol behind them. Call everything from one task.
+//
+// The functions that return a bool return false for something that can't be
+// used, such as a value for an unknown entity. The log says why.
+class DeviceDriver {
+ public:
+  using CommandHandler = std::function<void(const Value&)>;
+  using StateHandler = std::function<void(const std::optional<std::string>&)>;
+  using NoticeHandler = std::function<void(Notice)>;
+
+  DeviceDriver(DevicePort& port, DeviceOptions options);
+  DeviceDriver(const DeviceDriver&) = delete;
+  DeviceDriver& operator=(const DeviceDriver&) = delete;
+
+  // Call it before begin(). Returns the entity's id for set() and fire().
+  //
+  // on_command gets the bool of a Switch, the float of a Number, the EnumIndex
+  // of a Select, or true for a Button. The driver then reports that value as
+  // the new state, unless on_command calls set() with another one.
+  uint8_t add(Entity entity, CommandHandler on_command = {});
+
+  // Gets the state of light.desk, or the attribute of light.desk#brightness,
+  // now and after every change. nullopt if Home Assistant has none.
+  bool watch(std::string path, StateHandler on_state);
+
+  void on_notice(NoticeHandler on_notice) { on_notice_ = std::move(on_notice); }
+
+  // Continues after deep sleep or boots. A device without a bridge then looks
+  // for one: for a minute after a reset, or until it finds one if it stays_awake.
+  bool begin();
+
+  // Call it as often as possible, at least every 10 ms while !idle().
+  void loop();
+
+  // The newest value wins if the last one has not left yet.
+  template <class T>
+  bool set(uint8_t entity, const T& value) {
+    return queue_value(entity, to_value(value));
+  }
+  bool fire(uint8_t event, std::string_view option);
+  bool call(const Call& call);
+
+  // Looks for a bridge that permits joining, for a minute. An old pairing
+  // stays until the new one works.
+  void pair();
+
+  bool paired() const { return session_ && session_->paired(); }
+  bool idle() const { return !session_ || session_->idle(); }
+  WakeReason wake_reason() const { return port_.wake_reason(); }
+
+  // Goes to deep sleep from loop(), once everything is delivered or given up
+  // and the waiting commands are carried out. The device then starts again.
+  void sleep(const Sleep& sleep);
+
+  // The parts of sleep(), for a framework that enters deep sleep by itself.
+  // Call finish() and loop() until finish() returns true. After suspend(), the
+  // device does nothing more until the chip has slept or restarted.
+  bool finish();
+  void suspend();
+
+ private:
+  struct Watch {
+    std::string path;
+    StateHandler on_state;
+    std::optional<StateValue> last;  // what on_state got
+  };
+
+  bool queue_value(uint8_t entity, Value value);
+  bool watch_all();
+  bool start_radio();
+  void carry_out(const DeviceEffects& effects);
+  void obey(const ReportItem& command);
+  void hand_out(const StateValue& state);
+  void heed(Notice notice);
+  bool accepted(const char* what, const Result<void>& result);
+  void explain(Error error);
+  void fail(const char* reason);
+
+  DevicePort& port_;
+  Description description_;
+  std::string pairing_code_;
+  bool stays_awake_;
+  std::vector<CommandHandler> on_command_;  // in the order of the entities
+  std::vector<Watch> watches_;
+  NoticeHandler on_notice_;
+
+  std::optional<DeviceSession> session_;  // from begin() to suspend() or fail()
+  bool radio_on_ = false;
+  bool talked_ = false;  // sent something since begin()
+  std::optional<Sleep> sleep_;
+};
+
+}  // namespace e2m
