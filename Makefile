@@ -20,7 +20,13 @@ LDFLAGS := -fsanitize=address,undefined
 
 PIO := pio
 
-.PHONY: test target clean
+ESPHOME_VERSION := 2026.12.2
+ESPHOME_VENV := $(BUILD)/esphome-venv
+ESPHOME := $(ESPHOME_VENV)/bin/esphome
+ESPHOME_INSTALLED := $(ESPHOME_VENV)/.esphome-$(ESPHOME_VERSION)
+export ESPHOME_DATA_DIR := $(CURDIR)/$(BUILD)/esphome
+
+.PHONY: test target bridge test-device clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_frame
 	$(BUILD)/host_tests
@@ -33,8 +39,28 @@ test: $(BUILD)/host_tests $(BUILD)/dump_frame
 target:
 	$(PIO) run -d test/target
 
+bridge: $(ESPHOME_INSTALLED) firmware/secrets.yaml
+	$(ESPHOME) compile firmware/bridge.yaml
+
+test-device: examples/test-device/include/secrets.h
+	$(PIO) run -d examples/test-device
+
 clean:
-	rm -rf $(BUILD) test/target/.pio
+	rm -rf $(BUILD) test/target/.pio examples/test-device/.pio
+
+$(ESPHOME_INSTALLED):
+	python3 -m venv $(ESPHOME_VENV)
+	$(ESPHOME_VENV)/bin/pip install --quiet esphome==$(ESPHOME_VERSION)
+	touch $@
+
+# These have no prerequisites, so make never touches a secrets file that exists.
+firmware/secrets.yaml:
+	cp firmware/secrets.example.yaml $@
+	@echo "Created $@ with placeholders. Fill it in before you flash the bridge."
+
+examples/test-device/include/secrets.h:
+	cp examples/test-device/include/secrets.example.h $@
+	@echo "Created $@ with a placeholder. Set the key before you flash the device."
 
 $(MBEDTLS_TARBALL):
 	@mkdir -p $(@D)

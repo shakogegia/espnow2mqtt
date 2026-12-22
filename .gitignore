@@ -1,6 +1,8 @@
 # ESPHome build output and secrets
 firmware/.esphome/
+firmware/.gitignore
 firmware/secrets.yaml
+examples/test-device/include/secrets.h
 __pycache__/
 .DS_Store
 

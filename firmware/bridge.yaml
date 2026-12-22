@@ -1,0 +1,70 @@
+# The espnow2mqtt bridge for an ESP32-C3.
+#
+# Copy secrets.example.yaml to secrets.yaml, fill it in, then run from the repo root:
+#   ESPHOME_DATA_DIR=$PWD/build/esphome build/esphome-venv/bin/esphome run firmware/bridge.yaml
+#
+# If you erase the flash, give every device a new key. The bridge counts its
+# boots there, and the encryption is only safe while that count goes up.
+
+esphome:
+  name: espnow2mqtt-bridge
+  friendly_name: espnow2mqtt bridge
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  # The bridge works without an API client, so don't reboot when none connects.
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    # Uses the key of the api above.
+    encryption:
+
+# ESP-NOW uses the router's channel. Set a fixed 2.4 GHz channel in the router,
+# or every device has to search for the bridge again when it changes.
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Power save turns the radio off between beacons, and packets get lost.
+  power_save_mode: none
+  # Scanning for a better access point leaves the channel, and packets get lost.
+  post_connect_roaming: false
+
+mqtt:
+  broker: !secret mqtt_broker
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+  # espnow2mqtt publishes its own discovery messages.
+  discovery: false
+  log_topic: null
+  # Every entity of every device uses this topic for its availability.
+  birth_message:
+    topic: espnow2mqtt/bridge/availability
+    payload: online
+    retain: true
+  will_message: &offline
+    topic: espnow2mqtt/bridge/availability
+    payload: offline
+    retain: true
+  # A planned reboot disconnects cleanly, and then the broker drops the will.
+  shutdown_message: *offline
+
+espnow:
+
+espnow2mqtt:
+  devices:
+    - mac_address: !secret test_device_mac
+      key: !secret test_device_key

@@ -4,7 +4,7 @@ A bridge that brings battery-powered ESP-NOW devices into Home Assistant, the wa
 
 ESP-NOW devices never join Wi-Fi. They wake, send a packet in a few milliseconds and sleep again, so they run for months on a small battery. An ESP32-C3 bridge receives those packets and talks MQTT to Mosquitto, and Home Assistant does the rest.
 
-**Status:** roadmap step 1 is done. The packet format and the shared C++ library exist, with host tests. The bridge isn't written yet.
+**Status:** in development, started 2026-12-22. The bridge firmware and a test device compile and pass host tests. Nothing has run on real hardware yet.
 
 ```
 battery device ──ESP-NOW──> bridge (ESP32-C3) ──MQTT──> Mosquitto ──> Home Assistant
@@ -56,7 +56,7 @@ The library is a PlatformIO library in `lib/espnow2mqtt`. Two `make` targets che
 ## Roadmap
 
 1. **Protocol and shared library (done).** The packet layout and the discovery mapping are in [the protocol reference](docs/protocol.md). The C++ library in `lib/espnow2mqtt` packs, unpacks, encrypts, and checks packets, and builds the discovery messages. Its host tests include an RFC 3610 test vector.
-2. **Bridge, receive only.** Write the ESPHome external component. A test device reports a value, and an entity appears in Home Assistant with that value. Cap the size of a description the bridge will reassemble. The format allows about 55 KB per device.
+2. **Bridge, receive only (written, not tested on hardware).** The ESPHome external component is in `components/espnow2mqtt`, with an example in `firmware/bridge.yaml`. `examples/test-device` reports its uptime, its chip temperature, and presses of the BOOT button. `make bridge` and `make test-device` build them.
 3. **Device library.** Write an Arduino and ESP-IDF library and an example device that deep-sleeps and reports. Add an ESPHome external component for devices on the same library, so a device can be plain ESPHome YAML: add the component and give each entity an `espnow2mqtt` key. ESPHome starts up more slowly than a lean Arduino sketch, so a device that wakes very often gets less battery life with it.
 4. **Pairing.** Add the **Permit join** button in Home Assistant and the key exchange.
 5. **Two-way traffic.** Add the state cache, action calls, the Home Assistant package, and queued commands to sleeping devices.
