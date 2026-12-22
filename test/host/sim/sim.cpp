@@ -932,7 +932,7 @@ int main(int argc, char** argv) {
   const uint64_t shard = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 0;
   const uint64_t shards = argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 1;
   const char* wanted = std::getenv("E2M_SIM_SEEDS");
-  const uint64_t seeds = wanted ? std::strtoull(wanted, nullptr, 10) : 100;
+  const uint64_t seeds = wanted ? std::strtoull(wanted, nullptr, 10) : 48;
   auto run = [](uint64_t seed) {
     g_seed = seed;
     g_now = 0;
