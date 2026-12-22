@@ -141,14 +141,15 @@ bool DeviceDriver::call(const Call& call) {
 void DeviceDriver::pair() {
   // The key needs good random numbers, and the chip has them only with the radio on.
   if (!session_ || !start_radio()) return;
-  if (accepted("pair", session_->start_pairing())) port_.log("looking for a bridge to pair with");
+  pairing_ = accepted("pair", session_->start_pairing());
+  if (pairing_) log("looking for a bridge to pair with");
 }
 
 // Sleep
 
 void DeviceDriver::sleep(const Sleep& sleep) {
   if (stays_awake_) {
-    port_.log("sleep: not with stays_awake");
+    log("sleep: not with stays_awake");
     return;
   }
   sleep_ = sleep;
@@ -219,7 +220,8 @@ void DeviceDriver::hand_out(const StateValue& state) {
 }
 
 void DeviceDriver::heed(Notice notice) {
-  port_.log(describe(notice));
+  log(describe(notice));
+  if (notice != Notice::GaveUp) pairing_ = false;
   if (on_notice_) on_notice_(notice);
   const bool failed = notice == Notice::PairingFailed || notice == Notice::WrongPairingCode;
   if (failed && stays_awake_ && !paired()) pair();
@@ -229,7 +231,7 @@ void DeviceDriver::heed(Notice notice) {
 
 bool DeviceDriver::accepted(const char* what, const Result<void>& result) {
   if (result) return true;
-  port_.log((std::string(what) + ": " + error_name(result.error())).c_str());
+  log((std::string(what) + ": " + error_name(result.error())).c_str());
   return false;
 }
 
@@ -247,8 +249,10 @@ void DeviceDriver::explain(Error error) {
 // Without its flash or its radio, a device can only try again from the start.
 void DeviceDriver::fail(const char* reason) {
   session_.reset();
-  port_.log(reason);
+  log(reason);
   port_.restart();
 }
+
+void DeviceDriver::log(const char* text) { on_log_ ? on_log_(text) : port_.log(text); }
 
 }  // namespace e2m

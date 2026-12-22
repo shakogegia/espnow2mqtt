@@ -32,7 +32,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: test sim $(SIM_RUNS) target bridge test-device clean
+.PHONY: test sim $(SIM_RUNS) target bridge examples esphome-examples test-yaml clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -53,25 +53,32 @@ target:
 bridge: $(ESPHOME_INSTALLED) firmware/secrets.yaml
 	$(ESPHOME) compile firmware/bridge.yaml
 
-test-device: examples/test-device/include/secrets.h
-	$(PIO) run -d examples/test-device
+# Arduino devices.
+examples:
+	$(PIO) run -d examples/mains
+	$(PIO) run -d examples/battery
+
+# ESPHome devices.
+esphome-examples: $(ESPHOME_INSTALLED)
+	$(ESPHOME) compile examples/esphome/sensor.yaml
+	$(ESPHOME) compile examples/esphome/battery.yaml
+
+# What the ESPHome component accepts, refuses and generates. Compiles nothing.
+test-yaml: $(ESPHOME_INSTALLED)
+	$(ESPHOME_VENV)/bin/python test/esphome/test_device_yaml.py
 
 clean:
-	rm -rf $(BUILD) test/target/.pio examples/test-device/.pio
+	rm -rf $(BUILD) test/target/.pio examples/*/.pio
 
 $(ESPHOME_INSTALLED):
 	python3 -m venv $(ESPHOME_VENV)
 	$(ESPHOME_VENV)/bin/pip install --quiet esphome==$(ESPHOME_VERSION)
 	touch $@
 
-# These have no prerequisites, so make never touches a secrets file that exists.
+# It has no prerequisites, so make never touches a secrets file that exists.
 firmware/secrets.yaml:
 	cp firmware/secrets.example.yaml $@
 	@echo "Created $@ with placeholders. Fill it in before you flash the bridge."
-
-examples/test-device/include/secrets.h:
-	cp examples/test-device/include/secrets.example.h $@
-	@echo "Created $@ with a placeholder. Set the key before you flash the device."
 
 $(MBEDTLS_TARBALL):
 	@mkdir -p $(@D)

@@ -511,8 +511,10 @@ TEST(driver_on_a_battery_looks_for_a_bridge_only_after_a_reset) {
   Air air;
   Node node(air);
   node.start();
+  CHECK(node.driver->pairing());
   node.driver->sleep({60000, {}});
   CHECK(node.run() < kPairingMs + 1000);
+  CHECK(!node.driver->pairing());
   REQUIRE(node.chip.asleep.has_value());
 
   const int starts = node.chip.radio_starts;

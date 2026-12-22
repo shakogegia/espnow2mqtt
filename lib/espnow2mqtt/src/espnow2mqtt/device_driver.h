@@ -19,7 +19,9 @@
 
 namespace e2m {
 
-enum class WakeReason : uint8_t { Reset, Timer, Pin };  // Reset is any start that isn't a wake
+// Reset is any start that isn't a wake from deep sleep, and Pin is any wake that
+// isn't the timer's.
+enum class WakeReason : uint8_t { Reset, Timer, Pin };
 
 enum class Pull : uint8_t { None, Up, Down };
 
@@ -101,6 +103,7 @@ class DeviceDriver {
   using CommandHandler = std::function<void(const Value&)>;
   using StateHandler = std::function<void(const std::optional<std::string>&)>;
   using NoticeHandler = std::function<void(Notice)>;
+  using LogHandler = std::function<void(const char*)>;
 
   DeviceDriver(DevicePort& port, DeviceOptions options);
   DeviceDriver(const DeviceDriver&) = delete;
@@ -118,6 +121,10 @@ class DeviceDriver {
   bool watch(std::string path, StateHandler on_state);
 
   void on_notice(NoticeHandler on_notice) { on_notice_ = std::move(on_notice); }
+
+  // Gets what went wrong and how the pairing goes, instead of ESP-IDF's log.
+  // Arduino hides that log, so print it there.
+  void on_log(LogHandler on_log) { on_log_ = std::move(on_log); }
 
   // Continues after deep sleep or boots. A device without a bridge then looks
   // for one: for a minute after a reset, or until it finds one if it stays_awake.
@@ -139,6 +146,7 @@ class DeviceDriver {
   void pair();
 
   bool paired() const { return session_ && session_->paired(); }
+  bool pairing() const { return session_ && pairing_; }
   bool idle() const { return !session_ || session_->idle(); }
   WakeReason wake_reason() const { return port_.wake_reason(); }
 
@@ -169,6 +177,7 @@ class DeviceDriver {
   bool accepted(const char* what, const Result<void>& result);
   void explain(Error error);
   void fail(const char* reason);
+  void log(const char* text);
 
   DevicePort& port_;
   Description description_;
@@ -177,10 +186,12 @@ class DeviceDriver {
   std::vector<CommandHandler> on_command_;  // in the order of the entities
   std::vector<Watch> watches_;
   NoticeHandler on_notice_;
+  LogHandler on_log_;
 
   std::optional<DeviceSession> session_;  // from begin() to suspend() or fail()
   bool radio_on_ = false;
   bool talked_ = false;  // sent something since begin()
+  bool pairing_ = false;
   std::optional<Sleep> sleep_;
 };
 
