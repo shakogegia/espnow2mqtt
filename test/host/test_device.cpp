@@ -316,8 +316,8 @@ TEST(newest_value_wins_and_events_never_merge) {
   REQUIRE_OK(rig.session.add_event(kButton, 0));
   REQUIRE_OK(rig.session.set_value(kTemperature, 2.0f));
   rig.tick();
-  CHECK(rig.report() == (std::vector<ReportItem>{
-                            {kTemperature, 2.0f}, {kButton, EnumIndex{0}}, {kButton, EnumIndex{0}}}));
+  const ReportItem press{kButton, EnumIndex{0}};
+  CHECK(rig.report() == (std::vector<ReportItem>{{kTemperature, 2.0f}, press, press}));
 
   // The value in the air stays what it was. The next one follows.
   REQUIRE_OK(rig.session.set_value(kTemperature, 3.0f));

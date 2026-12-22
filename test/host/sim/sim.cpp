@@ -1,6 +1,7 @@
 // Runs a real Bridge and several real DeviceSessions over a radio that loses,
 // doubles, delays and reorders frames, while an attacker replays recorded
-// frames, every node crashes at any point and the applications block their loop. Checks after every step that
+// frames, every node crashes at any point and the applications block their
+// loop. Checks after every step that
 //
 //   - no nonce seals two different contents under one key,
 //   - every event reaches MQTT once if its device got the answer, and never twice,
@@ -373,7 +374,9 @@ class World {
   void values_arrived(Node& node, const std::string& payload) {
     if (const std::string v = json_value(payload, "count"); !v.empty()) {
       const int count = std::atoi(v.c_str());
-      if (count < node.count_seen) violated("a value went back from %d to %d", node.count_seen, count);
+      if (count < node.count_seen) {
+        violated("a value went back from %d to %d", node.count_seen, count);
+      }
       node.count_seen = count;
     }
     if (const std::string v = json_value(payload, "door"); !v.empty()) node.door_seen = v;
@@ -790,7 +793,8 @@ class World {
     const auto known = bridge_flash_.find(node.config.mac);
     return !node.wants_pairing && node.give_ups_in_a_row == 0 && known != bridge_flash_.end() &&
            known->second.key.bytes == node.flash.key.bytes && node.count_seen == node.count &&
-           node.door_seen == (node.door ? "\"ON\"" : "\"OFF\"") && node.level_seen == level_text(node) &&
+           node.door_seen == (node.door ? "\"ON\"" : "\"OFF\"") &&
+           node.level_seen == level_text(node) &&
            node.open.empty() && (!node.session || node.session->idle()) &&
            (log.applied >= log.last || log.dropped_up_to >= log.last);
   }
@@ -801,7 +805,8 @@ class World {
 
   bool settled() {
     return connected_ && to_bridge_.empty() && air_.empty() &&
-           std::all_of(nodes_.begin(), nodes_.end(), [this](const Node& n) { return in_step(n); }) &&
+           std::all_of(nodes_.begin(), nodes_.end(),
+                       [this](const Node& n) { return in_step(n); }) &&
            listeners_know_the_states();
   }
 

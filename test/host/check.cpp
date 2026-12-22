@@ -2,8 +2,8 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <cstring>
+#include <exception>
 
 namespace check {
 namespace {

@@ -43,7 +43,8 @@ class Mutator {
 
  private:
   void mutate(Bytes& b) {
-    static constexpr uint8_t kEdges[] = {0, 1, 2, 0x1f, 0x20, 0x22, 0x5c, 0x7f, 0x80, 0xc3, 0xfe, 0xff};
+    static constexpr uint8_t kEdges[] = {0,    1,    2,    0x1f, 0x20, 0x22,
+                                         0x5c, 0x7f, 0x80, 0xc3, 0xfe, 0xff};
     const size_t at = b.empty() ? 0 : below(b.size());
     const auto here = b.begin() + static_cast<std::ptrdiff_t>(at);
     switch (b.empty() ? 1 : below(6)) {
