@@ -1,47 +1,76 @@
+// A bridge and a device on one chip hand each other their frames: the device
+// pairs, describes itself and reports a value. Shows that both sides and the
+// crypto work with the framework's mbedTLS, and how long the pairing takes.
+
 #include <Arduino.h>
 #include <esp_random.h>
 
-#include "espnow2mqtt/description.h"
-#include "espnow2mqtt/discovery.h"
-#include "espnow2mqtt/protocol.h"
-#include "espnow2mqtt/replay.h"
-#include "espnow2mqtt/report.h"
+#include "espnow2mqtt/bridge.h"
+#include "espnow2mqtt/device.h"
 
 using namespace e2m;
 
-void setup() {
-  Serial.begin(115200);
+namespace {
 
-  Key key;
-  esp_fill_random(key.bytes.data(), key.bytes.size());
-  const Mac device = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3};
-  const Mac bridge = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
+const Mac kDevice = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3};
+const Mac kBridge = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
+const RadioInfo kNear = {kDevice, -40};
 
-  Description description;
-  description.name = "Target check";
-  description.model = "esp32-c3";
-  description.sw_version = kLibraryVersion;
+void print(const Effects& effects) {
+  for (const Publish& p : effects.publish) {
+    Serial.printf("%s %s\n", p.topic.c_str(), p.payload.c_str());
+  }
+}
+
+DeviceConfig config() {
   Entity temperature;
   temperature.id = 1;
   temperature.key = "temperature";
   temperature.name = "Temperature";
   temperature.unit = "C";
-  description.entities.push_back(temperature);
+  DeviceConfig c;
+  c.mac = kDevice;
+  c.description.name = "Target check";
+  c.description.model = "esp32-c3";
+  c.description.sw_version = kLibraryVersion;
+  c.description.entities.push_back(temperature);
+  return c;
+}
 
-  Result<Bytes> encoded = encode(description);
-  Result<Bytes> payload = encode(Report{{{1, 21.5f}}});
-  if (!encoded || !payload) return;
+}  // namespace
 
-  Header header{PacketType::Report, device, Seq{1, esp_random()}, 0, description_hash(*encoded), 2};
-  Result<Bytes> frame = seal(key, header, *payload);
-  if (!frame) return;
-  Result<Packet> packet = open(key, *frame);
-  ReplayGuard guard;
-  bool accepted = packet && guard.accept(packet->header.seq);
+void setup() {
+  Serial.begin(115200);
 
-  Serial.printf("frame %u bytes, opened %d, accepted %d\n", static_cast<unsigned>(frame->size()),
-                packet.ok(), accepted);
-  Serial.println(discovery_payload(device, bridge, description).c_str());
+  // A real device keeps its flash state in NVS. A random epoch does for a
+  // key that lives for one run.
+  DeviceFlash flash;
+  flash.epoch = esp_random() / 2;
+  Result<DeviceSession> session = DeviceSession::boot(config(), flash);
+  if (!session) {
+    Serial.printf("no session: %s\n", error_name(session.error()));
+    return;
+  }
+  Bridge bridge(kBridge, 1 + esp_random() / 2, 0);
+  print(bridge.on_mqtt_connected());
+  print(bridge.on_mqtt_message(kPermitJoinTopic, "ON", 0));
+
+  const uint32_t started = millis();
+  bool reported = session->start_pairing().ok() && session->set_value(1, 21.5f).ok();
+  for (uint64_t now = kRequestLifetimeMs; !session->idle() && now < 2 * kPairingMs; now += 10) {
+    DeviceEffects step = session->tick(now);
+    while (step.send) {
+      Effects answer = bridge.receive(step.send->bytes, kNear, now);
+      print(answer);
+      step = answer.send.empty() ? DeviceEffects{}
+                                 : session->receive(answer.send.front().bytes, now);
+    }
+  }
+  reported = reported && session->paired();
+  DeviceRtc rtc = session->sleep();
+  const bool woke = DeviceSession::wake(config(), rtc).ok();
+  Serial.printf("paired and reported %d, woke again %d, %lu ms\n", reported, woke,
+                millis() - started);
 }
 
 void loop() { delay(1000); }

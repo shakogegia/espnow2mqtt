@@ -92,7 +92,7 @@ void fuzz(const char* name, std::vector<Bytes> corpus, Decode decode,
       return;
     }
   }
-  if (accepted < 100) {
+  if (accepted < rounds(20000) / 200) {
     check::fail(__FILE__, __LINE__, std::string(name) + " accepted almost nothing");
   }
 }
@@ -260,7 +260,7 @@ TEST(fuzz_bridge_with_sealed_payloads) {
       }
     }
   }
-  CHECK(used > 100);
+  CHECK(used > rounds(5000) / 50);
 }
 
 // A bridge that answers with garbage under a valid seal.

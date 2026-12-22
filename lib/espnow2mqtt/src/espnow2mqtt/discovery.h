@@ -53,9 +53,10 @@ inline bool operator==(const Message& a, const Message& b) {
 // The bridge's own device, which every device names in via_device.
 Message bridge_discovery(const Mac& bridge);
 
-// The device's discovery message, with the entities that the library adds. If `previous` has components that
-// `description` lacks or has on another platform, a message that removes them
-// from Home Assistant comes first. Publish both in this order.
+// The device's discovery message, with the entities that the library adds. If
+// `previous` has components that `description` lacks or has on another
+// platform, a message that removes them from Home Assistant comes first.
+// Publish both in this order.
 std::vector<Message> device_discovery(const Mac& device, const Mac& bridge,
                                       const Description& description,
                                       const Description* previous = nullptr);
