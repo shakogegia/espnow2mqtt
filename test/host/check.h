@@ -36,9 +36,9 @@ std::string show(T value) {
       (check::cases().push_back({#name, name}), true);                               \
   static void name()
 
-#define CHECK(cond)                                         \
-  do {                                                      \
-    if (!(cond)) check::fail(__FILE__, __LINE__, #cond);    \
+#define CHECK(...)                                                \
+  do {                                                            \
+    if (!(__VA_ARGS__)) check::fail(__FILE__, __LINE__, #__VA_ARGS__); \
   } while (0)
 
 #define CHECK_EQ(actual, expected)                                                     \

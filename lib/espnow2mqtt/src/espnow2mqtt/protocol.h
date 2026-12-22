@@ -1,0 +1,84 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+#include "espnow2mqtt/bytes.h"
+#include "espnow2mqtt/error.h"
+
+namespace e2m {
+
+inline constexpr char kLibraryVersion[] = "0.1.0";
+
+constexpr uint8_t kProtocolVersion = 1;
+constexpr size_t kMaxFrame = 250;
+constexpr size_t kHeaderSize = 21;
+constexpr size_t kAadSize = 20;
+constexpr size_t kTagSize = 8;
+constexpr size_t kMaxSealedPayload = kMaxFrame - kHeaderSize - kTagSize;
+constexpr size_t kMaxPlainPayload = kMaxFrame - kHeaderSize;
+
+using Mac = std::array<uint8_t, 6>;
+
+struct Key {
+  std::array<uint8_t, 16> bytes;
+};
+
+enum class PacketType : uint8_t {
+  PairReq = 1,
+  PairResp = 2,
+  Describe = 3,
+  Report = 4,
+  Hello = 5,
+  Call = 6,
+  State = 7,
+  Set = 8,
+  Ack = 9,
+};
+
+enum class Direction : uint8_t { DeviceToBridge = 1, BridgeToDevice = 2 };
+
+enum class Framing : uint8_t { Plain, Sealed };
+
+struct PacketInfo {
+  PacketType type;
+  Direction direction;
+  Framing framing;
+};
+
+const PacketInfo& packet_info(PacketType type);
+
+struct Seq {
+  uint32_t epoch = 0;
+  uint32_t counter = 0;
+};
+
+inline bool operator==(Seq a, Seq b) { return a.epoch == b.epoch && a.counter == b.counter; }
+inline bool operator<(Seq a, Seq b) {
+  return a.epoch < b.epoch || (a.epoch == b.epoch && a.counter < b.counter);
+}
+
+struct Header {
+  PacketType type;
+  Mac origin;
+  Seq seq;
+  uint16_t desc_hash;
+  uint8_t ttl;
+};
+
+struct Packet {
+  Header header;
+  Bytes payload;
+};
+
+// Parses and checks the header without authenticating it.
+Result<Header> peek_header(ByteView frame);
+
+Result<Bytes> seal(const Key& key, const Header& header, ByteView payload);
+Result<Packet> open(const Key& key, ByteView frame);
+
+Result<Bytes> frame_plain(const Header& header, ByteView payload);
+Result<Packet> open_plain(ByteView frame);
+
+}  // namespace e2m
