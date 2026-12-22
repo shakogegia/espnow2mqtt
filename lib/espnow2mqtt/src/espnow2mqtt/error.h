@@ -37,6 +37,19 @@ enum class Error : uint8_t {
   Unsupported,
   Replayed,
   OutOfCounters,
+  BadPath,
+  BadAction,
+  ReservedKey,
+  OtherEpoch,
+  Offline,
+  JustBooted,
+  PairingClosed,
+  PairingBusy,
+  TooFarAway,
+  TooManyDevices,
+  NotPaired,
+  QueueFull,
+  NoSavedState,
 };
 
 inline const char* error_name(Error error) {
@@ -47,9 +60,12 @@ inline const char* error_name(Error error) {
       "BadKey",         "DuplicateId",   "DuplicateKey", "MissingOptions",
       "MissingRange",   "UnknownTag",    "BadValue",     "BadPart",
       "HashMismatch",   "UnknownEntity", "WrongDirection", "UnknownDevice",
-      "Unsupported",    "Replayed",      "OutOfCounters",
+      "Unsupported",    "Replayed",      "OutOfCounters", "BadPath",
+      "BadAction",      "ReservedKey",   "OtherEpoch",   "Offline",
+      "JustBooted",     "PairingClosed", "PairingBusy",  "TooFarAway",
+      "TooManyDevices", "NotPaired",     "QueueFull",    "NoSavedState",
   };
-  static_assert(std::size(kNames) == static_cast<size_t>(Error::OutOfCounters) + 1);
+  static_assert(std::size(kNames) == static_cast<size_t>(Error::NoSavedState) + 1);
   return kNames[static_cast<size_t>(error)];
 }
 

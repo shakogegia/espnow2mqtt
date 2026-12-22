@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include "check.h"
 #include "espnow2mqtt/crypto.h"
 
@@ -39,4 +41,109 @@ TEST(ccm_open_rejects_a_changed_tag_or_aad) {
   Bytes bad_aad = kRfcAad;
   bad_aad[0] ^= 0x01;
   CHECK_ERROR(ccm_open(kRfcKey, kRfcNonce, bad_aad, kRfcSealed), Error::AuthFailed);
+}
+
+namespace {
+
+template <size_t N>
+std::array<uint8_t, N> array_of(const char* hex) {
+  std::array<uint8_t, N> out{};
+  Bytes bytes = check::hex(hex);
+  std::copy_n(bytes.begin(), std::min(N, bytes.size()), out.begin());
+  return out;
+}
+
+template <size_t N>
+Bytes bytes_of(const std::array<uint8_t, N>& a) {
+  return Bytes(a.begin(), a.end());
+}
+
+// RFC 7748 section 6.1.
+const PrivateKey kAlicePrivate =
+    array_of<32>("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
+const PublicKey kAlicePublic =
+    array_of<32>("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a");
+const PrivateKey kBobPrivate =
+    array_of<32>("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb");
+const PublicKey kBobPublic =
+    array_of<32>("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f");
+const SharedSecret kShared =
+    array_of<32>("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742");
+
+}  // namespace
+
+TEST(x25519_matches_rfc7748_section_6_1) {
+  Result<PublicKey> alice = public_key_of(kAlicePrivate);
+  Result<PublicKey> bob = public_key_of(kBobPrivate);
+  REQUIRE_OK(alice);
+  REQUIRE_OK(bob);
+  CHECK_EQ(bytes_of(*alice), bytes_of(kAlicePublic));
+  CHECK_EQ(bytes_of(*bob), bytes_of(kBobPublic));
+
+  Result<SharedSecret> from_alice = shared_secret(kAlicePrivate, kBobPublic);
+  Result<SharedSecret> from_bob = shared_secret(kBobPrivate, kAlicePublic);
+  REQUIRE_OK(from_alice);
+  REQUIRE_OK(from_bob);
+  CHECK_EQ(bytes_of(*from_alice), bytes_of(kShared));
+  CHECK_EQ(bytes_of(*from_bob), bytes_of(kShared));
+}
+
+TEST(x25519_refuses_a_public_key_that_forces_the_secret) {
+  // Points of low order give the shared secret 0 with every private key.
+  for (const char* point :
+       {"0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800"}) {
+    CHECK_ERROR(shared_secret(kAlicePrivate, array_of<32>(point)), Error::CryptoFailed);
+  }
+}
+
+TEST(generated_key_pairs_agree_and_differ) {
+  Result<KeyPair> a = generate_key_pair();
+  Result<KeyPair> b = generate_key_pair();
+  REQUIRE_OK(a);
+  REQUIRE_OK(b);
+  CHECK(a->public_key != b->public_key);
+  Result<SharedSecret> ab = shared_secret(a->private_key, b->public_key);
+  Result<SharedSecret> ba = shared_secret(b->private_key, a->public_key);
+  REQUIRE_OK(ab);
+  REQUIRE_OK(ba);
+  CHECK_EQ(bytes_of(*ab), bytes_of(*ba));
+}
+
+// RFC 4231 test cases 1, 2 and 6 (a key longer than one SHA-256 block).
+TEST(hmac_sha256_matches_rfc4231) {
+  Result<Digest> one = hmac_sha256(Bytes(20, 0x0b), check::text("Hi There"));
+  REQUIRE_OK(one);
+  CHECK_EQ(bytes_of(*one),
+           check::hex("b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"));
+
+  Result<Digest> two = hmac_sha256(check::text("Jefe"), check::text("what do ya want for nothing?"));
+  REQUIRE_OK(two);
+  CHECK_EQ(bytes_of(*two),
+           check::hex("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"));
+
+  Result<Digest> six =
+      hmac_sha256(Bytes(131, 0xaa),
+                  check::text("Test Using Larger Than Block-Size Key - Hash Key First"));
+  REQUIRE_OK(six);
+  CHECK_EQ(bytes_of(*six),
+           check::hex("60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"));
+}
+
+TEST(x25519_refuses_public_keys_that_make_the_secret_zero) {
+  const KeyPair own = *generate_key_pair();
+  const char* low_order[] = {
+      "0000000000000000000000000000000000000000000000000000000000000000",
+      "0100000000000000000000000000000000000000000000000000000000000000",
+      "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+      "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+      "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  };
+  for (const char* text : low_order) {
+    PublicKey other{};
+    const Bytes bytes = check::hex(text);
+    std::copy(bytes.begin(), bytes.end(), other.begin());
+    CHECK_ERROR(shared_secret(own.private_key, other), Error::CryptoFailed);
+  }
 }

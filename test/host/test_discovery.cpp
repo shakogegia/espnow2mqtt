@@ -75,6 +75,32 @@ TEST(ids_and_topics_use_the_lowercase_mac) {
   CHECK_EQ(std::string(kAvailabilityTopic), std::string("espnow2mqtt/bridge/availability"));
 }
 
+namespace {
+
+// What the library adds to the components of every device.
+const std::string kLibraryEntities =
+    R"("e2m_forget":{"platform":"button","name":"Forget",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_forget",)"
+    R"("command_topic":"espnow2mqtt/246f28a1b2c3/set/e2m_forget","entity_category":"config"},)"
+    R"("e2m_rssi":{"platform":"sensor","name":"Signal strength",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_rssi",)"
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{{ value_json['rssi'] }}","unit_of_measurement":"dBm",)"
+    R"("state_class":"measurement","device_class":"signal_strength",)"
+    R"("entity_category":"diagnostic"},)"
+    R"("e2m_loss":{"platform":"sensor","name":"Packet loss",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_loss",)"
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{{ value_json['loss'] }}","unit_of_measurement":"%",)"
+    R"("state_class":"measurement","entity_category":"diagnostic"},)"
+    R"("e2m_last_seen":{"platform":"sensor","name":"Last seen",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)"
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{{ now().isoformat() }}","device_class":"timestamp",)"
+    R"("entity_category":"diagnostic"})";
+
+}  // namespace
+
 TEST(discovery_payload_maps_every_kind) {
   std::string expected =
       R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node","model":"HN-1",)"
@@ -122,7 +148,8 @@ TEST(discovery_payload_maps_every_kind) {
       R"("identify":{"platform":"button","name":"Identify",)"
       R"("unique_id":"espnow2mqtt_246f28a1b2c3_identify",)"
       R"("command_topic":"espnow2mqtt/246f28a1b2c3/set/identify",)"
-      R"("device_class":"identify","entity_category":"config"}}})";
+      R"("device_class":"identify","entity_category":"config"},)" +
+      kLibraryEntities + "}}";
   CHECK_EQ(discovery_payload(kDevice, kBridge, every_kind()), expected);
 }
 
@@ -197,4 +224,115 @@ TEST(report_items_must_fit_the_description) {
   CHECK_ERROR(report_messages(kDevice, d, Report{{{3, EnumIndex{3}}}}), Error::BadValue);
   CHECK_ERROR(report_messages(kDevice, d, Report{{{3, true}}}), Error::BadValue);
   CHECK_ERROR(report_messages(kDevice, d, Report{{{1, EnumIndex{0}}}}), Error::BadValue);
+}
+
+TEST(bridge_discovery_lists_the_bridge_entities) {
+  const Message message = bridge_discovery(kBridge);
+  CHECK_EQ(message.topic,
+           std::string("homeassistant/device/espnow2mqtt_bridge_3485180d0e0f/config"));
+  CHECK_EQ(message.payload,
+           std::string(
+               R"({"device":{"identifiers":["espnow2mqtt_bridge_3485180d0e0f"],)"
+               R"("name":"espnow2mqtt bridge"},)"
+               R"("origin":{"name":"espnow2mqtt","sw_version":"0.1.0"},)"
+               R"("components":{"connectivity":{"platform":"binary_sensor",)"
+               R"("name":"Connectivity",)"
+               R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_connectivity",)"
+               R"("state_topic":"espnow2mqtt/bridge/availability",)"
+               R"("payload_on":"online","payload_off":"offline",)"
+               R"("device_class":"connectivity","entity_category":"diagnostic"},)"
+               R"("permit_join":{"platform":"switch","name":"Permit join",)"
+               R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_permit_join",)"
+               R"("state_topic":"espnow2mqtt/bridge/state",)"
+               R"("value_template":"{{ value_json['permit_join'] }}",)"
+               R"("availability_topic":"espnow2mqtt/bridge/availability",)"
+               R"("command_topic":"espnow2mqtt/bridge/set/permit_join"},)"
+               R"("pairing_code":{"platform":"text","name":"Pairing code",)"
+               R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_pairing_code",)"
+               R"("state_topic":"espnow2mqtt/bridge/state",)"
+               R"("value_template":"{{ value_json['pairing_code'] }}",)"
+               R"("availability_topic":"espnow2mqtt/bridge/availability",)"
+               R"("command_topic":"espnow2mqtt/bridge/set/pairing_code",)"
+               R"("mode":"password","max":32,"entity_category":"config"},)"
+               R"("last_pairing":{"platform":"sensor","name":"Last pairing",)"
+               R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_last_pairing",)"
+               R"("state_topic":"espnow2mqtt/bridge/state",)"
+               R"("value_template":"{{ value_json['last_pairing'] }}",)"
+               R"("availability_topic":"espnow2mqtt/bridge/availability",)"
+               R"("entity_category":"diagnostic"}}})"));
+}
+
+TEST(bridge_state_message_shows_that_a_code_is_set) {
+  CHECK_EQ(bridge_state_message(BridgeStatus{}).payload,
+           std::string(R"({"permit_join":"OFF","pairing_code":"","last_pairing":"none"})"));
+  Message message = bridge_state_message(BridgeStatus{true, true, "Hall \"node\""});
+  CHECK_EQ(message.topic, std::string("espnow2mqtt/bridge/state"));
+  CHECK_EQ(message.payload,
+           std::string(
+               R"({"permit_join":"ON","pairing_code":"set","last_pairing":"Hall \"node\""})"));
+}
+
+TEST(call_message_keeps_the_data_inside_a_json_string) {
+  Message message = call_message(
+      kDevice, Call{"light.turn_on", "light.desk", "{\"brightness\": 10}\n\",\"action\":\"x\x01"});
+  CHECK_EQ(message.topic, std::string("espnow2mqtt/246f28a1b2c3/call"));
+  CHECK_EQ(message.payload,
+           std::string(R"({"action":"light.turn_on","entity_id":"light.desk",)"
+                       R"("data":"{\"brightness\": 10}\n\",\"action\":\"x\u0001"})"));
+}
+
+TEST(diagnostics_message_has_signal_and_loss) {
+  Message message = diagnostics_message(kDevice, -57, 3);
+  CHECK_EQ(message.topic, std::string("espnow2mqtt/246f28a1b2c3/diagnostics"));
+  CHECK_EQ(message.payload, std::string(R"({"rssi":-57,"loss":3})"));
+}
+
+TEST(command_topics_cover_the_controls_and_forget) {
+  CHECK(command_topics(kDevice, every_kind()) ==
+        std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/e2m_forget",
+                                 "espnow2mqtt/246f28a1b2c3/set/brightness",
+                                 "espnow2mqtt/246f28a1b2c3/set/relay",
+                                 "espnow2mqtt/246f28a1b2c3/set/mode",
+                                 "espnow2mqtt/246f28a1b2c3/set/identify"});
+}
+
+TEST(command_topic_parses_back_to_device_and_key) {
+  std::optional<CommandTarget> target =
+      parse_command_topic("espnow2mqtt/246f28a1b2c3/set/relay");
+  REQUIRE(target.has_value());
+  CHECK(target->device == kDevice);
+  CHECK(target->key == "relay");
+  for (const char* topic :
+       {"", "espnow2mqtt/", "espnow2mqtt/246f28a1b2c3/set/", "espnow2mqtt/246f28a1b2c3/state",
+        "espnow2mqtt/246f28a1b2cg/set/relay", "espnow2mqtt/246f28a1b2c/set/relay",
+        "espnow2mqtt/246f28a1b2c3/get/relay", "espnow2mqtt/bridge/set/permit_join",
+        "statestream/light/desk/state"}) {
+    CHECK(!parse_command_topic(topic).has_value());
+  }
+}
+
+TEST(commands_parse_by_entity_kind) {
+  const Description d = every_kind();
+  auto parse = [&](uint8_t id, const char* payload) {
+    return parse_command(*find_entity(d, id), payload);
+  };
+  auto gives = [&](uint8_t id, const char* payload, const Value& expected) {
+    Result<Value> value = parse(id, payload);
+    return value.ok() && *value == expected;
+  };
+  CHECK(gives(5, "42.5", 42.5f));
+  CHECK(gives(5, "0", 0.0f));
+  CHECK(gives(5, "1e2", 100.0f));
+  CHECK(gives(6, "ON", true));
+  CHECK(gives(6, "OFF", false));
+  CHECK(gives(7, "comfort", EnumIndex{1}));
+  CHECK(gives(8, "PRESS", true));
+
+  for (const char* bad : {"", " 1", "1 ", "abc", "nan", "inf", "-1", "100.5", "0x10", "1e99"}) {
+    CHECK_ERROR(parse(5, bad), Error::BadValue);
+  }
+  for (const char* bad : {"", "on", "true", "PRESS"}) CHECK_ERROR(parse(6, bad), Error::BadValue);
+  CHECK_ERROR(parse(7, "boost"), Error::BadValue);
+  CHECK_ERROR(parse(8, "ON"), Error::BadValue);
+  for (uint8_t id : {1, 2, 3, 4}) CHECK_ERROR(parse(id, "ON"), Error::BadValue);
 }

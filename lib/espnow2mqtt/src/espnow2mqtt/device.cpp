@@ -1,0 +1,568 @@
+#include "espnow2mqtt/device.h"
+
+#include <algorithm>
+#include <cstring>
+#include <iterator>
+#include <type_traits>
+#include <utility>
+
+#include "espnow2mqtt/pairing.h"
+
+namespace e2m {
+namespace {
+
+// The bridge answers in a few ms, but its main loop can be busy for longer.
+constexpr uint32_t kKnownChannelWaitsMs[] = {50, 60, 80, 100};
+constexpr uint32_t kSearchWaitMs = 40;
+constexpr size_t kSearchSends = 2;  // per channel
+constexpr size_t kSearchRounds = 2;
+
+// Most routers use 1, 6 or 11. A radio also hears the channels next to its
+// own, but weakly, so these come first.
+constexpr uint8_t kChannels[] = {1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13};
+
+constexpr uint32_t kPairReqWaitMs = 120;
+constexpr uint32_t kHelloGapMs = 50 * 1000;  // of a listening device
+constexpr uint32_t kNudgedHelloGapMs = 1000;
+constexpr uint32_t kAskAgainMs = 150;
+constexpr uint32_t kUnknownStateMs = 700;
+constexpr uint32_t kFirstRetryMs = 2000;  // doubles with every failed search
+constexpr uint8_t kMaxFailedSearches = 3;
+constexpr uint8_t kMaxUnusedAnswers = 5;
+
+constexpr uint32_t kRtcMark = 0xE2D1;
+
+static_assert(std::is_trivially_copyable_v<DeviceFlash> && std::is_trivially_copyable_v<DeviceRtc>);
+static_assert(std::has_unique_object_representations_v<DeviceRtc>, "padding would break the check");
+
+uint32_t check_of(const DeviceRtc& rtc) {
+  uint8_t bytes[sizeof rtc];
+  std::memcpy(bytes, &rtc, sizeof rtc);
+  return kRtcMark << 16 |
+         description_hash(ByteView(bytes, sizeof bytes).skip(sizeof rtc.check));
+}
+
+const Ack* ack_of(const Ack& ack) { return &ack; }
+template <class Payload>
+const Ack* ack_of(const Payload& payload) {
+  return &payload.ack;
+}
+
+// The Ack at the start of any answer, or an error if the whole is malformed.
+Result<Ack> read_ack(const Packet& packet) {
+  auto ack_in = [](const auto& decoded) -> Result<Ack> {
+    if (!decoded) return decoded.error();
+    return *ack_of(*decoded);
+  };
+  switch (packet.header.type) {
+    case PacketType::Ack:
+      return ack_in(decode_ack(packet.payload));
+    case PacketType::State:
+      return ack_in(decode_state(packet.payload));
+    case PacketType::Set:
+      return ack_in(decode_set(packet.payload));
+    default:
+      return Error::WrongDirection;
+  }
+}
+
+}  // namespace
+
+// Life cycle
+
+DeviceSession::DeviceSession(DeviceConfig config, Bytes description, const DeviceFlash& flash,
+                             Seq next)
+    : config_(std::move(config)),
+      description_(std::move(description)),
+      flash_(flash),
+      seq_(next) {}
+
+Result<Bytes> DeviceSession::check(const DeviceConfig& config) {
+  if (config.pairing_code.size() > kMaxPairingCode) return Error::TooLarge;
+  Result<Bytes> encoded = encode(config.description);
+  if (!encoded) return encoded.error();
+  Result<void> storable = check_storable(*encoded, config.description);
+  if (!storable) return storable.error();
+  return encoded;
+}
+
+Result<DeviceSession> DeviceSession::boot(DeviceConfig config, const DeviceFlash& flash) {
+  Result<Bytes> description = check(config);
+  if (!description) return description.error();
+  DeviceFlash raised = flash;
+  ++raised.epoch;
+  if (raised.channel == 0) raised.channel = kChannels[0];
+  DeviceSession session(std::move(config), std::move(*description), raised, Seq{raised.epoch, 0});
+  session.unsaved_ = true;
+  return session;
+}
+
+Result<DeviceSession> DeviceSession::wake(DeviceConfig config, DeviceRtc& rtc) {
+  const DeviceRtc saved = rtc;
+  rtc = DeviceRtc{};
+  if (saved.check != check_of(saved)) return Error::NoSavedState;
+  Result<Bytes> description = check(config);
+  if (!description) return description.error();
+  DeviceSession session(std::move(config), std::move(*description), saved.flash,
+                        Seq{saved.flash.epoch, saved.counter});
+  session.bridge_epoch_ = saved.bridge_epoch;
+  session.failed_searches_ = saved.failed_searches;
+  session.searches_to_skip_ = saved.searches_to_skip;
+  return session;
+}
+
+DeviceRtc DeviceSession::sleep() {
+  ended_ = true;
+  DeviceRtc rtc;
+  // Only a session that never sent anything still has an epoch to save. The
+  // next boot() raises it again.
+  if (unsaved_) return rtc;
+  Result<Seq> next = seq_.next();
+  if (!next) return rtc;
+  rtc.counter = next->counter;
+  rtc.bridge_epoch = bridge_epoch_;
+  rtc.flash = flash_;
+  rtc.failed_searches = failed_searches_;
+  rtc.searches_to_skip = searches_to_skip_;
+  rtc.check = check_of(rtc);
+  return rtc;
+}
+
+bool DeviceSession::idle() const {
+  if (unsaved_ || request_ || pairing_) return false;
+  if (stalled_ || !paired()) return true;
+  return outbox_.empty() && !next_part_ && !confirm_ && !hello_due_ && !nudged_ &&
+         std::all_of(watched_.begin(), watched_.end(), [](const Watched& w) { return w.answered; });
+}
+
+// Inputs
+
+Result<void> DeviceSession::set_value(uint8_t entity_id, Value value) {
+  ReportItem item{entity_id, std::move(value)};
+  if (Result<void> checked = check_item(config_.description, item); !checked) return checked;
+  const EntityKind kind = find_entity(config_.description, entity_id)->kind;
+  if (kind == EntityKind::Event || kind == EntityKind::Button) return Error::BadValue;
+  stalled_ = false;
+  const size_t in_flight = request_ ? request_->items : 0;
+  for (size_t i = in_flight; i < outbox_.size(); ++i) {
+    ReportItem* queued = std::get_if<ReportItem>(&outbox_[i]);
+    if (queued && queued->entity_id == entity_id) {
+      *queued = std::move(item);
+      return {};
+    }
+  }
+  outbox_.push_back(std::move(item));
+  return {};
+}
+
+Result<void> DeviceSession::add_event(uint8_t entity_id, uint8_t option) {
+  ReportItem item{entity_id, EnumIndex{option}};
+  if (Result<void> checked = check_item(config_.description, item); !checked) return checked;
+  if (!is_event(item)) return Error::BadValue;
+  return queue_event(std::move(item));
+}
+
+Result<void> DeviceSession::add_call(Call call) {
+  if (Result<Bytes> encoded = encode(call); !encoded) return encoded.error();
+  return queue_event(std::move(call));
+}
+
+Result<void> DeviceSession::queue_event(Outgoing item) {
+  if (!paired()) return Error::NotPaired;
+  const auto events = std::count_if(outbox_.begin(), outbox_.end(),
+                                    [this](const Outgoing& queued) { return is_event(queued); });
+  if (static_cast<size_t>(events) >= kMaxQueuedEvents) return Error::QueueFull;
+  stalled_ = false;
+  outbox_.push_back(std::move(item));
+  return {};
+}
+
+Result<void> DeviceSession::watch(const std::vector<std::string>& paths) {
+  // Every Hello must have room for all of them and a confirm.
+  if (Result<Bytes> encoded = encode(Hello{true, Seq{}, paths}); !encoded) return encoded.error();
+  watched_.clear();
+  for (const std::string& path : paths) watched_.push_back(Watched{path});
+  ask_at_ = 0;
+  unknown_after_.reset();
+  stalled_ = false;
+  return {};
+}
+
+void DeviceSession::poll() {
+  hello_due_ = true;
+  stalled_ = false;
+}
+
+Result<void> DeviceSession::start_pairing() {
+  if (pairing_) return {};
+  Result<KeyPair> keys = generate_key_pair();
+  if (!keys) return keys.error();
+  pairing_ = Pairing{};
+  pairing_->keys = *keys;
+  return {};
+}
+
+// Requests
+
+DeviceEffects DeviceSession::tick(uint64_t now) {
+  DeviceEffects out;
+  if (ended_ || save_epoch(out)) return out;
+  if (request_ && now >= request_->next_send) transmit(now, out);
+  if (!request_) start(now, out);
+  save_in(out);
+  return out;
+}
+
+DeviceEffects DeviceSession::receive(ByteView frame, uint64_t now) {
+  DeviceEffects out;
+  if (ended_ || save_epoch(out)) return out;
+  // From this moment a bridge that rebooted may answer. It can't know whether
+  // it used the packet before.
+  if (request_ && now - request_->first_sent >= kRequestLifetimeMs) give_up(now, out);
+  if (Result<Header> header = peek_header(frame); header) {
+    if (header->type == PacketType::PairResp) {
+      on_pair_resp(frame);
+    } else {
+      on_answer(frame, now, out);
+    }
+  }
+  if (!request_) start(now, out);
+  save_in(out);
+  return out;
+}
+
+// Only boot() leaves something to save between two calls: the new epoch. It
+// goes out alone, so that no nonce is used before the epoch is in flash.
+bool DeviceSession::save_epoch(DeviceEffects& out) {
+  save_in(out);
+  return out.save.has_value();
+}
+
+void DeviceSession::save_in(DeviceEffects& out) {
+  if (unsaved_) out.save = flash_;
+  unsaved_ = false;
+}
+
+std::optional<DeviceSession::Link> DeviceSession::link() const {
+  if (pairing_ && pairing_->trial) return pairing_->trial;
+  if (paired()) return Link{flash_.key, flash_.bridge};
+  return std::nullopt;
+}
+
+void DeviceSession::start(uint64_t now, DeviceEffects& out) {
+  if (pairing_ && !pairing_->trial) return seek_bridge(now, out);
+  if (!link()) return;
+  if (stalled_) {
+    if (!config_.listening || now < resume_at_) return;
+    stalled_ = false;
+    hello_due_ = true;
+  }
+  if (next_part_) return start_describe(now, out);
+  // They take turns, so that neither can hold up the other.
+  const bool hello = wants_hello(now);
+  if (!outbox_.empty() && (hello_was_last_ || !hello)) return start_outbox(now, out);
+  if (hello) start_hello(now, out);
+}
+
+void DeviceSession::start_describe(uint64_t now, DeviceEffects& out) {
+  Result<std::vector<Bytes>> parts = split_description(description_);
+  if (parts) begin(PacketType::Describe, (*parts)[*next_part_], now, out);
+}
+
+void DeviceSession::start_outbox(uint64_t now, DeviceEffects& out) {
+  if (const Call* call = std::get_if<Call>(&outbox_.front())) {
+    Result<Bytes> payload = encode(*call);
+    begin(PacketType::Call, payload ? *payload : Bytes(), now, out);
+    if (request_) request_->items = 1;
+    return;
+  }
+  Report report;
+  size_t size = 1;
+  for (const Outgoing& queued : outbox_) {
+    const ReportItem* item = std::get_if<ReportItem>(&queued);
+    if (!item || size + encoded_size(*item) > kMaxSealedPayload) break;
+    size += encoded_size(*item);
+    report.items.push_back(*item);
+  }
+  Result<Bytes> payload = encode(report);
+  begin(PacketType::Report, payload ? *payload : Bytes(), now, out);
+  if (request_) request_->items = report.items.size();
+}
+
+bool DeviceSession::wants_hello(uint64_t now) const {
+  if (hello_due_ || confirm_) return true;
+  const bool unanswered = std::any_of(watched_.begin(), watched_.end(),
+                                      [](const Watched& w) { return !w.answered; });
+  if (unanswered && now >= ask_at_) return true;
+  if (!config_.listening) return false;
+  return !last_hello_ || now - *last_hello_ >= (nudged_ ? kNudgedHelloGapMs : kHelloGapMs);
+}
+
+void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
+  Hello hello{config_.listening, confirm_, {}};
+  const bool round_over = std::all_of(watched_.begin(), watched_.end(),
+                                      [](const Watched& w) { return w.answered; });
+  if (config_.listening && round_over) {
+    for (Watched& w : watched_) w.answered = false;
+  }
+  // The answer has room for the first ones only. The others are in the Hello
+  // because the bridge watches the paths of a listening device's last Hello.
+  for (const Watched& w : watched_) {
+    if (!w.answered) hello.paths.push_back(w.path);
+  }
+  for (const Watched& w : watched_) {
+    if (w.answered && config_.listening) hello.paths.push_back(w.path);
+  }
+  Result<Bytes> payload = encode(hello);
+  hello_due_ = false;
+  nudged_ = false;
+  last_hello_ = now;
+  if (!unknown_after_) unknown_after_ = now + kUnknownStateMs;
+  begin(PacketType::Hello, payload ? *payload : Bytes(), now, out);
+  if (request_) request_->asked = std::move(hello.paths);
+}
+
+void DeviceSession::begin(PacketType type, ByteView payload, uint64_t now, DeviceEffects& out) {
+  Result<Seq> seq = seq_.next();
+  Result<Bytes> frame =
+      seq ? seal(link()->key,
+                 Header{type, config_.mac, *seq, bridge_epoch_, description_hash(description_),
+                        kTtl},
+                 payload)
+          : seq.error();
+  if (!frame) return give_up(now, out);
+  hello_was_last_ = type == PacketType::Hello;
+  request_ = Request{type, seq->counter, std::move(*frame), now, now, 0, 0, {}};
+  transmit(now, out);
+}
+
+std::optional<DeviceSession::Attempt> DeviceSession::attempt(size_t sends) const {
+  if (sends < std::size(kKnownChannelWaitsMs)) {
+    return Attempt{flash_.channel, kKnownChannelWaitsMs[sends]};
+  }
+  const size_t searched = (sends - std::size(kKnownChannelWaitsMs)) / kSearchSends;
+  if (searches_to_skip_ > 0 || searched >= kSearchRounds * std::size(kChannels)) {
+    return std::nullopt;
+  }
+  return Attempt{kChannels[searched % std::size(kChannels)], kSearchWaitMs};
+}
+
+void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
+  const std::optional<Attempt> next = attempt(request_->sends);
+  if (!next || now - request_->first_sent >= kRequestLifetimeMs) return give_up(now, out);
+  tune(next->channel, out);
+  // A relay can only pick up broadcasts.
+  const bool broadcast = request_->sends % 2 == 1;
+  out.send = Frame{broadcast ? kBroadcast : link()->bridge, request_->frame};
+  request_->next_send = now + next->wait_ms;
+  ++request_->sends;
+}
+
+void DeviceSession::tune(uint8_t channel, DeviceEffects& out) {
+  if (channel == radio_channel_) return;
+  radio_channel_ = channel;
+  out.channel = channel;
+}
+
+void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
+  release();
+  unused_answers_ = 0;
+  if (next_part_) next_part_ = 0;
+  if (pairing_ && pairing_->trial) {
+    pairing_->trial.reset();
+    next_part_.reset();
+    return;
+  }
+  outbox_.erase(std::remove_if(outbox_.begin(), outbox_.end(),
+                               [this](const Outgoing& item) { return is_event(item); }),
+                outbox_.end());
+  hello_due_ = false;
+  nudged_ = false;
+  if (!config_.listening) watched_.clear();
+
+  if (searches_to_skip_ > 0) {
+    --searches_to_skip_;
+  } else {
+    failed_searches_ = std::min<uint8_t>(failed_searches_ + 1, kMaxFailedSearches);
+    // A listening device waits longer before it tries again instead.
+    if (!config_.listening) searches_to_skip_ = static_cast<uint8_t>((1 << failed_searches_) - 1);
+  }
+  stalled_ = true;
+  resume_at_ = now + (kFirstRetryMs << failed_searches_);
+  out.notice = Notice::GaveUp;
+}
+
+// Ends the request without its answer. Its items go out again unless
+// give_up() drops them. A value that a newer one replaced meanwhile doesn't.
+void DeviceSession::release() {
+  if (!request_) return;
+  if (request_->type == PacketType::Hello) hello_due_ = true;
+  request_.reset();
+  for (size_t i = 0; i < outbox_.size();) {
+    const ReportItem* item = std::get_if<ReportItem>(&outbox_[i]);
+    const bool replaced =
+        item && !is_event(outbox_[i]) &&
+        std::any_of(outbox_.begin() + i + 1, outbox_.end(), [&](const Outgoing& later) {
+          const ReportItem* newer = std::get_if<ReportItem>(&later);
+          return newer && newer->entity_id == item->entity_id;
+        });
+    if (replaced) {
+      outbox_.erase(outbox_.begin() + i);
+    } else {
+      ++i;
+    }
+  }
+}
+
+bool DeviceSession::is_event(const Outgoing& queued) const {
+  const ReportItem* item = std::get_if<ReportItem>(&queued);
+  if (!item) return true;
+  return find_entity(config_.description, item->entity_id)->kind == EntityKind::Event;
+}
+
+// Answers
+
+void DeviceSession::on_answer(ByteView frame, uint64_t now, DeviceEffects& out) {
+  const std::optional<Link> from = link();
+  if (!from) return;
+  Result<Packet> packet = open(from->key, frame);
+  if (!packet || packet->header.peer_epoch != flash_.epoch) return;
+  Result<Ack> ack = read_ack(*packet);
+  if (!ack) return;
+  if (ack->nudge) {
+    if (config_.listening) {
+      nudged_ = true;
+      stalled_ = false;
+    }
+    return;
+  }
+  if (!request_ || ack->in_reply_to != request_->counter) return;
+
+  bridge_epoch_ = packet->header.seq.epoch;
+  if (flash_.channel != radio_channel_) {
+    flash_.channel = radio_channel_;
+    unsaved_ = true;
+  }
+  failed_searches_ = 0;
+  searches_to_skip_ = 0;
+
+  if (ack->resync || ack->describe_again) {
+    if (++unused_answers_ > kMaxUnusedAnswers) return give_up(now, out);
+    if (ack->describe_again || next_part_) next_part_ = 0;
+    release();
+    return;
+  }
+  unused_answers_ = 0;
+  if (pairing_ && pairing_->trial) {
+    flash_.key = from->key;
+    flash_.bridge = from->bridge;
+    flash_.paired = 1;
+    flash_.applied = {};
+    unsaved_ = true;
+    pairing_.reset();
+    out.notice = Notice::Paired;
+  }
+
+  if (request_->type == PacketType::Hello) {
+    on_hello_answer(*packet, now, out);
+  } else {
+    hello_due_ = hello_due_ || ack->commands_waiting;
+  }
+  if (request_->type == PacketType::Describe) {
+    Result<std::vector<Bytes>> parts = split_description(description_);
+    if (!parts || ++*next_part_ >= parts->size()) next_part_.reset();
+  }
+  outbox_.erase(outbox_.begin(), outbox_.begin() + request_->items);
+  request_.reset();
+}
+
+void DeviceSession::on_hello_answer(const Packet& packet, uint64_t now, DeviceEffects& out) {
+  confirm_.reset();
+  if (packet.header.type == PacketType::Set) {
+    Result<Set> set = decode_set(packet.payload);
+    if (!set) return;
+    confirm_ = set->batch;
+    if (set->batch == flash_.applied) return;
+    flash_.applied = set->batch;
+    unsaved_ = true;
+    for (ReportItem& command : set->items) {
+      if (check_item(config_.description, command)) out.commands.push_back(std::move(command));
+    }
+    return;
+  }
+  Result<State> state = decode_state(packet.payload);
+  on_states(state ? state->values : std::vector<std::optional<std::string>>(), now, out);
+}
+
+void DeviceSession::on_states(const std::vector<std::optional<std::string>>& values, uint64_t now,
+                              DeviceEffects& out) {
+  const std::vector<std::string>& asked = request_->asked;
+  const bool cut_short = !values.empty() && values.size() < asked.size();
+  const bool waited = unknown_after_ && now >= *unknown_after_;
+  for (size_t i = 0; i < (cut_short ? values.size() : asked.size()); ++i) {
+    const std::optional<std::string> value = i < values.size() ? values[i] : std::nullopt;
+    auto w = std::find_if(watched_.begin(), watched_.end(),
+                          [&](const Watched& watched) { return watched.path == asked[i]; });
+    if (w == watched_.end() || (!value && !waited && !w->settled)) continue;
+    if (value || !w->settled) out.states.push_back(StateValue{asked[i], value});
+    w->answered = true;
+    w->settled = true;
+  }
+  ask_at_ = cut_short ? now : now + kAskAgainMs;
+}
+
+// Pairing
+
+void DeviceSession::seek_bridge(uint64_t now, DeviceEffects& out) {
+  Pairing& p = *pairing_;
+  if (p.frame.empty()) {
+    Result<Seq> seq = seq_.next();
+    Result<Bytes> frame =
+        seq ? frame_plain(Header{PacketType::PairReq, config_.mac, *seq, 0,
+                                 description_hash(description_), kTtl},
+                          p.keys.public_key)
+            : seq.error();
+    if (frame) p.frame = std::move(*frame);
+    p.deadline = now + kPairingMs;
+    p.next_send = now;
+  }
+  if (now >= p.deadline || p.frame.empty()) {
+    out.notice = p.wrong_code ? Notice::WrongPairingCode : Notice::PairingFailed;
+    pairing_.reset();
+    bridge_epoch_ = 0;
+    return;
+  }
+  if (now < p.next_send) return;
+  tune(kChannels[p.sends % std::size(kChannels)], out);
+  out.send = Frame{kBroadcast, p.frame};
+  p.next_send = now + kPairReqWaitMs;
+  ++p.sends;
+}
+
+void DeviceSession::on_pair_resp(ByteView frame) {
+  if (!pairing_ || pairing_->trial) return;
+  Result<Packet> packet = open_plain(frame);
+  if (!packet) return;
+  Result<PairResp> response = decode_pair_resp(packet->payload);
+  if (!response || response->device != pairing_->keys.public_key) return;
+  Result<SharedSecret> shared = shared_secret(pairing_->keys.private_key, response->bridge);
+  if (!shared) return;
+  const Mac& bridge = packet->header.origin;
+  Result<PairingResult> result =
+      derive_pairing(*shared, PairingTranscript{response->device, response->bridge, config_.mac,
+                                                bridge, config_.pairing_code});
+  if (!result) return;
+  if (!same_confirm(result->confirm, response->confirm)) {
+    pairing_->wrong_code = true;
+    return;
+  }
+  // The epoch in a plain header is not authenticated. A wrong one would make
+  // packets that a later boot of the bridge accepts as a replay.
+  bridge_epoch_ = 0;
+  confirm_.reset();
+  flash_.channel = radio_channel_;
+  next_part_ = 0;
+  pairing_->trial = Link{result->key, bridge};
+}
+
+}  // namespace e2m

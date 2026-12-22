@@ -1,35 +1,32 @@
 #include <set>
 
-#include "check.h"
-#include "espnow2mqtt/bridge.h"
-#include "espnow2mqtt/report.h"
+#include "bridge_rig.h"
 
 using namespace e2m;
+using namespace rig;
 
 namespace {
 
-const Mac kBridge = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
-constexpr uint32_t kBridgeEpoch = 5;
-
-Entity make_entity(uint8_t id, EntityKind kind, std::string key, std::string name) {
-  Entity e;
-  e.id = id;
-  e.kind = kind;
-  e.key = std::move(key);
-  e.name = std::move(name);
-  return e;
-}
-
-Description hall_node() {
-  Description d;
-  d.name = "Hall node";
-  d.model = "HN-1";
-  d.sw_version = "1.2.0";
-  Entity button = make_entity(2, EntityKind::Event, "button", "Button");
-  button.options = {"single", "double"};
-  d.entities = {make_entity(1, EntityKind::Sensor, "temperature", "Temperature"), button};
-  return d;
-}
+const std::string kLibraryEntities =
+    R"("e2m_forget":{"platform":"button","name":"Forget",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_forget",)"
+    R"("command_topic":"espnow2mqtt/246f28a1b2c3/set/e2m_forget","entity_category":"config"},)"
+    R"("e2m_rssi":{"platform":"sensor","name":"Signal strength",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_rssi",)"
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{{ value_json['rssi'] }}","unit_of_measurement":"dBm",)"
+    R"("state_class":"measurement","device_class":"signal_strength",)"
+    R"("entity_category":"diagnostic"},)"
+    R"("e2m_loss":{"platform":"sensor","name":"Packet loss",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_loss",)"
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{{ value_json['loss'] }}","unit_of_measurement":"%",)"
+    R"("state_class":"measurement","entity_category":"diagnostic"},)"
+    R"("e2m_last_seen":{"platform":"sensor","name":"Last seen",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)"
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{{ now().isoformat() }}","device_class":"timestamp",)"
+    R"("entity_category":"diagnostic"})";
 
 // The payload Home Assistant gets for a device named like hall_node().
 std::string hall_payload(const std::string& components) {
@@ -39,10 +36,9 @@ std::string hall_payload(const std::string& components) {
          R"("origin":{"name":"espnow2mqtt","sw_version":"0.1.0"},)"
          R"("availability_topic":"espnow2mqtt/bridge/availability",)"
          R"("components":{)" +
-         components + "}}";
+         components + "," + kLibraryEntities + "}}";
 }
 
-const std::string kHallTopic = "homeassistant/device/espnow2mqtt_246f28a1b2c3/config";
 const std::string kTemperature =
     R"("temperature":{"platform":"sensor","name":"Temperature",)"
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_temperature",)"
@@ -53,84 +49,6 @@ const std::string kButton =
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_button",)"
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/event/button",)"
     R"("event_types":["single","double"]})";
-
-// Seals frames the way a device does.
-struct Device {
-  Mac mac;
-  Key key;
-  uint32_t epoch = 1;
-  uint32_t counter = 0;
-  Bytes description = {};
-
-  uint16_t hash() const { return description_hash(description); }
-
-  Bytes frame(PacketType type, ByteView payload) {
-    Result<Bytes> sealed = seal(key, Header{type, mac, Seq{epoch, counter++}, hash(), 2}, payload);
-    return sealed ? *sealed : Bytes();
-  }
-
-  Bytes report(const Report& report) {
-    Result<Bytes> payload = encode(report);
-    return payload ? frame(PacketType::Report, *payload) : Bytes();
-  }
-
-  std::vector<Bytes> describe() {
-    std::vector<Bytes> frames;
-    Result<std::vector<Bytes>> parts = split_description(description);
-    if (!parts) return frames;
-    for (const Bytes& part : *parts) frames.push_back(frame(PacketType::Describe, part));
-    return frames;
-  }
-
-  void set(const Description& d) {
-    Result<Bytes> encoded = encode(d);
-    description = encoded ? *encoded : Bytes();
-  }
-};
-
-Device hall_device() {
-  Device d{{0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3}, {{1, 2, 3, 4, 5, 6, 7, 8, 9}}};
-  d.set(hall_node());
-  return d;
-}
-
-Device other_device() {
-  Device d{{0x24, 0x6f, 0x28, 0xff, 0xff, 0xff}, {{9, 8, 7}}};
-  d.set(hall_node());
-  return d;
-}
-
-Bridge bridge_with(const Device& device) {
-  Bridge bridge(kBridge, kBridgeEpoch);
-  bridge.add_device(device.mac, device.key, SavedDevice{});
-  return bridge;
-}
-
-struct Reply {
-  Header header;
-  Ack ack;
-};
-
-// Opens a reply the way the device does.
-Result<Reply> open_reply(const Device& device, const Result<Received>& received) {
-  if (!received) return received.error();
-  Result<Packet> packet = open(device.key, received->reply);
-  if (!packet) return packet.error();
-  Result<Ack> ack = decode_ack(packet->payload);
-  if (!ack) return ack.error();
-  return Reply{packet->header, *ack};
-}
-
-SavedDevice saved(const Bridge& bridge, const Device& device) {
-  return bridge.saved(device.mac).value_or(SavedDevice{});
-}
-
-// Sends every part of the description. Returns the result of the last one.
-Result<Received> describe(Bridge& bridge, Device& device) {
-  Result<Received> last = Error::BadPart;
-  for (const Bytes& frame : device.describe()) last = bridge.receive(frame);
-  return last;
-}
 
 // A valid description that is exactly `size` bytes long when encoded.
 Description description_of_size(size_t size) {
@@ -155,307 +73,173 @@ Description description_of_size(size_t size) {
 
 }  // namespace
 
+// Descriptions and reports
+
 TEST(bridge_asks_for_a_description_when_it_has_none) {
   Device device = hall_device();
-  Bridge bridge = bridge_with(device);
+  Bridge bridge = bridge_with({device});
 
-  Result<Received> received = bridge.receive(device.report(Report{{{1, 21.5f}}}));
-  REQUIRE_OK(received);
-  CHECK(received->device == device.mac);
-  CHECK(received->discovery.empty());
-  CHECK(received->messages.empty());
-  CHECK(!received->description_changed);
-
-  Result<Reply> reply = open_reply(device, received);
-  REQUIRE_OK(reply);
-  CHECK(reply->ack.describe_again);
-  CHECK_EQ(reply->header.desc_hash, 0);
+  Effects effects = receive(bridge, device.report(Report{{{1, 21.5f}}}));
+  CHECK(effects.publish.empty());
+  CHECK(effects.save.empty());
+  Result<Answer> answer = opened(device, effects);
+  REQUIRE_OK(answer);
+  CHECK(answer->ack().describe_again);
+  CHECK(!answer->ack().resync);
+  CHECK_EQ(answer->header.desc_hash, 0);
 }
 
-TEST(bridge_ack_names_the_packet_and_the_stored_description) {
+TEST(bridge_ack_names_the_packet_the_epochs_and_the_stored_description) {
   Device device = hall_device();
   device.counter = 0x01020304;
-  Bridge bridge = bridge_with(device);
+  device.epoch = 9;
+  Bridge bridge = bridge_with({device});
 
-  Result<Reply> reply = open_reply(device, describe(bridge, device));
-  REQUIRE_OK(reply);
-  CHECK_EQ(reply->header.type, PacketType::Ack);
-  CHECK(reply->header.origin == kBridge);
-  CHECK_EQ(reply->header.seq.epoch, kBridgeEpoch);
-  CHECK_EQ(reply->header.desc_hash, device.hash());
-  CHECK_EQ(reply->header.ttl, 2);
-  CHECK_EQ(reply->ack.in_reply_to, 0x01020304u);
-  CHECK(!reply->ack.describe_again);
-  CHECK(!reply->ack.commands_waiting);
+  Effects effects = describe(bridge, device);
+  Result<Answer> answer = opened(device, effects);
+  REQUIRE_OK(answer);
+  CHECK(effects.send[0].to == kClose.source);
+  CHECK_EQ(answer->header.type, PacketType::Ack);
+  CHECK(answer->header.origin == kBridge);
+  CHECK_EQ(answer->header.seq.epoch, kBridgeEpoch);
+  CHECK_EQ(answer->header.peer_epoch, 9u);
+  CHECK_EQ(answer->header.desc_hash, device.hash());
+  CHECK_EQ(answer->header.ttl, 2);
+  CHECK(answer->ack() == Ack{0x01020304});
 }
 
-TEST(bridge_turns_a_description_into_discovery) {
+TEST(bridge_turns_a_description_into_discovery_and_saves_it) {
   Device device = hall_device();
-  Bridge bridge = bridge_with(device);
+  Bridge bridge = bridge_with({device});
 
-  Result<Received> received = describe(bridge, device);
-  REQUIRE_OK(received);
-  CHECK(received->description_changed);
-  CHECK(received->messages.empty());
-  REQUIRE(received->discovery.size() == 1);
-  CHECK_EQ(received->discovery[0].topic, kHallTopic);
-  CHECK_EQ(received->discovery[0].payload, hall_payload(kTemperature + "," + kButton));
-
-  CHECK_EQ(saved(bridge, device).description, device.description);
-  CHECK(saved(bridge, device).last_seq == Seq{1, 0});
+  Effects effects = describe(bridge, device);
+  REQUIRE(effects.publish.size() == 1);
+  CHECK_EQ(effects.publish[0].topic, kHallTopic);
+  CHECK_EQ(effects.publish[0].payload, hall_payload(kTemperature + "," + kButton));
+  CHECK(effects.publish[0].retain);
+  CHECK(effects.publish[0].ordered);
+  CHECK(effects.subscribe ==
+        std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/e2m_forget"});
+  REQUIRE(effects.save.size() == 1);
+  CHECK(effects.save[0].mac == device.mac);
+  CHECK(effects.save[0].saved.key.bytes == device.key.bytes);
+  CHECK_EQ(effects.save[0].saved.description, device.description);
 }
 
 TEST(bridge_publishes_report_values_and_events) {
   Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  REQUIRE_OK(describe(bridge, device));
+  Bridge bridge = ready_bridge(device);
 
-  Result<Received> value = bridge.receive(device.report(Report{{{1, 21.5f}}}));
-  REQUIRE_OK(value);
-  CHECK(value->discovery.empty());
-  CHECK(!value->description_changed);
-  REQUIRE(value->messages.size() == 1);
-  CHECK_EQ(value->messages[0].topic, std::string("espnow2mqtt/246f28a1b2c3/state"));
-  CHECK_EQ(value->messages[0].payload, std::string(R"({"temperature":21.5})"));
-  Result<Reply> reply = open_reply(device, value);
-  REQUIRE_OK(reply);
-  CHECK(!reply->ack.describe_again);
-  CHECK_EQ(reply->ack.in_reply_to, 1u);
+  Effects value = receive(bridge, device.report(Report{{{1, 21.5f}}}));
+  CHECK_EQ(payload_on(value, kState), std::string(R"({"temperature":21.5})"));
+  CHECK(value.save.empty());
+  CHECK(!value.publish.back().retain);
+  Result<Answer> answer = opened(device, value);
+  REQUIRE_OK(answer);
+  CHECK(answer->ack() == Ack{2});
 
-  Result<Received> event = bridge.receive(device.report(Report{{{2, EnumIndex{1}}}}));
-  REQUIRE_OK(event);
-  REQUIRE(event->messages.size() == 1);
-  CHECK_EQ(event->messages[0].topic, std::string("espnow2mqtt/246f28a1b2c3/event/button"));
-  CHECK_EQ(event->messages[0].payload, std::string(R"({"event_type":"double"})"));
+  Effects event = receive(bridge, device.report(Report{{{2, EnumIndex{1}}}}));
+  CHECK_EQ(payload_on(event, kEvent), std::string(R"({"event_type":"double"})"));
 }
 
 TEST(bridge_joins_a_description_from_parts_in_any_order) {
   Device device = hall_device();
   device.set(description_of_size(600));
-  Bridge bridge = bridge_with(device);
+  Bridge bridge = bridge_with({device});
   Result<std::vector<Bytes>> parts = split_description(device.description);
   REQUIRE_OK(parts);
   REQUIRE(parts->size() == 3);
 
   for (size_t part : {2, 0}) {
-    Result<Received> received = bridge.receive(device.frame(PacketType::Describe, (*parts)[part]));
-    REQUIRE_OK(received);
-    CHECK(received->discovery.empty());
-    CHECK(!received->description_changed);
-    Result<Reply> reply = open_reply(device, received);
-    REQUIRE_OK(reply);
-    CHECK_EQ(reply->header.desc_hash, 0);
+    Effects effects = receive(bridge, device.frame(PacketType::Describe, ByteView((*parts)[part])));
+    CHECK(effects.publish.empty());
+    CHECK(effects.save.empty());
+    CHECK(opened(device, effects).ok());
   }
-
-  Result<Received> last = bridge.receive(device.frame(PacketType::Describe, (*parts)[1]));
-  REQUIRE_OK(last);
-  CHECK(last->description_changed);
-  CHECK_EQ(last->discovery.size(), 1u);
-  CHECK_EQ(saved(bridge, device).description, device.description);
+  Effects last = receive(bridge, device.frame(PacketType::Describe, ByteView((*parts)[1])));
+  CHECK_EQ(last.publish.size(), 1u);
+  REQUIRE(last.save.size() == 1);
+  CHECK_EQ(last.save[0].saved.description, device.description);
 }
 
-TEST(bridge_republishes_an_unchanged_description) {
+TEST(bridge_republishes_an_unchanged_description_without_saving_it) {
   Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  REQUIRE_OK(describe(bridge, device));
+  Bridge bridge = ready_bridge(device);
 
-  Result<Received> again = describe(bridge, device);
-  REQUIRE_OK(again);
-  CHECK(!again->description_changed);
-  REQUIRE(again->discovery.size() == 1);
-  CHECK_EQ(again->discovery[0].payload, hall_payload(kTemperature + "," + kButton));
-}
-
-TEST(bridge_acks_a_resent_frame_without_publishing_it_again) {
-  Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  REQUIRE_OK(describe(bridge, device));
-
-  Bytes frame = device.report(Report{{{2, EnumIndex{0}}}});
-  Result<Received> first = bridge.receive(frame);
-  Result<Received> second = bridge.receive(frame);
-  REQUIRE_OK(first);
-  REQUIRE_OK(second);
-  CHECK_EQ(first->messages.size(), 1u);
-  CHECK(second->messages.empty());
-
-  Result<Reply> first_reply = open_reply(device, first);
-  Result<Reply> second_reply = open_reply(device, second);
-  REQUIRE_OK(first_reply);
-  REQUIRE_OK(second_reply);
-  CHECK(first_reply->header.seq < second_reply->header.seq);
-  CHECK(second_reply->ack == first_reply->ack);
-}
-
-TEST(bridge_acks_a_resent_describe_without_publishing_it_again) {
-  Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  Bytes frame = device.describe()[0];
-  REQUIRE_OK(bridge.receive(frame));
-
-  Result<Received> second = bridge.receive(frame);
-  REQUIRE_OK(second);
-  CHECK(second->discovery.empty());
-  CHECK(!second->description_changed);
-}
-
-TEST(bridge_still_asks_for_a_description_when_an_unused_report_is_resent) {
-  Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  Bytes frame = device.report(Report{{{1, 21.5f}}});
-  REQUIRE_OK(bridge.receive(frame));
-
-  Result<Reply> reply = open_reply(device, bridge.receive(frame));
-  REQUIRE_OK(reply);
-  CHECK(reply->ack.describe_again);
-}
-
-TEST(bridge_refuses_an_older_frame) {
-  Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  REQUIRE_OK(describe(bridge, device));
-  Bytes older = device.report(Report{{{2, EnumIndex{0}}}});
-  Bytes newer = device.report(Report{{{2, EnumIndex{1}}}});
-  REQUIRE_OK(bridge.receive(older));
-  REQUIRE_OK(bridge.receive(newer));
-
-  CHECK_ERROR(bridge.receive(older), Error::Replayed);
-  CHECK(saved(bridge, device).last_seq == Seq{1, 2});
-}
-
-TEST(bridge_forgets_a_forged_frame) {
-  Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  REQUIRE_OK(describe(bridge, device));
-
-  Bytes genuine = device.report(Report{{{1, 21.5f}}});
-  Bytes forged = genuine;
-  forged.back() ^= 0x01;
-  CHECK_ERROR(bridge.receive(forged), Error::AuthFailed);
-
-  Result<Received> received = bridge.receive(genuine);
-  REQUIRE_OK(received);
-  CHECK_EQ(received->messages.size(), 1u);
-}
-
-TEST(bridge_refuses_frames_it_cannot_handle) {
-  Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  REQUIRE_OK(describe(bridge, device));
-
-  Device stranger = other_device();
-  CHECK_ERROR(bridge.receive(stranger.report(Report{})), Error::UnknownDevice);
-  CHECK(!bridge.saved(stranger.mac).has_value());
-
-  for (PacketType type : {PacketType::State, PacketType::Set, PacketType::Ack}) {
-    CHECK_ERROR(bridge.receive(device.frame(type, Bytes(5, 0))), Error::WrongDirection);
-  }
-
-  std::optional<Seq> before = saved(bridge, device).last_seq;
-  for (PacketType type : {PacketType::Hello, PacketType::Call}) {
-    CHECK_ERROR(bridge.receive(device.frame(type, Bytes())), Error::Unsupported);
-  }
-  Result<Bytes> pair =
-      frame_plain(Header{PacketType::PairReq, device.mac, Seq{9, 9}, 0, 2}, Bytes(32, 1));
-  REQUIRE_OK(pair);
-  CHECK_ERROR(bridge.receive(*pair), Error::Unsupported);
-  CHECK(saved(bridge, device).last_seq == before);
-
-  CHECK_ERROR(bridge.receive(Bytes(40, 0)), Error::BadMagic);
-}
-
-TEST(bridge_never_acks_a_report_that_it_dropped) {
-  Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  REQUIRE_OK(describe(bridge, device));
-
-  Bytes malformed = device.frame(PacketType::Report, check::hex("01 01 09"));
-  CHECK_ERROR(bridge.receive(malformed), Error::UnknownTag);
-  CHECK_ERROR(bridge.receive(malformed), Error::UnknownTag);
-  CHECK(saved(bridge, device).last_seq == Seq{1, 1});
-
-  CHECK_ERROR(bridge.receive(device.report(Report{{{99, true}}})), Error::UnknownEntity);
-  CHECK_ERROR(bridge.receive(malformed), Error::Replayed);
-
-  Bytes good = device.report(Report{{{1, 21.5f}}});
-  Result<Received> received = bridge.receive(good);
-  REQUIRE_OK(received);
-  CHECK_EQ(received->messages.size(), 1u);
-  CHECK(bridge.receive(good).ok());
+  Effects again = describe(bridge, device);
+  CHECK(again.save.empty());
+  CHECK(again.subscribe.empty());
+  CHECK(again.unsubscribe.empty());
+  CHECK_EQ(payload_on(again, kHallTopic), hall_payload(kTemperature + "," + kButton));
 }
 
 TEST(bridge_keeps_the_old_description_when_a_new_one_is_invalid) {
   Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  REQUIRE_OK(describe(bridge, device));
-  Bytes good = device.description;
+  Bridge bridge = ready_bridge(device);
+  Device broken = device;
+  broken.description.push_back(0);
+  Effects refused = describe(bridge, broken);
+  CHECK(refused.refused == Error::TrailingBytes);
+  CHECK(refused.send.empty());
+  CHECK(refused.save.empty());
 
-  device.description.push_back(0);
-  CHECK_ERROR(describe(bridge, device), Error::TrailingBytes);
-  CHECK_EQ(saved(bridge, device).description, good);
-
-  Result<Reply> reply = open_reply(device, bridge.receive(device.report(Report{{{1, 1.0f}}})));
-  REQUIRE_OK(reply);
-  CHECK(reply->ack.describe_again);
+  device.counter = broken.counter;
+  CHECK_EQ(payload_on(receive(bridge, device.report(Report{{{1, 1.0f}}})), kState),
+           std::string(R"({"temperature":1})"));
 }
 
-TEST(bridge_refuses_a_description_over_2048_bytes) {
+TEST(bridge_limits_what_a_description_can_hold) {
   Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-
+  Bridge bridge = bridge_with({device});
   device.set(description_of_size(2048));
   REQUIRE(device.description.size() == 2048);
-  Result<Received> largest = describe(bridge, device);
-  REQUIRE_OK(largest);
-  CHECK(largest->description_changed);
-  Bytes stored = device.description;
+  CHECK_EQ(describe(bridge, device).save.size(), 1u);
 
   device.set(description_of_size(2049));
   REQUIRE(device.description.size() == 2049);
-  CHECK_ERROR(describe(bridge, device), Error::TooLarge);
-  CHECK_EQ(saved(bridge, device).description, stored);
+  CHECK(describe(bridge, device).refused == Error::TooLarge);
 
-  device.set(description_of_size(2400));
+  device.set(description_of_size(2300));
   std::vector<Bytes> parts = device.describe();
   REQUIRE(parts.size() == 11);
-  CHECK_ERROR(bridge.receive(parts[0]), Error::TooLarge);
+  CHECK(receive(bridge, parts[0]).refused == Error::TooLarge);
+
+  Description reserved = hall_node();
+  reserved.entities[0].key = "e2m_forget";
+  device.set(reserved);
+  CHECK(describe(bridge, device).refused == Error::ReservedKey);
 }
 
 TEST(bridge_removes_an_entity_that_a_new_description_lacks) {
   Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  REQUIRE_OK(describe(bridge, device));
+  Bridge bridge = ready_bridge(device);
 
   Description smaller = hall_node();
   smaller.entities.pop_back();
   device.set(smaller);
-  Result<Received> received = describe(bridge, device);
-  REQUIRE_OK(received);
-  CHECK(received->description_changed);
-  REQUIRE(received->discovery.size() == 2);
-  CHECK_EQ(received->discovery[0].topic, kHallTopic);
-  CHECK_EQ(received->discovery[0].payload,
+  Effects effects = describe(bridge, device);
+  CHECK_EQ(effects.save.size(), 1u);
+  REQUIRE(effects.publish.size() == 2);
+  CHECK_EQ(effects.publish[0].payload,
            hall_payload(kTemperature + R"(,"button":{"platform":"event"})"));
-  CHECK_EQ(received->discovery[1].topic, kHallTopic);
-  CHECK_EQ(received->discovery[1].payload, hall_payload(kTemperature));
+  CHECK_EQ(effects.publish[1].payload, hall_payload(kTemperature));
 
-  CHECK_ERROR(bridge.receive(device.report(Report{{{2, EnumIndex{0}}}})), Error::UnknownEntity);
+  CHECK(receive(bridge, device.report(Report{{{2, EnumIndex{0}}}})).refused ==
+        Error::UnknownEntity);
 }
 
 TEST(bridge_removes_a_component_before_it_changes_platform) {
   Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  REQUIRE_OK(describe(bridge, device));
+  Bridge bridge = ready_bridge(device);
 
   Description changed = hall_node();
   changed.entities[1].kind = EntityKind::BinarySensor;
   device.set(changed);
-  Result<Received> received = describe(bridge, device);
-  REQUIRE_OK(received);
-  REQUIRE(received->discovery.size() == 2);
-  CHECK_EQ(received->discovery[0].payload,
+  Effects effects = describe(bridge, device);
+  REQUIRE(effects.publish.size() == 2);
+  CHECK_EQ(effects.publish[0].payload,
            hall_payload(kTemperature + R"(,"button":{"platform":"event"})"));
-  CHECK_EQ(received->discovery[1].payload,
+  CHECK_EQ(effects.publish[1].payload,
            hall_payload(kTemperature +
                         R"(,"button":{"platform":"binary_sensor","name":"Button",)"
                         R"("unique_id":"espnow2mqtt_246f28a1b2c3_button",)"
@@ -465,75 +249,217 @@ TEST(bridge_removes_a_component_before_it_changes_platform) {
 
 TEST(bridge_updates_an_entity_in_place_when_the_platform_stays) {
   Device device = hall_device();
-  Bridge bridge = bridge_with(device);
-  REQUIRE_OK(describe(bridge, device));
+  Bridge bridge = ready_bridge(device);
 
   Description changed = hall_node();
   changed.entities[0].kind = EntityKind::TextSensor;
   changed.entities.push_back(make_entity(3, EntityKind::Switch, "relay", "Relay"));
   device.set(changed);
-  Result<Received> received = describe(bridge, device);
-  REQUIRE_OK(received);
-  CHECK(received->description_changed);
-  CHECK_EQ(received->discovery.size(), 1u);
+  Effects effects = describe(bridge, device);
+  CHECK_EQ(effects.publish.size(), 1u);
+  CHECK(effects.subscribe == std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/relay"});
+  CHECK(effects.unsubscribe.empty());
+
+  device.set(hall_node());
+  CHECK(describe(bridge, device).unsubscribe ==
+        std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/relay"});
 }
 
-TEST(bridge_discovery_lists_the_bridge_then_every_described_device) {
+// Resends, replays and epochs
+
+TEST(bridge_answers_a_resent_frame_without_publishing_it_again) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+
+  Bytes frame = device.report(Report{{{2, EnumIndex{0}}}});
+  Effects first = receive(bridge, frame);
+  const Mac relay = {1, 2, 3, 4, 5, 6};
+  Effects second = bridge.receive(frame, RadioInfo{relay, -40}, kNow);
+  CHECK(topics(first) == std::vector<std::string>{kEvent});
+  CHECK(second.publish.empty());
+  CHECK(second.send.at(0).to == relay);
+
+  Result<Answer> first_answer = opened(device, first);
+  Result<Answer> second_answer = opened(device, second);
+  REQUIRE_OK(first_answer);
+  REQUIRE_OK(second_answer);
+  CHECK(first_answer->header.seq < second_answer->header.seq);
+  CHECK(second_answer->ack() == first_answer->ack());
+
+  Bytes describe = device.describe()[0];
+  CHECK_EQ(receive(bridge, describe).publish.size(), 1u);
+  CHECK(receive(bridge, describe).publish.empty());
+}
+
+TEST(bridge_still_asks_for_a_description_when_an_unused_report_is_resent) {
+  Device device = hall_device();
+  Bridge bridge = bridge_with({device});
+  Bytes frame = device.report(Report{{{1, 21.5f}}});
+  receive(bridge, frame);
+
+  Result<Answer> answer = opened(device, receive(bridge, frame));
+  REQUIRE_OK(answer);
+  CHECK(answer->ack().describe_again);
+}
+
+TEST(bridge_refuses_an_older_frame) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  Bytes older = device.report(Report{{{2, EnumIndex{0}}}});
+  Bytes newer = device.report(Report{{{2, EnumIndex{1}}}});
+  CHECK(!receive(bridge, older).publish.empty());
+  CHECK(!receive(bridge, newer).publish.empty());
+
+  Effects replayed = receive(bridge, older);
+  CHECK(replayed.refused == Error::Replayed);
+  CHECK(replayed.publish.empty());
+  CHECK(replayed.send.empty());
+}
+
+TEST(bridge_forgets_a_forged_frame) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+
+  Bytes genuine = device.report(Report{{{1, 21.5f}}});
+  Bytes forged = genuine;
+  forged.back() ^= 0x01;
+  CHECK(receive(bridge, forged).refused == Error::AuthFailed);
+  CHECK(topics(receive(bridge, genuine)) == std::vector<std::string>{kState});
+}
+
+TEST(bridge_refuses_frames_it_cannot_handle) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+
+  Device stranger = other_device();
+  CHECK(receive(bridge, stranger.report(Report{})).refused == Error::UnknownDevice);
+  for (PacketType type : {PacketType::State, PacketType::Set, PacketType::Ack}) {
+    CHECK(receive(bridge, device.frame(type, ByteView(Bytes(5, 0)))).refused ==
+          Error::WrongDirection);
+  }
+  CHECK(receive(bridge, Bytes(40, 0)).refused == Error::BadMagic);
+}
+
+TEST(bridge_never_answers_a_report_that_it_dropped) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+
+  Bytes malformed = device.frame(PacketType::Report, ByteView(check::hex("01 01 09")));
+  for (int i = 0; i < 2; ++i) {
+    Effects effects = receive(bridge, malformed);
+    CHECK(effects.refused == Error::UnknownTag);
+    CHECK(effects.send.empty());
+  }
+  CHECK(receive(bridge, device.report(Report{{{99, true}}})).refused == Error::UnknownEntity);
+  CHECK(receive(bridge, malformed).refused == Error::Replayed);
+
+  Bytes good = device.report(Report{{{1, 21.5f}}});
+  CHECK_EQ(receive(bridge, good).publish.size(), 1u);
+  CHECK(!receive(bridge, good).refused.has_value());
+}
+
+TEST(bridge_asks_to_resync_after_a_reboot_and_uses_nothing_old) {
+  Device device = hall_device();
+  Bridge before = ready_bridge(device);
+  Bytes used = device.report(Report{{{2, EnumIndex{0}}}});
+  Bytes lost = device.report(Report{{{2, EnumIndex{1}}}});
+  CHECK(!receive(before, used).publish.empty());
+
+  Bridge after(kBridge, kBridgeEpoch + 1, 0);
+  after.restore({device.mac, {device.key, device.description}});
+  connect(after);
+  for (const Bytes& old : {lost, used}) {
+    Effects effects = receive(after, old);
+    CHECK(effects.refused == Error::OtherEpoch);
+    CHECK(effects.publish.empty());
+    Result<Answer> answer = opened(device, effects);
+    REQUIRE_OK(answer);
+    CHECK(answer->ack().resync);
+    CHECK_EQ(answer->header.seq.epoch, kBridgeEpoch + 1);
+    CHECK_EQ(answer->header.peer_epoch, device.epoch);
+  }
+
+  // The refused frames did not move the replay guard, so a lower counter works.
+  device.peer_epoch = kBridgeEpoch + 1;
+  device.counter = 0;
+  CHECK(topics(receive(after, device.report(Report{{{1, 3.0f}}}))) ==
+        (std::vector<std::string>{kDiagnostics, kState}));
+}
+
+TEST(bridge_stays_silent_right_after_it_booted) {
+  Device device = hall_device();
+  Bridge bridge(kBridge, kBridgeEpoch, 500);
+  bridge.restore({device.mac, {device.key, device.description}});
+  bridge.on_mqtt_connected();
+
+  Bytes frame = device.report(Report{{{1, 1.0f}}});
+  Effects early = receive(bridge, frame, 500 + kRequestLifetimeMs - 1);
+  CHECK(early.refused == Error::JustBooted);
+  CHECK(early.send.empty());
+  CHECK_EQ(receive(bridge, frame, 500 + kRequestLifetimeMs).send.size(), 1u);
+}
+
+TEST(bridge_ignores_frames_while_mqtt_is_away) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  bridge.on_mqtt_disconnected();
+
+  Bytes frame = device.report(Report{{{2, EnumIndex{0}}}});
+  Effects away = receive(bridge, frame);
+  CHECK(away.refused == Error::Offline);
+  CHECK(away.send.empty());
+  bridge.on_mqtt_connected();
+  CHECK_EQ(payload_on(receive(bridge, frame), kEvent), std::string(R"({"event_type":"single"})"));
+}
+
+TEST(bridge_never_repeats_a_seq_across_devices) {
+  Device first = hall_device();
+  Device second = other_device();
+  Bridge bridge = bridge_with({first, second});
+
+  std::set<uint32_t> counters;
+  for (int round = 0; round < 3; ++round) {
+    for (Device* device : {&first, &second}) {
+      Result<Answer> answer = opened(*device, receive(bridge, device->report(Report{})));
+      REQUIRE_OK(answer);
+      CHECK_EQ(answer->header.seq.epoch, kBridgeEpoch);
+      counters.insert(answer->header.seq.counter);
+    }
+  }
+  CHECK_EQ(counters.size(), 6u);
+}
+
+// MQTT connection
+
+TEST(bridge_announces_itself_and_then_one_device_per_tick) {
   Device device = hall_device();
   Device silent = other_device();
-  Bridge bridge = bridge_with(device);
-  bridge.add_device(silent.mac, silent.key, SavedDevice{});
-  REQUIRE_OK(describe(bridge, device));
-  Description smaller = hall_node();
-  smaller.entities.pop_back();
-  device.set(smaller);
-  REQUIRE_OK(describe(bridge, device));
+  Bridge bridge(kBridge, kBridgeEpoch, 0);
+  bridge.restore({device.mac, {device.key, device.description}});
+  bridge.restore({silent.mac, {silent.key, {}}});
+  CHECK(bridge.tick(kNow).publish.empty());
 
-  std::vector<Message> discovery = bridge.discovery();
-  REQUIRE(discovery.size() == 2);
-  CHECK_EQ(discovery[0].topic,
-           std::string("homeassistant/device/espnow2mqtt_bridge_3485180d0e0f/config"));
-  CHECK_EQ(discovery[0].payload,
-           std::string(R"({"device":{"identifiers":["espnow2mqtt_bridge_3485180d0e0f"],)"
-                       R"("name":"espnow2mqtt bridge"},)"
-                       R"("origin":{"name":"espnow2mqtt","sw_version":"0.1.0"},)"
-                       R"("components":{"connectivity":{"platform":"binary_sensor",)"
-                       R"("name":"Connectivity",)"
-                       R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_connectivity",)"
-                       R"("state_topic":"espnow2mqtt/bridge/availability",)"
-                       R"("payload_on":"online","payload_off":"offline",)"
-                       R"("device_class":"connectivity","entity_category":"diagnostic"}}})"));
-  CHECK_EQ(discovery[1].topic, kHallTopic);
-  CHECK_EQ(discovery[1].payload, hall_payload(kTemperature));
+  Effects connected = bridge.on_mqtt_connected();
+  CHECK(topics(connected) ==
+        (std::vector<std::string>{"homeassistant/device/espnow2mqtt_bridge_3485180d0e0f/config",
+                                  "espnow2mqtt/bridge/state"}));
+  CHECK(connected.subscribe == (std::vector<std::string>{"espnow2mqtt/bridge/set/permit_join",
+                                                         "espnow2mqtt/bridge/set/pairing_code"}));
+  Effects announced = bridge.tick(kNow);
+  CHECK_EQ(payload_on(announced, kHallTopic), hall_payload(kTemperature + "," + kButton));
+  CHECK_EQ(announced.subscribe.size(), 1u);
+  CHECK(bridge.tick(kNow).publish.empty());
+  CHECK(bridge.tick(kNow).publish.empty());
 }
 
-TEST(bridge_continues_from_saved_state_after_a_restart) {
+TEST(bridge_announces_a_device_before_its_first_values) {
   Device device = hall_device();
-  Bridge before = bridge_with(device);
-  REQUIRE_OK(describe(before, device));
-  Bytes old_frame = device.report(Report{{{1, 1.0f}}});
-  REQUIRE_OK(before.receive(old_frame));
-  Bytes last_frame = device.report(Report{{{1, 2.0f}}});
-  Result<Reply> last_reply = open_reply(device, before.receive(last_frame));
-  REQUIRE_OK(last_reply);
-
-  Bridge after(kBridge, kBridgeEpoch + 1);
-  after.add_device(device.mac, device.key, saved(before, device));
-  CHECK_EQ(after.discovery().size(), 2u);
-  CHECK_ERROR(after.receive(old_frame), Error::Replayed);
-
-  Result<Received> resent = after.receive(last_frame);
-  REQUIRE_OK(resent);
-  CHECK(resent->messages.empty());
-
-  Result<Received> received = after.receive(device.report(Report{{{1, 3.0f}}}));
-  REQUIRE_OK(received);
-  REQUIRE(received->messages.size() == 1);
-  CHECK_EQ(received->messages[0].payload, std::string(R"({"temperature":3})"));
-  Result<Reply> reply = open_reply(device, received);
-  REQUIRE_OK(reply);
-  CHECK(!reply->ack.describe_again);
-  CHECK(last_reply->header.seq < reply->header.seq);
+  Bridge bridge(kBridge, kBridgeEpoch, 0);
+  bridge.restore({device.mac, {device.key, device.description}});
+  bridge.on_mqtt_connected();
+  CHECK(topics(receive(bridge, device.report(Report{{{1, 1.0f}}}))) ==
+        (std::vector<std::string>{kHallTopic, kDiagnostics, kState}));
+  CHECK(bridge.tick(kNow).publish.empty());
 }
 
 TEST(bridge_drops_a_corrupted_saved_description) {
@@ -544,39 +470,59 @@ TEST(bridge_drops_a_corrupted_saved_description) {
   altered[1] ^= 0x20;
 
   for (const Bytes& corrupted : {truncated, altered}) {
-    Bridge bridge(kBridge, kBridgeEpoch);
-    bridge.add_device(device.mac, device.key, SavedDevice{std::nullopt, corrupted});
-    Result<Received> received = bridge.receive(device.report(Report{{{1, 21.5f}}}));
-    REQUIRE_OK(received);
-    CHECK(received->messages.empty());
-    Result<Reply> reply = open_reply(device, received);
-    REQUIRE_OK(reply);
-    CHECK(reply->ack.describe_again);
-    Result<Received> described = describe(bridge, device);
-    REQUIRE_OK(described);
-    CHECK(described->description_changed);
+    Bridge bridge(kBridge, kBridgeEpoch, 0);
+    bridge.restore({device.mac, {device.key, corrupted}});
+    connect(bridge);
+    Effects effects = receive(bridge, device.report(Report{{{1, 21.5f}}}));
+    CHECK(payload_on(effects, kState) == "(nothing)");
+    Result<Answer> answer = opened(device, effects);
+    REQUIRE_OK(answer);
+    CHECK(answer->ack().describe_again);
+    CHECK_EQ(describe(bridge, device).save.size(), 1u);
   }
-
-  Bridge bridge(kBridge, kBridgeEpoch);
-  bridge.add_device(device.mac, device.key, SavedDevice{Seq{1, 7}, truncated});
-  CHECK(saved(bridge, device).description.empty());
-  CHECK(saved(bridge, device).last_seq == Seq{1, 7});
 }
 
-TEST(bridge_never_repeats_a_seq_across_devices) {
-  Device first = hall_device();
-  Device second = other_device();
-  Bridge bridge = bridge_with(first);
-  bridge.add_device(second.mac, second.key, SavedDevice{});
+// Calls and diagnostics
 
-  std::set<uint32_t> counters;
-  for (int round = 0; round < 3; ++round) {
-    for (Device* device : {&first, &second}) {
-      Result<Reply> reply = open_reply(*device, bridge.receive(device->report(Report{})));
-      REQUIRE_OK(reply);
-      CHECK_EQ(reply->header.seq.epoch, kBridgeEpoch);
-      counters.insert(reply->header.seq.counter);
-    }
-  }
-  CHECK_EQ(counters.size(), 6u);
+TEST(bridge_publishes_a_call_once) {
+  Device device = hall_device();
+  Bridge bridge = bridge_with({device});
+  Bytes frame =
+      device.frame(PacketType::Call, Call{"light.toggle", "light.desk", R"({"transition":1})"});
+  Effects effects = receive(bridge, frame);
+  REQUIRE(effects.publish.size() == 1);
+  CHECK_EQ(effects.publish[0].topic, std::string("espnow2mqtt/246f28a1b2c3/call"));
+  CHECK_EQ(effects.publish[0].payload,
+           std::string(R"({"action":"light.toggle","entity_id":"light.desk",)"
+                       R"("data":"{\"transition\":1}"})"));
+  CHECK(!effects.publish[0].retain);
+  CHECK(receive(bridge, frame).publish.empty());
+
+  CHECK(receive(bridge, device.frame(PacketType::Call, ByteView(check::text("\x01x")))).refused ==
+        Error::Truncated);
+}
+
+TEST(bridge_publishes_diagnostics_once_a_minute) {
+  Device device = hall_device();
+  Bridge bridge = bridge_with({device});
+  describe(bridge, device);
+  auto diagnostics = [&](uint64_t now, int rssi) {
+    return payload_on(bridge.receive(device.report(Report{}), RadioInfo{device.mac, rssi}, now),
+                      kDiagnostics);
+  };
+  CHECK_EQ(diagnostics(kNow, -61), std::string(R"({"rssi":-61,"loss":0})"));
+  CHECK_EQ(diagnostics(kNow + 59999, -50), std::string("(nothing)"));
+  device.counter += 7;  // seven packets that never arrived, after three that did
+  CHECK_EQ(diagnostics(kNow + 60000, -70), std::string(R"({"rssi":-70,"loss":63})"));
+}
+
+TEST(loss_meter_forgets_old_losses_and_ignores_reboots) {
+  LossMeter meter;
+  meter.add(Seq{1, 5}, std::nullopt);
+  meter.add(Seq{2, 900}, Seq{1, 5});
+  CHECK_EQ(meter.percent(), 0u);
+  meter.add(Seq{2, 1000000}, Seq{2, 900});
+  CHECK(meter.percent() > 90);
+  for (uint32_t i = 1; i < 2000; ++i) meter.add(Seq{2, 1000000 + i}, Seq{2, 1000000 + i - 1});
+  CHECK_EQ(meter.percent(), 0u);
 }

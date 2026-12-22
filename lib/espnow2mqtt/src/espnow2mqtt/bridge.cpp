@@ -1,5 +1,7 @@
 #include "espnow2mqtt/bridge.h"
 
+#include <algorithm>
+#include <iterator>
 #include <utility>
 
 #include "espnow2mqtt/report.h"
@@ -7,126 +9,452 @@
 namespace e2m {
 namespace {
 
-constexpr uint8_t kAckTtl = 2;
+constexpr uint32_t kDiagnosticsMs = 60 * 1000;
+constexpr uint32_t kListeningLapsesMs = 3 * 60 * 1000;
+constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the second nudge
+
+// A candidate has this long before another device can take its place.
+constexpr uint32_t kCandidateMs = 5000;
+constexpr uint32_t kRefusalGapMs = 1000;
+
+void publish(Message message, bool retained, Effects& out) {
+  out.publish.push_back(
+      Publish{std::move(message.topic), std::move(message.payload), retained, retained});
+}
+
+void publish_all(std::vector<Message> messages, bool retained, Effects& out) {
+  for (Message& message : messages) publish(std::move(message), retained, out);
+}
+
+void append(std::vector<std::string>& to, std::vector<std::string> from) {
+  std::move(from.begin(), from.end(), std::back_inserter(to));
+}
+
+std::vector<std::string> without(std::vector<std::string> topics,
+                                 const std::vector<std::string>& removed) {
+  topics.erase(std::remove_if(topics.begin(), topics.end(),
+                              [&](const std::string& topic) {
+                                return std::find(removed.begin(), removed.end(), topic) !=
+                                       removed.end();
+                              }),
+               topics.end());
+  return topics;
+}
+
+// Entity ids in these packets mean what the device's description says.
+bool needs_description(PacketType type) {
+  return type == PacketType::Report || type == PacketType::Hello;
+}
 
 }  // namespace
 
-void Bridge::add_device(const Mac& mac, const Key& key, const SavedDevice& saved) {
-  Device device;
-  device.key = key;
-  if (saved.last_seq) device.replay = ReplayGuard(*saved.last_seq);
-  Result<Description> description = decode_description(saved.description);
-  if (description) {
-    device.stored = StoredDescription{saved.description, description_hash(saved.description),
-                                      std::move(*description)};
-  }
-  devices_.insert_or_assign(mac, std::move(device));
+Description Bridge::Stored::decode() const {
+  Result<Description> description = decode_description(encoded);
+  return description ? std::move(*description) : Description{};
 }
 
-Result<Received> Bridge::receive(ByteView frame) {
+void Bridge::restore(const DeviceRecord& record) {
+  Device device;
+  device.key = record.saved.key;
+  const Bytes& encoded = record.saved.description;
+  Result<Description> description = decode_description(encoded);
+  if (description && check_storable(encoded, *description)) {
+    device.stored = Stored{encoded, description_hash(encoded)};
+  }
+  devices_.insert_or_assign(record.mac, std::move(device));
+}
+
+// Frames
+
+Effects Bridge::receive(ByteView frame, const RadioInfo& radio, uint64_t now) {
+  Effects out;
+  if (Result<void> used = handle(frame, radio, now, out); !used) out.refused = used.error();
+  return out;
+}
+
+Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now, Effects& out) {
   Result<Header> peeked = peek_header(frame);
   if (!peeked) return peeked.error();
   if (packet_info(peeked->type).direction != Direction::DeviceToBridge) {
     return Error::WrongDirection;
   }
-  auto found = devices_.find(peeked->origin);
-  if (found == devices_.end()) return Error::UnknownDevice;
-  if (peeked->type != PacketType::Describe && peeked->type != PacketType::Report) {
-    return Error::Unsupported;
+  if (!connected_) return Error::Offline;
+  if (now - booted_ < kRequestLifetimeMs) return Error::JustBooted;
+  if (peeked->type == PacketType::PairReq) {
+    Result<Packet> packet = open_plain(frame);
+    return packet ? pair(*packet, radio, now, out) : packet.error();
   }
 
-  Device& device = found->second;
-  Result<Packet> packet = open(device.key, frame);
+  const Mac mac = peeked->origin;
+  auto found = devices_.find(mac);
+  Device* device = found == devices_.end() ? nullptr : &found->second;
+  Result<Packet> packet = device ? open(device->key, frame) : Error::UnknownDevice;
+  const bool from_candidate = !packet && candidate_ && candidate_->mac == mac;
+  if (from_candidate) packet = open(candidate_->key, frame);
   if (!packet) return packet.error();
   const Header& header = packet->header;
 
-  // The device resends its last frame when the Ack was lost.
-  if (device.replay.last() == header.seq) {
-    if (device.refused) return *device.refused;
-    return acknowledge(device, header, Received{});
+  if (header.peer_epoch != epoch_) {
+    Ack ack;
+    ack.in_reply_to = header.seq.counter;
+    ack.resync = true;
+    Result<void> sent = send(PacketType::Ack, from_candidate ? candidate_->key : device->key,
+                             header.seq.epoch, 0, encode(ack), radio.source, out);
+    return sent ? Error::OtherEpoch : sent;
   }
-  if (!device.replay.accept(header.seq)) return Error::Replayed;
+  if (from_candidate) {
+    if (header.type != PacketType::Describe) return Error::Unsupported;
+    device = &admit(mac, out);
+  }
 
-  Result<Received> received = header.type == PacketType::Describe ? describe(device, *packet)
-                                                                  : report(device, *packet);
-  device.refused.reset();
-  if (!received) {
-    device.refused = received.error();
-    return received;
+  // A device resends its last packet when the answer was lost.
+  if (device->replay.last() == header.seq) {
+    if (device->refused) return *device->refused;
+    return answer(*device, *packet, radio.source, out);
   }
-  return acknowledge(device, header, std::move(*received));
+  const std::optional<Seq> previous = device->replay.last();
+  if (!device->replay.accept(header.seq)) return Error::Replayed;
+  device->loss.add(header.seq, previous);
+  accept(mac, *device, header, radio, now, out);
+  device->refused.reset();
+  if (Result<void> used = use(*device, *packet, out); !used) {
+    device->refused = used.error();
+    return used;
+  }
+  return answer(*device, *packet, radio.source, out);
 }
 
-Result<Received> Bridge::describe(Device& device, const Packet& packet) const {
+void Bridge::accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
+                    uint64_t now, Effects& out) {
+  device.contact = Contact{radio.source, radio.rssi, header.seq.epoch, now};
+  if (header.type == PacketType::Hello) device.nudge.reset();
+  if (!device.stored) return;
+  if (device.to_announce) announce(mac, device, out);
+  if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
+    device.diagnostics_at = now;
+    publish(diagnostics_message(mac, radio.rssi, device.loss.percent()), false, out);
+  }
+}
+
+Result<void> Bridge::use(Device& device, const Packet& packet, Effects& out) {
+  const Header& header = packet.header;
+  if (needs_description(header.type) &&
+      (!device.stored || device.stored->hash != header.desc_hash)) {
+    return {};  // answer() asks for the description
+  }
+  switch (header.type) {
+    case PacketType::Describe:
+      return describe(device, packet, out);
+    case PacketType::Report: {
+      Result<Report> report = decode_report(packet.payload);
+      if (!report) return report.error();
+      Result<std::vector<Message>> messages =
+          report_messages(header.origin, device.stored->decode(), *report);
+      if (!messages) return messages.error();
+      publish_all(std::move(*messages), false, out);
+      return {};
+    }
+    case PacketType::Hello: {
+      Result<Hello> hello = decode_hello(packet.payload);
+      if (!hello) return hello.error();
+      device.listening = hello->listening;
+      device.watched = std::move(hello->paths);
+      if (hello->confirm) device.commands.confirm(*hello->confirm);
+      return {};
+    }
+    case PacketType::Call: {
+      Result<Call> call = decode_call(packet.payload);
+      if (!call) return call.error();
+      publish(call_message(header.origin, *call), false, out);
+      return {};
+    }
+    default:
+      return Error::Unsupported;
+  }
+}
+
+Result<void> Bridge::describe(Device& device, const Packet& packet, Effects& out) {
   Result<std::optional<Bytes>> assembled =
       device.assembler.add(packet.header.desc_hash, packet.payload);
   if (!assembled) return assembled.error();
-  if (!*assembled) return Received{};
+  if (!*assembled) return {};
   Bytes& encoded = **assembled;
+  const Mac& mac = packet.header.origin;
+
   Result<Description> description = decode_description(encoded);
-  if (!description) return description.error();
-
-  Received received;
-  received.discovery =
-      device_discovery(packet.header.origin, own_, *description,
-                       device.stored ? &device.stored->description : nullptr);
-  if (!device.stored || device.stored->encoded != encoded) {
-    received.description_changed = true;
-    device.stored = StoredDescription{std::move(encoded), packet.header.desc_hash,
-                                      std::move(*description)};
+  Result<void> storable =
+      description ? check_storable(encoded, *description) : Result<void>(description.error());
+  if (device.newly_paired) {
+    device.newly_paired = false;
+    last_pairing_ = storable ? description->name
+                             : std::string("Refused its description, ") +
+                                   error_name(storable.error());
+    last_pairing_ += " (" + mac_text(mac) + ")";
+    publish_status(out);
   }
-  return received;
+  if (!storable) return storable;
+
+  Description previous;
+  std::vector<std::string> old_topics;
+  if (device.stored) {
+    previous = device.stored->decode();
+    if (!device.to_announce) old_topics = command_topics(mac, previous);
+  }
+  const std::vector<std::string> topics = command_topics(mac, *description);
+  append(out.unsubscribe, without(old_topics, topics));
+  append(out.subscribe, without(topics, old_topics));
+  publish_all(device_discovery(mac, own_, *description, device.stored ? &previous : nullptr), true,
+              out);
+  device.to_announce = false;
+  if (device.stored && device.stored->encoded == encoded) return {};
+
+  device.commands.keep_same_controls(previous, *description);
+  device.stored = Stored{std::move(encoded), packet.header.desc_hash};
+  out.save.push_back(DeviceRecord{mac, SavedDevice{device.key, device.stored->encoded}});
+  return {};
 }
 
-Result<Received> Bridge::report(const Device& device, const Packet& packet) {
-  if (unusable(device, packet.header)) return Received{};
-  Result<Report> report = decode_report(packet.payload);
-  if (!report) return report.error();
-  Result<std::vector<Message>> messages =
-      report_messages(packet.header.origin, device.stored->description, *report);
-  if (!messages) return messages.error();
-  Received received;
-  received.messages = std::move(*messages);
-  return received;
-}
+Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to, Effects& out) {
+  const Header& header = packet.header;
+  const uint16_t desc_hash = device.stored ? device.stored->hash : 0;
+  auto reply = [&](PacketType type, ByteView payload) {
+    return send(type, device.key, header.seq.epoch, desc_hash, payload, to, out);
+  };
 
-bool Bridge::unusable(const Device& device, const Header& header) {
-  return header.type == PacketType::Report &&
-         (!device.stored || device.stored->hash != header.desc_hash);
-}
-
-Result<Received> Bridge::acknowledge(const Device& device, const Header& header,
-                                     Received received) {
-  Result<Seq> seq = seq_.next();
-  if (!seq) return seq.error();
   Ack ack;
   ack.in_reply_to = header.seq.counter;
-  ack.describe_again = unusable(device, header);
-  const uint16_t desc_hash = device.stored ? device.stored->hash : 0;
-  Result<Bytes> reply =
-      seal(device.key, Header{PacketType::Ack, own_, *seq, desc_hash, kAckTtl}, encode(ack));
-  if (!reply) return reply.error();
-  received.device = header.origin;
-  received.reply = std::move(*reply);
-  return received;
+  ack.commands_waiting = !device.commands.empty();
+  ack.describe_again = needs_description(header.type) &&
+                       (!device.stored || device.stored->hash != header.desc_hash);
+  if (header.type != PacketType::Hello || ack.describe_again) {
+    return reply(PacketType::Ack, encode(ack));
+  }
+
+  if (device.commands.needs_batch()) {
+    Result<Seq> id = seq_.next();
+    if (!id) return id.error();
+    device.commands.freeze(*id);
+  }
+  if (const std::optional<CommandQueue::Batch>& batch = device.commands.batch()) {
+    ack.commands_waiting = device.commands.has_more();
+    Result<Bytes> set = encode(Set{ack, batch->id, batch->items});
+    return set ? reply(PacketType::Set, *set) : set.error();
+  }
+  Result<Hello> hello = decode_hello(packet.payload);
+  if (!hello || hello->paths.empty()) return reply(PacketType::Ack, encode(ack));
+  StateCache::Answer states = states_.ask(hello->paths);
+  append(out.subscribe, std::move(states.subscribe));
+  append(out.unsubscribe, std::move(states.unsubscribe));
+  return reply(PacketType::State, encode(State{ack, std::move(states.values)}));
 }
 
-std::vector<Message> Bridge::discovery() const {
-  std::vector<Message> messages = {bridge_discovery(own_)};
-  for (const auto& [mac, device] : devices_) {
-    if (!device.stored) continue;
-    for (Message& message : device_discovery(mac, own_, device.stored->description)) {
-      messages.push_back(std::move(message));
+Result<void> Bridge::send(PacketType type, const Key& key, uint32_t device_epoch,
+                          uint16_t desc_hash, ByteView payload, const Mac& to, Effects& out) {
+  Result<Seq> seq = seq_.next();
+  if (!seq) return seq.error();
+  const Header header{type, own_, *seq, device_epoch, desc_hash, kTtl};
+  Result<Bytes> frame = packet_info(type).framing == Framing::Plain
+                            ? frame_plain(header, payload)
+                            : seal(key, header, payload);
+  if (!frame) return frame.error();
+  out.send.push_back(Frame{to, std::move(*frame)});
+  return {};
+}
+
+// MQTT
+
+Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload, uint64_t now) {
+  Effects out;
+  if (topic == kPermitJoinTopic) {
+    if (payload == "ON") {
+      open_pairing(now, out);
+    } else if (payload == "OFF") {
+      close_pairing(out);
+    } else {
+      out.refused = Error::BadValue;
+    }
+  } else if (topic == kPairingCodeTopic) {
+    if (payload.size() > kMaxPairingCode) {
+      out.refused = Error::TooLarge;
+      return out;
+    }
+    code_ = payload;
+    candidate_.reset();  // its key came from the old code
+    publish_status(out);
+  } else if (std::optional<CommandTarget> target = parse_command_topic(topic)) {
+    if (Result<void> used = command(*target, payload, now, out); !used) out.refused = used.error();
+  } else if (std::optional<std::string> path = states_.update(topic, payload)) {
+    for (auto& [mac, device] : devices_) {
+      const auto& watched = device.watched;
+      if (device.nudge || std::find(watched.begin(), watched.end(), *path) == watched.end()) {
+        continue;
+      }
+      send_nudge(device, now, out);
     }
   }
-  return messages;
+  return out;
 }
 
-std::optional<SavedDevice> Bridge::saved(const Mac& mac) const {
+Result<void> Bridge::command(const CommandTarget& target, std::string_view payload, uint64_t now,
+                             Effects& out) {
+  auto found = devices_.find(target.device);
+  if (found == devices_.end()) return Error::UnknownDevice;
+  if (target.key == kForgetKey) {
+    if (payload != "PRESS") return Error::BadValue;
+    forget(target.device, out);
+    return {};
+  }
+  Device& device = found->second;
+  if (!device.stored) return Error::UnknownEntity;
+  const Description description = device.stored->decode();
+  auto entity = std::find_if(description.entities.begin(), description.entities.end(),
+                             [&](const Entity& e) { return e.key == target.key; });
+  if (entity == description.entities.end()) return Error::UnknownEntity;
+  Result<Value> value = parse_command(*entity, payload);
+  if (!value) return value.error();
+  device.commands.push(ReportItem{entity->id, std::move(*value)});
+  device.nudge.reset();
+  send_nudge(device, now, out);
+  return {};
+}
+
+void Bridge::forget(const Mac& mac, Effects& out) {
   auto found = devices_.find(mac);
-  if (found == devices_.end()) return std::nullopt;
   const Device& device = found->second;
-  return SavedDevice{device.replay.last(), device.stored ? device.stored->encoded : Bytes()};
+  if (device.stored) append(out.unsubscribe, command_topics(mac, device.stored->decode()));
+  publish({discovery_topic(mac), ""}, true, out);
+  out.erase.push_back(mac);
+  devices_.erase(found);
+}
+
+Effects Bridge::on_mqtt_connected() {
+  Effects out;
+  connected_ = true;
+  out.subscribe = {kPermitJoinTopic, kPairingCodeTopic};
+  append(out.subscribe, states_.topics());
+  publish(bridge_discovery(own_), true, out);
+  publish_status(out);
+  for (auto& [mac, device] : devices_) device.to_announce = true;
+  return out;
+}
+
+void Bridge::announce(const Mac& mac, Device& device, Effects& out) {
+  device.to_announce = false;
+  if (!device.stored) return;
+  const Description description = device.stored->decode();
+  append(out.subscribe, command_topics(mac, description));
+  publish_all(device_discovery(mac, own_, description), true, out);
+}
+
+Effects Bridge::tick(uint64_t now) {
+  Effects out;
+  if (permit_join_until_ && now >= *permit_join_until_) {
+    last_pairing_ = "Nobody paired in time";
+    close_pairing(out);
+  }
+  for (auto& [mac, device] : devices_) {
+    if (device.nudge && now >= device.nudge->next) send_nudge(device, now, out);
+  }
+  if (!connected_) return out;
+  auto next = std::find_if(devices_.begin(), devices_.end(),
+                           [](const auto& entry) { return entry.second.to_announce; });
+  if (next != devices_.end()) announce(next->first, next->second, out);
+  return out;
+}
+
+// Asks a listening device for a Hello, now and after each gap.
+void Bridge::send_nudge(Device& device, uint64_t now, Effects& out) {
+  const uint8_t sent = device.nudge ? device.nudge->sent : 0;
+  device.nudge.reset();
+  if (!device.listening || !device.contact) return;
+  if (now - device.contact->at > kListeningLapsesMs) return;
+  if (sent > std::size(kNudgeGapsMs)) return;
+  Ack ack;
+  ack.nudge = true;
+  const uint16_t desc_hash = device.stored ? device.stored->hash : 0;
+  if (!send(PacketType::Ack, device.key, device.contact->epoch, desc_hash, encode(ack),
+            device.contact->source, out)) {
+    return;
+  }
+  const uint32_t gap = sent < std::size(kNudgeGapsMs) ? kNudgeGapsMs[sent] : 0;
+  device.nudge = Nudge{static_cast<uint8_t>(sent + 1), now + gap};
+}
+
+// Pairing
+
+Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t now,
+                          Effects& out) {
+  if (!permit_join_until_) return Error::PairingClosed;
+  Result<PublicKey> device_key = decode_pair_req(packet.payload);
+  if (!device_key) return device_key.error();
+  const Mac& mac = packet.header.origin;
+  const bool known = devices_.count(mac) > 0;
+
+  std::optional<Error> refusal;
+  if (radio.rssi < kMinPairingRssi) refusal = Error::TooFarAway;
+  if (!known && devices_.size() >= kMaxDevices) refusal = Error::TooManyDevices;
+  if (refusal) {
+    if (!refusal_shown_at_ || now - *refusal_shown_at_ >= kRefusalGapMs) {
+      refusal_shown_at_ = now;
+      last_pairing_ = std::string("Refused, ") + error_name(*refusal) + " (" + mac_text(mac) + ")";
+      publish_status(out);
+    }
+    return *refusal;
+  }
+
+  const bool same =
+      candidate_ && candidate_->mac == mac && candidate_->response.device == *device_key;
+  if (!same) {
+    if (candidate_ && now - candidate_->since < kCandidateMs) return Error::PairingBusy;
+    candidate_.reset();
+    Result<KeyPair> own = generate_key_pair();
+    if (!own) return own.error();
+    Result<SharedSecret> shared = shared_secret(own->private_key, *device_key);
+    if (!shared) return shared.error();
+    Result<PairingResult> result = derive_pairing(
+        *shared, PairingTranscript{*device_key, own->public_key, mac, own_, code_});
+    if (!result) return result.error();
+    candidate_ = Candidate{mac, PairResp{*device_key, own->public_key, result->confirm},
+                           result->key, now};
+  }
+  return send(PacketType::PairResp, candidate_->key, packet.header.seq.epoch, 0,
+              encode(candidate_->response), radio.source, out);
+}
+
+// The candidate has proved that it has the key, so the old key of its MAC and
+// everything that belonged to it go. The old description stays until the new
+// one arrives, to remove its entities from Home Assistant.
+Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
+  Device renewed;
+  renewed.key = candidate_->key;
+  renewed.newly_paired = true;
+  Device& device = devices_[mac];
+  renewed.stored = std::move(device.stored);
+  renewed.to_announce = device.to_announce;
+  device = std::move(renewed);
+  out.save.push_back(
+      DeviceRecord{mac, SavedDevice{device.key, device.stored ? device.stored->encoded : Bytes()}});
+  last_pairing_ = "Paired (" + mac_text(mac) + ")";
+  close_pairing(out);
+  return device;
+}
+
+void Bridge::open_pairing(uint64_t now, Effects& out) {
+  permit_join_until_ = now + kPermitJoinMs;
+  publish_status(out);
+}
+
+void Bridge::close_pairing(Effects& out) {
+  permit_join_until_.reset();
+  candidate_.reset();
+  code_.clear();
+  publish_status(out);
+}
+
+void Bridge::publish_status(Effects& out) {
+  publish(bridge_state_message(
+              BridgeStatus{permit_join_until_.has_value(), !code_.empty(), last_pairing_}),
+          true, out);
 }
 
 }  // namespace e2m

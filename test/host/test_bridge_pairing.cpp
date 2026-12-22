@@ -1,0 +1,223 @@
+#include "bridge_rig.h"
+
+using namespace e2m;
+using namespace rig;
+
+namespace {
+
+const std::string kStatus = "espnow2mqtt/bridge/state";
+
+// The device's side of a pairing, by hand.
+struct Joiner {
+  Device device = hall_device();
+  KeyPair keys = *generate_key_pair();
+  std::string code = "";
+
+  Bytes request() {
+    const Header header{PacketType::PairReq, device.mac, Seq{device.epoch, device.counter++}, 0, 0,
+                        2};
+    Result<Bytes> frame = frame_plain(header, keys.public_key);
+    return frame ? *frame : Bytes();
+  }
+
+  // Takes over the key if the answer proves the secret and the code.
+  Result<void> accept(const Effects& effects) {
+    if (effects.refused) return *effects.refused;
+    if (effects.send.size() != 1) return Error::Truncated;
+    Result<Packet> packet = open_plain(effects.send[0].bytes);
+    if (!packet) return packet.error();
+    Result<PairResp> response = decode_pair_resp(packet->payload);
+    if (!response) return response.error();
+    if (response->device != keys.public_key) return Error::BadValue;
+    Result<SharedSecret> shared = shared_secret(keys.private_key, response->bridge);
+    if (!shared) return shared.error();
+    Result<PairingResult> result =
+        derive_pairing(*shared, {keys.public_key, response->bridge, device.mac,
+                                 packet->header.origin, code});
+    if (!result) return result.error();
+    if (!same_confirm(result->confirm, response->confirm)) return Error::AuthFailed;
+    device.key = result->key;
+    return {};
+  }
+};
+
+Effects permit(Bridge& bridge, const char* on = "ON", uint64_t now = kNow) {
+  return bridge.on_mqtt_message("espnow2mqtt/bridge/set/permit_join", on, now);
+}
+
+std::string status(const char* permit, const char* code, const std::string& last) {
+  return std::string(R"({"permit_join":")") + permit + R"(","pairing_code":")" + code +
+         R"(","last_pairing":")" + last + R"("})";
+}
+
+}  // namespace
+
+TEST(pairing_gives_both_sides_the_same_key_and_saves_it) {
+  Joiner joiner;
+  Bridge bridge = bridge_with({});
+  CHECK_EQ(payload_on(permit(bridge), kStatus), status("ON", "", "none"));
+  Effects answered = receive(bridge, joiner.request());
+  CHECK(answered.save.empty());
+  REQUIRE_OK(joiner.accept(answered));
+
+  joiner.device.peer_epoch = 0;
+  Effects stale = describe(bridge, joiner.device);
+  CHECK(stale.refused == Error::OtherEpoch);
+  CHECK(stale.save.empty());
+  Result<Answer> resync = opened(joiner.device, stale);
+  REQUIRE_OK(resync);
+  CHECK(resync->ack().resync);
+
+  joiner.device.peer_epoch = resync->header.seq.epoch;
+  Effects paired = describe(bridge, joiner.device);
+  REQUIRE(!paired.save.empty());
+  CHECK(paired.save[0].mac == joiner.device.mac);
+  CHECK(paired.save[0].saved.key.bytes == joiner.device.key.bytes);
+  CHECK_EQ(paired.save.back().saved.description, joiner.device.description);
+  CHECK_EQ(payload_on(paired, kStatus), status("OFF", "", "Hall node (246f28a1b2c3)"));
+  CHECK(payload_on(paired, kHallTopic) != "(nothing)");
+  CHECK(opened(joiner.device, paired).ok());
+  CHECK(receive(bridge, joiner.request()).refused == Error::PairingClosed);
+}
+
+TEST(pairing_answers_a_resent_request_with_the_same_key) {
+  Joiner joiner;
+  Bridge bridge = bridge_with({});
+  permit(bridge);
+  REQUIRE_OK(joiner.accept(receive(bridge, joiner.request())));
+  const Key first = joiner.device.key;
+  REQUIRE_OK(joiner.accept(receive(bridge, joiner.request(), kNow + 60000)));
+  CHECK(joiner.device.key.bytes == first.bytes);
+  CHECK_EQ(describe(bridge, joiner.device).save.size(), 2u);
+}
+
+TEST(pairing_needs_permission_and_a_strong_signal) {
+  Joiner joiner;
+  Bridge bridge = bridge_with({});
+  CHECK(receive(bridge, joiner.request()).refused == Error::PairingClosed);
+  permit(bridge);
+  Effects far = bridge.receive(joiner.request(), RadioInfo{joiner.device.mac, -61}, kNow);
+  CHECK(far.refused == Error::TooFarAway);
+  CHECK(far.send.empty());
+  CHECK_EQ(payload_on(far, kStatus), status("ON", "", "Refused, TooFarAway (246f28a1b2c3)"));
+  CHECK(bridge.receive(joiner.request(), RadioInfo{joiner.device.mac, -61}, kNow + 500)
+            .publish.empty());
+  CHECK(bridge.receive(joiner.request(), RadioInfo{joiner.device.mac, -60}, kNow).send.size() == 1);
+
+  permit(bridge, "OFF");
+  CHECK(receive(bridge, joiner.request()).refused == Error::PairingClosed);
+}
+
+TEST(permit_join_ends_after_two_minutes) {
+  Joiner joiner;
+  Bridge bridge = bridge_with({});
+  permit(bridge);
+  REQUIRE_OK(joiner.accept(receive(bridge, joiner.request(), kNow + 119999)));
+  CHECK(bridge.tick(kNow + 119999).publish.empty());
+  CHECK_EQ(payload_on(bridge.tick(kNow + 120000), kStatus),
+           status("OFF", "", "Nobody paired in time"));
+  CHECK(receive(bridge, joiner.request(), kNow + 120000).refused == Error::PairingClosed);
+  CHECK(describe(bridge, joiner.device, kNow + 120000).refused == Error::UnknownDevice);
+}
+
+TEST(pairing_code_must_match_and_never_leaves_the_bridge) {
+  Bridge bridge = bridge_with({});
+  Effects typed = bridge.on_mqtt_message("espnow2mqtt/bridge/set/pairing_code", "s3cret-code", kNow);
+  CHECK_EQ(payload_on(typed, kStatus), status("OFF", "set", "none"));
+  Effects all = permit(bridge);
+
+  Joiner wrong;
+  CHECK_ERROR(wrong.accept(receive(bridge, wrong.request())), Error::AuthFailed);
+  Joiner right;
+  right.code = "s3cret-code";
+  right.device.mac = {1, 2, 3, 4, 5, 6};
+  REQUIRE_OK(right.accept(receive(bridge, right.request(), kNow + 5000)));
+  Effects paired = describe(bridge, right.device, kNow + 5000);
+  CHECK_EQ(payload_on(paired, kStatus), status("OFF", "", "Hall node (010203040506)"));
+  for (const Effects* effects : {&typed, &all, &paired}) {
+    for (const Publish& p : effects->publish) {
+      CHECK(p.payload.find("s3cret") == std::string::npos);
+    }
+  }
+
+  CHECK(bridge.on_mqtt_message("espnow2mqtt/bridge/set/pairing_code", std::string(33, 'x'), kNow)
+            .refused == Error::TooLarge);
+}
+
+TEST(a_new_code_makes_a_new_answer) {
+  Joiner joiner;
+  Bridge bridge = bridge_with({});
+  permit(bridge);
+  REQUIRE_OK(joiner.accept(receive(bridge, joiner.request())));
+  bridge.on_mqtt_message("espnow2mqtt/bridge/set/pairing_code", "1234", kNow);
+  CHECK_ERROR(joiner.accept(receive(bridge, joiner.request())), Error::AuthFailed);
+  joiner.code = "1234";
+  CHECK(joiner.accept(receive(bridge, joiner.request())).ok());
+}
+
+TEST(the_old_key_works_until_the_new_one_is_used) {
+  Joiner joiner;
+  Device before = joiner.device;
+  Bridge bridge = ready_bridge(before);
+  permit(bridge);
+  // Anyone can send a PairReq with this MAC address.
+  Joiner stranger;
+  receive(bridge, stranger.request());
+  Bytes last = before.report(Report{{{1, 1.0f}}});
+  CHECK_EQ(payload_on(receive(bridge, last), kState), std::string(R"({"temperature":1})"));
+
+  REQUIRE_OK(joiner.accept(receive(bridge, joiner.request(), kNow + 5000)));
+  Bytes early = joiner.device.report(Report{{{1, 2.0f}}});
+  CHECK(receive(bridge, early).refused == Error::Unsupported);
+  CHECK(!receive(bridge, before.report(Report{})).refused.has_value());
+
+  // The new key starts from nothing: a lower counter is fine, the old key is not.
+  joiner.device.counter = 0;
+  Description smaller = hall_node();
+  smaller.entities.pop_back();
+  joiner.device.set(smaller);
+  Effects paired = describe(bridge, joiner.device, kNow + 5000);
+  CHECK_EQ(paired.save.size(), 2u);
+  CHECK(std::any_of(paired.publish.begin(), paired.publish.end(), [](const Publish& p) {
+    return p.payload.find(R"("button":{"platform":"event"})") != std::string::npos;
+  }));
+  CHECK(receive(bridge, before.report(Report{})).refused == Error::AuthFailed);
+}
+
+TEST(one_candidate_at_a_time) {
+  Joiner first;
+  Joiner second;
+  second.device.mac = {1, 2, 3, 4, 5, 6};
+  Bridge bridge = bridge_with({});
+  permit(bridge);
+  REQUIRE_OK(first.accept(receive(bridge, first.request())));
+  CHECK(receive(bridge, second.request(), kNow + 4999).refused == Error::PairingBusy);
+  CHECK(second.accept(receive(bridge, second.request(), kNow + 5000)).ok());
+  CHECK(describe(bridge, first.device, kNow + 5001).refused == Error::UnknownDevice);
+}
+
+TEST(bridge_stops_at_32_devices) {
+  std::vector<Device> devices(32, hall_device());
+  for (size_t i = 0; i < devices.size(); ++i) devices[i].mac[0] = static_cast<uint8_t>(i);
+  Bridge bridge = bridge_with(devices);
+  permit(bridge);
+  Joiner extra;
+  CHECK(receive(bridge, extra.request()).refused == Error::TooManyDevices);
+  Joiner again;
+  again.device.mac = devices[3].mac;
+  CHECK(again.accept(receive(bridge, again.request())).ok());
+}
+
+TEST(a_refused_description_shows_up_as_the_pairing_result) {
+  Joiner joiner;
+  Bridge bridge = bridge_with({});
+  permit(bridge);
+  REQUIRE_OK(joiner.accept(receive(bridge, joiner.request())));
+  Description reserved = hall_node();
+  reserved.entities[0].key = "e2m_x";
+  joiner.device.set(reserved);
+  Effects effects = describe(bridge, joiner.device);
+  CHECK(effects.refused == Error::ReservedKey);
+  CHECK_EQ(payload_on(effects, kStatus),
+           status("OFF", "", "Refused its description, ReservedKey (246f28a1b2c3)"));
+}

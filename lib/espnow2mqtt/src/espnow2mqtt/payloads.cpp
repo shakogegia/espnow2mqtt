@@ -1,0 +1,189 @@
+#include "espnow2mqtt/payloads.h"
+
+#include <algorithm>
+#include <iterator>
+#include <utility>
+
+namespace e2m {
+namespace {
+
+constexpr bool Ack::*kAckFlags[] = {&Ack::commands_waiting, &Ack::describe_again, &Ack::resync,
+                                    &Ack::nudge};
+
+constexpr uint8_t kListening = 1 << 0;
+constexpr uint8_t kHasConfirm = 1 << 1;
+
+constexpr uint8_t kUnknownYet = 0;
+constexpr uint8_t kHasValue = 1;
+
+void write_ack(Writer& w, const Ack& ack) {
+  w.u32(ack.in_reply_to);
+  uint8_t flags = 0;
+  for (size_t bit = 0; bit < std::size(kAckFlags); ++bit) {
+    if (ack.*kAckFlags[bit]) flags |= 1 << bit;
+  }
+  w.u8(flags);
+}
+
+Ack read_ack(Reader& r) {
+  Ack ack;
+  ack.in_reply_to = r.u32();
+  uint8_t flags = r.u8();
+  for (size_t bit = 0; bit < std::size(kAckFlags); ++bit) {
+    ack.*kAckFlags[bit] = flags & (1 << bit);
+  }
+  return ack;
+}
+
+void write_seq(Writer& w, Seq seq) {
+  w.u32(seq.epoch);
+  w.u32(seq.counter);
+}
+
+Seq read_seq(Reader& r) { return Seq{r.u32(), r.u32()}; }
+
+bool valid_name(std::string_view name) {
+  return !name.empty() && std::all_of(name.begin(), name.end(), [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+  });
+}
+
+Bytes take(Writer&& w) {
+  Result<Bytes> bytes = std::move(w).finish();
+  return bytes ? std::move(*bytes) : Bytes();
+}
+
+Result<void> check_call(const Call& call) {
+  if (!valid_id(call.action)) return Error::BadAction;
+  if (!call.entity_id.empty() && !valid_id(call.entity_id)) return Error::BadPath;
+  return {};
+}
+
+}  // namespace
+
+Bytes encode(const Ack& ack) {
+  Writer w(kMaxSealedPayload);
+  write_ack(w, ack);
+  return take(std::move(w));
+}
+
+Result<Ack> decode_ack(ByteView payload) {
+  Reader r(payload);
+  Ack ack = read_ack(r);
+  if (Result<void> status = r.finish(); !status) return status.error();
+  return ack;
+}
+
+Bytes encode(const State& state) {
+  constexpr size_t kRoom = kMaxSealedPayload - 6;
+  Writer items(kRoom);
+  uint8_t count = 0;
+  for (const std::optional<std::string>& value : state.values) {
+    const size_t size = value ? 2 + value->size() : 1;
+    if (count == 255 || items.written().size() + size > kRoom) break;
+    items.u8(value ? kHasValue : kUnknownYet);
+    if (value) items.str(*value);
+    ++count;
+  }
+  Writer w(kMaxSealedPayload);
+  write_ack(w, state.ack);
+  w.u8(count);
+  w.bytes(items.written());
+  return take(std::move(w));
+}
+
+Result<State> decode_state(ByteView payload) {
+  Reader r(payload);
+  State state;
+  state.ack = read_ack(r);
+  uint8_t count = r.u8();
+  for (uint8_t i = 0; i < count && !r.failed(); ++i) {
+    uint8_t status = r.u8();
+    if (status > kHasValue) return Error::BadValue;
+    state.values.push_back(status == kHasValue ? std::optional<std::string>(r.str()) : std::nullopt);
+  }
+  if (Result<void> status = r.finish(); !status) return status.error();
+  return state;
+}
+
+Result<Bytes> encode(const Set& set) {
+  if (set.items.size() > 255) return Error::TooLarge;
+  Writer w(kMaxSealedPayload);
+  write_ack(w, set.ack);
+  write_seq(w, set.batch);
+  write_items(w, set.items);
+  return std::move(w).finish();
+}
+
+Result<Set> decode_set(ByteView payload) {
+  Reader r(payload);
+  Set set;
+  set.ack = read_ack(r);
+  set.batch = read_seq(r);
+  Result<std::vector<ReportItem>> items = read_items(r);
+  if (!items) return items.error();
+  if (Result<void> status = r.finish(); !status) return status.error();
+  set.items = std::move(*items);
+  return set;
+}
+
+Result<Bytes> encode(const Hello& hello) {
+  if (hello.paths.size() > 255) return Error::TooLarge;
+  Writer w(kMaxSealedPayload);
+  w.u8((hello.listening ? kListening : 0) | (hello.confirm ? kHasConfirm : 0));
+  if (hello.confirm) write_seq(w, *hello.confirm);
+  w.u8(static_cast<uint8_t>(hello.paths.size()));
+  for (const std::string& path : hello.paths) {
+    if (!valid_path(path)) return Error::BadPath;
+    w.str(path);
+  }
+  return std::move(w).finish();
+}
+
+Result<Hello> decode_hello(ByteView payload) {
+  Reader r(payload);
+  Hello hello;
+  uint8_t flags = r.u8();
+  hello.listening = flags & kListening;
+  if (flags & kHasConfirm) hello.confirm = read_seq(r);
+  uint8_t count = r.u8();
+  for (uint8_t i = 0; i < count && !r.failed(); ++i) hello.paths.push_back(r.str());
+  if (Result<void> status = r.finish(); !status) return status.error();
+  if (!std::all_of(hello.paths.begin(), hello.paths.end(), valid_path)) return Error::BadPath;
+  return hello;
+}
+
+Result<Bytes> encode(const Call& call) {
+  if (Result<void> checked = check_call(call); !checked) return checked.error();
+  Writer w(kMaxSealedPayload);
+  w.str(call.action);
+  w.str(call.entity_id);
+  w.bytes(ByteView(reinterpret_cast<const uint8_t*>(call.data.data()), call.data.size()));
+  return std::move(w).finish();
+}
+
+Result<Call> decode_call(ByteView payload) {
+  Reader r(payload);
+  Call call;
+  call.action = r.str();
+  call.entity_id = r.str();
+  ByteView data = r.rest();
+  if (Result<void> status = r.finish(); !status) return status.error();
+  call.data.assign(data.begin(), data.end());
+  if (Result<void> checked = check_call(call); !checked) return checked.error();
+  return call;
+}
+
+bool valid_id(std::string_view id) {
+  const size_t dot = id.find('.');
+  return dot != id.npos && valid_name(id.substr(0, dot)) && valid_name(id.substr(dot + 1));
+}
+
+bool valid_path(std::string_view path) {
+  const size_t hash = path.find('#');
+  if (hash == path.npos) return valid_id(path);
+  const std::string_view attribute = path.substr(hash + 1);
+  return valid_id(path.substr(0, hash)) && valid_name(attribute) && attribute != "state";
+}
+
+}  // namespace e2m

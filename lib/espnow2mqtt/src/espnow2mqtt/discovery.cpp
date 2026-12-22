@@ -5,6 +5,9 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <utility>
+
+#include "espnow2mqtt/pairing.h"
 
 namespace e2m {
 namespace {
@@ -117,6 +120,10 @@ class JsonObject {
   std::string body_;
 };
 
+std::string diagnostics_topic(const Mac& device) {
+  return "espnow2mqtt/" + mac_text(device) + "/diagnostics";
+}
+
 std::string component(const Mac& device, const Description& description, const Entity& entity) {
   const Platform& p = platform(entity.kind);
   JsonObject c;
@@ -151,11 +158,40 @@ std::string component(const Mac& device, const Description& description, const E
   return c.str();
 }
 
-const Entity* find_entity(const Description& description, uint8_t id) {
-  for (const Entity& entity : description.entities) {
-    if (entity.id == id) return &entity;
+// The entities that the library adds to every device. now() in a value_template
+// is the time at which Home Assistant got the message.
+struct LibraryEntity {
+  const char* key;
+  const char* platform;
+  const char* name;
+  const char* template_;  // nullptr for a button
+  const char* device_class;
+  const char* unit;
+  const char* category;
+};
+
+constexpr LibraryEntity kLibraryEntities[] = {
+    {kForgetKey, "button", "Forget", nullptr, nullptr, nullptr, "config"},
+    {"e2m_rssi", "sensor", "Signal strength", "{{ value_json['rssi'] }}", "signal_strength", "dBm",
+     "diagnostic"},
+    {"e2m_loss", "sensor", "Packet loss", "{{ value_json['loss'] }}", nullptr, "%", "diagnostic"},
+    {"e2m_last_seen", "sensor", "Last seen", "{{ now().isoformat() }}", "timestamp", nullptr,
+     "diagnostic"},
+};
+
+std::string library_component(const Mac& device, const LibraryEntity& entity) {
+  JsonObject c;
+  c.string("platform", entity.platform)
+      .string("name", entity.name)
+      .string("unique_id", device_id(device) + "_" + entity.key);
+  if (entity.template_) {
+    c.string("state_topic", diagnostics_topic(device)).string("value_template", entity.template_);
+  } else {
+    c.string("command_topic", command_topic(device, entity.key));
   }
-  return nullptr;
+  if (entity.unit) c.string("unit_of_measurement", entity.unit).string("state_class", "measurement");
+  if (entity.device_class) c.string("device_class", entity.device_class);
+  return c.string("entity_category", entity.category).str();
 }
 
 // Home Assistant identifies a component by its key and its platform.
@@ -178,7 +214,10 @@ std::string origin_info() {
 }
 
 std::string payload_with(const Mac& device, const Mac& bridge, const Description& description,
-                         const JsonObject& components) {
+                         JsonObject components) {
+  for (const LibraryEntity& entity : kLibraryEntities) {
+    components.raw(entity.key, library_component(device, entity));
+  }
   return JsonObject()
       .raw("device", JsonObject()
                          .raw("identifiers", string_array({device_id(device)}))
@@ -207,23 +246,18 @@ std::string removal_payload(const Mac& device, const Mac& bridge, const Descript
     if (has_component(description, old)) continue;
     components.raw(old.key, JsonObject().string("platform", platform(old.kind).name).str());
   }
-  return payload_with(device, bridge, description, components);
+  return payload_with(device, bridge, description, std::move(components));
 }
 
 std::string config_topic(const std::string& id) { return "homeassistant/device/" + id + "/config"; }
 
-const std::string* option(const Entity& entity, const EnumIndex* choice) {
-  if (!choice || choice->index >= entity.options.size()) return nullptr;
-  return &entity.options[choice->index];
-}
-
-Result<std::string> state_value(const Entity& entity, const Value& value) {
+std::string state_value(const Entity& entity, const Value& value) {
   if (const bool* b = std::get_if<bool>(&value)) return quote(*b ? "ON" : "OFF");
   if (const int32_t* i = std::get_if<int32_t>(&value)) return std::to_string(*i);
   if (const float* f = std::get_if<float>(&value)) return number(*f);
   if (const std::string* s = std::get_if<std::string>(&value)) return quote(*s);
-  if (const std::string* o = option(entity, std::get_if<EnumIndex>(&value))) return quote(*o);
-  return Error::BadValue;
+  if (const EnumIndex* e = std::get_if<EnumIndex>(&value)) return quote(entity.options[e->index]);
+  return "null";
 }
 
 }  // namespace
@@ -257,30 +291,56 @@ std::string discovery_payload(const Mac& device, const Mac& bridge,
   for (const Entity& entity : description.entities) {
     components.raw(entity.key, component(device, description, entity));
   }
-  return payload_with(device, bridge, description, components);
+  return payload_with(device, bridge, description, std::move(components));
 }
 
 Message bridge_discovery(const Mac& bridge) {
   const std::string id = bridge_id(bridge);
-  const std::string connectivity = JsonObject()
-                                       .string("platform", "binary_sensor")
-                                       .string("name", "Connectivity")
-                                       .string("unique_id", id + "_connectivity")
-                                       .string("state_topic", kAvailabilityTopic)
-                                       .string("payload_on", "online")
-                                       .string("payload_off", "offline")
-                                       .string("device_class", "connectivity")
-                                       .string("entity_category", "diagnostic")
-                                       .str();
-  return {config_topic(id),
-          JsonObject()
-              .raw("device", JsonObject()
-                                 .raw("identifiers", string_array({id}))
-                                 .string("name", "espnow2mqtt bridge")
-                                 .str())
-              .raw("origin", origin_info())
-              .raw("components", JsonObject().raw("connectivity", connectivity).str())
-              .str()};
+  auto component = [&](const char* platform, const char* key, const char* name) {
+    return JsonObject()
+        .string("platform", platform)
+        .string("name", name)
+        .string("unique_id", id + "_" + key);
+  };
+  // Without a state topic Home Assistant shows and records the text that the
+  // user typed, so the pairing code has one too.
+  auto from_state = [&](JsonObject c, const std::string& key) {
+    return c.string("state_topic", kBridgeStateTopic)
+        .string("value_template", "{{ value_json['" + key + "'] }}")
+        .string("availability_topic", kAvailabilityTopic);
+  };
+  const JsonObject components =
+      JsonObject()
+          .raw("connectivity", component("binary_sensor", "connectivity", "Connectivity")
+                                   .string("state_topic", kAvailabilityTopic)
+                                   .string("payload_on", "online")
+                                   .string("payload_off", "offline")
+                                   .string("device_class", "connectivity")
+                                   .string("entity_category", "diagnostic")
+                                   .str())
+          .raw("permit_join",
+               from_state(component("switch", "permit_join", "Permit join"), "permit_join")
+                   .string("command_topic", kPermitJoinTopic)
+                   .str())
+          .raw("pairing_code",
+               from_state(component("text", "pairing_code", "Pairing code"), "pairing_code")
+                   .string("command_topic", kPairingCodeTopic)
+                   .string("mode", "password")
+                   .raw("max", std::to_string(kMaxPairingCode))
+                   .string("entity_category", "config")
+                   .str())
+          .raw("last_pairing",
+               from_state(component("sensor", "last_pairing", "Last pairing"), "last_pairing")
+                   .string("entity_category", "diagnostic")
+                   .str());
+  return {config_topic(id), JsonObject()
+                                .raw("device", JsonObject()
+                                                   .raw("identifiers", string_array({id}))
+                                                   .string("name", "espnow2mqtt bridge")
+                                                   .str())
+                                .raw("origin", origin_info())
+                                .raw("components", components.str())
+                                .str()};
 }
 
 std::vector<Message> device_discovery(const Mac& device, const Mac& bridge,
@@ -300,28 +360,93 @@ Result<std::vector<Message>> report_messages(const Mac& device, const Descriptio
   JsonObject state;
   std::vector<Message> events;
   for (const ReportItem& item : report.items) {
-    const Entity* entity = find_entity(description, item.entity_id);
-    if (!entity) return Error::UnknownEntity;
-    Feed feed = platform(entity->kind).feed;
+    if (Result<void> checked = check_item(description, item); !checked) return checked.error();
+    const Entity& entity = *find_entity(description, item.entity_id);
+    const Feed feed = platform(entity.kind).feed;
     if (feed == Feed::None || std::holds_alternative<Unknown>(item.value)) continue;
-
+    const std::string value = state_value(entity, item.value);
     if (feed == Feed::Event) {
-      const std::string* event_type = option(*entity, std::get_if<EnumIndex>(&item.value));
-      if (!event_type) return Error::BadValue;
       events.push_back(
-          {event_topic(device, entity->key), JsonObject().string("event_type", *event_type).str()});
-      continue;
+          {event_topic(device, entity.key), JsonObject().raw("event_type", value).str()});
+    } else {
+      state.raw(entity.key, value);
     }
-
-    Result<std::string> value = state_value(*entity, item.value);
-    if (!value) return value.error();
-    state.raw(entity->key, *value);
   }
 
   std::vector<Message> messages;
   if (!state.empty()) messages.push_back({state_topic(device), state.str()});
   messages.insert(messages.end(), events.begin(), events.end());
   return messages;
+}
+
+std::optional<CommandTarget> parse_command_topic(std::string_view topic) {
+  constexpr std::string_view kPrefix = "espnow2mqtt/";
+  constexpr std::string_view kSet = "/set/";
+  constexpr size_t kMacDigits = 12;
+  constexpr size_t kKeyStart = kPrefix.size() + kMacDigits + kSet.size();
+  if (topic.substr(0, kPrefix.size()) != kPrefix || topic.size() <= kKeyStart) return std::nullopt;
+  const std::string_view digits = topic.substr(kPrefix.size(), kMacDigits);
+  if (topic.substr(kPrefix.size() + kMacDigits, kSet.size()) != kSet) return std::nullopt;
+
+  CommandTarget target{{}, topic.substr(kKeyStart)};
+  for (size_t i = 0; i < target.device.size(); ++i) {
+    const char* start = digits.data() + 2 * i;
+    std::from_chars_result parsed = std::from_chars(start, start + 2, target.device[i], 16);
+    if (parsed.ec != std::errc() || parsed.ptr != start + 2) return std::nullopt;
+  }
+  return target;
+}
+
+std::vector<std::string> command_topics(const Mac& device, const Description& description) {
+  std::vector<std::string> topics = {command_topic(device, kForgetKey)};
+  for (const Entity& entity : description.entities) {
+    if (platform(entity.kind).command) topics.push_back(command_topic(device, entity.key));
+  }
+  return topics;
+}
+
+Result<Value> parse_command(const Entity& entity, std::string_view payload) {
+  if (entity.kind == EntityKind::Button && payload == "PRESS") return Value(true);
+  if (entity.kind == EntityKind::Switch && payload == "ON") return Value(true);
+  if (entity.kind == EntityKind::Switch && payload == "OFF") return Value(false);
+  if (entity.kind == EntityKind::Select) {
+    auto found = std::find(entity.options.begin(), entity.options.end(), payload);
+    if (found == entity.options.end()) return Error::BadValue;
+    return Value(EnumIndex{static_cast<uint8_t>(found - entity.options.begin())});
+  }
+  if (entity.kind == EntityKind::Number) {
+    float value = 0;
+    const char* end = payload.data() + payload.size();
+    std::from_chars_result parsed = std::from_chars(payload.data(), end, value);
+    const bool in_range = value >= entity.range->min && value <= entity.range->max;
+    if (parsed.ec == std::errc() && parsed.ptr == end && std::isfinite(value) && in_range) {
+      return Value(value);
+    }
+  }
+  return Error::BadValue;
+}
+
+Message call_message(const Mac& device, const Call& call) {
+  return {"espnow2mqtt/" + mac_text(device) + "/call", JsonObject()
+                                                           .string("action", call.action)
+                                                           .string("entity_id", call.entity_id)
+                                                           .string("data", call.data)
+                                                           .str()};
+}
+
+Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent) {
+  return {diagnostics_topic(device), JsonObject()
+                                         .raw("rssi", std::to_string(rssi))
+                                         .raw("loss", std::to_string(loss_percent))
+                                         .str()};
+}
+
+Message bridge_state_message(const BridgeStatus& status) {
+  return {kBridgeStateTopic, JsonObject()
+                                 .string("permit_join", status.permit_join ? "ON" : "OFF")
+                                 .string("pairing_code", status.has_code ? "set" : "")
+                                 .string("last_pairing", status.last_pairing)
+                                 .str()};
 }
 
 }  // namespace e2m

@@ -11,15 +11,15 @@ const Key kKey = {{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0
 const Mac kOrigin = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66};
 
 Header header(PacketType type) {
-  return Header{type, kOrigin, Seq{0x01020304, 0x0A0B0C0D}, 0xBEEF, 2};
+  return Header{type, kOrigin, Seq{0x01020304, 0x0A0B0C0D}, 0x11121314, 0xBEEF, 2};
 }
 
 // Spec layout for header(type): magic "E2", version 1, type, origin, epoch,
-// counter, desc_hash, ttl, all little-endian.
+// counter, peer_epoch, desc_hash, ttl, all little-endian.
 Bytes expected_header(uint8_t type) {
   Bytes out = check::hex("45 32 01");
   out.push_back(type);
-  Bytes rest = check::hex("112233445566 04030201 0D0C0B0A EFBE 02");
+  Bytes rest = check::hex("112233445566 04030201 0D0C0B0A 14131211 EFBE 02");
   out.insert(out.end(), rest.begin(), rest.end());
   return out;
 }
@@ -31,7 +31,7 @@ Bytes sealed_report(ByteView payload) {
 
 bool same_header(const Header& a, const Header& b) {
   return a.type == b.type && a.origin == b.origin && a.seq == b.seq &&
-         a.desc_hash == b.desc_hash && a.ttl == b.ttl;
+         a.peer_epoch == b.peer_epoch && a.desc_hash == b.desc_hash && a.ttl == b.ttl;
 }
 
 }  // namespace
@@ -74,10 +74,10 @@ TEST(plain_frame_is_header_then_payload) {
 }
 
 // Expected frame built from the spec with Python's cryptography AESCCM:
-// nonce 01 | epoch | counter | 00000000, AAD = the first 20 header bytes.
+// nonce 01 | epoch | counter | 00000000, AAD = the first 24 header bytes.
 TEST(sealed_frame_matches_an_independently_built_frame) {
   Bytes expected = expected_header(4);
-  Bytes sealed = check::hex("88441C216CFB4C75AD7CA82115D00838 FF84F8D0");
+  Bytes sealed = check::hex("88441C216CFB4C75AD7CA821 69444B44BE7D6C24");
   expected.insert(expected.end(), sealed.begin(), sealed.end());
   CHECK_EQ(sealed_report(check::text("hello bridge")), expected);
 }
@@ -187,10 +187,10 @@ TEST(frames_are_limited_to_250_bytes) {
   CHECK_ERROR(seal(kKey, header(PacketType::Report), Bytes(kMaxSealedPayload + 1, 0xAA)),
               Error::TooLarge);
 
-  Result<Bytes> largest_plain = frame_plain(header(PacketType::PairResp), Bytes(229, 0xAA));
+  Result<Bytes> largest_plain = frame_plain(header(PacketType::PairResp), Bytes(225, 0xAA));
   REQUIRE_OK(largest_plain);
   CHECK_EQ(largest_plain->size(), kMaxFrame);
-  CHECK_ERROR(frame_plain(header(PacketType::PairResp), Bytes(230, 0xAA)), Error::TooLarge);
+  CHECK_ERROR(frame_plain(header(PacketType::PairResp), Bytes(226, 0xAA)), Error::TooLarge);
 
   Bytes oversize = *largest;
   oversize.push_back(0);
@@ -218,12 +218,6 @@ TEST(replay_guard_accepts_only_strictly_greater_seq) {
   CHECK(guard.accept(Seq{2, 0}));
   CHECK(!guard.accept(Seq{1, 501}));
   CHECK(guard.last() == Seq{2, 0});
-}
-
-TEST(replay_guard_resumes_from_a_saved_seq) {
-  ReplayGuard guard(Seq{7, 42});
-  CHECK(!guard.accept(Seq{7, 42}));
-  CHECK(guard.accept(Seq{7, 43}));
 }
 
 TEST(seq_counter_stops_instead_of_wrapping) {

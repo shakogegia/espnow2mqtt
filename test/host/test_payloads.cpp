@@ -1,0 +1,160 @@
+#include "check.h"
+#include "espnow2mqtt/payloads.h"
+
+using namespace e2m;
+
+namespace {
+
+Ack all_flags(uint32_t in_reply_to) { return Ack{in_reply_to, true, true, true, true}; }
+
+// Every shorter payload is Truncated, and one more byte is TrailingBytes.
+template <class Decode>
+void check_lengths(const Bytes& payload, Decode decode) {
+  CHECK(decode(payload).ok());
+  for (size_t n = 0; n < payload.size(); ++n) {
+    CHECK_ERROR(decode(ByteView(payload).first(n)), Error::Truncated);
+  }
+  Bytes longer = payload;
+  longer.push_back(0);
+  CHECK_ERROR(decode(longer), Error::TrailingBytes);
+}
+
+}  // namespace
+
+TEST(ack_encodes_to_the_spec_layout) {
+  CHECK_EQ(encode(Ack{0x01020304}), check::hex("04030201 00"));
+  CHECK_EQ(encode(Ack{0x01020304, true, false, false, false}), check::hex("04030201 01"));
+  CHECK_EQ(encode(Ack{0x01020304, false, true, false, false}), check::hex("04030201 02"));
+  CHECK_EQ(encode(Ack{0x01020304, false, false, true, false}), check::hex("04030201 04"));
+  CHECK_EQ(encode(Ack{0, false, false, false, true}), check::hex("00000000 08"));
+}
+
+TEST(ack_round_trips_and_ignores_reserved_flag_bits) {
+  Result<Ack> decoded = decode_ack(encode(all_flags(42)));
+  REQUIRE_OK(decoded);
+  CHECK(*decoded == all_flags(42));
+  check_lengths(encode(all_flags(42)), decode_ack);
+
+  Result<Ack> reserved = decode_ack(check::hex("2A000000 F1"));
+  REQUIRE_OK(reserved);
+  CHECK(*reserved == (Ack{42, true, false, false, false}));
+}
+
+TEST(state_encodes_known_and_unknown_values) {
+  State state{Ack{7}, {std::string("on"), std::nullopt, std::string()}};
+  Bytes encoded = encode(state);
+  CHECK_EQ(encoded, check::hex("07000000 00 03 01 02 6F6E 00 01 00"));
+  Result<State> decoded = decode_state(encoded);
+  REQUIRE_OK(decoded);
+  CHECK(decoded->ack == state.ack);
+  CHECK(decoded->values == state.values);
+  check_lengths(encoded, decode_state);
+  CHECK_ERROR(decode_state(check::hex("07000000 00 01 02")), Error::BadValue);
+}
+
+TEST(state_holds_only_the_leading_values_that_fit) {
+  State state;
+  for (int i = 0; i < 5; ++i) state.values.push_back(std::string(63, 'a' + i));
+  Bytes encoded = encode(state);
+  CHECK(encoded.size() <= kMaxSealedPayload);
+  Result<State> decoded = decode_state(encoded);
+  REQUIRE_OK(decoded);
+  REQUIRE(decoded->values.size() == 3);
+  CHECK(decoded->values[2] == std::string(63, 'c'));
+
+  state.values.assign(300, std::nullopt);
+  decoded = decode_state(encode(state));
+  REQUIRE_OK(decoded);
+  CHECK_EQ(decoded->values.size(), 211u);
+}
+
+TEST(set_encodes_the_batch_id_and_items) {
+  Set set{Ack{7, true, false, false, false}, Seq{3, 0x0102}, {{1, 21.5f}, {2, EnumIndex{4}}}};
+  Result<Bytes> encoded = encode(set);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::hex("07000000 01 03000000 02010000 02 01 03 0000AC41 02 05 04"));
+  Result<Set> decoded = decode_set(*encoded);
+  REQUIRE_OK(decoded);
+  CHECK(decoded->ack == set.ack);
+  CHECK(decoded->batch == set.batch);
+  CHECK(decoded->items == set.items);
+  check_lengths(*encoded, decode_set);
+}
+
+TEST(set_items_up_to_the_limit_fit_one_frame) {
+  Set set;
+  size_t size = 0;
+  while (size + 6 <= kMaxSetItems) {
+    set.items.push_back({static_cast<uint8_t>(set.items.size()), 1.0f});
+    size += encoded_size(set.items.back());
+  }
+  CHECK(encode(set).ok());
+  set.items.push_back({99, 1.0f});
+  CHECK_ERROR(encode(set), Error::TooLarge);
+}
+
+TEST(hello_encodes_to_the_spec_layout) {
+  Result<Bytes> empty = encode(Hello{});
+  REQUIRE_OK(empty);
+  CHECK_EQ(*empty, check::hex("00 00"));
+
+  Hello hello{true, Seq{5, 6}, {"light.a", "light.a#b"}};
+  Result<Bytes> encoded = encode(hello);
+  REQUIRE_OK(encoded);
+  Bytes expected = check::hex("03 05000000 06000000 02 07");
+  for (char c : std::string("light.a\x09light.a#b")) expected.push_back(static_cast<uint8_t>(c));
+  CHECK_EQ(*encoded, expected);
+
+  Result<Hello> decoded = decode_hello(*encoded);
+  REQUIRE_OK(decoded);
+  CHECK(decoded->listening);
+  CHECK(decoded->confirm == hello.confirm);
+  CHECK(decoded->paths == hello.paths);
+  check_lengths(*encoded, decode_hello);
+}
+
+TEST(hello_refuses_a_path_that_could_change_an_mqtt_topic) {
+  for (const char* path : {"light.desk", "light.desk#brightness", "a.b", "sensor.0_x#y_1"}) {
+    CHECK(valid_path(path));
+  }
+  for (const char* path :
+       {"", "light", "light.", ".desk", "light.desk#", "light.desk#a#b", "light.desk.x", "light.+",
+        "light.#", "light/desk.a", "light.desk/a", "Light.desk", "light.d sk", "light.desk#a/b",
+        "light.desk#+", "$SYS.a"}) {
+    CHECK(!valid_path(path));
+    CHECK_ERROR(encode(Hello{false, std::nullopt, {path}}), Error::BadPath);
+    Bytes payload = check::hex("00 01");
+    payload.push_back(static_cast<uint8_t>(std::string_view(path).size()));
+    for (const char* c = path; *c; ++c) payload.push_back(static_cast<uint8_t>(*c));
+    CHECK_ERROR(decode_hello(payload), Error::BadPath);
+  }
+}
+
+TEST(call_encodes_to_the_spec_layout) {
+  Call call{"light.turn_on", "light.a", R"({"x":1})"};
+  Result<Bytes> encoded = encode(call);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::text("\x0Dlight.turn_on\x07light.a{\"x\":1}"));
+  Result<Call> decoded = decode_call(*encoded);
+  REQUIRE_OK(decoded);
+  CHECK_EQ(decoded->action, call.action);
+  CHECK_EQ(decoded->entity_id, call.entity_id);
+  CHECK_EQ(decoded->data, call.data);
+
+  Result<Call> bare = decode_call(check::text(std::string("\x03" "a.b") + '\0'));
+  REQUIRE_OK(bare);
+  CHECK(bare->entity_id.empty());
+  CHECK(bare->data.empty());
+  CHECK_ERROR(decode_call(check::text("\x03" "a.b")), Error::Truncated);
+}
+
+TEST(call_refuses_bad_names_and_too_much_data) {
+  CHECK_ERROR(encode(Call{"turn_on", "", ""}), Error::BadAction);
+  CHECK_ERROR(encode(Call{"light.turn_on\"", "", ""}), Error::BadAction);
+  CHECK_ERROR(encode(Call{"light.turn_on", "light.desk#x", ""}), Error::BadPath);
+  CHECK_ERROR(decode_call(check::text(std::string("\x03" "a b") + '\0')), Error::BadAction);
+  CHECK_ERROR(decode_call(check::text("\x03" "a.b\x01x")), Error::BadPath);
+
+  CHECK(encode(Call{"a.b", "", std::string(212, 'x')}).ok());
+  CHECK_ERROR(encode(Call{"a.b", "", std::string(213, 'x')}), Error::TooLarge);
+}

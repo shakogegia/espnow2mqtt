@@ -1,0 +1,305 @@
+// Feeds mutated bytes to every decoder, and mutated payloads under a valid seal
+// to a Bridge and a DeviceSession. The sanitizers catch the memory errors. The
+// runs are the same every time. E2M_FUZZ_ROUNDS makes them longer.
+
+#include <cstdlib>
+#include <utility>
+
+#include "bridge_rig.h"
+#include "check.h"
+#include "espnow2mqtt/device.h"
+#include "espnow2mqtt/pairing.h"
+
+using namespace rig;
+
+namespace {
+
+size_t rounds(size_t normal) {
+  const char* wanted = std::getenv("E2M_FUZZ_ROUNDS");
+  return wanted ? std::strtoull(wanted, nullptr, 10) : normal;
+}
+
+class Mutator {
+ public:
+  explicit Mutator(std::vector<Bytes> corpus) : corpus_(std::move(corpus)) {}
+
+  Bytes next() {
+    Bytes bytes = corpus_[below(corpus_.size())];
+    for (uint32_t n = 1 + below(4); n > 0; --n) mutate(bytes);
+    return bytes;
+  }
+
+  // Accepted input goes further than its parent, so later rounds start there.
+  void keep(const Bytes& accepted) {
+    if (corpus_.size() < 500) corpus_.push_back(accepted);
+  }
+
+  uint32_t below(size_t n) {
+    state_ ^= state_ << 13;
+    state_ ^= state_ >> 7;
+    state_ ^= state_ << 17;
+    return static_cast<uint32_t>(state_ % n);
+  }
+
+ private:
+  void mutate(Bytes& b) {
+    static constexpr uint8_t kEdges[] = {0,    1,    2,    0x1f, 0x20, 0x22,
+                                         0x5c, 0x7f, 0x80, 0xc3, 0xfe, 0xff};
+    const size_t at = b.empty() ? 0 : below(b.size());
+    const auto here = b.begin() + static_cast<std::ptrdiff_t>(at);
+    switch (b.empty() ? 1 : below(6)) {
+      case 0: b[at] ^= static_cast<uint8_t>(1u << below(8)); break;
+      case 1: b.insert(here, static_cast<uint8_t>(below(256))); break;
+      case 2: b.erase(here); break;
+      case 3: b[at] = kEdges[below(sizeof kEdges)]; break;
+      case 4: b.resize(at); break;
+      case 5: {
+        const Bytes tail(here, b.end());
+        if (b.size() < 600) b.insert(b.end(), tail.begin(), tail.end());
+        break;
+      }
+    }
+  }
+
+  std::vector<Bytes> corpus_;
+  uint64_t state_ = 0x9E3779B97F4A7C15ull;
+};
+
+template <class T>
+Bytes bytes_of(const Result<T>& encoded) {
+  CHECK(encoded.ok());
+  if constexpr (std::is_same_v<T, Bytes>) return encoded ? *encoded : Bytes();
+  return {};
+}
+Bytes bytes_of(const Bytes& encoded) { return encoded; }
+
+// Whatever a decoder accepts can be encoded, and means the same afterwards.
+template <class Decode>
+void fuzz(const char* name, std::vector<Bytes> corpus, Decode decode,
+          size_t max_size = kMaxSealedPayload) {
+  Mutator mutator(std::move(corpus));
+  size_t accepted = 0;
+  for (size_t i = rounds(20000); i > 0; --i) {
+    const Bytes input = mutator.next();
+    if (input.size() > max_size) continue;
+    auto decoded = decode(ByteView(input));
+    if (!decoded) continue;
+    ++accepted;
+    mutator.keep(input);
+    const Bytes once = bytes_of(encode(*decoded));
+    auto again = decode(ByteView(once));
+    if (!again || bytes_of(encode(*again)) != once) {
+      check::fail(__FILE__, __LINE__, std::string(name) + " changed " + check::show(input));
+      return;
+    }
+  }
+  if (accepted < rounds(20000) / 200) {
+    check::fail(__FILE__, __LINE__, std::string(name) + " accepted almost nothing");
+  }
+}
+
+// One entity of every kind, so that all commands and options are decoded.
+Description every_kind() {
+  Description d;
+  d.name = "Fuzz \"node\"";
+  d.model = "M";
+  for (uint8_t kind = 1; kind <= 8; ++kind) {
+    d.entities.push_back(make_entity(kind, static_cast<EntityKind>(kind),
+                                     "k" + std::to_string(kind), "K"));
+    Entity& e = d.entities.back();
+    if (e.kind == EntityKind::Event || e.kind == EntityKind::Select) e.options = {"a", "b\"c"};
+    if (e.kind == EntityKind::Number) e.range = Range{0, 100, 0.5f};
+  }
+  return d;
+}
+
+const Ack kAck{7, true};
+
+std::vector<Bytes> bridge_payloads() {
+  return {encode(kAck), encode(State{kAck, {"on", std::nullopt, "21.5"}}),
+          *encode(Set{kAck, Seq{1, 2}, {{5, 2.5f}, {6, true}, {7, EnumIndex{1}}}})};
+}
+
+std::vector<Bytes> device_payloads() {
+  return {*encode(Report{{{1, 21.5f}, {2, EnumIndex{1}}}}),
+          *encode(Hello{true, Seq{1, 2}, {"light.desk", "sensor.a#unit"}}),
+          *encode(Call{"light.toggle", "light.desk", "{\"a\":1}"})};
+}
+
+// Enough to notice a string that was not escaped: quotes in pairs, brackets
+// closed, no raw control characters.
+bool looks_like_json(const std::string& s) {
+  bool quoted = false;
+  int depth = 0;
+  for (size_t i = 0; i < s.size(); ++i) {
+    const char c = s[i];
+    if (static_cast<unsigned char>(c) < 0x20) return false;
+    if (quoted && c == '\\') {
+      ++i;
+    } else if (c == '"') {
+      quoted = !quoted;
+    } else if (!quoted) {
+      depth += c == '{' || c == '[';
+      depth -= c == '}' || c == ']';
+      if (depth < 0) return false;
+    }
+  }
+  return !quoted && depth == 0;
+}
+
+}  // namespace
+
+TEST(fuzz_report) { fuzz("report", device_payloads(), decode_report); }
+TEST(fuzz_hello) { fuzz("hello", device_payloads(), decode_hello); }
+TEST(fuzz_call) { fuzz("call", device_payloads(), decode_call); }
+TEST(fuzz_ack) { fuzz("ack", bridge_payloads(), decode_ack); }
+TEST(fuzz_state) { fuzz("state", bridge_payloads(), decode_state); }
+TEST(fuzz_set) { fuzz("set", bridge_payloads(), decode_set); }
+
+TEST(fuzz_description) {
+  const Description all = every_kind();
+  fuzz("description", {*encode(all), *encode(hall_node())}, decode_description,
+       kMaxStoredDescription);
+}
+
+TEST(fuzz_pairing_payloads) {
+  PairResp response{};
+  response.device[3] = 1;
+  fuzz("pairing response", {encode(response)}, decode_pair_resp);
+  Mutator mutator({Bytes(32, 5)});
+  for (size_t i = rounds(5000); i > 0; --i) (void)decode_pair_req(mutator.next());
+}
+
+TEST(fuzz_frames) {
+  const Header header{PacketType::Report, kBridge, Seq{1, 2}, 3, 4, 2};
+  Header plain = header;
+  plain.type = PacketType::PairReq;
+  const Key key{{1, 2, 3}};
+  const Bytes sealed = *seal(key, header, device_payloads()[0]);
+  Mutator mutator({sealed, *frame_plain(plain, Bytes(32, 5))});
+  for (size_t i = rounds(5000); i > 0; --i) {
+    const Bytes frame = mutator.next();
+    (void)peek_header(frame);
+    (void)open_plain(frame);
+    Result<Packet> opened = open(key, frame);
+    // The ttl is the only byte that a relay may change.
+    if (opened && frame != sealed) {
+      Bytes same = frame;
+      REQUIRE(same.size() == sealed.size());
+      same[24] = sealed[24];
+      CHECK_EQ(same, sealed);
+    }
+  }
+}
+
+TEST(fuzz_describe_parts) {
+  const Bytes encoded = *encode(every_kind());
+  Mutator mutator(*split_description(encoded));
+  DescribeAssembler assembler;
+  for (size_t i = rounds(20000); i > 0; --i) {
+    Result<std::optional<Bytes>> whole =
+        assembler.add(static_cast<uint16_t>(mutator.below(2)), mutator.next());
+    if (whole && *whole) CHECK(whole->value().size() <= kMaxStoredDescription);
+  }
+}
+
+TEST(fuzz_mqtt_messages) {
+  const std::vector<Entity> entities = every_kind().entities;
+  Mutator topics({check::text("espnow2mqtt/246f28a1b2c3/relay/set"),
+                  check::text("statestream/light/a/brightness")});
+  Mutator payloads({check::text("\"a\\u00e9\\ud83d\\ude00\\n\""), check::text("21.5"),
+                    check::text("ON"), check::text("null")});
+  StateCache cache;
+  cache.ask({"light.a#brightness", "light.a"});
+  for (size_t i = rounds(20000); i > 0; --i) {
+    const Bytes topic = topics.next();
+    const Bytes payload = payloads.next();
+    const std::string_view text(reinterpret_cast<const char*>(payload.data()), payload.size());
+    (void)parse_command_topic({reinterpret_cast<const char*>(topic.data()), topic.size()});
+    const Entity& entity = entities[payloads.below(entities.size())];
+    if (Result<Value> value = parse_command(entity, text); value) {
+      Description one;
+      one.name = "x";
+      one.entities = {entity};
+      CHECK(check_item(one, ReportItem{entity.id, *value}).ok());
+    }
+    cache.update(i % 2 == 0 ? "statestream/light/a/brightness" : "statestream/light/a/state",
+                 text);
+    const StateCache::Answer answer = cache.ask({"light.a#brightness", "light.a"});
+    for (const auto& value : answer.values) {
+      // What the cache keeps has to fit into a State packet.
+      if (value) CHECK(decode_state(encode(State{{}, {value}}))->values.at(0) == value);
+    }
+  }
+}
+
+// A device whose firmware sends garbage under a valid seal.
+TEST(fuzz_bridge_with_sealed_payloads) {
+  Device device = hall_device();
+  device.set(every_kind());
+  Bridge bridge = ready_bridge(device);
+  std::vector<Bytes> corpus = device_payloads();
+  const std::vector<Bytes> parts = *split_description(device.description);
+  corpus.insert(corpus.end(), parts.begin(), parts.end());
+  Mutator mutator(std::move(corpus));
+  const PacketType types[] = {PacketType::Report, PacketType::Hello, PacketType::Call,
+                              PacketType::Describe};
+  size_t used = 0;
+  uint64_t now = kNow;
+  for (size_t i = rounds(5000); i > 0; --i) {
+    Bytes payload = mutator.next();
+    if (payload.size() > kMaxSealedPayload) payload.resize(kMaxSealedPayload);
+    now += 10;
+    Effects effects =
+        receive(bridge, device.frame(types[mutator.below(4)], ByteView(payload)), now);
+    used += !effects.refused;
+    for (const Publish& p : effects.publish) {
+      if (p.payload.empty() || p.topic == kPermitJoinTopic) continue;
+      if (!looks_like_json(p.payload)) {
+        check::fail(__FILE__, __LINE__, p.topic + " got " + p.payload);
+        return;
+      }
+    }
+  }
+  CHECK(used > rounds(5000) / 50);
+}
+
+// A bridge that answers with garbage under a valid seal.
+TEST(fuzz_device_with_sealed_payloads) {
+  DeviceConfig config;
+  config.mac = hall_device().mac;
+  config.description = every_kind();
+  config.listening = true;
+  DeviceFlash flash;
+  flash.key = {{7}};
+  flash.bridge = kBridge;
+  flash.paired = 1;
+  DeviceSession session = *DeviceSession::boot(config, flash);
+  uint64_t now = 1;
+  flash = *session.tick(now).save;
+  const std::vector<Bytes> corpus = bridge_payloads();
+  const PacketType types[] = {PacketType::Ack, PacketType::State, PacketType::Set};
+  Mutator mutators[] = {Mutator({corpus[0]}), Mutator({corpus[1]}), Mutator({corpus[2]})};
+  uint32_t counter = 0;
+  size_t effects_seen = 0;
+  for (size_t i = rounds(5000); i > 0; --i) {
+    now += 200;
+    (void)session.watch({"light.desk", "sensor.a#unit"});
+    DeviceEffects effects = session.tick(now);
+    if (!effects.send) continue;
+    const uint32_t waiting = peek_header(effects.send->bytes)->seq.counter;
+    const size_t type = i % 3;
+    Bytes payload = mutators[type].next();
+    if (payload.size() > kMaxSealedPayload) payload.resize(kMaxSealedPayload);
+    // The right counter, so that the rest of the payload matters.
+    const Bytes prefix = encode(Ack{waiting});
+    for (size_t at = 0; at < 4 && at < payload.size(); ++at) payload[at] = prefix[at];
+    const Header header{types[type], kBridge, Seq{3, counter++}, flash.epoch, 0, 2};
+    effects = session.receive(*seal(flash.key, header, payload), now + 1);
+    for (const ReportItem& command : effects.commands) {
+      CHECK(check_item(config.description, command).ok());
+    }
+    effects_seen += !effects.commands.empty() || !effects.states.empty();
+  }
+  CHECK(effects_seen > rounds(5000) / 50);
+}

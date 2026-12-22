@@ -38,7 +38,7 @@ The bridge firmware uses ESPHome for Wi-Fi, over-the-air updates, logging, and t
 
 The library is a PlatformIO library in `lib/espnow2mqtt`. Two `make` targets check it.
 
-- `make test` downloads mbedTLS 3.6.8 into `build/`, checks its SHA-256, and runs the host tests. It needs `g++`, `make`, and `curl`. If Python has the `cryptography` package, it also rebuilds sample frames from the spec with `tools/check_frame.py` and compares them byte for byte.
+- `make test` downloads mbedTLS 3.6.8 into `build/`, checks its SHA-256, and runs the host tests. It needs `g++`, `make`, and `curl`. If Python has the `cryptography` package, it also rebuilds sample frames from the spec with `tools/check_vectors.py` and compares them byte for byte.
 - `make target` builds `test/target` for an ESP32-C3 with the Arduino framework and the framework's own mbedTLS. It needs PlatformIO.
 
 ## Requirements
