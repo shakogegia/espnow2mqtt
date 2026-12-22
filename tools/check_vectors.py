@@ -1,0 +1,91 @@
+"""Rebuild frames and pairings from docs/protocol.md and compare them with the C++ output.
+
+Reads the lines that build/dump_vectors prints on stdin. Each line is a kind
+and its fields. This file shares no code with the library: AES-CCM and X25519
+come from the cryptography package, and HMAC from Python's standard library.
+"""
+
+import hashlib
+import hmac
+import struct
+import sys
+
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+from cryptography.hazmat.primitives.ciphers.aead import AESCCM
+
+DEVICE_TO_BRIDGE = 1
+BRIDGE_TO_DEVICE = 2
+DIRECTION = {
+    3: DEVICE_TO_BRIDGE,  # Describe
+    4: DEVICE_TO_BRIDGE,  # Report
+    5: DEVICE_TO_BRIDGE,  # Hello
+    6: DEVICE_TO_BRIDGE,  # Call
+    7: BRIDGE_TO_DEVICE,  # State
+    8: BRIDGE_TO_DEVICE,  # Set
+    9: BRIDGE_TO_DEVICE,  # Ack
+}
+
+
+def check_frame(f):
+    number = {name: int(f[name]) for name in ("type", "epoch", "counter", "peer_epoch", "desc_hash", "ttl")}
+    header = (
+        b"E2"
+        + bytes([1, number["type"]])
+        + bytes.fromhex(f["origin"])
+        + struct.pack(
+            "<IIIH", number["epoch"], number["counter"], number["peer_epoch"], number["desc_hash"]
+        )
+        + bytes([number["ttl"]])
+    )
+    nonce = bytes([DIRECTION[number["type"]]])
+    nonce += struct.pack("<II", number["epoch"], number["counter"]) + bytes(4)
+    ccm = AESCCM(bytes.fromhex(f["key"]), tag_length=8)
+    sealed = ccm.encrypt(nonce, bytes.fromhex(f["payload"]), header[:24])
+    return {"sealed": header + sealed}
+
+
+def check_pairing(f):
+    """Takes the bridge's side, while the C++ code takes the device's."""
+    device = X25519PrivateKey.from_private_bytes(bytes.fromhex(f["device_private"]))
+    bridge = X25519PrivateKey.from_private_bytes(bytes.fromhex(f["bridge_private"]))
+    device_public = device.public_key().public_bytes_raw()
+    bridge_public = bridge.public_key().public_bytes_raw()
+    shared = bridge.exchange(X25519PublicKey.from_public_bytes(device_public))
+    code = bytes.fromhex(f["code"])
+
+    def derive(label):
+        message = b"espnow2mqtt pair v1" + label + b"\0" + device_public + bridge_public
+        message += bytes.fromhex(f["device"]) + bytes.fromhex(f["bridge"])
+        message += bytes([len(code)]) + code
+        return hmac.new(shared, message, hashlib.sha256).digest()
+
+    return {
+        "response": device_public + bridge_public + derive(b"confirm")[:8],
+        "key": derive(b"key")[:16],
+    }
+
+
+CHECKS = {"frame": check_frame, "pairing": check_pairing}
+
+
+def main():
+    lines = [line for line in sys.stdin.read().splitlines() if line.strip()]
+    failed = 0
+    for line in lines:
+        kind, *items = line.split()
+        fields = dict(item.split("=", 1) for item in items)
+        for name, expected in CHECKS[kind](fields).items():
+            if expected.hex() == fields[name]:
+                print(f"check_vectors: {kind} {name} matches the spec ({len(expected)} bytes)")
+                continue
+            failed += 1
+            print(f"check_vectors: {kind} {name} differs")
+            print(f"  spec {expected.hex()}")
+            print(f"  c++  {fields[name]}")
+    if not lines:
+        print("check_vectors: nothing on stdin")
+    return 1 if failed or not lines else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

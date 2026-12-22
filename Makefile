@@ -22,12 +22,12 @@ PIO := pio
 
 .PHONY: test target clean
 
-test: $(BUILD)/host_tests $(BUILD)/dump_frame
+test: $(BUILD)/host_tests $(BUILD)/dump_vectors
 	$(BUILD)/host_tests
 	@if python3 -c 'import cryptography' 2>/dev/null; then \
-		$(BUILD)/dump_frame | python3 -I tools/check_frame.py; \
+		$(BUILD)/dump_vectors | python3 -I tools/check_vectors.py; \
 	else \
-		echo "check_frame: skipped, python3 has no cryptography package"; \
+		echo "check_vectors: skipped, python3 has no cryptography package"; \
 	fi
 
 target:
@@ -52,7 +52,7 @@ $(MBEDCRYPTO): $(MBEDTLS_EXTRACTED)
 $(BUILD)/host_tests: $(LIB_OBJS) $(TEST_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
-$(BUILD)/dump_frame: $(BUILD)/obj/tools/dump_frame.o $(LIB_OBJS) $(MBEDCRYPTO)
+$(BUILD)/dump_vectors: $(BUILD)/obj/tools/dump_vectors.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
 # Only crypto.cpp sees the mbedTLS headers.
@@ -71,4 +71,4 @@ $(BUILD)/obj/tools/%.o: tools/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
--include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BUILD)/obj/tools/dump_frame.d
+-include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BUILD)/obj/tools/dump_vectors.d
