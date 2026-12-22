@@ -11,35 +11,47 @@
 
 #include "esphome/components/mqtt/mqtt_client.h"
 #include "esphome/core/application.h"
+#include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
 namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt";
 
-static constexpr uint32_t SAVE_INTERVAL_MS = 5 * 60 * 1000;
-static constexpr uint32_t REPLY_TIMEOUT_MS = 10 * 1000;
-
-// NVS layout: "epoch" is a u32. "<mac>" is a DeviceRecord and "<mac>.d" the encoded description.
-static constexpr const char *NVS_NAMESPACE = "espnow2mqtt";
+// NVS layout: "epoch" is a u32. In the other namespace, each device has a blob under its MAC address: the key, then the
+// encoded description. 32 devices with 2 KB each need 2144 entries, or 76 KB with the page that NVS keeps free.
+// ESPHome's partition has 448 KB.
+static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
+static constexpr const char *NVS_DEVICES = "e2m_devices";
 static constexpr const char *NVS_EPOCH = "epoch";
+static constexpr size_t NVS_ENTRY_SIZE = 32;
+// Left for the next epochs and for ESPHome, because a bridge that can't save its epoch is dead
+static constexpr size_t NVS_SPARE_ENTRIES = 64;
 
-struct DeviceRecord {
-  e2m::Key key;
-  e2m::Seq last_seq;
-};
+static constexpr uint32_t SEND_TIMEOUT_MS = 10 * 1000;
+// A button press must not act much later. The ESP-IDF MQTT client gives up on a message after the same time.
+static constexpr uint32_t MESSAGE_LIFETIME_MS = 30 * 1000;
 
-static std::string description_name(const e2m::Mac &mac) { return e2m::mac_text(mac) + ".d"; }
+// Above either limit, no frame and no command gets in
+static constexpr size_t MAX_QUEUED = 32;
+static constexpr size_t MAX_QUEUED_BYTES = 8 * 1024;
+// Each takes about 150 bytes of RAM, here and in ESPHome's MQTT client
+static constexpr size_t MAX_TOPICS = 320;
+
+static constexpr const char *BRIDGE_COMMAND_TOPICS[] = {e2m::kPermitJoinTopic, e2m::kPairingCodeTopic};
+static constexpr const char *COMMAND_PREFIX = "espnow2mqtt/";
 
 static bool is_foreign(e2m::Error error) {
   return error == e2m::Error::BadMagic || error == e2m::Error::Truncated || error == e2m::Error::TooLarge;
 }
 
+static size_t size_of(const e2m::Publish &message) { return message.topic.size() + message.payload.size(); }
+
 void Espnow2MqttComponent::setup() {
   // ESP-NOW peers use the station interface, so this is the address that devices see
   esp_err_t err = esp_wifi_get_mac(WIFI_IF_STA, this->own_mac_.data());
   if (err == ESP_OK)
-    err = this->raise_epoch_();
+    err = this->open_flash_();
   if (err != ESP_OK) {
     // Sending without a new epoch would repeat nonces
     ESP_LOGE(TAG, "Setup failed: %s", esp_err_to_name(err));
@@ -47,20 +59,24 @@ void Espnow2MqttComponent::setup() {
     return;
   }
 
-  this->bridge_.emplace(this->own_mac_, this->epoch_);
-  for (const auto &device : this->devices_)
-    this->bridge_->add_device(device.mac, device.key, this->load_device_(device));
+  this->bridge_.emplace(this->own_mac_, this->epoch_, millis_64());
+  for (const e2m::Mac &mac : this->saved_devices_()) {
+    if (auto saved = this->load_device_(mac)) {
+      this->bridge_->restore({mac, std::move(*saved)});
+      this->devices_at_boot_++;
+    }
+  }
 
   this->parent_->register_unknown_peer_handler(this);
   this->parent_->register_receive_handler(this);
   this->parent_->register_broadcast_handler(this);
 
-  mqtt::global_mqtt_client->set_on_connect([this](bool session_present) { this->queue_discovery_(); });
+  auto *client = mqtt::global_mqtt_client;
+  client->set_on_connect([this](bool session_present) { this->on_mqtt_connect_(); });
+  client->set_on_disconnect([this](mqtt::MQTTClientDisconnectReason reason) { this->on_mqtt_disconnect_(); });
   // mqtt's wait_for_connection option connects before this setup()
-  if (mqtt::global_mqtt_client->is_connected())
-    this->queue_discovery_();
-
-  this->set_interval(SAVE_INTERVAL_MS, [this]() { this->save_changed_devices_(); });
+  if (client->is_connected())
+    this->on_mqtt_connect_();
 }
 
 void Espnow2MqttComponent::dump_config() {
@@ -70,24 +86,23 @@ void Espnow2MqttComponent::dump_config() {
                 "espnow2mqtt:\n"
                 "  Bridge address: %s\n"
                 "  Epoch: %" PRIu32 "\n"
-                "  Devices: %zu",
-                mac, this->epoch_, this->devices_.size());
+                "  Devices at boot: %zu",
+                mac, this->epoch_, this->devices_at_boot_);
 }
 
 void Espnow2MqttComponent::loop() {
-  if (!this->discovery_.empty()) {
-    // One message per loop. QoS 0 needs no copy in RAM, and a lost connection starts the list again.
-    const e2m::Message &message = this->discovery_.front();
-    if (mqtt::global_mqtt_client->publish(message.topic, message.payload, 0, true))
-      this->discovery_.erase(this->discovery_.begin());
+  if (this->sending_to_ && millis() - this->sending_since_ > SEND_TIMEOUT_MS) {
+    // espnow loses a send report when its queue is full, and then never sends again
+    ESP_LOGE(TAG, "ESP-NOW stopped sending, restarting");
+    App.safe_reboot();
   }
-  if (!this->reply_in_flight_ && !this->replies_.empty())
-    this->send_next_reply_();
-  if (this->discovery_.empty() && (this->reply_in_flight_ || this->replies_.empty()))
-    this->disable_loop();
+  this->drain_queue_();
+  // After a connect, each tick announces one device. It waits until the last one has left, to save RAM.
+  if (this->queue_.empty() || !mqtt::global_mqtt_client->is_connected())
+    this->carry_out_(this->bridge_->tick(millis_64()));
 }
 
-// Frames
+// Inputs
 
 bool Espnow2MqttComponent::handle_frame_(const espnow::ESPNowRecvInfo &info, const uint8_t *data, uint16_t size) {
   const e2m::ByteView frame(data, size);
@@ -97,144 +112,254 @@ bool Espnow2MqttComponent::handle_frame_(const espnow::ESPNowRecvInfo &info, con
 
   char source[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
   format_mac_addr_upper(info.src_addr, source);
-
-  // No Ack makes the device send the frame again, so nothing is lost while MQTT is away
-  if (!mqtt::global_mqtt_client->is_connected() || !this->discovery_.empty()) {
-    ESP_LOGD(TAG, "%s: MQTT is not ready, dropped the frame", source);
+  if (this->is_queue_full_()) {
+    // The device gets no answer and sends the frame again
+    ESP_LOGD(TAG, "%s: dropped the frame, the queue is full", source);
     return true;
   }
-  if (this->reply_in_flight_ && millis() - this->reply_sent_at_ > REPLY_TIMEOUT_MS) {
-    // espnow loses a send report when its queue is full, and then never sends again
-    ESP_LOGE(TAG, "ESP-NOW stopped sending, restarting");
-    App.safe_reboot();
-  }
 
-  auto received = this->bridge_->receive(frame);
-  if (!received) {
-    ESP_LOGD(TAG, "%s: dropped the frame, %s", source, e2m::error_name(received.error()));
-    return true;
-  }
-  ESP_LOGD(TAG, "%s: %d dBm, %zu messages", source, info.rx_ctrl->rssi, received->messages.size());
-
-  for (const auto &message : received->discovery)
-    this->publish_(message, true);
-  for (const auto &message : received->messages)
-    this->publish_(message, false);
-
-  for (auto &device : this->devices_) {
-    if (device.mac != received->device)
-      continue;
-    device.changed = true;
-    if (received->description_changed)
-      this->save_device_(device, true);
-  }
-
-  // Sent from loop(): a peer added in here would make espnow deliver this frame a second time
-  Reply reply{.address = {}, .frame = std::move(received->reply)};
-  std::copy_n(info.src_addr, reply.address.size(), reply.address.begin());
-  this->replies_.push_back(std::move(reply));
-  this->enable_loop();
+  e2m::RadioInfo radio{.source = {}, .rssi = info.rx_ctrl->rssi};
+  std::copy_n(info.src_addr, radio.source.size(), radio.source.begin());
+  e2m::Effects effects = this->bridge_->receive(frame, radio, millis_64());
+  if (effects.refused)
+    ESP_LOGD(TAG, "%s: refused the frame, %s", source, e2m::error_name(*effects.refused));
+  this->carry_out_(std::move(effects));
   return true;
 }
 
-void Espnow2MqttComponent::publish_(const e2m::Message &message, bool retain) {
-  // The Ack makes the device forget the event. QoS 1 keeps a copy here until the broker confirms it.
-  if (!mqtt::global_mqtt_client->publish(message.topic, message.payload, 1, retain))
-    ESP_LOGW(TAG, "Lost a message for %s, MQTT could not queue it", message.topic.c_str());
+// Never logs the payload: it can be the pairing code.
+void Espnow2MqttComponent::handle_message_(StringRef topic, StringRef payload) {
+  // A state only updates the cache, and the queue may drop the nudges that follow
+  if (this->is_queue_full_() && topic.starts_with(COMMAND_PREFIX)) {
+    ESP_LOGW(TAG, "Lost a command on %s, the queue is full", topic.c_str());
+    return;
+  }
+  e2m::Effects effects =
+      this->bridge_->on_mqtt_message({topic.c_str(), topic.size()}, {payload.c_str(), payload.size()}, millis_64());
+  if (effects.refused)
+    ESP_LOGW(TAG, "Refused a command on %s: %s", topic.c_str(), e2m::error_name(*effects.refused));
+  this->carry_out_(std::move(effects));
 }
 
-void Espnow2MqttComponent::queue_discovery_() {
-  this->discovery_ = this->bridge_->discovery();
-  this->enable_loop();
+void Espnow2MqttComponent::on_mqtt_connect_() { this->carry_out_(this->bridge_->on_mqtt_connected()); }
+
+void Espnow2MqttComponent::on_mqtt_disconnect_() {
+  this->bridge_->on_mqtt_disconnected();
+  // ESPHome would subscribe again before subscribe_() can clear a retained message
+  for (const char *topic : BRIDGE_COMMAND_TOPICS)
+    this->unsubscribe_(topic);
 }
 
-// Replies go out one at a time, so at most one peer slot is in use and two replies never share a peer.
-void Espnow2MqttComponent::send_next_reply_() {
-  const Reply &reply = this->replies_.front();
-  this->reply_in_flight_ = true;
-  this->reply_sent_at_ = millis();
-  this->reply_peer_added_ = !esp_now_is_peer_exist(reply.address.data());
-  esp_err_t err = this->reply_peer_added_ ? this->parent_->add_peer(reply.address.data()) : ESP_OK;
+// Effects
+
+void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
+  const bool full = this->is_queue_full_();
+  bool saved = true;
+  for (const auto &record : effects.save)
+    saved &= this->save_device_(record);
+  for (const auto &mac : effects.erase)
+    this->erase_device_(mac);
+  for (const auto &topic : effects.unsubscribe)
+    this->unsubscribe_(topic);
+  for (const auto &topic : effects.subscribe)
+    this->subscribe_(topic);
+  for (auto &message : effects.publish)
+    this->enqueue_message_(std::move(message));
+  // Without an answer the device sends its frame again, and a nudge repeats itself
+  if (full || !saved)
+    return;
+  for (auto &frame : effects.send)
+    this->queue_.push_back({std::move(frame), millis()});
+}
+
+void Espnow2MqttComponent::subscribe_(const std::string &topic) {
+  // ESPHome keeps the topics over a lost connection and subscribes to them again
+  if (std::find(this->topics_.begin(), this->topics_.end(), topic) != this->topics_.end())
+    return;
+  if (this->topics_.size() >= MAX_TOPICS) {
+    ESP_LOGW(TAG, "Can't listen to %s, %zu topics are the limit", topic.c_str(), MAX_TOPICS);
+    return;
+  }
+  auto *client = mqtt::global_mqtt_client;
+  // ESPHome doesn't tell which messages are retained. A retained command would run again and again: allow pairing at
+  // every connect, or forget a device whenever it has paired.
+  if (topic.starts_with(COMMAND_PREFIX))
+    client->publish(topic, "", 0, 0, true);
+  client->subscribe(topic, [this](StringRef from, StringRef payload) { this->handle_message_(from, payload); });
+  this->topics_.push_back(topic);
+}
+
+void Espnow2MqttComponent::unsubscribe_(const std::string &topic) {
+  auto found = std::find(this->topics_.begin(), this->topics_.end(), topic);
+  if (found == this->topics_.end())
+    return;
+  this->topics_.erase(found);
+  mqtt::global_mqtt_client->unsubscribe(topic);
+}
+
+// The queue
+
+bool Espnow2MqttComponent::is_queue_full_() const {
+  return this->queue_.size() >= MAX_QUEUED || this->queued_bytes_ >= MAX_QUEUED_BYTES;
+}
+
+void Espnow2MqttComponent::enqueue_message_(e2m::Publish message) {
+  // A connection that comes and goes repeats the same messages, and only the last one of each matters
+  std::erase_if(this->queue_, [&](const Outgoing &waiting) {
+    const auto *other = std::get_if<e2m::Publish>(&waiting.item);
+    if (!message.retain || other == nullptr || other->topic != message.topic || other->payload != message.payload)
+      return false;
+    this->queued_bytes_ -= size_of(*other);
+    return true;
+  });
+  this->queued_bytes_ += size_of(message);
+  this->queue_.push_back({std::move(message), millis()});
+}
+
+void Espnow2MqttComponent::drain_queue_() {
+  auto next = this->queue_.begin();
+  for (; next != this->queue_.end(); ++next) {
+    const uint32_t age = millis() - next->since;
+    if (const auto *message = std::get_if<e2m::Publish>(&next->item)) {
+      // QoS 1 for events, because the answer behind one makes the device forget it: the MQTT client keeps a copy until
+      // the broker confirms it. The bridge repeats its retained messages after every connect.
+      if (!message->ordered && age >= MESSAGE_LIFETIME_MS) {
+        ESP_LOGW(TAG, "Lost a message for %s, MQTT was away for too long", message->topic.c_str());
+      } else if (!mqtt::global_mqtt_client->publish(message->topic, message->payload, message->retain ? 0 : 1,
+                                                    message->retain)) {
+        break;
+      }
+      this->queued_bytes_ -= size_of(*message);
+    } else if (age < e2m::kRequestLifetimeMs) {
+      if (this->sending_to_)
+        break;
+      this->send_(std::get<e2m::Frame>(next->item));
+    }
+  }
+  this->queue_.erase(this->queue_.begin(), next);
+}
+
+// Only from loop(): a peer added in handle_frame_() would make espnow deliver the frame a second time. One frame at a
+// time takes at most one peer slot, and no two share a peer.
+void Espnow2MqttComponent::send_(const e2m::Frame &frame) {
+  this->sending_to_ = frame.to;
+  this->sending_since_ = millis();
+  this->peer_added_ = !esp_now_is_peer_exist(frame.to.data());
+  esp_err_t err = this->peer_added_ ? this->parent_->add_peer(frame.to.data()) : ESP_OK;
   if (err == ESP_OK)
-    err = this->parent_->send(reply.address.data(), reply.frame, [this](esp_err_t status) { this->finish_reply_(); });
+    err = this->parent_->send(frame.to.data(), frame.bytes, [this](esp_err_t status) { this->finish_send_(); });
   if (err != ESP_OK) {
-    ESP_LOGW(TAG, "Reply not sent: %s", LOG_STR_ARG(espnow::espnow_error_to_str(err)));
-    this->finish_reply_();
+    ESP_LOGW(TAG, "Frame not sent: %s", LOG_STR_ARG(espnow::espnow_error_to_str(err)));
+    this->finish_send_();
   }
 }
 
-void Espnow2MqttComponent::finish_reply_() {
-  if (this->reply_peer_added_)
-    this->parent_->del_peer(this->replies_.front().address.data());
-  this->replies_.erase(this->replies_.begin());
-  this->reply_in_flight_ = false;
-  this->enable_loop();
+void Espnow2MqttComponent::finish_send_() {
+  if (this->peer_added_)
+    this->parent_->del_peer(this->sending_to_->data());
+  this->sending_to_.reset();
 }
 
 // Flash
 
-esp_err_t Espnow2MqttComponent::raise_epoch_() {
-  esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &this->nvs_);
+esp_err_t Espnow2MqttComponent::open_flash_() {
+  esp_err_t err = nvs_open(NVS_SETTINGS, NVS_READWRITE, &this->settings_);
+  if (err == ESP_OK)
+    err = nvs_open(NVS_DEVICES, NVS_READWRITE, &this->devices_);
   if (err != ESP_OK)
     return err;
-  err = nvs_get_u32(this->nvs_, NVS_EPOCH, &this->epoch_);
+
+  err = nvs_get_u32(this->settings_, NVS_EPOCH, &this->epoch_);
   if (err == ESP_ERR_NVS_NOT_FOUND) {
-    ESP_LOGW(TAG, "No saved epoch. If this bridge ran before, its flash was erased: give every device a new key");
-  } else if (err != ESP_OK) {
-    return err;
+    // An earlier boot may have used the same epoch with these keys
+    if (!this->saved_devices_().empty())
+      ESP_LOGE(TAG, "The epoch is lost, so the keys are not safe any more. Pair every device again");
+    err = nvs_erase_all(this->devices_);
+    if (err == ESP_OK)
+      err = nvs_commit(this->devices_);
   }
+  if (err != ESP_OK)
+    return err;
+
   this->epoch_++;
-  err = nvs_set_u32(this->nvs_, NVS_EPOCH, this->epoch_);
-  return err == ESP_OK ? nvs_commit(this->nvs_) : err;
+  err = nvs_set_u32(this->settings_, NVS_EPOCH, this->epoch_);
+  return err == ESP_OK ? nvs_commit(this->settings_) : err;
 }
 
-e2m::SavedDevice Espnow2MqttComponent::load_device_(const Device &device) {
-  e2m::SavedDevice saved;
-  DeviceRecord record;
-  size_t size = sizeof(record);
-  esp_err_t err = nvs_get_blob(this->nvs_, e2m::mac_text(device.mac).c_str(), &record, &size);
-  // A new key is a new pairing, and the old record says nothing about it
-  if (err != ESP_OK || size != sizeof(record) || record.key.bytes != device.key.bytes)
-    return saved;
-  saved.last_seq = record.last_seq;
-
-  const std::string name = description_name(device.mac);
-  size = 0;
-  if (nvs_get_blob(this->nvs_, name.c_str(), nullptr, &size) == ESP_OK) {
-    saved.description.resize(size);
-    if (nvs_get_blob(this->nvs_, name.c_str(), saved.description.data(), &size) != ESP_OK)
-      saved.description.clear();
+std::vector<e2m::Mac> Espnow2MqttComponent::saved_devices_() {
+  std::vector<e2m::Mac> macs;
+  nvs_iterator_t it = nullptr;
+  esp_err_t err = nvs_entry_find_in_handle(this->devices_, NVS_TYPE_BLOB, &it);
+  while (err == ESP_OK) {
+    nvs_entry_info_t info;
+    nvs_entry_info(it, &info);
+    e2m::Mac mac;
+    if (parse_hex(info.key, mac.data(), mac.size()))
+      macs.push_back(mac);
+    err = nvs_entry_next(&it);
   }
+  nvs_release_iterator(it);
+  return macs;
+}
+
+std::optional<e2m::SavedDevice> Espnow2MqttComponent::load_device_(const e2m::Mac &mac) {
+  const std::string name = e2m::mac_text(mac);
+  e2m::SavedDevice saved;
+  size_t size = 0;
+  esp_err_t err = nvs_get_blob(this->devices_, name.c_str(), nullptr, &size);
+  if (err == ESP_ERR_NVS_NOT_FOUND)
+    return std::nullopt;
+  e2m::Bytes blob(size);
+  if (err == ESP_OK)
+    err = nvs_get_blob(this->devices_, name.c_str(), blob.data(), &size);
+  if (err == ESP_OK && size < saved.key.bytes.size())
+    err = ESP_ERR_NVS_INVALID_LENGTH;
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "Can't read %s from flash: %s", name.c_str(), esp_err_to_name(err));
+    return std::nullopt;
+  }
+  const auto description = blob.begin() + saved.key.bytes.size();
+  std::copy(blob.begin(), description, saved.key.bytes.begin());
+  saved.description.assign(description, blob.end());
   return saved;
 }
 
-void Espnow2MqttComponent::save_device_(Device &device, bool with_description) {
-  const auto saved = this->bridge_->saved(device.mac);
-  if (!saved || !saved->last_seq)
-    return;
-  esp_err_t err = ESP_OK;
-  if (with_description) {
-    err = nvs_set_blob(this->nvs_, description_name(device.mac).c_str(), saved->description.data(),
-                       saved->description.size());
-  }
-  if (err == ESP_OK) {
-    const DeviceRecord record{device.key, *saved->last_seq};
-    err = nvs_set_blob(this->nvs_, e2m::mac_text(device.mac).c_str(), &record, sizeof(record));
-  }
+bool Espnow2MqttComponent::save_device_(const e2m::DeviceRecord &record) {
+  const std::string name = e2m::mac_text(record.mac);
+  const auto &key = record.saved.key.bytes;
+  e2m::Bytes blob(key.begin(), key.end());
+  blob.insert(blob.end(), record.saved.description.begin(), record.saved.description.end());
+
+  nvs_stats_t stats;
+  esp_err_t err = nvs_get_stats(nullptr, &stats);
+  if (err == ESP_OK && stats.available_entries < blob.size() / NVS_ENTRY_SIZE + NVS_SPARE_ENTRIES)
+    err = ESP_ERR_NVS_NOT_ENOUGH_SPACE;
   if (err == ESP_OK)
-    err = nvs_commit(this->nvs_);
-  if (err != ESP_OK) {
-    ESP_LOGW(TAG, "Saving %s failed: %s", e2m::mac_text(device.mac).c_str(), esp_err_to_name(err));
-    return;
-  }
-  device.changed = false;
+    err = nvs_set_blob(this->devices_, name.c_str(), blob.data(), blob.size());
+  if (err == ESP_OK)
+    err = nvs_commit(this->devices_);
+  if (err == ESP_OK)
+    return true;
+
+  ESP_LOGE(TAG, "Can't save %s: %s", name.c_str(), esp_err_to_name(err));
+  // A lost description costs nothing, because the bridge asks the device for it after the next boot. But the device
+  // must not hear that its new key works while the flash has another one. Only a restart takes the key back.
+  const auto in_flash = this->load_device_(record.mac);
+  if (!in_flash || in_flash->key.bytes != key)
+    App.safe_reboot();
+  return false;
 }
 
-void Espnow2MqttComponent::save_changed_devices_() {
-  for (auto &device : this->devices_) {
-    if (device.changed)
-      this->save_device_(device, false);
-  }
+void Espnow2MqttComponent::erase_device_(const e2m::Mac &mac) {
+  const std::string name = e2m::mac_text(mac);
+  esp_err_t err = nvs_erase_key(this->devices_, name.c_str());
+  if (err == ESP_OK)
+    err = nvs_commit(this->devices_);
+  if (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND)
+    return;
+  // Home Assistant must not show a device as gone that comes back at the next boot
+  ESP_LOGE(TAG, "Can't erase %s: %s", name.c_str(), esp_err_to_name(err));
+  App.safe_reboot();
 }
 
 }  // namespace esphome::espnow2mqtt

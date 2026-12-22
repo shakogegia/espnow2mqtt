@@ -6,11 +6,14 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <variant>
 #include <vector>
 
 #include "esphome/components/espnow/espnow_component.h"
 #include "esphome/core/component.h"
 #include "esphome/core/helpers.h"
+#include "esphome/core/string_ref.h"
 
 #include "espnow2mqtt/bridge.h"
 
@@ -23,12 +26,9 @@ class Espnow2MqttComponent final : public Component,
                                    public espnow::ESPNowReceivedPacketHandler,
                                    public espnow::ESPNowBroadcastHandler {
  public:
-  void add_device(const e2m::Mac &mac, const e2m::Key &key) { this->devices_.push_back({mac, key}); }
-
   void setup() override;
   void loop() override;
   void dump_config() override;
-  void on_shutdown() override { this->save_changed_devices_(); }
   /// After wifi, which starts the driver that setup() reads the MAC address from.
   float get_setup_priority() const override { return setup_priority::LATE - 1.0f; }
 
@@ -43,38 +43,44 @@ class Espnow2MqttComponent final : public Component,
   }
 
  protected:
-  struct Device {
-    e2m::Mac mac;
-    e2m::Key key;
-    bool changed{false};  ///< Its last seq is not in flash yet
+  struct Outgoing {
+    std::variant<e2m::Publish, e2m::Frame> item;
+    uint32_t since;
   };
 
-  struct Reply {
-    e2m::Mac address;
-    e2m::Bytes frame;
-  };
-
-  esp_err_t raise_epoch_();
-  e2m::SavedDevice load_device_(const Device &device);
-  void save_device_(Device &device, bool with_description);
-  void save_changed_devices_();
+  esp_err_t open_flash_();
+  std::vector<e2m::Mac> saved_devices_();
+  std::optional<e2m::SavedDevice> load_device_(const e2m::Mac &mac);
+  bool save_device_(const e2m::DeviceRecord &record);
+  void erase_device_(const e2m::Mac &mac);
 
   bool handle_frame_(const espnow::ESPNowRecvInfo &info, const uint8_t *data, uint16_t size);
-  void publish_(const e2m::Message &message, bool retain);
-  void queue_discovery_();
-  void send_next_reply_();
-  void finish_reply_();
+  void handle_message_(StringRef topic, StringRef payload);
+  void on_mqtt_connect_();
+  void on_mqtt_disconnect_();
 
-  std::vector<Device> devices_;
+  void carry_out_(e2m::Effects effects);
+  void subscribe_(const std::string &topic);
+  void unsubscribe_(const std::string &topic);
+  void enqueue_message_(e2m::Publish message);
+  bool is_queue_full_() const;
+  void drain_queue_();
+  void send_(const e2m::Frame &frame);
+  void finish_send_();
+
   std::optional<e2m::Bridge> bridge_;
-  std::vector<e2m::Message> discovery_;  ///< Still to publish on this connection
-  std::vector<Reply> replies_;           ///< The first one is in the air if reply_in_flight_
-  nvs_handle_t nvs_{0};
+  std::vector<std::string> topics_;  ///< What ESPHome's MQTT client subscribes to for us
+  /// In the order of the effects, so an answer waits until the messages before it have left
+  std::vector<Outgoing> queue_;
+  size_t queued_bytes_{0};              ///< Of the messages in queue_
+  std::optional<e2m::Mac> sending_to_;  ///< The one frame that is in the air
+  uint32_t sending_since_{0};
+  bool peer_added_{false};
+  nvs_handle_t settings_{0};
+  nvs_handle_t devices_{0};
+  size_t devices_at_boot_{0};
   e2m::Mac own_mac_{};
   uint32_t epoch_{0};
-  uint32_t reply_sent_at_{0};
-  bool reply_in_flight_{false};
-  bool reply_peer_added_{false};
 };
 
 }  // namespace esphome::espnow2mqtt

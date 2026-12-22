@@ -3,8 +3,9 @@
 # Copy secrets.example.yaml to secrets.yaml, fill it in, then run from the repo root:
 #   ESPHOME_DATA_DIR=$PWD/build/esphome build/esphome-venv/bin/esphome run firmware/bridge.yaml
 #
-# If you erase the flash, give every device a new key. The bridge counts its
-# boots there, and the encryption is only safe while that count goes up.
+# To add a device, turn on "Permit join" on the bridge's page in Home Assistant
+# and start pairing on the device. The bridge keeps its devices in flash. If you
+# erase that, or factory reset the bridge, pair every device again.
 
 esphome:
   name: espnow2mqtt-bridge
@@ -50,6 +51,12 @@ mqtt:
   # espnow2mqtt publishes its own discovery messages.
   discovery: false
   log_topic: null
+  # The bridge subscribes again after every connect. Without this, the broker
+  # also keeps the topics of devices that are long gone.
+  clean_session: true
+  # Longer messages are dropped to save RAM. A device gets at most 63 bytes of an
+  # entity's state or attribute.
+  max_payload_size: 4096
   # Every entity of every device uses this topic for its availability.
   birth_message:
     topic: espnow2mqtt/bridge/availability
@@ -65,6 +72,3 @@ mqtt:
 espnow:
 
 espnow2mqtt:
-  devices:
-    - mac_address: !secret test_device_mac
-      key: !secret test_device_key
