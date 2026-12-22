@@ -1,0 +1,293 @@
+#include "check.h"
+#include "espnow2mqtt/description.h"
+
+using namespace e2m;
+
+namespace {
+
+Bytes cat(std::initializer_list<Bytes> parts) {
+  Bytes out;
+  for (const Bytes& p : parts) out.insert(out.end(), p.begin(), p.end());
+  return out;
+}
+
+Bytes str(std::string_view s) {
+  Bytes out = {static_cast<uint8_t>(s.size())};
+  out.insert(out.end(), s.begin(), s.end());
+  return out;
+}
+
+// Wire bytes of an entity named "Name": id, kind, key, name, then `fields`
+// (the field-present mask and the fields it announces).
+Bytes entity(uint8_t id, uint8_t kind, std::string_view key, Bytes fields = {0x00}) {
+  return cat({{id, kind}, str(key), str("Name"), fields});
+}
+
+Bytes description_with(std::initializer_list<Bytes> entities) {
+  Bytes out = cat({str("Dev"), str("M1"), str("1.0"), check::hex("0000")});
+  out.push_back(static_cast<uint8_t>(entities.size()));
+  for (const Bytes& e : entities) out.insert(out.end(), e.begin(), e.end());
+  return out;
+}
+
+Entity make_entity(uint8_t id, EntityKind kind, std::string key, std::string name) {
+  Entity e;
+  e.id = id;
+  e.kind = kind;
+  e.key = std::move(key);
+  e.name = std::move(name);
+  return e;
+}
+
+Description every_field() {
+  Description d;
+  d.name = "Hallway";
+  d.model = "HW-2";
+  d.sw_version = "2.3.1";
+  d.expire_after_s = 3600;
+
+  Entity full = make_entity(7, EntityKind::Number, "target_temp", "Target temperature");
+  full.unit = "\xC2\xB0" "C";
+  full.device_class = "temperature";
+  full.state_class = "measurement";
+  full.entity_category = "config";
+  full.icon = "mdi:thermometer";
+  full.options = {"eco", "comfort"};
+  full.range = Range{5.0f, 30.0f, 0.5f};
+  d.entities.push_back(full);
+
+  Entity press = make_entity(8, EntityKind::Event, "press", "Press");
+  press.options = {"single", "double", "long"};
+  d.entities.push_back(press);
+
+  d.entities.push_back(make_entity(9, EntityKind::BinarySensor, "door", "Door"));
+  return d;
+}
+
+Description large() {
+  Description d;
+  d.name = "Large";
+  d.model = "L";
+  d.sw_version = "1";
+  for (uint8_t i = 0; i < 20; ++i) {
+    Entity e = make_entity(i, EntityKind::Sensor, "sensor_" + std::to_string(i),
+                           "A sensor with a long descriptive name " + std::to_string(i));
+    e.unit = "kWh";
+    d.entities.push_back(e);
+  }
+  return d;
+}
+
+}  // namespace
+
+TEST(description_hash_is_crc16_ccitt_false) {
+  CHECK_EQ(description_hash(check::text("123456789")), 0x29B1);
+  CHECK_EQ(description_hash(Bytes()), 0xFFFF);
+}
+
+TEST(description_encodes_to_the_spec_layout) {
+  Description d;
+  d.name = "Kitchen";
+  d.model = "K1";
+  d.sw_version = "1.0";
+  d.expire_after_s = 600;
+  Entity temp = make_entity(1, EntityKind::Sensor, "temp", "Temperature");
+  temp.unit = "\xC2\xB0" "C";
+  temp.device_class = "temperature";
+  Entity mode = make_entity(2, EntityKind::Select, "mode", "Mode");
+  mode.options = {"low", "high"};
+  Entity level = make_entity(3, EntityKind::Number, "level", "Level");
+  level.range = Range{0.0f, 100.0f, 0.5f};
+  d.entities = {temp, mode, level};
+
+  Bytes expected = cat({
+      str("Kitchen"), str("K1"), str("1.0"), check::hex("5802"), {0x03},
+      {0x01, 0x01}, str("temp"), str("Temperature"), {0x03}, str("\xC2\xB0" "C"), str("temperature"),
+      {0x02, 0x07}, str("mode"), str("Mode"), {0x20, 0x02}, str("low"), str("high"),
+      {0x03, 0x05}, str("level"), str("Level"), {0x40}, check::hex("00000000 0000C842 0000003F"),
+  });
+
+  Result<Bytes> encoded = encode(d);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, expected);
+}
+
+TEST(description_round_trips_every_optional_field) {
+  Description d = every_field();
+  Result<Bytes> encoded = encode(d);
+  REQUIRE_OK(encoded);
+  Result<Description> decoded = decode_description(*encoded);
+  REQUIRE_OK(decoded);
+  CHECK(*decoded == d);
+  CHECK_EQ(decoded->entities[0].icon.value_or(""), std::string("mdi:thermometer"));
+  CHECK_EQ(decoded->entities[0].range->step, 0.5f);
+  CHECK(!decoded->entities[2].unit.has_value());
+}
+
+TEST(decode_accepts_keys_of_32_characters) {
+  CHECK(decode_description(description_with({entity(1, 1, std::string(32, 'a'))})).ok());
+  CHECK(decode_description(description_with({entity(1, 1, "a_1")})).ok());
+}
+
+TEST(decode_rejects_bad_keys) {
+  for (std::string key : {std::string(), std::string(33, 'a'), std::string("Temp"),
+                          std::string("a-b"), std::string("a b"), std::string("\xC3\xA9")}) {
+    CHECK_ERROR(decode_description(description_with({entity(1, 1, key)})), Error::BadKey);
+  }
+}
+
+TEST(decode_rejects_duplicate_ids_and_keys) {
+  CHECK_ERROR(decode_description(description_with({entity(1, 1, "a"), entity(1, 1, "b")})),
+              Error::DuplicateId);
+  CHECK_ERROR(decode_description(description_with({entity(1, 1, "a"), entity(2, 1, "a")})),
+              Error::DuplicateKey);
+}
+
+TEST(decode_rejects_event_and_select_without_options) {
+  CHECK_ERROR(decode_description(description_with({entity(1, 3, "press")})),
+              Error::MissingOptions);
+  CHECK_ERROR(decode_description(description_with({entity(1, 7, "mode")})),
+              Error::MissingOptions);
+  CHECK_ERROR(decode_description(description_with({entity(1, 3, "press", {0x20, 0x00})})),
+              Error::MissingOptions);
+  CHECK(decode_description(description_with({entity(1, 3, "press", cat({{0x20, 0x01}, str("x")}))}))
+            .ok());
+}
+
+TEST(decode_rejects_number_without_range) {
+  CHECK_ERROR(decode_description(description_with({entity(1, 5, "level")})), Error::MissingRange);
+}
+
+TEST(decode_rejects_unknown_kinds_and_field_bits) {
+  CHECK_ERROR(decode_description(description_with({entity(1, 0, "a")})), Error::UnknownKind);
+  CHECK_ERROR(decode_description(description_with({entity(1, 9, "a")})), Error::UnknownKind);
+  CHECK_ERROR(decode_description(description_with({entity(1, 1, "a", {0x80})})),
+              Error::UnknownField);
+}
+
+TEST(decode_rejects_trailing_bytes) {
+  Bytes bytes = description_with({entity(1, 1, "a")});
+  bytes.push_back(0);
+  CHECK_ERROR(decode_description(bytes), Error::TrailingBytes);
+}
+
+TEST(decode_rejects_every_truncation) {
+  Result<Bytes> encoded = encode(every_field());
+  REQUIRE_OK(encoded);
+  for (size_t n = 0; n < encoded->size(); ++n) {
+    CHECK_ERROR(decode_description(ByteView(*encoded).first(n)), Error::Truncated);
+  }
+}
+
+TEST(decode_rejects_strings_longer_than_63) {
+  Bytes bytes = cat({{64}, Bytes(64, 'x'), str("M1"), str("1.0"), check::hex("0000 00")});
+  CHECK_ERROR(decode_description(bytes), Error::BadString);
+}
+
+TEST(encode_applies_the_same_rules) {
+  Description bad_key = every_field();
+  bad_key.entities[0].key = "Bad";
+  CHECK_ERROR(encode(bad_key), Error::BadKey);
+
+  Description no_options = every_field();
+  no_options.entities[1].options.clear();
+  CHECK_ERROR(encode(no_options), Error::MissingOptions);
+
+  Description long_name = every_field();
+  long_name.name = std::string(64, 'x');
+  CHECK_ERROR(encode(long_name), Error::BadString);
+}
+
+TEST(split_payloads_fit_one_sealed_frame) {
+  Result<Bytes> encoded = encode(large());
+  REQUIRE_OK(encoded);
+  CHECK(encoded->size() > 2 * kDescribeChunk);
+
+  Result<std::vector<Bytes>> parts = split_description(*encoded);
+  REQUIRE_OK(parts);
+  size_t count = (encoded->size() + 218) / 219;
+  CHECK_EQ(parts->size(), count);
+  for (size_t i = 0; i < parts->size(); ++i) {
+    CHECK((*parts)[i].size() <= kMaxSealedPayload);
+    CHECK_EQ((*parts)[i][0], i);
+    CHECK_EQ((*parts)[i][1], count);
+  }
+
+  Result<std::vector<Bytes>> single = split_description(check::text("short"));
+  REQUIRE_OK(single);
+  CHECK_EQ(single->size(), 1u);
+  CHECK_EQ((*single)[0], check::hex("00 01 73686F7274"));
+}
+
+TEST(split_rejects_more_than_255_parts) {
+  CHECK_ERROR(split_description(Bytes(255 * kDescribeChunk + 1, 0)), Error::TooLarge);
+}
+
+TEST(assembler_rebuilds_parts_in_any_order_and_ignores_duplicates) {
+  Result<Bytes> encoded = encode(large());
+  REQUIRE_OK(encoded);
+  uint16_t hash = description_hash(*encoded);
+  Result<std::vector<Bytes>> parts = split_description(*encoded);
+  REQUIRE_OK(parts);
+  REQUIRE(parts->size() >= 3);
+
+  std::vector<size_t> order = {0};
+  for (size_t i = parts->size() - 1; i > 1; --i) order.push_back(i);
+  order.push_back(0);
+  order.push_back(parts->size() - 1);
+
+  DescribeAssembler assembler;
+  for (size_t i : order) {
+    Result<std::optional<Bytes>> step = assembler.add(hash, (*parts)[i]);
+    REQUIRE_OK(step);
+    CHECK(!step->has_value());
+  }
+  Result<std::optional<Bytes>> done = assembler.add(hash, (*parts)[1]);
+  REQUIRE_OK(done);
+  REQUIRE(done->has_value());
+  CHECK_EQ(**done, *encoded);
+
+  Result<Description> decoded = decode_description(**done);
+  REQUIRE_OK(decoded);
+  CHECK(*decoded == large());
+}
+
+TEST(assembler_restarts_when_the_hash_changes) {
+  Result<Bytes> old_encoded = encode(every_field());
+  Result<Bytes> new_encoded = encode(large());
+  REQUIRE_OK(old_encoded);
+  REQUIRE_OK(new_encoded);
+  Result<std::vector<Bytes>> parts = split_description(*new_encoded);
+  REQUIRE_OK(parts);
+  uint16_t new_hash = description_hash(*new_encoded);
+
+  DescribeAssembler assembler;
+  Bytes stale = (*parts)[0];
+  stale.back() ^= 0xFF;
+  CHECK(assembler.add(description_hash(*old_encoded), stale).ok());
+
+  Result<std::optional<Bytes>> last = Error::BadPart;
+  for (const Bytes& part : *parts) last = assembler.add(new_hash, part);
+  REQUIRE_OK(last);
+  CHECK(last->has_value() && **last == *new_encoded);
+}
+
+TEST(assembler_rejects_a_hash_mismatch) {
+  Result<Bytes> encoded = encode(large());
+  REQUIRE_OK(encoded);
+  Result<std::vector<Bytes>> parts = split_description(*encoded);
+  REQUIRE_OK(parts);
+  uint16_t wrong = static_cast<uint16_t>(description_hash(*encoded) + 1);
+
+  DescribeAssembler assembler;
+  Result<std::optional<Bytes>> last = Error::BadPart;
+  for (const Bytes& part : *parts) last = assembler.add(wrong, part);
+  CHECK_ERROR(last, Error::HashMismatch);
+}
+
+TEST(assembler_rejects_malformed_parts) {
+  DescribeAssembler assembler;
+  CHECK_ERROR(assembler.add(0, check::hex("00")), Error::Truncated);
+  CHECK_ERROR(assembler.add(0, check::hex("00 00 AA")), Error::BadPart);
+  CHECK_ERROR(assembler.add(0, check::hex("02 02 AA")), Error::BadPart);
+}

@@ -41,6 +41,14 @@ std::string show(T value) {
     if (!(__VA_ARGS__)) check::fail(__FILE__, __LINE__, #__VA_ARGS__); \
   } while (0)
 
+#define REQUIRE(...)                                                   \
+  do {                                                                 \
+    if (!(__VA_ARGS__)) {                                              \
+      check::fail(__FILE__, __LINE__, #__VA_ARGS__);                   \
+      return;                                                          \
+    }                                                                  \
+  } while (0)
+
 #define CHECK_EQ(actual, expected)                                                     \
   do {                                                                                 \
     const auto& a_ = (actual);                                                         \
