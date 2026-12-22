@@ -266,6 +266,14 @@ TEST(a_late_resync_does_not_send_an_event_again) {
   CHECK(!rig.tick(1000).send.has_value());
 }
 
+TEST(a_device_that_was_busy_does_not_resend_an_old_event) {
+  Rig rig;
+  REQUIRE_OK(rig.session.add_event(kButton, 1));
+  rig.tick();
+  CHECK(!rig.tick(kRequestLifetimeMs).send.has_value());
+  CHECK(rig.last.notice == Notice::GaveUp);
+}
+
 TEST(describe_again_sends_the_description_and_then_the_report) {
   Rig rig;
   REQUIRE_OK(rig.session.set_value(kDoor, true));

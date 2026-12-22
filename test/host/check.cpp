@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <cstring>
 
 namespace check {
@@ -62,10 +63,19 @@ std::string show(float value) {
 
 }  // namespace check
 
+static const char* g_running = "";
+
 int main() {
+  // An index out of range in a test throws and ends the run.
+  std::set_terminate([] {
+    std::printf("FAIL %s (aborted, the tests after it did not run)\n", g_running);
+    std::fflush(stdout);
+    std::abort();
+  });
   int failed = 0;
   for (const check::Case& c : check::cases()) {
     check::g_failures_in_case = 0;
+    g_running = c.name;
     c.run();
     if (check::g_failures_in_case > 0) {
       ++failed;

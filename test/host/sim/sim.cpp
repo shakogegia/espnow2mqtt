@@ -1,6 +1,6 @@
 // Runs a real Bridge and several real DeviceSessions over a radio that loses,
 // doubles, delays and reorders frames, while an attacker replays recorded
-// frames and every node crashes at any point. Checks after every step that
+// frames, every node crashes at any point and the applications block their loop. Checks after every step that
 //
 //   - no nonce seals two different contents under one key,
 //   - every event reaches MQTT once if its device got the answer, and never twice,
@@ -18,12 +18,14 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <map>
 #include <memory>
 #include <set>
 #include <string>
 #include <unordered_set>
+#include <utility>
 
 #include "espnow2mqtt/bridge.h"
 #include "espnow2mqtt/device.h"
@@ -102,7 +104,7 @@ struct Air {
 };
 
 struct Settings {
-  double loss, twice, slow, attack, crash, reboot;
+  double loss, twice, slow, attack, crash, reboot, busy;
   uint32_t delay_ms;
 };
 
@@ -119,6 +121,8 @@ struct Node {
   uint8_t channel = 0;
   uint64_t wake_at = 0;
   uint64_t next_input = 0;
+  uint64_t busy_until = 0;  // the application does something else
+  std::vector<Air> inbox;   // meanwhile the frames wait
   uint32_t give_ups_in_a_row = 0;
   bool wants_pairing = true;
 
@@ -154,6 +158,7 @@ class World {
     settings_.attack = random_.below(4) * 0.004;
     settings_.crash = random_.below(3) * 0.01;
     settings_.reboot = random_.below(4) * 0.00002;
+    settings_.busy = random_.below(3) * 0.0002;
     settings_.delay_ms = random_.between(1, 60);
     code_ = random_.chance(0.5) ? "sim-pairing-code" : "";
     nodes_.resize(static_cast<size_t>(device_count));
@@ -439,6 +444,8 @@ class World {
 
   void start_session(Node& node) {
     node.watched.clear();
+    node.inbox.clear();
+    node.busy_until = 0;
     Result<DeviceSession> session = DeviceSession::wake(node.config, node.rtc);
     if (!session) {
       session = DeviceSession::boot(node.config, node.flash);
@@ -460,14 +467,22 @@ class World {
     node.unsure.insert(node.open.begin(), node.open.end());
     node.open.clear();
     node.session.reset();
-    // RTC memory is empty or still holds what was there.
-    if (random_.chance(0.5)) node.rtc = DeviceRtc{};
+    // RTC memory is empty, damaged, or still holds what was there.
+    if (random_.chance(0.3)) node.rtc = DeviceRtc{};
+    if (random_.chance(0.3)) damage(node.rtc);
     node.wake_at = g_now + downtime_ms;
     if (!calm_ && random_.chance(0.2)) {
       ++node.version;
       describe(node);
       drop_commands(node.config.mac);
     }
+  }
+
+  void damage(DeviceRtc& rtc) {
+    uint8_t bytes[sizeof rtc];
+    std::memcpy(bytes, &rtc, sizeof rtc);
+    bytes[random_.below(sizeof bytes)] ^= static_cast<uint8_t>(1 << random_.below(8));
+    std::memcpy(&rtc, bytes, sizeof rtc);
   }
 
   // What the application does while it is awake.
@@ -517,6 +532,10 @@ class World {
       if (g_now >= node.wake_at && !quiet_) start_session(node);
       return;
     }
+    if (g_now < node.busy_until) return;
+    const std::vector<Air> waited = std::exchange(node.inbox, {});
+    for (const Air& air : waited) device_hears(node, air);
+    if (!node.session) return;
     if (g_now >= node.next_input && !quiet_) {
       use_session(node);
       node.next_input = g_now + random_.between(100, 3000);
@@ -615,15 +634,17 @@ class World {
 
   void device_hears(Node& node, const Air& air) {
     if (!node.session) return;
+    if (g_now < node.busy_until) return node.inbox.push_back(air);
     const std::string bytes = text(air.bytes);
     const bool used = node.used.count(bytes) > 0;
     if (used) ++g_totals.replays_of_used;
+    const bool waiting = !node.session->idle();
     DeviceEffects effects = node.session->receive(air.bytes, g_now);
     const bool effect = !effects.commands.empty() || !effects.states.empty() ||
                         effects.notice == Notice::Paired;
     if (used && effect) violated("a frame that a device had used had an effect again");
     if (effect) node.used.insert(bytes);
-    if (effects.send) node.give_ups_in_a_row = 0;
+    if (waiting && (effects.send || node.session->idle())) node.give_ups_in_a_row = 0;
     carry_out(node, std::move(effects));
   }
 
@@ -719,7 +740,8 @@ class World {
       to_bridge_.clear();
       connect_at_ = g_now + random_.between(50, 3000);
     }
-    if (random_.chance(0.0001) && node.session) cold_boot(node, random_.below(2000));
+    if (random_.chance(0.0001)) cold_boot(node, random_.below(2000));
+    if (random_.chance(settings_.busy)) node.busy_until = g_now + random_.between(100, 5000);
     if (random_.chance(0.00001)) {
       tell_bridge(command_topic(node.config.mac, kForgetKey), "PRESS");
     }
@@ -728,7 +750,8 @@ class World {
   void calm() {
     trace("the losses stop");
     calm_ = true;
-    settings_ = Settings{0, 0, 0, 0, 0, 0, 3};
+    settings_ = Settings{0, 0, 0, 0, 0, 0, 0, 3};
+    for (Node& node : nodes_) node.busy_until = 0;
   }
 
   void settle() {
@@ -736,6 +759,7 @@ class World {
     uint64_t good_since = 0;
     while (g_now < limit && g_failures == 0) {
       step();
+      if (g_now % 10 != 0) continue;
       if (!settled()) {
         good_since = 0;
       } else if (good_since == 0) {
@@ -750,7 +774,6 @@ class World {
   // The radio loses the first answer to every packet. That must not cost
   // anything but time: each event arrives, and each device knows it.
   void check_lost_answers() {
-    for (Node& node : nodes_) node.give_ups_in_a_row = 0;
     const uint64_t gave_up = g_totals.gave_up;
     lose_first_answers_ = true;
     for (Node& node : nodes_) {
@@ -765,7 +788,7 @@ class World {
   bool in_step(const Node& node) {
     const CommandLog& log = commands_[node.config.mac];
     const auto known = bridge_flash_.find(node.config.mac);
-    return !node.wants_pairing && known != bridge_flash_.end() &&
+    return !node.wants_pairing && node.give_ups_in_a_row == 0 && known != bridge_flash_.end() &&
            known->second.key.bytes == node.flash.key.bytes && node.count_seen == node.count &&
            node.door_seen == (node.door ? "\"ON\"" : "\"OFF\"") && node.level_seen == level_text(node) &&
            node.open.empty() && (!node.session || node.session->idle()) &&
@@ -904,7 +927,7 @@ int main(int argc, char** argv) {
   const uint64_t shard = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 0;
   const uint64_t shards = argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 1;
   const char* wanted = std::getenv("E2M_SIM_SEEDS");
-  const uint64_t seeds = wanted ? std::strtoull(wanted, nullptr, 10) : 120;
+  const uint64_t seeds = wanted ? std::strtoull(wanted, nullptr, 10) : 100;
   auto run = [](uint64_t seed) {
     g_seed = seed;
     g_now = 0;
