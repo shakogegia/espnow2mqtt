@@ -4,7 +4,7 @@ A bridge that brings battery-powered ESP-NOW devices into Home Assistant, the wa
 
 ESP-NOW devices never join Wi-Fi. They wake, send a packet in a few milliseconds and sleep again, so they run for months on a small battery. An ESP32-C3 bridge receives those packets and talks MQTT to Mosquitto, and Home Assistant does the rest.
 
-**Status:** design only, started 2026-12-22. No code yet.
+**Status:** roadmap step 1 is done. The packet format and the shared C++ library exist, with host tests. The bridge isn't written yet.
 
 ```
 battery device ──ESP-NOW──> bridge (ESP32-C3) ──MQTT──> Mosquitto ──> Home Assistant
@@ -30,8 +30,16 @@ The bridge firmware uses ESPHome for Wi-Fi, over-the-air updates, logging, and t
 
 ## Documents
 
-- [Design](docs/design.md) explains the packet format, security, pairing, MQTT topics, and the two ways to build the bridge. It is a draft.
+- [Design](docs/design.md) explains the packet format, security, pairing, MQTT topics, and the two ways to build the bridge.
+- [Protocol reference](docs/protocol.md) defines the byte layouts, the validation rules, and the Home Assistant discovery mapping.
 - [Alternatives considered](docs/alternatives.md) compares existing ESP-NOW gateways and ESPHome's own components with this project's requirements.
+
+## Build and test
+
+The library is a PlatformIO library in `lib/espnow2mqtt`. Two `make` targets check it.
+
+- `make test` downloads mbedTLS 3.6.8 into `build/`, checks its SHA-256, and runs the host tests. It needs `g++`, `make`, and `curl`. If Python has the `cryptography` package, it also rebuilds sample frames from the spec with `tools/check_frame.py` and compares them byte for byte.
+- `make target` builds `test/target` for an ESP32-C3 with the Arduino framework and the framework's own mbedTLS. It needs PlatformIO.
 
 ## Requirements
 
@@ -47,7 +55,7 @@ The bridge firmware uses ESPHome for Wi-Fi, over-the-air updates, logging, and t
 
 ## Roadmap
 
-1. **Protocol and shared library.** Write the packet layout and the discovery mapping as a reference in `docs/`. Write the C++ library that packs, unpacks, encrypts, and checks packets. Test it on the host with known test vectors.
+1. **Protocol and shared library (done).** The packet layout and the discovery mapping are in [the protocol reference](docs/protocol.md). The C++ library in `lib/espnow2mqtt` packs, unpacks, encrypts, and checks packets, and builds the discovery messages. Its host tests include an RFC 3610 test vector.
 2. **Bridge, receive only.** Write the ESPHome external component. A test device reports a value, and an entity appears in Home Assistant with that value.
 3. **Device library.** Write an Arduino and ESP-IDF library and an example device that deep-sleeps and reports.
 4. **Pairing.** Add the **Permit join** button in Home Assistant and the key exchange.
