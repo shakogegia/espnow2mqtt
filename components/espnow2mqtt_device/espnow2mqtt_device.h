@@ -1,0 +1,179 @@
+#pragma once
+
+#include "esphome/core/defines.h"
+
+#ifdef USE_ESP32
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "esphome/components/json/json_util.h"
+#include "esphome/core/automation.h"
+#include "esphome/core/component.h"
+#include "esphome/core/entity_base.h"
+#include "esphome/core/helpers.h"
+#include "espnow2mqtt/esp32_device.h"
+
+#ifdef USE_BINARY_SENSOR
+#include "esphome/components/binary_sensor/binary_sensor.h"
+#endif
+#ifdef USE_BUTTON
+#include "esphome/components/button/button.h"
+#endif
+#ifdef USE_DEEP_SLEEP
+#include "esphome/components/deep_sleep/deep_sleep_component.h"
+#endif
+#ifdef USE_EVENT
+#include "esphome/components/event/event.h"
+#endif
+#ifdef USE_NUMBER
+#include "esphome/components/number/number.h"
+#endif
+#ifdef USE_SELECT
+#include "esphome/components/select/select.h"
+#endif
+#ifdef USE_SENSOR
+#include "esphome/components/sensor/sensor.h"
+#endif
+#ifdef USE_SWITCH
+#include "esphome/components/switch/switch.h"
+#endif
+#ifdef USE_TEXT_SENSOR
+#include "esphome/components/text_sensor/text_sensor.h"
+#endif
+
+namespace esphome::espnow2mqtt_device {
+
+/// Reports ESPHome entities to an espnow2mqtt bridge and carries out its commands. The protocol
+/// and the radio are in e2m::Esp32Device.
+class Espnow2MqttDevice final : public Component {
+ public:
+  void set_pairing_code(const char *pairing_code) { this->pairing_code_ = pairing_code; }
+  void set_expire_after(uint16_t seconds) { this->expire_after_s_ = seconds; }
+#ifdef USE_DEEP_SLEEP
+  void set_deep_sleep(deep_sleep::DeepSleepComponent *deep_sleep) { this->deep_sleep_ = deep_sleep; }
+  void set_sleep_when_delivered(bool sleep) { this->sleep_when_delivered_ = sleep; }
+#endif
+
+#ifdef USE_SENSOR
+  void add(const char *key, sensor::Sensor *sensor);
+#endif
+#ifdef USE_BINARY_SENSOR
+  void add(const char *key, binary_sensor::BinarySensor *sensor);
+#endif
+#ifdef USE_TEXT_SENSOR
+  void add(const char *key, text_sensor::TextSensor *sensor);
+#endif
+#ifdef USE_EVENT
+  void add(const char *key, event::Event *event);
+#endif
+#ifdef USE_SWITCH
+  void add(const char *key, switch_::Switch *a_switch);
+#endif
+#ifdef USE_NUMBER
+  void add(const char *key, number::Number *number);
+#endif
+#ifdef USE_SELECT
+  void add(const char *key, select::Select *select);
+#endif
+#ifdef USE_BUTTON
+  void add(const char *key, button::Button *button);
+#endif
+  void add_watch(const char *path, Trigger<std::string> *on_value);
+
+  void call(e2m::Call call);
+  void pair();
+
+  void setup() override;
+  void loop() override;
+  void dump_config() override;
+  /// After the entities have restored their states
+  float get_setup_priority() const override { return setup_priority::LATE; }
+
+  /// Deep sleep and restarts wait here until everything is delivered, for as long as they allow
+  bool teardown() override;
+  void on_powerdown() override;
+
+ protected:
+  /// A listed entity, ready for setup(), when its name, unit and so on are known
+  struct Entry {
+    EntityBase *entity;
+    std::function<e2m::Entity()> describe;
+    /// Reports the state from before setup(), and every later one
+    std::function<void(uint8_t id)> subscribe;
+    std::function<void(const e2m::Value &)> obey;
+    /// Reports the current state again
+    std::function<void(uint8_t id)> report;
+    /// Every wake is there to measure it
+    bool is_reading;
+  };
+  struct Watch {
+    const char *path;
+    Trigger<std::string> *on_value;
+  };
+
+  template<typename E> void add_stateful_(const char *key, E *entity, Entry entry);
+  bool usable_() { return this->device_.has_value() && !this->is_failed(); }
+#ifdef USE_DEEP_SLEEP
+  bool still_reading_() const;
+  void maybe_sleep_();
+#endif
+
+  const char *pairing_code_{""};
+  uint16_t expire_after_s_{0};
+  std::vector<Entry> entries_;
+  std::vector<Watch> watches_;
+  std::vector<e2m::Call> early_calls_;  // from automations that ran before setup()
+  std::optional<e2m::Esp32Device> device_;
+  HighFrequencyLoopRequester high_freq_;
+  /// An event or a call waits, which must not wait for the readings
+  bool urgent_{false};
+#ifdef USE_DEEP_SLEEP
+  deep_sleep::DeepSleepComponent *deep_sleep_{nullptr};
+  bool sleep_when_delivered_{false};
+  bool keeps_awake_{false};
+  bool asked_to_sleep_{false};
+  std::optional<uint32_t> done_since_;
+#endif
+};
+
+template<typename... Ts> class CallAction : public Action<Ts...>, public Parented<Espnow2MqttDevice> {
+ public:
+  TEMPLATABLE_VALUE(std::string, action)
+  TEMPLATABLE_VALUE(std::string, entity_id)
+
+  template<typename F> void add_data(const char *key, F value) {
+    this->data_.push_back([key, value](JsonObject root, const Ts &...x) { root[key] = value(x...); });
+  }
+  void add_json(const char *key, const char *json) {
+    this->data_.push_back([key, json](JsonObject root, const Ts &...x) { root[key] = serialized(json); });
+  }
+
+  void play(const Ts &...x) override {
+    e2m::Call call;
+    call.action = this->action_.value(x...);
+    call.entity_id = this->entity_id_.value(x...);
+    if (!this->data_.empty()) {
+      call.data = json::build_json([&](JsonObject root) {
+        for (const auto &add : this->data_)
+          add(root, x...);
+      });
+    }
+    this->parent_->call(std::move(call));
+  }
+
+ protected:
+  std::vector<std::function<void(JsonObject, const Ts &...)>> data_;
+};
+
+template<typename... Ts> class PairAction : public Action<Ts...>, public Parented<Espnow2MqttDevice> {
+ public:
+  void play(const Ts &...x) override { this->parent_->pair(); }
+};
+
+}  // namespace esphome::espnow2mqtt_device
+
+#endif  // USE_ESP32
