@@ -138,6 +138,20 @@ The **Forget** button on a device's page removes it. The bridge deletes the devi
 - A reboot of the bridge drops the commands that wait for devices.
 - Presses of one `Button` entity that wait together become one press.
 - The bridge watches 64 paths. If devices ask for more, the oldest ones fall out, and each new question starts with "no value yet".
+- The bridge answers a device before the broker has confirmed the message. If MQTT stays away for more than 30 seconds after that, the bridge drops events and calls that it still holds, because an old button press must not act late.
+- QoS 1 can deliver an event or a call twice when the connection to the broker breaks at the wrong moment.
+- The bridge subscribes to at most 320 topics, counting every control, every **Forget** button and every watched path. It logs the topics that it can't subscribe to.
+- Don't publish commands with the retain flag. The bridge clears retained messages on a command topic before it subscribes, but one that arrives while the bridge runs is repeated after the next reconnect to the broker.
+
+### When the bridge's flash fails
+
+- **It can't save the epoch.** The bridge doesn't start, because its nonces would repeat.
+- **It can't save a new pairing.** The bridge doesn't answer the device and restarts. The old pairing stays valid.
+- **It can't save a changed description.** The bridge keeps running and asks the device again after the next boot.
+- **It can't erase a forgotten device.** The bridge restarts, and the device stays visible so that you can forget it again.
+- **The epoch is gone but keys are left.** The bridge erases all keys, and every device has to pair again.
+
+If the power or the broker connection fails between erasing a device and telling Home Assistant, the device stays visible in Home Assistant. Pair it and forget it again, or delete it there.
 
 ## MQTT topics
 
