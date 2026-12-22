@@ -37,6 +37,8 @@ enum class Error : uint8_t {
   Unsupported,
   Replayed,
   OutOfCounters,
+  BadPath,
+  BadAction,
 };
 
 inline const char* error_name(Error error) {
@@ -47,9 +49,10 @@ inline const char* error_name(Error error) {
       "BadKey",         "DuplicateId",   "DuplicateKey", "MissingOptions",
       "MissingRange",   "UnknownTag",    "BadValue",     "BadPart",
       "HashMismatch",   "UnknownEntity", "WrongDirection", "UnknownDevice",
-      "Unsupported",    "Replayed",      "OutOfCounters",
+      "Unsupported",    "Replayed",      "OutOfCounters", "BadPath",
+      "BadAction",
   };
-  static_assert(std::size(kNames) == static_cast<size_t>(Error::OutOfCounters) + 1);
+  static_assert(std::size(kNames) == static_cast<size_t>(Error::BadAction) + 1);
   return kNames[static_cast<size_t>(error)];
 }
 

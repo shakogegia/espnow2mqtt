@@ -40,18 +40,9 @@ inline bool operator==(const Report& a, const Report& b) { return a.items == b.i
 Result<Bytes> encode(const Report& report);
 Result<Report> decode_report(ByteView payload);
 
-struct Ack {
-  uint32_t in_reply_to = 0;
-  bool commands_waiting = false;
-  bool describe_again = false;
-};
-
-inline bool operator==(const Ack& a, const Ack& b) {
-  return a.in_reply_to == b.in_reply_to && a.commands_waiting == b.commands_waiting &&
-         a.describe_again == b.describe_again;
-}
-
-Bytes encode(const Ack& ack);
-Result<Ack> decode_ack(ByteView payload);
+// The item list of a Report and of a Set: count u8, then the items.
+void write_items(Writer& w, const std::vector<ReportItem>& items);
+Result<std::vector<ReportItem>> read_items(Reader& r);
+size_t encoded_size(const ReportItem& item);
 
 }  // namespace e2m

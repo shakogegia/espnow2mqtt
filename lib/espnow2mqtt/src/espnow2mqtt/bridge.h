@@ -8,6 +8,7 @@
 #include "espnow2mqtt/description.h"
 #include "espnow2mqtt/discovery.h"
 #include "espnow2mqtt/error.h"
+#include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 #include "espnow2mqtt/replay.h"
 

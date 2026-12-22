@@ -5,9 +5,6 @@
 namespace e2m {
 namespace {
 
-constexpr uint8_t kCommandsWaiting = 1 << 0;
-constexpr uint8_t kDescribeAgain = 1 << 1;
-
 template <class... Fs>
 struct Overloaded : Fs... {
   using Fs::operator()...;
@@ -51,47 +48,52 @@ Result<Value> read_value(Reader& r) {
 
 }  // namespace
 
-Result<Bytes> encode(const Report& report) {
-  if (report.items.size() > 255) return Error::TooLarge;
-  Writer w(kMaxSealedPayload);
-  w.u8(static_cast<uint8_t>(report.items.size()));
-  for (const ReportItem& item : report.items) {
+void write_items(Writer& w, const std::vector<ReportItem>& items) {
+  w.u8(static_cast<uint8_t>(items.size()));
+  for (const ReportItem& item : items) {
     w.u8(item.entity_id);
     write_value(w, item.value);
   }
-  return std::move(w).finish();
 }
 
-Result<Report> decode_report(ByteView payload) {
-  Reader r(payload);
-  Report report;
+Result<std::vector<ReportItem>> read_items(Reader& r) {
+  std::vector<ReportItem> items;
   uint8_t count = r.u8();
   for (uint8_t i = 0; i < count && !r.failed(); ++i) {
     uint8_t entity_id = r.u8();
     Result<Value> value = read_value(r);
     if (!value) return value.error();
-    report.items.push_back(ReportItem{entity_id, std::move(*value)});
+    items.push_back(ReportItem{entity_id, std::move(*value)});
   }
-  if (Result<void> status = r.finish(); !status) return status.error();
-  return report;
+  if (Result<void> status = r.status(); !status) return status.error();
+  return items;
 }
 
-Bytes encode(const Ack& ack) {
-  uint32_t n = ack.in_reply_to;
-  uint8_t flags = (ack.commands_waiting ? kCommandsWaiting : 0) | (ack.describe_again ? kDescribeAgain : 0);
-  return {static_cast<uint8_t>(n), static_cast<uint8_t>(n >> 8), static_cast<uint8_t>(n >> 16),
-          static_cast<uint8_t>(n >> 24), flags};
+size_t encoded_size(const ReportItem& item) {
+  return 2 + std::visit(Overloaded{
+                            [](Unknown) -> size_t { return 0; },
+                            [](bool) -> size_t { return 1; },
+                            [](int32_t) -> size_t { return 4; },
+                            [](float) -> size_t { return 4; },
+                            [](const std::string& s) -> size_t { return 1 + s.size(); },
+                            [](EnumIndex) -> size_t { return 1; },
+                        },
+                        item.value);
 }
 
-Result<Ack> decode_ack(ByteView payload) {
+Result<Bytes> encode(const Report& report) {
+  if (report.items.size() > 255) return Error::TooLarge;
+  Writer w(kMaxSealedPayload);
+  write_items(w, report.items);
+  return std::move(w).finish();
+}
+
+Result<Report> decode_report(ByteView payload) {
   Reader r(payload);
-  Ack ack;
-  ack.in_reply_to = r.u32();
-  uint8_t flags = r.u8();
+  Result<std::vector<ReportItem>> items = read_items(r);
+  if (!items) return items.error();
   if (Result<void> status = r.finish(); !status) return status.error();
-  ack.commands_waiting = flags & kCommandsWaiting;
-  ack.describe_again = flags & kDescribeAgain;
-  return ack;
+  return Report{std::move(*items)};
 }
 
 }  // namespace e2m
