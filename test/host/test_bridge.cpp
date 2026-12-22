@@ -1,35 +1,11 @@
-#include <algorithm>
 #include <set>
 
-#include "check.h"
-#include "espnow2mqtt/bridge.h"
+#include "bridge_rig.h"
 
 using namespace e2m;
+using namespace rig;
 
 namespace {
-
-const Mac kBridge = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
-constexpr uint32_t kBridgeEpoch = 5;
-
-Entity make_entity(uint8_t id, EntityKind kind, std::string key, std::string name) {
-  Entity e;
-  e.id = id;
-  e.kind = kind;
-  e.key = std::move(key);
-  e.name = std::move(name);
-  return e;
-}
-
-Description hall_node() {
-  Description d;
-  d.name = "Hall node";
-  d.model = "HN-1";
-  d.sw_version = "1.2.0";
-  Entity button = make_entity(2, EntityKind::Event, "button", "Button");
-  button.options = {"single", "double"};
-  d.entities = {make_entity(1, EntityKind::Sensor, "temperature", "Temperature"), button};
-  return d;
-}
 
 const std::string kLibraryEntities =
     R"("e2m_forget":{"platform":"button","name":"Forget",)"
@@ -63,7 +39,6 @@ std::string hall_payload(const std::string& components) {
          components + "," + kLibraryEntities + "}}";
 }
 
-const std::string kHallTopic = "homeassistant/device/espnow2mqtt_246f28a1b2c3/config";
 const std::string kTemperature =
     R"("temperature":{"platform":"sensor","name":"Temperature",)"
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_temperature",)"
@@ -74,138 +49,6 @@ const std::string kButton =
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_button",)"
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/event/button",)"
     R"("event_types":["single","double"]})";
-
-// A clock reading long after the bridge booted.
-constexpr uint64_t kNow = 1000000;
-constexpr RadioInfo kClose = {{0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3}, -50};
-
-// Seals frames the way a device does.
-struct Device {
-  Mac mac;
-  Key key;
-  uint32_t epoch = 1;
-  uint32_t counter = 0;
-  uint32_t peer_epoch = kBridgeEpoch;
-  Bytes description = {};
-
-  uint16_t hash() const { return description_hash(description); }
-
-  Bytes frame(PacketType type, ByteView payload) {
-    Result<Bytes> sealed =
-        seal(key, Header{type, mac, Seq{epoch, counter++}, peer_epoch, hash(), 2}, payload);
-    return sealed ? *sealed : Bytes();
-  }
-
-  template <class Payload>
-  Bytes frame(PacketType type, const Payload& payload) {
-    Result<Bytes> encoded = encode(payload);
-    return encoded ? frame(type, ByteView(*encoded)) : Bytes();
-  }
-
-  Bytes report(const Report& report) { return frame(PacketType::Report, report); }
-  Bytes hello(const Hello& hello = {}) { return frame(PacketType::Hello, hello); }
-
-  std::vector<Bytes> describe() {
-    std::vector<Bytes> frames;
-    Result<std::vector<Bytes>> parts = split_description(description);
-    if (!parts) return frames;
-    for (const Bytes& part : *parts) frames.push_back(frame(PacketType::Describe, ByteView(part)));
-    return frames;
-  }
-
-  void set(const Description& d) {
-    Result<Bytes> encoded = encode(d);
-    description = encoded ? *encoded : Bytes();
-  }
-};
-
-Device hall_device() {
-  Device d{{0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3}, {{1, 2, 3, 4, 5, 6, 7, 8, 9}}};
-  d.set(hall_node());
-  return d;
-}
-
-Device other_device() {
-  Device d{{0x24, 0x6f, 0x28, 0xff, 0xff, 0xff}, {{9, 8, 7}}};
-  d.set(hall_node());
-  return d;
-}
-
-// Runs tick() until every device is announced.
-Effects connect(Bridge& bridge) {
-  Effects all = bridge.on_mqtt_connected();
-  for (size_t i = 0; i < kMaxDevices; ++i) {
-    Effects more = bridge.tick(kNow);
-    all.publish.insert(all.publish.end(), more.publish.begin(), more.publish.end());
-    all.subscribe.insert(all.subscribe.end(), more.subscribe.begin(), more.subscribe.end());
-  }
-  return all;
-}
-
-Bridge bridge_with(const std::vector<Device>& devices, uint32_t epoch = kBridgeEpoch) {
-  Bridge bridge(kBridge, epoch, 0);
-  for (const Device& device : devices) bridge.restore({device.mac, {device.key, {}}});
-  connect(bridge);
-  return bridge;
-}
-
-Effects receive(Bridge& bridge, const Bytes& frame, uint64_t now = kNow) {
-  return bridge.receive(frame, kClose, now);
-}
-
-// Sends every part of the description. Returns the effects of the last one.
-Effects describe(Bridge& bridge, Device& device, uint64_t now = kNow) {
-  Effects last;
-  for (const Bytes& frame : device.describe()) last = receive(bridge, frame, now);
-  return last;
-}
-
-// A bridge that knows the device's description and just published its
-// diagnostics, so that they don't show up in the next messages.
-Bridge ready_bridge(Device& device) {
-  Bridge bridge = bridge_with({device});
-  describe(bridge, device);
-  receive(bridge, device.report(Report{}));
-  return bridge;
-}
-
-struct Answer {
-  Header header;
-  Bytes payload;
-
-  Ack ack() const {
-    Reader r(payload);
-    Result<Ack> ack = decode_ack(ByteView(payload).first(5));
-    return ack ? *ack : Ack{};
-  }
-};
-
-// Opens the only frame that the bridge sent, the way the device does.
-Result<Answer> opened(const Device& device, const Effects& effects) {
-  if (effects.refused && *effects.refused != Error::OtherEpoch) return *effects.refused;
-  if (effects.send.size() != 1) return Error::Truncated;
-  Result<Packet> packet = open(device.key, effects.send[0].bytes);
-  if (!packet) return packet.error();
-  return Answer{packet->header, packet->payload};
-}
-
-std::vector<std::string> topics(const Effects& effects) {
-  std::vector<std::string> out;
-  for (const Publish& p : effects.publish) out.push_back(p.topic);
-  return out;
-}
-
-std::string payload_on(const Effects& effects, const std::string& topic) {
-  std::string found = "(nothing)";
-  for (const Publish& p : effects.publish) {
-    if (p.topic == topic) found = p.payload;
-  }
-  return found;
-}
-
-const std::string kState = "espnow2mqtt/246f28a1b2c3/state";
-const std::string kEvent = "espnow2mqtt/246f28a1b2c3/event/button";
-const std::string kDiagnostics = "espnow2mqtt/246f28a1b2c3/diagnostics";
 
 // A valid description that is exactly `size` bytes long when encoded.
 Description description_of_size(size_t size) {
