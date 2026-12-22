@@ -2,6 +2,8 @@
 firmware/.esphome/
 firmware/.gitignore
 firmware/secrets.yaml
+examples/esphome/.esphome/
+examples/esphome/.gitignore
 __pycache__/
 .DS_Store
 

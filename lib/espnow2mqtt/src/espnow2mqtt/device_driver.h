@@ -34,7 +34,7 @@ struct WakePin {
 
 struct Sleep {
   uint64_t ms = 0;  // 0 for no limit
-  std::optional<WakePin> pin;
+  std::optional<WakePin> pin{};
 };
 
 // What DeviceDriver needs from the chip. esp32_device.h has the real one, and
@@ -66,10 +66,10 @@ class DevicePort {
 };
 
 struct DeviceOptions {
-  std::string name;
-  std::string model;
-  std::string sw_version;
-  std::string pairing_code;     // the user types the same one into Home Assistant; may be empty
+  std::string name{};
+  std::string model{};
+  std::string sw_version{};
+  std::string pairing_code{};   // the user types the same one into Home Assistant; may be empty
   uint16_t expire_after_s = 0;  // then its values become unavailable; 0 for never
   // The radio stays on, so commands and states arrive at once. For mains power.
   bool stays_awake = false;

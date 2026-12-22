@@ -33,15 +33,16 @@ struct Range {
 struct Entity {
   uint8_t id = 0;
   EntityKind kind = EntityKind::Sensor;
-  std::string key;
-  std::string name;
-  std::optional<std::string> unit;
-  std::optional<std::string> device_class;
-  std::optional<std::string> state_class;
-  std::optional<std::string> entity_category;
-  std::optional<std::string> icon;
-  std::vector<std::string> options;
-  std::optional<Range> range;
+  // With the {}, a device can name only the fields it needs without a warning.
+  std::string key{};
+  std::string name{};
+  std::optional<std::string> unit{};
+  std::optional<std::string> device_class{};
+  std::optional<std::string> state_class{};
+  std::optional<std::string> entity_category{};
+  std::optional<std::string> icon{};
+  std::vector<std::string> options{};
+  std::optional<Range> range{};
 };
 
 struct Description {
