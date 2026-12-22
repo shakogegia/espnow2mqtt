@@ -1,0 +1,61 @@
+blueprint:
+  name: "espnow2mqtt: let a device run actions"
+  description: >-
+    Lets one espnow2mqtt device run the actions you list, on the entities you
+    pick. Everything else is refused. Make one automation per device.
+  domain: automation
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    device_mac:
+      name: Device MAC address
+      description: 12 lowercase hex digits without separators, as in the device's MQTT topics.
+      selector:
+        text:
+    allowed_actions:
+      name: Allowed actions
+      description: >-
+        For example light.toggle. Leave out anything that opens a door or turns
+        off an alarm.
+      selector:
+        text:
+          multiple: true
+    allowed_entities:
+      name: Allowed entities
+      selector:
+        entity:
+          multiple: true
+
+mode: queued
+max: 20
+
+triggers:
+  - trigger: mqtt
+    topic: espnow2mqtt/+/call
+
+variables:
+  device_mac: !input device_mac
+  allowed_actions: !input allowed_actions
+  allowed_entities: !input allowed_entities
+  call: "{{ trigger.payload_json | default({}, true) }}"
+  action: "{{ call.action | default('', true) }}"
+  entity: "{{ call.entity_id | default('', true) }}"
+  data: "{{ (call.data | default('', true) or '{}') | from_json(default=none) }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ trigger.topic == 'espnow2mqtt/' ~ device_mac ~ '/call' }}"
+  - condition: template
+    value_template: "{{ action in (allowed_actions | list) and entity in (allowed_entities | list) }}"
+  # A target inside the data would get around the list of entities.
+  - condition: template
+    value_template: >-
+      {{ data is mapping and
+         ['entity_id', 'device_id', 'area_id', 'floor_id', 'label_id', 'target']
+         | select('in', data) | list | count == 0 }}
+
+actions:
+  - action: "{{ action }}"
+    target:
+      entity_id: "{{ entity }}"
+    data: "{{ data }}"
