@@ -56,8 +56,8 @@ The library is a PlatformIO library in `lib/espnow2mqtt`. Two `make` targets che
 ## Roadmap
 
 1. **Protocol and shared library (done).** The packet layout and the discovery mapping are in [the protocol reference](docs/protocol.md). The C++ library in `lib/espnow2mqtt` packs, unpacks, encrypts, and checks packets, and builds the discovery messages. Its host tests include an RFC 3610 test vector.
-2. **Bridge, receive only.** Write the ESPHome external component. A test device reports a value, and an entity appears in Home Assistant with that value.
-3. **Device library.** Write an Arduino and ESP-IDF library and an example device that deep-sleeps and reports.
+2. **Bridge, receive only.** Write the ESPHome external component. A test device reports a value, and an entity appears in Home Assistant with that value. Cap the size of a description the bridge will reassemble. The format allows about 55 KB per device.
+3. **Device library.** Write an Arduino and ESP-IDF library and an example device that deep-sleeps and reports. Add an ESPHome external component for devices on the same library, so a device can be plain ESPHome YAML: add the component and give each entity an `espnow2mqtt` key. ESPHome starts up more slowly than a lean Arduino sketch, so a device that wakes very often gets less battery life with it.
 4. **Pairing.** Add the **Permit join** button in Home Assistant and the key exchange.
 5. **Two-way traffic.** Add the state cache, action calls, the Home Assistant package, and queued commands to sleeping devices.
 6. **Diagnostics.** Publish signal strength, last seen, and packet loss per device. Add channel discovery on devices.
