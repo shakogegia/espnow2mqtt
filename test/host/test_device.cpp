@@ -556,6 +556,16 @@ TEST(an_unknown_state_is_asked_for_again_and_then_final) {
   CHECK(asked >= 3 && asked <= 6);
 }
 
+TEST(a_path_that_is_watched_twice_is_answered_once) {
+  Rig rig;
+  REQUIRE_OK(rig.session.watch({"light.desk", "light.desk"}));
+  rig.tick();
+  CHECK_EQ(rig.hello().paths.size(), size_t{1});
+  rig.hear(State{Ack{rig.sent().header.seq.counter}, {"on"}});
+  CHECK_EQ(rig.last.states.size(), size_t{1});
+  CHECK(rig.session.idle());
+}
+
 TEST(states_that_did_not_fit_are_asked_for_at_once) {
   Rig rig(true);
   const std::vector<std::string> all = {"light.a", "light.b", "light.c", "light.d"};

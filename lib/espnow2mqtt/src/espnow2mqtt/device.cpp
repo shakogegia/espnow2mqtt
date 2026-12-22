@@ -181,7 +181,12 @@ Result<void> DeviceSession::watch(const std::vector<std::string>& paths) {
   // Every Hello must have room for all of them and a confirm.
   if (Result<Bytes> encoded = encode(Hello{true, Seq{}, paths}); !encoded) return encoded.error();
   watched_.clear();
-  for (const std::string& path : paths) watched_.push_back(Watched{path});
+  for (const std::string& path : paths) {
+    // An answer reaches the first one only, and the second would wait forever.
+    const bool twice = std::any_of(watched_.begin(), watched_.end(),
+                                   [&](const Watched& w) { return w.path == path; });
+    if (!twice) watched_.push_back(Watched{path});
+  }
   ask_at_ = 0;
   unknown_after_.reset();
   stalled_ = false;
