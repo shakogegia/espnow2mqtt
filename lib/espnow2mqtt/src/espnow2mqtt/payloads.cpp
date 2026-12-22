@@ -182,7 +182,8 @@ bool valid_id(std::string_view id) {
 bool valid_path(std::string_view path) {
   const size_t hash = path.find('#');
   if (hash == path.npos) return valid_id(path);
-  return valid_id(path.substr(0, hash)) && valid_name(path.substr(hash + 1));
+  const std::string_view attribute = path.substr(hash + 1);
+  return valid_id(path.substr(0, hash)) && valid_name(attribute) && attribute != "state";
 }
 
 }  // namespace e2m

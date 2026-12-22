@@ -40,6 +40,13 @@ enum class Error : uint8_t {
   BadPath,
   BadAction,
   ReservedKey,
+  OtherEpoch,
+  Offline,
+  JustBooted,
+  PairingClosed,
+  PairingBusy,
+  TooFarAway,
+  TooManyDevices,
 };
 
 inline const char* error_name(Error error) {
@@ -51,9 +58,11 @@ inline const char* error_name(Error error) {
       "MissingRange",   "UnknownTag",    "BadValue",     "BadPart",
       "HashMismatch",   "UnknownEntity", "WrongDirection", "UnknownDevice",
       "Unsupported",    "Replayed",      "OutOfCounters", "BadPath",
-      "BadAction",      "ReservedKey",
+      "BadAction",      "ReservedKey",   "OtherEpoch",   "Offline",
+      "JustBooted",     "PairingClosed", "PairingBusy",  "TooFarAway",
+      "TooManyDevices",
   };
-  static_assert(std::size(kNames) == static_cast<size_t>(Error::ReservedKey) + 1);
+  static_assert(std::size(kNames) == static_cast<size_t>(Error::TooManyDevices) + 1);
   return kNames[static_cast<size_t>(error)];
 }
 

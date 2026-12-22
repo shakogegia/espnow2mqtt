@@ -1,80 +1,184 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
+#include "espnow2mqtt/command_queue.h"
 #include "espnow2mqtt/description.h"
 #include "espnow2mqtt/discovery.h"
 #include "espnow2mqtt/error.h"
+#include "espnow2mqtt/pairing.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 #include "espnow2mqtt/replay.h"
+#include "espnow2mqtt/state_cache.h"
 
 namespace e2m {
 
+constexpr size_t kMaxDevices = 32;
+constexpr uint32_t kPermitJoinMs = 120 * 1000;
+constexpr int kMinPairingRssi = -60;  // dBm
 
 // What the bridge keeps about a device across a reboot.
 struct SavedDevice {
-  std::optional<Seq> last_seq;
+  Key key;
   Bytes description;  // encoded, empty if the device has not described itself
 };
 
-// What the caller must do after a frame was accepted.
-struct Received {
-  Mac device;
-  std::vector<Message> discovery;  // publish retained, before messages
-  std::vector<Message> messages;   // publish, not retained
-  Bytes reply;                     // send to the MAC address the frame came from
-  bool description_changed = false;
+struct DeviceRecord {
+  Mac mac;
+  SavedDevice saved;
 };
 
-// The bridge's protocol logic, without radio, MQTT or flash. Build A runs it
-// inside ESPHome, build B on the USB dongle.
+// How a frame arrived: the MAC address of the radio that sent it, which is a
+// relay's if there is one, and its signal strength in dBm.
+struct RadioInfo {
+  Mac source;
+  int rssi;
+};
+
+struct Frame {
+  Mac to;
+  Bytes bytes;
+};
+
+struct Publish {
+  std::string topic;
+  std::string payload;
+  bool retain;
+  // Must reach the broker after every ordered message before it and before
+  // everything after it.
+  bool ordered;
+};
+
+// What the caller must do, in the order of the members. A record is saved
+// before the answer goes out, so that a crash can't separate the two sides of
+// a pairing.
+struct Effects {
+  std::vector<DeviceRecord> save;
+  std::vector<Mac> erase;
+  std::vector<std::string> unsubscribe;
+  std::vector<std::string> subscribe;
+  std::vector<Publish> publish;  // the ones that are not retained with QoS 1
+  std::vector<Frame> send;
+  std::optional<Error> refused;  // why the input was not used, for the log
+};
+
+// The bridge's protocol logic, without radio, MQTT, flash or a clock. Build A
+// runs it inside ESPHome, build B on the USB dongle. now_ms is the time in
+// milliseconds of a clock that never goes back.
 class Bridge {
  public:
-  // epoch must be higher than at any earlier boot and already saved to flash:
-  // the bridge's nonces repeat otherwise.
-  Bridge(const Mac& own, uint32_t epoch) : own_(own), seq_(Seq{epoch, 0}) {}
+  // epoch must be above 0, higher than at any earlier boot and already saved
+  // to flash: the bridge's nonces repeat otherwise.
+  Bridge(const Mac& own, uint32_t epoch, uint64_t now_ms)
+      : own_(own), epoch_(epoch), booted_(now_ms), seq_(Seq{epoch, 0}) {}
 
-  // A saved description that no longer decodes is dropped, and the device is
-  // asked to describe itself again.
-  void add_device(const Mac& mac, const Key& key, const SavedDevice& saved);
+  // Call once per saved device after the constructor. A saved description
+  // that is no longer valid is dropped, and the device describes itself again.
+  void restore(const DeviceRecord& record);
 
-  Result<Received> receive(ByteView frame);
+  // Drops every frame while MQTT is away. No answer makes the device send it
+  // again, so nothing is confirmed that can't be published.
+  Effects receive(ByteView frame, const RadioInfo& radio, uint64_t now_ms);
 
-  // Every retained discovery message, the bridge's own device first.
-  std::vector<Message> discovery() const;
+  // A message on one of the topics that the bridge subscribed to.
+  Effects on_mqtt_message(std::string_view topic, std::string_view payload, uint64_t now_ms);
 
-  // The state to save for a known device.
-  std::optional<SavedDevice> saved(const Mac& mac) const;
+  // The bridge's own messages and subscriptions. Those of the devices follow
+  // from tick(), one device per call, because all at once may not fit in RAM.
+  Effects on_mqtt_connected();
+  void on_mqtt_disconnected() { connected_ = false; }
+
+  // Call it often, at least every 100 ms, and after on_mqtt_connected() once
+  // the messages of the last call have left.
+  Effects tick(uint64_t now_ms);
 
  private:
-  struct StoredDescription {
+  struct Stored {
     Bytes encoded;
     uint16_t hash;
-    Description description;
+
+    Description decode() const;
+  };
+
+  // From the last accepted packet.
+  struct Contact {
+    Mac source;
+    int rssi;
+    uint32_t epoch;
+    uint64_t at;
+  };
+
+  struct Nudge {
+    uint8_t sent;
+    uint64_t next;
   };
 
   struct Device {
     Key key;
+    std::optional<Stored> stored;
     ReplayGuard replay;
-    std::optional<Error> refused;  // why the packet at replay.last() got no Ack
-    std::optional<StoredDescription> stored;
+    std::optional<Error> refused;  // why the packet at replay.last() got no answer
     DescribeAssembler assembler{kMaxStoredDescription};
+    CommandQueue commands;
+    std::optional<Contact> contact;
+    bool listening = false;
+    std::vector<std::string> watched;  // the paths of the last Hello
+    std::optional<Nudge> nudge;
+    LossMeter loss;
+    std::optional<uint64_t> diagnostics_at;
+    bool to_announce = true;     // on this MQTT connection
+    bool newly_paired = false;  // until it has described itself
   };
 
-  Result<Received> describe(Device& device, const Packet& packet) const;
-  static Result<Received> report(const Device& device, const Packet& packet);
-  Result<Received> acknowledge(const Device& device, const Header& header, Received received);
+  // A device that asked to pair. It becomes a Device with its first Describe.
+  struct Candidate {
+    Mac mac;
+    PairResp response;
+    Key key;
+    uint64_t since;
+  };
 
-  // A report that was built on another description can't be used.
-  static bool unusable(const Device& device, const Header& header);
+  Result<void> handle(ByteView frame, const RadioInfo& radio, uint64_t now, Effects& out);
+  Result<void> pair(const Packet& packet, const RadioInfo& radio, uint64_t now, Effects& out);
+  Device& admit(const Mac& mac, Effects& out);
+  void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
+              uint64_t now, Effects& out);
+  Result<void> use(Device& device, const Packet& packet, Effects& out);
+  Result<void> describe(Device& device, const Packet& packet, Effects& out);
+  Result<void> answer(Device& device, const Packet& packet, const Mac& to, Effects& out);
+  Result<void> send(PacketType type, const Key& key, uint32_t device_epoch, uint16_t desc_hash,
+                    ByteView payload, const Mac& to, Effects& out);
+
+  Result<void> command(const CommandTarget& target, std::string_view payload, uint64_t now,
+                       Effects& out);
+  void forget(const Mac& mac, Effects& out);
+  void announce(const Mac& mac, Device& device, Effects& out);
+  void send_nudge(Device& device, uint64_t now, Effects& out);
+
+  void open_pairing(uint64_t now, Effects& out);
+  void close_pairing(Effects& out);
+  void publish_status(Effects& out);
 
   Mac own_;
+  uint32_t epoch_;
+  uint64_t booted_;
   SeqCounter seq_;
+  bool connected_ = false;
   std::map<Mac, Device> devices_;
+  StateCache states_;
+
+  std::optional<uint64_t> permit_join_until_;
+  std::optional<uint64_t> refusal_shown_at_;
+  std::optional<Candidate> candidate_;
+  std::string code_;
+  std::string last_pairing_ = "none";
 };
 
 }  // namespace e2m

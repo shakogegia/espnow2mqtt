@@ -73,7 +73,8 @@ Result<Call> decode_call(ByteView payload);
 // anything in an MQTT topic or in JSON.
 bool valid_id(std::string_view id);
 
-// An entity id, or an entity id, '#' and an attribute name.
+// An entity id, or an entity id, '#' and an attribute name. The attribute can't
+// be "state", because its topic is the one of the entity's state.
 bool valid_path(std::string_view path);
 
 }  // namespace e2m
