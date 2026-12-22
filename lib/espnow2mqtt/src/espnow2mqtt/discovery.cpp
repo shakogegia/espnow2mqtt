@@ -1,5 +1,6 @@
 #include "espnow2mqtt/discovery.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -12,7 +13,7 @@ enum class Feed : uint8_t { None, State, Event };
 
 struct Platform {
   EntityKind kind;
-  const char* name;
+  std::string_view name;
   Feed feed;
   bool command;
   bool options;
@@ -157,6 +158,60 @@ const Entity* find_entity(const Description& description, uint8_t id) {
   return nullptr;
 }
 
+// Home Assistant identifies a component by its key and its platform.
+bool same_component(const Entity& a, const Entity& b) {
+  return a.key == b.key && platform(a.kind).name == platform(b.kind).name;
+}
+
+bool has_component(const Description& description, const Entity& entity) {
+  return std::any_of(description.entities.begin(), description.entities.end(),
+                     [&](const Entity& e) { return same_component(e, entity); });
+}
+
+bool has_key(const Description& description, const std::string& key) {
+  return std::any_of(description.entities.begin(), description.entities.end(),
+                     [&](const Entity& e) { return e.key == key; });
+}
+
+std::string origin_info() {
+  return JsonObject().string("name", "espnow2mqtt").string("sw_version", kLibraryVersion).str();
+}
+
+std::string payload_with(const Mac& device, const Mac& bridge, const Description& description,
+                         const JsonObject& components) {
+  return JsonObject()
+      .raw("device", JsonObject()
+                         .raw("identifiers", string_array({device_id(device)}))
+                         .string("name", description.name)
+                         .string("model", description.model)
+                         .string("sw_version", description.sw_version)
+                         .string("via_device", bridge_id(bridge))
+                         .str())
+      .raw("origin", origin_info())
+      .string("availability_topic", kAvailabilityTopic)
+      .raw("components", components.str())
+      .str();
+}
+
+// A component with only a platform tells Home Assistant to remove it. One
+// message can't remove a component and add its key on another platform, so that
+// key's new component waits for the next message.
+std::string removal_payload(const Mac& device, const Mac& bridge, const Description& description,
+                            const Description& previous) {
+  JsonObject components;
+  for (const Entity& entity : description.entities) {
+    if (has_key(previous, entity.key) && !has_component(previous, entity)) continue;
+    components.raw(entity.key, component(device, description, entity));
+  }
+  for (const Entity& old : previous.entities) {
+    if (has_component(description, old)) continue;
+    components.raw(old.key, JsonObject().string("platform", platform(old.kind).name).str());
+  }
+  return payload_with(device, bridge, description, components);
+}
+
+std::string config_topic(const std::string& id) { return "homeassistant/device/" + id + "/config"; }
+
 const std::string* option(const Entity& entity, const EnumIndex* choice) {
   if (!choice || choice->index >= entity.options.size()) return nullptr;
   return &entity.options[choice->index];
@@ -184,9 +239,7 @@ std::string device_id(const Mac& device) { return "espnow2mqtt_" + mac_text(devi
 
 std::string bridge_id(const Mac& bridge) { return "espnow2mqtt_bridge_" + mac_text(bridge); }
 
-std::string discovery_topic(const Mac& device) {
-  return "homeassistant/device/" + device_id(device) + "/config";
-}
+std::string discovery_topic(const Mac& device) { return config_topic(device_id(device)); }
 
 std::string state_topic(const Mac& device) { return "espnow2mqtt/" + mac_text(device) + "/state"; }
 
@@ -204,19 +257,42 @@ std::string discovery_payload(const Mac& device, const Mac& bridge,
   for (const Entity& entity : description.entities) {
     components.raw(entity.key, component(device, description, entity));
   }
-  return JsonObject()
-      .raw("device", JsonObject()
-                         .raw("identifiers", string_array({device_id(device)}))
-                         .string("name", description.name)
-                         .string("model", description.model)
-                         .string("sw_version", description.sw_version)
-                         .string("via_device", bridge_id(bridge))
-                         .str())
-      .raw("origin",
-           JsonObject().string("name", "espnow2mqtt").string("sw_version", kLibraryVersion).str())
-      .string("availability_topic", kAvailabilityTopic)
-      .raw("components", components.str())
-      .str();
+  return payload_with(device, bridge, description, components);
+}
+
+Message bridge_discovery(const Mac& bridge) {
+  const std::string id = bridge_id(bridge);
+  const std::string connectivity = JsonObject()
+                                       .string("platform", "binary_sensor")
+                                       .string("name", "Connectivity")
+                                       .string("unique_id", id + "_connectivity")
+                                       .string("state_topic", kAvailabilityTopic)
+                                       .string("payload_on", "online")
+                                       .string("payload_off", "offline")
+                                       .string("device_class", "connectivity")
+                                       .string("entity_category", "diagnostic")
+                                       .str();
+  return {config_topic(id),
+          JsonObject()
+              .raw("device", JsonObject()
+                                 .raw("identifiers", string_array({id}))
+                                 .string("name", "espnow2mqtt bridge")
+                                 .str())
+              .raw("origin", origin_info())
+              .raw("components", JsonObject().raw("connectivity", connectivity).str())
+              .str()};
+}
+
+std::vector<Message> device_discovery(const Mac& device, const Mac& bridge,
+                                      const Description& description, const Description* previous) {
+  const std::string topic = discovery_topic(device);
+  std::vector<Message> messages;
+  if (previous && !std::all_of(previous->entities.begin(), previous->entities.end(),
+                               [&](const Entity& e) { return has_component(description, e); })) {
+    messages.push_back({topic, removal_payload(device, bridge, description, *previous)});
+  }
+  messages.push_back({topic, discovery_payload(device, bridge, description)});
+  return messages;
 }
 
 Result<std::vector<Message>> report_messages(const Mac& device, const Description& description,

@@ -34,9 +34,9 @@ Each entity also has a key, such as `temperature`. The key names the entity in M
 
 The 1-byte entity id keeps reports small. A device sends its full description only once. After that, it sends `id: value` pairs, so a report with ten values still fits in one 250-byte packet.
 
-A CRC-16 of the encoded description goes in every packet header. If the bridge lost the description, or the device firmware changed it, the hashes differ. The bridge then asks the device to describe itself again. A CRC-16 is enough here because the hash only detects change. The tag already stops forgery.
+A CRC-16 of the encoded description goes in every packet header. If the bridge lost the description, or the device firmware changed it, the hashes differ. The bridge then doesn't use the report and asks the device to describe itself again. The device sends its description and then the report. A CRC-16 is enough here because the hash only detects change. The tag already stops forgery.
 
-The bridge decodes each description as untrusted input. It rejects bad keys, duplicate ids or keys, a `Select` or `Event` with no options, a `Number` with no range, and unknown kinds. Code after the decoder can then trust the description.
+The bridge decodes each description as untrusted input. It rejects bad keys, duplicate ids or keys, a `Select` or `Event` with no options, a `Number` with no range, and unknown kinds. Code after the decoder can then trust the description. The packet format allows a description of about 55 KB. The bridge refuses one over 2048 bytes, so that one device can't fill its memory.
 
 ## Packets
 
@@ -71,16 +71,16 @@ That is 29 bytes of overhead, which leaves 221 bytes of payload. `ttl` is the la
 | `Set` | bridge to device | Queued commands for the device's controls |
 | `Ack` | bridge to device | The counter it confirms, a flag for "commands waiting", and a flag for "describe again" |
 
-The bridge answers every packet with `Ack`, `State`, or `Set`. A device that has nothing more to say goes back to sleep after the answer. A device that sees "commands waiting" sends a `Hello` and gets the `Set`.
+The bridge answers every packet that it accepts with `Ack`, `State`, or `Set`. A device that has nothing more to say goes back to sleep after the answer. A device that gets no answer resends the same bytes. The bridge recognizes the resent packet by its sequence number and answers it again, but doesn't publish it twice. A device that sees "commands waiting" sends a `Hello` and gets the `Set`.
 
 ## Security
 
 ESP-NOW's own encryption can't be used. It doesn't work for broadcasts, it allows at most 17 encrypted peers, and ESPHome doesn't support it. espnow2mqtt encrypts at the packet level instead.
 
-- **Cipher.** AES-CCM with an 8-byte tag and a 128-bit key. Each device has its own key. ESP32 chips have AES hardware, and mbedTLS provides AES-CCM on both ESP-IDF and Arduino. ChaCha20-Poly1305, which EnigmaIOT and Tasmota use, was the alternative. It has no hardware support on the ESP32-C3.
+- **Cipher.** AES-CCM with an 8-byte tag and a 128-bit key. Each device has its own key. ESP32 chips have AES hardware, and mbedTLS provides AES-CCM on both ESP-IDF and Arduino. The library calls it through the PSA Crypto API. ESP-IDF 6 comes with mbedTLS 4, which no longer makes the older `mbedtls_ccm` functions public. mbedTLS 3.6, which Arduino uses, has the PSA API too. ChaCha20-Poly1305, which EnigmaIOT and Tasmota use, was the alternative. It has no hardware support on the ESP32-C3.
 - **What gets signed.** The header fields marked "signed" are authenticated but not encrypted, so the bridge can read `origin` and the counters before it decrypts. `ttl` stays outside the signature so that relays can lower it.
-- **Nonce.** A direction byte, `epoch`, `counter`, and four zero bytes. The key belongs to one device, so `origin` would add nothing. The device and the bridge share that key, and the direction byte keeps their nonces apart. A nonce never repeats for one key while each side raises its `epoch` at each cold boot.
-- **Replay protection.** The bridge refuses a packet unless its (`epoch`, `counter`) pair is higher than the last pair it accepted from that device. It records the pair only after the tag verifies, so a forged packet can't move it. The bridge saves the last pair to flash every few minutes and at a clean shutdown. After a crash, an attacker could replay only packets sent since the last save.
+- **Nonce.** A direction byte, `epoch`, `counter`, and four zero bytes. The key belongs to one device, so `origin` would add nothing. The device and the bridge share that key, and the direction byte keeps their nonces apart. A nonce never repeats for one key while each side raises its `epoch` at each cold boot. The bridge keeps its counter only in RAM, so it raises its `epoch` at every boot and saves it to flash before it sends anything. It uses one counter for all devices.
+- **Replay protection.** The bridge processes a packet only if its (`epoch`, `counter`) pair is higher than the last pair it accepted from that device. An equal pair means that the device resent its last packet, so the bridge only answers it again. The bridge refuses a lower pair. It records the pair only after the tag verifies, so a forged packet can't move it. The bridge saves the last pair to flash every few minutes and at a clean shutdown. After a crash, an attacker could replay only packets sent since the last save.
 - **Device keys.** Pairing creates them. Nothing is typed into a config file.
 
 ### Pairing
@@ -100,6 +100,7 @@ A device is removed from Home Assistant's device page, or with a **Forget** butt
 |---|---|---|---|
 | `espnow2mqtt/bridge/availability` | bridge to HA | yes | `online` or `offline`. The broker publishes `offline` as the bridge's last will |
 | `homeassistant/device/espnow2mqtt_<mac>/config` | bridge to HA | yes | Device-based discovery. One message holds the device and all its entities, with `via_device` set to the bridge |
+| `homeassistant/device/espnow2mqtt_bridge_<mac>/config` | bridge to HA | yes | Discovery of the bridge itself, with one connectivity sensor |
 | `espnow2mqtt/<mac>/state` | bridge to HA | no | JSON object of entity values |
 | `espnow2mqtt/<mac>/event/<key>` | bridge to HA | no | `{"event_type": …}` |
 | `espnow2mqtt/<mac>/set/<key>` | HA to bridge | no | New value for a control. Queued for the device |
@@ -108,6 +109,8 @@ A device is removed from Home Assistant's device page, or with a **Forget** butt
 | `statestream/<domain>/<object_id>/…` | HA to bridge | yes | Entity states from `mqtt_statestream` |
 
 Each `Event` entity gets its own event topic, because Home Assistant's MQTT `event` platform reads one topic per entity.
+
+Home Assistant doesn't drop an entity when a new discovery message leaves it out. When a device's new description lacks an entity, or moves it to another platform, the bridge first publishes a message that [removes the old entity](protocol.md#entity-removal).
 
 Values from sleeping devices are not retained. The description carries an expiry time in seconds, and the discovery config of each sensor and binary sensor sets `expire_after` from it. Those are the only MQTT platforms that accept `expire_after`. The entity becomes unavailable when reports stop, and Home Assistant restores the last state after it restarts.
 

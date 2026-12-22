@@ -225,3 +225,15 @@ TEST(replay_guard_resumes_from_a_saved_seq) {
   CHECK(!guard.accept(Seq{7, 42}));
   CHECK(guard.accept(Seq{7, 43}));
 }
+
+TEST(seq_counter_stops_instead_of_wrapping) {
+  SeqCounter counter(Seq{3, 0xFFFFFFFD});
+  Result<Seq> first = counter.next();
+  Result<Seq> second = counter.next();
+  REQUIRE_OK(first);
+  REQUIRE_OK(second);
+  CHECK(*first == Seq{3, 0xFFFFFFFD});
+  CHECK(*second == Seq{3, 0xFFFFFFFE});
+  CHECK_ERROR(counter.next(), Error::OutOfCounters);
+  CHECK_ERROR(counter.next(), Error::OutOfCounters);
+}

@@ -26,7 +26,7 @@ Every frame starts with a 21-byte header.
 | 18 | 2 | `desc_hash` | `u16` | [Description hash](#description-hash) of the device |
 | 20 | 1 | `ttl` | `u8` | Hops left. Relays lower it |
 
-Which `epoch` and `counter` the bridge uses in bridge-to-device packets is defined in a later step.
+In a packet from the bridge, `origin` is the bridge's MAC address, and `epoch` and `counter` are the [bridge's own](#bridge-sequence-numbers). `desc_hash` is the hash of the description that the bridge has stored for the device, or 0 if it has none. `ttl` is 2.
 
 ### Frame kinds
 
@@ -68,6 +68,15 @@ A receiver drops a frame when one of these checks fails. The error is the librar
 | The frame kind does not match the type | `WrongFraming` |
 | The tag does not verify with the key of `origin` | `AuthFailed` |
 
+The bridge makes these checks in this order. The first three come before it opens the frame, and a frame that fails any of the four changes nothing on the bridge.
+
+| Check | Error |
+|---|---|
+| `type` is a bridge-to-device type | `WrongDirection` |
+| `origin` is not a device that the bridge knows | `UnknownDevice` |
+| `type` is `PairReq`, `Hello`, or `Call`, which the bridge does not handle yet | `Unsupported` |
+| The sequence number is lower than the last accepted one | `Replayed` |
+
 ### Replay protection
 
 A sequence number is the pair (`epoch`, `counter`). Pairs compare by `epoch` first, then by `counter`.
@@ -75,7 +84,23 @@ A sequence number is the pair (`epoch`, `counter`). Pairs compare by `epoch` fir
 - The receiver keeps the last accepted pair of each sender.
 - It accepts a packet only if the packet's pair is greater than the last accepted pair.
 - It records the pair only after the tag verifies.
+- It records the pair even if the payload then turns out to be invalid.
 - A sender raises `epoch` at each cold boot and can then start `counter` at 0.
+
+### Bridge sequence numbers
+
+- The bridge raises its `epoch` at every boot. It saves the new value to flash before it sends the first packet.
+- The bridge has one `counter` for all devices. Each packet that it sends gets the next value, also when it answers a resent packet.
+- A counter never wraps. When it reaches 4294967295, sending fails with `OutOfCounters` until the next boot raises `epoch`.
+
+### Retries
+
+The bridge answers each packet that it accepts. It sends no answer when a check or a payload fails.
+
+- A device that gets no answer resends the same bytes. It never sends the same content with a new sequence number, because the bridge could publish that content twice. The one exception is a report that the bridge [did not use](#ack).
+- It also never sends new content with an old sequence number, because that would repeat a nonce.
+- When the sequence number equals the last accepted one, the bridge treats the packet as resent. It publishes nothing, changes nothing, and answers with a new `Ack`.
+- If the payload was invalid the first time, the resent packet fails with the same error, so the device doesn't get an `Ack` for a payload that the bridge dropped. The bridge remembers the error only until it restarts.
 
 ## Packet types
 
@@ -104,10 +129,13 @@ A device sends its [encoded description](#description-encoding) in one or more `
 | `chunk` | bytes | The next piece of the encoded description, at most 219 bytes |
 
 - Every `Describe` packet of one description carries that description's `desc_hash` in its header.
-- The library fills every chunk except the last with 219 bytes. A description can be at most 255 × 219 = 55845 bytes.
+- Every chunk except the last holds 219 bytes. A description can be at most 255 × 219 = 55845 bytes.
+- The bridge accepts at most 2048 bytes, so that one device can't fill its memory. It refuses a larger description with `TooLarge`. It refuses at the first part when `part_count` is above 10, and otherwise at the part that takes the total over 2048 bytes.
 - The receiver accepts parts in any order and ignores a part it already has.
 - The receiver starts over when `desc_hash` or `part_count` changes.
 - When every part is in, the receiver joins the chunks in `part` order. It rejects the result with `HashMismatch` if its description hash differs from `desc_hash`.
+- The bridge answers each part with an `Ack`. After the last part, it stores the description and publishes the [discovery message](#discovery-payload). It publishes that message even if the description has not changed.
+- If the new description is invalid, the bridge keeps the old one.
 - A payload shorter than 2 bytes fails with `Truncated`. A `part_count` of 0, or a `part` not below `part_count`, fails with `BadPart`.
 
 ### Description encoding
@@ -227,6 +255,15 @@ Each item is `entity_id` `u8`, then `tag` `u8`, then the value.
 
 The payload is exactly 5 bytes.
 
+The bridge sets `describe_again` in its answer to a `Report` when it has no description for the device, or when the `desc_hash` of the report differs from the stored hash. The bridge did not use that report. The device does this:
+
+1. Send every part of the description.
+2. Send the report again, with a new sequence number.
+
+A device acts on the flag and not on the `desc_hash` of the `Ack`, because a real hash can also be 0.
+
+`commands_waiting` is always 0 until the bridge handles commands.
+
 ## Home Assistant mapping
 
 ### Identifiers
@@ -243,6 +280,7 @@ The payload is exactly 5 bytes.
 | Topic | Direction | Retained | Payload |
 |---|---|---|---|
 | `homeassistant/device/espnow2mqtt_<mac>/config` | bridge to Home Assistant | yes | [Discovery payload](#discovery-payload) |
+| `homeassistant/device/espnow2mqtt_bridge_<mac>/config` | bridge to Home Assistant | yes | [Bridge discovery message](#bridge-discovery-message) |
 | `espnow2mqtt/<mac>/state` | bridge to Home Assistant | no | [State message](#state-and-event-messages) |
 | `espnow2mqtt/<mac>/event/<key>` | bridge to Home Assistant | no | [Event message](#state-and-event-messages) |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | New value for a control |
@@ -297,6 +335,31 @@ Every component has these keys, in this order, when they apply.
 - `value_template` uses `value_json['<key>']`, not `value_json.<key>`. The dot form fails for a key that starts with a digit, and it returns a dict method for keys such as `values` or `update`.
 - Only the `sensor` and `binary_sensor` platforms accept `expire_after`.
 - The optional entity fields pass through unchanged. Home Assistant drops keys that a platform does not support.
+
+### Bridge discovery message
+
+The bridge publishes a discovery message for itself before those of the devices. Every device names the bridge in `via_device`, and Home Assistant can link the two only if the bridge exists as a device.
+
+| Key | Value |
+|---|---|
+| `device` | `identifiers` (a list with the bridge id) and `name`, which is `espnow2mqtt bridge` |
+| `origin` | Same as for a device |
+| `components` | One component with the key `connectivity` |
+
+The component is a `binary_sensor` with the name `Connectivity`, the unique id `espnow2mqtt_bridge_<mac>_connectivity`, the device class `connectivity`, and the entity category `diagnostic`. Its `state_topic` is `espnow2mqtt/bridge/availability`, with `payload_on` set to `online` and `payload_off` set to `offline`. The message has no `availability_topic`. With one, the sensor would become unavailable when the bridge goes offline and never show that it is off.
+
+### Entity removal
+
+Home Assistant 2026.12 keeps a component that a later discovery message leaves out. It removes a component when a message has the component's key with only `platform`, such as `"button":{"platform":"event"}`. See [Device discovery payload](https://www.home-assistant.io/integrations/mqtt/#device-discovery-payload) in the Home Assistant documentation.
+
+Home Assistant identifies a component by its key and its platform. When a new description lacks an old component, the bridge publishes two retained messages to the device's discovery topic, in this order.
+
+1. The removal message. It has each removed component with only its old platform, and every component that stays or is new.
+2. The normal discovery message. It is the one that stays retained at the broker.
+
+When an entity keeps its key and moves to another platform, the bridge removes the old component and adds the new one. One message can't do both, because `components` has one entry per key. The new component is therefore only in the second message. `Sensor` and `TextSensor` share the `sensor` platform, so a change between them needs no removal.
+
+The removal message works only while Home Assistant is connected to the broker. If Home Assistant misses it, the old entity stays until you delete it there.
 
 ### State and event messages
 

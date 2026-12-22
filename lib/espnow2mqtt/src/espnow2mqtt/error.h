@@ -32,6 +32,11 @@ enum class Error : uint8_t {
   BadPart,
   HashMismatch,
   UnknownEntity,
+  WrongDirection,
+  UnknownDevice,
+  Unsupported,
+  Replayed,
+  OutOfCounters,
 };
 
 inline const char* error_name(Error error) {
@@ -41,9 +46,10 @@ inline const char* error_name(Error error) {
       "AuthFailed",     "CryptoFailed",  "UnknownKind",  "UnknownField",
       "BadKey",         "DuplicateId",   "DuplicateKey", "MissingOptions",
       "MissingRange",   "UnknownTag",    "BadValue",     "BadPart",
-      "HashMismatch",   "UnknownEntity",
+      "HashMismatch",   "UnknownEntity", "WrongDirection", "UnknownDevice",
+      "Unsupported",    "Replayed",      "OutOfCounters",
   };
-  static_assert(std::size(kNames) == static_cast<size_t>(Error::UnknownEntity) + 1);
+  static_assert(std::size(kNames) == static_cast<size_t>(Error::OutOfCounters) + 1);
   return kNames[static_cast<size_t>(error)];
 }
 

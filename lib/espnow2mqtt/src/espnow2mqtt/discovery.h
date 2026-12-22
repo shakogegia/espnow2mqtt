@@ -34,6 +34,16 @@ inline bool operator==(const Message& a, const Message& b) {
   return a.topic == b.topic && a.payload == b.payload;
 }
 
+// The bridge's own device, which every device names in via_device.
+Message bridge_discovery(const Mac& bridge);
+
+// The device's discovery message. If `previous` has components that
+// `description` lacks or has on another platform, a message that removes them
+// from Home Assistant comes first. Publish both in this order.
+std::vector<Message> device_discovery(const Mac& device, const Mac& bridge,
+                                      const Description& description,
+                                      const Description* previous = nullptr);
+
 // The state message, if the report has state values, then one message per
 // event. Fails when an item does not fit the description.
 Result<std::vector<Message>> report_messages(const Mac& device, const Description& description,

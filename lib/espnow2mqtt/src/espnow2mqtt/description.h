@@ -70,11 +70,15 @@ Result<std::vector<Bytes>> split_description(ByteView encoded);
 
 // Collects Describe payloads of one device in any order. Returns the encoded
 // description once every part has arrived and its hash matches desc_hash.
+// Refuses a description larger than max_size, from part_count alone if it can.
 class DescribeAssembler {
  public:
+  explicit DescribeAssembler(size_t max_size = kMaxDescription) : max_size_(max_size) {}
+
   Result<std::optional<Bytes>> add(uint16_t desc_hash, ByteView payload);
 
  private:
+  size_t max_size_;
   uint16_t desc_hash_ = 0;
   std::vector<std::optional<Bytes>> parts_;
 };

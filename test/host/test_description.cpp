@@ -285,6 +285,22 @@ TEST(assembler_rejects_a_hash_mismatch) {
   CHECK_ERROR(last, Error::HashMismatch);
 }
 
+TEST(assembler_refuses_more_than_its_maximum_size) {
+  Bytes full(kDescribeChunk, 0xAA);
+  auto part = [&](uint8_t index, uint8_t count, ByteView chunk) {
+    Bytes out = {index, count};
+    out.insert(out.end(), chunk.begin(), chunk.end());
+    return out;
+  };
+
+  DescribeAssembler assembler(2 * kDescribeChunk);
+  CHECK_ERROR(assembler.add(1, part(0, 4, full)), Error::TooLarge);
+
+  CHECK(assembler.add(1, part(0, 3, full)).ok());
+  CHECK(assembler.add(1, part(1, 3, full)).ok());
+  CHECK_ERROR(assembler.add(1, part(2, 3, Bytes(1, 0xAA))), Error::TooLarge);
+}
+
 TEST(assembler_rejects_malformed_parts) {
   DescribeAssembler assembler;
   CHECK_ERROR(assembler.add(0, check::hex("00")), Error::Truncated);

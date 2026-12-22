@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 
 #include "espnow2mqtt/protocol.h"
@@ -23,6 +24,23 @@ class ReplayGuard {
 
  private:
   std::optional<Seq> last_;
+};
+
+// The Seq of each packet that this node sends. It never wraps, because a
+// repeated Seq repeats a nonce. After OutOfCounters only a higher epoch helps.
+class SeqCounter {
+ public:
+  explicit SeqCounter(Seq next) : next_(next) {}
+
+  Result<Seq> next() {
+    if (next_.counter == UINT32_MAX) return Error::OutOfCounters;
+    Seq seq = next_;
+    ++next_.counter;
+    return seq;
+  }
+
+ private:
+  Seq next_;
 };
 
 }  // namespace e2m

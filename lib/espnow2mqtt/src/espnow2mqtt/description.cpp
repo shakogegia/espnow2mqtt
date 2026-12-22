@@ -199,6 +199,8 @@ Result<std::optional<Bytes>> DescribeAssembler::add(uint16_t desc_hash, ByteView
   uint8_t count = r.u8();
   if (r.failed()) return Error::Truncated;
   if (count == 0 || part >= count) return Error::BadPart;
+  // Every chunk before the last one is full.
+  if ((count - 1) * kDescribeChunk > max_size_) return Error::TooLarge;
 
   if (desc_hash != desc_hash_ || count != parts_.size()) {
     desc_hash_ = desc_hash;
@@ -208,8 +210,16 @@ Result<std::optional<Bytes>> DescribeAssembler::add(uint16_t desc_hash, ByteView
     ByteView chunk = r.rest();
     parts_[part] = Bytes(chunk.begin(), chunk.end());
   }
-  bool complete = std::all_of(parts_.begin(), parts_.end(),
-                              [](const std::optional<Bytes>& p) { return p.has_value(); });
+  size_t size = 0;
+  bool complete = true;
+  for (const std::optional<Bytes>& p : parts_) {
+    if (p) size += p->size();
+    else complete = false;
+  }
+  if (size > max_size_) {
+    parts_.clear();
+    return Error::TooLarge;
+  }
   if (!complete) return std::optional<Bytes>();
 
   Bytes encoded;
