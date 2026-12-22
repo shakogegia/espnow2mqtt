@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <limits>
 
 #include "check.h"
@@ -5,7 +6,17 @@
 
 using namespace e2m;
 
+// From sanitizer/allocator_interface.h, which not every g++ package has.
+extern "C" {
+int __sanitizer_install_malloc_and_free_hooks(void (*on_malloc)(const volatile void*, size_t),
+                                              void (*on_free)(const volatile void*));
+size_t __sanitizer_get_allocated_size(const volatile void* p);
+}
+
 namespace {
+
+size_t g_heap = 0;
+size_t g_heap_peak = 0;
 
 const Mac kDevice = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3};
 const Mac kBridge = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
@@ -157,6 +168,44 @@ TEST(discovery_payload_omits_expire_after_when_zero) {
   Description d = every_kind();
   d.expire_after_s = 0;
   CHECK(discovery_payload(kDevice, kBridge, d).find("expire_after") == std::string::npos);
+}
+
+// The bridge builds this message at every connect. If it needs more RAM than
+// an ESP32-C3 has left, the bridge crashes and starts again without end.
+TEST(the_largest_discovery_message_is_built_in_one_buffer) {
+  Description d;
+  d.name = "n";
+  for (uint8_t id = 0; id < kMaxStoredEntities; ++id) {
+    const std::string number = std::to_string(id);
+    Entity e = make_entity(id, EntityKind::Number, "k" + number, "Entity " + number);
+    e.range = Range{-1.5e-30f, 1.5e30f, 0.0625f};
+    d.entities.push_back(e);
+  }
+  Result<Bytes> encoded = encode(d);
+  REQUIRE_OK(encoded);
+  REQUIRE_OK(check_storable(*encoded, d));
+  Description previous = d;
+  for (Entity& e : previous.entities) e.key[0] = 'j';
+
+  __sanitizer_install_malloc_and_free_hooks(
+      [](const volatile void*, size_t size) {
+        g_heap += size;
+        g_heap_peak = std::max(g_heap_peak, g_heap);
+      },
+      [](const volatile void* p) {
+        if (p) g_heap -= __sanitizer_get_allocated_size(p);
+      });
+  g_heap = g_heap_peak = 0;
+  const std::vector<Message> first = device_discovery(kDevice, kBridge, d);
+  const size_t alone = g_heap_peak;
+  g_heap = g_heap_peak = 0;
+  const std::vector<Message> changed = device_discovery(kDevice, kBridge, d, &previous);
+  const size_t with_removal = g_heap_peak;
+
+  REQUIRE(first.size() == 1 && changed.size() == 2);
+  CHECK(first[0].payload.size() > 18000);
+  CHECK(alone < 28000);
+  CHECK(with_removal < 58000);
 }
 
 TEST(json_strings_escape_quotes_backslashes_and_control_characters) {

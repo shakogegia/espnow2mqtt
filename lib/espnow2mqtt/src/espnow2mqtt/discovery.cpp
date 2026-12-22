@@ -101,23 +101,40 @@ std::string string_array(const std::vector<std::string>& items) {
   return out + "]";
 }
 
+// Writes one JSON object, nested ones included, into one string.
 class JsonObject {
  public:
   JsonObject& raw(std::string_view key, std::string_view json) {
-    if (!body_.empty()) body_ += ',';
-    body_ += quote(key);
-    body_ += ':';
-    body_ += json;
+    name(key);
+    json_ += json;
     return *this;
   }
 
   JsonObject& string(std::string_view key, std::string_view value) { return raw(key, quote(value)); }
 
-  bool empty() const { return body_.empty(); }
-  std::string str() const { return "{" + body_ + "}"; }
+  JsonObject& open(std::string_view key) { return raw(key, "{"); }
+  JsonObject& close() {
+    json_ += '}';
+    return *this;
+  }
+
+  void reserve(size_t size) { json_.reserve(size); }
+  bool empty() const { return json_.size() == 1; }
+
+  // Ends the object. Call it once.
+  std::string str() {
+    json_ += '}';
+    return std::move(json_);
+  }
 
  private:
-  std::string body_;
+  void name(std::string_view key) {
+    if (json_.back() != '{') json_ += ',';
+    json_ += quote(key);
+    json_ += ':';
+  }
+
+  std::string json_ = "{";
 };
 
 std::string diagnostics_topic(const Mac& device) {
@@ -213,23 +230,31 @@ std::string origin_info() {
   return JsonObject().string("name", "espnow2mqtt").string("sw_version", kLibraryVersion).str();
 }
 
-std::string payload_with(const Mac& device, const Mac& bridge, const Description& description,
-                         JsonObject components) {
-  for (const LibraryEntity& entity : kLibraryEntities) {
-    components.raw(entity.key, library_component(device, entity));
-  }
-  return JsonObject()
-      .raw("device", JsonObject()
-                         .raw("identifiers", string_array({device_id(device)}))
-                         .string("name", description.name)
-                         .string("model", description.model)
-                         .string("sw_version", description.sw_version)
-                         .string("via_device", bridge_id(bridge))
-                         .str())
+// Everything up to the components. A payload is up to 24 KB, a good part of the
+// bridge's free RAM, so it gets one buffer that rarely has to grow.
+JsonObject open_payload(const Mac& device, const Mac& bridge, const Description& description,
+                        size_t components) {
+  constexpr size_t kComponentSize = 350;
+  JsonObject json;
+  json.reserve((components + std::size(kLibraryEntities) + 1) * kComponentSize);
+  json.open("device")
+      .raw("identifiers", string_array({device_id(device)}))
+      .string("name", description.name)
+      .string("model", description.model)
+      .string("sw_version", description.sw_version)
+      .string("via_device", bridge_id(bridge))
+      .close()
       .raw("origin", origin_info())
       .string("availability_topic", kAvailabilityTopic)
-      .raw("components", components.str())
-      .str();
+      .open("components");
+  return json;
+}
+
+std::string close_payload(const Mac& device, JsonObject& json) {
+  for (const LibraryEntity& entity : kLibraryEntities) {
+    json.raw(entity.key, library_component(device, entity));
+  }
+  return json.close().str();
 }
 
 // A component with only a platform tells Home Assistant to remove it. One
@@ -237,16 +262,18 @@ std::string payload_with(const Mac& device, const Mac& bridge, const Description
 // key's new component waits for the next message.
 std::string removal_payload(const Mac& device, const Mac& bridge, const Description& description,
                             const Description& previous) {
-  JsonObject components;
+  // A component with only a platform takes about a fifth of a whole one.
+  JsonObject json = open_payload(device, bridge, description,
+                                 description.entities.size() + previous.entities.size() / 5);
   for (const Entity& entity : description.entities) {
     if (has_key(previous, entity.key) && !has_component(previous, entity)) continue;
-    components.raw(entity.key, component(device, description, entity));
+    json.raw(entity.key, component(device, description, entity));
   }
   for (const Entity& old : previous.entities) {
     if (has_component(description, old)) continue;
-    components.raw(old.key, JsonObject().string("platform", platform(old.kind).name).str());
+    json.raw(old.key, JsonObject().string("platform", platform(old.kind).name).str());
   }
-  return payload_with(device, bridge, description, std::move(components));
+  return close_payload(device, json);
 }
 
 std::string config_topic(const std::string& id) { return "homeassistant/device/" + id + "/config"; }
@@ -287,11 +314,11 @@ std::string command_topic(const Mac& device, std::string_view key) {
 
 std::string discovery_payload(const Mac& device, const Mac& bridge,
                               const Description& description) {
-  JsonObject components;
+  JsonObject json = open_payload(device, bridge, description, description.entities.size());
   for (const Entity& entity : description.entities) {
-    components.raw(entity.key, component(device, description, entity));
+    json.raw(entity.key, component(device, description, entity));
   }
-  return payload_with(device, bridge, description, std::move(components));
+  return close_payload(device, json);
 }
 
 Message bridge_discovery(const Mac& bridge) {
@@ -309,7 +336,7 @@ Message bridge_discovery(const Mac& bridge) {
         .string("value_template", "{{ value_json['" + key + "'] }}")
         .string("availability_topic", kAvailabilityTopic);
   };
-  const JsonObject components =
+  JsonObject components =
       JsonObject()
           .raw("connectivity", component("binary_sensor", "connectivity", "Connectivity")
                                    .string("state_topic", kAvailabilityTopic)
