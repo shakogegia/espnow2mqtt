@@ -1,0 +1,9 @@
+{
+  "name": "espnow2mqtt",
+  "version": "0.1.0",
+  "description": "Packet format, AES-CCM sealing and Home Assistant discovery mapping for espnow2mqtt",
+  "keywords": ["espnow", "mqtt", "home-assistant"],
+  "license": "UNLICENSED",
+  "frameworks": "*",
+  "platforms": "*"
+}

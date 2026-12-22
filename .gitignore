@@ -3,3 +3,7 @@ firmware/.esphome/
 firmware/secrets.yaml
 __pycache__/
 .DS_Store
+
+# Host build output and PlatformIO projects
+build/
+.pio/
