@@ -307,3 +307,34 @@ TEST(assembler_rejects_malformed_parts) {
   CHECK_ERROR(assembler.add(0, check::hex("00 00 AA")), Error::BadPart);
   CHECK_ERROR(assembler.add(0, check::hex("02 02 AA")), Error::BadPart);
 }
+
+TEST(stored_description_has_a_size_an_entity_and_a_key_limit) {
+  Description d;
+  for (int i = 0; i < 64; ++i) {
+    Entity e;
+    e.id = static_cast<uint8_t>(i);
+    e.key = "k" + std::to_string(i);
+    d.entities.push_back(e);
+  }
+  auto check = [](const Description& description) {
+    Result<Bytes> encoded = encode(description);
+    return encoded ? check_storable(*encoded, description) : Result<void>(encoded.error());
+  };
+  CHECK(check(d).ok());
+
+  Description too_many = d;
+  too_many.entities.push_back(d.entities[0]);
+  too_many.entities.back().id = 64;
+  too_many.entities.back().key = "last";
+  CHECK_ERROR(check(too_many), Error::TooLarge);
+
+  Description too_long = d;
+  for (Entity& e : too_long.entities) e.name = std::string(63, 'n');
+  CHECK_ERROR(check(too_long), Error::TooLarge);
+
+  Description reserved = d;
+  reserved.entities[5].key = "e2m_rssi";
+  CHECK_ERROR(check(reserved), Error::ReservedKey);
+  reserved.entities[5].key = "e2m";
+  CHECK(check(reserved).ok());
+}

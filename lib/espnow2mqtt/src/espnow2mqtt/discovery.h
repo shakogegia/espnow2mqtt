@@ -1,16 +1,24 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "espnow2mqtt/description.h"
+#include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 #include "espnow2mqtt/report.h"
 
 namespace e2m {
 
 inline constexpr char kAvailabilityTopic[] = "espnow2mqtt/bridge/availability";
+inline constexpr char kBridgeStateTopic[] = "espnow2mqtt/bridge/state";
+inline constexpr char kPermitJoinTopic[] = "espnow2mqtt/bridge/set/permit_join";
+inline constexpr char kPairingCodeTopic[] = "espnow2mqtt/bridge/set/pairing_code";
+
+// The Forget button that the library adds to every device.
+inline constexpr char kForgetKey[] = "e2m_forget";
 
 std::string mac_text(const Mac& mac);
 std::string device_id(const Mac& device);
@@ -20,6 +28,14 @@ std::string discovery_topic(const Mac& device);
 std::string state_topic(const Mac& device);
 std::string event_topic(const Mac& device, std::string_view key);
 std::string command_topic(const Mac& device, std::string_view key);
+
+struct CommandTarget {
+  Mac device;
+  std::string_view key;
+};
+
+// The reverse of command_topic(). nullopt for any other topic.
+std::optional<CommandTarget> parse_command_topic(std::string_view topic);
 
 // Home Assistant device-based discovery payload for one device.
 std::string discovery_payload(const Mac& device, const Mac& bridge,
@@ -37,7 +53,7 @@ inline bool operator==(const Message& a, const Message& b) {
 // The bridge's own device, which every device names in via_device.
 Message bridge_discovery(const Mac& bridge);
 
-// The device's discovery message. If `previous` has components that
+// The device's discovery message, with the entities that the library adds. If `previous` has components that
 // `description` lacks or has on another platform, a message that removes them
 // from Home Assistant comes first. Publish both in this order.
 std::vector<Message> device_discovery(const Mac& device, const Mac& bridge,
@@ -48,5 +64,27 @@ std::vector<Message> device_discovery(const Mac& device, const Mac& bridge,
 // event. Fails when an item does not fit the description.
 Result<std::vector<Message>> report_messages(const Mac& device, const Description& description,
                                              const Report& report);
+
+// The topics on which Home Assistant sets this device's controls, and the
+// one of its Forget button.
+std::vector<std::string> command_topics(const Mac& device, const Description& description);
+
+// Reads what Home Assistant sent for a control. Fails with BadValue when the
+// text does not fit the entity.
+Result<Value> parse_command(const Entity& entity, std::string_view payload);
+
+// data becomes a JSON string, not JSON, so a device can't change the message
+// around it. Home Assistant parses it.
+Message call_message(const Mac& device, const Call& call);
+
+Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent);
+
+struct BridgeStatus {
+  bool permit_join = false;
+  bool has_code = false;  // the code itself never leaves the bridge
+  std::string last_pairing = "none";
+};
+
+Message bridge_state_message(const BridgeStatus& status);
 
 }  // namespace e2m

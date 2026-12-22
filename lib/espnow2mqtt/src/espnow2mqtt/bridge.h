@@ -14,9 +14,6 @@
 
 namespace e2m {
 
-// A description larger than this is refused, so one device can't fill the
-// bridge's memory.
-constexpr size_t kMaxStoredDescription = 2048;
 
 // What the bridge keeps about a device across a reboot.
 struct SavedDevice {

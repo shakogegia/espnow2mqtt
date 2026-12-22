@@ -4,10 +4,12 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "espnow2mqtt/bytes.h"
 #include "espnow2mqtt/protocol.h"
+#include "espnow2mqtt/report.h"
 
 namespace e2m {
 
@@ -58,6 +60,21 @@ bool operator==(const Description& a, const Description& b);
 // decodes. decode_description is the trust boundary for device data.
 Result<Bytes> encode(const Description& description);
 Result<Description> decode_description(ByteView encoded);
+
+// What the bridge stores at most for one device, so that a device can't fill
+// its memory. A device checks the same limits before it sends anything.
+constexpr size_t kMaxStoredDescription = 2048;
+constexpr size_t kMaxStoredEntities = 64;
+
+// Keys that start with this belong to the entities that the library adds.
+inline constexpr std::string_view kReservedPrefix = "e2m_";
+
+Result<void> check_storable(ByteView encoded, const Description& description);
+
+const Entity* find_entity(const Description& description, uint8_t id);
+
+// Whether the bridge can publish this item of a Report.
+Result<void> check_item(const Description& description, const ReportItem& item);
 
 // CRC-16/CCITT-FALSE of the encoded description. Goes in every header.
 uint16_t description_hash(ByteView encoded);

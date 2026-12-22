@@ -168,6 +168,36 @@ Result<Description> decode_description(ByteView encoded) {
   return description;
 }
 
+Result<void> check_storable(ByteView encoded, const Description& description) {
+  if (encoded.size() > kMaxStoredDescription) return Error::TooLarge;
+  if (description.entities.size() > kMaxStoredEntities) return Error::TooLarge;
+  for (const Entity& entity : description.entities) {
+    if (std::string_view(entity.key).substr(0, kReservedPrefix.size()) == kReservedPrefix) {
+      return Error::ReservedKey;
+    }
+  }
+  return {};
+}
+
+const Entity* find_entity(const Description& description, uint8_t id) {
+  for (const Entity& entity : description.entities) {
+    if (entity.id == id) return &entity;
+  }
+  return nullptr;
+}
+
+Result<void> check_item(const Description& description, const ReportItem& item) {
+  const Entity* entity = find_entity(description, item.entity_id);
+  if (!entity) return Error::UnknownEntity;
+  const EnumIndex* choice = std::get_if<EnumIndex>(&item.value);
+  if (choice && choice->index >= entity->options.size()) return Error::BadValue;
+  const bool can_be_event = choice || std::holds_alternative<Unknown>(item.value);
+  if (entity->kind == EntityKind::Event && !can_be_event) return Error::BadValue;
+  const std::string* text = std::get_if<std::string>(&item.value);
+  if (text && text->size() > kMaxString) return Error::BadString;
+  return {};
+}
+
 uint16_t description_hash(ByteView encoded) {
   uint16_t crc = 0xFFFF;
   for (uint8_t byte : encoded) {

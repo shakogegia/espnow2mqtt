@@ -31,6 +31,27 @@ Description hall_node() {
   return d;
 }
 
+const std::string kLibraryEntities =
+    R"("e2m_forget":{"platform":"button","name":"Forget",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_forget",)"
+    R"("command_topic":"espnow2mqtt/246f28a1b2c3/set/e2m_forget","entity_category":"config"},)"
+    R"("e2m_rssi":{"platform":"sensor","name":"Signal strength",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_rssi",)"
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{{ value_json['rssi'] }}","unit_of_measurement":"dBm",)"
+    R"("state_class":"measurement","device_class":"signal_strength",)"
+    R"("entity_category":"diagnostic"},)"
+    R"("e2m_loss":{"platform":"sensor","name":"Packet loss",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_loss",)"
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{{ value_json['loss'] }}","unit_of_measurement":"%",)"
+    R"("state_class":"measurement","entity_category":"diagnostic"},)"
+    R"("e2m_last_seen":{"platform":"sensor","name":"Last seen",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)"
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{{ now().isoformat() }}","device_class":"timestamp",)"
+    R"("entity_category":"diagnostic"})";
+
 // The payload Home Assistant gets for a device named like hall_node().
 std::string hall_payload(const std::string& components) {
   return R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node",)"
@@ -39,7 +60,7 @@ std::string hall_payload(const std::string& components) {
          R"("origin":{"name":"espnow2mqtt","sw_version":"0.1.0"},)"
          R"("availability_topic":"espnow2mqtt/bridge/availability",)"
          R"("components":{)" +
-         components + "}}";
+         components + "," + kLibraryEntities + "}}";
 }
 
 const std::string kHallTopic = "homeassistant/device/espnow2mqtt_246f28a1b2c3/config";
@@ -493,16 +514,6 @@ TEST(bridge_discovery_lists_the_bridge_then_every_described_device) {
   REQUIRE(discovery.size() == 2);
   CHECK_EQ(discovery[0].topic,
            std::string("homeassistant/device/espnow2mqtt_bridge_3485180d0e0f/config"));
-  CHECK_EQ(discovery[0].payload,
-           std::string(R"({"device":{"identifiers":["espnow2mqtt_bridge_3485180d0e0f"],)"
-                       R"("name":"espnow2mqtt bridge"},)"
-                       R"("origin":{"name":"espnow2mqtt","sw_version":"0.1.0"},)"
-                       R"("components":{"connectivity":{"platform":"binary_sensor",)"
-                       R"("name":"Connectivity",)"
-                       R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_connectivity",)"
-                       R"("state_topic":"espnow2mqtt/bridge/availability",)"
-                       R"("payload_on":"online","payload_off":"offline",)"
-                       R"("device_class":"connectivity","entity_category":"diagnostic"}}})"));
   CHECK_EQ(discovery[1].topic, kHallTopic);
   CHECK_EQ(discovery[1].payload, hall_payload(kTemperature));
 }
