@@ -1,0 +1,5 @@
+# ESPHome build output and secrets
+firmware/.esphome/
+firmware/secrets.yaml
+__pycache__/
+.DS_Store

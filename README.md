@@ -1,0 +1,57 @@
+# espnow2mqtt
+
+A bridge that brings battery-powered ESP-NOW devices into Home Assistant, the way Zigbee2MQTT brings in Zigbee devices.
+
+ESP-NOW devices never join Wi-Fi. They wake, send a packet in a few milliseconds and sleep again, so they run for months on a small battery. An ESP32-C3 bridge receives those packets and talks MQTT to Mosquitto, and Home Assistant does the rest.
+
+**Status:** design only, started 2026-12-22. No code yet.
+
+```
+battery device ──ESP-NOW──> bridge (ESP32-C3) ──MQTT──> Mosquitto ──> Home Assistant
+               <──────────                    <──────            <──
+```
+
+## What it does
+
+- **New devices appear in Home Assistant by themselves.** A device describes its own entities once, when it pairs. The bridge turns that description into MQTT discovery messages. You never reflash the bridge to add a device.
+- **Devices report values and events.** Values are readings such as temperature, a counter, or battery level. Events are button presses. Both work with devices that deep-sleep between sends.
+- **Devices can run any Home Assistant action by name**, such as `light.turn_on` on `light.living_room`. A Home Assistant package in this repo runs the action, and only if the device is allowed to.
+- **Devices get Home Assistant state back fast.** The bridge caches entity states from Home Assistant. A device that wakes and asks gets its answer from the cache in milliseconds.
+- **Home Assistant can send commands to a sleeping device.** The bridge holds each command and delivers it in its reply to the device's next packet.
+- **Every packet is encrypted and signed, and replays are refused.** A device pairs only while you allow pairing from Home Assistant.
+
+Devices must use this project's packet format. Other ESP-NOW products don't work unless someone writes a decoder for their format.
+
+## Why build it
+
+No existing project meets these requirements together. The closest, EnigmaIOT, has device-described discovery and real encryption. Its code hasn't changed since 2022, it has no state cache, and it has no way to call Home Assistant actions. ESPHome's own ESP-NOW support can carry the packets, but its shared entities are fixed when you build the firmware. Read the comparison and its sources in [Alternatives considered](docs/alternatives.md).
+
+The bridge firmware uses ESPHome for Wi-Fi, over-the-air updates, logging, and the MQTT client. This project adds the packet format, the encryption, pairing, and the discovery publishing as an ESPHome external component.
+
+## Documents
+
+- [Design](docs/design.md) explains the packet format, security, pairing, MQTT topics, and the two ways to build the bridge. It is a draft.
+- [Alternatives considered](docs/alternatives.md) compares existing ESP-NOW gateways and ESPHome's own components with this project's requirements.
+
+## Requirements
+
+| Id | Requirement |
+|---|---|
+| R1 | Any number of devices appear in Home Assistant through MQTT discovery, with no bridge reflash per device. |
+| R2 | Values and events arrive from devices that deep-sleep between sends. |
+| R3 | A device can run any Home Assistant action by name, within an allowlist. |
+| R4 | A device gets Home Assistant state within 100 ms of its wake packet, from a cache on the bridge. |
+| R5 | Packets are authenticated and replay-protected, including broadcasts. A new device pairs only while pairing is allowed. |
+| R6 | Relays can extend the range later without changes to existing devices. |
+| R7 | The bridge runs on an ESP32-C3. Build A puts the bridge on Wi-Fi. Build B makes it a USB dongle for the computer that runs Home Assistant. |
+
+## Roadmap
+
+1. **Protocol and shared library.** Write the packet layout and the discovery mapping as a reference in `docs/`. Write the C++ library that packs, unpacks, encrypts, and checks packets. Test it on the host with known test vectors.
+2. **Bridge, receive only.** Write the ESPHome external component. A test device reports a value, and an entity appears in Home Assistant with that value.
+3. **Device library.** Write an Arduino and ESP-IDF library and an example device that deep-sleeps and reports.
+4. **Pairing.** Add the **Permit join** button in Home Assistant and the key exchange.
+5. **Two-way traffic.** Add the state cache, action calls, the Home Assistant package, and queued commands to sleeping devices.
+6. **Diagnostics.** Publish signal strength, last seen, and packet loss per device. Add channel discovery on devices.
+7. **Later.** Build B (USB dongle and a host program), relays, ESP-NOW Long Range mode, and ESP8266 devices.
+
