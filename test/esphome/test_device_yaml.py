@@ -134,6 +134,15 @@ interval:
         )
 
 
+class Examples(unittest.TestCase):
+    def test_are_accepted(self):
+        for path in sorted((ROOT / "examples" / "esphome").glob("*.yaml")):
+            with self.subTest(path.name):
+                text = path.read_text().replace("../../components", str(ROOT / "components"))
+                code, output, _ = esphome(["config"], text)
+                self.assertEqual(code, 0, output)
+
+
 class Generated(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -10,7 +10,8 @@ namespace e2m {
 // Arduino has inside. The radio is its own: nothing else may use Wi-Fi.
 DevicePort& esp32_port();
 
-// A device on an ESP32 of any kind with Wi-Fi. There can be one per chip.
+// A device on an ESP32 of any kind with Wi-Fi. There can be one per chip. The
+// task that calls it needs 8 KB of stack, which Arduino's loop() has.
 class Esp32Device : public DeviceDriver {
  public:
   explicit Esp32Device(DeviceOptions options) : DeviceDriver(esp32_port(), std::move(options)) {}

@@ -78,6 +78,7 @@ event:
 
 binary_sensor:
   - platform: gpio
+    id: boot
     pin:
       number: GPIO9
       inverted: true
