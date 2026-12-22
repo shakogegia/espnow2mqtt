@@ -5,12 +5,6 @@
 #include "espnow2mqtt/report.h"
 
 namespace e2m {
-namespace {
-
-constexpr uint8_t kAckTtl = 2;
-
-}  // namespace
-
 void Bridge::add_device(const Mac& mac, const Key& key, const SavedDevice& saved) {
   Device device;
   device.key = key;
@@ -104,7 +98,7 @@ Result<Received> Bridge::acknowledge(const Device& device, const Header& header,
   ack.describe_again = unusable(device, header);
   const uint16_t desc_hash = device.stored ? device.stored->hash : 0;
   Result<Bytes> reply =
-      seal(device.key, Header{PacketType::Ack, own_, *seq, desc_hash, kAckTtl}, encode(ack));
+      seal(device.key, Header{PacketType::Ack, own_, *seq, header.seq.epoch, desc_hash, kTtl}, encode(ack));
   if (!reply) return reply.error();
   received.device = header.origin;
   received.reply = std::move(*reply);

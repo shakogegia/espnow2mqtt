@@ -32,7 +32,7 @@ void setup() {
   Result<Bytes> payload = encode(Report{{{1, 21.5f}}});
   if (!encoded || !payload) return;
 
-  Header header{PacketType::Report, device, Seq{1, esp_random()}, description_hash(*encoded), 2};
+  Header header{PacketType::Report, device, Seq{1, esp_random()}, 0, description_hash(*encoded), 2};
   Result<Bytes> frame = seal(key, header, *payload);
   if (!frame) return;
   Result<Packet> packet = open(key, *frame);

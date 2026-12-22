@@ -25,10 +25,11 @@ int dump(const Key& key, const Header& header, ByteView payload) {
     std::fprintf(stderr, "seal failed: %s\n", error_name(frame.error()));
     return 1;
   }
-  std::printf("type=%u key=%s origin=%s epoch=%lu counter=%lu desc_hash=%u ttl=%u payload=%s frame=%s\n",
+  std::printf("type=%u key=%s origin=%s epoch=%lu counter=%lu peer_epoch=%lu desc_hash=%u ttl=%u payload=%s frame=%s\n",
               static_cast<unsigned>(header.type), hex(key.bytes).c_str(),
               hex(header.origin).c_str(), static_cast<unsigned long>(header.seq.epoch),
-              static_cast<unsigned long>(header.seq.counter), header.desc_hash, header.ttl,
+              static_cast<unsigned long>(header.seq.counter),
+              static_cast<unsigned long>(header.peer_epoch), header.desc_hash, header.ttl,
               hex(payload).c_str(), hex(*frame).c_str());
   return 0;
 }
@@ -42,6 +43,6 @@ int main() {
   const Mac bridge = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
   const Bytes report = {0x02, 0x01, 0x03, 0x00, 0x00, 0xac, 0x41, 0x02, 0x01, 0x01};
   const Bytes ack = {0x2a, 0x00, 0x00, 0x00, 0x03};
-  return dump(key, Header{PacketType::Report, device, Seq{3, 41}, 0x5a17, 2}, report) |
-         dump(key, Header{PacketType::Ack, bridge, Seq{0x01000000, 0xfffffffe}, 0x5a17, 0}, ack);
+  return dump(key, Header{PacketType::Report, device, Seq{3, 41}, 7, 0x5a17, 2}, report) |
+         dump(key, Header{PacketType::Ack, bridge, Seq{0x01000000, 0xfffffffe}, 3, 0x5a17, 0}, ack);
 }

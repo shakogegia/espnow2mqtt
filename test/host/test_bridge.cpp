@@ -65,7 +65,7 @@ struct Device {
   uint16_t hash() const { return description_hash(description); }
 
   Bytes frame(PacketType type, ByteView payload) {
-    Result<Bytes> sealed = seal(key, Header{type, mac, Seq{epoch, counter++}, hash(), 2}, payload);
+    Result<Bytes> sealed = seal(key, Header{type, mac, Seq{epoch, counter++}, kBridgeEpoch, hash(), 2}, payload);
     return sealed ? *sealed : Bytes();
   }
 
@@ -356,7 +356,7 @@ TEST(bridge_refuses_frames_it_cannot_handle) {
     CHECK_ERROR(bridge.receive(device.frame(type, Bytes())), Error::Unsupported);
   }
   Result<Bytes> pair =
-      frame_plain(Header{PacketType::PairReq, device.mac, Seq{9, 9}, 0, 2}, Bytes(32, 1));
+      frame_plain(Header{PacketType::PairReq, device.mac, Seq{9, 9}, 0, 0, 2}, Bytes(32, 1));
   REQUIRE_OK(pair);
   CHECK_ERROR(bridge.receive(*pair), Error::Unsupported);
   CHECK(saved(bridge, device).last_seq == before);
@@ -415,7 +415,7 @@ TEST(bridge_refuses_a_description_over_2048_bytes) {
   CHECK_ERROR(describe(bridge, device), Error::TooLarge);
   CHECK_EQ(saved(bridge, device).description, stored);
 
-  device.set(description_of_size(2400));
+  device.set(description_of_size(2300));
   std::vector<Bytes> parts = device.describe();
   REQUIRE(parts.size() == 11);
   CHECK_ERROR(bridge.receive(parts[0]), Error::TooLarge);

@@ -205,7 +205,7 @@ TEST(split_payloads_fit_one_sealed_frame) {
 
   Result<std::vector<Bytes>> parts = split_description(*encoded);
   REQUIRE_OK(parts);
-  size_t count = (encoded->size() + 218) / 219;
+  size_t count = (encoded->size() + 214) / 215;
   CHECK_EQ(parts->size(), count);
   for (size_t i = 0; i < parts->size(); ++i) {
     CHECK((*parts)[i].size() <= kMaxSealedPayload);

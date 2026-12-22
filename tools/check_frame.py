@@ -28,18 +28,18 @@ def build_frame(f):
         b"E2"
         + bytes([1, f["type"]])
         + f["origin"]
-        + struct.pack("<IIH", f["epoch"], f["counter"], f["desc_hash"])
+        + struct.pack("<IIIH", f["epoch"], f["counter"], f["peer_epoch"], f["desc_hash"])
         + bytes([f["ttl"]])
     )
     nonce = bytes([DIRECTION[f["type"]]]) + struct.pack("<II", f["epoch"], f["counter"]) + bytes(4)
-    sealed = AESCCM(f["key"], tag_length=8).encrypt(nonce, f["payload"], header[:20])
+    sealed = AESCCM(f["key"], tag_length=8).encrypt(nonce, f["payload"], header[:24])
     return header + sealed
 
 
 def parse(line):
     fields = dict(item.split("=", 1) for item in line.split())
     out = {name: bytes.fromhex(fields[name]) for name in ("key", "origin", "payload", "frame")}
-    for name in ("type", "epoch", "counter", "desc_hash", "ttl"):
+    for name in ("type", "epoch", "counter", "peer_epoch", "desc_hash", "ttl"):
         out[name] = int(fields[name])
     return out
 

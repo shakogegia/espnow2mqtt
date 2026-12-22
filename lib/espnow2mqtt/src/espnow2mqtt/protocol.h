@@ -13,13 +13,21 @@ inline constexpr char kLibraryVersion[] = "0.1.0";
 
 constexpr uint8_t kProtocolVersion = 1;
 constexpr size_t kMaxFrame = 250;
-constexpr size_t kHeaderSize = 21;
-constexpr size_t kAadSize = 20;
+constexpr size_t kHeaderSize = 25;
+constexpr size_t kAadSize = 24;
 constexpr size_t kTagSize = 8;
 constexpr size_t kMaxSealedPayload = kMaxFrame - kHeaderSize - kTagSize;
 constexpr size_t kMaxPlainPayload = kMaxFrame - kHeaderSize;
+constexpr uint8_t kTtl = 2;
 
 using Mac = std::array<uint8_t, 6>;
+constexpr Mac kBroadcast = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+
+// A device stops resending a frame this long after it first sent it. A bridge
+// that just booted stays silent for the same time. So a device never gets a
+// resync for a frame that the bridge's previous boot already used, and sends
+// no event twice.
+constexpr uint32_t kRequestLifetimeMs = 3000;
 
 struct Key {
   std::array<uint8_t, 16> bytes;
@@ -63,6 +71,7 @@ struct Header {
   PacketType type;
   Mac origin;
   Seq seq;
+  uint32_t peer_epoch;  // the receiver's newest epoch that the sender knows, 0 for none
   uint16_t desc_hash;
   uint8_t ttl;
 };

@@ -54,6 +54,7 @@ void write_header(Writer& w, const Header& header) {
   w.bytes(header.origin);
   w.u32(header.seq.epoch);
   w.u32(header.seq.counter);
+  w.u32(header.peer_epoch);
   w.u16(header.desc_hash);
   w.u8(header.ttl);
 }
@@ -72,7 +73,7 @@ Result<Header> peek_header(ByteView frame) {
   if (r.u8() != kProtocolVersion) return Error::BadVersion;
   std::optional<PacketType> type = parse_type(r.u8());
   if (!type) return Error::UnknownType;
-  Header header{*type, r.array<6>(), {r.u32(), r.u32()}, r.u16(), r.u8()};
+  Header header{*type, r.array<6>(), {r.u32(), r.u32()}, r.u32(), r.u16(), r.u8()};
   if (framing(header.type) == Framing::Sealed && frame.size() < kHeaderSize + kTagSize) {
     return Error::Truncated;
   }
