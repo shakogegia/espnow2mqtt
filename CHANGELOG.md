@@ -11,6 +11,11 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - An encrypted backup of the bridge's keys on the MQTT server. A new board with the same `backup_key` takes over from a dead one, and no device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 - Support for the ESP32-S31.
 - The blueprint can run actions without an entity, such as `script.good_night`, if you list them ([#7](https://github.com/shakogegia/espnow2mqtt/issues/7)).
+- Several pins can wake a sleeping device, and `woke_on()` tells which one did. The new example `remote` is a remote control with four buttons ([#8](https://github.com/shakogegia/espnow2mqtt/issues/8)).
+
+### Changed
+
+- `Sleep::pin` is now the list `Sleep::pins`.
 
 ## [0.2.0] - 2026-12-23
 

@@ -76,6 +76,7 @@ struct Chip final : DevicePort {
   DeviceFlash flash;
   DeviceRtc memory;
   WakeReason reason = WakeReason::Reset;
+  PinLevels woken_by;
 
   // What doesn't.
   bool powered = true;
@@ -110,6 +111,7 @@ struct Chip final : DevicePort {
   Mac mac() override { return kDeviceMac; }
   uint64_t now_ms() override { return air.now; }
   WakeReason wake_reason() override { return reason; }
+  PinLevels wake_pins() override { return woken_by; }
   DeviceRtc& rtc() override { return memory; }
   void log(const char*) override {}
 
@@ -275,14 +277,20 @@ TEST(driver_pairs_a_new_device_by_itself_and_continues_after_deep_sleep) {
   node.start(WakeReason::Timer);
   node.driver->set(node.temperature, 21.5);
   node.driver->fire(node.button, "hold");
-  node.driver->sleep({60000, WakePin{4, Pull::Up}});
+  node.driver->sleep({60000, {WakePin{4, Pull::Up}, WakePin{5, Pull::Down}}});
   CHECK(node.run() < 100);
   REQUIRE(node.chip.asleep.has_value());
-  CHECK(node.chip.asleep->pin.has_value());
+  CHECK_EQ(node.chip.asleep->pins.size(), size_t{2});
   CHECK_EQ(air.state("temperature"), std::string("21.5"));
   CHECK(air.on(kPrefix + "event/button") == Strings{"{\"event_type\":\"hold\"}"});
   CHECK_EQ(node.chip.flash.epoch, epoch);
   CHECK_EQ(node.chip.saves, saves);  // a wake costs no flash
+
+  node.chip.woken_by.add(5, true);
+  node.start(WakeReason::Pin);
+  CHECK(node.driver->woke_on(5, true));
+  CHECK(!node.driver->woke_on(5, false));
+  CHECK(!node.driver->woke_on(4, true));
 }
 
 TEST(driver_sends_nothing_and_restarts_when_the_flash_fails) {

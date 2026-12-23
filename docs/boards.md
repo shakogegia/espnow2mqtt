@@ -30,6 +30,24 @@ In ESPHome, set your chip with `chip` at the top of the config. With the Arduino
 
 The examples find the BOOT button of your chip by themselves. The battery examples wake on GPIO 4, which works on all of these chips. Some boards have no LED, or have it on another pin.
 
+## Wake pins
+
+An Arduino device can sleep until one of several pins changes: `device.sleep({.pins = {...}})`. After the wake, `device.woke_on(pin, HIGH)` says if it was this pin, even if a short press is already over. [`examples/remote`](../examples/remote/src/main.cpp) is a remote control with four buttons.
+
+A chip wakes when a pin reaches a level, not when it changes. So the library makes each pin wait for the level that it doesn't have now. Some chips can't combine all levels:
+
+| | What the pins can wait for |
+|---|---|
+| ESP32-C2, C3, C5, C6, C61, S31 | Each pin has its own level, in any mix |
+| ESP32-S2, ESP32-S3 | Any number of pins for one level, and one more pin for the other |
+| ESP32 | Any number of pins for high, and one for low. Without any for high, two for low |
+
+If the levels don't fit, the first pins in your list go first. The log names each pin that can't wake the chip this time, and the next sleep tries again. A sleep without a time limit then ends after a minute.
+
+**Connect buttons between the pin and 3V3, with `Pull::Down`.** Then all of them wait for high, which every chip can do with any number. On the ESP32, GPIO 34 to 39 have no pull of their own, so they need a resistor.
+
+The ESP32-C2 keeps nothing in memory while it sleeps. There, `woke_on()` compares with the level that the pin has after the start, so it can miss a short press.
+
 ## Tips
 
 - Devices search for the bridge again when your router changes its Wi-Fi channel, and that costs battery. A fixed 2.4 GHz channel in the router avoids it.

@@ -27,11 +27,13 @@
 
 #include "espnow2mqtt/esp32_device.h"
 
-// How a pin wakes the chip from deep sleep. The S31 has only EXT1.
+// How pins wake the chip from deep sleep. With E2M_WAKE_GPIO, each pin has its own level.
 #if SOC_PM_SUPPORT_EXT0_WAKEUP
-#define E2M_WAKE_ON_EXT0 1
-#elif !SOC_GPIO_SUPPORT_HP_PERIPH_PD_SLEEP_WAKEUP && !SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
-#define E2M_WAKE_ON_EXT1 1
+#define E2M_WAKE_EXT 1  // see ExtWakePlan
+#elif SOC_GPIO_SUPPORT_HP_PERIPH_PD_SLEEP_WAKEUP || SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
+#define E2M_WAKE_GPIO 1
+#else
+#define E2M_WAKE_EXT1 1  // the ESP32-S31. Each pin has its own level too.
 #endif
 
 namespace e2m {
@@ -44,11 +46,18 @@ constexpr UBaseType_t kQueuedFrames = 8;
 constexpr uint32_t kRestartDelayMs = 1000;
 constexpr uint64_t kSleepWithoutPinMs = 60000;
 
-// The bootloader sets it back to zeros at any start that is not a wake.
+// Kept in deep sleep. The bootloader sets it back to zeros at any other start.
+// The ESP32-C2 has no such memory, so there it is always lost.
 #if CONFIG_SOC_RTC_FAST_MEM_SUPPORTED || CONFIG_SOC_RTC_SLOW_MEM_SUPPORTED
-RTC_DATA_ATTR
+#define E2M_KEPT RTC_DATA_ATTR
+#else
+#define E2M_KEPT
 #endif
-DeviceRtc rtc_state;
+E2M_KEPT DeviceRtc rtc_state;
+E2M_KEPT PinLevels waited_for;
+#if E2M_WAKE_EXT
+E2M_KEPT uint8_t ext0_gpio;
+#endif
 
 static_assert(std::is_trivially_copyable_v<DeviceFlash>);
 
@@ -90,12 +99,30 @@ class Esp32Port final : public DevicePort {
 
   WakeReason wake_reason() override {
     if (esp_reset_reason() != ESP_RST_DEEPSLEEP) return WakeReason::Reset;
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
-    const bool timer = esp_sleep_get_wakeup_causes() & BIT(ESP_SLEEP_WAKEUP_TIMER);
+    return woken_by(ESP_SLEEP_WAKEUP_TIMER) ? WakeReason::Timer : WakeReason::Pin;
+  }
+
+  PinLevels wake_pins() override {
+    if (esp_reset_reason() != ESP_RST_DEEPSLEEP) return {};
+#if E2M_WAKE_GPIO
+    const uint64_t pins = esp_sleep_get_gpio_wakeup_status();
 #else
-    const bool timer = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+    uint64_t pins = esp_sleep_get_ext1_wakeup_status();
+#if E2M_WAKE_EXT
+    if (woken_by(ESP_SLEEP_WAKEUP_EXT0)) pins |= uint64_t{1} << ext0_gpio;
 #endif
-    return timer ? WakeReason::Timer : WakeReason::Pin;
+#endif
+    PinLevels woken;
+#if CONFIG_SOC_RTC_FAST_MEM_SUPPORTED || CONFIG_SOC_RTC_SLOW_MEM_SUPPORTED
+    woken.high = pins & waited_for.high;
+    woken.low = pins & waited_for.low;
+#else
+    // The levels that it waited for are lost, so assume that the pins still have them.
+    for (uint8_t gpio = 0; gpio < GPIO_NUM_MAX; ++gpio) {
+      if (pins >> gpio & 1) woken.add(gpio, gpio_get_level(static_cast<gpio_num_t>(gpio)));
+    }
+#endif
+    return woken;
   }
 
   DeviceRtc& rtc() override { return rtc_state; }
@@ -178,7 +205,7 @@ class Esp32Port final : public DevicePort {
   void deep_sleep(const Sleep& sleep) override {
     uint64_t ms = sleep.ms;
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
-    if (sleep.pin && !wake_on(*sleep.pin) && ms == 0) ms = kSleepWithoutPinMs;
+    if (!wake_on(sleep.pins) && ms == 0) ms = kSleepWithoutPinMs;
     if (ms > 0) worked("wake timer", esp_sleep_enable_timer_wakeup(ms * 1000));
     esp_deep_sleep_start();
   }
@@ -210,47 +237,118 @@ class Esp32Port final : public DevicePort {
     return worked("esp_now_add_peer", esp_now_add_peer(&peer));
   }
 
-  // The chip can only wake on a level, so wake on the one that would be news.
-  static bool wake_on(const WakePin& wake) {
-    const gpio_num_t pin = static_cast<gpio_num_t>(wake.gpio);
-    gpio_config_t input{};
-    input.pin_bit_mask = uint64_t{1} << wake.gpio;
-    input.mode = GPIO_MODE_INPUT;
-    input.pull_up_en = wake.pull == Pull::Up ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE;
-    input.pull_down_en = wake.pull == Pull::Down ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE;
-    if (!esp_sleep_is_valid_wakeup_gpio(pin)) {
-      ESP_LOGE(kTag, "GPIO %u can't wake this chip", wake.gpio);
-      return false;
-    }
-    if (!worked("wake pin", gpio_config(&input))) return false;
-    vTaskDelay(1);  // for the pull to charge the wire
-    const int next = !wake.reported.value_or(gpio_get_level(pin));
-#if E2M_WAKE_ON_EXT0 || E2M_WAKE_ON_EXT1
-#if E2M_WAKE_ON_EXT0
-    const esp_err_t enabled = esp_sleep_enable_ext0_wakeup(pin, next);
-#else
-    const esp_err_t enabled = esp_sleep_enable_ext1_wakeup_io(
-        input.pin_bit_mask, next ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ANY_LOW);
-#endif
-    return worked("wake pin", enabled) &&
-           worked("wake pin", (wake.pull == Pull::Up ? rtc_gpio_pullup_en : rtc_gpio_pullup_dis)(pin)) &&
-           worked("wake pin",
-                  (wake.pull == Pull::Down ? rtc_gpio_pulldown_en : rtc_gpio_pulldown_dis)(pin));
-#else
-    // ESP-IDF would now pull the pin away from the level it waits for, against
-    // the pull that a contact needs. The hold keeps ours, and ends at the wake.
-    return worked("wake pin", gpio_hold_en(pin)) &&
+  static bool woken_by(esp_sleep_source_t source) {
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
-           worked("wake pin",
-                  esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(
-                      input.pin_bit_mask, static_cast<esp_sleep_gpio_wake_up_mode_t>(next)));
+    return esp_sleep_get_wakeup_causes() & BIT(source);
 #else
-           worked("wake pin", esp_deep_sleep_enable_gpio_wakeup(
-                                  input.pin_bit_mask,
-                                  static_cast<esp_deepsleep_gpio_wake_up_mode_t>(next)));
-#endif
+    return esp_sleep_get_wakeup_cause() == source;
 #endif
   }
+
+  // False if a pin can't wake the chip.
+  static bool wake_on(const std::vector<WakePin>& pins) {
+    bool all = true;
+    std::vector<WakePin> usable;
+    for (const WakePin& pin : pins) {
+      if (set_up(pin)) {
+        usable.push_back(pin);
+      } else {
+        all = false;
+      }
+    }
+    waited_for = {};
+    if (usable.empty()) return all;
+    vTaskDelay(1);  // for the pulls to charge the wires
+
+    // The chip can only wake on a level, so wake on the one that would be news.
+    for (const WakePin& pin : usable) {
+      const auto gpio = static_cast<gpio_num_t>(pin.gpio);
+      waited_for.add(pin.gpio, !pin.reported.value_or(gpio_get_level(gpio)));
+    }
+    return wait_for(usable) && all;
+  }
+
+  static bool set_up(const WakePin& pin) {
+    if (!esp_sleep_is_valid_wakeup_gpio(static_cast<gpio_num_t>(pin.gpio))) {
+      ESP_LOGE(kTag, "GPIO %u can't wake this chip", pin.gpio);
+      return false;
+    }
+    gpio_config_t input{};
+    input.pin_bit_mask = uint64_t{1} << pin.gpio;
+    input.mode = GPIO_MODE_INPUT;
+    input.pull_up_en = pin.pull == Pull::Up ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE;
+    input.pull_down_en = pin.pull == Pull::Down ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE;
+    return worked("wake pin", gpio_config(&input));
+  }
+
+#if E2M_WAKE_GPIO
+  static bool wait_for(const std::vector<WakePin>& pins) {
+    bool all = true;
+    for (const WakePin& pin : pins) {
+      const uint64_t mask = uint64_t{1} << pin.gpio;
+      const bool level = waited_for.has(pin.gpio, true);
+      // ESP-IDF would now pull the pin away from the level it waits for, against
+      // the pull that a contact needs. The hold keeps ours, and ends at the wake.
+      all &= worked("wake pin", gpio_hold_en(static_cast<gpio_num_t>(pin.gpio))) &&
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+             worked("wake pin", esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(
+                                    mask, static_cast<esp_sleep_gpio_wake_up_mode_t>(level)));
+#else
+             worked("wake pin", esp_deep_sleep_enable_gpio_wakeup(
+                                    mask, static_cast<esp_deepsleep_gpio_wake_up_mode_t>(level)));
+#endif
+    }
+    return all;
+  }
+#else
+  static bool wait_for(const std::vector<WakePin>& pins) {
+    bool all = true;
+#if E2M_WAKE_EXT
+#if CONFIG_IDF_TARGET_ESP32
+    constexpr bool kAnyLow = false;
+    constexpr auto kLow = ESP_EXT1_WAKEUP_ALL_LOW;
+#else
+    constexpr bool kAnyLow = true;
+    constexpr auto kLow = ESP_EXT1_WAKEUP_ANY_LOW;
+#endif
+    const ExtWakePlan plan = plan_ext_wake(waited_for, kAnyLow);
+    if (plan.ext0) {
+      ext0_gpio = *plan.ext0;
+      all &= worked("wake pin", esp_sleep_enable_ext0_wakeup(static_cast<gpio_num_t>(ext0_gpio),
+                                                             plan.ext0_level));
+    }
+    if (plan.ext1) {
+      all &= worked("wake pins", esp_sleep_enable_ext1_wakeup_io(
+                                     plan.ext1, plan.ext1_level ? ESP_EXT1_WAKEUP_ANY_HIGH : kLow));
+    }
+    for (const WakePin& pin : pins) {
+      if (!(plan.left_out >> pin.gpio & 1)) continue;
+      ESP_LOGW(kTag, "GPIO %u can't wake the chip now, because of the levels of the other pins",
+               pin.gpio);
+      all = false;
+    }
+#else
+    if (waited_for.high) {
+      all &= worked("wake pins",
+                    esp_sleep_enable_ext1_wakeup_io(waited_for.high, ESP_EXT1_WAKEUP_ANY_HIGH));
+    }
+    if (waited_for.low) {
+      all &= worked("wake pins",
+                    esp_sleep_enable_ext1_wakeup_io(waited_for.low, ESP_EXT1_WAKEUP_ANY_LOW));
+    }
+#endif
+    // The pulls of the pins need this part of the chip.
+    all &= worked("wake pins", esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON));
+    for (const WakePin& wake : pins) {
+      const auto pin = static_cast<gpio_num_t>(wake.gpio);
+      all &= worked("wake pin",
+                    (wake.pull == Pull::Up ? rtc_gpio_pullup_en : rtc_gpio_pullup_dis)(pin)) &&
+             worked("wake pin",
+                    (wake.pull == Pull::Down ? rtc_gpio_pulldown_en : rtc_gpio_pulldown_dis)(pin));
+    }
+    return all;
+  }
+#endif
 
   nvs_handle_t nvs_ = 0;
   std::optional<Mac> peer_;

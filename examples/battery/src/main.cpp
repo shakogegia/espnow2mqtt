@@ -67,7 +67,7 @@ void setup() {
 void loop() {
   device.sleep({
       .ms = static_cast<uint64_t>(interval_minutes * kMinuteMs),
-      .pin = WakePin{kContact, Pull::Up, is_open},
+      .pins = {WakePin{kContact, Pull::Up, is_open}},
   });
   device.loop();
   delay(1);
