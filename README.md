@@ -53,6 +53,8 @@ The bridge's ESPHome component is in `components/espnow2mqtt` and the one for de
 
 The tests need `g++`, `make`, `curl` and Python 3. `make test-ha` needs Python 3.14 or later: it uses `python3.14` if that is on the `PATH`, and otherwise `python3`. To use another interpreter, run `make test-ha HA_PYTHON=/path/to/python3.14`. The firmware builds need PlatformIO, and the first ESPHome build downloads several GB of tools. `E2M_SIM_SEEDS=5000 make -j3 sim` runs the simulation for longer.
 
+GitHub Actions runs all of these on every push.
+
 ## Requirements
 
 | Id | Requirement |
