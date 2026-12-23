@@ -309,6 +309,8 @@ std::string bridge_id(const Mac& bridge) { return "espnow2mqtt_bridge_" + mac_te
 
 std::string discovery_topic(const Mac& device) { return config_topic(device_id(device)); }
 
+std::string bridge_discovery_topic(const Mac& bridge) { return config_topic(bridge_id(bridge)); }
+
 std::string state_topic(const Mac& device, std::string_view key) {
   return "espnow2mqtt/" + mac_text(device) + "/state/" + std::string(key);
 }
@@ -368,8 +370,11 @@ Message bridge_discovery(const Mac& bridge) {
           .raw("last_pairing",
                from_state(component("sensor", "last_pairing", "Last pairing"), "last_pairing")
                    .string("entity_category", "diagnostic")
-                   .str());
-  return {config_topic(id), JsonObject()
+                   .str())
+          .raw("backup", from_state(component("sensor", "backup", "Backup"), "backup")
+                             .string("entity_category", "diagnostic")
+                             .str());
+  return {bridge_discovery_topic(bridge), JsonObject()
                                 .raw("device", JsonObject()
                                                    .raw("identifiers", string_array({id}))
                                                    .string("name", "espnow2mqtt bridge")
@@ -494,6 +499,7 @@ Message bridge_state_message(const BridgeStatus& status) {
                                  .string("permit_join", status.permit_join ? "ON" : "OFF")
                                  .string("pairing_code", status.has_code ? "set" : "")
                                  .string("last_pairing", status.last_pairing)
+                                 .string("backup", status.backup)
                                  .str()};
 }
 

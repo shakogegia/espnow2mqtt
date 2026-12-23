@@ -18,12 +18,18 @@ namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt";
 
-// NVS layout: "epoch" is a u32. In the other namespace, each device has a blob under its MAC address: the key, then the
+// NVS layout: "epoch" and "keys_state" are u32, and "backup_key" is a blob. In the other namespace, each device has a blob under its MAC address: the key, then the
 // encoded description. 32 devices with 2 KB each need 2144 entries, or 76 KB with the page that NVS keeps free.
 // ESPHome's partition has 448 KB.
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
 static constexpr const char *NVS_DEVICES = "e2m_devices";
 static constexpr const char *NVS_EPOCH = "epoch";
+// Whose device keys are in flash. A new bridge has no value here.
+static constexpr const char *NVS_KEYS = "keys_state";
+static constexpr uint32_t KEYS_NONE = 0;
+static constexpr uint32_t KEYS_RESTORING = 1;  // a part of a backup, not to be used
+static constexpr uint32_t KEYS_OWN = 2;        // they count more than any backup, also if there are none left
+static constexpr const char *NVS_BACKUP_KEY = "backup_key";
 static constexpr size_t NVS_ENTRY_SIZE = 32;
 // Left for the next epochs and for ESPHome, because a bridge that can't save its epoch is dead
 static constexpr size_t NVS_SPARE_ENTRIES = 64;
@@ -40,9 +46,15 @@ static constexpr size_t MAX_TOPICS = 320;
 
 static constexpr const char *BRIDGE_COMMAND_TOPICS[] = {e2m::kPermitJoinTopic, e2m::kPairingCodeTopic};
 static constexpr const char *COMMAND_PREFIX = "espnow2mqtt/";
+static constexpr const char *COMMAND_PART = "/set/";
 
 static bool is_foreign(e2m::Error error) {
   return error == e2m::Error::BadMagic || error == e2m::Error::Truncated || error == e2m::Error::TooLarge;
+}
+
+// Other topics of ours can be retained on purpose, such as the backup
+static bool is_command(std::string_view topic) {
+  return topic.starts_with(COMMAND_PREFIX) && topic.find(COMMAND_PART) != std::string_view::npos;
 }
 
 static size_t size_of(const e2m::Publish &message) { return message.topic.size() + message.payload.size(); }
@@ -67,6 +79,10 @@ void Espnow2MqttComponent::setup() {
     }
   }
 
+  this->load_backup_key_();
+  if (this->backup_key_)
+    this->bridge_->enable_backup(*this->backup_key_, this->keys_ != KEYS_OWN);
+
   this->parent_->register_unknown_peer_handler(this);
   this->parent_->register_receive_handler(this);
   this->parent_->register_broadcast_handler(this);
@@ -86,8 +102,9 @@ void Espnow2MqttComponent::dump_config() {
                 "espnow2mqtt:\n"
                 "  Bridge address: %s\n"
                 "  Epoch: %" PRIu32 "\n"
-                "  Devices at boot: %zu",
-                mac, this->epoch_, this->devices_at_boot_);
+                "  Devices at boot: %zu\n"
+                "  Backup: %s",
+                mac, this->epoch_, this->devices_at_boot_, this->backup_key_ ? "on" : "off, no backup key");
 }
 
 void Espnow2MqttComponent::loop() {
@@ -130,14 +147,14 @@ bool Espnow2MqttComponent::handle_frame_(const espnow::ESPNowRecvInfo &info, con
 // Never logs the payload: it can be the pairing code.
 void Espnow2MqttComponent::handle_message_(StringRef topic, StringRef payload) {
   // A state only updates the cache, and the queue may drop the nudges that follow
-  if (this->is_queue_full_() && topic.starts_with(COMMAND_PREFIX)) {
+  if (this->is_queue_full_() && is_command({topic.c_str(), topic.size()})) {
     ESP_LOGW(TAG, "Lost a command on %s, the queue is full", topic.c_str());
     return;
   }
   e2m::Effects effects =
       this->bridge_->on_mqtt_message({topic.c_str(), topic.size()}, {payload.c_str(), payload.size()}, millis_64());
   if (effects.refused)
-    ESP_LOGW(TAG, "Refused a command on %s: %s", topic.c_str(), e2m::error_name(*effects.refused));
+    ESP_LOGW(TAG, "Refused the message on %s: %s", topic.c_str(), e2m::error_name(*effects.refused));
   this->carry_out_(std::move(effects));
 }
 
@@ -153,6 +170,14 @@ void Espnow2MqttComponent::on_mqtt_disconnect_() {
 // Effects
 
 void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
+  if (effects.restore) {
+    // Without it, the bridge stays as empty as it was and tries again after the next connect
+    if (!this->restore_(*effects.restore))
+      return;
+    for (const auto &message : effects.publish)
+      mqtt::global_mqtt_client->publish(message.topic, message.payload, 0, message.retain);
+    App.safe_reboot();
+  }
   const bool full = this->is_queue_full_();
   bool saved = true;
   for (const auto &record : effects.save)
@@ -183,7 +208,7 @@ void Espnow2MqttComponent::subscribe_(const std::string &topic) {
   auto *client = mqtt::global_mqtt_client;
   // ESPHome doesn't tell which messages are retained. A retained command would run again and again: allow pairing at
   // every connect, or forget a device whenever it has paired.
-  if (topic.starts_with(COMMAND_PREFIX))
+  if (is_command(topic))
     client->publish(topic, "", 0, 0, true);
   client->subscribe(topic, [this](StringRef from, StringRef payload) { this->handle_message_(from, payload); });
   this->topics_.push_back(topic);
@@ -274,16 +299,36 @@ esp_err_t Espnow2MqttComponent::open_flash_() {
     // An earlier boot may have used the same epoch with these keys
     if (!this->saved_devices_().empty())
       ESP_LOGE(TAG, "The epoch is lost, so the keys are not safe any more. Pair every device again");
-    err = nvs_erase_all(this->devices_);
+    err = this->erase_devices_();
     if (err == ESP_OK)
-      err = nvs_commit(this->devices_);
+      err = this->save_setting_(NVS_KEYS, KEYS_NONE);
+  } else if (err == ESP_OK) {
+    err = nvs_get_u32(this->settings_, NVS_KEYS, &this->keys_);
+    if (err == ESP_ERR_NVS_NOT_FOUND)
+      err = ESP_OK;
+    // The power failed during a restore, which starts over
+    if (err == ESP_OK && this->keys_ == KEYS_RESTORING)
+      err = this->erase_devices_();
   }
+  if (err == ESP_OK)
+    err = this->save_setting_(NVS_EPOCH, this->epoch_ + 1);
   if (err != ESP_OK)
     return err;
-
   this->epoch_++;
-  err = nvs_set_u32(this->settings_, NVS_EPOCH, this->epoch_);
+  // The first pairing of an earlier version, or a power cut right after it
+  if (this->keys_ == KEYS_NONE && !this->saved_devices_().empty())
+    err = this->save_setting_(NVS_KEYS, this->keys_ = KEYS_OWN);
+  return err;
+}
+
+esp_err_t Espnow2MqttComponent::save_setting_(const char *name, uint32_t value) {
+  esp_err_t err = nvs_set_u32(this->settings_, name, value);
   return err == ESP_OK ? nvs_commit(this->settings_) : err;
+}
+
+esp_err_t Espnow2MqttComponent::erase_devices_() {
+  esp_err_t err = nvs_erase_all(this->devices_);
+  return err == ESP_OK ? nvs_commit(this->devices_) : err;
 }
 
 std::vector<e2m::Mac> Espnow2MqttComponent::saved_devices_() {
@@ -338,6 +383,9 @@ bool Espnow2MqttComponent::save_device_(const e2m::DeviceRecord &record) {
     err = nvs_set_blob(this->devices_, name.c_str(), blob.data(), blob.size());
   if (err == ESP_OK)
     err = nvs_commit(this->devices_);
+  // After the device, because a bridge that owns no keys would overwrite the backup with nothing
+  if (err == ESP_OK && this->keys_ != KEYS_OWN)
+    err = this->save_setting_(NVS_KEYS, this->keys_ = KEYS_OWN);
   if (err == ESP_OK)
     return true;
 
@@ -360,6 +408,67 @@ void Espnow2MqttComponent::erase_device_(const e2m::Mac &mac) {
   // Home Assistant must not show a device as gone that comes back at the next boot
   ESP_LOGE(TAG, "Can't erase %s: %s", name.c_str(), esp_err_to_name(err));
   App.safe_reboot();
+}
+
+// Backup
+
+void Espnow2MqttComponent::load_backup_key_() {
+  if (this->config_backup_key_ != nullptr) {
+    if (auto key = e2m::parse_backup_key(this->config_backup_key_))
+      this->backup_key_ = *key;
+    return;
+  }
+  e2m::BackupKey key;
+  size_t size = key.size();
+  if (nvs_get_blob(this->settings_, NVS_BACKUP_KEY, key.data(), &size) == ESP_OK && size == key.size())
+    this->backup_key_ = key;
+}
+
+bool Espnow2MqttComponent::set_backup_key(const std::string &base64) {
+  const auto key = e2m::parse_backup_key(base64);
+  if (!key || !this->bridge_) {
+    ESP_LOGE(TAG, "Can't use the backup key, it must be 32 bytes in base64");
+    return false;
+  }
+  if (this->backup_key_ == *key)
+    return true;
+  esp_err_t err = nvs_set_blob(this->settings_, NVS_BACKUP_KEY, key->data(), key->size());
+  if (err == ESP_OK)
+    err = nvs_commit(this->settings_);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "Can't save the backup key: %s", esp_err_to_name(err));
+    return false;
+  }
+  this->backup_key_ = *key;
+  this->carry_out_(this->bridge_->enable_backup(*key, this->keys_ != KEYS_OWN));
+  return true;
+}
+
+// Each step is safe to stop after, because the bridge erases the devices at its next boot until the last one is done.
+bool Espnow2MqttComponent::restore_(const e2m::Backup &backup) {
+  const auto epoch = e2m::epoch_after_restore(backup.epoch, this->epoch_, random_uint32());
+  esp_err_t err = epoch ? this->save_setting_(NVS_KEYS, this->keys_ = KEYS_RESTORING) : ESP_ERR_INVALID_STATE;
+  if (err == ESP_OK)
+    err = this->erase_devices_();
+  if (err == ESP_OK)
+    err = this->save_setting_(NVS_EPOCH, *epoch);
+  for (const auto &device : backup.devices) {
+    if (err != ESP_OK)
+      break;
+    const auto &key = device.key.bytes;
+    err = nvs_set_blob(this->devices_, e2m::mac_text(device.mac).c_str(), key.data(), key.size());
+  }
+  if (err == ESP_OK)
+    err = nvs_commit(this->devices_);
+  if (err == ESP_OK)
+    err = this->save_setting_(NVS_KEYS, KEYS_OWN);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "Can't restore the backup: %s", esp_err_to_name(err));
+    this->erase_devices_();
+    return false;
+  }
+  ESP_LOGW(TAG, "Restored %zu devices from the backup, restarting", backup.devices.size());
+  return true;
 }
 
 }  // namespace esphome::espnow2mqtt

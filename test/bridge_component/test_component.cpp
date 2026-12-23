@@ -5,6 +5,7 @@
 
 #include "../host/check.h"
 #include "espnow2mqtt.h"
+#include "espnow2mqtt/base64.h"
 #include "espnow2mqtt/device.h"
 
 using namespace e2m;
@@ -14,6 +15,9 @@ namespace {
 constexpr uint8_t RELAY = 1, BUTTON = 2, LEVEL = 3;
 constexpr const char *CODE = "sim-pairing-code";
 const std::string EPOCH = "espnow2mqtt/epoch";
+const std::string BACKUP_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+const std::string OTHER_BACKUP_KEY = "/wECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+constexpr Mac NEW_BOARD = {0x34, 0x85, 0x18, 0x99, 0x99, 0x99};
 
 Description describe(const std::string &name) {
   Description d;
@@ -62,7 +66,8 @@ struct Node {
 
 class World {
  public:
-  explicit World(size_t devices = 1, bool listening = true) {
+  explicit World(size_t devices = 1, bool listening = true, std::string backup_key = "")
+      : backup_key(std::move(backup_key)) {
     chip = Chip{};
     chip.transmit = [this](const Frame &frame) { this->bridge_sends_(frame); };
     for (size_t i = 0; i < devices; i++) {
@@ -77,7 +82,7 @@ class World {
   }
 
   ~World() {
-    std::vector<std::string> secrets = {CODE};
+    std::vector<std::string> secrets = {CODE, BACKUP_KEY, OTHER_BACKUP_KEY};
     for (const auto &[key, value] : chip.flash) {
       if (key.starts_with("e2m_devices/") && value.size() >= 4)
         secrets.push_back(check::show(Bytes(value.begin(), value.begin() + 4)));
@@ -85,6 +90,14 @@ class World {
     for (const std::string &line : chip.log) {
       for (const std::string &secret : secrets)
         CHECK(line.find(secret) == std::string::npos);
+    }
+    for (const Chip::Message &message : chip.published) {
+      for (const std::string &secret : secrets)
+        CHECK(message.payload.find(secret) == std::string::npos);
+      for (const auto &[key, value] : chip.flash) {
+        if (key.starts_with("e2m_devices/") && value.size() >= 16)
+          CHECK(message.payload.find(to_base64(ByteView(value).first(15))) == std::string::npos);
+      }
     }
     CHECK(chip.most_peers <= 1);
     CHECK_EQ(chip.double_subscriptions, 0u);
@@ -98,6 +111,8 @@ class World {
     this->program_ = std::make_unique<Program>();
     esphome::mqtt::global_mqtt_client = &this->program_->mqtt;
     this->program_->component.set_parent(&this->program_->radio);
+    if (!this->backup_key.empty())
+      this->program_->component.set_config_backup_key(this->backup_key.c_str());
     chip.written = chip.flash;
     chip.peers.clear();
     chip.client_topics.clear();
@@ -153,6 +168,15 @@ class World {
   }
 
   size_t frames_sent() const { return this->seqs_.size(); }
+
+  // The bridge dies, and another board with the same firmware takes its place
+  void replace_board() {
+    chip.flash.clear();
+    chip.mac = NEW_BOARD;
+    this->start();
+  }
+
+  std::string backup_key;
 
   int restarts = 0;
   std::function<bool(const Node &)> loses_answer = [](const Node &) { return false; };
@@ -653,6 +677,167 @@ TEST(all_devices_with_the_largest_descriptions_fit_the_flash) {
     chip.flash["e2m_devices/" + mac_text({2, 0, 0, 0, 0, i})] = Bytes(16 + kMaxStoredDescription);
   chip.written = chip.flash;
   CHECK(chip.used_entries() < chip.flash_entries / 4);
+}
+
+// Backup
+
+std::string backup_text() {
+  const std::string &state = chip.retained[kBridgeStateTopic];
+  const std::string mark = "\"backup\":\"";
+  const size_t start = state.find(mark) + mark.size();
+  return state.substr(start, state.find('"', start) - start);
+}
+
+TEST(a_new_board_takes_over_every_device_by_itself) {
+  for (bool listening : {true, false}) {
+    World world(2, listening, BACKUP_KEY);
+    CHECK_EQ(backup_text(), std::string("None yet"));
+    CHECK(chip.retained.count(kBackupTopic) == 0);
+    REQUIRE(world.pair(world.node(0)));
+    REQUIRE(world.pair(world.node(1)));
+    CHECK_EQ(backup_text(), std::string("2 devices"));
+    CHECK(is_useful(world, world.node(0)));
+
+    world.replace_board();
+    world.run(3500);
+    CHECK_EQ(world.restarts, 1);  // to start with the restored keys
+    CHECK_EQ(backup_text(), std::string("2 devices"));
+    for (size_t i = 0; i < 2; i++) {
+      Node &node = world.node(i);
+      CHECK(is_useful(world, node));
+      CHECK_EQ(count_notices(node, Notice::Paired), 1u);
+      CHECK(node.flash.bridge == NEW_BOARD);
+    }
+    // Home Assistant has one bridge, the new one
+    CHECK(chip.retained.count(bridge_discovery_topic(BRIDGE_MAC)) == 0);
+    CHECK(chip.retained.count(bridge_discovery_topic(NEW_BOARD)) == 1);
+    CHECK(chip.client_topics.count(kBackupTopic) == 0);
+
+    // And once more, from the backup of the restored one
+    world.replace_board();
+    world.run(3500);
+    CHECK(is_useful(world, world.node(1)));
+  }
+}
+
+TEST(a_power_cut_at_any_moment_of_a_restore_is_harmless) {
+  int cuts = 0;
+  for (int moment = 0;; moment++) {
+    World world(3, true, BACKUP_KEY);
+    for (size_t i = 0; i < 3; i++)
+      REQUIRE(world.pair(world.node(i)));
+    world.run(1000);
+    chip.cut_after = moment;
+    world.replace_board();
+    world.run(1000);
+    const bool was_cut = chip.cut_after < 0;
+    chip.cut_after = -1;
+    CHECK(world.restarts >= 1 && world.restarts <= (was_cut ? 2 : 1));
+    world.run(3500);
+    CHECK_EQ(backup_text(), std::string("3 devices"));
+    for (size_t i = 0; i < 3; i++)
+      CHECK(is_useful(world, world.node(i)));
+    if (!was_cut)
+      break;
+    // Past the restore, a cut is one of the ordinary kind
+    if (++cuts > 60)
+      break;
+  }
+  CHECK(cuts > 10);
+}
+
+TEST(a_restore_that_can_not_be_saved_starts_over) {
+  World world(2, true, BACKUP_KEY);
+  REQUIRE(world.pair(world.node(0)));
+  REQUIRE(world.pair(world.node(1)));
+  const std::string backup = chip.retained[kBackupTopic];
+  chip.write_fails = [&](const std::string &key) { return key == world.node(1).record(); };
+  world.replace_board();
+  world.run(3500);
+  CHECK_EQ(world.restarts, 0);
+  CHECK(chip.flash.count(world.node(0).record()) == 0);
+  CHECK(chip.retained[kBackupTopic] == backup);
+  chip.write_fails = [](const std::string &) { return false; };
+  chip.broker_up = false;
+  world.run(100);
+  chip.broker_up = true;
+  world.run(4500);
+  CHECK(is_useful(world, world.node(0)));
+  CHECK(is_useful(world, world.node(1)));
+}
+
+TEST(a_forgotten_device_does_not_come_back_with_the_backup) {
+  World world(1, true, BACKUP_KEY);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  // The broker misses the new backup
+  const std::string old = chip.retained[kBackupTopic];
+  world.from_home(node.topic("set/e2m_forget"), "PRESS");
+  world.run(200);
+  CHECK_EQ(backup_text(), std::string("0 devices"));
+  chip.retained[kBackupTopic] = old;
+  world.start();
+  world.run(3500);
+  CHECK_EQ(world.restarts, 0);
+  CHECK(chip.flash.count(node.record()) == 0);
+  CHECK(chip.retained[kBackupTopic] != old);
+  world.replace_board();
+  world.run(3500);
+  CHECK(chip.flash.count(node.record()) == 0);
+}
+
+TEST(a_backup_with_another_key_is_left_alone_until_a_device_pairs) {
+  World world(2, true, BACKUP_KEY);
+  REQUIRE(world.pair(world.node(0)));
+  const std::string backup = chip.retained[kBackupTopic];
+  world.backup_key = OTHER_BACKUP_KEY;
+  world.replace_board();
+  world.run(3500);
+  CHECK_EQ(backup_text(), std::string("Not readable, made with another backup key"));
+  CHECK(chip.retained[kBackupTopic] == backup);
+  world.start();
+  world.run(3500);
+  CHECK(chip.retained[kBackupTopic] == backup);
+  REQUIRE(world.pair(world.node(1)));
+  CHECK_EQ(backup_text(), std::string("1 device"));
+  CHECK(chip.retained[kBackupTopic] != backup);
+}
+
+TEST(a_key_from_home_assistant_restores_and_outlives_a_restart) {
+  World world(1, true, BACKUP_KEY);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  world.backup_key.clear();
+  world.replace_board();
+  world.run(1000);
+  CHECK_EQ(world.restarts, 0);
+  CHECK_EQ(backup_text(), std::string("Off"));
+  CHECK(!world.program().component.set_backup_key("too short"));
+  CHECK(world.program().component.set_backup_key(BACKUP_KEY));
+  world.run(4500);
+  CHECK_EQ(world.restarts, 1);
+  CHECK_EQ(backup_text(), std::string("1 device"));
+  CHECK(is_useful(world, node));
+
+  const std::string backup = chip.retained[kBackupTopic];
+  CHECK(world.program().component.set_backup_key(OTHER_BACKUP_KEY));
+  world.run(100);
+  CHECK(chip.retained[kBackupTopic] != backup);
+  CHECK(open_backup(*parse_backup_key(OTHER_BACKUP_KEY), chip.retained[kBackupTopic]).ok());
+}
+
+TEST(a_restored_device_that_never_returns_can_be_forgotten) {
+  World world(1, true, BACKUP_KEY);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  world.replace_board();
+  world.loses_answer = [](const Node &) { return true; };
+  CHECK(world.run_until([&] { return chip.client_topics.count(node.topic("set/e2m_forget")) > 0; }, 3000));
+  world.from_home(node.topic("set/e2m_forget"), "PRESS");
+  world.run(200);
+  CHECK(chip.retained.count(node.discovery()) == 0);
+  CHECK(chip.flash.count(node.record()) == 0);
+  CHECK(chip.client_topics.count(node.topic("set/e2m_forget")) == 0);
 }
 
 // Overload

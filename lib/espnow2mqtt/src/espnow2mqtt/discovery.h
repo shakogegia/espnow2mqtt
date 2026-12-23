@@ -16,6 +16,7 @@ inline constexpr char kAvailabilityTopic[] = "espnow2mqtt/bridge/availability";
 inline constexpr char kBridgeStateTopic[] = "espnow2mqtt/bridge/state";
 inline constexpr char kPermitJoinTopic[] = "espnow2mqtt/bridge/set/permit_join";
 inline constexpr char kPairingCodeTopic[] = "espnow2mqtt/bridge/set/pairing_code";
+inline constexpr char kBackupTopic[] = "espnow2mqtt/bridge/backup";  // encrypted
 
 // The Forget button that the library adds to every device.
 inline constexpr char kForgetKey[] = "e2m_forget";
@@ -25,6 +26,7 @@ std::string device_id(const Mac& device);
 std::string bridge_id(const Mac& bridge);
 
 std::string discovery_topic(const Mac& device);
+std::string bridge_discovery_topic(const Mac& bridge);
 std::string state_topic(const Mac& device, std::string_view key);
 std::string event_topic(const Mac& device, std::string_view key);
 std::string command_topic(const Mac& device, std::string_view key);
@@ -94,6 +96,7 @@ struct BridgeStatus {
   bool permit_join = false;
   bool has_code = false;  // the code itself never leaves the bridge
   std::string last_pairing = "none";
+  std::string backup = "Off";
 };
 
 Message bridge_state_message(const BridgeStatus& status);

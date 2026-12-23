@@ -303,12 +303,12 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
 
 TEST(bridge_state_message_shows_that_a_code_is_set) {
   CHECK_EQ(bridge_state_message(BridgeStatus{}).payload,
-           std::string(R"({"permit_join":"OFF","pairing_code":"","last_pairing":"none"})"));
+           std::string(R"({"permit_join":"OFF","pairing_code":"","last_pairing":"none","backup":"Off"})"));
   Message message = bridge_state_message(BridgeStatus{true, true, "Hall \"node\""});
   CHECK_EQ(message.topic, std::string("espnow2mqtt/bridge/state"));
   CHECK_EQ(message.payload,
            std::string(
-               R"({"permit_join":"ON","pairing_code":"set","last_pairing":"Hall \"node\""})"));
+               R"({"permit_join":"ON","pairing_code":"set","last_pairing":"Hall \"node\"","backup":"Off"})"));
 }
 
 TEST(call_message_keeps_the_data_inside_a_json_string) {

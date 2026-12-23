@@ -29,6 +29,12 @@ class Espnow2MqttComponent final : public Component,
   void setup() override;
   void loop() override;
   void dump_config() override;
+  /// The key as base64, from the YAML
+  void set_config_backup_key(const char *key) { this->config_backup_key_ = key; }
+  /// Changes the key while the bridge runs, and keeps it in flash. It opens the backup, so only take it from an
+  /// encrypted connection and never log it.
+  bool set_backup_key(const std::string &base64);
+
   /// After wifi, which starts the driver that setup() reads the MAC address from.
   float get_setup_priority() const override { return setup_priority::LATE - 1.0f; }
 
@@ -53,6 +59,10 @@ class Espnow2MqttComponent final : public Component,
   std::optional<e2m::SavedDevice> load_device_(const e2m::Mac &mac);
   bool save_device_(const e2m::DeviceRecord &record);
   void erase_device_(const e2m::Mac &mac);
+  esp_err_t erase_devices_();
+  esp_err_t save_setting_(const char *name, uint32_t value);
+  void load_backup_key_();
+  bool restore_(const e2m::Backup &backup);
 
   bool handle_frame_(const espnow::ESPNowRecvInfo &info, const uint8_t *data, uint16_t size);
   void handle_message_(StringRef topic, StringRef payload);
@@ -81,6 +91,9 @@ class Espnow2MqttComponent final : public Component,
   size_t devices_at_boot_{0};
   e2m::Mac own_mac_{};
   uint32_t epoch_{0};
+  uint32_t keys_{0};  ///< Whose keys are in flash, a KEYS_ constant
+  const char *config_backup_key_{nullptr};
+  std::optional<e2m::BackupKey> backup_key_;
 };
 
 }  // namespace esphome::espnow2mqtt

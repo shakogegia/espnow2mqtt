@@ -47,7 +47,7 @@ Effects permit(Bridge& bridge, const char* on = "ON", uint64_t now = kNow) {
 
 std::string status(const char* permit, const char* code, const std::string& last) {
   return std::string(R"({"permit_join":")") + permit + R"(","pairing_code":")" + code +
-         R"(","last_pairing":")" + last + R"("})";
+         R"(","last_pairing":")" + last + R"(","backup":"Off"})";
 }
 
 }  // namespace
