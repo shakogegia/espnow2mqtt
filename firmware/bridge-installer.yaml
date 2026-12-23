@@ -1,0 +1,123 @@
+# The bridge without secrets, for the firmware that people install from the browser. To build your own bridge from
+# YAML, use bridge.yaml instead.
+#
+# - Wi-Fi: the install page asks for it over USB (Improv).
+# - API key: Home Assistant makes one when it adds the bridge.
+# - MQTT: Home Assistant hands over the login with the action connect_mqtt. Until then the MQTT client stays off.
+#
+# Build it for another chip with: esphome -s chip esp32s3 compile firmware/bridge-installer.yaml
+
+substitutions:
+  version: dev
+  # Any ESP32 with Wi-Fi
+  chip: esp32
+  # A path here is relative to this file
+  source: github://shakogegia/espnow2mqtt@main
+  # Written by the release workflow, in the format of ESP Web Tools
+  update_manifest: https://shakogegia.github.io/espnow2mqtt/firmware/bridge/manifest.json
+
+esphome:
+  name: espnow2mqtt
+  friendly_name: ESP-NOW Bridge
+  name_add_mac_suffix: true
+  project:
+    # Home Assistant's integration finds the bridge by this name.
+    name: shakogegia.espnow2mqtt
+    version: ${version}
+
+esp32:
+  variant: ${chip}
+  framework:
+    type: esp-idf
+
+external_components:
+  - source: ${source}
+    components: [espnow2mqtt]
+
+logger:
+
+# No fallback access point: anyone in range could upload firmware through it, to a bridge that holds pairing keys.
+improv_serial:
+  # The install page links to it once Wi-Fi works.
+  next_url: https://my.home-assistant.io/redirect/integrations/
+
+api:
+  # Without a key in here, the first Home Assistant that adds the bridge sets one, and the bridge then refuses everyone
+  # who doesn't have it.
+  encryption:
+  # The bridge works without an API client, so don't reboot when none connects.
+  reboot_timeout: 0s
+  on_client_connected:
+    - lambda: id(bridge).on_api_client(client_info, client_address);
+  actions:
+    - action: connect_mqtt
+      description: Tries an MQTT login, and keeps it if it works.
+      variables:
+        host:
+          type: string
+          required: false
+          description: The server's address. Leave it empty if the server runs on the same machine as Home Assistant.
+        port:
+          type: int
+          default: 1883
+          description: 1883, unless you changed it.
+        username:
+          type: string
+          required: false
+          description: Leave it empty if the server needs no login.
+        password:
+          type: string
+          required: false
+          description: Kept on the bridge only.
+      then:
+        - lambda: id(bridge).connect_mqtt(host, port, username, password);
+        - wait_until:
+            condition:
+              lambda: return id(bridge).mqtt_login_done();
+        - api.respond:
+            success: !lambda return id(bridge).mqtt_login_error().empty();
+            error_message: !lambda return id(bridge).mqtt_login_error();
+
+# Updates come from the releases, with a button in Home Assistant. There is no platform esphome here: with a key that
+# Home Assistant makes, it would also accept firmware from anyone on the network without a login.
+http_request:
+
+ota:
+  - platform: http_request
+
+update:
+  - platform: http_request
+    id: firmware_update
+    name: Firmware
+    source: ${update_manifest}
+
+wifi:
+  # Power save turns the radio off between beacons, and packets get lost.
+  power_save_mode: none
+  # Scanning for a better access point leaves the channel, and packets get lost.
+  post_connect_roaming: false
+
+mqtt:
+  # Both come from Home Assistant.
+  broker: ""
+  enable_on_boot: false
+  # The rest is as in bridge.yaml, where the comments say why.
+  discovery: false
+  log_topic: null
+  clean_session: true
+  max_payload_size: 4096
+  birth_message:
+    topic: espnow2mqtt/bridge/availability
+    payload: online
+    retain: true
+  will_message: &offline
+    topic: espnow2mqtt/bridge/availability
+    payload: offline
+    retain: true
+  shutdown_message: *offline
+
+espnow:
+
+espnow2mqtt:
+  id: bridge
+  mqtt_login_from_home_assistant: true

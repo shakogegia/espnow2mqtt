@@ -10,7 +10,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(BUILD)/obj/lib/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o test_component.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o mqtt_login.o test_component.o platform.o check.o)
 TEST_OBJS := $(patsubst test/host/%.cpp,$(BUILD)/obj/test/%.o,$(wildcard test/host/*.cpp))
 
 CXX := g++
@@ -40,7 +40,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: test simulate-bridge sim $(SIM_RUNS) target bridge bridge-sim examples esphome-examples test-yaml test-ha clean
+.PHONY: test simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples esphome-examples test-yaml test-ha clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -61,6 +61,10 @@ target:
 bridge: $(ESPHOME_INSTALLED) firmware/secrets.yaml
 	$(ESPHOME) -s source ../components -s chip $(CHIP) compile firmware/bridge.yaml
 
+# The bridge for the browser installer, without secrets.
+installer: $(ESPHOME_INSTALLED)
+	$(ESPHOME) -s source ../components -s chip $(CHIP) compile firmware/bridge-installer.yaml
+
 # Runs the bridge's ESPHome component on this computer.
 bridge-sim: $(BUILD)/bridge_sim
 	$(BUILD)/bridge_sim
@@ -76,9 +80,10 @@ esphome-examples: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../../components compile examples/esphome/sensor.yaml
 	$(ESPHOME) -s source ../../components compile examples/esphome/battery.yaml
 
-# What the ESPHome component accepts, refuses and generates. Compiles nothing.
+# What the ESPHome components accept, refuse and generate. Compiles nothing.
 test-yaml: $(ESPHOME_INSTALLED)
 	$(ESPHOME_VENV)/bin/python test/esphome/test_device_yaml.py
+	$(ESPHOME_VENV)/bin/python test/esphome/test_bridge_yaml.py
 
 # The blueprint and the bridge's messages in Home Assistant itself.
 test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages
@@ -160,6 +165,7 @@ $(BRIDGE_SIM_OBJS): private CXXFLAGS := $(filter-out -std=c++17 -fno-exceptions,
 	-Wno-unused-parameter
 
 $(BUILD)/obj/bridge_sim/component.o: components/espnow2mqtt/espnow2mqtt.cpp
+$(BUILD)/obj/bridge_sim/mqtt_login.o: components/espnow2mqtt/mqtt_login.cpp
 $(BUILD)/obj/bridge_sim/test_component.o: test/bridge_component/test_component.cpp
 $(BUILD)/obj/bridge_sim/platform.o: test/bridge_component/fake/platform.cpp
 $(BUILD)/obj/bridge_sim/check.o: test/host/check.cpp

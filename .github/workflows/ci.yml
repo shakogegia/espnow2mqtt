@@ -51,6 +51,14 @@ jobs:
             tools: esphome
           - target: bridge CHIP=esp32c6
             tools: esphome
+          - target: installer
+            tools: esphome
+          - target: installer CHIP=esp32s2
+            tools: esphome
+          - target: installer CHIP=esp32c2
+            tools: esphome
+          - target: installer CHIP=esp32c3
+            tools: esphome
           - target: esphome-examples
             tools: esphome
           - target: examples

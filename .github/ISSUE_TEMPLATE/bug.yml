@@ -1,0 +1,50 @@
+name: Bug report
+description: Something doesn't work as the docs say.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: With the steps to make it happen again, if you know them.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where is the problem?
+      options:
+        - Bridge
+        - Device with ESPHome
+        - Device with Arduino or ESP-IDF
+        - Home Assistant
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release or commit of espnow2mqtt, and your ESPHome or Arduino core version.
+      placeholder: v0.1.0, ESPHome 2026.12.2
+    validations:
+      required: true
+  - type: input
+    id: boards
+    attributes:
+      label: Boards
+      description: The bridge's board and the device's board.
+      placeholder: Bridge on an ESP32-S3-DevKitC-1, device on an ESP32-C3 SuperMini
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: From the bridge, the device, or both. Remove passwords, keys and pairing codes.
+      render: text
+  - type: textarea
+    id: config
+    attributes:
+      label: Your YAML or sketch
+      description: Remove passwords, keys and pairing codes.
+      render: text

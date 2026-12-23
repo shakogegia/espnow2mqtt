@@ -83,6 +83,8 @@ void Espnow2MqttComponent::setup() {
   // mqtt's wait_for_connection option connects before this setup()
   if (client->is_connected())
     this->on_mqtt_connect_();
+  if (this->login_)
+    this->login_->setup(this->settings_);
 }
 
 void Espnow2MqttComponent::dump_config() {
@@ -102,10 +104,30 @@ void Espnow2MqttComponent::loop() {
     ESP_LOGE(TAG, "ESP-NOW stopped sending, restarting");
     App.safe_reboot();
   }
+  if (this->login_)
+    this->login_->loop();
   this->drain_queue_();
   // After a connect, each tick announces one device. It waits until the last one has left, to save RAM.
   if (this->queue_.empty() || !mqtt::global_mqtt_client->is_connected())
     this->carry_out_(this->bridge_->tick(millis_64()));
+}
+
+// The MQTT login
+
+void Espnow2MqttComponent::on_api_client(StringRef info, StringRef address) {
+  if (this->login_ && !this->is_failed() && info.starts_with("Home Assistant"))
+    this->login_->on_home_assistant({address.c_str(), address.size()});
+}
+
+void Espnow2MqttComponent::connect_mqtt(std::string host, int32_t port, std::string username, std::string password) {
+  if (this->login_ && !this->is_failed())
+    this->login_->connect(std::move(host), port, std::move(username), std::move(password));
+}
+
+std::string Espnow2MqttComponent::mqtt_login_error() const {
+  if (this->is_failed())
+    return "The bridge can't use its flash or its radio. Its log says why";
+  return this->login_ ? this->login_->error() : "This firmware has its MQTT login in the YAML";
 }
 
 // Inputs
