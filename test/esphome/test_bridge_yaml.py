@@ -17,7 +17,7 @@ class Installer(unittest.TestCase):
         return code, output
 
     def test_every_chip_with_wifi(self):
-        for chip in ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61"):
+        for chip in ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61", "esp32s31"):
             with self.subTest(chip=chip):
                 code, output = self.config(INSTALLER.replace("chip: esp32\n", f"chip: {chip}\n"))
                 self.assertEqual(code, 0, output)

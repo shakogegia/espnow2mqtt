@@ -9,10 +9,10 @@
 # Home Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
 
 substitutions:
-  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
-  # or esp32c61.
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6,
+  # esp32c61 or esp32s31.
   chip: esp32
-  boot_pin: ${ 'GPIO0' if chip in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if chip == 'esp32c5' else 'GPIO9' }
+  boot_pin: ${ 'GPIO0' if chip in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if chip == 'esp32c5' else 'GPIO61' if chip == 'esp32s31' else 'GPIO9' }
   # Where ESPHome gets the code. `make esphome-examples` uses the local copy.
   source: github://shakogegia/espnow2mqtt@main
 

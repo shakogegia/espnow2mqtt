@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- Support for the ESP32-S31.
+
 ## [0.2.0] - 2026-12-23
 
 The bridge can now be installed from a web page, and Home Assistant gets an ESP-NOW page. **Nothing has run on real hardware yet.**
