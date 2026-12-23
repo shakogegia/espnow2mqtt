@@ -8,7 +8,7 @@ namespace e2m {
 namespace {
 
 constexpr bool Ack::*kAckFlags[] = {&Ack::commands_waiting, &Ack::describe_again, &Ack::resync,
-                                    &Ack::nudge};
+                                    &Ack::nudge, &Ack::forgotten};
 
 constexpr uint8_t kListening = 1 << 0;
 constexpr uint8_t kHasConfirm = 1 << 1;

@@ -330,6 +330,10 @@ std::string discovery_payload(const Mac& device, const Mac& bridge,
   return close_payload(device, json);
 }
 
+Message watch_message(const Mac& device, const std::vector<std::string>& paths) {
+  return {"espnow2mqtt/" + mac_text(device) + "/watch", paths.empty() ? "" : string_array(paths)};
+}
+
 Message bridge_discovery(const Mac& bridge) {
   const std::string id = bridge_id(bridge);
   auto component = [&](const char* platform, const char* key, const char* name) {

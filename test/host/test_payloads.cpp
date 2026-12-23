@@ -27,6 +27,9 @@ TEST(ack_encodes_to_the_spec_layout) {
   CHECK_EQ(encode(Ack{0x01020304, false, true, false, false}), check::hex("04030201 02"));
   CHECK_EQ(encode(Ack{0x01020304, false, false, true, false}), check::hex("04030201 04"));
   CHECK_EQ(encode(Ack{0, false, false, false, true}), check::hex("00000000 08"));
+  Ack forgotten{0x01020304};
+  forgotten.forgotten = true;
+  CHECK_EQ(encode(forgotten), check::hex("04030201 10"));
 }
 
 TEST(ack_round_trips_and_ignores_reserved_flag_bits) {
@@ -35,7 +38,7 @@ TEST(ack_round_trips_and_ignores_reserved_flag_bits) {
   CHECK(*decoded == all_flags(42));
   check_lengths(encode(all_flags(42)), decode_ack);
 
-  Result<Ack> reserved = decode_ack(check::hex("2A000000 F1"));
+  Result<Ack> reserved = decode_ack(check::hex("2A000000 E1"));
   REQUIRE_OK(reserved);
   CHECK(*reserved == (Ack{42, true, false, false, false}));
 }

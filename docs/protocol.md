@@ -176,7 +176,8 @@ A payload must end exactly where its last field ends. Decoding fails with `Trunc
 | 1 | `describe_again` | The bridge did not use the packet, because it lacks the matching description |
 | 2 | `resync` | The bridge did not use the packet, because `peer_epoch` was not its epoch |
 | 3 | `nudge` | This packet answers nothing. It asks a listening device for a `Hello` |
-| 4 to 7 | reserved | Sent as 0. Receivers ignore them |
+| 4 | `forgotten` | The user pressed **Forget device**. The device deletes its key |
+| 5 to 7 | reserved | Sent as 0. Receivers ignore them |
 
 The bridge sets `describe_again` in its answer to a `Report` or a `Hello` when it has no description for the device, or when the `desc_hash` of the packet differs from the stored hash. The device then sends every part of its description, and after that the packet's content again with a new sequence number. A device acts on the flag and not on the `desc_hash` of the `Ack`, because a real hash can also be 0.
 
@@ -201,6 +202,10 @@ An item is `0` when the bridge has no value yet. It is `1` followed by a `str` w
 - The bridge cuts a value after at most 63 bytes, between two characters.
 
 The bridge subscribes to a path when a device first asks for it, so the first answer is usually "no value yet". The device asks again every 150 ms. When there is still no value after 700 ms, it reports the state as unknown. The bridge keeps the 64 paths that were asked for last.
+
+#### Watched states
+
+The bridge publishes the paths that a device asks for to `espnow2mqtt/<mac>/watch`, as a sorted JSON list such as `["light.desk#brightness","sun.sun"]`. Home Assistant can then offer to share those states. A listening device names all of its paths in each `Hello`, so the list is exact. A device that sleeps names only those that it still lacks, so the bridge adds them up until the device's `epoch` changes. The list has at most 32 paths. It is empty after **Forget device**, and for a listening device that no longer watches anything the payload is empty too.
 
 ### Set
 
@@ -418,6 +423,12 @@ confirm = the first 8 bytes of HMAC-SHA256(shared, message) with label "confirm"
 
 Until step 6 and step 7, both sides keep and use the old key. A failed pairing changes nothing.
 
+#### Forget device
+
+The bridge deletes the device's record, but keeps its key in RAM until the next reboot. It answers any packet that opens with that key with an `Ack` that has `forgotten` set, and uses nothing from the packet. The device acts on it only when `in_reply_to` is the packet it waits for. It then deletes its key, its bridge and its queued events. A device that stays awake looks for a bridge again right away. On a battery, it waits for a reset. Pairing still needs **Pair new devices**.
+
+A device that listens hears this at once, because the bridge nudges it. If the bridge reboots before the device sends a packet, the device keeps its old key, and pairing it again needs its button.
+
 ## Device memory
 
 | Memory | Content | When |
@@ -451,6 +462,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/event/<key>` | bridge to Home Assistant | no | [Event message](#state-and-event-messages) |
 | `espnow2mqtt/<mac>/call` | bridge to Home Assistant | no | [Call message](#call-message) |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
+| `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
 | `espnow2mqtt/bridge/availability` | bridge to Home Assistant | yes | `online` or `offline` |
 | `espnow2mqtt/bridge/state` | bridge to Home Assistant | yes | [Bridge state message](#bridge-state-message) |

@@ -39,6 +39,9 @@ const char* describe(Notice notice) {
              "hold the device within a meter of the bridge";
     case Notice::WrongPairingCode:
       return "pairing failed: type this device's code into \"Pairing code\" in Home Assistant first";
+    case Notice::Forgotten:
+      return "this device was forgotten in Home Assistant. To use it again, turn on \"Pair new "
+             "devices\" and restart it";
   }
   return "";
 }
@@ -222,10 +225,11 @@ void DeviceDriver::hand_out(const StateValue& state) {
 
 void DeviceDriver::heed(Notice notice) {
   log(describe(notice));
-  if (notice != Notice::GaveUp) pairing_ = false;
+  if (notice != Notice::GaveUp && notice != Notice::Forgotten) pairing_ = false;
   if (on_notice_) on_notice_(notice);
   const bool failed = notice == Notice::PairingFailed || notice == Notice::WrongPairingCode;
-  if (failed && stays_awake_ && !paired()) pair();
+  // Like a new device: on a battery, only a reset starts the search
+  if ((failed || notice == Notice::Forgotten) && stays_awake_ && !paired()) pair();
 }
 
 // Errors
