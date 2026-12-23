@@ -21,6 +21,18 @@ LDFLAGS := -fsanitize=address,undefined
 
 PIO := pio
 
+# The ESP8266's compiler and libraries, which PlatformIO installs.
+ESP8266_PACKAGES := $(HOME)/.platformio/packages
+ESP8266_CXX := $(ESP8266_PACKAGES)/toolchain-xtensa/bin/xtensa-lx106-elf-g++
+ESP8266_CORE := $(ESP8266_PACKAGES)/framework-arduinoespressif8266/cores/esp8266
+ESP8266_SDK := $(ESP8266_PACKAGES)/framework-arduinoespressif8266/tools/sdk
+ESP8266_CXXFLAGS := -std=gnu++17 -Os -Wall -Wextra -DESP8266 -DMMU_IRAM_SIZE=0x8000 -D__ets__ -mlongcalls \
+	-mtext-section-literals -fno-exceptions -fno-rtti -fno-builtin -fno-tree-loop-distribute-patterns \
+	-ffunction-sections -fdata-sections
+ESP8266_SRC := $(wildcard test/esp8266/*.S test/esp8266/*.cpp) \
+	$(addprefix test/host/,check.cpp test_crypto.cpp test_protocol.cpp test_pairing.cpp) \
+	$(addprefix $(LIB_SRC)/espnow2mqtt/,crypto_bearssl.cpp pairing.cpp protocol.cpp)
+
 # The bridge's chip: make bridge CHIP=esp32s3
 CHIP := esp32
 
@@ -40,7 +52,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: esphome test simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples esphome-examples test-yaml test-ha clean
+.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -49,6 +61,11 @@ test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	else \
 		echo "check_vectors: skipped, python3 has no cryptography package"; \
 	fi
+
+# The crypto and the packets on an emulated ESP8266 processor, with the libraries
+# of the real one. Needs QEMU: apt install qemu-system-misc
+test-esp8266: $(BUILD)/esp8266_tests.elf
+	timeout 60 qemu-system-xtensa -M sim -cpu lx106 -nographic -monitor none -semihosting -kernel $<
 
 sim: $(SIM_RUNS)
 
@@ -78,11 +95,21 @@ examples:
 	$(PIO) run -d examples/mains $(BOARDS:%=-e %)
 	$(PIO) run -d examples/battery $(BOARDS:%=-e %)
 
+# Apart from the others, because it installs another compiler.
+ESP8266_BOARDS := d1_mini nodemcuv2 esp01_1m
+examples-esp8266:
+	$(PIO) run -d examples/mains $(ESP8266_BOARDS:%=-e %)
+	$(PIO) run -d examples/battery-esp8266 -e d1_mini -e nodemcuv2
+
 # ESPHome devices.
 esphome-examples: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../../components compile examples/esphome/sensor.yaml
 	$(ESPHOME) -s source ../../components compile examples/esphome/battery.yaml
 	$(ESPHOME) -s source ../../components compile examples/esphome/test-device.yaml
+
+esphome-esp8266: $(ESPHOME_INSTALLED)
+	$(ESPHOME) -s source ../../components compile examples/esphome/esp8266.yaml
+	$(ESPHOME) -s source ../../components compile examples/esphome/esp8266-battery.yaml
 
 # What the ESPHome components accept, refuse and generate. Compiles nothing.
 test-yaml: $(ESPHOME_INSTALLED)
@@ -137,6 +164,15 @@ $(MBEDCRYPTO): $(MBEDTLS_EXTRACTED)
 
 $(BUILD)/host_tests: $(LIB_OBJS) $(TEST_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
+
+$(ESP8266_CXX):
+	$(PIO) pkg install -d examples/battery-esp8266 -e d1_mini
+
+$(BUILD)/esp8266_tests.elf: $(ESP8266_SRC) $(wildcard $(LIB_SRC)/espnow2mqtt/*.h) test/host/check.h test/esp8266/link.ld | $(ESP8266_CXX)
+	@mkdir -p $(@D)
+	$(ESP8266_CXX) $(CPPFLAGS) -Itest/host -isystem $(ESP8266_CORE) -isystem $(ESP8266_SDK)/include $(ESP8266_CXXFLAGS) -nostdlib \
+		-T test/esp8266/link.ld -Wl,--gc-sections $(ESP8266_SRC) $(ESP8266_CORE)/StackThunk.cpp $(ESP8266_SDK)/lib/libbearssl.a \
+		-lstdc++ -lc -lgcc -o $@
 
 $(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -Wl,--wrap=$(SEAL) -o $@ $^

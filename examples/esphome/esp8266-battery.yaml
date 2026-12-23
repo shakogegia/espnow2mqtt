@@ -1,0 +1,57 @@
+# An ESP8266 on a battery. It wakes every 10 minutes, reports, picks up commands
+# and goes back to deep sleep.
+#
+# Connect GPIO16 (D0) to RST, or it never wakes. Take that wire off to flash it.
+# A button from RST to GND wakes it at once.
+#
+# You can paste this file into ESPHome as it is. Set your board below.
+#
+# A new device looks for a bridge for a minute after the power comes on: turn on
+# "Pair new devices" in Home Assistant first. To try again, take the power off and
+# on. A reset won't do, because while the chip sleeps, it looks like a normal
+# wake. To pair it with another bridge, hold FLASH right after the power comes on.
+
+substitutions:
+  board: d1_mini  # or nodemcuv2, esp01_1m, ...
+  # Where ESPHome gets the code. `make esphome-esp8266` uses the local copy.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-esp8266-battery
+  friendly_name: ESP-NOW ESP8266 battery
+  on_boot:
+    priority: -200  # after espnow2mqtt_device
+    then:
+      - if:
+          condition:
+            lambda: |-
+              if (deep_sleep::get_wakeup_cause() != deep_sleep::WAKEUP_CAUSE_NONE) return false;
+              delay(1000);  // FLASH held while the power comes on starts the flash mode instead
+              return digitalRead(0) == LOW;
+          then:
+            - espnow2mqtt_device.pair:
+
+esp8266:
+  board: ${board}
+
+logger:
+
+external_components:
+  - source: ${source}
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  sleep_when_delivered: true
+  expire_after: 30min
+  sensors: [supply_voltage]
+
+deep_sleep:
+  run_duration: 20s  # at most, if a sensor fails or the bridge is away
+  sleep_duration: 10min  # 3 hours at most, or the chip may never wake
+
+sensor:
+  - platform: adc
+    id: supply_voltage
+    name: Supply voltage
+    pin: VCC  # A0 must stay unconnected
+    update_interval: 100ms  # the first reading comes within half of this

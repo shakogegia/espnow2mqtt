@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <type_traits>
+#include <utility>
 
 #include "espnow2mqtt/esp32_device.h"
 
@@ -98,7 +99,8 @@ class Esp32Port final : public DevicePort {
     return timer ? WakeReason::Timer : WakeReason::Pin;
   }
 
-  DeviceRtc& rtc() override { return rtc_state; }
+  DeviceRtc take_rtc() override { return std::exchange(rtc_state, DeviceRtc{}); }
+  void keep_rtc(const DeviceRtc& rtc) override { rtc_state = rtc; }
 
   std::optional<DeviceFlash> load() override {
     if (!open_flash()) return std::nullopt;

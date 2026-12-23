@@ -1,6 +1,6 @@
 #include "espnow2mqtt_device.h"
 
-#ifdef USE_ESP32
+#if defined(USE_ESP32) || defined(USE_ESP8266)
 
 #include <algorithm>
 #include <cmath>
@@ -9,6 +9,8 @@
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
+#include "esphome/core/preferences.h"
+#include "esphome/core/progmem.h"
 
 namespace esphome::espnow2mqtt_device {
 
@@ -21,6 +23,49 @@ static constexpr uint32_t SETTLE_MS = 50;
 static constexpr const char *SW_VERSION = ESPHOME_PROJECT_VERSION;
 #else
 static constexpr const char *SW_VERSION = ESPHOME_VERSION;
+#endif
+
+#ifdef USE_ESP8266
+/// ESPHome uses the flash sector and the RTC memory that the library would take, so this keeps the
+/// device's data in ESPHome's preferences.
+class PreferencesPort final : public e2m::Esp8266Port {
+ public:
+  // Before every other component's, because a preference is found by the order in which they are
+  // made. So another change in the YAML doesn't lose the pairing.
+  PreferencesPort()
+      : flash_(global_preferences->make_preference<e2m::DeviceFlash>(PREFERENCES_KEY, true)),
+        rtc_(global_preferences->make_preference<e2m::DeviceRtc>(PREFERENCES_KEY, false)) {}
+
+  std::optional<e2m::DeviceFlash> load() override {
+    e2m::DeviceFlash flash;
+    if (!this->flash_.load(&flash))
+      return e2m::DeviceFlash{};
+    return flash;
+  }
+  bool save(const e2m::DeviceFlash &flash) override { return this->flash_.save(&flash) && global_preferences->sync(); }
+
+  e2m::DeviceRtc take_rtc() override {
+    e2m::DeviceRtc rtc;
+    const e2m::DeviceRtc none{};
+    if (!this->rtc_.load(&rtc) || !this->rtc_.save(&none))
+      return none;
+    return rtc;
+  }
+  void keep_rtc(const e2m::DeviceRtc &rtc) override { this->rtc_.save(&rtc); }
+
+ protected:
+  static constexpr uint32_t PREFERENCES_KEY = 0xE2D10001;
+  ESPPreferenceObject flash_;
+  ESPPreferenceObject rtc_;
+};
+
+static e2m::DevicePort &port() {
+  static PreferencesPort port;
+  return port;
+}
+Espnow2MqttDevice::Espnow2MqttDevice() { port(); }
+#else
+static e2m::DevicePort &port() { return e2m::esp32_port(); }
 #endif
 
 static std::string_view view(const StringRef &text) { return {text.c_str(), text.size()}; }
@@ -113,7 +158,7 @@ void Espnow2MqttDevice::add(const char *key, sensor::Sensor *sensor) {
     e2m::Entity described = describe(e2m::EntityKind::Sensor, key, sensor);
     described.unit = unless_empty(view(sensor->get_unit_of_measurement_ref()));
     if (const sensor::StateClass state_class = sensor->get_state_class(); state_class != sensor::STATE_CLASS_NONE)
-      described.state_class = LOG_STR_ARG(sensor::state_class_to_string(state_class));
+      described.state_class = progmem_string(reinterpret_cast<ProgmemStr>(sensor::state_class_to_string(state_class)));
     return described;
   };
   this->add_stateful_(key, sensor, std::move(entry));
@@ -230,7 +275,7 @@ void Espnow2MqttDevice::setup() {
 #else
   options.stays_awake = true;
 #endif
-  this->device_.emplace(std::move(options));
+  this->device_.emplace(port(), std::move(options));
   this->device_->on_log([](const char *text) { ESP_LOGW(TAG, "%s", text); });
 
   for (const Entry &entry : this->entries_) {
@@ -346,4 +391,4 @@ void Espnow2MqttDevice::dump_config() {
 
 }  // namespace esphome::espnow2mqtt_device
 
-#endif  // USE_ESP32
+#endif  // USE_ESP32 || USE_ESP8266

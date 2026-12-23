@@ -93,13 +93,13 @@ GitHub Actions runs all of these on every push.
 
 1. **Protocol and shared library (done).** The packet layout and the discovery mapping are in [the protocol reference](docs/protocol.md). The C++ library in `lib/espnow2mqtt` packs, unpacks, encrypts, and checks packets, and builds the discovery messages. Its host tests include an RFC 3610 test vector.
 2. **Bridge firmware (written).** An ESPHome external component, with a config in `firmware/bridge.yaml`.
-3. **Device library (written).** For Arduino, ESP-IDF and ESPHome, with deep sleep and channel search.
+3. **Device library (written).** For Arduino, ESP-IDF and ESPHome, on the ESP32 and the ESP8266, with deep sleep and channel search.
 4. **Pairing (written).** **Pair new devices**, an optional pairing code, and a **Forget device** button for each device.
 5. **Two-way traffic (written).** Commands, Home Assistant states, and actions that you allow for each device.
 6. **Diagnostics (written).** Signal strength, packet loss, and last seen for each device.
 
    **Next: [test steps 2 to 6 on real hardware](docs/hardware-test.md).**
-7. **Later.** Build B (USB dongle and a host program), relays, ESP-NOW Long Range mode, and ESP8266 devices.
+7. **Later.** Build B (USB dongle and a host program), relays, and ESP-NOW Long Range mode.
 
 ## Contributing
 

@@ -1,0 +1,132 @@
+#include "espnow2mqtt/crypto.h"
+
+// The same functions as crypto.cpp, for the ESP8266. Its Arduino core has
+// BearSSL and no mbedTLS. test/esp8266 runs the tests of crypto.h on it.
+#ifdef ESP8266
+
+#include <StackThunk.h>
+#include <bearssl/bearssl.h>
+
+#include <algorithm>
+
+#include "espnow2mqtt/random.h"
+
+// X25519. m15 needs only 16-bit multiplications, which the ESP8266 has in
+// hardware. It sets the fixed bits of the private key itself, as mbedTLS does.
+extern "C" {
+uint32_t e2m_x25519(uint8_t* point, const uint8_t* scalar) {
+  return br_ec_c25519_m15.mul(point, 32, scalar, 32, BR_EC_curve25519);
+}
+uint32_t thunk_e2m_x25519(uint8_t* point, const uint8_t* scalar);
+make_stack_thunk(e2m_x25519)
+}
+
+namespace e2m {
+namespace {
+
+// This BearSSL takes private keys with the first byte last. BearSSL 0.6 took them
+// as RFC 7748 has them, so a change of version here needs a run of the tests.
+PrivateKey reversed(const PrivateKey& key) {
+  PrivateKey out;
+  std::reverse_copy(key.begin(), key.end(), out.begin());
+  return out;
+}
+
+// It needs 2.7 KB of stack, and a sketch has only 4 KB in all. So it runs on the
+// second stack that the core has for BearSSL, which exists only meanwhile.
+bool multiply(PublicKey& point, const PrivateKey& key) {
+  const PrivateKey scalar = reversed(key);
+  stack_thunk_add_ref();
+  const bool ok = thunk_e2m_x25519(point.data(), scalar.data());
+  stack_thunk_del_ref();
+  return ok;
+}
+
+// AES-CCM with BearSSL's constant-time AES.
+class Ccm {
+ public:
+  Ccm(const Key& key, const Nonce& nonce, ByteView aad, size_t data_size) {
+    br_aes_ct_ctrcbc_init(&aes_, key.bytes.data(), key.bytes.size());
+    br_ccm_init(&ccm_, &aes_.vtable);
+    ready_ = br_ccm_reset(&ccm_, nonce.data(), nonce.size(), aad.size(), data_size, kTagSize);
+    if (!ready_) return;
+    br_ccm_aad_inject(&ccm_, aad.data(), aad.size());
+    br_ccm_flip(&ccm_);
+  }
+  Ccm(const Ccm&) = delete;  // ccm_ points to aes_
+  Ccm& operator=(const Ccm&) = delete;
+
+  explicit operator bool() const { return ready_; }
+  void encrypt(uint8_t* data, size_t size) { br_ccm_run(&ccm_, 1, data, size); }
+  void decrypt(uint8_t* data, size_t size) { br_ccm_run(&ccm_, 0, data, size); }
+  void get_tag(uint8_t* tag) { br_ccm_get_tag(&ccm_, tag); }
+  bool check_tag(const uint8_t* tag) { return br_ccm_check_tag(&ccm_, tag); }
+
+ private:
+  br_aes_ct_ctrcbc_keys aes_;
+  br_ccm_context ccm_;
+  bool ready_ = false;
+};
+
+}  // namespace
+
+Result<Bytes> ccm_seal(const Key& key, const Nonce& nonce, ByteView aad, ByteView plaintext) {
+  Ccm ccm(key, nonce, aad, plaintext.size());
+  if (!ccm) return Error::CryptoFailed;
+  Bytes out(plaintext.size() + kTagSize);
+  std::copy_n(plaintext.data(), plaintext.size(), out.data());
+  ccm.encrypt(out.data(), plaintext.size());
+  ccm.get_tag(out.data() + plaintext.size());
+  return out;
+}
+
+Result<Bytes> ccm_open(const Key& key, const Nonce& nonce, ByteView aad, ByteView sealed) {
+  if (sealed.size() < kTagSize) return Error::Truncated;
+  const size_t size = sealed.size() - kTagSize;
+  Ccm ccm(key, nonce, aad, size);
+  if (!ccm) return Error::CryptoFailed;
+  Bytes out(sealed.data(), sealed.data() + size);
+  ccm.decrypt(out.data(), size);
+  if (!ccm.check_tag(sealed.data() + size)) return Error::AuthFailed;
+  return out;
+}
+
+Result<KeyPair> generate_key_pair() {
+  KeyPair pair;
+  if (!fill_random(pair.private_key.data(), pair.private_key.size())) return Error::CryptoFailed;
+  Result<PublicKey> public_key = public_key_of(pair.private_key);
+  if (!public_key) return public_key.error();
+  pair.public_key = *public_key;
+  return pair;
+}
+
+Result<PublicKey> public_key_of(const PrivateKey& key) {
+  PublicKey point = {9};  // the base point of RFC 7748
+  if (!multiply(point, key)) return Error::CryptoFailed;
+  return point;
+}
+
+Result<SharedSecret> shared_secret(const PrivateKey& own, const PublicKey& peer) {
+  SharedSecret out = peer;
+  if (!multiply(out, own)) return Error::CryptoFailed;
+  // A public key of low order makes the secret zero, and BearSSL accepts it.
+  uint8_t any = 0;
+  for (const uint8_t byte : out) any |= byte;
+  if (any == 0) return Error::CryptoFailed;
+  return out;
+}
+
+Result<Digest> hmac_sha256(ByteView key, ByteView message) {
+  br_hmac_key_context key_context;
+  br_hmac_key_init(&key_context, &br_sha256_vtable, key.data(), key.size());
+  br_hmac_context context;
+  br_hmac_init(&context, &key_context, 0);
+  br_hmac_update(&context, message.data(), message.size());
+  Digest out;
+  if (br_hmac_out(&context, out.data()) != out.size()) return Error::CryptoFailed;
+  return out;
+}
+
+}  // namespace e2m
+
+#endif

@@ -45,6 +45,10 @@ FIRMWARE = [
         (LIBRARY, "components/espnow2mqtt_device/*", "examples/esphome/*")),
     Job("examples", "platformio", (LIBRARY, "examples/*.cpp", "examples/*.ini")),
     Job("target", "platformio", (LIBRARY, "test/target/*")),
+    Job("test-esp8266", "platformio-esp8266", (LIBRARY, "test/esp8266/*", "test/host/*")),
+    Job("examples-esp8266", "platformio-esp8266", (LIBRARY, "examples/*.cpp", "examples/*.ini")),
+    Job("esphome-esp8266", "esphome-esp8266",
+        (LIBRARY, "components/espnow2mqtt_device/*", "examples/esphome/*")),
 ]
 
 # A change to these can break any job.
