@@ -1,6 +1,6 @@
 # Make a device
 
-A device needs an ESP32 with Wi-Fi. It never joins your Wi-Fi network. There are two ways to write one, and both use the same library.
+A device needs an ESP32 with Wi-Fi. It never joins your Wi-Fi network. You can write one in ESPHome or with the Arduino library.
 
 | | ESPHome YAML | Arduino or ESP-IDF |
 |---|---|---|
@@ -10,6 +10,8 @@ A device needs an ESP32 with Wi-Fi. It never joins your Wi-Fi network. There are
 ESPHome starts more slowly than a small sketch, so a device that wakes often gets less battery life with it.
 
 ## ESPHome
+
+[Install](install.md) has a complete config to start from, and you can paste the two examples above into ESPHome as they are.
 
 Write a normal ESPHome config without `wifi`, `api`, `ota` and `mqtt`, and list the entities that Home Assistant should see. Names, units and icons come from the entities themselves.
 
@@ -31,6 +33,8 @@ espnow2mqtt_device:
 - There is no `ota`, so you update the device over USB.
 
 ## Arduino
+
+Start from a copy of the repo, because the examples use the library in it. See [From the command line](install.md#from-the-command-line). Then flash an example with `pio run -d examples/battery -e esp32 -t upload -t monitor`. For another chip, replace `esp32` with a name from the example's `platformio.ini`, such as `esp32-s3`.
 
 ```cpp
 #include <Arduino.h>

@@ -21,6 +21,9 @@ LDFLAGS := -fsanitize=address,undefined
 
 PIO := pio
 
+# The bridge's chip: make bridge CHIP=esp32s3
+CHIP := esp32
+
 HA_VENV := $(BUILD)/ha-venv
 # The pinned Home Assistant test package needs Python 3.14 or later.
 HA_PYTHON = $(shell command -v python3.14 || echo python3)
@@ -56,21 +59,22 @@ target:
 	$(PIO) run -d test/target
 
 bridge: $(ESPHOME_INSTALLED) firmware/secrets.yaml
-	$(ESPHOME) compile firmware/bridge.yaml
+	$(ESPHOME) -s source ../components -s chip $(CHIP) compile firmware/bridge.yaml
 
 # Runs the bridge's ESPHome component on this computer.
 bridge-sim: $(BUILD)/bridge_sim
 	$(BUILD)/bridge_sim
 
-# Arduino devices.
+# Arduino devices, for every chip in their platformio.ini.
+BOARDS := esp32 esp32-s2 esp32-s3 esp32-c3 esp32-c6
 examples:
-	$(PIO) run -d examples/mains
-	$(PIO) run -d examples/battery
+	$(PIO) run -d examples/mains $(BOARDS:%=-e %)
+	$(PIO) run -d examples/battery $(BOARDS:%=-e %)
 
 # ESPHome devices.
 esphome-examples: $(ESPHOME_INSTALLED)
-	$(ESPHOME) compile examples/esphome/sensor.yaml
-	$(ESPHOME) compile examples/esphome/battery.yaml
+	$(ESPHOME) -s source ../../components compile examples/esphome/sensor.yaml
+	$(ESPHOME) -s source ../../components compile examples/esphome/battery.yaml
 
 # What the ESPHome component accepts, refuses and generates. Compiles nothing.
 test-yaml: $(ESPHOME_INSTALLED)

@@ -1,34 +1,130 @@
 :root {
-  --vp-font-family-base: 'Archivo Variable', system-ui, sans-serif;
-  --vp-c-brand-1: #b92a14;
-  --vp-c-brand-2: #d0321a;
-  --vp-c-brand-3: #d0321a;
-  --vp-c-brand-soft: rgb(208 50 26 / 0.1);
+  --vp-c-brand-1: #b83a1d;
+  --vp-c-brand-2: #d14a29;
+  --vp-c-brand-3: #c8431f;
+  --vp-c-brand-soft: rgb(232 96 60 / 0.13);
+
+  --vp-c-text-1: #12282f;
+  --vp-c-text-2: #48606a;
+  --vp-c-text-3: #71868e;
+  --vp-c-bg-alt: #f2f6f5;
+  --vp-c-bg-soft: #edf3f2;
+  --vp-c-divider: #d9e3e2;
+  --vp-c-gutter: #d9e3e2;
+  --vp-code-block-bg: #f2f6f5;
 }
 
 .dark {
-  --vp-c-bg: #17120f;
-  --vp-c-bg-alt: #110d0b;
-  --vp-c-bg-elv: #211a17;
-  --vp-c-bg-soft: #211a17;
-  --vp-c-brand-1: #ff8a6e;
-  --vp-c-brand-2: #f26a4b;
-  --vp-c-brand-3: #d0321a;
-  --vp-c-brand-soft: rgb(255 138 110 / 0.14);
+  --vp-c-bg: #0c1c22;
+  --vp-c-bg-alt: #0a171c;
+  --vp-c-bg-elv: #14292f;
+  --vp-c-bg-soft: #14292f;
+  --vp-c-text-1: #edf4f3;
+  --vp-c-text-2: #a9bec2;
+  --vp-c-text-3: #7f979c;
+  --vp-c-divider: #22393f;
+  --vp-c-gutter: #07110f;
+  --vp-code-block-bg: #11252b;
+  --vp-c-brand-1: #ff9a78;
+  --vp-c-brand-2: #f57b55;
+  --vp-c-brand-3: #c8431f;
+  --vp-c-brand-soft: rgb(255 154 120 / 0.15);
 }
 
+.VPNavBarTitle .title {
+  font-size: 19px;
+  font-weight: 650;
+}
+
+/* Docs pages */
 .vp-doc h1,
 .vp-doc h2,
-.vp-doc h3,
-.VPNavBarTitle .title {
-  font-stretch: 112%;
+.vp-doc h3 {
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
-
 .vp-doc h1 {
-  font-weight: 720;
+  font-size: clamp(30px, 3.6vw, 38px);
+  font-weight: 700;
+  line-height: 1.08;
 }
-
+.vp-doc h2 {
+  margin-top: 52px;
+  padding-top: 0;
+  border-top: 0;
+  font-size: 25px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.vp-doc h3 {
+  font-size: 21px;
+  font-weight: 620;
+}
+.vp-doc h1 + p {
+  color: var(--vp-c-text-2);
+  font-size: 18px;
+  line-height: 1.6;
+}
+/* Notes in the colors of the site, so that a tip doesn't look like an error. */
+:root {
+  --vp-custom-block-tip-bg: #e3f0ee;
+  --vp-custom-block-tip-text: var(--vp-c-text-1);
+}
+.dark {
+  --vp-custom-block-tip-bg: #17353c;
+}
+.vp-doc table {
+  width: fit-content;
+  max-width: 100%;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+}
+.vp-doc tr,
+.vp-doc tr:nth-child(2n) {
+  background: none;
+}
+.vp-doc tr {
+  border-top: 1px solid var(--vp-c-divider);
+}
+.vp-doc thead tr {
+  border-top: 0;
+}
+.vp-doc th,
+.vp-doc td {
+  border: 0;
+  padding: 11px 16px;
+}
+.vp-doc th {
+  background: none;
+  color: var(--vp-c-text-1);
+}
 /* The protocol tables have long cells. Keep code in them in one piece. */
 .vp-doc td code {
   white-space: nowrap;
+}
+.vp-doc div[class*='language-'],
+.vp-doc .vp-code-group {
+  border-radius: 12px;
+}
+.vp-doc a {
+  text-decoration-thickness: 1px;
+}
+
+/* Sidebar */
+.VPSidebarItem.level-0 > .item .text {
+  font-size: 16px;
+}
+.VPSidebarItem.level-1 .item {
+  margin-inline: -10px;
+  padding-inline: 10px;
+  border-radius: 8px;
+}
+.VPSidebarItem.level-1.is-active > .item {
+  background: var(--vp-c-brand-soft);
+}
+.VPSidebarItem.level-1.is-active > .item .text {
+  font-weight: 600;
+}
+.pager-link {
+  border-radius: 12px !important;
 }

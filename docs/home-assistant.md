@@ -1,10 +1,10 @@
-# Home Assistant setup
+# Actions and states
 
 You need the MQTT integration, connected to the same broker as the bridge. The bridge and its devices then appear by themselves. The two steps below are optional.
 
 ## Let devices run actions
 
-1. Copy `home-assistant/blueprints/automation/espnow2mqtt/device_actions.yaml` to the same path under `blueprints/` in your Home Assistant configuration folder.
+1. [Import the blueprint](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fshakogegia%2Fespnow2mqtt%2Fblob%2Fmain%2Fhome-assistant%2Fblueprints%2Fautomation%2Fespnow2mqtt%2Fdevice_actions.yaml) into Home Assistant.
 2. Create one automation from the blueprint for each device.
 3. Enter the device's MAC address as 12 lowercase hex digits, such as `246f28a1b2c3`. **Last pairing** on the bridge's page shows it in this form after you pair the device.
 4. List the allowed actions and pick the allowed entities.

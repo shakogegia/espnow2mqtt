@@ -50,7 +50,7 @@ export default defineConfig({
     search: { provider: 'local' },
     outline: [2, 3],
     nav: [
-      { text: 'Get started', link: '/hardware-test' },
+      { text: 'Install', link: '/install' },
       { text: 'Make a device', link: '/devices' },
       { text: 'How it works', link: '/design' },
     ],
@@ -58,11 +58,12 @@ export default defineConfig({
       {
         text: 'Use it',
         items: [
-          { text: 'Flash the bridge and pair', link: '/hardware-test' },
-          { text: 'Home Assistant setup', link: '/home-assistant' },
+          { text: 'Install', link: '/install' },
           { text: 'Make a device', link: '/devices' },
+          { text: 'Actions and states', link: '/home-assistant' },
           { text: 'Boards', link: '/boards' },
           { text: 'Troubleshooting', link: '/troubleshooting' },
+          { text: 'Hardware test', link: '/hardware-test' },
         ],
       },
       {

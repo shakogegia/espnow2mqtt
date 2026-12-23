@@ -11,7 +11,7 @@ device ──ESP-NOW──> bridge ──MQTT──> Mosquitto ──> Home Assi
 ```
 
 - **Device.** Any ESP32 that uses the device library. It sleeps, wakes, sends, and sleeps again.
-- **Bridge.** An ESP32-C3 that is always on. It runs ESPHome plus this project's external component.
+- **Bridge.** An ESP32 that is always on. It runs ESPHome plus this project's external component.
 - **Mosquitto.** The MQTT broker that Home Assistant already uses.
 - **Home Assistant blueprint.** An automation blueprint from this repo that runs actions for a device, with a list of the allowed actions and entities.
 - **`mqtt_statestream`.** A built-in Home Assistant integration that publishes entity states to MQTT, retained. The bridge reads entity states from it.
@@ -193,12 +193,12 @@ That makes the same code run in ESPHome, on the USB dongle, and in a test on a P
 
 ## The two builds
 
-**Build A, a Wi-Fi bridge (first).** The ESP32-C3 joins Wi-Fi and runs ESPHome. It talks to Mosquitto through ESPHome's `mqtt:` component and to devices through ESPHome's `espnow:` component.
+**Build A, a Wi-Fi bridge (first).** The bridge joins Wi-Fi and runs ESPHome. It talks to Mosquitto through ESPHome's `mqtt:` component and to devices through ESPHome's `espnow:` component.
 
 - ESP-NOW must use the router's Wi-Fi channel. Devices find the bridge by probing each channel and remember the channel in RTC memory. Fix the router's 2.4 GHz channel so that devices rarely search.
 - The bridge needs `power_save_mode: NONE`. Wi-Fi modem sleep drops ESP-NOW packets.
 
-**Build B, a USB dongle (later).** The ESP32-C3 plugs into the computer that runs Home Assistant and never joins Wi-Fi, so its ESP-NOW channel stays fixed. The same bridge logic runs on the dongle. It sends MQTT publish and subscribe requests over USB serial to a small host program, and that program talks to Mosquitto. The host program holds no protocol logic, so both builds share one implementation.
+**Build B, a USB dongle (later).** The bridge plugs into the computer that runs Home Assistant and never joins Wi-Fi, so its ESP-NOW channel stays fixed. The same bridge logic runs on the dongle. It sends MQTT publish and subscribe requests over USB serial to a small host program, and that program talks to Mosquitto. The host program holds no protocol logic, so both builds share one implementation.
 
 ## Relays
 
