@@ -12,9 +12,9 @@ The first version. It passes its tests and simulations, but **nothing has run on
 
 ### Added
 
-- The bridge, as an ESPHome external component. It connects ESP-NOW devices to an MQTT broker, and Home Assistant finds them by itself.
+- The bridge, as an ESPHome external component for any ESP32 with Wi-Fi. It connects ESP-NOW devices to an MQTT broker, and Home Assistant finds them by itself.
 - A device component for ESPHome, and a device library for Arduino and ESP-IDF.
-- Pairing with **Permit join** and an optional pairing code, and a **Forget** button for each device.
+- Pairing with **Pair new devices** and an optional pairing code, and a **Forget device** button for each device.
 - Encrypted and signed packets, with replays refused.
 - Commands to sleeping devices. Old commands expire.
 - Home Assistant states for devices, from a cache on the bridge.
@@ -23,7 +23,6 @@ The first version. It passes its tests and simulations, but **nothing has run on
 
 ### Known problems
 
-- **Packet loss** ignores retries, so it reads too low. Don't use it to judge the range ([#5](https://github.com/shakogegia/espnow2mqtt/issues/5)).
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
