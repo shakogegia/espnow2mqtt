@@ -217,6 +217,13 @@ The bridge doesn't know Home Assistant actions. It publishes each `Call` to `esp
 
 The allowlist lives in Home Assistant, not on the bridge. Anyone who forges a packet would still need the device key. The allowlist limits the damage from a stolen or broken device.
 
+There are two lists, and a call needs one of them.
+
+- **With an entity:** both the action and the entity must be allowed.
+- **Without an entity,** such as `script.good_night` or `notify.phone`: the action must be in a separate list, which is empty by default. An action that is allowed with an entity isn't allowed without one.
+
+The device chooses the data of a call. The blueprint refuses data that names a target. With an entity, that is a target key at the top level, such as `area_id`. Without an entity, no list limits what the action reaches, so it also refuses such a key at any depth, any key that ends in one, such as `door_entity_id`, and the keys `entities` and `targets`. The rest of the data can still matter to an action, such as the text of a message. So a list without entities should only have actions that can do no harm with any data.
+
 ## The library
 
 The bridge and the device are two classes without radio, flash, MQTT or a clock. They get events and the time, and return a list of effects such as "save this", "publish this" and "send this frame". The caller carries them out in the order of the struct's members, and saving comes first.

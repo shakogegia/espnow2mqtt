@@ -46,8 +46,11 @@ You can do the same with a blueprint and some YAML.
 2. Create one automation from the blueprint for each device.
 3. Enter the device's MAC address as 12 lowercase hex digits, such as `246f28a1b2c3`. **Last pairing result** on the bridge's page shows it in this form after you pair the device.
 4. List the allowed actions and pick the allowed entities.
+5. For an action without an entity, such as `script.good_night`, use the second list, **Allowed actions without an entity**. The device chooses the data for it, so list only actions that can do no harm with any data. Data that names entities, devices or areas is refused.
 
 If you also have the integration, the automation decides for that device, and the ESP-NOW page doesn't ask.
+
+If you imported the blueprint before this list existed, import it again.
 
 The automation refuses everything that isn't listed. Leave out locks, alarms and garage doors. A stolen device could use them.
 

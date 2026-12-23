@@ -11,7 +11,7 @@ ESPHome starts more slowly than a small sketch, so a device that wakes often get
 
 ## ESPHome
 
-[Install](install.md) has a complete config to start from, and you can paste the two examples above into ESPHome as they are.
+[Install with ESPHome](install.md#_2-add-a-first-device) has a complete config to start from, and you can paste the two examples above into ESPHome as they are.
 
 Write a normal ESPHome config without `wifi`, `api`, `ota` and `mqtt`, and list the entities that Home Assistant should see. Names, units and icons come from the entities themselves.
 

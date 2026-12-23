@@ -18,14 +18,13 @@ Home Assistant
 
 ## Install
 
-You flash the bridge from ESPHome in Home Assistant. You don't need to clone this repo.
+You need two ESP32 boards with Wi-Fi, a computer with Chrome or Edge, and Home Assistant with an MQTT broker.
 
-1. Create a device in ESPHome and replace its config with [`firmware/bridge.yaml`](firmware/bridge.yaml).
-2. Set `chip` at the top to your board's chip. Any ESP32 with Wi-Fi will do.
-3. Add the names from [`secrets.example.yaml`](firmware/secrets.example.yaml) to ESPHome's secrets.
-4. Install it over USB. Later updates go over Wi-Fi.
+1. [Install the bridge from your browser](https://shakogegia.github.io/espnow2mqtt/flash). It asks for your Wi-Fi.
+2. Add it to Home Assistant.
+3. Install the test device on the second board from the same page, and pair it.
 
-[Install](docs/install.md) has the details, the first device and the command line way.
+If you use ESPHome, you can also [build the bridge there](docs/install.md), or from the command line.
 
 ## What it does
 
@@ -48,7 +47,8 @@ The bridge firmware uses ESPHome for Wi-Fi, over-the-air updates, logging, and t
 
 Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.github.io/espnow2mqtt/), or here:
 
-- [Install](docs/install.md) goes from an empty board to a bridge and a first device.
+- [Install from the browser](https://shakogegia.github.io/espnow2mqtt/flash) goes from an empty board to a bridge and a first device.
+- [Install with ESPHome](docs/install.md) does the same with your own config.
 - [First test on real hardware](docs/hardware-test.md) is a checklist that tries everything once.
 - [Make a device](docs/devices.md) shows a device in ESPHome YAML and in Arduino.
 - [Home Assistant](docs/home-assistant.md) covers the ESP-NOW page, and what devices may do.

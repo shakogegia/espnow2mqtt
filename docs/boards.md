@@ -10,6 +10,9 @@ The bridge and the devices run on ESP32 chips with Wi-Fi. Nothing has run on a r
 | ESP32-C6 | builds | builds | builds |
 | ESP32-S2 | builds | builds | builds |
 | ESP32-C2, C5, C61 | builds | builds | no example |
+| ESP32-S31 | builds | builds, but not the battery example | no example |
+
+You can install the bridge [from your browser](flash.md) on all of these except the S31.
 
 In ESPHome, set your chip with `chip` at the top of the config. With the Arduino examples, name it with `-e`, such as `-e esp32-s3`.
 
@@ -27,6 +30,7 @@ In ESPHome, set your chip with `chip` at the top of the config. With the Arduino
 | ESP32-S2, ESP32-S3 | 0 | 0 to 21 |
 | ESP32-C3 | 9 | 0 to 5 |
 | ESP32-C6 | 9 | 0 to 7 |
+| ESP32-S31 | 61 | 0 to 7 |
 
 The examples find the BOOT button of your chip by themselves. The battery examples wake on GPIO 4, which works on all of these chips. Some boards have no LED, or have it on another pin.
 

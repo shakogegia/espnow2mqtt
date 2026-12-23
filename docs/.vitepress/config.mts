@@ -57,7 +57,7 @@ export default defineConfig({
     search: { provider: 'local' },
     outline: [2, 3],
     nav: [
-      { text: 'Install', link: '/install' },
+      { text: 'Install', link: '/flash' },
       { text: 'Make a device', link: '/devices' },
       { text: 'How it works', link: '/design' },
     ],

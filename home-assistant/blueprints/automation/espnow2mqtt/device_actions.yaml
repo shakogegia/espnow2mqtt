@@ -25,6 +25,18 @@ blueprint:
       selector:
         entity:
           multiple: true
+    allowed_actions_without_entity:
+      name: Allowed actions without an entity
+      description: >-
+        These run only when the device names no entity. For example
+        script.good_night or notify.mobile_app_phone. The device chooses the
+        data, such as the text of a message or the fields of a script, so list
+        only actions that can do no harm with any data. Data that names other
+        entities, devices or areas is refused.
+      default: []
+      selector:
+        text:
+          multiple: true
 
 mode: queued
 max: 20
@@ -37,6 +49,7 @@ variables:
   device_mac: !input device_mac
   allowed_actions: !input allowed_actions
   allowed_entities: !input allowed_entities
+  allowed_actions_without_entity: !input allowed_actions_without_entity
   call: "{{ trigger.payload_json | default({}, true) }}"
   action: "{{ call.action | default('', true) }}"
   entity: "{{ call.entity_id | default('', true) }}"
@@ -46,16 +59,30 @@ conditions:
   - condition: template
     value_template: "{{ trigger.topic == 'espnow2mqtt/' ~ device_mac ~ '/call' }}"
   - condition: template
-    value_template: "{{ action in (allowed_actions | list) and entity in (allowed_entities | list) }}"
+    value_template: >-
+      {{ action != '' and
+         ((entity != '' and action in (allowed_actions | list) and entity in (allowed_entities | list)) or
+          (entity == '' and action in (allowed_actions_without_entity | list))) }}
   # A target inside the data would get around the list of entities.
   - condition: template
     value_template: >-
       {{ data is mapping and
          ['entity_id', 'device_id', 'area_id', 'floor_id', 'label_id', 'target']
          | select('in', data) | list | count == 0 }}
+  # No list limits the entities here, so names of them are refused at any depth.
+  - condition: template
+    value_template: >-
+      {{ entity != '' or
+         not (data | to_json) | regex_search(
+           '"([^"]*_)?(entity|device|area|floor|label)_ids?":|"(entities|targets?)":') }}
 
 actions:
-  - action: "{{ action }}"
-    target:
-      entity_id: "{{ entity }}"
-    data: "{{ data }}"
+  - if: "{{ entity != '' }}"
+    then:
+      - action: "{{ action }}"
+        target:
+          entity_id: "{{ entity }}"
+        data: "{{ data }}"
+    else:
+      - action: "{{ action }}"
+        data: "{{ data }}"
