@@ -6,6 +6,11 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Fixed
+
+- A device that may run an action without an entity could name other entities in the data of the call, for example with `scene.apply`. The integration now refuses that, as the blueprint did already.
+- The notification about a device that asks for permission came back with its next report after you dismissed it. Now it comes back only when the requests change.
+
 ## [0.3.0] - 2026-12-23
 
 A broken bridge can be replaced without pairing again, several bridges can work side by side, and devices get updates over ESP-NOW. **Nothing has run on real hardware yet.**
