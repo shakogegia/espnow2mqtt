@@ -65,6 +65,7 @@ export default defineConfig({
       {
         text: 'Use it',
         items: [
+          { text: 'Home', link: '/' },
           { text: 'Install from the browser', link: '/flash' },
           { text: 'Install with ESPHome', link: '/install' },
           { text: 'Make a device', link: '/devices' },
