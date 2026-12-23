@@ -4,7 +4,7 @@ Start with the bridge's page in Home Assistant. **Last pairing** says what happe
 
 ## The bridge doesn't appear in Home Assistant
 
-- Check in the bridge's log that Wi-Fi and MQTT connect. If they don't, check `firmware/secrets.yaml`.
+- Check in the bridge's log that Wi-Fi and MQTT connect. If they don't, check the values in ESPHome's secrets.
 - Check that Home Assistant's MQTT integration uses the same broker.
 - `Setup failed` in the log means that the bridge can't use its flash or its radio.
 
@@ -39,7 +39,7 @@ A restart of the bridge drops the commands that wait for devices.
 
 ## An action doesn't run
 
-- Create one automation from the blueprint for each device. See [Home Assistant setup](home-assistant.md#let-devices-run-actions).
+- Create one automation from the blueprint for each device. See [Actions and states](home-assistant.md#let-devices-run-actions).
 - Enter the MAC address as 12 lowercase hex digits, without colons.
 - List both the action and the entity. The automation refuses everything else.
 
