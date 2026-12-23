@@ -12,6 +12,7 @@ namespace {
 
 constexpr psa_algorithm_t kCcm = PSA_ALG_AEAD_WITH_SHORTENED_TAG(PSA_ALG_CCM, kTagSize);
 constexpr psa_algorithm_t kHmac = PSA_ALG_HMAC(PSA_ALG_SHA_256);
+constexpr psa_algorithm_t kEcdsa = PSA_ALG_ECDSA(PSA_ALG_SHA_256);
 constexpr psa_key_type_t kX25519 = PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_MONTGOMERY);
 
 class ImportedKey {
@@ -108,6 +109,47 @@ Result<Digest> hmac_sha256(ByteView key, ByteView message) {
   psa_status_t status = psa_mac_compute(imported.id(), kHmac, message.data(), message.size(),
                                         out.data(), out.size(), &written);
   if (status != PSA_SUCCESS || written != out.size()) return Error::CryptoFailed;
+  return out;
+}
+
+Result<void> verify(const SigningKey& key, ByteView message, const Signature& signature) {
+  ImportedKey imported(PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1), kEcdsa,
+                       PSA_KEY_USAGE_VERIFY_MESSAGE, key);
+  if (!imported) return Error::BadKey;
+  psa_status_t status = psa_verify_message(imported.id(), kEcdsa, message.data(), message.size(),
+                                           signature.data(), signature.size());
+  if (status == PSA_ERROR_INVALID_SIGNATURE) return Error::AuthFailed;
+  if (status != PSA_SUCCESS) return Error::CryptoFailed;
+  return {};
+}
+
+struct Sha256::State {
+  psa_hash_operation_t operation = PSA_HASH_OPERATION_INIT;
+  bool ok = false;
+
+  ~State() { psa_hash_abort(&operation); }
+};
+
+Sha256::Sha256() : state_(std::make_unique<State>()) {
+  state_->ok = psa_crypto_init() == PSA_SUCCESS &&
+               psa_hash_setup(&state_->operation, PSA_ALG_SHA_256) == PSA_SUCCESS;
+}
+Sha256::~Sha256() = default;
+Sha256::Sha256(Sha256&&) noexcept = default;
+Sha256& Sha256::operator=(Sha256&&) noexcept = default;
+
+void Sha256::add(ByteView data) {
+  state_->ok =
+      state_->ok && psa_hash_update(&state_->operation, data.data(), data.size()) == PSA_SUCCESS;
+}
+
+Result<Digest> Sha256::finish() {
+  Digest out;
+  size_t written = 0;
+  if (!state_->ok || psa_hash_finish(&state_->operation, out.data(), out.size(), &written) !=
+                         PSA_SUCCESS || written != out.size()) {
+    return Error::CryptoFailed;
+  }
   return out;
 }
 

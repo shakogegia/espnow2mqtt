@@ -1,0 +1,625 @@
+// Firmware updates through the bridge: a DeviceDriver on a simulated chip with
+// two app partitions, a real Bridge and a broker that keeps retained messages.
+
+#include <algorithm>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <memory>
+#include <random>
+#include <set>
+#include <string>
+#include <utility>
+
+#include "check.h"
+#include "espnow2mqtt/base64.h"
+#include "espnow2mqtt/bridge.h"
+#include "espnow2mqtt/device_driver.h"
+#include "signer.h"
+
+using namespace e2m;
+
+namespace {
+
+const Mac kDeviceMac = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3};
+const Mac kBridgeMac = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
+constexpr uint8_t kHome = 11;
+const std::string kStatus = "espnow2mqtt/246f28a1b2c3/update";
+const std::string kInstall = "espnow2mqtt/246f28a1b2c3/set/e2m_update";
+
+const Signer& owner() {
+  static const Signer signer;
+  return signer;
+}
+
+// A build is its content here, so that a simulated chip can run it.
+struct Firmware {
+  std::string product = "remote";
+  std::string version = "1.0.0";
+  uint32_t build = 1;
+  uint32_t size = 9001;
+  bool works = true;  // false: it starts but can't use the radio
+
+  Bytes image() const {
+    Bytes bytes(size);
+    std::mt19937 random(build);
+    for (uint8_t& byte : bytes) byte = static_cast<uint8_t>(random());
+    return bytes;
+  }
+
+  Manifest manifest(const Signer& signer = owner()) const {
+    Manifest m;
+    m.product = product;
+    m.version = version;
+    m.build = build;
+    m.size = size;
+    Sha256 hash;
+    hash.add(image());
+    m.sha256 = *hash.finish();
+    const Bytes unsigned_ = *encode(m);
+    m.signature = signer.sign(ByteView(unsigned_).first(unsigned_.size() - m.signature.size()));
+    return m;
+  }
+};
+
+std::string text(const Bytes& bytes) { return std::string(bytes.begin(), bytes.end()); }
+
+struct World;
+
+struct Chip final : DevicePort {
+  explicit Chip(World& w) : world(w) {}
+
+  World& world;
+  DeviceFlash flash;
+  DeviceRtc memory;
+  WakeReason reason = WakeReason::Reset;
+  bool radio = false;
+  uint8_t channel = 0;
+  std::optional<Sleep> asleep;
+  bool restarting = false;
+  std::vector<std::string> logs;
+
+  // The partitions.
+  bool updatable = true;
+  Bytes other;             // the app partition that doesn't run
+  bool other_first = false;  // what the bootloader starts next
+  bool on_trial = false;
+  std::optional<UpdateProblem> broken;
+
+  Mac mac() override { return kDeviceMac; }
+  uint64_t now_ms() override;
+  WakeReason wake_reason() override { return reason; }
+  DeviceRtc take_rtc() override { return std::exchange(memory, DeviceRtc{}); }
+  void keep_rtc(const DeviceRtc& rtc) override { memory = rtc; }
+  void log(const char* line) override { logs.push_back(line); }
+  std::optional<DeviceFlash> load() override { return flash; }
+  bool save(const DeviceFlash& next) override {
+    flash = next;
+    return true;
+  }
+  bool start_radio() override;
+  void stop_radio() override { radio = false; }
+  void set_channel(uint8_t next) override { channel = next; }
+  void send(const Frame& frame) override;
+  std::optional<Bytes> receive() override;
+  void deep_sleep(const Sleep& sleep) override { asleep = sleep; }
+  void restart() override { restarting = true; }
+
+  bool can_update() override { return updatable; }
+  std::optional<UpdateProblem> store_firmware(const FirmwarePart& part) override {
+    if (broken) return broken;
+    if (part.offset == 0) other.clear();
+    CHECK_EQ(part.offset, other.size());
+    other.insert(other.end(), part.data.begin(), part.data.end());
+    CHECK_EQ(part.last, other.size() == part.size);
+    if (part.last) other_first = true;
+    return std::nullopt;
+  }
+  bool firmware_on_trial() override { return on_trial; }
+  void keep_firmware() override { on_trial = false; }
+};
+
+struct World {
+  uint64_t now = 100000;
+  std::mt19937 random{7};
+  std::optional<Bridge> bridge;
+  uint32_t bridge_epoch = 0;
+  std::map<std::string, std::string> retained;
+  std::set<std::string> subscribed;
+  std::deque<std::pair<std::string, std::string>> to_bridge;
+  std::deque<Bytes> to_device;
+  double loss = 0;
+  bool in_range = true;
+  int frames = 0;
+
+  std::map<uint32_t, Firmware> released;
+  Firmware running;
+  std::optional<Firmware> previous;
+  SigningKey trusted = owner().public_key();
+  bool stays_awake = false;
+  Chip chip{*this};
+  Updates updates{};
+  std::unique_ptr<DeviceDriver> driver;
+  uint8_t sensor = 0;
+
+  World() {
+    start_bridge();
+    mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+    start();
+    driver->set(sensor, 1);
+    settle();
+    REQUIRE(chip.flash.paired);
+  }
+
+  void start_bridge() {
+    subscribed.clear();
+    to_bridge.clear();
+    bridge.emplace(kBridgeMac, ++bridge_epoch, now);
+    keep(bridge->on_mqtt_connected());
+    now += kRequestLifetimeMs;
+  }
+
+  void keep(Effects effects) {
+    for (const std::string& topic : effects.unsubscribe) subscribed.erase(topic);
+    for (const std::string& topic : effects.subscribe) {
+      subscribed.insert(topic);
+      if (retained.count(topic)) to_bridge.emplace_back(topic, retained[topic]);
+    }
+    for (Publish& p : effects.publish) {
+      if (p.retain) p.payload.empty() ? void(retained.erase(p.topic)) : void(retained[p.topic] = p.payload);
+    }
+    for (Frame& frame : effects.send) {
+      if (!lost()) to_device.push_back(std::move(frame.bytes));
+    }
+  }
+
+  void mqtt(const std::string& topic, const std::string& payload) {
+    keep(bridge->on_mqtt_message(topic, payload, now));
+  }
+
+  void publish(const std::string& topic, const std::string& payload) {
+    payload.empty() ? void(retained.erase(topic)) : void(retained[topic] = payload);
+    if (subscribed.count(topic)) to_bridge.emplace_back(topic, payload);
+  }
+
+  void release(const Firmware& firmware, const Signer& signer = owner()) {
+    released[firmware.build] = firmware;
+    const Bytes image = firmware.image();
+    for (uint32_t i = 0; i * kFirmwareBlock < image.size(); ++i) {
+      const ByteView block = ByteView(image).skip(i * kFirmwareBlock).first(kFirmwareBlock);
+      publish(block_topic(firmware.product, firmware.build, i),
+              std::string(block.begin(), block.end()));
+    }
+    publish(manifest_topic(firmware.product), text(*encode(firmware.manifest(signer))));
+  }
+
+  bool lost() { return std::uniform_real_distribution<>(0, 1)(random) < loss; }
+
+  void start(WakeReason why = WakeReason::Reset) {
+    if (why == WakeReason::Reset) chip.memory = DeviceRtc{};
+    // What the bootloader does.
+    if (chip.on_trial) {
+      running = *previous;  // it was not kept, so back to the old one
+      chip.on_trial = false;
+    } else if (chip.other_first) {
+      previous = running;
+      const auto found = std::find_if(released.begin(), released.end(), [&](const auto& r) {
+        return r.second.image() == chip.other;
+      });
+      REQUIRE(found != released.end());
+      running = found->second;
+      chip.on_trial = true;
+    }
+    chip.other_first = false;
+    chip.reason = why;
+    chip.radio = false;
+    chip.asleep.reset();
+    chip.restarting = false;
+    to_device.clear();
+
+    updates = Updates{};
+    std::strncpy(updates.product, running.product.c_str(), sizeof updates.product - 1);
+    std::strncpy(updates.version, running.version.c_str(), sizeof updates.version - 1);
+    std::strncpy(updates.public_key, to_base64(trusted).c_str(), sizeof updates.public_key - 1);
+    updates.build = running.build;
+    DeviceOptions options;
+    options.name = "Remote";
+    options.stays_awake = stays_awake;
+    options.updates = &updates;
+    driver = std::make_unique<DeviceDriver>(chip, options);
+    Entity e;
+    e.kind = EntityKind::Sensor;
+    e.key = "sensor";
+    sensor = driver->add(e);
+    driver->begin();
+  }
+
+  void deliver() {
+    const auto [topic, payload] = to_bridge.front();
+    to_bridge.pop_front();
+    if (subscribed.count(topic)) keep(bridge->on_mqtt_message(topic, payload, now));
+  }
+
+  void step() {
+    if (!to_bridge.empty() && now % 7 == 0) deliver();  // the broker takes a moment
+    keep(bridge->tick(now));
+    driver->loop();
+    ++now;
+  }
+
+  // Runs until the device sleeps. Restarts happen as on a real chip.
+  void settle(uint32_t limit_ms = 20 * 60 * 1000) {
+    const uint64_t end = now + limit_ms;
+    while (now < end) {
+      if (chip.restarting) start();
+      if (chip.asleep) return;
+      if (!stays_awake) driver->sleep({60000, {}});
+      step();
+    }
+  }
+
+  // A battery device that wakes to report.
+  void wake() {
+    while (!to_bridge.empty()) deliver();
+    now += 60000;
+    start(WakeReason::Timer);
+    driver->set(sensor, static_cast<int>(now));
+    settle();
+  }
+
+  bool status_has(const std::string& part) {
+    return retained[kStatus].find(part) != std::string::npos;
+  }
+};
+
+uint64_t Chip::now_ms() { return world.now; }
+bool Chip::start_radio() { return radio = true; }
+void Chip::send(const Frame& frame) {
+  CHECK(radio);
+  ++world.frames;
+  if (!world.running.works || !world.in_range || channel != kHome || world.lost()) return;
+  world.keep(world.bridge->receive(frame.bytes, RadioInfo{kDeviceMac, -40}, world.now));
+}
+std::optional<Bytes> Chip::receive() {
+  if (world.to_device.empty()) return std::nullopt;
+  Bytes frame = std::move(world.to_device.front());
+  world.to_device.pop_front();
+  return frame;
+}
+
+Firmware build(uint32_t number, const char* version = "1.1.0") {
+  Firmware f;
+  f.build = number;
+  f.version = version;
+  return f;
+}
+
+}  // namespace
+
+TEST(a_manifest_comes_back_as_it_was_signed) {
+  const Firmware firmware = build(7);
+  const Manifest m = firmware.manifest();
+  const Bytes encoded = *encode(m);
+  CHECK(encoded.size() <= kFirmwareChunk);
+  const Result<Manifest> back = decode_manifest(encoded);
+  REQUIRE_OK(back);
+  CHECK_EQ(back->product, std::string("remote"));
+  CHECK_EQ(back->build, 7u);
+  CHECK(is_authentic(*back, owner().public_key()));
+
+  // No bit of it can change.
+  for (size_t bit = 0; bit < encoded.size() * 8; ++bit) {
+    Bytes changed = encoded;
+    changed[bit / 8] ^= static_cast<uint8_t>(1 << bit % 8);
+    const Result<Manifest> read = decode_manifest(changed);
+    CHECK(!read || !is_authentic(*read, owner().public_key()));
+  }
+  CHECK(!is_authentic(m, Signer().public_key()));
+
+  Manifest longest = m;
+  longest.product = std::string(kMaxProduct, 'x');
+  longest.version = std::string(kMaxFirmwareVersion, 'x');
+  const Result<Bytes> most = encode(longest);
+  REQUIRE_OK(most);
+  CHECK(most->size() <= kFirmwareChunk);
+}
+
+// Made by tools/ota.py with the test's key and image in test/tools.
+TEST(a_manifest_from_the_tool_is_authentic) {
+  const Result<Manifest> m = decode_manifest(check::hex(
+      "65326d2d6669726d776172652d310667617264656e05312e322e3005000000e1100000"
+      "24a5ce89b1c38cb46413a6e35bda610ae19b6c09bd987dea00d717f49cc8406d"
+      "aaf5101c088ffdcb766b5525d9f4fbcbc61223297aa66f85107b6b10a280fa6b"
+      "961d9dbc02f954cd97d0f7983135e51f2e3cb3bb1b788bc8126430257fd5f697"));
+  REQUIRE_OK(m);
+  CHECK_EQ(m->product, std::string("garden"));
+  CHECK_EQ(m->version, std::string("1.2.0"));
+  CHECK_EQ(m->build, 5u);
+  CHECK_EQ(m->size, 4321u);
+  const Result<Bytes> point = from_base64(
+      "BCbvzr0O6eNKZpGH4Ys6kSKy9zOUW2Scyfn5Ien52tgSkCOL3pzHuzMNFQxncE3SWucFUgV0S28xv0BwdFhy0OY=");
+  REQUIRE_OK(point);
+  SigningKey key;
+  REQUIRE(point->size() == key.size());
+  std::copy(point->begin(), point->end(), key.begin());
+  CHECK(is_authentic(*m, key));
+}
+
+TEST(firmware_topics_come_back) {
+  const std::string block = block_topic("remote", 12, 345);
+  CHECK_EQ(block, std::string("espnow2mqtt/firmware/remote/12/345"));
+  const auto parsed = parse_firmware_topic(block);
+  REQUIRE(parsed.has_value());
+  CHECK(parsed->product == "remote" && parsed->build == 12u && parsed->index == 345u);
+  const std::string manifest = manifest_topic("remote");
+  CHECK(!parse_firmware_topic(manifest)->build.has_value());
+  for (const char* wrong :
+       {"espnow2mqtt/firmware/", "espnow2mqtt/firmware/A", "espnow2mqtt/firmware/a/1",
+        "espnow2mqtt/firmware/a/1/", "espnow2mqtt/firmware/a/1/2/3", "espnow2mqtt/firmware/a/x/1",
+        "espnow2mqtt/firmware/a/-1/1", "espnow2mqtt/firmware/a/4294967296/1", "other/a/1/2"}) {
+    CHECK(!parse_firmware_topic(wrong).has_value());
+  }
+}
+
+TEST(a_sleeping_device_installs_only_when_the_user_asks) {
+  World world;
+  CHECK(world.status_has("\"latest_version\":\"1.0.0 (build 1)\""));
+  world.release(build(2));
+  world.wake();
+  CHECK(world.status_has("\"installed_version\":\"1.0.0 (build 1)\""));
+  CHECK(world.status_has("\"latest_version\":\"1.1.0 (build 2)\""));
+  CHECK_EQ(world.running.build, 1u);
+
+  world.mqtt(kInstall, "INSTALL");
+  CHECK(world.status_has("\"in_progress\":true"));
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  CHECK(!world.chip.on_trial);
+  CHECK(world.status_has("\"installed_version\":\"1.1.0 (build 2)\""));
+  CHECK(world.status_has("\"in_progress\":false"));
+  CHECK(world.status_has("\"release_summary\":\"\""));
+  CHECK_EQ(world.subscribed.count(block_topic("remote", 2, 0)), 0u);
+
+  // Later wakes are as short as before.
+  world.wake();
+  const int before = world.frames;
+  world.wake();
+  CHECK(world.frames - before < 5);
+  CHECK_EQ(world.running.build, 2u);
+}
+
+TEST(a_device_on_mains_power_installs_at_once_and_reports_meanwhile) {
+  World world;
+  world.stays_awake = true;
+  world.start();
+  world.settle(5000);
+  Firmware big = build(2);
+  big.size = 120000;
+  world.release(big);
+  world.settle(1000);
+  world.mqtt(kInstall, "INSTALL");
+  world.settle(400);
+  CHECK(world.status_has("\"in_progress\":true"));
+  CHECK(!world.status_has("\"update_percentage\":null"));
+  world.driver->set(world.sensor, 77);
+  world.settle(200);
+  CHECK_EQ(world.running.build, 1u);
+  CHECK_EQ(world.retained["espnow2mqtt/246f28a1b2c3/state/sensor"], std::string("77"));
+  world.settle(120000);
+  CHECK_EQ(world.running.build, 2u);
+  CHECK(!world.chip.on_trial);
+}
+
+TEST(an_update_gets_through_a_bad_radio) {
+  for (const uint32_t seed : {1u, 2u, 3u, 4u, 5u, 6u}) {
+    World world;
+    world.random.seed(seed);
+    Firmware big = build(2);
+    big.size = 100000 + seed;
+    world.release(big);
+    world.wake();
+    world.mqtt(kInstall, "INSTALL");
+    world.loss = 0.15;
+    for (int i = 0; i < 4 && world.running.build == 1; ++i) world.wake();
+    CHECK_EQ(world.running.build, 2u);
+    CHECK(world.chip.other == big.image());
+  }
+}
+
+TEST(a_device_refuses_what_its_owner_did_not_sign) {
+  const Signer stranger;
+  World world;
+  world.release(build(2), stranger);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.wake();
+  CHECK_EQ(world.running.build, 1u);
+  CHECK(world.chip.other.empty());
+  CHECK(world.status_has("not signed with the key"));
+  CHECK(world.status_has("\"in_progress\":false"));
+
+  // It does not try again by itself.
+  const int before = world.frames;
+  world.wake();
+  CHECK(world.frames - before < 5);
+}
+
+TEST(a_device_never_goes_back_to_an_older_build) {
+  World world;
+  world.running = build(5);
+  world.wake();
+  const Firmware old = build(4);
+  world.release(old);
+  world.wake();
+  CHECK(world.status_has("\"latest_version\":\"1.1.0 (build 5)\""));
+  world.mqtt(kInstall, "INSTALL");
+  CHECK(world.status_has("\"in_progress\":false"));
+
+  // Not even if the broker lies about the number.
+  Manifest lie = old.manifest();
+  lie.build = 6;
+  world.publish(manifest_topic("remote"), text(*encode(lie)));
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.wake();
+  CHECK_EQ(world.running.build, 5u);
+  CHECK(world.status_has("not signed with the key"));
+}
+
+TEST(a_changed_or_missing_block_stops_the_update) {
+  World world;
+  world.release(build(2));
+  world.retained[block_topic("remote", 2, 3)][100] ^= 1;
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.wake();
+  CHECK_EQ(world.running.build, 1u);
+  CHECK(!world.chip.other_first);
+  CHECK(world.status_has("is damaged"));
+
+  world.retained.erase(block_topic("remote", 2, 1));
+  world.mqtt(kInstall, "INSTALL");
+  world.wake();
+  CHECK_EQ(world.running.build, 1u);
+  CHECK(world.status_has("is missing"));
+
+  world.release(build(2));
+  world.mqtt(kInstall, "INSTALL");
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+}
+
+TEST(a_firmware_that_cannot_reach_the_bridge_is_taken_back) {
+  for (const bool awake : {false, true}) {
+    World world;
+    world.stays_awake = awake;
+    Firmware broken = build(2);
+    broken.works = false;
+    world.release(broken);
+    world.start();
+    world.driver->set(world.sensor, 2);
+    world.settle(3000);
+    world.mqtt(kInstall, "INSTALL");
+    if (awake) {
+      world.settle(8 * 60 * 1000);
+    } else {
+      for (int i = 0; i < 3; ++i) world.wake();
+    }
+    CHECK_EQ(world.running.build, 1u);
+    CHECK(world.status_has("went back to the old one"));
+    CHECK(world.status_has("\"in_progress\":false"));
+    CHECK(world.chip.flash.paired);
+
+    world.release(build(3));
+    world.settle(1000);
+    world.mqtt(kInstall, "INSTALL");
+    awake ? world.settle(60000) : (world.wake(), world.wake());
+    CHECK_EQ(world.running.build, 3u);
+  }
+}
+
+TEST(a_device_gives_up_after_three_lost_connections) {
+  World world;
+  Firmware big = build(2);
+  big.size = 100000;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  int wakes = 0;
+  while (world.status_has("\"in_progress\":true") && ++wakes < 40) {
+    world.now += 60000;
+    world.start(WakeReason::Timer);
+    world.driver->set(world.sensor, wakes);
+    world.settle(100);
+    world.in_range = false;
+    world.settle();
+    world.in_range = true;
+  }
+  CHECK(world.status_has("lost the connection 3 times"));
+  CHECK_EQ(world.running.build, 1u);
+  world.mqtt(kInstall, "INSTALL");
+  for (int i = 0; i < 10 && world.running.build == 1; ++i) world.wake();
+  CHECK_EQ(world.running.build, 2u);
+}
+
+TEST(a_bridge_restart_ends_an_update_without_harm) {
+  World world;
+  world.stays_awake = true;
+  world.start();
+  world.settle(3000);
+  Firmware big = build(2);
+  big.size = 100000;
+  world.release(big);
+  world.settle(1000);
+  world.mqtt(kInstall, "INSTALL");
+  world.settle(200);
+  CHECK(world.status_has("\"in_progress\":true"));
+  world.start_bridge();
+  world.settle(120000);
+  CHECK_EQ(world.running.build, 1u);
+  CHECK(!world.driver->idle() || !world.chip.other_first);
+  world.mqtt(kInstall, "INSTALL");
+  world.settle(60000);
+  // This bridge has lost its devices, as it has no flash in this test.
+  CHECK_EQ(world.running.build, 1u);
+}
+
+TEST(forgetting_a_device_ends_its_update) {
+  World world;
+  world.stays_awake = true;
+  world.start();
+  world.settle(5000);
+  Firmware big = build(2);
+  big.size = 120000;
+  world.release(big);
+  world.settle(1000);
+  world.mqtt(kInstall, "INSTALL");
+  world.settle(400);
+  CHECK(!world.chip.other.empty());
+  world.mqtt("espnow2mqtt/246f28a1b2c3/set/e2m_forget", "PRESS");
+  world.settle(10000);
+  CHECK(!world.chip.flash.paired);
+  CHECK(!world.chip.other_first);
+  CHECK_EQ(world.running.build, 1u);
+  for (const std::string& topic : world.subscribed) CHECK(!parse_firmware_topic(topic));
+
+  // Paired again, it starts from the beginning.
+  world.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  world.settle(30000);
+  CHECK(world.chip.flash.paired);
+  world.mqtt(kInstall, "INSTALL");
+  world.settle(120000);
+  CHECK_EQ(world.running.build, 2u);
+}
+
+TEST(a_device_without_room_says_so) {
+  World world;
+  world.chip.broken = UpdateProblem::NoRoom;
+  world.release(build(2));
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.wake();
+  CHECK_EQ(world.running.build, 1u);
+  CHECK(world.status_has("no room"));
+}
+
+TEST(a_chip_that_can_not_update_says_so_at_the_start) {
+  World world;
+  world.chip.updatable = false;
+  world.chip.logs.clear();
+  world.start();
+  CHECK(!world.driver->set(world.sensor, 1));
+  REQUIRE(!world.chip.logs.empty());
+  CHECK(world.chip.logs[0].find("this chip can't") != std::string::npos);
+}
+
+TEST(a_wrong_key_or_product_is_found_before_the_start) {
+  World world;
+  world.trusted = SigningKey{};
+  world.chip.logs.clear();
+  world.running.product = "Not a product";
+  world.start();
+  CHECK(!world.driver->set(world.sensor, 1));
+  REQUIRE(!world.chip.logs.empty());
+  CHECK(world.chip.logs[0].find("tools/ota.py") != std::string::npos);
+}

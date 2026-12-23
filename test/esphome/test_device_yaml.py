@@ -12,6 +12,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 
+PUBLIC_KEY = "BCbvzr0O6eNKZpGH4Ys6kSKy9zOUW2Scyfn5Ien52tgSkCOL3pzHuzMNFQxncE3SWucFUgV0S28xv0BwdFhy0OY="
+
 BASE = f"""
 esphome: {{name: test}}
 esp32: {{variant: esp32c3, framework: {{type: esp-idf}}}}
@@ -162,11 +164,23 @@ interval:
             "but only 200 fit",
         )
 
+    def test_updates_that_can_not_work(self):
+        good = {"product": "garden", "build": "3", "public_key": PUBLIC_KEY}
+        for field, value, message in (
+            ("product", "Garden", "can't be a product"),
+            ("build", "0", "value must be at least 1"),
+            ("public_key", PUBLIC_KEY[4:], "tools/ota.py key"),
+            ("version", "x" * 32, "at most 31 bytes"),
+            ("version", 1.10, "Must be string"),
+        ):
+            with self.subTest(field):
+                fields = ", ".join(f"{k}: {v!r}" for k, v in {**good, field: value}.items())
+                self.refuse(f"espnow2mqtt_device: {{updates: {{{fields}}}}}", message)
+
     def test_a_chip_without_wifi(self):
         self.refuse(
             "espnow2mqtt_device:", "ESP-NOW is not available on", BASE.replace("esp32c3", "esp32h2")
         )
-
 
     def test_another_platform(self):
         self.refuse(
@@ -187,6 +201,14 @@ class Esp8266(unittest.TestCase):
     def test_is_accepted(self):
         code, output, _ = esphome(["config"], ESP8266 + "espnow2mqtt_device: {sensors: [humidity]}")
         self.assertEqual(code, 0, output)
+
+    def test_takes_no_updates(self):
+        updates = f"{{product: garden, build: 1, public_key: {PUBLIC_KEY!r}}}"
+        code, output, _ = esphome(
+            ["config"], ESP8266 + f"espnow2mqtt_device: {{updates: {updates}}}"
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("only available on", output)
 
 
 class Examples(unittest.TestCase):
@@ -213,6 +235,9 @@ espnow2mqtt_device:
   pairing_code: kitchen
   expire_after: 2h
   sleep_when_delivered: true
+  updates: {product: garden, build: 3, version: "1.10", public_key: """
+            + PUBLIC_KEY
+            + """}
   switches: relay
   sensors:
     - Temperature
@@ -248,6 +273,13 @@ interval:
             'bridge->set_pairing_code("kitchen");',
             "bridge->set_expire_after(7200);",
             "bridge->set_sleep_when_delivered(true);",
+        )
+
+    def test_updates(self):
+        self.has(
+            'static const e2m::Updates espnow2mqtt_updates = {"e2m-firmware-1", "garden", "1.10", '
+            f'"{PUBLIC_KEY}", 3u}};',
+            "bridge->set_updates(&espnow2mqtt_updates);",
         )
 
     def test_keys_come_from_ids(self):

@@ -27,6 +27,8 @@ constexpr uint32_t kHelloGapMs = 50 * 1000;  // of a listening device
 constexpr uint32_t kNudgedHelloGapMs = 1000;
 constexpr uint32_t kAskAgainMs = 150;
 constexpr uint32_t kUnknownStateMs = 700;
+constexpr uint32_t kBlockWaitMs = 30;
+constexpr uint32_t kBlockLostMs = 10 * 1000;
 constexpr uint32_t kFirstRetryMs = 2000;  // doubles with every failed search
 constexpr uint8_t kMaxFailedSearches = 3;
 constexpr uint8_t kMaxUnusedAnswers = 5;
@@ -62,6 +64,8 @@ Result<Ack> read_ack(const Packet& packet) {
       return ack_in(decode_state(packet.payload));
     case PacketType::Set:
       return ack_in(decode_set(packet.payload));
+    case PacketType::Block:
+      return ack_in(decode_block(packet.payload));
     default:
       return Error::WrongDirection;
   }
@@ -132,6 +136,7 @@ DeviceRtc DeviceSession::sleep() {
 bool DeviceSession::idle() const {
   if (unsaved_ || request_ || pairing_) return false;
   if (stalled_ || !paired()) return true;
+  if (update_) return false;
   return outbox_.empty() && !next_part_ && !confirm_ && !hello_due_ && !nudged_ &&
          std::all_of(watched_.begin(), watched_.end(), [](const Watched& w) { return w.answered; });
 }
@@ -215,6 +220,9 @@ DeviceEffects DeviceSession::tick(uint64_t now) {
   if (ended_ || save_epoch(out)) return out;
   if (request_ && now >= request_->next_send) transmit(now, out);
   if (!request_) start(now, out);
+  if (update_ && update_->told && !request_ && !confirm_ && (stalled_ || outbox_.empty())) {
+    out.restart = true;
+  }
   save_in(out);
   return out;
 }
@@ -267,7 +275,10 @@ void DeviceSession::start(uint64_t now, DeviceEffects& out) {
   // They take turns, so that neither can hold up the other.
   const bool hello = wants_hello(now);
   if (!outbox_.empty() && (hello_was_last_ || !hello)) return start_outbox(now, out);
-  if (hello) start_hello(now, out);
+  if (hello) return start_hello(now, out);
+  if (update_ && !update_->storing && !update_->told && now >= update_->ask_at) {
+    start_fetch(now, out);
+  }
 }
 
 void DeviceSession::start_describe(uint64_t now, DeviceEffects& out) {
@@ -328,6 +339,17 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
   if (request_) request_->asked = std::move(hello.paths);
 }
 
+void DeviceSession::start_fetch(uint64_t now, DeviceEffects& out) {
+  Fetch fetch;
+  if (update_->result) {
+    fetch = *update_->result;
+  } else if (update_->manifest) {
+    fetch = Fetch{FetchStep::Data, update_->manifest->build, update_->received};
+  }
+  update_->asked = fetch.step;
+  begin(PacketType::Fetch, encode(fetch), now, out);
+}
+
 void DeviceSession::begin(PacketType type, ByteView payload, uint64_t now, DeviceEffects& out) {
   Result<Seq> seq = seq_.next();
   Result<Bytes> frame =
@@ -386,6 +408,7 @@ void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
   hello_due_ = false;
   nudged_ = false;
   if (!config_.listening) watched_.clear();
+  stop_update();
 
   if (searches_to_skip_ > 0) {
     --searches_to_skip_;
@@ -397,6 +420,15 @@ void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
   stalled_ = true;
   resume_at_ = now + (kFirstRetryMs << failed_searches_);
   out.notice = Notice::GaveUp;
+}
+
+// A firmware that is ready starts, whether the bridge knows of it or not.
+void DeviceSession::stop_update() {
+  if (update_ && update_->result && update_->result->step == FetchStep::Done) {
+    update_->told = true;
+  } else {
+    update_.reset();
+  }
 }
 
 // Ends the request without its answer. Its items go out again unless
@@ -445,6 +477,7 @@ void DeviceSession::on_answer(ByteView frame, uint64_t now, DeviceEffects& out) 
   }
   if (!request_ || ack->in_reply_to != request_->counter) return;
 
+  reached_bridge_ = true;
   if (ack->forgotten) return be_forgotten(out);
   bridge_epoch_ = packet->header.seq.epoch;
   if (flash_.channel != radio_channel_) {
@@ -483,6 +516,11 @@ void DeviceSession::on_answer(ByteView frame, uint64_t now, DeviceEffects& out) 
   } else {
     hello_due_ = hello_due_ || ack->commands_waiting;
   }
+  if (request_->type == PacketType::Fetch) {
+    on_fetch_answer(*packet, now, out);
+  } else if (ack->update_waiting && config_.update_key && !update_) {
+    update_ = std::make_unique<Update>();
+  }
   if (request_->type == PacketType::Describe) {
     Result<std::vector<Bytes>> parts = split_description(description_);
     if (!parts || ++*next_part_ >= parts->size()) next_part_.reset();
@@ -509,6 +547,7 @@ void DeviceSession::be_forgotten(DeviceEffects& out) {
   confirm_.reset();
   hello_due_ = false;
   nudged_ = false;
+  stop_update();
   out.notice = Notice::Forgotten;
 }
 
@@ -545,6 +584,81 @@ void DeviceSession::on_states(const std::vector<std::optional<std::string>>& val
     w->settled = true;
   }
   ask_at_ = cut_short ? now : now + kAskAgainMs;
+}
+
+// Updates
+
+void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEffects& out) {
+  if (!update_) return;
+  if (update_->asked == FetchStep::Done) {
+    update_->told = true;
+    return;
+  }
+  if (update_->asked == FetchStep::Failed) {
+    update_.reset();
+    return;
+  }
+  if (update_->result) return;  // the last part could not be stored, which goes out next
+  if (packet.header.type != PacketType::Block) {
+    update_.reset();  // the user changed their mind, or another device goes first
+    return;
+  }
+  Result<Block> block = decode_block(packet.payload);
+  std::optional<UpdateProblem> problem;
+  if (block && block->data.empty()) {
+    if (!update_->waits_since) update_->waits_since = now;
+    update_->ask_at = now + kBlockWaitMs;
+    if (now - *update_->waits_since < kBlockLostMs) return;
+    problem = UpdateProblem::Incomplete;
+  } else if (!update_->manifest) {
+    problem = on_manifest(block ? ByteView(block->data) : ByteView());
+  } else if (!block || block->offset != update_->received) {
+    problem = UpdateProblem::WrongContent;
+  } else {
+    problem = on_firmware(std::move(block->data), out);
+  }
+  update_->waits_since.reset();
+  if (problem) update_failed(*problem);
+}
+
+std::optional<UpdateProblem> DeviceSession::on_manifest(ByteView encoded) {
+  Result<Manifest> manifest = decode_manifest(encoded);
+  if (!manifest) return UpdateProblem::BadManifest;
+  if (manifest->product != config_.description.product) return UpdateProblem::WrongProduct;
+  // An old firmware is authentic too, but its faults may be known by now.
+  if (manifest->build <= config_.description.build) return UpdateProblem::NotNewer;
+  if (!is_authentic(*manifest, *config_.update_key)) return UpdateProblem::BadSignature;
+  update_->manifest = std::move(*manifest);
+  return std::nullopt;
+}
+
+std::optional<UpdateProblem> DeviceSession::on_firmware(Bytes data, DeviceEffects& out) {
+  const uint32_t size = update_->manifest->size;
+  if (data.size() > size - update_->received) return UpdateProblem::WrongContent;
+  FirmwarePart part{update_->received, size, std::move(data), false};
+  update_->hash.add(part.data);
+  update_->received += static_cast<uint32_t>(part.data.size());
+  if (update_->received == size) {
+    const Result<Digest> hash = update_->hash.finish();
+    if (!hash || *hash != update_->manifest->sha256) return UpdateProblem::WrongContent;
+    part.last = true;
+    update_->storing = true;
+  }
+  out.firmware = std::move(part);
+  return std::nullopt;
+}
+
+void DeviceSession::update_stored() {
+  if (!update_ || !update_->storing) return;
+  update_->storing = false;
+  update_->result = Fetch{FetchStep::Done, update_->manifest->build, 0};
+}
+
+void DeviceSession::update_failed(UpdateProblem problem) {
+  if (!update_) return;
+  update_->storing = false;
+  update_->result = Fetch{FetchStep::Failed, update_->manifest ? update_->manifest->build : 0,
+                          static_cast<uint32_t>(problem)};
 }
 
 // Pairing

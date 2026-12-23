@@ -167,8 +167,21 @@ TEST(decode_rejects_unknown_kinds_and_field_bits) {
 
 TEST(decode_rejects_trailing_bytes) {
   Bytes bytes = description_with({entity(1, 1, "a")});
-  bytes.push_back(0);
-  CHECK_ERROR(decode_description(bytes), Error::TrailingBytes);
+  // After the entities, only the firmware may follow.
+  Bytes cut = bytes;
+  cut.push_back(1);
+  CHECK_ERROR(decode_description(cut), Error::Truncated);
+  Bytes nameless = bytes;
+  nameless.insert(nameless.end(), 5, 0);
+  CHECK_ERROR(decode_description(nameless), Error::TrailingBytes);
+  Bytes firmware = bytes;
+  for (const uint8_t byte : check::hex("01 61 09000000")) firmware.push_back(byte);
+  const Result<Description> updates = decode_description(firmware);
+  REQUIRE_OK(updates);
+  CHECK(updates->product == "a" && updates->build == 9u);
+  CHECK(*encode(*updates) == firmware);
+  firmware.push_back(0);
+  CHECK_ERROR(decode_description(firmware), Error::TrailingBytes);
 }
 
 TEST(decode_rejects_every_truncation) {

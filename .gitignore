@@ -16,3 +16,6 @@ node_modules/
 docs/.vitepress/cache/
 docs/.vitepress/dist/
 docs/public/firmware/
+
+# The key that signs firmware for your devices
+firmware-key.pem

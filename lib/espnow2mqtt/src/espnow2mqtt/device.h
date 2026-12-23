@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <variant>
@@ -10,6 +11,7 @@
 #include "espnow2mqtt/crypto.h"
 #include "espnow2mqtt/description.h"
 #include "espnow2mqtt/error.h"
+#include "espnow2mqtt/firmware.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 #include "espnow2mqtt/replay.h"
@@ -24,6 +26,8 @@ struct DeviceConfig {
   Description description;
   std::string pairing_code;  // the user types the same one into Home Assistant; empty for none
   bool listening = false;    // the radio stays on, so the bridge can reach the device any time
+  // Whose firmware it takes. Its own is in the description. Without a key, it takes none.
+  std::optional<SigningKey> update_key{};
 };
 
 // What the device keeps in flash. All zero on a new device. Store it as one
@@ -64,6 +68,16 @@ struct StateValue {
   std::optional<std::string> value;  // nullopt if Home Assistant published none
 };
 
+// The next piece of a new firmware. Write it, in the order in which they come.
+struct FirmwarePart {
+  uint32_t offset = 0;
+  uint32_t size = 0;  // of the whole firmware
+  Bytes data;
+  // The whole firmware was authentic. Let the chip start it from now on, and
+  // call update_stored().
+  bool last = false;
+};
+
 // What the caller must do, in the order of the members.
 struct DeviceEffects {
   // If this can't be committed to flash, do nothing else and restart. It is
@@ -74,6 +88,8 @@ struct DeviceEffects {
   std::optional<uint8_t> channel;  // switch the radio before sending
   std::optional<Frame> send;
   std::optional<Notice> notice;
+  std::optional<FirmwarePart> firmware;  // call update_failed() if that doesn't work
+  bool restart = false;                  // with the new firmware
 };
 
 // A device's side of the protocol, without radio, flash or a clock. The inputs
@@ -119,6 +135,14 @@ class DeviceSession {
   // are any, nor on a listening device.
   void poll();
 
+  // The answers to DeviceEffects::firmware.
+  void update_stored();
+  void update_failed(UpdateProblem problem);
+  bool updating() const { return update_ != nullptr; }
+
+  // True once a bridge has answered with the device's key.
+  bool reached_bridge() const { return reached_bridge_; }
+
   DeviceEffects receive(ByteView frame, uint64_t now_ms);
   DeviceEffects tick(uint64_t now_ms);
 
@@ -163,6 +187,19 @@ class DeviceSession {
     std::optional<Link> trial;  // derived, but the bridge has not used it yet
   };
 
+  // A firmware on its way into the flash.
+  struct Update {
+    std::optional<Manifest> manifest;  // authentic and newer
+    uint32_t received = 0;
+    Sha256 hash;
+    uint64_t ask_at = 0;
+    std::optional<uint64_t> waits_since;  // for a block that the bridge doesn't have yet
+    std::optional<Fetch> result;          // to tell the bridge
+    FetchStep asked = FetchStep::Manifest;  // in the last Fetch
+    bool storing = false;                 // until the caller has stored the last part
+    bool told = false;
+  };
+
   DeviceSession(DeviceConfig config, Bytes description, const DeviceFlash& flash, Seq next);
   static Result<Bytes> check(const DeviceConfig& config);
 
@@ -172,11 +209,13 @@ class DeviceSession {
   void start_outbox(uint64_t now, DeviceEffects& out);
   void start_hello(uint64_t now, DeviceEffects& out);
   bool wants_hello(uint64_t now) const;
+  void start_fetch(uint64_t now, DeviceEffects& out);
   void begin(PacketType type, ByteView payload, uint64_t now, DeviceEffects& out);
   std::optional<Attempt> attempt(size_t sends) const;
   void transmit(uint64_t now, DeviceEffects& out);
   void tune(uint8_t channel, DeviceEffects& out);
   void be_forgotten(DeviceEffects& out);
+  void stop_update();
   void give_up(uint64_t now, DeviceEffects& out);
   void release();
 
@@ -184,6 +223,9 @@ class DeviceSession {
   void on_hello_answer(const Packet& packet, uint64_t now, DeviceEffects& out);
   void on_states(const std::vector<std::optional<std::string>>& values, uint64_t now,
                  DeviceEffects& out);
+  void on_fetch_answer(const Packet& packet, uint64_t now, DeviceEffects& out);
+  std::optional<UpdateProblem> on_manifest(ByteView encoded);
+  std::optional<UpdateProblem> on_firmware(Bytes data, DeviceEffects& out);
   void on_pair_resp(ByteView frame);
   void seek_bridge(uint64_t now, DeviceEffects& out);
 
@@ -221,6 +263,8 @@ class DeviceSession {
   uint8_t searches_to_skip_ = 0;
 
   std::optional<Pairing> pairing_;
+  std::unique_ptr<Update> update_;  // large, and rarely there
+  bool reached_bridge_ = false;
 };
 
 }  // namespace e2m

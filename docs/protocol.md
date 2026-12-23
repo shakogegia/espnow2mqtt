@@ -156,6 +156,8 @@ After a failed search, a device that sleeps skips step 2 for its next 1, 3 or 7 
 | 7 | `State` | bridge to device | sealed | [State](#state) |
 | 8 | `Set` | bridge to device | sealed | [Set](#set) |
 | 9 | `Ack` | bridge to device | sealed | [Ack](#ack) |
+| 10 | `Fetch` | device to bridge | sealed | [Fetch](#fetch) |
+| 11 | `Block` | bridge to device | sealed | [Block](#block) |
 
 A payload must end exactly where its last field ends. Decoding fails with `Truncated` or `TrailingBytes` otherwise.
 
@@ -163,7 +165,7 @@ A payload must end exactly where its last field ends. Decoding fails with `Trunc
 
 ### Ack
 
-`Ack`, `State` and `Set` start with these 5 bytes. An `Ack` has nothing else.
+`Ack`, `State`, `Set` and `Block` start with these 5 bytes. An `Ack` has nothing else.
 
 | Field | Type | Value |
 |---|---|---|
@@ -177,7 +179,8 @@ A payload must end exactly where its last field ends. Decoding fails with `Trunc
 | 2 | `resync` | The bridge did not use the packet, because `peer_epoch` was not its epoch |
 | 3 | `nudge` | This packet answers nothing. It asks a listening device for a `Hello` |
 | 4 | `forgotten` | The user pressed **Forget device**. The device deletes its key |
-| 5 to 7 | reserved | Sent as 0. Receivers ignore them |
+| 5 | `update_waiting` | The user wants the device to install a firmware. The device sends a [`Fetch`](#fetch) |
+| 6 and 7 | reserved | Sent as 0. Receivers ignore them |
 
 The bridge sets `describe_again` in its answer to a `Report` or a `Hello` when it has no description for the device, or when the `desc_hash` of the packet differs from the stored hash. The device then sends every part of its description, and after that the packet's content again with a new sequence number. A device acts on the flag and not on the `desc_hash` of the `Ack`, because a real hash can also be 0.
 
@@ -223,6 +226,16 @@ The bridge publishes the paths that a device asks for to `espnow2mqtt/<mac>/watc
 - A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A `Number`, `Switch` or `Select` with the `entity_category` `config` never expires. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
 - Commands live in the bridge's RAM. A reboot of the bridge drops them.
 
+### Block
+
+The answer to a [`Fetch`](#fetch) for the manifest or for data.
+
+| Field | Type | Value |
+|---|---|---|
+| prefix | | As in [Ack](#ack) |
+| `offset` | `u32` | Where the data belongs in the firmware. 0 for the manifest |
+| `data` | bytes | The rest of the payload, at most 200 bytes. Empty if the bridge doesn't have it yet |
+
 ## Payloads from the device
 
 ### Describe
@@ -255,6 +268,8 @@ A device sends its [encoded description](#description-encoding) in one or more `
 | `expire_after_s` | `u16` | Seconds until values from this device expire. `0` means they never expire |
 | `entity_count` | `u8` | Number of entities |
 | entities | | `entity_count` entities |
+| `product` | `str` | Only if the device takes [firmware updates](#firmware-updates). Matches `[a-z0-9_]{1,32}` |
+| `build` | `u32` | Only with `product`. The build number of the firmware |
 
 Each entity has these fields.
 
@@ -300,7 +315,7 @@ A description comes from a device, so the bridge treats it as untrusted. Decodin
 | Rule | Error |
 |---|---|
 | The data ends before the last field | `Truncated` |
-| Bytes remain after the last entity | `TrailingBytes` |
+| Bytes remain after the last field | `TrailingBytes` |
 | A string is longer than 63 bytes | `BadString` |
 | `kind` is not in the entity kind table | `UnknownKind` |
 | Bit 7 of `fields` is set | `UnknownField` |
@@ -383,6 +398,53 @@ The bridge watches the paths of a listening device's last `Hello`. Every `Hello`
 
 `action` and `entity_id` must match `[a-z0-9_]+\.[a-z0-9_]+`. Anything else fails with `BadAction`. The bridge doesn't check `data`.
 
+### Fetch
+
+A device sends this after it saw `update_waiting`. See [Firmware updates](#firmware-updates).
+
+| Field | Type | Value |
+|---|---|---|
+| `step` | `u8` | What the device wants or tells |
+| `build` | `u32` | The build number of the firmware, or 0 before the device knows it |
+| `value` | `u32` | Depends on `step` |
+
+| `step` | Name | `value` | Answer |
+|---|---|---|---|
+| 0 | `Manifest` | 0 | `Block` with the manifest |
+| 1 | `Data` | The offset of the next byte that the device needs | `Block` |
+| 2 | `Done` | 0 | `Ack`. The device restarts into the new firmware |
+| 3 | `Failed` | The reason, as `e2m::UpdateProblem` | `Ack` |
+
+The bridge answers with a plain `Ack` if it has no firmware for this device now. The device then stops.
+
+## Firmware updates
+
+The firmware is on the MQTT server. `tools/ota.py` puts it there, the bridge passes it on, and the device checks it.
+
+### Manifest
+
+| Field | Type | Value |
+|---|---|---|
+| label | 14 bytes | The ASCII text `e2m-firmware-1` |
+| `product` | `str` | Matches `[a-z0-9_]{1,32}` |
+| `version` | `str` | At most 31 bytes, for people |
+| `build` | `u32` | |
+| `size` | `u32` | Bytes of the firmware |
+| `sha256` | 32 bytes | Of the firmware |
+| `signature` | 64 bytes | ECDSA with P-256 and SHA-256 over all fields before it. `r`, then `s`, each 32 bytes, big-endian |
+
+### Steps
+
+1. The bridge subscribes to the manifest of each `product` that its devices named. If its `build` is higher than the device's, Home Assistant shows an update.
+2. The user installs it. The bridge sets `update_waiting` in its answers and nudges the device.
+3. The device sends `Fetch` with `Manifest`. It refuses the manifest if the product differs, if the build is not higher than its own, or if the signature doesn't fit the public key in its firmware.
+4. It fetches the data from the start to the end, up to 200 bytes at a time, and writes it to the other app partition. The bridge holds the 2 blocks of 2000 bytes around the offset. If the data isn't there yet, the device asks again after 30 ms, and gives up with `Incomplete` after 10 seconds. Values, events and commands go first at any time.
+5. After the last byte, the device compares the SHA-256. Only then does it choose the new partition. It sends `Done` and restarts.
+6. The new firmware is on trial. It is kept once the bridge has answered it. If that takes more than 5 minutes, or if it restarts or sleeps before that, the bootloader starts the old one again.
+7. The first packet with a new `epoch` tells the bridge the result. An unchanged `desc_hash` means that the old firmware runs.
+
+A device that loses the connection starts from the beginning. After 3 tries, the bridge drops the update. One download runs at a time, and it lapses 10 seconds after the last `Fetch`. A reboot of the bridge drops the update.
+
 ## Pairing
 
 Pairing gives a device and the bridge a shared key. Both make a new X25519 key pair for it.
@@ -464,6 +526,9 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
+| `espnow2mqtt/<mac>/update` | bridge to Home Assistant | yes | [Update message](#update-message), if the device takes updates |
+| `espnow2mqtt/firmware/<product>` | `tools/ota.py` to bridge | yes | [Manifest](#manifest) |
+| `espnow2mqtt/firmware/<product>/<build>/<index>` | `tools/ota.py` to bridge | yes | Bytes `index` × 2000 and up of the firmware, 2000 bytes or the rest |
 | `espnow2mqtt/bridge/availability` | bridge to Home Assistant | yes | `online` or `offline` |
 | `espnow2mqtt/bridge/state` | bridge to Home Assistant | yes | [Bridge state message](#bridge-state-message) |
 | `espnow2mqtt/bridge/backup` | bridge to itself | yes | [Backup message](#backup-message) |
@@ -531,6 +596,18 @@ Every component has these keys, in this order, when they apply.
 
 - Only the `sensor` and `binary_sensor` platforms accept `expire_after`.
 - The optional entity fields pass through unchanged. Home Assistant drops keys that a platform does not support.
+
+### Update message
+
+A device that takes updates has the component `e2m_update` on the platform `update`. Its command topic is `espnow2mqtt/<mac>/set/e2m_update`, with the payload `INSTALL`. The state is JSON.
+
+| Key | Value |
+|---|---|
+| `installed_version` | `<version> (build <build>)`, or `build <build>` without a version |
+| `latest_version` | The same for the firmware on the MQTT server, if it is newer |
+| `in_progress` | `true` from the install until the device has restarted |
+| `update_percentage` | A number, or `null` before the download |
+| `release_summary` | Why the last try failed, or empty |
 
 ### Bridge discovery message
 

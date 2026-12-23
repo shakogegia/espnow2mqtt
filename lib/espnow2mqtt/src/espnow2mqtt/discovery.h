@@ -21,6 +21,8 @@ inline constexpr char kOldBackupTopic[] = "espnow2mqtt/bridge/backup_old";
 
 // The Forget button that the library adds to every device.
 inline constexpr char kForgetKey[] = "e2m_forget";
+// The firmware of a device that takes updates.
+inline constexpr char kUpdateKey[] = "e2m_update";
 
 std::string mac_text(const Mac& mac);
 std::string device_id(const Mac& device);
@@ -94,6 +96,17 @@ Result<Value> parse_command(const Entity& entity, std::string_view payload);
 // data becomes a JSON string, not JSON, so a device can't change the message
 // around it. Home Assistant parses it.
 Message call_message(const Mac& device, const Call& call);
+
+struct UpdateStatus {
+  std::string installed;
+  std::string latest;  // the same if there is nothing newer
+  bool in_progress = false;
+  std::optional<unsigned> percent{};  // once the device fetches it
+  std::string note{};                 // for people, why the last try failed
+};
+
+Message update_message(const Mac& device, const UpdateStatus& status);
+std::string update_topic(const Mac& device);
 
 Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent);
 

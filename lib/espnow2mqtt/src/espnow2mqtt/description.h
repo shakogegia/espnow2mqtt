@@ -51,6 +51,9 @@ struct Description {
   std::string sw_version;
   uint16_t expire_after_s = 0;
   std::vector<Entity> entities;
+  // The firmware, if the device can get updates through the bridge.
+  std::string product{};  // empty if it can't
+  uint32_t build = 0;
 };
 
 bool operator==(const Range& a, const Range& b);

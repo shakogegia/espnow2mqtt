@@ -8,7 +8,7 @@ namespace e2m {
 namespace {
 
 constexpr bool Ack::*kAckFlags[] = {&Ack::commands_waiting, &Ack::describe_again, &Ack::resync,
-                                    &Ack::nudge, &Ack::forgotten};
+                                    &Ack::nudge, &Ack::forgotten, &Ack::update_waiting};
 
 constexpr uint8_t kListening = 1 << 0;
 constexpr uint8_t kHasConfirm = 1 << 1;
@@ -172,6 +172,42 @@ Result<Call> decode_call(ByteView payload) {
   call.data.assign(data.begin(), data.end());
   if (Result<void> checked = check_call(call); !checked) return checked.error();
   return call;
+}
+
+Bytes encode(const Fetch& fetch) {
+  Writer w(kMaxSealedPayload);
+  w.u8(static_cast<uint8_t>(fetch.step));
+  w.u32(fetch.build);
+  w.u32(fetch.value);
+  return take(std::move(w));
+}
+
+Result<Fetch> decode_fetch(ByteView payload) {
+  Reader r(payload);
+  const uint8_t step = r.u8();
+  Fetch fetch{static_cast<FetchStep>(step), r.u32(), r.u32()};
+  if (Result<void> status = r.finish(); !status) return status.error();
+  if (step > static_cast<uint8_t>(FetchStep::Failed)) return Error::BadValue;
+  return fetch;
+}
+
+Bytes encode(const Block& block) {
+  Writer w(kMaxSealedPayload);
+  write_ack(w, block.ack);
+  w.u32(block.offset);
+  w.bytes(block.data);
+  return take(std::move(w));
+}
+
+Result<Block> decode_block(ByteView payload) {
+  Reader r(payload);
+  Block block;
+  block.ack = read_ack(r);
+  block.offset = r.u32();
+  const ByteView data = r.rest();
+  if (Result<void> status = r.finish(); !status) return status.error();
+  block.data.assign(data.begin(), data.end());
+  return block;
 }
 
 bool valid_id(std::string_view id) {

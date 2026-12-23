@@ -1,0 +1,271 @@
+// The bridge's part in firmware updates. It moves the firmware from the broker
+// to the device in small pieces and checks nothing: only the device knows whom
+// it trusts.
+
+#include <algorithm>
+#include <set>
+#include <utility>
+
+#include "espnow2mqtt/bridge.h"
+
+namespace e2m {
+namespace {
+
+// A device on a battery must not try all day.
+constexpr uint8_t kMaxTries = 3;
+constexpr uint32_t kBlocksAhead = 2;
+
+std::string version_text(const std::string& version, uint32_t build) {
+  // Two builds of one version must differ, or Home Assistant shows no update.
+  const std::string number = "build " + std::to_string(build);
+  return version.empty() ? number : version + " (" + number + ")";
+}
+
+}  // namespace
+
+// The user
+
+Result<void> Bridge::install(const Mac& mac, Device& device, uint64_t now, Effects& out) {
+  const Description description = device.stored->decode();
+  auto product = products_.find(description.product);
+  if (product == products_.end() || !product->second) return Error::BadValue;
+  if (product->second->build <= description.build) return Error::BadValue;
+  if (device.update.target == product->second->build) return {};
+  device.update = {};
+  device.update.target = product->second->build;
+  publish_update(mac, device, out);
+  device.nudge.reset();
+  send_nudge(device, now, out);
+  return {};
+}
+
+void Bridge::publish_update(const Mac& mac, const Device& device, Effects& out) {
+  if (!device.stored) return;
+  const Description description = device.stored->decode();
+  if (description.product.empty()) return;
+  UpdateStatus status;
+  status.installed = version_text(description.sw_version, description.build);
+  status.latest = status.installed;
+  auto product = products_.find(description.product);
+  if (product != products_.end() && product->second && product->second->build > description.build) {
+    status.latest = version_text(product->second->version, product->second->build);
+  }
+  status.in_progress = device.update.target != 0 || device.update.restarted.has_value();
+  status.percent = device.update.percent;
+  status.note = device.update.note;
+  Message message = update_message(mac, status);
+  out.publish.push_back(Publish{std::move(message.topic), std::move(message.payload), true, true});
+}
+
+void Bridge::end_update(const Mac& mac, Device& device, std::string note, Effects& out) {
+  if (download_ && download_->device == mac) end_download(out);
+  device.update = {};
+  device.update.note = std::move(note);
+  if (!device.update.note.empty()) {
+    out.news.push_back("Update of " + mac_text(mac) + ": " + device.update.note);
+  }
+  publish_update(mac, device, out);
+}
+
+// The first packet after the restart shows which firmware the device runs. A
+// new one has another description, and describe() takes that.
+void Bridge::judge_update(const Mac& mac, Device& device, const Header& header, Effects& out) {
+  if (!device.update.restarted || header.seq.epoch == *device.update.restarted) return;
+  device.update.restarted.reset();
+  if (header.desc_hash != device.stored->hash) return;
+  end_update(mac, device, "The new firmware did not work, so the device went back to the old one",
+             out);
+}
+
+// The device
+
+bool Bridge::may_fetch(const Mac& mac, const Device& device) const {
+  return device.update.target != 0 && (!download_ || download_->device == mac);
+}
+
+Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t now, Effects& out) {
+  Result<Fetch> fetch = decode_fetch(packet.payload);
+  if (!fetch) return fetch.error();
+  const Mac& mac = packet.header.origin;
+  if (!may_fetch(mac, device)) return {};
+
+  switch (fetch->step) {
+    case FetchStep::Manifest: {
+      if (device.update.tries++ >= kMaxTries) {
+        end_update(mac, device,
+                   "The device lost the connection " + std::to_string(kMaxTries) +
+                       " times. Bring it closer to the bridge and try again",
+                   out);
+        return {};
+      }
+      auto product = products_.find(device.stored ? device.stored->decode().product : "");
+      if (product == products_.end() || !product->second) return {};
+      end_download(out);
+      const Manifest& manifest = *product->second;
+      download_ = Download{mac, manifest.product, manifest.build, manifest.size, now};
+      want_blocks(0, out);
+      break;
+    }
+    case FetchStep::Data: {
+      if (!download_ || fetch->build != download_->build || fetch->value >= download_->size) {
+        return {};
+      }
+      download_->used_at = now;
+      want_blocks(fetch->value / kFirmwareBlock, out);
+      const auto percent = static_cast<unsigned>(uint64_t{fetch->value} * 100 / download_->size);
+      if (device.update.percent != percent) {
+        device.update.percent = percent;
+        publish_update(mac, device, out);
+      }
+      break;
+    }
+    case FetchStep::Done:
+      end_download(out);
+      device.update = {};
+      device.update.percent = 100;
+      device.update.restarted = packet.header.seq.epoch;
+      publish_update(mac, device, out);
+      break;
+    case FetchStep::Failed:
+      end_update(mac, device,
+                 std::string("The device refused it: ") +
+                     update_problem_text(static_cast<UpdateProblem>(fetch->value)),
+                 out);
+      break;
+  }
+  return {};
+}
+
+std::optional<Block> Bridge::block_for(const Packet& packet) const {
+  const Result<Fetch> fetch = decode_fetch(packet.payload);
+  if (!fetch || !download_ || download_->device != packet.header.origin) return std::nullopt;
+  if (fetch->step == FetchStep::Manifest) {
+    auto product = products_.find(download_->product);
+    if (product == products_.end() || !product->second) return std::nullopt;
+    Result<Bytes> manifest = encode(*product->second);
+    if (!manifest) return std::nullopt;
+    return Block{{}, 0, std::move(*manifest)};
+  }
+  if (fetch->step != FetchStep::Data || fetch->build != download_->build) return std::nullopt;
+  const uint32_t offset = fetch->value;
+  Block block{{}, offset, {}};
+  auto found = download_->blocks.find(offset / kFirmwareBlock);
+  if (found == download_->blocks.end()) return block;
+  const ByteView data = ByteView(found->second).skip(offset % kFirmwareBlock).first(kFirmwareChunk);
+  block.data.assign(data.begin(), data.end());
+  return block;
+}
+
+// The broker
+
+// The device reads from start to end, so the next block is on its way before it
+// is needed.
+void Bridge::want_blocks(uint32_t first, Effects& out) {
+  std::map<uint32_t, Bytes>& blocks = download_->blocks;
+  auto topic = [&](uint32_t index) {
+    return block_topic(download_->product, download_->build, index);
+  };
+  for (auto it = blocks.begin(); it != blocks.end();) {
+    if (it->first >= first && it->first < first + kBlocksAhead) {
+      ++it;
+      continue;
+    }
+    if (it->second.empty()) out.unsubscribe.push_back(topic(it->first));
+    it = blocks.erase(it);
+  }
+  for (uint32_t index = first; index < first + kBlocksAhead; ++index) {
+    if (index > (download_->size - 1) / kFirmwareBlock || blocks.count(index)) continue;
+    blocks[index] = {};
+    out.subscribe.push_back(topic(index));
+  }
+}
+
+void Bridge::end_download(Effects& out) {
+  if (!download_) return;
+  for (const auto& [index, data] : download_->blocks) {
+    if (!data.empty()) continue;
+    out.unsubscribe.push_back(block_topic(download_->product, download_->build, index));
+  }
+  download_.reset();
+}
+
+void Bridge::on_firmware(const FirmwareTopic& topic, std::string_view payload, Effects& out) {
+  const ByteView bytes(reinterpret_cast<const uint8_t*>(payload.data()), payload.size());
+  const std::string product(topic.product);
+  if (!topic.build) {
+    auto found = products_.find(product);
+    if (found == products_.end()) return;
+    found->second.reset();
+    if (Result<Manifest> manifest = decode_manifest(bytes); manifest && manifest->product == product) {
+      found->second = std::move(*manifest);
+    } else if (!payload.empty()) {
+      out.news.push_back("Can't read the firmware for " + product + " on the MQTT server");
+    }
+    on_new_manifest(product, out);
+    return;
+  }
+
+  if (!download_ || download_->product != product || download_->build != *topic.build) return;
+  auto block = download_->blocks.find(topic.index);
+  if (block == download_->blocks.end() || !block->second.empty()) return;
+  const uint32_t size = std::min(kFirmwareBlock, download_->size - topic.index * kFirmwareBlock);
+  if (bytes.size() != size) return;  // the device gives up after a while
+  block->second.assign(bytes.begin(), bytes.end());
+  out.unsubscribe.push_back(block_topic(product, *topic.build, topic.index));
+}
+
+void Bridge::on_new_manifest(const std::string& product, Effects& out) {
+  const std::optional<Manifest>& manifest = products_[product];
+  if (download_ && download_->product == product &&
+      (!manifest || manifest->build != download_->build || manifest->size != download_->size)) {
+    end_download(out);
+  }
+  for (auto& [mac, device] : devices_) {
+    if (!device.stored) continue;
+    const Description description = device.stored->decode();
+    if (description.product != product) continue;
+    if (device.update.target != 0) {
+      // The user wants the newest one.
+      device.update.target =
+          manifest && manifest->build > description.build ? manifest->build : 0;
+    }
+    publish_update(mac, device, out);
+  }
+}
+
+// Subscribes to the firmware of each product that a device has.
+void Bridge::follow_products(Effects& out) {
+  std::set<std::string> used;
+  for (const auto& [mac, device] : devices_) {
+    if (device.stored) used.insert(device.stored->decode().product);
+  }
+  used.erase("");
+  for (const std::string& product : used) {
+    if (products_.emplace(product, std::nullopt).second) {
+      out.subscribe.push_back(manifest_topic(product));
+    }
+  }
+  for (auto it = products_.begin(); it != products_.end();) {
+    if (used.count(it->first)) {
+      ++it;
+      continue;
+    }
+    out.unsubscribe.push_back(manifest_topic(it->first));
+    it = products_.erase(it);
+  }
+}
+
+std::vector<std::string> Bridge::firmware_topics() const {
+  std::vector<std::string> topics;
+  for (const auto& [product, manifest] : products_) topics.push_back(manifest_topic(product));
+  if (download_) {
+    for (const auto& [index, data] : download_->blocks) {
+      if (data.empty()) {
+        topics.push_back(block_topic(download_->product, download_->build, index));
+      }
+    }
+  }
+  return topics;
+}
+
+}  // namespace e2m

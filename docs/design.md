@@ -75,9 +75,11 @@ That is 33 bytes of overhead, which leaves 217 bytes of payload. `ttl` is the la
 | `Call` | device to bridge | A Home Assistant action, its target entity, and its data |
 | `State` | bridge to device | Cached Home Assistant states |
 | `Set` | bridge to device | Queued commands for the device's controls |
-| `Ack` | bridge to device | The counter it confirms, and flags. `State` and `Set` start with the same fields |
+| `Ack` | bridge to device | The counter it confirms, and flags. `State`, `Set` and `Block` start with the same fields |
+| `Fetch` | device to bridge | Asks for the next piece of a new firmware, or tells how the update ended |
+| `Block` | bridge to device | A piece of a new firmware |
 
-The bridge answers every packet that it accepts with `Ack`, `State`, or `Set`. A device that has nothing more to say goes back to sleep after the answer. A device that gets no answer resends it. The bridge recognizes the resent packet by its sequence number and answers it again, but doesn't publish it twice. A device that sees "commands waiting" sends a `Hello` and gets the `Set`.
+The bridge answers every packet that it accepts with `Ack`, `State`, `Set` or `Block`. A device that has nothing more to say goes back to sleep after the answer. A device that gets no answer resends it. The bridge recognizes the resent packet by its sequence number and answers it again, but doesn't publish it twice. A device that sees "commands waiting" sends a `Hello` and gets the `Set`.
 
 ## Delivery
 
@@ -155,6 +157,19 @@ Turn the old bridge off for good before you start the new one. Two bridges with 
 
 Somebody who can write to the broker can replace the message with an older one, and a new bridge would restore that. They could also delete it. If the backup key leaks together with a backup, all device keys leak, and every device has to be paired again.
 
+### Firmware updates
+
+A firmware travels over the broker and the bridge, and a device trusts neither of them. The owner signs each firmware on their computer, and the public key is in the firmware that already runs. So a stolen broker password or a hacked bridge can't put its own firmware on a device. [Update a device](updates.md) shows the steps, and the [protocol reference](protocol.md#firmware-updates) the packets.
+
+- **The device checks before it writes and before it starts.** First the signature over the product, the build number, the size and the SHA-256, then the SHA-256 of what it wrote. Only after that does it choose the new partition.
+- **Builds only go up.** An old signed firmware with a known hole can't come back over the air.
+- **A new firmware must prove that it can get the next one.** Until the bridge has answered it, any restart brings the old one back. A firmware without radio would otherwise need a cable, and the device may be on a roof.
+- **The user starts it.** A battery device spends energy on the download, so the bridge never starts one by itself.
+- **The blocks are on the broker, not in the bridge's flash.** The bridge has no room for a second firmware next to its own. It holds two blocks of 2000 bytes in RAM.
+- **The firmware isn't encrypted.** Whoever can read the broker can read it.
+
+The signature is ECDSA with P-256, because every ESP32's crypto library has it. An Ed25519 signature would be shorter to handle, but mbedTLS can't check one.
+
 ### What this does not protect against
 
 - **Open pairing trusts the moment.** Without a code, an attacker who is active on the radio during those seconds can sit in the middle or pair in place of your device. Later eavesdropping doesn't help him. Look at **Last pairing result** after you pair a device.
@@ -195,6 +210,8 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/state/<key>` | bridge to HA | if it can't expire | The value of one entity, as text |
 | `espnow2mqtt/<mac>/event/<key>` | bridge to HA | no | `{"event_type": …}` |
 | `espnow2mqtt/<mac>/set/<key>` | HA to bridge | no | New value for a control. Queued for the device |
+| `espnow2mqtt/<mac>/update` | bridge to HA | yes | Which firmware the device has, which one is offered, and the progress |
+| `espnow2mqtt/firmware/<product>/…` | `tools/ota.py` to bridge | yes | The signed firmware, in blocks of 2000 bytes |
 | `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The integration or the blueprint runs it |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength and packet loss. Its arrival sets "last seen" |
 | `espnow2mqtt/bridge/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |

@@ -71,6 +71,16 @@ int main() {
   print("changed", device_discovery(kDevice, kBridge, changed, &all));
   print("removals", state_removals(kDevice, all));
   print("diagnostics", diagnostics_message(kDevice, -61, 3));
+  Description updating = all;
+  updating.product = "test";
+  updating.build = 4;
+  print("updating", device_discovery(kDevice, kBridge, updating));
+  const std::string now = "1.2.0 (build 4)";
+  print("update_none", update_message(kDevice, UpdateStatus{now, now}));
+  print("update_ready", update_message(kDevice, UpdateStatus{now, "1.2.0 (build 5)"}));
+  print("update_ready", update_message(kDevice, UpdateStatus{"build 9", "build 10"}));
+  print("update_runs", update_message(kDevice, UpdateStatus{now, "1.3.0 (build 5)", true, 40}));
+  print("update_failed", update_message(kDevice, UpdateStatus{now, "1.3.0 (build 5)", false, {}, "No room"}));
   print_report("full", Report{{{1, 21.5f},
                                {2, true},
                                {3, EnumIndex{1}},

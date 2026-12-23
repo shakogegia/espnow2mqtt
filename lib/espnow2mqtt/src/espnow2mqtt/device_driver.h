@@ -13,6 +13,7 @@
 
 #include "espnow2mqtt/description.h"
 #include "espnow2mqtt/device.h"
+#include "espnow2mqtt/firmware.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 #include "espnow2mqtt/report.h"
@@ -70,6 +71,18 @@ class DevicePort {
   virtual void send(const Frame& frame) = 0;
   virtual std::optional<Bytes> receive() = 0;  // the oldest frame that waits, if any
 
+  // A new firmware. A chip that can't update has nothing to change here.
+  virtual bool can_update() { return false; }
+  // store_firmware() gets it piece by piece, from offset 0 again after a failure.
+  // With the last piece, it makes the chip start it after restart().
+  virtual std::optional<UpdateProblem> store_firmware(const FirmwarePart&) {
+    return UpdateProblem::NoRoom;
+  }
+  // True after the first start of a new firmware. Any restart before
+  // keep_firmware() then brings the old one back.
+  virtual bool firmware_on_trial() { return false; }
+  virtual void keep_firmware() {}
+
   virtual void deep_sleep(const Sleep& sleep) = 0;
   virtual void restart() = 0;
   virtual void log(const char* text) = 0;
@@ -86,6 +99,9 @@ struct DeviceOptions {
   uint16_t expire_after_s = 0;  // then its values become unavailable; 0 for never
   // The radio stays on, so commands and states arrive at once. For mains power.
   bool stays_awake = false;
+  // Lets the device get new firmware through the bridge. A constant that lives as
+  // long as the program. Its version replaces sw_version.
+  const Updates* updates = nullptr;
 };
 
 // Any number, text, bool or EnumIndex as a Value. NaN is an unknown value.
@@ -183,7 +199,7 @@ class DeviceDriver {
     std::optional<StateValue> last;  // what on_state got
   };
 
-  bool open_session(bool woke);
+  bool open_session(bool woke, const std::optional<SigningKey>& update_key);
   bool queue_value(uint8_t entity, Value value);
   bool watch_all();
   bool start_radio();
@@ -191,6 +207,8 @@ class DeviceDriver {
   void obey(const ReportItem& command);
   void hand_out(const StateValue& state);
   void heed(Notice notice);
+  void store(const FirmwarePart& part);
+  void judge_firmware();
   bool accepted(const char* what, const Result<void>& result);
   void explain(Error error);
   void fail(const char* reason);
@@ -210,6 +228,9 @@ class DeviceDriver {
   bool talked_ = false;  // sent something since begin()
   bool pairing_ = false;
   std::optional<Sleep> sleep_;
+
+  std::string update_key_;  // as in Updates, empty if the device can't update
+  std::optional<uint64_t> trial_ends_;  // of a new firmware
 };
 
 }  // namespace e2m

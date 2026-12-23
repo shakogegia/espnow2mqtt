@@ -1,0 +1,152 @@
+"""What tools/ota.py makes, and what it refuses."""
+
+import base64
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+
+from cryptography.exceptions import InvalidSignature  # noqa: E402
+from cryptography.hazmat.primitives import hashes  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature  # noqa: E402
+import ota  # noqa: E402
+
+KEY = ec.derive_private_key(12345, ec.SECP256R1())
+
+
+def make_image(build: int = 5, product: str = "garden", size: int = 4321, key=KEY) -> bytes:
+    updates = ota.UPDATES.pack(
+        ota.LABEL, product.encode(), b"1.2.0", ota.public_text(key).encode(), build
+    )
+    head = bytes([0xE9]) + bytes(31) + ota.APP_MAGIC
+    # The library itself has the label too
+    body = b"e2m-firmware-1\0\0can't" + bytes(300) + updates
+    return (head + body).ljust(size, b"\x5a")
+
+
+class FakeServer:
+    def __init__(self):
+        self.topics: dict[str, bytes] = {}
+        self.log: list[str] = []
+        self.forgets = False
+
+    def retained(self, product):
+        base = f"{ota.TOPIC}/{product}"
+        return {t: p for t, p in self.topics.items() if t == base or t.startswith(base + "/")}
+
+    def keep(self, messages):
+        for topic, payload in messages.items():
+            self.log.append(topic)
+            self.topics.pop(topic, None)
+            if payload and not (self.forgets and topic.endswith("/1")):
+                self.topics[topic] = payload
+
+
+def publish(server, image):
+    updates = ota.find_updates(image)
+    ota.publish(server, image, updates, ota.make_manifest(image, updates, KEY))
+
+
+class Key(unittest.TestCase):
+    def test_comes_back_and_is_never_replaced(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "key.pem"
+            key = ota.make_key(path)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(
+                ota.public_text(ota.load_key(path)), ota.public_text(key)
+            )
+            with self.assertRaises(FileExistsError):
+                ota.make_key(path)
+
+    def test_is_missing_or_wrong(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "key.pem"
+            with self.assertRaisesRegex(ota.Problem, "ota.py key"):
+                ota.load_key(path)
+            path.write_text("hello")
+            with self.assertRaisesRegex(ota.Problem, "is not a key"):
+                ota.load_key(path)
+
+
+class Firmware(unittest.TestCase):
+    def test_says_what_it_is(self):
+        self.assertEqual(
+            ota.find_updates(make_image()),
+            ota.Updates("garden", "1.2.0", ota.public_text(KEY), 5),
+        )
+
+    def test_that_no_device_could_use_is_refused(self):
+        app = make_image()
+        for image, message in (
+            (b"", "not a firmware"),
+            (b"\x7fELF" + app, "not a firmware"),
+            (bytes([0xE9]) + bytes(4000) + app, "factory"),
+            (app.replace(b"garden", b"Garden"), "can't get updates"),
+            (app[:400], "can't get updates"),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(ota.Problem, message):
+                ota.find_updates(image)
+
+    def test_manifest_is_signed(self):
+        image = make_image()
+        manifest = ota.make_manifest(image, ota.find_updates(image), KEY)
+        self.assertTrue(manifest.startswith(b"e2m-firmware-1\x06garden\x051.2.0"))
+        self.assertEqual(struct.unpack_from("<II", manifest, 27), (5, len(image)))
+        signed, signature = manifest[:-64], manifest[-64:]
+        der = encode_dss_signature(
+            int.from_bytes(signature[:32], "big"), int.from_bytes(signature[32:], "big")
+        )
+        KEY.public_key().verify(der, signed, ec.ECDSA(hashes.SHA256()))
+        with self.assertRaises(InvalidSignature):
+            KEY.public_key().verify(der, signed + b"x", ec.ECDSA(hashes.SHA256()))
+        self.assertIsNone(ota.read_manifest(manifest[:30]))
+        self.assertIsNone(ota.read_manifest(b""))
+        self.assertEqual(ota.read_manifest(manifest)[0], 5)
+
+
+class Publish(unittest.TestCase):
+    def test_a_new_build_replaces_the_old_one(self):
+        server = FakeServer()
+        server.topics[f"{ota.TOPIC}/garden_two"] = b"another product"
+        publish(server, make_image(5))
+        server.log.clear()
+        image = make_image(6)
+        publish(server, image)
+        base = f"{ota.TOPIC}/garden"
+        blocks = [f"{base}/6/{i}" for i in range(3)]
+        # Blocks before the manifest, and the old blocks go last
+        self.assertEqual(server.log, [*blocks, base, *(f"{base}/5/{i}" for i in range(3))])
+        self.assertEqual(b"".join(server.topics[t] for t in blocks), image)
+        self.assertEqual(len(server.topics), 5)
+
+    def test_an_old_build_is_refused(self):
+        server = FakeServer()
+        publish(server, make_image(5))
+        before = dict(server.topics)
+        for image in (make_image(4), make_image(5, size=5000)):
+            with self.assertRaisesRegex(ota.Problem, "Raise the build number"):
+                publish(server, image)
+        self.assertEqual(server.topics, before)
+
+    def test_the_same_firmware_repairs_what_is_missing(self):
+        server = FakeServer()
+        publish(server, make_image(5))
+        del server.topics[f"{ota.TOPIC}/garden/5/1"]
+        publish(server, make_image(5))
+        self.assertEqual(len(server.topics), 4)
+
+    def test_a_server_that_forgets_is_noticed(self):
+        server = FakeServer()
+        server.forgets = True
+        with self.assertRaisesRegex(ota.Problem, "didn't keep everything"):
+            publish(server, make_image(5))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,12 +20,13 @@ struct Ack {
   bool resync = false;  // the bridge did not use the packet: seal it again with the new epoch
   bool nudge = false;   // answers nothing, asks a listening device for a Hello
   bool forgotten = false;  // the bridge deleted the device, which should drop its key
+  bool update_waiting = false;  // the user wants the device to fetch a firmware
 };
 
 inline bool operator==(const Ack& a, const Ack& b) {
   return a.in_reply_to == b.in_reply_to && a.commands_waiting == b.commands_waiting &&
          a.describe_again == b.describe_again && a.resync == b.resync && a.nudge == b.nudge &&
-         a.forgotten == b.forgotten;
+         a.forgotten == b.forgotten && a.update_waiting == b.update_waiting;
 }
 
 Bytes encode(const Ack& ack);
@@ -70,6 +71,34 @@ struct Call {
 
 Result<Bytes> encode(const Call& call);
 Result<Call> decode_call(ByteView payload);
+
+// The steps of an update, in this order. Every one of them has an answer, so the
+// device can take its time in between.
+enum class FetchStep : uint8_t {
+  Manifest,  // which firmware is it? The bridge answers with a Block
+  Data,      // value is an offset in the firmware. The bridge answers with a Block
+  Done,      // the device now restarts with the new firmware
+  Failed,    // value is an UpdateProblem
+};
+
+struct Fetch {
+  FetchStep step = FetchStep::Manifest;
+  uint32_t build = 0;  // of the firmware, 0 for Manifest
+  uint32_t value = 0;
+};
+
+Bytes encode(const Fetch& fetch);
+Result<Fetch> decode_fetch(ByteView payload);
+
+// An Ack instead of it means that there is nothing to fetch now.
+struct Block {
+  Ack ack;
+  uint32_t offset = 0;
+  Bytes data;  // empty if the bridge doesn't have it yet
+};
+
+Bytes encode(const Block& block);
+Result<Block> decode_block(ByteView payload);
 
 // domain.name, such as light.turn_on or light.desk. No character in it means
 // anything in an MQTT topic or in JSON.

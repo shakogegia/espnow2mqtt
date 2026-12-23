@@ -12,6 +12,8 @@
 #include <esp_log.h>
 #include <esp_mac.h>
 #include <esp_now.h>
+#include <esp_ota_ops.h>
+#include <esp_partition.h>
 #include <esp_sleep.h>
 #include <esp_system.h>
 #include <esp_timer.h>
@@ -35,6 +37,11 @@
 #define E2M_WAKE_GPIO 1
 #else
 #define E2M_WAKE_EXT1 1  // the ESP32-S31. Each pin has its own level too.
+#endif
+
+#ifdef ARDUINO
+// Arduino would keep every new firmware as soon as it starts.
+extern "C" bool verifyRollbackLater() { return true; }
 #endif
 
 namespace e2m {
@@ -135,6 +142,8 @@ class Esp32Port final : public DevicePort {
     size_t size = sizeof flash;
     const esp_err_t error = nvs_get_blob(nvs_, kState, &flash, &size);
     // Another size is another library version, so this device has to pair again.
+    // But a new firmware on trial must leave the pairing to the old one.
+    if (firmware_on_trial() && error == ESP_ERR_NVS_INVALID_LENGTH) return std::nullopt;
     const bool none = error == ESP_ERR_NVS_NOT_FOUND || error == ESP_ERR_NVS_INVALID_LENGTH;
     if (none || (error == ESP_OK && size != sizeof flash)) return DeviceFlash{};
     if (!worked("read flash", error)) return std::nullopt;
@@ -204,6 +213,40 @@ class Esp32Port final : public DevicePort {
     return Bytes(frame.data, frame.data + frame.size);
   }
 
+  bool can_update() override { return true; }
+  std::optional<UpdateProblem> store_firmware(const FirmwarePart& part) override {
+    if (part.offset == 0) {
+      if (update_ != 0) esp_ota_abort(update_);
+      update_ = 0;
+      target_ = esp_ota_get_next_update_partition(nullptr);
+      if (!target_ || part.size > target_->size) return UpdateProblem::NoRoom;
+      if (!worked("start update", esp_ota_begin(target_, OTA_WITH_SEQUENTIAL_WRITES, &update_))) {
+        return UpdateProblem::FlashFailed;
+      }
+    }
+    if (!worked("write update", esp_ota_write(update_, part.data.data(), part.data.size()))) {
+      return UpdateProblem::FlashFailed;
+    }
+    if (!part.last) return std::nullopt;
+    const esp_ota_handle_t update = std::exchange(update_, 0);
+    // It also refuses the firmware of another chip.
+    if (!worked("check update", esp_ota_end(update)) ||
+        !worked("choose update", esp_ota_set_boot_partition(target_))) {
+      return UpdateProblem::FlashFailed;
+    }
+    return std::nullopt;
+  }
+
+  bool firmware_on_trial() override {
+    esp_ota_img_states_t state;
+    return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+           state == ESP_OTA_IMG_PENDING_VERIFY;
+  }
+
+  void keep_firmware() override {
+    worked("keep firmware", esp_ota_mark_app_valid_cancel_rollback());
+  }
+
   void deep_sleep(const Sleep& sleep) override {
     uint64_t ms = sleep.ms;
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
@@ -224,6 +267,7 @@ class Esp32Port final : public DevicePort {
     if (nvs_ != 0) return true;
     esp_err_t error = nvs_flash_init();
     if (error == ESP_ERR_NVS_NO_FREE_PAGES || error == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+      if (firmware_on_trial()) return worked("open flash", error);
       // The key and the epoch go together, so no nonce can repeat.
       if (!worked("erase flash", nvs_flash_erase())) return false;
       error = nvs_flash_init();
@@ -353,6 +397,8 @@ class Esp32Port final : public DevicePort {
 #endif
 
   nvs_handle_t nvs_ = 0;
+  esp_ota_handle_t update_ = 0;
+  const esp_partition_t* target_ = nullptr;
   std::optional<Mac> peer_;
 };
 

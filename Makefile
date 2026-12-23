@@ -57,9 +57,10 @@ SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
 	@if python3 -c 'import cryptography' 2>/dev/null; then \
-		$(BUILD)/dump_vectors | python3 -I tools/check_vectors.py; \
+		$(BUILD)/dump_vectors | python3 -I tools/check_vectors.py && \
+		python3 test/tools/test_ota.py; \
 	else \
-		echo "check_vectors: skipped, python3 has no cryptography package"; \
+		echo "check_vectors and test_ota: skipped, python3 has no cryptography package"; \
 	fi
 
 # The crypto and the packets on an emulated ESP8266 processor, with the libraries
@@ -107,6 +108,7 @@ esphome-examples: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../../components compile examples/esphome/sensor.yaml
 	$(ESPHOME) -s source ../../components compile examples/esphome/battery.yaml
 	$(ESPHOME) -s source ../../components compile examples/esphome/test-device.yaml
+	$(ESPHOME) compile test/esphome/updates.yaml
 
 esphome-esp8266: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../../components compile examples/esphome/esp8266.yaml
@@ -175,7 +177,7 @@ $(BUILD)/esp8266_tests.elf: $(ESP8266_SRC) $(wildcard $(LIB_SRC)/espnow2mqtt/*.h
 		-T test/esp8266/link.ld -Wl,--gc-sections $(ESP8266_SRC) $(ESP8266_CORE)/StackThunk.cpp $(ESP8266_SDK)/lib/libbearssl.a \
 		-lstdc++ -lc -lgcc -o $@
 
-$(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(LIB_OBJS) $(MBEDCRYPTO)
+$(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(BUILD)/obj/test/signer.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -Wl,--wrap=$(SEAL) -o $@ $^
 
 $(BUILD)/bridge_sim: $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
@@ -184,9 +186,12 @@ $(BUILD)/bridge_sim: $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
 $(BUILD)/dump_vectors $(BUILD)/dump_messages: $(BUILD)/%: $(BUILD)/obj/tools/%.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
-# Only crypto.cpp sees the mbedTLS headers.
+# Only crypto.cpp and the tests' signer see the mbedTLS headers.
 $(BUILD)/obj/lib/crypto.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/include
 $(BUILD)/obj/lib/crypto.o: | $(MBEDTLS_EXTRACTED)
+
+$(BUILD)/obj/test/signer.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/include
+$(BUILD)/obj/test/signer.o: | $(MBEDTLS_EXTRACTED)
 
 $(BUILD)/obj/lib/%.o: $(LIB_SRC)/espnow2mqtt/%.cpp
 	@mkdir -p $(@D)
@@ -194,7 +199,7 @@ $(BUILD)/obj/lib/%.o: $(LIB_SRC)/espnow2mqtt/%.cpp
 
 $(BUILD)/obj/test/%.o: test/host/%.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(EXTRA_CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 $(BUILD)/obj/sim/%.o: test/host/sim/%.cpp
 	@mkdir -p $(@D)

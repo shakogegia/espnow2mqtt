@@ -24,6 +24,8 @@ constexpr PacketInfo kPacketTypes[] = {
     {PacketType::State, Direction::BridgeToDevice, Framing::Sealed},
     {PacketType::Set, Direction::BridgeToDevice, Framing::Sealed},
     {PacketType::Ack, Direction::BridgeToDevice, Framing::Sealed},
+    {PacketType::Fetch, Direction::DeviceToBridge, Framing::Sealed},
+    {PacketType::Block, Direction::BridgeToDevice, Framing::Sealed},
 };
 
 constexpr bool rows_follow_type_values() {

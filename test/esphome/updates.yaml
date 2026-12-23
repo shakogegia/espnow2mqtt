@@ -1,0 +1,32 @@
+# A device that takes updates through the bridge. Only for `make esphome-examples`:
+# everybody can know the private key of this public key.
+
+substitutions:
+  chip: esp32c3
+
+esphome:
+  name: espnow-updates
+
+esp32:
+  variant: ${chip}
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source: ../../components
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  sensors: [chip_temperature]
+  updates:
+    product: updates_test
+    build: 1
+    version: "1.0.0"
+    public_key: BCbvzr0O6eNKZpGH4Ys6kSKy9zOUW2Scyfn5Ien52tgSkCOL3pzHuzMNFQxncE3SWucFUgV0S28xv0BwdFhy0OY=
+
+sensor:
+  - platform: internal_temperature
+    id: chip_temperature
+    name: Chip temperature
