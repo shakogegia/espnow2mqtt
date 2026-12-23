@@ -10,3 +10,8 @@ __pycache__/
 # Host build output and PlatformIO projects
 build/
 .pio/
+
+# Docs site
+node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/

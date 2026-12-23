@@ -6,15 +6,22 @@ You need two ESP32-C3 boards, USB cables that carry data, a running MQTT broker,
 
 ## 1. Flash the bridge
 
-1. Fill in `firmware/secrets.yaml`. If it doesn't exist, copy it from `secrets.example.yaml`. Git ignores it.
-2. Connect the first board and run this from the repo root:
+1. Get the code. You also need `make`, Python 3 and [PlatformIO](https://platformio.org/install/cli).
+
+   ```
+   git clone https://github.com/shakogegia/espnow2mqtt.git
+   cd espnow2mqtt
+   ```
+
+2. Fill in `firmware/secrets.yaml`. If it doesn't exist, copy it from `secrets.example.yaml`. Git ignores it.
+3. Connect the first board and run this from the repo root:
 
    ```
    make bridge
    ESPHOME_DATA_DIR=$PWD/build/esphome build/esphome-venv/bin/esphome run firmware/bridge.yaml
    ```
 
-3. Wait for Wi-Fi and MQTT to connect in the log.
+4. Wait for Wi-Fi and MQTT to connect in the log.
 
 **Expected:** Home Assistant shows a device named `espnow2mqtt bridge` with **Permit join**, **Pairing code**, **Last pairing** and **Connectivity**. Connectivity is on.
 

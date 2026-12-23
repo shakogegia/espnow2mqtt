@@ -30,9 +30,13 @@ The bridge firmware uses ESPHome for Wi-Fi, over-the-air updates, logging, and t
 
 ## Documents
 
+Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.github.io/espnow2mqtt/), or here:
+
 - [First test on real hardware](docs/hardware-test.md) goes from two empty boards to a working device.
 - [Make a device](docs/devices.md) shows a device in ESPHome YAML and in Arduino.
 - [Home Assistant setup](docs/home-assistant.md) covers device actions and states.
+- [Boards](docs/boards.md) says what the bridge and the devices need.
+- [Troubleshooting](docs/troubleshooting.md) explains the messages and what to try.
 - [Design](docs/design.md) explains the packet format, security, pairing, MQTT topics, and the two ways to build the bridge.
 - [Protocol reference](docs/protocol.md) defines the byte layouts, the validation rules, and the Home Assistant discovery mapping.
 - [Alternatives considered](docs/alternatives.md) compares existing ESP-NOW gateways and ESPHome's own components with this project's requirements.
@@ -50,6 +54,7 @@ The bridge's ESPHome component is in `components/espnow2mqtt` and the one for de
 | `make bridge` | Builds the bridge firmware |
 | `make examples`, `make esphome-examples` | Builds the example devices |
 | `make target` | Builds the library for an ESP32-C3 |
+| `npm ci && npm run dev` in `docs` | Shows the website on this computer. Needs Node.js 22 |
 
 The tests need `g++`, `make`, `curl` and Python 3. `make test-ha` needs Python 3.14 or later: it uses `python3.14` if that is on the `PATH`, and otherwise `python3`. To use another interpreter, run `make test-ha HA_PYTHON=/path/to/python3.14`. The firmware builds need PlatformIO, and the first ESPHome build downloads several GB of tools. `E2M_SIM_SEEDS=5000 make -j3 sim` runs the simulation for longer.
 
