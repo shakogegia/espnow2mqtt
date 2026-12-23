@@ -51,6 +51,9 @@ jobs:
             tools: esphome
           - target: bridge CHIP=esp32c6
             tools: esphome
+          # Wakes on a pin through EXT1, unlike the others.
+          - target: bridge CHIP=esp32s31
+            tools: esphome
           - target: installer
             tools: esphome
           - target: installer CHIP=esp32s2
