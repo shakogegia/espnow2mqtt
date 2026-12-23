@@ -1,7 +1,7 @@
 // A device on a battery. It wakes every few minutes and when its contact opens
 // or closes, reports, picks up commands and goes back to deep sleep.
 //
-// A new device looks for a bridge for a minute: turn on "Permit join" in Home
+// A new device looks for a bridge for a minute: turn on "Pair new devices" in Home
 // Assistant first. To try again, or to pair it with another bridge, hold BOOT
 // while it starts.
 

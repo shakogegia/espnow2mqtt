@@ -7,7 +7,7 @@ const REPO = 'https://github.com/shakogegia/espnow2mqtt'
 const start = [
   ['Flash the bridge', 'Paste one config into ESPHome in Home Assistant, set your chip, and install it over USB.', 'install', 'Install'],
   ['Flash a device', 'Use the short example config, or write your own in ESPHome or Arduino.', 'devices', 'Make a device'],
-  ['Pair it', 'Turn on Permit join in Home Assistant and hold the device within a meter of the bridge.', 'troubleshooting', 'If it does not appear'],
+  ['Pair it', 'Turn on Pair new devices in Home Assistant and hold the device within a meter of the bridge.', 'troubleshooting', 'If it does not appear'],
 ]
 
 const reference = [

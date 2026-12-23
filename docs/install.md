@@ -32,7 +32,7 @@ The code hasn't run on real boards yet, so expect problems, and please [report t
 
 5. Connect the board over USB and choose **Install**. Later updates go over Wi-Fi.
 
-Home Assistant now shows a device named **espnow2mqtt bridge** under the MQTT integration. If it doesn't, see [Troubleshooting](troubleshooting.md).
+Home Assistant now shows a device named **ESP-NOW Bridge** under the MQTT integration. If it doesn't, see [Troubleshooting](troubleshooting.md).
 
 Home Assistant may also offer the same board as a new ESPHome device. You don't need to add that.
 
@@ -69,10 +69,10 @@ Home Assistant may also offer the same board as a new ESPHome device. You don't 
    ```
 
 2. Connect the second board over USB and choose **Install**.
-3. On the bridge's page in Home Assistant, turn on **Permit join**. It stays on for 2 minutes.
+3. On the bridge's page in Home Assistant, turn on **Pair new devices**. It stays on for 2 minutes.
 4. Hold the device within about a meter of the bridge.
 
-**My sensor** appears in Home Assistant with its temperature. **Last pairing** on the bridge's page says what happened if it doesn't.
+**My sensor** appears in Home Assistant with its temperature. **Last pairing result** on the bridge's page says what happened if it doesn't.
 
 ESPHome shows this device as offline. That is normal: it has no Wi-Fi, so you also update it over USB.
 

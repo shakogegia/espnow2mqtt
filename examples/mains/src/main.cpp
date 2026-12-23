@@ -1,7 +1,7 @@
 // A device on mains power that uses everything the bridge offers: a value, an
 // event, a switch that it obeys, an action and a watched state.
 //
-// A new device looks for a bridge until it finds one: turn on "Permit join" in
+// A new device looks for a bridge until it finds one: turn on "Pair new devices" in
 // Home Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
 
 #include <Arduino.h>

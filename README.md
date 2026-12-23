@@ -6,10 +6,7 @@ ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again
 
 **Status:** in development. The bridge firmware, pairing, both directions and the device library are written and pass their simulations. **Nothing has run on real hardware yet**, and nobody else has reviewed the security design.
 
-```
-battery device ──ESP-NOW──> bridge (ESP32) ──MQTT──> Mosquitto ──> Home Assistant
-               <──────────                 <──────            <──
-```
+<img src="docs/diagrams/data-flow.svg" width="420" alt="A device talks to the bridge over ESP-NOW. The bridge talks to Mosquitto and Home Assistant over MQTT. Values, events and actions go up, commands and states come back.">
 
 ## Install
 
@@ -89,7 +86,7 @@ GitHub Actions runs all of these on every push.
 1. **Protocol and shared library (done).** The packet layout and the discovery mapping are in [the protocol reference](docs/protocol.md). The C++ library in `lib/espnow2mqtt` packs, unpacks, encrypts, and checks packets, and builds the discovery messages. Its host tests include an RFC 3610 test vector.
 2. **Bridge firmware (written).** An ESPHome external component, with a config in `firmware/bridge.yaml`.
 3. **Device library (written).** For Arduino, ESP-IDF and ESPHome, with deep sleep and channel search.
-4. **Pairing (written).** **Permit join**, an optional pairing code, and a **Forget** button for each device.
+4. **Pairing (written).** **Pair new devices**, an optional pairing code, and a **Forget device** button for each device.
 5. **Two-way traffic (written).** Commands, Home Assistant states, and actions through a blueprint with a list of what each device may do.
 6. **Diagnostics (written).** Signal strength, packet loss, and last seen for each device.
 
