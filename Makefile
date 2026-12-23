@@ -22,6 +22,8 @@ LDFLAGS := -fsanitize=address,undefined
 PIO := pio
 
 HA_VENV := $(BUILD)/ha-venv
+# The pinned Home Assistant test package needs Python 3.14 or later.
+HA_PYTHON = $(shell command -v python3.14 || echo python3)
 
 ESPHOME_VERSION := 2026.12.2
 ESPHOME_VENV := $(BUILD)/esphome-venv
@@ -80,7 +82,12 @@ test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages
 		-p no:cacheprovider -o asyncio_mode=auto home-assistant/tests
 
 $(HA_VENV)/.installed: home-assistant/tests/requirements.txt
-	python3 -m venv $(HA_VENV)
+	@$(HA_PYTHON) -c 'import sys; sys.exit(sys.version_info < (3, 14))' || { \
+		echo "test-ha needs Python 3.14 or later, and $(HA_PYTHON) is not." >&2; \
+		echo "Install python3.14, or run: make test-ha HA_PYTHON=/path/to/python3.14" >&2; \
+		exit 1; \
+	}
+	$(HA_PYTHON) -m venv --clear $(HA_VENV)
 	$(HA_VENV)/bin/pip install --quiet -r $<
 	touch $@
 
