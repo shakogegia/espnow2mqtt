@@ -37,7 +37,7 @@ TESTS = [
 FIRMWARE = [
     Job("bridge", "esphome", BRIDGE),
     *(Job(f"bridge CHIP={chip}", "esphome", BRIDGE, only_main=True)
-      for chip in ("esp32s3", "esp32c3", "esp32c6")),
+      for chip in ("esp32s3", "esp32c3", "esp32c6", "esp32s31")),
     Job("installer CHIP=esp32c3", "esphome", BRIDGE),
     *(Job(f"installer CHIP={chip}", "esphome", BRIDGE, only_main=True)
       for chip in ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c5", "esp32c6", "esp32c61")),
