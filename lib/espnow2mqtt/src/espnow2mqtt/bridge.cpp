@@ -22,6 +22,12 @@ constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the se
 constexpr uint32_t kCandidateMs = 5000;
 constexpr uint32_t kRefusalGapMs = 1000;
 
+// How long a dead connection can go unnoticed. ESPHome's keepalive is 15 seconds.
+constexpr uint32_t kRecentMs = 45 * 1000;
+constexpr size_t kMaxRecent = 64;
+// A value that expires counts as new when it arrives, so it must not be older.
+constexpr uint32_t kLateValueMs = 30 * 1000;
+
 constexpr size_t kMaxTold = 32;  // paths of one device
 
 void publish(Message message, bool retained, Effects& out) {
@@ -229,7 +235,7 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   if (!device.owned) own_device(mac, device, out);
   if (!device.stored) return;
   judge_update(mac, device, header, out);
-  if (device.to_announce) announce(mac, device, out);
+  if (device.to_announce) announce(mac, device, now, out);
   if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
     device.diagnostics_at = now;
     publish(diagnostics_message(mac, radio.rssi, device.loss.percent()), false, out);
@@ -253,8 +259,8 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
       Result<std::vector<Message>> messages =
           report_messages(header.origin, device.stored->decode(), *report);
       if (!messages) return messages.error();
-      // Not ordered, because nobody repeats a value that gets lost
       for (Message& m : *messages) {
+        if (m.is_value) remember(header.origin, m, now);
         out.publish.push_back(Publish{std::move(m.topic), std::move(m.payload), m.retain, false});
       }
       return {};
@@ -318,6 +324,7 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, Effects& out
   device.to_announce = false;
   if (device.stored && device.stored->encoded == encoded) return {};
 
+  drop_recent(mac);
   device.commands.keep_same_controls(previous, *description);
   device.stored = Stored{std::move(encoded), packet.header.desc_hash};
   out.save.push_back(DeviceRecord{mac, SavedDevice{device.key, device.stored->encoded}});
@@ -492,6 +499,7 @@ void Bridge::forget(const Mac& mac, uint64_t now, Effects& out) {
   forgotten_[mac] = device.key;
   out.news.push_back("Forgot " + mac_text(mac));
   if (download_ && download_->device == mac) end_download(out);
+  drop_recent(mac);
   devices_.erase(found);
   follow_products(out);
   if (!backup_key_) return;
@@ -504,7 +512,33 @@ void Bridge::on_mqtt_disconnected() {
   for (auto& [mac, device] : devices_) device.loss.pause();
 }
 
-void Bridge::announce(const Mac& mac, Device& device, Effects& out) {
+// The answer to a report makes the device forget its values, but the message can
+// still get lost with the connection.
+void Bridge::remember(const Mac& mac, const Message& value, uint64_t now) {
+  recent_.erase(std::remove_if(recent_.begin(), recent_.end(),
+                               [&](const Recent& r) { return r.message.topic == value.topic; }),
+                recent_.end());
+  if (recent_.size() >= kMaxRecent) recent_.erase(recent_.begin());
+  recent_.push_back(Recent{mac, value, now});
+}
+
+void Bridge::drop_recent(const Mac& mac) {
+  recent_.erase(std::remove_if(recent_.begin(), recent_.end(),
+                               [&](const Recent& r) { return r.device == mac; }),
+                recent_.end());
+}
+
+// Not while MQTT is away, and after a connect not before they went out again.
+void Bridge::drop_old_recent(uint64_t now) {
+  recent_.erase(std::remove_if(recent_.begin(), recent_.end(),
+                               [&](const Recent& r) {
+                                 return now - r.at >= kRecentMs &&
+                                        !devices_.at(r.device).to_announce;
+                               }),
+                recent_.end());
+}
+
+void Bridge::announce(const Mac& mac, Device& device, uint64_t now, Effects& out) {
   device.to_announce = false;
   if (!device.stored) {
     // A restored device that never comes back can still be forgotten.
@@ -517,6 +551,10 @@ void Bridge::announce(const Mac& mac, Device& device, Effects& out) {
   if (device.told) publish(watch_message(mac, *device.told), true, out);
   follow_products(out);
   publish_update(mac, device, out);
+  for (const Recent& r : recent_) {
+    if (r.device != mac || (!r.message.retain && now - r.at >= kLateValueMs)) continue;
+    out.publish.push_back(Publish{r.message.topic, r.message.payload, r.message.retain, false});
+  }
 }
 
 Effects Bridge::tick(uint64_t now) {
@@ -539,11 +577,12 @@ Effects Bridge::tick(uint64_t now) {
   if (download_ && now - download_->used_at >= kDownloadLapsesMs) end_download(out);
   tick_link(now, out);
   if (!connected()) return out;
+  drop_old_recent(now);
   auto next = std::find_if(devices_.begin(), devices_.end(),
                            [](const auto& entry) {
                              return entry.second.to_announce && !entry.second.elsewhere;
                            });
-  if (next != devices_.end()) announce(next->first, next->second, out);
+  if (next != devices_.end()) announce(next->first, next->second, now, out);
   return out;
 }
 

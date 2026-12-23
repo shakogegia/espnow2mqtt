@@ -202,7 +202,7 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 - Presses of one `Button` entity that wait together become one press.
 - The bridge watches 64 paths. If devices ask for more, the oldest ones fall out, and each new question starts with "no value yet".
 - The bridge answers a device before the broker has confirmed the message. If MQTT stays away for more than 30 seconds after that, the bridge drops events and calls that it still holds, because an old button press must not act late.
-- QoS 1 can deliver an event or a call twice when the connection to the broker breaks at the wrong moment.
+- An event or a call gets lost if the connection to the broker has died and the bridge hasn't noticed yet, which can take half a minute. The bridge doesn't use QoS 1 against that, because it can deliver a message twice. Values are not lost: the bridge publishes the newest ones again after it reconnects.
 - The bridge subscribes to at most 352 topics, counting every device, every control, every **Forget device** button and every watched path. It logs the topics that it can't subscribe to.
 - Don't publish commands with the retain flag. The bridge clears retained messages on a command topic before it subscribes, but one that arrives while the bridge runs is repeated after the next reconnect to the broker.
 

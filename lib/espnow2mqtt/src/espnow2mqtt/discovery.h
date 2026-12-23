@@ -45,7 +45,9 @@ std::string discovery_payload(const Mac& device, const BridgeId& bridge,
 struct Message {
   std::string topic;
   std::string payload;
-  bool retain = false;  // only report_messages() sets it
+  // Only report_messages() sets these.
+  bool retain = false;
+  bool is_value = false;  // the newest one replaces those before it
 };
 
 inline bool operator==(const Message& a, const Message& b) {

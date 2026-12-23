@@ -8,6 +8,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Fixed
 
+- A slow or broken MQTT connection no longer repeats a button press or an action, and no longer brings an old value back ([#65](https://github.com/shakogegia/espnow2mqtt/issues/65)).
 - A device that may run an action without an entity could name other entities in the data of the call, for example with `scene.apply`. The integration now refuses that, as the blueprint did already.
 - The notification about a device that asks for permission came back with its next report after you dismissed it. Now it comes back only when the requests change.
 

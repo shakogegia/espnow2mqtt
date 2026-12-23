@@ -185,6 +185,7 @@ void Bridge::leave_device(const Mac& mac, Device& device, Effects& out) {
   device.nudge.reset();
   device.commands = {};
   device.watched.clear();
+  drop_recent(mac);
   device.told.reset();
   device.update = {};
   if (download_ && download_->device == mac) end_download(out);
