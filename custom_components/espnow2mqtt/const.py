@@ -1,0 +1,15 @@
+"""Names that the integration shares with the bridge."""
+
+from typing import Final
+
+DOMAIN: Final = "espnow2mqtt"
+
+# The bridge doesn't follow the discovery prefix in Home Assistant's MQTT options
+DISCOVERY_TOPIC: Final = "homeassistant/device/{}/config"
+
+# As in lib/espnow2mqtt/src/espnow2mqtt, in bridge.h and pairing.h
+PERMIT_JOIN_SECONDS: Final = 120
+MAX_PAIRING_CODE: Final = 32
+
+# Something that the page shows has changed
+SIGNAL_CHANGED: Final = f"{DOMAIN}_changed"

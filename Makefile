@@ -40,7 +40,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: test sim $(SIM_RUNS) target bridge installer bridge-sim examples esphome-examples test-yaml test-ha clean
+.PHONY: test simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples esphome-examples test-yaml test-ha clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -90,6 +90,11 @@ test-yaml: $(ESPHOME_INSTALLED)
 test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages
 	DUMP_MESSAGES=$(CURDIR)/$(BUILD)/dump_messages $(HA_VENV)/bin/python -m pytest -q \
 		-p no:cacheprovider -o asyncio_mode=auto home-assistant/tests
+
+# Plays a bridge on an MQTT broker, to work on the page in Home Assistant.
+# make simulate-bridge ARGS="--host 192.0.2.1"
+simulate-bridge: $(HA_VENV)/.installed
+	$(HA_VENV)/bin/python tools/simulate_bridge.py $(ARGS)
 
 $(HA_VENV)/.installed: home-assistant/tests/requirements.txt
 	@$(HA_PYTHON) -c 'import sys; sys.exit(sys.version_info < (3, 14))' || { \
