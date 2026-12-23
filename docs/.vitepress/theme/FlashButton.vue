@@ -40,8 +40,8 @@ onMounted(async () => {
       or Edge.
     </p>
     <p v-else-if="state === 'missing'">
-      <strong>There is no ready-made firmware right now.</strong>
-      <a :href="withBase('/install')">Install it with ESPHome</a> instead.
+      <strong>There is no ready-made firmware right now.</strong> You can
+      <a :href="withBase('/install')">install it with ESPHome</a> instead.
     </p>
     <p v-else>Looking for the latest version…</p>
   </div>
@@ -50,10 +50,9 @@ onMounted(async () => {
 <style scoped>
 .flash {
   margin: 24px 0;
-  padding: 24px;
+  padding: 16px 20px;
   border: 1px solid var(--vp-c-divider);
-  border-radius: 12px;
-  background: var(--vp-c-bg-soft);
+  border-radius: 6px;
 }
 .flash p {
   margin: 0;
@@ -64,11 +63,11 @@ onMounted(async () => {
   margin-top: 12px;
 }
 .flash-button {
-  padding: 12px 24px;
-  border-radius: 8px;
+  padding: 10px 20px;
+  border-radius: 6px;
   background: var(--vp-c-brand-3);
   color: #fff;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   cursor: pointer;
 }

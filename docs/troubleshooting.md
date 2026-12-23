@@ -58,6 +58,20 @@ With the integration, check on the device's page that you allowed it. With `mqtt
 - The base topic must be `statestream`, and the entity must be in its list.
 - Home Assistant publishes an entity when its state changes. Change it once to see if the device then gets it.
 
+## Replace a broken bridge
+
+With a [backup key](install.md#back-up-the-bridge-s-keys):
+
+1. Turn off the old board and don't use it as a bridge again.
+2. Flash another board with the same config and the same secrets. Change `chip` if the chip is different.
+3. Wait until the new bridge connects to MQTT. It then restores the devices by itself, and they find it without pairing. You can send a command to a device once it has reported.
+
+If **Backup** on the bridge's page shows `Not readable, made with another backup key`, the new board has a different key. Put the old key in the secrets and install again. If you already paired a device on it, the bridge no longer restores. The old backup is then kept in the retained MQTT message `espnow2mqtt/bridge/backup_old`.
+
+To start without the old devices but with the same key, first delete the retained MQTT message `espnow2mqtt/bridge/backup`.
+
+Without a backup key, pair every device again.
+
 ## The board doesn't show up over USB
 
 While the chip sleeps, its USB port can disappear. Hold BOOT while you press reset, then flash it.
