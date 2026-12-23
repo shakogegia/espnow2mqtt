@@ -1,9 +1,22 @@
 {
   "name": "espnow2mqtt",
   "version": "0.1.0",
-  "description": "Both sides of espnow2mqtt, a secure ESP-NOW to MQTT bridge for Home Assistant: packets, pairing, the bridge and the device",
-  "keywords": ["espnow", "mqtt", "home-assistant"],
+  "description": "Battery-powered ESP32 devices in Home Assistant, over ESP-NOW and MQTT: encrypted packets, pairing, commands and deep sleep, without Wi-Fi on the device",
+  "keywords": ["espnow", "esp-now", "mqtt", "home-assistant", "low-power", "deep-sleep"],
+  "homepage": "https://shakogegia.github.io/espnow2mqtt/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shakogegia/espnow2mqtt.git"
+  },
+  "authors": [
+    {
+      "name": "Shalva Gegia",
+      "url": "https://github.com/shakogegia",
+      "maintainer": true
+    }
+  ],
   "license": "Apache-2.0",
+  "headers": "e2m.h",
   "frameworks": "*",
   "platforms": "*"
 }

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/shakogegia/espnow2mqtt/security/policy
+    about: Please report it privately. This says how.
+  - name: Troubleshooting
+    url: https://shakogegia.github.io/espnow2mqtt/troubleshooting
+    about: What the messages mean, and what to try first.
