@@ -17,7 +17,7 @@ Start with the bridge's page in Home Assistant. **Last pairing result** says wha
 | `Refused …: the bridge is full` | The bridge holds 32 devices. Press **Forget device** on one that you don't use |
 | `Device … did not finish` | Check the device's pairing code and try again |
 | `Paired, but can't show its entities` | The message ends with the reason. Correct the device's config and flash it again |
-| `The bridge lost its keys` | Pair every device again |
+| `The bridge lost its keys` | Pair every device again, unless the bridge restores them from its backup |
 
 If **Last pairing result** doesn't change at all:
 
@@ -62,6 +62,6 @@ While the chip sleeps, its USB port can disappear. Hold BOOT while you press res
 | `Lost a message for …, MQTT was away for too long` | The broker was unreachable, so the bridge dropped an old event or action instead of running it late |
 | `Lost a command on …, the queue is full` | Commands arrived faster than the bridge could take them |
 | `Can't listen to …` | The bridge reached its limit of 320 topics |
-| `The epoch is lost, so the keys are not safe any more` | The bridge lost its stored counter and erased all keys. Pair every device again |
+| `The epoch is lost, so the keys are not safe any more` | The bridge lost its stored counter and erased all keys. If it has a backup, it restores them. Otherwise pair every device again |
 
 If none of this helps, [open an issue](https://github.com/shakogegia/espnow2mqtt/issues) with the bridge's log. Remove your Wi-Fi name and addresses from it first.

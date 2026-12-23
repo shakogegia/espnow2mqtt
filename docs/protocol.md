@@ -455,6 +455,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/bridge/availability` | bridge to Home Assistant | yes | `online` or `offline` |
 | `espnow2mqtt/bridge/state` | bridge to Home Assistant | yes | [Bridge state message](#bridge-state-message) |
 | `espnow2mqtt/bridge/backup` | bridge to itself | yes | [Backup message](#backup-message) |
+| `espnow2mqtt/bridge/backup_old` | bridge | yes | The last backup that a new bridge couldn't read and replaced |
 | `espnow2mqtt/bridge/set/permit_join` | Home Assistant to bridge | no | `ON` or `OFF` |
 | `espnow2mqtt/bridge/set/pairing_code` | Home Assistant to bridge | no | The pairing code, at most 32 bytes |
 | `statestream/<domain>/<object>/state` | Home Assistant to bridge | yes | The state of an entity, from `mqtt_statestream` |

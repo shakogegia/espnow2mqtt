@@ -81,6 +81,7 @@ Effects Bridge::enable_backup(const BackupKey& key, bool may_restore) {
   backup_key_ = key;
   may_restore_ = may_restore && devices_.empty();
   backup_error_.reset();
+  unreadable_backup_.clear();
   if (connected_) {
     start_backup(out);
     publish_status(out);
@@ -104,6 +105,11 @@ void Bridge::publish_backup(Effects& out) {
     may_restore_ = false;
     out.unsubscribe.push_back(kBackupTopic);
   }
+  if (!unreadable_backup_.empty()) {
+    // It may be the only copy of the keys of many devices, with a wrong backup key here.
+    publish({kOldBackupTopic, std::move(unreadable_backup_)}, true, out);
+    unreadable_backup_.clear();
+  }
   Backup backup{own_, epoch_, {}};
   for (const auto& [mac, device] : devices_) backup.devices.push_back({mac, device.key});
   Result<std::string> sealed = seal_backup(*backup_key_, backup);
@@ -121,10 +127,13 @@ void Bridge::read_backup(std::string_view text, Effects& out) {
   if (backup && backup->devices.size() > kMaxDevices) backup = Error::TooManyDevices;
   if (!backup) {
     backup_error_ = backup.error();
+    unreadable_backup_ = text;
     out.news.push_back("Can't restore the backup on the broker: " + backup_text());
     publish_status(out);
     return;
   }
+  backup_error_.reset();
+  unreadable_backup_.clear();
   if (backup->devices.empty()) return;
   // Home Assistant would keep the old bridge as a second one that is offline.
   if (backup->bridge != own_) publish({bridge_discovery_topic(backup->bridge), ""}, true, out);

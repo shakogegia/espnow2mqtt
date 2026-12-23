@@ -17,6 +17,7 @@ inline constexpr char kBridgeStateTopic[] = "espnow2mqtt/bridge/state";
 inline constexpr char kPermitJoinTopic[] = "espnow2mqtt/bridge/set/permit_join";
 inline constexpr char kPairingCodeTopic[] = "espnow2mqtt/bridge/set/pairing_code";
 inline constexpr char kBackupTopic[] = "espnow2mqtt/bridge/backup";  // encrypted
+inline constexpr char kOldBackupTopic[] = "espnow2mqtt/bridge/backup_old";
 
 // The Forget button that the library adds to every device.
 inline constexpr char kForgetKey[] = "e2m_forget";

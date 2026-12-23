@@ -306,7 +306,7 @@ esp_err_t Espnow2MqttComponent::open_flash_() {
   if (err == ESP_ERR_NVS_NOT_FOUND) {
     // An earlier boot may have used the same epoch with these keys
     if (!this->saved_devices_().empty()) {
-      ESP_LOGE(TAG, "The epoch is lost, so the keys are not safe any more. Pair every device again");
+      ESP_LOGE(TAG, "The epoch is lost, so the keys are not safe any more. Without a backup, pair every device again");
       this->keys_lost_ = true;
     }
     err = this->erase_devices_();

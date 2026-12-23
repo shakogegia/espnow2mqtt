@@ -131,7 +131,7 @@ A bridge with a backup key keeps an encrypted copy of the device keys on the bro
 
 - **The backup key is 32 random bytes** that live outside the bridge, for example in your ESPHome secrets. The bridge refuses anything shorter, because everybody who can read the broker could try to guess a password. Without a backup key, there is no backup.
 - **Only the encrypted form leaves the bridge.** The backup key and the device keys never go into the log or over MQTT.
-- **Only a bridge that has never had a device restores.** Once a bridge has paired or restored a device, its own flash counts more than any backup. So an old message can't bring back a device that you forgot. A new bridge doesn't write a backup before that, so it can't overwrite the one that it looks for.
+- **Only a bridge that has never had a device restores.** Once a bridge has paired or restored a device, its own flash counts more than any backup. So an old message can't bring back a device that you forgot. A new bridge doesn't write a backup before that, so it can't overwrite the one that it looks for. If it can't read that one, for example because its backup key is wrong, it moves it to `espnow2mqtt/bridge/backup_old` before it writes its own.
 - **The epoch jumps.** The old bridge may have rebooted since its last backup, and the same backup can be restored twice. The new bridge starts at the epoch of the backup plus 65536 plus a random number below 2^24, so its nonces don't repeat those of the old one.
 - **Devices follow by themselves.** A new board has another MAC address. A device sends every second try as a broadcast, so the new bridge hears it. The device saves the new address when it gets an answer that is sealed with its own key.
 - **Descriptions are not in the backup.** Each device sends its own again at its first contact. Until then, the bridge knows no controls of that device, so commands for it are lost.
@@ -184,6 +184,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength and packet loss. Its arrival sets "last seen" |
 | `espnow2mqtt/bridge/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |
 | `espnow2mqtt/bridge/backup` | bridge to itself | yes | The encrypted [backup](#backup) of the device keys, if the bridge has a backup key |
+| `espnow2mqtt/bridge/backup_old` | bridge | yes | A backup that a new bridge couldn't read |
 | `espnow2mqtt/bridge/set/<key>` | HA to bridge | no | Pair new devices and the pairing code |
 | `statestream/<domain>/<object_id>/…` | HA to bridge | yes | Entity states from `mqtt_statestream` |
 

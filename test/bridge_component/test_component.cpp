@@ -790,7 +790,7 @@ TEST(a_forgotten_device_does_not_come_back_with_the_backup) {
   CHECK(chip.flash.count(node.record()) == 0);
 }
 
-TEST(a_backup_with_another_key_is_left_alone_until_a_device_pairs) {
+TEST(a_backup_with_another_key_is_never_lost) {
   World world(2, true, BACKUP_KEY);
   REQUIRE(world.pair(world.node(0)));
   const std::string backup = chip.retained[kBackupTopic];
@@ -805,6 +805,7 @@ TEST(a_backup_with_another_key_is_left_alone_until_a_device_pairs) {
   REQUIRE(world.pair(world.node(1)));
   CHECK_EQ(backup_text(), std::string("1 device"));
   CHECK(chip.retained[kBackupTopic] != backup);
+  CHECK(chip.retained[kOldBackupTopic] == backup);
 }
 
 TEST(a_key_from_home_assistant_restores_and_outlives_a_restart) {

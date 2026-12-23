@@ -91,7 +91,7 @@ class Bridge {
 
   // Call it after the constructor if the keys of the paired devices are gone, so
   // that Home Assistant shows it.
-  void lost_all_keys() { last_pairing_.text = "The bridge lost its keys, pair every device again"; }
+  void lost_all_keys() { last_pairing_.text = "The bridge lost its keys. Without a backup, pair every device again"; }
 
   // Drops every frame while MQTT is away. No answer makes the device send it
   // again, so nothing is confirmed that can't be published.
@@ -199,6 +199,7 @@ class Bridge {
   std::optional<BackupKey> backup_key_;
   bool may_restore_ = false;
   std::optional<Error> backup_error_;  // why the backup on the broker can't be used
+  std::string unreadable_backup_;      // that backup, for whoever has its key
 };
 
 }  // namespace e2m
