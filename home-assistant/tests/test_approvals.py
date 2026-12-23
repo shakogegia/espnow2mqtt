@@ -5,6 +5,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from homeassistant.components import persistent_notification
 from homeassistant.components.automation import DATA_COMPONENT
 from homeassistant.components.persistent_notification import DOMAIN as NOTIFICATIONS
 from homeassistant.setup import async_setup_component
@@ -147,6 +148,31 @@ async def test_what_can_not_be_allowed(hass, entry, toggles, payload):
     assert results(entry) == ["invalid"]
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"entity_id": "lock.front"},
+        {"door_entity_ids": ["lock.front"]},
+        {"entities": {"lock.front": "unlocked"}},
+        {"steps": [{"target": {"area_id": "hall"}}]},
+    ],
+)
+async def test_an_action_without_an_entity_can_not_name_one_in_its_data(hass, entry, data):
+    scripts = async_mock_service(hass, "script", "good_night")
+    await decide(hass, entry, ["action", "script.good_night", ""], True)
+    await call(hass, "script.good_night", "", json.dumps(data))
+    assert scripts == []
+    assert results(entry) == ["invalid"]
+
+
+async def test_other_data_reaches_an_action_without_an_entity(hass, entry):
+    messages = async_mock_service(hass, "notify", "phone")
+    await decide(hass, entry, ["action", "notify.phone", ""], True)
+    data = {"message": "entity_id: lock.front", "data": {"tag": "door", "actions": [{"a": "OPEN"}]}}
+    await call(hass, "notify.phone", "", json.dumps(data))
+    assert [message.data for message in messages] == [data]
+
+
 async def test_a_retained_call_never_runs(hass, entry, toggles):
     await decide(hass, entry, TOGGLE, True)
     message = {"action": "light.toggle", "entity_id": "light.desk", "data": ""}
@@ -270,6 +296,27 @@ async def test_one_notification_while_something_waits(hass, entry, toggles):
     assert await settled() == ["espnow2mqtt_requests"]
     for entity in ("light.desk", "light.shelf"):
         await decide(hass, entry, ["action", "light.toggle", entity], False)
+    assert await settled() == []
+
+
+async def test_a_dismissed_notification_stays_away_until_something_new_waits(hass, entry, toggles):
+    async def settled():
+        await asyncio.sleep(0.15)
+        await hass.async_block_till_done()
+        return list(hass.data[NOTIFICATIONS])
+
+    await call(hass)
+    assert await settled() == ["espnow2mqtt_requests"]
+    persistent_notification.async_dismiss(hass, "espnow2mqtt_requests")
+    await send(hass, f"{BASE}/diagnostics", {"rssi": -50, "loss": 0})
+    await call(hass)
+    assert await settled() == []
+    await call(hass, entity="light.shelf")
+    assert await settled() == ["espnow2mqtt_requests"]
+
+    # Actions that wait are not kept over a reload
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await describe(hass)
     assert await settled() == []
 
 
