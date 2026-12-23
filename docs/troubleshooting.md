@@ -21,7 +21,8 @@ Start with the bridge's page in Home Assistant. **Last pairing result** says wha
 
 If **Last pairing result** doesn't change at all:
 
-- A device that was paired before doesn't look for a new bridge by itself, also not after **Forget device**. Start pairing on the device. The examples use the BOOT button. See [Make a device](devices.md#rules-for-both).
+- A device that was paired with another bridge doesn't look for a new one by itself. Start pairing on the device. The examples use the BOOT button. See [Make a device](devices.md#rules-for-both).
+- After **Forget device**, a device on a battery looks for a bridge only after a reset. If the bridge restarted before the device sent something, the device doesn't know that it was forgotten. Start pairing on the device then too.
 - A device on a battery looks for a bridge for only a minute after a reset. Turn on **Pair new devices** first, then press reset.
 - If the device has a pairing code, type the same code into **Pairing code** on the bridge's page.
 
