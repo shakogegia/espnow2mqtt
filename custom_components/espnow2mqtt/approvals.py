@@ -40,6 +40,12 @@ PATH = re.compile(rf"({NAME.pattern})(?:#([a-z0-9_]+))?")
 # A target inside the data would get around the approval of the entity
 TARGETS = {"entity_id", "device_id", "area_id", "floor_id", "label_id", "target"}
 
+# Without an entity, no approval says what the action may reach. So names of targets are refused
+# at any depth, as in the blueprint.
+TARGET_NAME = re.compile(
+    r"(.*_)?(entity|device|area|floor|label)_ids?|entities|targets?", re.DOTALL
+)
+
 BLUEPRINT = "device_actions.yaml"
 STATESTREAM = "mqtt_statestream"
 
@@ -62,6 +68,13 @@ def valid_request(value: Any) -> Request:
     raise ValueError("not a request")
 
 
+def _names_target(value: Any) -> bool:
+    """Return if a key anywhere in the data of a call names what the action is for."""
+    if isinstance(value, dict):
+        return any(TARGET_NAME.fullmatch(k) or _names_target(v) for k, v in value.items())
+    return isinstance(value, list) and any(_names_target(v) for v in value)
+
+
 class Approvals:
     """Asks a person once, remembers the answer and acts on it."""
 
@@ -72,6 +85,8 @@ class Approvals:
         self._decisions: dict[str, dict[Request, bool]] = {}
         self._waiting: dict[str, list[Request]] = {}  # actions only
         self._watched: dict[str, list[Request]] = {}
+        # What the notification is about, None if it may be from before a reload
+        self._notified: set[tuple[str, Request]] | None = None
         self._published: dict[str, str] = {}  # what the broker has, by topic
         self._stop_tracking: CALLBACK_TYPE | None = None
         self._stop_waiting_for_start: CALLBACK_TYPE | None = None
@@ -136,7 +151,14 @@ class Approvals:
 
     @callback
     def async_notify(self, names: dict[str, str]) -> None:
-        """Show one notification for as long as something waits."""
+        """Show one notification for as long as something waits.
+
+        One that a person dismissed comes back only when the requests change.
+        """
+        waiting = {(mac, request) for mac in names for request in self.requests(mac)}
+        if waiting == self._notified:
+            return
+        self._notified = waiting
         asking = [name for mac, name in names.items() if self.requests(mac)]
         ident = f"{DOMAIN}_requests"
         if not asking:
@@ -161,6 +183,8 @@ class Approvals:
         except (TypeError, ValueError):
             return "invalid"
         if not isinstance(data, dict) or TARGETS & data.keys():
+            return "invalid"
+        if not entity_id and _names_target(data):
             return "invalid"
         if self._has_blueprint(mac):
             return "blueprint"

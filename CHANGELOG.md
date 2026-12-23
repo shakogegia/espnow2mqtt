@@ -8,6 +8,23 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Added
 
+- If a device can't pair because its version of espnow2mqtt doesn't fit the bridge's, **Last pairing result** and the **ESP-NOW** page say so ([#68](https://github.com/shakogegia/espnow2mqtt/issues/68)).
+- ESPHome warns about a pairing code with fewer than 16 characters.
+
+### Fixed
+
+- A slow or broken MQTT connection no longer repeats a button press or an action, and no longer brings an old value back ([#65](https://github.com/shakogegia/espnow2mqtt/issues/65)).
+- A device that may run an action without an entity could name other entities in the data of the call, for example with `scene.apply`. The integration now refuses that, as the blueprint did already.
+- The notification about a device that asks for permission came back with its next report after you dismissed it. Now it comes back only when the requests change.
+
+## [0.3.0] - 2026-12-23
+
+A broken bridge can be replaced without pairing again, several bridges can work side by side, and devices get updates over ESP-NOW. **Nothing has run on real hardware yet.**
+
+Older devices keep working with the new bridge. Update the bridge first, because the new features of a device need it.
+
+### Added
+
 - An encrypted backup of the bridge's keys on the MQTT server. A new board with the same `backup_key` takes over from a dead one, and no device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 - The Home Assistant integration makes this key and gives it to a bridge that was installed from the browser, so replacing one needs no YAML. The **ESP-NOW** page shows the key and takes the one of an earlier Home Assistant.
 - Support for the ESP32-S31.
@@ -17,8 +34,6 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - Devices can get new firmware through the bridge. You sign it with `tools/ota.py`, and Home Assistant offers it as an update. The **ESP-NOW** page shows them and their progress. See [Update a device](https://shakogegia.github.io/espnow2mqtt/updates) ([#9](https://github.com/shakogegia/espnow2mqtt/issues/9)).
 - Several bridges can share one MQTT server. A second bridge finds a free name by itself, and a device belongs to the bridge that paired it last. You can rename them on the **ESP-NOW** page ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - The bridge publishes its version, uptime, signal strength and free memory every minute.
-- If a device can't pair because its version of espnow2mqtt doesn't fit the bridge's, **Last pairing result** and the **ESP-NOW** page say so ([#68](https://github.com/shakogegia/espnow2mqtt/issues/68)).
-- ESPHome warns about a pairing code with fewer than 16 characters.
 
 ### Changed
 
@@ -63,6 +78,7 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/shakogegia/espnow2mqtt/releases/tag/v0.1.0

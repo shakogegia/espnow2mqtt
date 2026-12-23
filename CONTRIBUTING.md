@@ -12,7 +12,7 @@ Report security problems privately. [SECURITY.md](SECURITY.md) says how.
 
 For anything bigger than a fix, open an issue first, so that nobody writes something that doesn't fit.
 
-1. Fork the repo and make a branch.
+1. Fork the repo and make a branch. Name it after the change, such as `feature/rename-bridges` or `fix/lost-commands`.
 2. Make the change, with a test for it.
 3. Run the checks below that cover it. GitHub Actions runs the ones that your change can affect, and all of them on `main`. `tools/ci_jobs.py` has the list.
 4. Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) if users will notice the change.
@@ -42,7 +42,7 @@ A change to the packet format breaks devices that people already use, so it need
 2. In `CHANGELOG.md`, rename **Unreleased** to `## [0.2.0] - 2027-01-31`, with today's date, add an empty **Unreleased** above it, and update the links at the end.
 3. Merge that to `main`.
 
-When CI has passed on `main`, the release workflow creates the tag and the GitHub release. It does nothing while the version already has a tag or has no dated section in the changelog.
+When CI has passed on `main`, the release workflow creates the tag and the GitHub release, and updates the website and the PlatformIO registry. The registry needs the secret `PLATFORMIO_AUTH_TOKEN`, which is what `pio account token` prints. The workflow does nothing while the version already has a tag or has no dated section in the changelog.
 
 ## License
 

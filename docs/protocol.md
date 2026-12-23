@@ -129,7 +129,7 @@ A device has one request in the air at a time. The bridge answers each packet th
 | The device gave up, or crashed before the answer | Published once or never. The device can't tell which | The newest one goes out with the next report |
 | The bridge rebooted before it answered | Published once or never | The newest one goes out with the next report |
 
-"Published" means handed to the MQTT client. Events and calls use QoS 1, so the broker can deliver one twice after a lost MQTT connection.
+"Published" means handed to the MQTT client. If the MQTT connection has died and the bridge hasn't noticed yet, an event or a call gets lost there. The bridge [publishes values again](#topics) after it reconnects.
 
 ### Finding the bridge
 
@@ -541,7 +541,11 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `statestream/<domain>/<object>/state` | Home Assistant to bridge | yes | The state of an entity, from `mqtt_statestream` |
 | `statestream/<domain>/<object>/<attribute>` | Home Assistant to bridge | yes | An attribute as JSON, from `mqtt_statestream` |
 
-State messages and messages that are not retained use QoS 1. The others use QoS 0, and the bridge publishes discovery and its own state again after every connect. The bridge subscribes to exact topics only.
+All messages of the bridge use QoS 0, because an MQTT client may send a message with QoS 1 twice, and the second copy can arrive after a newer message.
+
+After every connect, the bridge publishes discovery and its own state again. It also publishes again the values that it published in the last 45 seconds before the connection ended, at most 64, each after the discovery of its device. A value that can expire is left out if it is older than 30 seconds. Events and calls are never published again.
+
+The bridge subscribes to exact topics only.
 
 ### Bridge names
 

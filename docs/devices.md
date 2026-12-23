@@ -5,7 +5,7 @@ A device needs an ESP32 with Wi-Fi or an [ESP8266](#esp8266). It never joins you
 | | ESPHome YAML | Arduino or ESP-IDF |
 |---|---|---|
 | Good for | Anything that ESPHome has a component for | Batteries, custom code |
-| Examples | [`sensor.yaml`](../examples/esphome/sensor.yaml), [`battery.yaml`](../examples/esphome/battery.yaml) | [`mains`](../examples/mains/src/main.cpp), [`battery`](../examples/battery/src/main.cpp) |
+| Examples | [`sensor.yaml`](../examples/esphome/sensor.yaml), [`battery.yaml`](../examples/esphome/battery.yaml) | [`mains`](../examples/mains/src/main.cpp), [`battery`](../examples/battery/src/main.cpp), [`remote`](../examples/remote/src/main.cpp) |
 
 ESPHome starts more slowly than a small sketch, so a device that wakes often gets less battery life with it.
 
@@ -56,6 +56,9 @@ void loop() {
 ```
 
 [`device_driver.h`](../lib/espnow2mqtt/src/espnow2mqtt/device_driver.h) describes every function.
+
+- [Several pins](boards.md#wake-pins) can wake the device, for example the buttons of a remote control.
+- New firmware comes over USB, or [through the bridge](updates.md) if you add `updates`.
 
 ## ESP8266
 

@@ -33,7 +33,7 @@ std::string hall_payload(const std::string& components) {
   return R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node",)"
          R"("model":"HN-1","sw_version":"1.2.0",)"
          R"("via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-         R"("origin":{"name":"espnow2mqtt","sw_version":"0.2.0"},)"
+         R"("origin":{"name":"espnow2mqtt","sw_version":"0.3.0"},)"
          R"("availability_topic":"espnow2mqtt/bridge/availability",)"
          R"("components":{)" +
          components + "," + kLibraryEntities + "}}";
@@ -500,6 +500,52 @@ TEST(bridge_announces_a_device_before_its_first_values) {
   CHECK(topics(receive(bridge, device.report(Report{{{1, 1.0f}}}))) ==
         (std::vector<std::string>{owner_topic(device.mac), kHallTopic, kDiagnostics, kState}));
   CHECK(bridge.tick(kNow).publish.empty());
+}
+
+TEST(bridge_repeats_the_newest_values_after_a_connect_but_no_event) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  receive(bridge, device.report(Report{{{1, 1.0f}, {2, EnumIndex{0}}}}));
+  receive(bridge, device.report(Report{{{1, 2.0f}}}));
+
+  bridge.on_mqtt_disconnected();
+  Effects again = connect(bridge, kNow + 200000);
+  CHECK_EQ(payload_on(again, kState), std::string("2"));
+  CHECK_EQ(payload_on(again, kEvent), std::string("(nothing)"));
+  const std::vector<std::string> order = topics(again);
+  CHECK_EQ(std::count(order.begin(), order.end(), kState), 1);
+  CHECK(std::find(order.begin(), order.end(), kHallTopic) <
+        std::find(order.begin(), order.end(), kState));
+
+  // That connection worked, so the next one doesn't need them
+  bridge.tick(kNow + 200000);
+  bridge.on_mqtt_disconnected();
+  CHECK_EQ(payload_on(connect(bridge, kNow + 300000), kState), std::string("(nothing)"));
+}
+
+TEST(bridge_repeats_no_value_that_expires_and_is_old) {
+  for (const uint32_t age : {20000u, 40000u}) {
+    Description description = hall_node();
+    description.expire_after_s = 60;
+    Device device = hall_device();
+    device.set(description);
+    Bridge bridge = ready_bridge(device);
+    receive(bridge, device.report(Report{{{1, 1.0f}}}));
+    bridge.on_mqtt_disconnected();
+    CHECK_EQ(payload_on(connect(bridge, kNow + age), kState),
+             std::string(age < 30000 ? "1" : "(nothing)"));
+  }
+}
+
+TEST(bridge_repeats_no_value_of_a_forgotten_device) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  receive(bridge, device.report(Report{{{1, 1.0f}}}));
+  bridge.on_mqtt_message("espnow2mqtt/246f28a1b2c3/set/e2m_forget", "PRESS", kNow);
+  CHECK_EQ(bridge.device_count(), 0u);
+  bridge.tick(kNow + 100000);
+  bridge.on_mqtt_disconnected();
+  CHECK_EQ(payload_on(connect(bridge, kNow + 110000), kState), std::string("(nothing)"));
 }
 
 TEST(bridge_drops_a_corrupted_saved_description) {

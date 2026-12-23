@@ -75,8 +75,17 @@ struct Chip {
   };
   bool broker_up = true;
   bool publish_fails = false;
+  // The broker takes longer than a second to confirm. ESP-IDF's client then sends a message with QoS 1 again, and the
+  // broker passes on both.
+  bool confirms_late = false;
+  // The connection is dead, but nobody has noticed yet, so a publish seems to work. With QoS 1, it goes out later.
+  bool connection_dead = false;
+  // The next publish finds that the connection is gone. With QoS 1, ESP-IDF's client keeps the message and says that it
+  // failed, so ESPHome's client publishes it again, and both go out after the reconnect.
+  bool connection_breaks = false;
   std::map<std::string, std::string> retained;
   std::vector<Message> published;  // by the bridge
+  std::vector<Message> outbox;  // for after the reconnect
   std::deque<Message> to_client;
   std::set<std::string> client_topics;
   size_t double_subscriptions = 0;  // ESPHome calls back once for each

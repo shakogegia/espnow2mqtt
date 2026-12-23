@@ -61,17 +61,27 @@ With the integration, check on the device's page that you allowed it. With `mqtt
 
 ## Replace a broken bridge
 
-With a [backup key](install.md#back-up-the-bridge-s-keys):
+A new board can take over with all devices, if the bridge made a [backup](home-assistant.md#backup-of-the-bridge). Turn off the old board first, and don't use it as a bridge again.
 
-1. Turn off the old board and don't use it as a bridge again.
-2. Flash another board with the same config and the same secrets. Change `chip` if the chip is different.
-3. Wait until the new bridge connects to MQTT. It then restores the devices by itself, and they find it without pairing. You can send a command to a device once it has reported.
+**A bridge from the browser, with the integration**
 
-If **Backup** on the bridge's page shows `Not readable, made with another backup key`, the new board has a different key. Put the old key in the secrets and install again. If you already paired a device on it, the bridge no longer restores. The old backup is then kept in the retained MQTT message `espnow2mqtt/bridge/backup_old`.
+1. [Install the bridge](flash.md) on another board, and add it when Home Assistant finds it.
+2. Wait until its devices are on the **ESP-NOW** page. Home Assistant gives the new bridge the backup key, and the bridge restores them.
 
-To start without the old devices but with the same key, first delete the retained MQTT message `espnow2mqtt/bridge/backup`.
+If you have several bridges, the new board may need the name of the old one first. See [Add another bridge](install.md#add-another-bridge).
 
-Without a backup key, pair every device again.
+If you started over with a new Home Assistant, the page says that the backup was made with another key. Enter your copy of the key there before you pair any device.
+
+**A bridge from your own YAML**
+
+Flash another board with the same config and the same secrets, with the [backup key](install.md#back-up-the-bridge-s-keys) in them. Change `chip` if the chip is different. If the bridge has a `name`, keep it.
+
+**Good to know**
+
+- The devices find the new bridge without pairing. You can send a command to a device once it has reported.
+- **Backup** says `Not readable, made with another backup key` if the new board has a different key. Give it the old one. If you already paired a device on it, it no longer restores. The old backup is then kept in the retained MQTT message `espnow2mqtt/<name>/backup_old`. The name is `bridge`, unless you have several bridges.
+- To start without the old devices but with the same key, first delete the retained MQTT message `espnow2mqtt/<name>/backup`.
+- Without a backup, pair every device again.
 
 ## The board doesn't show up over USB
 

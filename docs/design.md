@@ -202,7 +202,7 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 - Presses of one `Button` entity that wait together become one press.
 - The bridge watches 64 paths. If devices ask for more, the oldest ones fall out, and each new question starts with "no value yet".
 - The bridge answers a device before the broker has confirmed the message. If MQTT stays away for more than 30 seconds after that, the bridge drops events and calls that it still holds, because an old button press must not act late.
-- QoS 1 can deliver an event or a call twice when the connection to the broker breaks at the wrong moment.
+- An event or a call gets lost if the connection to the broker has died and the bridge hasn't noticed yet, which can take half a minute. The bridge doesn't use QoS 1 against that, because it can deliver a message twice. Values are not lost: the bridge publishes the newest ones again after it reconnects.
 - The bridge subscribes to at most 352 topics, counting every device, every control, every **Forget device** button and every watched path. It logs the topics that it can't subscribe to.
 - Don't publish commands with the retain flag. The bridge clears retained messages on a command topic before it subscribes, but one that arrives while the bridge runs is repeated after the next reconnect to the broker.
 
@@ -260,7 +260,7 @@ There are two lists, and a call needs one of them.
 - **With an entity:** both the action and the entity must be allowed.
 - **Without an entity,** such as `script.good_night` or `notify.phone`: the action must be in a separate list, which is empty by default. An action that is allowed with an entity isn't allowed without one.
 
-The device chooses the data of a call. The blueprint refuses data that names a target. With an entity, that is a target key at the top level, such as `area_id`. Without an entity, no list limits what the action reaches, so it also refuses such a key at any depth, any key that ends in one, such as `door_entity_id`, and the keys `entities` and `targets`. The rest of the data can still matter to an action, such as the text of a message. So a list without entities should only have actions that can do no harm with any data.
+The device chooses the data of a call. The integration and the blueprint refuse data that names a target. With an entity, that is a target key at the top level, such as `area_id`. Without an entity, no list limits what the action reaches, so they also refuse such a key at any depth, any key that ends in one, such as `door_entity_id`, and the keys `entities` and `targets`. The rest of the data can still matter to an action, such as the text of a message. So a list without entities should only have actions that can do no harm with any data.
 
 ## The library
 
