@@ -6,7 +6,7 @@ You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home 
 
 ## 1. Flash the bridge
 
-Follow [Install](install.md), then watch the bridge's log until Wi-Fi and MQTT connect.
+Follow [Install with ESPHome](install.md), then watch the bridge's log until Wi-Fi and MQTT connect.
 
 **Expected:** Home Assistant shows a device named `ESP-NOW Bridge` with **Pair new devices**, **Pairing code**, **Last pairing result** and **Connection**. **Connection** is on.
 

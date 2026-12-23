@@ -27,14 +27,14 @@ If the window doesn't ask, press **RESET** on the board, press the button above 
 
 ## 3. Add it to Home Assistant
 
-The easy way is the project's own integration. It sets up the bridge, and adds an **ESP-NOW** page for your devices.
+1. [Install the ESP-NOW integration](home-assistant.md#install-the-integration) and restart Home Assistant if it asks.
+2. Open **Settings > Devices & services**. The bridge is listed as discovered under **ESP-NOW**. Add it. It gets the login for your MQTT broker from Home Assistant.
 
-1. In [HACS](https://hacs.xyz), open the menu at the top right, choose **Custom repositories** and add `https://github.com/shakogegia/espnow2mqtt` as an **Integration**. Download **ESP-NOW** and restart Home Assistant.
-2. Open **Settings > Devices & services**. The new bridge is listed as discovered. Add it, and Home Assistant gives it the MQTT login.
+**ESP-NOW** is now in the sidebar, and shows the bridge as online.
 
 ::: details Without the integration
-1. Open **Settings > Devices & services**. ESPHome lists **ESP-NOW Bridge** as discovered. Add it.
-2. In **Developer tools > Actions**, search for `connect_mqtt`, fill in your MQTT login and run it. Leave the host empty if the broker runs on the same machine as Home Assistant. The bridge keeps the login if it works, and says why if it doesn't.
+1. In **Settings > Devices & services**, add the bridge that ESPHome discovered.
+2. In **Developer tools > Actions**, search for `connect_mqtt`, fill in the user name and password of your MQTT broker and run it. Leave the host empty if the broker runs on the same machine as Home Assistant. The bridge keeps the login if it works, and says why if it doesn't.
 
 The bridge then also shows up under the MQTT integration, with **Pair new devices** and the other controls.
 :::

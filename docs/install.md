@@ -1,4 +1,6 @@
-# Install
+# Install with ESPHome
+
+The easy way is to [install from your browser](flash.md). Use this page if you want your own config, or have no computer with Chrome or Edge.
 
 You flash one ESP32 as the bridge, and one more for each device. Both steps happen in ESPHome.
 
