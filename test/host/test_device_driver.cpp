@@ -140,9 +140,11 @@ struct Chip final : DevicePort {
     const Result<Header> header = peek_header(frame.bytes);
     REQUIRE_OK(header);
     CHECK_EQ(header->seq.epoch, flash.epoch);  // committed first, and never an older one
+    Bytes packet = frame.bytes;
+    set_tries(packet, 0);  // the only difference between the copies of a packet
     const auto [at, fresh] =
-        air.sent.emplace(std::pair(header->seq.epoch, header->seq.counter), frame.bytes);
-    CHECK(fresh || at->second == frame.bytes);
+        air.sent.emplace(std::pair(header->seq.epoch, header->seq.counter), packet);
+    CHECK(fresh || at->second == packet);
 
     if (!air.answers || channel != kHome) return;
     air.keep(air.bridge->receive(frame.bytes, RadioInfo{kDeviceMac, -40}, air.now));

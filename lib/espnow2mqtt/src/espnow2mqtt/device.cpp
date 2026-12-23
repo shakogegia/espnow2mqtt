@@ -13,6 +13,7 @@ namespace {
 
 // The bridge answers in a few ms, but its main loop can be busy for longer.
 constexpr uint32_t kKnownChannelWaitsMs[] = {50, 60, 80, 100};
+static_assert(std::size(kKnownChannelWaitsMs) == kKnownChannelSends);
 constexpr uint32_t kSearchWaitMs = 40;
 constexpr size_t kSearchSends = 2;  // per channel
 constexpr size_t kSearchRounds = 2;
@@ -358,6 +359,7 @@ void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   tune(next->channel, out);
   // A relay can only pick up broadcasts.
   const bool broadcast = request_->sends % 2 == 1;
+  set_tries(request_->frame, request_->sends);
   out.send = Frame{broadcast ? kBroadcast : link()->bridge, request_->frame};
   request_->next_send = now + next->wait_ms;
   ++request_->sends;

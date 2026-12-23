@@ -150,6 +150,12 @@ struct Node {
 
 std::string text(const Bytes& bytes) { return std::string(bytes.begin(), bytes.end()); }
 
+// The copies of a resent packet differ only in the tries.
+std::string packet_text(Bytes bytes) {
+  set_tries(bytes, 0);
+  return text(bytes);
+}
+
 class World {
  public:
   World(uint64_t seed, int device_count) : random_{seed * 7919 + 1} {
@@ -279,7 +285,7 @@ class World {
   }
 
   void bridge_hears(const Air& air) {
-    const std::string bytes = text(air.bytes);
+    const std::string bytes = packet_text(air.bytes);
     const bool used = used_by_bridge_.count(bytes) > 0;
     if (used) ++g_totals.replays_of_used;
     const int rssi = -static_cast<int>(random_.between(30, 59));
@@ -633,7 +639,7 @@ class World {
   void device_hears(Node& node, const Air& air) {
     if (!node.session) return;
     if (g_now < node.busy_until) return node.inbox.push_back(air);
-    const std::string bytes = text(air.bytes);
+    const std::string bytes = packet_text(air.bytes);
     const bool used = node.used.count(bytes) > 0;
     if (used) ++g_totals.replays_of_used;
     const bool waiting = !node.session->idle();

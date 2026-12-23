@@ -123,7 +123,7 @@ class DeviceSession {
  private:
   using Outgoing = std::variant<ReportItem, Call>;
 
-  // The one packet that waits for its answer. Resends are the same bytes.
+  // The one packet that waits for its answer. Resends differ only in the tries.
   struct Request {
     PacketType type;
     uint32_t counter;

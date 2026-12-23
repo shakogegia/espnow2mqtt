@@ -62,6 +62,7 @@ struct Effects {
   std::vector<Publish> publish;  // the ones that are not ordered with QoS 1
   std::vector<Frame> send;
   std::optional<Error> refused;  // why the input was not used, for the log
+  std::vector<std::string> news;  // for the log
 };
 
 // The bridge's protocol logic, without radio, MQTT, flash or a clock. Build A
@@ -78,6 +79,10 @@ class Bridge {
   // that is no longer valid is dropped, and the device describes itself again.
   void restore(const DeviceRecord& record);
 
+  // Call it after the constructor if the keys of the paired devices are gone, so
+  // that Home Assistant shows it.
+  void lost_all_keys() { last_pairing_.text = "The bridge lost its keys, pair every device again"; }
+
   // Drops every frame while MQTT is away. No answer makes the device send it
   // again, so nothing is confirmed that can't be published.
   Effects receive(ByteView frame, const RadioInfo& radio, uint64_t now_ms);
@@ -88,7 +93,7 @@ class Bridge {
   // The bridge's own messages and subscriptions. Those of the devices follow
   // from tick(), one device per call, because all at once may not fit in RAM.
   Effects on_mqtt_connected();
-  void on_mqtt_disconnected() { connected_ = false; }
+  void on_mqtt_disconnected();
 
   // Call it often, at least every 100 ms, and after on_mqtt_connected() once
   // the messages of the last call have left.
@@ -160,6 +165,7 @@ class Bridge {
   void open_pairing(uint64_t now, Effects& out);
   void close_pairing(Effects& out);
   void publish_status(Effects& out);
+  void set_last_pairing(LastPairing last, Effects& out);
 
   Mac own_;
   uint32_t epoch_;
@@ -173,7 +179,7 @@ class Bridge {
   std::optional<uint64_t> refusal_shown_at_;
   std::optional<Candidate> candidate_;
   std::string code_;
-  std::string last_pairing_ = "none";
+  LastPairing last_pairing_;
 };
 
 }  // namespace e2m

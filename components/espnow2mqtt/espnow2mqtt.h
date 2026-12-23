@@ -79,6 +79,7 @@ class Espnow2MqttComponent final : public Component,
   nvs_handle_t settings_{0};
   nvs_handle_t devices_{0};
   size_t devices_at_boot_{0};
+  bool keys_lost_{false};
   e2m::Mac own_mac_{};
   uint32_t epoch_{0};
 };
