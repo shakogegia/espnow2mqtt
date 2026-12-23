@@ -358,6 +358,40 @@ async def test_removing_a_device_clears_its_messages(ws, mqtt_mock):
     assert all(topic == CONFIG or topic.startswith(f"{BASE}/state/") for topic, _ in cleared)
 
 
+async def test_firmware_updates(entry, ws, send, messages, mqtt_mock):
+    def update():
+        return device(entry)["update"]
+
+    assert update() is None
+    await send("update_failed", retain=True)
+    assert update() == {
+        "installed": "1.2.0 (build 4)",
+        "latest": "1.3.0 (build 5)",
+        "in_progress": False,
+        "percent": None,
+        "problem": "No room",
+    }
+    assert (await ws("install", mac=MAC))["success"]
+    assert published(mqtt_mock)[-1] == (f"{BASE}/set/e2m_update", "INSTALL")
+
+    await send("update_runs")
+    assert (update()["in_progress"], update()["percent"]) == (True, 40)
+    assert device(entry)["last_seen"] is None  # the bridge can say it without the device
+    await send("update_none")
+    assert update()["latest"] == update()["installed"]
+
+    assert (await ws("remove_device", mac=MAC))["success"]
+    assert (f"{BASE}/update", "") in published(mqtt_mock)
+    await send(topic=f"{BASE}/update")
+    assert update() is None
+
+
+async def test_the_firmware_itself_stays_on_the_broker(entry, ready, mqtt_mock):
+    subscribed = [call.args[0] for call in mqtt_mock.async_subscribe.call_args_list]
+    assert "espnow2mqtt/+/update" in subscribed
+    assert "espnow2mqtt/#" not in subscribed
+
+
 async def test_removing_a_bridge_needs_it_offline(entry, ws, send, mqtt_mock):
     assert (await ws("remove_bridge", name="bridge"))["error"]["translation_key"] == "bridge_online"
     await send(topic=f"{BRIDGE}/availability", payload="offline")

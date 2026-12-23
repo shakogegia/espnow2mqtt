@@ -2,7 +2,7 @@
 
     python3 tools/simulate_bridge.py [--host localhost] [--port 1883] [--empty]
 
-It answers "Pair new devices" and "Forget" as the firmware does. Type "refuse", "offline",
+It answers "Pair new devices", "Forget" and updates as the firmware does. Type "refuse", "offline",
 "online", "pair" or "press" and Enter to make that happen. Needs paho-mqtt.
 """
 
@@ -17,6 +17,7 @@ import paho.mqtt.client as mqtt
 
 BRIDGE = "espnow2mqtt/bridge"
 BRIDGE_MAC = "b10203040506"
+UPDATED_MAC = "a10203040504"  # the device that takes updates
 PERMIT_JOIN_SECONDS = 120
 
 
@@ -110,6 +111,7 @@ class Simulation:
         self.publish_health()
         for known in self.devices.values():
             self.describe(known)
+        self.publish_update("1.2.0 (build 4)", "1.3.0 (build 5)")
         self.publish("espnow2mqtt/a10203040504/watch", ["light.desk", "sun.sun"], True)
         self.report()
 
@@ -118,7 +120,7 @@ class Simulation:
         self.publish(f"{BRIDGE}/state", {
             "permit_join": "ON" if self.pairing else "OFF", "pairing_code": "",
             "last_pairing": result, "pairing_result": result, "pairing_device": mac,
-            "pairing_error": error, "backup": f"{len(self.devices)} devices",
+            "pairing_error": error, "backup": f"{len(self.devices)} devices", "backup_state": "on",
         }, True)  # fmt: skip
 
     def publish_health(self):
@@ -127,6 +129,20 @@ class Simulation:
             "wifi_rssi": -57, "channel": 6, "free_heap": 148480, "devices": len(self.devices),
             "max_devices": 32,
         }, True)  # fmt: skip
+
+    def publish_update(self, installed, latest, percent=None, running=False, problem=""):
+        if UPDATED_MAC in self.devices:
+            self.publish(f"espnow2mqtt/{UPDATED_MAC}/update", {
+                "installed_version": installed, "latest_version": latest,
+                "in_progress": running, "update_percentage": percent, "release_summary": problem,
+            }, True)  # fmt: skip
+
+    def install(self):
+        old, new = "1.2.0 (build 4)", "1.3.0 (build 5)"
+        for percent in (None, *range(0, 101, 5)):
+            self.publish_update(old, new, percent, running=True)
+            time.sleep(1)
+        self.publish_update(new, new)
 
     def describe(self, known):
         ident, base = f"espnow2mqtt_{known['mac']}", f"espnow2mqtt/{known['mac']}"
@@ -147,6 +163,12 @@ class Simulation:
             "platform": "button", "name": "Forget", "unique_id": f"{ident}_e2m_forget",
             "command_topic": f"{base}/set/e2m_forget", "entity_category": "config",
         }  # fmt: skip
+        if known["mac"] == UPDATED_MAC:
+            components["e2m_update"] = {
+                "platform": "update", "name": "Firmware", "unique_id": f"{ident}_e2m_update",
+                "state_topic": f"{base}/update", "command_topic": f"{base}/set/e2m_update",
+                "payload_install": "INSTALL", "device_class": "firmware",
+            }  # fmt: skip
         self.publish(f"homeassistant/device/{ident}/config", {
             "device": {
                 "identifiers": [ident], "name": known["name"], "model": known["model"],
@@ -181,6 +203,8 @@ class Simulation:
         known = self.devices.get(mac)
         if not known:
             return
+        if key == "e2m_update":
+            threading.Thread(target=self.install, daemon=True).start()
         if key == "e2m_forget":
             del self.devices[mac]
             self.publish(f"homeassistant/device/espnow2mqtt_{mac}/config", "", True)
