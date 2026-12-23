@@ -148,14 +148,30 @@ A bridge with a backup key keeps an encrypted copy of the device keys on the bro
 
 - **The backup key is 32 random bytes** that live outside the bridge, for example in your ESPHome secrets. The bridge refuses anything shorter, because everybody who can read the broker could try to guess a password. Without a backup key, there is no backup.
 - **Only the encrypted form leaves the bridge.** The backup key and the device keys never go into the log or over MQTT.
-- **Only a bridge that has never had a device restores.** Once a bridge has paired or restored a device, its own flash counts more than any backup. So an old message can't bring back a device that you forgot. A new bridge doesn't write a backup before that, so it can't overwrite the one that it looks for. If it can't read that one, for example because its backup key is wrong, it moves it to `espnow2mqtt/bridge/backup_old` before it writes its own.
+- **Only a bridge that has never had a device restores.** Once a bridge has paired or restored a device, its own flash counts more than any backup. So an old message can't bring back a device that you forgot. A new bridge doesn't write a backup before that, so it can't overwrite the one that it looks for. If it can't read that one, for example because its backup key is wrong, it moves it to `espnow2mqtt/<name>/backup_old` before it writes its own.
 - **The epoch jumps.** The old bridge may have rebooted since its last backup, and the same backup can be restored twice. The new bridge starts at the epoch of the backup plus 65536 plus a random number below 2^24, so its nonces don't repeat those of the old one.
 - **Devices follow by themselves.** A new board has another MAC address. A device sends every second try as a broadcast, so the new bridge hears it. The device saves the new address when it gets an answer that is sealed with its own key.
 - **Descriptions are not in the backup.** Each device sends its own again at its first contact. Until then, the bridge knows no controls of that device, so commands for it are lost.
 
-Turn the old bridge off for good before you start the new one. Two bridges with the same keys would both answer.
+Turn the old bridge off before you start the new one, because a new bridge doesn't restore the backup of one that is still there. If the old board comes back later, it sees that the new one has its devices and deletes its own keys.
 
 Somebody who can write to the broker can replace the message with an older one, and a new bridge would restore that. They could also delete it. If the backup key leaks together with a backup, all device keys leak, and every device has to be paired again.
+
+### More than one bridge
+
+Several bridges can use one MQTT server, for example one for the house and one for the garage. A device belongs to one of them, the one that paired it last. To move it, pair it with the other bridge. Bridges don't talk to each other over the radio, and a device doesn't change its bridge by itself.
+
+**Names.** Each bridge has a name, which is a part of its topics. The first one is `bridge`. After every connect, a bridge asks on its claim topic whether another one has its name. If one answers, the new one takes the name `bridge_` plus the end of its MAC address and restarts. Names from the YAML never change. If two bridges have the same, the second one logs an error, can't pair devices and makes no backup.
+
+- **For the first 3 seconds, a bridge writes nothing that could belong to another one.** That is its state and its backup.
+- **The bridge that is there wins.** A second bridge that you plug in for a test can't take the topics of the first.
+
+**Devices.** A retained message on each device's owner topic says which bridge has it.
+
+- A bridge that sees another owner stops announcing the device, but keeps the key. A packet that this key opens proves that the device is still its own, because a device has only one key. Then it takes the device back. So a wrong message on the broker can't cost a device for long.
+- If the other bridge has the same key, it got it from a backup. Two bridges with one key could repeat nonces, so the one with the lower epoch deletes its copy. The epoch jumps with a restore, so that is always the old board.
+
+The owner message has a mark that differs for each key. It is a part of an HMAC with the device key, which is random, so the mark tells nothing about the key.
 
 ### Firmware updates
 
@@ -187,7 +203,7 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 - The bridge watches 64 paths. If devices ask for more, the oldest ones fall out, and each new question starts with "no value yet".
 - The bridge answers a device before the broker has confirmed the message. If MQTT stays away for more than 30 seconds after that, the bridge drops events and calls that it still holds, because an old button press must not act late.
 - QoS 1 can deliver an event or a call twice when the connection to the broker breaks at the wrong moment.
-- The bridge subscribes to at most 320 topics, counting every control, every **Forget device** button and every watched path. It logs the topics that it can't subscribe to.
+- The bridge subscribes to at most 352 topics, counting every device, every control, every **Forget device** button and every watched path. It logs the topics that it can't subscribe to.
 - Don't publish commands with the retain flag. The bridge clears retained messages on a command topic before it subscribes, but one that arrives while the bridge runs is repeated after the next reconnect to the broker.
 
 ### When the bridge's flash fails
@@ -202,9 +218,11 @@ If the power or the broker connection fails between erasing a device and telling
 
 ## MQTT topics
 
+`<name>` is the name of the bridge, `bridge` unless there are [several](#more-than-one-bridge). `<mac>` is a MAC address in 12 hex digits.
+
 | Topic | Direction | Retained | Payload |
 |---|---|---|---|
-| `espnow2mqtt/bridge/availability` | bridge to HA | yes | `online` or `offline`. The broker publishes `offline` as the bridge's last will |
+| `espnow2mqtt/<name>/availability` | bridge to HA | yes | `online` or `offline`. The broker publishes `offline` as the bridge's last will |
 | `homeassistant/device/espnow2mqtt_<mac>/config` | bridge to HA | yes | Device-based discovery. One message holds the device and all its entities, with `via_device` set to the bridge |
 | `homeassistant/device/espnow2mqtt_bridge_<mac>/config` | bridge to HA | yes | Discovery of the bridge itself, with its pairing controls |
 | `espnow2mqtt/<mac>/state/<key>` | bridge to HA | if it can't expire | The value of one entity, as text |
@@ -214,10 +232,13 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/firmware/<product>/…` | `tools/ota.py` to bridge | yes | The signed firmware, in blocks of 2000 bytes |
 | `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The integration or the blueprint runs it |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength and packet loss. Its arrival sets "last seen" |
-| `espnow2mqtt/bridge/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |
-| `espnow2mqtt/bridge/backup` | bridge to itself | yes | The encrypted [backup](#backup) of the device keys, if the bridge has a backup key |
-| `espnow2mqtt/bridge/backup_old` | bridge | yes | A backup that a new bridge couldn't read |
-| `espnow2mqtt/bridge/set/<key>` | HA to bridge | no | Pair new devices and the pairing code |
+| `espnow2mqtt/<name>/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |
+| `espnow2mqtt/<name>/backup` | bridge to itself | yes | The encrypted [backup](#backup) of the device keys, if the bridge has a backup key |
+| `espnow2mqtt/<name>/backup_old` | bridge | yes | A backup that a new bridge couldn't read |
+| `espnow2mqtt/<name>/set/<key>` | HA to bridge | no | Pair new devices and the pairing code |
+| `espnow2mqtt/<name>/health` | bridge to HA | yes | Version, uptime, signal strength and free memory |
+| `espnow2mqtt/<name>/claim` | bridge to bridges | no | Whether the [name](#more-than-one-bridge) is taken |
+| `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | Which bridge has the device |
 | `statestream/<domain>/<object_id>/…` | HA to bridge | yes | Entity states from `mqtt_statestream` |
 
 Each `Event` entity gets its own event topic, because Home Assistant's MQTT `event` platform reads one topic per entity.

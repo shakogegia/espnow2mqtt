@@ -117,6 +117,10 @@ struct Settings {
 };
 
 constexpr uint32_t kHeartbeatMs = 50 * 1000;
+const std::string kStateTopic = "espnow2mqtt/bridge/state";
+const std::string kPermitJoinTopic = "espnow2mqtt/bridge/set/permit_join";
+const std::string kPairingCodeTopic = "espnow2mqtt/bridge/set/pairing_code";
+const std::string kBackupTopic = "espnow2mqtt/bridge/backup";
 constexpr BackupKey kBackupKey = {9, 9, 9};
 
 // Signing takes long, so all runs share the releases. Any other signature is wrong.
@@ -349,7 +353,7 @@ class World {
     if (!connected_ && g_now >= connect_at_) {
       connected_ = true;
       trace("MQTT connects");
-      carry_out(bridge_->on_mqtt_connected());
+      carry_out(bridge_->on_mqtt_connected(g_now));
       return;
     }
     if (!to_bridge_.empty() && g_now >= to_bridge_.front().at) {
@@ -450,18 +454,19 @@ class World {
       violated("the pairing code was published");
     }
     if (p.retain && !p.payload.empty()) broker_[p.topic] = p.payload;
+    if (subscriptions_.count(p.topic)) tell_bridge(p.topic, p.payload);
     if (p.payload.empty()) {
       broker_.erase(p.topic);
       return;
     }
-    if (p.topic == kBridgeStateTopic) {
+    if (p.topic == kStateTopic) {
       permit_join_ = p.payload.find(R"("permit_join":"ON")") != std::string::npos;
     }
     for (Node& node : nodes_) {
       const std::string base = "espnow2mqtt/" + mac_text(node.config.mac) + "/";
       if (p.topic.rfind(base, 0) != 0) continue;
       const bool call = p.topic == base + "call";
-      if (!call && broker_.count(discovery_topic(node.config.mac)) == 0) {
+      if (!call && p.topic != base + "owner" && broker_.count(discovery_topic(node.config.mac)) == 0) {
         violated("%s came before the discovery message", p.topic.c_str());
       }
       if (call) {

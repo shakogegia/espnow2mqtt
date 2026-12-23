@@ -246,7 +246,7 @@ std::string origin_info() {
 
 // Everything up to the components. A payload is up to 24 KB, a good part of the
 // bridge's free RAM, so it gets one buffer that rarely has to grow.
-JsonObject open_payload(const Mac& device, const Mac& bridge, const Description& description,
+JsonObject open_payload(const Mac& device, const BridgeId& bridge, const Description& description,
                         size_t components) {
   constexpr size_t kComponentSize = 350;
   JsonObject json;
@@ -256,10 +256,10 @@ JsonObject open_payload(const Mac& device, const Mac& bridge, const Description&
       .string("name", description.name)
       .string("model", description.model)
       .string("sw_version", description.sw_version)
-      .string("via_device", bridge_id(bridge))
+      .string("via_device", bridge_id(bridge.mac))
       .close()
       .raw("origin", origin_info())
-      .string("availability_topic", kAvailabilityTopic)
+      .string("availability_topic", bridge.topic(kAvailabilityPart))
       .open("components");
   return json;
 }
@@ -286,7 +286,7 @@ std::string close_payload(const Mac& device, const Description& description, Jso
 // A component with only a platform tells Home Assistant to remove it. One
 // message can't remove a component and add its key on another platform, so that
 // key's new component waits for the next message.
-std::string removal_payload(const Mac& device, const Mac& bridge, const Description& description,
+std::string removal_payload(const Mac& device, const BridgeId& bridge, const Description& description,
                             const Description& previous) {
   // A component with only a platform takes about a fifth of a whole one.
   JsonObject json = open_payload(device, bridge, description,
@@ -345,7 +345,7 @@ std::string command_topic(const Mac& device, std::string_view key) {
   return "espnow2mqtt/" + mac_text(device) + "/set/" + std::string(key);
 }
 
-std::string discovery_payload(const Mac& device, const Mac& bridge,
+std::string discovery_payload(const Mac& device, const BridgeId& bridge,
                               const Description& description) {
   JsonObject json = open_payload(device, bridge, description, description.entities.size());
   for (const Entity& entity : description.entities) {
@@ -358,8 +358,8 @@ Message watch_message(const Mac& device, const std::vector<std::string>& paths) 
   return {"espnow2mqtt/" + mac_text(device) + "/watch", paths.empty() ? "" : string_array(paths)};
 }
 
-Message bridge_discovery(const Mac& bridge) {
-  const std::string id = bridge_id(bridge);
+Message bridge_discovery(const BridgeId& bridge) {
+  const std::string id = bridge_id(bridge.mac);
   auto component = [&](const char* platform, const char* key, const char* name) {
     return JsonObject()
         .string("platform", platform)
@@ -369,14 +369,14 @@ Message bridge_discovery(const Mac& bridge) {
   // Without a state topic Home Assistant shows and records the text that the
   // user typed, so the pairing code has one too.
   auto from_state = [&](JsonObject c, const std::string& key) {
-    return c.string("state_topic", kBridgeStateTopic)
+    return c.string("state_topic", bridge.topic(kStatePart))
         .string("value_template", "{{ value_json['" + key + "'] }}")
-        .string("availability_topic", kAvailabilityTopic);
+        .string("availability_topic", bridge.topic(kAvailabilityPart));
   };
   JsonObject components =
       JsonObject()
           .raw("connectivity", component("binary_sensor", "connectivity", "Connection")
-                                   .string("state_topic", kAvailabilityTopic)
+                                   .string("state_topic", bridge.topic(kAvailabilityPart))
                                    .string("payload_on", "online")
                                    .string("payload_off", "offline")
                                    .string("device_class", "connectivity")
@@ -384,11 +384,11 @@ Message bridge_discovery(const Mac& bridge) {
                                    .str())
           .raw("permit_join",
                from_state(component("switch", "permit_join", "Pair new devices"), "permit_join")
-                   .string("command_topic", kPermitJoinTopic)
+                   .string("command_topic", bridge.topic(kPermitJoinPart))
                    .str())
           .raw("pairing_code",
                from_state(component("text", "pairing_code", "Pairing code"), "pairing_code")
-                   .string("command_topic", kPairingCodeTopic)
+                   .string("command_topic", bridge.topic(kPairingCodePart))
                    .string("mode", "password")
                    .raw("max", std::to_string(kMaxPairingCode))
                    .string("entity_category", "config")
@@ -403,14 +403,17 @@ Message bridge_discovery(const Mac& bridge) {
   // With this, Home Assistant shows one device for the bridge's MQTT and its
   // ESPHome API.
   char mac[18];
-  std::snprintf(mac, sizeof mac, "%02x:%02x:%02x:%02x:%02x:%02x", bridge[0], bridge[1], bridge[2],
-                bridge[3], bridge[4], bridge[5]);
+  std::snprintf(mac, sizeof mac, "%02x:%02x:%02x:%02x:%02x:%02x", bridge.mac[0], bridge.mac[1],
+                bridge.mac[2], bridge.mac[3], bridge.mac[4], bridge.mac[5]);
+  // Two bridges with one title would be hard to tell apart.
+  std::string title = "ESP-NOW Bridge";
+  if (bridge.name != kDefaultBridgeName) title += " " + bridge.name;
   const std::string connections = "[" + string_array({"mac", mac}) + "]";
-  return {bridge_discovery_topic(bridge), JsonObject()
+  return {bridge_discovery_topic(bridge.mac), JsonObject()
                                 .raw("device", JsonObject()
                                                    .raw("identifiers", string_array({id}))
                                                    .raw("connections", connections)
-                                                   .string("name", "ESP-NOW Bridge")
+                                                   .string("name", title)
                                                    .string("model", "espnow2mqtt")
                                                    .string("sw_version", kLibraryVersion)
                                                    .str())
@@ -419,7 +422,7 @@ Message bridge_discovery(const Mac& bridge) {
                                 .str()};
 }
 
-std::vector<Message> device_discovery(const Mac& device, const Mac& bridge,
+std::vector<Message> device_discovery(const Mac& device, const BridgeId& bridge,
                                       const Description& description, const Description* previous) {
   const std::string topic = discovery_topic(device);
   std::vector<Message> messages;
@@ -547,8 +550,8 @@ Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent) 
                                          .str()};
 }
 
-Message bridge_state_message(const BridgeStatus& status) {
-  return {kBridgeStateTopic, JsonObject()
+Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status) {
+  return {bridge.topic(kStatePart), JsonObject()
                                  .string("permit_join", status.permit_join ? "ON" : "OFF")
                                  .string("pairing_code", status.has_code ? "set" : "")
                                  .string("last_pairing", status.last_pairing.text)
@@ -556,7 +559,22 @@ Message bridge_state_message(const BridgeStatus& status) {
                                  .string("pairing_device", status.last_pairing.device)
                                  .string("pairing_error", status.last_pairing.error)
                                  .string("backup", status.backup)
+                                 .string("backup_state", status.backup_state)
                                  .str()};
+}
+
+Message health_message(const BridgeId& bridge, const BridgeHealth& health) {
+  return {bridge.topic(kHealthPart), JsonObject()
+                                         .string("version", kLibraryVersion)
+                                         .string("mac", mac_text(bridge.mac))
+                                         .raw("uptime", std::to_string(health.uptime_s))
+                                         .raw("boots", std::to_string(health.boots))
+                                         .raw("wifi_rssi", std::to_string(health.wifi_rssi))
+                                         .raw("channel", std::to_string(health.channel))
+                                         .raw("free_heap", std::to_string(health.free_heap))
+                                         .raw("devices", std::to_string(health.devices))
+                                         .raw("max_devices", std::to_string(kMaxDevices))
+                                         .str()};
 }
 
 }  // namespace e2m

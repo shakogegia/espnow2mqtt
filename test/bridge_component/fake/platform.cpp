@@ -44,6 +44,8 @@ esp_err_t nvs_open(const char *name, nvs_open_mode_t, nvs_handle_t *handle) {
   return ESP_OK;
 }
 
+void nvs_close(nvs_handle_t) {}
+
 esp_err_t nvs_commit(nvs_handle_t) {
   chip.effect();
   chip.flash = chip.written;
@@ -85,6 +87,14 @@ esp_err_t nvs_get_u32(nvs_handle_t handle, const char *key, uint32_t *value) {
 
 esp_err_t nvs_set_u32(nvs_handle_t handle, const char *key, uint32_t value) {
   return nvs_set_blob(handle, key, &value, sizeof value);
+}
+
+esp_err_t nvs_get_str(nvs_handle_t handle, const char *key, char *out, size_t *size) {
+  return nvs_get_blob(handle, key, out, size);
+}
+
+esp_err_t nvs_set_str(nvs_handle_t handle, const char *key, const char *value) {
+  return nvs_set_blob(handle, key, value, strlen(value) + 1);
 }
 
 esp_err_t nvs_erase_key(nvs_handle_t handle, const char *key) {
@@ -138,6 +148,11 @@ void nvs_release_iterator(nvs_iterator_t it) { delete it; }
 
 esp_err_t esp_wifi_get_mac(wifi_interface_t, uint8_t *mac) {
   std::copy(chip.mac.begin(), chip.mac.end(), mac);
+  return ESP_OK;
+}
+
+esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router) {
+  *router = {6, -55};
   return ESP_OK;
 }
 
@@ -227,6 +242,11 @@ namespace esphome {
 
 Application App;
 
+void Application::safe_reboot() {
+  mqtt::global_mqtt_client->on_shutdown();
+  throw Restart{"safe_reboot"};
+}
+
 char *format_mac_addr_upper(const uint8_t *mac, char *output) {
   snprintf(output, MAC_ADDRESS_PRETTY_BUFFER_SIZE, "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3],
            mac[4], mac[5]);
@@ -292,7 +312,14 @@ bool MQTTClientComponent::publish(const std::string &topic, const std::string &p
   } else if (retain) {
     chip.retained[topic] = payload;
   }
+  if (chip.client_topics.count(topic) > 0)
+    chip.to_client.push_back({topic, payload, qos, false});
   return true;
+}
+
+void MQTTClientComponent::send_last_will() {
+  if (this->connected_ && !this->will_.topic.empty())
+    chip.retained[this->will_.topic] = this->will_.payload;
 }
 
 void MQTTClientComponent::loop() {
@@ -309,6 +336,8 @@ void MQTTClientComponent::loop() {
     for (const Subscription &subscription : this->subscriptions_)
       send_subscribe(subscription.topic);
     this->on_connect_(false);
+    if (!this->birth_.topic.empty())
+      this->publish(this->birth_.topic, this->birth_.payload, this->birth_.qos, this->birth_.retain);
   }
   for (size_t waiting = chip.to_client.size(); waiting > 0; waiting--) {
     const Chip::Message message = std::move(chip.to_client.front());

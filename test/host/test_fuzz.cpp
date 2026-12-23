@@ -254,7 +254,7 @@ TEST(fuzz_bridge_with_sealed_payloads) {
         receive(bridge, device.frame(types[mutator.below(4)], ByteView(payload)), now);
     used += !effects.refused;
     for (const Publish& p : effects.publish) {
-      if (p.payload.empty() || p.topic == kPermitJoinTopic) continue;
+      if (p.payload.empty() || p.topic == bridge.id().topic(kPermitJoinPart)) continue;
       if (!looks_like_json(p.payload)) {
         check::fail(__FILE__, __LINE__, p.topic + " got " + p.payload);
         return;

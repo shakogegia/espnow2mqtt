@@ -8,6 +8,7 @@ import unittest
 
 from test_device_yaml import ROOT, esphome
 
+BRIDGE = (ROOT / "firmware" / "bridge.yaml").read_text()
 INSTALLER = (ROOT / "firmware" / "bridge-installer.yaml").read_text()
 
 
@@ -34,6 +35,30 @@ class Installer(unittest.TestCase):
         code, output = self.config(re.sub(r"(?m)^  encryption:\n", "", INSTALLER))
         self.assertNotEqual(code, 0)
         self.assertIn("needs 'encryption:' under 'api'", output)
+
+
+class Name(unittest.TestCase):
+    def config(self, name: str) -> tuple[int, str]:
+        text = INSTALLER.replace("  id: bridge\n", f"  id: bridge\n  name: {name}\n")
+        code, output, _ = esphome(["-s", "source", str(ROOT / "components"), "config"], text)
+        return code, output
+
+    def test_good_names(self):
+        for name in ("garage", "bridge_2", '"2"'):
+            with self.subTest(name=name):
+                code, output = self.config(name)
+                self.assertEqual(code, 0, output)
+
+    def test_names_that_break_topics(self):
+        for name in ("Garage", "a/b", "a-b", '"#"', '""', "firmware", '"246f28a1b2c3"', "a" * 33):
+            with self.subTest(name=name):
+                code, output = self.config(name)
+                self.assertNotEqual(code, 0)
+                self.assertRegex(output, "MQTT topics|Take another name")
+
+    def test_nobody_has_to_write_the_availability_messages(self):
+        for text in (BRIDGE, INSTALLER):
+            self.assertNotIn("birth_message", text)
 
 
 if __name__ == "__main__":

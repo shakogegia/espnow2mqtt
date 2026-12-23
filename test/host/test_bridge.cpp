@@ -115,6 +115,7 @@ TEST(bridge_turns_a_description_into_discovery_and_saves_it) {
   const std::vector<std::string> subscribed = connect(bridge).subscribe;
   CHECK(std::count(subscribed.begin(), subscribed.end(),
                    "espnow2mqtt/246f28a1b2c3/set/e2m_forget") == 1);
+  own(bridge, device);
 
   Effects effects = describe(bridge, device);
   REQUIRE(effects.publish.size() == 1);
@@ -397,6 +398,7 @@ TEST(bridge_asks_to_resync_after_a_reboot_and_uses_nothing_old) {
   Bridge after(kBridge, kBridgeEpoch + 1, 0);
   after.restore({device.mac, {device.key, device.description}});
   connect(after);
+  own(after, device);
   for (const Bytes& old : {lost, used}) {
     Effects effects = receive(after, old);
     CHECK(effects.refused == Error::OtherEpoch);
@@ -419,7 +421,7 @@ TEST(bridge_stays_silent_right_after_it_booted) {
   Device device = hall_device();
   Bridge bridge(kBridge, kBridgeEpoch, 500);
   bridge.restore({device.mac, {device.key, device.description}});
-  bridge.on_mqtt_connected();
+  start(bridge, 500);
 
   Bytes frame = device.report(Report{{{1, 1.0f}}});
   Effects early = receive(bridge, frame, 500 + kRequestLifetimeMs - 1);
@@ -437,7 +439,9 @@ TEST(bridge_ignores_frames_while_mqtt_is_away) {
   Effects away = receive(bridge, frame);
   CHECK(away.refused == Error::Offline);
   CHECK(away.send.empty());
-  bridge.on_mqtt_connected();
+  bridge.on_mqtt_connected(kNow);
+  CHECK(receive(bridge, frame).refused == Error::Offline);
+  bridge.on_mqtt_message(kClaimTopic, claim_text({kBridge}), kNow);
   CHECK_EQ(payload_on(receive(bridge, frame), kEvent), std::string(R"({"event_type":"single"})"));
 }
 
@@ -460,7 +464,7 @@ TEST(bridge_never_repeats_a_seq_across_devices) {
 
 // MQTT connection
 
-TEST(bridge_announces_itself_and_then_one_device_per_tick) {
+TEST(bridge_claims_its_name_and_then_announces_one_device_per_tick) {
   Device device = hall_device();
   Device silent = other_device();
   Bridge bridge(kBridge, kBridgeEpoch, 0);
@@ -468,26 +472,33 @@ TEST(bridge_announces_itself_and_then_one_device_per_tick) {
   bridge.restore({silent.mac, {silent.key, {}}});
   CHECK(bridge.tick(kNow).publish.empty());
 
-  Effects connected = bridge.on_mqtt_connected();
-  CHECK(topics(connected) ==
-        (std::vector<std::string>{"homeassistant/device/espnow2mqtt_bridge_3485180d0e0f/config",
-                                  "espnow2mqtt/bridge/state"}));
-  CHECK(connected.subscribe == (std::vector<std::string>{"espnow2mqtt/bridge/set/permit_join",
-                                                         "espnow2mqtt/bridge/set/pairing_code"}));
+  // The claim comes last, so that its echo follows the retained messages of the others
+  Effects connected = bridge.on_mqtt_connected(kNow);
+  CHECK(topics(connected) == std::vector<std::string>{kClaimTopic});
+  CHECK(connected.subscribe == (std::vector<std::string>{owner_topic(device.mac),
+                                                         owner_topic(silent.mac), kClaimTopic}));
+  CHECK(bridge.tick(kNow).publish.empty());
+  Effects claimed = bridge.on_mqtt_message(kClaimTopic, connected.publish[0].payload, kNow);
+  CHECK(topics(claimed) == std::vector<std::string>{
+                               "homeassistant/device/espnow2mqtt_bridge_3485180d0e0f/config"});
+  CHECK(claimed.subscribe == (std::vector<std::string>{"espnow2mqtt/bridge/availability",
+                                                       "espnow2mqtt/bridge/set/permit_join",
+                                                       "espnow2mqtt/bridge/set/pairing_code"}));
   Effects announced = bridge.tick(kNow);
   CHECK_EQ(payload_on(announced, kHallTopic), hall_payload(kTemperature + "," + kButton));
   CHECK_EQ(announced.subscribe.size(), 1u);
   CHECK(bridge.tick(kNow).publish.empty());
   CHECK(bridge.tick(kNow).publish.empty());
+  CHECK(topics(bridge.tick(kNow + 3000)) == std::vector<std::string>{kBridgeStateTopic});
 }
 
 TEST(bridge_announces_a_device_before_its_first_values) {
   Device device = hall_device();
   Bridge bridge(kBridge, kBridgeEpoch, 0);
   bridge.restore({device.mac, {device.key, device.description}});
-  bridge.on_mqtt_connected();
+  start(bridge, kNow);
   CHECK(topics(receive(bridge, device.report(Report{{{1, 1.0f}}}))) ==
-        (std::vector<std::string>{kHallTopic, kDiagnostics, kState}));
+        (std::vector<std::string>{owner_topic(device.mac), kHallTopic, kDiagnostics, kState}));
   CHECK(bridge.tick(kNow).publish.empty());
 }
 

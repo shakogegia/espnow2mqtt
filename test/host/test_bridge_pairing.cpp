@@ -52,7 +52,7 @@ std::string status(const char* permit, const char* code, const LastPairing& last
   return std::string(R"({"permit_join":")") + permit + R"(","pairing_code":")" + code +
          R"(","last_pairing":")" + last.text + R"(","pairing_result":")" + last.result +
          R"(","pairing_device":")" + last.device + R"(","pairing_error":")" + last.error +
-         R"(","backup":"Off"})";
+         R"(","backup":"Off","backup_state":"off"})";
 }
 
 }  // namespace
@@ -250,6 +250,21 @@ TEST(bridge_stops_at_32_devices) {
   Joiner again;
   again.device.mac = devices[3].mac;
   CHECK(again.accept(receive(bridge, again.request())).ok());
+}
+
+TEST(a_device_that_moved_to_another_bridge_makes_room) {
+  std::vector<Device> devices(32, hall_device());
+  for (size_t i = 0; i < devices.size(); ++i) devices[i].mac[0] = static_cast<uint8_t>(i);
+  Bridge bridge = bridge_with(devices);
+  bridge.on_mqtt_message(owner_topic(devices[7].mac), owner_text({{1, 2, 3, 4, 5, 6}, 1, 1}), kNow);
+  CHECK_EQ(bridge.device_count(), 31u);
+  permit(bridge);
+  Joiner extra;
+  REQUIRE_OK(extra.accept(receive(bridge, extra.request())));
+  const Effects paired = describe(bridge, extra.device);
+  CHECK(!paired.refused);
+  CHECK(paired.erase == std::vector<Mac>{devices[7].mac});
+  CHECK_EQ(bridge.device_count(), 32u);
 }
 
 TEST(a_refused_description_shows_up_as_the_pairing_result) {

@@ -1,0 +1,75 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "espnow2mqtt/crypto.h"
+#include "espnow2mqtt/protocol.h"
+
+namespace e2m {
+
+// How several bridges share one MQTT server. Each has a name, which is a part of
+// its topics, and each device belongs to the bridge that paired it last.
+
+inline constexpr char kDefaultBridgeName[] = "bridge";
+constexpr size_t kMaxBridgeName = 32;
+
+// a-z, 0-9 and _. A name can't look like a device's MAC address or be
+// "firmware", because those have topics on the same level.
+bool valid_bridge_name(std::string_view name);
+
+// The name that a bridge gives itself if another one has the default name.
+std::string bridge_name_from(const Mac& bridge);
+
+// A bridge and where its messages are.
+struct BridgeId {
+  Mac mac;
+  std::string name;
+
+  BridgeId(const Mac& mac, std::string name = kDefaultBridgeName)
+      : mac(mac), name(std::move(name)) {}
+
+  // espnow2mqtt/<name>/<part>
+  std::string topic(std::string_view part) const;
+};
+
+inline constexpr char kAvailabilityPart[] = "availability";
+inline constexpr char kStatePart[] = "state";
+inline constexpr char kHealthPart[] = "health";
+inline constexpr char kPermitJoinPart[] = "set/permit_join";
+inline constexpr char kPairingCodePart[] = "set/pairing_code";
+inline constexpr char kBackupPart[] = "backup";  // encrypted
+inline constexpr char kOldBackupPart[] = "backup_old";
+inline constexpr char kClaimPart[] = "claim";
+
+// A bridge says this on its claim topic after a connect, so that two with one name
+// notice each other. Not retained, so whoever says it is there now.
+struct Claim {
+  Mac bridge{};
+  bool answer = false;  // from the bridge that has the name, to one that asks for it
+};
+
+std::string claim_text(const Claim& claim);
+std::optional<Claim> parse_claim(std::string_view text);
+
+// The retained message on a device's owner topic.
+struct Owner {
+  Mac bridge{};
+  uint32_t epoch = 0;     // of the bridge
+  uint64_t key_mark = 0;  // tells keys apart, but says nothing about them
+};
+
+std::string owner_topic(const Mac& device);
+std::optional<Mac> parse_owner_topic(std::string_view topic);
+std::string owner_text(const Owner& owner);
+std::optional<Owner> parse_owner(std::string_view text);
+uint64_t key_mark(const Key& key);
+
+// On the owner topic, not retained: a bridge that lost the device may have
+// overwritten its messages, so the owner sends them again.
+inline constexpr char kAnnounceAgain[] = "announce";
+
+}  // namespace e2m

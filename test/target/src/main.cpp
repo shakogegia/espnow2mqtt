@@ -52,8 +52,9 @@ void setup() {
     return;
   }
   Bridge bridge(kBridge, 1 + esp_random() / 2, 0);
-  print(bridge.on_mqtt_connected());
-  print(bridge.on_mqtt_message(kPermitJoinTopic, "ON", 0));
+  print(bridge.on_mqtt_connected(0));
+  print(bridge.on_mqtt_message(bridge.id().topic(kClaimPart), claim_text({kBridge}), 0));
+  print(bridge.on_mqtt_message(bridge.id().topic(kPermitJoinPart), "ON", 0));
 
   const uint32_t started = millis();
   bool reported = session->start_pairing().ok() && session->set_value(1, 21.5f).ok();

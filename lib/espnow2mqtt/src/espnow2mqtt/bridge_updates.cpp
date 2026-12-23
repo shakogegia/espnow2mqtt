@@ -221,7 +221,7 @@ void Bridge::on_new_manifest(const std::string& product, Effects& out) {
     end_download(out);
   }
   for (auto& [mac, device] : devices_) {
-    if (!device.stored) continue;
+    if (!device.stored || device.elsewhere) continue;
     const Description description = device.stored->decode();
     if (description.product != product) continue;
     if (device.update.target != 0) {
@@ -237,7 +237,7 @@ void Bridge::on_new_manifest(const std::string& product, Effects& out) {
 void Bridge::follow_products(Effects& out) {
   std::set<std::string> used;
   for (const auto& [mac, device] : devices_) {
-    if (device.stored) used.insert(device.stored->decode().product);
+    if (device.stored && !device.elsewhere) used.insert(device.stored->decode().product);
   }
   used.erase("");
   for (const std::string& product : used) {

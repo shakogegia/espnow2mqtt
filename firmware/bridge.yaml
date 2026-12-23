@@ -63,21 +63,12 @@ mqtt:
   # Longer messages are dropped to save RAM. A device gets at most 63 bytes of an
   # entity's state or attribute.
   max_payload_size: 4096
-  # Every entity of every device uses this topic for its availability.
-  birth_message:
-    topic: espnow2mqtt/bridge/availability
-    payload: online
-    retain: true
-  will_message: &offline
-    topic: espnow2mqtt/bridge/availability
-    payload: offline
-    retain: true
-  # A planned reboot disconnects cleanly, and then the broker drops the will.
-  shutdown_message: *offline
 
 espnow:
 
 espnow2mqtt:
+  # Only for a second bridge on the same MQTT server. Without a name, it finds one.
+  # name: garage
   # Keeps an encrypted backup of the paired devices on the broker. A new board
   # with the same key takes over from a dead one. Add backup_key to your secrets
   # and keep a copy: openssl rand -base64 32

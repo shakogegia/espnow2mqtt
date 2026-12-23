@@ -3,6 +3,7 @@
 #ifdef USE_ESP32
 
 #include <esp_now.h>
+#include <esp_system.h>
 #include <esp_wifi.h>
 
 #include <algorithm>
@@ -18,8 +19,8 @@ namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt";
 
-// NVS layout: "epoch" and "keys_state" are u32, and "backup_key" is a blob. In the other namespace, each device has a blob under its MAC address: the key, then the
-// encoded description. 32 devices with 2 KB each need 2144 entries, or 76 KB with the page that NVS keeps free.
+// NVS layout: "epoch" and "keys_state" are u32, "backup_key" is a blob and "name" a string. In the other namespace, each
+// device has a blob under its MAC address: the key, then the encoded description. 32 devices with 2 KB each need 2144 entries, or 76 KB with the page that NVS keeps free.
 // ESPHome's partition has 448 KB.
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
 static constexpr const char *NVS_DEVICES = "e2m_devices";
@@ -30,6 +31,7 @@ static constexpr uint32_t KEYS_NONE = 0;
 static constexpr uint32_t KEYS_RESTORING = 1;  // a part of a backup, not to be used
 static constexpr uint32_t KEYS_OWN = 2;        // they count more than any backup, also if there are none left
 static constexpr const char *NVS_BACKUP_KEY = "backup_key";
+static constexpr const char *NVS_NAME = "name";
 static constexpr size_t NVS_ENTRY_SIZE = 32;
 // Left for the next epochs and for ESPHome, because a bridge that can't save its epoch is dead
 static constexpr size_t NVS_SPARE_ENTRIES = 64;
@@ -42,9 +44,10 @@ static constexpr uint32_t MESSAGE_LIFETIME_MS = 30 * 1000;
 static constexpr size_t MAX_QUEUED = 32;
 static constexpr size_t MAX_QUEUED_BYTES = 8 * 1024;
 // Each takes about 150 bytes of RAM, here and in ESPHome's MQTT client
-static constexpr size_t MAX_TOPICS = 320;
+static constexpr size_t MAX_TOPICS = 352;
 
-static constexpr const char *BRIDGE_COMMAND_TOPICS[] = {e2m::kPermitJoinTopic, e2m::kPairingCodeTopic};
+static constexpr uint32_t HEALTH_INTERVAL_MS = 60 * 1000;
+
 static constexpr const char *COMMAND_PREFIX = "espnow2mqtt/";
 static constexpr const char *COMMAND_PART = "/set/";
 
@@ -59,6 +62,57 @@ static bool is_command(std::string_view topic) {
 
 static size_t size_of(const e2m::Publish &message) { return message.topic.size() + message.payload.size(); }
 
+// The name
+
+void BridgeName::setup() {
+  nvs_handle_t settings;
+  if (!this->fixed_ && nvs_open(NVS_SETTINGS, NVS_READONLY, &settings) == ESP_OK) {
+    char name[e2m::kMaxBridgeName + 1];
+    size_t size = sizeof name;
+    if (nvs_get_str(settings, NVS_NAME, name, &size) == ESP_OK && e2m::valid_bridge_name(name))
+      this->name_ = name;
+    nvs_close(settings);
+  }
+  // Every entity of every device uses this topic for its availability. A planned reboot disconnects cleanly, and then
+  // the broker drops the will, so the shutdown message says the same.
+  const std::string topic = e2m::BridgeId({}, this->name_).topic(e2m::kAvailabilityPart);
+  auto *client = mqtt::global_mqtt_client;
+  client->set_birth_message({.topic = topic, .payload = "online", .qos = 0, .retain = true});
+  client->set_last_will({.topic = topic, .payload = "offline", .qos = 0, .retain = true});
+  client->set_shutdown_message({.topic = topic, .payload = "offline", .qos = 0, .retain = true});
+}
+
+bool Espnow2MqttComponent::save_name_(const std::string &name) {
+  esp_err_t err = nvs_set_str(this->settings_, NVS_NAME, name.c_str());
+  if (err == ESP_OK)
+    err = nvs_commit(this->settings_);
+  if (err != ESP_OK)
+    ESP_LOGE(TAG, "Can't save the name %s: %s", name.c_str(), esp_err_to_name(err));
+  return err == ESP_OK;
+}
+
+bool Espnow2MqttComponent::rename(const std::string &name) {
+  this->rename_error_.clear();
+  if (this->is_failed()) {
+    this->rename_error_ = "The bridge can't use its flash or its radio. Its log says why";
+  } else if (this->name_->is_fixed()) {
+    this->rename_error_ = "The name is in the bridge's YAML, so change it there";
+  } else if (!e2m::valid_bridge_name(name)) {
+    this->rename_error_ = "A name has up to 32 of the characters a-z, 0-9 and _";
+  } else if (!this->saved_devices_().empty()) {
+    // Its backup would replace the one of the bridge that had the name
+    this->rename_error_ = "Only a bridge without devices can take another name";
+  } else if (this->save_setting_(NVS_KEYS, this->keys_ = KEYS_NONE) != ESP_OK || !this->save_name_(name)) {
+    this->rename_error_ = "The bridge can't write to its flash";
+  }
+  if (!this->rename_error_.empty())
+    return false;
+  ESP_LOGI(TAG, "The bridge is now %s, restarting", name.c_str());
+  // Not at once, so that the answer to the action gets out
+  this->set_timeout(500, [] { App.safe_reboot(); });
+  return true;
+}
+
 void Espnow2MqttComponent::setup() {
   // ESP-NOW peers use the station interface, so this is the address that devices see
   esp_err_t err = esp_wifi_get_mac(WIFI_IF_STA, this->own_mac_.data());
@@ -69,13 +123,15 @@ void Espnow2MqttComponent::setup() {
     ESP_LOGE(TAG, "Setup failed, the flash or the radio does not work: %s", esp_err_to_name(err));
     // Otherwise Home Assistant shows a bridge that is online and does nothing
     auto *client = mqtt::global_mqtt_client;
-    client->publish(e2m::kAvailabilityTopic, std::string("offline"), 0, true);
+    client->publish(e2m::BridgeId(this->own_mac_, this->name_->get()).topic(e2m::kAvailabilityPart),
+                    std::string("offline"), 0, true);
     client->disable();
     this->mark_failed();
     return;
   }
 
-  this->bridge_.emplace(this->own_mac_, this->epoch_, millis_64());
+  this->bridge_.emplace(e2m::BridgeId(this->own_mac_, this->name_->get()), this->epoch_, millis_64(),
+                        !this->name_->is_fixed());
   if (this->keys_lost_)
     this->bridge_->lost_all_keys();
   for (const e2m::Mac &mac : this->saved_devices_()) {
@@ -108,11 +164,12 @@ void Espnow2MqttComponent::dump_config() {
   format_mac_addr_upper(this->own_mac_.data(), mac);
   ESP_LOGCONFIG(TAG,
                 "espnow2mqtt:\n"
+                "  Name: %s\n"
                 "  Bridge address: %s\n"
                 "  Epoch: %" PRIu32 "\n"
                 "  Devices at boot: %zu\n"
                 "  Backup: %s",
-                mac, this->epoch_, this->devices_at_boot_, this->backup_key_ ? "on" : "off, no backup key");
+                this->name_->get().c_str(), mac, this->epoch_, this->devices_at_boot_, this->backup_key_ ? "on" : "off, no backup key");
 }
 
 void Espnow2MqttComponent::loop() {
@@ -127,6 +184,8 @@ void Espnow2MqttComponent::loop() {
   // After a connect, each tick announces one device. It waits until the last one has left, to save RAM.
   if (this->queue_.empty() || !mqtt::global_mqtt_client->is_connected())
     this->carry_out_(this->bridge_->tick(millis_64()));
+  if (this->bridge_->has_name() && (!this->health_at_ || millis() - *this->health_at_ >= HEALTH_INTERVAL_MS))
+    this->publish_health_();
 }
 
 // The MQTT login
@@ -186,13 +245,31 @@ void Espnow2MqttComponent::handle_message_(StringRef topic, StringRef payload) {
   this->carry_out_(std::move(effects));
 }
 
-void Espnow2MqttComponent::on_mqtt_connect_() { this->carry_out_(this->bridge_->on_mqtt_connected()); }
+void Espnow2MqttComponent::on_mqtt_connect_() { this->carry_out_(this->bridge_->on_mqtt_connected(millis_64())); }
 
 void Espnow2MqttComponent::on_mqtt_disconnect_() {
   this->bridge_->on_mqtt_disconnected();
-  // ESPHome would subscribe again before subscribe_() can clear a retained message
-  for (const char *topic : BRIDGE_COMMAND_TOPICS)
-    this->unsubscribe_(topic);
+  this->health_at_.reset();
+  // ESPHome would subscribe again before subscribe_() can clear a retained message, and the claim topic must come after
+  // the topics of the devices
+  for (const char *part : {e2m::kPermitJoinPart, e2m::kPairingCodePart, e2m::kClaimPart})
+    this->unsubscribe_(this->bridge_->id().topic(part));
+}
+
+void Espnow2MqttComponent::publish_health_() {
+  this->health_at_ = millis();
+  e2m::BridgeHealth health;
+  health.uptime_s = static_cast<uint32_t>(millis_64() / 1000);
+  health.boots = this->epoch_;
+  wifi_ap_record_t router;
+  if (esp_wifi_sta_get_ap_info(&router) == ESP_OK) {
+    health.wifi_rssi = router.rssi;
+    health.channel = router.primary;
+  }
+  health.free_heap = esp_get_free_heap_size();
+  health.devices = this->bridge_->device_count();
+  e2m::Message message = e2m::health_message(this->bridge_->id(), health);
+  this->enqueue_message_({std::move(message.topic), std::move(message.payload), true, true});
 }
 
 // Effects
@@ -210,6 +287,10 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
   bool saved = true;
   for (const auto &news : effects.news)
     ESP_LOGI(TAG, "%s", news.c_str());
+  if (effects.rename && this->save_name_(*effects.rename)) {
+    mqtt::global_mqtt_client->disable_shutdown_message();
+    App.safe_reboot();
+  }
   for (const auto &record : effects.save)
     saved &= this->save_device_(record);
   for (const auto &mac : effects.erase)

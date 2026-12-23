@@ -14,6 +14,7 @@
 #include "espnow2mqtt/discovery.h"
 #include "espnow2mqtt/error.h"
 #include "espnow2mqtt/firmware.h"
+#include "espnow2mqtt/ownership.h"
 #include "espnow2mqtt/pairing.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
@@ -22,7 +23,6 @@
 
 namespace e2m {
 
-constexpr size_t kMaxDevices = 32;
 constexpr uint32_t kPermitJoinMs = 120 * 1000;
 constexpr int kMinPairingRssi = -60;  // dBm
 
@@ -66,6 +66,9 @@ struct Effects {
   // Replace all saved devices with these, raise the epoch as epoch_after_restore()
   // says, publish the messages above and restart. Nothing else is in the Effects.
   std::optional<Backup> restore;
+  // Another bridge has the name. Save this one, and restart without a word on the
+  // availability topic, which belongs to the other bridge.
+  std::optional<std::string> rename;
   std::optional<Error> refused;  // why the input was not used, for the log
   std::vector<std::string> news;  // for the log
 };
@@ -77,8 +80,13 @@ class Bridge {
  public:
   // epoch must be above 0, higher than at any earlier boot and already saved
   // to flash: the bridge's nonces repeat otherwise.
-  Bridge(const Mac& own, uint32_t epoch, uint64_t now_ms)
-      : own_(own), epoch_(epoch), booted_(now_ms), seq_(Seq{epoch, 0}) {}
+  // may_rename: it can take another name if another bridge on the broker has this one.
+  Bridge(BridgeId own, uint32_t epoch, uint64_t now_ms, bool may_rename = true)
+      : own_(std::move(own)),
+        may_rename_(may_rename),
+        epoch_(epoch),
+        booted_(now_ms),
+        seq_(Seq{epoch, 0}) {}
 
   // Call once per saved device after the constructor. A saved description
   // that is no longer valid is dropped, and the device describes itself again.
@@ -96,6 +104,11 @@ class Bridge {
     last_pairing_.text = "The bridge lost its keys. Without a backup, pair every device again";
   }
 
+  const BridgeId& id() const { return own_; }
+  // On this connection, so that messages to the bridge's own topics are in order.
+  bool has_name() const { return link_ == Link::Settled; }
+  size_t device_count() const;  // without those that have moved to another bridge
+
   // Drops every frame while MQTT is away. No answer makes the device send it
   // again, so nothing is confirmed that can't be published.
   Effects receive(ByteView frame, const RadioInfo& radio, uint64_t now_ms);
@@ -103,9 +116,10 @@ class Bridge {
   // A message on one of the topics that the bridge subscribed to.
   Effects on_mqtt_message(std::string_view topic, std::string_view payload, uint64_t now_ms);
 
-  // The bridge's own messages and subscriptions. Those of the devices follow
-  // from tick(), one device per call, because all at once may not fit in RAM.
-  Effects on_mqtt_connected();
+  // First the bridge asks whether its name is free and which of its devices have
+  // moved to another bridge. The rest follows from tick(), one device per call,
+  // because all at once may not fit in RAM.
+  Effects on_mqtt_connected(uint64_t now_ms);
   void on_mqtt_disconnected();
 
   // Call it often, at least every 100 ms, and after on_mqtt_connected() once
@@ -113,6 +127,14 @@ class Bridge {
   Effects tick(uint64_t now_ms);
 
  private:
+  enum class Link : uint8_t {
+    Away,
+    Asking,    // sent the claim, and waits for its echo
+    Settling,  // works, but another bridge may still say that it has the name
+    Settled,
+    Taken,     // another bridge has the name, and this one can't change it
+  };
+
   struct Stored {
     Bytes encoded;
     uint16_t hash;
@@ -154,6 +176,9 @@ class Bridge {
 
   struct Device {
     Key key;
+    uint64_t key_mark = 0;
+    bool owned = false;      // the broker says on this connection that it is ours
+    bool elsewhere = false;  // another bridge has paired it
     std::optional<Stored> stored;
     ReplayGuard replay;
     std::optional<Error> refused;  // why the packet at replay.last() got no answer
@@ -197,6 +222,19 @@ class Bridge {
   void forget(const Mac& mac, uint64_t now, Effects& out);
   void tell_watched(const Header& header, Device& device, Effects& out);
   void announce(const Mac& mac, Device& device, Effects& out);
+
+  // More than one bridge on a broker, in bridge_neighbors.cpp
+  bool connected() const { return link_ != Link::Away && link_ != Link::Asking; }
+  void ask_for_name(uint64_t now, Effects& out);
+  void on_claim(std::string_view text, uint64_t now, Effects& out);
+  void give_up_name(Effects& out);
+  void start_work(uint64_t now, Effects& out);
+  void settle(Effects& out);
+  void tick_link(uint64_t now, Effects& out);
+  void on_owner(const Mac& mac, std::string_view text, Effects& out);
+  void own_device(const Mac& mac, Device& device, Effects& out);
+  void leave_device(const Mac& mac, Device& device, Effects& out);
+  void make_room(Effects& out);
   void send_nudge(Device& device, uint64_t now, Effects& out);
 
   void start_backup(Effects& out);
@@ -223,13 +261,18 @@ class Bridge {
   void close_pairing(Effects& out);
   void publish_status(Effects& out);
   std::string backup_text() const;
+  const char* backup_state() const;
   void set_last_pairing(LastPairing last, Effects& out);
 
-  Mac own_;
+  BridgeId own_;
+  bool may_rename_;
   uint32_t epoch_;
   uint64_t booted_;
   SeqCounter seq_;
-  bool connected_ = false;
+  Link link_ = Link::Away;
+  uint64_t asked_first_ = 0;  // on this connection
+  uint64_t asked_last_ = 0;
+  uint64_t works_since_ = 0;
   std::map<Mac, Device> devices_;
   // The keys of deleted devices, only to tell them. A restart drops them.
   std::map<Mac, Key> forgotten_;

@@ -529,16 +529,48 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/update` | bridge to Home Assistant | yes | [Update message](#update-message), if the device takes updates |
 | `espnow2mqtt/firmware/<product>` | `tools/ota.py` to bridge | yes | [Manifest](#manifest) |
 | `espnow2mqtt/firmware/<product>/<build>/<index>` | `tools/ota.py` to bridge | yes | Bytes `index` × 2000 and up of the firmware, 2000 bytes or the rest |
-| `espnow2mqtt/bridge/availability` | bridge to Home Assistant | yes | `online` or `offline` |
-| `espnow2mqtt/bridge/state` | bridge to Home Assistant | yes | [Bridge state message](#bridge-state-message) |
-| `espnow2mqtt/bridge/backup` | bridge to itself | yes | [Backup message](#backup-message) |
-| `espnow2mqtt/bridge/backup_old` | bridge | yes | The last backup that a new bridge couldn't read and replaced |
-| `espnow2mqtt/bridge/set/permit_join` | Home Assistant to bridge | no | `ON` or `OFF` |
-| `espnow2mqtt/bridge/set/pairing_code` | Home Assistant to bridge | no | The pairing code, at most 32 bytes |
+| `espnow2mqtt/<name>/availability` | bridge to Home Assistant | yes | `online` or `offline` |
+| `espnow2mqtt/<name>/state` | bridge to Home Assistant | yes | [Bridge state message](#bridge-state-message) |
+| `espnow2mqtt/<name>/backup` | bridge to itself | yes | [Backup message](#backup-message) |
+| `espnow2mqtt/<name>/backup_old` | bridge | yes | The last backup that a new bridge couldn't read and replaced |
+| `espnow2mqtt/<name>/set/permit_join` | Home Assistant to bridge | no | `ON` or `OFF` |
+| `espnow2mqtt/<name>/set/pairing_code` | Home Assistant to bridge | no | The pairing code, at most 32 bytes |
+| `espnow2mqtt/<name>/health` | bridge to Home Assistant | yes | [Health message](#health-message) |
+| `espnow2mqtt/<name>/claim` | bridge to bridges | no | [Claim](#bridge-names) |
+| `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | [Owner](#owner-of-a-device). Empty after **Forget device** |
 | `statestream/<domain>/<object>/state` | Home Assistant to bridge | yes | The state of an entity, from `mqtt_statestream` |
 | `statestream/<domain>/<object>/<attribute>` | Home Assistant to bridge | yes | An attribute as JSON, from `mqtt_statestream` |
 
 State messages and messages that are not retained use QoS 1. The others use QoS 0, and the bridge publishes discovery and its own state again after every connect. The bridge subscribes to exact topics only.
+
+### Bridge names
+
+`<name>` is `bridge` by default. It has 1 to 32 of the characters `a-z`, `0-9` and `_`. It can't be `firmware` or 12 hex digits, because those have topics on the same level.
+
+After every connect, a bridge subscribes to the owner topics of its devices and then to its claim topic. It publishes `<mac> ask` there, with its own MAC address, and again every 500 ms until it hears its own claim, for at most 3 seconds. The broker sends the retained owners first, so the bridge knows them when the claim comes back. Until then it drops every frame, as it does without MQTT.
+
+A bridge that hears the claim of another one with its name either answers `<mac> answer` or gives up the name:
+
+| This bridge | Hears `ask` | Hears `answer` |
+|---|---|---|
+| has had the name for 3 seconds | answers | gives up if its MAC address is the higher one, otherwise answers |
+| connected a moment ago | gives up if its MAC address is the higher one, otherwise answers | gives up |
+
+A bridge that gives up takes the name `bridge_` plus the last 6 digits of its MAC address, saves it and restarts without the shutdown message. If its name comes from the YAML, it keeps the name, leaves the pairing topics, the state and the backup to the other one, and logs that.
+
+A bridge publishes its state and its backup, and looks for a backup, only 3 seconds after its claim came back. If its availability topic says `offline` while it is connected, it publishes `online` again.
+
+### Owner of a device
+
+`<bridge mac> <epoch> <mark>`, such as `3485180d0e0f 12 9f86d081884c7d65`. The epoch is the bridge's when it published the message. The mark is the first 8 bytes of HMAC-SHA256(device key, `espnow2mqtt owner v1`) in hex.
+
+A bridge publishes it with the first packet that it accepts from a device after a connect, unless the topic already has its own. When it sees the message of another bridge for one of its devices:
+
+- **Another mark:** the device was paired there. The bridge stops announcing it and unsubscribes from its commands, but keeps the key. If a packet arrives that this key opens, the bridge publishes itself as the owner and announces the device again.
+- **The same mark and a higher epoch than its own** (or the same epoch and a lower MAC address): the other bridge has restored a backup. This one deletes the key.
+- **The same mark otherwise:** this bridge publishes itself as the owner.
+
+A bridge that loses a device after it announced it publishes `announce` on the owner topic, not retained. The owner then sends the discovery message again, because the two may have crossed.
 
 ### Commands
 
@@ -559,7 +591,7 @@ The discovery payload uses Home Assistant's device-based discovery, available fr
 |---|---|
 | `device` | `identifiers` (a list with the device id), `name`, `model`, `sw_version`, and `via_device` (the bridge id) |
 | `origin` | `name` is `espnow2mqtt`, `sw_version` is the library version |
-| `availability_topic` | `espnow2mqtt/bridge/availability` |
+| `availability_topic` | `espnow2mqtt/<name>/availability` |
 | `components` | One component per entity, keyed by the entity's `key` |
 
 Each entity kind maps to one platform.
@@ -631,7 +663,7 @@ The unique id of each is `espnow2mqtt_bridge_<mac>_<key>`. The `connectivity` se
 
 ### Bridge state message
 
-The message is retained on `espnow2mqtt/bridge/state`, such as `{"permit_join":"OFF","pairing_code":"","last_pairing":"Paired Hall node (246f28a1b2c3)","pairing_result":"paired","pairing_device":"246f28a1b2c3","pairing_error":"","backup":"1 device"}`.
+The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"OFF","pairing_code":"","last_pairing":"Paired Hall node (246f28a1b2c3)","pairing_result":"paired","pairing_device":"246f28a1b2c3","pairing_error":"","backup":"1 device","backup_state":"on"}`.
 
 `last_pairing` is text for people, and its wording can change. Programs use the other fields:
 
@@ -643,7 +675,21 @@ The message is retained on `espnow2mqtt/bridge/state`, such as `{"permit_join":"
 
 `pairing_code` is `set` or empty. The bridge never publishes or logs the code. The text entity needs this state topic, because Home Assistant would otherwise show and record the text that you typed. The bridge forgets the code when **Pair new devices** turns off.
 
-`backup` is also text for people: `Off` without a backup key, `None yet` on a new bridge, the number of devices, or why the bridge can't use the backup that it found.
+`backup` is also text for people: `Off` without a backup key, `None yet` on a new bridge, the number of devices, or why the bridge can't use the backup that it found. Programs use `backup_state`:
+
+| `backup_state` | Meaning |
+|---|---|
+| `off` | There is no backup key |
+| `none` | The bridge is new and has found no backup |
+| `on` | The backup has all devices |
+| `unreadable` | The backup on the broker was made with another backup key |
+| `failed` | The backup can't be used or made for another reason |
+
+### Health message
+
+The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32}`.
+
+`uptime` is in seconds. `boots` is the bridge's epoch, which also jumps when it restores a backup. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired.
 
 ### Backup message
 

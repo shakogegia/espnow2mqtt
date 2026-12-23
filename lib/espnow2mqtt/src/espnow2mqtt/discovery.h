@@ -6,18 +6,14 @@
 #include <vector>
 
 #include "espnow2mqtt/description.h"
+#include "espnow2mqtt/ownership.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 #include "espnow2mqtt/report.h"
 
 namespace e2m {
 
-inline constexpr char kAvailabilityTopic[] = "espnow2mqtt/bridge/availability";
-inline constexpr char kBridgeStateTopic[] = "espnow2mqtt/bridge/state";
-inline constexpr char kPermitJoinTopic[] = "espnow2mqtt/bridge/set/permit_join";
-inline constexpr char kPairingCodeTopic[] = "espnow2mqtt/bridge/set/pairing_code";
-inline constexpr char kBackupTopic[] = "espnow2mqtt/bridge/backup";  // encrypted
-inline constexpr char kOldBackupTopic[] = "espnow2mqtt/bridge/backup_old";
+constexpr size_t kMaxDevices = 32;  // of one bridge
 
 // The Forget button that the library adds to every device.
 inline constexpr char kForgetKey[] = "e2m_forget";
@@ -43,7 +39,7 @@ struct CommandTarget {
 std::optional<CommandTarget> parse_command_topic(std::string_view topic);
 
 // Home Assistant device-based discovery payload for one device.
-std::string discovery_payload(const Mac& device, const Mac& bridge,
+std::string discovery_payload(const Mac& device, const BridgeId& bridge,
                               const Description& description);
 
 struct Message {
@@ -61,13 +57,13 @@ inline bool operator==(const Message& a, const Message& b) {
 // publishes them. An empty list deletes the retained message.
 Message watch_message(const Mac& device, const std::vector<std::string>& paths);
 
-Message bridge_discovery(const Mac& bridge);
+Message bridge_discovery(const BridgeId& bridge);
 
 // The device's discovery message, with the entities that the library adds. If
 // `previous` has components that `description` lacks or has on another
 // platform, a message that removes them from Home Assistant comes first.
 // Publish both in this order.
-std::vector<Message> device_discovery(const Mac& device, const Mac& bridge,
+std::vector<Message> device_discovery(const Mac& device, const BridgeId& bridge,
                                       const Description& description,
                                       const Description* previous = nullptr);
 
@@ -123,8 +119,20 @@ struct BridgeStatus {
   bool has_code = false;  // the code itself never leaves the bridge
   LastPairing last_pairing;
   std::string backup = "Off";
+  const char* backup_state = "off";  // off, none, on, unreadable or failed
 };
 
-Message bridge_state_message(const BridgeStatus& status);
+Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status);
+
+struct BridgeHealth {
+  uint32_t uptime_s = 0;
+  uint32_t boots = 0;
+  int wifi_rssi = 0;
+  int channel = 0;
+  uint32_t free_heap = 0;
+  size_t devices = 0;
+};
+
+Message health_message(const BridgeId& bridge, const BridgeHealth& health);
 
 }  // namespace e2m

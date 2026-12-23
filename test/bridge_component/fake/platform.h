@@ -109,12 +109,15 @@ struct nvs_opaque_iterator_t {
   std::vector<std::string> keys;
 };
 using nvs_iterator_t = nvs_opaque_iterator_t *;
-enum nvs_open_mode_t { NVS_READWRITE };
+enum nvs_open_mode_t { NVS_READONLY, NVS_READWRITE };
 enum nvs_type_t { NVS_TYPE_BLOB };
 
 const char *esp_err_to_name(esp_err_t err);
 esp_err_t nvs_open(const char *name, nvs_open_mode_t mode, nvs_handle_t *handle);
+void nvs_close(nvs_handle_t handle);
 esp_err_t nvs_commit(nvs_handle_t handle);
+esp_err_t nvs_get_str(nvs_handle_t handle, const char *key, char *out, size_t *size);
+esp_err_t nvs_set_str(nvs_handle_t handle, const char *key, const char *value);
 esp_err_t nvs_get_blob(nvs_handle_t handle, const char *key, void *out, size_t *size);
 esp_err_t nvs_set_blob(nvs_handle_t handle, const char *key, const void *data, size_t size);
 esp_err_t nvs_get_u32(nvs_handle_t handle, const char *key, uint32_t *value);
@@ -127,10 +130,17 @@ esp_err_t nvs_entry_next(nvs_iterator_t *it);
 esp_err_t nvs_entry_info(nvs_iterator_t it, nvs_entry_info_t *info);
 void nvs_release_iterator(nvs_iterator_t it);
 
-// esp_wifi.h and esp_now.h
+// esp_system.h, esp_wifi.h and esp_now.h
+
+inline uint32_t esp_get_free_heap_size() { return 150000; }
 
 enum wifi_interface_t { WIFI_IF_STA };
 esp_err_t esp_wifi_get_mac(wifi_interface_t interface, uint8_t *mac);
+struct wifi_ap_record_t {
+  uint8_t primary;
+  int8_t rssi;
+};
+esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router);
 bool esp_now_is_peer_exist(const uint8_t *mac);
 
 // ESP-IDF's mqtt_client.h. A client reports its first event when the main loop runs again.
@@ -224,6 +234,7 @@ char *format_mac_addr_upper(const uint8_t *mac, char *output);
 bool parse_hex(const char *str, uint8_t *data, size_t count);
 
 namespace setup_priority {
+inline constexpr float AFTER_WIFI = 200.0f;
 inline constexpr float LATE = -100.0f;
 }
 
@@ -244,8 +255,21 @@ class Component {
   virtual float get_setup_priority() const { return 0; }
   void mark_failed() { this->failed_ = true; }
   bool is_failed() const { return this->failed_; }
+  // Called by the simulation, not by the component
+  void run_timeouts() {
+    if (this->timeout_ && chip.now >= this->timeout_at_)
+      std::exchange(this->timeout_, nullptr)();
+  }
+
+ protected:
+  void set_timeout(uint32_t ms, std::function<void()> callback) {
+    this->timeout_at_ = chip.now + ms;
+    this->timeout_ = std::move(callback);
+  }
 
  private:
+  uint64_t timeout_at_{0};
+  std::function<void()> timeout_;
   bool failed_{false};
 };
 
@@ -266,7 +290,7 @@ class StringRef {
 
 class Application {
  public:
-  [[noreturn]] void safe_reboot() { throw Restart{"safe_reboot"}; }
+  [[noreturn]] void safe_reboot();
   StringRef get_name() const { return {"espnow2mqtt", 11}; }
 };
 extern Application App;
@@ -287,6 +311,13 @@ namespace mqtt {
 
 enum class MQTTClientDisconnectReason { TCP_DISCONNECTED };
 
+struct MQTTMessage {
+  std::string topic;
+  std::string payload;
+  uint8_t qos;
+  bool retain;
+};
+
 class MQTTClientComponent {
  public:
   bool is_connected() const { return this->connected_; }
@@ -300,6 +331,16 @@ class MQTTClientComponent {
   bool publish(const std::string &topic, const char *payload, size_t size, uint8_t qos = 0, bool retain = false) {
     return this->publish(topic, std::string(payload, size), qos, retain);
   }
+  void set_birth_message(MQTTMessage &&message) { this->birth_ = std::move(message); }
+  void set_last_will(MQTTMessage &&message) { this->will_ = std::move(message); }
+  void set_shutdown_message(MQTTMessage &&message) { this->shutdown_ = std::move(message); }
+  void disable_shutdown_message() { this->shutdown_.topic.clear(); }
+  void on_shutdown() {
+    if (!this->shutdown_.topic.empty())
+      this->publish(this->shutdown_.topic, this->shutdown_.payload, 0, this->shutdown_.retain);
+  }
+  // What the broker does when the client is gone without a word
+  void send_last_will();
   void loop();
   // Off until enable(), when the YAML has enable_on_boot: false
   void set_enable_on_boot(bool enable) { this->enabled_ = enable; }
@@ -324,6 +365,7 @@ class MQTTClientComponent {
   std::function<void(bool)> on_connect_ = [](bool) {};
   std::function<void(MQTTClientDisconnectReason)> on_disconnect_ = [](MQTTClientDisconnectReason) {};
   std::vector<Subscription> subscriptions_;
+  MQTTMessage birth_, will_, shutdown_;
   bool enabled_{true};
   bool connected_{false};
 };
