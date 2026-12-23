@@ -15,7 +15,8 @@ The bridge can now be installed from a web page. **Nothing has run on real hardw
 - [Install the bridge from the browser](https://shakogegia.github.io/espnow2mqtt/flash), on an ESP32, S2, S3, C2, C3, C5, C6 or C61. It asks for the Wi-Fi, and needs no ESPHome and no compiler.
 - Home Assistant hands the MQTT login to a bridge that was installed this way, with the action `connect_mqtt`.
 - Such a bridge offers its updates in Home Assistant.
-- Ready-made bridge firmware in each release, with a list of its parts and their source code.
+- A test device to install from the same page. It needs only a second board, and shows that pairing, values, commands and events work.
+- Ready-made firmware in each release, with a list of its parts and their source code.
 - The bridge publishes the Home Assistant states that a device asks for to `espnow2mqtt/<mac>/watch`.
 
 ### Changed

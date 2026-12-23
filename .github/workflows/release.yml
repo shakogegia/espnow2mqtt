@@ -42,11 +42,11 @@ jobs:
             echo "v$version is already released."
           elif tools/version.py --notes > /dev/null; then
             echo "version=$version" >> "$GITHUB_OUTPUT"
-            echo "builds=$(tools/bridge_firmware.py --matrix)" >> "$GITHUB_OUTPUT"
+            echo "builds=$(tools/firmware.py --matrix)" >> "$GITHUB_OUTPUT"
           fi
 
   firmware:
-    name: Bridge for ${{ matrix.build }}
+    name: Firmware ${{ matrix.build }}
     needs: check
     if: needs.check.outputs.version
     runs-on: ubuntu-24.04
@@ -70,7 +70,7 @@ jobs:
             ~/.platformio
           key: esphome-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
       - run: make esphome
-      - run: tools/bridge_firmware.py build ${{ matrix.build }} firmware-out
+      - run: tools/firmware.py build ${{ matrix.build }} firmware-out
       - uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ matrix.build }}
@@ -113,7 +113,7 @@ jobs:
           merge-multiple: true
       - name: Describe the firmware, and add ESPHome's source code
         run: |
-          tools/bridge_firmware.py manifests dist
+          tools/firmware.py manifests dist
           cp firmware/SOURCES.md dist/FIRMWARE-SOURCES.md
           esphome=$(sed -n 's/^ESPHOME_VERSION := //p' Makefile)
           curl -fsSL -o "dist/esphome-$esphome.tar.gz" "https://github.com/esphome/esphome/archive/refs/tags/$esphome.tar.gz"
@@ -139,7 +139,7 @@ jobs:
 
           For the Arduino IDE, download \`espnow2mqtt-arduino-$VERSION.zip\` and add it with **Sketch > Include Library > Add .ZIP Library**. For PlatformIO, put the address of \`espnow2mqtt-platformio-$VERSION.tar.gz\` in \`lib_deps\`.
 
-          The bridge firmware as a whole is under the GPL-3.0. \`FIRMWARE-SOURCES.md\` lists its parts and where their source code is.
+          The ready-made firmware as a whole is under the GPL-3.0. \`FIRMWARE-SOURCES.md\` lists its parts and where their source code is.
           END
           case "$VERSION" in 0.*) prerelease=--prerelease ;; *) prerelease= ;; esac
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \

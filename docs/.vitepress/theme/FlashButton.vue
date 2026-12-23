@@ -2,8 +2,10 @@
 import { onMounted, ref } from 'vue'
 import { withBase } from 'vitepress'
 
+const props = defineProps<{ firmware: 'bridge' | 'test-device'; label: string }>()
+
 // The Docs workflow puts the firmware of the latest release there.
-const manifest = withBase('/firmware/bridge/manifest.json')
+const manifest = withBase(`/firmware/${props.firmware}/manifest.json`)
 
 const state = ref<'loading' | 'ready' | 'unsupported' | 'missing'>('loading')
 const version = ref('')
@@ -29,7 +31,7 @@ onMounted(async () => {
   <div class="flash" aria-live="polite">
     <template v-if="state === 'ready'">
       <esp-web-install-button :manifest="manifest">
-        <button slot="activate" class="flash-button">Install the bridge</button>
+        <button slot="activate" class="flash-button">{{ label }}</button>
       </esp-web-install-button>
       <p>Version {{ version }}. The installer finds out which chip your board has.</p>
     </template>
@@ -39,7 +41,7 @@ onMounted(async () => {
     </p>
     <p v-else-if="state === 'missing'">
       <strong>There is no ready-made firmware right now.</strong>
-      <a :href="withBase('/install')">Install the bridge with ESPHome</a> instead.
+      <a :href="withBase('/install')">Install it with ESPHome</a> instead.
     </p>
     <p v-else>Looking for the latest version…</p>
   </div>

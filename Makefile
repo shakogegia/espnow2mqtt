@@ -61,7 +61,7 @@ target:
 bridge: $(ESPHOME_INSTALLED) firmware/secrets.yaml
 	$(ESPHOME) -s source ../components -s chip $(CHIP) compile firmware/bridge.yaml
 
-# Only installs ESPHome, for tools/bridge_firmware.py.
+# Only installs ESPHome, for tools/firmware.py.
 esphome: $(ESPHOME_INSTALLED)
 
 # The bridge for the browser installer, without secrets.

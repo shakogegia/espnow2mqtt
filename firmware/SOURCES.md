@@ -1,6 +1,6 @@
-# Source code of the bridge firmware
+# Source code of the ready-made firmware
 
-The ready-made bridge firmware (`espnow2mqtt-bridge-*.bin`) contains code from several projects. As a whole it is under the [GNU General Public License 3.0](https://github.com/esphome/esphome/blob/dev/LICENSE), because ESPHome's C++ code is. You may use, share and change it under that license, and it comes without any warranty.
+The ready-made firmware (`espnow2mqtt-*.bin`) contains code from several projects. As a whole it is under the [GNU General Public License 3.0](https://github.com/esphome/esphome/blob/dev/LICENSE), because ESPHome's C++ code is. You may use, share and change it under that license, and it comes without any warranty.
 
 | Part | License | Source code |
 |---|---|---|
@@ -13,11 +13,11 @@ Every firmware for an ESP32 with Wi-Fi contains those compiled libraries, ESPHom
 
 ## Build it yourself
 
-Get the source code of the release and run this in it. It downloads ESPHome, ESP-IDF and the compilers, and builds the same firmware. `tools/bridge_firmware.py --matrix` lists the builds.
+Get the source code of the release and run this in it. It downloads ESPHome, ESP-IDF and the compilers, and builds the same firmware. `tools/firmware.py --matrix` lists the builds.
 
 ```
 make esphome
-tools/bridge_firmware.py build esp32s3 out
+tools/firmware.py build bridge-esp32s3 out
 ```
 
-You can install your own build on your bridge over USB. Nothing in the firmware or the bridge stops you.
+You can install your own build on your board over USB. Nothing in the firmware or the board stops you.
