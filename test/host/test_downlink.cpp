@@ -353,8 +353,52 @@ TEST(forget_deletes_the_device_and_its_entities) {
   // Its retained values go too. A button has none.
   CHECK(topics(effects) ==
         (std::vector<std::string>{kHallTopic, "espnow2mqtt/246f28a1b2c3/state/relay",
-                                  "espnow2mqtt/246f28a1b2c3/state/level"}));
+                                  "espnow2mqtt/246f28a1b2c3/state/level",
+                                  "espnow2mqtt/246f28a1b2c3/watch"}));
   for (const Publish& p : effects.publish) CHECK(p.payload.empty() && p.retain && p.ordered);
   CHECK_EQ(effects.unsubscribe.size(), 4u);
-  CHECK(receive(lamp.bridge, lamp.device.report(Report{})).refused == Error::UnknownDevice);
+}
+
+TEST(a_forgotten_device_hears_it_and_nobody_else_does) {
+  Lamp lamp;
+  lamp.command("e2m_forget", "PRESS");
+  // Also a device that doesn't know the bridge's epoch yet
+  for (uint32_t epoch : {kBridgeEpoch, 0u}) {
+    lamp.device.peer_epoch = epoch;
+    const Effects told = receive(lamp.bridge, lamp.device.report(Report{{{1, true}}}));
+    CHECK(told.refused == Error::UnknownDevice);
+    CHECK(told.publish.empty());
+    REQUIRE(told.send.size() == 1);
+    Result<Packet> packet = open(lamp.device.key, told.send[0].bytes);
+    REQUIRE_OK(packet);
+    Result<Ack> ack = decode_ack(packet->payload);
+    REQUIRE_OK(ack);
+    CHECK(ack->forgotten);
+    CHECK_EQ(ack->in_reply_to, lamp.device.counter - 1);
+    CHECK_EQ(packet->header.peer_epoch, lamp.device.epoch);
+  }
+  Device stranger = lamp.device;
+  stranger.key.bytes[0] ^= 1;
+  CHECK(receive(lamp.bridge, stranger.report(Report{})).send.empty());
+}
+
+TEST(home_assistant_hears_which_states_a_device_wants) {
+  const std::string topic = "espnow2mqtt/246f28a1b2c3/watch";
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  auto told = [&](bool listening, std::vector<std::string> paths) {
+    return payload_on(receive(bridge, device.hello(Hello{listening, {}, std::move(paths)})), topic);
+  };
+  CHECK_EQ(told(false, {}), "(nothing)");
+  CHECK_EQ(told(false, {"sun.sun", "light.desk#brightness"}), R"(["light.desk#brightness","sun.sun"])");
+  // On a battery, a device then asks for what it still lacks
+  CHECK_EQ(told(false, {"sun.sun"}), "(nothing)");
+  CHECK_EQ(told(false, {"light.hall"}), R"(["light.desk#brightness","light.hall","sun.sun"])");
+  device.epoch++;
+  CHECK_EQ(told(false, {"light.hall"}), R"(["light.hall"])");
+  // One that listens always names all of them, in any order
+  CHECK_EQ(told(true, {"sun.sun", "light.hall"}), R"(["light.hall","sun.sun"])");
+  CHECK_EQ(told(true, {"light.hall", "sun.sun"}), "(nothing)");
+  CHECK_EQ(payload_on(connect(bridge), topic), R"(["light.hall","sun.sun"])");
+  CHECK_EQ(told(true, {}), "");
 }

@@ -277,6 +277,7 @@ TEST(fuzz_device_with_sealed_payloads) {
   DeviceSession session = *DeviceSession::boot(config, flash);
   uint64_t now = 1;
   flash = *session.tick(now).save;
+  const DeviceFlash paired = flash;
   const std::vector<Bytes> corpus = bridge_payloads();
   const PacketType types[] = {PacketType::Ack, PacketType::State, PacketType::Set};
   Mutator mutators[] = {Mutator({corpus[0]}), Mutator({corpus[1]}), Mutator({corpus[2]})};
@@ -300,6 +301,10 @@ TEST(fuzz_device_with_sealed_payloads) {
       CHECK(check_item(config.description, command).ok());
     }
     effects_seen += !effects.commands.empty() || !effects.states.empty();
+    if (session.paired()) continue;
+    CHECK(effects.notice == Notice::Forgotten);
+    session = *DeviceSession::boot(config, paired);
+    flash = *session.tick(now).save;
   }
   CHECK(effects_seen > rounds(5000) / 50);
 }

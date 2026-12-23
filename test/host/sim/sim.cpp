@@ -392,12 +392,11 @@ class World {
     int presses = 0;
   };
 
-  // The user presses Forget to pair the device anew.
+  // The user presses Forget. The device pairs anew once it hears of it.
   void pair_again(const Mac& mac) {
     for (Node& node : nodes_) {
       if (node.config.mac != mac) continue;
       node.wants_pairing = true;
-      if (node.session) (void)node.session->start_pairing();
     }
   }
 
@@ -628,6 +627,14 @@ class World {
         node.wants_pairing = false;
         node.report_all = true;
         node.next_input = g_now;
+        return;
+      case Notice::Forgotten:
+        node.unsure.insert(node.open.begin(), node.open.end());
+        node.open.clear();
+        node.report_all = true;
+        node.give_ups_in_a_row = 0;
+        node.wants_pairing = true;
+        (void)node.session->start_pairing();
         return;
       case Notice::PairingFailed:
       case Notice::WrongPairingCode:
