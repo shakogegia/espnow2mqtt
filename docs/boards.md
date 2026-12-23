@@ -71,4 +71,4 @@ An ESP8266 can't wake from a pin at all, only after a time or from its RST pin.
 
 ## Limits of one bridge
 
-One bridge holds up to 32 devices, with up to 64 entities each. It caches up to 64 Home Assistant states for them.
+One bridge holds up to 32 devices, with up to 64 entities each. It caches up to 64 Home Assistant states for them. For more devices, or for places that one bridge can't reach, [add another bridge](install.md#add-another-bridge).

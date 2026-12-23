@@ -83,7 +83,7 @@ TEST(ids_and_topics_use_the_lowercase_mac) {
   CHECK_EQ(state_topic(kDevice, "motion"), std::string("espnow2mqtt/246f28a1b2c3/state/motion"));
   CHECK_EQ(event_topic(kDevice, "button"), std::string("espnow2mqtt/246f28a1b2c3/event/button"));
   CHECK_EQ(command_topic(kDevice, "relay"), std::string("espnow2mqtt/246f28a1b2c3/set/relay"));
-  CHECK_EQ(std::string(kAvailabilityTopic), std::string("espnow2mqtt/bridge/availability"));
+  CHECK_EQ(BridgeId({}).topic(kAvailabilityPart), std::string("espnow2mqtt/bridge/availability"));
 }
 
 namespace {
@@ -309,17 +309,17 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
 }
 
 TEST(bridge_state_message_shows_that_a_code_is_set) {
-  CHECK_EQ(bridge_state_message(BridgeStatus{}).payload,
+  CHECK_EQ(bridge_state_message(kBridge, BridgeStatus{}).payload,
            std::string(R"({"permit_join":"OFF","pairing_code":"","last_pairing":"None since the bridge started",)"
-                       R"("pairing_result":"none","pairing_device":"","pairing_error":"","backup":"Off"})"));
-  Message message = bridge_state_message(BridgeStatus{
+                       R"("pairing_result":"none","pairing_device":"","pairing_error":"","backup":"Off","backup_state":"off"})"));
+  Message message = bridge_state_message(kBridge, BridgeStatus{
       true, true, {"Hall \"node\"", "paired", "246f28a1b2c3", "ReservedKey"}});
   CHECK_EQ(message.topic, std::string("espnow2mqtt/bridge/state"));
   CHECK_EQ(message.payload,
            std::string(
                R"({"permit_join":"ON","pairing_code":"set","last_pairing":"Hall \"node\"",)"
                        R"("pairing_result":"paired","pairing_device":"246f28a1b2c3",)"
-                       R"("pairing_error":"ReservedKey","backup":"Off"})"));
+                       R"("pairing_error":"ReservedKey","backup":"Off","backup_state":"off"})"));
 }
 
 TEST(call_message_keeps_the_data_inside_a_json_string) {

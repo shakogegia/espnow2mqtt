@@ -20,6 +20,26 @@
 
 namespace esphome::espnow2mqtt {
 
+/// Which name the bridge has in its topics. The MQTT client needs it before it connects, which is before the setup() of
+/// Espnow2MqttComponent.
+class BridgeName final : public Component {
+ public:
+  /// From the YAML. Otherwise the name is in flash, and the bridge changes it if another one has it.
+  void set_fixed(const char *name) {
+    this->name_ = name;
+    this->fixed_ = true;
+  }
+  void setup() override;
+  float get_setup_priority() const override { return setup_priority::AFTER_WIFI + 1.0f; }
+
+  const std::string &get() const { return this->name_; }
+  bool is_fixed() const { return this->fixed_; }
+
+ protected:
+  std::string name_{e2m::kDefaultBridgeName};
+  bool fixed_{false};
+};
+
 /// Connects the radio, MQTT and flash to e2m::Bridge, which holds the protocol. Everything here runs in the main loop.
 class Espnow2MqttComponent final : public Component,
                                    public Parented<espnow::ESPNowComponent>,
@@ -30,12 +50,17 @@ class Espnow2MqttComponent final : public Component,
   void setup() override;
   void loop() override;
   void dump_config() override;
+  void set_name(BridgeName *name) { this->name_ = name; }
   /// The key as base64, from the YAML
   void set_config_backup_key(const char *key) { this->config_backup_key_ = key; }
   /// For an api action. Changes the key while the bridge runs, and keeps it in flash. If it returns false,
   /// backup_key_error() has a sentence for the user.
   bool set_backup_key(const std::string &base64);
   const std::string &backup_key_error() const { return this->backup_key_error_; }
+  /// For an api action, on a bridge without devices: takes the name, and with it the backup, of a dead bridge, and
+  /// restarts. If it returns false, rename_error() has a sentence for the user.
+  bool rename(const std::string &name);
+  const std::string &rename_error() const { return this->rename_error_; }
 
   /// After wifi, which starts the driver that setup() reads the MAC address from.
   float get_setup_priority() const override { return setup_priority::LATE - 1.0f; }
@@ -73,6 +98,7 @@ class Espnow2MqttComponent final : public Component,
   void erase_device_(const e2m::Mac &mac);
   esp_err_t erase_devices_();
   esp_err_t save_setting_(const char *name, uint32_t value);
+  bool save_name_(const std::string &name);
   void load_backup_key_();
   bool restore_(const e2m::Backup &backup);
 
@@ -89,7 +115,9 @@ class Espnow2MqttComponent final : public Component,
   void drain_queue_();
   void send_(const e2m::Frame &frame);
   void finish_send_();
+  void publish_health_();
 
+  BridgeName *name_{nullptr};
   std::optional<MqttLogin> login_;
   std::optional<e2m::Bridge> bridge_;
   std::vector<std::string> topics_;  ///< What ESPHome's MQTT client subscribes to for us
@@ -102,6 +130,7 @@ class Espnow2MqttComponent final : public Component,
   nvs_handle_t settings_{0};
   nvs_handle_t devices_{0};
   size_t devices_at_boot_{0};
+  std::optional<uint32_t> health_at_;  ///< On this connection
   bool keys_lost_{false};
   e2m::Mac own_mac_{};
   uint32_t epoch_{0};
@@ -109,6 +138,7 @@ class Espnow2MqttComponent final : public Component,
   const char *config_backup_key_{nullptr};
   std::optional<e2m::BackupKey> backup_key_;
   std::string backup_key_error_;
+  std::string rename_error_;
 };
 
 }  // namespace esphome::espnow2mqtt

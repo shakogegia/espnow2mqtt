@@ -19,6 +19,11 @@ const std::string EPOCH = "espnow2mqtt/epoch";
 const std::string BACKUP_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 const std::string OTHER_BACKUP_KEY = "/wECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 constexpr Mac NEW_BOARD = {0x34, 0x85, 0x18, 0x99, 0x99, 0x99};
+const std::string PREFIX = "espnow2mqtt/bridge/";
+const std::string STATE = PREFIX + kStatePart, PERMIT_JOIN = PREFIX + kPermitJoinPart,
+                  PAIRING_CODE = PREFIX + kPairingCodePart, BACKUP = PREFIX + kBackupPart,
+                  OLD_BACKUP = PREFIX + kOldBackupPart, AVAILABILITY = PREFIX + kAvailabilityPart,
+                  CLAIM = PREFIX + kClaimPart;
 
 Description describe(const std::string &name) {
   Description d;
@@ -46,6 +51,7 @@ Description describe(const std::string &name) {
 struct Program {
   esphome::espnow::ESPNowComponent radio;
   esphome::mqtt::MQTTClientComponent mqtt;
+  esphome::espnow2mqtt::BridgeName name;
   esphome::espnow2mqtt::Espnow2MqttComponent component;
 };
 
@@ -79,7 +85,7 @@ class World {
       node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
     }
     this->start();
-    this->run(3500);  // the bridge ignores every frame for 3 s
+    this->run(4000);  // the bridge ignores every frame for 3 s, and then it knows that it can keep its name
   }
 
   ~World() {
@@ -112,6 +118,9 @@ class World {
     this->program_ = std::make_unique<Program>();
     esphome::mqtt::global_mqtt_client = &this->program_->mqtt;
     this->program_->component.set_parent(&this->program_->radio);
+    this->program_->component.set_name(&this->program_->name);
+    if (!this->fixed_name.empty())
+      this->program_->name.set_fixed(this->fixed_name.c_str());
     if (!this->backup_key.empty())
       this->program_->component.set_config_backup_key(this->backup_key.c_str());
     if (this->installer_) {
@@ -123,7 +132,10 @@ class World {
     chip.client_topics.clear();
     chip.to_client.clear();
     chip.on_air.clear();
-    this->guard_([this] { this->program_->component.setup(); });
+    this->guard_([this] {
+      this->program_->name.setup();
+      this->program_->component.setup();
+    });
   }
 
   void run(uint32_t ms) {
@@ -166,8 +178,8 @@ class World {
 
   void press_pair(Node &node, bool with_code = false) {
     if (with_code)
-      this->from_home(kPairingCodeTopic, CODE);
-    this->from_home(kPermitJoinTopic, "ON");
+      this->from_home(PAIRING_CODE, CODE);
+    this->from_home(PERMIT_JOIN, "ON");
     this->run(100);
     CHECK(node.session->start_pairing().ok());
   }
@@ -193,6 +205,7 @@ class World {
   }
 
   std::string backup_key;
+  std::string fixed_name;
 
   int restarts = 0;
   std::function<bool(const Node &)> loses_answer = [](const Node &) { return false; };
@@ -217,6 +230,7 @@ class World {
       program.radio.loop();
       if (!program.component.is_failed())
         program.component.loop();
+      program.component.run_timeouts();
     });
   }
 
@@ -310,7 +324,7 @@ TEST(pairs_with_a_code_from_home_assistant_and_survives_a_restart) {
   world.press_pair(node, true);
   CHECK(world.run_until([&] { return world.works(node); }, 20000));
   CHECK(count_notices(node, Notice::Paired) == 1);
-  CHECK(chip.retained[kBridgeStateTopic].find("\"permit_join\":\"OFF\"") != std::string::npos);
+  CHECK(chip.retained[STATE].find("\"permit_join\":\"OFF\"") != std::string::npos);
   CHECK(is_useful(world, node));
 
   world.start();
@@ -359,23 +373,23 @@ TEST(a_new_pairing_replaces_the_old_key) {
 
 TEST(a_retained_permit_join_opens_nothing) {
   World world;
-  world.from_home(kPermitJoinTopic, "ON", true);
+  world.from_home(PERMIT_JOIN, "ON", true);
   world.run(100);
-  world.from_home(kPermitJoinTopic, "OFF");
+  world.from_home(PERMIT_JOIN, "OFF");
   world.run(100);
-  CHECK(chip.retained.count(kPermitJoinTopic) == 1);
+  CHECK(chip.retained.count(PERMIT_JOIN) == 1);
 
-  auto is_open = [] { return chip.retained[kBridgeStateTopic].find("\"permit_join\":\"ON\"") != std::string::npos; };
+  auto is_open = [] { return chip.retained[STATE].find("\"permit_join\":\"ON\"") != std::string::npos; };
   chip.broker_up = false;
   world.run(100);
   chip.broker_up = true;
-  CHECK(!world.run_until(is_open, 1000));
-  chip.retained[kPermitJoinTopic] = "ON";
+  CHECK(!world.run_until(is_open, 4000));
+  chip.retained[PERMIT_JOIN] = "ON";
   world.start();
-  CHECK(!world.run_until(is_open, 1000));
-  CHECK(chip.retained.count(kPermitJoinTopic) == 0);
+  CHECK(!world.run_until(is_open, 4000));
+  CHECK(chip.retained.count(PERMIT_JOIN) == 0);
 
-  world.from_home(kPermitJoinTopic, "ON");
+  world.from_home(PERMIT_JOIN, "ON");
   CHECK(world.run_until(is_open, 1000));
 }
 
@@ -423,8 +437,10 @@ TEST(an_event_and_a_call_reach_mqtt_once) {
   CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), 1u);
   const Message call = call_message(node.config.mac, Call{"light.toggle", "light.desk", ""});
   CHECK_EQ(count_published(call.topic, call.payload), 1u);
-  for (const Chip::Message &message : chip.published)
-    CHECK_EQ(message.qos, message.topic.starts_with("espnow2mqtt/02") && !message.payload.empty() ? 1 : 0);
+  for (const Chip::Message &message : chip.published) {
+    const bool from_device = message.topic.starts_with("espnow2mqtt/02") && !message.topic.ends_with("/owner");
+    CHECK_EQ(message.qos, from_device && !message.payload.empty() ? 1 : 0);
+  }
 }
 
 TEST(a_power_cut_at_any_moment_of_an_event_is_never_silent) {
@@ -681,7 +697,7 @@ TEST(a_lost_epoch_takes_the_old_keys_with_it) {
   CHECK(!world.program().component.is_failed());
   CHECK(chip.flash.count(node.record()) == 0);
   CHECK(chip.flash.count(EPOCH) == 1);
-  world.run(1000);
+  world.run(3500);
   CHECK(chip.retained["espnow2mqtt/bridge/state"].find("The bridge lost its keys") != std::string::npos);
 }
 
@@ -707,7 +723,7 @@ TEST(all_devices_with_the_largest_descriptions_fit_the_flash) {
 // Backup
 
 std::string backup_text() {
-  const std::string &state = chip.retained[kBridgeStateTopic];
+  const std::string &state = chip.retained[STATE];
   const std::string mark = "\"backup\":\"";
   const size_t start = state.find(mark) + mark.size();
   return state.substr(start, state.find('"', start) - start);
@@ -717,14 +733,14 @@ TEST(a_new_board_takes_over_every_device_by_itself) {
   for (bool listening : {true, false}) {
     World world(2, listening, false, BACKUP_KEY);
     CHECK_EQ(backup_text(), std::string("None yet"));
-    CHECK(chip.retained.count(kBackupTopic) == 0);
+    CHECK(chip.retained.count(BACKUP) == 0);
     REQUIRE(world.pair(world.node(0)));
     REQUIRE(world.pair(world.node(1)));
     CHECK_EQ(backup_text(), std::string("2 devices"));
     CHECK(is_useful(world, world.node(0)));
 
     world.replace_board();
-    world.run(3500);
+    world.run(7000);  // it restores only once it knows that no other bridge has the name
     CHECK_EQ(world.restarts, 1);  // to start with the restored keys
     CHECK_EQ(backup_text(), std::string("2 devices"));
     for (size_t i = 0; i < 2; i++) {
@@ -736,11 +752,11 @@ TEST(a_new_board_takes_over_every_device_by_itself) {
     // Home Assistant has one bridge, the new one
     CHECK(chip.retained.count(bridge_discovery_topic(BRIDGE_MAC)) == 0);
     CHECK(chip.retained.count(bridge_discovery_topic(NEW_BOARD)) == 1);
-    CHECK(chip.client_topics.count(kBackupTopic) == 0);
+    CHECK(chip.client_topics.count(BACKUP) == 0);
 
     // And once more, from the backup of the restored one
     world.replace_board();
-    world.run(3500);
+    world.run(7000);
     CHECK(is_useful(world, world.node(1)));
   }
 }
@@ -754,7 +770,7 @@ TEST(a_power_cut_at_any_moment_of_a_restore_is_harmless) {
     world.run(1000);
     chip.cut_after = moment;
     world.replace_board();
-    world.run(1000);
+    world.run(4000);
     const bool was_cut = chip.cut_after < 0;
     chip.cut_after = -1;
     CHECK(world.restarts >= 1 && world.restarts <= (was_cut ? 2 : 1));
@@ -775,13 +791,13 @@ TEST(a_restore_that_can_not_be_saved_starts_over) {
   World world(2, true, false, BACKUP_KEY);
   REQUIRE(world.pair(world.node(0)));
   REQUIRE(world.pair(world.node(1)));
-  const std::string backup = chip.retained[kBackupTopic];
+  const std::string backup = chip.retained[BACKUP];
   chip.write_fails = [&](const std::string &key) { return key == world.node(1).record(); };
   world.replace_board();
   world.run(3500);
   CHECK_EQ(world.restarts, 0);
   CHECK(chip.flash.count(world.node(0).record()) == 0);
-  CHECK(chip.retained[kBackupTopic] == backup);
+  CHECK(chip.retained[BACKUP] == backup);
   chip.write_fails = [](const std::string &) { return false; };
   chip.broker_up = false;
   world.run(100);
@@ -796,16 +812,16 @@ TEST(a_forgotten_device_does_not_come_back_with_the_backup) {
   Node &node = world.node();
   REQUIRE(world.pair(node));
   // The broker misses the new backup
-  const std::string old = chip.retained[kBackupTopic];
+  const std::string old = chip.retained[BACKUP];
   world.from_home(node.topic("set/e2m_forget"), "PRESS");
   world.run(200);
   CHECK_EQ(backup_text(), std::string("0 devices"));
-  chip.retained[kBackupTopic] = old;
+  chip.retained[BACKUP] = old;
   world.start();
   world.run(3500);
   CHECK_EQ(world.restarts, 0);
   CHECK(chip.flash.count(node.record()) == 0);
-  CHECK(chip.retained[kBackupTopic] != old);
+  CHECK(chip.retained[BACKUP] != old);
   world.replace_board();
   world.run(3500);
   CHECK(chip.flash.count(node.record()) == 0);
@@ -814,19 +830,19 @@ TEST(a_forgotten_device_does_not_come_back_with_the_backup) {
 TEST(a_backup_with_another_key_is_never_lost) {
   World world(2, true, false, BACKUP_KEY);
   REQUIRE(world.pair(world.node(0)));
-  const std::string backup = chip.retained[kBackupTopic];
+  const std::string backup = chip.retained[BACKUP];
   world.backup_key = OTHER_BACKUP_KEY;
   world.replace_board();
   world.run(3500);
   CHECK_EQ(backup_text(), std::string("Not readable, made with another backup key"));
-  CHECK(chip.retained[kBackupTopic] == backup);
+  CHECK(chip.retained[BACKUP] == backup);
   world.start();
   world.run(3500);
-  CHECK(chip.retained[kBackupTopic] == backup);
+  CHECK(chip.retained[BACKUP] == backup);
   REQUIRE(world.pair(world.node(1)));
   CHECK_EQ(backup_text(), std::string("1 device"));
-  CHECK(chip.retained[kBackupTopic] != backup);
-  CHECK(chip.retained[kOldBackupTopic] == backup);
+  CHECK(chip.retained[BACKUP] != backup);
+  CHECK(chip.retained[OLD_BACKUP] == backup);
 }
 
 TEST(a_key_from_home_assistant_restores_and_outlives_a_restart) {
@@ -835,7 +851,7 @@ TEST(a_key_from_home_assistant_restores_and_outlives_a_restart) {
   REQUIRE(world.pair(node));
   world.backup_key.clear();
   world.replace_board();
-  world.run(1000);
+  world.run(4000);
   CHECK_EQ(world.restarts, 0);
   CHECK_EQ(backup_text(), std::string("Off"));
   auto &bridge = world.program().component;
@@ -852,11 +868,11 @@ TEST(a_key_from_home_assistant_restores_and_outlives_a_restart) {
   CHECK_EQ(backup_text(), std::string("1 device"));
   CHECK(is_useful(world, node));
 
-  const std::string backup = chip.retained[kBackupTopic];
+  const std::string backup = chip.retained[BACKUP];
   CHECK(world.program().component.set_backup_key(OTHER_BACKUP_KEY));
   world.run(100);
-  CHECK(chip.retained[kBackupTopic] != backup);
-  CHECK(open_backup(*parse_backup_key(OTHER_BACKUP_KEY), chip.retained[kBackupTopic]).ok());
+  CHECK(chip.retained[BACKUP] != backup);
+  CHECK(open_backup(*parse_backup_key(OTHER_BACKUP_KEY), chip.retained[BACKUP]).ok());
 
   world.backup_key = BACKUP_KEY;  // now from the YAML
   world.start();
@@ -869,12 +885,106 @@ TEST(a_restored_device_that_never_returns_can_be_forgotten) {
   REQUIRE(world.pair(node));
   world.replace_board();
   world.loses_answer = [](const Node &) { return true; };
-  CHECK(world.run_until([&] { return chip.client_topics.count(node.topic("set/e2m_forget")) > 0; }, 3000));
+  CHECK(world.run_until([&] { return chip.client_topics.count(node.topic("set/e2m_forget")) > 0; }, 7000));
   world.from_home(node.topic("set/e2m_forget"), "PRESS");
   world.run(200);
   CHECK(chip.retained.count(node.discovery()) == 0);
   CHECK(chip.flash.count(node.record()) == 0);
   CHECK(chip.client_topics.count(node.topic("set/e2m_forget")) == 0);
+}
+
+// More than one bridge
+
+bool claims_name(World &world, const std::string &name) {
+  // Another bridge that has had the name for long
+  return world.run_until([&] { return count_published(name, claim_text({chip.mac})) > 0; }, 1000);
+}
+
+TEST(a_bridge_makes_way_for_the_one_that_has_the_name) {
+  World world(1, true, true);
+  world.open_api(BROKER_HOST);
+  CHECK_EQ(world.connect_mqtt(BROKER_HOST, "", ""), std::string());
+  CHECK(claims_name(world, CLAIM));
+  world.from_home(CLAIM, claim_text({NEW_BOARD, true}));
+  CHECK(world.run_until([&] { return world.restarts == 1; }, 1000));
+  // The other bridge must not look as if it were offline
+  CHECK_EQ(count_published(AVAILABILITY, "offline"), 0u);
+  CHECK(chip.retained.count(STATE) == 0);
+  world.run(8000);
+  const std::string own = "espnow2mqtt/bridge_0d0e0f/";
+  CHECK_EQ(chip.retained[own + "availability"], std::string("online"));
+  CHECK(chip.retained.count(own + "state") == 1);
+  CHECK(chip.retained[own + "health"].find("\"channel\":6") != std::string::npos);
+  CHECK(chip.client_topics.count(PERMIT_JOIN) == 0);
+  // For good
+  world.start();
+  world.run(8000);
+  CHECK_EQ(world.restarts, 1);
+  CHECK(chip.client_topics.count(own + "set/permit_join") == 1);
+}
+
+TEST(a_name_from_the_yaml_never_changes) {
+  World world(1);
+  world.fixed_name = "garage";
+  world.start();
+  world.run(100);
+  world.from_home("espnow2mqtt/garage/claim", claim_text({NEW_BOARD, true}));
+  world.run(8000);
+  CHECK_EQ(world.restarts, 0);
+  CHECK_EQ(chip.retained["espnow2mqtt/garage/availability"], std::string("online"));
+  CHECK(chip.retained.count("espnow2mqtt/garage/state") == 0);
+  CHECK(count_log("has the name garage") == 1);
+  CHECK(!world.program().component.rename("bridge"));
+}
+
+TEST(a_new_board_can_take_the_name_and_the_backup_of_a_dead_one) {
+  World world(1, true, false, BACKUP_KEY);
+  Node &node = world.node();
+  auto rename = [&](const std::string &name) {
+    const bool ok = world.program().component.rename(name);
+    CHECK_EQ(world.program().component.rename_error().empty(), ok);
+    return ok;
+  };
+  CHECK(!rename("Garage"));
+  CHECK(rename("garage"));
+  world.run(8000);
+  CHECK_EQ(world.restarts, 1);
+  world.from_home("espnow2mqtt/garage/set/permit_join", "ON");
+  world.run(100);
+  CHECK(node.session->start_pairing().ok());
+  REQUIRE(world.run_until([&] { return world.works(node); }, 20000));
+  CHECK(!rename("bridge"));
+
+  world.replace_board();
+  world.run(8000);
+  CHECK(chip.flash.count(node.record()) == 0);
+  CHECK(rename("garage"));
+  world.run(8000);
+  CHECK(chip.flash.count(node.record()) == 1);
+  CHECK(is_useful(world, node));
+}
+
+TEST(the_broker_says_offline_when_the_bridge_is_gone) {
+  World world;
+  CHECK_EQ(chip.retained[AVAILABILITY], std::string("online"));
+  world.program().mqtt.send_last_will();
+  CHECK_EQ(chip.retained[AVAILABILITY], std::string("offline"));
+  // A late last word of another bridge doesn't stay
+  world.from_home(AVAILABILITY, "offline", true);
+  world.run(100);
+  CHECK_EQ(chip.retained[AVAILABILITY], std::string("online"));
+}
+
+TEST(health_comes_after_a_connect_and_then_every_minute) {
+  World world;
+  const std::string topic = PREFIX + kHealthPart;
+  auto count = [&] {
+    return std::count_if(chip.published.begin(), chip.published.end(),
+                         [&](const Chip::Message &message) { return message.topic == topic; });
+  };
+  CHECK_EQ(count(), 1);
+  world.run(119 * 1000);
+  CHECK_EQ(count(), 2);
 }
 
 // Overload
@@ -940,9 +1050,9 @@ TEST(more_controls_than_the_ram_can_hold_are_left_out) {
   }
   world.start();
   world.run(3500);
-  CHECK_EQ(chip.client_topics.size(), 320u);
-  CHECK(count_log("320 topics are the limit") > 0);
-  CHECK(chip.client_topics.count(kPermitJoinTopic) == 1);
+  CHECK_EQ(chip.client_topics.size(), 352u);
+  CHECK(count_log("352 topics are the limit") > 0);
+  CHECK(chip.client_topics.count(PERMIT_JOIN) == 1);
 }
 
 TEST(a_radio_that_stops_reporting_restarts_the_bridge) {

@@ -278,8 +278,11 @@ TEST(state_is_unknown_until_home_assistant_publishes_it) {
   CHECK(second.subscribe.empty());
   CHECK(lamp.values_in(second) == (std::vector<std::optional<std::string>>{"on", "128"}));
 
-  Effects reconnected = lamp.bridge.on_mqtt_connected();
-  CHECK_EQ(reconnected.subscribe.size(), 4u);
+  Effects reconnected = start(lamp.bridge, kNow);
+  const auto& topics = reconnected.subscribe;
+  for (const std::string& topic : first.subscribe) {
+    CHECK_EQ(std::count(topics.begin(), topics.end(), topic), 1);
+  }
 }
 
 TEST(commands_go_out_before_states) {
@@ -352,11 +355,12 @@ TEST(forget_deletes_the_device_and_its_entities) {
   CHECK(effects.erase == std::vector<Mac>{lamp.device.mac});
   // Its retained values go too. A button has none.
   CHECK(topics(effects) ==
-        (std::vector<std::string>{kHallTopic, "espnow2mqtt/246f28a1b2c3/state/relay",
+        (std::vector<std::string>{owner_topic(lamp.device.mac), kHallTopic,
+                                  "espnow2mqtt/246f28a1b2c3/state/relay",
                                   "espnow2mqtt/246f28a1b2c3/state/level",
                                   "espnow2mqtt/246f28a1b2c3/watch"}));
   for (const Publish& p : effects.publish) CHECK(p.payload.empty() && p.retain && p.ordered);
-  CHECK_EQ(effects.unsubscribe.size(), 4u);
+  CHECK_EQ(effects.unsubscribe.size(), 5u);
 }
 
 TEST(a_forgotten_device_hears_it_and_nobody_else_does) {

@@ -1,6 +1,7 @@
 import base64
 import binascii
 from pathlib import Path
+import re
 from typing import Any
 
 import esphome.codegen as cg
@@ -14,18 +15,13 @@ from esphome.components.mqtt import CONF_IDF_SEND_ASYNC, CONF_PERSIST_SUBSCRIPTI
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_API,
-    CONF_BIRTH_MESSAGE,
     CONF_ENABLE_ON_BOOT,
     CONF_ENCRYPTION,
     CONF_ID,
     CONF_MQTT,
-    CONF_PAYLOAD,
+    CONF_NAME,
     CONF_POWER_SAVE_MODE,
-    CONF_RETAIN,
-    CONF_SHUTDOWN_MESSAGE,
-    CONF_TOPIC,
     CONF_WIFI,
-    CONF_WILL_MESSAGE,
 )
 import esphome.final_validate as fv
 from esphome.types import ConfigType
@@ -34,20 +30,33 @@ DEPENDENCIES = ["espnow", "mqtt", "wifi"]
 
 CONF_BACKUP_KEY = "backup_key"
 CONF_ESPNOW_ID = "espnow_id"
+CONF_NAME_ID = "name_id"
 CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT = "mqtt_login_from_home_assistant"
 
 LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
-
-# Matches kAvailabilityTopic in the library, which every discovery message names
-AVAILABILITY_TOPIC = "espnow2mqtt/bridge/availability"
 
 # Matches kMaxFrame in the library
 MAX_FRAME_SIZE = 250
 
 BACKUP_KEY_SIZE = 32
+MAX_NAME = 32
 
 espnow2mqtt_ns = cg.esphome_ns.namespace("espnow2mqtt")
 Espnow2MqttComponent = espnow2mqtt_ns.class_("Espnow2MqttComponent", cg.Component)
+BridgeName = espnow2mqtt_ns.class_("BridgeName", cg.Component)
+
+
+# Matches valid_bridge_name in the library
+def _name(value: Any) -> str:
+    value = cv.string_strict(value)
+    if not re.fullmatch(rf"[a-z0-9_]{{1,{MAX_NAME}}}", value):
+        raise cv.Invalid(
+            f"The name is a part of the bridge's MQTT topics, so it can only have "
+            f"a-z, 0-9 and _, and up to {MAX_NAME} of them"
+        )
+    if value == "firmware" or re.fullmatch(r"[0-9a-f]{12}", value):
+        raise cv.Invalid(f"'{value}' would get the topics of a device or of a firmware. Take another name")
+    return value
 
 
 def _backup_key(value: Any) -> str:
@@ -70,6 +79,8 @@ CONFIG_SCHEMA = cv.All(
         {
             cv.GenerateID(): cv.declare_id(Espnow2MqttComponent),
             cv.GenerateID(CONF_ESPNOW_ID): cv.use_id(ESPNowComponent),
+            cv.GenerateID(CONF_NAME_ID): cv.declare_id(BridgeName),
+            cv.Optional(CONF_NAME): _name,
             cv.Optional(CONF_BACKUP_KEY): cv.sensitive(_backup_key),
             cv.Optional(CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT, default=False): cv.boolean,
         }
@@ -80,24 +91,6 @@ CONFIG_SCHEMA = cv.All(
 
 def _final_validate(config: ConfigType) -> ConfigType:
     full_config = fv.full_config.get()
-
-    # A clean disconnect cancels the last will, so a planned reboot needs the shutdown message
-    for key, payload in (
-        (CONF_BIRTH_MESSAGE, "online"),
-        (CONF_WILL_MESSAGE, "offline"),
-        (CONF_SHUTDOWN_MESSAGE, "offline"),
-    ):
-        message = full_config[CONF_MQTT].get(key) or {}
-        if (
-            message.get(CONF_TOPIC) != AVAILABILITY_TOPIC
-            or message.get(CONF_PAYLOAD) != payload
-            or not message.get(CONF_RETAIN)
-        ):
-            raise cv.Invalid(
-                f"espnow2mqtt needs this under 'mqtt', or Home Assistant shows its devices "
-                f"with the wrong availability: {key}: "
-                f"{{topic: {AVAILABILITY_TOPIC}, payload: {payload}, retain: true}}"
-            )
 
     for key, reason in (
         (
@@ -154,7 +147,13 @@ async def to_code(config: ConfigType) -> None:
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECDH_C", True)
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED", True)
 
+    name = cg.new_Pvariable(config[CONF_NAME_ID])
+    await cg.register_component(name, {})
+    if CONF_NAME in config:
+        cg.add(name.set_fixed(config[CONF_NAME]))
+
     var = cg.new_Pvariable(config[CONF_ID])
+    cg.add(var.set_name(name))
     await cg.register_component(var, config)
     await cg.register_parented(var, config[CONF_ESPNOW_ID])
     if CONF_BACKUP_KEY in config:

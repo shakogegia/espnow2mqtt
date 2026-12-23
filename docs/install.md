@@ -96,6 +96,24 @@ If the bridge dies, see [Replace a broken bridge](troubleshooting.md#replace-a-b
 - [Make a device](devices.md) with your own sensors, switches and buttons, or one that runs on a battery.
 - [Add the ESP-NOW page](home-assistant.md) to Home Assistant, to pair devices there and let them run actions.
 
+## Add another bridge
+
+A second bridge helps if one can't reach every device, or if you have more than 32. Install it like the first one, on the same MQTT server. Update the first bridge before that, because version 0.2.0 and older don't answer the new one. It sees that the name `bridge` is taken, calls itself `bridge_` plus the end of its MAC address, and appears in Home Assistant as **ESP-NOW Bridge bridge_…**.
+
+If you build it from YAML, give it a name of your own:
+
+```yaml
+esphome:
+  name: garage-bridge
+
+espnow2mqtt:
+  name: garage
+```
+
+A device belongs to the bridge that paired it last. To move one, turn on **Pair new devices** on the other bridge and pair it again. Its entities in Home Assistant stay the same.
+
+Each bridge makes its own [backup](design.md#backup) under its name. A board that replaces a dead bridge needs the same name and the same backup key. For a bridge from the browser with a name other than `bridge`, run the ESPHome action `set_name` in Home Assistant on the new board, before you pair anything with it.
+
 ## From the command line
 
 You can also build from a copy of the repo. You need `git`, `make`, Python 3, and [PlatformIO](https://platformio.org/install/cli) for the Arduino examples.

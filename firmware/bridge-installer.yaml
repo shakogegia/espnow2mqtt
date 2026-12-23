@@ -88,6 +88,17 @@ api:
         - api.respond:
             success: !lambda return id(bridge).backup_key_error().empty();
             error_message: !lambda return id(bridge).backup_key_error();
+    - action: set_name
+      description: Gives a bridge without devices the name of a dead one, so that it restores the backup of that bridge.
+      variables:
+        name:
+          type: string
+          description: Such as bridge_0d0e0f, as in the topics of the dead bridge.
+      then:
+        - lambda: id(bridge).rename(name);
+        - api.respond:
+            success: !lambda return id(bridge).rename_error().empty();
+            error_message: !lambda return id(bridge).rename_error();
 
 # Updates come from the releases, with a button in Home Assistant. There is no platform esphome here: with a key that
 # Home Assistant makes, it would also accept firmware from anyone on the network without a login.
@@ -117,15 +128,6 @@ mqtt:
   log_topic: null
   clean_session: true
   max_payload_size: 4096
-  birth_message:
-    topic: espnow2mqtt/bridge/availability
-    payload: online
-    retain: true
-  will_message: &offline
-    topic: espnow2mqtt/bridge/availability
-    payload: offline
-    retain: true
-  shutdown_message: *offline
 
 espnow:
 

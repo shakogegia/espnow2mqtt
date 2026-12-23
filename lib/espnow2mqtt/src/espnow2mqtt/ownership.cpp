@@ -1,0 +1,112 @@
+#include "espnow2mqtt/ownership.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cstdio>
+
+#include "espnow2mqtt/discovery.h"
+
+namespace e2m {
+namespace {
+
+constexpr std::string_view kPrefix = "espnow2mqtt/";
+constexpr std::string_view kOwner = "/owner";
+constexpr size_t kMacDigits = 12;
+
+// All digits of the text, or nothing.
+template <class Number>
+bool read(std::string_view text, int base, Number& out) {
+  const char* end = text.data() + text.size();
+  const std::from_chars_result parsed = std::from_chars(text.data(), end, out, base);
+  return parsed.ec == std::errc() && parsed.ptr == end;
+}
+
+bool read(std::string_view text, Mac& mac) {
+  if (text.size() != kMacDigits) return false;
+  for (size_t i = 0; i < mac.size(); ++i) {
+    if (!read(text.substr(2 * i, 2), 16, mac[i])) return false;
+  }
+  return true;
+}
+
+// The next word of a text with single spaces.
+std::string_view next_word(std::string_view& text) {
+  const size_t end = std::min(text.find(' '), text.size());
+  const std::string_view word = text.substr(0, end);
+  text.remove_prefix(std::min(end + 1, text.size()));
+  return word;
+}
+
+}  // namespace
+
+bool valid_bridge_name(std::string_view name) {
+  if (name.empty() || name.size() > kMaxBridgeName || name == "firmware") return false;
+  const bool allowed = std::all_of(name.begin(), name.end(), [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+  });
+  Mac mac;
+  return allowed && !read(name, mac);
+}
+
+std::string bridge_name_from(const Mac& bridge) {
+  return std::string(kDefaultBridgeName) + "_" + mac_text(bridge).substr(6);
+}
+
+std::string BridgeId::topic(std::string_view part) const {
+  return std::string(kPrefix) + name + "/" + std::string(part);
+}
+
+std::string claim_text(const Claim& claim) {
+  return mac_text(claim.bridge) + (claim.answer ? " answer" : " ask");
+}
+
+std::optional<Claim> parse_claim(std::string_view text) {
+  Claim claim;
+  if (!read(next_word(text), claim.bridge)) return std::nullopt;
+  if (text != "answer" && text != "ask") return std::nullopt;
+  claim.answer = text == "answer";
+  return claim;
+}
+
+std::string owner_topic(const Mac& device) {
+  return std::string(kPrefix) + mac_text(device) + std::string(kOwner);
+}
+
+std::optional<Mac> parse_owner_topic(std::string_view topic) {
+  Mac mac;
+  if (topic.size() != kPrefix.size() + kMacDigits + kOwner.size() ||
+      topic.substr(0, kPrefix.size()) != kPrefix ||
+      topic.substr(kPrefix.size() + kMacDigits) != kOwner ||
+      !read(topic.substr(kPrefix.size(), kMacDigits), mac)) {
+    return std::nullopt;
+  }
+  return mac;
+}
+
+std::string owner_text(const Owner& owner) {
+  char mark[17];
+  std::snprintf(mark, sizeof mark, "%08lx%08lx", static_cast<unsigned long>(owner.key_mark >> 32),
+                static_cast<unsigned long>(owner.key_mark & 0xFFFFFFFF));
+  return mac_text(owner.bridge) + " " + std::to_string(owner.epoch) + " " + mark;
+}
+
+std::optional<Owner> parse_owner(std::string_view text) {
+  Owner owner;
+  if (!read(next_word(text), owner.bridge) || !read(next_word(text), 10, owner.epoch) ||
+      !read(text, 16, owner.key_mark)) {
+    return std::nullopt;
+  }
+  return owner;
+}
+
+uint64_t key_mark(const Key& key) {
+  constexpr char kLabel[] = "espnow2mqtt owner v1";
+  const Result<Digest> digest = hmac_sha256(
+      key.bytes, ByteView(reinterpret_cast<const uint8_t*>(kLabel), sizeof kLabel - 1));
+  if (!digest) return 0;  // a chip that can't do this can't do pairing either
+  uint64_t mark = 0;
+  for (size_t i = 0; i < sizeof mark; ++i) mark = mark << 8 | (*digest)[i];
+  return mark;
+}
+
+}  // namespace e2m

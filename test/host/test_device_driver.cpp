@@ -38,7 +38,8 @@ struct Air {
 
   void start_bridge() {
     bridge.emplace(kBridgeMac, ++bridge_epoch, now);
-    keep(bridge->on_mqtt_connected());
+    keep(bridge->on_mqtt_connected(now));
+    keep(bridge->on_mqtt_message(bridge->id().topic(kClaimPart), claim_text({kBridgeMac}), now));
     now += kRequestLifetimeMs;
     keep(bridge->tick(now));
   }

@@ -92,21 +92,41 @@ inline Device other_device() {
   return d;
 }
 
-// Runs tick() until every device is announced.
-inline Effects connect(Bridge& bridge) {
-  Effects all = bridge.on_mqtt_connected();
-  for (size_t i = 0; i < kMaxDevices; ++i) {
-    Effects more = bridge.tick(kNow);
+inline const std::string kBridgeStateTopic = "espnow2mqtt/bridge/state";
+inline const std::string kClaimTopic = "espnow2mqtt/bridge/claim";
+
+// Connects a bridge that nobody contests the name of.
+inline Effects start(Bridge& bridge, uint64_t now) {
+  Effects asked = bridge.on_mqtt_connected(now);
+  Effects out = bridge.on_mqtt_message(bridge.id().topic(kClaimPart),
+                                       claim_text({bridge.id().mac}), now);
+  out.subscribe.insert(out.subscribe.begin(), asked.subscribe.begin(), asked.subscribe.end());
+  return out;
+}
+
+// Runs tick() until the bridge has its name and every device is announced.
+inline Effects connect(Bridge& bridge, uint64_t now = kNow) {
+  Effects all = start(bridge, now - 5000);
+  auto keep = [&](const Effects& more) {
     all.publish.insert(all.publish.end(), more.publish.begin(), more.publish.end());
     all.subscribe.insert(all.subscribe.end(), more.subscribe.begin(), more.subscribe.end());
-  }
+  };
+  for (size_t i = 0; i <= kMaxDevices; ++i) keep(bridge.tick(now));
   return all;
+}
+
+// The broker says that this device belongs to the bridge, as it does after the
+// first packet of each device.
+inline void own(Bridge& bridge, const Device& device) {
+  bridge.on_mqtt_message(owner_topic(device.mac),
+                         owner_text({bridge.id().mac, 1, key_mark(device.key)}), kNow);
 }
 
 inline Bridge bridge_with(const std::vector<Device>& devices, uint32_t epoch = kBridgeEpoch) {
   Bridge bridge(kBridge, epoch, 0);
   for (const Device& device : devices) bridge.restore({device.mac, {device.key, {}}});
   connect(bridge);
+  for (const Device& device : devices) own(bridge, device);
   return bridge;
 }
 
