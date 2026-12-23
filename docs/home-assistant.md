@@ -2,9 +2,10 @@
 
 The bridge and its devices appear in Home Assistant through the MQTT integration, without anything else. This project also has its own integration, which adds an **ESP-NOW** page to the sidebar. There you can:
 
-- pair, rename and forget devices
+- pair, rename and forget devices, and rename bridges
 - see the signal, packet loss, battery and last contact of each device
 - allow a device to run an action or read a state
+- install [new firmware on a device](updates.md)
 
 The integration was tested in Home Assistant with a simulated bridge, not with a real board yet.
 
@@ -35,6 +36,14 @@ A device can ask to run an action, such as `light.toggle` on `light.desk`, or to
 - **Forget device** removes the answers too.
 
 Think twice about locks, alarms and garage doors. A stolen device could use them.
+
+## Backup of the bridge
+
+The bridge keeps an encrypted backup of its devices on the MQTT broker. If it breaks, [a new one takes over](troubleshooting.md#replace-a-broken-bridge), and you don't have to pair the devices again.
+
+For a bridge that you installed from the browser, there is nothing to set up. Home Assistant makes the key and keeps it in its own backups. The bridge needs version 0.3.0 or later. The ESP-NOW page shows how many devices are saved. With **Backup key** you can copy the key, in case you ever start over without a backup of Home Assistant.
+
+A bridge from your own YAML has the [key in its secrets](install.md#back-up-the-bridge-s-keys).
 
 ## Without the integration
 

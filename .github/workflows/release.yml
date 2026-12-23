@@ -85,7 +85,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
-      actions: write  # to start docs.yml
+      actions: write  # to start the workflows at the end
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.check.outputs.version }}
@@ -149,3 +149,6 @@ jobs:
       # The website has the firmware for the browser installer and for updates
       - name: Update the website
         run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+      - name: Update the PlatformIO registry
+        run: gh workflow run platformio.yml --repo "$GITHUB_REPOSITORY" --ref main

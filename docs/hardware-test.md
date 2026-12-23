@@ -6,7 +6,7 @@ You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home 
 
 ## 1. Flash the bridge
 
-Follow [Install with ESPHome](install.md), then watch the bridge's log until Wi-Fi and MQTT connect.
+[Install it from your browser](flash.md), or [with ESPHome](install.md) and then watch the bridge's log until Wi-Fi and MQTT connect.
 
 **Expected:** Home Assistant shows a device named `ESP-NOW Bridge` with **Pair new devices**, **Pairing code**, **Last pairing result** and **Connection**. **Connection** is on.
 
@@ -45,13 +45,25 @@ To test actions and watched states, set up the [integration or the blueprint](ho
 
 While the chip sleeps, its USB port can disappear. To flash it again, hold BOOT while you press reset.
 
-## 5. Things only hardware can answer
+## 5. Try the rest
+
+Each of these is separate, so pick what you need.
+
+| Do this | Expected |
+|---|---|
+| [Send new firmware](updates.md) to an ESP32 device | It installs under **Firmware**, restarts and reports again. Please write down how long it took |
+| Take the power off in the middle of that | The device starts with the old firmware |
+| [Replace the bridge](troubleshooting.md#replace-a-broken-bridge) with another board | All devices come back without pairing |
+| [Add a second bridge](install.md#add-another-bridge) and pair a device with it | The device moves, and its entities stay the same |
+| Flash `examples/remote` and press each button | The device wakes and the right event fires |
+
+## 6. Things only hardware can answer
 
 - The range, and the share of lost packets. See **Signal strength** and **Packet loss** on the device's page.
 - How long the device is awake for one report, and the current in deep sleep. This needs a power meter for small currents.
 - The bridge's free memory with many devices.
 - Whether the channels 12 and 13 work, if your router uses one of them.
 
-## 6. Clean up
+## 7. Clean up
 
 Press **Forget device** on a device's page. The device leaves Home Assistant, and its key is deleted. The device learns that when it next sends something, and then looks for a bridge again. To pair it again, turn on **Pair new devices**. Press reset on the battery example first.

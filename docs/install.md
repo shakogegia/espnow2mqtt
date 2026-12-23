@@ -76,11 +76,11 @@ Home Assistant may also offer the same board as a new ESPHome device. You don't 
 
 **My sensor** appears in Home Assistant with its temperature. **Last pairing result** on the bridge's page says what happened if it doesn't.
 
-ESPHome shows this device as offline. That is normal: it has no Wi-Fi, so you also update it over USB.
+ESPHome shows this device as offline. That is normal, because it has no Wi-Fi. You update it over USB, or [through the bridge](updates.md) once you set that up.
 
 ## Back up the bridge's keys
 
-This is optional. With a backup key, a new board can take over when the bridge dies, and you don't have to pair every device again.
+This is optional, and only for a bridge from your own YAML. For one from the browser, [Home Assistant does it](home-assistant.md#backup-of-the-bridge). With a backup key, a new board can take over when the bridge dies, and you don't have to pair every device again.
 
 1. Make a key of 32 random bytes with `openssl rand -base64 32`, for example in Home Assistant's Terminal add-on. The bridge refuses a password.
 2. Add it to ESPHome's **Secrets** as `backup_key: "the key"`, and keep a copy outside Home Assistant.
@@ -90,11 +90,6 @@ This is optional. With a backup key, a new board can take over when the bridge d
 **Backup** on the bridge's page now shows how many devices are saved, or `None yet` before you pair one. The backup is encrypted and stored on your MQTT broker.
 
 If the bridge dies, see [Replace a broken bridge](troubleshooting.md#replace-a-broken-bridge).
-
-## Next steps
-
-- [Make a device](devices.md) with your own sensors, switches and buttons, or one that runs on a battery.
-- [Add the ESP-NOW page](home-assistant.md) to Home Assistant, to pair devices there and let them run actions.
 
 ## Add another bridge
 
@@ -112,7 +107,14 @@ espnow2mqtt:
 
 A device belongs to the bridge that paired it last. To move one, turn on **Pair new devices** on the other bridge and pair it again. Its entities in Home Assistant stay the same.
 
+You can give each bridge a readable name on the [ESP-NOW page](home-assistant.md). That changes only what Home Assistant shows.
+
 Each bridge makes its own [backup](design.md#backup) under its name. A board that replaces a dead bridge needs the same name and the same backup key. For a bridge from the browser with a name other than `bridge`, run the ESPHome action `set_name` in Home Assistant on the new board, before you pair anything with it.
+
+## Next steps
+
+- [Make a device](devices.md) with your own sensors, switches and buttons, or one that runs on a battery.
+- [Add the ESP-NOW page](home-assistant.md) to Home Assistant, to pair devices there and let them run actions.
 
 ## From the command line
 
