@@ -27,11 +27,16 @@ def expected_lingering_timers():
     return True  # Home Assistant's MQTT client keeps a periodic timer
 
 
-@pytest.fixture
-async def calls(hass, mqtt_mock):
+WITHOUT_ENTITY = {"allowed_actions_without_entity": ["script.good_night", "notify.phone"]}
+
+
+@pytest.fixture(params=[WITHOUT_ENTITY], ids=[""])
+async def calls(hass, mqtt_mock, request):
     services = ["toggle", "turn_on", "turn_off"]
     recorded = {s: async_mock_service(hass, "light", s) for s in services}
     recorded["unlock"] = async_mock_service(hass, "lock", "unlock")
+    for domain, service in (("script", "good_night"), ("script", "leave"), ("notify", "phone")):
+        recorded[service] = async_mock_service(hass, domain, service)
     assert await async_setup_component(
         hass,
         "automation",
@@ -43,6 +48,7 @@ async def calls(hass, mqtt_mock):
                         "device_mac": MAC,
                         "allowed_actions": ["light.toggle", "light.turn_on"],
                         "allowed_entities": ["light.desk", "light.shelf"],
+                        **request.param,
                     },
                 }
             }
@@ -109,6 +115,46 @@ async def test_runs_allowed_action_without_data(hass, calls):
 async def test_refuses(hass, calls, payload):
     await send(hass, payload)
     assert not any(calls.values())
+
+
+async def test_runs_an_action_without_an_entity(hass, calls):
+    await send(hass, call(action="script.good_night", entity=""))
+    await send(hass, {"action": "script.good_night"})
+    assert [service.data for service in calls["good_night"]] == [{}, {}]
+    text = 'The "entity_id": is {{ 1 + 1 }}'
+    data = {"message": text, "data": {"tag": "door", "actions": [{"action": "OPEN"}]}}
+    await send(hass, call(action="notify.phone", entity="", data=json.dumps(data)))
+    assert calls["phone"][0].data == data
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        call(action="script.leave", entity=""),
+        call(action="script.good_night"),  # on an entity that is only allowed for others
+        call(action="script.good_night", entity="lock.front"),
+        call(action="light.turn_on", entity=""),
+        call(action="script.good_night", entity="", data='{"entity_id": "lock.front"}'),
+        call(action="script.good_night", entity="", data='{"\\u0065ntity_id": "lock.front"}'),
+        call(action="script.good_night", entity="", data='{"door_entity_ids": ["lock.front"]}'),
+        call(action="script.good_night", entity="", data='{"entities": {"lock.front": "unlocked"}}'),
+        call(action="script.good_night", entity="", data='{"a": [{"target": {"area_id": "hall"}}]}'),
+        call(action="notify.phone", entity="", data='{"message": "hi", "target": "someone"}'),
+        call(action="script.good_night", entity="", data="[]"),
+    ],
+)
+async def test_refuses_without_an_entity(hass, calls, payload):
+    await send(hass, payload)
+    assert not any(calls.values())
+
+
+@pytest.mark.parametrize("calls", [{}], indirect=True, ids=["default"])
+async def test_an_automation_from_before_allows_nothing_new(hass, calls):
+    await send(hass, call(action="script.good_night", entity=""))
+    await send(hass, call(action="light.turn_on", entity=""))
+    assert not any(calls.values())
+    await send(hass, call())
+    assert len(calls["turn_on"]) == 1
 
 
 async def test_refuses_another_device(hass, calls):
