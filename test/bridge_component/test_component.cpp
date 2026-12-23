@@ -489,14 +489,15 @@ TEST(forget_removes_the_device_everywhere) {
   world.run(200);
   auto is_gone = [&] {
     return chip.retained.count(node.discovery()) == 0 && !keeps_values() && chip.flash.count(node.record()) == 0 &&
+           chip.retained.count(node.topic("watch")) == 0 &&
            chip.client_topics.count(node.topic("set/relay")) == 0 &&
            chip.client_topics.count(node.topic("set/e2m_forget")) == 0;
   };
   CHECK(is_gone());
+  CHECK(!node.session->paired());
   world.start();
   world.run(3500);
   chip.published.clear();
-  CHECK(node.session->add_event(BUTTON, 0).ok());
   world.run(10000);
   CHECK(is_gone());
   CHECK(std::none_of(chip.published.begin(), chip.published.end(),

@@ -140,6 +140,9 @@ class Bridge {
     std::optional<Contact> contact;
     bool listening = false;
     std::vector<std::string> watched;  // the paths of the last Hello
+    // What Home Assistant knows about them, sorted. nullopt until a Hello has paths.
+    std::optional<std::vector<std::string>> told;
+    uint32_t told_epoch = 0;  // of the device
     std::optional<Nudge> nudge;
     LossMeter loss;
     std::optional<uint64_t> diagnostics_at;
@@ -168,7 +171,8 @@ class Bridge {
 
   Result<void> command(const CommandTarget& target, std::string_view payload, uint64_t now,
                        Effects& out);
-  void forget(const Mac& mac, Effects& out);
+  void forget(const Mac& mac, uint64_t now, Effects& out);
+  void tell_watched(const Header& header, Device& device, Effects& out);
   void announce(const Mac& mac, Device& device, Effects& out);
   void send_nudge(Device& device, uint64_t now, Effects& out);
 
@@ -188,6 +192,8 @@ class Bridge {
   SeqCounter seq_;
   bool connected_ = false;
   std::map<Mac, Device> devices_;
+  // The keys of deleted devices, only to tell them. A restart drops them.
+  std::map<Mac, Key> forgotten_;
   StateCache states_;
 
   std::optional<uint64_t> permit_join_until_;

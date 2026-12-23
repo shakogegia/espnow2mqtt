@@ -79,6 +79,7 @@ examples:
 esphome-examples: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../../components compile examples/esphome/sensor.yaml
 	$(ESPHOME) -s source ../../components compile examples/esphome/battery.yaml
+	$(ESPHOME) -s source ../../components compile examples/esphome/test-device.yaml
 
 # What the ESPHome components accept, refuse and generate. Compiles nothing.
 test-yaml: $(ESPHOME_INSTALLED)

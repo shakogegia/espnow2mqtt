@@ -59,7 +59,12 @@ void loop() {
 
 ## How a battery device works
 
-![A timer or pin wakes the device. It reports new values, gets an answer and sleeps again. Without an answer it sends again, and then looks for the bridge on other channels.](diagrams/wake-cycle.svg)
+1. A timer or a pin wakes it.
+2. It sends its new values. The bridge answers and passes them on to Home Assistant.
+3. If a command is waiting, the device gets it now.
+4. It sleeps again.
+
+If no answer comes, it sends again, and then looks for the bridge on other Wi-Fi channels.
 
 ## Rules for both
 

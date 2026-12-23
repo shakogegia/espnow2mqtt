@@ -6,7 +6,15 @@ ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again
 
 **Status:** in development. The bridge firmware, pairing, both directions and the device library are written and pass their simulations. **Nothing has run on real hardware yet**, and nobody else has reviewed the security design.
 
-<img src="docs/diagrams/data-flow.svg" width="420" alt="A device talks to the bridge over ESP-NOW. The bridge talks to Mosquitto and Home Assistant over MQTT. Values, events and actions go up, commands and states come back.">
+```
+Device             sleeps between reports
+  ↕ ESP-NOW
+Bridge             an ESP32, always on
+  ↕ MQTT
+Mosquitto          your MQTT broker
+  ↕ MQTT
+Home Assistant
+```
 
 ## Install
 
@@ -92,6 +100,10 @@ GitHub Actions runs all of these on every push.
 
    **Next: [test steps 2 to 6 on real hardware](docs/hardware-test.md).**
 7. **Later.** Build B (USB dongle and a host program), relays, ESP-NOW Long Range mode, and ESP8266 devices.
+
+## Contributing
+
+[Contributing](CONTRIBUTING.md) explains how to build, test and send a change. Report a security problem in private, as [Security](SECURITY.md) describes. [Changelog](CHANGELOG.md) lists what changed in each version.
 
 ## License
 

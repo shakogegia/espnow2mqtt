@@ -719,3 +719,31 @@ TEST(device_ignores_an_answer_to_another_device) {
   Bytes payload = encode(PairResp{stranger, rig.bridge_keys.public_key, {}});
   CHECK(!rig.keep(rig.session.receive(*frame_plain(header, payload), ++rig.now)).send);
 }
+
+TEST(a_forgotten_device_drops_its_key_and_what_waits) {
+  for (bool listening : {false, true}) {
+    Rig rig(listening);
+    CHECK(rig.session.add_event(kButton, 0).ok());
+    while (!rig.last.send) rig.tick(1);
+    const uint32_t counter = rig.sent().header.seq.counter;
+
+    // An answer to another packet changes nothing
+    Ack old{counter + 1};
+    old.forgotten = true;
+    rig.hear(old);
+    CHECK(rig.session.paired());
+
+    Ack forgotten{counter};
+    forgotten.forgotten = true;
+    rig.hear(forgotten);
+    CHECK(rig.last.notice == Notice::Forgotten);
+    CHECK(!rig.session.paired());
+    CHECK(rig.session.idle());
+    REQUIRE(rig.last.save.has_value());
+    CHECK_EQ(rig.flash.paired, 0);
+    CHECK(rig.flash.key.bytes == Key{}.bytes);
+    CHECK_EQ(rig.flash.epoch, 5u);
+    CHECK(!rig.tick(60000).send);
+    CHECK_ERROR(rig.session.add_event(kButton, 0), Error::NotPaired);
+  }
+}

@@ -522,6 +522,29 @@ TEST(driver_on_a_battery_looks_for_a_bridge_only_after_a_reset) {
   CHECK_EQ(node.chip.radio_starts, starts);
 }
 
+TEST(driver_pairs_again_after_it_was_forgotten) {
+  for (bool stays_awake : {true, false}) {
+    Air air;
+    Node node(air);
+    node.stays_awake = stays_awake;
+    node.permit_join();
+    node.start();
+    node.pass(20000);
+    REQUIRE(node.driver->paired());
+    air.mqtt("espnow2mqtt/" + mac_text(node.chip.mac()) + "/set/e2m_forget", "PRESS");
+    if (!stays_awake) node.driver->set(node.temperature, 1);
+    node.pass(1000);
+    CHECK(!node.driver->paired());
+    CHECK(node.notices.back() == Notice::Forgotten);
+    CHECK_EQ(node.driver->pairing(), stays_awake);
+
+    node.permit_join();
+    if (!stays_awake) node.start();
+    node.pass(20000);
+    CHECK(node.driver->paired());
+  }
+}
+
 TEST(driver_hands_out_states_and_later_changes) {
   Air air;
   Node node(air);

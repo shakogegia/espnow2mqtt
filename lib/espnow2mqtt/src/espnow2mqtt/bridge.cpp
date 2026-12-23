@@ -18,6 +18,8 @@ constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the se
 constexpr uint32_t kCandidateMs = 5000;
 constexpr uint32_t kRefusalGapMs = 1000;
 
+constexpr size_t kMaxTold = 32;  // paths of one device
+
 void publish(Message message, bool retained, Effects& out) {
   out.publish.push_back(
       Publish{std::move(message.topic), std::move(message.payload), retained, retained});
@@ -167,7 +169,19 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   Result<Packet> packet = device ? open(device->key, frame) : Error::UnknownDevice;
   const bool from_candidate = !packet && candidate_ && candidate_->mac == mac;
   if (from_candidate) packet = open(candidate_->key, frame);
-  if (!packet) return packet.error();
+  if (!packet) {
+    const Error reason = packet.error();
+    auto forgotten = forgotten_.find(mac);
+    if (forgotten == forgotten_.end()) return reason;
+    packet = open(forgotten->second, frame);
+    if (!packet) return reason;
+    Ack ack;
+    ack.in_reply_to = packet->header.seq.counter;
+    ack.forgotten = true;
+    Result<void> sent = send(PacketType::Ack, forgotten->second, packet->header.seq.epoch, 0,
+                             encode(ack), radio.source, out);
+    return sent ? Error::UnknownDevice : sent;
+  }
   const Header& header = packet->header;
 
   if (header.peer_epoch != epoch_) {
@@ -238,6 +252,7 @@ Result<void> Bridge::use(Device& device, const Packet& packet, Effects& out) {
       if (!hello) return hello.error();
       device.listening = hello->listening;
       device.watched = std::move(hello->paths);
+      tell_watched(header, device, out);
       if (hello->confirm) device.commands.confirm(*hello->confirm);
       return {};
     }
@@ -389,7 +404,7 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   if (found == devices_.end()) return Error::UnknownDevice;
   if (target.key == kForgetKey) {
     if (payload != "PRESS") return Error::BadValue;
-    forget(target.device, out);
+    forget(target.device, now, out);
     return {};
   }
   Device& device = found->second;
@@ -407,13 +422,36 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   return {};
 }
 
-void Bridge::forget(const Mac& mac, Effects& out) {
+// A listening device names all of its paths in every Hello. One that sleeps names
+// those that it still has no answer for, so they add up until it boots again.
+void Bridge::tell_watched(const Header& header, Device& device, Effects& out) {
+  if (device.watched.empty() && (!device.listening || !device.told)) return;
+  std::vector<std::string> paths = device.watched;
+  if (!device.listening && device.told && device.told_epoch == header.seq.epoch) {
+    paths.insert(paths.end(), device.told->begin(), device.told->end());
+  }
+  std::sort(paths.begin(), paths.end());
+  paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+  if (paths.size() > kMaxTold) paths.resize(kMaxTold);
+  device.told_epoch = header.seq.epoch;
+  if (paths == device.told) return;
+  device.told = std::move(paths);
+  publish(watch_message(header.origin, *device.told), true, out);
+}
+
+void Bridge::forget(const Mac& mac, uint64_t now, Effects& out) {
   auto found = devices_.find(mac);
-  const Device& device = found->second;
+  Device& device = found->second;
   append(out.unsubscribe, command_topics(mac, device.stored ? device.stored->decode() : Description{}));
   publish({discovery_topic(mac), ""}, true, out);
   if (device.stored) publish_all(state_removals(mac, device.stored->decode()), true, out);
+  publish(watch_message(mac, {}), true, out);
   out.erase.push_back(mac);
+  // A device that listens then says Hello, and its answer tells it
+  device.nudge.reset();
+  send_nudge(device, now, out);
+  if (forgotten_.size() >= kMaxDevices) forgotten_.erase(forgotten_.begin());
+  forgotten_[mac] = device.key;
   out.news.push_back("Forgot " + mac_text(mac));
   devices_.erase(found);
   if (!backup_key_) return;
@@ -448,6 +486,7 @@ void Bridge::announce(const Mac& mac, Device& device, Effects& out) {
   const Description description = device.stored->decode();
   append(out.subscribe, command_topics(mac, description));
   publish_all(device_discovery(mac, own_, description), true, out);
+  if (device.told) publish(watch_message(mac, *device.told), true, out);
 }
 
 Effects Bridge::tick(uint64_t now) {
@@ -539,6 +578,7 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
 // everything that belonged to it go. The old description stays until the new
 // one arrives, to remove its entities from Home Assistant.
 Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
+  forgotten_.erase(mac);
   Device renewed;
   renewed.key = candidate_->key;
   renewed.newly_paired = true;
