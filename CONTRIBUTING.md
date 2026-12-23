@@ -14,7 +14,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 
 1. Fork the repo and make a branch.
 2. Make the change, with a test for it.
-3. Run the checks below that cover it. GitHub Actions runs all of them on a push.
+3. Run the checks below that cover it. GitHub Actions runs the ones that your change can affect, and all of them on `main`. `tools/ci_jobs.py` has the list.
 4. Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) if users will notice the change.
 5. Open a pull request.
 

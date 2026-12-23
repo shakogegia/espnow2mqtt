@@ -10,6 +10,24 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 - An encrypted backup of the bridge's keys on the MQTT server. A new board with the same `backup_key` takes over from a dead one, and no device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
+## [0.2.0] - 2026-12-23
+
+The bridge can now be installed from a web page, and Home Assistant gets an ESP-NOW page. **Nothing has run on real hardware yet.**
+
+### Added
+
+- [Install the bridge from the browser](https://shakogegia.github.io/espnow2mqtt/flash), on an ESP32, S2, S3, C2, C3, C5, C6 or C61. It asks for the Wi-Fi, and needs no ESPHome and no compiler.
+- An **ESP-NOW** page in Home Assistant, from the new integration that HACS can install from this repo. It pairs, shows, renames and forgets devices, and asks before a device may run an action or read a state.
+- The integration sets up a bridge that was installed from the browser and gives it the MQTT login. Without the integration, the action `connect_mqtt` does that.
+- Such a bridge offers its updates in Home Assistant.
+- A test device to install from the same page. It needs only a second board, and shows that pairing, values, commands and events work.
+- Ready-made firmware in each release, with a list of its parts and their source code.
+- The bridge publishes the Home Assistant states that a device asks for to `espnow2mqtt/<mac>/watch`.
+
+### Changed
+
+- After **Forget device**, a device looks for a bridge again by itself. A device on a battery does so after a reset. It needs the new version on the bridge and the device.
+
 ## [0.1.0] - 2026-12-23
 
 The first version. It passes its tests and simulations, but **nothing has run on real hardware yet**, and nobody else has reviewed the security design.
@@ -30,5 +48,6 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/shakogegia/espnow2mqtt/releases/tag/v0.1.0

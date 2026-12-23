@@ -17,6 +17,7 @@ Home Assistant
 - **Device.** Any ESP32 that uses the device library. It sleeps, wakes, sends, and sleeps again.
 - **Bridge.** An ESP32 that is always on. It runs ESPHome plus this project's external component.
 - **Mosquitto.** The MQTT broker that Home Assistant already uses.
+- **Home Assistant integration.** Optional, from this repo. It adds the ESP-NOW page, and runs the actions and shares the states that you allow. The blueprint and `mqtt_statestream` below do the same without it.
 - **Home Assistant blueprint.** An automation blueprint from this repo that runs actions for a device, with a list of the allowed actions and entities.
 - **`mqtt_statestream`.** A built-in Home Assistant integration that publishes entity states to MQTT, retained. The bridge reads entity states from it.
 
@@ -184,7 +185,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/state/<key>` | bridge to HA | if it can't expire | The value of one entity, as text |
 | `espnow2mqtt/<mac>/event/<key>` | bridge to HA | no | `{"event_type": …}` |
 | `espnow2mqtt/<mac>/set/<key>` | HA to bridge | no | New value for a control. Queued for the device |
-| `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The Home Assistant blueprint runs it |
+| `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The integration or the blueprint runs it |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength and packet loss. Its arrival sets "last seen" |
 | `espnow2mqtt/bridge/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |
 | `espnow2mqtt/bridge/backup` | bridge to itself | yes | The encrypted [backup](#backup) of the device keys, if the bridge has a backup key |
@@ -202,7 +203,7 @@ The bridge retains every value that doesn't expire, so Home Assistant has it aga
 
 ## Actions by name
 
-The bridge doesn't know Home Assistant actions. It publishes each `Call` to `espnow2mqtt/<mac>/call`, and the Home Assistant blueprint runs it. The blueprint checks the action against that device's allowlist first.
+The bridge doesn't know Home Assistant actions. It publishes each `Call` to `espnow2mqtt/<mac>/call`, and the integration or the blueprint runs it. Both first check if you allowed that action for that device.
 
 The allowlist lives in Home Assistant, not on the bridge. Anyone who forges a packet would still need the device key. The allowlist limits the damage from a stolen or broken device.
 

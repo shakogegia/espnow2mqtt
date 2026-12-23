@@ -1,0 +1,56 @@
+"""The ESP-NOW page for an espnow2mqtt bridge.
+
+The bridge's devices and entities come from Home Assistant's MQTT integration. This
+integration adds no entities. It listens to the same messages and shows them on one page.
+"""
+
+from homeassistant.components import mqtt
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.typing import ConfigType
+
+from . import panel, websocket
+from .approvals import stored_decisions
+from .const import DOMAIN, SIGNAL_CHANGED
+from .hub import Hub, stored_contacts
+
+type HubConfigEntry = ConfigEntry[Hub]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Set up what stays when the config entry reloads."""
+    await panel.async_serve_files(hass)
+    websocket.async_register_commands(hass)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
+    """Follow the bridge and add the page to the sidebar."""
+    if not await mqtt.async_wait_for_mqtt_client(hass):
+        raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="mqtt_missing")
+    hub = Hub(hass)
+    await hub.async_start()
+    entry.async_on_unload(hub.async_stop)
+    entry.runtime_data = hub
+    await panel.async_add(hass)
+    # The entry counts as loaded only after this function
+    entry.async_on_state_change(lambda: async_dispatcher_send(hass, SIGNAL_CHANGED))
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
+    """Remove the page."""
+    await entry.runtime_data.async_save()
+    panel.async_remove(hass)
+    return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HubConfigEntry) -> None:
+    """Delete what the integration saved. The bridge keeps its devices."""
+    await stored_contacts(hass).async_remove()
+    await stored_decisions(hass).async_remove()

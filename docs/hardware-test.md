@@ -34,7 +34,7 @@ If the log says `Setup failed`, the bridge can't use its flash or its radio.
 | Restart the bridge | The device reports again within a few seconds |
 | Change the Wi-Fi channel in the router | The device finds the bridge again. Then set the channel to a fixed one |
 
-To test actions and watched states, follow [Actions and states](home-assistant.md) first. The example calls `light.toggle` on `light.desk` and watches `sun.sun`, so change those names to entities that you have.
+To test actions and watched states, set up the [integration or the blueprint](home-assistant.md) first. The example calls `light.toggle` on `light.desk` and watches `sun.sun`, so change those names to entities that you have.
 
 ## 4. Try deep sleep
 
@@ -54,4 +54,4 @@ While the chip sleeps, its USB port can disappear. To flash it again, hold BOOT 
 
 ## 6. Clean up
 
-Press **Forget device** on a device's page. The device leaves Home Assistant, and its key is deleted. The device itself doesn't know that. To pair it again, turn on **Pair new devices** and hold BOOT: for 3 seconds with the mains example, or right after a reset with the battery example.
+Press **Forget device** on a device's page. The device leaves Home Assistant, and its key is deleted. The device learns that when it next sends something, and then looks for a bridge again. To pair it again, turn on **Pair new devices**. Press reset on the battery example first.
