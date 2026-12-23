@@ -2,26 +2,11 @@
 
 So far the code has only run in simulations. This is the order in which to try it. Stop at the first step that fails and keep the log.
 
-You need two ESP32-C3 boards, USB cables that carry data, a running MQTT broker, and Home Assistant with its MQTT integration connected to that broker.
+You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home Assistant with its MQTT integration connected to that broker. For the Arduino examples below you also need a [copy of the repo and PlatformIO](install.md#from-the-command-line).
 
 ## 1. Flash the bridge
 
-1. Get the code. You also need `make`, Python 3 and [PlatformIO](https://platformio.org/install/cli).
-
-   ```
-   git clone https://github.com/shakogegia/espnow2mqtt.git
-   cd espnow2mqtt
-   ```
-
-2. Fill in `firmware/secrets.yaml`. If it doesn't exist, copy it from `secrets.example.yaml`. Git ignores it.
-3. Connect the first board and run this from the repo root:
-
-   ```
-   make bridge
-   ESPHOME_DATA_DIR=$PWD/build/esphome build/esphome-venv/bin/esphome run firmware/bridge.yaml
-   ```
-
-4. Wait for Wi-Fi and MQTT to connect in the log.
+Follow [Install](install.md), then watch the bridge's log until Wi-Fi and MQTT connect.
 
 **Expected:** Home Assistant shows a device named `espnow2mqtt bridge` with **Permit join**, **Pairing code**, **Last pairing** and **Connectivity**. Connectivity is on.
 
@@ -30,7 +15,7 @@ If the log says `Setup failed`, the bridge can't use its flash or its radio.
 ## 2. Pair a device
 
 1. Turn on **Permit join**. It stays on for 2 minutes.
-2. Hold the second board within about a meter of the bridge and run `pio run -d examples/mains -t upload -t monitor`. If the monitor stays empty, enable the `build_flags` line in `examples/mains/platformio.ini`.
+2. Hold the second board within about a meter of the bridge and run `pio run -d examples/mains -e esp32 -t upload -t monitor`. For another chip, replace `esp32` with a name from `examples/mains/platformio.ini`, such as `esp32-s3`. If the monitor stays empty, turn on the `build_flags` line in that file.
 
 **Expected:** the monitor prints `paired`, and **Mains example** appears in Home Assistant within a few seconds. **Permit join** turns off by itself.
 
@@ -42,18 +27,18 @@ If the log says `Setup failed`, the bridge can't use its flash or its radio.
 |---|---|
 | Wait 10 seconds | **Uptime** changes |
 | Press BOOT briefly | The **Button** event fires once |
-| Turn the **LED** switch on and off | The LED follows at once. On boards whose LED is wired the other way round, it does the opposite |
+| Turn the **LED** switch on and off | The LED follows at once. Boards wire their LED in different ways, so on some it does the opposite or stays off |
 | Unplug the device for over a minute | **Uptime** becomes unavailable |
 | Plug it in again | It comes back without pairing |
 | Restart Home Assistant | The **LED** switch keeps its state |
 | Restart the bridge | The device reports again within a few seconds |
 | Change the Wi-Fi channel in the router | The device finds the bridge again. Then set the channel to a fixed one |
 
-To test actions and watched states, follow [Home Assistant setup](home-assistant.md) first. The example calls `light.toggle` on `light.desk` and watches `sun.sun`, so change those names to entities that you have.
+To test actions and watched states, follow [Actions and states](home-assistant.md) first. The example calls `light.toggle` on `light.desk` and watches `sun.sun`, so change those names to entities that you have.
 
 ## 4. Try deep sleep
 
-1. Turn on **Permit join** and run `pio run -d examples/battery -t upload -t monitor`. If you reuse the second board, it keeps its pairing and **Mains example** turns into **Battery example**.
+1. Turn on **Permit join** and run `pio run -d examples/battery -e esp32 -t upload -t monitor`, with your chip again. If you reuse the second board, it keeps its pairing and **Mains example** turns into **Battery example**.
 2. Connect GPIO 4 to GND and disconnect it.
 
 **Expected:** the device wakes on each change, updates **Contact** and sleeps again. **Contact** is also right when you connect and disconnect the wire quickly. A new **Report interval** arrives at its next wake.

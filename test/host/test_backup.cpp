@@ -152,7 +152,7 @@ TEST(an_empty_bridge_restores_and_does_not_overwrite) {
 
   CHECK(!bridge.on_mqtt_message(kTopic, "", kNow).restore.has_value());
   out = bridge.on_mqtt_message(kTopic, "garbage", kNow);
-  CHECK(out.refused == Error::BadMagic);
+  CHECK(payload_on(out, kBridgeStateTopic).find("Failed, BadMagic") != std::string::npos);
   CHECK(!has(topics(out), kTopic));
 
   out = bridge.on_mqtt_message(kTopic, sealed(), kNow);
@@ -169,5 +169,5 @@ TEST(a_backup_with_too_many_devices_is_refused) {
   connect(bridge);
   const Effects out = bridge.on_mqtt_message(kTopic, sealed(backup), kNow);
   CHECK(!out.restore.has_value());
-  CHECK(out.refused == Error::TooManyDevices);
+  CHECK(payload_on(out, kBridgeStateTopic).find("Failed, TooManyDevices") != std::string::npos);
 }

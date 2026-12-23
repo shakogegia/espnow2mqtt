@@ -195,7 +195,7 @@ struct LibraryEntity {
 };
 
 constexpr LibraryEntity kLibraryEntities[] = {
-    {kForgetKey, "button", "Forget", nullptr, nullptr, nullptr, "config"},
+    {kForgetKey, "button", "Forget device", nullptr, nullptr, nullptr, "config"},
     {"e2m_rssi", "sensor", "Signal strength", "{{ value_json['rssi'] }}", "signal_strength", "dBm",
      "diagnostic"},
     {"e2m_loss", "sensor", "Packet loss", "{{ value_json['loss'] }}", nullptr, "%", "diagnostic"},
@@ -349,7 +349,7 @@ Message bridge_discovery(const Mac& bridge) {
   };
   JsonObject components =
       JsonObject()
-          .raw("connectivity", component("binary_sensor", "connectivity", "Connectivity")
+          .raw("connectivity", component("binary_sensor", "connectivity", "Connection")
                                    .string("state_topic", kAvailabilityTopic)
                                    .string("payload_on", "online")
                                    .string("payload_off", "offline")
@@ -357,7 +357,7 @@ Message bridge_discovery(const Mac& bridge) {
                                    .string("entity_category", "diagnostic")
                                    .str())
           .raw("permit_join",
-               from_state(component("switch", "permit_join", "Permit join"), "permit_join")
+               from_state(component("switch", "permit_join", "Pair new devices"), "permit_join")
                    .string("command_topic", kPermitJoinTopic)
                    .str())
           .raw("pairing_code",
@@ -368,7 +368,7 @@ Message bridge_discovery(const Mac& bridge) {
                    .string("entity_category", "config")
                    .str())
           .raw("last_pairing",
-               from_state(component("sensor", "last_pairing", "Last pairing"), "last_pairing")
+               from_state(component("sensor", "last_pairing", "Last pairing result"), "last_pairing")
                    .string("entity_category", "diagnostic")
                    .str())
           .raw("backup", from_state(component("sensor", "backup", "Backup"), "backup")
@@ -377,7 +377,9 @@ Message bridge_discovery(const Mac& bridge) {
   return {bridge_discovery_topic(bridge), JsonObject()
                                 .raw("device", JsonObject()
                                                    .raw("identifiers", string_array({id}))
-                                                   .string("name", "espnow2mqtt bridge")
+                                                   .string("name", "ESP-NOW Bridge")
+                                                   .string("model", "espnow2mqtt")
+                                                   .string("sw_version", kLibraryVersion)
                                                    .str())
                                 .raw("origin", origin_info())
                                 .raw("components", components.str())
@@ -498,7 +500,10 @@ Message bridge_state_message(const BridgeStatus& status) {
   return {kBridgeStateTopic, JsonObject()
                                  .string("permit_join", status.permit_join ? "ON" : "OFF")
                                  .string("pairing_code", status.has_code ? "set" : "")
-                                 .string("last_pairing", status.last_pairing)
+                                 .string("last_pairing", status.last_pairing.text)
+                                 .string("pairing_result", status.last_pairing.result)
+                                 .string("pairing_device", status.last_pairing.device)
+                                 .string("pairing_error", status.last_pairing.error)
                                  .string("backup", status.backup)
                                  .str()};
 }

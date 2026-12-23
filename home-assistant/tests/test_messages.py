@@ -62,7 +62,7 @@ def states(hass, entity_ids):
 
 async def test_every_entity_appears_on_a_device_behind_the_bridge(hass, send):
     assert hass.states.get("button.test_restart")
-    assert hass.states.get("button.test_forget")
+    assert hass.states.get("button.test_forget_device")
     devices = {next(iter(d.identifiers))[1]: d for d in dr.async_get(hass).devices}
     device = devices["espnow2mqtt_a10203040506"]
     bridge = devices["espnow2mqtt_bridge_b10203040506"]
@@ -111,10 +111,11 @@ async def test_diagnostics_and_bridge_state(hass, send):
         [
             "sensor.test_signal_strength",
             "sensor.test_packet_loss",
-            "switch.espnow2mqtt_bridge_permit_join",
-            "sensor.espnow2mqtt_bridge_last_pairing",
-            "binary_sensor.espnow2mqtt_bridge_connectivity",
+            "switch.esp_now_bridge_pair_new_devices",
+            "sensor.esp_now_bridge_last_pairing_result",
+            "sensor.esp_now_bridge_backup",
+            "binary_sensor.esp_now_bridge_connection",
         ],
     )
-    assert list(found.values()) == ["-61", "3", "on", 'Hall "node"', "on"]
+    assert list(found.values()) == ["-61", "3", "on", 'Hall "node"', "Off", "on"]
     assert hass.states.get("sensor.test_last_seen").state not in ("unknown", "unavailable")

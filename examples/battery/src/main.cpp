@@ -11,11 +11,11 @@
 
 using namespace e2m;
 
-constexpr uint8_t kContact = 4;     // to GND. A C3 can wake on GPIO 0 to 5 only.
-constexpr uint8_t kBootButton = 9;  // 0 on the ESP32, S2 and S3
+constexpr uint8_t kContact = 4;     // to GND. Not every pin can wake the chip.
+constexpr uint8_t kBootButton = BOOT_PIN;
 constexpr uint64_t kMinuteMs = 60000;
 
-Esp32Device device({.name = "Battery example", .model = "ESP32-C3", .sw_version = "1.0.0"});
+Esp32Device device({.name = "Battery example", .model = ESP.getChipModel(), .sw_version = "1.0.0"});
 
 // Kept in deep sleep. After a power loss it starts with this value again.
 RTC_DATA_ATTR float interval_minutes = 5;

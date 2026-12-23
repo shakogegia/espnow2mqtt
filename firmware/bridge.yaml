@@ -1,25 +1,31 @@
-# The espnow2mqtt bridge for an ESP32-C3.
-#
-# Copy secrets.example.yaml to secrets.yaml, fill it in, then run from the repo root:
-#   ESPHOME_DATA_DIR=$PWD/build/esphome build/esphome-venv/bin/esphome run firmware/bridge.yaml
+# The espnow2mqtt bridge. You can paste this file into ESPHome as it is: set the
+# chip below and add the names from secrets.example.yaml to ESPHome's secrets.
+# https://shakogegia.github.io/espnow2mqtt/install has the steps.
 #
 # To add a device, turn on "Permit join" on the bridge's page in Home Assistant
 # and start pairing on the device. The bridge keeps its devices in flash. If you
-# erase that, or factory reset the bridge, pair every device again.
+# erase that without a backup_key, see the end of this file, pair every device
+# again.
+
+substitutions:
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  chip: esp32
+  # Where ESPHome gets the bridge's code. `make bridge` uses the local copy.
+  source: github://shakogegia/espnow2mqtt@main
 
 esphome:
   name: espnow2mqtt-bridge
   friendly_name: espnow2mqtt bridge
 
 esp32:
-  variant: esp32c3
+  variant: ${chip}
   framework:
     type: esp-idf
 
 external_components:
-  - source:
-      type: local
-      path: ../components
+  - source: ${source}
+    components: [espnow2mqtt]
 
 logger:
 
@@ -72,3 +78,7 @@ mqtt:
 espnow:
 
 espnow2mqtt:
+  # Keeps an encrypted backup of the paired devices on the broker. A new board
+  # with the same key takes over from a dead one. Add backup_key to your secrets
+  # and keep a copy: openssl rand -base64 32
+  # backup_key: !secret backup_key

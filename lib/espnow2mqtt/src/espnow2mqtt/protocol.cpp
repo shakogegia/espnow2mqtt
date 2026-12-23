@@ -1,5 +1,6 @@
 #include "espnow2mqtt/protocol.h"
 
+#include <algorithm>
 #include <iterator>
 #include <optional>
 
@@ -7,6 +8,9 @@
 
 namespace e2m {
 namespace {
+
+constexpr size_t kTtlOffset = kHeaderSize - 1;  // the ttl in the low 4 bits, the tries above
+constexpr uint8_t kMaxTries = 15;
 
 constexpr std::array<uint8_t, 2> kMagic = {'E', '2'};
 
@@ -56,7 +60,7 @@ void write_header(Writer& w, const Header& header) {
   w.u32(header.seq.counter);
   w.u32(header.peer_epoch);
   w.u16(header.desc_hash);
-  w.u8(header.ttl);
+  w.u8(static_cast<uint8_t>(header.tries << 4 | header.ttl));
 }
 
 }  // namespace
@@ -73,11 +77,19 @@ Result<Header> peek_header(ByteView frame) {
   if (r.u8() != kProtocolVersion) return Error::BadVersion;
   std::optional<PacketType> type = parse_type(r.u8());
   if (!type) return Error::UnknownType;
-  Header header{*type, r.array<6>(), {r.u32(), r.u32()}, r.u32(), r.u16(), r.u8()};
+  Header header{*type, r.array<6>(), {r.u32(), r.u32()}, r.u32(), r.u16(), 0};
+  const uint8_t hops = r.u8();
+  header.ttl = hops & 0x0F;
+  header.tries = hops >> 4;
   if (framing(header.type) == Framing::Sealed && frame.size() < kHeaderSize + kTagSize) {
     return Error::Truncated;
   }
   return header;
+}
+
+void set_tries(Bytes& frame, size_t tries) {
+  const uint8_t capped = static_cast<uint8_t>(std::min<size_t>(tries, kMaxTries));
+  frame[kTtlOffset] = static_cast<uint8_t>(capped << 4 | (frame[kTtlOffset] & 0x0F));
 }
 
 Result<Bytes> seal(const Key& key, const Header& header, ByteView payload) {

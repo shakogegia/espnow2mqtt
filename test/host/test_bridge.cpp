@@ -8,7 +8,7 @@ using namespace rig;
 namespace {
 
 const std::string kLibraryEntities =
-    R"("e2m_forget":{"platform":"button","name":"Forget",)"
+    R"("e2m_forget":{"platform":"button","name":"Forget device",)"
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_forget",)"
     R"("command_topic":"espnow2mqtt/246f28a1b2c3/set/e2m_forget","entity_category":"config"},)"
     R"("e2m_rssi":{"platform":"sensor","name":"Signal strength",)"
@@ -109,7 +109,12 @@ TEST(bridge_ack_names_the_packet_the_epochs_and_the_stored_description) {
 
 TEST(bridge_turns_a_description_into_discovery_and_saves_it) {
   Device device = hall_device();
-  Bridge bridge = bridge_with({device});
+  Bridge bridge(kBridge, kBridgeEpoch, 0);
+  bridge.restore({device.mac, {device.key, {}}});
+  // Without a description, the user can at least forget the device.
+  const std::vector<std::string> subscribed = connect(bridge).subscribe;
+  CHECK(std::count(subscribed.begin(), subscribed.end(),
+                   "espnow2mqtt/246f28a1b2c3/set/e2m_forget") == 1);
 
   Effects effects = describe(bridge, device);
   REQUIRE(effects.publish.size() == 1);
@@ -117,8 +122,7 @@ TEST(bridge_turns_a_description_into_discovery_and_saves_it) {
   CHECK_EQ(effects.publish[0].payload, hall_payload(kTemperature + "," + kButton));
   CHECK(effects.publish[0].retain);
   CHECK(effects.publish[0].ordered);
-  CHECK(effects.subscribe ==
-        std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/e2m_forget"});
+  CHECK(effects.subscribe.empty());
   REQUIRE(effects.save.size() == 1);
   CHECK(effects.save[0].mac == device.mac);
   CHECK(effects.save[0].saved.key.bytes == device.key.bytes);
@@ -537,17 +541,62 @@ TEST(bridge_publishes_diagnostics_once_a_minute) {
   };
   CHECK_EQ(diagnostics(kNow, -61), std::string(R"({"rssi":-61,"loss":0})"));
   CHECK_EQ(diagnostics(kNow + 59999, -50), std::string("(nothing)"));
-  device.counter += 7;  // seven packets that never arrived, after three that did
-  CHECK_EQ(diagnostics(kNow + 60000, -70), std::string(R"({"rssi":-70,"loss":63})"));
+  device.counter += 7;  // seven packets of four sends that never arrived, after three that did
+  CHECK_EQ(diagnostics(kNow + 60000, -70), std::string(R"({"rssi":-70,"loss":87})"));
 }
 
 TEST(loss_meter_forgets_old_losses_and_ignores_reboots) {
   LossMeter meter;
-  meter.add(Seq{1, 5}, std::nullopt);
-  meter.add(Seq{2, 900}, Seq{1, 5});
+  meter.add(Seq{1, 5}, 0);
+  meter.add(Seq{2, 900}, 0);
   CHECK_EQ(meter.percent(), 0u);
-  meter.add(Seq{2, 1000000}, Seq{2, 900});
+  meter.add(Seq{2, 1000000}, 0);
   CHECK(meter.percent() > 90);
-  for (uint32_t i = 1; i < 2000; ++i) meter.add(Seq{2, 1000000 + i}, Seq{2, 1000000 + i - 1});
+  for (uint32_t i = 1; i < 2000; ++i) meter.add(Seq{2, 1000000 + i}, 0);
   CHECK_EQ(meter.percent(), 0u);
+}
+
+TEST(loss_meter_counts_the_copies_that_did_not_arrive) {
+  LossMeter meter;
+  for (uint32_t i = 0; i < 50; ++i) meter.add(Seq{1, i}, 3);  // each packet took 4 tries
+  CHECK_EQ(meter.percent(), 75u);
+
+  // All copies arrive when only the answers get lost. A relay repeats one.
+  LossMeter answers;
+  for (uint8_t tries : {0, 1, 1, 0, 2, 3}) answers.add(Seq{1, 1}, tries);
+  CHECK_EQ(answers.percent(), 0u);
+  answers.add(Seq{1, 2}, 1);
+  answers.add(Seq{1, 2}, 3);
+  CHECK_EQ(answers.percent(), 25u);  // 2 of 8
+
+  // A search sends on the other channels, where the bridge can't hear it.
+  LossMeter search;
+  search.add(Seq{1, 1}, 15);
+  CHECK_EQ(search.percent(), 80u);  // 4 of 5
+
+  // Nor does it hear anything while MQTT is away.
+  LossMeter paused;
+  paused.add(Seq{1, 1}, 0);
+  paused.pause();
+  paused.add(Seq{1, 50}, 0);
+  CHECK_EQ(paused.percent(), 0u);
+}
+
+TEST(bridge_reads_the_tries_of_a_frame_without_treating_it_as_new) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  Bytes frame = device.report(Report{{{1, 21.5f}}});
+  set_tries(frame, 1);
+  CHECK_EQ(receive(bridge, frame).publish.size(), 1u);
+  set_tries(frame, 2);
+  Effects resent = receive(bridge, frame);
+  CHECK(resent.publish.empty());
+  CHECK_EQ(resent.send.size(), 1u);
+  Header header = *peek_header(frame);
+  CHECK_EQ(header.ttl, 2);
+  CHECK_EQ(header.tries, 2);
+  set_tries(frame, 40);
+  header = *peek_header(frame);
+  CHECK_EQ(header.ttl, 2);
+  CHECK_EQ(header.tries, 15);
 }

@@ -92,10 +92,18 @@ Message call_message(const Mac& device, const Call& call);
 
 Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent);
 
+// The text is for people. Programs read the other fields.
+struct LastPairing {
+  std::string text = "None since the bridge started";
+  const char* result = "none";  // none, paired, refused, timeout or cancelled
+  std::string device = "";      // its MAC address, if one is involved
+  const char* error = "";       // error_name of a refusal or of a bad description
+};
+
 struct BridgeStatus {
   bool permit_join = false;
   bool has_code = false;  // the code itself never leaves the bridge
-  std::string last_pairing = "none";
+  LastPairing last_pairing;
   std::string backup = "Off";
 };
 

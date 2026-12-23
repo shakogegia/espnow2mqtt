@@ -1,6 +1,5 @@
-import DefaultTheme from 'vitepress/theme-without-fonts'
+import DefaultTheme from 'vitepress/theme'
 import type { Theme } from 'vitepress'
-import '@fontsource-variable/archivo/wdth.css'
 import './style.css'
 import Landing from './Landing.vue'
 

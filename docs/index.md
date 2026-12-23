@@ -1,8 +1,8 @@
 ---
 layout: landing
 sidebar: false
-title: Battery-powered ESP32 devices in Home Assistant
-titleTemplate: espnow2mqtt
+title: espnow2mqtt
+titleTemplate: ESP-NOW to MQTT bridge for Home Assistant
 ---
 
 ::: code-group

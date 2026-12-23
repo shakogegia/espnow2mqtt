@@ -645,7 +645,9 @@ TEST(without_a_saved_epoch_the_bridge_stays_silent) {
   chip.published.clear();
   CHECK(node.session->add_event(BUTTON, 0).ok());
   world.run(10000);
+  // Nor does it connect, or Home Assistant would show it as online
   CHECK(chip.published.empty());
+  CHECK(chip.client_topics.empty());
   CHECK(count_notices(node, Notice::GaveUp) > 0);
 }
 
@@ -658,6 +660,8 @@ TEST(a_lost_epoch_takes_the_old_keys_with_it) {
   CHECK(!world.program().component.is_failed());
   CHECK(chip.flash.count(node.record()) == 0);
   CHECK(chip.flash.count(EPOCH) == 1);
+  world.run(1000);
+  CHECK(chip.retained["espnow2mqtt/bridge/state"].find("The bridge lost its keys") != std::string::npos);
 }
 
 TEST(a_broken_record_costs_only_its_device) {

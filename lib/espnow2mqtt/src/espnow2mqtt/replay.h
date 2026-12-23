@@ -41,13 +41,25 @@ class SeqCounter {
   Seq next_;
 };
 
-// The share of a sender's packets that never arrived, from the gaps between
-// their counters, over about the last 100 packets.
+// The share of a device's frames that did not reach the bridge, over about the
+// last 100 to 200. It counts the frames on the bridge's channel only: a search
+// sends on all channels.
 class LossMeter {
  public:
-  void add(Seq seq, std::optional<Seq> previous) {
-    uint32_t missing = 0;
-    if (previous && previous->epoch == seq.epoch) missing = seq.counter - previous->counter - 1;
+  // For every copy of a packet that arrives, after its tag was verified.
+  void add(Seq seq, uint8_t tries) {
+    const uint32_t sent_before = std::min(tries, kKnownChannelSends);
+    uint32_t missing = sent_before;
+    if (last_ && *last_ == seq) {
+      if (tries <= last_tries_) return;  // from a relay, or replayed
+      missing -= std::min<uint32_t>(last_tries_ + 1, sent_before);
+    } else if (last_ && last_->epoch == seq.epoch && last_->counter < seq.counter) {
+      // Not one copy of these packets arrived
+      const uint32_t packets = std::min(seq.counter - last_->counter - 1, kWindow);
+      missing += packets * kKnownChannelSends;
+    }
+    last_ = seq;
+    last_tries_ = tries;
     missing = std::min(missing, kWindow);
     lost_ += missing;
     sent_ += missing + 1;
@@ -57,11 +69,16 @@ class LossMeter {
     }
   }
 
+  // The bridge did not listen for a while, so the next gap says nothing.
+  void pause() { last_.reset(); }
+
   unsigned percent() const { return sent_ == 0 ? 0 : 100 * lost_ / sent_; }
 
  private:
   static constexpr uint32_t kWindow = 200;
 
+  std::optional<Seq> last_;
+  uint8_t last_tries_ = 0;
   uint32_t lost_ = 0;
   uint32_t sent_ = 0;
 };

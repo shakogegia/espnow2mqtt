@@ -2,21 +2,32 @@
 
 A bridge that brings battery-powered ESP-NOW devices into Home Assistant, the way Zigbee2MQTT brings in Zigbee devices.
 
-ESP-NOW devices never join Wi-Fi. They wake, send a packet in a few milliseconds and sleep again, so they run for months on a small battery. An ESP32-C3 bridge receives those packets and talks MQTT to Mosquitto, and Home Assistant does the rest.
+ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again, so they can run on a small battery. An ESP32 bridge receives those packets and talks MQTT to Mosquitto, and Home Assistant does the rest.
 
 **Status:** in development. The bridge firmware, pairing, both directions and the device library are written and pass their simulations. **Nothing has run on real hardware yet**, and nobody else has reviewed the security design.
 
 ```
-battery device ──ESP-NOW──> bridge (ESP32-C3) ──MQTT──> Mosquitto ──> Home Assistant
-               <──────────                    <──────            <──
+battery device ──ESP-NOW──> bridge (ESP32) ──MQTT──> Mosquitto ──> Home Assistant
+               <──────────                 <──────            <──
 ```
+
+## Install
+
+You flash the bridge from ESPHome in Home Assistant. You don't need to clone this repo.
+
+1. Create a device in ESPHome and replace its config with [`firmware/bridge.yaml`](firmware/bridge.yaml).
+2. Set `chip` at the top to your board's chip. Any ESP32 with Wi-Fi will do.
+3. Add the names from [`secrets.example.yaml`](firmware/secrets.example.yaml) to ESPHome's secrets.
+4. Install it over USB. Later updates go over Wi-Fi.
+
+[Install](docs/install.md) has the details, the first device and the command line way.
 
 ## What it does
 
 - **New devices appear in Home Assistant by themselves.** A device describes its own entities once, when it pairs. The bridge turns that description into MQTT discovery messages. You never reflash the bridge to add a device.
 - **Devices report values and events.** Values are readings such as temperature, a counter, or battery level. Events are button presses. Both work with devices that deep-sleep between sends.
 - **Devices can run any Home Assistant action by name**, such as `light.turn_on` on `light.living_room`. A Home Assistant blueprint in this repo runs the action, and only if you allowed it for that device.
-- **Devices get Home Assistant state back fast.** The bridge caches entity states from Home Assistant. A device that wakes and asks gets its answer from the cache in milliseconds.
+- **Devices can read Home Assistant states.** The bridge caches the entity states that devices ask for, and answers from the cache when a device wakes.
 - **Home Assistant can send commands to a sleeping device.** The bridge holds each command and delivers it in its reply to the device's next packet.
 - **Every packet is encrypted and signed, and replays are refused.** A device pairs only while you allow pairing from Home Assistant.
 
@@ -32,9 +43,10 @@ The bridge firmware uses ESPHome for Wi-Fi, over-the-air updates, logging, and t
 
 Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.github.io/espnow2mqtt/), or here:
 
-- [First test on real hardware](docs/hardware-test.md) goes from two empty boards to a working device.
+- [Install](docs/install.md) goes from an empty board to a bridge and a first device.
+- [First test on real hardware](docs/hardware-test.md) is a checklist that tries everything once.
 - [Make a device](docs/devices.md) shows a device in ESPHome YAML and in Arduino.
-- [Home Assistant setup](docs/home-assistant.md) covers device actions and states.
+- [Actions and states](docs/home-assistant.md) covers device actions and states.
 - [Boards](docs/boards.md) says what the bridge and the devices need.
 - [Troubleshooting](docs/troubleshooting.md) explains the messages and what to try.
 - [Design](docs/design.md) explains the packet format, security, pairing, MQTT topics, and the two ways to build the bridge.
@@ -51,9 +63,9 @@ The bridge's ESPHome component is in `components/espnow2mqtt` and the one for de
 | `make bridge-sim` | Runs the bridge's ESPHome component on this computer |
 | `make test-ha` | Gives the bridge's messages and the blueprint to Home Assistant's own code. Needs Python 3.14 or later |
 | `make test-yaml` | Checks what the ESPHome device component accepts and refuses |
-| `make bridge` | Builds the bridge firmware |
+| `make bridge` | Builds the bridge firmware. It is for the ESP32, and `CHIP=esp32s3` picks another chip |
 | `make examples`, `make esphome-examples` | Builds the example devices |
-| `make target` | Builds the library for an ESP32-C3 |
+| `make target` | Builds the library on its own for a chip |
 | `npm ci && npm run dev` in `docs` | Shows the website on this computer. Needs Node.js 22 |
 
 The tests need `g++`, `make`, `curl` and Python 3. `make test-ha` needs Python 3.14 or later: it uses `python3.14` if that is on the `PATH`, and otherwise `python3`. To use another interpreter, run `make test-ha HA_PYTHON=/path/to/python3.14`. The firmware builds need PlatformIO, and the first ESPHome build downloads several GB of tools. `E2M_SIM_SEEDS=5000 make -j3 sim` runs the simulation for longer.
@@ -70,7 +82,7 @@ GitHub Actions runs all of these on every push.
 | R4 | A device gets Home Assistant state within 100 ms of its wake packet, from a cache on the bridge. |
 | R5 | Packets are authenticated and replay-protected, including broadcasts. A new device pairs only while pairing is allowed. |
 | R6 | Relays can extend the range later without changes to existing devices. |
-| R7 | The bridge runs on an ESP32-C3. Build A puts the bridge on Wi-Fi. Build B makes it a USB dongle for the computer that runs Home Assistant. |
+| R7 | The bridge runs on an ESP32 with Wi-Fi. Build A puts the bridge on Wi-Fi. Build B makes it a USB dongle for the computer that runs Home Assistant. |
 
 ## Roadmap
 
