@@ -10,14 +10,18 @@
 
 using namespace e2m;
 
-constexpr uint8_t kBootButton = 9;  // 0 on the ESP32, S2 and S3
+#ifndef LED_BUILTIN
+#define LED_BUILTIN 2  // on many boards that don't name their LED
+#endif
+
+constexpr uint8_t kBootButton = BOOT_PIN;
 constexpr uint32_t kReportEveryMs = 10000;
 constexpr uint32_t kDebounceMs = 30;
 constexpr uint32_t kPairAfterMs = 3000;
 
 Esp32Device device({
     .name = "Mains example",
-    .model = "ESP32-C3",
+    .model = ESP.getChipModel(),
     .sw_version = "1.0.0",
     // .pairing_code = "secret",  // if the bridge has one
     .expire_after_s = 60,

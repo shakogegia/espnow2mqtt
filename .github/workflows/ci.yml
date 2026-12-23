@@ -45,6 +45,12 @@ jobs:
         include:
           - target: bridge
             tools: esphome
+          - target: bridge CHIP=esp32s3
+            tools: esphome
+          - target: bridge CHIP=esp32c3
+            tools: esphome
+          - target: bridge CHIP=esp32c6
+            tools: esphome
           - target: esphome-examples
             tools: esphome
           - target: examples
