@@ -43,13 +43,19 @@ A restart of the bridge drops the commands that wait for devices.
 
 ## An action doesn't run
 
-- Create one automation from the blueprint for each device. See [Actions and states](home-assistant.md#let-devices-run-actions).
+With the integration, look on the ESP-NOW page. It says if the device waits for your permission, or why the action failed. If the device has an automation from the blueprint, the automation decides instead.
+
+With the [blueprint](home-assistant.md#run-actions-with-the-blueprint):
+
+- Create one automation for each device.
 - Enter the MAC address as 12 lowercase hex digits, without colons.
 - List both the action and the entity. The automation refuses everything else.
 
 ## A device gets no Home Assistant state
 
-- The base topic of `mqtt_statestream` must be `statestream`, and the entity must be in its list.
+With the integration, check on the device's page that you allowed it. With `mqtt_statestream`:
+
+- The base topic must be `statestream`, and the entity must be in its list.
 - Home Assistant publishes an entity when its state changes. Change it once to see if the device then gets it.
 
 ## The board doesn't show up over USB

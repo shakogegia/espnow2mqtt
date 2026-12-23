@@ -79,7 +79,7 @@ ESPHome shows this device as offline. That is normal: it has no Wi-Fi, so you al
 ## Next steps
 
 - [Make a device](devices.md) with your own sensors, switches and buttons, or one that runs on a battery.
-- [Let devices run actions and read states](home-assistant.md) in Home Assistant.
+- [Add the ESP-NOW page](home-assistant.md) to Home Assistant, to pair devices there and let them run actions.
 
 ## From the command line
 

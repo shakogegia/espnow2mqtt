@@ -60,7 +60,7 @@ export default defineConfig({
         items: [
           { text: 'Install', link: '/install' },
           { text: 'Make a device', link: '/devices' },
-          { text: 'Actions and states', link: '/home-assistant' },
+          { text: 'Home Assistant', link: '/home-assistant' },
           { text: 'Boards', link: '/boards' },
           { text: 'Troubleshooting', link: '/troubleshooting' },
           { text: 'Hardware test', link: '/hardware-test' },
