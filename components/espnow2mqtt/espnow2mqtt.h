@@ -16,6 +16,7 @@
 #include "esphome/core/string_ref.h"
 
 #include "espnow2mqtt/bridge.h"
+#include "mqtt_login.h"
 
 namespace esphome::espnow2mqtt {
 
@@ -31,6 +32,16 @@ class Espnow2MqttComponent final : public Component,
   void dump_config() override;
   /// After wifi, which starts the driver that setup() reads the MAC address from.
   float get_setup_priority() const override { return setup_priority::LATE - 1.0f; }
+
+  /// Keeps the MQTT client off until flash has a login. The methods below need this.
+  void set_mqtt_login_from_home_assistant() { this->login_.emplace(); }
+  /// For the api's on_client_connected
+  void on_api_client(StringRef info, StringRef address);
+  /// Tries a login, and keeps it if it works. mqtt_login_done() tells when mqtt_login_error() has the result, which is a
+  /// sentence for the user or empty.
+  void connect_mqtt(std::string host, int32_t port, std::string username, std::string password);
+  bool mqtt_login_done() const { return !this->login_ || this->login_->is_done(); }
+  std::string mqtt_login_error() const;
 
   bool on_unknown_peer(const espnow::ESPNowRecvInfo &info, const uint8_t *data, uint16_t size) override {
     return this->handle_frame_(info, data, size);
@@ -68,6 +79,7 @@ class Espnow2MqttComponent final : public Component,
   void send_(const e2m::Frame &frame);
   void finish_send_();
 
+  std::optional<MqttLogin> login_;
   std::optional<e2m::Bridge> bridge_;
   std::vector<std::string> topics_;  ///< What ESPHome's MQTT client subscribes to for us
   /// In the order of the effects, so an answer waits until the messages before it have left
