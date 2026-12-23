@@ -214,6 +214,5 @@ The ESP32-C3 and ESP32-S3 support Espressif's Long Range mode, at about 2 to 2.5
 
 ## Open decisions
 
-1. **The license** before the repo goes public. The bridge component links against ESPHome, which is GPL-3.0 for its C++ core.
-2. **Short pairing codes.** J-PAKE would make a 6-digit code safe. It needs more packets, more code on the device, and an option that ESP-IDF leaves off by default. The PSA functions for it also differ between mbedTLS 3.6 and 4.
-3. **ESP8266 devices.** They work with ESP-NOW v1, but the device library would need a second code path for its older ESP-NOW API and crypto.
+1. **Short pairing codes.** J-PAKE would make a 6-digit code safe. It needs more packets, more code on the device, and an option that ESP-IDF leaves off by default. The PSA functions for it also differ between mbedTLS 3.6 and 4.
+2. **ESP8266 devices.** They work with ESP-NOW v1, but the device library would need a second code path for its older ESP-NOW API and crypto.
