@@ -45,13 +45,13 @@ The bridge's ESPHome component is in `components/espnow2mqtt` and the one for de
 |---|---|
 | `make -j3 test` | Runs the library's tests and a simulation of the bridge with several devices over a bad radio and an attacker who replays packets |
 | `make bridge-sim` | Runs the bridge's ESPHome component on this computer |
-| `make test-ha` | Gives the bridge's messages and the blueprint to Home Assistant's own code |
+| `make test-ha` | Gives the bridge's messages and the blueprint to Home Assistant's own code. Needs Python 3.14 or later |
 | `make test-yaml` | Checks what the ESPHome device component accepts and refuses |
 | `make bridge` | Builds the bridge firmware |
 | `make examples`, `make esphome-examples` | Builds the example devices |
 | `make target` | Builds the library for an ESP32-C3 |
 
-The tests need `g++`, `make`, `curl` and Python. The firmware builds need PlatformIO, and the first ESPHome build downloads several GB of tools. `E2M_SIM_SEEDS=5000 make -j3 sim` runs the simulation for longer.
+The tests need `g++`, `make`, `curl` and Python 3. `make test-ha` needs Python 3.14 or later: it uses `python3.14` if that is on the `PATH`, and otherwise `python3`. To use another interpreter, run `make test-ha HA_PYTHON=/path/to/python3.14`. The firmware builds need PlatformIO, and the first ESPHome build downloads several GB of tools. `E2M_SIM_SEEDS=5000 make -j3 sim` runs the simulation for longer.
 
 ## Requirements
 
