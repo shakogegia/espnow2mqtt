@@ -90,7 +90,7 @@ namespace {
 
 // What the library adds to the components of every device.
 const std::string kLibraryEntities =
-    R"("e2m_forget":{"platform":"button","name":"Forget",)"
+    R"("e2m_forget":{"platform":"button","name":"Forget device",)"
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_forget",)"
     R"("command_topic":"espnow2mqtt/246f28a1b2c3/set/e2m_forget","entity_category":"config"},)"
     R"("e2m_rssi":{"platform":"sensor","name":"Signal strength",)"
@@ -272,15 +272,15 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
   CHECK_EQ(message.payload,
            std::string(
                R"({"device":{"identifiers":["espnow2mqtt_bridge_3485180d0e0f"],)"
-               R"("name":"espnow2mqtt bridge"},)"
+               R"("name":"ESP-NOW Bridge","model":"espnow2mqtt","sw_version":"0.1.0"},)"
                R"("origin":{"name":"espnow2mqtt","sw_version":"0.1.0"},)"
                R"("components":{"connectivity":{"platform":"binary_sensor",)"
-               R"("name":"Connectivity",)"
+               R"("name":"Connection",)"
                R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_connectivity",)"
                R"("state_topic":"espnow2mqtt/bridge/availability",)"
                R"("payload_on":"online","payload_off":"offline",)"
                R"("device_class":"connectivity","entity_category":"diagnostic"},)"
-               R"("permit_join":{"platform":"switch","name":"Permit join",)"
+               R"("permit_join":{"platform":"switch","name":"Pair new devices",)"
                R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_permit_join",)"
                R"("state_topic":"espnow2mqtt/bridge/state",)"
                R"("value_template":"{{ value_json['permit_join'] }}",)"
@@ -293,7 +293,7 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
                R"("availability_topic":"espnow2mqtt/bridge/availability",)"
                R"("command_topic":"espnow2mqtt/bridge/set/pairing_code",)"
                R"("mode":"password","max":32,"entity_category":"config"},)"
-               R"("last_pairing":{"platform":"sensor","name":"Last pairing",)"
+               R"("last_pairing":{"platform":"sensor","name":"Last pairing result",)"
                R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_last_pairing",)"
                R"("state_topic":"espnow2mqtt/bridge/state",)"
                R"("value_template":"{{ value_json['last_pairing'] }}",)"
@@ -303,12 +303,16 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
 
 TEST(bridge_state_message_shows_that_a_code_is_set) {
   CHECK_EQ(bridge_state_message(BridgeStatus{}).payload,
-           std::string(R"({"permit_join":"OFF","pairing_code":"","last_pairing":"none"})"));
-  Message message = bridge_state_message(BridgeStatus{true, true, "Hall \"node\""});
+           std::string(R"({"permit_join":"OFF","pairing_code":"","last_pairing":"None since the bridge started",)"
+                       R"("pairing_result":"none","pairing_device":"","pairing_error":""})"));
+  Message message = bridge_state_message(BridgeStatus{
+      true, true, {"Hall \"node\"", "paired", "246f28a1b2c3", "ReservedKey"}});
   CHECK_EQ(message.topic, std::string("espnow2mqtt/bridge/state"));
   CHECK_EQ(message.payload,
            std::string(
-               R"({"permit_join":"ON","pairing_code":"set","last_pairing":"Hall \"node\""})"));
+               R"({"permit_join":"ON","pairing_code":"set","last_pairing":"Hall \"node\"",)"
+                       R"("pairing_result":"paired","pairing_device":"246f28a1b2c3",)"
+                       R"("pairing_error":"ReservedKey"})"));
 }
 
 TEST(call_message_keeps_the_data_inside_a_json_string) {

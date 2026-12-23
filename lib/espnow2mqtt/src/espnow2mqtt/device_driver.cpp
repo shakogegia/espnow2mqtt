@@ -31,13 +31,14 @@ bool fits(EntityKind kind, const Value& value) {
 const char* describe(Notice notice) {
   switch (notice) {
     case Notice::GaveUp:
-      return "the bridge does not answer";
+      return "the bridge does not answer. If it forgot this device or was replaced, pair again";
     case Notice::Paired:
       return "paired";
     case Notice::PairingFailed:
-      return "pairing failed: no bridge permits joining";
+      return "pairing failed: no bridge answered. Turn on \"Pair new devices\" in Home Assistant and "
+             "hold the device within a meter of the bridge";
     case Notice::WrongPairingCode:
-      return "pairing failed: the bridge has another pairing code";
+      return "pairing failed: type this device's code into \"Pairing code\" in Home Assistant first";
   }
   return "";
 }
@@ -142,14 +143,14 @@ void DeviceDriver::pair() {
   // The key needs good random numbers, and the chip has them only with the radio on.
   if (!session_ || !start_radio()) return;
   pairing_ = accepted("pair", session_->start_pairing());
-  if (pairing_) log("looking for a bridge to pair with");
+  if (pairing_) log("looking for a bridge: turn on \"Pair new devices\" in Home Assistant");
 }
 
 // Sleep
 
 void DeviceDriver::sleep(const Sleep& sleep) {
   if (stays_awake_) {
-    log("sleep: not with stays_awake");
+    log("sleep: a device with stays_awake never sleeps");
     return;
   }
   sleep_ = sleep;
@@ -231,7 +232,7 @@ void DeviceDriver::heed(Notice notice) {
 
 bool DeviceDriver::accepted(const char* what, const Result<void>& result) {
   if (result) return true;
-  log((std::string(what) + ": " + error_name(result.error())).c_str());
+  log((std::string(what) + ": " + error_text(result.error())).c_str());
   return false;
 }
 

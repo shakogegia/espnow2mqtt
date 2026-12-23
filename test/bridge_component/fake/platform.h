@@ -130,6 +130,7 @@ bool esp_now_is_peer_exist(const uint8_t *mac);
 void write_log(char level, const char *format, ...) __attribute__((format(printf, 2, 3)));
 #define ESP_LOGE(tag, ...) write_log('E', __VA_ARGS__)
 #define ESP_LOGW(tag, ...) write_log('W', __VA_ARGS__)
+#define ESP_LOGI(tag, ...) write_log('I', __VA_ARGS__)
 #define ESP_LOGD(tag, ...) write_log('D', __VA_ARGS__)
 #define ESP_LOGCONFIG(tag, ...) write_log('C', __VA_ARGS__)
 #define LOG_STR_ARG(s) (s)
@@ -207,6 +208,7 @@ class MQTTClientComponent {
     return this->publish(topic, std::string(payload, size), qos, retain);
   }
   void loop();
+  void disable() { this->disabled_ = true; }
 
  private:
   struct Subscription {
@@ -219,6 +221,7 @@ class MQTTClientComponent {
   std::function<void(MQTTClientDisconnectReason)> on_disconnect_ = [](MQTTClientDisconnectReason) {};
   std::vector<Subscription> subscriptions_;
   bool connected_{false};
+  bool disabled_{false};
 };
 extern MQTTClientComponent *global_mqtt_client;
 

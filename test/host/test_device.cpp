@@ -214,13 +214,14 @@ TEST(device_refuses_a_config_that_the_bridge_would_refuse) {
 
 // Requests
 
-TEST(device_resends_the_same_bytes_until_its_answer_arrives) {
+TEST(device_resends_the_same_packet_until_its_answer_arrives) {
   Rig rig;
   REQUIRE_OK(rig.session.add_event(kButton, 1));
   Bytes frame = rig.tick().send->bytes;
   CHECK(!rig.tick(49).send.has_value());
   DeviceEffects& resent = rig.tick(1);
   REQUIRE(resent.send.has_value());
+  set_tries(frame, 1);  // the only difference
   CHECK_EQ(resent.send->bytes, frame);
   CHECK(resent.send->to == kBroadcast);
 

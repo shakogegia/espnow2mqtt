@@ -71,6 +71,65 @@ inline const char* error_name(Error error) {
   return kNames[static_cast<size_t>(error)];
 }
 
+// What an error means to a person who sets up a device. The rest are faults in a
+// packet, for which the name has to do.
+inline const char* error_text(Error error) {
+  switch (error) {
+    case Error::TooLarge:
+      return "it is too large";
+    case Error::BadString:
+      return "a text is longer than 63 bytes";
+    case Error::AuthFailed:
+      return "it was made with another key, so pair the device again";
+    case Error::CryptoFailed:
+      return "the encryption failed";
+    case Error::BadKey:
+      return "a key needs 1 to 32 characters from a-z, 0-9 and _";
+    case Error::DuplicateId:
+      return "two entities have the same id";
+    case Error::DuplicateKey:
+      return "two entities have the same key";
+    case Error::MissingOptions:
+      return "an event or a select needs options";
+    case Error::MissingRange:
+      return "a number needs a range";
+    case Error::BadValue:
+      return "the value does not fit the entity";
+    case Error::UnknownEntity:
+      return "there is no such entity";
+    case Error::UnknownDevice:
+      return "the device is not paired with this bridge";
+    case Error::BadPath:
+      return "an entity must look like light.desk, or light.desk#brightness to watch an attribute";
+    case Error::BadAction:
+      return "an action must look like light.turn_on";
+    case Error::ReservedKey:
+      return "a key can't start with e2m_";
+    case Error::OtherEpoch:
+      return "the device did not know about the last restart, and now sends it again";
+    case Error::Offline:
+      return "MQTT is not connected";
+    case Error::JustBooted:
+      return "the bridge started less than 3 seconds ago";
+    case Error::PairingClosed:
+      return "a device wants to pair, but \"Pair new devices\" is off";
+    case Error::PairingBusy:
+      return "another device is pairing";
+    case Error::TooFarAway:
+      return "too far away, hold it within a meter of the bridge";
+    case Error::TooManyDevices:
+      return "the bridge is full, forget another device first";
+    case Error::NotPaired:
+      return "the device is not paired yet";
+    case Error::QueueFull:
+      return "too many events are waiting";
+    case Error::NotStarted:
+      return "the device has not started, call begin() first";
+    default:
+      return error_name(error);
+  }
+}
+
 template <class T>
 class [[nodiscard]] Result {
  public:

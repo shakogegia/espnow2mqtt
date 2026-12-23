@@ -19,6 +19,9 @@ constexpr size_t kTagSize = 8;
 constexpr size_t kMaxSealedPayload = kMaxFrame - kHeaderSize - kTagSize;
 constexpr size_t kMaxPlainPayload = kMaxFrame - kHeaderSize;
 constexpr uint8_t kTtl = 2;
+// How often a device sends a packet on the bridge's last channel before it
+// searches the others.
+constexpr uint8_t kKnownChannelSends = 4;
 
 using Mac = std::array<uint8_t, 6>;
 constexpr Mac kBroadcast = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -74,6 +77,7 @@ struct Header {
   uint32_t peer_epoch;  // the receiver's newest epoch that the sender knows, 0 for none
   uint16_t desc_hash;
   uint8_t ttl;
+  uint8_t tries = 0;  // how often a device sent the packet before, at most 15
 };
 
 struct Packet {
@@ -89,6 +93,9 @@ struct Frame {
 
 // Parses and checks the header without authenticating it.
 Result<Header> peek_header(ByteView frame);
+
+// Marks a whole frame as sent that often before. Like the ttl, it isn't signed.
+void set_tries(Bytes& frame, size_t tries);
 
 Result<Bytes> seal(const Key& key, const Header& header, ByteView payload);
 Result<Packet> open(const Key& key, ByteView frame);

@@ -220,6 +220,8 @@ bool MQTTClientComponent::publish(const std::string &topic, const std::string &p
 }
 
 void MQTTClientComponent::loop() {
+  if (this->disabled_)
+    return;
   if (this->connected_ != chip.broker_up) {
     this->connected_ = chip.broker_up;
     if (!this->connected_) {
