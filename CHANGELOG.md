@@ -23,6 +23,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - `Sleep::pin` is now the list `Sleep::pins`.
 - `birth_message`, `will_message` and `shutdown_message` under `mqtt:` are no longer needed in the bridge's YAML, and what you set there has no effect. The component sets them.
 
+### Fixed
+
+- A slow or broken MQTT connection no longer repeats a button press or an action, and no longer brings an old value back ([#65](https://github.com/shakogegia/espnow2mqtt/issues/65)).
+
 ## [0.2.0] - 2026-12-23
 
 The bridge can now be installed from a web page, and Home Assistant gets an ESP-NOW page. **Nothing has run on real hardware yet.**

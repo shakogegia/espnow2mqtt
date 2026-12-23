@@ -306,7 +306,20 @@ bool MQTTClientComponent::publish(const std::string &topic, const std::string &p
   if (!this->connected_ || !chip.broker_up || chip.publish_fails)
     return false;
   chip.effect();
+  if (std::exchange(chip.connection_breaks, false)) {
+    chip.broker_up = false;
+    if (qos > 0)
+      chip.outbox.insert(chip.outbox.end(), 2, {topic, payload, qos, retain});
+    return qos > 0;
+  }
+  if (chip.connection_dead) {
+    if (qos > 0)
+      chip.outbox.push_back({topic, payload, qos, retain});
+    return true;
+  }
   chip.published.push_back({topic, payload, qos, retain});
+  if (qos > 0 && chip.confirms_late)
+    chip.published.push_back({topic, payload, qos, retain});
   if (retain && payload.empty()) {
     chip.retained.erase(topic);
   } else if (retain) {
@@ -335,6 +348,8 @@ void MQTTClientComponent::loop() {
     }
     for (const Subscription &subscription : this->subscriptions_)
       send_subscribe(subscription.topic);
+    for (const Chip::Message &message : std::exchange(chip.outbox, {}))
+      this->publish(message.topic, message.payload, message.qos, message.retain);
     this->on_connect_(false);
     if (!this->birth_.topic.empty())
       this->publish(this->birth_.topic, this->birth_.payload, this->birth_.qos, this->birth_.retain);

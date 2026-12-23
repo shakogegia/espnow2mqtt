@@ -37,7 +37,7 @@ static constexpr size_t NVS_ENTRY_SIZE = 32;
 static constexpr size_t NVS_SPARE_ENTRIES = 64;
 
 static constexpr uint32_t SEND_TIMEOUT_MS = 10 * 1000;
-// A button press must not act much later. The ESP-IDF MQTT client gives up on a message after the same time.
+// A button press must not act much later
 static constexpr uint32_t MESSAGE_LIFETIME_MS = 30 * 1000;
 
 // Above either limit, no frame and no command gets in
@@ -357,12 +357,12 @@ void Espnow2MqttComponent::drain_queue_() {
   for (; next != this->queue_.end(); ++next) {
     const uint32_t age = millis() - next->since;
     if (const auto *message = std::get_if<e2m::Publish>(&next->item)) {
-      // QoS 1 for events and values, because the answer behind one makes the device forget it: the MQTT client keeps a
-      // copy until the broker confirms it. The bridge repeats its discovery messages after every connect.
-      if (!message->ordered && age >= MESSAGE_LIFETIME_MS) {
+      // Only QoS 0. With QoS 1, ESP-IDF's client sends a message again if the confirmation takes longer than a second,
+      // also behind a newer one. If the connection breaks during a publish, it keeps the message and yet says that it
+      // failed. So events would come twice, and old values would replace new ones.
+      if (!message->ordered && !message->retain && age >= MESSAGE_LIFETIME_MS) {
         ESP_LOGW(TAG, "Lost a message for %s, MQTT was away for too long", message->topic.c_str());
-      } else if (!mqtt::global_mqtt_client->publish(message->topic, message->payload, message->ordered ? 0 : 1,
-                                                    message->retain)) {
+      } else if (!mqtt::global_mqtt_client->publish(message->topic, message->payload, 0, message->retain)) {
         break;
       }
       this->queued_bytes_ -= size_of(*message);

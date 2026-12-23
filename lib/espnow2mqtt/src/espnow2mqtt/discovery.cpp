@@ -446,7 +446,7 @@ Result<std::vector<Message>> report_messages(const Mac& device, const Descriptio
     std::string text = state_text(entity, item.value);
     if (feed == Feed::State) {
       messages.push_back({state_topic(device, entity.key), std::move(text),
-                          is_retained(description, entity)});
+                          is_retained(description, entity), true});
     } else if (feed == Feed::Event && !std::holds_alternative<Unknown>(item.value)) {
       events.push_back(
           {event_topic(device, entity.key), JsonObject().string("event_type", text).str()});

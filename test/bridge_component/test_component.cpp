@@ -437,10 +437,63 @@ TEST(an_event_and_a_call_reach_mqtt_once) {
   CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), 1u);
   const Message call = call_message(node.config.mac, Call{"light.toggle", "light.desk", ""});
   CHECK_EQ(count_published(call.topic, call.payload), 1u);
-  for (const Chip::Message &message : chip.published) {
-    const bool from_device = message.topic.starts_with("espnow2mqtt/02") && !message.topic.ends_with("/owner");
-    CHECK_EQ(message.qos, from_device && !message.payload.empty() ? 1 : 0);
+}
+
+TEST(a_slow_or_broken_connection_repeats_no_event_and_no_call) {
+  const Call toggle{"light.toggle", "light.desk", ""};
+  for (bool Chip::*trouble : {&Chip::confirms_late, &Chip::connection_breaks, &Chip::connection_dead}) {
+    for (const bool is_call : {false, true}) {
+      World world;
+      Node &node = world.node();
+      REQUIRE(world.pair(node));
+      CHECK(is_useful(world, node));  // and nothing else is on its way
+      const Message message = is_call ? call_message(node.config.mac, toggle)
+                                      : Message{node.topic("event/button"), R"({"event_type":"press"})"};
+      CHECK((is_call ? node.session->add_call(toggle) : node.session->add_event(BUTTON, 0)).ok());
+      chip.*trouble = true;
+      world.run(500);
+      CHECK_EQ(node.session->idle(), trouble != &Chip::connection_breaks);  // it waits for an answer
+      chip.connection_dead = false;
+      chip.broker_up = false;
+      world.run(1000);
+      chip.broker_up = true;
+      world.run(5000);
+      // Nobody can know that the dead connection lost it
+      CHECK_EQ(count_published(message.topic, message.payload), trouble == &Chip::connection_dead ? 0u : 1u);
+    }
   }
+}
+
+TEST(the_newest_value_wins_after_a_dead_connection) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  CHECK(is_useful(world, node));
+  chip.connection_dead = true;
+  for (int value : {7, 8}) {
+    CHECK(node.session->set_value(LEVEL, value).ok());
+    world.run(500);
+    CHECK(node.session->idle());
+  }
+  world.run(20 * 1000);
+  chip.connection_dead = false;
+  chip.broker_up = false;
+  world.run(10 * 60 * 1000);
+  chip.published.clear();
+  chip.broker_up = true;
+  world.run(5000);
+  CHECK_EQ(chip.retained[node.topic("state/level")], std::string("8"));
+  CHECK_EQ(count_published(node.topic("state/level"), "7"), 0u);
+  CHECK_EQ(count_published(node.topic("state/level"), "8"), 1u);
+
+  // The broker surely has it by now
+  world.run(60 * 1000);
+  chip.published.clear();
+  chip.broker_up = false;
+  world.run(1000);
+  chip.broker_up = true;
+  world.run(5000);
+  CHECK_EQ(count_published(node.topic("state/level"), "8"), 0u);
 }
 
 TEST(a_power_cut_at_any_moment_of_an_event_is_never_silent) {

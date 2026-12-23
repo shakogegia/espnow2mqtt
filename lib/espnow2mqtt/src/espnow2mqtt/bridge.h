@@ -49,7 +49,8 @@ struct Publish {
   std::string payload;
   bool retain;
   // Must reach the broker after every ordered message before it and before
-  // everything after it. The bridge repeats most of them after a connect.
+  // everything after it. The bridge repeats most of them after a connect. Of the
+  // others, one that is not retained is of no use when it is late.
   bool ordered;
 };
 
@@ -61,7 +62,9 @@ struct Effects {
   std::vector<Mac> erase;
   std::vector<std::string> unsubscribe;
   std::vector<std::string> subscribe;
-  std::vector<Publish> publish;  // the ones that are not ordered with QoS 1
+  // With QoS 0: an MQTT client sends a message with another QoS again if it hears
+  // no confirmation, which repeats events and brings old values back.
+  std::vector<Publish> publish;
   std::vector<Frame> send;
   // Replace all saved devices with these, raise the epoch as epoch_after_restore()
   // says, publish the messages above and restart. Nothing else is in the Effects.
@@ -198,6 +201,13 @@ class Bridge {
     Update update;
   };
 
+  // A value that may have gone into a connection that was dead already.
+  struct Recent {
+    Mac device;
+    Message message;
+    uint64_t at;
+  };
+
   // A device that asked to pair. It becomes a Device with its first Describe.
   struct Candidate {
     Mac mac;
@@ -221,7 +231,10 @@ class Bridge {
                        Effects& out);
   void forget(const Mac& mac, uint64_t now, Effects& out);
   void tell_watched(const Header& header, Device& device, Effects& out);
-  void announce(const Mac& mac, Device& device, Effects& out);
+  void announce(const Mac& mac, Device& device, uint64_t now, Effects& out);
+  void remember(const Mac& mac, const Message& value, uint64_t now);
+  void drop_recent(const Mac& mac);
+  void drop_old_recent(uint64_t now);
 
   // More than one bridge on a broker, in bridge_neighbors.cpp
   bool connected() const { return link_ != Link::Away && link_ != Link::Asking; }
@@ -277,6 +290,7 @@ class Bridge {
   // The keys of deleted devices, only to tell them. A restart drops them.
   std::map<Mac, Key> forgotten_;
   StateCache states_;
+  std::vector<Recent> recent_;  // oldest first, one per topic
 
   // The products of the devices, with the newest firmware on the broker.
   std::map<std::string, std::optional<Manifest>> products_;
