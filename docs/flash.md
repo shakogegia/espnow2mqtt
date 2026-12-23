@@ -1,0 +1,45 @@
+# Install the bridge from your browser
+
+The bridge is an ESP32 that connects your devices to Home Assistant. You can install it from this page, without ESPHome or any other software.
+
+You need:
+
+- An ESP32 board with Wi-Fi. Any of them will do: ESP32, S2, S3, C2, C3, C5, C6 or C61.
+- A USB cable that carries data. Many charging cables don't.
+- A computer with Chrome or Edge.
+- Home Assistant with an MQTT broker, such as the Mosquitto add-on, and the MQTT integration.
+
+The firmware hasn't run on real boards yet, so expect problems, and please [report what happens](https://github.com/shakogegia/espnow2mqtt/issues/new/choose).
+
+## 1. Install
+
+Connect the board to the computer and press the button.
+
+<FlashButton />
+
+Pick the board's port in the list. If several look alike, unplug the board to see which one disappears. If the installation doesn't start, hold the **BOOT** button on the board while you press **RESET**, and try again.
+
+## 2. Connect it to Wi-Fi
+
+When the installation is done, the same window asks for your Wi-Fi. Use the 2.4 GHz network that Home Assistant is on. The password goes to the board over USB and stays there.
+
+If the window doesn't ask, press **RESET** on the board, press the button above again and choose **Connect to Wi-Fi**.
+
+## 3. Add it to Home Assistant
+
+1. In Home Assistant, open **Settings > Devices & services**. **ESP-NOW Bridge** is listed as discovered. Add it.
+2. Give the bridge your MQTT login. In **Developer tools > Actions**, search for `connect_mqtt`, fill in the login and run it. Leave the host empty if the broker runs on the same machine as Home Assistant. The bridge keeps the login if it works, and says why if it doesn't.
+
+The bridge now also shows up under the MQTT integration, with **Pair new devices** and the other controls. Next, [make a device](devices.md).
+
+## Updates
+
+When there is a new version, Home Assistant offers it on the bridge's page. The bridge downloads it from this website. It keeps its Wi-Fi, its login and its devices.
+
+If you install from this page again and choose to erase the board, you have to pair every device again.
+
+## What is in the firmware
+
+It is built by GitHub from the [public source code](https://github.com/shakogegia/espnow2mqtt), for each release. It contains no accounts or passwords, and it only contacts your Wi-Fi, Home Assistant, your MQTT broker and this website.
+
+It also contains ESPHome and Espressif's Wi-Fi libraries, and as a whole it is under the GPL-3.0. [The list of its parts](../firmware/SOURCES.md) says where the source code of each one is.

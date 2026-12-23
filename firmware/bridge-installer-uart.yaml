@@ -1,0 +1,15 @@
+# bridge-installer.yaml for boards whose USB connector goes to a serial chip, such as a CP2102 or CH340.
+#
+# The newer ESP32 chips have USB built in, and ESPHome uses that by default. On a board with a serial chip, the
+# browser then couldn't ask for the Wi-Fi. The browser installer sees which kind of board it has and picks the build.
+# The original ESP32 and the C2 have no USB and don't need this file.
+
+packages:
+  bridge: !include bridge-installer.yaml
+
+substitutions:
+  # An update has to be this build again. Devices take the first build for their chip from a manifest.
+  update_manifest: https://shakogegia.github.io/espnow2mqtt/firmware/bridge/manifest-uart.json
+
+logger:
+  hardware_uart: UART0

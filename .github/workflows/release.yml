@@ -15,60 +15,121 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  COMMIT: ${{ github.event.workflow_run.head_sha }}
+
 jobs:
-  release:
+  check:
+    name: Is there a version to release?
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      builds: ${{ steps.version.outputs.builds }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - id: version
+        run: |
+          version=$(tools/version.py)
+          if git ls-remote --exit-code --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/v$version" > /dev/null; then
+            echo "v$version is already released."
+          elif tools/version.py --notes > /dev/null; then
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "builds=$(tools/bridge_firmware.py --matrix)" >> "$GITHUB_OUTPUT"
+          fi
+
+  firmware:
+    name: Bridge for ${{ matrix.build }}
+    needs: check
+    if: needs.check.outputs.version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        build: ${{ fromJSON(needs.check.outputs.builds) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      # Same key as in ci.yml
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/esphome/idf
+            ~/.platformio
+          key: esphome-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
+      - run: make esphome
+      - run: tools/bridge_firmware.py build ${{ matrix.build }} firmware-out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware-${{ matrix.build }}
+          path: firmware-out
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish
+    needs: [check, firmware]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write  # to start docs.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
 
-      - name: Is there a version to release?
-        id: version
-        run: |
-          version=$(tools/version.py)
-          if git ls-remote --exit-code --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/v$version" > /dev/null; then
-            echo "v$version is already released."
-          elif tools/version.py --notes > /tmp/notes.md; then
-            echo "version=$version" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Package the device library
-        if: steps.version.outputs.version
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           pip install platformio==6.2.0
-          tools/package_library.py dist
-          mv "dist/espnow2mqtt-$VERSION.zip" "dist/espnow2mqtt-arduino-$VERSION.zip"
-          pio pkg pack dist/espnow2mqtt -o "dist/espnow2mqtt-platformio-$VERSION.tar.gz"
+          tools/package_library.py library
+          mkdir dist
+          mv "library/espnow2mqtt-$VERSION.zip" "dist/espnow2mqtt-arduino-$VERSION.zip"
+          pio pkg pack library/espnow2mqtt -o "dist/espnow2mqtt-platformio-$VERSION.tar.gz"
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: firmware-*
+          path: dist
+          merge-multiple: true
+      - name: Describe the firmware, and add ESPHome's source code
+        run: |
+          tools/bridge_firmware.py manifests dist
+          cp firmware/SOURCES.md dist/FIRMWARE-SOURCES.md
+          esphome=$(sed -n 's/^ESPHOME_VERSION := //p' Makefile)
+          curl -fsSL -o "dist/esphome-$esphome.tar.gz" "https://github.com/esphome/esphome/archive/refs/tags/$esphome.tar.gz"
           cd dist
-          sha256sum *.zip *.tar.gz > SHA256SUMS
+          sha256sum -- * > SHA256SUMS
 
       - name: Publish the release
-        if: steps.version.outputs.version
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
+          tools/version.py --notes > /tmp/notes.md
           cat >> /tmp/notes.md <<END
 
           ### Use this version
 
-          In ESPHome, pin it in \`external_components\`:
+          [Install the bridge from your browser](https://shakogegia.github.io/espnow2mqtt/flash). An installed bridge offers the update in Home Assistant.
+
+          To build it in ESPHome instead, pin this version in \`external_components\`:
 
           \`\`\`yaml
           external_components:
@@ -77,8 +138,14 @@ jobs:
           \`\`\`
 
           For the Arduino IDE, download \`espnow2mqtt-arduino-$VERSION.zip\` and add it with **Sketch > Include Library > Add .ZIP Library**. For PlatformIO, put the address of \`espnow2mqtt-platformio-$VERSION.tar.gz\` in \`lib_deps\`.
+
+          The bridge firmware as a whole is under the GPL-3.0. \`FIRMWARE-SOURCES.md\` lists its parts and where their source code is.
           END
           case "$VERSION" in 0.*) prerelease=--prerelease ;; *) prerelease= ;; esac
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
             --title "v$VERSION" --notes-file /tmp/notes.md $prerelease \
-            dist/*.zip dist/*.tar.gz dist/SHA256SUMS
+            dist/*
+
+      # The website has the firmware for the browser installer and for updates
+      - name: Update the website
+        run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main

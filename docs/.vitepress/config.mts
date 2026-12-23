@@ -21,6 +21,13 @@ export default defineConfig({
     ],
   ],
 
+  vue: {
+    template: {
+      // From ESP Web Tools
+      compilerOptions: { isCustomElement: (tag) => tag === 'esp-web-install-button' },
+    },
+  },
+
   markdown: {
     config(md) {
       // Vue would run the Home Assistant templates in the text, such as {{ now() }}.
@@ -58,7 +65,8 @@ export default defineConfig({
       {
         text: 'Use it',
         items: [
-          { text: 'Install', link: '/install' },
+          { text: 'Install from the browser', link: '/flash' },
+          { text: 'Install with ESPHome', link: '/install' },
           { text: 'Make a device', link: '/devices' },
           { text: 'Actions and states', link: '/home-assistant' },
           { text: 'Boards', link: '/boards' },
