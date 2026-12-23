@@ -6,6 +6,17 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+The bridge can now be installed from a web page. **Nothing has run on real hardware yet.**
+
+### Added
+
+- [Install the bridge from the browser](https://shakogegia.github.io/espnow2mqtt/flash), on an ESP32, S2, S3, C2, C3, C5, C6 or C61. It asks for the Wi-Fi, and needs no ESPHome and no compiler.
+- Home Assistant hands the MQTT login to a bridge that was installed this way, with the action `connect_mqtt`.
+- Such a bridge offers its updates in Home Assistant.
+- Ready-made bridge firmware in each release, with a list of its parts and their source code.
+
 ## [0.1.0] - 2026-12-23
 
 The first version. It passes its tests and simulations, but **nothing has run on real hardware yet**, and nobody else has reviewed the security design.
@@ -26,5 +37,6 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/shakogegia/espnow2mqtt/releases/tag/v0.1.0
