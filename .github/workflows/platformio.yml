@@ -1,0 +1,43 @@
+name: PlatformIO
+
+# Publishes the newest release's device library in the PlatformIO registry. release.yml
+# starts it. It does nothing without the secret PLATFORMIO_AUTH_TOKEN, which is what
+# `pio account token` prints.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platformio
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PLATFORMIO_AUTH_TOKEN: ${{ secrets.PLATFORMIO_AUTH_TOKEN }}
+    steps:
+      - name: Look for the secret
+        id: secret
+        run: |
+          if [ -n "$PLATFORMIO_AUTH_TOKEN" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Not published, because the secret PLATFORMIO_AUTH_TOKEN is missing."
+          fi
+      - uses: actions/setup-python@v7
+        if: steps.secret.outputs.found
+        with:
+          python-version: "3.14"
+      - name: Publish the library
+        if: steps.secret.outputs.found
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq 'map(select(.draft | not))[0].tag_name')
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'espnow2mqtt-platformio-*.tar.gz'
+          pip install platformio==6.2.0
+          pio pkg publish --type library --no-interactive espnow2mqtt-platformio-*.tar.gz
