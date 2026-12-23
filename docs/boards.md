@@ -10,13 +10,16 @@ The bridge and the devices run on ESP32 chips with Wi-Fi. Nothing has run on a r
 | ESP32-C6 | builds | builds | builds |
 | ESP32-S2 | builds | builds | builds |
 | ESP32-C2, C5, C61 | builds | builds | no example |
+| ESP32-S31 | builds | builds, but not the battery example | no example |
+
+You can install the bridge [from your browser](flash.md) on all of these except the S31.
 
 In ESPHome, set your chip with `chip` at the top of the config. With the Arduino examples, name it with `-e`, such as `-e esp32-s3`.
 
 ## What doesn't work
 
 - **ESP32 chips without Wi-Fi**, such as the ESP32-H2 and ESP32-P4. ESP-NOW uses the Wi-Fi radio.
-- **ESP8266.** Support is planned for later.
+- **An ESP8266 as the bridge.** It can only be a device.
 - **Other ESP-NOW products.** Devices must use this project's packet format.
 
 ## Pins
@@ -27,6 +30,7 @@ In ESPHome, set your chip with `chip` at the top of the config. With the Arduino
 | ESP32-S2, ESP32-S3 | 0 | 0 to 21 |
 | ESP32-C3 | 9 | 0 to 5 |
 | ESP32-C6 | 9 | 0 to 7 |
+| ESP32-S31 | 61 | 0 to 7 |
 
 The examples find the BOOT button of your chip by themselves. The battery examples wake on GPIO 4, which works on all of these chips. Some boards have no LED, or have it on another pin.
 
@@ -47,6 +51,8 @@ If the levels don't fit, the first pins in your list go first. The log names eac
 **Connect buttons between the pin and 3V3, with `Pull::Down`.** Then all of them wait for high, which every chip can do with any number. On the ESP32, GPIO 34 to 39 have no pull of their own, so they need a resistor.
 
 The ESP32-C2 keeps nothing in memory while it sleeps. There, `woke_on()` compares with the level that the pin has after the start, so it can miss a short press.
+
+An ESP8266 can't wake from a pin at all, only after a time or from its RST pin.
 
 ## Tips
 

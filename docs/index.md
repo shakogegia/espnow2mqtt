@@ -16,11 +16,13 @@ An ESP32 bridge between ESP-NOW devices and Home Assistant. Devices send short e
 
 ## Get started
 
-You need two ESP32 boards with Wi-Fi, Home Assistant with an MQTT broker, and ESPHome.
+You need two ESP32 boards with Wi-Fi, a computer with Chrome or Edge, and Home Assistant with an MQTT broker.
 
-1. [Flash the bridge](install.md#_1-flash-the-bridge) from ESPHome.
-2. [Flash a device](install.md#_2-add-a-first-device) with a short example config.
-3. Turn on **Pair new devices** in Home Assistant and hold the device near the bridge. It appears by itself.
+1. [Install the bridge from your browser](flash.md). It asks for your Wi-Fi.
+2. Add it to Home Assistant.
+3. Install the test device on the second board, and pair it.
+
+Do you use ESPHome? You can also [build the bridge there](install.md).
 
 ## What it does
 

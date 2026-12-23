@@ -1,5 +1,8 @@
 #include "espnow2mqtt/crypto.h"
 
+// The ESP8266 has no mbedTLS. See crypto_bearssl.cpp.
+#ifndef ESP8266
+
 // PSA is the one crypto API that both mbedTLS 3.6 (Arduino, host tests) and
 // mbedTLS 4 (ESP-IDF 6, which ESPHome uses) make public.
 #include <psa/crypto.h>
@@ -109,3 +112,5 @@ Result<Digest> hmac_sha256(ByteView key, ByteView message) {
 }
 
 }  // namespace e2m
+
+#endif

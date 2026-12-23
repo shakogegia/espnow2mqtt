@@ -23,6 +23,7 @@ from esphome.components.esp32 import (
     require_mbedtls_curve25519,
     require_mbedtls_tls_extras,
 )
+from esphome.components.esp8266.const import reserve_preferences
 from esphome.components.wifi import NO_WIFI_VARIANTS
 import esphome.config_validation as cv
 from esphome.const import (
@@ -40,14 +41,15 @@ from esphome.const import (
     CONF_SWITCHES,
     CONF_TEXT_SENSORS,
     CONF_TRIGGER_ID,
+    PLATFORM_ESP32,
+    PLATFORM_ESP8266,
 )
-from esphome.core import ID, Lambda
+from esphome.core import CORE, ID, Lambda
 from esphome.cpp_generator import MockObj, TemplateArgsType
 import esphome.final_validate as fv
 from esphome.types import ConfigType
 
 AUTO_LOAD = ["json"]
-DEPENDENCIES = ["esp32"]
 
 CONF_DEEP_SLEEP_ID = "deep_sleep_id"
 CONF_EVENTS = "events"
@@ -67,6 +69,10 @@ MAX_CALL_DATA = 200  # a call must fit into one packet, together with the names 
 KEY_PATTERN = re.compile(r"[a-z0-9_]{1,32}")
 NAME_PATTERN = re.compile(r"[a-z0-9_]+")
 RESERVED_PREFIX = "e2m_"
+
+# What the ESP8266 keeps in ESPHome's preferences, which check their own size
+FLASH_BYTES = 36  # DeviceFlash
+RTC_BYTES = 52  # DeviceRtc
 
 espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
 Espnow2MqttDevice = espnow2mqtt_device_ns.class_("Espnow2MqttDevice", cg.Component)
@@ -170,6 +176,12 @@ WATCH_SCHEMA = cv.Schema(
     }
 )
 
+def _chip_with_wifi(config: ConfigType) -> ConfigType:
+    if CORE.is_esp8266:
+        return config
+    return only_on_variant(unsupported=list(NO_WIFI_VARIANTS), msg_prefix="ESP-NOW")(config)
+
+
 CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
@@ -189,7 +201,8 @@ CONFIG_SCHEMA = cv.All(
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _check_entities,
-    only_on_variant(unsupported=list(NO_WIFI_VARIANTS), msg_prefix="ESP-NOW"),
+    cv.only_on([PLATFORM_ESP32, PLATFORM_ESP8266]),
+    _chip_with_wifi,
 )
 
 
@@ -221,9 +234,13 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 
 async def to_code(config: ConfigType) -> None:
     cg.add_library("espnow2mqtt", None, LIBRARY.as_uri())
-    request_wifi()
-    require_mbedtls_curve25519()
-    require_mbedtls_tls_extras(["CONFIG_MBEDTLS_CCM_C"])
+    if CORE.is_esp8266:
+        reserve_preferences(1, FLASH_BYTES, in_flash=True)
+        reserve_preferences(1, RTC_BYTES, in_flash=False)
+    else:
+        request_wifi()
+        require_mbedtls_curve25519()
+        require_mbedtls_tls_extras(["CONFIG_MBEDTLS_CCM_C"])
 
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)

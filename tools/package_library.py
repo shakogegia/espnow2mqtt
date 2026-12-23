@@ -9,6 +9,7 @@ repo, the examples and the license are outside of lib/.
 """
 
 from pathlib import Path
+import re
 import shutil
 import sys
 
@@ -16,7 +17,7 @@ from version import ROOT, check
 
 README = """# espnow2mqtt
 
-Battery-powered ESP32 devices in Home Assistant, over ESP-NOW and MQTT. This library
+Battery-powered ESP32 and ESP8266 devices in Home Assistant, over ESP-NOW and MQTT. This library
 is for the devices. They also need an espnow2mqtt bridge, which is an ESP32 with
 ESPHome.
 
@@ -42,8 +43,8 @@ def package(out: Path) -> Path:
         folder = library / "examples" / name
         folder.mkdir(parents=True)
         # The Arduino IDE finds the library by the header at its top level.
-        text = sketch.read_text().replace(
-            '#include "espnow2mqtt/esp32_device.h"', "#include <e2m.h>"
+        text = re.sub(
+            r'#include "espnow2mqtt/esp\d*_device\.h"', "#include <e2m.h>", sketch.read_text()
         )
         (folder / f"{name}.ino").write_text(text)
 

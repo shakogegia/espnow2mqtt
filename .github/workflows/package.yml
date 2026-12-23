@@ -22,6 +22,7 @@ env:
   ARDUINO_LINT: "1.3.0"
   ARDUINO_CLI: "1.6.1"
   ARDUINO_ESP32: "4.0.0"
+  ARDUINO_ESP8266: "3.1.2"
 
 jobs:
   library:
@@ -51,15 +52,19 @@ jobs:
 
       - name: The examples compile as Arduino sketches
         env:
-          ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS: https://espressif.github.io/arduino-esp32/package_esp32_index.json https://arduino.esp8266.com/stable/package_esp8266com_index.json
         run: |
           tools-bin/arduino-cli core update-index
-          tools-bin/arduino-cli core install "esp32:esp32@$ARDUINO_ESP32"
+          tools-bin/arduino-cli core install "esp32:esp32@$ARDUINO_ESP32" "esp8266:esp8266@$ARDUINO_ESP8266"
+          compile() {
+            tools-bin/arduino-cli compile --library dist/espnow2mqtt --fqbn "$1" "dist/espnow2mqtt/examples/$2"
+          }
           for chip in esp32 esp32s3 esp32c3; do
-            for sketch in dist/espnow2mqtt/examples/*/; do
-              tools-bin/arduino-cli compile --library dist/espnow2mqtt --fqbn "esp32:esp32:$chip" "$sketch"
-            done
+            compile "esp32:esp32:$chip" mains
+            compile "esp32:esp32:$chip" battery
           done
+          compile esp8266:esp8266:d1_mini mains
+          compile esp8266:esp8266:d1_mini battery-esp8266
 
   # ci.yml has the other builds, with make installer.
   firmware:
@@ -75,11 +80,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      # Same key as in ci.yml
+      # Same paths and key as in ci.yml
       - uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/esphome/idf
+            ~/.cache/esphome/arduino8266
             ~/.platformio
           key: esphome-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
       - run: make esphome

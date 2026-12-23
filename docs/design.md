@@ -14,7 +14,7 @@ Mosquitto          your MQTT broker
 Home Assistant
 ```
 
-- **Device.** Any ESP32 that uses the device library. It sleeps, wakes, sends, and sleeps again.
+- **Device.** An ESP32 or ESP8266 that uses the device library. It sleeps, wakes, sends, and sleeps again.
 - **Bridge.** An ESP32 that is always on. It runs ESPHome plus this project's external component.
 - **Mosquitto.** The MQTT broker that Home Assistant already uses.
 - **Home Assistant integration.** Optional, from this repo. It adds the ESP-NOW page, and runs the actions and shares the states that you allow. The blueprint and `mqtt_statestream` below do the same without it.
@@ -102,6 +102,16 @@ A sleeping device gets its commands when it wakes. A device on mains power can k
 The nudge has no content, and the bridge doesn't push commands directly. So there is one way to get a command and one place that decides if it is new. An attacker who replays a nudge gets one extra `Hello` out of the device per second.
 
 After a bridge reboot, the bridge doesn't know which devices listen until each one's next `Hello`. A command can take up to 50 seconds then.
+
+## ESP8266 devices
+
+An ESP8266 can be a device, and it uses the same packets, keys and pairing as an ESP32. It can't be the bridge: its memory is small, and its compiler lacks parts of C++ that the bridge uses.
+
+- **Crypto.** The ESP8266 has no mbedTLS. Its Arduino core has BearSSL, which has the same AES-CCM, X25519 and HMAC-SHA256. The encryption is not weaker. `make test-esp8266` runs the tests of the crypto and the packets on an emulated ESP8266 processor, with the library that the real chip gets.
+- **Random numbers.** Pairing needs a random private key. Espressif doesn't document how good the ESP8266's random numbers are. The library takes them with the radio on, takes 16 times as many as it needs, and hashes them. That is the one place where an ESP8266 rests on less evidence than an ESP32.
+- **Stack.** A sketch has 4 KB of stack. X25519 alone needs 2.7 KB, so it runs on the second stack that the core has for BearSSL. That takes 6 KB of heap while it runs.
+- **Flash.** There is no NVS. A sketch keeps the epoch and the key in the sector of Arduino's EEPROM library, and writes each change to a new place in it. The sector is erased about once in 90 changes. A power loss in that moment loses the pairing. ESPHome erases its settings with every change, so there it can happen at any start or command. The key and the epoch are lost together, so no nonce can repeat.
+- **Deep sleep.** The timer wakes the chip only if GPIO16 is connected to RST. No other pin can wake it, but a contact from RST to GND can. The chip reports both as the same wake. It can sleep for about 3 hours at most.
 
 ## Security
 
@@ -248,4 +258,3 @@ The ESP32-C3 and ESP32-S3 support Espressif's Long Range mode, at about 2 to 2.5
 ## Open decisions
 
 1. **Short pairing codes.** J-PAKE would make a 6-digit code safe. It needs more packets, more code on the device, and an option that ESP-IDF leaves off by default. The PSA functions for it also differ between mbedTLS 3.6 and 4.
-2. **ESP8266 devices.** They work with ESP-NOW v1, but the device library would need a second code path for its older ESP-NOW API and crypto.

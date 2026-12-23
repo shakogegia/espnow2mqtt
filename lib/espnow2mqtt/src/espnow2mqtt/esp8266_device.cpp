@@ -1,0 +1,226 @@
+#ifdef ESP8266
+
+#include "espnow2mqtt/esp8266_device.h"
+
+#include <Arduino.h>
+#include <bearssl/bearssl.h>
+#include <espnow.h>
+#include <flash_hal.h>
+#include <user_interface.h>
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+
+#include "espnow2mqtt/flash_log.h"
+#include "espnow2mqtt/random.h"
+
+namespace e2m {
+namespace {
+
+constexpr size_t kQueuedFrames = 8;
+constexpr uint32_t kRestartDelayMs = 1000;
+constexpr uint64_t kSleepWithoutPinMs = 60000;
+constexpr uint32_t kRadioStartMs = 1000;
+
+// The core uses the first 128 of the 512 bytes for updates over the air.
+constexpr size_t kRtcUserMemory = 512;
+constexpr size_t kRtcOffset = (kRtcUserMemory - sizeof(DeviceRtc)) / 4;  // in words
+static_assert(sizeof(DeviceRtc) % 4 == 0);
+using RtcWords = std::array<uint32_t, sizeof(DeviceRtc) / 4>;
+
+struct RadioFrame {
+  uint8_t size;
+  uint8_t data[kMaxFrame];
+};
+
+// The SDK calls on_radio_frame() only while the sketch waits or its loop() has
+// returned, so nothing here needs a lock.
+RadioFrame radio_frames[kQueuedFrames];
+size_t first_frame = 0;
+size_t waiting_frames = 0;
+
+// Leaves out what other devices and other projects send.
+void on_radio_frame(uint8_t*, uint8_t* data, uint8_t size) {
+  if (size > kMaxFrame || waiting_frames == kQueuedFrames) return;
+  const Result<Header> header = peek_header({data, size});
+  if (!header || packet_info(header->type).direction != Direction::BridgeToDevice) return;
+  RadioFrame& frame = radio_frames[(first_frame + waiting_frames) % kQueuedFrames];
+  frame.size = size;
+  std::copy_n(data, size, frame.data);
+  ++waiting_frames;
+}
+
+bool worked(const char* what, bool ok) {
+  if (!ok) os_printf("espnow2mqtt: %s failed\n", what);
+  return ok;
+}
+
+bool add_peer(Mac mac) {
+  return worked("esp_now_add_peer",
+                esp_now_add_peer(mac.data(), ESP_NOW_ROLE_COMBO, 0, nullptr, 0) == 0);
+}
+
+// The sector that the linker scripts reserve for the EEPROM library.
+class EepromSector final : public FlashSector {
+ public:
+  bool read(size_t offset, uint32_t* data, size_t size) override {
+    return worked("read flash", ESP.flashRead(start() + offset, data, size));
+  }
+  bool write(size_t offset, const uint32_t* data, size_t size) override {
+    return worked("write flash", ESP.flashWrite(start() + offset, data, size));
+  }
+  bool erase() override { return worked("erase flash", ESP.flashEraseSector(start() / kSize)); }
+
+ private:
+  static uint32_t start() { return EEPROM_start - 0x40200000; }
+};
+
+FlashLog<DeviceFlash>& flash_log() {
+  static EepromSector sector;
+  static FlashLog<DeviceFlash> log(sector);
+  return log;
+}
+
+}  // namespace
+
+// Espressif doesn't say how good the chip's random numbers are, only that they
+// need the radio, which is on while a device pairs. So this takes 16 times as
+// many as it needs, some time apart, and hashes them.
+bool fill_random(uint8_t* out, size_t size) {
+  uint8_t digest[br_sha256_SIZE];
+  if (size > sizeof digest || wifi_get_opmode() == NULL_MODE) return false;
+  br_sha256_context hash;
+  br_sha256_init(&hash);
+  for (size_t i = 0; i < 128; ++i) {
+    const uint32_t sample[] = {ESP.random(), ESP.getCycleCount()};
+    br_sha256_update(&hash, sample, sizeof sample);
+    delayMicroseconds(20);
+  }
+  br_sha256_out(&hash, digest);
+  std::copy_n(digest, size, out);
+  return true;
+}
+
+Mac Esp8266Port::mac() {
+  Mac mac{};
+  worked("mac", wifi_get_macaddr(STATION_IF, mac.data()));
+  return mac;
+}
+
+uint64_t Esp8266Port::now_ms() { return micros64() / 1000; }
+
+WakeReason Esp8266Port::wake_reason() {
+  const bool woke = ESP.getResetInfoPtr()->reason == REASON_DEEP_SLEEP_AWAKE;
+  return woke ? WakeReason::Timer : WakeReason::Reset;
+}
+
+DeviceRtc Esp8266Port::take_rtc() {
+  RtcWords words{};
+  ESP.rtcUserMemoryRead(kRtcOffset, words.data(), sizeof words);
+  DeviceRtc rtc;
+  std::memcpy(static_cast<void*>(&rtc), words.data(), sizeof rtc);
+  words.fill(0);
+  // The same counter must not come back after a crash.
+  if (!ESP.rtcUserMemoryWrite(kRtcOffset, words.data(), sizeof words)) return DeviceRtc{};
+  return rtc;
+}
+
+void Esp8266Port::keep_rtc(const DeviceRtc& rtc) {
+  RtcWords words;
+  std::memcpy(words.data(), &rtc, sizeof rtc);
+  worked("write RTC memory", ESP.rtcUserMemoryWrite(kRtcOffset, words.data(), sizeof words));
+}
+
+std::optional<DeviceFlash> Esp8266Port::load() { return flash_log().load(); }
+
+bool Esp8266Port::save(const DeviceFlash& flash) { return flash_log().save(flash); }
+
+bool Esp8266Port::start_radio() {
+  waiting_frames = 0;
+  peer_.reset();
+
+  // The core puts the radio to sleep at the start.
+  if (wifi_fpm_get_sleep_type() != NONE_SLEEP_T) {
+    wifi_fpm_do_wakeup();
+    wifi_fpm_close();
+  }
+  if (!worked("wifi_set_opmode", wifi_set_opmode_current(STATION_MODE))) return false;
+  for (uint32_t ms = 0; wifi_get_opmode() != STATION_MODE && ms < kRadioStartMs; ms += 10) {
+    delay(10);
+  }
+  // The chip may remember a network of an earlier sketch, and joining it would
+  // change the channel.
+  wifi_station_set_reconnect_policy(false);
+  wifi_station_disconnect();
+  wifi_country_t country{};
+  std::copy_n("01", 3, country.cc);
+  country.schan = 1;
+  country.nchan = 13;
+  country.policy = WIFI_COUNTRY_POLICY_MANUAL;
+  return worked("wifi mode", wifi_get_opmode() == STATION_MODE) &&
+         worked("wifi_set_country", wifi_set_country(&country)) &&
+         worked("wifi_set_sleep_type", wifi_set_sleep_type(NONE_SLEEP_T)) &&
+         worked("esp_now_init", esp_now_init() == 0) &&
+         worked("esp_now_set_self_role", esp_now_set_self_role(ESP_NOW_ROLE_COMBO) == 0) &&
+         worked("esp_now_register_recv_cb", esp_now_register_recv_cb(on_radio_frame) == 0) &&
+         add_peer(kBroadcast);
+}
+
+void Esp8266Port::stop_radio() {
+  worked("esp_now_deinit", esp_now_deinit() == 0);
+  worked("wifi_set_opmode", wifi_set_opmode_current(NULL_MODE));
+}
+
+void Esp8266Port::set_channel(uint8_t channel) {
+  worked("wifi_set_channel", wifi_set_channel(channel));
+}
+
+// The session sends again if this fails.
+void Esp8266Port::send(const Frame& frame) {
+  Mac to = frame.to;
+  if (to != kBroadcast && to != peer_) {
+    if (peer_) worked("esp_now_del_peer", esp_now_del_peer(peer_->data()) == 0);
+    peer_.reset();
+    if (!add_peer(to)) return;
+    peer_ = to;
+  }
+  // The SDK's functions lack const, but don't change what they send.
+  uint8_t* data = const_cast<uint8_t*>(frame.bytes.data());
+  worked("esp_now_send", esp_now_send(to.data(), data, frame.bytes.size()) == 0);
+}
+
+std::optional<Bytes> Esp8266Port::receive() {
+  if (waiting_frames == 0) return std::nullopt;
+  const RadioFrame& frame = radio_frames[first_frame];
+  Bytes bytes(frame.data, frame.data + frame.size);
+  first_frame = (first_frame + 1) % kQueuedFrames;
+  --waiting_frames;
+  return bytes;
+}
+
+void Esp8266Port::deep_sleep(const Sleep& sleep) {
+  uint64_t ms = sleep.ms;
+  for (const WakePin& pin : sleep.pins) {
+    os_printf("espnow2mqtt: only RST can wake an ESP8266, not GPIO%u\n", pin.gpio);
+    if (ms == 0) ms = kSleepWithoutPinMs;
+  }
+  // Beyond its limit, the timer never fires. 0 is no timer at all.
+  ESP.deepSleep(std::min(ms * 1000, ESP.deepSleepMax()));
+}
+
+void Esp8266Port::restart() {
+  delay(kRestartDelayMs);  // or a broken flash restarts it all the time
+  ESP.restart();
+}
+
+void Esp8266Port::log(const char* text) { os_printf("espnow2mqtt: %s\n", text); }
+
+Esp8266Port& esp8266_port() {
+  static Esp8266Port port;
+  return port;
+}
+
+}  // namespace e2m
+
+#endif

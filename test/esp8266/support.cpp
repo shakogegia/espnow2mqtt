@@ -1,0 +1,140 @@
+// What the tests need from the chip's ROM and from an operating system.
+
+#include <reent.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "espnow2mqtt/random.h"
+
+extern "C" {
+
+int qemu_write(const char* text, int size);
+int main();
+
+extern void (*__ctors[])();
+extern void (*__ctors_end[])();
+extern char __heap[];
+
+[[noreturn]] void _exit(int code) {
+  register int number asm("a2") = 1;
+  register int status asm("a3") = code;
+  asm volatile("simcall" : : "r"(number), "r"(status));
+  for (;;) {
+  }
+}
+int atexit(void (*)()) { return 0; }
+
+int run() {
+  for (auto constructor = __ctors; constructor != __ctors_end; ++constructor) (*constructor)();
+  const int result = main();
+  std::fflush(stdout);
+  return result;
+}
+
+_ssize_t _write_r(_reent*, int, const void* text, size_t size) {
+  return qemu_write(static_cast<const char*>(text), static_cast<int>(size));
+}
+
+int _fstat_r(_reent*, int, struct stat* status) {
+  status->st_mode = S_IFCHR;  // so that every line is printed at once
+  return 0;
+}
+int _close_r(_reent*, int) { return 0; }
+_off_t _lseek_r(_reent*, int, _off_t, int) { return 0; }
+_ssize_t _read_r(_reent*, int, void*, size_t) { return 0; }
+
+// The tests are short, so nothing is ever given back.
+void* _malloc_r(_reent*, size_t size) {
+  static char* next = __heap;
+  void* block = next;
+  next += (size + 15) & ~size_t{15};
+  return block;
+}
+void* malloc(size_t size) { return _malloc_r(_REENT, size); }
+void* _calloc_r(_reent*, size_t count, size_t size) { return _malloc_r(_REENT, count * size); }
+void* _realloc_r(_reent*, void* block, size_t size) {
+  void* larger = _malloc_r(_REENT, size);
+  if (block) memcpy(larger, block, size);  // reads too far, which does no harm here
+  return larger;
+}
+void _free_r(_reent*, void*) {}
+void free(void*) {}
+
+[[noreturn]] void abort() {
+  qemu_write("aborted\n", 8);
+  exit(1);
+}
+[[noreturn]] void __stack_chk_fail() { abort(); }  // the second stack overflowed
+int ets_printf(const char*, ...) { return 0; }
+
+// In the ROM
+void* memcpy(void* to, const void* from, size_t size) {
+  for (size_t i = 0; i < size; ++i) static_cast<char*>(to)[i] = static_cast<const char*>(from)[i];
+  return to;
+}
+void* memmove(void* to, const void* from, size_t size) {
+  if (to <= from) return memcpy(to, from, size);
+  while (size-- > 0) static_cast<char*>(to)[size] = static_cast<const char*>(from)[size];
+  return to;
+}
+void* memset(void* to, int value, size_t size) {
+  for (size_t i = 0; i < size; ++i) static_cast<char*>(to)[i] = static_cast<char>(value);
+  return to;
+}
+int memcmp(const void* a, const void* b, size_t size) {
+  for (size_t i = 0; i < size; ++i) {
+    const int difference = static_cast<const uint8_t*>(a)[i] - static_cast<const uint8_t*>(b)[i];
+    if (difference != 0) return difference;
+  }
+  return 0;
+}
+size_t strlen(const char* text) {
+  size_t size = 0;
+  while (text[size] != 0) ++size;
+  return size;
+}
+int strcmp(const char* a, const char* b) {
+  while (*a != 0 && *a == *b) ++a, ++b;
+  return static_cast<uint8_t>(*a) - static_cast<uint8_t>(*b);
+}
+
+uint64_t __udivmoddi4(uint64_t a, uint64_t b, uint64_t* rest) {
+  uint64_t quotient = 0;
+  *rest = 0;
+  for (int i = 63; i >= 0; --i) {
+    *rest = *rest << 1 | (a >> i & 1);
+    if (*rest < b) continue;
+    *rest -= b;
+    quotient |= uint64_t{1} << i;
+  }
+  return quotient;
+}
+uint64_t __udivdi3(uint64_t a, uint64_t b) {
+  uint64_t rest;
+  return __udivmoddi4(a, b, &rest);
+}
+uint64_t __umoddi3(uint64_t a, uint64_t b) {
+  uint64_t rest;
+  __udivmoddi4(a, b, &rest);
+  return rest;
+}
+uint32_t __udivsi3(uint32_t a, uint32_t b) { return static_cast<uint32_t>(__udivdi3(a, b)); }
+uint32_t __umodsi3(uint32_t a, uint32_t b) { return static_cast<uint32_t>(__umoddi3(a, b)); }
+int32_t __divsi3(int32_t a, int32_t b) {
+  const uint32_t size = __udivsi3(static_cast<uint32_t>(std::abs(a)), static_cast<uint32_t>(std::abs(b)));
+  return static_cast<int32_t>((a < 0) != (b < 0) ? 0 - size : size);
+}
+}
+
+// Different every time, and not random at all.
+bool e2m::fill_random(uint8_t* out, size_t size) {
+  static uint8_t next = 1;
+  for (size_t i = 0; i < size; ++i) out[i] = next += 89;
+  return true;
+}

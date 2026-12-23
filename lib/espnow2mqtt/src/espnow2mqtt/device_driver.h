@@ -43,8 +43,8 @@ struct Sleep {
   std::vector<WakePin> pins{};
 };
 
-// What DeviceDriver needs from the chip. esp32_device.h has the real one, and
-// the host tests simulate one that loses power at any call.
+// What DeviceDriver needs from the chip. esp32_device.h and esp8266_device.h have
+// the real ones, and the host tests simulate one that loses power at any call.
 class DevicePort {
  public:
   virtual Mac mac() = 0;
@@ -52,7 +52,12 @@ class DevicePort {
   virtual WakeReason wake_reason() = 0;
   // The pins that ended the deep sleep, with the level that did it.
   virtual PinLevels wake_pins() { return {}; }
-  virtual DeviceRtc& rtc() = 0;
+
+  // What keep_rtc() stored before the deep sleep, or anything after a reset.
+  // It is gone from the RTC memory before this returns, so nothing can use it
+  // a second time.
+  virtual DeviceRtc take_rtc() = 0;
+  virtual void keep_rtc(const DeviceRtc& rtc) = 0;
 
   // A new device has DeviceFlash{}. nullopt if the flash can't be read.
   virtual std::optional<DeviceFlash> load() = 0;
@@ -178,6 +183,7 @@ class DeviceDriver {
     std::optional<StateValue> last;  // what on_state got
   };
 
+  bool open_session(bool woke);
   bool queue_value(uint8_t entity, Value value);
   bool watch_all();
   bool start_radio();
