@@ -6,6 +6,17 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Fixed
+
+- A device that may run an action without an entity could name other entities in the data of the call, for example with `scene.apply`. The integration now refuses that, as the blueprint did already.
+- The notification about a device that asks for permission came back with its next report after you dismissed it. Now it comes back only when the requests change.
+
+## [0.3.0] - 2026-12-23
+
+A broken bridge can be replaced without pairing again, several bridges can work side by side, and devices get updates over ESP-NOW. **Nothing has run on real hardware yet.**
+
+Older devices keep working with the new bridge. Update the bridge first, because the new features of a device need it.
+
 ### Added
 
 - An encrypted backup of the bridge's keys on the MQTT server. A new board with the same `backup_key` takes over from a dead one, and no device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
@@ -22,11 +33,6 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 - `Sleep::pin` is now the list `Sleep::pins`.
 - `birth_message`, `will_message` and `shutdown_message` under `mqtt:` are no longer needed in the bridge's YAML, and what you set there has no effect. The component sets them.
-
-### Fixed
-
-- A device that may run an action without an entity could name other entities in the data of the call, for example with `scene.apply`. The integration now refuses that, as the blueprint did already.
-- The notification about a device that asks for permission came back with its next report after you dismissed it. Now it comes back only when the requests change.
 
 ## [0.2.0] - 2026-12-23
 
@@ -66,6 +72,7 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/shakogegia/espnow2mqtt/releases/tag/v0.1.0
