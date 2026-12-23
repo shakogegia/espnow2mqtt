@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a branch replaces the run of the older one, except on main.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # The Home Assistant version that test-ha pins needs 3.14.
+  PYTHON_VERSION: "3.14"
+
+jobs:
+  test:
+    name: make ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [test, bridge-sim, test-yaml, test-ha]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # Without it, make test skips the check of the protocol's test vectors.
+      - run: pip install cryptography
+        if: matrix.target == 'test'
+      - run: make -j4 ${{ matrix.target }}
+
+  firmware:
+    name: make ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: bridge
+            tools: esphome
+          - target: esphome-examples
+            tools: esphome
+          - target: examples
+            tools: platformio
+          - target: target
+            tools: platformio
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # The compilers and frameworks. The Makefile and the platformio.ini files
+      # pin their versions.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/esphome/idf
+            ~/.platformio
+          key: ${{ matrix.tools }}-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
+      - run: pip install platformio==6.2.0
+        if: matrix.tools == 'platformio'
+      # Uses the placeholders of firmware/secrets.example.yaml.
+      - run: make ${{ matrix.target }}
