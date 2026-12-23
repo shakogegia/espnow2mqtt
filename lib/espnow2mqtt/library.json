@@ -16,7 +16,7 @@
     }
   ],
   "license": "Apache-2.0",
-  "headers": "espnow2mqtt.h",
+  "headers": "e2m.h",
   "frameworks": "*",
   "platforms": "*"
 }

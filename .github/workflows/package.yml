@@ -48,6 +48,8 @@ jobs:
         run: |
           tools-bin/arduino-cli core update-index
           tools-bin/arduino-cli core install "esp32:esp32@$ARDUINO_ESP32"
-          for sketch in dist/espnow2mqtt/examples/*/; do
-            tools-bin/arduino-cli compile --library dist/espnow2mqtt --fqbn esp32:esp32:esp32c3 "$sketch"
+          for chip in esp32 esp32s3 esp32c3; do
+            for sketch in dist/espnow2mqtt/examples/*/; do
+              tools-bin/arduino-cli compile --library dist/espnow2mqtt --fqbn "esp32:esp32:$chip" "$sketch"
+            done
           done

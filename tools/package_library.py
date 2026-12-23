@@ -43,7 +43,7 @@ def package(out: Path) -> Path:
         folder.mkdir(parents=True)
         # The Arduino IDE finds the library by the header at its top level.
         text = sketch.read_text().replace(
-            '#include "espnow2mqtt/esp32_device.h"', "#include <espnow2mqtt.h>"
+            '#include "espnow2mqtt/esp32_device.h"', "#include <e2m.h>"
         )
         (folder / f"{name}.ino").write_text(text)
 
