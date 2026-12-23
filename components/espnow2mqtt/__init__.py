@@ -10,7 +10,10 @@ from esphome.components.espnow import (
 from esphome.components.mqtt import CONF_IDF_SEND_ASYNC, CONF_PERSIST_SUBSCRIPTIONS
 import esphome.config_validation as cv
 from esphome.const import (
+    CONF_API,
     CONF_BIRTH_MESSAGE,
+    CONF_ENABLE_ON_BOOT,
+    CONF_ENCRYPTION,
     CONF_ID,
     CONF_MQTT,
     CONF_PAYLOAD,
@@ -27,6 +30,7 @@ from esphome.types import ConfigType
 DEPENDENCIES = ["espnow", "mqtt", "wifi"]
 
 CONF_ESPNOW_ID = "espnow_id"
+CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT = "mqtt_login_from_home_assistant"
 
 LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
 
@@ -45,6 +49,7 @@ CONFIG_SCHEMA = cv.All(
         {
             cv.GenerateID(): cv.declare_id(Espnow2MqttComponent),
             cv.GenerateID(CONF_ESPNOW_ID): cv.use_id(ESPNowComponent),
+            cv.Optional(CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT, default=False): cv.boolean,
         }
     ).extend(cv.COMPONENT_SCHEMA),
     cv.only_on_esp32,
@@ -88,6 +93,19 @@ def _final_validate(config: ConfigType) -> ConfigType:
                 f"espnow2mqtt needs '{key}: false' under 'mqtt'. {reason}"
             )
 
+    if config[CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT]:
+        if full_config[CONF_MQTT][CONF_ENABLE_ON_BOOT]:
+            raise cv.Invalid(
+                f"'{CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT}' needs 'enable_on_boot: false' under 'mqtt'. "
+                "The bridge starts the MQTT client itself once it has a login."
+            )
+        # Checked again on the chip, because the key itself can come later
+        if CONF_ENCRYPTION not in full_config.get(CONF_API, {}):
+            raise cv.Invalid(
+                f"'{CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT}' needs 'encryption:' under 'api', "
+                "or the password would cross the network in the clear."
+            )
+
     size = full_config[ESPNOW_DOMAIN][CONF_MAX_PAYLOAD_SIZE]
     if size < MAX_FRAME_SIZE:
         raise cv.Invalid(
@@ -117,3 +135,5 @@ async def to_code(config: ConfigType) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     await cg.register_parented(var, config[CONF_ESPNOW_ID])
+    if config[CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT]:
+        cg.add(var.set_mqtt_login_from_home_assistant())
