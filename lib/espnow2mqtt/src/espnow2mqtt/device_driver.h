@@ -30,6 +30,9 @@ enum class Pull : uint8_t { None, Up, Down };
 struct WakePin {
   uint8_t gpio = 0;
   Pull pull = Pull::None;
+  // The level that you reported, if you did. A change after that then wakes the
+  // device at once. Without it, a change before the sleep goes unnoticed.
+  std::optional<bool> reported{};
 };
 
 struct Sleep {

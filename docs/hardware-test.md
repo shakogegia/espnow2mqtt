@@ -45,6 +45,7 @@ If the log says `Setup failed`, the bridge can't use its flash or its radio.
 | Turn the **LED** switch on and off | The LED follows at once. On boards whose LED is wired the other way round, it does the opposite |
 | Unplug the device for over a minute | **Uptime** becomes unavailable |
 | Plug it in again | It comes back without pairing |
+| Restart Home Assistant | The **LED** switch keeps its state |
 | Restart the bridge | The device reports again within a few seconds |
 | Change the Wi-Fi channel in the router | The device finds the bridge again. Then set the channel to a fixed one |
 
@@ -55,7 +56,7 @@ To test actions and watched states, follow [Home Assistant setup](home-assistant
 1. Turn on **Permit join** and run `pio run -d examples/battery -t upload -t monitor`. If you reuse the second board, it keeps its pairing and **Mains example** turns into **Battery example**.
 2. Connect GPIO 4 to GND and disconnect it.
 
-**Expected:** the device wakes on each change, updates **Contact** and sleeps again. A new **Report interval** arrives at its next wake.
+**Expected:** the device wakes on each change, updates **Contact** and sleeps again. **Contact** is also right when you connect and disconnect the wire quickly. A new **Report interval** arrives at its next wake.
 
 While the chip sleeps, its USB port can disappear. To flash it again, hold BOOT while you press reset.
 
@@ -68,4 +69,4 @@ While the chip sleeps, its USB port can disappear. To flash it again, hold BOOT 
 
 ## 6. Clean up
 
-Press **Forget** on a device's page. The device leaves Home Assistant, and its key is deleted.
+Press **Forget** on a device's page. The device leaves Home Assistant, and its key is deleted. The device itself doesn't know that. To pair it again, turn on **Permit join** and hold BOOT: for 3 seconds with the mains example, or right after a reset with the battery example.

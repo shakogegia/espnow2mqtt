@@ -69,6 +69,7 @@ int main() {
   print("bridge_state", bridge_state_message(BridgeStatus{true, true, "Hall \"node\""}));
   print("device", device_discovery(kDevice, kBridge, all));
   print("changed", device_discovery(kDevice, kBridge, changed, &all));
+  print("removals", state_removals(kDevice, all));
   print("diagnostics", diagnostics_message(kDevice, -61, 3));
   print_report("full", Report{{{1, 21.5f},
                                {2, true},

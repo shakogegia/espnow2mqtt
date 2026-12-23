@@ -141,6 +141,14 @@ std::string diagnostics_topic(const Mac& device) {
   return "espnow2mqtt/" + mac_text(device) + "/diagnostics";
 }
 
+bool expires(const Description& description, const Entity& entity) {
+  return platform(entity.kind).expires && description.expire_after_s > 0;
+}
+
+bool is_retained(const Description& description, const Entity& entity) {
+  return platform(entity.kind).feed == Feed::State && !expires(description, entity);
+}
+
 std::string component(const Mac& device, const Description& description, const Entity& entity) {
   const Platform& p = platform(entity.kind);
   JsonObject c;
@@ -168,7 +176,7 @@ std::string component(const Mac& device, const Description& description, const E
   for (const OptionalField& field : kOptionalFields) {
     if (entity.*field.member) c.string(field.key, *(entity.*field.member));
   }
-  if (p.expires && description.expire_after_s > 0) {
+  if (expires(description, entity)) {
     c.raw("expire_after", std::to_string(description.expire_after_s));
   }
   return c.str();
@@ -393,13 +401,29 @@ Result<std::vector<Message>> report_messages(const Mac& device, const Descriptio
     const Feed feed = platform(entity.kind).feed;
     std::string text = state_text(entity, item.value);
     if (feed == Feed::State) {
-      messages.push_back({state_topic(device, entity.key), std::move(text)});
+      messages.push_back({state_topic(device, entity.key), std::move(text),
+                          is_retained(description, entity)});
     } else if (feed == Feed::Event && !std::holds_alternative<Unknown>(item.value)) {
       events.push_back(
           {event_topic(device, entity.key), JsonObject().string("event_type", text).str()});
     }
   }
   messages.insert(messages.end(), events.begin(), events.end());
+  return messages;
+}
+
+std::vector<Message> state_removals(const Mac& device, const Description& previous,
+                                    const Description* next) {
+  std::vector<Message> messages;
+  for (const Entity& old : previous.entities) {
+    if (!is_retained(previous, old)) continue;
+    const bool stays = next && std::any_of(next->entities.begin(), next->entities.end(),
+                                           [&](const Entity& e) {
+                                             return e.key == old.key && e.kind == old.kind &&
+                                                    is_retained(*next, e);
+                                           });
+    if (!stays) messages.push_back({state_topic(device, old.key), ""});
+  }
   return messages;
 }
 

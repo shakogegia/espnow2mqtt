@@ -4,7 +4,8 @@
 #   esphome run examples/esphome/battery.yaml
 #
 # A new device looks for a bridge for a minute: turn on "Permit join" in Home
-# Assistant first. Press reset to try again.
+# Assistant first. Press reset to try again. To pair a device again that was
+# paired before, press reset, let go, and then press BOOT within 2 seconds.
 
 esphome:
   name: espnow-battery
@@ -56,6 +57,18 @@ binary_sensor:
       number: GPIO4  # the contact connects it to GND
       mode: INPUT_PULLUP
       allow_other_uses: true
+
+  - platform: gpio
+    id: boot
+    pin:
+      number: GPIO9
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    trigger_on_initial_state: true
+    on_press:
+      - delay: 100ms  # the device may still be starting
+      - espnow2mqtt_device.pair:
 
 number:
   - platform: template

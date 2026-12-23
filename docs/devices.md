@@ -57,6 +57,8 @@ void loop() {
 
 - **Keys.** The key identifies an entity in Home Assistant. In ESPHome it is the entity's `id`, unless you set `key`. A new `name` keeps the entity. A new key makes a new one.
 - **Pairing.** A device without a bridge looks for one by itself. On mains power it does so until it finds one. On a battery it looks for a minute after a reset, not after a wake.
-- **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes.
+- **Pairing again.** After **Forget**, or when the bridge is replaced, a device still has its old key and doesn't look for a new bridge by itself. Turn on **Permit join** and start pairing on the device: `espnow2mqtt_device.pair` in ESPHome, `device.pair()` in Arduino. Give every device a way to do that, such as a button. The examples use BOOT, and the comment at the top of each one says when to press it.
+- **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes. A command that waits longer than the expiry time, or 1 hour without one, is dropped. Settings, which are entities with the category `config`, wait for as long as it takes.
 - **Power loss.** A power loss can drop an event or a command, but never repeats one.
+- **Wake pin.** In Arduino, pass the level that you reported as `WakePin::reported`. Then a change between your reading and the sleep wakes the device at once.
 - **Expiry.** With an expiry time, sensors become unavailable when reports stop. Set it to at least two or three times the report interval.

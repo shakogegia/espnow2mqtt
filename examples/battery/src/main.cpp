@@ -20,6 +20,8 @@ Esp32Device device({.name = "Battery example", .model = "ESP32-C3", .sw_version 
 // Kept in deep sleep. After a power loss it starts with this value again.
 RTC_DATA_ATTR float interval_minutes = 5;
 
+bool is_open = false;
+
 void setup() {
   Serial.begin(115200);
   pinMode(kContact, INPUT_PULLUP);
@@ -57,14 +59,15 @@ void setup() {
     delay(1000);  // BOOT held during the reset itself starts the flash mode instead
     if (digitalRead(kBootButton) == LOW) device.pair();
   }
-  device.set(contact, digitalRead(kContact) == HIGH);
+  is_open = digitalRead(kContact) == HIGH;
+  device.set(contact, is_open);
   device.set(temperature, temperatureRead());
 }
 
 void loop() {
   device.sleep({
       .ms = static_cast<uint64_t>(interval_minutes * kMinuteMs),
-      .pin = WakePin{kContact, Pull::Up},
+      .pin = WakePin{kContact, Pull::Up, is_open},
   });
   device.loop();
   delay(1);

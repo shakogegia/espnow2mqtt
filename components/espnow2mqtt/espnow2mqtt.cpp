@@ -221,11 +221,11 @@ void Espnow2MqttComponent::drain_queue_() {
   for (; next != this->queue_.end(); ++next) {
     const uint32_t age = millis() - next->since;
     if (const auto *message = std::get_if<e2m::Publish>(&next->item)) {
-      // QoS 1 for events, because the answer behind one makes the device forget it: the MQTT client keeps a copy until
-      // the broker confirms it. The bridge repeats its retained messages after every connect.
+      // QoS 1 for events and values, because the answer behind one makes the device forget it: the MQTT client keeps a
+      // copy until the broker confirms it. The bridge repeats its discovery messages after every connect.
       if (!message->ordered && age >= MESSAGE_LIFETIME_MS) {
         ESP_LOGW(TAG, "Lost a message for %s, MQTT was away for too long", message->topic.c_str());
-      } else if (!mqtt::global_mqtt_client->publish(message->topic, message->payload, message->retain ? 0 : 1,
+      } else if (!mqtt::global_mqtt_client->publish(message->topic, message->payload, message->ordered ? 0 : 1,
                                                     message->retain)) {
         break;
       }

@@ -132,13 +132,39 @@ TEST(bridge_publishes_report_values_and_events) {
   Effects value = receive(bridge, device.report(Report{{{1, 21.5f}}}));
   CHECK_EQ(payload_on(value, kState), std::string("21.5"));
   CHECK(value.save.empty());
-  CHECK(!value.publish.back().retain);
+  CHECK(value.publish.back().retain);
+  CHECK(!value.publish.back().ordered);
   Result<Answer> answer = opened(device, value);
   REQUIRE_OK(answer);
   CHECK(answer->ack() == Ack{2});
 
   Effects event = receive(bridge, device.report(Report{{{2, EnumIndex{1}}}}));
   CHECK_EQ(payload_on(event, kEvent), std::string(R"({"event_type":"double"})"));
+  CHECK(!event.publish.back().retain);
+}
+
+TEST(bridge_retains_only_values_that_do_not_expire) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  Description d = hall_node();
+  d.expire_after_s = 60;
+  d.entities.push_back(make_entity(3, EntityKind::Switch, "relay", "Relay"));
+  device.set(d);
+  Effects changed = describe(bridge, device);
+  CHECK(topics(changed) == (std::vector<std::string>{kHallTopic, kState}));
+  CHECK_EQ(payload_on(changed, kState), std::string());
+  CHECK(changed.publish.back().retain);
+
+  Effects report = receive(bridge, device.report(Report{{{1, 21.5f}, {3, true}}}));
+  REQUIRE(report.publish.size() == 2);
+  CHECK_EQ(report.publish[0].topic, kState);
+  CHECK(!report.publish[0].retain);
+  CHECK(report.publish[1].retain);
+
+  // The switch stays, so its value does too.
+  d.name = "Renamed";
+  device.set(d);
+  CHECK(topics(describe(bridge, device)) == std::vector<std::string>{kHallTopic});
 }
 
 TEST(bridge_joins_a_description_from_parts_in_any_order) {
@@ -254,7 +280,8 @@ TEST(bridge_updates_an_entity_in_place_when_the_platform_stays) {
   changed.entities.push_back(make_entity(3, EntityKind::Switch, "relay", "Relay"));
   device.set(changed);
   Effects effects = describe(bridge, device);
-  CHECK_EQ(effects.publish.size(), 1u);
+  CHECK(topics(effects) == (std::vector<std::string>{kHallTopic, kState}));
+  CHECK_EQ(payload_on(effects, kState), std::string());  // a number is no text
   CHECK(effects.subscribe == std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/relay"});
   CHECK(effects.unsubscribe.empty());
 
