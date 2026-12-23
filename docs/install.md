@@ -78,6 +78,19 @@ Home Assistant may also offer the same board as a new ESPHome device. You don't 
 
 ESPHome shows this device as offline. That is normal: it has no Wi-Fi, so you also update it over USB.
 
+## Back up the bridge's keys
+
+This is optional. With a backup key, a new board can take over when the bridge dies, and you don't have to pair every device again.
+
+1. Make a key of 32 random bytes with `openssl rand -base64 32`, for example in Home Assistant's Terminal add-on. The bridge refuses a password.
+2. Add it to ESPHome's **Secrets** as `backup_key: "the key"`, and keep a copy outside Home Assistant.
+3. At the end of the bridge's config, remove the `#` in front of `backup_key: !secret backup_key`. Keep the two spaces before it.
+4. Install the bridge again.
+
+**Backup** on the bridge's page now shows how many devices are saved, or `None yet` before you pair one. The backup is encrypted and stored on your MQTT broker.
+
+If the bridge dies, see [Replace a broken bridge](troubleshooting.md#replace-a-broken-bridge).
+
 ## Next steps
 
 - [Make a device](devices.md) with your own sensors, switches and buttons, or one that runs on a battery.
