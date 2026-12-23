@@ -1,0 +1,15 @@
+{
+  "domain": "espnow2mqtt",
+  "name": "ESP-NOW",
+  "codeowners": ["@shakogegia"],
+  "config_flow": true,
+  "dependencies": ["http", "mqtt", "panel_custom", "websocket_api"],
+  "documentation": "https://shakogegia.github.io/espnow2mqtt/",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/shakogegia/espnow2mqtt/issues",
+  "mqtt": ["espnow2mqtt/+/availability"],
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

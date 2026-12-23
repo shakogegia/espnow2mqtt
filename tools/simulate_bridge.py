@@ -1,0 +1,264 @@
+"""Plays a bridge with five devices on an MQTT broker, to work on the Home Assistant page.
+
+    python3 tools/simulate_bridge.py [--host localhost] [--port 1883] [--empty]
+
+It answers "Pair new devices" and "Forget" as the firmware does. Type "refuse", "offline",
+"online", "pair" or "press" and Enter to make that happen. Needs paho-mqtt.
+"""
+
+import argparse
+import json
+import random
+import sys
+import threading
+import time
+
+import paho.mqtt.client as mqtt
+
+BRIDGE = "espnow2mqtt/bridge"
+BRIDGE_MAC = "b10203040506"
+PERMIT_JOIN_SECONDS = 120
+
+
+def entity(platform, key, name, value=None, **more):
+    return {"platform": platform, "key": key, "name": name, "value": value, **more}
+
+
+def temperature(value):
+    return entity(
+        "sensor", "temperature", "Temperature", value,
+        unit_of_measurement="°C", device_class="temperature", state_class="measurement",
+    )  # fmt: skip
+
+
+def battery(value):
+    return entity(
+        "sensor", "battery", "Battery", value,
+        unit_of_measurement="%", device_class="battery", state_class="measurement",
+        entity_category="diagnostic",
+    )  # fmt: skip
+
+
+def device(mac, name, model, rssi, loss, entities, expire_after=0):
+    return {
+        "mac": mac, "name": name, "model": model, "rssi": rssi, "loss": loss,
+        "entities": entities, "expire_after": expire_after,
+    }  # fmt: skip
+
+
+DEVICES = [
+    device("a10203040501", "Garden sensor", "ESP32-C3", -84, 12, [
+        temperature("4.5"),
+        entity("sensor", "moisture", "Soil moisture", "38", unit_of_measurement="%",
+               device_class="moisture"),
+        battery("9"),
+    ], 1800),
+    device("a10203040502", "Hall button", "ESP32-C6", -58, 0, [
+        entity("event", "button", "Button", event_types=["press", "hold"]),
+        battery("92"),
+    ]),
+    device("a10203040503", "Mailbox", "ESP32-C3", -73, 3, [
+        entity("binary_sensor", "lid", "Lid", "OFF", device_class="opening"),
+        battery("64"),
+    ]),
+    device("a10203040504", "Desk panel", "ESP32-S3", -49, 0, [
+        entity("switch", "led", "LED", "ON"),
+        entity("number", "brightness", "Brightness", "60", min=0, max=100, step=1),
+        entity("select", "mode", "Mode", "comfort", options=["eco", "comfort"]),
+        entity("button", "restart", "Restart"),
+    ]),
+    device("a10203040505", "Bedroom climate", "ESP32-C3", -66, 1,
+           [temperature("20.8"), battery("78")], 900),
+]  # fmt: skip
+NEW_DEVICE = device("a10203040506", "Window contact", "ESP32-C3", -55, 0, [
+    entity("binary_sensor", "contact", "Contact", "OFF", device_class="window"),
+    battery("100"),
+])  # fmt: skip
+
+
+class Simulation:
+    def __init__(self, client, devices):
+        self.client = client
+        self.devices = {d["mac"]: d for d in devices}
+        self.pairing = None
+        self.result = ("none", "", "")
+        self.started = time.time()
+
+    def publish(self, topic, payload, retain=False):
+        text = payload if isinstance(payload, str) else json.dumps(payload)
+        self.client.publish(topic, text, qos=1, retain=retain)
+
+    def connect(self):
+        ident = f"espnow2mqtt_bridge_{BRIDGE_MAC}"
+        availability = f"{BRIDGE}/availability"
+        self.publish(availability, "online", True)
+        self.publish(f"homeassistant/device/{ident}/config", {
+            "device": {"identifiers": [ident], "name": "ESP-NOW Bridge"},
+            "origin": {"name": "espnow2mqtt"},
+            "components": {
+                "permit_join": {
+                    "platform": "switch", "name": "Pair new devices",
+                    "unique_id": f"{ident}_permit_join",
+                    "state_topic": f"{BRIDGE}/state",
+                    "value_template": "{{ value_json['permit_join'] }}",
+                    "command_topic": f"{BRIDGE}/set/permit_join",
+                    "availability_topic": availability,
+                },
+            },
+        }, True)  # fmt: skip
+        self.publish_state()
+        self.publish_health()
+        for known in self.devices.values():
+            self.describe(known)
+        self.report()
+
+    def publish_state(self):
+        result, mac, error = self.result
+        self.publish(f"{BRIDGE}/state", {
+            "permit_join": "ON" if self.pairing else "OFF", "pairing_code": "",
+            "last_pairing": result, "pairing_result": result, "pairing_device": mac,
+            "pairing_error": error,
+        }, True)  # fmt: skip
+
+    def publish_health(self):
+        self.publish(f"{BRIDGE}/health", {
+            "version": "0.1.0", "uptime": int(time.time() - self.started) + 273840, "boots": 4,
+            "wifi_rssi": -57, "channel": 6, "free_heap": 148480, "devices": len(self.devices),
+            "max_devices": 32,
+        }, True)  # fmt: skip
+
+    def describe(self, known):
+        ident, base = f"espnow2mqtt_{known['mac']}", f"espnow2mqtt/{known['mac']}"
+        components = {}
+        for e in known["entities"]:
+            fields = {k: v for k, v in e.items() if k not in ("key", "value")}
+            fields["unique_id"] = f"{ident}_{e['key']}"
+            if e["platform"] == "event":
+                fields["state_topic"] = f"{base}/event/{e['key']}"
+            elif e["platform"] != "button":
+                fields["state_topic"] = f"{base}/state/{e['key']}"
+            if e["platform"] in ("switch", "number", "select", "button"):
+                fields["command_topic"] = f"{base}/set/{e['key']}"
+            if known["expire_after"] and "sensor" in e["platform"]:
+                fields["expire_after"] = known["expire_after"]
+            components[e["key"]] = fields
+        components["e2m_forget"] = {
+            "platform": "button", "name": "Forget", "unique_id": f"{ident}_e2m_forget",
+            "command_topic": f"{base}/set/e2m_forget", "entity_category": "config",
+        }  # fmt: skip
+        self.publish(f"homeassistant/device/{ident}/config", {
+            "device": {
+                "identifiers": [ident], "name": known["name"], "model": known["model"],
+                "sw_version": "1.2.0", "via_device": f"espnow2mqtt_bridge_{BRIDGE_MAC}",
+            },
+            "origin": {"name": "espnow2mqtt"},
+            "availability_topic": f"{BRIDGE}/availability",
+            "components": components,
+        }, True)  # fmt: skip
+
+    def report(self, only=None):
+        for mac, known in list(self.devices.items()):
+            if only and mac != only:
+                continue
+            base = f"espnow2mqtt/{mac}"
+            for e in known["entities"]:
+                if e["value"] is not None:
+                    retain = not known["expire_after"]
+                    self.publish(f"{base}/state/{e['key']}", e["value"], retain)
+            rssi = known["rssi"] + random.randint(-1, 1)
+            self.publish(f"{base}/diagnostics", {"rssi": rssi, "loss": known["loss"]})
+
+    def message(self, topic, payload):
+        if topic == f"{BRIDGE}/set/permit_join":
+            if payload == "ON":
+                self.pairing = time.time()
+            else:
+                self.pairing, self.result = None, ("cancelled", "", "")
+            self.publish_state()
+            return
+        _, mac, _, key = topic.split("/")
+        known = self.devices.get(mac)
+        if not known:
+            return
+        if key == "e2m_forget":
+            del self.devices[mac]
+            self.publish(f"homeassistant/device/espnow2mqtt_{mac}/config", "", True)
+            for e in known["entities"]:
+                self.publish(f"espnow2mqtt/{mac}/state/{e['key']}", "", True)
+            return
+        for e in known["entities"]:
+            if e["key"] == key and e["value"] is not None:
+                e["value"] = payload
+        self.report(mac)
+
+    def pair(self):
+        new = NEW_DEVICE
+        self.devices[new["mac"]] = new
+        self.pairing, self.result = None, ("paired", new["mac"], "")
+        self.publish_state()
+        time.sleep(1)
+        self.describe(new)
+        self.publish_state()
+        time.sleep(0.5)
+        self.report(new["mac"])
+
+    def command(self, line):
+        if line == "refuse":
+            self.result = ("refused", NEW_DEVICE["mac"], "TooFarAway")
+            self.publish_state()
+        elif line == "pair" and self.pairing:
+            self.pair()
+        elif line in ("offline", "online"):
+            self.publish(f"{BRIDGE}/availability", line, True)
+        elif line == "press":
+            self.publish("espnow2mqtt/a10203040502/event/button", {"event_type": "press"})
+            self.publish("espnow2mqtt/a10203040502/call", {
+                "action": "light.toggle", "entity_id": "light.desk", "data": "",
+            })  # fmt: skip
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--host", default="localhost")
+    parser.add_argument("--port", type=int, default=1883)
+    parser.add_argument("--empty", action="store_true", help="start without devices")
+    parser.add_argument(
+        "--pair-after", type=float, default=8, help="seconds until a new device pairs"
+    )
+    args = parser.parse_args()
+
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    client.will_set(f"{BRIDGE}/availability", "offline", 1, True)
+    simulation = Simulation(client, [] if args.empty else DEVICES)
+
+    def on_connect(*_):
+        client.subscribe([(f"{BRIDGE}/set/#", 1), ("espnow2mqtt/+/set/+", 1)])
+        simulation.connect()
+
+    client.on_connect = on_connect
+    client.on_message = lambda _c, _u, m: simulation.message(m.topic, m.payload.decode())
+    client.connect(args.host, args.port)
+    client.loop_start()
+    threading.Thread(
+        target=lambda: [simulation.command(line.strip()) for line in sys.stdin], daemon=True
+    ).start()
+
+    ticks = 0
+    while True:
+        time.sleep(1)
+        ticks += 1
+        if simulation.pairing:
+            open_for = time.time() - simulation.pairing
+            if open_for > PERMIT_JOIN_SECONDS:
+                simulation.pairing, simulation.result = None, ("timeout", "", "")
+                simulation.publish_state()
+            elif open_for > args.pair_after and NEW_DEVICE["mac"] not in simulation.devices:
+                simulation.pair()
+        # Home Assistant drops values that arrive while it still adds the entities
+        if ticks == 5 or ticks % 60 == 0:
+            simulation.publish_health()
+            simulation.report()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,37 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Adds an ESP-NOW page to the sidebar, where you pair devices and see how well they reach the bridge."
+      },
+      "confirm": {
+        "description": "An ESP-NOW bridge is connected to your MQTT broker. Add a page to the sidebar where you pair devices and see how well they reach the bridge?"
+      }
+    },
+    "abort": {
+      "mqtt_missing": "Set up the MQTT integration first, with the broker that your bridge uses. Then add ESP-NOW again.",
+      "no_bridge": "The message that Home Assistant found is not from a running bridge.",
+      "single_instance_allowed": "ESP-NOW is already set up. Its page is in the sidebar."
+    }
+  },
+  "exceptions": {
+    "mqtt_missing": {
+      "message": "The MQTT integration is not running"
+    },
+    "bridge_offline": {
+      "message": "The bridge is offline, so it can't do this now"
+    },
+    "unknown_device": {
+      "message": "There is no paired device with the address {mac}"
+    },
+    "mqtt_disconnected": {
+      "message": "Home Assistant is not connected to the MQTT broker"
+    },
+    "unknown_bridge": {
+      "message": "There is no bridge named {name}"
+    },
+    "bridge_online": {
+      "message": "This bridge is online, so it stays"
+    }
+  }
+}
