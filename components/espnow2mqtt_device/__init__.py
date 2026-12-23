@@ -1,6 +1,7 @@
 import base64
 import binascii
 import json
+import logging
 from pathlib import Path
 import re
 from typing import Any
@@ -55,6 +56,8 @@ from esphome.cpp_generator import MockObj, TemplateArgsType
 import esphome.final_validate as fv
 from esphome.types import ConfigType
 
+_LOGGER = logging.getLogger(__name__)
+
 AUTO_LOAD = ["json"]
 
 CONF_DEEP_SLEEP_ID = "deep_sleep_id"
@@ -74,6 +77,7 @@ LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
 # Limits of the library
 MAX_ENTITIES = 64  # kMaxStoredEntities
 MAX_PAIRING_CODE = 32
+SAFE_PAIRING_CODE = 16
 MAX_VERSION = 31  # kMaxFirmwareVersion
 PUBLIC_KEY_SIZE = 65  # SigningKey
 MAX_CALL_DATA = 200  # a call must fit into one packet, together with the names in it
@@ -157,6 +161,12 @@ def _pairing_code(value: Any) -> str:
     value = cv.string_strict(value)
     if not 0 < len(value.encode()) <= MAX_PAIRING_CODE:
         raise cv.Invalid(f"The pairing code must have 1 to {MAX_PAIRING_CODE} bytes")
+    if len(value) < SAFE_PAIRING_CODE:
+        _LOGGER.warning(
+            "The pairing code is short. An attacker who interferes with the pairing can find it "
+            "by trying all short codes. Use %d random characters or more",
+            SAFE_PAIRING_CODE,
+        )
     return value
 
 

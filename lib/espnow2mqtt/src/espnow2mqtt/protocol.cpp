@@ -89,6 +89,13 @@ Result<Header> peek_header(ByteView frame) {
   return header;
 }
 
+bool is_other_pair_req(ByteView frame) {
+  if (frame.size() < kHeaderSize || frame.size() > kMaxFrame) return false;
+  Reader r(frame);
+  return r.array<2>() == kMagic && r.u8() != kProtocolVersion &&
+         parse_type(r.u8()) == PacketType::PairReq;
+}
+
 void set_tries(Bytes& frame, size_t tries) {
   const uint8_t capped = static_cast<uint8_t>(std::min<size_t>(tries, kMaxTries));
   frame[kTtlOffset] = static_cast<uint8_t>(capped << 4 | (frame[kTtlOffset] & 0x0F));

@@ -129,6 +129,14 @@ class Refused(unittest.TestCase):
             f"espnow2mqtt_device: {{pairing_code: {'x' * 33}}}", "must have 1 to 32 bytes"
         )
 
+    def test_a_short_pairing_code_only_warns(self):
+        for size, warns in ((15, True), (16, False)):
+            code, output, _ = esphome(
+                ["config"], BASE + f"espnow2mqtt_device: {{pairing_code: {'x' * size}}}"
+            )
+            self.assertEqual(code, 0, output)
+            self.assertEqual("The pairing code is short" in output, warns)
+
     def test_bad_paths(self):
         for watch in ("entity_id: light", "entity_id: light.Desk", "entity_id: a.b.c"):
             with self.subTest(watch):

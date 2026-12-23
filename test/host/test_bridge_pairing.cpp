@@ -116,6 +116,34 @@ TEST(pairing_needs_permission_and_a_strong_signal) {
   CHECK(receive(bridge, joiner.request()).refused == Error::PairingClosed);
 }
 
+TEST(pairing_says_that_a_device_has_another_version) {
+  Joiner joiner;
+  Bridge bridge = bridge_with({});
+  Bytes request = joiner.request();
+  request[2] = kProtocolVersion + 1;
+  CHECK(receive(bridge, request).publish.empty());  // nobody wants to pair
+  permit(bridge);
+  CHECK(bridge.receive(request, RadioInfo{joiner.device.mac, -61}, kNow).publish.empty());
+
+  Effects refused = receive(bridge, request);
+  CHECK(refused.refused == Error::BadVersion);
+  CHECK(refused.send.empty());
+  CHECK_EQ(payload_on(refused, kStatus),
+           status("ON", "",
+                  {"Refused 246f28a1b2c3: it has another version of espnow2mqtt than the bridge, "
+                   "update both",
+                   "refused", kMac, "BadVersion"}));
+  CHECK(receive(bridge, request, kNow + 500).publish.empty());
+
+  // A paired device with an older version only sends reports
+  Device other = other_device();
+  Bytes report = other.report(Report{});
+  report[2] = kProtocolVersion + 1;
+  CHECK(receive(bridge, report, kNow + 5000).publish.empty());
+
+  REQUIRE_OK(joiner.accept(receive(bridge, joiner.request())));
+}
+
 TEST(permit_join_ends_after_two_minutes) {
   Joiner joiner;
   Bridge bridge = bridge_with({});

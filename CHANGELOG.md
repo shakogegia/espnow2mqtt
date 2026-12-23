@@ -6,6 +6,11 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- If a device can't pair because its version of espnow2mqtt doesn't fit the bridge's, **Last pairing result** and the **ESP-NOW** page say so ([#68](https://github.com/shakogegia/espnow2mqtt/issues/68)).
+- ESPHome warns about a pairing code with fewer than 16 characters.
+
 ### Fixed
 
 - A slow or broken MQTT connection no longer repeats a button press or an action, and no longer brings an old value back ([#65](https://github.com/shakogegia/espnow2mqtt/issues/65)).
