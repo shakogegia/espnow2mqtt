@@ -13,6 +13,11 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - Support for the ESP32-S31.
 - ESP8266 boards, such as the NodeMCU and the D1 mini, can be devices, in ESPHome and in Arduino. The bridge still needs an ESP32. An ESP8266 has not run on real hardware either ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
 - The blueprint can run actions without an entity, such as `script.good_night`, if you list them ([#7](https://github.com/shakogegia/espnow2mqtt/issues/7)).
+- Several pins can wake a sleeping device, and `woke_on()` tells which one did. The new example `remote` is a remote control with four buttons ([#8](https://github.com/shakogegia/espnow2mqtt/issues/8)).
+
+### Changed
+
+- `Sleep::pin` is now the list `Sleep::pins`.
 
 ## [0.2.0] - 2026-12-23
 

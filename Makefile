@@ -94,6 +94,7 @@ BOARDS := esp32 esp32-s2 esp32-s3 esp32-c3 esp32-c6
 examples:
 	$(PIO) run -d examples/mains $(BOARDS:%=-e %)
 	$(PIO) run -d examples/battery $(BOARDS:%=-e %)
+	$(PIO) run -d examples/remote $(BOARDS:%=-e %)
 
 # Apart from the others, because it installs another compiler.
 ESP8266_BOARDS := d1_mini nodemcuv2 esp01_1m

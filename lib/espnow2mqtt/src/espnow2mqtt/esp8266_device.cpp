@@ -201,8 +201,8 @@ std::optional<Bytes> Esp8266Port::receive() {
 
 void Esp8266Port::deep_sleep(const Sleep& sleep) {
   uint64_t ms = sleep.ms;
-  if (sleep.pin) {
-    os_printf("espnow2mqtt: only RST can wake an ESP8266, not GPIO%u\n", sleep.pin->gpio);
+  for (const WakePin& pin : sleep.pins) {
+    os_printf("espnow2mqtt: only RST can wake an ESP8266, not GPIO%u\n", pin.gpio);
     if (ms == 0) ms = kSleepWithoutPinMs;
   }
   // Beyond its limit, the timer never fires. 0 is no timer at all.

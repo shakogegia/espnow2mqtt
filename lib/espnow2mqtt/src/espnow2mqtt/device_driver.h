@@ -16,6 +16,7 @@
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 #include "espnow2mqtt/report.h"
+#include "espnow2mqtt/wake_pins.h"
 
 namespace e2m {
 
@@ -35,9 +36,11 @@ struct WakePin {
   std::optional<bool> reported{};
 };
 
+// Most chips take several pins. An ESP32, S2 or S3 can't combine all levels:
+// docs/boards.md says which. The first pins of the list go first there.
 struct Sleep {
   uint64_t ms = 0;  // 0 for no limit
-  std::optional<WakePin> pin{};
+  std::vector<WakePin> pins{};
 };
 
 // What DeviceDriver needs from the chip. esp32_device.h and esp8266_device.h have
@@ -47,6 +50,8 @@ class DevicePort {
   virtual Mac mac() = 0;
   virtual uint64_t now_ms() = 0;
   virtual WakeReason wake_reason() = 0;
+  // The pins that ended the deep sleep, with the level that did it.
+  virtual PinLevels wake_pins() { return {}; }
 
   // What keep_rtc() stored before the deep sleep, or anything after a reset.
   // It is gone from the RTC memory before this returns, so nothing can use it
@@ -157,6 +162,9 @@ class DeviceDriver {
   bool pairing() const { return session_ && pairing_; }
   bool idle() const { return !session_ || session_->idle(); }
   WakeReason wake_reason() const { return port_.wake_reason(); }
+  // True if this pin woke the device by going to this level. A short press is
+  // over before the device can read its pin, but this still knows of it.
+  bool woke_on(uint8_t gpio, bool level) const { return port_.wake_pins().has(gpio, level); }
 
   // Goes to deep sleep from loop(), once everything is delivered or given up
   // and the waiting commands are carried out. The device then starts again.
