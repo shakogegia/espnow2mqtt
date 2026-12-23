@@ -180,8 +180,15 @@ class Espnow2MqttPanel extends LitElement {
     return this.hass.devices[device.device_id]?.name_by_user || device.name;
   }
 
-  _bridgeName(bridge) {
+  _bridgeOwnName(bridge) {
     return this.hass.devices[bridge.device_id]?.name_by_user || bridge.title;
+  }
+
+  // Every bridge has the same name until someone changes it, so then part of the address helps
+  _bridgeName(bridge) {
+    const name = this._bridgeOwnName(bridge);
+    const same = this._data.bridges.filter((b) => this._bridgeOwnName(b) === name).length > 1;
+    return same && bridge.mac ? `${name} ${bridge.mac.slice(-6).toUpperCase()}` : name;
   }
 
   _area(device) {
@@ -357,7 +364,18 @@ class Espnow2MqttPanel extends LitElement {
             ${bridge.online ? "Online" : "Offline"}
           </p>
         </div>
-        ${bridge.device_id ? this._renderDeviceLink(bridge.device_id) : nothing}
+        ${bridge.device_id
+          ? html`<button
+                class="icon"
+                title="Rename"
+                aria-label="Rename"
+                @click=${() =>
+                  this._openRename(bridge.device_id, this._bridgeOwnName(bridge), bridge.title)}
+              >
+                ${icon("pencil-outline")}
+              </button>
+              ${this._renderDeviceLink(bridge.device_id)}`
+          : nothing}
       </div>
       ${bridge.online
         ? nothing
@@ -657,7 +675,7 @@ class Espnow2MqttPanel extends LitElement {
         <div class="actions">
           <button
             ?disabled=${!device.device_id}
-            @click=${() => (this._dialog = { kind: "rename", mac: device.mac })}
+            @click=${() => this._openRename(device.device_id, this._name(device), device.name)}
           >
             ${icon("pencil-outline")} Rename
           </button>
@@ -995,28 +1013,30 @@ class Espnow2MqttPanel extends LitElement {
     return this._data.devices.find((d) => d.mac === dialog.mac);
   }
 
+  _openRename(id, name, ownName) {
+    this._dialog = { kind: "rename", id, name, ownName };
+  }
+
   _renderRename(dialog) {
-    const device = this._dialogDevice(dialog);
-    if (!device) return this._renderGone();
     const save = (event) => {
       event.preventDefault();
       const name = this.renderRoot.querySelector("#name").value.trim();
       this._run(async () => {
         await this.hass.callWS({
           type: "config/device_registry/update",
-          device_id: device.device_id,
-          name_by_user: name && name !== device.name ? name : null,
+          device_id: dialog.id,
+          name_by_user: name && name !== dialog.ownName ? name : null,
         });
         return undefined;
       });
     };
     return html`<form @submit=${save}>
-      <h2 id="dialog-title">Rename device</h2>
+      <h2 id="dialog-title">Rename ${dialog.name}</h2>
       <label class="field">
         <span>Name</span>
-        <input id="name" .defaultValue=${this._name(device)} placeholder=${device.name} autofocus />
+        <input id="name" .defaultValue=${dialog.name} placeholder=${dialog.ownName} autofocus />
       </label>
-      <p class="hint">Leave it empty to use the device's own name, ${device.name}.</p>
+      <p class="hint">Leave it empty to use its own name, ${dialog.ownName}.</p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>

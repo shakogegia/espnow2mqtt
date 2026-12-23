@@ -15,7 +15,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - The blueprint can run actions without an entity, such as `script.good_night`, if you list them ([#7](https://github.com/shakogegia/espnow2mqtt/issues/7)).
 - Several pins can wake a sleeping device, and `woke_on()` tells which one did. The new example `remote` is a remote control with four buttons ([#8](https://github.com/shakogegia/espnow2mqtt/issues/8)).
 - Devices can get new firmware through the bridge. You sign it with `tools/ota.py`, and Home Assistant offers it as an update. The **ESP-NOW** page shows them and their progress. See [Update a device](https://shakogegia.github.io/espnow2mqtt/updates) ([#9](https://github.com/shakogegia/espnow2mqtt/issues/9)).
-- Several bridges can share one MQTT server. A second bridge finds a free name by itself, and a device belongs to the bridge that paired it last ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
+- Several bridges can share one MQTT server. A second bridge finds a free name by itself, and a device belongs to the bridge that paired it last. You can rename them on the **ESP-NOW** page ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - The bridge publishes its version, uptime, signal strength and free memory every minute.
 
 ### Changed
