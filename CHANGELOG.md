@@ -16,6 +16,11 @@ The bridge can now be installed from a web page. **Nothing has run on real hardw
 - Home Assistant hands the MQTT login to a bridge that was installed this way, with the action `connect_mqtt`.
 - Such a bridge offers its updates in Home Assistant.
 - Ready-made bridge firmware in each release, with a list of its parts and their source code.
+- The bridge publishes the Home Assistant states that a device asks for to `espnow2mqtt/<mac>/watch`.
+
+### Changed
+
+- After **Forget device**, a device looks for a bridge again by itself. A device on a battery does so after a reset. It needs the new version on the bridge and the device.
 
 ## [0.1.0] - 2026-12-23
 
