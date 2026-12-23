@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the bridge's page in Home Assistant. **Last pairing** says what happened to the last device that tried to pair, and **Connectivity** says if the bridge is online.
+Start with the bridge's page in Home Assistant. **Last pairing result** says what happened to the last device that tried to pair, and **Connection** says if the bridge is online.
 
 ## The bridge doesn't appear in Home Assistant
 
@@ -10,16 +10,19 @@ Start with the bridge's page in Home Assistant. **Last pairing** says what happe
 
 ## A device doesn't pair
 
-| Last pairing | What to do |
+| Last pairing result | What to do |
 |---|---|
-| `Nobody paired in time` | **Permit join** turns off after 2 minutes. Turn it on again, then reset the device |
-| `Refused, TooFarAway` | Move the device to within about a meter of the bridge |
-| `Refused, TooManyDevices` | The bridge holds 32 devices. Press **Forget** on one that you don't use |
+| `No device asked to pair in time` | **Pair new devices** turns off after 2 minutes. Turn it on again, then reset the device |
+| `Refused …: too far away` | Hold the device within a meter of the bridge |
+| `Refused …: the bridge is full` | The bridge holds 32 devices. Press **Forget device** on one that you don't use |
+| `Device … did not finish` | Check the device's pairing code and try again |
+| `Paired, but can't show its entities` | The message ends with the reason. Correct the device's config and flash it again |
+| `The bridge lost its keys` | Pair every device again |
 
-If **Last pairing** doesn't change at all:
+If **Last pairing result** doesn't change at all:
 
-- A device that was paired before doesn't look for a new bridge by itself, also not after **Forget**. Start pairing on the device. The examples use the BOOT button. See [Make a device](devices.md#rules-for-both).
-- A device on a battery looks for a bridge for only a minute after a reset. Turn on **Permit join** first, then press reset.
+- A device that was paired before doesn't look for a new bridge by itself, also not after **Forget device**. Start pairing on the device. The examples use the BOOT button. See [Make a device](devices.md#rules-for-both).
+- A device on a battery looks for a bridge for only a minute after a reset. Turn on **Pair new devices** first, then press reset.
 - If the device has a pairing code, type the same code into **Pairing code** on the bridge's page.
 
 ## A device was there and is now unavailable

@@ -4,11 +4,7 @@ This document explains how espnow2mqtt works and why. The [protocol reference](p
 
 ## The parts
 
-```
-device ──ESP-NOW──> bridge ──MQTT──> Mosquitto ──> Home Assistant
-                                          ^             │
-                                          └─ mqtt_statestream (entity states)
-```
+![A device talks to the bridge over ESP-NOW. The bridge talks to Mosquitto and Home Assistant over MQTT. Home Assistant publishes entity states with mqtt_statestream.](diagrams/data-flow.svg)
 
 - **Device.** Any ESP32 that uses the device library. It sleeps, wakes, sends, and sleeps again.
 - **Bridge.** An ESP32 that is always on. It runs ESPHome plus this project's external component.
@@ -72,17 +68,19 @@ That is 33 bytes of overhead, which leaves 217 bytes of payload. `ttl` is the la
 | `Set` | bridge to device | Queued commands for the device's controls |
 | `Ack` | bridge to device | The counter it confirms, and flags. `State` and `Set` start with the same fields |
 
-The bridge answers every packet that it accepts with `Ack`, `State`, or `Set`. A device that has nothing more to say goes back to sleep after the answer. A device that gets no answer resends the same bytes. The bridge recognizes the resent packet by its sequence number and answers it again, but doesn't publish it twice. A device that sees "commands waiting" sends a `Hello` and gets the `Set`.
+The bridge answers every packet that it accepts with `Ack`, `State`, or `Set`. A device that has nothing more to say goes back to sleep after the answer. A device that gets no answer resends it. The bridge recognizes the resent packet by its sequence number and answers it again, but doesn't publish it twice. A device that sees "commands waiting" sends a `Hello` and gets the `Set`.
 
 ## Delivery
 
 Both sides can lose power at any moment, and the radio loses, doubles and reorders frames. These rules decide what happens then.
 
-**Events and calls: at most once.** A doubled button press toggles a light twice, which is worse than a lost one that you press again. The device keeps one packet in the air and resends the same bytes. It sends the content under a new number only when the bridge says that it did not use the packet.
+**Events and calls: at most once.** A doubled button press toggles a light twice, which is worse than a lost one that you press again. The device keeps one packet in the air and resends it under the same number. It sends the content under a new number only when the bridge says that it did not use the packet.
 
 A reboot of the bridge is the hard case. The new boot doesn't know what the old one published, and it must not say "I did not use this" about a packet that the old one used. So a device drops a packet 3 seconds after it first sent it, and the bridge stays silent for its first 3 seconds. The cost is that an event sent around a bridge reboot is often lost. The device learns that the bridge didn't answer, but not if the event arrived.
 
 **Values: the newest one wins.** A value that waits is replaced by a newer one. Values survive a failed search and go out with the next report.
+
+![A command waits in the bridge's queue until the device wakes. The device sends a report, learns that a command is waiting, asks for it with Hello, gets it with Set and reports its new state.](diagrams/commands.svg)
 
 **Commands: at most once.** The bridge sends the same batch with the same id until the device confirms it. The device saves the id to flash before it applies the commands, so neither a lost confirm nor a power loss applies them twice. A command that crashes the device is not tried again. If the device loses power between the save and the action, that command is lost.
 
@@ -111,23 +109,25 @@ ESP-NOW's own encryption can't be used. It doesn't work for broadcasts, it allow
 
 ### Pairing
 
+![You allow pairing. The device and the bridge exchange public keys and work out the same secret key. The device then sends its list of entities, and appears in Home Assistant.](diagrams/pairing.svg)
+
 1. If the device has a pairing code, you type it into the bridge's **Pairing code** field in Home Assistant.
-2. You turn on the bridge's **Permit join** switch. Pairing stays allowed for 2 minutes.
+2. You turn on the bridge's **Pair new devices** switch. Pairing stays allowed for 2 minutes.
 3. You hold the new device near the bridge and start its pairing mode.
 4. The device broadcasts `PairReq` with an X25519 public key.
 5. The bridge accepts the request only while pairing is allowed and only if the signal is strong. That means the device has to be close.
 6. The bridge answers with its own public key. Both sides derive the device key from the shared secret, both public keys, both MAC addresses, and the code.
-7. The device sends `Describe`, encrypted with the new key. Its entities appear in Home Assistant, and **Permit join** turns off.
+7. The device sends `Describe`, encrypted with the new key. Its entities appear in Home Assistant, and **Pair new devices** turns off.
 
-Both sides keep an older key until the new one has worked. Someone who sends a `PairReq` with the MAC address of your device can't lock it out, because the bridge replaces the key only when a packet with the new one arrives. While **Permit join** is on, though, a nearby attacker can pair under that MAC address. Your device then has to be paired again.
+Both sides keep an older key until the new one has worked. Someone who sends a `PairReq` with the MAC address of your device can't lock it out, because the bridge replaces the key only when a packet with the new one arrives. While **Pair new devices** is on, though, a nearby attacker can pair under that MAC address. Your device then has to be paired again.
 
 The code never goes back to Home Assistant, into the log, or over the radio.
 
-The **Forget** button on a device's page removes it. The bridge deletes the device record and removes the device from Home Assistant. If you delete the device only in Home Assistant, the bridge doesn't notice and announces it again after the next reconnect.
+The **Forget device** button on a device's page removes it. The bridge deletes the device record and removes the device from Home Assistant. If you delete the device only in Home Assistant, the bridge doesn't notice and announces it again after the next reconnect.
 
 ### What this does not protect against
 
-- **Open pairing trusts the moment.** Without a code, an attacker who is active on the radio during those seconds can sit in the middle or pair in place of your device. Later eavesdropping doesn't help him. Look at **Last pairing** after you pair a device.
+- **Open pairing trusts the moment.** Without a code, an attacker who is active on the radio during those seconds can sit in the middle or pair in place of your device. Later eavesdropping doesn't help him. Look at **Last pairing result** after you pair a device.
 - **A short code is weak.** The bridge's answer contains a proof that depends on the code. An attacker who answers or requests in that moment can try all short codes against it at home. A 4-digit code stops only someone who doesn't try. Use at least 16 random characters. Real protection for short codes needs a password-authenticated key exchange, such as the J-PAKE in mbedTLS. That is an open decision.
 - **Metadata is visible.** Everybody in range sees the MAC addresses, the packet types and sizes, the counters, the description hash, and when a device talks. A button press is easy to recognize.
 - **Jamming works.** An attacker can block the channel. Devices then give up and events are lost. Values expire in Home Assistant if the description has an expiry time.
@@ -142,7 +142,7 @@ The **Forget** button on a device's page removes it. The bridge deletes the devi
 - The bridge watches 64 paths. If devices ask for more, the oldest ones fall out, and each new question starts with "no value yet".
 - The bridge answers a device before the broker has confirmed the message. If MQTT stays away for more than 30 seconds after that, the bridge drops events and calls that it still holds, because an old button press must not act late.
 - QoS 1 can deliver an event or a call twice when the connection to the broker breaks at the wrong moment.
-- The bridge subscribes to at most 320 topics, counting every control, every **Forget** button and every watched path. It logs the topics that it can't subscribe to.
+- The bridge subscribes to at most 320 topics, counting every control, every **Forget device** button and every watched path. It logs the topics that it can't subscribe to.
 - Don't publish commands with the retain flag. The bridge clears retained messages on a command topic before it subscribes, but one that arrives while the bridge runs is repeated after the next reconnect to the broker.
 
 ### When the bridge's flash fails
@@ -167,8 +167,8 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/set/<key>` | HA to bridge | no | New value for a control. Queued for the device |
 | `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The Home Assistant blueprint runs it |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength and packet loss. Its arrival sets "last seen" |
-| `espnow2mqtt/bridge/state` | bridge to HA | yes | Permit join, whether a pairing code is set, and the last pairing |
-| `espnow2mqtt/bridge/set/<key>` | HA to bridge | no | Permit join and the pairing code |
+| `espnow2mqtt/bridge/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |
+| `espnow2mqtt/bridge/set/<key>` | HA to bridge | no | Pair new devices and the pairing code |
 | `statestream/<domain>/<object_id>/…` | HA to bridge | yes | Entity states from `mqtt_statestream` |
 
 Each `Event` entity gets its own event topic, because Home Assistant's MQTT `event` platform reads one topic per entity.
@@ -205,7 +205,7 @@ That makes the same code run in ESPHome, on the USB dongle, and in a test on a P
 A relay is an ESP32 on mains power. It forwards packets that it can't decrypt. It needs no keys.
 
 - A relay forwards a packet only if `ttl` is above zero, and it lowers `ttl` by one.
-- A relay forwards the same frame at most once per 30 ms, so that a frame doesn't circle between relays. It must not drop it for longer, because a device resends the same bytes when an answer is lost.
+- A relay forwards the same frame at most once per 30 ms, so that a frame doesn't circle between relays. It must not drop it for longer, because a device resends a packet when an answer is lost.
 - A relay forwards only packets with a signal above a threshold, so it doesn't repeat what it barely heard.
 - A battery device never relays.
 - The bridge remembers which relay it last heard each device through, and sends replies the same way.
