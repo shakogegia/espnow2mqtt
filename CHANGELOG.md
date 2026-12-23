@@ -9,8 +9,9 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 ### Added
 
 - An encrypted backup of the bridge's keys on the MQTT server. A new board with the same `backup_key` takes over from a dead one, and no device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
-- Support for the ESP32-S31.
 - The Home Assistant integration makes this key and gives it to a bridge that was installed from the browser, so replacing one needs no YAML. The **ESP-NOW** page shows the key and takes the one of an earlier Home Assistant.
+- Support for the ESP32-S31.
+- The blueprint can run actions without an entity, such as `script.good_night`, if you list them ([#7](https://github.com/shakogegia/espnow2mqtt/issues/7)).
 
 ## [0.2.0] - 2026-12-23
 
