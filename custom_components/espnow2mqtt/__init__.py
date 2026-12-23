@@ -33,7 +33,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
     """Follow the bridge and add the page to the sidebar."""
     if not await mqtt.async_wait_for_mqtt_client(hass):
         raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="mqtt_missing")
-    hub = Hub(hass)
+    hub = Hub(hass, entry)
     await hub.async_start()
     entry.async_on_unload(hub.async_stop)
     entry.runtime_data = hub

@@ -12,6 +12,7 @@ import re
 from typing import Any
 
 from homeassistant.components import mqtt
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
@@ -21,6 +22,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .approvals import Approvals, Request
+from .backup import BackupKey
 from .const import DISCOVERY_TOPIC, DOMAIN, PERMIT_JOIN_SECONDS, SIGNAL_CHANGED
 
 MAC = re.compile(r"[0-9a-f]{12}")
@@ -93,6 +95,7 @@ class Bridge:
     has_code: bool = False
     pairing: Pairing = field(default_factory=Pairing)
     health: dict[str, Any] = field(default_factory=dict)
+    backup: str = ""  # in the bridge's words
 
 
 def stored_contacts(hass: HomeAssistant) -> Store[dict[str, dict[str, Any]]]:
@@ -119,7 +122,7 @@ def _integer(value: Any) -> int | None:
 class Hub:
     """Follows every bridge on the broker."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         """Start with nothing known. The retained messages fill it."""
         self._hass = hass
         self._bridges: dict[str, Bridge] = {}
@@ -131,6 +134,7 @@ class Hub:
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._notify_timer: asyncio.TimerHandle | None = None
         self._approvals = Approvals(hass)
+        self.backup_key = BackupKey(hass, entry, self._changed)
         self._store = stored_contacts(hass)
         self._save_waits = False
 
@@ -149,6 +153,7 @@ class Hub:
             hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
             hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),
         ]
+        self.backup_key.async_start()
 
     @callback
     def async_stop(self) -> None:
@@ -158,6 +163,7 @@ class Hub:
         if self._notify_timer:
             self._notify_timer.cancel()
         self._approvals.async_stop()
+        self.backup_key.async_stop()
 
     async def async_save(self) -> None:
         """Save the contacts now."""
@@ -176,6 +182,8 @@ class Hub:
             ],
             "devices": [self._device_snapshot(d) for d in self._devices.values()],
             "activity": list(self._activity),
+            # The page asks for the key itself only when someone wants to see it
+            "has_backup_key": self.backup_key.key is not None,
         }
 
     @callback
@@ -200,6 +208,8 @@ class Hub:
             "online": bridge.online,
             "has_code": bridge.has_code,
             "health": bridge.health,
+            "backup": bridge.backup,
+            "backup_error": self.backup_key.error(mac),
             "pairing": {
                 "status": pairing.status,
                 "device": pairing.device,
@@ -307,6 +317,7 @@ class Hub:
 
     async def async_decide(self, mac: str, request: Request, allowed: bool | None) -> None:
         """Answer what a device asked for."""
+        self._need_mqtt()
         await self._approvals.async_decide(self._device(mac).mac, request, allowed)
         self._changed()
 
@@ -464,6 +475,8 @@ class Hub:
         online = msg.payload == "online"
         if online != bridge.online and not msg.retain:
             self._log("online" if online else "offline", bridge=bridge.name)
+        if online and not bridge.online:
+            self.backup_key.async_send()
         bridge.online = online
         if not online and bridge.pairing.status == "open":
             # The bridge doesn't pair after a restart
@@ -472,6 +485,7 @@ class Hub:
     def _on_bridge_state(self, bridge: Bridge, msg: mqtt.ReceiveMessage) -> None:
         state = _json_object(msg.payload)
         bridge.has_code = bool(state.get("pairing_code"))
+        bridge.backup = _text(state.get("backup"))
         before = bridge.pairing
         device = _text(state.get("pairing_device")) or None
         error = _text(state.get("pairing_error")) or None

@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- The Home Assistant integration makes a backup key and gives it to the bridge. If the bridge breaks, a new one gets its devices back by itself. The **ESP-NOW** page shows the key and takes the one of an earlier Home Assistant.
+
 ## [0.2.0] - 2026-12-23
 
 The bridge can now be installed from a web page, and Home Assistant gets an ESP-NOW page. **Nothing has run on real hardware yet.**
