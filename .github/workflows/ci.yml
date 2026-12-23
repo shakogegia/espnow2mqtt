@@ -59,7 +59,6 @@ jobs:
             tools: esphome
           - target: installer CHIP=esp32c3
             tools: esphome
-<<<<<<< HEAD
           - target: installer CHIP=esp32s3
             tools: esphome
           - target: installer CHIP=esp32c5
@@ -68,8 +67,6 @@ jobs:
             tools: esphome
           - target: installer CHIP=esp32c61
             tools: esphome
-=======
->>>>>>> origin/main
           - target: esphome-examples
             tools: esphome
           - target: examples
