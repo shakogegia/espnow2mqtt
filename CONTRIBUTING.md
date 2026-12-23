@@ -1,0 +1,49 @@
+# Contributing
+
+Bug reports, fixes, documentation and test results from real boards are all welcome.
+
+## Report a result or a bug
+
+Nothing has been confirmed on real hardware yet, so a report that a board works helps as much as a bug report. [Open an issue](https://github.com/shakogegia/espnow2mqtt/issues/new/choose) and pick the form that fits. Remove passwords, keys and pairing codes from logs.
+
+Report security problems privately. [SECURITY.md](SECURITY.md) says how.
+
+## Change the code
+
+For anything bigger than a fix, open an issue first, so that nobody writes something that doesn't fit.
+
+1. Fork the repo and make a branch.
+2. Make the change, with a test for it.
+3. Run the checks below that cover it. GitHub Actions runs all of them on a push.
+4. Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) if users will notice the change.
+5. Open a pull request.
+
+| You changed | Run | Needs |
+|---|---|---|
+| `lib/` | `make -j3 test` | `g++`, `make`, `curl`, Python 3 |
+| `components/espnow2mqtt` | `make bridge-sim` and `make bridge` | The first build downloads several GB |
+| `components/espnow2mqtt_device` | `make test-yaml` and `make esphome-examples` | |
+| Discovery messages or the blueprint | `make test-ha` | Python 3.14 |
+| `examples/` | `make examples` | PlatformIO |
+| `docs/` | `npm ci && npm run build` in `docs` | Node.js 22 |
+
+## Where things are
+
+- `lib/espnow2mqtt` holds the protocol and both sides of it. It has no dependency on ESPHome, and all but the `esp32_*` files run on a computer. Most changes belong here.
+- `components/` connects the library to ESPHome.
+- `test/host` has the tests and a simulation with a bad radio, power losses and an attacker.
+- [`docs/protocol.md`](docs/protocol.md) is the reference for every byte. Change it together with the code.
+
+A change to the packet format breaks devices that people already use, so it needs a good reason and a line in the changelog.
+
+## Make a release
+
+1. Run `tools/version.py 0.2.0` with the new version.
+2. In `CHANGELOG.md`, rename **Unreleased** to `## [0.2.0] - 2027-01-31`, with today's date, add an empty **Unreleased** above it, and update the links at the end.
+3. Merge that to `main`.
+
+When CI has passed on `main`, the release workflow creates the tag and the GitHub release. It does nothing while the version already has a tag or has no dated section in the changelog.
+
+## License
+
+The project uses the [Apache License 2.0](LICENSE), and by contributing you agree that your work is under it too. Don't copy code from ESPHome or other GPL projects into the repo.

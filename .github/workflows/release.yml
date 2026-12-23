@@ -1,0 +1,84 @@
+name: Release
+
+# Runs after CI on main. It publishes the version in library.json, once, when the
+# changelog has a dated section for it. CONTRIBUTING.md says how to make a release.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Is there a version to release?
+        id: version
+        run: |
+          version=$(tools/version.py)
+          if git ls-remote --exit-code --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/v$version" > /dev/null; then
+            echo "v$version is already released."
+          elif tools/version.py --notes > /tmp/notes.md; then
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package the device library
+        if: steps.version.outputs.version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          pip install platformio==6.2.0
+          tools/package_library.py dist
+          mv "dist/espnow2mqtt-$VERSION.zip" "dist/espnow2mqtt-arduino-$VERSION.zip"
+          pio pkg pack dist/espnow2mqtt -o "dist/espnow2mqtt-platformio-$VERSION.tar.gz"
+          cd dist
+          sha256sum *.zip *.tar.gz > SHA256SUMS
+
+      - name: Publish the release
+        if: steps.version.outputs.version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cat >> /tmp/notes.md <<END
+
+          ### Use this version
+
+          In ESPHome, pin it in \`external_components\`:
+
+          \`\`\`yaml
+          external_components:
+            - source: github://$GITHUB_REPOSITORY@v$VERSION
+              components: [espnow2mqtt]  # espnow2mqtt_device for a device
+          \`\`\`
+
+          For the Arduino IDE, download \`espnow2mqtt-arduino-$VERSION.zip\` and add it with **Sketch > Include Library > Add .ZIP Library**. For PlatformIO, put the address of \`espnow2mqtt-platformio-$VERSION.tar.gz\` in \`lib_deps\`.
+          END
+          case "$VERSION" in 0.*) prerelease=--prerelease ;; *) prerelease= ;; esac
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
+            --title "v$VERSION" --notes-file /tmp/notes.md $prerelease \
+            dist/*.zip dist/*.tar.gz dist/SHA256SUMS
