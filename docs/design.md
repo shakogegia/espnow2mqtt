@@ -4,7 +4,15 @@ This document explains how espnow2mqtt works and why. The [protocol reference](p
 
 ## The parts
 
-![A device talks to the bridge over ESP-NOW. The bridge talks to Mosquitto and Home Assistant over MQTT. Home Assistant publishes entity states with mqtt_statestream.](diagrams/data-flow.svg)
+```
+Device             sleeps between reports
+  ↕ ESP-NOW
+Bridge             an ESP32, always on
+  ↕ MQTT
+Mosquitto          your MQTT broker
+  ↕ MQTT
+Home Assistant
+```
 
 - **Device.** Any ESP32 that uses the device library. It sleeps, wakes, sends, and sleeps again.
 - **Bridge.** An ESP32 that is always on. It runs ESPHome plus this project's external component.
@@ -80,8 +88,6 @@ A reboot of the bridge is the hard case. The new boot doesn't know what the old 
 
 **Values: the newest one wins.** A value that waits is replaced by a newer one. Values survive a failed search and go out with the next report.
 
-![A command waits in the bridge's queue until the device wakes. The device sends a report, learns that a command is waiting, asks for it with Hello, gets it with Set and reports its new state.](diagrams/commands.svg)
-
 **Commands: at most once.** The bridge sends the same batch with the same id until the device confirms it. The device saves the id to flash before it applies the commands, so neither a lost confirm nor a power loss applies them twice. A command that crashes the device is not tried again. If the device loses power between the save and the action, that command is lost.
 
 A command for a switch, number, select or button also expires, so that an old press doesn't open a valve days later. It lives as long as the device's values do, or for 1 hour if they don't expire. Numbers, switches and selects with the entity category `config` are settings and never expire. A device that sleeps for longer than an hour needs an expiry time to get its other commands.
@@ -108,8 +114,6 @@ ESP-NOW's own encryption can't be used. It doesn't work for broadcasts, it allow
 - **Device keys.** Pairing creates them. Nothing is typed into a config file.
 
 ### Pairing
-
-![You allow pairing. The device and the bridge exchange public keys and work out the same secret key. The device then sends its list of entities, and appears in Home Assistant.](diagrams/pairing.svg)
 
 1. If the device has a pairing code, you type it into the bridge's **Pairing code** field in Home Assistant.
 2. You turn on the bridge's **Pair new devices** switch. Pairing stays allowed for 2 minutes.

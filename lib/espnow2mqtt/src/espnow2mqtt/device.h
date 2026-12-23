@@ -55,6 +55,8 @@ enum class Notice : uint8_t {
   Paired,
   PairingFailed,
   WrongPairingCode,
+  // Someone pressed "Forget device". The key is gone, and the device is like a new one.
+  Forgotten,
 };
 
 struct StateValue {
@@ -174,6 +176,7 @@ class DeviceSession {
   std::optional<Attempt> attempt(size_t sends) const;
   void transmit(uint64_t now, DeviceEffects& out);
   void tune(uint8_t channel, DeviceEffects& out);
+  void be_forgotten(DeviceEffects& out);
   void give_up(uint64_t now, DeviceEffects& out);
   void release();
 
