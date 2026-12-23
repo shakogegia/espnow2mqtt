@@ -1,0 +1,82 @@
+# A device to try the bridge with. It needs only a board: nothing to wire and
+# nothing to fill in. The browser installer offers it ready-made.
+#
+# It looks for a bridge until it finds one: turn on "Pair new devices" in Home
+# Assistant. Then press BOOT, and Home Assistant shows it. To pair it with
+# another bridge, hold BOOT for 3 seconds.
+
+substitutions:
+  version: dev
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  chip: esp32
+  boot_pin: ${ 'GPIO0' if chip in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if chip == 'esp32c5' else 'GPIO9' }
+  # Where ESPHome gets the code. `make esphome-examples` uses the local copy.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-test-device
+  friendly_name: ESP-NOW test device
+  project:
+    name: shakogegia.espnow2mqtt-test-device
+    version: ${version}
+
+esp32:
+  variant: ${chip}
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source: ${source}
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  expire_after: 5min
+  sensors: [chip_temperature, uptime_s]
+  switches: [test_switch]
+  events: [boot_button]
+
+sensor:
+  - platform: internal_temperature
+    id: chip_temperature
+    name: Chip temperature
+    update_interval: 30s
+  - platform: uptime
+    id: uptime_s
+    name: Uptime
+    update_interval: 60s
+
+switch:
+  # Switches nothing. The log shows that the command arrived.
+  - platform: template
+    id: test_switch
+    name: Test switch
+    optimistic: true
+
+event:
+  - platform: template
+    id: boot_button
+    name: Button
+    device_class: button
+    event_types: [press]
+
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - max_length: 1s
+        then:
+          - event.trigger:
+              id: boot_button
+              event_type: press
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:
