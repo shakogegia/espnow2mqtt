@@ -219,6 +219,48 @@ TEST(only_a_device_that_listens_now_is_nudged) {
   CHECK(lamp.command("relay", "ON", kNow + 200000).send.empty());
 }
 
+// Expiry
+
+TEST(an_old_command_is_dropped_instead_of_delivered) {
+  constexpr uint64_t kHour = 60 * 60 * 1000;
+  Lamp lamp;
+  lamp.command("restart", "PRESS");
+  CHECK_EQ(lamp.type_in(lamp.say({}, kNow + kHour)), PacketType::Ack);
+
+  // Also when it is in a batch. The rest of that batch keeps its id, because
+  // the device may have applied it already.
+  lamp.command("restart", "PRESS", kNow + kHour);
+  lamp.command("relay", "ON", kNow + kHour + 1000);
+  const Set batch = lamp.set_in(lamp.say({}, kNow + 2 * kHour - 1));
+  CHECK_EQ(batch.items.size(), 2u);
+  const Set rest = lamp.set_in(lamp.say({}, kNow + 2 * kHour));
+  CHECK(rest.batch == batch.batch);
+  CHECK(rest.items == std::vector<ReportItem>{{1, true}});
+  Result<Answer> report = opened(
+      lamp.device, receive(lamp.bridge, lamp.device.report(Report{}), kNow + 2 * kHour + 1000));
+  REQUIRE_OK(report);
+  CHECK(!report->ack().commands_waiting);
+}
+
+TEST(a_command_expires_with_the_values_of_its_device_but_a_setting_never) {
+  Lamp lamp;
+  Description d = ::lamp();
+  d.expire_after_s = 60;
+  d.entities[1].entity_category = "config";
+  d.entities[2].entity_category = "config";  // still a button
+  lamp.device.set(d);
+  describe(lamp.bridge, lamp.device);
+  for (uint64_t wait : {59999, 60000}) {
+    lamp.command("relay", "ON");
+    lamp.command("level", "10");
+    lamp.command("restart", "PRESS");
+    const Set set = lamp.set_in(lamp.say({}, kNow + wait));
+    CHECK_EQ(set.items.size(), wait < 60000 ? 3u : 1u);
+    CHECK(set.items[wait < 60000 ? 1 : 0] == (ReportItem{2, 10.0f}));
+    lamp.say({false, set.batch, {}}, kNow + wait);
+  }
+}
+
 // Home Assistant states
 
 TEST(state_is_unknown_until_home_assistant_publishes_it) {
@@ -308,10 +350,11 @@ TEST(forget_deletes_the_device_and_its_entities) {
   Lamp lamp;
   Effects effects = lamp.command("e2m_forget", "PRESS");
   CHECK(effects.erase == std::vector<Mac>{lamp.device.mac});
-  REQUIRE(effects.publish.size() == 1);
-  CHECK_EQ(effects.publish[0].topic, kHallTopic);
-  CHECK_EQ(effects.publish[0].payload, std::string());
-  CHECK(effects.publish[0].retain);
+  // Its retained values go too. A button has none.
+  CHECK(topics(effects) ==
+        (std::vector<std::string>{kHallTopic, "espnow2mqtt/246f28a1b2c3/state/relay",
+                                  "espnow2mqtt/246f28a1b2c3/state/level"}));
+  for (const Publish& p : effects.publish) CHECK(p.payload.empty() && p.retain && p.ordered);
   CHECK_EQ(effects.unsubscribe.size(), 4u);
   CHECK(receive(lamp.bridge, lamp.device.report(Report{})).refused == Error::UnknownDevice);
 }

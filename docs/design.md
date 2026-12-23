@@ -86,6 +86,8 @@ A reboot of the bridge is the hard case. The new boot doesn't know what the old 
 
 **Commands: at most once.** The bridge sends the same batch with the same id until the device confirms it. The device saves the id to flash before it applies the commands, so neither a lost confirm nor a power loss applies them twice. A command that crashes the device is not tried again. If the device loses power between the save and the action, that command is lost.
 
+A command for a switch, number, select or button also expires, so that an old press doesn't open a valve days later. It lives as long as the device's values do, or for 1 hour if they don't expire. Numbers, switches and selects with the entity category `config` are settings and never expire. A device that sleeps for longer than an hour needs an expiry time to get its other commands.
+
 **Everything stops.** A device that gets no answer searches all channels for about 2.4 seconds and gives up. A device on a battery can then sleep. After a failed search it searches less often.
 
 ### Commands and states without a wait
@@ -160,7 +162,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/bridge/availability` | bridge to HA | yes | `online` or `offline`. The broker publishes `offline` as the bridge's last will |
 | `homeassistant/device/espnow2mqtt_<mac>/config` | bridge to HA | yes | Device-based discovery. One message holds the device and all its entities, with `via_device` set to the bridge |
 | `homeassistant/device/espnow2mqtt_bridge_<mac>/config` | bridge to HA | yes | Discovery of the bridge itself, with its pairing controls |
-| `espnow2mqtt/<mac>/state/<key>` | bridge to HA | no | The value of one entity, as text |
+| `espnow2mqtt/<mac>/state/<key>` | bridge to HA | if it can't expire | The value of one entity, as text |
 | `espnow2mqtt/<mac>/event/<key>` | bridge to HA | no | `{"event_type": …}` |
 | `espnow2mqtt/<mac>/set/<key>` | HA to bridge | no | New value for a control. Queued for the device |
 | `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The Home Assistant blueprint runs it |
@@ -173,7 +175,9 @@ Each `Event` entity gets its own event topic, because Home Assistant's MQTT `eve
 
 Home Assistant doesn't drop an entity when a new discovery message leaves it out. When a device's new description lacks an entity, or moves it to another platform, the bridge first publishes a message that [removes the old entity](protocol.md#entity-removal).
 
-Values from sleeping devices are not retained. The description carries an expiry time in seconds, and the discovery config of each sensor and binary sensor sets `expire_after` from it. Those are the only MQTT platforms that accept `expire_after`. The entity becomes unavailable when reports stop, and Home Assistant restores the last state after it restarts.
+The description carries an expiry time in seconds, and the discovery config of each sensor and binary sensor sets `expire_after` from it. Those are the only MQTT platforms that accept `expire_after`. The entity becomes unavailable when reports stop.
+
+The bridge retains every value that doesn't expire, so Home Assistant has it again right after a restart. That includes all switches, numbers and selects. It doesn't retain a value that expires, because Home Assistant would count its time from the restart and show an old value as new. Home Assistant restores such a value by itself if it changed within the expiry time. Otherwise the entity is unavailable until the next report. The bridge removes the retained values when you forget a device or when a new description drops the entity.
 
 ## Actions by name
 

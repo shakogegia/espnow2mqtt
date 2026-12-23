@@ -211,10 +211,11 @@ The bridge subscribes to a path when a device first asks for it, so the first an
 | `count` | `u8` | Number of items |
 | items | | As in [Report](#report) |
 
-- The bridge keeps the newest command per entity until the next `Hello`. It then freezes them into a batch. The id and the items stay the same in every answer until a `Hello` confirms that id.
+- The bridge keeps the newest command per entity until the next `Hello`. It then freezes them into a batch. The id stays the same in every answer until a `Hello` confirms it, and the batch gets no new items.
 - The device saves the id of the batch to flash and then applies the commands. It ignores a batch with the id that it saved last, and confirms it again.
 - A `Set` with `commands_waiting` means that more commands follow after this batch.
 - When a new description changes the kind, key, options or range of an entity, the bridge drops the waiting commands for it.
+- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A `Number`, `Switch` or `Select` with the `entity_category` `config` never expires. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
 - Commands live in the bridge's RAM. A reboot of the bridge drops them.
 
 ## Payloads from the device
@@ -446,7 +447,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 |---|---|---|---|
 | `homeassistant/device/espnow2mqtt_<mac>/config` | bridge to Home Assistant | yes | [Discovery payload](#discovery-payload). Empty after **Forget** |
 | `homeassistant/device/espnow2mqtt_bridge_<mac>/config` | bridge to Home Assistant | yes | [Bridge discovery message](#bridge-discovery-message) |
-| `espnow2mqtt/<mac>/state/<key>` | bridge to Home Assistant | no | [State message](#state-and-event-messages) |
+| `espnow2mqtt/<mac>/state/<key>` | bridge to Home Assistant | when the entity has no `expire_after` | [State message](#state-and-event-messages) |
 | `espnow2mqtt/<mac>/event/<key>` | bridge to Home Assistant | no | [Event message](#state-and-event-messages) |
 | `espnow2mqtt/<mac>/call` | bridge to Home Assistant | no | [Call message](#call-message) |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
@@ -458,7 +459,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `statestream/<domain>/<object>/state` | Home Assistant to bridge | yes | The state of an entity, from `mqtt_statestream` |
 | `statestream/<domain>/<object>/<attribute>` | Home Assistant to bridge | yes | An attribute as JSON, from `mqtt_statestream` |
 
-Messages that are not retained use QoS 1. The bridge subscribes to exact topics only.
+State messages and messages that are not retained use QoS 1. The others use QoS 0, and the bridge publishes discovery and its own state again after every connect. The bridge subscribes to exact topics only.
 
 ### Commands
 
@@ -590,6 +591,8 @@ A state message goes to `espnow2mqtt/<mac>/state/<key>`. Its payload is the valu
 | `F32` | Number, in the shortest form that reads back as the same `f32`. NaN and infinities become `None` |
 | `Str` | The text. The text `None` therefore also shows as unknown |
 | `Enum` | The option at that index |
+
+After **Forget**, or when a new description drops an entity, changes its kind or gives it an `expire_after`, the bridge publishes an empty retained message on the state topic. That removes the old value from the broker. Home Assistant ignores it.
 
 An event message goes to `espnow2mqtt/<mac>/event/<key>` for each `Event` item with an `Enum` tag. Its payload is `{"event_type":"<option>"}`. An `Event` item with the `Unknown` tag sends nothing.
 

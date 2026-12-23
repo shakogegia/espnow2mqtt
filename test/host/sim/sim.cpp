@@ -330,7 +330,11 @@ class World {
     if (p.payload.find("sim-pairing-code") != std::string::npos) {
       violated("the pairing code was published");
     }
-    if (p.retain) broker_[p.topic] = p.payload;
+    if (p.retain && !p.payload.empty()) broker_[p.topic] = p.payload;
+    if (p.payload.empty()) {
+      broker_.erase(p.topic);
+      return;
+    }
     if (p.topic == kBridgeStateTopic) {
       permit_join_ = p.payload.find(R"("permit_join":"ON")") != std::string::npos;
     }
@@ -338,7 +342,7 @@ class World {
       const std::string base = "espnow2mqtt/" + mac_text(node.config.mac) + "/";
       if (p.topic.rfind(base, 0) != 0) continue;
       const bool call = p.topic == base + "call";
-      if (!call && broker_[discovery_topic(node.config.mac)].empty()) {
+      if (!call && broker_.count(discovery_topic(node.config.mac)) == 0) {
         violated("%s came before the discovery message", p.topic.c_str());
       }
       if (call) {
@@ -836,6 +840,11 @@ class World {
 
   void final_checks() {
     for (Node& node : nodes_) {
+      const std::string base = "espnow2mqtt/" + mac_text(node.config.mac) + "/state/";
+      if (broker_[base + "count"] != std::to_string(node.count) ||
+          broker_[base + "level"] != level_text(node)) {
+        violated("Home Assistant would restart with old values of device %02x", node.config.mac[5]);
+      }
       for (int n = 0; n < node.events; ++n) {
         const int times = node.published[n];
         if (node.unsure.count(n) > 0) {

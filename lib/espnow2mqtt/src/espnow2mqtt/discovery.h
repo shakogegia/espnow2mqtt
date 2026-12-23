@@ -44,6 +44,7 @@ std::string discovery_payload(const Mac& device, const Mac& bridge,
 struct Message {
   std::string topic;
   std::string payload;
+  bool retain = false;  // only report_messages() sets it
 };
 
 inline bool operator==(const Message& a, const Message& b) {
@@ -64,8 +65,16 @@ std::vector<Message> device_discovery(const Mac& device, const Mac& bridge,
 // One message per state value, then one per event. Each state has its own topic,
 // because a report rarely has all of them. Fails when an item does not fit the
 // description.
+//
+// A value that never expires is retained, so that it survives a restart of Home
+// Assistant. One that expires is not: Home Assistant would start its time again.
 Result<std::vector<Message>> report_messages(const Mac& device, const Description& description,
                                              const Report& report);
+
+// Empty messages that remove the retained values of `previous` from the broker,
+// except those that `next` still has. Publish them retained.
+std::vector<Message> state_removals(const Mac& device, const Description& previous,
+                                    const Description* next = nullptr);
 
 // The topics on which Home Assistant sets this device's controls, and the
 // one of its Forget button.

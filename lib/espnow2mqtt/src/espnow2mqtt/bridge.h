@@ -47,7 +47,7 @@ struct Publish {
   std::string payload;
   bool retain;
   // Must reach the broker after every ordered message before it and before
-  // everything after it.
+  // everything after it. The bridge repeats most of them after a connect.
   bool ordered;
 };
 
@@ -59,7 +59,7 @@ struct Effects {
   std::vector<Mac> erase;
   std::vector<std::string> unsubscribe;
   std::vector<std::string> subscribe;
-  std::vector<Publish> publish;  // the ones that are not retained with QoS 1
+  std::vector<Publish> publish;  // the ones that are not ordered with QoS 1
   std::vector<Frame> send;
   std::optional<Error> refused;  // why the input was not used, for the log
 };

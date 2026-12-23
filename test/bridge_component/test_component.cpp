@@ -380,7 +380,7 @@ TEST(an_event_and_a_call_reach_mqtt_once) {
   const Message call = call_message(node.config.mac, Call{"light.toggle", "light.desk", ""});
   CHECK_EQ(count_published(call.topic, call.payload), 1u);
   for (const Chip::Message &message : chip.published)
-    CHECK_EQ(message.qos, message.retain ? 0 : 1);
+    CHECK_EQ(message.qos, message.topic.starts_with("espnow2mqtt/02") && !message.payload.empty() ? 1 : 0);
 }
 
 TEST(a_power_cut_at_any_moment_of_an_event_is_never_silent) {
@@ -435,10 +435,16 @@ TEST(forget_removes_the_device_everywhere) {
   World world;
   Node &node = world.node();
   REQUIRE(world.pair(node));
+  auto keeps_values = [&] {
+    return std::any_of(chip.retained.begin(), chip.retained.end(),
+                       [&](const auto &retained) { return retained.first.starts_with(node.topic("state/")); });
+  };
+  CHECK(is_useful(world, node));
+  CHECK(keeps_values());
   world.from_home(node.topic("set/e2m_forget"), "PRESS");
   world.run(200);
   auto is_gone = [&] {
-    return chip.retained.count(node.discovery()) == 0 && chip.flash.count(node.record()) == 0 &&
+    return chip.retained.count(node.discovery()) == 0 && !keeps_values() && chip.flash.count(node.record()) == 0 &&
            chip.client_topics.count(node.topic("set/relay")) == 0 &&
            chip.client_topics.count(node.topic("set/e2m_forget")) == 0;
   };

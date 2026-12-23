@@ -96,6 +96,13 @@ async def test_a_changed_description_removes_and_moves_entities(hass, send):
     assert hass.states.get("switch.test_relay").state == "on"
 
 
+async def test_removing_the_retained_values_changes_no_state(hass, send, messages):
+    assert [topic.rsplit("/")[-1] for topic, _ in messages["removals"]] == ["level", "relay", "mode"]
+    await send("full")
+    await send("removals")
+    assert states(hass, BEFORE) == BEFORE
+
+
 async def test_diagnostics_and_bridge_state(hass, send):
     await send("diagnostics")
     await send("bridge_state")

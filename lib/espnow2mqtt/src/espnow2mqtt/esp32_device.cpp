@@ -203,7 +203,7 @@ class Esp32Port final : public DevicePort {
     return worked("esp_now_add_peer", esp_now_add_peer(&peer));
   }
 
-  // The chip can only wake on a level, so wake on the one the pin doesn't have.
+  // The chip can only wake on a level, so wake on the one that would be news.
   static bool wake_on(const WakePin& wake) {
     const gpio_num_t pin = static_cast<gpio_num_t>(wake.gpio);
     gpio_config_t input{};
@@ -217,7 +217,7 @@ class Esp32Port final : public DevicePort {
     }
     if (!worked("wake pin", gpio_config(&input))) return false;
     vTaskDelay(1);  // for the pull to charge the wire
-    const int next = !gpio_get_level(pin);
+    const int next = !wake.reported.value_or(gpio_get_level(pin));
 #if SOC_PM_SUPPORT_EXT0_WAKEUP
     return worked("wake pin", esp_sleep_enable_ext0_wakeup(pin, next)) &&
            worked("wake pin", (wake.pull == Pull::Up ? rtc_gpio_pullup_en : rtc_gpio_pullup_dis)(pin)) &&
