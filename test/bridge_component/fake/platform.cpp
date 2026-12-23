@@ -95,6 +95,7 @@ esp_err_t nvs_erase_key(nvs_handle_t handle, const char *key) {
 }
 
 esp_err_t nvs_erase_all(nvs_handle_t handle) {
+  chip.effect();
   std::erase_if(chip.written, [&](const auto &entry) { return entry.first.starts_with(path(handle, "")); });
   return ESP_OK;
 }
@@ -136,7 +137,7 @@ esp_err_t nvs_entry_info(nvs_iterator_t it, nvs_entry_info_t *info) {
 void nvs_release_iterator(nvs_iterator_t it) { delete it; }
 
 esp_err_t esp_wifi_get_mac(wifi_interface_t, uint8_t *mac) {
-  std::copy(BRIDGE_MAC.begin(), BRIDGE_MAC.end(), mac);
+  std::copy(chip.mac.begin(), chip.mac.end(), mac);
   return ESP_OK;
 }
 

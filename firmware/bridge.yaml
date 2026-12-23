@@ -4,11 +4,12 @@
 #
 # To add a device, turn on "Pair new devices" on the bridge's page in Home Assistant
 # and start pairing on the device. The bridge keeps its devices in flash. If you
-# erase that, or factory reset the bridge, pair every device again.
+# erase that without a backup_key, see the end of this file, pair every device
+# again.
 
 substitutions:
-  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
-  # or esp32c61.
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6,
+  # esp32c61 or esp32s31.
   chip: esp32
   # Where ESPHome gets the bridge's code. `make bridge` uses the local copy.
   source: github://shakogegia/espnow2mqtt@main
@@ -77,3 +78,7 @@ mqtt:
 espnow:
 
 espnow2mqtt:
+  # Keeps an encrypted backup of the paired devices on the broker. A new board
+  # with the same key takes over from a dead one. Add backup_key to your secrets
+  # and keep a copy: openssl rand -base64 32
+  # backup_key: !secret backup_key

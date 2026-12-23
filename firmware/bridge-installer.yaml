@@ -77,6 +77,17 @@ api:
         - api.respond:
             success: !lambda return id(bridge).mqtt_login_error().empty();
             error_message: !lambda return id(bridge).mqtt_login_error();
+    - action: set_backup_key
+      description: Keeps an encrypted backup of the paired devices on the MQTT server. A new bridge restores it with the same key.
+      variables:
+        key:
+          type: string
+          description: 32 random bytes in base64. Keep a copy, because the bridge doesn't show it again.
+      then:
+        - lambda: id(bridge).set_backup_key(key);
+        - api.respond:
+            success: !lambda return id(bridge).backup_key_error().empty();
+            error_message: !lambda return id(bridge).backup_key_error();
 
 # Updates come from the releases, with a button in Home Assistant. There is no platform esphome here: with a key that
 # Home Assistant makes, it would also accept firmware from anyone on the network without a login.

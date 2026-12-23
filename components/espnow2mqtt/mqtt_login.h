@@ -12,6 +12,9 @@
 
 namespace esphome::espnow2mqtt {
 
+/// If secrets can cross the api, because it has an encryption key.
+bool is_api_encrypted();
+
 /// The MQTT server and login that Home Assistant hands over, for firmware that has none in its YAML. ESPHome's MQTT client
 /// stays off until there is one. Never logs the user name or the password.
 class MqttLogin {

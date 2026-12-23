@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "espnow2mqtt/backup.h"
 #include "espnow2mqtt/command_queue.h"
 #include "espnow2mqtt/description.h"
 #include "espnow2mqtt/discovery.h"
@@ -61,6 +62,9 @@ struct Effects {
   std::vector<std::string> subscribe;
   std::vector<Publish> publish;  // the ones that are not ordered with QoS 1
   std::vector<Frame> send;
+  // Replace all saved devices with these, raise the epoch as epoch_after_restore()
+  // says, publish the messages above and restart. Nothing else is in the Effects.
+  std::optional<Backup> restore;
   std::optional<Error> refused;  // why the input was not used, for the log
   std::vector<std::string> news;  // for the log
 };
@@ -79,9 +83,15 @@ class Bridge {
   // that is no longer valid is dropped, and the device describes itself again.
   void restore(const DeviceRecord& record);
 
+  // Keeps an encrypted backup of the keys on the broker. Without a call there is
+  // none. may_restore: this bridge has never had a device, so it takes over the
+  // devices of the backup that it finds. It makes no backup of its own until it
+  // has paired one, because that would overwrite the one it looks for.
+  Effects enable_backup(const BackupKey& key, bool may_restore);
+
   // Call it after the constructor if the keys of the paired devices are gone, so
   // that Home Assistant shows it.
-  void lost_all_keys() { last_pairing_.text = "The bridge lost its keys, pair every device again"; }
+  void lost_all_keys() { last_pairing_.text = "The bridge lost its keys. Without a backup, pair every device again"; }
 
   // Drops every frame while MQTT is away. No answer makes the device send it
   // again, so nothing is confirmed that can't be published.
@@ -166,9 +176,14 @@ class Bridge {
   void announce(const Mac& mac, Device& device, Effects& out);
   void send_nudge(Device& device, uint64_t now, Effects& out);
 
+  void start_backup(Effects& out);
+  void publish_backup(Effects& out);
+  void read_backup(std::string_view text, Effects& out);
+
   void open_pairing(uint64_t now, Effects& out);
   void close_pairing(Effects& out);
   void publish_status(Effects& out);
+  std::string backup_text() const;
   void set_last_pairing(LastPairing last, Effects& out);
 
   Mac own_;
@@ -186,6 +201,11 @@ class Bridge {
   std::optional<Candidate> candidate_;
   std::string code_;
   LastPairing last_pairing_;
+
+  std::optional<BackupKey> backup_key_;
+  bool may_restore_ = false;
+  std::optional<Error> backup_error_;  // why the backup on the broker can't be used
+  std::string unreadable_backup_;      // that backup, for whoever has its key
 };
 
 }  // namespace e2m
