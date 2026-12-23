@@ -45,7 +45,7 @@ jobs:
 
       - name: The examples compile as Arduino sketches
         env:
-          ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS: https://espressif.github.io/arduino-esp32/package_esp32_index.json,https://raw.githubusercontent.com/esp8266/esp8266.github.io/master/stable/package_esp8266com_index.json
+          ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS: https://espressif.github.io/arduino-esp32/package_esp32_index.json https://arduino.esp8266.com/stable/package_esp8266com_index.json
         run: |
           tools-bin/arduino-cli core update-index
           tools-bin/arduino-cli core install "esp32:esp32@$ARDUINO_ESP32" "esp8266:esp8266@$ARDUINO_ESP8266"
