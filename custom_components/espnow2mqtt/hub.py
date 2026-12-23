@@ -1,0 +1,564 @@
+"""What the bridges and their devices say on MQTT.
+
+A bridge talks on espnow2mqtt/<name>/..., a device on espnow2mqtt/<mac>/.... Both also have a
+retained discovery message for Home Assistant's MQTT integration, which says what they are.
+"""
+
+import asyncio
+from collections import deque
+from dataclasses import dataclass, field
+import json
+import re
+from typing import Any
+
+from homeassistant.components import mqtt
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .approvals import Approvals, Request
+from .const import DISCOVERY_TOPIC, DOMAIN, PERMIT_JOIN_SECONDS, SIGNAL_CHANGED
+
+MAC = re.compile(r"[0-9a-f]{12}")
+DEVICE_ID = re.compile(rf"{DOMAIN}_({MAC.pattern})")
+BRIDGE_ID = re.compile(rf"{DOMAIN}_bridge_({MAC.pattern})")
+
+# The library adds these to every device, and the page shows them in its own way
+LIBRARY_KEY_PREFIX = "e2m_"
+
+FORGET_TIMEOUT = 10  # seconds
+NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
+SAVE_DELAY = 5 * 60  # seconds
+MAX_ACTIVITY = 100
+
+HEALTH_FIELDS = (
+    "version",
+    "uptime",
+    "boots",
+    "wifi_rssi",
+    "channel",
+    "free_heap",
+    "devices",
+    "max_devices",
+)
+
+
+@dataclass
+class Contact:
+    """The last time that a device was heard. Home Assistant remembers it over a restart."""
+
+    last_seen: str | None = None
+    rssi: int | None = None
+    loss: int | None = None
+
+
+@dataclass
+class Device:
+    """A paired device, as its discovery message describes it."""
+
+    mac: str
+    bridge: str
+    name: str
+    model: str
+    sw_version: str
+    components: dict[str, dict[str, Any]]
+
+    @property
+    def expire_after(self) -> int | None:
+        """The seconds after which a silent device counts as gone, if it says so."""
+        times = [c["expire_after"] for c in self.components.values() if c.get("expire_after")]
+        return min(times, default=None)
+
+
+@dataclass
+class Pairing:
+    """The last pairing on a bridge. The device is a MAC address."""
+
+    status: str = "idle"  # open, paired, refused, timeout or cancelled
+    device: str | None = None
+    message: str | None = None
+    ends_at: float | None = None  # on the event loop's clock
+
+
+@dataclass
+class Bridge:
+    """A bridge, under the name in its topics."""
+
+    name: str
+    online: bool = False
+    has_code: bool = False
+    pairing: Pairing = field(default_factory=Pairing)
+    health: dict[str, Any] = field(default_factory=dict)
+
+
+def stored_contacts(hass: HomeAssistant) -> Store[dict[str, dict[str, Any]]]:
+    """Return the file that keeps the contacts."""
+    return Store(hass, 1, DOMAIN)
+
+
+def _json_object(payload: Any) -> dict[str, Any]:
+    try:
+        value = json.loads(payload)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _integer(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+class Hub:
+    """Follows every bridge on the broker."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Start with nothing known. The retained messages fill it."""
+        self._hass = hass
+        self._bridges: dict[str, Bridge] = {}
+        self._devices: dict[str, Device] = {}
+        self._contacts: dict[str, Contact] = {}
+        self._bridge_ids: dict[str, tuple[str, str]] = {}  # bridge name to its MAC and title
+        self._activity: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
+        self._forgetting: dict[str, asyncio.Future[None]] = {}
+        self._unsubscribe: list[CALLBACK_TYPE] = []
+        self._notify_timer: asyncio.TimerHandle | None = None
+        self._approvals = Approvals(hass)
+        self._store = stored_contacts(hass)
+        self._save_waits = False
+
+    async def async_start(self) -> None:
+        """Load the contacts and subscribe."""
+        for mac, contact in (await self._store.async_load() or {}).items():
+            self._contacts[mac] = Contact(**contact)
+        await self._approvals.async_start()
+        hass = self._hass
+        self._unsubscribe = [
+            await mqtt.async_subscribe(
+                hass, DISCOVERY_TOPIC.format("+"), self._on_discovery, qos=1
+            ),
+            await mqtt.async_subscribe(hass, f"{DOMAIN}/#", self._on_message, qos=1),
+            mqtt.async_subscribe_connection_status(hass, self._on_connection),
+            hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
+            hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),
+        ]
+
+    @callback
+    def async_stop(self) -> None:
+        """Unsubscribe."""
+        while self._unsubscribe:
+            self._unsubscribe.pop()()
+        if self._notify_timer:
+            self._notify_timer.cancel()
+        self._approvals.async_stop()
+
+    async def async_save(self) -> None:
+        """Save the contacts now."""
+        await self._store.async_save(self._saved())
+
+    # What the page shows
+
+    @callback
+    def snapshot(self) -> dict[str, Any]:
+        """Return everything that the page shows, ready for JSON."""
+        return {
+            "mqtt_connected": mqtt.is_connected(self._hass),
+            "bridges": [
+                self._bridge_snapshot(b)
+                for b in sorted(self._bridges.values(), key=lambda b: b.name)
+            ],
+            "devices": [self._device_snapshot(d) for d in self._devices.values()],
+            "activity": list(self._activity),
+        }
+
+    @callback
+    def is_online(self, mac: str) -> bool:
+        """Return if the bridge with this MAC address is connected to MQTT."""
+        return any(
+            bridge.online and self._bridge_ids.get(bridge.name, ("",))[0] == mac
+            for bridge in self._bridges.values()
+        )
+
+    def _bridge_snapshot(self, bridge: Bridge) -> dict[str, Any]:
+        pairing = bridge.pairing
+        ends_in = None
+        if pairing.status == "open" and pairing.ends_at is not None:
+            ends_in = max(0, round(pairing.ends_at - self._hass.loop.time()))
+        mac, title = self._bridge_ids.get(bridge.name, (None, None))
+        return {
+            "name": bridge.name,
+            "mac": mac,
+            "title": title or "ESP-NOW Bridge",
+            "device_id": self._registry_id(f"{DOMAIN}_bridge_{mac}"),
+            "online": bridge.online,
+            "has_code": bridge.has_code,
+            "health": bridge.health,
+            "pairing": {
+                "status": pairing.status,
+                "device": pairing.device,
+                "message": pairing.message,
+                "ends_in": ends_in,
+            },
+        }
+
+    def _device_snapshot(self, device: Device) -> dict[str, Any]:
+        entities = er.async_get(self._hass)
+        contact = self._contacts.get(device.mac, Contact())
+        return {
+            "mac": device.mac,
+            "bridge": device.bridge,
+            "name": device.name,
+            "model": device.model,
+            "sw_version": device.sw_version,
+            "device_id": self._registry_id(f"{DOMAIN}_{device.mac}"),
+            "expire_after": device.expire_after,
+            "last_seen": contact.last_seen,
+            "rssi": contact.rssi,
+            "loss": contact.loss,
+            "requests": self._approvals.requests(device.mac),
+            "decisions": self._approvals.decisions(device.mac),
+            "entities": [
+                {
+                    "name": _text(component.get("name")) or key,
+                    "device_class": component.get("device_class"),
+                    "entity_id": entities.async_get_entity_id(
+                        _text(component.get("platform")),
+                        mqtt.DOMAIN,
+                        _text(component.get("unique_id")),
+                    ),
+                }
+                for key, component in device.components.items()
+                if not key.startswith(LIBRARY_KEY_PREFIX)
+            ],
+        }
+
+    def _registry_id(self, identifier: str) -> str | None:
+        device = None
+        if entries := self._hass.config_entries.async_entries(mqtt.DOMAIN):
+            device = dr.async_get(self._hass).async_get_device_by_identifier(
+                (mqtt.DOMAIN, identifier), entries[0].entry_id
+            )
+        return device.id if device else None
+
+    @callback
+    def _changed(self) -> None:
+        if self._notify_timer is None:
+            self._notify_timer = self._hass.loop.call_later(NOTIFY_DELAY, self._notify)
+
+    @callback
+    def _notify(self) -> None:
+        self._notify_timer = None
+        self._approvals.async_notify({d.mac: d.name for d in self._devices.values()})
+        async_dispatcher_send(self._hass, SIGNAL_CHANGED)
+
+    @callback
+    def _log(self, kind: str, *, device: str | None = None, **more: Any) -> None:
+        known = self._devices.get(device) if device else None
+        self._activity.append(
+            {
+                "time": dt_util.utcnow().isoformat(),
+                "type": kind,
+                "mac": device,
+                "name": known.name if known else None,
+                **more,
+            }
+        )
+
+    # What the page does
+
+    async def async_pair(self, bridge_name: str, code: str) -> None:
+        """Let one device pair. The code goes first, because the bridge drops it afterwards."""
+        bridge = self._online_bridge(bridge_name)
+        await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/pairing_code", code, 1)
+        await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/permit_join", "ON", 1)
+
+    async def async_stop_pairing(self, bridge_name: str) -> None:
+        """Stop pairing."""
+        bridge = self._online_bridge(bridge_name)
+        await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/permit_join", "OFF", 1)
+
+    async def async_forget(self, mac: str) -> bool:
+        """Make the bridge delete a device. Returns if it did so in time.
+
+        The bridge deletes the key first and then the discovery message, so that message
+        tells when it is done.
+        """
+        device = self._device(mac)
+        self._online_bridge(device.bridge)
+        done = self._forgetting.setdefault(mac, self._hass.loop.create_future())
+        try:
+            await mqtt.async_publish(
+                self._hass, f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}forget", "PRESS", 1
+            )
+            async with asyncio.timeout(FORGET_TIMEOUT):
+                await asyncio.shield(done)
+        except TimeoutError:
+            return False
+        finally:
+            self._forgetting.pop(mac, None)
+        return True
+
+    async def async_decide(self, mac: str, request: Request, allowed: bool | None) -> None:
+        """Answer what a device asked for."""
+        await self._approvals.async_decide(self._device(mac).mac, request, allowed)
+        self._changed()
+
+    async def async_remove_device(self, mac: str) -> None:
+        """Clear the messages of a device that its bridge no longer knows."""
+        device = self._device(mac)
+        self._need_mqtt()
+        prefix = f"{DOMAIN}/{mac}/state/"
+        topics = [_text(c.get("state_topic")) for c in device.components.values()]
+        await self._clear(
+            DISCOVERY_TOPIC.format(f"{DOMAIN}_{mac}"),
+            *(topic for topic in topics if topic.startswith(prefix)),
+        )
+
+    async def async_remove_bridge(self, name: str) -> None:
+        """Clear the messages of a bridge that is gone or has another name now."""
+        if name not in self._bridges:
+            raise self._error("unknown_bridge", name=name)
+        self._need_mqtt()
+        if self._bridges[name].online:
+            raise self._error("bridge_online")
+        mac, _ = self._bridge_ids.get(name, (None, None))
+        topics = [f"{DOMAIN}/{name}/{key}" for key in ("state", "health", "availability")]
+        if mac:
+            topics.append(DISCOVERY_TOPIC.format(f"{DOMAIN}_bridge_{mac}"))
+        await self._clear(*topics)
+
+    async def _clear(self, *topics: str) -> None:
+        for topic in topics:
+            await mqtt.async_publish(self._hass, topic, "", 1, retain=True)
+
+    def _device(self, mac: str) -> Device:
+        if mac not in self._devices:
+            raise self._error("unknown_device", mac=mac)
+        return self._devices[mac]
+
+    def _online_bridge(self, name: str) -> Bridge:
+        self._need_mqtt()
+        bridge = self._bridges.get(name)
+        if bridge is None:
+            raise self._error("unknown_bridge", name=name)
+        if not bridge.online:
+            raise self._error("bridge_offline")
+        return bridge
+
+    def _need_mqtt(self) -> None:
+        if not mqtt.is_connected(self._hass):
+            raise self._error("mqtt_disconnected")
+
+    @staticmethod
+    def _error(key: str, **placeholders: str) -> HomeAssistantError:
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=key,
+            translation_placeholders=placeholders,
+        )
+
+    # What arrives
+
+    @callback
+    def _on_connection(self, connected: bool) -> None:
+        if connected:
+            self._approvals.async_share_again()
+        self._changed()
+
+    @callback
+    def _on_registry(self, event: Event[Any]) -> None:
+        if self._devices or self._bridges:
+            self._changed()
+
+    @callback
+    def _on_discovery(self, msg: mqtt.ReceiveMessage) -> None:
+        identifier = msg.topic.split("/")[2]
+        if found := BRIDGE_ID.fullmatch(identifier):
+            self._on_bridge_discovery(found[1], _json_object(msg.payload))
+        elif found := DEVICE_ID.fullmatch(identifier):
+            self._on_device_discovery(found[1], _json_object(msg.payload))
+
+    def _on_bridge_discovery(self, mac: str, config: dict[str, Any]) -> None:
+        for name in [n for n, (known, _) in self._bridge_ids.items() if known == mac]:
+            del self._bridge_ids[name]
+        info = config.get("device")
+        if name := _bridge_name(config):
+            title = _text(info.get("name")) if isinstance(info, dict) else ""
+            self._bridge_ids[name] = (mac, title)
+        self._changed()
+
+    def _on_device_discovery(self, mac: str, config: dict[str, Any]) -> None:
+        info = config.get("device")
+        components = config.get("components")
+        if not isinstance(info, dict) or not isinstance(components, dict):
+            self._drop_device(mac)
+            return
+        self._devices[mac] = Device(
+            mac=mac,
+            bridge=_bridge_name(config) or "bridge",
+            name=_text(info.get("name")) or mac,
+            model=_text(info.get("model")),
+            sw_version=_text(info.get("sw_version")),
+            # A component with only a platform is one that the bridge removes
+            components={
+                key: c for key, c in components.items() if isinstance(c, dict) and "unique_id" in c
+            },
+        )
+        self._changed()
+
+    def _drop_device(self, mac: str) -> None:
+        if mac not in self._devices:
+            return
+        self._log("forgotten", device=mac)
+        # A device has no name yet when it pairs, and nobody can look it up after this
+        for entry in self._activity:
+            if entry["mac"] == mac:
+                entry["name"] = self._devices[mac].name
+        del self._devices[mac]
+        self._contacts.pop(mac, None)
+        self._hass.async_create_task(self._approvals.async_forget(mac))
+        self._save_later()
+        if done := self._forgetting.get(mac):
+            if not done.done():
+                done.set_result(None)
+        self._changed()
+
+    @callback
+    def _on_message(self, msg: mqtt.ReceiveMessage) -> None:
+        _, name, *rest = msg.topic.split("/")
+        if not rest:
+            return
+        if MAC.fullmatch(name):
+            self._on_device_message(name, rest, msg)
+        elif len(rest) == 1:
+            self._on_bridge_message(name, rest[0], msg)
+
+    def _on_bridge_message(self, name: str, key: str, msg: mqtt.ReceiveMessage) -> None:
+        if key == "availability":
+            if not msg.payload:
+                self._bridges.pop(name, None)
+            else:
+                self._on_availability(self._bridge(name), msg)
+        elif key == "state" and msg.payload:
+            self._on_bridge_state(self._bridge(name), msg)
+        elif key == "health" and msg.payload:
+            health = _json_object(msg.payload)
+            self._bridge(name).health = {
+                f: health[f] for f in HEALTH_FIELDS if isinstance(health.get(f), int | str)
+            }
+        else:
+            return
+        self._changed()
+
+    def _bridge(self, name: str) -> Bridge:
+        return self._bridges.setdefault(name, Bridge(name))
+
+    def _on_availability(self, bridge: Bridge, msg: mqtt.ReceiveMessage) -> None:
+        online = msg.payload == "online"
+        if online != bridge.online and not msg.retain:
+            self._log("online" if online else "offline", bridge=bridge.name)
+        bridge.online = online
+        if not online and bridge.pairing.status == "open":
+            # The bridge doesn't pair after a restart
+            bridge.pairing = Pairing("cancelled")
+
+    def _on_bridge_state(self, bridge: Bridge, msg: mqtt.ReceiveMessage) -> None:
+        state = _json_object(msg.payload)
+        bridge.has_code = bool(state.get("pairing_code"))
+        before = bridge.pairing
+        device = _text(state.get("pairing_device")) or None
+        error = _text(state.get("pairing_error")) or None
+        result = _text(state.get("pairing_result"))
+
+        if state.get("permit_join") == "ON":
+            if before.status != "open":
+                # Nobody knows when a pairing started that was open before Home Assistant was
+                ends_at = None if msg.retain else self._hass.loop.time() + PERMIT_JOIN_SECONDS
+                bridge.pairing = Pairing("open", ends_at=ends_at)
+            elif result == "refused":
+                before.device, before.message = device, error
+            return
+
+        # What a bridge that was here first has to say is history
+        if before.status == "idle" and msg.retain:
+            return
+        if result == "paired" and before.status == "paired" and before.device == device:
+            # Its description came after its key, and the bridge may have refused that
+            before.message = error
+            return
+        if before.status == "open" or (result == "paired" and before.status != "idle"):
+            status = result if result in ("paired", "refused", "timeout") else "cancelled"
+            bridge.pairing = Pairing(status, device, error)
+            if status in ("paired", "refused"):
+                self._log(status, device=device, bridge=bridge.name, message=error)
+
+    def _on_device_message(self, mac: str, rest: list[str], msg: mqtt.ReceiveMessage) -> None:
+        if rest == ["watch"]:
+            # It can come before the discovery message, because both are retained
+            self._approvals.async_watch(mac, str(msg.payload))
+            self._changed()
+            return
+        # A retained value says nothing about when the device sent it, an empty one is a
+        # deleted one, and "set" is what Home Assistant sends
+        if msg.retain or not msg.payload or rest[0] == "set" or mac not in self._devices:
+            return
+        contact = self._contacts.setdefault(mac, Contact())
+        contact.last_seen = dt_util.utcnow().isoformat()
+        match rest:
+            case ["diagnostics"]:
+                diagnostics = _json_object(msg.payload)
+                contact.rssi = _integer(diagnostics.get("rssi"))
+                contact.loss = _integer(diagnostics.get("loss"))
+            case ["event", key]:
+                component = self._devices[mac].components.get(key, {})
+                self._log(
+                    "event",
+                    device=mac,
+                    detail=_text(component.get("name")) or key,
+                    message=_text(_json_object(msg.payload).get("event_type")),
+                )
+            case ["call"]:
+                self._hass.async_create_task(self._async_call(mac, _json_object(msg.payload)))
+        self._save_later()
+        self._changed()
+
+    async def _async_call(self, mac: str, call: dict[str, Any]) -> None:
+        result = await self._approvals.async_call(mac, call)
+        self._log(
+            "call",
+            device=mac,
+            detail=_text(call.get("action")),
+            message=_text(call.get("entity_id")),
+            result=result,
+        )
+        self._changed()
+
+    # The contacts
+
+    def _saved(self) -> dict[str, dict[str, Any]]:
+        self._save_waits = False
+        return {mac: vars(contact) for mac, contact in self._contacts.items()}
+
+    def _save_later(self) -> None:
+        # Another call would put the save off again, and a chatty device would do so for ever
+        if not self._save_waits:
+            self._save_waits = True
+            self._store.async_delay_save(self._saved, SAVE_DELAY)
+
+
+def _bridge_name(config: dict[str, Any]) -> str | None:
+    """Return which bridge a discovery message is from, by the availability topic in it."""
+    components = config.get("components")
+    inside = components.values() if isinstance(components, dict) else ()
+    for part in (config, *(c for c in inside if isinstance(c, dict))):
+        topic = _text(part.get("availability_topic")).split("/")
+        if len(topic) == 3 and topic[0] == DOMAIN and topic[2] == "availability":
+            return topic[1]
+    return None

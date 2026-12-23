@@ -20,6 +20,7 @@ PLACES = {
     "lib/espnow2mqtt/library.json": rf'"version": "({VERSION})"',
     "lib/espnow2mqtt/library.properties": rf"(?m)^version=({VERSION})$",
     "lib/espnow2mqtt/src/espnow2mqtt/protocol.h": rf'kLibraryVersion\[\] = "({VERSION})"',
+    "custom_components/espnow2mqtt/manifest.json": rf'"version": "({VERSION})"',
     "test/host/test_bridge.cpp": rf'"sw_version":"({VERSION})"\}},\)',
     "test/host/test_discovery.cpp": rf'"sw_version":"({VERSION})"\}},\)',
 }

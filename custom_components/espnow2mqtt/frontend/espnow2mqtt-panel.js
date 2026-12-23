@@ -1,0 +1,1731 @@
+// The ESP-NOW page. Home Assistant loads this file as it is, there is no build step.
+// It gets its data from websocket.py and takes colors and sizes from Home Assistant's theme.
+
+import { LitElement, css, html, nothing } from "./lit.js";
+
+const DOMAIN = "espnow2mqtt";
+const HOME = `/${DOMAIN}`;
+const DOCS = "https://shakogegia.github.io/espnow2mqtt";
+const PERMIT_JOIN_SECONDS = 120;
+const ANSWER_MS = 8000; // how long the bridge may take to open pairing
+const SEARCH_FROM = 8; // devices
+const ACTIVITY_ROWS = 8;
+
+const icon = (name) => html`<ha-icon icon="mdi:${name}" aria-hidden="true"></ha-icon>`;
+
+const number = (value) => (typeof value === "number" ? value : null);
+
+function signal(rssi) {
+  if (rssi >= -60) return { bars: 4, word: "Excellent", tone: "good" };
+  if (rssi >= -70) return { bars: 3, word: "Good", tone: "good" };
+  if (rssi >= -80) return { bars: 2, word: "Fair", tone: "warn" };
+  return { bars: 1, word: "Weak", tone: "bad" };
+}
+
+function lossTone(loss) {
+  if (loss < 5) return "";
+  return loss < 20 ? "warn" : "bad";
+}
+
+function batteryIcon(level) {
+  if (level < 10) return "battery-alert-variant-outline";
+  const step = Math.floor(level / 10) * 10;
+  return step >= 100 ? "battery" : `battery-${step}`;
+}
+
+function duration(seconds) {
+  const units = [
+    ["d", 86400],
+    ["h", 3600],
+    ["min", 60],
+  ];
+  const parts = [];
+  let left = seconds;
+  for (const [unit, size] of units) {
+    if (left >= size) parts.push(`${Math.floor(left / size)} ${unit}`);
+    left %= size;
+  }
+  return parts.slice(0, 2).join(" ") || "Less than a minute";
+}
+
+function ago(iso, now) {
+  if (!iso) return "Not yet";
+  const seconds = Math.max(0, (now - Date.parse(iso)) / 1000);
+  if (seconds < 60) return "Just now";
+  return `${duration(seconds).split(" ").slice(0, 2).join(" ")} ago`;
+}
+
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+const macWithColons = (mac) => mac.toUpperCase().match(/../g).join(":");
+
+const REFUSALS = {
+  TooFarAway: "The device is too far away. Hold it within about a meter of the bridge.",
+  TooManyDevices: "The bridge is full. Forget a device that you no longer use.",
+};
+
+const refusal = (error) =>
+  REFUSALS[error] ?? `The bridge refused the device${error ? `: ${error}` : ""}.`;
+
+const CALL_RESULTS = {
+  ran: (action) => `ran ${action}`,
+  asked: (action) => `asked to run ${action}`,
+  refused: (action) => `wanted ${action}, which is not allowed`,
+  failed: (action) => `ran ${action}, which failed. The log says why`,
+  missing: (action) => `wanted ${action}, which doesn't exist here`,
+  invalid: () => "sent an action that can't be used",
+  blueprint: (action) => `asked for ${action}, which its automation handles`,
+};
+
+const ACTIVITY = {
+  online: ["check-network-outline", () => "Bridge connected"],
+  offline: ["close-network-outline", () => "Bridge went offline"],
+  paired: ["link-variant", (a) => `${a.name ?? "A new device"} paired`],
+  refused: ["link-variant-off", (a) => refusal(a.message)],
+  forgotten: ["delete-outline", (a) => `${a.name} was forgotten`],
+  event: ["gesture-tap-button", (a) => `${a.name}: ${a.detail}, ${a.message}`],
+  call: [
+    "play-circle-outline",
+    (a) => {
+      const action = `${a.detail}${a.message ? ` on ${a.message}` : ""}`;
+      return `${a.name} ${CALL_RESULTS[a.result](action)}`;
+    },
+  ],
+};
+
+class Espnow2MqttPanel extends LitElement {
+  static properties = {
+    hass: { attribute: false },
+    narrow: { type: Boolean },
+    route: { attribute: false },
+    panel: { attribute: false },
+    _data: { state: true },
+    _error: { state: true },
+    _dialog: { state: true },
+    _query: { state: true },
+    _sort: { state: true },
+    _allActivity: { state: true },
+    _now: { state: true },
+  };
+
+  constructor() {
+    super();
+    this._query = "";
+    this._sort = { by: "name", down: false };
+    this._now = Date.now();
+    this._received = 0;
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this._ticker = setInterval(() => this._tick(), 1000);
+    if (this.hass) this._subscribe();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    clearInterval(this._ticker);
+    this._unsubscribe?.then((stop) => stop()).catch(() => {});
+    this._unsubscribe = undefined;
+  }
+
+  willUpdate(changed) {
+    if (changed.has("hass") && this.isConnected) this._subscribe();
+  }
+
+  updated() {
+    const dialog = this.renderRoot.querySelector("dialog");
+    if (dialog && !dialog.open) dialog.showModal();
+  }
+
+  _subscribe() {
+    if (this._unsubscribe) return;
+    // The connection subscribes again by itself after Home Assistant restarts
+    this._unsubscribe = this.hass.connection.subscribeMessage((data) => this._receive(data), {
+      type: `${DOMAIN}/subscribe`,
+    });
+    this._unsubscribe.catch((error) => {
+      this._error = error.message;
+    });
+  }
+
+  _receive(data) {
+    this._data = data;
+    this._received = Date.now();
+    this._now = this._received;
+    this._error = undefined;
+    if (this._dialog?.kind !== "pair") return;
+    const status = this._bridge(this._dialog.bridge)?.pairing.status;
+    if (status === "open") this._dialog = { ...this._dialog, phase: "open", error: undefined };
+    else if (this._dialog.phase === "open") this._dialog = { ...this._dialog, phase: "result" };
+  }
+
+  _tick() {
+    const pairing = this._data?.bridges?.some((b) => b.pairing.status === "open");
+    // The other times on the page only show minutes
+    if (pairing || Date.now() - this._now >= 20000) this._now = Date.now();
+  }
+
+  // Data
+
+  _call(type, message = {}) {
+    return this.hass.callWS({ type: `${DOMAIN}/${type}`, ...message });
+  }
+
+  _bridge(name) {
+    return this._data.bridges.find((b) => b.name === name);
+  }
+
+  _name(device) {
+    return this.hass.devices[device.device_id]?.name_by_user || device.name;
+  }
+
+  _bridgeName(bridge) {
+    return this.hass.devices[bridge.device_id]?.name_by_user || bridge.title;
+  }
+
+  _area(device) {
+    return this.hass.areas[this.hass.devices[device.device_id]?.area_id]?.name;
+  }
+
+  _battery(device) {
+    const entity = device.entities.find((e) => e.device_class === "battery" && e.entity_id);
+    const level = parseFloat(this.hass.states[entity?.entity_id]?.state);
+    return Number.isFinite(level) ? Math.round(level) : null;
+  }
+
+  // Only for a device that says how often it reports. A quiet one can be asleep.
+  _isSilent(device) {
+    if (!device.expire_after || !device.last_seen) return false;
+    return this._now - Date.parse(device.last_seen) > device.expire_after * 1000;
+  }
+
+  _secondsLeft(bridge) {
+    const { ends_in: endsIn } = bridge.pairing;
+    if (endsIn === null) return null;
+    return Math.max(0, Math.round(endsIn - (this._now - this._received) / 1000));
+  }
+
+  // Navigation
+
+  _go(path) {
+    history.pushState(null, "", path);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
+  _link(event, path) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.button) return;
+    event.preventDefault();
+    this._go(path);
+  }
+
+  _fire(type, detail = {}) {
+    this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+  }
+
+  // The page
+
+  render() {
+    if (!this.hass) return nothing;
+    const mac = this.route?.path?.match(/^\/device\/([0-9a-f]{12})/)?.[1];
+    const device = mac && this._data?.devices?.find((d) => d.mac === mac);
+    return html`
+      ${this._renderToolbar(mac, device)}
+      <main>${this._renderBody(mac, device)}</main>
+      ${this._renderDialog()}
+    `;
+  }
+
+  _renderToolbar(mac, device) {
+    const hidden = this.hass.dockedSidebar === "always_hidden";
+    let button = nothing;
+    if (mac) {
+      button = html`<button class="icon" aria-label="Back" @click=${() => this._go(HOME)}>
+        ${icon("arrow-left")}
+      </button>`;
+    } else if (this.narrow || hidden) {
+      button = html`<button
+        class="icon"
+        aria-label="Menu"
+        @click=${() => this._fire("hass-toggle-menu")}
+      >
+        ${icon("menu")}
+      </button>`;
+    }
+    return html`<header>
+      ${button}
+      <h1>${mac ? (device ? this._name(device) : "Device") : "ESP-NOW"}</h1>
+      <a class="icon" href=${DOCS} target="_blank" rel="noreferrer" aria-label="Help">
+        ${icon("help-circle-outline")}
+      </a>
+    </header>`;
+  }
+
+  _renderBody(mac, device) {
+    const data = this._data;
+    if (this._error) return this._renderNotice("alert-circle-outline", "The page can't load", this._error);
+    if (!data) return html`<div class="loading" role="status">Loading</div>`;
+    if (!data.loaded) {
+      return this._renderNotice(
+        "alert-circle-outline",
+        "ESP-NOW is not running",
+        "Check the ESP-NOW integration under Settings, Devices & services.",
+      );
+    }
+    if (mac && !device) {
+      return this._renderNotice(
+        "help-network-outline",
+        "This device is not paired",
+        "It was forgotten, or it has another address.",
+        html`<button class="primary" @click=${() => this._go(HOME)}>Show all devices</button>`,
+      );
+    }
+    return html`
+      ${data.mqtt_connected
+        ? nothing
+        : this._renderAlert("bad", "Home Assistant is not connected to the MQTT broker. This page shows what it knew last.")}
+      ${device ? this._renderDevice(device) : this._renderOverview(data)}
+    `;
+  }
+
+  _renderNotice(symbol, title, text, action = nothing) {
+    return html`<section class="card notice">
+      ${icon(symbol)}
+      <h2>${title}</h2>
+      <p>${text}</p>
+      ${action}
+    </section>`;
+  }
+
+  _renderAlert(tone, text, action = nothing) {
+    return html`<div class="alert ${tone}" role="alert">
+      ${icon("alert-outline")}<span>${text}</span>${action}
+    </div>`;
+  }
+
+  _renderOverview(data) {
+    if (!data.bridges.length) {
+      return this._renderNotice(
+        "access-point-off",
+        "No bridge yet",
+        "Set up an ESP-NOW bridge that uses the same MQTT broker as Home Assistant. It appears here by itself.",
+        html`<a class="button primary" href="${DOCS}/hardware-test" target="_blank" rel="noreferrer">
+          Set up a bridge
+        </a>`,
+      );
+    }
+    return html`
+      ${this._renderRequests(data.devices)}
+      ${data.bridges.map((bridge) => this._renderBridge(bridge))} ${this._renderDevices(data)}
+      ${this._renderActivity(data.activity)}
+      <button
+        class="fab"
+        ?disabled=${!data.mqtt_connected || !data.bridges.some((b) => b.online)}
+        @click=${() => this._openPairing()}
+      >
+        ${icon("plus")} Pair new device
+      </button>
+    `;
+  }
+
+  _renderBridge(bridge) {
+    const count = this._data.devices.filter((d) => d.bridge === bridge.name).length;
+    // The rest is only true while the bridge is there to say it
+    const health = bridge.online ? bridge.health : { version: bridge.health.version };
+    const wifi = number(health.wifi_rssi);
+    const facts = [
+      ["Devices", health.max_devices ? `${count} of ${health.max_devices}` : count],
+      ["Wi-Fi signal", wifi !== null && `${signal(wifi).word}, ${wifi} dBm`],
+      ["Channel", health.channel],
+      ["Running for", number(health.uptime) !== null && duration(health.uptime)],
+      ["Free memory", number(health.free_heap) !== null && `${Math.round(health.free_heap / 1024)} KB`],
+      ["Firmware", health.version],
+    ].filter(([, value]) => value || value === 0);
+    const left = this._secondsLeft(bridge);
+    return html`<section class="card bridge">
+      <div class="heading">
+        <span class="badge ${bridge.online ? "good" : "bad"}">${icon("access-point")}</span>
+        <div class="grow">
+          <h2>${this._bridgeName(bridge)}</h2>
+          <p class="status">
+            <span class="dot ${bridge.online ? "good" : "bad"}"></span>
+            ${bridge.online ? "Online" : "Offline"}
+          </p>
+        </div>
+        ${bridge.device_id ? this._renderDeviceLink(bridge.device_id) : nothing}
+      </div>
+      ${bridge.online
+        ? nothing
+        : html`<p class="hint">
+            Devices can't report until the bridge is back. Check its power and Wi-Fi.
+            ${count
+              ? nothing
+              : html`<button
+                  class="text"
+                  @click=${() => (this._dialog = { kind: "remove-bridge", bridge: bridge.name })}
+                >
+                  Remove this bridge
+                </button>`}
+          </p>`}
+      ${bridge.pairing.status === "open"
+        ? html`<button class="pairing" @click=${() => this._openPairing(bridge.name)}>
+            ${icon("link-variant")}
+            <span>Looking for a new device</span>
+            ${left === null ? nothing : html`<span class="time">${clock(left)}</span>`}
+          </button>`
+        : nothing}
+      <dl class="facts">
+        ${facts.map(([term, value]) => html`<div><dt>${term}</dt><dd>${value}</dd></div>`)}
+      </dl>
+    </section>`;
+  }
+
+  _renderDeviceLink(id) {
+    const path = `/config/devices/device/${id}`;
+    return html`<a
+      class="icon"
+      href=${path}
+      title="Open in Home Assistant"
+      aria-label="Open in Home Assistant"
+      @click=${(event) => this._link(event, path)}
+    >
+      ${icon("cog-outline")}
+    </a>`;
+  }
+
+  // Devices
+
+  _sorted(devices) {
+    const value = {
+      name: (d) => this._name(d).toLowerCase(),
+      signal: (d) => d.rssi ?? -Infinity,
+      loss: (d) => d.loss ?? -1,
+      battery: (d) => this._battery(d) ?? Infinity,
+      seen: (d) => d.last_seen ?? "",
+    }[this._sort.by];
+    const order = this._sort.down ? -1 : 1;
+    const compare = (a, b) => (a < b ? -order : a > b ? order : 0);
+    return [...devices].sort(
+      (a, b) => compare(value(a), value(b)) || this._name(a).localeCompare(this._name(b)),
+    );
+  }
+
+  _renderDevices({ devices, bridges }) {
+    if (!devices.length) {
+      return html`<section class="card notice">
+        ${icon("devices")}
+        <h2>No devices yet</h2>
+        <p>Pair a device, and it shows up here and under the MQTT integration.</p>
+        <a class="button" href="${DOCS}/devices" target="_blank" rel="noreferrer">Make a device</a>
+      </section>`;
+    }
+    const query = this._query.trim().toLowerCase();
+    const found = devices.filter((d) =>
+      [this._name(d), d.model, d.mac, this._area(d) ?? ""].some((t) =>
+        t.toLowerCase().includes(query),
+      ),
+    );
+    const heading = (by, text) => {
+      const active = this._sort.by === by;
+      return html`<button
+        class="sort ${active ? "active" : ""}"
+        aria-pressed=${active}
+        @click=${() => (this._sort = { by, down: active && !this._sort.down })}
+      >
+        ${text}${active ? icon(this._sort.down ? "arrow-down" : "arrow-up") : nothing}
+      </button>`;
+    };
+    return html`<section class="card devices">
+      <div class="heading">
+        <h2 class="grow">Devices</h2>
+        ${devices.length >= SEARCH_FROM
+          ? html`<label class="search">
+              ${icon("magnify")}
+              <input
+                type="search"
+                placeholder="Search"
+                aria-label="Search devices"
+                .value=${this._query}
+                @input=${(event) => (this._query = event.target.value)}
+              />
+            </label>`
+          : nothing}
+      </div>
+      <div class="columns">
+        ${heading("name", "Name")} ${heading("signal", "Signal")} ${heading("loss", "Packet loss")}
+        ${heading("battery", "Battery")} ${heading("seen", "Last seen")}
+      </div>
+      ${found.length
+        ? html`<ul>
+            ${this._sorted(found).map((d) => this._renderRow(d, bridges.length > 1))}
+          </ul>`
+        : html`<p class="hint">No device matches “${this._query}”.</p>`}
+    </section>`;
+  }
+
+  _renderRow(device, showBridge) {
+    const battery = this._battery(device);
+    const bridge = showBridge && this._bridge(device.bridge);
+    const about = [device.model, this._area(device), bridge && this._bridgeName(bridge)];
+    const path = `${HOME}/device/${device.mac}`;
+    return html`<li>
+      <a class="row" href=${path} @click=${(event) => this._link(event, path)}>
+        <span class="name">
+          <strong>${this._name(device)}</strong>
+          <small>${about.filter(Boolean).join(" · ")}</small>
+        </span>
+        <span class="signal">${this._renderSignal(device)}</span>
+        <span class="loss ${lossTone(device.loss)}">
+          ${device.loss === null ? "" : html`${device.loss}%<span class="unit"> lost</span>`}
+        </span>
+        <span class="battery ${battery !== null && battery < 15 ? "bad" : ""}">
+          ${battery === null ? "" : html`${icon(batteryIcon(battery))}${battery}%`}
+        </span>
+        <span class="seen ${this._isSilent(device) ? "warn" : ""}">
+          ${this._isSilent(device) ? icon("alert-outline") : nothing}${ago(
+            device.last_seen,
+            this._now,
+          )}
+        </span>
+      </a>
+    </li>`;
+  }
+
+  _renderSignal(device) {
+    if (device.rssi === null) return html`<span class="unknown">Unknown</span>`;
+    const { bars, word, tone } = signal(device.rssi);
+    return html`<span class="bars ${tone}" role="img" aria-label=${word}>
+        ${[1, 2, 3, 4].map(
+          (n) => html`<i class=${n <= bars ? "on" : ""} style="height: ${n * 25}%"></i>`,
+        )}
+      </span>
+      <span class="dbm">${device.rssi} dBm</span>`;
+  }
+
+  // What devices may do
+
+  _renderEntityName(id) {
+    const name = this.hass.states[id]?.attributes.friendly_name;
+    return name ? html`<b>${name}</b> <small>${id}</small>` : html`<b>${id}</b>`;
+  }
+
+  _renderRequest([kind, name, rest]) {
+    if (kind === "state") {
+      return html`read ${rest ? html`<b>${rest}</b> of ` : nothing}${this._renderEntityName(name)}`;
+    }
+    return html`run <b>${name}</b>${rest
+        ? html` on ${this._renderEntityName(rest)}`
+        : ", with its own choice of details"}`;
+  }
+
+  async _decide(device, request, allowed) {
+    try {
+      await this._call("decide", { mac: device.mac, request, allowed });
+    } catch (error) {
+      this._fire("hass-notification", { message: error.message });
+    }
+  }
+
+  _renderRequests(devices) {
+    const asking = devices.flatMap((d) => d.requests.map((request) => [d, request]));
+    if (!asking.length) return nothing;
+    return html`<section class="card requests">
+      <div class="heading"><h2>Waiting for your permission</h2></div>
+      <ul>
+        ${asking.map(
+          ([device, request]) => html`<li>
+            ${icon(request[0] === "state" ? "eye-outline" : "play-circle-outline")}
+            <span class="grow">
+              Allow <b>${this._name(device)}</b> to ${this._renderRequest(request)}?
+            </span>
+            <span class="answers">
+              <button class="text" @click=${() => this._decide(device, request, false)}>
+                Don't allow
+              </button>
+              <button class="primary" @click=${() => this._decide(device, request, true)}>
+                Allow
+              </button>
+            </span>
+          </li>`,
+        )}
+      </ul>
+      ${asking.some(([, [kind]]) => kind === "action")
+        ? html`<p class="hint">
+            An action that you allow runs the next time the device asks for it.
+          </p>`
+        : nothing}
+    </section>`;
+  }
+
+  _renderDecisions(device) {
+    if (!device.decisions.length) return nothing;
+    return html`<section class="card requests">
+      <div class="heading"><h2>Permissions</h2></div>
+      <ul>
+        ${device.decisions.map(
+          ([request, allowed]) => html`<li>
+            ${icon(allowed ? "check" : "cancel")}
+            <span class="grow">
+              ${allowed ? "May" : "May not"} ${this._renderRequest(request)}
+            </span>
+            <span class="answers">
+              <button class="text" @click=${() => this._decide(device, request, !allowed)}>
+                ${allowed ? "Don't allow" : "Allow"}
+              </button>
+              <button
+                class="icon"
+                title="Forget this answer"
+                aria-label="Forget this answer"
+                @click=${() => this._decide(device, request, null)}
+              >
+                ${icon("close")}
+              </button>
+            </span>
+          </li>`,
+        )}
+      </ul>
+    </section>`;
+  }
+
+  // One device
+
+  _renderDevice(device) {
+    const battery = this._battery(device);
+    const bridge = this._bridge(device.bridge);
+    const strength = device.rssi === null ? null : signal(device.rssi);
+    const facts = [
+      ["Last seen", ago(device.last_seen, this._now), this._isSilent(device) ? "warn" : ""],
+      ["Signal", strength ? `${strength.word}, ${device.rssi} dBm` : "Unknown", strength?.tone === "good" ? "" : strength?.tone],
+      ["Packet loss", device.loss === null ? "Unknown" : `${device.loss}%`, lossTone(device.loss)],
+      battery !== null && ["Battery", `${battery}%`, battery < 15 ? "bad" : ""],
+      device.model && ["Model", device.model],
+      device.sw_version && ["Firmware", device.sw_version],
+      ["Address", macWithColons(device.mac)],
+      this._data.bridges.length > 1 && bridge && ["Bridge", this._bridgeName(bridge)],
+    ].filter(Boolean);
+    const activity = this._data.activity.filter((a) => a.mac === device.mac);
+    return html`
+      ${bridge && !bridge.online
+        ? this._renderAlert("bad", "The bridge is offline, so nothing new arrives from this device.")
+        : this._isSilent(device)
+          ? this._renderAlert(
+              "warn",
+              `No report for ${duration((this._now - Date.parse(device.last_seen)) / 1000)}. This device should report at least every ${duration(device.expire_after)}. Check its battery and its distance to the bridge.`,
+            )
+          : nothing}
+      ${this._renderRequests([device])}
+      <section class="card">
+        <dl class="facts">
+          ${facts.map(
+            ([term, value, tone]) =>
+              html`<div><dt>${term}</dt><dd class=${tone || ""}>${value}</dd></div>`,
+          )}
+        </dl>
+        <div class="actions">
+          <button
+            ?disabled=${!device.device_id}
+            @click=${() => (this._dialog = { kind: "rename", mac: device.mac })}
+          >
+            ${icon("pencil-outline")} Rename
+          </button>
+          ${device.device_id ? this._renderDeviceButton(device.device_id) : nothing}
+          <button
+            class="danger"
+            @click=${() => (this._dialog = { kind: "forget", mac: device.mac, phase: "ask" })}
+          >
+            ${icon("delete-outline")} Forget
+          </button>
+        </div>
+      </section>
+      <section class="card values">
+        <div class="heading"><h2>Values and controls</h2></div>
+        ${device.entities.length
+          ? html`<ul>
+              ${device.entities.map((entity) => this._renderEntity(entity))}
+            </ul>`
+          : html`<p class="hint">This device has no values.</p>`}
+      </section>
+      ${this._renderDecisions(device)}
+      ${this._renderActivity(activity)}
+    `;
+  }
+
+  _renderDeviceButton(id) {
+    const path = `/config/devices/device/${id}`;
+    return html`<a class="button" href=${path} @click=${(event) => this._link(event, path)}>
+      ${icon("cog-outline")} Open in Home Assistant
+    </a>`;
+  }
+
+  _renderEntity(entity) {
+    const state = this.hass.states[entity.entity_id];
+    let text = "Disabled";
+    if (state) {
+      const isTime = /^\d{4}-\d\d-\d\dT/.test(state.state);
+      if (state.entity_id.startsWith("button.")) text = "Button";
+      else if (isTime) text = ago(state.state, this._now);
+      else text = this.hass.formatEntityState(state);
+    }
+    return html`<li>
+      <button
+        class="row entity"
+        ?disabled=${!state}
+        @click=${() => this._fire("hass-more-info", { entityId: entity.entity_id })}
+      >
+        ${state
+          ? html`<ha-state-icon .hass=${this.hass} .stateObj=${state}></ha-state-icon>`
+          : icon("eye-off-outline")}
+        <span class="grow">${entity.name}</span>
+        <span class="value">${text}</span>
+      </button>
+    </li>`;
+  }
+
+  _renderActivity(activity) {
+    if (!activity.length) return nothing;
+    const newest = [...activity].reverse();
+    const shown = this._allActivity ? newest : newest.slice(0, ACTIVITY_ROWS);
+    const time = new Intl.DateTimeFormat(this.hass.locale.language, {
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      ...({ 12: { hour12: true }, 24: { hour12: false } }[this.hass.locale.time_format] ?? {}),
+    });
+    return html`<section class="card activity">
+      <div class="heading"><h2>Recent activity</h2></div>
+      <ol>
+        ${shown.map((entry) => {
+          const [symbol, text] = ACTIVITY[entry.type];
+          const device = this._data.devices.find((d) => d.mac === entry.mac);
+          const name = device ? this._name(device) : entry.name;
+          return html`<li>
+            ${icon(symbol)}<span class="grow">${text({ ...entry, name })}</span>
+            <time datetime=${entry.time} title=${new Date(entry.time).toLocaleString()}>
+              ${time.format(new Date(entry.time))}
+            </time>
+          </li>`;
+        })}
+      </ol>
+      ${newest.length > ACTIVITY_ROWS && !this._allActivity
+        ? html`<button class="text more" @click=${() => (this._allActivity = true)}>
+            Show all ${newest.length}
+          </button>`
+        : nothing}
+    </section>`;
+  }
+
+  // Dialogs
+
+  _close() {
+    clearTimeout(this._answerTimer);
+    this._dialog = undefined;
+  }
+
+  _renderDialog() {
+    const dialog = this._dialog;
+    if (!dialog) return nothing;
+    const content = {
+      pair: () => this._renderPairing(dialog),
+      rename: () => this._renderRename(dialog),
+      forget: () => this._renderForget(dialog),
+      "remove-bridge": () => this._renderRemoveBridge(dialog),
+    }[dialog.kind]();
+    return html`<dialog
+      aria-labelledby="dialog-title"
+      @cancel=${(event) => {
+        event.preventDefault();
+        this._close();
+      }}
+      @click=${(event) => event.target === event.currentTarget && this._close()}
+    >
+      <div class="sheet">${content}</div>
+    </dialog>`;
+  }
+
+  _renderDialogError(dialog) {
+    return dialog.error ? html`<p class="error" role="alert">${dialog.error}</p>` : nothing;
+  }
+
+  async _run(action) {
+    this._dialog = { ...this._dialog, busy: true, error: undefined };
+    try {
+      const next = await action();
+      if (this._dialog) this._dialog = next && { ...this._dialog, busy: false, ...next };
+    } catch (error) {
+      if (this._dialog) this._dialog = { ...this._dialog, busy: false, error: error.message };
+    }
+  }
+
+  // Pairing
+
+  _openPairing(name) {
+    const online = this._data.bridges.filter((b) => b.online);
+    const bridge = this._bridge(name) ?? online[0];
+    if (!bridge) return;
+    const phase = bridge.pairing.status === "open" ? "open" : "start";
+    this._dialog = { kind: "pair", bridge: bridge.name, phase };
+  }
+
+  _startPairing(event) {
+    event.preventDefault();
+    const code = this.renderRoot.querySelector("#code")?.value ?? "";
+    const { bridge } = this._dialog;
+    this._run(async () => {
+      await this._call("pair", { bridge, code });
+      clearTimeout(this._answerTimer);
+      this._answerTimer = setTimeout(() => {
+        if (this._dialog?.phase !== "waiting") return;
+        this._dialog = { ...this._dialog, phase: "start", error: "The bridge didn't answer. Try again." };
+      }, ANSWER_MS);
+      // The bridge can open pairing before this answer arrives
+      const open = this._bridge(bridge)?.pairing.status === "open";
+      return { phase: open ? "open" : "waiting" };
+    });
+  }
+
+  _renderPairing(dialog) {
+    const bridge = this._bridge(dialog.bridge);
+    if (!bridge) return this._renderPairingProblem("The bridge is gone.");
+    if (dialog.phase === "open") return this._renderPairingOpen(bridge);
+    if (dialog.phase === "result") return this._renderPairingResult(bridge);
+    const online = this._data.bridges.filter((b) => b.online);
+    const waiting = dialog.busy || dialog.phase === "waiting";
+    return html`<form @submit=${(event) => this._startPairing(event)}>
+      <h2 id="dialog-title">Pair new device</h2>
+      <ol class="steps">
+        <li>Hold the device within about a meter of the bridge.</li>
+        <li>Press <b>Start pairing</b>.</li>
+        <li>
+          Power the device. A new one looks for the bridge by itself. If it was paired before,
+          start pairing on it, for example with its BOOT button.
+        </li>
+      </ol>
+      ${online.length > 1
+        ? html`<label class="field">
+            <span>Bridge</span>
+            <select
+              ?disabled=${waiting}
+              @change=${(e) => (this._dialog = { ...dialog, bridge: e.target.value })}
+            >
+              ${online.map(
+                (b) =>
+                  html`<option value=${b.name} ?selected=${b.name === bridge.name}>
+                    ${this._bridgeName(b)}
+                  </option>`,
+              )}
+            </select>
+          </label>`
+        : nothing}
+      <details>
+        <summary>The device has a pairing code</summary>
+        <label class="field">
+          <span>Pairing code</span>
+          <input id="code" type="password" maxlength="32" autocomplete="off" ?disabled=${waiting} />
+        </label>
+      </details>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
+        <button class="primary" ?disabled=${waiting || !bridge.online}>
+          ${waiting ? "Starting" : "Start pairing"}
+        </button>
+      </div>
+    </form>`;
+  }
+
+  _renderPairingOpen(bridge) {
+    const left = this._secondsLeft(bridge);
+    const share = left === null ? 100 : (left / PERMIT_JOIN_SECONDS) * 100;
+    return html`
+      <h2 id="dialog-title">Looking for a device</h2>
+      <div class="ring" style="--share: ${share}%">
+        <span>${left === null ? icon("link-variant") : clock(left)}</span>
+      </div>
+      <p class="center">
+        Power the device now, close to the bridge. If it was paired before, start pairing on it.
+      </p>
+      ${bridge.pairing.message
+        ? html`<p class="error" role="alert">${refusal(bridge.pairing.message)}</p>`
+        : nothing}
+      ${this._renderDialogError(this._dialog)}
+      <div class="buttons">
+        <button
+          class="text"
+          @click=${() =>
+            this._run(async () => {
+              await this._call("stop_pairing", { bridge: bridge.name });
+              return undefined;
+            })}
+        >
+          Stop
+        </button>
+        <button class="text" @click=${() => this._close()}>Keep looking in the background</button>
+      </div>
+    `;
+  }
+
+  _renderPairingResult(bridge) {
+    const { status, device: mac, message } = bridge.pairing;
+    if (status !== "paired") {
+      return this._renderPairingProblem(
+        {
+          timeout: "No device asked to pair within 2 minutes.",
+          refused: refusal(message),
+        }[status] ?? "Pairing was stopped.",
+      );
+    }
+    if (message) {
+      return this._renderPairingProblem(
+        `The device paired, but the bridge can't use its description: ${message}. Update the device's firmware, then pair it again.`,
+      );
+    }
+    const device = this._data.devices.find((d) => d.mac === mac);
+    return html`
+      <div class="success">${icon("check-circle")}</div>
+      <h2 id="dialog-title" class="center">
+        ${device ? `${this._name(device)} is paired` : "Paired"}
+      </h2>
+      <p class="center">
+        ${device
+          ? "Its values are now in Home Assistant."
+          : "The device is telling the bridge what it can do. This takes a few seconds."}
+      </p>
+      <div class="buttons">
+        <button class="text" @click=${() => this._openPairing(bridge.name)}>Pair another</button>
+        ${device
+          ? html`<button
+              class="primary"
+              @click=${() => {
+                this._close();
+                this._go(`${HOME}/device/${mac}`);
+              }}
+            >
+              Show device
+            </button>`
+          : html`<button class="primary" @click=${() => this._close()}>Done</button>`}
+      </div>
+    `;
+  }
+
+  _renderPairingProblem(text) {
+    return html`
+      <h2 id="dialog-title">No device paired</h2>
+      <p>${text}</p>
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Close</button>
+        <button class="primary" @click=${() => this._openPairing(this._dialog.bridge)}>
+          Try again
+        </button>
+      </div>
+    `;
+  }
+
+  // The other dialogs
+
+  _dialogDevice(dialog) {
+    return this._data.devices.find((d) => d.mac === dialog.mac);
+  }
+
+  _renderRename(dialog) {
+    const device = this._dialogDevice(dialog);
+    if (!device) return this._renderGone();
+    const save = (event) => {
+      event.preventDefault();
+      const name = this.renderRoot.querySelector("#name").value.trim();
+      this._run(async () => {
+        await this.hass.callWS({
+          type: "config/device_registry/update",
+          device_id: device.device_id,
+          name_by_user: name && name !== device.name ? name : null,
+        });
+        return undefined;
+      });
+    };
+    return html`<form @submit=${save}>
+      <h2 id="dialog-title">Rename device</h2>
+      <label class="field">
+        <span>Name</span>
+        <input id="name" .defaultValue=${this._name(device)} placeholder=${device.name} autofocus />
+      </label>
+      <p class="hint">Leave it empty to use the device's own name, ${device.name}.</p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
+        <button class="primary" ?disabled=${dialog.busy}>Save</button>
+      </div>
+    </form>`;
+  }
+
+  _renderForget(dialog) {
+    const device = this._dialogDevice(dialog);
+    if (!device) return this._renderGone();
+    const name = this._name(device);
+    const leave = () => {
+      this._close();
+      this._go(HOME);
+    };
+    const online = this._bridge(device.bridge)?.online;
+    if (dialog.phase === "unconfirmed" || !online) {
+      return html`
+        <h2 id="dialog-title">Remove ${name} from Home Assistant?</h2>
+        <p>
+          ${online
+            ? "The bridge didn't confirm that it forgot the device. It may not know the device any more."
+            : "The bridge is offline, so it can't forget the device now."}
+          You can remove the device from Home Assistant only. If the bridge still knows it, the
+          device comes back when the bridge reconnects.
+        </p>
+        ${this._renderDialogError(dialog)}
+        <div class="buttons">
+          <button class="text" @click=${() => this._close()}>Cancel</button>
+          <button
+            class="danger"
+            ?disabled=${dialog.busy}
+            @click=${() =>
+              this._run(async () => {
+                await this._call("remove_device", { mac: device.mac });
+                leave();
+              })}
+          >
+            Remove
+          </button>
+        </div>
+      `;
+    }
+    return html`
+      <h2 id="dialog-title">Forget ${name}?</h2>
+      <p>
+        The bridge deletes the device's key, and its entities leave Home Assistant. To use the
+        device again, you have to pair it again.
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Cancel</button>
+        <button
+          class="danger"
+          ?disabled=${dialog.busy}
+          @click=${() =>
+            this._run(async () => {
+              const { confirmed } = await this._call("forget", { mac: device.mac });
+              if (!confirmed) return { phase: "unconfirmed" };
+              leave();
+              return undefined;
+            })}
+        >
+          ${dialog.busy ? "Forgetting" : "Forget"}
+        </button>
+      </div>
+    `;
+  }
+
+  _renderRemoveBridge(dialog) {
+    const bridge = this._bridge(dialog.bridge);
+    if (!bridge) return this._renderGone();
+    return html`
+      <h2 id="dialog-title">Remove ${this._bridgeName(bridge)}?</h2>
+      <p>
+        Do this if you no longer use this bridge. If it connects again, it comes back by itself.
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Cancel</button>
+        <button
+          class="danger"
+          ?disabled=${dialog.busy}
+          @click=${() =>
+            this._run(async () => {
+              await this._call("remove_bridge", { name: bridge.name });
+              return undefined;
+            })}
+        >
+          Remove
+        </button>
+      </div>
+    `;
+  }
+
+  _renderGone() {
+    return html`
+      <h2 id="dialog-title">Done</h2>
+      <p>It is no longer in Home Assistant.</p>
+      <div class="buttons">
+        <button class="primary" @click=${() => this._close()}>Close</button>
+      </div>
+    `;
+  }
+
+  static styles = css`
+    :host {
+      display: block;
+      min-height: 100%;
+      background: var(--primary-background-color);
+      color: var(--primary-text-color);
+      font-family: var(--ha-font-family-body, Roboto, Noto, sans-serif);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      --good: var(--success-color, #43a047);
+      --warn: var(--warning-color, #ffa600);
+      --bad: var(--error-color, #db4437);
+      --radius: var(--ha-card-border-radius, var(--ha-border-radius-lg, 12px));
+      --line: var(--divider-color, rgba(0, 0, 0, 0.12));
+    }
+    *,
+    *::before {
+      box-sizing: border-box;
+    }
+    h1,
+    h2,
+    p,
+    dl,
+    dd,
+    ul,
+    ol {
+      margin: 0;
+      padding: 0;
+    }
+    ul,
+    ol {
+      list-style: none;
+    }
+    h2 {
+      font-size: 16px;
+      font-weight: 500;
+    }
+    ha-icon,
+    ha-state-icon {
+      --mdc-icon-size: 20px;
+      flex: none;
+    }
+    .grow {
+      flex: 1;
+      min-width: 0;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      height: var(--header-height, 56px);
+      padding: 0 8px 0 4px;
+      background: var(--app-header-background-color, var(--primary-color));
+      color: var(--app-header-text-color, #fff);
+      border-bottom: var(--app-header-border-bottom, none);
+    }
+    h1 {
+      flex: 1;
+      min-width: 0;
+      margin-left: 12px;
+      overflow: hidden;
+      font-size: 20px;
+      font-weight: 400;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    main {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 16px 16px 96px;
+    }
+
+    button,
+    .button,
+    a.icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 0 16px;
+      border: 0;
+      border-radius: var(--ha-border-radius-pill, 9999px);
+      background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+      color: var(--primary-text-color);
+      font: inherit;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled),
+    .button:hover {
+      background: color-mix(in srgb, var(--primary-color) 24%, transparent);
+    }
+    :focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 2px;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .primary,
+    button.primary:hover:not(:disabled) {
+      background: var(--primary-color);
+      color: var(--text-primary-color, #fff);
+    }
+    button.danger {
+      background: color-mix(in srgb, var(--bad) 14%, transparent);
+    }
+    button.danger:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--bad) 26%, transparent);
+    }
+    button.text {
+      background: none;
+    }
+    button.text:hover {
+      background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+    }
+    button.icon,
+    a.icon {
+      width: 44px;
+      min-height: 44px;
+      padding: 0;
+      background: none;
+      color: inherit;
+    }
+    .icon ha-icon {
+      --mdc-icon-size: 24px;
+    }
+
+    .card {
+      background: var(--ha-card-background, var(--card-background-color, #fff));
+      border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--line));
+      border-radius: var(--radius);
+      box-shadow: var(--ha-card-box-shadow, none);
+      overflow: hidden;
+    }
+    .heading {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      min-height: 56px;
+      padding: 12px 16px 8px;
+    }
+    .hint {
+      padding: 0 16px 16px;
+      color: var(--secondary-text-color);
+    }
+    .notice {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 40px 24px;
+      text-align: center;
+    }
+    .notice > ha-icon {
+      --mdc-icon-size: 48px;
+      color: var(--secondary-text-color);
+    }
+    .notice p {
+      max-width: 44ch;
+      color: var(--secondary-text-color);
+    }
+    .loading {
+      padding: 48px;
+      color: var(--secondary-text-color);
+      text-align: center;
+    }
+    .alert {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: var(--radius);
+      background: color-mix(in srgb, var(--tone) 14%, var(--card-background-color, #fff));
+    }
+    .alert ha-icon {
+      color: var(--tone);
+    }
+    .alert.warn {
+      --tone: var(--warn);
+    }
+    .alert.bad {
+      --tone: var(--bad);
+    }
+
+    .badge {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      flex: none;
+      border-radius: 50%;
+      background: color-mix(in srgb, var(--tone) 18%, transparent);
+      color: var(--tone);
+    }
+    .badge ha-icon {
+      --mdc-icon-size: 24px;
+    }
+    .badge.good,
+    .dot.good {
+      --tone: var(--good);
+    }
+    .badge.bad,
+    .dot.bad {
+      --tone: var(--bad);
+    }
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--secondary-text-color);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--tone);
+    }
+    .pairing {
+      display: flex;
+      justify-content: flex-start;
+      width: calc(100% - 32px);
+      margin: 4px 16px 8px;
+      text-align: left;
+    }
+    .time {
+      margin-left: auto;
+      font-variant-numeric: tabular-nums;
+    }
+    .facts {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+      gap: 16px;
+      padding: 12px 16px 20px;
+    }
+    dt {
+      color: var(--secondary-text-color);
+      font-size: 12px;
+    }
+    dd {
+      overflow-wrap: anywhere;
+      font-variant-numeric: tabular-nums;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 0 16px 16px;
+    }
+
+    .columns,
+    .devices .row {
+      display: grid;
+      grid-template-columns: minmax(0, 2.4fr) 1.2fr 1fr 0.9fr 1.1fr;
+      align-items: center;
+      gap: 16px;
+      padding: 0 16px;
+    }
+    .columns {
+      border-bottom: 1px solid var(--line);
+    }
+    .sort,
+    button.sort:hover:not(:disabled) {
+      justify-content: flex-start;
+      gap: 4px;
+      min-height: 36px;
+      padding: 0;
+      border-radius: 4px;
+      background: none;
+      color: var(--secondary-text-color);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .sort.active {
+      color: var(--primary-text-color);
+    }
+    .sort ha-icon {
+      --mdc-icon-size: 14px;
+    }
+    li + li {
+      border-top: 1px solid var(--line);
+    }
+    .devices .row {
+      min-height: 64px;
+      color: inherit;
+      font-variant-numeric: tabular-nums;
+      text-decoration: none;
+    }
+    a.row:hover,
+    button.entity:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
+    }
+    .row:focus-visible {
+      outline-offset: -2px;
+    }
+    .name strong,
+    .name small {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .name strong {
+      font-size: 15px;
+      font-weight: 500;
+    }
+    .name small,
+    .unknown {
+      color: var(--secondary-text-color);
+      font-size: 12px;
+    }
+    .signal,
+    .battery,
+    .seen {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .battery ha-icon,
+    .seen ha-icon {
+      --mdc-icon-size: 18px;
+      color: var(--secondary-text-color);
+    }
+    .bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 14px;
+    }
+    .bars i {
+      width: 3px;
+      border-radius: 1px;
+      background: var(--line);
+    }
+    .bars i.on {
+      background: var(--tone);
+    }
+    .bars.good {
+      --tone: var(--good);
+    }
+    .bars.warn {
+      --tone: var(--warn);
+    }
+    .bars.bad {
+      --tone: var(--bad);
+    }
+    .unit {
+      display: none;
+    }
+    /* Tinted text alone is hard to read in light mode, so problems are bold and marked */
+    .loss.warn,
+    .loss.bad,
+    .battery.bad,
+    .seen.warn,
+    dd.warn,
+    dd.bad {
+      font-weight: 600;
+    }
+    .battery.bad ha-icon,
+    .loss.bad::before,
+    dd.bad::before {
+      color: var(--bad);
+    }
+    .seen.warn ha-icon {
+      color: var(--warn);
+    }
+    .loss.warn::before,
+    .loss.bad::before,
+    dd.warn::before,
+    dd.bad::before {
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-right: 6px;
+      border-radius: 50%;
+      background: var(--warn);
+    }
+    .loss.bad::before,
+    dd.bad::before {
+      background: var(--bad);
+    }
+    .search {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 220px;
+      height: 40px;
+      padding: 0 12px;
+      border-radius: var(--ha-border-radius-pill, 9999px);
+      background: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
+      color: var(--secondary-text-color);
+    }
+    .search:focus-within {
+      outline: 2px solid var(--primary-color);
+    }
+    .search input {
+      width: 100%;
+      min-width: 0;
+      border: 0;
+      outline: none;
+      background: none;
+      color: var(--primary-text-color);
+      font: inherit;
+    }
+
+    .values li:first-child,
+    .requests li:first-child,
+    .activity li:first-child {
+      border-top: 1px solid var(--line);
+    }
+    button.entity {
+      justify-content: flex-start;
+      gap: 16px;
+      width: 100%;
+      min-height: 52px;
+      border-radius: 0;
+      background: none;
+      font-weight: 400;
+      text-align: left;
+    }
+    .entity > ha-icon,
+    .entity > ha-state-icon {
+      --mdc-icon-size: 24px;
+      color: var(--state-icon-color, var(--secondary-text-color));
+    }
+    .value {
+      font-weight: 500;
+      text-align: right;
+    }
+    .requests li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 16px;
+      min-height: 56px;
+      padding: 8px 16px;
+    }
+    .requests li .grow {
+      flex: 1 1 240px;
+      overflow-wrap: anywhere;
+    }
+    .requests li > ha-icon,
+    .requests small {
+      color: var(--secondary-text-color);
+    }
+    .requests b {
+      font-weight: 500;
+    }
+    .requests .hint {
+      padding-top: 8px;
+    }
+    .answers {
+      display: flex;
+      gap: 8px;
+      margin-left: auto;
+    }
+    .activity li {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      min-height: 44px;
+      padding: 8px 16px;
+    }
+    .activity li ha-icon,
+    time {
+      color: var(--secondary-text-color);
+    }
+    time {
+      flex: none;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .more {
+      width: 100%;
+      border-top: 1px solid var(--line);
+      border-radius: 0;
+    }
+
+    .fab {
+      position: fixed;
+      right: calc(16px + var(--safe-area-inset-right, 0px));
+      bottom: calc(16px + var(--safe-area-inset-bottom, 0px));
+      z-index: 1;
+      min-height: 56px;
+      padding: 0 24px 0 20px;
+      border-radius: var(--ha-border-radius-xl, 16px);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+    }
+    .fab,
+    .fab:hover:not(:disabled) {
+      background: var(--primary-color);
+      color: var(--text-primary-color, #fff);
+    }
+    .fab:disabled {
+      opacity: 1;
+      background: var(--disabled-color, #bdbdbd);
+    }
+    .fab ha-icon {
+      --mdc-icon-size: 24px;
+    }
+
+    dialog {
+      width: min(440px, calc(100vw - 32px));
+      max-height: calc(100dvh - 32px);
+      padding: 0;
+      border: 0;
+      border-radius: var(--ha-dialog-border-radius, var(--ha-border-radius-3xl, 24px));
+      background: var(--ha-dialog-surface-background, var(--card-background-color, #fff));
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: rgba(0, 0, 0, 0.5);
+    }
+    .sheet,
+    .sheet form {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .sheet {
+      padding: 24px;
+    }
+    .sheet h2 {
+      font-size: 20px;
+      font-weight: 400;
+    }
+    .sheet .hint {
+      padding: 0;
+    }
+    .center {
+      text-align: center;
+    }
+    .steps {
+      padding-left: 20px;
+      list-style: decimal;
+    }
+    .steps li {
+      padding: 4px 0 4px 4px;
+    }
+    .steps li + li {
+      border: 0;
+    }
+    summary {
+      padding: 8px 0;
+      cursor: pointer;
+    }
+    .field {
+      display: block;
+    }
+    .field span {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--secondary-text-color);
+      font-size: 12px;
+    }
+    .field input,
+    .field select {
+      width: 100%;
+      height: 48px;
+      padding: 0 12px;
+      border: 1px solid var(--secondary-text-color);
+      border-radius: var(--ha-border-radius-md, 8px);
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      font-size: 16px;
+    }
+    .field option {
+      background: var(--card-background-color, #fff);
+    }
+    .error {
+      padding: 12px 16px;
+      border-radius: var(--ha-border-radius-md, 8px);
+      background: color-mix(in srgb, var(--bad) 14%, transparent);
+    }
+    .buttons {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .ring {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 144px;
+      height: 144px;
+      margin: 8px auto;
+      font-size: 32px;
+      font-variant-numeric: tabular-nums;
+    }
+    .ring::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: conic-gradient(var(--primary-color) var(--share), var(--line) 0);
+      mask: radial-gradient(closest-side, transparent calc(100% - 9px), #000 calc(100% - 8px));
+    }
+    .success {
+      text-align: center;
+    }
+    .success ha-icon {
+      --mdc-icon-size: 72px;
+      color: var(--good);
+    }
+
+    @media (max-width: 700px) {
+      main {
+        gap: 12px;
+        padding: 12px 12px 96px;
+      }
+      .columns {
+        display: none;
+      }
+      .devices .heading {
+        flex-wrap: wrap;
+      }
+      .search {
+        width: 100%;
+      }
+      .devices ul {
+        border-top: 1px solid var(--line);
+      }
+      .devices .row {
+        grid-template-columns: auto auto auto 1fr;
+        grid-template-areas: "name name name seen" "signal loss battery .";
+        gap: 6px 16px;
+        padding: 12px 16px;
+      }
+      .name {
+        grid-area: name;
+      }
+      .seen {
+        grid-area: seen;
+        justify-content: flex-end;
+        color: var(--secondary-text-color);
+        font-size: 12px;
+      }
+      .signal {
+        grid-area: signal;
+      }
+      .loss {
+        grid-area: loss;
+      }
+      .battery {
+        grid-area: battery;
+      }
+      .unit {
+        display: inline;
+      }
+      .facts {
+        grid-template-columns: 1fr 1fr;
+      }
+      .actions > * {
+        flex: 1 1 auto;
+      }
+    }
+  `;
+}
+
+customElements.define("espnow2mqtt-panel", Espnow2MqttPanel);

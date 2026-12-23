@@ -27,10 +27,17 @@ If the window doesn't ask, press **RESET** on the board, press the button above 
 
 ## 3. Add it to Home Assistant
 
-1. In Home Assistant, open **Settings > Devices & services**. **ESP-NOW Bridge** is listed as discovered. Add it.
-2. Give the bridge your MQTT login. In **Developer tools > Actions**, search for `connect_mqtt`, fill in the login and run it. Leave the host empty if the broker runs on the same machine as Home Assistant. The bridge keeps the login if it works, and says why if it doesn't.
+The easy way is the project's own integration. It sets up the bridge, and adds an **ESP-NOW** page for your devices.
 
-The bridge now also shows up under the MQTT integration, with **Pair new devices** and the other controls.
+1. In [HACS](https://hacs.xyz), open the menu at the top right, choose **Custom repositories** and add `https://github.com/shakogegia/espnow2mqtt` as an **Integration**. Download **ESP-NOW** and restart Home Assistant.
+2. Open **Settings > Devices & services**. The new bridge is listed as discovered. Add it, and Home Assistant gives it the MQTT login.
+
+::: details Without the integration
+1. Open **Settings > Devices & services**. ESPHome lists **ESP-NOW Bridge** as discovered. Add it.
+2. In **Developer tools > Actions**, search for `connect_mqtt`, fill in your MQTT login and run it. Leave the host empty if the broker runs on the same machine as Home Assistant. The bridge keeps the login if it works, and says why if it doesn't.
+
+The bridge then also shows up under the MQTT integration, with **Pair new devices** and the other controls.
+:::
 
 ## 4. Try it with a second board
 
@@ -40,7 +47,7 @@ The test device needs only a board: nothing to wire and nothing to fill in. It s
 
    <FlashButton firmware="test-device" label="Install the test device" />
 
-2. On the bridge's page in Home Assistant, turn on **Pair new devices**. It stays on for 2 minutes.
+2. In Home Assistant, start pairing: **Pair new device** on the **ESP-NOW** page, or **Pair new devices** on the bridge's own page.
 3. Hold the board within about a meter of the bridge.
 
 **ESP-NOW test device** appears in Home Assistant. Press **BOOT** on the board, and its **Button** event fires. It has no Wi-Fi, so you update it by installing it again over USB.

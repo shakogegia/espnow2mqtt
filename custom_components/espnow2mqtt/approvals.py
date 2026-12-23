@@ -1,0 +1,286 @@
+"""What each device may do in Home Assistant, and what it asked for.
+
+A device can ask to run an action and to read states. Nothing happens until a person allows it.
+A request is a tuple: ("action", action, entity or "") or ("state", entity, attribute or "").
+"""
+
+from collections.abc import Iterable
+import json
+import logging
+import re
+from typing import Any, Final
+
+from homeassistant.components import automation, mqtt, persistent_notification
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Context,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
+from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.json import JSONEncoder
+from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
+
+from .const import DOMAIN
+
+_LOGGER = logging.getLogger(__name__)
+
+type Request = tuple[str, str, str]
+
+ACTION: Final = "action"
+STATE: Final = "state"
+
+NAME = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
+PATH = re.compile(rf"({NAME.pattern})(?:#([a-z0-9_]+))?")
+
+# A target inside the data would get around the approval of the entity
+TARGETS = {"entity_id", "device_id", "area_id", "floor_id", "label_id", "target"}
+
+BLUEPRINT = "device_actions.yaml"
+STATESTREAM = "mqtt_statestream"
+
+MAX_WAITING_ACTIONS = 8  # per device, so that a broken one can't fill the page
+MAX_WATCHED = 32  # per device, as on the bridge
+
+
+def stored_decisions(hass: HomeAssistant) -> Store[dict[str, list[list[Any]]]]:
+    """Return the file that keeps the decisions."""
+    return Store(hass, 1, f"{DOMAIN}.approvals")
+
+
+def valid_request(value: Any) -> Request:
+    """Return a request that came over the page's connection. Raises ValueError."""
+    if isinstance(value, list) and len(value) == 3 and all(isinstance(v, str) for v in value):
+        kind, name, rest = value
+        rest_ok = not rest or re.fullmatch(NAME if kind == ACTION else r"[a-z0-9_]+", rest)
+        if kind in (ACTION, STATE) and NAME.fullmatch(name) and rest_ok:
+            return kind, name, rest
+    raise ValueError("not a request")
+
+
+class Approvals:
+    """Asks a person once, remembers the answer and acts on it."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Start without decisions."""
+        self._hass = hass
+        self._store = stored_decisions(hass)
+        self._decisions: dict[str, dict[Request, bool]] = {}
+        self._waiting: dict[str, list[Request]] = {}  # actions only
+        self._watched: dict[str, list[Request]] = {}
+        self._published: dict[str, str] = {}  # what the broker has, by topic
+        self._stop_tracking: CALLBACK_TYPE | None = None
+        self._stop_waiting_for_start: CALLBACK_TYPE | None = None
+        self._started = False
+
+    async def async_start(self) -> None:
+        """Load the decisions, and share states once Home Assistant has them."""
+        for mac, decisions in (await self._store.async_load() or {}).items():
+            self._decisions[mac] = {(k, n, r): allowed for k, n, r, allowed in decisions}
+        self._stop_waiting_for_start = async_at_started(self._hass, self._on_started)
+
+    @callback
+    def async_stop(self) -> None:
+        """Stop sharing states. The broker keeps the last ones."""
+        for stop in (self._stop_waiting_for_start, self._stop_tracking):
+            if stop:
+                stop()
+        self._stop_waiting_for_start = self._stop_tracking = None
+        self._started = False
+
+    # What the page shows
+
+    def requests(self, mac: str) -> list[Request]:
+        """Return what waits for an answer."""
+        decided = self._decisions.get(mac, {})
+        asked = [*self._waiting.get(mac, []), *self._watched.get(mac, [])]
+        return [request for request in asked if request not in decided]
+
+    def decisions(self, mac: str) -> list[tuple[Request, bool]]:
+        """Return the answers, and if each one was yes."""
+        return sorted(self._decisions.get(mac, {}).items())
+
+    # What a person decides
+
+    async def async_decide(self, mac: str, request: Request, allowed: bool | None) -> None:
+        """Remember an answer. None forgets it, and the device can ask again."""
+        decisions = self._decisions.setdefault(mac, {})
+        if allowed is None:
+            decisions.pop(request, None)
+        else:
+            decisions[request] = allowed
+        if waiting := self._waiting.get(mac):
+            self._waiting[mac] = [r for r in waiting if r != request]
+        await self._async_decided()
+
+    async def async_forget(self, mac: str) -> None:
+        """Drop everything about a device that is gone."""
+        self._waiting.pop(mac, None)
+        self._watched.pop(mac, None)
+        if self._decisions.pop(mac, None):
+            await self._async_decided()
+
+    async def _async_decided(self) -> None:
+        await self._store.async_save(
+            {
+                mac: [[*request, allowed] for request, allowed in decisions.items()]
+                for mac, decisions in self._decisions.items()
+                if decisions
+            }
+        )
+        self._share()
+
+    @callback
+    def async_notify(self, names: dict[str, str]) -> None:
+        """Show one notification for as long as something waits."""
+        asking = [name for mac, name in names.items() if self.requests(mac)]
+        ident = f"{DOMAIN}_requests"
+        if not asking:
+            persistent_notification.async_dismiss(self._hass, ident)
+            return
+        persistent_notification.async_create(
+            self._hass,
+            f"{', '.join(asking)} asked to use something in Home Assistant. "
+            f"[Allow or refuse it](/{DOMAIN})",
+            "ESP-NOW device asks for permission",
+            ident,
+        )
+
+    # Actions
+
+    async def async_call(self, mac: str, call: dict[str, Any]) -> str:
+        """Run an action if it is allowed. Returns what happened."""
+        action, entity_id = call.get("action"), call.get("entity_id") or ""
+        try:
+            request = valid_request([ACTION, action, entity_id])
+            data = json.loads(call.get("data") or "{}")
+        except (TypeError, ValueError):
+            return "invalid"
+        if not isinstance(data, dict) or TARGETS & data.keys():
+            return "invalid"
+        if self._has_blueprint(mac):
+            return "blueprint"
+        domain, name = action.split(".")
+        if not self._hass.services.has_service(domain, name):
+            return "missing"
+
+        allowed = self._decisions.get(mac, {}).get(request)
+        if allowed is None:
+            waiting = self._waiting.setdefault(mac, [])
+            if request not in waiting and len(waiting) < MAX_WAITING_ACTIONS:
+                waiting.append(request)
+            return "asked"
+        if not allowed:
+            return "refused"
+        if entity_id:
+            data["entity_id"] = entity_id
+        try:
+            await self._hass.services.async_call(
+                domain, name, data, blocking=True, context=Context()
+            )
+        except Exception as err:  # noqa: BLE001 - an action can fail in any way
+            _LOGGER.warning("%s asked for %s, which failed: %s", mac, action, err)
+            return "failed"
+        return "ran"
+
+    def _has_blueprint(self, mac: str) -> bool:
+        """Return if an automation already runs the device's actions."""
+        component = self._hass.data.get(automation.DATA_COMPONENT)
+        for entity in component.entities if component else ():
+            blueprint = (entity.raw_config or {}).get("use_blueprint") or {}
+            if (
+                entity.is_on
+                and str(blueprint.get("path", "")).endswith(BLUEPRINT)
+                and (blueprint.get("input") or {}).get("device_mac") == mac
+            ):
+                return True
+        return False
+
+    # States
+
+    @callback
+    def async_watch(self, mac: str, payload: str) -> None:
+        """Take the list of states that a device wants."""
+        try:
+            paths = json.loads(payload or "[]")
+        except ValueError:
+            return
+        wanted = []
+        for path in paths[:MAX_WATCHED] if isinstance(paths, list) else ():
+            found = PATH.fullmatch(path) if isinstance(path, str) else None
+            if found:
+                wanted.append((STATE, found[1], found[2] or ""))
+        self._watched[mac] = wanted
+
+    @callback
+    def async_share_again(self) -> None:
+        """Publish all shared states, because the broker may have lost them."""
+        self._published.clear()
+        self._share()
+
+    @callback
+    def _on_started(self, hass: HomeAssistant) -> None:
+        self._started = True
+        self._share()
+
+    def _shared(self) -> Iterable[Request]:
+        return {
+            request
+            for decisions in self._decisions.values()
+            for request, allowed in decisions.items()
+            if allowed and request[0] == STATE
+        }
+
+    def _share(self) -> None:
+        """Publish what is allowed now, and clear what no longer is."""
+        if not self._started:
+            return
+        if self._stop_tracking:
+            self._stop_tracking()
+            self._stop_tracking = None
+        shared = self._shared()
+        for topic in self._published.keys() - {_topic(request) for request in shared}:
+            # mqtt_statestream may publish the same state for a device without an approval
+            if STATESTREAM not in self._hass.config.components:
+                self._publish(topic, "")
+            self._published.pop(topic, None)
+        entities = {entity_id for _, entity_id, _ in shared}
+        if entities:
+            self._stop_tracking = async_track_state_change_event(
+                self._hass, entities, self._on_state
+            )
+        for entity_id in entities:
+            self._publish_entity(entity_id, self._hass.states.get(entity_id))
+
+    @callback
+    def _on_state(self, event: Event[EventStateChangedData]) -> None:
+        self._publish_entity(event.data["entity_id"], event.data["new_state"])
+
+    def _publish_entity(self, entity_id: str, state: State | None) -> None:
+        for request in self._shared():
+            _, shared, attribute = request
+            if shared != entity_id:
+                continue
+            # An empty message removes the value, and the device sees it as unknown
+            text = ""
+            if state and not attribute:
+                text = state.state
+            elif state and attribute in state.attributes:
+                text = json.dumps(state.attributes[attribute], cls=JSONEncoder)
+            self._publish(_topic(request), text)
+
+    def _publish(self, topic: str, text: str) -> None:
+        if self._published.get(topic) == text:
+            return
+        self._published[topic] = text
+        self._hass.async_create_task(mqtt.async_publish(self._hass, topic, text, 1, retain=True))
+
+
+def _topic(request: Request) -> str:
+    """Return the topic of a state, as mqtt_statestream names it."""
+    _, entity_id, attribute = request
+    return f"statestream/{entity_id.replace('.', '/')}/{attribute or 'state'}"

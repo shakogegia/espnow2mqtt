@@ -8,12 +8,13 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [0.2.0] - 2026-12-23
 
-The bridge can now be installed from a web page. **Nothing has run on real hardware yet.**
+The bridge can now be installed from a web page, and Home Assistant gets an ESP-NOW page. **Nothing has run on real hardware yet.**
 
 ### Added
 
 - [Install the bridge from the browser](https://shakogegia.github.io/espnow2mqtt/flash), on an ESP32, S2, S3, C2, C3, C5, C6 or C61. It asks for the Wi-Fi, and needs no ESPHome and no compiler.
-- Home Assistant hands the MQTT login to a bridge that was installed this way, with the action `connect_mqtt`.
+- An **ESP-NOW** page in Home Assistant, from the new integration that HACS can install from this repo. It pairs, shows, renames and forgets devices, and asks before a device may run an action or read a state.
+- The integration sets up a bridge that was installed from the browser and gives it the MQTT login. Without the integration, the action `connect_mqtt` does that.
 - Such a bridge offers its updates in Home Assistant.
 - A test device to install from the same page. It needs only a second board, and shows that pairing, values, commands and events work.
 - Ready-made firmware in each release, with a list of its parts and their source code.
