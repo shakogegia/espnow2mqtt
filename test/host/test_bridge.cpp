@@ -208,7 +208,7 @@ TEST(bridge_keeps_the_old_description_when_a_new_one_is_invalid) {
   Device broken = device;
   broken.description.push_back(0);
   Effects refused = describe(bridge, broken);
-  CHECK(refused.refused == Error::TrailingBytes);
+  CHECK(refused.refused == Error::Truncated);
   CHECK(refused.send.empty());
   CHECK(refused.save.empty());
 

@@ -7,6 +7,8 @@
 #include <string_view>
 #include <tuple>
 
+#include "espnow2mqtt/firmware.h"
+
 namespace e2m {
 namespace {
 
@@ -51,6 +53,7 @@ bool valid_key(const std::string& key) {
 
 Result<void> check_rules(const Description& description) {
   if (description.entities.size() > 255) return Error::TooLarge;
+  if (!description.product.empty() && !valid_product(description.product)) return Error::BadKey;
   std::array<bool, 256> ids{};
   std::set<std::string_view> keys;
   for (const Entity& entity : description.entities) {
@@ -134,8 +137,9 @@ bool operator==(const Entity& a, const Entity& b) {
 }
 
 bool operator==(const Description& a, const Description& b) {
-  return std::tie(a.name, a.model, a.sw_version, a.expire_after_s, a.entities) ==
-         std::tie(b.name, b.model, b.sw_version, b.expire_after_s, b.entities);
+  return std::tie(a.name, a.model, a.sw_version, a.expire_after_s, a.entities, a.product,
+                  a.build) == std::tie(b.name, b.model, b.sw_version, b.expire_after_s, b.entities,
+                                       b.product, b.build);
 }
 
 Result<Bytes> encode(const Description& description) {
@@ -147,6 +151,10 @@ Result<Bytes> encode(const Description& description) {
   w.u16(description.expire_after_s);
   w.u8(static_cast<uint8_t>(description.entities.size()));
   for (const Entity& entity : description.entities) write_entity(w, entity);
+  if (!description.product.empty()) {
+    w.str(description.product);
+    w.u32(description.build);
+  }
   return std::move(w).finish();
 }
 
@@ -162,6 +170,11 @@ Result<Description> decode_description(ByteView encoded) {
     Result<Entity> entity = read_entity(r);
     if (!entity) return entity.error();
     description.entities.push_back(std::move(*entity));
+  }
+  if (!r.failed() && !r.at_end()) {
+    description.product = r.str();
+    description.build = r.u32();
+    if (!r.failed() && description.product.empty()) return Error::TrailingBytes;
   }
   if (Result<void> status = r.finish(); !status) return status.error();
   if (Result<void> rules = check_rules(description); !rules) return rules.error();

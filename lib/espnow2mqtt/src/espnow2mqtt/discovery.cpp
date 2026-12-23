@@ -231,6 +231,10 @@ bool has_component(const Description& description, const Entity& entity) {
                      [&](const Entity& e) { return same_component(e, entity); });
 }
 
+bool loses_updates(const Description& description, const Description& previous) {
+  return description.product.empty() && !previous.product.empty();
+}
+
 bool has_key(const Description& description, const std::string& key) {
   return std::any_of(description.entities.begin(), description.entities.end(),
                      [&](const Entity& e) { return e.key == key; });
@@ -260,9 +264,21 @@ JsonObject open_payload(const Mac& device, const Mac& bridge, const Description&
   return json;
 }
 
-std::string close_payload(const Mac& device, JsonObject& json) {
+std::string close_payload(const Mac& device, const Description& description, JsonObject& json) {
   for (const LibraryEntity& entity : kLibraryEntities) {
     json.raw(entity.key, library_component(device, entity));
+  }
+  if (!description.product.empty()) {
+    json.raw(kUpdateKey, JsonObject()
+                             .string("platform", "update")
+                             .string("name", "Firmware")
+                             .string("unique_id", device_id(device) + "_" + kUpdateKey)
+                             .string("state_topic", update_topic(device))
+                             .string("command_topic", command_topic(device, kUpdateKey))
+                             .string("payload_install", "INSTALL")
+                             .string("device_class", "firmware")
+                             .string("entity_category", "config")
+                             .str());
   }
   return json.close().str();
 }
@@ -283,7 +299,10 @@ std::string removal_payload(const Mac& device, const Mac& bridge, const Descript
     if (has_component(description, old)) continue;
     json.raw(old.key, JsonObject().string("platform", platform(old.kind).name).str());
   }
-  return close_payload(device, json);
+  if (loses_updates(description, previous)) {
+    json.raw(kUpdateKey, JsonObject().string("platform", "update").str());
+  }
+  return close_payload(device, description, json);
 }
 
 std::string config_topic(const std::string& id) { return "homeassistant/device/" + id + "/config"; }
@@ -332,7 +351,7 @@ std::string discovery_payload(const Mac& device, const Mac& bridge,
   for (const Entity& entity : description.entities) {
     json.raw(entity.key, component(device, description, entity));
   }
-  return close_payload(device, json);
+  return close_payload(device, description, json);
 }
 
 Message watch_message(const Mac& device, const std::vector<std::string>& paths) {
@@ -404,8 +423,9 @@ std::vector<Message> device_discovery(const Mac& device, const Mac& bridge,
                                       const Description& description, const Description* previous) {
   const std::string topic = discovery_topic(device);
   std::vector<Message> messages;
-  if (previous && !std::all_of(previous->entities.begin(), previous->entities.end(),
-                               [&](const Entity& e) { return has_component(description, e); })) {
+  if (previous && (loses_updates(description, *previous) ||
+                   !std::all_of(previous->entities.begin(), previous->entities.end(),
+                                [&](const Entity& e) { return has_component(description, e); }))) {
     messages.push_back({topic, removal_payload(device, bridge, description, *previous)});
   }
   messages.push_back({topic, discovery_payload(device, bridge, description)});
@@ -445,6 +465,9 @@ std::vector<Message> state_removals(const Mac& device, const Description& previo
                                            });
     if (!stays) messages.push_back({state_topic(device, old.key), ""});
   }
+  if (!previous.product.empty() && (!next || next->product.empty())) {
+    messages.push_back({update_topic(device), ""});
+  }
   return messages;
 }
 
@@ -471,6 +494,7 @@ std::vector<std::string> command_topics(const Mac& device, const Description& de
   for (const Entity& entity : description.entities) {
     if (platform(entity.kind).command) topics.push_back(command_topic(device, entity.key));
   }
+  if (!description.product.empty()) topics.push_back(command_topic(device, kUpdateKey));
   return topics;
 }
 
@@ -501,6 +525,19 @@ Message call_message(const Mac& device, const Call& call) {
                                                            .string("entity_id", call.entity_id)
                                                            .string("data", call.data)
                                                            .str()};
+}
+
+std::string update_topic(const Mac& device) { return "espnow2mqtt/" + mac_text(device) + "/update"; }
+
+Message update_message(const Mac& device, const UpdateStatus& status) {
+  return {update_topic(device),
+          JsonObject()
+              .string("installed_version", status.installed)
+              .string("latest_version", status.latest)
+              .raw("in_progress", status.in_progress ? "true" : "false")
+              .raw("update_percentage", status.percent ? std::to_string(*status.percent) : "null")
+              .string("release_summary", status.note)
+              .str()};
 }
 
 Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent) {

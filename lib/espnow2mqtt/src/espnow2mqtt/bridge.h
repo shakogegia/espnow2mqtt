@@ -13,6 +13,7 @@
 #include "espnow2mqtt/description.h"
 #include "espnow2mqtt/discovery.h"
 #include "espnow2mqtt/error.h"
+#include "espnow2mqtt/firmware.h"
 #include "espnow2mqtt/pairing.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
@@ -132,6 +133,25 @@ class Bridge {
     uint64_t next;
   };
 
+  struct Update {
+    uint32_t target = 0;  // the build that the user wants on it, 0 for none
+    uint8_t tries = 0;
+    std::optional<unsigned> percent;
+    std::optional<uint32_t> restarted;  // it had this epoch when it left to start the new firmware
+    std::string note;
+  };
+
+  // The one firmware that is on its way to a device. A block is empty until it
+  // has arrived from the broker.
+  struct Download {
+    Mac device;
+    std::string product;
+    uint32_t build;
+    uint32_t size;
+    uint64_t used_at;
+    std::map<uint32_t, Bytes> blocks{};
+  };
+
   struct Device {
     Key key;
     std::optional<Stored> stored;
@@ -150,6 +170,7 @@ class Bridge {
     std::optional<uint64_t> diagnostics_at;
     bool to_announce = true;     // on this MQTT connection
     bool newly_paired = false;  // until it has described itself
+    Update update;
   };
 
   // A device that asked to pair. It becomes a Device with its first Describe.
@@ -165,7 +186,7 @@ class Bridge {
   Device& admit(const Mac& mac, Effects& out);
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
               uint64_t now, Effects& out);
-  Result<void> use(Device& device, const Packet& packet, Effects& out);
+  Result<void> use(Device& device, const Packet& packet, uint64_t now, Effects& out);
   Result<void> describe(Device& device, const Packet& packet, Effects& out);
   Result<void> answer(Device& device, const Packet& packet, const Mac& to, Effects& out);
   Result<void> send(PacketType type, const Key& key, uint32_t device_epoch, uint16_t desc_hash,
@@ -182,6 +203,22 @@ class Bridge {
   void publish_backup(Effects& out);
   void read_backup(std::string_view text, Effects& out);
 
+  // Updates, in bridge_updates.cpp
+  Result<void> install(const Mac& mac, Device& device, uint64_t now, Effects& out);
+  Result<void> use_fetch(Device& device, const Packet& packet, uint64_t now, Effects& out);
+  bool may_fetch(const Mac& mac, const Device& device) const;
+  // What answers a Fetch besides the ack, nullopt if there is nothing to fetch.
+  std::optional<Block> block_for(const Packet& packet) const;
+  void want_blocks(uint32_t first, Effects& out);
+  void on_firmware(const FirmwareTopic& topic, std::string_view payload, Effects& out);
+  void on_new_manifest(const std::string& product, Effects& out);
+  void end_download(Effects& out);
+  void end_update(const Mac& mac, Device& device, std::string note, Effects& out);
+  void judge_update(const Mac& mac, Device& device, const Header& header, Effects& out);
+  void publish_update(const Mac& mac, const Device& device, Effects& out);
+  void follow_products(Effects& out);
+  std::vector<std::string> firmware_topics() const;
+
   void open_pairing(uint64_t now, Effects& out);
   void close_pairing(Effects& out);
   void publish_status(Effects& out);
@@ -197,6 +234,10 @@ class Bridge {
   // The keys of deleted devices, only to tell them. A restart drops them.
   std::map<Mac, Key> forgotten_;
   StateCache states_;
+
+  // The products of the devices, with the newest firmware on the broker.
+  std::map<std::string, std::optional<Manifest>> products_;
+  std::optional<Download> download_;
 
   std::optional<uint64_t> permit_join_until_;
   std::optional<uint64_t> refusal_shown_at_;

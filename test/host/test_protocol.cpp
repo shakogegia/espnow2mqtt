@@ -171,7 +171,7 @@ TEST(peek_rejects_bad_magic_version_and_type) {
   version[2] = 2;
   CHECK_ERROR(peek_header(version), Error::BadVersion);
 
-  for (uint8_t type : {0, 10, 255}) {
+  for (uint8_t type : {0, 12, 255}) {
     Bytes bad = frame;
     bad[3] = type;
     CHECK_ERROR(peek_header(bad), Error::UnknownType);

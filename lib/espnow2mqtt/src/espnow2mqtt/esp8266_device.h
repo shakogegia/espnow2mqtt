@@ -33,7 +33,7 @@ class Esp8266Port : public DevicePort {
   std::optional<Bytes> receive() override;
 
   // Wakes only if GPIO16 (D0) is connected to RST, and after about 3 hours at
-  // the latest. A button can wake it from RST to GND, but Sleep::pin can't.
+  // the latest. A button can wake it from RST to GND, but Sleep::pins can't.
   void deep_sleep(const Sleep& sleep) override;
   void restart() override;
   void log(const char* text) override;

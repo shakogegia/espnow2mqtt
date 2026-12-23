@@ -3,10 +3,14 @@
 #include <algorithm>
 #include <utility>
 
+#include "espnow2mqtt/base64.h"
+
 namespace e2m {
 namespace {
 
 constexpr size_t kFramesPerLoop = 8;
+// For a new firmware to reach the bridge. After that, the old one comes back.
+constexpr uint32_t kTrialMs = 5 * 60 * 1000;
 
 bool is_control(EntityKind kind) {
   return kind == EntityKind::Number || kind == EntityKind::Switch || kind == EntityKind::Select ||
@@ -26,6 +30,20 @@ bool fits(EntityKind kind, const Value& value) {
     default:
       return false;
   }
+}
+
+// A text in an array that may have no room left for the 0 at its end.
+template <size_t N>
+std::string text_of(const char (&text)[N]) {
+  return std::string(text, std::find(text, text + N, '\0'));
+}
+
+std::optional<SigningKey> parse_signing_key(const std::string& base64) {
+  const Result<Bytes> bytes = from_base64(base64);
+  SigningKey key;
+  if (!bytes || bytes->size() != key.size()) return std::nullopt;
+  std::copy(bytes->begin(), bytes->end(), key.begin());
+  return key;
 }
 
 const char* describe(Notice notice) {
@@ -56,6 +74,12 @@ DeviceDriver::DeviceDriver(DevicePort& port, DeviceOptions options)
   description_.model = std::move(options.model);
   description_.sw_version = std::move(options.sw_version);
   description_.expire_after_s = options.expire_after_s;
+  if (options.updates) {
+    description_.product = text_of(options.updates->product);
+    description_.sw_version = text_of(options.updates->version);
+    description_.build = options.updates->build;
+    update_key_ = text_of(options.updates->public_key);
+  }
 }
 
 uint8_t DeviceDriver::add(Entity entity, CommandHandler on_command) {
@@ -81,8 +105,27 @@ bool DeviceDriver::watch_all() {
 
 bool DeviceDriver::begin() {
   if (session_) return true;
+  std::optional<SigningKey> update_key;
+  if (!description_.product.empty() || !update_key_.empty()) {
+    if (!port_.can_update()) {
+      log("updates: this chip can't take them");
+      return false;
+    }
+    update_key = parse_signing_key(update_key_);
+    if (!update_key || !valid_product(description_.product)) {
+      log("updates: needs the public key from tools/ota.py, and a product of a-z, 0-9 and _");
+      return false;
+    }
+  }
+  if (port_.firmware_on_trial()) {
+    if (update_key) {
+      trial_ends_ = port_.now_ms() + kTrialMs;
+    } else {
+      port_.keep_firmware();  // it came another way
+    }
+  }
   const bool woke = port_.wake_reason() != WakeReason::Reset;
-  if (!open_session(woke)) return false;
+  if (!open_session(woke, update_key)) return false;
   if (!watches_.empty() && !watch_all()) {
     session_.reset();
     return false;
@@ -93,8 +136,10 @@ bool DeviceDriver::begin() {
 
 // Not a part of begin(), because a session on the stack is large and pair()
 // needs that room. An ESP8266 has 4 KB in all.
-[[gnu::noinline]] bool DeviceDriver::open_session(bool woke) {
-  const DeviceConfig config{port_.mac(), description_, pairing_code_, stays_awake_};
+[[gnu::noinline]] bool DeviceDriver::open_session(
+    bool woke, const std::optional<SigningKey>& update_key) {
+  DeviceConfig config{port_.mac(), description_, pairing_code_, stays_awake_};
+  config.update_key = update_key;
   DeviceRtc rtc = port_.take_rtc();
   if (!woke) rtc = DeviceRtc{};
   {
@@ -128,6 +173,7 @@ void DeviceDriver::loop() {
     if (!frame) break;
     carry_out(session_->receive(*frame, port_.now_ms()));
   }
+  judge_firmware();
   if (!session_) return;
   if ((stays_awake_ || !session_->idle()) && !start_radio()) return;
   carry_out(session_->tick(port_.now_ms()));
@@ -181,7 +227,7 @@ bool DeviceDriver::finish() {
   const std::vector<Entity>& entities = description_.entities;
   const bool obeys = std::any_of(entities.begin(), entities.end(),
                                  [](const Entity& e) { return is_control(e.kind); });
-  if (talked_ || !obeys || !paired()) return true;
+  if (!paired() || (trial_ends_ ? session_->reached_bridge() : talked_ || !obeys)) return true;
   // The answer to any packet says if commands wait. Without one, ask.
   session_->poll();
   talked_ = true;
@@ -217,6 +263,12 @@ void DeviceDriver::carry_out(const DeviceEffects& effects) {
     talked_ = true;
   }
   if (effects.notice) heed(*effects.notice);
+  if (effects.firmware) store(*effects.firmware);
+  if (effects.restart && session_) {
+    log("the new firmware is ready, restarting");
+    suspend();
+    port_.restart();
+  }
 }
 
 void DeviceDriver::obey(const ReportItem& command) {
@@ -246,6 +298,32 @@ void DeviceDriver::heed(Notice notice) {
   const bool failed = notice == Notice::PairingFailed || notice == Notice::WrongPairingCode;
   // Like a new device: on a battery, only a reset starts the search
   if ((failed || notice == Notice::Forgotten) && stays_awake_ && !paired()) pair();
+}
+
+// Updates
+
+void DeviceDriver::store(const FirmwarePart& part) {
+  if (!session_) return;
+  if (part.offset == 0) log("gets a new firmware from the bridge");
+  if (const std::optional<UpdateProblem> problem = port_.store_firmware(part)) {
+    log((std::string("no update: ") + update_problem_text(*problem)).c_str());
+    session_->update_failed(*problem);
+  } else if (part.last) {
+    session_->update_stored();
+  }
+}
+
+// A new firmware has to show that it can still get the next one.
+void DeviceDriver::judge_firmware() {
+  if (!trial_ends_) return;
+  if (session_ && session_->reached_bridge()) {
+    trial_ends_.reset();
+    port_.keep_firmware();
+    log("the new firmware works");
+  } else if (port_.now_ms() >= *trial_ends_) {
+    trial_ends_.reset();
+    fail("the new firmware can't reach the bridge, going back to the old one");
+  }
 }
 
 // Errors

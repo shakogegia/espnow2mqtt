@@ -1,3 +1,5 @@
+import base64
+import binascii
 import json
 from pathlib import Path
 import re
@@ -18,9 +20,12 @@ from esphome.components import (
 from esphome.components.const import CONF_BUTTONS
 from esphome.components.deep_sleep import DeepSleepComponent
 from esphome.components.esp32 import (
+    add_idf_sdkconfig_option,
+    idf_version,
     only_on_variant,
     request_wifi,
     require_mbedtls_curve25519,
+    require_mbedtls_ecp,
     require_mbedtls_tls_extras,
 )
 from esphome.components.esp8266.const import reserve_preferences
@@ -41,6 +46,7 @@ from esphome.const import (
     CONF_SWITCHES,
     CONF_TEXT_SENSORS,
     CONF_TRIGGER_ID,
+    CONF_VERSION,
     PLATFORM_ESP32,
     PLATFORM_ESP8266,
 )
@@ -52,11 +58,15 @@ from esphome.types import ConfigType
 AUTO_LOAD = ["json"]
 
 CONF_DEEP_SLEEP_ID = "deep_sleep_id"
+CONF_BUILD = "build"
 CONF_EVENTS = "events"
 CONF_NUMBERS = "numbers"
 CONF_PAIRING_CODE = "pairing_code"
+CONF_PRODUCT = "product"
+CONF_PUBLIC_KEY = "public_key"
 CONF_SELECTS = "selects"
 CONF_SLEEP_WHEN_DELIVERED = "sleep_when_delivered"
+CONF_UPDATES = "updates"
 CONF_WATCH = "watch"
 
 LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
@@ -64,6 +74,8 @@ LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
 # Limits of the library
 MAX_ENTITIES = 64  # kMaxStoredEntities
 MAX_PAIRING_CODE = 32
+MAX_VERSION = 31  # kMaxFirmwareVersion
+PUBLIC_KEY_SIZE = 65  # SigningKey
 MAX_CALL_DATA = 200  # a call must fit into one packet, together with the names in it
 
 KEY_PATTERN = re.compile(r"[a-z0-9_]{1,32}")
@@ -166,6 +178,40 @@ def _attribute(value: Any) -> str:
     return value
 
 
+def _product(value: Any) -> str:
+    value = cv.string_strict(value)
+    if not KEY_PATTERN.fullmatch(value):
+        raise cv.Invalid(f"'{value}' can't be a product. Use 1 to 32 characters from a-z, 0-9 and _")
+    return value
+
+
+def _version(value: Any) -> str:
+    value = cv.string_strict(value)  # YAML reads 1.10 as the number 1.1
+    if len(value.encode()) > MAX_VERSION:
+        raise cv.Invalid(f"The version can have at most {MAX_VERSION} bytes")
+    return value
+
+
+def _public_key(value: Any) -> str:
+    value = cv.string_strict(value)
+    try:
+        key = base64.b64decode(value, validate=True)
+    except binascii.Error:
+        key = b""
+    if len(key) != PUBLIC_KEY_SIZE or key[0] != 4 or base64.b64encode(key).decode() != value:
+        raise cv.Invalid("This is not a public key. Get yours with: tools/ota.py key")
+    return value
+
+
+UPDATES_SCHEMA = cv.Schema(
+    {
+        cv.Required(CONF_PRODUCT): _product,
+        cv.Required(CONF_BUILD): cv.int_range(min=1, max=0xFFFFFFFF),
+        cv.Optional(CONF_VERSION, default=""): _version,
+        cv.Required(CONF_PUBLIC_KEY): _public_key,
+    }
+)
+
 WATCH_SCHEMA = cv.Schema(
     {
         cv.Required(CONF_ENTITY_ID): _dotted_name,
@@ -195,6 +241,7 @@ CONFIG_SCHEMA = cv.All(
                 cv.Optional(name, default=[]): cv.ensure_list(_entity_schema(entity_class))
                 for name, entity_class in ENTITY_LISTS.items()
             },
+            cv.Optional(CONF_UPDATES): cv.All(cv.only_on_esp32, UPDATES_SCHEMA),
             cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
             cv.OnlyWith(CONF_DEEP_SLEEP_ID, "deep_sleep"): cv.use_id(DeepSleepComponent),
             cv.Optional(CONF_SLEEP_WHEN_DELIVERED, default=False): cv.boolean,
@@ -232,6 +279,34 @@ def _final_validate(config: ConfigType) -> ConfigType:
 FINAL_VALIDATE_SCHEMA = _final_validate
 
 
+def _add_updates(var: MockObj, updates: ConfigType) -> None:
+    require_mbedtls_ecp()  # to check the signature
+    # ESPHome keeps every firmware that starts, but this one first has to reach the bridge.
+    # The names are the same as with ESPHome's own enable_ota_rollback, which is only for 'ota'
+    cg.add_define("USE_OTA_ROLLBACK")
+    if idf_version() >= cv.Version(6, 2, 0):
+        add_idf_sdkconfig_option("CONFIG_BOOTLOADER_APP_ROLLBACK", True)
+        add_idf_sdkconfig_option("CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_BY_APP", True)
+    else:
+        add_idf_sdkconfig_option("CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE", True)
+    # tools/ota.py finds this in the binary
+    fields = ", ".join(
+        str(cg.safe_exp(value))
+        for value in (
+            "e2m-firmware-1",
+            updates[CONF_PRODUCT],
+            updates[CONF_VERSION],
+            updates[CONF_PUBLIC_KEY],
+        )
+    )
+    cg.add_global(
+        cg.RawStatement(
+            f"static const e2m::Updates espnow2mqtt_updates = {{{fields}, {updates[CONF_BUILD]}u}};"
+        )
+    )
+    cg.add(var.set_updates(cg.RawExpression("&espnow2mqtt_updates")))
+
+
 async def to_code(config: ConfigType) -> None:
     cg.add_library("espnow2mqtt", None, LIBRARY.as_uri())
     if CORE.is_esp8266:
@@ -252,6 +327,9 @@ async def to_code(config: ConfigType) -> None:
     if CONF_DEEP_SLEEP_ID in config:
         cg.add(var.set_deep_sleep(await cg.get_variable(config[CONF_DEEP_SLEEP_ID])))
         cg.add(var.set_sleep_when_delivered(config[CONF_SLEEP_WHEN_DELIVERED]))
+
+    if CONF_UPDATES in config:
+        _add_updates(var, config[CONF_UPDATES])
 
     for _, _, entity in _entities(config):
         cg.add(var.add(entity[CONF_KEY], await cg.get_variable(entity[CONF_ID])))

@@ -14,6 +14,7 @@ namespace {
 
 constexpr uint32_t kDiagnosticsMs = 60 * 1000;
 constexpr uint32_t kListeningLapsesMs = 3 * 60 * 1000;
+constexpr uint32_t kDownloadLapsesMs = 10 * 1000;
 constexpr uint64_t kCommandLifetimeMs = 60 * 60 * 1000;  // for a device without an expiry time
 constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the second nudge
 
@@ -210,7 +211,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   if (!device->replay.accept(header.seq)) return Error::Replayed;
   accept(mac, *device, header, radio, now, out);
   device->refused.reset();
-  if (Result<void> used = use(*device, *packet, out); !used) {
+  if (Result<void> used = use(*device, *packet, now, out); !used) {
     device->refused = used.error();
     return used;
   }
@@ -222,6 +223,7 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   device.contact = Contact{radio.source, radio.rssi, header.seq.epoch, now};
   if (header.type == PacketType::Hello) device.nudge.reset();
   if (!device.stored) return;
+  judge_update(mac, device, header, out);
   if (device.to_announce) announce(mac, device, out);
   if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
     device.diagnostics_at = now;
@@ -229,7 +231,7 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   }
 }
 
-Result<void> Bridge::use(Device& device, const Packet& packet, Effects& out) {
+Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Effects& out) {
   const Header& header = packet.header;
   if (needs_description(header.type) &&
       (!device.stored || device.stored->hash != header.desc_hash)) {
@@ -238,6 +240,8 @@ Result<void> Bridge::use(Device& device, const Packet& packet, Effects& out) {
   switch (header.type) {
     case PacketType::Describe:
       return describe(device, packet, out);
+    case PacketType::Fetch:
+      return use_fetch(device, packet, now, out);
     case PacketType::Report: {
       Result<Report> report = decode_report(packet.payload);
       if (!report) return report.error();
@@ -312,6 +316,9 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, Effects& out
   device.commands.keep_same_controls(previous, *description);
   device.stored = Stored{std::move(encoded), packet.header.desc_hash};
   out.save.push_back(DeviceRecord{mac, SavedDevice{device.key, device.stored->encoded}});
+  if (description->build >= device.update.target) device.update = {};
+  follow_products(out);
+  publish_update(mac, device, out);
   return {};
 }
 
@@ -327,6 +334,13 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
   ack.commands_waiting = !device.commands.empty();
   ack.describe_again = needs_description(header.type) &&
                        (!device.stored || device.stored->hash != header.desc_hash);
+  ack.update_waiting = may_fetch(header.origin, device);
+  if (header.type == PacketType::Fetch) {
+    if (std::optional<Block> block = block_for(packet)) {
+      block->ack = ack;
+      return reply(PacketType::Block, encode(*block));
+    }
+  }
   if (header.type != PacketType::Hello || ack.describe_again) {
     return reply(PacketType::Ack, encode(ack));
   }
@@ -387,6 +401,8 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     publish_status(out);
   } else if (topic == kBackupTopic) {
     read_backup(payload, out);
+  } else if (std::optional<FirmwareTopic> firmware = parse_firmware_topic(topic)) {
+    on_firmware(*firmware, payload, out);
   } else if (std::optional<CommandTarget> target = parse_command_topic(topic)) {
     if (Result<void> used = command(*target, payload, now, out); !used) out.refused = used.error();
   } else if (std::optional<std::string> path = states_.update(topic, payload)) {
@@ -412,6 +428,9 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   }
   Device& device = found->second;
   if (!device.stored) return Error::UnknownEntity;
+  if (target.key == kUpdateKey) {
+    return payload == "INSTALL" ? install(target.device, device, now, out) : Error::BadValue;
+  }
   const Description description = device.stored->decode();
   auto entity = std::find_if(description.entities.begin(), description.entities.end(),
                              [&](const Entity& e) { return e.key == target.key; });
@@ -456,7 +475,9 @@ void Bridge::forget(const Mac& mac, uint64_t now, Effects& out) {
   if (forgotten_.size() >= kMaxDevices) forgotten_.erase(forgotten_.begin());
   forgotten_[mac] = device.key;
   out.news.push_back("Forgot " + mac_text(mac));
+  if (download_ && download_->device == mac) end_download(out);
   devices_.erase(found);
+  follow_products(out);
   if (!backup_key_) return;
   publish_backup(out);
   publish_status(out);
@@ -472,6 +493,7 @@ Effects Bridge::on_mqtt_connected() {
   connected_ = true;
   out.subscribe = {kPermitJoinTopic, kPairingCodeTopic};
   append(out.subscribe, states_.topics());
+  append(out.subscribe, firmware_topics());
   publish(bridge_discovery(own_), true, out);
   start_backup(out);
   publish_status(out);
@@ -490,6 +512,8 @@ void Bridge::announce(const Mac& mac, Device& device, Effects& out) {
   append(out.subscribe, command_topics(mac, description));
   publish_all(device_discovery(mac, own_, description), true, out);
   if (device.told) publish(watch_message(mac, *device.told), true, out);
+  follow_products(out);
+  publish_update(mac, device, out);
 }
 
 Effects Bridge::tick(uint64_t now) {
@@ -509,6 +533,7 @@ Effects Bridge::tick(uint64_t now) {
   for (auto& [mac, device] : devices_) {
     if (device.nudge && now >= device.nudge->next) send_nudge(device, now, out);
   }
+  if (download_ && now - download_->used_at >= kDownloadLapsesMs) end_download(out);
   if (!connected_) return out;
   auto next = std::find_if(devices_.begin(), devices_.end(),
                            [](const auto& entry) { return entry.second.to_announce; });

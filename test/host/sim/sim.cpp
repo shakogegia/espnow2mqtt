@@ -9,6 +9,7 @@
 //     unless a reboot, a crash or a new pairing dropped it,
 //   - values and states never go back, and end up equal on both sides,
 //   - a frame that was used once never has an effect again,
+//   - a device gets only whole firmware that its owner signed, and never an older one,
 //   - a new board that restores the backup knows every device,
 //   - a lost answer costs only time,
 //   - nothing is left to do once the losses stop.
@@ -31,6 +32,9 @@
 
 #include "espnow2mqtt/bridge.h"
 #include "espnow2mqtt/device.h"
+#include "espnow2mqtt/firmware.h"
+
+#include "../signer.h"
 
 // The linker sends every call of e2m::ccm_seal() here (--wrap in the Makefile).
 #define SEAL_SYMBOL "_ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_"
@@ -93,6 +97,7 @@ struct Totals {
   uint64_t device_crashes = 0, mqtt_drops = 0, pairings = 0, forgets = 0;
   uint64_t events = 0, events_acked = 0, events_unsure = 0, events_unsure_seen = 0;
   uint64_t commands = 0, applied = 0, gave_up = 0, states = 0, nudges = 0;
+  uint64_t releases = 0, updates = 0, update_starts = 0;
 };
 Totals g_totals;
 
@@ -114,6 +119,42 @@ struct Settings {
 constexpr uint32_t kHeartbeatMs = 50 * 1000;
 constexpr BackupKey kBackupKey = {9, 9, 9};
 
+// Signing takes long, so all runs share the releases. Any other signature is wrong.
+struct Release {
+  Bytes image;
+  Bytes manifest;
+  Bytes forged;
+};
+
+const Signer& owner() {
+  static const Signer signer;
+  return signer;
+}
+
+const Release& release_of(uint32_t build) {
+  static std::map<uint32_t, Release> releases;
+  auto [found, fresh] = releases.try_emplace(build);
+  Release& release = found->second;
+  if (!fresh) return release;
+  Random content{build};
+  release.image.resize(content.between(1, 9000));
+  for (uint8_t& byte : release.image) byte = static_cast<uint8_t>(content.next());
+  Manifest m;
+  m.product = "sim";
+  m.version = std::to_string(build);
+  m.build = build;
+  m.size = static_cast<uint32_t>(release.image.size());
+  Sha256 hash;
+  hash.add(release.image);
+  m.sha256 = *hash.finish();
+  const Bytes empty = *encode(m);
+  m.signature = owner().sign(ByteView(empty).first(empty.size() - m.signature.size()));
+  release.manifest = *encode(m);
+  m.signature[5] ^= 1;
+  release.forged = *encode(m);
+  return release;
+}
+
 constexpr uint8_t kCount = 1, kDoor = 2, kButton = 3, kLevel = 4, kPress = 5;
 
 struct Node {
@@ -129,6 +170,10 @@ struct Node {
   std::vector<Air> inbox;   // meanwhile the frames wait
   uint32_t give_ups_in_a_row = 0;
   bool wants_pairing = true;
+
+  uint32_t build = 1;       // of the firmware that runs
+  uint32_t next_build = 0;  // of the one that starts next, 0 for the same
+  Bytes other;              // the partition that doesn't run
 
   // The application's own state.
   int count = 0;
@@ -177,6 +222,7 @@ class World {
       node.config.mac = {0x02, 0, 0, 0, 0, static_cast<uint8_t>(i + 1)};
       node.config.listening = i % 2 == 1;
       node.config.pairing_code = code_;
+      if (i % 3 != 2) node.config.update_key = owner().public_key();
       describe(node);
       node.wake_at = random_.below(500);
     }
@@ -373,6 +419,30 @@ class World {
     return i % 2 == 0 ? "sensor.s" + std::to_string(i) : "light.s" + std::to_string(i) + "#level";
   }
 
+  void publish_from_home(const std::string& topic, const Bytes& payload) {
+    broker_[topic] = text(payload);
+    if (subscriptions_.count(topic) > 0) tell_bridge(topic, broker_[topic]);
+  }
+
+  // The blocks of the older firmware go, as tools/ota.py does it.
+  void release_firmware() {
+    ++g_totals.releases;
+    for (auto it = broker_.begin(); it != broker_.end();) {
+      const auto topic = parse_firmware_topic(it->first);
+      it = topic && topic->build ? broker_.erase(it) : std::next(it);
+    }
+    const Release& release = release_of(++newest_build_);
+    for (uint32_t i = 0; i * kFirmwareBlock < release.image.size(); ++i) {
+      const ByteView block = ByteView(release.image).skip(i * kFirmwareBlock).first(kFirmwareBlock);
+      Bytes bytes(block.begin(), block.end());
+      if (random_.chance(0.02)) bytes[random_.below(static_cast<uint32_t>(bytes.size()))] ^= 1;
+      if (random_.chance(0.02)) continue;
+      publish_from_home(block_topic("sim", newest_build_, i), bytes);
+    }
+    publish_from_home(manifest_topic("sim"),
+                      random_.chance(0.1) ? release.forged : release.manifest);
+  }
+
   void at_home(const Publish& p) {
     if (!connected_) return;
     trace("  MQTT %s %s", p.topic.c_str(), p.payload.substr(0, 90).c_str());
@@ -485,6 +555,10 @@ class World {
     add(kLevel, EntityKind::Number, "level").range = Range{0, 1e6f, 1};
     add(kPress, EntityKind::Button, "press");
     if (node.version % 2 == 1) add(9, EntityKind::TextSensor, "extra");
+    if (node.config.update_key) {
+      d.product = "sim";
+      d.build = node.build;
+    }
     node.config.description = std::move(d);
   }
 
@@ -517,6 +591,12 @@ class World {
     if (random_.chance(0.3)) node.rtc = DeviceRtc{};
     if (random_.chance(0.3)) damage(node.rtc);
     node.wake_at = g_now + downtime_ms;
+    if (node.next_build != 0) {
+      ++g_totals.updates;
+      node.build = std::exchange(node.next_build, 0);
+      describe(node);
+      drop_commands(node.config.mac);
+    }
     if (!calm_ && random_.chance(0.2)) {
       ++node.version;
       describe(node);
@@ -618,12 +698,32 @@ class World {
       if (effects.channel) node.channel = *effects.channel;
       if (effects.send) transmit(node.config.mac, node.channel, *effects.send);
       if (effects.notice) notice(node, *effects.notice);
+      if (effects.firmware) store(node, *effects.firmware);
+      if (effects.restart) return cold_boot(node, 100);
     }
     if (stop != kDone) {
       trace("device %02x crashes", node.config.mac[5]);
       ++g_totals.device_crashes;
       cold_boot(node, random_.below(300));
     }
+  }
+
+  void store(Node& node, const FirmwarePart& part) {
+    if (part.offset == 0) {
+      ++g_totals.update_starts;
+      node.other.clear();
+    }
+    if (part.offset != node.other.size()) violated("a part of a firmware is missing");
+    node.other.insert(node.other.end(), part.data.begin(), part.data.end());
+    if (random_.chance(0.1 * settings_.crash)) {
+      return node.session->update_failed(UpdateProblem::FlashFailed);
+    }
+    if (!part.last) return;
+    for (uint32_t build = 2; build <= newest_build_; ++build) {
+      if (release_of(build).image == node.other) node.next_build = build;
+    }
+    if (node.next_build <= node.build) violated("a device got a wrong or old firmware");
+    node.session->update_stored();
   }
 
   void apply(Node& node, const ReportItem& command) {
@@ -695,7 +795,7 @@ class World {
     const bool waiting = !node.session->idle();
     DeviceEffects effects = node.session->receive(air.bytes, g_now);
     const bool effect = !effects.commands.empty() || !effects.states.empty() ||
-                        effects.notice == Notice::Paired;
+                        effects.notice == Notice::Paired || effects.firmware;
     if (used && effect) violated("a frame that a device had used had an effect again");
     if (effect) node.used.insert(bytes);
     if (waiting && (effects.send || node.session->idle())) node.give_ups_in_a_row = 0;
@@ -781,6 +881,11 @@ class World {
     if (random_.chance(0.002)) set_home_state(static_cast<int>(random_.below(6)));
     Node& node = nodes_[random_.below(static_cast<uint32_t>(nodes_.size()))];
     if (random_.chance(0.002)) send_command(node);
+    if (random_.chance(0.00004)) release_firmware();
+    if (random_.chance(0.0002)) {
+      const std::string topic = command_topic(node.config.mac, kUpdateKey);
+      if (subscriptions_.count(topic) > 0) tell_bridge(topic, "INSTALL");
+    }
     if (random_.chance(settings_.reboot)) {
       ++g_totals.bridge_reboots;
       reboot_bridge();
@@ -958,6 +1063,7 @@ class World {
   Mac bridge_mac_ = {0x02, 0xBB, 0, 0, 0, 0};
   bool owns_keys_ = false;  // they count more than any backup
   uint32_t bridge_epoch_ = 0;
+  uint32_t newest_build_ = 1;
   uint8_t bridge_channel_ = 0;
   std::map<Mac, SavedDevice> bridge_flash_;
   std::unordered_set<std::string> used_by_bridge_;
@@ -1011,7 +1117,8 @@ int main(int argc, char** argv) {
               "  bridge: %llu reboots, %llu crashes, %llu replaced, %llu restored, %llu MQTT drops. devices: %llu sleeps, "
               "%llu cold boots, %llu crashes, %llu pairings, %llu forgotten, %llu gave up\n"
               "  events: %llu, %llu answered, %llu unsure of which %llu arrived. commands: %llu, "
-              "%llu applied. %llu states, %llu nudges, %llu seals\n",
+              "%llu applied. %llu states, %llu nudges, %llu seals\n"
+              "  firmware: %llu releases, %llu downloads started, %llu installed\n",
               (unsigned long long)shard, (unsigned long long)shards, (unsigned long long)ran,
               (unsigned long long)t.frames, (unsigned long long)t.lost,
               (unsigned long long)t.replays, (unsigned long long)t.replays_of_used,
@@ -1025,7 +1132,8 @@ int main(int argc, char** argv) {
               (unsigned long long)t.events_unsure, (unsigned long long)t.events_unsure_seen,
               (unsigned long long)t.commands, (unsigned long long)t.applied,
               (unsigned long long)t.states, (unsigned long long)t.nudges,
-              (unsigned long long)t.seals);
+              (unsigned long long)t.seals, (unsigned long long)t.releases,
+              (unsigned long long)t.update_starts, (unsigned long long)t.updates);
   if (g_failures == 0 && t.seals == 0) {
     std::printf("sim: no seal was checked, the linker did not wrap it\n");
     return 1;

@@ -28,7 +28,8 @@ LIBRARY = "lib/*"
 BRIDGE = (LIBRARY, "components/espnow2mqtt/*", "firmware/*.yaml")
 
 TESTS = [
-    Job("test", "", (LIBRARY, "test/host/*", "tools/*.cpp", "tools/check_vectors.py")),
+    Job("test", "", (LIBRARY, "test/host/*", "tools/*.cpp", "tools/check_vectors.py", "tools/ota.py",
+                    "test/tools/*")),
     Job("bridge-sim", "", (LIBRARY, "components/espnow2mqtt/*", "test/*")),
     Job("test-yaml", "", ("components/*", "firmware/*.yaml", "examples/esphome/*", "test/esphome/*")),
     Job("test-ha", "", (LIBRARY, "home-assistant/*", "custom_components/*", "tools/*")),
@@ -42,7 +43,8 @@ FIRMWARE = [
     *(Job(f"installer CHIP={chip}", "esphome", BRIDGE, only_main=True)
       for chip in ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c5", "esp32c6", "esp32c61")),
     Job("esphome-examples", "esphome",
-        (LIBRARY, "components/espnow2mqtt_device/*", "examples/esphome/*")),
+        (LIBRARY, "components/espnow2mqtt_device/*", "examples/esphome/*",
+         "test/esphome/updates.yaml")),
     Job("examples", "platformio", (LIBRARY, "examples/*.cpp", "examples/*.ini")),
     Job("target", "platformio", (LIBRARY, "test/target/*")),
     Job("test-esp8266", "platformio-esp8266", (LIBRARY, "test/esp8266/*", "test/host/*")),

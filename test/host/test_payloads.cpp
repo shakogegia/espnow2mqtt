@@ -5,7 +5,7 @@ using namespace e2m;
 
 namespace {
 
-Ack all_flags(uint32_t in_reply_to) { return Ack{in_reply_to, true, true, true, true}; }
+Ack all_flags(uint32_t in_reply_to) { return Ack{in_reply_to, true, true, true, true, true, true}; }
 
 // Every shorter payload is Truncated, and one more byte is TrailingBytes.
 template <class Decode>
@@ -38,7 +38,7 @@ TEST(ack_round_trips_and_ignores_reserved_flag_bits) {
   CHECK(*decoded == all_flags(42));
   check_lengths(encode(all_flags(42)), decode_ack);
 
-  Result<Ack> reserved = decode_ack(check::hex("2A000000 E1"));
+  Result<Ack> reserved = decode_ack(check::hex("2A000000 C1"));
   REQUIRE_OK(reserved);
   CHECK(*reserved == (Ack{42, true, false, false, false}));
 }

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 
 #include "espnow2mqtt/bytes.h"
 #include "espnow2mqtt/protocol.h"
@@ -13,6 +14,8 @@ using PublicKey = std::array<uint8_t, 32>;
 using PrivateKey = std::array<uint8_t, 32>;
 using SharedSecret = std::array<uint8_t, 32>;
 using Digest = std::array<uint8_t, 32>;
+using SigningKey = std::array<uint8_t, 65>;  // the public key: 0x04, then X and Y
+using Signature = std::array<uint8_t, 64>;   // r and s
 
 struct KeyPair {
   PrivateKey private_key;
@@ -29,5 +32,25 @@ Result<PublicKey> public_key_of(const PrivateKey& key);
 Result<SharedSecret> shared_secret(const PrivateKey& own, const PublicKey& peer);
 
 Result<Digest> hmac_sha256(ByteView key, ByteView message);
+
+// ECDSA with P-256 and SHA-256. AuthFailed if the signature is wrong.
+Result<void> verify(const SigningKey& key, ByteView message, const Signature& signature);
+
+// SHA-256 of data that comes in pieces.
+class Sha256 {
+ public:
+  Sha256();
+  ~Sha256();
+  Sha256(Sha256&&) noexcept;
+  Sha256& operator=(Sha256&&) noexcept;
+
+  void add(ByteView data);
+  // Ends it. Fails if any step did.
+  Result<Digest> finish();
+
+ private:
+  struct State;
+  std::unique_ptr<State> state_;
+};
 
 }  // namespace e2m

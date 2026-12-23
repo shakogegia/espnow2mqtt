@@ -46,6 +46,8 @@ enum class PacketType : uint8_t {
   State = 7,
   Set = 8,
   Ack = 9,
+  Fetch = 10,
+  Block = 11,
 };
 
 enum class Direction : uint8_t { DeviceToBridge = 1, BridgeToDevice = 2 };

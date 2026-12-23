@@ -68,6 +68,7 @@ export default defineConfig({
           { text: 'Install from the browser', link: '/flash' },
           { text: 'Install with ESPHome', link: '/install' },
           { text: 'Make a device', link: '/devices' },
+          { text: 'Update a device', link: '/updates' },
           { text: 'Home Assistant', link: '/home-assistant' },
           { text: 'Boards', link: '/boards' },
           { text: 'Troubleshooting', link: '/troubleshooting' },

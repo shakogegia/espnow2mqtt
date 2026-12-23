@@ -270,6 +270,7 @@ void Espnow2MqttDevice::setup() {
   options.sw_version = cut(SW_VERSION);
   options.pairing_code = this->pairing_code_;
   options.expire_after_s = this->expire_after_s_;
+  options.updates = this->updates_;
 #ifdef USE_DEEP_SLEEP
   options.stays_awake = this->deep_sleep_ == nullptr;
 #else

@@ -101,6 +101,7 @@ class Reader {
   }
 
   bool failed() const { return error_.has_value(); }
+  bool at_end() const { return pos_ == in_.size(); }
 
   Result<void> status() const { return error_ ? Result<void>(*error_) : Result<void>(); }
 

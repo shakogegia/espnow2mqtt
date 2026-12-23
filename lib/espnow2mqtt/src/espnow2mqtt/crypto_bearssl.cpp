@@ -127,6 +127,17 @@ Result<Digest> hmac_sha256(ByteView key, ByteView message) {
   return out;
 }
 
+// Only for updates, which an ESP8266 can't take.
+Result<void> verify(const SigningKey&, ByteView, const Signature&) { return Error::CryptoFailed; }
+
+struct Sha256::State {};
+Sha256::Sha256() = default;
+Sha256::~Sha256() = default;
+Sha256::Sha256(Sha256&&) noexcept = default;
+Sha256& Sha256::operator=(Sha256&&) noexcept = default;
+void Sha256::add(ByteView) {}
+Result<Digest> Sha256::finish() { return Error::CryptoFailed; }
+
 }  // namespace e2m
 
 #endif

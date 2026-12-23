@@ -113,6 +113,37 @@ async def test_removing_the_retained_values_changes_no_state(hass, send, message
     assert states(hass, BEFORE) == BEFORE
 
 
+async def test_a_firmware_shows_as_an_update(hass, send, messages, mqtt_mock):
+    def update():
+        return hass.states.get("update.test_firmware")
+
+    assert update() is None
+    await send("updating")
+    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
+    await send("update_none")
+    assert update().state == "off"
+    for topic, payload in messages["update_ready"]:
+        async_fire_mqtt_message(hass, topic, payload)
+        await hass.async_block_till_done()
+        assert update().state == "on", payload
+
+    await hass.services.async_call(
+        "update", "install", {"entity_id": "update.test_firmware"}, blocking=True
+    )
+    topic, payload, *_ = mqtt_mock.async_publish.call_args.args
+    assert (topic, payload) == ("espnow2mqtt/a10203040506/set/e2m_update", "INSTALL")
+
+    await send("update_runs")
+    assert update().attributes["in_progress"] is True
+    assert update().attributes["update_percentage"] == 40
+    await send("update_failed")
+    assert update().attributes["in_progress"] is False
+    assert update().attributes["release_summary"] == "No room"
+
+    # The next firmware takes no updates
+    await send("changed")
+
+
 async def test_diagnostics_and_bridge_state(hass, send):
     await send("diagnostics")
     await send("bridge_state")
