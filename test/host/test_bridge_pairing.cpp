@@ -45,9 +45,13 @@ Effects permit(Bridge& bridge, const char* on = "ON", uint64_t now = kNow) {
   return bridge.on_mqtt_message("espnow2mqtt/bridge/set/permit_join", on, now);
 }
 
-std::string status(const char* permit, const char* code, const std::string& last) {
+const LastPairing kNone;
+const char* const kMac = "246f28a1b2c3";
+
+std::string status(const char* permit, const char* code, const LastPairing& last) {
   return std::string(R"({"permit_join":")") + permit + R"(","pairing_code":")" + code +
-         R"(","last_pairing":")" + last + R"("})";
+         R"(","last_pairing":")" + last.text + R"(","pairing_result":")" + last.result +
+         R"(","pairing_device":")" + last.device + R"(","pairing_error":")" + last.error + R"("})";
 }
 
 }  // namespace
@@ -55,7 +59,7 @@ std::string status(const char* permit, const char* code, const std::string& last
 TEST(pairing_gives_both_sides_the_same_key_and_saves_it) {
   Joiner joiner;
   Bridge bridge = bridge_with({});
-  CHECK_EQ(payload_on(permit(bridge), kStatus), status("ON", "", "none"));
+  CHECK_EQ(payload_on(permit(bridge), kStatus), status("ON", "", kNone));
   Effects answered = receive(bridge, joiner.request());
   CHECK(answered.save.empty());
   REQUIRE_OK(joiner.accept(answered));
@@ -74,7 +78,7 @@ TEST(pairing_gives_both_sides_the_same_key_and_saves_it) {
   CHECK(paired.save[0].mac == joiner.device.mac);
   CHECK(paired.save[0].saved.key.bytes == joiner.device.key.bytes);
   CHECK_EQ(paired.save.back().saved.description, joiner.device.description);
-  CHECK_EQ(payload_on(paired, kStatus), status("OFF", "", "Hall node (246f28a1b2c3)"));
+  CHECK_EQ(payload_on(paired, kStatus), status("OFF", "", {"Paired Hall node (246f28a1b2c3)", "paired", kMac}));
   CHECK(payload_on(paired, kHallTopic) != "(nothing)");
   CHECK(opened(joiner.device, paired).ok());
   CHECK(receive(bridge, joiner.request()).refused == Error::PairingClosed);
@@ -99,7 +103,10 @@ TEST(pairing_needs_permission_and_a_strong_signal) {
   Effects far = bridge.receive(joiner.request(), RadioInfo{joiner.device.mac, -61}, kNow);
   CHECK(far.refused == Error::TooFarAway);
   CHECK(far.send.empty());
-  CHECK_EQ(payload_on(far, kStatus), status("ON", "", "Refused, TooFarAway (246f28a1b2c3)"));
+  CHECK_EQ(payload_on(far, kStatus),
+           status("ON", "",
+                  {"Refused 246f28a1b2c3: too far away, hold it within a meter of the bridge",
+                   "refused", kMac, "TooFarAway"}));
   CHECK(bridge.receive(joiner.request(), RadioInfo{joiner.device.mac, -61}, kNow + 500)
             .publish.empty());
   CHECK(bridge.receive(joiner.request(), RadioInfo{joiner.device.mac, -60}, kNow).send.size() == 1);
@@ -115,15 +122,51 @@ TEST(permit_join_ends_after_two_minutes) {
   REQUIRE_OK(joiner.accept(receive(bridge, joiner.request(), kNow + 119999)));
   CHECK(bridge.tick(kNow + 119999).publish.empty());
   CHECK_EQ(payload_on(bridge.tick(kNow + 120000), kStatus),
-           status("OFF", "", "Nobody paired in time"));
+           status("OFF", "",
+                  {"Device 246f28a1b2c3 did not finish. Check its pairing code and try again",
+                   "timeout", kMac}));
   CHECK(receive(bridge, joiner.request(), kNow + 120000).refused == Error::PairingClosed);
   CHECK(describe(bridge, joiner.device, kNow + 120000).refused == Error::UnknownDevice);
+}
+
+TEST(permit_join_says_when_no_device_asked) {
+  Bridge bridge = bridge_with({});
+  CHECK(permit(bridge).news == std::vector<std::string>{"Pairing is open for 2 minutes"});
+  Effects ended = bridge.tick(kNow + 120000);
+  CHECK_EQ(payload_on(ended, kStatus), status("OFF", "", {"No device asked to pair in time", "timeout"}));
+  CHECK(ended.news ==
+        (std::vector<std::string>{"No device asked to pair in time", "Pairing is closed"}));
+  CHECK(permit(bridge, "OFF").news.empty());
+
+  permit(bridge);
+  CHECK_EQ(payload_on(permit(bridge, "OFF"), kStatus),
+           status("OFF", "", {"Turned off before a device paired", "cancelled"}));
+}
+
+TEST(the_reason_of_a_refusal_stays_when_pairing_ends) {
+  Joiner joiner;
+  Bridge bridge = bridge_with({});
+  const RadioInfo far{joiner.device.mac, -61};
+  const LastPairing refused{
+      "Refused 246f28a1b2c3: too far away, hold it within a meter of the bridge", "refused", kMac,
+      "TooFarAway"};
+  permit(bridge);
+  bridge.receive(joiner.request(), far, kNow);
+  CHECK_EQ(payload_on(bridge.tick(kNow + 120000), kStatus), status("OFF", "", refused));
+
+  permit(bridge, "ON", kNow + 130000);
+  bridge.receive(joiner.request(), far, kNow + 130000);
+  CHECK_EQ(payload_on(permit(bridge, "OFF", kNow + 131000), kStatus), status("OFF", "", refused));
+
+  permit(bridge, "ON", kNow + 140000);
+  CHECK_EQ(payload_on(bridge.tick(kNow + 260000), kStatus),
+           status("OFF", "", {"No device asked to pair in time", "timeout"}));
 }
 
 TEST(pairing_code_must_match_and_never_leaves_the_bridge) {
   Bridge bridge = bridge_with({});
   Effects typed = bridge.on_mqtt_message("espnow2mqtt/bridge/set/pairing_code", "s3cret-code", kNow);
-  CHECK_EQ(payload_on(typed, kStatus), status("OFF", "set", "none"));
+  CHECK_EQ(payload_on(typed, kStatus), status("OFF", "set", kNone));
   Effects all = permit(bridge);
 
   Joiner wrong;
@@ -133,7 +176,7 @@ TEST(pairing_code_must_match_and_never_leaves_the_bridge) {
   right.device.mac = {1, 2, 3, 4, 5, 6};
   REQUIRE_OK(right.accept(receive(bridge, right.request(), kNow + 5000)));
   Effects paired = describe(bridge, right.device, kNow + 5000);
-  CHECK_EQ(payload_on(paired, kStatus), status("OFF", "", "Hall node (010203040506)"));
+  CHECK_EQ(payload_on(paired, kStatus), status("OFF", "", {"Paired Hall node (010203040506)", "paired", "010203040506"}));
   for (const Effects* effects : {&typed, &all, &paired}) {
     for (const Publish& p : effects->publish) {
       CHECK(p.payload.find("s3cret") == std::string::npos);
@@ -219,5 +262,7 @@ TEST(a_refused_description_shows_up_as_the_pairing_result) {
   Effects effects = describe(bridge, joiner.device);
   CHECK(effects.refused == Error::ReservedKey);
   CHECK_EQ(payload_on(effects, kStatus),
-           status("OFF", "", "Refused its description, ReservedKey (246f28a1b2c3)"));
+           status("OFF", "",
+                  {"Paired, but can't show its entities (246f28a1b2c3): a key can't start with e2m_",
+                   "paired", kMac, "ReservedKey"}));
 }

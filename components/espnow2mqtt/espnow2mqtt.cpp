@@ -54,12 +54,18 @@ void Espnow2MqttComponent::setup() {
     err = this->open_flash_();
   if (err != ESP_OK) {
     // Sending without a new epoch would repeat nonces
-    ESP_LOGE(TAG, "Setup failed: %s", esp_err_to_name(err));
+    ESP_LOGE(TAG, "Setup failed, the flash or the radio does not work: %s", esp_err_to_name(err));
+    // Otherwise Home Assistant shows a bridge that is online and does nothing
+    auto *client = mqtt::global_mqtt_client;
+    client->publish(e2m::kAvailabilityTopic, std::string("offline"), 0, true);
+    client->disable();
     this->mark_failed();
     return;
   }
 
   this->bridge_.emplace(this->own_mac_, this->epoch_, millis_64());
+  if (this->keys_lost_)
+    this->bridge_->lost_all_keys();
   for (const e2m::Mac &mac : this->saved_devices_()) {
     if (auto saved = this->load_device_(mac)) {
       this->bridge_->restore({mac, std::move(*saved)});
@@ -122,7 +128,7 @@ bool Espnow2MqttComponent::handle_frame_(const espnow::ESPNowRecvInfo &info, con
   std::copy_n(info.src_addr, radio.source.size(), radio.source.begin());
   e2m::Effects effects = this->bridge_->receive(frame, radio, millis_64());
   if (effects.refused)
-    ESP_LOGD(TAG, "%s: refused the frame, %s", source, e2m::error_name(*effects.refused));
+    ESP_LOGD(TAG, "%s: ignored a frame: %s", source, e2m::error_text(*effects.refused));
   this->carry_out_(std::move(effects));
   return true;
 }
@@ -137,7 +143,7 @@ void Espnow2MqttComponent::handle_message_(StringRef topic, StringRef payload) {
   e2m::Effects effects =
       this->bridge_->on_mqtt_message({topic.c_str(), topic.size()}, {payload.c_str(), payload.size()}, millis_64());
   if (effects.refused)
-    ESP_LOGW(TAG, "Refused a command on %s: %s", topic.c_str(), e2m::error_name(*effects.refused));
+    ESP_LOGW(TAG, "Refused a command on %s: %s", topic.c_str(), e2m::error_text(*effects.refused));
   this->carry_out_(std::move(effects));
 }
 
@@ -155,6 +161,8 @@ void Espnow2MqttComponent::on_mqtt_disconnect_() {
 void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
   const bool full = this->is_queue_full_();
   bool saved = true;
+  for (const auto &news : effects.news)
+    ESP_LOGI(TAG, "%s", news.c_str());
   for (const auto &record : effects.save)
     saved &= this->save_device_(record);
   for (const auto &mac : effects.erase)
@@ -272,8 +280,10 @@ esp_err_t Espnow2MqttComponent::open_flash_() {
   err = nvs_get_u32(this->settings_, NVS_EPOCH, &this->epoch_);
   if (err == ESP_ERR_NVS_NOT_FOUND) {
     // An earlier boot may have used the same epoch with these keys
-    if (!this->saved_devices_().empty())
+    if (!this->saved_devices_().empty()) {
       ESP_LOGE(TAG, "The epoch is lost, so the keys are not safe any more. Pair every device again");
+      this->keys_lost_ = true;
+    }
     err = nvs_erase_all(this->devices_);
     if (err == ESP_OK)
       err = nvs_commit(this->devices_);

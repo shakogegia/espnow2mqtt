@@ -118,14 +118,13 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   }
 
   device->commands.drop_expired(now);
+  device->loss.add(header.seq, header.tries);
   // A device resends its last packet when the answer was lost.
   if (device->replay.last() == header.seq) {
     if (device->refused) return *device->refused;
     return answer(*device, *packet, radio.source, out);
   }
-  const std::optional<Seq> previous = device->replay.last();
   if (!device->replay.accept(header.seq)) return Error::Replayed;
-  device->loss.add(header.seq, previous);
   accept(mac, *device, header, radio, now, out);
   device->refused.reset();
   if (Result<void> used = use(*device, *packet, out); !used) {
@@ -200,10 +199,15 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, Effects& out
       description ? check_storable(encoded, *description) : Result<void>(description.error());
   if (device.newly_paired) {
     device.newly_paired = false;
-    last_pairing_ = storable ? description->name
-                             : std::string("Refused its description, ") +
-                                   error_name(storable.error());
-    last_pairing_ += " (" + mac_text(mac) + ")";
+    const std::string name = " (" + mac_text(mac) + ")";
+    if (storable) {
+      set_last_pairing({"Paired " + description->name + name, "paired", mac_text(mac)}, out);
+    } else {
+      set_last_pairing(
+          {"Paired, but can't show its entities" + name + ": " + error_text(storable.error()),
+           "paired", mac_text(mac), error_name(storable.error())},
+          out);
+    }
     publish_status(out);
   }
   if (!storable) return storable;
@@ -284,6 +288,9 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     if (payload == "ON") {
       open_pairing(now, out);
     } else if (payload == "OFF") {
+      if (permit_join_until_ && !refusal_shown_at_) {
+        set_last_pairing({"Turned off before a device paired", "cancelled"}, out);
+      }
       close_pairing(out);
     } else {
       out.refused = Error::BadValue;
@@ -341,7 +348,13 @@ void Bridge::forget(const Mac& mac, Effects& out) {
   publish({discovery_topic(mac), ""}, true, out);
   if (device.stored) publish_all(state_removals(mac, device.stored->decode()), true, out);
   out.erase.push_back(mac);
+  out.news.push_back("Forgot " + mac_text(mac));
   devices_.erase(found);
+}
+
+void Bridge::on_mqtt_disconnected() {
+  connected_ = false;
+  for (auto& [mac, device] : devices_) device.loss.pause();
 }
 
 Effects Bridge::on_mqtt_connected() {
@@ -366,7 +379,15 @@ void Bridge::announce(const Mac& mac, Device& device, Effects& out) {
 Effects Bridge::tick(uint64_t now) {
   Effects out;
   if (permit_join_until_ && now >= *permit_join_until_) {
-    last_pairing_ = "Nobody paired in time";
+    if (candidate_) {
+      // It got an answer, so it is near enough
+      const std::string mac = mac_text(candidate_->mac);
+      set_last_pairing({"Device " + mac + " did not finish. Check its pairing code and try again",
+                        "timeout", mac},
+                       out);
+    } else if (!refusal_shown_at_) {  // else the reason of the refusal says more
+      set_last_pairing({"No device asked to pair in time", "timeout"}, out);
+    }
     close_pairing(out);
   }
   for (auto& [mac, device] : devices_) {
@@ -413,7 +434,9 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
   if (refusal) {
     if (!refusal_shown_at_ || now - *refusal_shown_at_ >= kRefusalGapMs) {
       refusal_shown_at_ = now;
-      last_pairing_ = std::string("Refused, ") + error_name(*refusal) + " (" + mac_text(mac) + ")";
+      set_last_pairing({"Refused " + mac_text(mac) + ": " + error_text(*refusal), "refused",
+                        mac_text(mac), error_name(*refusal)},
+                       out);
       publish_status(out);
     }
     return *refusal;
@@ -451,21 +474,29 @@ Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
   device = std::move(renewed);
   out.save.push_back(
       DeviceRecord{mac, SavedDevice{device.key, device.stored ? device.stored->encoded : Bytes()}});
-  last_pairing_ = "Paired (" + mac_text(mac) + ")";
+  set_last_pairing({"Paired " + mac_text(mac), "paired", mac_text(mac)}, out);
   close_pairing(out);
   return device;
 }
 
 void Bridge::open_pairing(uint64_t now, Effects& out) {
   permit_join_until_ = now + kPermitJoinMs;
+  refusal_shown_at_.reset();
+  out.news.push_back("Pairing is open for 2 minutes");
   publish_status(out);
 }
 
 void Bridge::close_pairing(Effects& out) {
+  if (permit_join_until_) out.news.push_back("Pairing is closed");
   permit_join_until_.reset();
   candidate_.reset();
   code_.clear();
   publish_status(out);
+}
+
+void Bridge::set_last_pairing(LastPairing last, Effects& out) {
+  out.news.push_back(last.text);
+  last_pairing_ = std::move(last);
 }
 
 void Bridge::publish_status(Effects& out) {
