@@ -8,6 +8,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Added
 
+- An encrypted backup of the bridge's keys on the MQTT server. A new board with the same `backup_key` takes over from a dead one, and no device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 - Support for the ESP32-S31.
 
 ## [0.2.0] - 2026-12-23

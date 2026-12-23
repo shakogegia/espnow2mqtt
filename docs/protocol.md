@@ -434,7 +434,7 @@ A device that listens hears this at once, because the bridge nudges it. If the b
 | Memory | Content | When |
 |---|---|---|
 | Flash | `epoch` | Committed at every boot, before the first packet is sealed |
-| Flash | Key, bridge MAC | Committed when pairing succeeds |
+| Flash | Key, bridge MAC | Committed when pairing succeeds. The MAC also when a bridge with the same key answers from another one, after a [restore](#backup-message) |
 | Flash | Id of the last batch | Committed before its commands are applied |
 | Flash | Wi-Fi channel | When the bridge answered on another one |
 | RTC memory | `counter`, bridge epoch, search backoff, and a copy of the above | Written before deep sleep, cleared on wake |
@@ -466,6 +466,8 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
 | `espnow2mqtt/bridge/availability` | bridge to Home Assistant | yes | `online` or `offline` |
 | `espnow2mqtt/bridge/state` | bridge to Home Assistant | yes | [Bridge state message](#bridge-state-message) |
+| `espnow2mqtt/bridge/backup` | bridge to itself | yes | [Backup message](#backup-message) |
+| `espnow2mqtt/bridge/backup_old` | bridge | yes | The last backup that a new bridge couldn't read and replaced |
 | `espnow2mqtt/bridge/set/permit_join` | Home Assistant to bridge | no | `ON` or `OFF` |
 | `espnow2mqtt/bridge/set/pairing_code` | Home Assistant to bridge | no | The pairing code, at most 32 bytes |
 | `statestream/<domain>/<object>/state` | Home Assistant to bridge | yes | The state of an entity, from `mqtt_statestream` |
@@ -546,12 +548,13 @@ The bridge publishes a discovery message for itself before those of the devices.
 | `permit_join` | `switch` | Pair new devices | Allows pairing for 120 seconds |
 | `pairing_code` | `text`, mode `password` | Pairing code | Takes the code of the next device |
 | `last_pairing` | `sensor` | Last pairing result | What happened last, in words |
+| `backup` | `sensor` | Backup | How many devices the backup holds, or why there is none |
 
 The unique id of each is `espnow2mqtt_bridge_<mac>_<key>`. The `connectivity` sensor has no `availability_topic`. With one, it would become unavailable when the bridge goes offline and never show that it is off. The other three have one each.
 
 ### Bridge state message
 
-The message is retained on `espnow2mqtt/bridge/state`, such as `{"permit_join":"OFF","pairing_code":"","last_pairing":"Paired Hall node (246f28a1b2c3)","pairing_result":"paired","pairing_device":"246f28a1b2c3","pairing_error":""}`.
+The message is retained on `espnow2mqtt/bridge/state`, such as `{"permit_join":"OFF","pairing_code":"","last_pairing":"Paired Hall node (246f28a1b2c3)","pairing_result":"paired","pairing_device":"246f28a1b2c3","pairing_error":"","backup":"1 device"}`.
 
 `last_pairing` is text for people, and its wording can change. Programs use the other fields:
 
@@ -562,6 +565,28 @@ The message is retained on `espnow2mqtt/bridge/state`, such as `{"permit_join":"
 | `pairing_error` | Name of the error, such as `TooFarAway` or `TooManyDevices`, or empty. Next to `paired`, it says why the entities can't be shown |
 
 `pairing_code` is `set` or empty. The bridge never publishes or logs the code. The text entity needs this state topic, because Home Assistant would otherwise show and record the text that you typed. The bridge forgets the code when **Pair new devices** turns off.
+
+`backup` is also text for people: `Off` without a backup key, `None yet` on a new bridge, the number of devices, or why the bridge can't use the backup that it found.
+
+### Backup message
+
+A bridge with a backup key publishes this text, retained, after every connect and whenever a device is paired or forgotten. [Design](design.md#backup) says when a bridge restores it.
+
+```
+"e2m-backup-1:" | base64(salt | ciphertext | tag)
+```
+
+The plaintext is the bridge's MAC address (6 bytes), its `epoch` (`u32`), the number of devices (`u8`), and for each device its MAC address (6) and key (16).
+
+```
+prefix = "e2m-backup-1:"
+salt   = the first 16 bytes of HMAC-SHA256(backup key, prefix | "salt" | 0x00 | plaintext)
+key    = the first 16 bytes of HMAC-SHA256(backup key, prefix | "key"  | 0x00 | salt)
+```
+
+The ciphertext and its 8-byte tag come from AES-128-CCM with `key`, a nonce of 13 zero bytes, and `prefix` as the additional data. The salt depends on the content, so two different backups never share a key.
+
+A restored bridge first saves the epoch `max(backup, own) + 65536 + random (24 bits)`, and its next boot adds 1 as always. It removes the discovery message of the old bridge if that had another MAC address.
 
 ### Entities that the bridge adds
 

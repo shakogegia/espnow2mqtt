@@ -23,6 +23,7 @@ using nvs_handle_t = uint32_t;
 
 constexpr esp_err_t ESP_OK = 0;
 constexpr esp_err_t ESP_FAIL = -1;
+constexpr esp_err_t ESP_ERR_INVALID_STATE = 0x103;
 constexpr esp_err_t ESP_ERR_NVS_NOT_FOUND = 0x1102;
 constexpr esp_err_t ESP_ERR_NVS_NOT_ENOUGH_SPACE = 0x1105;
 constexpr esp_err_t ESP_ERR_NVS_KEY_TOO_LONG = 0x1109;
@@ -33,11 +34,14 @@ struct Restart {
   const char *why;
 };
 
+inline constexpr e2m::Mac BRIDGE_MAC = {0x34, 0x85, 0x18, 0x0D, 0x0E, 0x0F};
+
 // Everything outside the bridge's program: what survives its restart, and what the tests do to it
 struct Chip {
   using Blobs = std::map<std::string, e2m::Bytes>;  // "namespace/key"
 
   uint64_t now = 0;
+  e2m::Mac mac = BRIDGE_MAC;
 
   Blobs flash;    // committed
   Blobs written;  // gone after a restart, unless committed
@@ -125,7 +129,6 @@ void nvs_release_iterator(nvs_iterator_t it);
 
 // esp_wifi.h and esp_now.h
 
-inline constexpr e2m::Mac BRIDGE_MAC = {0x34, 0x85, 0x18, 0x0D, 0x0E, 0x0F};
 enum wifi_interface_t { WIFI_IF_STA };
 esp_err_t esp_wifi_get_mac(wifi_interface_t interface, uint8_t *mac);
 bool esp_now_is_peer_exist(const uint8_t *mac);
@@ -214,6 +217,7 @@ namespace esphome {
 
 inline uint32_t millis() { return static_cast<uint32_t>(chip.now); }
 inline uint64_t millis_64() { return chip.now; }
+inline uint32_t random_uint32() { return static_cast<uint32_t>(chip.now * 2654435761u); }
 
 constexpr size_t MAC_ADDRESS_PRETTY_BUFFER_SIZE = 18;
 char *format_mac_addr_upper(const uint8_t *mac, char *output);

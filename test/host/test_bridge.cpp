@@ -109,7 +109,12 @@ TEST(bridge_ack_names_the_packet_the_epochs_and_the_stored_description) {
 
 TEST(bridge_turns_a_description_into_discovery_and_saves_it) {
   Device device = hall_device();
-  Bridge bridge = bridge_with({device});
+  Bridge bridge(kBridge, kBridgeEpoch, 0);
+  bridge.restore({device.mac, {device.key, {}}});
+  // Without a description, the user can at least forget the device.
+  const std::vector<std::string> subscribed = connect(bridge).subscribe;
+  CHECK(std::count(subscribed.begin(), subscribed.end(),
+                   "espnow2mqtt/246f28a1b2c3/set/e2m_forget") == 1);
 
   Effects effects = describe(bridge, device);
   REQUIRE(effects.publish.size() == 1);
@@ -117,8 +122,7 @@ TEST(bridge_turns_a_description_into_discovery_and_saves_it) {
   CHECK_EQ(effects.publish[0].payload, hall_payload(kTemperature + "," + kButton));
   CHECK(effects.publish[0].retain);
   CHECK(effects.publish[0].ordered);
-  CHECK(effects.subscribe ==
-        std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/e2m_forget"});
+  CHECK(effects.subscribe.empty());
   REQUIRE(effects.save.size() == 1);
   CHECK(effects.save[0].mac == device.mac);
   CHECK(effects.save[0].saved.key.bytes == device.key.bytes);
