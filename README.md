@@ -77,3 +77,8 @@ The tests need `g++`, `make`, `curl` and Python 3. `make test-ha` needs Python 3
    **Next: [test steps 2 to 6 on real hardware](docs/hardware-test.md).**
 7. **Later.** Build B (USB dongle and a host program), relays, ESP-NOW Long Range mode, and ESP8266 devices.
 
+## License
+
+Copyright 2026 Shalva Gegia. Licensed under the [Apache License 2.0](LICENSE).
+
+The ESPHome components in `components/` compile against ESPHome's C++ code, which is [GPL-3.0](https://github.com/esphome/esphome/blob/dev/LICENSE). If you distribute firmware built with ESPHome, such as the bridge, the GPL-3.0 applies to that firmware as a whole. The library in `lib/espnow2mqtt` doesn't use ESPHome.

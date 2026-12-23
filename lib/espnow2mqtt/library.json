@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Both sides of espnow2mqtt, a secure ESP-NOW to MQTT bridge for Home Assistant: packets, pairing, the bridge and the device",
   "keywords": ["espnow", "mqtt", "home-assistant"],
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "frameworks": "*",
   "platforms": "*"
 }
