@@ -174,6 +174,14 @@ class Hub:
             "activity": list(self._activity),
         }
 
+    @callback
+    def is_online(self, mac: str) -> bool:
+        """Return if the bridge with this MAC address is connected to MQTT."""
+        return any(
+            bridge.online and self._bridge_ids.get(bridge.name, ("",))[0] == mac
+            for bridge in self._bridges.values()
+        )
+
     def _bridge_snapshot(self, bridge: Bridge) -> dict[str, Any]:
         pairing = bridge.pairing
         ends_in = None
