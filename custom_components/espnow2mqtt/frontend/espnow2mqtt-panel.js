@@ -64,9 +64,6 @@ const REFUSALS = {
   TooManyDevices: "The bridge is full. Forget a device that you no longer use.",
 };
 
-// How the bridge's text about its backup starts if it can't read the one on the broker
-const OTHER_KEY = "Not readable";
-
 const refusal = (error) =>
   REFUSALS[error] ?? `The bridge refused the device${error ? `: ${error}` : ""}.`;
 
@@ -201,6 +198,10 @@ class Espnow2MqttPanel extends LitElement {
   _isSilent(device) {
     if (!device.expire_after || !device.last_seen) return false;
     return this._now - Date.parse(device.last_seen) > device.expire_after * 1000;
+  }
+
+  _hasUpdate({ update }) {
+    return Boolean(update) && (update.in_progress || update.latest !== update.installed);
   }
 
   _secondsLeft(bridge) {
@@ -388,7 +389,7 @@ class Espnow2MqttPanel extends LitElement {
   _renderBackup(bridge) {
     if (!this._data.has_backup_key || !bridge.backup) return nothing;
     const open = (phase) => (this._dialog = { kind: "backup-key", phase });
-    if (bridge.online && bridge.backup.startsWith(OTHER_KEY)) {
+    if (bridge.online && bridge.backup_state === "unreadable") {
       return html`<p class="hint">
         There is a backup of an earlier bridge, made with another backup key. Enter that key before
         you pair a device, and the bridge gets the earlier devices back.
@@ -397,7 +398,7 @@ class Espnow2MqttPanel extends LitElement {
     }
     let text = "If this bridge breaks, a new one gets its devices back by itself.";
     if (bridge.backup_error) text = `The bridge refused the backup key: ${bridge.backup_error}.`;
-    else if (bridge.backup === "Off") text = "This bridge doesn't have the backup key yet.";
+    else if (bridge.backup_state === "off") text = "This bridge doesn't have the backup key yet.";
     return html`<p class="hint">
       ${text}
       <button class="text" @click=${() => open("show")}>Backup key</button>
@@ -497,6 +498,11 @@ class Espnow2MqttPanel extends LitElement {
         <span class="name">
           <strong>${this._name(device)}</strong>
           <small>${about.filter(Boolean).join(" · ")}</small>
+          ${this._hasUpdate(device)
+            ? html`<small class="new">
+                ${device.update.in_progress ? "Updating" : "Update available"}
+              </small>`
+            : nothing}
         </span>
         <span class="signal">${this._renderSignal(device)}</span>
         <span class="loss ${lossTone(device.loss)}">
@@ -623,7 +629,10 @@ class Espnow2MqttPanel extends LitElement {
       ["Packet loss", device.loss === null ? "Unknown" : `${device.loss}%`, lossTone(device.loss)],
       battery !== null && ["Battery", `${battery}%`, battery < 15 ? "bad" : ""],
       device.model && ["Model", device.model],
-      device.sw_version && ["Firmware", device.sw_version],
+      (device.update || device.sw_version) && [
+        "Firmware",
+        device.update?.installed ?? device.sw_version,
+      ],
       ["Address", macWithColons(device.mac)],
       this._data.bridges.length > 1 && bridge && ["Bridge", this._bridgeName(bridge)],
     ].filter(Boolean);
@@ -637,7 +646,7 @@ class Espnow2MqttPanel extends LitElement {
               `No report for ${duration((this._now - Date.parse(device.last_seen)) / 1000)}. This device should report at least every ${duration(device.expire_after)}. Check its battery and its distance to the bridge.`,
             )
           : nothing}
-      ${this._renderRequests([device])}
+      ${this._renderRequests([device])} ${this._renderUpdate(device, bridge)}
       <section class="card">
         <dl class="facts">
           ${facts.map(
@@ -672,6 +681,41 @@ class Espnow2MqttPanel extends LitElement {
       ${this._renderDecisions(device)}
       ${this._renderActivity(activity)}
     `;
+  }
+
+  _renderUpdate(device, bridge) {
+    if (!this._hasUpdate(device)) return nothing;
+    const { latest, in_progress: running, percent, problem } = device.update;
+    if (running) {
+      let text = "It starts when the device next talks to the bridge.";
+      if (percent !== null) text = `${percent}% sent. Keep the device powered and near the bridge.`;
+      if (percent === 100) text = "The device has it and restarts with it.";
+      return html`<section class="card">
+        <div class="heading"><h2>Installing ${latest}</h2></div>
+        <progress max="100" .value=${percent ?? 0} aria-label="Progress"></progress>
+        <p class="hint" role="status">${text}</p>
+      </section>`;
+    }
+    const install = async () => {
+      try {
+        await this._call("install", { mac: device.mac });
+      } catch (error) {
+        this._fire("hass-notification", { message: error.message });
+      }
+    };
+    return html`<section class="card">
+      <div class="heading">
+        <h2 class="grow">New firmware: ${latest}</h2>
+        <button class="primary" ?disabled=${!bridge?.online} @click=${install}>
+          ${problem ? "Try again" : "Install"}
+        </button>
+      </div>
+      <p class="hint">
+        ${problem
+          ? `The last try failed. ${problem}.`
+          : "The bridge sends it to the device, which then restarts."}
+      </p>
+    </section>`;
   }
 
   _renderDeviceButton(id) {
@@ -1307,6 +1351,13 @@ class Espnow2MqttPanel extends LitElement {
       padding: 0 16px 16px;
       color: var(--secondary-text-color);
     }
+    progress {
+      display: block;
+      width: calc(100% - 32px);
+      height: 6px;
+      margin: 0 16px 12px;
+      accent-color: var(--primary-color);
+    }
     .notice {
       display: flex;
       flex-direction: column;
@@ -1462,6 +1513,9 @@ class Espnow2MqttPanel extends LitElement {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .name .new {
+      color: var(--primary-color);
     }
     .name strong {
       font-size: 15px;

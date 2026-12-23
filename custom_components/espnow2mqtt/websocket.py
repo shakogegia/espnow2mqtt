@@ -22,6 +22,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_pair,
         ws_stop_pairing,
         ws_forget,
+        ws_install,
         ws_decide,
         ws_remove_device,
         ws_remove_bridge,
@@ -108,6 +109,19 @@ async def ws_forget(
     """Make the bridge delete a device. "confirmed" is false if it didn't say so in time."""
     confirmed = await _hub(hass).async_forget(msg["mac"])
     connection.send_result(msg["id"], {"confirmed": confirmed})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/install", probatio.Required("mac"): str}
+)
+@websocket_api.async_response
+async def ws_install(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Install the newest firmware on a device."""
+    await _hub(hass).async_install(msg["mac"])
+    connection.send_result(msg["id"])
 
 
 @websocket_api.require_admin

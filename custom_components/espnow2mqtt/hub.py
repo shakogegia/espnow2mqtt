@@ -37,6 +37,12 @@ NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
 SAVE_DELAY = 5 * 60  # seconds
 MAX_ACTIVITY = 100
 
+# Not all of espnow2mqtt/#, because new firmware for devices is there, too, and it is not text
+TOPICS = (
+    *("availability", "state", "health"),
+    *("state/+", "event/+", "diagnostics", "call", "watch", "update"),
+)
+
 HEALTH_FIELDS = (
     "version",
     "uptime",
@@ -77,6 +83,17 @@ class Device:
 
 
 @dataclass
+class Update:
+    """The firmware of a device that takes updates through the bridge."""
+
+    installed: str
+    latest: str
+    in_progress: bool
+    percent: int | None  # none until the download starts
+    problem: str  # why the last try failed
+
+
+@dataclass
 class Pairing:
     """The last pairing on a bridge. The device is a MAC address."""
 
@@ -96,6 +113,7 @@ class Bridge:
     pairing: Pairing = field(default_factory=Pairing)
     health: dict[str, Any] = field(default_factory=dict)
     backup: str = ""  # in the bridge's words
+    backup_state: str = ""  # off, none, on, unreadable or failed
 
 
 def stored_contacts(hass: HomeAssistant) -> Store[dict[str, dict[str, Any]]]:
@@ -128,6 +146,7 @@ class Hub:
         self._bridges: dict[str, Bridge] = {}
         self._devices: dict[str, Device] = {}
         self._contacts: dict[str, Contact] = {}
+        self._updates: dict[str, Update] = {}
         self._bridge_ids: dict[str, tuple[str, str]] = {}  # bridge name to its MAC and title
         self._activity: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._forgetting: dict[str, asyncio.Future[None]] = {}
@@ -148,7 +167,10 @@ class Hub:
             await mqtt.async_subscribe(
                 hass, DISCOVERY_TOPIC.format("+"), self._on_discovery, qos=1
             ),
-            await mqtt.async_subscribe(hass, f"{DOMAIN}/#", self._on_message, qos=1),
+            *[
+                await mqtt.async_subscribe(hass, f"{DOMAIN}/+/{topic}", self._on_message, qos=1)
+                for topic in TOPICS
+            ],
             mqtt.async_subscribe_connection_status(hass, self._on_connection),
             hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
             hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),
@@ -209,6 +231,7 @@ class Hub:
             "has_code": bridge.has_code,
             "health": bridge.health,
             "backup": bridge.backup,
+            "backup_state": bridge.backup_state,
             "backup_error": self.backup_key.error(mac),
             "pairing": {
                 "status": pairing.status,
@@ -221,6 +244,7 @@ class Hub:
     def _device_snapshot(self, device: Device) -> dict[str, Any]:
         entities = er.async_get(self._hass)
         contact = self._contacts.get(device.mac, Contact())
+        update = self._updates.get(device.mac)
         return {
             "mac": device.mac,
             "bridge": device.bridge,
@@ -232,6 +256,7 @@ class Hub:
             "last_seen": contact.last_seen,
             "rssi": contact.rssi,
             "loss": contact.loss,
+            "update": vars(update) if update else None,
             "requests": self._approvals.requests(device.mac),
             "decisions": self._approvals.decisions(device.mac),
             "entities": [
@@ -315,6 +340,14 @@ class Hub:
             self._forgetting.pop(mac, None)
         return True
 
+    async def async_install(self, mac: str) -> None:
+        """Let the bridge send the newest firmware to a device."""
+        device = self._device(mac)
+        self._online_bridge(device.bridge)
+        await mqtt.async_publish(
+            self._hass, f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}update", "INSTALL", 1
+        )
+
     async def async_decide(self, mac: str, request: Request, allowed: bool | None) -> None:
         """Answer what a device asked for."""
         self._need_mqtt()
@@ -330,6 +363,7 @@ class Hub:
         await self._clear(
             DISCOVERY_TOPIC.format(f"{DOMAIN}_{mac}"),
             *(topic for topic in topics if topic.startswith(prefix)),
+            *([f"{DOMAIN}/{mac}/update"] if mac in self._updates else []),
         )
 
     async def async_remove_bridge(self, name: str) -> None:
@@ -434,6 +468,7 @@ class Hub:
                 entry["name"] = self._devices[mac].name
         del self._devices[mac]
         self._contacts.pop(mac, None)
+        self._updates.pop(mac, None)
         self._hass.async_create_task(self._approvals.async_forget(mac))
         self._save_later()
         if done := self._forgetting.get(mac):
@@ -448,7 +483,7 @@ class Hub:
             return
         if MAC.fullmatch(name):
             self._on_device_message(name, rest, msg)
-        elif len(rest) == 1:
+        elif len(rest) == 1 and name != "firmware":
             self._on_bridge_message(name, rest[0], msg)
 
     def _on_bridge_message(self, name: str, key: str, msg: mqtt.ReceiveMessage) -> None:
@@ -486,6 +521,7 @@ class Hub:
         state = _json_object(msg.payload)
         bridge.has_code = bool(state.get("pairing_code"))
         bridge.backup = _text(state.get("backup"))
+        bridge.backup_state = _text(state.get("backup_state"))
         before = bridge.pairing
         device = _text(state.get("pairing_device")) or None
         error = _text(state.get("pairing_error")) or None
@@ -519,9 +555,12 @@ class Hub:
             self._approvals.async_watch(mac, str(msg.payload))
             self._changed()
             return
-        # A retained value says nothing about when the device sent it, an empty one is a
-        # deleted one, and "set" is what Home Assistant sends
-        if msg.retain or not msg.payload or rest[0] == "set" or mac not in self._devices:
+        if rest == ["update"]:
+            self._on_update(mac, _json_object(msg.payload))
+            return
+        # A retained value says nothing about when the device sent it, and an empty one is a
+        # deleted one
+        if msg.retain or not msg.payload or mac not in self._devices:
             return
         contact = self._contacts.setdefault(mac, Contact())
         contact.last_seen = dt_util.utcnow().isoformat()
@@ -541,6 +580,21 @@ class Hub:
             case ["call"]:
                 self._hass.async_create_task(self._async_call(mac, _json_object(msg.payload)))
         self._save_later()
+        self._changed()
+
+    def _on_update(self, mac: str, status: dict[str, Any]) -> None:
+        # Also from the bridge alone, so it doesn't count as a sign of the device
+        installed = _text(status.get("installed_version"))
+        if installed:
+            self._updates[mac] = Update(
+                installed=installed,
+                latest=_text(status.get("latest_version")) or installed,
+                in_progress=status.get("in_progress") is True,
+                percent=_integer(status.get("update_percentage")),
+                problem=_text(status.get("release_summary")),
+            )
+        else:
+            self._updates.pop(mac, None)
         self._changed()
 
     async def _async_call(self, mac: str, call: dict[str, Any]) -> None:
