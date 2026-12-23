@@ -13,6 +13,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
 
 from . import panel, websocket
+from .approvals import stored_decisions
 from .const import DOMAIN, SIGNAL_CHANGED
 from .hub import Hub, stored_contacts
 
@@ -52,3 +53,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool
 async def async_remove_entry(hass: HomeAssistant, entry: HubConfigEntry) -> None:
     """Delete what the integration saved. The bridge keeps its devices."""
     await stored_contacts(hass).async_remove()
+    await stored_decisions(hass).async_remove()

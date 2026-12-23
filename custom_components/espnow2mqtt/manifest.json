@@ -2,7 +2,9 @@
   "domain": "espnow2mqtt",
   "name": "ESP-NOW",
   "after_dependencies": [
+    "automation",
     "esphome",
+    "mqtt_statestream",
     "zeroconf"
   ],
   "codeowners": [
@@ -13,6 +15,7 @@
     "http",
     "mqtt",
     "panel_custom",
+    "persistent_notification",
     "websocket_api"
   ],
   "documentation": "https://shakogegia.github.io/espnow2mqtt/",

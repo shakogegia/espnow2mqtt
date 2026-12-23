@@ -5,10 +5,10 @@ retained discovery message for Home Assistant's MQTT integration, which says wha
 """
 
 import asyncio
-import json
-import re
 from collections import deque
 from dataclasses import dataclass, field
+import json
+import re
 from typing import Any
 
 from homeassistant.components import mqtt
@@ -20,6 +20,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .approvals import Approvals, Request
 from .const import DISCOVERY_TOPIC, DOMAIN, PERMIT_JOIN_SECONDS, SIGNAL_CHANGED
 
 MAC = re.compile(r"[0-9a-f]{12}")
@@ -129,6 +130,7 @@ class Hub:
         self._forgetting: dict[str, asyncio.Future[None]] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._notify_timer: asyncio.TimerHandle | None = None
+        self._approvals = Approvals(hass)
         self._store = stored_contacts(hass)
         self._save_waits = False
 
@@ -136,6 +138,7 @@ class Hub:
         """Load the contacts and subscribe."""
         for mac, contact in (await self._store.async_load() or {}).items():
             self._contacts[mac] = Contact(**contact)
+        await self._approvals.async_start()
         hass = self._hass
         self._unsubscribe = [
             await mqtt.async_subscribe(
@@ -154,6 +157,7 @@ class Hub:
             self._unsubscribe.pop()()
         if self._notify_timer:
             self._notify_timer.cancel()
+        self._approvals.async_stop()
 
     async def async_save(self) -> None:
         """Save the contacts now."""
@@ -218,6 +222,8 @@ class Hub:
             "last_seen": contact.last_seen,
             "rssi": contact.rssi,
             "loss": contact.loss,
+            "requests": self._approvals.requests(device.mac),
+            "decisions": self._approvals.decisions(device.mac),
             "entities": [
                 {
                     "name": _text(component.get("name")) or key,
@@ -249,6 +255,7 @@ class Hub:
     @callback
     def _notify(self) -> None:
         self._notify_timer = None
+        self._approvals.async_notify({d.mac: d.name for d in self._devices.values()})
         async_dispatcher_send(self._hass, SIGNAL_CHANGED)
 
     @callback
@@ -297,6 +304,11 @@ class Hub:
         finally:
             self._forgetting.pop(mac, None)
         return True
+
+    async def async_decide(self, mac: str, request: Request, allowed: bool | None) -> None:
+        """Answer what a device asked for."""
+        await self._approvals.async_decide(self._device(mac).mac, request, allowed)
+        self._changed()
 
     async def async_remove_device(self, mac: str) -> None:
         """Clear the messages of a device that its bridge no longer knows."""
@@ -356,6 +368,8 @@ class Hub:
 
     @callback
     def _on_connection(self, connected: bool) -> None:
+        if connected:
+            self._approvals.async_share_again()
         self._changed()
 
     @callback
@@ -409,6 +423,7 @@ class Hub:
                 entry["name"] = self._devices[mac].name
         del self._devices[mac]
         self._contacts.pop(mac, None)
+        self._hass.async_create_task(self._approvals.async_forget(mac))
         self._save_later()
         if done := self._forgetting.get(mac):
             if not done.done():
@@ -485,6 +500,11 @@ class Hub:
                 self._log(status, device=device, bridge=bridge.name, message=error)
 
     def _on_device_message(self, mac: str, rest: list[str], msg: mqtt.ReceiveMessage) -> None:
+        if rest == ["watch"]:
+            # It can come before the discovery message, because both are retained
+            self._approvals.async_watch(mac, str(msg.payload))
+            self._changed()
+            return
         # A retained value says nothing about when the device sent it, an empty one is a
         # deleted one, and "set" is what Home Assistant sends
         if msg.retain or not msg.payload or rest[0] == "set" or mac not in self._devices:
@@ -505,14 +525,19 @@ class Hub:
                     message=_text(_json_object(msg.payload).get("event_type")),
                 )
             case ["call"]:
-                call = _json_object(msg.payload)
-                self._log(
-                    "call",
-                    device=mac,
-                    detail=_text(call.get("action")),
-                    message=_text(call.get("entity_id")),
-                )
+                self._hass.async_create_task(self._async_call(mac, _json_object(msg.payload)))
         self._save_later()
+        self._changed()
+
+    async def _async_call(self, mac: str, call: dict[str, Any]) -> None:
+        result = await self._approvals.async_call(mac, call)
+        self._log(
+            "call",
+            device=mac,
+            detail=_text(call.get("action")),
+            message=_text(call.get("entity_id")),
+            result=result,
+        )
         self._changed()
 
     # The contacts

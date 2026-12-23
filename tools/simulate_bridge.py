@@ -110,6 +110,7 @@ class Simulation:
         self.publish_health()
         for known in self.devices.values():
             self.describe(known)
+        self.publish("espnow2mqtt/a10203040504/watch", ["light.desk", "sun.sun"], True)
         self.report()
 
     def publish_state(self):
@@ -183,6 +184,7 @@ class Simulation:
         if key == "e2m_forget":
             del self.devices[mac]
             self.publish(f"homeassistant/device/espnow2mqtt_{mac}/config", "", True)
+            self.publish(f"espnow2mqtt/{mac}/watch", "", True)
             for e in known["entities"]:
                 self.publish(f"espnow2mqtt/{mac}/state/{e['key']}", "", True)
             return

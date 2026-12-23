@@ -2,12 +2,13 @@
 
 from typing import Any
 
-import probatio
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+import probatio
 
+from .approvals import valid_request
 from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED
 from .hub import Hub
 
@@ -20,6 +21,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_pair,
         ws_stop_pairing,
         ws_forget,
+        ws_decide,
         ws_remove_device,
         ws_remove_bridge,
     ):
@@ -103,6 +105,25 @@ async def ws_forget(
     """Make the bridge delete a device. "confirmed" is false if it didn't say so in time."""
     confirmed = await _hub(hass).async_forget(msg["mac"])
     connection.send_result(msg["id"], {"confirmed": confirmed})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/decide",
+        probatio.Required("mac"): str,
+        probatio.Required("request"): valid_request,
+        # Null forgets the answer
+        probatio.Required("allowed"): probatio.Any(bool, None),
+    }
+)
+@websocket_api.async_response
+async def ws_decide(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Allow or refuse what a device asked for."""
+    await _hub(hass).async_decide(msg["mac"], msg["request"], msg["allowed"])
+    connection.send_result(msg["id"])
 
 
 @websocket_api.require_admin
