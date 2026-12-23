@@ -274,7 +274,8 @@ class Approvals:
             self._publish(_topic(request), text)
 
     def _publish(self, topic: str, text: str) -> None:
-        if self._published.get(topic) == text:
+        # All of them go out again after a reconnect
+        if self._published.get(topic) == text or not mqtt.is_connected(self._hass):
             return
         self._published[topic] = text
         self._hass.async_create_task(mqtt.async_publish(self._hass, topic, text, 1, retain=True))

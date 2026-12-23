@@ -64,6 +64,9 @@ const REFUSALS = {
   TooManyDevices: "The bridge is full. Forget a device that you no longer use.",
 };
 
+// How the bridge's text about its backup starts if it can't read the one on the broker
+const OTHER_KEY = "Not readable";
+
 const refusal = (error) =>
   REFUSALS[error] ?? `The bridge refused the device${error ? `: ${error}` : ""}.`;
 
@@ -340,6 +343,7 @@ class Espnow2MqttPanel extends LitElement {
       ["Running for", number(health.uptime) !== null && duration(health.uptime)],
       ["Free memory", number(health.free_heap) !== null && `${Math.round(health.free_heap / 1024)} KB`],
       ["Firmware", health.version],
+      ["Backup", bridge.online && bridge.backup],
     ].filter(([, value]) => value || value === 0);
     const left = this._secondsLeft(bridge);
     return html`<section class="card bridge">
@@ -377,7 +381,27 @@ class Espnow2MqttPanel extends LitElement {
       <dl class="facts">
         ${facts.map(([term, value]) => html`<div><dt>${term}</dt><dd>${value}</dd></div>`)}
       </dl>
+      ${this._renderBackup(bridge)}
     </section>`;
+  }
+
+  _renderBackup(bridge) {
+    if (!this._data.has_backup_key || !bridge.backup) return nothing;
+    const open = (phase) => (this._dialog = { kind: "backup-key", phase });
+    if (bridge.online && bridge.backup.startsWith(OTHER_KEY)) {
+      return html`<p class="hint">
+        There is a backup of an earlier bridge, made with another backup key. Enter that key before
+        you pair a device, and the bridge gets the earlier devices back.
+        <button class="text" @click=${() => open("enter")}>Enter the key</button>
+      </p>`;
+    }
+    let text = "If this bridge breaks, a new one gets its devices back by itself.";
+    if (bridge.backup_error) text = `The bridge refused the backup key: ${bridge.backup_error}.`;
+    else if (bridge.backup === "Off") text = "This bridge doesn't have the backup key yet.";
+    return html`<p class="hint">
+      ${text}
+      <button class="text" @click=${() => open("show")}>Backup key</button>
+    </p>`;
   }
 
   _renderDeviceLink(id) {
@@ -729,6 +753,7 @@ class Espnow2MqttPanel extends LitElement {
       rename: () => this._renderRename(dialog),
       forget: () => this._renderForget(dialog),
       "remove-bridge": () => this._renderRemoveBridge(dialog),
+      "backup-key": () => this._renderBackupKey(dialog),
     }[dialog.kind]();
     return html`<dialog
       aria-labelledby="dialog-title"
@@ -1040,6 +1065,77 @@ class Espnow2MqttPanel extends LitElement {
         >
           Remove
         </button>
+      </div>
+    `;
+  }
+
+  _renderBackupKey(dialog) {
+    if (dialog.phase === "enter") {
+      const save = (event) => {
+        event.preventDefault();
+        const key = this.renderRoot.querySelector("#key").value;
+        this._run(async () => {
+          await this._call("set_backup_key", { key });
+          return undefined;
+        });
+      };
+      return html`<form @submit=${save}>
+        <h2 id="dialog-title">Use another backup key</h2>
+        <p>
+          Enter the key that you saved from an earlier Home Assistant. It replaces the present key on
+          all your bridges. Turn the earlier bridge off first, because two bridges with the same
+          devices disturb each other.
+        </p>
+        <label class="field">
+          <span>Backup key</span>
+          <input id="key" autocomplete="off" autocapitalize="off" spellcheck="false" required autofocus />
+        </label>
+        ${this._renderDialogError(dialog)}
+        <div class="buttons">
+          <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
+          <button class="primary" ?disabled=${dialog.busy}>Use this key</button>
+        </div>
+      </form>`;
+    }
+    const copy = () =>
+      this._run(async () => {
+        const { key } = await this._call("backup_key");
+        try {
+          await navigator.clipboard.writeText(key);
+          return { copied: true };
+        } catch {
+          // Browsers only allow it over HTTPS, so show the key instead
+          return { key };
+        }
+      });
+    return html`
+      <h2 id="dialog-title">Backup key</h2>
+      <p>
+        The bridge keeps an encrypted backup of its devices on the MQTT broker, and this key opens
+        it. Home Assistant gives the key to a new bridge by itself, and it is part of Home
+        Assistant's backups.
+      </p>
+      <p>
+        Save a copy only if you want to be able to start over without those. Keep it secret, like a
+        password.
+      </p>
+      ${dialog.key
+        ? html`<label class="field">
+            <span>Backup key</span>
+            <input readonly .value=${dialog.key} @focus=${(event) => event.target.select()} />
+          </label>`
+        : nothing}
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => (this._dialog = { ...dialog, phase: "enter", error: undefined })}>
+          Use another key
+        </button>
+        <button class="text" @click=${() => this._close()}>Close</button>
+        ${dialog.key
+          ? nothing
+          : html`<button class="primary" ?disabled=${dialog.busy} @click=${copy}>
+              ${dialog.copied ? "Copied" : "Copy key"}
+            </button>`}
       </div>
     `;
   }

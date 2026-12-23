@@ -1,6 +1,6 @@
 # Boards
 
-The bridge and the devices run on ESP32 chips with Wi-Fi. Nothing has run on a real board yet, so this table says which chips the code builds for.
+The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#esp8266). Nothing has run on a real board yet, so this table says which chips the code builds for.
 
 | Chip | Bridge | Device in ESPHome | Device in Arduino |
 |---|---|---|---|
@@ -11,15 +11,24 @@ The bridge and the devices run on ESP32 chips with Wi-Fi. Nothing has run on a r
 | ESP32-S2 | builds | builds | builds |
 | ESP32-C2, C5, C61 | builds | builds | no example |
 | ESP32-S31 | builds | builds, but not the battery example | no example |
+| ESP8266 | can't be the bridge | builds | builds |
 
-You can install the bridge [from your browser](flash.md) on all of these except the S31.
+You can install the bridge [from your browser](flash.md) on all of these except the S31 and the ESP8266.
 
 In ESPHome, set your chip with `chip` at the top of the config. With the Arduino examples, name it with `-e`, such as `-e esp32-s3`.
+
+## ESP8266
+
+Boards such as the NodeMCU, the D1 mini and the ESP-01 can be devices, with the same encryption and pairing as an ESP32. [Make a device](devices.md#esp8266) lists the examples.
+
+- **Deep sleep needs a wire** from D0 (GPIO16) to RST. Take it off while you flash the board. An ESP-01 doesn't bring out GPIO16, so use it on mains power.
+- **It sleeps for about 3 hours at most.**
+- **No pin wakes it.** A button or contact from RST to GND does.
+- **Pairing a sleeping device again** needs the power off and on. A reset looks like a normal wake to it.
 
 ## What doesn't work
 
 - **ESP32 chips without Wi-Fi**, such as the ESP32-H2 and ESP32-P4. ESP-NOW uses the Wi-Fi radio.
-- **An ESP8266 as the bridge.** It can only be a device.
 - **Other ESP-NOW products.** Devices must use this project's packet format.
 
 ## Pins

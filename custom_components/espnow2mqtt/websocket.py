@@ -9,6 +9,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import probatio
 
 from .approvals import valid_request
+from .backup import valid_key
 from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED
 from .hub import Hub
 
@@ -24,6 +25,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_decide,
         ws_remove_device,
         ws_remove_bridge,
+        ws_backup_key,
+        ws_set_backup_key,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -149,4 +152,34 @@ async def ws_remove_bridge(
 ) -> None:
     """Remove a bridge that is gone from Home Assistant without the bridge."""
     await _hub(hass).async_remove_bridge(msg["name"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/backup_key"})
+@callback
+def ws_backup_key(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return the backup key, for a copy outside Home Assistant."""
+    connection.send_result(msg["id"], {"key": _hub(hass).backup_key.key})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/set_backup_key", probatio.Required("key"): str}
+)
+@callback
+def ws_set_backup_key(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Use the key of an earlier Home Assistant."""
+    try:
+        # Not in the schema, because Home Assistant logs a value that doesn't fit
+        key = valid_key(msg["key"])
+    except ValueError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="invalid_backup_key"
+        ) from err
+    _hub(hass).backup_key.async_set(key)
     connection.send_result(msg["id"])
