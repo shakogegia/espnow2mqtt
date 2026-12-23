@@ -69,6 +69,16 @@ async def test_every_entity_appears_on_a_device_behind_the_bridge(hass, send):
     assert device.via_device_id == bridge.id
 
 
+async def test_the_bridge_joins_the_device_of_its_esphome_entry(hass, send):
+    bridge = next(
+        d
+        for d in dr.async_get(hass).devices
+        if next(iter(d.identifiers))[1] == "espnow2mqtt_bridge_b10203040506"
+    )
+    # ESPHome registers its devices with this connection
+    assert bridge.connections == {(dr.CONNECTION_NETWORK_MAC, "b1:02:03:04:05:06")}
+
+
 async def test_a_report_sets_the_states_and_fires_the_event(hass, send):
     await send("full")
     assert states(hass, BEFORE) == BEFORE

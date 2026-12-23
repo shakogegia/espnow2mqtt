@@ -369,9 +369,16 @@ Message bridge_discovery(const Mac& bridge) {
                from_state(component("sensor", "last_pairing", "Last pairing result"), "last_pairing")
                    .string("entity_category", "diagnostic")
                    .str());
+  // With this, Home Assistant shows one device for the bridge's MQTT and its
+  // ESPHome API.
+  char mac[18];
+  std::snprintf(mac, sizeof mac, "%02x:%02x:%02x:%02x:%02x:%02x", bridge[0], bridge[1], bridge[2],
+                bridge[3], bridge[4], bridge[5]);
+  const std::string connections = "[" + string_array({"mac", mac}) + "]";
   return {config_topic(id), JsonObject()
                                 .raw("device", JsonObject()
                                                    .raw("identifiers", string_array({id}))
+                                                   .raw("connections", connections)
                                                    .string("name", "ESP-NOW Bridge")
                                                    .string("model", "espnow2mqtt")
                                                    .string("sw_version", kLibraryVersion)

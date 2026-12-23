@@ -142,6 +142,74 @@ esp_err_t esp_wifi_get_mac(wifi_interface_t, uint8_t *mac) {
 
 bool esp_now_is_peer_exist(const uint8_t *mac) { return chip.peers.count(mac_of(mac)) > 0; }
 
+namespace {
+
+std::vector<esp_mqtt_client *> &mqtt_clients() {
+  static std::vector<esp_mqtt_client *> clients;
+  return clients;
+}
+
+// The answer of the server, as a return code, or nothing if there is no server
+std::optional<int> server_answer(const std::string &host, uint32_t port, const std::string &user,
+                                 const std::string &password) {
+  if (!chip.broker_up || host != BROKER_HOST || port != 1883)
+    return std::nullopt;
+  if (!chip.broker_user.empty() && (user != chip.broker_user || password != chip.broker_password))
+    return MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED;
+  return MQTT_CONNECTION_ACCEPTED;
+}
+
+std::string text_of(const char *text) { return text == nullptr ? "" : text; }
+
+}  // namespace
+
+esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *config) {
+  auto *client = new esp_mqtt_client{*config, nullptr, nullptr, false};
+  mqtt_clients().push_back(client);
+  return client;
+}
+
+esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t client, esp_mqtt_event_id_t,
+                                         esp_event_handler_t handler, void *arg) {
+  client->handler = handler;
+  client->arg = arg;
+  return ESP_OK;
+}
+
+esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t client) {
+  client->started = true;
+  chip.trials.push_back(client->config.broker.address.hostname);
+  return ESP_OK;
+}
+
+esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client) {
+  std::erase(mqtt_clients(), client);
+  delete client;
+  return ESP_OK;
+}
+
+void run_mqtt_clients() {
+  for (esp_mqtt_client *client : mqtt_clients()) {
+    if (!std::exchange(client->started, false))
+      continue;
+    const auto &config = client->config;
+    client->handler(client->arg, nullptr, MQTT_EVENT_BEFORE_CONNECT, nullptr);
+    const std::optional<int> answer =
+        server_answer(config.broker.address.hostname, config.broker.address.port, text_of(config.credentials.username),
+                      text_of(config.credentials.authentication.password));
+    esp_mqtt_error_codes_t error{MQTT_ERROR_TYPE_TCP_TRANSPORT, MQTT_CONNECTION_ACCEPTED};
+    if (answer)
+      error = {MQTT_ERROR_TYPE_CONNECTION_REFUSED, static_cast<esp_mqtt_connect_return_code_t>(*answer)};
+    esp_mqtt_event_t event{&error};
+    if (answer == MQTT_CONNECTION_ACCEPTED) {
+      client->handler(client->arg, nullptr, MQTT_EVENT_CONNECTED, &event);
+    } else {
+      client->handler(client->arg, nullptr, MQTT_EVENT_ERROR, &event);
+      client->handler(client->arg, nullptr, MQTT_EVENT_DISCONNECTED, &event);
+    }
+  }
+}
+
 void write_log(char level, const char *format, ...) {
   char line[512];
   va_list args;
@@ -175,6 +243,13 @@ bool parse_hex(const char *str, uint8_t *data, size_t count) {
   }
   return true;
 }
+
+namespace api {
+
+static APIServer server;
+APIServer *global_api_server = &server;
+
+}  // namespace api
 
 namespace mqtt {
 
@@ -220,10 +295,10 @@ bool MQTTClientComponent::publish(const std::string &topic, const std::string &p
 }
 
 void MQTTClientComponent::loop() {
-  if (this->disabled_)
-    return;
-  if (this->connected_ != chip.broker_up) {
-    this->connected_ = chip.broker_up;
+  const bool reachable =
+      this->enabled_ && server_answer(this->host, this->port, this->username, this->password) == MQTT_CONNECTION_ACCEPTED;
+  if (this->connected_ != reachable) {
+    this->connected_ = reachable;
     if (!this->connected_) {
       chip.client_topics.clear();
       chip.to_client.clear();
