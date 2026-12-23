@@ -272,6 +272,7 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
   CHECK_EQ(message.payload,
            std::string(
                R"({"device":{"identifiers":["espnow2mqtt_bridge_3485180d0e0f"],)"
+               R"("connections":[["mac","34:85:18:0d:0e:0f"]],)"
                R"("name":"ESP-NOW Bridge","model":"espnow2mqtt","sw_version":"0.1.0"},)"
                R"("origin":{"name":"espnow2mqtt","sw_version":"0.1.0"},)"
                R"("components":{"connectivity":{"platform":"binary_sensor",)"

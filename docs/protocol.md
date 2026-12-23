@@ -526,7 +526,7 @@ The bridge publishes a discovery message for itself before those of the devices.
 
 | Key | Value |
 |---|---|
-| `device` | `identifiers` (a list with the bridge id), `name`, which is `ESP-NOW Bridge`, `model`, which is `espnow2mqtt`, and `sw_version` |
+| `device` | `identifiers` (a list with the bridge id), `connections` (the bridge's MAC address, so that Home Assistant shows one device for its MQTT and its ESPHome API), `name`, which is `ESP-NOW Bridge`, `model`, which is `espnow2mqtt`, and `sw_version` |
 | `origin` | Same as for a device |
 | `components` | The components in the next table |
 

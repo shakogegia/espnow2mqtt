@@ -14,6 +14,7 @@ namespace {
 
 constexpr uint8_t RELAY = 1, BUTTON = 2, LEVEL = 3;
 constexpr const char *CODE = "sim-pairing-code";
+constexpr const char *USER = "sim-user", *PASSWORD = "sim-password";
 const std::string EPOCH = "espnow2mqtt/epoch";
 const std::string BACKUP_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 const std::string OTHER_BACKUP_KEY = "/wECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
@@ -66,8 +67,8 @@ struct Node {
 
 class World {
  public:
-  explicit World(size_t devices = 1, bool listening = true, std::string backup_key = "")
-      : backup_key(std::move(backup_key)) {
+  explicit World(size_t devices = 1, bool listening = true, bool installer = false, std::string backup_key = "")
+      : backup_key(std::move(backup_key)), installer_(installer) {
     chip = Chip{};
     chip.transmit = [this](const Frame &frame) { this->bridge_sends_(frame); };
     for (size_t i = 0; i < devices; i++) {
@@ -82,7 +83,7 @@ class World {
   }
 
   ~World() {
-    std::vector<std::string> secrets = {CODE, BACKUP_KEY, OTHER_BACKUP_KEY};
+    std::vector<std::string> secrets = {CODE, USER, PASSWORD, BACKUP_KEY, OTHER_BACKUP_KEY};
     for (const auto &[key, value] : chip.flash) {
       if (key.starts_with("e2m_devices/") && value.size() >= 4)
         secrets.push_back(check::show(Bytes(value.begin(), value.begin() + 4)));
@@ -113,6 +114,10 @@ class World {
     this->program_->component.set_parent(&this->program_->radio);
     if (!this->backup_key.empty())
       this->program_->component.set_config_backup_key(this->backup_key.c_str());
+    if (this->installer_) {
+      this->program_->mqtt.set_enable_on_boot(false);
+      this->program_->component.set_mqtt_login_from_home_assistant();
+    }
     chip.written = chip.flash;
     chip.peers.clear();
     chip.client_topics.clear();
@@ -146,6 +151,17 @@ class World {
     }
     if (chip.client_topics.count(topic) > 0)
       chip.to_client.push_back({topic, payload, 0, false});
+  }
+
+  // What Home Assistant does with a bridge from the installer
+  void open_api(const std::string &address, const std::string &client = "Home Assistant 2026.12.3") {
+    this->program_->component.on_api_client(ref(client), ref(address));
+  }
+  std::string connect_mqtt(const std::string &host, const std::string &user, const std::string &password,
+                           int32_t port = 0) {
+    this->program_->component.connect_mqtt(host, port, user, password);
+    CHECK(this->run_until([this] { return this->program_->component.mqtt_login_done(); }, 20000));
+    return this->program_->component.mqtt_login_error();
   }
 
   void press_pair(Node &node, bool with_code = false) {
@@ -182,6 +198,8 @@ class World {
   std::function<bool(const Node &)> loses_answer = [](const Node &) { return false; };
 
  private:
+  static esphome::StringRef ref(const std::string &text) { return {text.data(), text.size()}; }
+
   template<typename F> void guard_(F &&f) {
     try {
       f();
@@ -194,6 +212,7 @@ class World {
   void loop_bridge_() {
     this->guard_([this] {
       Program &program = *this->program_;
+      run_mqtt_clients();
       program.mqtt.loop();
       program.radio.loop();
       if (!program.component.is_failed())
@@ -237,6 +256,7 @@ class World {
 
   static constexpr uint8_t CHANNEL = 6;
 
+  const bool installer_;
   std::deque<Node> nodes_;
   std::unique_ptr<Program> program_;
   std::set<std::pair<uint32_t, uint32_t>> seqs_;
@@ -694,7 +714,7 @@ std::string backup_text() {
 
 TEST(a_new_board_takes_over_every_device_by_itself) {
   for (bool listening : {true, false}) {
-    World world(2, listening, BACKUP_KEY);
+    World world(2, listening, false, BACKUP_KEY);
     CHECK_EQ(backup_text(), std::string("None yet"));
     CHECK(chip.retained.count(kBackupTopic) == 0);
     REQUIRE(world.pair(world.node(0)));
@@ -727,7 +747,7 @@ TEST(a_new_board_takes_over_every_device_by_itself) {
 TEST(a_power_cut_at_any_moment_of_a_restore_is_harmless) {
   int cuts = 0;
   for (int moment = 0;; moment++) {
-    World world(3, true, BACKUP_KEY);
+    World world(3, true, false, BACKUP_KEY);
     for (size_t i = 0; i < 3; i++)
       REQUIRE(world.pair(world.node(i)));
     world.run(1000);
@@ -751,7 +771,7 @@ TEST(a_power_cut_at_any_moment_of_a_restore_is_harmless) {
 }
 
 TEST(a_restore_that_can_not_be_saved_starts_over) {
-  World world(2, true, BACKUP_KEY);
+  World world(2, true, false, BACKUP_KEY);
   REQUIRE(world.pair(world.node(0)));
   REQUIRE(world.pair(world.node(1)));
   const std::string backup = chip.retained[kBackupTopic];
@@ -771,7 +791,7 @@ TEST(a_restore_that_can_not_be_saved_starts_over) {
 }
 
 TEST(a_forgotten_device_does_not_come_back_with_the_backup) {
-  World world(1, true, BACKUP_KEY);
+  World world(1, true, false, BACKUP_KEY);
   Node &node = world.node();
   REQUIRE(world.pair(node));
   // The broker misses the new backup
@@ -791,7 +811,7 @@ TEST(a_forgotten_device_does_not_come_back_with_the_backup) {
 }
 
 TEST(a_backup_with_another_key_is_never_lost) {
-  World world(2, true, BACKUP_KEY);
+  World world(2, true, false, BACKUP_KEY);
   REQUIRE(world.pair(world.node(0)));
   const std::string backup = chip.retained[kBackupTopic];
   world.backup_key = OTHER_BACKUP_KEY;
@@ -809,7 +829,7 @@ TEST(a_backup_with_another_key_is_never_lost) {
 }
 
 TEST(a_key_from_home_assistant_restores_and_outlives_a_restart) {
-  World world(1, true, BACKUP_KEY);
+  World world(1, true, false, BACKUP_KEY);
   Node &node = world.node();
   REQUIRE(world.pair(node));
   world.backup_key.clear();
@@ -817,8 +837,15 @@ TEST(a_key_from_home_assistant_restores_and_outlives_a_restart) {
   world.run(1000);
   CHECK_EQ(world.restarts, 0);
   CHECK_EQ(backup_text(), std::string("Off"));
-  CHECK(!world.program().component.set_backup_key("too short"));
-  CHECK(world.program().component.set_backup_key(BACKUP_KEY));
+  auto &bridge = world.program().component;
+  CHECK(!bridge.set_backup_key("too short"));
+  CHECK(bridge.backup_key_error().find("32 bytes") != std::string::npos);
+  chip.api_has_key = false;
+  CHECK(!bridge.set_backup_key(BACKUP_KEY));
+  CHECK(bridge.backup_key_error().find("not encrypted") != std::string::npos);
+  chip.api_has_key = true;
+  CHECK(bridge.set_backup_key(BACKUP_KEY));
+  CHECK(bridge.backup_key_error().empty());
   world.run(4500);
   CHECK_EQ(world.restarts, 1);
   CHECK_EQ(backup_text(), std::string("1 device"));
@@ -829,10 +856,14 @@ TEST(a_key_from_home_assistant_restores_and_outlives_a_restart) {
   world.run(100);
   CHECK(chip.retained[kBackupTopic] != backup);
   CHECK(open_backup(*parse_backup_key(OTHER_BACKUP_KEY), chip.retained[kBackupTopic]).ok());
+
+  world.backup_key = BACKUP_KEY;  // now from the YAML
+  world.start();
+  CHECK(!world.program().component.set_backup_key(OTHER_BACKUP_KEY));
 }
 
 TEST(a_restored_device_that_never_returns_can_be_forgotten) {
-  World world(1, true, BACKUP_KEY);
+  World world(1, true, false, BACKUP_KEY);
   Node &node = world.node();
   REQUIRE(world.pair(node));
   world.replace_board();
@@ -935,4 +966,111 @@ TEST(frames_of_other_projects_stay_available_to_other_handlers) {
   const Mac from = {2, 0, 0, 0, 0, 9};
   const esphome::espnow::ESPNowRecvInfo info{from.data(), BRIDGE_MAC.data(), &control};
   CHECK(!world.program().component.on_unknown_peer(info, foreign.data(), foreign.size()));
+}
+
+// The bridge from the installer, whose MQTT login comes from Home Assistant
+
+TEST(a_new_bridge_gets_its_mqtt_login_from_home_assistant) {
+  World world(1, true, true);
+  chip.broker_user = USER;
+  chip.broker_password = PASSWORD;
+  world.open_api("192.0.2.77");
+  world.run(5000);
+  CHECK(chip.published.empty());
+  CHECK_EQ(world.connect_mqtt(BROKER_HOST, USER, PASSWORD), "");
+  world.run(100);
+  CHECK_EQ(world.restarts, 0);
+  CHECK(world.pair(world.node()));
+
+  world.start();
+  world.run(3500);
+  CHECK(is_useful(world, world.node()));
+}
+
+TEST(a_wrong_login_says_why_and_changes_nothing) {
+  World world(1, true, true);
+  chip.broker_user = USER;
+  chip.broker_password = PASSWORD;
+  CHECK_EQ(world.connect_mqtt("", USER, PASSWORD), "Enter the address of the MQTT server");
+  CHECK_EQ(world.connect_mqtt("192.0.2.99", USER, PASSWORD), "Can't reach an MQTT server at 192.0.2.99, port 1883");
+  CHECK_EQ(world.connect_mqtt(BROKER_HOST, USER, "wrong"), "The MQTT server refused the user name or the password");
+  CHECK_EQ(world.connect_mqtt(BROKER_HOST, USER, PASSWORD, 70000), "The port must be a number from 1 to 65535");
+  CHECK_EQ(world.connect_mqtt(std::string(300, 'x'), USER, PASSWORD),
+           "The address, the user name or the password is too long");
+  CHECK_EQ(chip.flash.count("espnow2mqtt/mqtt"), 0u);
+
+  CHECK_EQ(world.connect_mqtt(BROKER_HOST, USER, PASSWORD), "");
+  const Bytes login = chip.flash.at("espnow2mqtt/mqtt");
+  CHECK_EQ(world.connect_mqtt(BROKER_HOST, USER, "wrong"), "The MQTT server refused the user name or the password");
+  world.run(5000);
+  CHECK(chip.flash.at("espnow2mqtt/mqtt") == login);
+  CHECK_EQ(world.restarts, 0);
+  CHECK(world.pair(world.node()));
+}
+
+TEST(no_login_crosses_an_open_connection) {
+  World world(1, true, true);
+  chip.api_has_key = false;
+  CHECK(world.connect_mqtt(BROKER_HOST, USER, PASSWORD).find("not encrypted") != std::string::npos);
+  CHECK(chip.trials.empty());
+}
+
+TEST(another_login_restarts_the_bridge_and_keeps_the_devices) {
+  World world(1, true, true);
+  CHECK_EQ(world.connect_mqtt(BROKER_HOST, "", ""), "");
+  world.run(100);
+  REQUIRE(world.pair(world.node()));
+  CHECK_EQ(world.connect_mqtt(BROKER_HOST, USER, PASSWORD), "");
+  CHECK_EQ(world.restarts, 0);  // the answer goes out first
+  world.run(1500);
+  CHECK_EQ(world.restarts, 1);
+  world.run(3500);
+  CHECK_EQ(world.program().mqtt.username, USER);
+  CHECK(is_useful(world, world.node()));
+}
+
+TEST(a_server_on_the_machine_of_home_assistant_may_move) {
+  World world(1, true, true);
+  world.open_api("192.0.2.50", "ESPHome Logs");
+  CHECK_EQ(world.connect_mqtt("", "", ""), "Enter the address of the MQTT server");
+  world.open_api(BROKER_HOST);
+  CHECK_EQ(world.connect_mqtt("", "", ""), "");
+  world.run(100);
+
+  // It is only a new address if the old one doesn't work any more
+  world.open_api("192.0.2.51");
+  world.run(2000);
+  CHECK_EQ(world.restarts, 0);
+  chip.broker_up = false;
+  world.run(100);
+  world.open_api("192.0.2.51");
+  world.run(2000);
+  CHECK_EQ(world.restarts, 1);
+  CHECK_EQ(world.program().mqtt.host, "192.0.2.51");
+}
+
+TEST(a_named_server_stays_when_home_assistant_moves) {
+  World world(1, true, true);
+  CHECK_EQ(world.connect_mqtt(BROKER_HOST, "", ""), "");
+  world.run(100);
+  chip.broker_up = false;
+  world.run(100);
+  world.open_api("192.0.2.51");
+  world.run(2000);
+  CHECK_EQ(world.restarts, 0);
+}
+
+TEST(a_power_cut_never_mixes_two_logins) {
+  for (int cut = 0; cut < 4; cut++) {
+    World world(1, true, true);
+    CHECK_EQ(world.connect_mqtt(BROKER_HOST, "", ""), "");
+    world.run(100);
+    const Bytes before = chip.flash.at("espnow2mqtt/mqtt");
+    chip.cut_after = cut;
+    world.program().component.connect_mqtt(BROKER_HOST, 1883, USER, PASSWORD);
+    world.run(5000);
+    const Bytes &after = chip.flash.at("espnow2mqtt/mqtt");
+    CHECK(after == before || after.size() == before.size() + strlen(USER) + strlen(PASSWORD));
+    CHECK(world.program().mqtt.is_connected());
+  }
 }

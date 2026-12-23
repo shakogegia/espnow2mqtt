@@ -1,0 +1,45 @@
+name: Board report
+description: You tried a board. Tell us if it works, so that others can pick one.
+title: "Board: "
+labels: [hardware]
+body:
+  - type: input
+    id: board
+    attributes:
+      label: Board
+      description: The exact name, and a link to it if you have one.
+    validations:
+      required: true
+  - type: dropdown
+    id: chip
+    attributes:
+      label: Chip
+      options: [ESP32, ESP32-S2, ESP32-S3, ESP32-C2, ESP32-C3, ESP32-C5, ESP32-C6, ESP32-C61, Other]
+    validations:
+      required: true
+  - type: checkboxes
+    id: role
+    attributes:
+      label: What did you use it as?
+      options:
+        - label: Bridge
+        - label: Device on mains power
+        - label: Device on a battery
+  - type: textarea
+    id: result
+    attributes:
+      label: What works and what doesn't?
+      description: Pairing, values, commands, deep sleep and range, as far as you tried them.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of espnow2mqtt
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything you had to change?
+      description: Pins, build flags, or how to get into the bootloader.

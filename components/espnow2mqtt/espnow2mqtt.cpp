@@ -99,6 +99,8 @@ void Espnow2MqttComponent::setup() {
   // mqtt's wait_for_connection option connects before this setup()
   if (client->is_connected())
     this->on_mqtt_connect_();
+  if (this->login_)
+    this->login_->setup(this->settings_);
 }
 
 void Espnow2MqttComponent::dump_config() {
@@ -119,10 +121,30 @@ void Espnow2MqttComponent::loop() {
     ESP_LOGE(TAG, "ESP-NOW stopped sending, restarting");
     App.safe_reboot();
   }
+  if (this->login_)
+    this->login_->loop();
   this->drain_queue_();
   // After a connect, each tick announces one device. It waits until the last one has left, to save RAM.
   if (this->queue_.empty() || !mqtt::global_mqtt_client->is_connected())
     this->carry_out_(this->bridge_->tick(millis_64()));
+}
+
+// The MQTT login
+
+void Espnow2MqttComponent::on_api_client(StringRef info, StringRef address) {
+  if (this->login_ && !this->is_failed() && info.starts_with("Home Assistant"))
+    this->login_->on_home_assistant({address.c_str(), address.size()});
+}
+
+void Espnow2MqttComponent::connect_mqtt(std::string host, int32_t port, std::string username, std::string password) {
+  if (this->login_ && !this->is_failed())
+    this->login_->connect(std::move(host), port, std::move(username), std::move(password));
+}
+
+std::string Espnow2MqttComponent::mqtt_login_error() const {
+  if (this->is_failed())
+    return "The bridge can't use its flash or its radio. Its log says why";
+  return this->login_ ? this->login_->error() : "This firmware has its MQTT login in the YAML";
 }
 
 // Inputs
@@ -436,10 +458,18 @@ void Espnow2MqttComponent::load_backup_key_() {
 
 bool Espnow2MqttComponent::set_backup_key(const std::string &base64) {
   const auto key = e2m::parse_backup_key(base64);
-  if (!key || !this->bridge_) {
-    ESP_LOGE(TAG, "Can't use the backup key, it must be 32 bytes in base64");
-    return false;
+  this->backup_key_error_.clear();
+  if (!is_api_encrypted()) {
+    this->backup_key_error_ = "The connection to the bridge is not encrypted, so the backup key would not be safe";
+  } else if (this->config_backup_key_ != nullptr) {
+    this->backup_key_error_ = "The backup key is in the bridge's YAML, so change it there";
+  } else if (!key) {
+    this->backup_key_error_ = "The backup key must be 32 bytes in base64";
+  } else if (!this->bridge_) {
+    this->backup_key_error_ = "The bridge could not start. Its log says why";
   }
+  if (!this->backup_key_error_.empty())
+    return false;
   if (this->backup_key_ == *key)
     return true;
   esp_err_t err = nvs_set_blob(this->settings_, NVS_BACKUP_KEY, key->data(), key->size());
@@ -447,6 +477,7 @@ bool Espnow2MqttComponent::set_backup_key(const std::string &base64) {
     err = nvs_commit(this->settings_);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "Can't save the backup key: %s", esp_err_to_name(err));
+    this->backup_key_error_ = "The bridge can't write to its flash";
     return false;
   }
   this->backup_key_ = *key;

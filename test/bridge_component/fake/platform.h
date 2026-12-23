@@ -81,6 +81,11 @@ struct Chip {
   std::set<std::string> client_topics;
   size_t double_subscriptions = 0;  // ESPHome calls back once for each
 
+  // Of the server at BROKER_HOST. Empty takes any login.
+  std::string broker_user, broker_password;
+  std::vector<std::string> trials;  // the hosts that the bridge tried a login on
+  bool api_has_key = true;
+
   std::vector<std::string> log;
 
   size_t used_entries() const {
@@ -128,8 +133,78 @@ enum wifi_interface_t { WIFI_IF_STA };
 esp_err_t esp_wifi_get_mac(wifi_interface_t interface, uint8_t *mac);
 bool esp_now_is_peer_exist(const uint8_t *mac);
 
+// ESP-IDF's mqtt_client.h. A client reports its first event when the main loop runs again.
+
+inline constexpr const char *BROKER_HOST = "192.0.2.10";
+using esp_event_base_t = const char *;
+enum esp_mqtt_event_id_t {
+  MQTT_EVENT_ANY = -1,
+  MQTT_EVENT_ERROR = 0,
+  MQTT_EVENT_CONNECTED,
+  MQTT_EVENT_DISCONNECTED,
+  MQTT_EVENT_BEFORE_CONNECT,
+};
+enum esp_mqtt_error_type_t {
+  MQTT_ERROR_TYPE_NONE,
+  MQTT_ERROR_TYPE_TCP_TRANSPORT,
+  MQTT_ERROR_TYPE_CONNECTION_REFUSED,
+};
+enum esp_mqtt_connect_return_code_t {
+  MQTT_CONNECTION_ACCEPTED,
+  MQTT_CONNECTION_REFUSE_PROTOCOL,
+  MQTT_CONNECTION_REFUSE_ID_REJECTED,
+  MQTT_CONNECTION_REFUSE_SERVER_UNAVAILABLE,
+  MQTT_CONNECTION_REFUSE_BAD_USERNAME,
+  MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED,
+};
+enum esp_mqtt_transport_t { MQTT_TRANSPORT_UNKNOWN, MQTT_TRANSPORT_OVER_TCP };
+struct esp_mqtt_error_codes_t {
+  esp_mqtt_error_type_t error_type;
+  esp_mqtt_connect_return_code_t connect_return_code;
+};
+struct esp_mqtt_event_t {
+  esp_mqtt_error_codes_t *error_handle;
+};
+using esp_mqtt_event_handle_t = esp_mqtt_event_t *;
+using esp_event_handler_t = void (*)(void *arg, esp_event_base_t base, int32_t id, void *data);
+struct esp_mqtt_client_config_t {
+  struct {
+    struct {
+      const char *hostname;
+      esp_mqtt_transport_t transport;
+      uint32_t port;
+    } address;
+  } broker;
+  struct {
+    const char *username;
+    const char *client_id;
+    struct {
+      const char *password;
+    } authentication;
+  } credentials;
+  struct {
+    int timeout_ms;
+    bool disable_auto_reconnect;
+  } network;
+};
+struct esp_mqtt_client {
+  esp_mqtt_client_config_t config;
+  esp_event_handler_t handler;
+  void *arg;
+  bool started;
+};
+using esp_mqtt_client_handle_t = esp_mqtt_client *;
+esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *config);
+esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t client, esp_mqtt_event_id_t event,
+                                         esp_event_handler_t handler, void *arg);
+esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t client);
+esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client);
+// Lets the clients run
+void run_mqtt_clients();
+
 // esphome/core
 
+#define USE_API_NOISE
 void write_log(char level, const char *format, ...) __attribute__((format(printf, 2, 3)));
 #define ESP_LOGE(tag, ...) write_log('E', __VA_ARGS__)
 #define ESP_LOGW(tag, ...) write_log('W', __VA_ARGS__)
@@ -174,11 +249,6 @@ class Component {
   bool failed_{false};
 };
 
-class Application {
- public:
-  [[noreturn]] void safe_reboot() { throw Restart{"safe_reboot"}; }
-};
-extern Application App;
 
 class StringRef {
  public:
@@ -193,6 +263,25 @@ class StringRef {
   const char *base_;
   size_t len_;
 };
+
+class Application {
+ public:
+  [[noreturn]] void safe_reboot() { throw Restart{"safe_reboot"}; }
+  StringRef get_name() const { return {"espnow2mqtt", 11}; }
+};
+extern Application App;
+
+namespace api {
+
+struct NoiseContext {
+  bool has_psk() const { return chip.api_has_key; }
+};
+struct APIServer {
+  NoiseContext get_noise_ctx() const { return {}; }
+};
+extern APIServer *global_api_server;
+
+}  // namespace api
 
 namespace mqtt {
 
@@ -212,7 +301,18 @@ class MQTTClientComponent {
     return this->publish(topic, std::string(payload, size), qos, retain);
   }
   void loop();
-  void disable() { this->disabled_ = true; }
+  // Off until enable(), when the YAML has enable_on_boot: false
+  void set_enable_on_boot(bool enable) { this->enabled_ = enable; }
+  void enable() { this->enabled_ = true; }
+  void disable() { this->enabled_ = false; }
+  void set_broker_address(const std::string &address) { this->host = address; }
+  void set_broker_port(uint16_t port) { this->port = port; }
+  void set_username(const std::string &username) { this->username = username; }
+  void set_password(const std::string &password) { this->password = password; }
+
+  std::string host = BROKER_HOST;
+  uint16_t port = 1883;
+  std::string username, password;
 
  private:
   struct Subscription {
@@ -224,8 +324,8 @@ class MQTTClientComponent {
   std::function<void(bool)> on_connect_ = [](bool) {};
   std::function<void(MQTTClientDisconnectReason)> on_disconnect_ = [](MQTTClientDisconnectReason) {};
   std::vector<Subscription> subscriptions_;
+  bool enabled_{true};
   bool connected_{false};
-  bool disabled_{false};
 };
 extern MQTTClientComponent *global_mqtt_client;
 
