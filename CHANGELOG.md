@@ -9,6 +9,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 ### Added
 
 - An encrypted backup of the bridge's keys on the MQTT server. A new board with the same `backup_key` takes over from a dead one, and no device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
+- The Home Assistant integration makes this key and gives it to a bridge that was installed from the browser, so replacing one needs no YAML. The **ESP-NOW** page shows the key and takes the one of an earlier Home Assistant.
 - Support for the ESP32-S31.
 - ESP8266 boards, such as the NodeMCU and the D1 mini, can be devices, in ESPHome and in Arduino. The bridge still needs an ESP32. An ESP8266 has not run on real hardware either ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
 - The blueprint can run actions without an entity, such as `script.good_night`, if you list them ([#7](https://github.com/shakogegia/espnow2mqtt/issues/7)).

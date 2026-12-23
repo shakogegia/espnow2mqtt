@@ -11,12 +11,13 @@ from typing import Any
 from homeassistant.components import mqtt
 from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_ZEROCONF, ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_PORT, CONF_USERNAME
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 ESPHOME = "esphome"
+PROJECT = "shakogegia.espnow2mqtt"
 ACTION = "connect_mqtt"
 NOISE_KEY = "noise_psk"
 
@@ -66,13 +67,45 @@ async def async_hand_over(hass: HomeAssistant, mac: str, found: ZeroconfServiceI
     """Connect the bridge to MQTT. Raises HandoverError, and can then run again."""
     login = broker_for_bridge(hass)
     entry = await _async_esphome_entry(hass, mac, found)
-    client, action = await _async_action(hass, entry)
+    await async_call_bridge(hass, entry, ACTION, login, may_reload=True)
+
+
+@callback
+def bridges_with_action(hass: HomeAssistant, name: str) -> list[ConfigEntry]:
+    """Return the bridges in ESPHome's integration that have this action."""
+    found = []
+    for entry in hass.config_entries.async_loaded_entries(ESPHOME):
+        data = getattr(entry, "runtime_data", None)
+        project = getattr(getattr(data, "device_info", None), "project_name", "")
+        if (project or "").startswith(PROJECT) and _action(data, name):
+            found.append(entry)
+    return found
+
+
+def _action(data: Any, name: str) -> Any | None:
+    return next((a for a in data.services.values() if a.name == name), None)
+
+
+async def async_call_bridge(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    name: str,
+    values: dict[str, Any],
+    *,
+    may_reload: bool = False,
+) -> None:
+    """Run an action of the bridge, only over an encrypted connection. Raises HandoverError.
+
+    Not through Home Assistant's own action, because everyone could then see the secrets in its
+    events.
+    """
+    client, action = await _async_action(hass, entry, name, may_reload)
     # Only here, because ESPHome's integration installs it
     from aioesphomeapi import APIConnectionError  # noqa: PLC0415
 
     try:
         answer = await client.execute_service(
-            action, login, return_response=False, timeout=ANSWER_TIMEOUT
+            action, values, return_response=False, timeout=ANSWER_TIMEOUT
         )
     except (APIConnectionError, TimeoutError) as err:
         raise HandoverError("no_answer") from err
@@ -105,7 +138,9 @@ async def _async_esphome_entry(
     return result["result"]
 
 
-async def _async_action(hass: HomeAssistant, entry: ConfigEntry) -> tuple[Any, Any]:
+async def _async_action(
+    hass: HomeAssistant, entry: ConfigEntry, name: str, may_reload: bool
+) -> tuple[Any, Any]:
     """Wait for the encrypted connection, and return the client and the action."""
     reloaded = False
     try:
@@ -115,14 +150,13 @@ async def _async_action(hass: HomeAssistant, entry: ConfigEntry) -> tuple[Any, A
                 if data and data.available:
                     if data.client.noise_psk and data.services:
                         break
-                    if entry.data.get(NOISE_KEY) and not reloaded:
+                    if may_reload and entry.data.get(NOISE_KEY) and not reloaded:
                         # ESPHome has set the key, but is still connected without it
                         reloaded = True
                         await hass.config_entries.async_reload(entry.entry_id)
                 await asyncio.sleep(POLL)
     except TimeoutError as err:
         raise HandoverError("no_connection") from err
-    for action in data.services.values():
-        if action.name == ACTION:
-            return data.client, action
+    if action := _action(data, name):
+        return data.client, action
     raise HandoverError("own_login")
