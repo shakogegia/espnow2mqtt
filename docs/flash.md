@@ -4,7 +4,7 @@ The bridge is an ESP32 that connects your devices to Home Assistant. You can ins
 
 You need:
 
-- An ESP32 board with Wi-Fi. Any of them will do: ESP32, S2, S3, C2, C3, C5, C6 or C61.
+- An ESP32 board with Wi-Fi: an ESP32, S2, S3, C2, C3, C5, C6 or C61.
 - A USB cable that carries data. Many charging cables don't.
 - A computer with Chrome or Edge.
 - Home Assistant with an MQTT broker, such as the Mosquitto add-on, and the MQTT integration.
