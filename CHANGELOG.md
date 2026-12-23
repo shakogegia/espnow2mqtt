@@ -23,6 +23,11 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - `Sleep::pin` is now the list `Sleep::pins`.
 - `birth_message`, `will_message` and `shutdown_message` under `mqtt:` are no longer needed in the bridge's YAML, and what you set there has no effect. The component sets them.
 
+### Fixed
+
+- A device that may run an action without an entity could name other entities in the data of the call, for example with `scene.apply`. The integration now refuses that, as the blueprint did already.
+- The notification about a device that asks for permission came back with its next report after you dismissed it. Now it comes back only when the requests change.
+
 ## [0.2.0] - 2026-12-23
 
 The bridge can now be installed from a web page, and Home Assistant gets an ESP-NOW page. **Nothing has run on real hardware yet.**

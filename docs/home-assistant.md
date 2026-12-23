@@ -32,6 +32,7 @@ A device can ask to run an action, such as `light.toggle` on `light.desk`, or to
 
 - Your answer counts only for that device, that action and that entity. You can change it on the device's page.
 - An action that you allow runs the next time the device asks for it.
+- For an action without an entity, such as `script.good_night`, the device chooses the details. Allow only actions that can do no harm with any details. Details that name entities, devices or areas are refused.
 - **Forget device** removes the answers too.
 
 Think twice about locks, alarms and garage doors. A stolen device could use them.
