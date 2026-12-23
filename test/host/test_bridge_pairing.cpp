@@ -51,7 +51,8 @@ const char* const kMac = "246f28a1b2c3";
 std::string status(const char* permit, const char* code, const LastPairing& last) {
   return std::string(R"({"permit_join":")") + permit + R"(","pairing_code":")" + code +
          R"(","last_pairing":")" + last.text + R"(","pairing_result":")" + last.result +
-         R"(","pairing_device":")" + last.device + R"(","pairing_error":")" + last.error + R"("})";
+         R"(","pairing_device":")" + last.device + R"(","pairing_error":")" + last.error +
+         R"(","backup":"Off"})";
 }
 
 }  // namespace

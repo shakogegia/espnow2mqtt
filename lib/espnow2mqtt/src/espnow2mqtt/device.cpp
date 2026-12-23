@@ -451,6 +451,13 @@ void DeviceSession::on_answer(ByteView frame, uint64_t now, DeviceEffects& out) 
     flash_.channel = radio_channel_;
     unsaved_ = true;
   }
+  // Only the bridge has the key, but a new bridge that restored a backup has
+  // another address. It hears our broadcasts.
+  const Mac& bridge = packet->header.origin;
+  if (const bool trial = pairing_ && pairing_->trial; !trial && bridge != flash_.bridge) {
+    flash_.bridge = bridge;
+    unsaved_ = true;
+  }
   failed_searches_ = 0;
   searches_to_skip_ = 0;
 

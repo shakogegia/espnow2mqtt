@@ -130,6 +130,21 @@ The code never goes back to Home Assistant, into the log, or over the radio.
 
 The **Forget device** button on a device's page removes it. The bridge deletes the device record and removes the device from Home Assistant. If you delete the device only in Home Assistant, the bridge doesn't notice and announces it again after the next reconnect.
 
+### Backup
+
+A bridge with a backup key keeps an encrypted copy of the device keys on the broker, as a retained message. When the board dies, you flash another one with the same backup key. It finds the message, restores the keys, restarts and serves every device. No device has to be paired again.
+
+- **The backup key is 32 random bytes** that live outside the bridge, for example in your ESPHome secrets. The bridge refuses anything shorter, because everybody who can read the broker could try to guess a password. Without a backup key, there is no backup.
+- **Only the encrypted form leaves the bridge.** The backup key and the device keys never go into the log or over MQTT.
+- **Only a bridge that has never had a device restores.** Once a bridge has paired or restored a device, its own flash counts more than any backup. So an old message can't bring back a device that you forgot. A new bridge doesn't write a backup before that, so it can't overwrite the one that it looks for. If it can't read that one, for example because its backup key is wrong, it moves it to `espnow2mqtt/bridge/backup_old` before it writes its own.
+- **The epoch jumps.** The old bridge may have rebooted since its last backup, and the same backup can be restored twice. The new bridge starts at the epoch of the backup plus 65536 plus a random number below 2^24, so its nonces don't repeat those of the old one.
+- **Devices follow by themselves.** A new board has another MAC address. A device sends every second try as a broadcast, so the new bridge hears it. The device saves the new address when it gets an answer that is sealed with its own key.
+- **Descriptions are not in the backup.** Each device sends its own again at its first contact. Until then, the bridge knows no controls of that device, so commands for it are lost.
+
+Turn the old bridge off for good before you start the new one. Two bridges with the same keys would both answer.
+
+Somebody who can write to the broker can replace the message with an older one, and a new bridge would restore that. They could also delete it. If the backup key leaks together with a backup, all device keys leak, and every device has to be paired again.
+
 ### What this does not protect against
 
 - **Open pairing trusts the moment.** Without a code, an attacker who is active on the radio during those seconds can sit in the middle or pair in place of your device. Later eavesdropping doesn't help him. Look at **Last pairing result** after you pair a device.
@@ -156,7 +171,7 @@ The **Forget device** button on a device's page removes it. The bridge deletes t
 - **It can't save a new pairing.** The bridge doesn't answer the device and restarts. The old pairing stays valid.
 - **It can't save a changed description.** The bridge keeps running and asks the device again after the next boot.
 - **It can't erase a forgotten device.** The bridge restarts, and the device stays visible so that you can forget it again.
-- **The epoch is gone but keys are left.** The bridge erases all keys, and every device has to pair again.
+- **The epoch is gone but keys are left.** The bridge erases all keys. It restores them if there is a backup, and otherwise every device has to pair again.
 
 If the power or the broker connection fails between erasing a device and telling Home Assistant, the device stays visible in Home Assistant. Pair it and forget it again, or delete it there.
 
@@ -173,6 +188,8 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The integration or the blueprint runs it |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength and packet loss. Its arrival sets "last seen" |
 | `espnow2mqtt/bridge/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |
+| `espnow2mqtt/bridge/backup` | bridge to itself | yes | The encrypted [backup](#backup) of the device keys, if the bridge has a backup key |
+| `espnow2mqtt/bridge/backup_old` | bridge | yes | A backup that a new bridge couldn't read |
 | `espnow2mqtt/bridge/set/<key>` | HA to bridge | no | Pair new devices and the pairing code |
 | `statestream/<domain>/<object_id>/…` | HA to bridge | yes | Entity states from `mqtt_statestream` |
 

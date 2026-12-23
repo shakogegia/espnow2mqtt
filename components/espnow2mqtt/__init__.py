@@ -1,4 +1,7 @@
+import base64
+import binascii
 from pathlib import Path
+from typing import Any
 
 import esphome.codegen as cg
 from esphome.components.esp32 import add_idf_sdkconfig_option, require_mbedtls_curve25519
@@ -29,6 +32,7 @@ from esphome.types import ConfigType
 
 DEPENDENCIES = ["espnow", "mqtt", "wifi"]
 
+CONF_BACKUP_KEY = "backup_key"
 CONF_ESPNOW_ID = "espnow_id"
 CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT = "mqtt_login_from_home_assistant"
 
@@ -40,8 +44,25 @@ AVAILABILITY_TOPIC = "espnow2mqtt/bridge/availability"
 # Matches kMaxFrame in the library
 MAX_FRAME_SIZE = 250
 
+BACKUP_KEY_SIZE = 32
+
 espnow2mqtt_ns = cg.esphome_ns.namespace("espnow2mqtt")
 Espnow2MqttComponent = espnow2mqtt_ns.class_("Espnow2MqttComponent", cg.Component)
+
+
+def _backup_key(value: Any) -> str:
+    value = cv.string_strict(value)
+    try:
+        key = base64.b64decode(value, validate=True)
+    except binascii.Error:
+        key = b""
+    # Somebody who can read the broker can try to guess the key, so it can't be a password
+    if len(key) != BACKUP_KEY_SIZE or base64.b64encode(key).decode() != value:
+        raise cv.Invalid(
+            f"The backup key must be {BACKUP_KEY_SIZE} random bytes in base64. "
+            f"Make one with: openssl rand -base64 {BACKUP_KEY_SIZE}"
+        )
+    return value
 
 
 CONFIG_SCHEMA = cv.All(
@@ -49,6 +70,7 @@ CONFIG_SCHEMA = cv.All(
         {
             cv.GenerateID(): cv.declare_id(Espnow2MqttComponent),
             cv.GenerateID(CONF_ESPNOW_ID): cv.use_id(ESPNowComponent),
+            cv.Optional(CONF_BACKUP_KEY): cv.sensitive(_backup_key),
             cv.Optional(CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT, default=False): cv.boolean,
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -135,5 +157,7 @@ async def to_code(config: ConfigType) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     await cg.register_parented(var, config[CONF_ESPNOW_ID])
+    if CONF_BACKUP_KEY in config:
+        cg.add(var.set_config_backup_key(config[CONF_BACKUP_KEY]))
     if config[CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT]:
         cg.add(var.set_mqtt_login_from_home_assistant())

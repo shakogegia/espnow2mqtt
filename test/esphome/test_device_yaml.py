@@ -28,11 +28,15 @@ switch:
 """
 
 
-def esphome(command: list[str], text: str) -> tuple[int, str, str]:
+def esphome(
+    command: list[str], text: str, files: dict[str, str] | None = None
+) -> tuple[int, str, str]:
     """The exit code, the output and the generated main.cpp, if any."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "test.yaml"
         path.write_text(text)
+        for name, content in (files or {}).items():
+            (Path(folder) / name).write_text(content)
         run = subprocess.run(
             [sys.executable, "-m", "esphome", *command, str(path)],
             capture_output=True,
@@ -43,6 +47,31 @@ def esphome(command: list[str], text: str) -> tuple[int, str, str]:
         generated = "\n".join(p.read_text() for p in Path(folder).rglob("src/main.cpp"))
         # A long message is wrapped
         return run.returncode, " ".join((run.stdout + run.stderr).split()), generated
+
+
+BRIDGE = (ROOT / "firmware/bridge.yaml").read_text()
+SECRETS = (ROOT / "firmware/secrets.example.yaml").read_text()
+BACKUP_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+
+
+class BridgeBackupKey(unittest.TestCase):
+    def check(self, key: str) -> tuple[int, str]:
+        text = BRIDGE.replace("  # backup_key: !secret backup_key", f"  backup_key: '{key}'")
+        self.assertIn(key, text)
+        text = text.replace("github://shakogegia/espnow2mqtt@main", str(ROOT / "components"))
+        code, output, _ = esphome(["config"], text, {"secrets.yaml": SECRETS})
+        return code, output
+
+    def test_32_bytes_are_accepted_and_hidden(self):
+        code, output = self.check(BACKUP_KEY)
+        self.assertEqual(code, 0, output)
+        self.assertIn(f"backup_key: \\033[8m{BACKUP_KEY}", output)  # the terminal hides it
+
+    def test_a_password_is_refused(self):
+        for key in ("correct horse battery staple", "AAECAwQFBgcICQoLDA0ODw==", "x"):
+            code, output = self.check(key)
+            self.assertNotEqual(code, 0)
+            self.assertIn("openssl rand -base64 32", output)
 
 
 class Refused(unittest.TestCase):
