@@ -1,0 +1,232 @@
+"""Sets up a new bridge with a stand-in for ESPHome's integration."""
+
+from dataclasses import dataclass, field
+from ipaddress import ip_address
+from types import SimpleNamespace
+
+import pytest
+from homeassistant.config_entries import SOURCE_ZEROCONF, ConfigFlow
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    MockModule,
+    async_fire_mqtt_message,
+    mock_config_flow,
+    mock_integration,
+    mock_platform,
+)
+
+from custom_components.espnow2mqtt import config_flow, handover
+from custom_components.espnow2mqtt.const import DOMAIN
+
+MAC = "b1:02:03:04:05:06"
+FOUND = ZeroconfServiceInfo(
+    ip_address=ip_address("192.0.2.5"),
+    ip_addresses=[ip_address("192.0.2.5")],
+    hostname="espnow2mqtt-bridge.local.",
+    name="espnow2mqtt-bridge._esphomelib._tcp.local.",
+    port=6053,
+    properties={
+        "mac": "b10203040506",
+        "friendly_name": "ESP-NOW Bridge",
+        "project_name": "shakogegia.espnow2mqtt",
+    },
+    type="_esphomelib._tcp.local.",
+)
+LOGIN = {"broker": "core-mosquitto", "port": 1883, "username": "ha", "password": "s3cret"}
+
+
+@pytest.fixture
+def expected_lingering_timers():
+    return True  # Home Assistant's MQTT client keeps a periodic timer
+
+
+@pytest.fixture(autouse=True)
+def fast(monkeypatch, enable_custom_integrations):
+    monkeypatch.setattr(handover, "POLL", 0)
+    monkeypatch.setattr(handover, "CONNECT_TIMEOUT", 0.2)
+    monkeypatch.setattr(config_flow, "KNOWN_TIMEOUT", 0.05)
+
+
+@dataclass
+class FakeEsphome:
+    """What the test decides about the bridge, and what the bridge got."""
+
+    keyed_from_connect: int = 2  # ESPHome connects without a key first
+    actions: tuple = ("connect_mqtt",)
+    asks_for_key: bool = False
+    answers: list = field(default_factory=lambda: [(True, "")])
+    connects: int = 0
+    calls: list = field(default_factory=list)
+
+    async def execute_service(self, action, data, *, return_response, timeout):
+        self.calls.append((action.name, data))
+        success, error = self.answers.pop(0)
+        return SimpleNamespace(success=success, error_message=error)
+
+
+@pytest.fixture
+def esphome(hass, monkeypatch):
+    fake = FakeEsphome()
+
+    async def async_setup_entry(hass, entry):
+        fake.connects += 1
+        keyed = fake.connects >= fake.keyed_from_connect
+        hass.config_entries.async_update_entry(entry, data={"noise_psk": "key"})
+        entry.runtime_data = SimpleNamespace(
+            available=True,
+            client=SimpleNamespace(
+                noise_psk="key" if keyed else None, execute_service=fake.execute_service
+            ),
+            services={i: SimpleNamespace(name=n) for i, n in enumerate(fake.actions)},
+        )
+        return True
+
+    async def async_unload_entry(hass, entry):
+        return True
+
+    class Flow(ConfigFlow):
+        async def async_step_zeroconf(self, info):
+            await self.async_set_unique_id(MAC)
+            return self.async_show_form(step_id="discovery_confirm")
+
+        async def async_step_discovery_confirm(self, user_input=None):
+            if fake.asks_for_key:
+                return self.async_show_form(step_id="key")
+            return self.async_create_entry(title="Bridge", data={})
+
+        async def async_step_key(self, user_input=None):
+            raise AssertionError("nobody has this key")
+
+    mock_integration(
+        hass,
+        MockModule(
+            "esphome",
+            async_setup_entry=async_setup_entry,
+            async_unload_entry=async_unload_entry,
+        ),
+    )
+    mock_platform(hass, "esphome.config_flow", None)
+    with mock_config_flow("esphome", Flow):
+        yield fake
+
+
+@pytest.fixture
+async def broker(hass, mqtt_mock):
+    (entry,) = hass.config_entries.async_entries("mqtt")
+    hass.config_entries.async_update_entry(entry, data={**entry.data, **LOGIN})
+    await hass.async_block_till_done()  # MQTT reloads
+    return entry
+
+
+async def find(hass):
+    return await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=FOUND
+    )
+
+
+async def submit(hass, flow):
+    """Press the button and wait for the end of the progress."""
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+    if result["type"] is FlowResultType.SHOW_PROGRESS:
+        await hass.async_block_till_done(wait_background_tasks=True)
+        result = await hass.config_entries.flow.async_configure(flow["flow_id"])
+    return result
+
+
+async def test_one_click_connects_the_bridge(hass, broker, esphome):
+    flow = await find(hass)
+    assert flow["step_id"] == "bridge"
+    assert (await submit(hass, flow))["type"] is FlowResultType.CREATE_ENTRY
+    # Without a host, because no other computer knows core-mosquitto
+    login = {"host": "", "port": 1883, "username": "ha", "password": "s3cret"}
+    assert esphome.calls == [("connect_mqtt", login)]
+    assert esphome.connects == 2  # never sent over the connection without a key
+    assert len(hass.config_entries.async_entries("esphome")) == 1
+
+
+async def test_it_takes_over_the_flow_that_esphome_started(hass, broker, esphome):
+    await hass.config_entries.flow.async_init(
+        "esphome", context={"source": SOURCE_ZEROCONF}, data=FOUND
+    )
+    assert (await submit(hass, await find(hass)))["type"] is FlowResultType.CREATE_ENTRY
+    assert not hass.config_entries.flow.async_progress_by_handler("esphome")
+
+
+async def test_a_refused_login_can_be_tried_again(hass, broker, esphome):
+    esphome.answers = [(False, "Wrong password"), (True, "")]
+    flow = await submit(hass, await find(hass))
+    assert flow["errors"] == {"base": "refused"}
+    assert flow["description_placeholders"]["detail"] == "Wrong password"
+    assert (await submit(hass, flow))["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_without_mqtt(hass, esphome):
+    flow = await submit(hass, await find(hass))
+    assert flow["errors"] == {"base": "mqtt_missing"}
+
+
+async def test_a_broker_with_certificates(hass, broker, esphome):
+    hass.config_entries.async_update_entry(broker, data={**broker.data, "certificate": "auto"})
+    await hass.async_block_till_done()
+    flow = await submit(hass, await find(hass))
+    assert flow["errors"] == {"base": "mqtt_unsupported"}
+    assert esphome.calls == []
+
+
+async def test_a_bridge_that_never_gets_a_key(hass, broker, esphome):
+    esphome.keyed_from_connect = 99
+    flow = await submit(hass, await find(hass))
+    assert flow["errors"] == {"base": "no_connection"}
+    assert esphome.calls == []
+
+
+async def test_a_bridge_with_a_key_of_its_own(hass, broker, esphome):
+    esphome.asks_for_key = True
+    flow = await submit(hass, await find(hass))
+    assert flow["errors"] == {"base": "esphome_failed"}
+    flow = await submit(hass, flow)
+    assert flow["errors"] == {"base": "esphome_failed"}
+
+
+async def test_a_bridge_with_its_own_login_only_gets_the_page(hass, broker, esphome):
+    esphome.actions = ("something_else",)
+    assert (await submit(hass, await find(hass)))["type"] is FlowResultType.CREATE_ENTRY
+    assert esphome.calls == []
+
+
+async def test_a_second_bridge_joins_the_page_that_exists(hass, broker, esphome):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    done = await submit(hass, await find(hass))
+    assert (done["type"], done["reason"]) == (FlowResultType.ABORT, "bridge_connected")
+    assert len(esphome.calls) == 1
+
+    # Now it is on MQTT, so nobody has to set it up again
+    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
+    async_fire_mqtt_message(
+        hass,
+        "homeassistant/device/espnow2mqtt_bridge_b10203040506/config",
+        '{"components": {"a": {"availability_topic": "espnow2mqtt/bridge/availability"}}}',
+    )
+    await hass.async_block_till_done()
+    assert (await find(hass))["reason"] == "already_configured"
+
+
+@pytest.mark.parametrize(
+    ("host", "sent"),
+    [
+        ("core-mosquitto", ""),
+        ("localhost", ""),
+        ("127.0.0.1", ""),
+        ("::1", ""),
+        ("192.0.2.7", "192.0.2.7"),
+        ("mqtt.example.com", "mqtt.example.com"),
+    ],
+)
+async def test_the_host_that_the_bridge_gets(hass, broker, host, sent):
+    hass.config_entries.async_update_entry(broker, data={**broker.data, "broker": host})
+    await hass.async_block_till_done()
+    assert handover.broker_for_bridge(hass)["host"] == sent

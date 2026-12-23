@@ -312,6 +312,8 @@ std::string bridge_id(const Mac& bridge) { return "espnow2mqtt_bridge_" + mac_te
 
 std::string discovery_topic(const Mac& device) { return config_topic(device_id(device)); }
 
+std::string bridge_discovery_topic(const Mac& bridge) { return config_topic(bridge_id(bridge)); }
+
 std::string state_topic(const Mac& device, std::string_view key) {
   return "espnow2mqtt/" + mac_text(device) + "/state/" + std::string(key);
 }
@@ -331,6 +333,10 @@ std::string discovery_payload(const Mac& device, const Mac& bridge,
     json.raw(entity.key, component(device, description, entity));
   }
   return close_payload(device, json);
+}
+
+Message watch_message(const Mac& device, const std::vector<std::string>& paths) {
+  return {"espnow2mqtt/" + mac_text(device) + "/watch", paths.empty() ? "" : string_array(paths)};
 }
 
 Message bridge_discovery(const Mac& bridge) {
@@ -371,14 +377,17 @@ Message bridge_discovery(const Mac& bridge) {
           .raw("last_pairing",
                from_state(component("sensor", "last_pairing", "Last pairing result"), "last_pairing")
                    .string("entity_category", "diagnostic")
-                   .str());
+                   .str())
+          .raw("backup", from_state(component("sensor", "backup", "Backup"), "backup")
+                             .string("entity_category", "diagnostic")
+                             .str());
   // With this, Home Assistant shows one device for the bridge's MQTT and its
   // ESPHome API.
   char mac[18];
   std::snprintf(mac, sizeof mac, "%02x:%02x:%02x:%02x:%02x:%02x", bridge[0], bridge[1], bridge[2],
                 bridge[3], bridge[4], bridge[5]);
   const std::string connections = "[" + string_array({"mac", mac}) + "]";
-  return {config_topic(id), JsonObject()
+  return {bridge_discovery_topic(bridge), JsonObject()
                                 .raw("device", JsonObject()
                                                    .raw("identifiers", string_array({id}))
                                                    .raw("connections", connections)
@@ -509,6 +518,7 @@ Message bridge_state_message(const BridgeStatus& status) {
                                  .string("pairing_result", status.last_pairing.result)
                                  .string("pairing_device", status.last_pairing.device)
                                  .string("pairing_error", status.last_pairing.error)
+                                 .string("backup", status.backup)
                                  .str()};
 }
 

@@ -116,7 +116,7 @@ TEST(discovery_payload_maps_every_kind) {
   std::string expected =
       R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node","model":"HN-1",)"
       R"("sw_version":"1.2.0","via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-      R"("origin":{"name":"espnow2mqtt","sw_version":"0.1.0"},)"
+      R"("origin":{"name":"espnow2mqtt","sw_version":"0.2.0"},)"
       R"("availability_topic":"espnow2mqtt/bridge/availability",)"
       R"("components":{)"
       R"("temperature":{"platform":"sensor","name":"Temperature",)"
@@ -273,8 +273,8 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
            std::string(
                R"({"device":{"identifiers":["espnow2mqtt_bridge_3485180d0e0f"],)"
                R"("connections":[["mac","34:85:18:0d:0e:0f"]],)"
-               R"("name":"ESP-NOW Bridge","model":"espnow2mqtt","sw_version":"0.1.0"},)"
-               R"("origin":{"name":"espnow2mqtt","sw_version":"0.1.0"},)"
+               R"("name":"ESP-NOW Bridge","model":"espnow2mqtt","sw_version":"0.2.0"},)"
+               R"("origin":{"name":"espnow2mqtt","sw_version":"0.2.0"},)"
                R"("components":{"connectivity":{"platform":"binary_sensor",)"
                R"("name":"Connection",)"
                R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_connectivity",)"
@@ -299,13 +299,19 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
                R"("state_topic":"espnow2mqtt/bridge/state",)"
                R"("value_template":"{{ value_json['last_pairing'] }}",)"
                R"("availability_topic":"espnow2mqtt/bridge/availability",)"
+               R"("entity_category":"diagnostic"},)"
+               R"("backup":{"platform":"sensor","name":"Backup",)"
+               R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_backup",)"
+               R"("state_topic":"espnow2mqtt/bridge/state",)"
+               R"("value_template":"{{ value_json['backup'] }}",)"
+               R"("availability_topic":"espnow2mqtt/bridge/availability",)"
                R"("entity_category":"diagnostic"}}})"));
 }
 
 TEST(bridge_state_message_shows_that_a_code_is_set) {
   CHECK_EQ(bridge_state_message(BridgeStatus{}).payload,
            std::string(R"({"permit_join":"OFF","pairing_code":"","last_pairing":"None since the bridge started",)"
-                       R"("pairing_result":"none","pairing_device":"","pairing_error":""})"));
+                       R"("pairing_result":"none","pairing_device":"","pairing_error":"","backup":"Off"})"));
   Message message = bridge_state_message(BridgeStatus{
       true, true, {"Hall \"node\"", "paired", "246f28a1b2c3", "ReservedKey"}});
   CHECK_EQ(message.topic, std::string("espnow2mqtt/bridge/state"));
@@ -313,7 +319,7 @@ TEST(bridge_state_message_shows_that_a_code_is_set) {
            std::string(
                R"({"permit_join":"ON","pairing_code":"set","last_pairing":"Hall \"node\"",)"
                        R"("pairing_result":"paired","pairing_device":"246f28a1b2c3",)"
-                       R"("pairing_error":"ReservedKey"})"));
+                       R"("pairing_error":"ReservedKey","backup":"Off"})"));
 }
 
 TEST(call_message_keeps_the_data_inside_a_json_string) {

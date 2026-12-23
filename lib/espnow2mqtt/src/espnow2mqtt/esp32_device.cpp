@@ -28,6 +28,13 @@
 
 #include "espnow2mqtt/esp32_device.h"
 
+// How a pin wakes the chip from deep sleep. The S31 has only EXT1.
+#if SOC_PM_SUPPORT_EXT0_WAKEUP
+#define E2M_WAKE_ON_EXT0 1
+#elif !SOC_GPIO_SUPPORT_HP_PERIPH_PD_SLEEP_WAKEUP && !SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
+#define E2M_WAKE_ON_EXT1 1
+#endif
+
 namespace e2m {
 namespace {
 
@@ -220,8 +227,14 @@ class Esp32Port final : public DevicePort {
     if (!worked("wake pin", gpio_config(&input))) return false;
     vTaskDelay(1);  // for the pull to charge the wire
     const int next = !wake.reported.value_or(gpio_get_level(pin));
-#if SOC_PM_SUPPORT_EXT0_WAKEUP
-    return worked("wake pin", esp_sleep_enable_ext0_wakeup(pin, next)) &&
+#if E2M_WAKE_ON_EXT0 || E2M_WAKE_ON_EXT1
+#if E2M_WAKE_ON_EXT0
+    const esp_err_t enabled = esp_sleep_enable_ext0_wakeup(pin, next);
+#else
+    const esp_err_t enabled = esp_sleep_enable_ext1_wakeup_io(
+        input.pin_bit_mask, next ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ANY_LOW);
+#endif
+    return worked("wake pin", enabled) &&
            worked("wake pin", (wake.pull == Pull::Up ? rtc_gpio_pullup_en : rtc_gpio_pullup_dis)(pin)) &&
            worked("wake pin",
                   (wake.pull == Pull::Down ? rtc_gpio_pulldown_en : rtc_gpio_pulldown_dis)(pin));

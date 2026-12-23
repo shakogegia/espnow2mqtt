@@ -9,6 +9,7 @@
 //     unless a reboot, a crash or a new pairing dropped it,
 //   - values and states never go back, and end up equal on both sides,
 //   - a frame that was used once never has an effect again,
+//   - a new board that restores the backup knows every device,
 //   - a lost answer costs only time,
 //   - nothing is left to do once the losses stop.
 //
@@ -87,6 +88,7 @@ struct Random {
 // How often each thing happened, to show that the runs exercise it.
 struct Totals {
   uint64_t seals = 0, frames = 0, lost = 0, replays = 0, replays_of_used = 0, resyncs = 0;
+  uint64_t replaced = 0, restored = 0;
   uint64_t bridge_reboots = 0, bridge_crashes = 0, device_sleeps = 0, device_cold = 0;
   uint64_t device_crashes = 0, mqtt_drops = 0, pairings = 0, forgets = 0;
   uint64_t events = 0, events_acked = 0, events_unsure = 0, events_unsure_seen = 0;
@@ -110,6 +112,7 @@ struct Settings {
 };
 
 constexpr uint32_t kHeartbeatMs = 50 * 1000;
+constexpr BackupKey kBackupKey = {9, 9, 9};
 
 constexpr uint8_t kCount = 1, kDoor = 2, kButton = 3, kLevel = 4, kPress = 5;
 
@@ -203,8 +206,9 @@ class World {
                                                ? random_.between(1, 13)
                                                : bridge_channel_);
     ++bridge_epoch_;
-    bridge_.emplace(kBridge, bridge_epoch_, g_now);
+    bridge_.emplace(bridge_mac_, bridge_epoch_, g_now);
     for (const auto& [mac, saved] : bridge_flash_) bridge_->restore(DeviceRecord{mac, saved});
+    bridge_->enable_backup(kBackupKey, !owns_keys_);
     connected_ = false;
     subscriptions_.clear();
     to_bridge_.clear();
@@ -218,8 +222,46 @@ class World {
     connect_at_ = g_now + random_.between(1, random_.chance(0.2) ? 6000 : 500);
   }
 
+  // The bridge dies for good. A new board has nothing but the backup key.
+  void replace_bridge() {
+    trace("another board takes the place of the bridge");
+    ++g_totals.replaced;
+    ++bridge_mac_[5];
+    bridge_flash_.clear();
+    bridge_epoch_ = 0;
+    owns_keys_ = false;
+    reboot_bridge();
+  }
+
+  // The new keys replace nothing until all of them are in flash.
+  void restore(const Backup& backup) {
+    ++g_totals.restored;
+    bridge_epoch_ = *epoch_after_restore(backup.epoch, bridge_epoch_,
+                                         static_cast<uint32_t>(random_.next()));
+    if (random_.chance(settings_.crash)) return reboot_bridge();
+    for (const Backup::Device& device : backup.devices) {
+      bridge_flash_[device.mac] = SavedDevice{device.key, {}};
+    }
+    owns_keys_ = true;
+    reboot_bridge();
+  }
+
+  void check_backup() {
+    const Result<Backup> backup = open_backup(kBackupKey, broker_[kBackupTopic]);
+    if (!backup || backup->devices.size() != bridge_flash_.size()) {
+      return violated("the backup is not up to date");
+    }
+    for (const Backup::Device& device : backup->devices) {
+      auto known = bridge_flash_.find(device.mac);
+      if (known == bridge_flash_.end() || known->second.key.bytes != device.key.bytes) {
+        violated("the backup has another key");
+      }
+    }
+  }
+
   // Does what the bridge says, or crashes at any point of it.
   void carry_out(Effects effects) {
+    if (effects.restore) return restore(*effects.restore);
     enum { kSave, kPublish, kSend, kDone };
     const bool anything = !effects.save.empty() || !effects.erase.empty() ||
                           !effects.publish.empty() || !effects.send.empty();
@@ -228,6 +270,7 @@ class World {
                          : kDone;
     if (stop > kSave) {
       for (const DeviceRecord& record : effects.save) bridge_flash_[record.mac] = record.saved;
+      if (!effects.save.empty()) owns_keys_ = true;
       for (const Mac& mac : effects.erase) bridge_flash_.erase(mac);
     }
     if (stop > kPublish) {
@@ -240,7 +283,7 @@ class World {
       for (const Publish& p : effects.publish) at_home(p);
     }
     if (stop > kSend) {
-      for (const Frame& frame : effects.send) transmit(kBridge, bridge_channel_, frame);
+      for (const Frame& frame : effects.send) transmit(bridge_mac_, bridge_channel_, frame);
     }
     if (stop != kDone) {
       trace("bridge crashes");
@@ -392,12 +435,11 @@ class World {
     int presses = 0;
   };
 
-  // The user presses Forget to pair the device anew.
+  // The user presses Forget. The device pairs anew once it hears of it.
   void pair_again(const Mac& mac) {
     for (Node& node : nodes_) {
       if (node.config.mac != mac) continue;
       node.wants_pairing = true;
-      if (node.session) (void)node.session->start_pairing();
     }
   }
 
@@ -629,6 +671,14 @@ class World {
         node.report_all = true;
         node.next_input = g_now;
         return;
+      case Notice::Forgotten:
+        node.unsure.insert(node.open.begin(), node.open.end());
+        node.open.clear();
+        node.report_all = true;
+        node.give_ups_in_a_row = 0;
+        node.wants_pairing = true;
+        (void)node.session->start_pairing();
+        return;
       case Notice::PairingFailed:
       case Notice::WrongPairingCode:
         (void)node.session->start_pairing();
@@ -678,7 +728,7 @@ class World {
       air_[i] = std::move(air_.back());
       air_.pop_back();
       const bool all = air.to == kBroadcast;
-      if (air.from != kBridge && (all || air.to == kBridge) && air.channel == bridge_channel_) {
+      if (air.from != bridge_mac_ && (all || air.to == bridge_mac_) && air.channel == bridge_channel_) {
         bridge_hears(air);
       }
       for (Node& node : nodes_) {
@@ -735,6 +785,7 @@ class World {
       ++g_totals.bridge_reboots;
       reboot_bridge();
     }
+    if (random_.chance(0.00001)) replace_bridge();
     if (random_.chance(0.00004)) {
       ++g_totals.mqtt_drops;
       trace("MQTT disconnects");
@@ -845,6 +896,7 @@ class World {
   }
 
   void final_checks() {
+    check_backup();
     for (Node& node : nodes_) {
       const std::string base = "espnow2mqtt/" + mac_text(node.config.mac) + "/state/";
       if (broker_[base + "count"] != std::to_string(node.count) ||
@@ -892,7 +944,6 @@ class World {
     int number = 0;
   };
 
-  const Mac kBridge = {0x02, 0xBB, 0, 0, 0, 0};
   const Mac kAttacker = {0x02, 0xEE, 0, 0, 0, 0};
 
   Random random_;
@@ -904,6 +955,8 @@ class World {
   std::string code_;
 
   std::optional<Bridge> bridge_;
+  Mac bridge_mac_ = {0x02, 0xBB, 0, 0, 0, 0};
+  bool owns_keys_ = false;  // they count more than any backup
   uint32_t bridge_epoch_ = 0;
   uint8_t bridge_channel_ = 0;
   std::map<Mac, SavedDevice> bridge_flash_;
@@ -955,7 +1008,7 @@ int main(int argc, char** argv) {
   const Totals& t = g_totals;
   std::printf("sim %llu/%llu: %llu seeds, %llu frames, %llu lost, %llu replayed (%llu after use), "
               "%llu resyncs\n"
-              "  bridge: %llu reboots, %llu crashes, %llu MQTT drops. devices: %llu sleeps, "
+              "  bridge: %llu reboots, %llu crashes, %llu replaced, %llu restored, %llu MQTT drops. devices: %llu sleeps, "
               "%llu cold boots, %llu crashes, %llu pairings, %llu forgotten, %llu gave up\n"
               "  events: %llu, %llu answered, %llu unsure of which %llu arrived. commands: %llu, "
               "%llu applied. %llu states, %llu nudges, %llu seals\n",
@@ -963,7 +1016,8 @@ int main(int argc, char** argv) {
               (unsigned long long)t.frames, (unsigned long long)t.lost,
               (unsigned long long)t.replays, (unsigned long long)t.replays_of_used,
               (unsigned long long)t.resyncs, (unsigned long long)t.bridge_reboots,
-              (unsigned long long)t.bridge_crashes, (unsigned long long)t.mqtt_drops,
+              (unsigned long long)t.bridge_crashes, (unsigned long long)t.replaced,
+              (unsigned long long)t.restored, (unsigned long long)t.mqtt_drops,
               (unsigned long long)t.device_sleeps, (unsigned long long)t.device_cold,
               (unsigned long long)t.device_crashes, (unsigned long long)t.pairings,
               (unsigned long long)t.forgets, (unsigned long long)t.gave_up,

@@ -19,11 +19,13 @@ struct Ack {
   bool describe_again = false;
   bool resync = false;  // the bridge did not use the packet: seal it again with the new epoch
   bool nudge = false;   // answers nothing, asks a listening device for a Hello
+  bool forgotten = false;  // the bridge deleted the device, which should drop its key
 };
 
 inline bool operator==(const Ack& a, const Ack& b) {
   return a.in_reply_to == b.in_reply_to && a.commands_waiting == b.commands_waiting &&
-         a.describe_again == b.describe_again && a.resync == b.resync && a.nudge == b.nudge;
+         a.describe_again == b.describe_again && a.resync == b.resync && a.nudge == b.nudge &&
+         a.forgotten == b.forgotten;
 }
 
 Bytes encode(const Ack& ack);

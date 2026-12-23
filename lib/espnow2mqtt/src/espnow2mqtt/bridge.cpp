@@ -21,6 +21,8 @@ constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the se
 constexpr uint32_t kCandidateMs = 5000;
 constexpr uint32_t kRefusalGapMs = 1000;
 
+constexpr size_t kMaxTold = 32;  // paths of one device
+
 void publish(Message message, bool retained, Effects& out) {
   out.publish.push_back(
       Publish{std::move(message.topic), std::move(message.payload), retained, retained});
@@ -77,6 +79,72 @@ void Bridge::restore(const DeviceRecord& record) {
   devices_.insert_or_assign(record.mac, std::move(device));
 }
 
+// Backup
+
+Effects Bridge::enable_backup(const BackupKey& key, bool may_restore) {
+  Effects out;
+  backup_key_ = key;
+  may_restore_ = may_restore && devices_.empty();
+  backup_error_.reset();
+  unreadable_backup_.clear();
+  if (connected_) {
+    start_backup(out);
+    publish_status(out);
+  }
+  return out;
+}
+
+void Bridge::start_backup(Effects& out) {
+  if (!backup_key_) return;
+  if (may_restore_) {
+    out.subscribe.push_back(kBackupTopic);
+  } else {
+    publish_backup(out);
+  }
+}
+
+void Bridge::publish_backup(Effects& out) {
+  if (!backup_key_) return;
+  if (may_restore_) {
+    // From here on, the devices of this bridge are the ones that count.
+    may_restore_ = false;
+    out.unsubscribe.push_back(kBackupTopic);
+  }
+  if (!unreadable_backup_.empty()) {
+    // It may be the only copy of the keys of many devices, with a wrong backup key here.
+    publish({kOldBackupTopic, std::move(unreadable_backup_)}, true, out);
+    unreadable_backup_.clear();
+  }
+  Backup backup{own_, epoch_, {}};
+  for (const auto& [mac, device] : devices_) backup.devices.push_back({mac, device.key});
+  Result<std::string> sealed = seal_backup(*backup_key_, backup);
+  backup_error_.reset();
+  if (sealed) {
+    publish({kBackupTopic, std::move(*sealed)}, true, out);
+  } else {
+    backup_error_ = sealed.error();
+  }
+}
+
+void Bridge::read_backup(std::string_view text, Effects& out) {
+  if (!backup_key_ || !may_restore_ || text.empty()) return;
+  Result<Backup> backup = open_backup(*backup_key_, text);
+  if (backup && backup->devices.size() > kMaxDevices) backup = Error::TooManyDevices;
+  if (!backup) {
+    backup_error_ = backup.error();
+    unreadable_backup_ = text;
+    out.news.push_back("Can't restore the backup on the broker: " + backup_text());
+    publish_status(out);
+    return;
+  }
+  backup_error_.reset();
+  unreadable_backup_.clear();
+  if (backup->devices.empty()) return;
+  // Home Assistant would keep the old bridge as a second one that is offline.
+  if (backup->bridge != own_) publish({bridge_discovery_topic(backup->bridge), ""}, true, out);
+  out.restore = std::move(*backup);
+}
+
 // Frames
 
 Effects Bridge::receive(ByteView frame, const RadioInfo& radio, uint64_t now) {
@@ -104,7 +172,19 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   Result<Packet> packet = device ? open(device->key, frame) : Error::UnknownDevice;
   const bool from_candidate = !packet && candidate_ && candidate_->mac == mac;
   if (from_candidate) packet = open(candidate_->key, frame);
-  if (!packet) return packet.error();
+  if (!packet) {
+    const Error reason = packet.error();
+    auto forgotten = forgotten_.find(mac);
+    if (forgotten == forgotten_.end()) return reason;
+    packet = open(forgotten->second, frame);
+    if (!packet) return reason;
+    Ack ack;
+    ack.in_reply_to = packet->header.seq.counter;
+    ack.forgotten = true;
+    Result<void> sent = send(PacketType::Ack, forgotten->second, packet->header.seq.epoch, 0,
+                             encode(ack), radio.source, out);
+    return sent ? Error::UnknownDevice : sent;
+  }
   const Header& header = packet->header;
 
   if (header.peer_epoch != epoch_) {
@@ -175,6 +255,7 @@ Result<void> Bridge::use(Device& device, const Packet& packet, Effects& out) {
       if (!hello) return hello.error();
       device.listening = hello->listening;
       device.watched = std::move(hello->paths);
+      tell_watched(header, device, out);
       if (hello->confirm) device.commands.confirm(*hello->confirm);
       return {};
     }
@@ -217,10 +298,8 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, Effects& out
 
   Description previous;
   std::vector<std::string> old_topics;
-  if (device.stored) {
-    previous = device.stored->decode();
-    if (!device.to_announce) old_topics = command_topics(mac, previous);
-  }
+  if (device.stored) previous = device.stored->decode();
+  if (!device.to_announce) old_topics = command_topics(mac, previous);
   const std::vector<std::string> topics = command_topics(mac, *description);
   append(out.unsubscribe, without(old_topics, topics));
   append(out.subscribe, without(topics, old_topics));
@@ -306,6 +385,8 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     code_ = payload;
     candidate_.reset();  // its key came from the old code
     publish_status(out);
+  } else if (topic == kBackupTopic) {
+    read_backup(payload, out);
   } else if (std::optional<CommandTarget> target = parse_command_topic(topic)) {
     if (Result<void> used = command(*target, payload, now, out); !used) out.refused = used.error();
   } else if (std::optional<std::string> path = states_.update(topic, payload)) {
@@ -326,7 +407,7 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   if (found == devices_.end()) return Error::UnknownDevice;
   if (target.key == kForgetKey) {
     if (payload != "PRESS") return Error::BadValue;
-    forget(target.device, out);
+    forget(target.device, now, out);
     return {};
   }
   Device& device = found->second;
@@ -344,15 +425,41 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   return {};
 }
 
-void Bridge::forget(const Mac& mac, Effects& out) {
+// A listening device names all of its paths in every Hello. One that sleeps names
+// those that it still has no answer for, so they add up until it boots again.
+void Bridge::tell_watched(const Header& header, Device& device, Effects& out) {
+  if (device.watched.empty() && (!device.listening || !device.told)) return;
+  std::vector<std::string> paths = device.watched;
+  if (!device.listening && device.told && device.told_epoch == header.seq.epoch) {
+    paths.insert(paths.end(), device.told->begin(), device.told->end());
+  }
+  std::sort(paths.begin(), paths.end());
+  paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+  if (paths.size() > kMaxTold) paths.resize(kMaxTold);
+  device.told_epoch = header.seq.epoch;
+  if (paths == device.told) return;
+  device.told = std::move(paths);
+  publish(watch_message(header.origin, *device.told), true, out);
+}
+
+void Bridge::forget(const Mac& mac, uint64_t now, Effects& out) {
   auto found = devices_.find(mac);
-  const Device& device = found->second;
-  if (device.stored) append(out.unsubscribe, command_topics(mac, device.stored->decode()));
+  Device& device = found->second;
+  append(out.unsubscribe, command_topics(mac, device.stored ? device.stored->decode() : Description{}));
   publish({discovery_topic(mac), ""}, true, out);
   if (device.stored) publish_all(state_removals(mac, device.stored->decode()), true, out);
+  publish(watch_message(mac, {}), true, out);
   out.erase.push_back(mac);
+  // A device that listens then says Hello, and its answer tells it
+  device.nudge.reset();
+  send_nudge(device, now, out);
+  if (forgotten_.size() >= kMaxDevices) forgotten_.erase(forgotten_.begin());
+  forgotten_[mac] = device.key;
   out.news.push_back("Forgot " + mac_text(mac));
   devices_.erase(found);
+  if (!backup_key_) return;
+  publish_backup(out);
+  publish_status(out);
 }
 
 void Bridge::on_mqtt_disconnected() {
@@ -366,6 +473,7 @@ Effects Bridge::on_mqtt_connected() {
   out.subscribe = {kPermitJoinTopic, kPairingCodeTopic};
   append(out.subscribe, states_.topics());
   publish(bridge_discovery(own_), true, out);
+  start_backup(out);
   publish_status(out);
   for (auto& [mac, device] : devices_) device.to_announce = true;
   return out;
@@ -373,10 +481,15 @@ Effects Bridge::on_mqtt_connected() {
 
 void Bridge::announce(const Mac& mac, Device& device, Effects& out) {
   device.to_announce = false;
-  if (!device.stored) return;
+  if (!device.stored) {
+    // A restored device that never comes back can still be forgotten.
+    append(out.subscribe, command_topics(mac, Description{}));
+    return;
+  }
   const Description description = device.stored->decode();
   append(out.subscribe, command_topics(mac, description));
   publish_all(device_discovery(mac, own_, description), true, out);
+  if (device.told) publish(watch_message(mac, *device.told), true, out);
 }
 
 Effects Bridge::tick(uint64_t now) {
@@ -468,6 +581,7 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
 // everything that belonged to it go. The old description stays until the new
 // one arrives, to remove its entities from Home Assistant.
 Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
+  forgotten_.erase(mac);
   Device renewed;
   renewed.key = candidate_->key;
   renewed.newly_paired = true;
@@ -478,6 +592,7 @@ Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
   out.save.push_back(
       DeviceRecord{mac, SavedDevice{device.key, device.stored ? device.stored->encoded : Bytes()}});
   set_last_pairing({"Paired " + mac_text(mac), "paired", mac_text(mac)}, out);
+  publish_backup(out);
   close_pairing(out);
   return device;
 }
@@ -497,6 +612,14 @@ void Bridge::close_pairing(Effects& out) {
   publish_status(out);
 }
 
+std::string Bridge::backup_text() const {
+  if (!backup_key_) return "Off";
+  if (backup_error_ == Error::AuthFailed) return "Not readable, made with another backup key";
+  if (backup_error_) return std::string("Failed, ") + error_name(*backup_error_);
+  if (may_restore_) return "None yet";
+  return devices_.size() == 1 ? "1 device" : std::to_string(devices_.size()) + " devices";
+}
+
 void Bridge::set_last_pairing(LastPairing last, Effects& out) {
   out.news.push_back(last.text);
   last_pairing_ = std::move(last);
@@ -504,7 +627,8 @@ void Bridge::set_last_pairing(LastPairing last, Effects& out) {
 
 void Bridge::publish_status(Effects& out) {
   publish(bridge_state_message(
-              BridgeStatus{permit_join_until_.has_value(), !code_.empty(), last_pairing_}),
+              BridgeStatus{permit_join_until_.has_value(), !code_.empty(), last_pairing_,
+                           backup_text()}),
           true, out);
 }
 

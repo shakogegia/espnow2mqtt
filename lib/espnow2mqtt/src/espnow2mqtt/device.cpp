@@ -445,9 +445,17 @@ void DeviceSession::on_answer(ByteView frame, uint64_t now, DeviceEffects& out) 
   }
   if (!request_ || ack->in_reply_to != request_->counter) return;
 
+  if (ack->forgotten) return be_forgotten(out);
   bridge_epoch_ = packet->header.seq.epoch;
   if (flash_.channel != radio_channel_) {
     flash_.channel = radio_channel_;
+    unsaved_ = true;
+  }
+  // Only the bridge has the key, but a new bridge that restored a backup has
+  // another address. It hears our broadcasts.
+  const Mac& bridge = packet->header.origin;
+  if (const bool trial = pairing_ && pairing_->trial; !trial && bridge != flash_.bridge) {
+    flash_.bridge = bridge;
     unsaved_ = true;
   }
   failed_searches_ = 0;
@@ -481,6 +489,27 @@ void DeviceSession::on_answer(ByteView frame, uint64_t now, DeviceEffects& out) 
   }
   outbox_.erase(outbox_.begin(), outbox_.begin() + request_->items);
   request_.reset();
+}
+
+// Only the bridge has the key, and the answer names this very request, so nobody
+// else can cause this. A pairing that has begun goes on.
+void DeviceSession::be_forgotten(DeviceEffects& out) {
+  if (pairing_ && pairing_->trial) return;
+  flash_.key = {};
+  flash_.bridge = {};
+  flash_.paired = 0;
+  flash_.applied = {};
+  unsaved_ = true;
+  bridge_epoch_ = 0;
+  release();
+  outbox_.erase(std::remove_if(outbox_.begin(), outbox_.end(),
+                               [this](const Outgoing& item) { return is_event(item); }),
+                outbox_.end());
+  next_part_.reset();
+  confirm_.reset();
+  hello_due_ = false;
+  nudged_ = false;
+  out.notice = Notice::Forgotten;
 }
 
 void DeviceSession::on_hello_answer(const Packet& packet, uint64_t now, DeviceEffects& out) {

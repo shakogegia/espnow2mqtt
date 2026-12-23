@@ -16,6 +16,8 @@ inline constexpr char kAvailabilityTopic[] = "espnow2mqtt/bridge/availability";
 inline constexpr char kBridgeStateTopic[] = "espnow2mqtt/bridge/state";
 inline constexpr char kPermitJoinTopic[] = "espnow2mqtt/bridge/set/permit_join";
 inline constexpr char kPairingCodeTopic[] = "espnow2mqtt/bridge/set/pairing_code";
+inline constexpr char kBackupTopic[] = "espnow2mqtt/bridge/backup";  // encrypted
+inline constexpr char kOldBackupTopic[] = "espnow2mqtt/bridge/backup_old";
 
 // The Forget button that the library adds to every device.
 inline constexpr char kForgetKey[] = "e2m_forget";
@@ -25,6 +27,7 @@ std::string device_id(const Mac& device);
 std::string bridge_id(const Mac& bridge);
 
 std::string discovery_topic(const Mac& device);
+std::string bridge_discovery_topic(const Mac& bridge);
 std::string state_topic(const Mac& device, std::string_view key);
 std::string event_topic(const Mac& device, std::string_view key);
 std::string command_topic(const Mac& device, std::string_view key);
@@ -52,6 +55,10 @@ inline bool operator==(const Message& a, const Message& b) {
 }
 
 // The bridge's own device, which every device names in via_device.
+// The Home Assistant states that a device asks for, for the integration that
+// publishes them. An empty list deletes the retained message.
+Message watch_message(const Mac& device, const std::vector<std::string>& paths);
+
 Message bridge_discovery(const Mac& bridge);
 
 // The device's discovery message, with the entities that the library adds. If
@@ -102,6 +109,7 @@ struct BridgeStatus {
   bool permit_join = false;
   bool has_code = false;  // the code itself never leaves the bridge
   LastPairing last_pairing;
+  std::string backup = "Off";
 };
 
 Message bridge_state_message(const BridgeStatus& status);

@@ -413,6 +413,34 @@ TEST(device_remembers_the_channel_where_it_was_answered) {
   CHECK(woken.tick().channel == 11);
 }
 
+TEST(device_follows_a_restored_bridge_to_its_new_address) {
+  const Mac kNewBridge = {0x34, 0x85, 0x18, 0x99, 0x99, 0x99};
+  Rig rig;
+  REQUIRE_OK(rig.session.set_value(kDoor, true));
+  rig.tick();
+  CHECK(rig.last.send->to == kBridgeMac);
+  rig.tick(50);
+  CHECK(rig.last.send->to == kBroadcast);  // the new bridge can hear this one
+  const uint32_t counter = rig.sent().header.seq.counter;
+
+  auto answer = [&](const Key& key) {
+    const Header header{PacketType::Ack, kNewBridge, Seq{70000, 0}, rig.flash.epoch, 0, 2};
+    return rig.keep(rig.session.receive(*seal(key, header, encode(Ack{counter})), rig.now));
+  };
+  answer(Key{{8, 8, 8}});  // somebody else
+  CHECK(!rig.last.save.has_value());
+  CHECK(!rig.session.idle());
+  answer(kKey);
+  REQUIRE(rig.last.save.has_value());
+  CHECK(rig.last.save->bridge == kNewBridge);
+  CHECK(rig.last.save->key.bytes == kKey.bytes);
+  CHECK(rig.session.idle());
+
+  REQUIRE_OK(rig.session.set_value(kDoor, false));
+  rig.tick();
+  CHECK(rig.last.send->to == kNewBridge);
+}
+
 TEST(device_searches_less_often_while_the_bridge_is_gone) {
   std::vector<size_t> tried;
   DeviceRtc rtc;
@@ -690,4 +718,32 @@ TEST(device_ignores_an_answer_to_another_device) {
   stranger[0] = 9;
   Bytes payload = encode(PairResp{stranger, rig.bridge_keys.public_key, {}});
   CHECK(!rig.keep(rig.session.receive(*frame_plain(header, payload), ++rig.now)).send);
+}
+
+TEST(a_forgotten_device_drops_its_key_and_what_waits) {
+  for (bool listening : {false, true}) {
+    Rig rig(listening);
+    CHECK(rig.session.add_event(kButton, 0).ok());
+    while (!rig.last.send) rig.tick(1);
+    const uint32_t counter = rig.sent().header.seq.counter;
+
+    // An answer to another packet changes nothing
+    Ack old{counter + 1};
+    old.forgotten = true;
+    rig.hear(old);
+    CHECK(rig.session.paired());
+
+    Ack forgotten{counter};
+    forgotten.forgotten = true;
+    rig.hear(forgotten);
+    CHECK(rig.last.notice == Notice::Forgotten);
+    CHECK(!rig.session.paired());
+    CHECK(rig.session.idle());
+    REQUIRE(rig.last.save.has_value());
+    CHECK_EQ(rig.flash.paired, 0);
+    CHECK(rig.flash.key.bytes == Key{}.bytes);
+    CHECK_EQ(rig.flash.epoch, 5u);
+    CHECK(!rig.tick(60000).send);
+    CHECK_ERROR(rig.session.add_event(kButton, 0), Error::NotPaired);
+  }
 }

@@ -1,0 +1,291 @@
+"""What a device may do in Home Assistant, and who decides that."""
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+from homeassistant.components.automation import DATA_COMPONENT
+from homeassistant.components.persistent_notification import DOMAIN as NOTIFICATIONS
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_mqtt_message,
+    async_mock_service,
+)
+
+from custom_components.espnow2mqtt.approvals import MAX_WAITING_ACTIONS
+from custom_components.espnow2mqtt.const import DOMAIN
+
+MAC = "a10203040506"
+BASE = f"espnow2mqtt/{MAC}"
+CONFIG = f"homeassistant/device/espnow2mqtt_{MAC}/config"
+TOGGLE = ["action", "light.toggle", "light.desk"]
+
+
+@pytest.fixture
+def expected_lingering_timers():
+    return True  # Home Assistant's MQTT client keeps a periodic timer
+
+
+@pytest.fixture
+async def entry(hass, enable_custom_integrations, mqtt_mock, hass_storage):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await describe(hass)
+    return entry
+
+
+@pytest.fixture
+def toggles(hass):
+    return async_mock_service(hass, "light", "toggle")
+
+
+async def send(hass, topic, payload, retain=False):
+    text = payload if isinstance(payload, str) else json.dumps(payload)
+    async_fire_mqtt_message(hass, topic, text, retain=retain)
+    await hass.async_block_till_done()
+
+
+async def describe(hass):
+    await send(hass, CONFIG, {"device": {"name": "Button"}, "components": {}})
+
+
+async def call(hass, action="light.toggle", entity="light.desk", data=""):
+    await send(hass, f"{BASE}/call", {"action": action, "entity_id": entity, "data": data})
+
+
+async def decide(hass, entry, request, allowed):
+    await entry.runtime_data.async_decide(MAC, tuple(request), allowed)
+    await hass.async_block_till_done()
+
+
+def device(entry):
+    (only,) = entry.runtime_data.snapshot()["devices"]
+    return json.loads(json.dumps(only))
+
+
+def results(entry):
+    log = entry.runtime_data.snapshot()["activity"]
+    return [a["result"] for a in log if a["type"] == "call"]
+
+
+def shared(mqtt_mock):
+    """Return the shared states on the broker."""
+    broker = {}
+    for published in mqtt_mock.async_publish.call_args_list:
+        topic, payload, _, retain = published.args[:4]
+        if topic.startswith("statestream/"):
+            assert retain
+            broker[topic.removeprefix("statestream/")] = payload
+    return {topic: payload for topic, payload in broker.items() if payload}
+
+
+# Actions
+
+
+async def test_an_action_runs_only_after_a_person_allowed_it(hass, entry, toggles):
+    await call(hass)
+    await call(hass)
+    assert toggles == []
+    assert device(entry)["requests"] == [TOGGLE]
+
+    await decide(hass, entry, TOGGLE, True)
+    assert toggles == []  # an old press must not act late
+    assert device(entry)["requests"] == []
+    await call(hass, data='{"transition": 2, "x": "{{ 1 + 1 }}"}')
+    assert toggles[0].data == {"entity_id": "light.desk", "transition": 2, "x": "{{ 1 + 1 }}"}
+
+    # Only this entity
+    await call(hass, entity="light.shelf")
+    assert len(toggles) == 1
+    assert results(entry) == ["asked", "asked", "ran", "asked"]
+
+
+async def test_a_refused_action_is_not_asked_again(hass, entry, toggles):
+    await call(hass)
+    await decide(hass, entry, TOGGLE, False)
+    await call(hass)
+    assert device(entry)["requests"] == []
+    assert device(entry)["decisions"] == [[TOGGLE, False]]
+    await decide(hass, entry, TOGGLE, None)
+    await call(hass)
+    assert device(entry)["requests"] == [TOGGLE]
+    assert toggles == []
+
+
+async def test_an_action_without_an_entity(hass, entry):
+    bells = async_mock_service(hass, "script", "bell")
+    await decide(hass, entry, ["action", "script.bell", ""], True)
+    await call(hass, "script.bell", "")
+    assert bells[0].data == {}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"data": '{"entity_id": "light.kitchen"}'},
+        {"data": '{"area_id": "kitchen"}'},
+        {"data": '{"target": {}}'},
+        {"data": "[1]"},
+        {"data": "not json"},
+        {"data": 5},
+        {"entity_id": "all"},
+        {"entity_id": ["light.desk"]},
+        {"entity_id": "light.desk, light.kitchen"},
+        {"action": "light"},
+        {"action": None},
+    ],
+)
+async def test_what_can_not_be_allowed(hass, entry, toggles, payload):
+    await decide(hass, entry, TOGGLE, True)
+    message = {"action": "light.toggle", "entity_id": "light.desk", "data": "", **payload}
+    await send(hass, f"{BASE}/call", message)
+    assert toggles == []
+    assert device(entry)["requests"] == []
+    assert results(entry) == ["invalid"]
+
+
+async def test_a_retained_call_never_runs(hass, entry, toggles):
+    await decide(hass, entry, TOGGLE, True)
+    message = {"action": "light.toggle", "entity_id": "light.desk", "data": ""}
+    await send(hass, f"{BASE}/call", message, retain=True)
+    assert toggles == []
+
+
+async def test_a_device_can_not_flood_the_page(hass, entry, toggles):
+    for i in range(MAX_WAITING_ACTIONS + 5):
+        await call(hass, entity=f"light.l{i}")
+    await call(hass, "nothing.here")
+    assert len(device(entry)["requests"]) == MAX_WAITING_ACTIONS
+    assert results(entry)[-1] == "missing"
+
+
+async def test_an_action_that_fails(hass, entry):
+    async def fail(_):
+        raise RuntimeError("no")
+
+    hass.services.async_register("script", "bad", fail)
+    await decide(hass, entry, ["action", "script.bad", ""], True)
+    await call(hass, "script.bad", "")
+    assert results(entry) == ["failed"]
+
+
+async def test_an_automation_from_the_blueprint_comes_first(hass, entry, toggles, monkeypatch):
+    await decide(hass, entry, TOGGLE, True)
+    config = {
+        "use_blueprint": {"path": "espnow2mqtt/device_actions.yaml", "input": {"device_mac": MAC}}
+    }
+    served = SimpleNamespace(is_on=True, raw_config=config)
+    hass.data[DATA_COMPONENT] = SimpleNamespace(
+        entities=[SimpleNamespace(is_on=True, raw_config=None), served]
+    )
+    await call(hass)
+    assert toggles == []
+    served.is_on = False
+    await call(hass)
+    assert len(toggles) == 1
+    del hass.data[DATA_COMPONENT]
+    assert results(entry) == ["blueprint", "ran"]
+
+
+# States
+
+
+async def test_states_are_shared_only_after_a_person_allowed_it(hass, entry, mqtt_mock):
+    hass.states.async_set("light.desk", "on", {"brightness": 128, "name": "Désk"})
+    await send(hass, f"{BASE}/watch", ["light.desk", "light.desk#brightness", "../x", 5], True)
+    state, brightness = ["state", "light.desk", ""], ["state", "light.desk", "brightness"]
+    assert device(entry)["requests"] == [state, brightness]
+    assert shared(mqtt_mock) == {}
+
+    await decide(hass, entry, brightness, True)
+    assert shared(mqtt_mock) == {"light/desk/brightness": "128"}
+    await decide(hass, entry, state, True)
+    assert device(entry)["requests"] == []
+    hass.states.async_set("light.desk", "off", {})
+    await hass.async_block_till_done()
+    assert shared(mqtt_mock) == {"light/desk/state": "off"}
+
+    await decide(hass, entry, state, False)
+    assert shared(mqtt_mock) == {}
+
+
+async def test_the_format_is_the_one_of_mqtt_statestream(hass, entry, mqtt_mock):
+    attributes = {"text": "é", "list": [1, 2], "none": None, "number": 1.5}
+    for name in ("", *attributes):
+        await decide(hass, entry, ["state", "sensor.a", name], True)
+    hass.states.async_set("sensor.a", "on", attributes)
+    await hass.async_block_till_done()
+    ours = shared(mqtt_mock)
+
+    mqtt_mock.async_publish.reset_mock()
+    assert await async_setup_component(
+        hass, "mqtt_statestream", {"mqtt_statestream": {"base_topic": "statestream",
+                                                        "publish_attributes": True}}
+    )  # fmt: skip
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.a", "on", attributes, force_update=True)
+    await hass.async_block_till_done()
+    assert len(ours) == 5
+    assert shared(mqtt_mock) == ours
+
+
+async def test_decisions_survive_a_restart(hass, entry, mqtt_mock, toggles):
+    hass.states.async_set("sun.sun", "above_horizon")
+    await decide(hass, entry, TOGGLE, True)
+    await decide(hass, entry, ["state", "sun.sun", ""], True)
+    mqtt_mock.async_publish.reset_mock()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await describe(hass)
+    assert shared(mqtt_mock) == {"sun/sun/state": "above_horizon"}
+    await call(hass)
+    assert len(toggles) == 1
+
+
+async def test_forget_takes_the_permissions_away(hass, entry, mqtt_mock, toggles):
+    hass.states.async_set("sun.sun", "above_horizon")
+    await decide(hass, entry, TOGGLE, True)
+    await decide(hass, entry, ["state", "sun.sun", ""], True)
+    await send(hass, CONFIG, "")
+    assert shared(mqtt_mock) == {}
+    await describe(hass)
+    assert device(entry)["decisions"] == []
+    await call(hass)
+    assert toggles == []
+
+
+# The page and the notification
+
+
+async def test_one_notification_while_something_waits(hass, entry, toggles):
+    async def settled():
+        await asyncio.sleep(0.15)
+        await hass.async_block_till_done()
+        return list(hass.data[NOTIFICATIONS])
+
+    await call(hass)
+    await call(hass, entity="light.shelf")
+    assert await settled() == ["espnow2mqtt_requests"]
+    for entity in ("light.desk", "light.shelf"):
+        await decide(hass, entry, ["action", "light.toggle", entity], False)
+    assert await settled() == []
+
+
+async def test_the_page_decides(hass, entry, hass_ws_client, hass_read_only_access_token):
+    message = {"type": f"{DOMAIN}/decide", "mac": MAC, "request": TOGGLE, "allowed": True}
+
+    async def ask(client, **more):
+        await client.send_json_auto_id({**message, **more})
+        return await client.receive_json()
+
+    reader = await hass_ws_client(hass, hass_read_only_access_token)
+    assert (await ask(reader))["error"]["code"] == "unauthorized"
+    assert device(entry)["decisions"] == []
+
+    admin = await hass_ws_client(hass)
+    for request in (["action", "light", ""], ["other", "a.b", ""], ["state", "a.b", "#"], "x"):
+        assert (await ask(admin, request=request))["error"]["code"] == "invalid_format"
+    assert (await ask(admin))["success"]
+    assert device(entry)["decisions"] == [[TOGGLE, True]]

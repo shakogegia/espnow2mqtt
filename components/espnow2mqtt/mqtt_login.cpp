@@ -40,7 +40,7 @@ static constexpr int CONNECTED = 1;
 static constexpr int UNREACHABLE = 2;
 static constexpr int REFUSED = 0x100;
 
-static bool is_encrypted() {
+bool is_api_encrypted() {
 #ifdef USE_API_NOISE
   // With a key, the api refuses every connection that doesn't prove it
   return api::global_api_server != nullptr && api::global_api_server->get_noise_ctx().has_psk();
@@ -102,7 +102,7 @@ void MqttLogin::loop() {
 
 void MqttLogin::on_home_assistant(std::string address) {
   this->home_assistant_ = std::move(address);
-  if (!is_encrypted() || !this->current_ || !this->current_->at_home_assistant || this->restart_at_ ||
+  if (!is_api_encrypted() || !this->current_ || !this->current_->at_home_assistant || this->restart_at_ ||
       this->current_->host == this->home_assistant_ || mqtt::global_mqtt_client->is_connected())
     return;
   ESP_LOGW(TAG, "Home Assistant has a new address, so the MQTT server has it too");
@@ -122,7 +122,7 @@ void MqttLogin::connect(std::string host, int32_t port, std::string username, st
   if (port == 0)
     port = DEFAULT_PORT;
 
-  if (!is_encrypted())
+  if (!is_api_encrypted())
     return this->finish_("The connection to the bridge is not encrypted yet. Try again in a minute");
   if (this->trial_ || this->restart_at_)
     return this->finish_("The bridge is still busy with the last login. Try again in a minute");

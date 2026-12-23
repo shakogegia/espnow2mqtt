@@ -1,0 +1,56 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Adds an ESP-NOW page to the sidebar, where you pair devices and see how well they reach the bridge."
+      },
+      "confirm": {
+        "description": "An ESP-NOW bridge is connected to your MQTT broker. Add a page to the sidebar where you pair devices and see how well they reach the bridge?"
+      },
+      "bridge": {
+        "title": "Set up {name}",
+        "description": "Home Assistant found a new ESP-NOW bridge. This connects it to your MQTT broker and adds the ESP-NOW page to the sidebar."
+      }
+    },
+    "progress": {
+      "connect": "Connecting {name} to MQTT. This can take a minute."
+    },
+    "error": {
+      "mqtt_missing": "Set up the MQTT integration first. Then press Submit again.",
+      "mqtt_unsupported": "The bridge can't use TLS certificates or WebSockets, which your MQTT integration uses. Give the bridge its own MQTT login in its YAML configuration.",
+      "esphome_failed": "ESPHome can't add the bridge by itself. Add it under ESPHome first, with its encryption key, then press Submit again.",
+      "no_connection": "Home Assistant can't connect to the bridge. Check that it has power, then try again.",
+      "no_answer": "The bridge didn't answer. Try again.",
+      "refused": "The bridge can't connect to MQTT: {detail}",
+      "unknown": "Something went wrong. The Home Assistant log says what."
+    },
+    "abort": {
+      "mqtt_missing": "Set up the MQTT integration first, with the broker that your bridge uses. Then add ESP-NOW again.",
+      "no_bridge": "The message that Home Assistant found is not from a running bridge.",
+      "already_configured": "ESP-NOW is already set up. Its page is in the sidebar.",
+      "already_in_progress": "Home Assistant already offers to set up this bridge.",
+      "bridge_connected": "{name} is connected. It is on the ESP-NOW page now."
+    }
+  },
+  "exceptions": {
+    "mqtt_missing": {
+      "message": "The MQTT integration is not running"
+    },
+    "bridge_offline": {
+      "message": "The bridge is offline, so it can't do this now"
+    },
+    "unknown_device": {
+      "message": "There is no paired device with the address {mac}"
+    },
+    "mqtt_disconnected": {
+      "message": "Home Assistant is not connected to the MQTT broker"
+    },
+    "unknown_bridge": {
+      "message": "There is no bridge named {name}"
+    },
+    "bridge_online": {
+      "message": "This bridge is online, so it stays"
+    }
+  }
+}
