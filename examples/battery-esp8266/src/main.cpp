@@ -5,10 +5,11 @@
 // Connect D0 (GPIO16) to RST, or it never wakes. Take that wire off to flash it.
 // A button from RST to GND wakes it at once.
 //
-// A new device looks for a bridge for a minute after the power comes on: turn
-// on "Pair new devices" in Home Assistant first. To try again, take the power off and on:
-// a reset while it sleeps looks like a normal wake to this chip. To pair it with
-// another bridge, press RST, let go, and hold FLASH (D3) right after.
+// A new device looks for a bridge for a minute after the power comes on: turn on
+// "Pair new devices" in Home Assistant first. To try again, take the power off
+// and on. A reset won't do, because while the chip sleeps, it looks like a
+// normal wake. To pair it with another bridge, hold FLASH (D3) right after the
+// power comes on.
 
 #include <Arduino.h>
 
@@ -44,15 +45,14 @@ void setup() {
   });
 
   device.begin();
+  if (device.wake_reason() == WakeReason::Reset) {
+    delay(1000);  // FLASH held while the power comes on starts the flash mode instead
+    if (digitalRead(kFlashButton) == LOW) device.pair();
+  }
   device.set(voltage, ESP.getVcc() / 1000.0f);
 }
 
 void loop() {
-  static bool asked = false;
-  if (!asked && digitalRead(kFlashButton) == LOW) {
-    asked = true;
-    device.pair();
-  }
   device.sleep({.ms = kSleepMs});
   device.loop();
   delay(1);

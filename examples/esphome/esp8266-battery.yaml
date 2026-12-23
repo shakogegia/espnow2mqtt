@@ -7,9 +7,9 @@
 # You can paste this file into ESPHome as it is. Set your board below.
 #
 # A new device looks for a bridge for a minute after the power comes on: turn on
-# "Pair new devices" in Home Assistant first. To try again, take the power off and on. A
-# reset while it sleeps looks like a normal wake to this chip. To pair it with
-# another bridge, press RST, let go, and hold FLASH right after.
+# "Pair new devices" in Home Assistant first. To try again, take the power off and
+# on. A reset won't do, because while the chip sleeps, it looks like a normal
+# wake. To pair it with another bridge, hold FLASH right after the power comes on.
 
 substitutions:
   board: d1_mini  # or nodemcuv2, esp01_1m, ...
@@ -19,6 +19,17 @@ substitutions:
 esphome:
   name: espnow-esp8266-battery
   friendly_name: ESP-NOW ESP8266 battery
+  on_boot:
+    priority: -200  # after espnow2mqtt_device
+    then:
+      - if:
+          condition:
+            lambda: |-
+              if (deep_sleep::get_wakeup_cause() != deep_sleep::WAKEUP_CAUSE_NONE) return false;
+              delay(1000);  // FLASH held while the power comes on starts the flash mode instead
+              return digitalRead(0) == LOW;
+          then:
+            - espnow2mqtt_device.pair:
 
 esp8266:
   board: ${board}
@@ -44,15 +55,3 @@ sensor:
     name: Supply voltage
     pin: VCC  # A0 must stay unconnected
     update_interval: 100ms  # the first reading comes within half of this
-
-binary_sensor:
-  - platform: gpio
-    id: flash
-    pin:
-      number: GPIO0
-      inverted: true
-      mode: INPUT_PULLUP
-    trigger_on_initial_state: true
-    on_press:
-      - delay: 100ms  # the device may still be starting
-      - espnow2mqtt_device.pair:
