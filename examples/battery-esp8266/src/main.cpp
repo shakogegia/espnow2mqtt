@@ -1,0 +1,59 @@
+// An ESP8266 on a battery, such as a D1 mini or a NodeMCU. It wakes every few
+// minutes, reports its supply voltage, picks up commands and goes back to deep
+// sleep.
+//
+// Connect D0 (GPIO16) to RST, or it never wakes. Take that wire off to flash it.
+// A button from RST to GND wakes it at once.
+//
+// A new device looks for a bridge for a minute after the power comes on: turn
+// on "Pair new devices" in Home Assistant first. To try again, take the power off and on:
+// a reset while it sleeps looks like a normal wake to this chip. To pair it with
+// another bridge, press RST, let go, and hold FLASH (D3) right after.
+
+#include <Arduino.h>
+
+#include "espnow2mqtt/esp8266_device.h"
+
+using namespace e2m;
+
+ADC_MODE(ADC_VCC);  // measures the supply, so A0 must stay unconnected
+
+constexpr uint8_t kFlashButton = 0;  // D3. The boards have one on it.
+constexpr uint64_t kSleepMs = 5 * 60000;
+
+Esp8266Device device({
+    .name = "ESP8266 battery example",
+    .model = "ESP8266",
+    .sw_version = "1.0.0",
+    .expire_after_s = 20 * 60,
+});
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(kFlashButton, INPUT_PULLUP);
+  device.on_log([](const char* text) { Serial.println(text); });
+
+  const uint8_t voltage = device.add({
+      .kind = EntityKind::Sensor,
+      .key = "voltage",
+      .name = "Supply voltage",
+      .unit = "V",
+      .device_class = "voltage",
+      .state_class = "measurement",
+      .entity_category = "diagnostic",
+  });
+
+  device.begin();
+  device.set(voltage, ESP.getVcc() / 1000.0f);
+}
+
+void loop() {
+  static bool asked = false;
+  if (!asked && digitalRead(kFlashButton) == LOW) {
+    asked = true;
+    device.pair();
+  }
+  device.sleep({.ms = kSleepMs});
+  device.loop();
+  delay(1);
+}

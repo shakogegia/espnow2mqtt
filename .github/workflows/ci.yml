@@ -63,6 +63,12 @@ jobs:
             tools: esphome
           - target: examples
             tools: platformio
+          - target: esphome-esp8266
+            tools: esphome-esp8266
+          - target: examples-esp8266
+            tools: platformio-esp8266
+          - target: test-esp8266
+            tools: platformio-esp8266
           - target: target
             tools: platformio
     steps:
@@ -76,9 +82,13 @@ jobs:
         with:
           path: |
             ~/.cache/esphome/idf
+            ~/.cache/esphome/arduino8266
             ~/.platformio
           key: ${{ matrix.tools }}-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
       - run: pip install platformio==6.2.0
-        if: matrix.tools == 'platformio'
+        if: startsWith(matrix.tools, 'platformio')
+      # It emulates the ESP8266's processor.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-misc
+        if: matrix.target == 'test-esp8266'
       # Uses the placeholders of firmware/secrets.example.yaml.
       - run: make ${{ matrix.target }}

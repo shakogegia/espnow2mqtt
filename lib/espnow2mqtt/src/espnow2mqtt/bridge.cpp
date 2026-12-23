@@ -1,5 +1,8 @@
 #include "espnow2mqtt/bridge.h"
 
+// An ESP8266 can only be a device. Its compiler lacks what the bridge needs.
+#ifndef ESP8266
+
 #include <algorithm>
 #include <iterator>
 #include <utility>
@@ -506,3 +509,5 @@ void Bridge::publish_status(Effects& out) {
 }
 
 }  // namespace e2m
+
+#endif

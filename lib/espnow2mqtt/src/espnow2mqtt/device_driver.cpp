@@ -78,29 +78,45 @@ bool DeviceDriver::watch_all() {
 
 bool DeviceDriver::begin() {
   if (session_) return true;
-  const DeviceConfig config{port_.mac(), description_, pairing_code_, stays_awake_};
   const bool woke = port_.wake_reason() != WakeReason::Reset;
-  if (!woke) port_.rtc() = DeviceRtc{};
-  Result<DeviceSession> session = DeviceSession::wake(config, port_.rtc());
-  if (!session && session.error() == Error::NoSavedState) {
-    const std::optional<DeviceFlash> flash = port_.load();
-    if (!flash) {
-      fail("can't read the flash");
-      return false;
-    }
-    session = DeviceSession::boot(config, *flash);
-  }
-  if (!session) {
-    explain(session.error());
-    return false;
-  }
-  session_.emplace(std::move(*session));
+  if (!open_session(woke)) return false;
   if (!watches_.empty() && !watch_all()) {
     session_.reset();
     return false;
   }
   if (!paired() && (stays_awake_ || !woke)) pair();
   return session_.has_value();
+}
+
+// Not a part of begin(), because a session on the stack is large and pair()
+// needs that room. An ESP8266 has 4 KB in all.
+[[gnu::noinline]] bool DeviceDriver::open_session(bool woke) {
+  const DeviceConfig config{port_.mac(), description_, pairing_code_, stays_awake_};
+  DeviceRtc rtc = port_.take_rtc();
+  if (!woke) rtc = DeviceRtc{};
+  {
+    Result<DeviceSession> session = DeviceSession::wake(config, rtc);
+    if (session) {
+      session_.emplace(std::move(*session));
+      return true;
+    }
+    if (session.error() != Error::NoSavedState) {
+      explain(session.error());
+      return false;
+    }
+  }
+  const std::optional<DeviceFlash> flash = port_.load();
+  if (!flash) {
+    fail("can't read the flash");
+    return false;
+  }
+  Result<DeviceSession> session = DeviceSession::boot(config, *flash);
+  if (!session) {
+    explain(session.error());
+    return false;
+  }
+  session_.emplace(std::move(*session));
+  return true;
 }
 
 void DeviceDriver::loop() {
@@ -171,7 +187,7 @@ bool DeviceDriver::finish() {
 
 void DeviceDriver::suspend() {
   if (!session_) return;
-  port_.rtc() = session_->sleep();
+  port_.keep_rtc(session_->sleep());
   session_.reset();
   if (radio_on_) port_.stop_radio();
   radio_on_ = false;

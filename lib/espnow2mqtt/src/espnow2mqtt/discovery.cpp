@@ -1,5 +1,8 @@
 #include "espnow2mqtt/discovery.h"
 
+// An ESP8266 can only be a device. Its compiler lacks what the bridge needs.
+#ifndef ESP8266
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -510,3 +513,5 @@ Message bridge_state_message(const BridgeStatus& status) {
 }
 
 }  // namespace e2m
+
+#endif

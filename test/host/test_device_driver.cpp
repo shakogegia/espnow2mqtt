@@ -110,7 +110,8 @@ struct Chip final : DevicePort {
   Mac mac() override { return kDeviceMac; }
   uint64_t now_ms() override { return air.now; }
   WakeReason wake_reason() override { return reason; }
-  DeviceRtc& rtc() override { return memory; }
+  DeviceRtc take_rtc() override { return std::exchange(memory, DeviceRtc{}); }
+  void keep_rtc(const DeviceRtc& rtc) override { memory = rtc; }
   void log(const char*) override {}
 
   std::optional<DeviceFlash> load() override {

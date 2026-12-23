@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- ESP8266 boards, such as the NodeMCU and the D1 mini, can be devices, in ESPHome and in Arduino. The bridge still needs an ESP32. An ESP8266 has not run on real hardware either ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
+
 ## [0.1.0] - 2026-12-23
 
 The first version. It passes its tests and simulations, but **nothing has run on real hardware yet**, and nobody else has reviewed the security design.

@@ -6,22 +6,32 @@
 
 #include <Arduino.h>
 
-#include "espnow2mqtt/esp32_device.h"
+#include "espnow2mqtt/esp_device.h"
 
 using namespace e2m;
 
+#ifdef ESP8266
+constexpr uint8_t kBootButton = 0;  // FLASH on most boards
+constexpr uint8_t kLed = 2;
+constexpr uint8_t kLedOn = LOW;
+const char* const kModel = "ESP8266";
+#else
 #ifndef LED_BUILTIN
 #define LED_BUILTIN 2  // on many boards that don't name their LED
 #endif
-
 constexpr uint8_t kBootButton = BOOT_PIN;
+constexpr uint8_t kLed = LED_BUILTIN;
+constexpr uint8_t kLedOn = HIGH;
+const char* const kModel = ESP.getChipModel();
+#endif
+
 constexpr uint32_t kReportEveryMs = 10000;
 constexpr uint32_t kDebounceMs = 30;
 constexpr uint32_t kPairAfterMs = 3000;
 
-Esp32Device device({
+EspDevice device({
     .name = "Mains example",
-    .model = ESP.getChipModel(),
+    .model = kModel,
     .sw_version = "1.0.0",
     // .pairing_code = "secret",  // if the bridge has one
     .expire_after_s = 60,
@@ -34,7 +44,8 @@ uint32_t reported_at = 0;
 void setup() {
   Serial.begin(115200);
   pinMode(kBootButton, INPUT_PULLUP);
-  pinMode(LED_BUILTIN, OUTPUT);
+  pinMode(kLed, OUTPUT);
+  digitalWrite(kLed, !kLedOn);
   device.on_log([](const char* text) { Serial.println(text); });
 
   uptime = device.add({
@@ -54,7 +65,7 @@ void setup() {
   });
   const uint8_t led = device.add({.kind = EntityKind::Switch, .key = "led", .name = "LED"},
                                  [](const Value& on) {
-                                   digitalWrite(LED_BUILTIN, std::get<bool>(on));
+                                   digitalWrite(kLed, std::get<bool>(on) ? kLedOn : !kLedOn);
                                  });
   device.watch("sun.sun", [](const std::optional<std::string>& state) {
     Serial.printf("the sun is %s\n", state ? state->c_str() : "unknown");

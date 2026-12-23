@@ -2,7 +2,7 @@
 
 #include "esphome/core/defines.h"
 
-#ifdef USE_ESP32
+#if defined(USE_ESP32) || defined(USE_ESP8266)
 
 #include <functional>
 #include <optional>
@@ -15,7 +15,7 @@
 #include "esphome/core/component.h"
 #include "esphome/core/entity_base.h"
 #include "esphome/core/helpers.h"
-#include "espnow2mqtt/esp32_device.h"
+#include "espnow2mqtt/esp_device.h"
 
 #ifdef USE_BINARY_SENSOR
 #include "esphome/components/binary_sensor/binary_sensor.h"
@@ -48,9 +48,12 @@
 namespace esphome::espnow2mqtt_device {
 
 /// Reports ESPHome entities to an espnow2mqtt bridge and carries out its commands. The protocol
-/// and the radio are in e2m::Esp32Device.
+/// and the radio are in the espnow2mqtt library.
 class Espnow2MqttDevice final : public Component {
  public:
+#ifdef USE_ESP8266
+  Espnow2MqttDevice();
+#endif
   void set_pairing_code(const char *pairing_code) { this->pairing_code_ = pairing_code; }
   void set_expire_after(uint16_t seconds) { this->expire_after_s_ = seconds; }
 #ifdef USE_DEEP_SLEEP
@@ -127,7 +130,7 @@ class Espnow2MqttDevice final : public Component {
   std::vector<Entry> entries_;
   std::vector<Watch> watches_;
   std::vector<e2m::Call> early_calls_;  // from automations that ran before setup()
-  std::optional<e2m::Esp32Device> device_;
+  std::optional<e2m::DeviceDriver> device_;
   HighFrequencyLoopRequester high_freq_;
   /// An event or a call waits, which must not wait for the readings
   bool urgent_{false};
@@ -176,4 +179,4 @@ template<typename... Ts> class PairAction : public Action<Ts...>, public Parente
 
 }  // namespace esphome::espnow2mqtt_device
 
-#endif  // USE_ESP32
+#endif  // USE_ESP32 || USE_ESP8266

@@ -28,6 +28,11 @@ switch:
 """
 
 
+ESP8266 = BASE.replace(
+    "esp32: {variant: esp32c3, framework: {type: esp-idf}}", "esp8266: {board: d1_mini}"
+)
+
+
 def esphome(command: list[str], text: str) -> tuple[int, str, str]:
     """The exit code, the output and the generated main.cpp, if any."""
     with tempfile.TemporaryDirectory() as folder:
@@ -134,11 +139,34 @@ interval:
         )
 
 
+    def test_another_platform(self):
+        self.refuse(
+            "espnow2mqtt_device:",
+            "only available on",
+            BASE.replace("esp32: {variant: esp32c3, framework: {type: esp-idf}}", "host:"),
+        )
+
+    def test_wifi_on_an_esp8266(self):
+        self.refuse(
+            "wifi: {ssid: a, password: abcdefgh}\nespnow2mqtt_device: {sensors: [humidity]}",
+            "espnow2mqtt_device uses the radio itself, so remove 'wifi'",
+            ESP8266,
+        )
+
+
+class Esp8266(unittest.TestCase):
+    def test_is_accepted(self):
+        code, output, _ = esphome(["config"], ESP8266 + "espnow2mqtt_device: {sensors: [humidity]}")
+        self.assertEqual(code, 0, output)
+
+
 class Examples(unittest.TestCase):
     def test_are_accepted(self):
         for path in sorted((ROOT / "examples" / "esphome").glob("*.yaml")):
             with self.subTest(path.name):
-                text = path.read_text().replace("../../components", str(ROOT / "components"))
+                text = path.read_text().replace(
+                    "github://shakogegia/espnow2mqtt@main", str(ROOT / "components")
+                )
                 code, output, _ = esphome(["config"], text)
                 self.assertEqual(code, 0, output)
 
