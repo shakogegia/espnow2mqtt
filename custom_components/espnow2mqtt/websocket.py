@@ -1,0 +1,152 @@
+"""The commands of the page. All of them are for administrators only."""
+
+from typing import Any
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+import probatio
+
+from .approvals import valid_request
+from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED
+from .hub import Hub
+
+
+@callback
+def async_register_commands(hass: HomeAssistant) -> None:
+    """Register the commands once, because Home Assistant can't remove them."""
+    for command in (
+        ws_subscribe,
+        ws_pair,
+        ws_stop_pairing,
+        ws_forget,
+        ws_decide,
+        ws_remove_device,
+        ws_remove_bridge,
+    ):
+        websocket_api.async_register_command(hass, command)
+
+
+def _hub(hass: HomeAssistant) -> Hub:
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        raise HomeAssistantError("ESP-NOW is not set up")
+    return entries[0].runtime_data
+
+
+def _pairing_code(value: Any) -> str:
+    # The bridge counts bytes
+    if not isinstance(value, str) or len(value.encode()) > MAX_PAIRING_CODE:
+        raise probatio.Invalid(f"expected at most {MAX_PAIRING_CODE} bytes of text")
+    return value
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/subscribe"})
+@callback
+def ws_subscribe(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send everything that the page shows, now and after each change."""
+
+    @callback
+    def send() -> None:
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        data = (
+            {"loaded": True, **entries[0].runtime_data.snapshot()} if entries else {"loaded": False}
+        )
+        connection.send_message(websocket_api.event_message(msg["id"], data))
+
+    # Not from the hub, because the page stays open while the config entry reloads
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_CHANGED, send)
+    connection.send_result(msg["id"])
+    send()
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/pair",
+        probatio.Required("bridge"): str,
+        probatio.Optional("code", default=""): _pairing_code,
+    }
+)
+@websocket_api.async_response
+async def ws_pair(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Let one device pair during the next two minutes."""
+    await _hub(hass).async_pair(msg["bridge"], msg["code"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/stop_pairing", probatio.Required("bridge"): str}
+)
+@websocket_api.async_response
+async def ws_stop_pairing(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Stop pairing before the time is up."""
+    await _hub(hass).async_stop_pairing(msg["bridge"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/forget", probatio.Required("mac"): str}
+)
+@websocket_api.async_response
+async def ws_forget(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Make the bridge delete a device. "confirmed" is false if it didn't say so in time."""
+    confirmed = await _hub(hass).async_forget(msg["mac"])
+    connection.send_result(msg["id"], {"confirmed": confirmed})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/decide",
+        probatio.Required("mac"): str,
+        probatio.Required("request"): valid_request,
+        # Null forgets the answer
+        probatio.Required("allowed"): probatio.Any(bool, None),
+    }
+)
+@websocket_api.async_response
+async def ws_decide(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Allow or refuse what a device asked for."""
+    await _hub(hass).async_decide(msg["mac"], msg["request"], msg["allowed"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/remove_device", probatio.Required("mac"): str}
+)
+@websocket_api.async_response
+async def ws_remove_device(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Remove a device from Home Assistant without the bridge."""
+    await _hub(hass).async_remove_device(msg["mac"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/remove_bridge", probatio.Required("name"): str}
+)
+@websocket_api.async_response
+async def ws_remove_bridge(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Remove a bridge that is gone from Home Assistant without the bridge."""
+    await _hub(hass).async_remove_bridge(msg["name"])
+    connection.send_result(msg["id"])

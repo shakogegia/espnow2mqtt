@@ -2,6 +2,13 @@ name: Package
 
 on:
   push:
+    paths:
+      - lib/**
+      - examples/**
+      - firmware/**
+      - components/**
+      - tools/*.py
+      - .github/workflows/package.yml
   workflow_dispatch:
 
 permissions:
@@ -53,3 +60,39 @@ jobs:
               tools-bin/arduino-cli compile --library dist/espnow2mqtt --fqbn "esp32:esp32:$chip" "$sketch"
             done
           done
+
+  # ci.yml has the other builds, with make installer.
+  firmware:
+    name: Installer firmware for ${{ matrix.build }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [bridge-esp32c3-uart, test-device-esp32c3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      # Same key as in ci.yml
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/esphome/idf
+            ~/.platformio
+          key: esphome-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
+      - run: make esphome
+      - run: tools/firmware.py build ${{ matrix.build }} dist
+      - name: The manifests describe the builds
+        run: |
+          for build in $(tools/firmware.py --matrix | jq -r '.[]'); do
+            for kind in factory ota; do
+              cp -n "dist/espnow2mqtt-${{ matrix.build }}.$kind.bin" "dist/espnow2mqtt-$build.$kind.bin" || true
+            done
+          done
+          tools/firmware.py manifests dist
+          jq -e '.builds | length == 14' dist/manifest.json
+          jq -e '[.builds[] | select(.chipFamily == "ESP32-S3") | .serialType] == ["cdc", "uart"]' dist/manifest.json
+          jq -e '.builds | all(.serialType == "uart")' dist/manifest-uart.json
+          jq -e '.builds | length == 8' dist/manifest-test-device.json

@@ -52,6 +52,10 @@ inline bool operator==(const Message& a, const Message& b) {
 }
 
 // The bridge's own device, which every device names in via_device.
+// The Home Assistant states that a device asks for, for the integration that
+// publishes them. An empty list deletes the retained message.
+Message watch_message(const Mac& device, const std::vector<std::string>& paths);
+
 Message bridge_discovery(const Mac& bridge);
 
 // The device's discovery message, with the entities that the library adds. If

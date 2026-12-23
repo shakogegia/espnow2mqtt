@@ -6,7 +6,15 @@ ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again
 
 **Status:** in development. The bridge firmware, pairing, both directions and the device library are written and pass their simulations. **Nothing has run on real hardware yet**, and nobody else has reviewed the security design.
 
-<img src="docs/diagrams/data-flow.svg" width="420" alt="A device talks to the bridge over ESP-NOW. The bridge talks to Mosquitto and Home Assistant over MQTT. Values, events and actions go up, commands and states come back.">
+```
+Device             sleeps between reports
+  ↕ ESP-NOW
+Bridge             an ESP32, always on
+  ↕ MQTT
+Mosquitto          your MQTT broker
+  ↕ MQTT
+Home Assistant
+```
 
 ## Install
 
@@ -23,7 +31,7 @@ You flash the bridge from ESPHome in Home Assistant. You don't need to clone thi
 
 - **New devices appear in Home Assistant by themselves.** A device describes its own entities once, when it pairs. The bridge turns that description into MQTT discovery messages. You never reflash the bridge to add a device.
 - **Devices report values and events.** Values are readings such as temperature, a counter, or battery level. Events are button presses. Both work with devices that deep-sleep between sends.
-- **Devices can run any Home Assistant action by name**, such as `light.turn_on` on `light.living_room`. A Home Assistant blueprint in this repo runs the action, and only if you allowed it for that device.
+- **Devices can run any Home Assistant action by name**, such as `light.turn_on` on `light.living_room`. Home Assistant asks you first, and runs it only if you allowed it for that device.
 - **Devices can read Home Assistant states.** The bridge caches the entity states that devices ask for, and answers from the cache when a device wakes.
 - **Home Assistant can send commands to a sleeping device.** The bridge holds each command and delivers it in its reply to the device's next packet.
 - **Every packet is encrypted and signed, and replays are refused.** A device pairs only while you allow pairing from Home Assistant.
@@ -43,7 +51,7 @@ Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.
 - [Install](docs/install.md) goes from an empty board to a bridge and a first device.
 - [First test on real hardware](docs/hardware-test.md) is a checklist that tries everything once.
 - [Make a device](docs/devices.md) shows a device in ESPHome YAML and in Arduino.
-- [Actions and states](docs/home-assistant.md) covers device actions and states.
+- [Home Assistant](docs/home-assistant.md) covers the ESP-NOW page, and what devices may do.
 - [Boards](docs/boards.md) says what the bridge and the devices need.
 - [Troubleshooting](docs/troubleshooting.md) explains the messages and what to try.
 - [Design](docs/design.md) explains the packet format, security, pairing, MQTT topics, and the two ways to build the bridge.
@@ -87,11 +95,15 @@ GitHub Actions runs all of these on every push.
 2. **Bridge firmware (written).** An ESPHome external component, with a config in `firmware/bridge.yaml`.
 3. **Device library (written).** For Arduino, ESP-IDF and ESPHome, with deep sleep and channel search.
 4. **Pairing (written).** **Pair new devices**, an optional pairing code, and a **Forget device** button for each device.
-5. **Two-way traffic (written).** Commands, Home Assistant states, and actions through a blueprint with a list of what each device may do.
+5. **Two-way traffic (written).** Commands, Home Assistant states, and actions that you allow for each device.
 6. **Diagnostics (written).** Signal strength, packet loss, and last seen for each device.
 
    **Next: [test steps 2 to 6 on real hardware](docs/hardware-test.md).**
 7. **Later.** Build B (USB dongle and a host program), relays, ESP-NOW Long Range mode, and ESP8266 devices.
+
+## Contributing
+
+[Contributing](CONTRIBUTING.md) explains how to build, test and send a change. Report a security problem in private, as [Security](SECURITY.md) describes. [Changelog](CHANGELOG.md) lists what changed in each version.
 
 ## License
 

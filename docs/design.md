@@ -4,11 +4,20 @@ This document explains how espnow2mqtt works and why. The [protocol reference](p
 
 ## The parts
 
-![A device talks to the bridge over ESP-NOW. The bridge talks to Mosquitto and Home Assistant over MQTT. Home Assistant publishes entity states with mqtt_statestream.](diagrams/data-flow.svg)
+```
+Device             sleeps between reports
+  ↕ ESP-NOW
+Bridge             an ESP32, always on
+  ↕ MQTT
+Mosquitto          your MQTT broker
+  ↕ MQTT
+Home Assistant
+```
 
 - **Device.** Any ESP32 that uses the device library. It sleeps, wakes, sends, and sleeps again.
 - **Bridge.** An ESP32 that is always on. It runs ESPHome plus this project's external component.
 - **Mosquitto.** The MQTT broker that Home Assistant already uses.
+- **Home Assistant integration.** Optional, from this repo. It adds the ESP-NOW page, and runs the actions and shares the states that you allow. The blueprint and `mqtt_statestream` below do the same without it.
 - **Home Assistant blueprint.** An automation blueprint from this repo that runs actions for a device, with a list of the allowed actions and entities.
 - **`mqtt_statestream`.** A built-in Home Assistant integration that publishes entity states to MQTT, retained. The bridge reads entity states from it.
 
@@ -80,8 +89,6 @@ A reboot of the bridge is the hard case. The new boot doesn't know what the old 
 
 **Values: the newest one wins.** A value that waits is replaced by a newer one. Values survive a failed search and go out with the next report.
 
-![A command waits in the bridge's queue until the device wakes. The device sends a report, learns that a command is waiting, asks for it with Hello, gets it with Set and reports its new state.](diagrams/commands.svg)
-
 **Commands: at most once.** The bridge sends the same batch with the same id until the device confirms it. The device saves the id to flash before it applies the commands, so neither a lost confirm nor a power loss applies them twice. A command that crashes the device is not tried again. If the device loses power between the save and the action, that command is lost.
 
 A command for a switch, number, select or button also expires, so that an old press doesn't open a valve days later. It lives as long as the device's values do, or for 1 hour if they don't expire. Numbers, switches and selects with the entity category `config` are settings and never expire. A device that sleeps for longer than an hour needs an expiry time to get its other commands.
@@ -108,8 +115,6 @@ ESP-NOW's own encryption can't be used. It doesn't work for broadcasts, it allow
 - **Device keys.** Pairing creates them. Nothing is typed into a config file.
 
 ### Pairing
-
-![You allow pairing. The device and the bridge exchange public keys and work out the same secret key. The device then sends its list of entities, and appears in Home Assistant.](diagrams/pairing.svg)
 
 1. If the device has a pairing code, you type it into the bridge's **Pairing code** field in Home Assistant.
 2. You turn on the bridge's **Pair new devices** switch. Pairing stays allowed for 2 minutes.
@@ -165,7 +170,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/state/<key>` | bridge to HA | if it can't expire | The value of one entity, as text |
 | `espnow2mqtt/<mac>/event/<key>` | bridge to HA | no | `{"event_type": …}` |
 | `espnow2mqtt/<mac>/set/<key>` | HA to bridge | no | New value for a control. Queued for the device |
-| `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The Home Assistant blueprint runs it |
+| `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The integration or the blueprint runs it |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength and packet loss. Its arrival sets "last seen" |
 | `espnow2mqtt/bridge/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |
 | `espnow2mqtt/bridge/set/<key>` | HA to bridge | no | Pair new devices and the pairing code |
@@ -181,7 +186,7 @@ The bridge retains every value that doesn't expire, so Home Assistant has it aga
 
 ## Actions by name
 
-The bridge doesn't know Home Assistant actions. It publishes each `Call` to `espnow2mqtt/<mac>/call`, and the Home Assistant blueprint runs it. The blueprint checks the action against that device's allowlist first.
+The bridge doesn't know Home Assistant actions. It publishes each `Call` to `espnow2mqtt/<mac>/call`, and the integration or the blueprint runs it. Both first check if you allowed that action for that device.
 
 The allowlist lives in Home Assistant, not on the bridge. Anyone who forges a packet would still need the device key. The allowlist limits the damage from a stolen or broken device.
 

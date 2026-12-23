@@ -17,14 +17,37 @@ env:
   PYTHON_VERSION: "3.14"
 
 jobs:
+  pick:
+    name: Pick the jobs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.jobs.outputs.tests }}
+      firmware: ${{ steps.jobs.outputs.firmware }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # A release needs every job to pass on main. To run them all for a branch,
+      # start this workflow by hand.
+      - id: jobs
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            tools/ci_jobs.py | tee -a "$GITHUB_OUTPUT"
+          else
+            tools/ci_jobs.py --since origin/main | tee -a "$GITHUB_OUTPUT"
+          fi
+
   test:
     name: make ${{ matrix.target }}
+    needs: pick
+    if: needs.pick.outputs.tests != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        target: [test, bridge-sim, test-yaml, test-ha]
+        include: ${{ fromJSON(needs.pick.outputs.tests) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -37,37 +60,14 @@ jobs:
 
   firmware:
     name: make ${{ matrix.target }}
+    needs: pick
+    if: needs.pick.outputs.firmware != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: bridge
-            tools: esphome
-          - target: bridge CHIP=esp32s3
-            tools: esphome
-          - target: bridge CHIP=esp32c3
-            tools: esphome
-          - target: bridge CHIP=esp32c6
-            tools: esphome
-          # Wakes on a pin through EXT1, unlike the others.
-          - target: bridge CHIP=esp32s31
-            tools: esphome
-          - target: installer
-            tools: esphome
-          - target: installer CHIP=esp32s2
-            tools: esphome
-          - target: installer CHIP=esp32c2
-            tools: esphome
-          - target: installer CHIP=esp32c3
-            tools: esphome
-          - target: esphome-examples
-            tools: esphome
-          - target: examples
-            tools: platformio
-          - target: target
-            tools: platformio
+        include: ${{ fromJSON(needs.pick.outputs.firmware) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
