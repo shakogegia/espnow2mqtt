@@ -26,9 +26,9 @@ Every frame starts with a 25-byte header.
 | 14 | 4 | `counter` | `u32` | Sender's packet count within the epoch |
 | 18 | 4 | `peer_epoch` | `u32` | The newest epoch that the sender knows of the receiver, or 0 if it knows none |
 | 22 | 2 | `desc_hash` | `u16` | [Description hash](#description-hash) of the device |
-| 24 | 1 | `ttl` | `u8` | Hops left. Relays lower it |
+| 24 | 1 | `ttl`, `tries` | `u8` | Low 4 bits: hops left, which relays lower. High 4 bits: how often the device has already sent this packet, at most 15 |
 
-In a packet from the bridge, `origin` is the bridge's MAC address, and `epoch` and `counter` are the bridge's own. `peer_epoch` is the epoch of the packet that it answers. `desc_hash` is the hash of the description that the bridge has stored for the device, or 0 if it has none. `ttl` is 2 in every new packet.
+In a packet from the bridge, `origin` is the bridge's MAC address, and `epoch` and `counter` are the bridge's own. `peer_epoch` is the epoch of the packet that it answers. `desc_hash` is the hash of the description that the bridge has stored for the device, or 0 if it has none. `ttl` is 2 in every new packet. `tries` is 0 in a packet from the bridge.
 
 ### Frame kinds
 
@@ -43,7 +43,7 @@ The ciphertext is as long as the payload.
 
 Sealed frames use AES-128-CCM as defined in RFC 3610, with an 8-byte tag and a 13-byte nonce. Each device has its own 16-byte key. [Pairing](#pairing) creates it.
 
-The additional authenticated data (AAD) is header bytes 0 to 23, so every header field except `ttl` is authenticated. `ttl` stays outside so that relays can lower it.
+The additional authenticated data (AAD) is header bytes 0 to 23, so every header field except `ttl` and `tries` is authenticated. `ttl` stays outside so that relays can lower it, and `tries` so that a resent packet doesn't have to be sealed again. The bridge uses `tries` only for the [packet loss](#diagnostics-message).
 
 The nonce is 13 bytes.
 
@@ -115,7 +115,7 @@ The bridge keeps the last accepted pair of each device in RAM. It accepts a pack
 
 A device has one request in the air at a time. The bridge answers each packet that it accepts.
 
-- A device that gets no answer resends the same bytes.
+- A device that gets no answer resends the same packet. Only `tries` differs.
 - When the pair equals the last accepted one, the bridge treats the packet as resent. It publishes nothing, computes the answer again, and sends it with a new `counter`.
 - If the payload was invalid, the bridge doesn't answer, and it doesn't answer the resent packet either.
 - A device sends the same content with a new sequence number only after an answer with `resync` or `describe_again`. Those say that the bridge did not use it. At the sixth such answer in a row, the device gives up.
@@ -384,7 +384,7 @@ Pairing gives a device and the bridge a shared key. Both make a new X25519 key p
 
 ### PairReq
 
-The payload is the device's public key, 32 bytes. `peer_epoch` is 0. The device broadcasts the same bytes every 120 ms, each time on the next channel, for at most 60 seconds.
+The payload is the device's public key, 32 bytes. `peer_epoch` is 0. The device broadcasts the same packet every 120 ms, each time on the next channel, for at most 60 seconds.
 
 ### PairResp
 
@@ -408,12 +408,12 @@ confirm = the first 8 bytes of HMAC-SHA256(shared, message) with label "confirm"
 
 ### Steps
 
-1. Home Assistant sets the pairing code, if the device has one, and turns **Permit join** on. It turns itself off after 120 seconds.
-2. The bridge accepts a `PairReq` only while **Permit join** is on, only at -60 dBm or stronger, and only for up to 32 devices.
+1. Home Assistant sets the pairing code, if the device has one, and turns **Pair new devices** on. It turns itself off after 120 seconds.
+2. The bridge accepts a `PairReq` only while **Pair new devices** is on, only at -60 dBm or stronger, and only for up to 32 devices.
 3. The bridge derives the key and keeps it as a candidate. It answers a resent `PairReq` with the same `PairResp`. For 5 seconds, no other device can replace the candidate.
 4. The device checks `device_key` and `confirm`. It then sends `Describe` packets with the new key and `peer_epoch` 0.
 5. The bridge answers `resync`, because it can't know yet if the device is there now.
-6. The first `Describe` with the right `peer_epoch` proves the new key. The bridge saves it, forgets the old key and the commands of that MAC address, and turns **Permit join** off.
+6. The first `Describe` with the right `peer_epoch` proves the new key. The bridge saves it, forgets the old key and the commands of that MAC address, and turns **Pair new devices** off.
 7. The device saves the new key when the bridge first uses a packet with it.
 
 Until step 6 and step 7, both sides keep and use the old key. A failed pairing changes nothing.
@@ -445,7 +445,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 
 | Topic | Direction | Retained | Payload |
 |---|---|---|---|
-| `homeassistant/device/espnow2mqtt_<mac>/config` | bridge to Home Assistant | yes | [Discovery payload](#discovery-payload). Empty after **Forget** |
+| `homeassistant/device/espnow2mqtt_<mac>/config` | bridge to Home Assistant | yes | [Discovery payload](#discovery-payload). Empty after **Forget device** |
 | `homeassistant/device/espnow2mqtt_bridge_<mac>/config` | bridge to Home Assistant | yes | [Bridge discovery message](#bridge-discovery-message) |
 | `espnow2mqtt/<mac>/state/<key>` | bridge to Home Assistant | when the entity has no `expire_after` | [State message](#state-and-event-messages) |
 | `espnow2mqtt/<mac>/event/<key>` | bridge to Home Assistant | no | [Event message](#state-and-event-messages) |
@@ -524,39 +524,47 @@ The bridge publishes a discovery message for itself before those of the devices.
 
 | Key | Value |
 |---|---|
-| `device` | `identifiers` (a list with the bridge id) and `name`, which is `espnow2mqtt bridge` |
+| `device` | `identifiers` (a list with the bridge id), `name`, which is `ESP-NOW Bridge`, `model`, which is `espnow2mqtt`, and `sw_version` |
 | `origin` | Same as for a device |
 | `components` | The components in the next table |
 
-| Key | Platform | Purpose |
-|---|---|---|
-| `connectivity` | `binary_sensor` | On while the bridge is online |
-| `permit_join` | `switch` | Allows pairing for 120 seconds |
-| `pairing_code` | `text`, mode `password` | Takes the code of the next device |
-| `last_pairing` | `sensor` | The name and MAC address of the last device, or why it was refused |
+| Key | Platform | Name | Purpose |
+|---|---|---|---|
+| `connectivity` | `binary_sensor` | Connection | On while the bridge is online |
+| `permit_join` | `switch` | Pair new devices | Allows pairing for 120 seconds |
+| `pairing_code` | `text`, mode `password` | Pairing code | Takes the code of the next device |
+| `last_pairing` | `sensor` | Last pairing result | What happened last, in words |
 
 The unique id of each is `espnow2mqtt_bridge_<mac>_<key>`. The `connectivity` sensor has no `availability_topic`. With one, it would become unavailable when the bridge goes offline and never show that it is off. The other three have one each.
 
 ### Bridge state message
 
-The message is retained on `espnow2mqtt/bridge/state`, such as `{"permit_join":"ON","pairing_code":"set","last_pairing":"Hall node (246f28a1b2c3)"}`.
+The message is retained on `espnow2mqtt/bridge/state`, such as `{"permit_join":"OFF","pairing_code":"","last_pairing":"Paired Hall node (246f28a1b2c3)","pairing_result":"paired","pairing_device":"246f28a1b2c3","pairing_error":""}`.
 
-`pairing_code` is `set` or empty. The bridge never publishes or logs the code. The text entity needs this state topic, because Home Assistant would otherwise show and record the text that you typed. The bridge forgets the code when **Permit join** turns off.
+`last_pairing` is text for people, and its wording can change. Programs use the other fields:
+
+| Field | Value |
+|---|---|
+| `pairing_result` | `none`, `paired`, `refused`, `timeout`, or `cancelled` if someone turned pairing off first. A refusal stays when pairing ends without a device |
+| `pairing_device` | MAC address of the device in 12 hex digits, or empty |
+| `pairing_error` | Name of the error, such as `TooFarAway` or `TooManyDevices`, or empty. Next to `paired`, it says why the entities can't be shown |
+
+`pairing_code` is `set` or empty. The bridge never publishes or logs the code. The text entity needs this state topic, because Home Assistant would otherwise show and record the text that you typed. The bridge forgets the code when **Pair new devices** turns off.
 
 ### Entities that the bridge adds
 
 Every device gets these entities in addition to those in its description.
 
-| Key | Platform | Value |
-|---|---|---|
-| `e2m_forget` | `button` | Deletes the device and its key from the bridge, and the device from Home Assistant |
-| `e2m_rssi` | `sensor` | `rssi` of the diagnostics message |
-| `e2m_loss` | `sensor` | `loss` of the diagnostics message |
-| `e2m_last_seen` | `sensor` | `{{ now().isoformat() }}`. Home Assistant evaluates it when a diagnostics message arrives, and only then |
+| Key | Platform | Name | Value |
+|---|---|---|---|
+| `e2m_forget` | `button` | Forget device | Deletes the device and its key from the bridge, and the device from Home Assistant |
+| `e2m_rssi` | `sensor` | Signal strength | `rssi` of the diagnostics message |
+| `e2m_loss` | `sensor` | Packet loss | `loss` of the diagnostics message |
+| `e2m_last_seen` | `sensor` | Last seen | `{{ now().isoformat() }}`. Home Assistant evaluates it when a diagnostics message arrives, and only then |
 
 ### Diagnostics message
 
-The bridge publishes `{"rssi":-58,"loss":3}` after an accepted packet, at most once per 60 seconds and device. `rssi` is in dBm. `loss` is the share of missing counters among about the last 100 to 200 packets, in percent. A resent frame doesn't count as lost.
+The bridge publishes `{"rssi":-58,"loss":3}` after an accepted packet, at most once per 60 seconds and device. `rssi` is in dBm. `loss` is the share of the device's transmissions that did not reach the bridge, in percent, over about the last 100 to 200. `tries` shows the bridge how often a packet was sent before it arrived. Only the four sends on the bridge's own channel count, because the bridge can't hear the ones of a channel search. A packet that never arrived counts as four. While MQTT is away the bridge measures nothing.
 
 ### Call message
 
@@ -592,7 +600,7 @@ A state message goes to `espnow2mqtt/<mac>/state/<key>`. Its payload is the valu
 | `Str` | The text. The text `None` therefore also shows as unknown |
 | `Enum` | The option at that index |
 
-After **Forget**, or when a new description drops an entity, changes its kind or gives it an `expire_after`, the bridge publishes an empty retained message on the state topic. That removes the old value from the broker. Home Assistant ignores it.
+After **Forget device**, or when a new description drops an entity, changes its kind or gives it an `expire_after`, the bridge publishes an empty retained message on the state topic. That removes the old value from the broker. Home Assistant ignores it.
 
 An event message goes to `espnow2mqtt/<mac>/event/<key>` for each `Event` item with an `Enum` tag. Its payload is `{"event_type":"<option>"}`. An `Event` item with the `Unknown` tag sends nothing.
 
