@@ -8,9 +8,8 @@ The bridge and the devices run on ESP32 chips with Wi-Fi. Nothing has run on a r
 | ESP32-S3 | builds | builds | builds |
 | ESP32-C3 | builds | builds | builds |
 | ESP32-C6 | builds | builds | builds |
-| ESP32-S2 | not tried | not tried | builds |
-
-Other ESP32 chips with Wi-Fi, such as the ESP32-C5, should work in ESPHome too.
+| ESP32-S2 | builds | not tried | builds |
+| ESP32-C2, C5, C61 | builds | not tried | no example |
 
 In ESPHome, set your chip with `chip` at the top of the config. With the Arduino examples, name it with `-e`, such as `-e esp32-s3`.
 

@@ -8,18 +8,18 @@ You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home 
 
 Follow [Install](install.md), then watch the bridge's log until Wi-Fi and MQTT connect.
 
-**Expected:** Home Assistant shows a device named `espnow2mqtt bridge` with **Permit join**, **Pairing code**, **Last pairing** and **Connectivity**. Connectivity is on.
+**Expected:** Home Assistant shows a device named `ESP-NOW Bridge` with **Pair new devices**, **Pairing code**, **Last pairing result** and **Connection**. **Connection** is on.
 
 If the log says `Setup failed`, the bridge can't use its flash or its radio.
 
 ## 2. Pair a device
 
-1. Turn on **Permit join**. It stays on for 2 minutes.
+1. Turn on **Pair new devices**. It stays on for 2 minutes.
 2. Hold the second board within about a meter of the bridge and run `pio run -d examples/mains -e esp32 -t upload -t monitor`. For another chip, replace `esp32` with a name from `examples/mains/platformio.ini`, such as `esp32-s3`. If the monitor stays empty, turn on the `build_flags` line in that file.
 
-**Expected:** the monitor prints `paired`, and **Mains example** appears in Home Assistant within a few seconds. **Permit join** turns off by itself.
+**Expected:** the monitor prints `paired`, and **Mains example** appears in Home Assistant within a few seconds. **Pair new devices** turns off by itself.
 
-**Last pairing** says why the bridge refused a device. For `TooFarAway`, move closer.
+**Last pairing result** says why the bridge refused a device.
 
 ## 3. Try both directions
 
@@ -38,7 +38,7 @@ To test actions and watched states, follow [Actions and states](home-assistant.m
 
 ## 4. Try deep sleep
 
-1. Turn on **Permit join** and run `pio run -d examples/battery -e esp32 -t upload -t monitor`, with your chip again. If you reuse the second board, it keeps its pairing and **Mains example** turns into **Battery example**.
+1. Turn on **Pair new devices** and run `pio run -d examples/battery -e esp32 -t upload -t monitor`, with your chip again. If you reuse the second board, it keeps its pairing and **Mains example** turns into **Battery example**.
 2. Connect GPIO 4 to GND and disconnect it.
 
 **Expected:** the device wakes on each change, updates **Contact** and sleeps again. **Contact** is also right when you connect and disconnect the wire quickly. A new **Report interval** arrives at its next wake.
@@ -54,4 +54,4 @@ While the chip sleeps, its USB port can disappear. To flash it again, hold BOOT 
 
 ## 6. Clean up
 
-Press **Forget** on a device's page. The device leaves Home Assistant, and its key is deleted. The device itself doesn't know that. To pair it again, turn on **Permit join** and hold BOOT: for 3 seconds with the mains example, or right after a reset with the battery example.
+Press **Forget device** on a device's page. The device leaves Home Assistant, and its key is deleted. The device itself doesn't know that. To pair it again, turn on **Pair new devices** and hold BOOT: for 3 seconds with the mains example, or right after a reset with the battery example.

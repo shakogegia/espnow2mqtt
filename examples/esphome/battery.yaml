@@ -4,7 +4,7 @@
 # You can paste this file into ESPHome as it is. Set the chip of your
 # board below.
 #
-# A new device looks for a bridge for a minute: turn on "Permit join" in Home
+# A new device looks for a bridge for a minute: turn on "Pair new devices" in Home
 # Assistant first. Press reset to try again. To pair a device again that was
 # paired before, press reset, let go, and then press BOOT within 2 seconds.
 

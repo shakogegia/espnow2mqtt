@@ -2,7 +2,7 @@
 # chip below and add the names from secrets.example.yaml to ESPHome's secrets.
 # https://shakogegia.github.io/espnow2mqtt/install has the steps.
 #
-# To add a device, turn on "Permit join" on the bridge's page in Home Assistant
+# To add a device, turn on "Pair new devices" on the bridge's page in Home Assistant
 # and start pairing on the device. The bridge keeps its devices in flash. If you
 # erase that, or factory reset the bridge, pair every device again.
 
@@ -15,7 +15,7 @@ substitutions:
 
 esphome:
   name: espnow2mqtt-bridge
-  friendly_name: espnow2mqtt bridge
+  friendly_name: ESP-NOW Bridge
 
 esp32:
   variant: ${chip}
