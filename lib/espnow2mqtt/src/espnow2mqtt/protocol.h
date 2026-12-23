@@ -95,6 +95,9 @@ struct Frame {
 
 // Parses and checks the header without authenticating it.
 Result<Header> peek_header(ByteView frame);
+// A request to pair with another protocol version. The magic, the version and the
+// type are at the same place in every version, and nothing else has to be.
+bool is_other_pair_req(ByteView frame);
 
 // Marks a whole frame as sent that often before. Like the ttl, it isn't signed.
 void set_tries(Bytes& frame, size_t tries);

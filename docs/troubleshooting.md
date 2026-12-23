@@ -15,6 +15,7 @@ Start with the bridge's page in Home Assistant. **Last pairing result** says wha
 | `No device asked to pair in time` | **Pair new devices** turns off after 2 minutes. Turn it on again, then reset the device |
 | `Refused …: too far away` | Hold the device within a meter of the bridge |
 | `Refused …: the bridge is full` | The bridge holds 32 devices. Press **Forget device** on one that you don't use |
+| `Refused …: it has another version` | Update the bridge and flash the device again, both with the same version of espnow2mqtt |
 | `Device … did not finish` | Check the device's pairing code and try again |
 | `Paired, but can't show its entities` | The message ends with the reason. Correct the device's config and flash it again |
 | `The bridge lost its keys` | Pair every device again, unless the bridge restores them from its backup |

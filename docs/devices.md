@@ -17,7 +17,7 @@ Write a normal ESPHome config without `wifi`, `api`, `ota` and `mqtt`, and list 
 
 ```yaml
 espnow2mqtt_device:
-  pairing_code: !secret pairing_code   # optional
+  pairing_code: !secret pairing_code   # optional, 16 random characters or more
   expire_after: 30min                  # optional
   sensors: [temperature]
   switches: [relay]

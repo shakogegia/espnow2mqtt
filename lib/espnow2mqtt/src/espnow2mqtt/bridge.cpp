@@ -159,7 +159,13 @@ Effects Bridge::receive(ByteView frame, const RadioInfo& radio, uint64_t now) {
 
 Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now, Effects& out) {
   Result<Header> peeked = peek_header(frame);
-  if (!peeked) return peeked.error();
+  if (!peeked) {
+    if (is_other_pair_req(frame) && connected() && permit_join_until_ &&
+        radio.rssi >= kMinPairingRssi) {
+      refuse_pairing(radio.source, peeked.error(), now, out);
+    }
+    return peeked.error();
+  }
   if (packet_info(peeked->type).direction != Direction::DeviceToBridge) {
     return Error::WrongDirection;
   }
@@ -579,13 +585,7 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
   if (radio.rssi < kMinPairingRssi) refusal = Error::TooFarAway;
   if (!known && device_count() >= kMaxDevices) refusal = Error::TooManyDevices;
   if (refusal) {
-    if (!refusal_shown_at_ || now - *refusal_shown_at_ >= kRefusalGapMs) {
-      refusal_shown_at_ = now;
-      set_last_pairing({"Refused " + mac_text(mac) + ": " + error_text(*refusal), "refused",
-                        mac_text(mac), error_name(*refusal)},
-                       out);
-      publish_status(out);
-    }
+    refuse_pairing(mac, *refusal, now, out);
     return *refusal;
   }
 
@@ -606,6 +606,15 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
   }
   return send(PacketType::PairResp, candidate_->key, packet.header.seq.epoch, 0,
               encode(candidate_->response), radio.source, out);
+}
+
+void Bridge::refuse_pairing(const Mac& mac, Error reason, uint64_t now, Effects& out) {
+  if (refusal_shown_at_ && now - *refusal_shown_at_ < kRefusalGapMs) return;
+  refusal_shown_at_ = now;
+  set_last_pairing({"Refused " + mac_text(mac) + ": " + error_text(reason), "refused",
+                    mac_text(mac), error_name(reason)},
+                   out);
+  publish_status(out);
 }
 
 // The candidate has proved that it has the key, so the old key of its MAC and

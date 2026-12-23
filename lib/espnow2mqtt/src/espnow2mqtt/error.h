@@ -79,6 +79,8 @@ inline const char* error_text(Error error) {
       return "it is too large";
     case Error::BadString:
       return "a text is longer than 63 bytes";
+    case Error::BadVersion:
+      return "it has another version of espnow2mqtt than the bridge, update both";
     case Error::AuthFailed:
       return "it was made with another key, so pair the device again";
     case Error::CryptoFailed:

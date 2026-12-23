@@ -208,6 +208,7 @@ class Bridge {
 
   Result<void> handle(ByteView frame, const RadioInfo& radio, uint64_t now, Effects& out);
   Result<void> pair(const Packet& packet, const RadioInfo& radio, uint64_t now, Effects& out);
+  void refuse_pairing(const Mac& mac, Error reason, uint64_t now, Effects& out);
   Device& admit(const Mac& mac, Effects& out);
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
               uint64_t now, Effects& out);

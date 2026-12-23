@@ -476,7 +476,7 @@ confirm = the first 8 bytes of HMAC-SHA256(shared, message) with label "confirm"
 ### Steps
 
 1. Home Assistant sets the pairing code, if the device has one, and turns **Pair new devices** on. It turns itself off after 120 seconds.
-2. The bridge accepts a `PairReq` only while **Pair new devices** is on, only at -60 dBm or stronger, and only for up to 32 devices.
+2. The bridge accepts a `PairReq` only while **Pair new devices** is on, only at -60 dBm or stronger, and only for up to 32 devices. If a `PairReq` this strong has another `version`, the bridge shows `BadVersion` as the reason and sends no answer. The first four bytes of a frame have the same meaning in every version.
 3. The bridge derives the key and keeps it as a candidate. It answers a resent `PairReq` with the same `PairResp`. For 5 seconds, no other device can replace the candidate.
 4. The device checks `device_key` and `confirm`. It then sends `Describe` packets with the new key and `peer_epoch` 0.
 5. The bridge answers `resync`, because it can't know yet if the device is there now.
@@ -671,7 +671,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 |---|---|
 | `pairing_result` | `none`, `paired`, `refused`, `timeout`, or `cancelled` if someone turned pairing off first. A refusal stays when pairing ends without a device |
 | `pairing_device` | MAC address of the device in 12 hex digits, or empty |
-| `pairing_error` | Name of the error, such as `TooFarAway` or `TooManyDevices`, or empty. Next to `paired`, it says why the entities can't be shown |
+| `pairing_error` | Name of the error, such as `TooFarAway`, `TooManyDevices` or `BadVersion`, or empty. Next to `paired`, it says why the entities can't be shown |
 
 `pairing_code` is `set` or empty. The bridge never publishes or logs the code. The text entity needs this state topic, because Home Assistant would otherwise show and record the text that you typed. The bridge forgets the code when **Pair new devices** turns off.
 
