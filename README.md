@@ -51,6 +51,7 @@ Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.
 - [Install with ESPHome](docs/install.md) does the same with your own config.
 - [First test on real hardware](docs/hardware-test.md) is a checklist that tries everything once.
 - [Make a device](docs/devices.md) shows a device in ESPHome YAML and in Arduino.
+- [Update a device](docs/updates.md) sends new firmware through the bridge.
 - [Home Assistant](docs/home-assistant.md) covers the ESP-NOW page, and what devices may do.
 - [Boards](docs/boards.md) says what the bridge and the devices need.
 - [Troubleshooting](docs/troubleshooting.md) explains the messages and what to try.

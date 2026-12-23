@@ -29,6 +29,7 @@ Do you use ESPHome? You can also [build the bridge there](install.md).
 - **Sensors, switches, buttons and more.** A device tells the bridge which entities it has, and they show up in Home Assistant. You don't change the bridge to add a device.
 - **Commands to sleeping devices.** The bridge keeps a command until the device wakes.
 - **Actions and states.** A device can run Home Assistant actions that you allowed, and read the states of other entities.
+- **Updates without a cable.** An ESP32 device can get new firmware through the bridge, if you signed it.
 - **Encryption.** Each device gets its own key when it pairs. Replayed packets are refused.
 
 ## Example
