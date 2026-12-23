@@ -1,6 +1,6 @@
 # Make a device
 
-A device needs an ESP32 with Wi-Fi. It never joins your Wi-Fi network. You can write one in ESPHome or with the Arduino library.
+A device needs an ESP32 with Wi-Fi or an [ESP8266](#esp8266). It never joins your Wi-Fi network. You can write one in ESPHome or with the Arduino library.
 
 | | ESPHome YAML | Arduino or ESP-IDF |
 |---|---|---|
@@ -57,6 +57,17 @@ void loop() {
 
 [`device_driver.h`](../lib/espnow2mqtt/src/espnow2mqtt/device_driver.h) describes every function.
 
+## ESP8266
+
+Read about [its limits](boards.md#esp8266) first, above all for a battery.
+
+| | Mains power | Battery |
+|---|---|---|
+| ESPHome | [`esp8266.yaml`](../examples/esphome/esp8266.yaml) | [`esp8266-battery.yaml`](../examples/esphome/esp8266-battery.yaml) |
+| Arduino | [`mains`](../examples/mains/src/main.cpp) with `-e d1_mini`, `nodemcuv2` or `esp01_1m` | [`battery-esp8266`](../examples/battery-esp8266/src/main.cpp) with `-e d1_mini` or `nodemcuv2` |
+
+In Arduino, include `espnow2mqtt/esp8266_device.h` and use `Esp8266Device`. For a sketch that runs on both chips, include `espnow2mqtt/esp_device.h` and use `EspDevice`. A sketch can't use the EEPROM library at the same time.
+
 ## How a battery device works
 
 1. A timer or a pin wakes it.
@@ -69,7 +80,7 @@ If no answer comes, it sends again, and then looks for the bridge on other Wi-Fi
 ## Rules for both
 
 - **Keys.** The key identifies an entity in Home Assistant. In ESPHome it is the entity's `id`, unless you set `key`. A new `name` keeps the entity. A new key makes a new one.
-- **Pairing.** A device without a bridge looks for one by itself. On mains power it does so until it finds one. On a battery it looks for a minute after a reset, not after a wake.
+- **Pairing.** A device without a bridge looks for one by itself. On mains power it does so until it finds one. On a battery it looks for a minute after a reset, not after a wake. An ESP8266 on a battery needs the power off and on instead of a reset.
 - **Pairing again.** After **Forget device**, a device deletes its key when it next sends something, and looks for a bridge like a new one. On a battery it looks after a reset. Turn on **Pair new devices** to let it in. To move a device to another bridge, start pairing on the device: `espnow2mqtt_device.pair` in ESPHome, `device.pair()` in Arduino. Give every device a way to do that, such as a button. The examples use BOOT, and the comment at the top of each one says when to press it.
 - **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes. A command that waits longer than the expiry time, or 1 hour without one, is dropped. Settings, which are entities with the category `config`, wait for as long as it takes.
 - **Power loss.** A power loss can drop an event or a command, but never repeats one.
