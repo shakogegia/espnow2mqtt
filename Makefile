@@ -40,7 +40,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: test simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples esphome-examples test-yaml test-ha clean
+.PHONY: esphome test simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples esphome-examples test-yaml test-ha clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -60,6 +60,9 @@ target:
 
 bridge: $(ESPHOME_INSTALLED) firmware/secrets.yaml
 	$(ESPHOME) -s source ../components -s chip $(CHIP) compile firmware/bridge.yaml
+
+# Only installs ESPHome, for tools/firmware.py.
+esphome: $(ESPHOME_INSTALLED)
 
 # The bridge for the browser installer, without secrets.
 installer: $(ESPHOME_INSTALLED)
