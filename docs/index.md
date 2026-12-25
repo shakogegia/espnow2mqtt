@@ -10,7 +10,10 @@ editLink: false
 
 An ESP32 bridge between ESP-NOW devices and Home Assistant. Devices send short encrypted packets without joining Wi-Fi, so they can run on a battery and sleep between reports. The bridge passes them on over MQTT.
 
-<PacketFlow />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/overview-dark.svg">
+  <img src="./images/overview-light.svg" alt="A device sends a reading to the bridge over ESP-NOW. The bridge passes it on to Home Assistant over MQTT.">
+</picture>
 
 **In development.** The code passes its tests and simulations, but it hasn't run on real boards yet, and nobody else has reviewed the security design.
 

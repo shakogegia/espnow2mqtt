@@ -8,7 +8,7 @@ ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.svg">
-  <img src="docs/images/overview-light.svg" alt="Devices talk to the bridge over ESP-NOW. The bridge and Home Assistant talk over MQTT, through the Mosquitto broker.">
+  <img width="640" src="docs/images/overview-light.svg" alt="A device sends a reading to the bridge over ESP-NOW. The bridge passes it on to Home Assistant over MQTT.">
 </picture>
 
 ## Install

@@ -6,7 +6,7 @@ This document explains how espnow2mqtt works and why. The [protocol reference](p
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/overview-dark.svg">
-  <img src="./images/overview-light.svg" alt="Devices talk to the bridge over ESP-NOW. The bridge and Home Assistant talk over MQTT, through the Mosquitto broker.">
+  <img src="./images/overview-light.svg" alt="A device sends a reading to the bridge over ESP-NOW. The bridge passes it on to Home Assistant over MQTT.">
 </picture>
 
 - **Device.** An ESP32 or ESP8266 that uses the device library. It sleeps, wakes, sends, and sleeps again.
@@ -280,7 +280,7 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/relay-dark.svg">
-  <img src="./images/relay-light.svg" alt="A far device and the bridge talk over ESP-NOW through a relay between them.">
+  <img src="./images/relay-light.svg" alt="A far device reaches the bridge over ESP-NOW, through a relay between them.">
 </picture>
 
 **What stays the same.** The far device needs no new firmware. Since the first version, it sends every second try as a broadcast with a `ttl` of 2, and it takes an answer from any radio if its own key opens it. Two relays in a row work, and not more.
