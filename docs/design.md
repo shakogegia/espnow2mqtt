@@ -8,7 +8,7 @@ This document explains how espnow2mqtt works and why. The [protocol reference](p
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./images/overview-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="./images/overview-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="./images/overview-dark.svg">
-  <img src="./images/overview-light.svg" alt="Three devices send readings to the bridge over ESP-NOW. The bridge passes them on to Home Assistant over MQTT.">
+  <img src="./images/overview-light.svg" alt="Sensors send readings to the bridge over ESP-NOW, and the bridge passes them on to Home Assistant over MQTT. A lamp that you switch in Home Assistant gets its command the other way.">
 </picture>
 
 - **Device.** An ESP32 or ESP8266 that uses the device library. It sleeps, wakes, sends, and sleeps again.
