@@ -30,6 +30,10 @@
   margin: 16px 0 24px;
 }
 
+.vp-doc picture img {
+  width: 640px;
+}
+
 /* The first page has no outline beside it, so its lines would get too long. */
 .home .VPDoc .content-container {
   max-width: 720px;
