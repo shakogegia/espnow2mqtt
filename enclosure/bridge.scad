@@ -32,10 +32,6 @@ lid_gap = 0.15; // 0.05
 // How far the snaps stick out. More makes the lid hold tighter
 snap = 0.4; // 0.05
 
-/* [Look] */
-// Name on the bottom. Leave it empty for none
-label = "espnow2mqtt";
-
 /* [Output] */
 part = "both"; // [both:Both parts ready to print, base:Base, lid:Lid, assembled:Closed case, board:Dummy board, clash:Test for overlaps]
 
@@ -151,9 +147,6 @@ module base() {
     snaps(snap + 0.15, snap_half + 0.4);
     // A slot for a small screwdriver, to open the case
     translate([0, back + wall, split]) cube([9, 2.4, 1.8], center = true);
-    if (label != "") translate([0, center_y, -e]) linear_extrude(0.4) rotate(90) mirror([1, 0])
-      text(label, size = min(5, (back - front) / 12), halign = "center", valign = "center",
-           font = "Liberation Sans:style=Bold", $fn = 16);
   }
   // Two ribs below the board, between the rows of pins
   rib = min(width - 8, 18);
@@ -163,7 +156,7 @@ module base() {
   intersection() {
     cavity(height);
     for (s = [-1, 1]) scale([s, 1, 1])
-      translate([width / 2 + board_gap, 0.8, floor_t - e]) cube([post, 4, top_z - floor_t + e]);
+      translate([width / 2 + board_gap, front - e, floor_t - e]) cube([post, 5, top_z - floor_t + e]);
   }
   intersection() {
     translate([0, 0, floor_t - e]) linear_extrude(height) outline(wall + lid_gap + tongue + 0.2);
@@ -225,9 +218,10 @@ module lid() {
     usb_openings();
     translate([0, 0, height - roof - 1]) linear_extrude(roof + 2) waves();
     translate([0, dot_y, height - roof - 1]) cylinder(d = 5, h = roof + 1 - 0.6);
-    // A fine ring marks the dot on the outside
-    translate([0, dot_y, height - 0.3]) difference() {
-      cylinder(d = 6.2, h = 1);
+    // A ring marks the dot on the outside. A 0.4 mm nozzle needs grooves of about
+    // 1 mm on the side that lies on the plate, or they close.
+    translate([0, dot_y, height - 0.4]) difference() {
+      cylinder(d = 7, h = 1);
       translate([0, 0, -1]) cylinder(d = 5, h = 3);
     }
   }
