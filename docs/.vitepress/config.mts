@@ -72,6 +72,7 @@ export default defineConfig({
           { text: 'Update a device', link: '/updates' },
           { text: 'Home Assistant', link: '/home-assistant' },
           { text: 'Boards', link: '/boards' },
+          { text: 'Print a case', link: '/enclosure' },
           { text: 'Troubleshooting', link: '/troubleshooting' },
           { text: 'Hardware test', link: '/hardware-test' },
         ],

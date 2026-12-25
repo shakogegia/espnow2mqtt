@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- A [case for the bridge](https://shakogegia.github.io/espnow2mqtt/enclosure) that you can 3D print, with files for five common boards and settings for any other. Nobody has printed it yet ([#79](https://github.com/shakogegia/espnow2mqtt/issues/79)).
+
 ## [0.3.1] - 2026-12-23
 
 Fixes for the bridge and the Home Assistant integration. Update both. **Nothing has run on real hardware yet.**
