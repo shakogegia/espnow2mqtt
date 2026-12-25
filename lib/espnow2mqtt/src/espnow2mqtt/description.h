@@ -85,6 +85,12 @@ bool operator==(const Description& a, const Description& b);
 Result<Bytes> encode(const Description& description);
 Result<Description> decode_description(ByteView encoded);
 
+// The version of a device's firmware with that of this library behind it, such as
+// "1.2.0 (espnow2mqtt 0.8.1)". It has no field of its own, because an older bridge
+// refuses a description with one that it doesn't know.
+std::string with_library_version(std::string sw_version);
+std::string without_library_version(std::string sw_version);
+
 // What the bridge stores at most for one device, so that a device can't fill
 // its memory. A device checks the same limits before it sends anything.
 constexpr size_t kMaxStoredDescription = 2048;

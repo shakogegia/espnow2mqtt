@@ -6,6 +6,14 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- A device's page shows which version of espnow2mqtt the device has. A device says it once it has firmware with this version, and until then the page shows **Unknown**.
+
+### Changed
+
+- The firmware version of a device from ESPHome is now `ESPHome 2026.12.2` instead of only the number, so that nobody takes it for that of espnow2mqtt.
+
 ### Fixed
 
 - After a restart or a swap of the bridge, **Packet loss** no longer starts high. The bridge counted packets as lost that a device had sent while no bridge was listening.

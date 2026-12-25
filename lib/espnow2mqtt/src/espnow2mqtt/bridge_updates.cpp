@@ -44,7 +44,7 @@ void Bridge::publish_update(const Mac& mac, const Device& device, Effects& out) 
   const Description description = device.stored->decode();
   if (description.product.empty()) return;
   UpdateStatus status;
-  status.installed = version_text(description.sw_version, description.build);
+  status.installed = version_text(without_library_version(description.sw_version), description.build);
   status.latest = status.installed;
   auto product = products_.find(description.product);
   if (product != products_.end() && product->second && product->second->build > description.build) {

@@ -66,6 +66,13 @@ If a device uses a [relay](devices.md#extend-the-range), or you have several bri
   <img width="420" src="./images/page-connections-light.webp" alt="The connections: four devices reach the bridge directly, and the garden sensor reaches it through the desk panel.">
 </picture>
 
+## Versions of a device
+
+A device's page shows two versions:
+
+- **Firmware** is the version of what you installed: the `project` version of your YAML or else that of ESPHome, or the `sw_version` of your Arduino sketch.
+- **espnow2mqtt** is the version of this project in that firmware. It is **Unknown** if the firmware is so old that it doesn't say it. Install the device again to see it.
+
 ## Recent activity
 
 The page lists what happened: buttons, actions, controls and on/off sensors that changed, and what goes wrong or right with a device or the bridge. A device's own page has only its own list.
