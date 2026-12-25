@@ -6,6 +6,12 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
+A new bridge joins the Wi-Fi if you type a password with a `/` in the browser installer, which was the reason why the first real board couldn't. The bridge can also switch the LED on its board. **The changes in this version have run only in tests, not on real boards.**
+
+Update the Home Assistant integration. The bridge needs this version only for the LED, and the devices don't need it.
+
 ### Added
 
 - The device library is [in the PlatformIO registry](https://registry.platformio.org/libraries/shakogegia/espnow2mqtt), from 0.6.0 on: `lib_deps = shakogegia/espnow2mqtt` ([#14](https://github.com/shakogegia/espnow2mqtt/issues/14)).
@@ -208,7 +214,8 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.1...v0.4.2
