@@ -47,6 +47,7 @@ VERSIONS = re.compile(r"(?:(?P<own>.*) \()?espnow2mqtt (?P<library>[^ ()]+)\)?")
 LIBRARY_KEY_PREFIX = "e2m_"
 
 LED_ACTION = "set_led"
+NAME_ACTION = "set_name"
 
 FORGET_TIMEOUT = 10  # seconds
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
@@ -337,6 +338,8 @@ class Hub:
                 "pin": bridge.led_pin,
                 "inverted": bridge.led_inverted,
             },
+            # It can still get the name of another one, with its devices
+            "can_take_over": bridge_with_action(self._hass, mac, NAME_ACTION) is not None,
             "pairing": {
                 "status": pairing.status,
                 "device": pairing.device,
@@ -533,14 +536,26 @@ class Hub:
 
     async def async_set_led(self, bridge_name: str, pin: int | None, inverted: bool) -> None:
         """Tell the bridge which pin its LED is on. It blinks the LED before it answers."""
-        bridge = self._online_bridge(bridge_name)
+        values = {"pin": -1 if pin is None else pin, "inverted": inverted}
+        await self._async_ask_bridge(self._online_bridge(bridge_name), LED_ACTION, values)
+
+    async def async_take_over(self, new_name: str, old_name: str) -> None:
+        """Give a bridge without devices the name of a dead one. It restarts and restores its backup."""
+        new = self._online_bridge(new_name)
+        if old_name not in self._bridges:
+            raise self._error("unknown_bridge", name=old_name)
+        if self._bridges[old_name].online:
+            raise self._error("old_bridge_online")
+        # The bridge refuses it if it has a device
+        await self._async_ask_bridge(new, NAME_ACTION, {"name": old_name})
+
+    async def _async_ask_bridge(self, bridge: Bridge, action: str, values: dict[str, Any]) -> None:
         mac, _ = self._bridge_ids.get(bridge.name, (None, None))
-        entry = bridge_with_action(self._hass, mac, LED_ACTION)
+        entry = bridge_with_action(self._hass, mac, action)
         if entry is None:
             raise self._error("bridge_unreachable")
-        values = {"pin": -1 if pin is None else pin, "inverted": inverted}
         try:
-            await async_call_bridge(self._hass, entry, LED_ACTION, values)
+            await async_call_bridge(self._hass, entry, action, values)
         except HandoverError as err:
             if err.key == "refused":
                 raise self._error("bridge_refused", reason=err.detail) from err
@@ -601,10 +616,9 @@ class Hub:
         if self._bridges[name].online:
             raise self._error("bridge_online")
         mac, _ = self._bridge_ids.get(name, (None, None))
-        topics = [f"{DOMAIN}/{name}/{key}" for key in ("state", "health", "availability")]
+        await self._clear(*_bridge_topics(name))
         if mac:
-            topics.append(DISCOVERY_TOPIC.format(f"{DOMAIN}_bridge_{mac}"))
-        await self._clear(*topics)
+            await self._clear(DISCOVERY_TOPIC.format(f"{DOMAIN}_bridge_{mac}"))
 
     async def _clear(self, *topics: str) -> None:
         for topic in topics:
@@ -660,13 +674,23 @@ class Hub:
             self._on_device_discovery(found[1], _json_object(msg.payload))
 
     def _on_bridge_discovery(self, mac: str, config: dict[str, Any]) -> None:
-        for name in [n for n, (known, _) in self._bridge_ids.items() if known == mac]:
+        before = [n for n, (known, _) in self._bridge_ids.items() if known == mac]
+        for name in before:
             del self._bridge_ids[name]
         info = config.get("device")
         if name := _bridge_name(config):
+            for old in before:
+                if old != name:
+                    self._forget_name(old)
             title = _text(info.get("name")) if isinstance(info, dict) else ""
             self._bridge_ids[name] = (mac, title)
         self._changed()
+
+    def _forget_name(self, name: str) -> None:
+        """Clear what a bridge said under the name that it had before."""
+        bridge = self._bridges.get(name)
+        if bridge and not bridge.online and all(d.bridge != name for d in self._devices.values()):
+            self._hass.async_create_task(self._clear(*_bridge_topics(name)))
 
     def _on_device_discovery(self, mac: str, config: dict[str, Any]) -> None:
         info = config.get("device")
@@ -926,6 +950,10 @@ class Hub:
             self._save_waits = True
             self._store.async_delay_save(self._saved, SAVE_DELAY)
             self._activity_store.async_delay_save(self._all_activity, SAVE_DELAY)
+
+
+def _bridge_topics(name: str) -> list[str]:
+    return [f"{DOMAIN}/{name}/{key}" for key in ("state", "health", "availability")]
 
 
 def _bridge_name(config: dict[str, Any]) -> str | None:

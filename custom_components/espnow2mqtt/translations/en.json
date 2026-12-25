@@ -88,6 +88,9 @@
     "bridge_online": {
       "message": "This bridge is online, so it stays"
     },
+    "old_bridge_online": {
+      "message": "The old bridge is online. Turn it off first"
+    },
     "invalid_backup_key": {
       "message": "This is not a backup key. A backup key has 44 characters and ends with ="
     }
