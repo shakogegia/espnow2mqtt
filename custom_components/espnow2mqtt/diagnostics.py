@@ -8,7 +8,10 @@ from homeassistant.core import HomeAssistant
 from . import HubConfigEntry
 
 # Radio addresses and what people call their rooms and devices
-TO_REDACT = {"mac", "name", "device_id", "entity_id", "message", "detail", "requests", "decisions"}
+TO_REDACT = {
+    *("mac", "name", "device_id", "entity_id", "message", "detail", "requests", "decisions"),
+    *("route", "relay"),
+}
 
 
 async def async_get_config_entry_diagnostics(

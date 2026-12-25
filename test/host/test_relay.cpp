@@ -221,12 +221,13 @@ TEST(a_far_device_works_through_one_and_two_relays) {
     line.run(200);
     CHECK(line.nodes[far - 1].commands == (std::vector<ReportItem>{{2, true}}));
 
-    // Home Assistant sees the name of the relay that the bridge hears
+    // Home Assistant sees which relay the bridge hears
     line.run(60000);
     CHECK(session.set_value(1, 24).ok());
     line.run(200);
     const std::string topic = "espnow2mqtt/" + mac_text(kFar) + "/diagnostics";
-    CHECK_EQ(line.last_on(topic), std::string(R"({"rssi":-50,"loss":0,"route":"Node 1"})"));
+    CHECK_EQ(line.last_on(topic), R"({"rssi":-50,"loss":0,"route":"Node 1","relay":")" +
+                                      mac_text(line.mac_at(1)) + "\"}");
   }
 }
 

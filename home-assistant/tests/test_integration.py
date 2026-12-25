@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+from datetime import timedelta
 
 import pytest
 from homeassistant.config_entries import SOURCE_MQTT, SOURCE_USER, ConfigEntryState
@@ -11,6 +12,7 @@ from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_mqtt_message,
+    async_fire_time_changed,
 )
 
 from custom_components.espnow2mqtt import diagnostics, hub as hub_module
@@ -176,6 +178,7 @@ async def test_only_what_a_device_sends_now_counts_as_seen(entry, ready, send):
     assert device(entry)["last_seen"]
     assert (device(entry)["rssi"], device(entry)["loss"]) == (-61, 3)
     assert device(entry)["route"] == 'Hall "plug"'
+    assert device(entry)["relay"] is None  # nobody knows that device
 
 
 async def test_last_seen_survives_a_restart(hass, entry, ready, send):
@@ -221,6 +224,109 @@ async def test_broken_messages_break_nothing(entry, ready, send, topic, payload)
     json.dumps(entry.runtime_data.snapshot())
     await send("device")
     assert device(entry)["name"] == "Test"
+
+
+def activity(entry):
+    return [a["type"] for a in entry.runtime_data.snapshot()["activity"]]
+
+
+async def test_activity_survives_a_restart(hass, entry, ready, send):
+    await send(topic=f"{BRIDGE}/availability", payload="offline")
+    await send(topic=f"{BASE}/event/button", payload={"event_type": "hold"})
+    before = entry.runtime_data.snapshot()["activity"]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.runtime_data.snapshot()["activity"] == before
+
+
+async def test_a_busy_button_leaves_the_rest_of_the_activity(entry, ready, send):
+    await send(topic=f"{BRIDGE}/availability", payload="offline")
+    for _ in range(hub_module.MAX_ACTIVITY + 5):
+        await send(topic=f"{BASE}/event/button", payload={"event_type": "hold"})
+    assert activity(entry) == ["offline"] + ["event"] * hub_module.MAX_ACTIVITY
+
+
+# Problems
+
+
+@pytest.fixture
+def later(hass, freezer):
+    async def later(**time):
+        freezer.tick(timedelta(**time))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    return later
+
+
+def config(name, bridge="bridge", **component):
+    component = {"platform": "sensor", "unique_id": f"{name}_value", **component}
+    return json.dumps(
+        {
+            "device": {"name": name, "identifiers": [name]},
+            "availability_topic": f"espnow2mqtt/{bridge}/availability",
+            "components": {"value": component},
+        }
+    )
+
+
+async def test_a_quiet_device(entry, ready, send, later):
+    await later(seconds=90)
+    assert not device(entry)["quiet"]  # it has never reported
+    await send("diagnostics")
+    await later(seconds=50)
+    assert not device(entry)["quiet"]
+    await later(seconds=20)
+    assert device(entry)["quiet"]
+    await later(seconds=60)
+    assert activity(entry) == ["quiet"]
+
+    await send("diagnostics")
+    assert not device(entry)["quiet"]
+    assert activity(entry) == ["quiet", "back"]
+    assert entry.runtime_data.snapshot()["activity"][-1]["seconds"] == 130
+
+
+async def test_a_device_can_not_be_heard_without_its_bridge(entry, ready, send, later):
+    await send("diagnostics")
+    await send(topic=f"{BRIDGE}/availability", payload="offline")
+    await later(hours=5)
+    await send(topic=f"{BRIDGE}/availability", payload="online")
+    await later(seconds=50)
+    assert not device(entry)["quiet"]
+    await later(seconds=20)
+    assert device(entry)["quiet"]
+
+
+async def test_only_a_relay_has_to_report_often(entry, ready, send, later):
+    """Both have no expire_after. One is behind the other, as an older bridge says it."""
+    plug, button = "a10203040511", "a10203040512"
+    await send(topic=f"homeassistant/device/espnow2mqtt_{plug}/config", payload=config("Plug"))
+    await send(topic=f"homeassistant/device/espnow2mqtt_{button}/config", payload=config("Far"))
+
+    def of(mac):
+        devices = {d["mac"]: d for d in entry.runtime_data.snapshot()["devices"]}
+        return devices[mac]["relay"], devices[mac]["quiet"]
+
+    await send(topic=f"espnow2mqtt/{plug}/diagnostics", payload={"rssi": -50, "route": "Bridge"})
+    await send(topic=f"espnow2mqtt/{button}/diagnostics", payload={"rssi": -50, "route": "Plug"})
+    assert (of(plug), of(button)) == ((None, False), (plug, False))
+    await later(minutes=11)
+    assert (of(plug), of(button)) == ((None, True), (plug, False))
+    await later(days=8)
+    assert of(button) == (plug, True)
+
+    # The address counts more than the name
+    named = {"rssi": -50, "route": "Plug", "relay": MAC}
+    await send(topic=f"espnow2mqtt/{button}/diagnostics", payload=named)
+    assert of(button) == (MAC, False)
+
+
+async def test_a_low_battery_is_reported_once(entry, ready, send):
+    await send(topic=CONFIG, payload=config("Test", device_class="battery"))
+    for level in ("16", "unknown", "nan", "14", "15", "13", "20", "9"):
+        await send(topic=f"{BASE}/state/value", payload=level)
+    log = entry.runtime_data.snapshot()["activity"]
+    assert [(a["type"], a["message"]) for a in log] == [("low_battery", "14"), ("low_battery", "9")]
 
 
 async def test_a_second_bridge(entry, ready, send):
@@ -379,8 +485,15 @@ async def test_firmware_updates(entry, ws, send, messages, mqtt_mock):
     await send("update_runs")
     assert (update()["in_progress"], update()["percent"]) == (True, 40)
     assert device(entry)["last_seen"] is None  # the bridge can say it without the device
+    assert activity(entry) == []
+    await send("update_failed")
+    await send("update_failed")
+    assert activity(entry) == ["update_failed"]
     await send("update_none")
     assert update()["latest"] == update()["installed"]
+    status = {"installed_version": "1.3.0 (build 5)", "latest_version": "1.3.0 (build 5)"}
+    await send(topic=f"{BASE}/update", payload=status)
+    assert activity(entry) == ["update_failed", "updated"]
 
     assert (await ws("remove_device", mac=MAC))["success"]
     assert (f"{BASE}/update", "") in published(mqtt_mock)

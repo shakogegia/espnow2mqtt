@@ -294,13 +294,12 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   }
 }
 
-// How a frame of the device came here, for people.
-std::string Bridge::route(const Mac& device, const Mac& source) const {
-  if (source == device) return "Bridge";
+Route Bridge::route(const Mac& device, const Mac& source) const {
+  if (source == device) return {};
   const auto relay = devices_.find(source);
   const bool described = relay != devices_.end() && relay->second.stored;
   const std::string name = described ? relay->second.stored->decode().name : "";
-  return name.empty() ? mac_text(source) : name;
+  return {name.empty() ? mac_text(source) : name, source};
 }
 
 Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Effects& out) {

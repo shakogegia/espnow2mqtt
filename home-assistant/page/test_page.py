@@ -11,7 +11,8 @@ def card(page: Page, title: str):
 
 
 def device_row(page: Page, name: str):
-    return card(page, "Devices").get_by_role("link", name=name)
+    # Not another device that uses this one as its relay
+    return card(page, "Devices").get_by_role("link", name=re.compile(f"^{name}"))
 
 
 def open_device(page: Page, name: str) -> None:
@@ -42,6 +43,50 @@ def test_it_shows_the_bridge_and_its_devices(page, bridge):
     expect(page.get_by_text("A1:02:03:04:05:04")).to_be_visible()
     page.get_by_role("button", name="Back").click()
     expect(device_row(page, "Desk panel")).to_be_visible()
+
+
+def test_it_shows_which_device_uses_a_relay(page, bridge):
+    bridge("report")
+    expect(device_row(page, "Garden sensor")).to_contain_text("via Desk panel")
+    devices = card(page, "Devices")
+    devices.get_by_role("button", name="Connections").click()
+    relay = devices.get_by_role("listitem").filter(has_text="Relay for 1 device")
+    expect(relay.get_by_role("link")).to_have_count(2)
+    expect(relay.get_by_role("listitem")).to_contain_text("Garden sensor")
+
+    relay.get_by_role("link", name="Garden sensor").click()
+    expect(page.get_by_text("Signal of Desk panel")).to_be_visible()
+    page.get_by_role("button", name="Back").click()
+    expect(relay).to_be_visible()
+    devices.get_by_role("button", name="List").click()
+    expect(device_row(page, "Mailbox")).to_contain_text("3% lost")
+
+
+def test_it_says_what_needs_attention(page, bridge):
+    problems = card(page, "Needs attention").get_by_role("listitem")
+    bridge("report")
+    expect(problems).to_have_count(1)
+    expect(problems).to_contain_text("The battery is at 9%.")
+    bridge("quiet")
+    try:
+        # Home Assistant looks for quiet devices every 10 seconds
+        expect(problems.filter(has_text="Bedroom climate")).to_contain_text(
+            "No report for less than a minute.", timeout=20_000
+        )
+        problems.filter(has_text="Bedroom climate").click()
+        expect(page.get_by_role("alert")).to_contain_text("Check its power or battery")
+        page.get_by_role("button", name="Back").click()
+    finally:
+        bridge("talk")
+    expect(problems).to_have_count(1)
+
+    bridge("press")
+    activity = card(page, "Recent activity")
+    expect(activity).to_contain_text("Bedroom climate reports again")
+    expect(activity).to_contain_text("Hall button: Button, press")
+    activity.get_by_role("button", name="Problems").click()
+    expect(activity).to_contain_text("Bedroom climate stopped reporting")
+    expect(activity).not_to_contain_text("Hall button: Button, press")
 
 
 @pytest.mark.parametrize(

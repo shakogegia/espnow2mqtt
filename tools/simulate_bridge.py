@@ -4,7 +4,8 @@
 
 It answers "Pair new devices", "Forget" and updates as the firmware does. Type "refuse", "offline",
 "online", "pair", "report" or "press" and Enter to make that happen. "refuse BadVersion" gives
-another reason. Needs paho-mqtt.
+another reason. After "quiet", the bedroom climate stops reporting, and after "talk" it goes on.
+Needs paho-mqtt.
 """
 
 import argparse
@@ -19,6 +20,9 @@ import paho.mqtt.client as mqtt
 BRIDGE = "espnow2mqtt/bridge"
 BRIDGE_MAC = "b10203040506"
 UPDATED_MAC = "a10203040504"  # the device that takes updates
+RELAY_MAC = UPDATED_MAC
+FAR_MAC = "a10203040501"  # the device that needs the relay
+QUIET_MAC = "a10203040505"  # the device that can stop reporting
 PERMIT_JOIN_SECONDS = 120
 
 
@@ -49,7 +53,7 @@ def device(mac, name, model, rssi, loss, entities, expire_after=0):
 
 
 DEVICES = [
-    device("a10203040501", "Garden sensor", "ESP32-C3", -84, 12, [
+    device("a10203040501", "Garden sensor", "ESP32-C3", -49, 12, [
         temperature("4.5"),
         entity("sensor", "moisture", "Soil moisture", "38", unit_of_measurement="%",
                device_class="moisture"),
@@ -82,6 +86,7 @@ class Simulation:
     def __init__(self, client, devices):
         self.client = client
         self.devices = {d["mac"]: d for d in devices}
+        self.quiet = False
         self.pairing = None
         self.result = ("none", "", "")
         self.started = time.time()
@@ -182,7 +187,7 @@ class Simulation:
 
     def report(self, only=None):
         for mac, known in list(self.devices.items()):
-            if only and mac != only:
+            if (only and mac != only) or (self.quiet and mac == QUIET_MAC):
                 continue
             base = f"espnow2mqtt/{mac}"
             for e in known["entities"]:
@@ -190,10 +195,10 @@ class Simulation:
                     retain = not known["expire_after"]
                     self.publish(f"{base}/state/{e['key']}", e["value"], retain)
             rssi = known["rssi"] + random.randint(-1, 1)
-            self.publish(f"{base}/diagnostics", {
-                "rssi": rssi, "loss": known["loss"],
-                "route": "Desk panel" if known["name"] == "Garden sensor" else "Bridge",
-            })  # fmt: skip
+            route = {"route": "Bridge"}
+            if mac == FAR_MAC:
+                route = {"route": "Desk panel", "relay": RELAY_MAC}
+            self.publish(f"{base}/diagnostics", {"rssi": rssi, "loss": known["loss"], **route})
 
     def message(self, topic, payload):
         if topic == f"{BRIDGE}/set/permit_join":
@@ -241,6 +246,12 @@ class Simulation:
             self.pair()
         elif line in ("offline", "online"):
             self.publish(f"{BRIDGE}/availability", line, True)
+        elif line in ("quiet", "talk"):
+            # So short that nobody has to wait
+            self.quiet = line == "quiet"
+            known = self.devices[QUIET_MAC]
+            self.describe({**known, "expire_after": 1} if self.quiet else known)
+            self.report(QUIET_MAC)
         elif line == "report":
             self.report()
         elif line == "press":

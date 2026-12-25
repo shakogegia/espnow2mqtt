@@ -6,8 +6,16 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- The **ESP-NOW** page lists [what needs attention](https://shakogegia.github.io/espnow2mqtt/home-assistant#what-needs-attention): devices that stopped reporting, low batteries, lost packets and failed updates, each with what to do about it ([#90](https://github.com/shakogegia/espnow2mqtt/issues/90)).
+- **Connections** on the page shows which devices reach the bridge directly and which through a relay.
+- **Recent activity** says when a device stops reporting and when it is back, when a battery is low, and how an update ended. It can show only the problems, and it survives a restart of Home Assistant.
+- The bridge's diagnostics message has the address of the relay besides its name, so the page can tell two relays with the same name apart.
+
 ### Fixed
 
+- For a device behind a relay, the page showed the relay's signal as if it were the device's.
 - The printable case prints cleanly with a 0.4 mm nozzle. The name on the bottom was too fine and is gone, and the ring around the light is wider ([#84](https://github.com/shakogegia/espnow2mqtt/issues/84)).
 
 ## [0.4.0] - 2026-12-25
