@@ -47,9 +47,9 @@ The examples find the BOOT button of your chip by themselves. The battery exampl
 
 ## LED of the bridge
 
-Home Assistant can switch the LED on the bridge's board, if you tell the bridge which pin it is on. The pin is different on each board, and some boards have no LED that a pin controls. These are common ones:
+Many boards have a small LED built in, and Home Assistant can switch it on the bridge. You don't connect anything. The bridge only needs the number of the LED, because the board's maker has wired it to one of the chip's pins (GPIO), and each board uses another one:
 
-| Board of the bridge | Pin | Reversed |
+| Board of the bridge | LED's pin | Reversed |
 |---|---|---|
 | ESP32-C3 SuperMini | 8 | yes |
 | Seeed Studio XIAO ESP32-C6 | 15 | yes |
@@ -58,12 +58,14 @@ Home Assistant can switch the LED on the bridge's board, if you tell the bridge 
 
 **Reversed** means that the LED lights up when its pin is low.
 
+If your board isn't in the table, look in its pinout picture or its documentation for `LED` or `LED_BUILTIN` with a GPIO number. Some boards have no LED that the chip can switch.
+
 ### A bridge from the browser
 
-1. On the **ESP-NOW** page, click the LED icon in the corner of the bridge's card. It is there if the bridge and the integration both have a version after 0.7.0, and the bridge is also under **ESPHome** in Home Assistant.
-2. Enter the pin and click **Blink and save**. The LED blinks three times, and the bridge saves the pin.
+1. On the **ESP-NOW** page, click the LED icon in the corner of the bridge's card. It is there if the bridge and the integration are both 0.8.0 or later, and the bridge is also under **ESPHome** in Home Assistant.
+2. Enter the number from the table and click **Blink and save**. The LED blinks three times, and the bridge saves the pin.
 
-The bridge refuses pins that its flash memory, USB, serial port or BOOT button need. It can't know what else is connected to your board, so use only the pin of the LED. If a pin makes the bridge restart, it forgets that pin and starts as before.
+The bridge refuses pins that its flash memory, USB, serial port or BOOT button need. It can't know what else is on your board, so use only the number of the LED. If a pin makes the bridge restart, it forgets that pin and starts as before.
 
 ### A bridge from your own YAML
 

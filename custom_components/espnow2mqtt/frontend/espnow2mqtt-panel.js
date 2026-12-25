@@ -1467,7 +1467,9 @@ class Espnow2MqttPanel extends LitElement {
           <b>Yes:</b> the bridge now has an <b>LED</b> switch in Home Assistant, which is off. If the
           LED is on, go back and change <b>Reversed</b>.
         </p>
-        <p><b>No:</b> the LED is on another pin, or your board has none that a pin controls.</p>
+        <p>
+          <b>No:</b> your board uses another number, or it has no LED that the chip can switch.
+        </p>
         <div class="buttons">
           <button class="text" @click=${() => (this._dialog = { ...dialog, phase: "start" })}>
             Back
@@ -1491,12 +1493,13 @@ class Espnow2MqttPanel extends LitElement {
         return undefined;
       });
     return html`<form @submit=${save}>
-      <h2 id="dialog-title">LED on the bridge's board</h2>
+      <h2 id="dialog-title">Built-in LED of the bridge</h2>
       <p>
-        Many boards have an LED that Home Assistant can turn on and off. Enter its pin, and the LED
-        blinks three times. On an ESP32-C3 SuperMini, it is pin 8 and reversed.
+        Many boards have a small LED built in, and Home Assistant can switch it. You don't connect
+        anything. Enter the number of the pin that your board uses for it, and the LED blinks three
+        times. On an ESP32-C3 SuperMini it is 8, and reversed.
         <a href="${DOCS}/boards#led-of-the-bridge" target="_blank" rel="noreferrer">
-          More about the pin</a
+          Find the number for your board</a
         >
       </p>
       <label class="field">

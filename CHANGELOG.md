@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Changed
+
+- The **ESP-NOW** page and the docs say that the LED of the bridge is the one that is built into the board, that you don't connect anything, and where to find its number.
+
 ## [0.8.0] - 2026-12-25
 
 A bridge that was installed from the browser can switch the LED on its board too. **This has run only in tests, not on a real board.**
