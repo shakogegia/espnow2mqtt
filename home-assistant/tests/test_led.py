@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 
 from homeassistant.config_entries import ConfigFlow
+from homeassistant.helpers import entity_registry as er
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -18,6 +19,7 @@ from custom_components.espnow2mqtt import handover, hub as hub_module
 from custom_components.espnow2mqtt.const import DOMAIN
 
 MAC = "b10203040506"
+MAC_TEXT = "b1:02:03:04:05:06"
 
 
 @pytest.fixture
@@ -146,3 +148,21 @@ async def test_only_a_number_of_a_pin(hass, entry, ask, pin):
     bridge = await Bridge("b1:02:03:04:05:06").add(hass)
     assert (await ask(pin))["error"]["code"] == "invalid_format"
     assert bridge.calls == []
+
+
+async def test_the_page_finds_the_update_of_the_bridge(hass, entry):
+    def update_entity():
+        return entry.runtime_data.snapshot()["bridges"][0]["update_entity"]
+
+    entities = er.async_get(hass)
+    other = await Bridge("b1:02:03:04:05:07").add(hass)
+    entities.async_get_or_create("update", "esphome", "other", config_entry=other.entry)
+    assert update_entity() is None
+    bridge = await Bridge("b1:02:03:04:05:06").add(hass)
+    # ESPHome's dashboard adds this one, and it can't install a version of this project
+    entities.async_get_or_create("update", "esphome", MAC_TEXT, config_entry=bridge.entry)
+    assert update_entity() is None
+    own = entities.async_get_or_create(
+        "update", "esphome", f"{MAC_TEXT}-update-firmware", config_entry=bridge.entry
+    )
+    assert update_entity() == own.entity_id

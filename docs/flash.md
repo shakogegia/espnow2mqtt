@@ -70,7 +70,7 @@ When it works, [make your own device](devices.md).
 
 ## Updates
 
-When there is a new version, Home Assistant offers it on the bridge's page. The bridge downloads it from this website. It keeps its Wi-Fi, its login and its devices.
+When there is a new version, Home Assistant offers it on the **ESP-NOW** page and on the bridge's own page. The bridge downloads it from this website. It keeps its Wi-Fi, its login and its devices.
 
 The bridge looks for a new version when it starts and every 6 hours. To look now, press **Check for updates** on the bridge's page. If there is a new version, **Firmware** on the same page offers it after a few seconds. If nothing changes, there is none, or the bridge couldn't reach this website, which its log says.
 

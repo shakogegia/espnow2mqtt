@@ -6,6 +6,15 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- The **ESP-NOW** page says when there is a new version of the bridge, and installs it. If a device can't pair because it is newer than the bridge, the page points to that update. This is for a bridge that you installed from the browser ([#162](https://github.com/shakogegia/espnow2mqtt/issues/162)).
+- If several devices have new firmware, the page can install all of them. The bridge still updates one at a time ([#92](https://github.com/shakogegia/espnow2mqtt/issues/92)).
+
+### Changed
+
+- If no device asks to pair, the page says what to check and links to the help. The message about a silent device says what to do if you no longer use it.
+
 ## [0.8.3] - 2026-12-25
 
 Fixes for devices that you move to a battery, and for the **ESP-NOW** page after an update. **This has run only in tests, not on a real board.**

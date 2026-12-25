@@ -9,6 +9,7 @@ import ipaddress
 from typing import Any
 
 from homeassistant.components import mqtt
+from homeassistant.components.update import DOMAIN as UPDATE_DOMAIN
 from homeassistant.config_entries import (
     SOURCE_IGNORE,
     SOURCE_REAUTH,
@@ -19,6 +20,7 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNA
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 ESPHOME = "esphome"
@@ -76,28 +78,43 @@ async def async_hand_over(hass: HomeAssistant, mac: str, found: ZeroconfServiceI
 
 
 @callback
-def bridges_with_action(hass: HomeAssistant, name: str) -> list[ConfigEntry]:
-    """Return the bridges in ESPHome's integration that have this action."""
+def _bridges(hass: HomeAssistant) -> list[ConfigEntry]:
+    """Return the bridges in ESPHome's integration."""
     found = []
     for entry in hass.config_entries.async_loaded_entries(ESPHOME):
         data = getattr(entry, "runtime_data", None)
         project = getattr(getattr(data, "device_info", None), "project_name", "")
-        if (project or "").startswith(PROJECT) and _action(data, name):
+        if (project or "").startswith(PROJECT):
             found.append(entry)
     return found
+
+
+def _with_mac(entries: list[ConfigEntry], mac: str | None) -> ConfigEntry | None:
+    return next((e for e in entries if (e.unique_id or "").replace(":", "") == mac), None)
+
+
+@callback
+def bridges_with_action(hass: HomeAssistant, name: str) -> list[ConfigEntry]:
+    """Return the bridges in ESPHome's integration that have this action."""
+    return [entry for entry in _bridges(hass) if _action(entry.runtime_data, name)]
 
 
 @callback
 def bridge_with_action(hass: HomeAssistant, mac: str | None, name: str) -> ConfigEntry | None:
     """Return the bridge with this MAC address, if it has the action."""
-    return next(
-        (
-            entry
-            for entry in bridges_with_action(hass, name)
-            if (entry.unique_id or "").replace(":", "") == mac
-        ),
-        None,
-    )
+    return _with_mac(bridges_with_action(hass, name), mac)
+
+
+@callback
+def update_of_bridge(hass: HomeAssistant, mac: str | None) -> str | None:
+    """Return the entity for the bridge's own firmware, which a bridge from the browser has."""
+    if (entry := _with_mac(_bridges(hass), mac)) is None:
+        return None
+    for entity in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id):
+        # ESPHome's dashboard adds one, too, for a bridge that it built. Its id is only the address.
+        if entity.domain == UPDATE_DOMAIN and entity.unique_id != entry.unique_id:
+            return entity.entity_id
+    return None
 
 
 def _action(data: Any, name: str) -> Any | None:
