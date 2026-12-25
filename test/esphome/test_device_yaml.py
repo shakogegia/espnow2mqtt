@@ -160,6 +160,12 @@ class Refused(unittest.TestCase):
             "needs a 'run_duration'",
         )
 
+    def test_a_relay_that_sleeps(self):
+        self.refuse(
+            "deep_sleep: {sleep_duration: 1min}\nespnow2mqtt_device: {relay: true}",
+            "A relay must always be on",
+        )
+
     def test_a_call_that_does_not_fit(self):
         self.refuse(
             f"""
@@ -217,6 +223,15 @@ class Esp8266(unittest.TestCase):
         )
         self.assertNotEqual(code, 0)
         self.assertIn("only available on", output)
+
+
+class Relay(unittest.TestCase):
+    def test_is_generated(self):
+        code, output, main = esphome(
+            ["compile", "--only-generate"], BASE + "espnow2mqtt_device: {id: bridge, relay: true}"
+        )
+        self.assertEqual(code, 0, output)
+        self.assertIn("bridge->set_relay(true);", main)
 
 
 class Examples(unittest.TestCase):

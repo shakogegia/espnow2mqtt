@@ -22,6 +22,10 @@ const std::string kLibraryEntities =
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ value_json['loss'] }}","unit_of_measurement":"%",)"
     R"("state_class":"measurement","entity_category":"diagnostic"},)"
+    R"("e2m_route":{"platform":"sensor","name":"Connected through",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_route",)"
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{{ value_json['route'] }}","entity_category":"diagnostic"},)"
     R"("e2m_last_seen":{"platform":"sensor","name":"Last seen",)"
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)"
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
@@ -596,10 +600,10 @@ TEST(bridge_publishes_diagnostics_once_a_minute) {
     return payload_on(bridge.receive(device.report(Report{}), RadioInfo{device.mac, rssi}, now),
                       kDiagnostics);
   };
-  CHECK_EQ(diagnostics(kNow, -61), std::string(R"({"rssi":-61,"loss":0})"));
+  CHECK_EQ(diagnostics(kNow, -61), std::string(R"({"rssi":-61,"loss":0,"route":"Bridge"})"));
   CHECK_EQ(diagnostics(kNow + 59999, -50), std::string("(nothing)"));
   device.counter += 7;  // seven packets of four sends that never arrived, after three that did
-  CHECK_EQ(diagnostics(kNow + 60000, -70), std::string(R"({"rssi":-70,"loss":87})"));
+  CHECK_EQ(diagnostics(kNow + 60000, -70), std::string(R"({"rssi":-70,"loss":87,"route":"Bridge"})"));
 }
 
 TEST(loss_meter_forgets_old_losses_and_ignores_reboots) {

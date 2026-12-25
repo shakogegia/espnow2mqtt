@@ -26,11 +26,11 @@ class Esp8266Port : public DevicePort {
   std::optional<DeviceFlash> load() override;
   bool save(const DeviceFlash& flash) override;
 
-  bool start_radio() override;
+  bool start_radio(bool hears_devices) override;
   void stop_radio() override;
   void set_channel(uint8_t channel) override;
   void send(const Frame& frame) override;
-  std::optional<Bytes> receive() override;
+  std::optional<HeardFrame> receive() override;
 
   // Wakes only if GPIO16 (D0) is connected to RST, and after about 3 hours at
   // the latest. A button can wake it from RST to GND, but Sleep::pins can't.

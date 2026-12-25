@@ -67,6 +67,7 @@ CONF_NUMBERS = "numbers"
 CONF_PAIRING_CODE = "pairing_code"
 CONF_PRODUCT = "product"
 CONF_PUBLIC_KEY = "public_key"
+CONF_RELAY = "relay"
 CONF_SELECTS = "selects"
 CONF_SLEEP_WHEN_DELIVERED = "sleep_when_delivered"
 CONF_UPDATES = "updates"
@@ -251,6 +252,7 @@ CONFIG_SCHEMA = cv.All(
                 cv.Optional(name, default=[]): cv.ensure_list(_entity_schema(entity_class))
                 for name, entity_class in ENTITY_LISTS.items()
             },
+            cv.Optional(CONF_RELAY, default=False): cv.boolean,
             cv.Optional(CONF_UPDATES): cv.All(cv.only_on_esp32, UPDATES_SCHEMA),
             cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
             cv.OnlyWith(CONF_DEEP_SLEEP_ID, "deep_sleep"): cv.use_id(DeepSleepComponent),
@@ -272,6 +274,11 @@ def _final_validate(config: ConfigType) -> ConfigType:
                 "that needs a network, such as api, mqtt and ota. The device reaches Home "
                 "Assistant through the bridge"
             )
+
+    if config[CONF_RELAY] and CONF_DEEP_SLEEP_ID in config:
+        raise cv.Invalid(
+            "A relay must always be on, so it can't have 'deep_sleep'", path=[CONF_RELAY]
+        )
 
     if config[CONF_SLEEP_WHEN_DELIVERED]:
         path = [CONF_SLEEP_WHEN_DELIVERED]
@@ -337,6 +344,9 @@ async def to_code(config: ConfigType) -> None:
     if CONF_DEEP_SLEEP_ID in config:
         cg.add(var.set_deep_sleep(await cg.get_variable(config[CONF_DEEP_SLEEP_ID])))
         cg.add(var.set_sleep_when_delivered(config[CONF_SLEEP_WHEN_DELIVERED]))
+
+    if config[CONF_RELAY]:
+        cg.add(var.set_relay(True))
 
     if CONF_UPDATES in config:
         _add_updates(var, config[CONF_UPDATES])

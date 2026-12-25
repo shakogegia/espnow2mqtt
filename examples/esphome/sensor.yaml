@@ -33,6 +33,7 @@ external_components:
 
 espnow2mqtt_device:
   # pairing_code: !secret pairing_code  # if the bridge has one
+  # relay: true  # pass on the packets of devices that are too far from the bridge
   expire_after: 5min
   sensors: [chip_temperature, uptime_s]
   switches: [relay]

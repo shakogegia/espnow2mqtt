@@ -46,17 +46,20 @@ class SeqCounter {
 // sends on all channels.
 class LossMeter {
  public:
-  // For every copy of a packet that arrives, after its tag was verified.
-  void add(Seq seq, uint8_t tries) {
-    const uint32_t sent_before = std::min(tries, kKnownChannelSends);
+  // For every copy of a packet that arrives, after its tag was verified. A relay hears
+  // only broadcasts, which are every second copy, so the others are not lost there.
+  void add(Seq seq, uint8_t tries, bool relayed = false) {
+    const uint32_t share = relayed ? 2 : 1;
+    const uint32_t sends = kKnownChannelSends / share;
+    const uint32_t sent_before = std::min(tries / share, sends);
     uint32_t missing = sent_before;
     if (last_ && *last_ == seq) {
       if (tries <= last_tries_) return;  // from a relay, or replayed
-      missing -= std::min<uint32_t>(last_tries_ + 1, sent_before);
+      missing -= std::min(last_tries_ / share + 1, sent_before);
     } else if (last_ && last_->epoch == seq.epoch && last_->counter < seq.counter) {
       // Not one copy of these packets arrived
       const uint32_t packets = std::min(seq.counter - last_->counter - 1, kWindow);
-      missing += packets * kKnownChannelSends;
+      missing += packets * sends;
     }
     last_ = seq;
     last_tries_ = tries;

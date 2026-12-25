@@ -101,6 +101,7 @@ bool is_other_pair_req(ByteView frame);
 
 // Marks a whole frame as sent that often before. Like the ttl, it isn't signed.
 void set_tries(Bytes& frame, size_t tries);
+void set_ttl(Bytes& frame, uint8_t ttl);
 
 Result<Bytes> seal(const Key& key, const Header& header, ByteView payload);
 Result<Packet> open(const Key& key, ByteView frame);

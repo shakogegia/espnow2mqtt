@@ -190,6 +190,7 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 
 - **Open pairing trusts the moment.** Without a code, an attacker who is active on the radio during those seconds can sit in the middle or pair in place of your device. Later eavesdropping doesn't help him. Look at **Last pairing result** after you pair a device.
 - **A short code is weak.** The bridge's answer contains a proof that depends on the code. An attacker who answers or requests in that moment can try all short codes against it at home. A 4-digit code stops only someone who doesn't try. Use at least 16 random characters. ESPHome warns about a shorter one. Real protection for short codes needs a password-authenticated key exchange, such as the J-PAKE in mbedTLS. That is an open decision.
+- **A relay can hold packets back.** Somebody who takes over a relay can drop the packets of the devices behind it, but not read, change or repeat them with an effect.
 - **Metadata is visible.** Everybody in range sees the MAC addresses, the packet types and sizes, the counters, the description hash, and when a device talks. A button press is easy to recognize.
 - **Jamming works.** An attacker can block the channel. Devices then give up and events are lost. Values expire in Home Assistant if the description has an expiry time.
 - **Keys are in plain flash.** Someone who holds a device or the bridge can read its keys, unless you turn on flash encryption. A device's key opens only that device's packets. The bridge has all keys.
@@ -231,7 +232,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/update` | bridge to HA | yes | Which firmware the device has, which one is offered, and the progress |
 | `espnow2mqtt/firmware/<product>/…` | `tools/ota.py` to bridge | yes | The signed firmware, in blocks of 2000 bytes |
 | `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The integration or the blueprint runs it |
-| `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength and packet loss. Its arrival sets "last seen" |
+| `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength, packet loss and the relay. Its arrival sets "last seen" |
 | `espnow2mqtt/<name>/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |
 | `espnow2mqtt/<name>/backup` | bridge to itself | yes | The encrypted [backup](#backup) of the device keys, if the bridge has a backup key |
 | `espnow2mqtt/<name>/backup_old` | bridge | yes | A backup that a new bridge couldn't read |
@@ -266,7 +267,7 @@ The device chooses the data of a call. The integration and the blueprint refuse 
 
 The bridge and the device are two classes without radio, flash, MQTT or a clock. They get events and the time, and return a list of effects such as "save this", "publish this" and "send this frame". The caller carries them out in the order of the struct's members, and saving comes first.
 
-That makes the same code run in ESPHome, on the USB dongle, and in a test on a PC. The simulation in `test/host/sim` runs a real bridge and up to four real devices over a radio that loses, doubles, delays and reorders frames. An attacker replays what he recorded. Every node reboots and crashes at any point, also between two effects. After each step, the test checks the promises of the [Delivery](#delivery) and [Security](#security) sections.
+That makes the same code run in ESPHome, on the USB dongle, and in a test on a PC. The simulation in `test/host/sim` runs a real bridge and up to four real devices over a radio that loses, doubles, delays and reorders frames. An attacker replays what he recorded. Every node reboots and crashes at any point, also between two effects. In half of the runs, some devices reach the bridge only through relays. After each step, the test checks the promises of the [Delivery](#delivery) and [Security](#security) sections.
 
 ## The two builds
 
@@ -279,15 +280,35 @@ That makes the same code run in ESPHome, on the USB dongle, and in a test on a P
 
 ## Relays
 
-A relay is an ESP32 on mains power. It forwards packets that it can't decrypt. It needs no keys.
+A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](devices.md#extend-the-range). It has run only in the simulations, like everything else here.
 
-- A relay forwards a packet only if `ttl` is above zero, and it lowers `ttl` by one.
-- A relay forwards the same frame at most once per 30 ms, so that a frame doesn't circle between relays. It must not drop it for longer, because a device resends a packet when an answer is lost.
-- A relay forwards only packets with a signal above a threshold, so it doesn't repeat what it barely heard.
-- A battery device never relays.
-- The bridge remembers which relay it last heard each device through, and sends replies the same way.
+```
+Far device  ⇄  Relay  ⇄  Bridge
+```
 
-Devices set `ttl` to 2 from the first version, so adding a relay later needs no device changes.
+**What stays the same.** The far device needs no new firmware. Since the first version, it sends every second try as a broadcast with a `ttl` of 2, and it takes an answer from any radio if its own key opens it. Two relays in a row work, and not more.
+
+**What a relay can't do.** It has no key but its own, so it can't read or change what it passes on. It only lowers the `ttl`, which isn't signed. If it holds a packet back, repeats it or sends it late, that is what an attacker in range can do too, and the rules in [Security](#security) and [Delivery](#delivery) already cover it.
+
+**How it passes frames on**
+
+- **To the bridge directly, if it can.** A radio confirms a frame to one address and repeats it if it gets lost. The relay knows from the answers to its own packets if it is in the bridge's range. If it isn't, it broadcasts for the next relay.
+- **Answers are broadcasts.** A packet from the bridge doesn't say for which device it is. Only the key tells.
+- **The bridge answers the radio that it heard.** So the answer goes back through the same relay, and nudges go through the one that brought the device's last packet.
+- **No circles.** A relay sends on the same frame at most once per 50 ms, and never one with a `ttl` of 0. It can't drop a frame for longer, because a device sends it again when an answer is lost. A relay in the bridge's range ignores the answers that other relays send on, because it gets its own.
+- **Silent when nobody needs it.** The first try of a device goes to the bridge's address, and no relay hears it. Only a device that gets no answer broadcasts.
+- **No threshold for the signal.** An earlier version of this design ignored frames with a weak signal. But a far device may have only a weak link, and the devices that need no relay rarely broadcast.
+- **A device that sleeps is never a relay.**
+
+**Pairing needs the bridge.** A relay doesn't pass on `PairReq` and `PairResp`. The bridge accepts only a device with a strong signal, and through a relay it would measure the relay. Then anybody near a relay could pair. So pair a device next to the bridge, and then take it to its place.
+
+**What it costs**
+
+- Every packet and every answer takes the air twice, or three times with two relays.
+- A device from before version 0.4.0 first tries the bridge's address, so it is awake about 50 ms longer for each packet. A newer one remembers that it needs a relay and starts with a broadcast. Its second try still goes to the bridge's address, so it notices when it is in range again.
+- A broadcast is not confirmed by the radio, so more packets get lost than on a direct way of the same quality. The device sends them again.
+- When a relay loses its power, the devices behind it can't reach the bridge, unless another relay is in range.
+- When the router changes its Wi-Fi channel, the relay has to find the bridge first, and then the devices behind it can. Until then they give up and try again later.
 
 ## ESP-NOW Long Range mode
 

@@ -646,6 +646,7 @@ class Espnow2MqttPanel extends LitElement {
       ["Last seen", ago(device.last_seen, this._now), this._isSilent(device) ? "warn" : ""],
       ["Signal", strength ? `${strength.word}, ${device.rssi} dBm` : "Unknown", strength?.tone === "good" ? "" : strength?.tone],
       ["Packet loss", device.loss === null ? "Unknown" : `${device.loss}%`, lossTone(device.loss)],
+      device.route && device.route !== "Bridge" && ["Connected through", device.route],
       battery !== null && ["Battery", `${battery}%`, battery < 15 ? "bad" : ""],
       device.model && ["Model", device.model],
       (device.update || device.sw_version) && [

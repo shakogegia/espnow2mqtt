@@ -30,6 +30,7 @@ static_assert(sizeof(DeviceRtc) % 4 == 0);
 using RtcWords = std::array<uint32_t, sizeof(DeviceRtc) / 4>;
 
 struct RadioFrame {
+  Mac from;
   uint8_t size;
   uint8_t data[kMaxFrame];
 };
@@ -39,13 +40,17 @@ struct RadioFrame {
 RadioFrame radio_frames[kQueuedFrames];
 size_t first_frame = 0;
 size_t waiting_frames = 0;
+bool hears_all_devices = false;
 
-// Leaves out what other devices and other projects send.
-void on_radio_frame(uint8_t*, uint8_t* data, uint8_t size) {
+// Leaves out what other projects send, and other devices unless this one is a relay.
+void on_radio_frame(uint8_t* from, uint8_t* data, uint8_t size) {
   if (size > kMaxFrame || waiting_frames == kQueuedFrames) return;
   const Result<Header> header = peek_header({data, size});
-  if (!header || packet_info(header->type).direction != Direction::BridgeToDevice) return;
+  if (!header) return;
+  const bool from_bridge = packet_info(header->type).direction == Direction::BridgeToDevice;
+  if (!from_bridge && !hears_all_devices) return;
   RadioFrame& frame = radio_frames[(first_frame + waiting_frames) % kQueuedFrames];
+  std::copy_n(from, frame.from.size(), frame.from.begin());
   frame.size = size;
   std::copy_n(data, size, frame.data);
   ++waiting_frames;
@@ -136,7 +141,8 @@ std::optional<DeviceFlash> Esp8266Port::load() { return flash_log().load(); }
 
 bool Esp8266Port::save(const DeviceFlash& flash) { return flash_log().save(flash); }
 
-bool Esp8266Port::start_radio() {
+bool Esp8266Port::start_radio(bool hears_devices) {
+  hears_all_devices = hears_devices;
   waiting_frames = 0;
   peer_.reset();
 
@@ -190,13 +196,13 @@ void Esp8266Port::send(const Frame& frame) {
   worked("esp_now_send", esp_now_send(to.data(), data, frame.bytes.size()) == 0);
 }
 
-std::optional<Bytes> Esp8266Port::receive() {
+std::optional<HeardFrame> Esp8266Port::receive() {
   if (waiting_frames == 0) return std::nullopt;
   const RadioFrame& frame = radio_frames[first_frame];
-  Bytes bytes(frame.data, frame.data + frame.size);
+  HeardFrame heard{frame.from, Bytes(frame.data, frame.data + frame.size)};
   first_frame = (first_frame + 1) % kQueuedFrames;
   --waiting_frames;
-  return bytes;
+  return heard;
 }
 
 void Esp8266Port::deep_sleep(const Sleep& sleep) {

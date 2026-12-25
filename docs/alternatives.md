@@ -43,7 +43,7 @@ Also looked at and set aside: `tanishqmanuja/espnow2mqtt` (discovery for switche
 | One wake packet gets cached state back | ESPNow2Mqtt, EspNowFloodingMesh | `HELLO` and `STATE` |
 | A rolling counter, with the boot count in flash and the packet count in RTC memory | ESPHome `packet_transport`, changed so a wake doesn't write flash | `epoch` and `counter` |
 | Pairing only while allowed, only at close range, with key exchange | esp-now `espnow_ctrl_responder_bind`, EnigmaIOT, SFNFIH | Pairing |
-| Relay header with TTL, dedupe, and a signal threshold. Battery nodes never relay | espressif/esp-now, EspNowFloodingMesh | Relays |
+| Relay header with TTL and dedupe. Battery nodes never relay | espressif/esp-now, EspNowFloodingMesh | Relays |
 | Probe every channel and pick the strongest bridge | SPSP, WLED WiZmote | Build A channel search |
 | The radio on its own chip, so it isn't tied to the router's channel | CapiBridge | Build B |
 | Packet loss per device, from the counters | EnigmaIOT | Diagnostics topic |

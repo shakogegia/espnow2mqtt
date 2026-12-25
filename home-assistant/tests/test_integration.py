@@ -175,6 +175,7 @@ async def test_only_what_a_device_sends_now_counts_as_seen(entry, ready, send):
     await send("diagnostics")
     assert device(entry)["last_seen"]
     assert (device(entry)["rssi"], device(entry)["loss"]) == (-61, 3)
+    assert device(entry)["route"] == 'Hall "plug"'
 
 
 async def test_last_seen_survives_a_restart(hass, entry, ready, send):

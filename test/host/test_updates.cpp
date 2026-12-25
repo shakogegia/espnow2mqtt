@@ -97,11 +97,11 @@ struct Chip final : DevicePort {
     flash = next;
     return true;
   }
-  bool start_radio() override;
+  bool start_radio(bool hears_devices) override;
   void stop_radio() override { radio = false; }
   void set_channel(uint8_t next) override { channel = next; }
   void send(const Frame& frame) override;
-  std::optional<Bytes> receive() override;
+  std::optional<HeardFrame> receive() override;
   void deep_sleep(const Sleep& sleep) override { asleep = sleep; }
   void restart() override { restarting = true; }
 
@@ -274,16 +274,16 @@ struct World {
 };
 
 uint64_t Chip::now_ms() { return world.now; }
-bool Chip::start_radio() { return radio = true; }
+bool Chip::start_radio(bool) { return radio = true; }
 void Chip::send(const Frame& frame) {
   CHECK(radio);
   ++world.frames;
   if (!world.running.works || !world.in_range || channel != kHome || world.lost()) return;
   world.keep(world.bridge->receive(frame.bytes, RadioInfo{kDeviceMac, -40}, world.now));
 }
-std::optional<Bytes> Chip::receive() {
+std::optional<HeardFrame> Chip::receive() {
   if (world.to_device.empty()) return std::nullopt;
-  Bytes frame = std::move(world.to_device.front());
+  HeardFrame frame{world.bridge->id().mac, std::move(world.to_device.front())};
   world.to_device.pop_front();
   return frame;
 }

@@ -70,7 +70,7 @@ int main() {
   print("device", device_discovery(kDevice, kBridge, all));
   print("changed", device_discovery(kDevice, kBridge, changed, &all));
   print("removals", state_removals(kDevice, all));
-  print("diagnostics", diagnostics_message(kDevice, -61, 3));
+  print("diagnostics", diagnostics_message(kDevice, -61, 3, "Hall \"plug\""));
   Description updating = all;
   updating.product = "test";
   updating.build = 4;

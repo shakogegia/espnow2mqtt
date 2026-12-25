@@ -55,6 +55,8 @@ Each of these is separate, so pick what you need.
 | Take the power off in the middle of that | The device starts with the old firmware |
 | [Replace the bridge](troubleshooting.md#replace-a-broken-bridge) with another board | All devices come back without pairing |
 | [Add a second bridge](install.md#add-another-bridge) and pair a device with it | The device moves, and its entities stay the same |
+| Make a mains device a [relay](devices.md#extend-the-range), and take a paired device out of the bridge's range | **Connected through** shows the relay within a few minutes, and values and commands still arrive |
+| Unplug that relay | The device can't be reached. It comes back when the relay does |
 | Flash `examples/remote` and press each button | The device wakes and the right event fires |
 
 ## 6. Things only hardware can answer

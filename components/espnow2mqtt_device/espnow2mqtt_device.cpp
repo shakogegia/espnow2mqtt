@@ -271,6 +271,7 @@ void Espnow2MqttDevice::setup() {
   options.pairing_code = this->pairing_code_;
   options.expire_after_s = this->expire_after_s_;
   options.updates = this->updates_;
+  options.relay = this->relay_;
 #ifdef USE_DEEP_SLEEP
   options.stays_awake = this->deep_sleep_ == nullptr;
 #else
@@ -329,7 +330,8 @@ void Espnow2MqttDevice::loop() {
     return;
 #endif
   this->device_->loop();
-  this->high_freq_.set(!this->device_->idle());
+  // A device that searches waits only 40 ms on each channel for an answer through a relay
+  this->high_freq_.set(this->relay_ || !this->device_->idle());
 #ifdef USE_DEEP_SLEEP
   if (this->sleep_when_delivered_)
     this->maybe_sleep_();
@@ -387,6 +389,7 @@ void Espnow2MqttDevice::pair() {
 void Espnow2MqttDevice::dump_config() {
   ESP_LOGCONFIG(TAG, "espnow2mqtt device:");
   ESP_LOGCONFIG(TAG, "  Paired: %s", YESNO(this->device_->paired()));
+  ESP_LOGCONFIG(TAG, "  Relay: %s", YESNO(this->relay_));
   ESP_LOGCONFIG(TAG, "  Entities: %u", static_cast<unsigned>(this->entries_.size()));
 }
 

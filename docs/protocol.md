@@ -139,9 +139,29 @@ ESP-NOW works on one Wi-Fi channel at a time, and the bridge uses the channel of
 2. It then tries every channel in the order 1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13. It sends the frame twice per channel and waits 40 ms each time. It goes through the list twice.
 3. It gives up. This is about 2.4 seconds after the first try.
 
-It sends the first frame to the bridge's MAC address and the second one as a broadcast, and so on in turn. Relays can forward only broadcasts.
+It sends the first frame to the bridge's MAC address and the second one as a broadcast, and so on in turn. If its last answer came through a [relay](#relays), it begins with the broadcast instead. Relays can hear only broadcasts.
 
 After a failed search, a device that sleeps skips step 2 for its next 1, 3 or 7 requests, so that a missing bridge doesn't empty the battery. A listening device tries again by itself after 4, 8 and then every 16 seconds.
+
+## Relays
+
+A relay is a paired device that also passes on frames of others. For each frame that arrives and that its own key doesn't open, it makes these checks, in this order. It drops the frame if one is true.
+
+1. `ttl` is 0, or `origin` is the relay itself.
+2. The type is `PairReq` or `PairResp`.
+3. The frame is an answer, another radio than the bridge sent it, and the relay is *direct*. A relay is direct if the last answer to one of its own packets came from the bridge's own radio.
+4. It passed on a frame with the same `tag` and the same `tries` less than 50 ms ago.
+
+It then sends the frame with a `ttl` that is one lower, and at most 1. All other bytes stay.
+
+| Frame | Goes to |
+|---|---|
+| Device to bridge | The bridge's MAC address if the relay is direct, otherwise broadcast |
+| Bridge to device | Broadcast |
+
+The bridge sends an answer to the radio that the packet came from, and a nudge to the one that the last accepted packet came from. It answers each copy of a packet, also when copies come through several relays.
+
+A relay changes nothing about the checks of the bridge and the device. Both ignore from which radio a frame came, except that a device takes from it whether it needs a relay.
 
 ## Packet types
 
@@ -724,11 +744,14 @@ Every device gets these entities in addition to those in its description.
 | `e2m_forget` | `button` | Forget device | Deletes the device and its key from the bridge, and the device from Home Assistant |
 | `e2m_rssi` | `sensor` | Signal strength | `rssi` of the diagnostics message |
 | `e2m_loss` | `sensor` | Packet loss | `loss` of the diagnostics message |
+| `e2m_route` | `sensor` | Connected through | `route` of the diagnostics message |
 | `e2m_last_seen` | `sensor` | Last seen | `{{ now().isoformat() }}`. Home Assistant evaluates it when a diagnostics message arrives, and only then |
 
 ### Diagnostics message
 
-The bridge publishes `{"rssi":-58,"loss":3}` after an accepted packet, at most once per 60 seconds and device. `rssi` is in dBm. `loss` is the share of the device's transmissions that did not reach the bridge, in percent, over about the last 100 to 200. `tries` shows the bridge how often a packet was sent before it arrived. Only the four sends on the bridge's own channel count, because the bridge can't hear the ones of a channel search. A packet that never arrived counts as four. While MQTT is away the bridge measures nothing.
+The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted packet, at most once per 60 seconds and device. `rssi` is in dBm. `loss` is the share of the device's transmissions that did not reach the bridge, in percent, over about the last 100 to 200. `tries` shows the bridge how often a packet was sent before it arrived. Only the four sends on the bridge's own channel count, because the bridge can't hear the ones of a channel search. A packet that never arrived counts as four. While MQTT is away the bridge measures nothing.
+
+`route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. With two relays in a row, it is the one that the bridge heard. `rssi` is then the signal of that relay. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
 
 ### Call message
 

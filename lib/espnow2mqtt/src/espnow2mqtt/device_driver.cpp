@@ -69,7 +69,8 @@ const char* describe(Notice notice) {
 DeviceDriver::DeviceDriver(DevicePort& port, DeviceOptions options)
     : port_(port),
       pairing_code_(std::move(options.pairing_code)),
-      stays_awake_(options.stays_awake) {
+      stays_awake_(options.stays_awake),
+      relay_(options.relay) {
   description_.name = std::move(options.name);
   description_.model = std::move(options.model);
   description_.sw_version = std::move(options.sw_version);
@@ -105,6 +106,10 @@ bool DeviceDriver::watch_all() {
 
 bool DeviceDriver::begin() {
   if (session_) return true;
+  if (relay_ && !stays_awake_) {
+    log("relay: only a device with stays_awake can be one");
+    return false;
+  }
   std::optional<SigningKey> update_key;
   if (!description_.product.empty() || !update_key_.empty()) {
     if (!port_.can_update()) {
@@ -140,6 +145,7 @@ bool DeviceDriver::begin() {
     bool woke, const std::optional<SigningKey>& update_key) {
   DeviceConfig config{port_.mac(), description_, pairing_code_, stays_awake_};
   config.update_key = update_key;
+  config.relay = relay_;
   DeviceRtc rtc = port_.take_rtc();
   if (!woke) rtc = DeviceRtc{};
   {
@@ -169,9 +175,9 @@ bool DeviceDriver::begin() {
 
 void DeviceDriver::loop() {
   for (size_t i = 0; session_ && radio_on_ && i < kFramesPerLoop; ++i) {
-    const std::optional<Bytes> frame = port_.receive();
+    const std::optional<HeardFrame> frame = port_.receive();
     if (!frame) break;
-    carry_out(session_->receive(*frame, port_.now_ms()));
+    carry_out(session_->receive(frame->bytes, frame->from, port_.now_ms()));
   }
   judge_firmware();
   if (!session_) return;
@@ -246,7 +252,7 @@ void DeviceDriver::suspend() {
 
 bool DeviceDriver::start_radio() {
   if (radio_on_) return true;
-  radio_on_ = port_.start_radio();
+  radio_on_ = port_.start_radio(relay_);
   if (!radio_on_) fail("can't start the radio");
   return radio_on_;
 }
@@ -257,6 +263,7 @@ void DeviceDriver::carry_out(const DeviceEffects& effects) {
   for (const ReportItem& command : effects.commands) obey(command);
   for (const StateValue& state : effects.states) hand_out(state);
   if (!session_) return;
+  if (effects.pass_on) port_.send(*effects.pass_on);
   if (effects.channel) port_.set_channel(*effects.channel);
   if (effects.send) {
     port_.send(*effects.send);

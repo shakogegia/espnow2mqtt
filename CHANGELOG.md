@@ -6,6 +6,11 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- A device on mains power can be a relay for devices that are too far from the bridge: `relay: true` in ESPHome, `.relay = true` in Arduino. Devices that are already in use work through it without new firmware. Pairing still needs the bridge itself. Relays have run only in simulations ([#73](https://github.com/shakogegia/espnow2mqtt/issues/73)).
+- Each device has a sensor **Connected through**, which shows its relay.
+
 ## [0.3.1] - 2026-12-23
 
 Fixes for the bridge and the Home Assistant integration. Update both. **Nothing has run on real hardware yet.**

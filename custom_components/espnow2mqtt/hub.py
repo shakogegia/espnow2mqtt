@@ -62,6 +62,7 @@ class Contact:
     last_seen: str | None = None
     rssi: int | None = None
     loss: int | None = None
+    route: str | None = None  # the name of a relay, or Bridge
 
 
 @dataclass
@@ -256,6 +257,7 @@ class Hub:
             "last_seen": contact.last_seen,
             "rssi": contact.rssi,
             "loss": contact.loss,
+            "route": contact.route,
             "update": vars(update) if update else None,
             "requests": self._approvals.requests(device.mac),
             "decisions": self._approvals.decisions(device.mac),
@@ -569,6 +571,7 @@ class Hub:
                 diagnostics = _json_object(msg.payload)
                 contact.rssi = _integer(diagnostics.get("rssi"))
                 contact.loss = _integer(diagnostics.get("loss"))
+                contact.route = _text(diagnostics.get("route")) or None
             case ["event", key]:
                 component = self._devices[mac].components.get(key, {})
                 self._log(
