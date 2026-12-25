@@ -137,7 +137,9 @@ class Espnow2MqttComponent final : public Component,
   std::optional<uint32_t> health_at_;  ///< On this connection
   bool keys_lost_{false};
   e2m::Mac own_mac_{};
-  uint32_t epoch_{0};
+  uint32_t epoch_{0};           // the first of this boot
+  uint32_t reserved_epoch_{0};  // the highest that this boot may use, as in flash
+  uint32_t boots_{0};
   uint32_t keys_{0};  ///< Whose keys are in flash, a KEYS_ constant
   const char *config_backup_key_{nullptr};
   std::optional<e2m::BackupKey> backup_key_;

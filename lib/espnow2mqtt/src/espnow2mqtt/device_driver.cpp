@@ -1,6 +1,7 @@
 #include "espnow2mqtt/device_driver.h"
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 #include "espnow2mqtt/attributes.h"
@@ -114,6 +115,12 @@ bool DeviceDriver::begin() {
     log("relay: only a device with stays_awake can be one");
     return false;
   }
+  const std::vector<Entity>& entities = description_.entities;
+  if (pairing_code_.empty() &&
+      std::any_of(entities.begin(), entities.end(), opens_a_door)) {
+    log("this device can open a door, so give it a pairing_code: without one, any bridge can pair "
+        "with it while it is new");
+  }
   std::optional<SigningKey> update_key;
   if (!description_.product.empty() || !update_key_.empty()) {
     if (!port_.can_update()) {
@@ -143,8 +150,8 @@ bool DeviceDriver::begin() {
   return session_.has_value();
 }
 
-// Not a part of begin(), because a session on the stack is large and pair()
-// needs that room. An ESP8266 has 4 KB in all.
+// The results are on the heap for the stack of an ESP8266, which has 4 KB in all.
+// test/esp8266/test_stack.cpp measures how much of it a device uses.
 [[gnu::noinline]] bool DeviceDriver::open_session(
     bool woke, const std::optional<SigningKey>& update_key) {
   DeviceConfig config{port_.mac(), description_, pairing_code_, stays_awake_};
@@ -153,13 +160,14 @@ bool DeviceDriver::begin() {
   DeviceRtc rtc = port_.take_rtc();
   if (!woke) rtc = DeviceRtc{};
   {
-    Result<DeviceSession> session = DeviceSession::wake(config, rtc);
-    if (session) {
-      session_.emplace(std::move(*session));
+    const auto session = std::unique_ptr<Result<DeviceSession>>(
+        new Result<DeviceSession>(DeviceSession::wake(config, rtc)));
+    if (session->ok()) {
+      session_.emplace(std::move(**session));
       return true;
     }
-    if (session.error() != Error::NoSavedState) {
-      explain(session.error());
+    if (session->error() != Error::NoSavedState) {
+      explain(session->error());
       return false;
     }
   }
@@ -168,12 +176,13 @@ bool DeviceDriver::begin() {
     fail("can't read the flash");
     return false;
   }
-  Result<DeviceSession> session = DeviceSession::boot(config, *flash);
-  if (!session) {
-    explain(session.error());
+  const auto session = std::unique_ptr<Result<DeviceSession>>(
+      new Result<DeviceSession>(DeviceSession::boot(config, *flash)));
+  if (!session->ok()) {
+    explain(session->error());
     return false;
   }
-  session_.emplace(std::move(*session));
+  session_.emplace(std::move(**session));
   return true;
 }
 

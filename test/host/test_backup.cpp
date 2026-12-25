@@ -110,11 +110,11 @@ TEST(the_largest_backup_fits_the_mqtt_buffer) {
 }
 
 TEST(a_restored_epoch_is_far_above_both_and_never_wraps) {
-  CHECK(*epoch_after_restore(7, 3, 0) == 7u + 0x10000);
-  CHECK(*epoch_after_restore(3, 7, 0) == 7u + 0x10000);
+  CHECK(*epoch_after_restore(7, 3, 0) == 7u + 0x1000000);
+  CHECK(*epoch_after_restore(3, 7, 0) == 7u + 0x1000000);
   CHECK(*epoch_after_restore(7, 3, 1) != *epoch_after_restore(7, 3, 2));
-  CHECK(*epoch_after_restore(7, 3, UINT32_MAX) < 0x2000000);
-  CHECK_ERROR(epoch_after_restore(UINT32_MAX - 0x10001, 0, 0), Error::OutOfCounters);
+  CHECK(*epoch_after_restore(7, 3, UINT32_MAX) < 0x3000000);
+  CHECK_ERROR(epoch_after_restore(UINT32_MAX - 0x1000001, 0, 0), Error::OutOfCounters);
   CHECK_ERROR(epoch_after_restore(UINT32_MAX, 0, 0), Error::OutOfCounters);
 }
 
@@ -138,7 +138,7 @@ TEST(a_bridge_with_devices_backs_them_up_and_ignores_the_broker) {
   Result<Backup> backup = open_backup(kKey, payload_on(out, kTopic));
   REQUIRE_OK(backup);
   CHECK(backup->bridge == kBridge);
-  CHECK_EQ(backup->epoch, kBridgeEpoch);
+  CHECK_EQ(backup->epoch, kBridgeEpoch + kEpochBlock - 1);
   REQUIRE(backup->devices.size() == 1);
   CHECK(backup->devices[0].mac == device.mac);
   CHECK(!bridge.on_mqtt_message(kTopic, sealed(), kNow).restore.has_value());
