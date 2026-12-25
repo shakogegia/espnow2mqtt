@@ -54,5 +54,12 @@ jobs:
           if not public and ("@" in username or plain(username) == plain(email.split("@")[0])):
               sys.exit("Not published, because the account's username would give away its email address.")
           END
-          pio pkg publish --type library --no-interactive espnow2mqtt-platformio-*.tar.gz 2>&1 \
-            | sed -E 's/[^ ]+@[^ ]+\.[a-z]+/(hidden)/g'
+          # It downloads the list of licenses to check the package, which fails now and then.
+          for try in 1 2 3; do
+            if pio pkg publish --type library --no-interactive espnow2mqtt-platformio-*.tar.gz 2>&1 \
+                | sed -E 's/[^ ]+@[^ ]+\.[a-z]+/(hidden)/g'; then
+              exit 0
+            fi
+            sleep $((try * 20))
+          done
+          exit 1
