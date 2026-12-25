@@ -7,10 +7,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to a branch replaces the run of the older one, except on main.
+# A newer push to a branch replaces the run of the older one. On main, every commit
+# has its own run, so a release never waits for the commit before it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 env:
   # The Home Assistant version that test-ha pins needs 3.14.
