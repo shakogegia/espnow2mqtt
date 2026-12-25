@@ -59,7 +59,7 @@ inline bool operator==(const Message& a, const Message& b) {
 // publishes them. An empty list deletes the retained message.
 Message watch_message(const Mac& device, const std::vector<std::string>& paths);
 
-Message bridge_discovery(const BridgeId& bridge);
+Message bridge_discovery(const BridgeId& bridge, bool has_led = false);
 
 // The device's discovery message, with the entities that the library adds. If
 // `previous` has components that `description` lacks or has on another
@@ -130,6 +130,7 @@ struct BridgeStatus {
   LastPairing last_pairing;
   std::string backup = "Off";
   const char* backup_state = "off";  // off, none, on, unreadable or failed
+  std::optional<bool> led{};         // none if the bridge has no LED to switch
 };
 
 Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status);
