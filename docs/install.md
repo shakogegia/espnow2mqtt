@@ -106,7 +106,7 @@ A device belongs to the bridge that paired it last. To move one, [pair it again]
 
 You can give each bridge a readable name on the [ESP-NOW page](home-assistant.md). That changes only what Home Assistant shows.
 
-Each bridge makes its own [backup](design.md#backup) under its name. A board that replaces a dead bridge needs the same name and the same backup key. For a bridge from the browser with a name other than `bridge`, run the ESPHome action `set_name` in Home Assistant on the new board, before you pair anything with it.
+Each bridge makes its own [backup](design.md#backup) under its name. A board that replaces a dead bridge needs the same name and the same backup key. For a bridge from the browser, press **Replace** on the old bridge on the ESP-NOW page, before you pair anything with the new one.
 
 ## Next steps
 

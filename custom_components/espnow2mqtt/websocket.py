@@ -29,6 +29,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_backup_key,
         ws_set_backup_key,
         ws_set_led,
+        ws_take_over,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -216,4 +217,21 @@ async def ws_set_led(
 ) -> None:
     """Set the pin of the LED on the bridge's board."""
     await _hub(hass).async_set_led(msg["bridge"], msg["pin"], msg["inverted"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/take_over",
+        probatio.Required("bridge"): str,
+        probatio.Required("old"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_take_over(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Let a new bridge take the place of one that is gone."""
+    await _hub(hass).async_take_over(msg["bridge"], msg["old"])
     connection.send_result(msg["id"])
