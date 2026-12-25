@@ -46,36 +46,3 @@ onMounted(async () => {
     <p v-else>Looking for the latest version…</p>
   </div>
 </template>
-
-<style scoped>
-.flash {
-  margin: 24px 0;
-  padding: 16px 20px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 6px;
-}
-.flash p {
-  margin: 0;
-  color: var(--vp-c-text-2);
-}
-.flash p + p,
-.flash esp-web-install-button + p {
-  margin-top: 12px;
-}
-.flash-button {
-  padding: 10px 20px;
-  border-radius: 6px;
-  background: var(--vp-c-brand-3);
-  color: #fff;
-  font-size: 16px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.flash-button:hover {
-  background: var(--vp-c-brand-2);
-}
-.flash-button:focus-visible {
-  outline: 3px solid var(--vp-c-brand-1);
-  outline-offset: 3px;
-}
-</style>
