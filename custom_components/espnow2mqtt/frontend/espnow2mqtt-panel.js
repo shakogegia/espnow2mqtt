@@ -506,15 +506,9 @@ class Espnow2MqttPanel extends LitElement {
           </p>
         </div>
         ${bridge.device_id
-          ? html`<button
-                class="icon"
-                title="Rename"
-                aria-label="Rename"
-                @click=${() =>
-                  this._openRename(bridge.device_id, this._bridgeOwnName(bridge), bridge.title)}
-              >
-                ${icon("pencil-outline")}
-              </button>
+          ? html`${this._renderIconButton("pencil-outline", "Rename", () =>
+                this._openRename(bridge.device_id, this._bridgeOwnName(bridge), bridge.title),
+              )}
               ${this._renderDeviceLink(bridge.device_id)}`
           : nothing}
       </div>
@@ -562,6 +556,12 @@ class Espnow2MqttPanel extends LitElement {
       ${text}
       <button class="text" @click=${() => open("show")}>Backup key</button>
     </p>`;
+  }
+
+  _renderIconButton(symbol, text, action, style = "") {
+    return html`<button class="icon ${style}" title=${text} aria-label=${text} @click=${action}>
+      ${icon(symbol)}
+    </button>`;
   }
 
   _renderDeviceLink(id) {
@@ -894,12 +894,10 @@ class Espnow2MqttPanel extends LitElement {
     const strength = device.rssi === null ? null : signal(device.rssi);
     const via = this._via(device);
     const facts = [
-      ["Last seen", ago(device.last_seen, this._now), this._isQuiet(device) ? "warn" : ""],
       [via ? `Signal of ${via}` : "Signal", strength ? `${strength.word}, ${device.rssi} dBm` : "Unknown", strength?.tone === "good" ? "" : strength?.tone],
       ["Packet loss", device.loss === null ? "Unknown" : `${device.loss}%`, lossTone(device.loss)],
       via && ["Connected through", via],
       battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
-      device.model && ["Model", device.model],
       (device.update || device.sw_version) && [
         "Firmware",
         device.update?.installed ?? device.sw_version,
@@ -908,6 +906,9 @@ class Espnow2MqttPanel extends LitElement {
       this._data.bridges.length > 1 && bridge && ["Bridge", this._bridgeName(bridge)],
     ].filter(Boolean);
     const activity = this._data.activity.filter((a) => a.mac === device.mac);
+    let tone = "good";
+    if (this._isQuiet(device)) tone = "warn";
+    else if (!device.last_seen || !bridge?.online) tone = "idle";
     return html`
       ${bridge && !bridge.online
         ? this._renderAlert("bad", "The bridge is offline, so nothing new arrives from this device.")
@@ -916,28 +917,37 @@ class Espnow2MqttPanel extends LitElement {
         .filter(({ update }) => !update) // the card for the update says it
         .map(({ tone, text, symbol }) => this._renderAlert(tone, text, symbol))}
       ${this._renderRequests([device])} ${this._renderUpdate(device, bridge)}
-      <section class="card">
+      <section class="card device">
+        <div class="heading">
+          <span class="badge ${tone}">${icon("chip")}</span>
+          <div class="grow">
+            <h2>${device.model || "Device"}</h2>
+            <p class="status">
+              <span class="dot ${tone}"></span>
+              ${device.last_seen ? `Seen ${ago(device.last_seen, this._now).toLowerCase()}` : "Not seen yet"}
+            </p>
+          </div>
+          <div class="icons">
+            ${device.device_id
+              ? html`${this._renderIconButton("pencil-outline", "Rename", () =>
+                    this._openRename(device.device_id, this._name(device), device.name),
+                  )}
+                  ${this._renderDeviceLink(device.device_id)}`
+              : nothing}
+            ${this._renderIconButton(
+              "delete-outline",
+              "Forget",
+              () => (this._dialog = { kind: "forget", mac: device.mac, phase: "ask" }),
+              "danger",
+            )}
+          </div>
+        </div>
         <dl class="facts">
           ${facts.map(
             ([term, value, tone]) =>
               html`<div><dt>${term}</dt><dd class=${tone || ""}>${value}</dd></div>`,
           )}
         </dl>
-        <div class="actions">
-          <button
-            ?disabled=${!device.device_id}
-            @click=${() => this._openRename(device.device_id, this._name(device), device.name)}
-          >
-            ${icon("pencil-outline")} Rename
-          </button>
-          ${device.device_id ? this._renderDeviceButton(device.device_id) : nothing}
-          <button
-            class="danger"
-            @click=${() => (this._dialog = { kind: "forget", mac: device.mac, phase: "ask" })}
-          >
-            ${icon("delete-outline")} Forget
-          </button>
-        </div>
       </section>
       <section class="card values">
         <div class="heading"><h2>Values and controls</h2></div>
@@ -985,13 +995,6 @@ class Espnow2MqttPanel extends LitElement {
           : "The bridge sends it to the device, which then restarts."}
       </p>
     </section>`;
-  }
-
-  _renderDeviceButton(id) {
-    const path = `/config/devices/device/${id}`;
-    return html`<a class="button" href=${path} @click=${(event) => this._link(event, path)}>
-      ${icon("cog-outline")} Open in Home Assistant
-    </a>`;
   }
 
   _renderEntity(entity) {
@@ -1656,6 +1659,16 @@ class Espnow2MqttPanel extends LitElement {
       background: none;
       color: inherit;
     }
+    button.icon.danger {
+      background: none;
+      color: var(--bad);
+    }
+    button.icon.danger:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--bad) 14%, transparent);
+    }
+    .icons {
+      display: contents;
+    }
     .icon ha-icon {
       --mdc-icon-size: 24px;
     }
@@ -1744,8 +1757,14 @@ class Espnow2MqttPanel extends LitElement {
       display: flex;
       color: var(--tone, var(--secondary-text-color));
     }
-    .tint.warn {
+    .badge.warn,
+    .tint.warn,
+    .dot.warn {
       --tone: var(--warn);
+    }
+    .badge.idle,
+    .dot.idle {
+      --tone: var(--secondary-text-color);
     }
     .badge.good,
     .tint.good,
@@ -1793,12 +1812,6 @@ class Espnow2MqttPanel extends LitElement {
     dd {
       overflow-wrap: anywhere;
       font-variant-numeric: tabular-nums;
-    }
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      padding: 0 16px 16px;
     }
 
     .columns,
@@ -2348,8 +2361,8 @@ class Espnow2MqttPanel extends LitElement {
       .facts {
         grid-template-columns: 1fr 1fr;
       }
-      .actions > * {
-        flex: 1 1 auto;
+      .icons {
+        display: flex;
       }
     }
   `;

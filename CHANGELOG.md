@@ -13,6 +13,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - The page notices within 10 minutes when a device that never sleeps is gone, and not only after 7 days. This needs the new version on the bridge ([#94](https://github.com/shakogegia/espnow2mqtt/issues/94)).
 - [Recent activity](https://shakogegia.github.io/espnow2mqtt/home-assistant#recent-activity) lists when a switch, a light or another control changes, and when an on/off sensor does, such as a door. One that changes all the time counts on in one line ([#116](https://github.com/shakogegia/espnow2mqtt/issues/116)).
 
+### Changed
+
+- A device's page starts with a card like that of the bridge, with **Rename**, **Open in Home Assistant** and **Forget** as icons in its corner.
+
 ### Fixed
 
 - A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. A real board has started and paired with the fix ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
