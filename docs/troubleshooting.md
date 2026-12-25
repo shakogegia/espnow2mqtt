@@ -9,6 +9,10 @@ Start with the bridge's page in Home Assistant. **Last pairing result** says wha
 - Check that Home Assistant's MQTT integration uses the same broker.
 - `Setup failed` in the log means that the bridge can't use its flash or its radio.
 
+## The bridge is offline after a change of the MQTT password
+
+The bridge has its own copy of the login. On the **ESP-NOW** page, its card says that it can't connect to MQTT. Press **Connect** there, and it gets the new login from Home Assistant. A bridge from your own YAML has the login in ESPHome's secrets.
+
 ## A device doesn't pair
 
 | Last pairing result | What to do |

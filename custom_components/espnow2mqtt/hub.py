@@ -33,7 +33,14 @@ from .const import (
     PERMIT_JOIN_SECONDS,
     SIGNAL_CHANGED,
 )
-from .handover import HandoverError, async_call_bridge, bridge_with_action, update_of_bridge
+from .handover import (
+    ACTION as LOGIN_ACTION,
+    HandoverError,
+    async_call_bridge,
+    bridge_with_action,
+    broker_for_bridge,
+    update_of_bridge,
+)
 from .problems import Problem, Problems
 
 MAC = re.compile(r"[0-9a-f]{12}")
@@ -326,6 +333,7 @@ class Hub:
             "title": title or "ESP-NOW Bridge",
             "device_id": self._registry_id(f"{DOMAIN}_bridge_{mac}"),
             "online": bridge.online,
+            "since": bridge.since.isoformat(),
             "has_code": bridge.has_code,
             "health": bridge.health,
             "update_entity": update_of_bridge(self._hass, mac),
@@ -548,6 +556,17 @@ class Hub:
             raise self._error("old_bridge_online")
         # The bridge refuses it if it has a device
         await self._async_ask_bridge(new, NAME_ACTION, {"name": old_name})
+
+    async def async_connect_bridge(self, name: str) -> None:
+        """Give a bridge the MQTT login of Home Assistant again, if it only can't reach the broker."""
+        self._need_mqtt()
+        if name not in self._bridges:
+            raise self._error("unknown_bridge", name=name)
+        try:
+            login = broker_for_bridge(self._hass)
+        except HandoverError as err:
+            raise self._error(err.key) from err
+        await self._async_ask_bridge(self._bridges[name], LOGIN_ACTION, login)
 
     async def _async_ask_bridge(self, bridge: Bridge, action: str, values: dict[str, Any]) -> None:
         mac, _ = self._bridge_ids.get(bridge.name, (None, None))

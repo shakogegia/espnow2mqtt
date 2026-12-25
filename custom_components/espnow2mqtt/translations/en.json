@@ -88,6 +88,9 @@
     "bridge_online": {
       "message": "This bridge is online, so it stays"
     },
+    "mqtt_unsupported": {
+      "message": "The bridge can't use TLS certificates or WebSockets, which your MQTT integration uses"
+    },
     "old_bridge_online": {
       "message": "The old bridge is online. Turn it off first"
     },
