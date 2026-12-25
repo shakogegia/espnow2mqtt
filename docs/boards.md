@@ -23,7 +23,7 @@ In ESPHome, set your chip with `variant`, under `esp32:` in the config. With the
 
 Boards such as the NodeMCU, the D1 mini and the ESP-01 can be devices, with the same encryption and pairing as an ESP32. [Make a device](devices.md#esp8266) lists the examples.
 
-- **Deep sleep needs a wire** from D0 (GPIO16) to RST. Take it off while you flash the board. An ESP-01 doesn't bring out GPIO16, so use it on mains power.
+- **Deep sleep needs a wire** from D0 (GPIO16) to RST. Connect it after you flash the board, then take the power off and on. Take the wire off again before you flash the next time. An ESP-01 doesn't bring out GPIO16, so use it on mains power.
 - **It sleeps for about 3 hours at most.**
 - **No pin wakes it.** A button or contact from RST to GND does.
 - **Pairing a sleeping device again** needs the power off and on. A reset looks like a normal wake to it.

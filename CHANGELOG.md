@@ -6,6 +6,12 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Fixed
+
+- A device that got a firmware for a battery, after one that is always on, still counted as always on until the bridge restarted. If it had no expiry time, Home Assistant said that it stopped reporting after 10 minutes. The bridge needs this version for that.
+- The **ESP-NOW** page still loads if you go back from a newer version of the integration to this one. And a tab that stays open while you update the integration no longer turns blank.
+- The docs said that a reset makes an ESP8266 on a battery look for a bridge. A sleeping one takes a reset for a normal wake, so its power has to go off and on.
+
 ## [0.8.2] - 2026-12-25
 
 You can change the pin of the bridge's LED again, and check for a new version of the bridge with a button. The LED switch of 0.8.0 works on a real ESP32-C3. **The changes in this version have run only in tests, not on a real board.**

@@ -191,6 +191,16 @@ async def test_last_seen_survives_a_restart(hass, entry, ready, send):
     assert device(entry)["rssi"] == -61
 
 
+async def test_going_back_from_a_newer_version(hass, entry, ready, send, hass_storage):
+    await send("diagnostics")
+    await entry.runtime_data.async_save()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    hass_storage[DOMAIN]["data"][MAC]["from_the_future"] = 1
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await send("device", retain=True)
+    assert device(entry)["rssi"] == -61
+
+
 async def test_activity(entry, ready, send):
     await send(topic=f"{BASE}/event/button", payload={"event_type": "hold"})
     await send(

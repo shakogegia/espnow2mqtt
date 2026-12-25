@@ -13,7 +13,7 @@ Start with the bridge's page in Home Assistant. **Last pairing result** says wha
 
 | Last pairing result | What to do |
 |---|---|
-| `No device asked to pair in time` | **Pair new devices** turns off after 2 minutes. Turn it on again, then reset the device |
+| `No device asked to pair in time` | **Pair new devices** turns off after 2 minutes. Turn it on again, then take the device's power off and on |
 | `Refused …: too far away` | Hold the device within a meter of the bridge. A relay doesn't help here |
 | `Refused …: the bridge is full` | The bridge holds 32 devices. Press **Forget device** on one that you don't use |
 | `Refused …: it is already paired` | The bridge has a device with this address. If it is yours and lost its key, press **Forget device** on its page, then pair it again |
@@ -25,8 +25,8 @@ Start with the bridge's page in Home Assistant. **Last pairing result** says wha
 If **Last pairing result** doesn't change at all:
 
 - A device that was paired with another bridge doesn't look for a new one by itself. [Pair it again](#pair-a-device-again) with its button.
-- After **Forget device**, a device on a battery looks for a bridge only after a reset. If the bridge restarted before the device sent something, the device doesn't know that it was forgotten. Start pairing on the device then too.
-- A device on a battery looks for a bridge for only a minute after a reset. Turn on **Pair new devices** first, then press reset.
+- After **Forget device**, a device on a battery looks for a bridge only when its power comes on, or on an ESP32 also after a reset. If the bridge restarted before the device sent something, the device doesn't know that it was forgotten. Start pairing on the device then too.
+- A device on a battery looks for a bridge for only a minute. Turn on **Pair new devices** first, then take its power off and on. On an ESP32 you can also press reset, but a sleeping ESP8266 takes that for a normal wake.
 - If the device has a pairing code, type the same code into **Pairing code** on the bridge's page.
 
 ## Pair a device again

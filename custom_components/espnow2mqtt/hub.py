@@ -6,7 +6,7 @@ retained discovery message for Home Assistant's MQTT integration, which says wha
 
 import asyncio
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 import json
 import math
@@ -249,8 +249,10 @@ class Hub:
 
     async def async_start(self) -> None:
         """Load what was saved and subscribe."""
+        known = {f.name for f in fields(Contact)}
         for mac, contact in (await self._store.async_load() or {}).items():
-            self._contacts[mac] = Contact(**contact)
+            # A newer version may have saved more, if somebody went back to this one
+            self._contacts[mac] = Contact(**{k: v for k, v in contact.items() if k in known})
         for entry in await self._activity_store.async_load() or []:
             self._remember(entry)
         await self._approvals.async_start()

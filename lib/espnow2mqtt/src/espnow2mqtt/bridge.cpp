@@ -338,7 +338,12 @@ void Bridge::drop_old_epochs(uint64_t now, Effects& out) {
 void Bridge::accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
                     uint64_t now, Effects& out) {
   device.contact = Contact{radio.source, radio.rssi, header.seq.epoch, now};
-  if (header.type == PacketType::Hello) device.nudge.reset();
+  if (header.type == PacketType::Hello) {
+    device.nudge.reset();
+  } else if (now - device.listened_at > kListeningLapsesMs) {
+    // It got a firmware that sleeps, and one without controls never says Hello
+    device.listening = false;
+  }
   if (header.type != PacketType::Describe) device.has_its_key = true;
   // It has only one key, so nobody has paired it since
   if (!device.owned) own_device(mac, device, out);
@@ -388,6 +393,7 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
       Result<Hello> hello = decode_hello(packet.payload);
       if (!hello) return hello.error();
       device.listening = hello->listening;
+      device.listened_at = now;
       device.watched = std::move(hello->paths);
       tell_watched(header, device, out);
       if (hello->confirm) device.commands.confirm(*hello->confirm);

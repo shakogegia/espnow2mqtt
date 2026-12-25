@@ -63,7 +63,7 @@ const char* describe(Notice notice) {
       return "pairing failed: type this device's code into \"Pairing code\" in Home Assistant first";
     case Notice::Forgotten:
       return "this device was forgotten in Home Assistant. To use it again, turn on \"Pair new "
-             "devices\" and restart it";
+             "devices\" and take its power off and on";
   }
   return "";
 }
