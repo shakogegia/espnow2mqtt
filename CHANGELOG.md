@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- A bridge that you installed from the browser can have the **LED** switch too. Click the LED icon on the **ESP-NOW** page and enter the pin of the [LED on its board](https://shakogegia.github.io/espnow2mqtt/boards#led-of-the-bridge). The LED blinks three times, and the bridge saves the pin. The bridge and the integration both need this version ([#131](https://github.com/shakogegia/espnow2mqtt/issues/131)).
+
 ## [0.7.0] - 2026-12-25
 
 A new bridge joins the Wi-Fi if you type a password with a `/` in the browser installer, which was the reason why the first real board couldn't. The bridge can also switch the LED on its board. **The changes in this version have run only in tests, not on real boards.**
@@ -15,7 +19,7 @@ Update the Home Assistant integration. The bridge needs this version only for th
 ### Added
 
 - The device library is [in the PlatformIO registry](https://registry.platformio.org/libraries/shakogegia/espnow2mqtt), from 0.6.0 on: `lib_deps = shakogegia/espnow2mqtt` ([#14](https://github.com/shakogegia/espnow2mqtt/issues/14)).
-- The bridge can have an **LED** switch in Home Assistant for the [LED on its board](https://shakogegia.github.io/espnow2mqtt/boards#led-of-the-bridge). For a bridge from the browser, set the pin with the LED icon on the **ESP-NOW** page. In your own YAML, use `led_pin`. The bridge and the integration both need this version ([#126](https://github.com/shakogegia/espnow2mqtt/issues/126), [#131](https://github.com/shakogegia/espnow2mqtt/issues/131)).
+- The bridge can have an **LED** switch in Home Assistant for the LED on its board. Give it the pin with [`led_pin`](https://shakogegia.github.io/espnow2mqtt/boards#led-of-the-bridge) in the bridge's YAML ([#126](https://github.com/shakogegia/espnow2mqtt/issues/126)).
 
 ### Changed
 

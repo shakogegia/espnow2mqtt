@@ -60,7 +60,7 @@ Home Assistant can switch the LED on the bridge's board, if you tell the bridge 
 
 ### A bridge from the browser
 
-1. On the **ESP-NOW** page, click the LED icon in the corner of the bridge's card. It is there if the bridge and the integration both have the version after 0.6.0 or a later one, and the bridge is also under **ESPHome** in Home Assistant.
+1. On the **ESP-NOW** page, click the LED icon in the corner of the bridge's card. It is there if the bridge and the integration both have a version after 0.7.0, and the bridge is also under **ESPHome** in Home Assistant.
 2. Enter the pin and click **Blink and save**. The LED blinks three times, and the bridge saves the pin.
 
 The bridge refuses pins that its flash memory, USB, serial port or BOOT button need. It can't know what else is connected to your board, so use only the pin of the LED. If a pin makes the bridge restart, it forgets that pin and starts as before.
