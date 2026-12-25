@@ -16,6 +16,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 ### Changed
 
 - A device's page starts with a card like that of the bridge, with **Rename**, **Open in Home Assistant** and **Forget** as icons in its corner.
+- The bridge's log says once why it ignores the frames of a device, and then at most once a minute with their number. Before, every frame got its own line.
 
 ### Fixed
 

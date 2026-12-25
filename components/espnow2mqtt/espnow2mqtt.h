@@ -90,6 +90,13 @@ class Espnow2MqttComponent final : public Component,
     std::variant<e2m::Publish, e2m::Frame> item;
     uint32_t since;
   };
+  /// Frames that one sender repeats and the bridge ignores for one reason
+  struct Ignored {
+    e2m::Mac source;
+    e2m::Error reason;
+    uint32_t since;    ///< The last line in the log
+    uint32_t repeats;  ///< After that line
+  };
 
   esp_err_t open_flash_();
   std::vector<e2m::Mac> saved_devices_();
@@ -106,6 +113,8 @@ class Espnow2MqttComponent final : public Component,
   bool restore_(const e2m::Backup &backup);
 
   bool handle_frame_(const espnow::ESPNowRecvInfo &info, const uint8_t *data, uint16_t size);
+  void log_ignored_(const uint8_t *source, const e2m::Effects &effects);
+  void log_repeats_();
   void handle_message_(StringRef topic, StringRef payload);
   void on_mqtt_connect_();
   void on_mqtt_disconnect_();
@@ -126,6 +135,7 @@ class Espnow2MqttComponent final : public Component,
   std::vector<std::string> topics_;  ///< What ESPHome's MQTT client subscribes to for us
   /// In the order of the effects, so an answer waits until the messages before it have left
   std::vector<Outgoing> queue_;
+  std::vector<Ignored> ignored_;
   size_t queued_bytes_{0};              ///< Of the messages in queue_
   std::optional<e2m::Mac> sending_to_;  ///< The one frame that is in the air
   uint32_t sending_since_{0};

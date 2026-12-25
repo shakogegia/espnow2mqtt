@@ -768,6 +768,36 @@ TEST(a_pairing_that_can_not_be_saved_did_not_happen) {
   }
 }
 
+TEST(the_log_names_a_device_and_a_reason_once_a_minute) {
+  const std::string closed = "\"Pair new devices\" is off", far = "too far away";
+  World world;
+  Node &node = world.node();
+  chip.log.clear();
+  CHECK(node.session->start_pairing().ok());
+  world.run(20 * 1000);
+  CHECK_EQ(count_log("ignored a frame: "), 1u);
+  CHECK_EQ(count_log(closed), 1u);
+  world.run(45 * 1000);
+  CHECK_EQ(count_log("ignored a frame: "), 1u);
+  CHECK_EQ(count_log(" more in the last minute: "), 1u);
+
+  // Another reason shows at once, and "Refused" is enough for it
+  chip.log.clear();
+  node.rssi = -80;
+  world.press_pair(node);
+  world.run(3000);
+  CHECK(count_log("Refused ") >= 1);
+  CHECK_EQ(count_log("ignored a frame: "), 0u);
+
+  // What happened before the pairing is not news after it
+  chip.log.clear();
+  node.rssi = -40;
+  CHECK(world.run_until([&] { return world.works(node); }, 60000));
+  world.run(70 * 1000);
+  CHECK_EQ(count_log(closed), 0u);
+  CHECK_EQ(count_log(far), 0u);
+}
+
 TEST(a_refused_new_pairing_leaves_the_old_one_working) {
   World world;
   Node &node = world.node();
