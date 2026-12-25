@@ -5,11 +5,14 @@
   tools/version.py 0.2.0          sets it everywhere
   tools/version.py --notes        prints the changelog of this version, or fails
                                   if the changelog has no dated section for it
+  tools/version.py --to-release   prints it if it is ready for a release: it has that
+                                  section, and no tag on GitHub yet
 """
 
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,13 +61,33 @@ def set_version(version: str) -> None:
     check()
 
 
-def notes(version: str) -> str:
+def find_notes(version: str) -> str | None:
     text = (ROOT / "CHANGELOG.md").read_text()
     heading = rf"(?m)^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}\n"
     if not (match := re.search(heading, text)):
-        sys.exit(f"CHANGELOG.md has no section '## [{version}] - <date>'")
+        return None
     # Up to the next version, or the links at the end
     return re.split(r"(?m)^(?:## |\[[^\]]+\]: )", text[match.end() :])[0].strip()
+
+
+def notes(version: str) -> str:
+    if (text := find_notes(version)) is None:
+        sys.exit(f"CHANGELOG.md has no section '## [{version}] - <date>'")
+    return text
+
+
+def to_release() -> str | None:
+    version = check()
+    if find_notes(version) is None:
+        return None
+    # git exits with 2 if there is no such tag, and with another code if it can't tell.
+    result = subprocess.run(
+        ["git", "ls-remote", "--exit-code", "--tags", "origin", f"refs/tags/v{version}"],
+        cwd=ROOT, stdout=subprocess.DEVNULL,
+    ).returncode
+    if result not in (0, 2):
+        sys.exit(f"Can't see whether v{version} has a tag")
+    return version if result == 2 else None
 
 
 if __name__ == "__main__":
@@ -73,6 +96,8 @@ if __name__ == "__main__":
             print(check())
         case ["--notes"]:
             print(notes(check()))
+        case ["--to-release"]:
+            print(to_release() or "")
         case [new] if not new.startswith("-"):
             set_version(new)
             print(new)

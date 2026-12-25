@@ -66,7 +66,7 @@ jobs:
           compile esp8266:esp8266:d1_mini mains
           compile esp8266:esp8266:d1_mini battery-esp8266
 
-  # ci.yml has the other builds, with make installer.
+  # ci.yml builds the others, and all of them for a new version.
   firmware:
     name: Installer firmware for ${{ matrix.build }}
     runs-on: ubuntu-24.04

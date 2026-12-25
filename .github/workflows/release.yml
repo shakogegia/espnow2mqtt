@@ -1,7 +1,8 @@
 name: Release
 
 # Runs after CI on main. It publishes the version in library.json, once, when the
-# changelog has a dated section for it. CONTRIBUTING.md says how to make a release.
+# changelog has a dated section for it, with the firmware that CI built.
+# CONTRIBUTING.md says how to make a release.
 on:
   workflow_run:
     workflows: [CI]
@@ -29,7 +30,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
-      builds: ${{ steps.version.outputs.builds }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,56 +37,18 @@ jobs:
           persist-credentials: false
       - id: version
         run: |
-          version=$(tools/version.py)
-          if git ls-remote --exit-code --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/v$version" > /dev/null; then
-            echo "v$version is already released."
-          elif tools/version.py --notes > /dev/null; then
-            echo "version=$version" >> "$GITHUB_OUTPUT"
-            echo "builds=$(tools/firmware.py --matrix)" >> "$GITHUB_OUTPUT"
-          fi
-
-  firmware:
-    name: Firmware ${{ matrix.build }}
-    needs: check
-    if: needs.check.outputs.version
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      matrix:
-        build: ${{ fromJSON(needs.check.outputs.builds) }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.COMMIT }}
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      # Same paths and keys as in ci.yml
-      - uses: actions/cache/restore@v6
-        with:
-          path: |
-            ~/.cache/esphome/idf
-            ~/.cache/esphome/arduino8266
-            ~/.platformio
-          key: esphome${{ endsWith(matrix.build, 'esp8266') && '-esp8266' || '' }}-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
-      - run: make esphome
-      - run: tools/firmware.py build ${{ matrix.build }} firmware-out
-      - uses: actions/upload-artifact@v7
-        with:
-          name: firmware-${{ matrix.build }}
-          path: firmware-out
-          if-no-files-found: error
-          retention-days: 7
+          version=$(tools/version.py --to-release)
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
 
   release:
     name: Publish
-    needs: [check, firmware]
+    needs: check
+    if: needs.check.outputs.version
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: write
-      actions: write  # to start the workflows at the end
+      actions: write  # to download CI's firmware, and start the workflows at the end
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.check.outputs.version }}
@@ -112,6 +74,8 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
           pattern: firmware-*
           path: dist
           merge-multiple: true
