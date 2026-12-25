@@ -1,14 +1,20 @@
 ---
+layout: home
 title: espnow2mqtt
 titleTemplate: ESP-NOW to MQTT bridge for Home Assistant
-aside: false
 pageClass: home
-editLink: false
+hero:
+  name: espnow2mqtt
+  text: ESP-NOW to MQTT bridge for Home Assistant
+  tagline: Sensors, switches and lights on an ESP32 or ESP8266. They don't join your Wi-Fi, so they can run on a battery.
+  actions:
+    - theme: brand
+      text: Get started
+      link: /flash
+    - theme: alt
+      text: What you can connect
+      link: /devices#what-a-device-can-be
 ---
-
-# espnow2mqtt
-
-An ESP32 bridge between ESP-NOW devices and Home Assistant. Devices send short encrypted packets without joining Wi-Fi, so they can run on a battery and sleep between reports. The bridge passes them on over MQTT.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./images/overview-narrow-dark.svg">
@@ -19,77 +25,83 @@ An ESP32 bridge between ESP-NOW devices and Home Assistant. Devices send short e
 
 ## Get started
 
-You need two ESP32 boards with Wi-Fi, a computer with Chrome or Edge, and Home Assistant with an MQTT broker.
+You need two boards, a computer with Chrome or Edge, and Home Assistant with an MQTT broker. The bridge has to be [an ESP32 with Wi-Fi](boards.md).
 
-1. [Install the bridge from your browser](flash.md). It asks for your Wi-Fi.
-2. Add it to Home Assistant.
-3. Install the test device on the second board, and pair it.
+<div class="cards steps">
+
+1. **[Install the bridge](flash.md)**
+
+   Connect the board over USB and press a button on the page. It asks for your Wi-Fi.
+
+2. **[Add it to Home Assistant](flash.md#_3-add-it-to-home-assistant)**
+
+   Home Assistant finds the bridge by itself after you install the integration.
+
+3. **[Pair a device](flash.md#test-device)**
+
+   Try it with the test device on a second board. There is nothing to wire.
+
+</div>
 
 Do you use ESPHome? You can also [build the bridge there](install.md).
 
-## What it does
+## What you can connect
 
-- **Sensors, switches, buttons and more.** A device tells the bridge which entities it has, and they show up in Home Assistant. You don't change the bridge to add a device.
-- **Commands to sleeping devices.** The bridge keeps a command until the device wakes.
-- **Actions and states.** A device can run Home Assistant actions that you allowed, and read the states of other entities.
-- **Updates without a cable.** An ESP32 device can get new firmware through the bridge, if you signed it.
-- **Encryption.** Each device gets its own key when it pairs. Replayed packets are refused.
+<div class="cards things">
+
+- <img src="./images/parts/thermo.webp" alt="" width="96"> **Temperature** and other measurements
+- <img src="./images/parts/sensor.webp" alt="" width="96"> **Doors and windows**, motion and leaks
+- <img src="./images/parts/plug.webp" alt="" width="96"> **Plugs** and relays
+- <img src="./images/parts/lampon.webp" alt="" width="96"> **Lights** with color and effects
+
+</div>
+
+Buttons, blinds, valves, locks, fans and thermostats work too. [All devices, with examples](devices.md#what-a-device-can-be) for ESPHome and Arduino.
+
+## In Home Assistant
+
+<div class="beside">
+
+A device tells the bridge what it has, and it shows up in Home Assistant by itself. [The ESP-NOW page](home-assistant.md) shows the signal and battery of each device, and pairs new ones.
+
+_The picture shows a simulated bridge and made-up devices._
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-dark.webp">
-  <img width="480" src="./images/page-light.webp" alt="The ESP-NOW page in Home Assistant. It shows a device with a low battery, the bridge, and five devices with their signal, packet loss and battery.">
+  <img width="560" src="./images/page-light.webp" alt="The ESP-NOW page in Home Assistant. It shows a device with a low battery, the bridge, and five devices with their signal, packet loss and battery.">
 </picture>
 
-_The ESP-NOW page in Home Assistant, with a simulated bridge and made-up devices._
+</div>
 
-## Example
+## Good to know
 
-A device that sends its chip temperature every 10 minutes and sleeps in between. The complete files are in the [examples](../examples).
+<div class="cards">
 
-::: code-group
+- **[Commands wait for sleeping devices](design.md#delivery)**
 
-```yaml [ESPHome]
-espnow2mqtt_device:
-  sleep_when_delivered: true
-  sensors: [chip_temperature]
+  The bridge keeps a command until the device wakes.
 
-deep_sleep:
-  run_duration: 20s
-  sleep_duration: 10min
+- **[Every device has its own key](design.md#security)**
 
-sensor:
-  - platform: internal_temperature
-    id: chip_temperature
-    name: Chip temperature
-    update_interval: 100ms
-```
+  Packets are encrypted, and replayed ones are refused.
 
-```cpp [Arduino]
-#include <Arduino.h>
-#include "espnow2mqtt/esp32_device.h"
+- **[Updates without a cable](updates.md)**
 
-e2m::Esp32Device device({.name = "Sensor"});
+  An ESP32 device can get new firmware through the bridge.
 
-void setup() {
-  uint8_t temperature = device.add({
-      .key = "temperature",
-      .name = "Chip temperature",
-      .unit = "°C",
-  });
-  device.begin();
-  device.set(temperature, temperatureRead());
-  device.sleep({.ms = 10 * 60 * 1000});
-}
+- **[More range](devices.md#extend-the-range)**
 
-void loop() {
-  device.loop();
-  delay(1);
-}
-```
+  A device on mains power can pass on the packets of devices that are too far away.
 
-:::
+- **[Devices can control your home](home-assistant.md#let-devices-run-actions-and-read-states)**
 
-[Make a device](devices.md) explains both ways.
+  They can run the Home Assistant actions that you allow, and read states.
+
+- **[A case to print](enclosure.md)**
+
+  For the bridge, in sizes for several boards.
+
+</div>
 
 ## License and warranty
 

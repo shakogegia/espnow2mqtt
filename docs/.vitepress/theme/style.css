@@ -34,9 +34,151 @@
   width: 100%;
 }
 
-/* The first page has no outline beside it, so its lines would get too long. */
-.home .VPDoc .content-container {
+/* The first page */
+.home .VPHero {
+  padding-bottom: 24px;
+}
+.home .VPHero .main {
+  width: 100%;
   max-width: 720px;
+  margin: 0 auto;
+  text-align: center;
+}
+.home .VPHero .heading::before {
+  content: '';
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 16px;
+  background: url('/icon.svg') center / contain no-repeat;
+}
+.home .VPHero .name,
+.home .VPHero .text,
+.home .VPHero .tagline {
+  max-width: none;
+  margin: 0 auto;
+}
+.home .VPHero .name {
+  color: var(--vp-c-text-1);
+  -webkit-text-fill-color: currentColor;
+}
+.home .VPHero .text {
+  padding-top: 8px;
+  font-size: 22px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.home .VPHero .tagline {
+  max-width: 560px;
+  font-size: 18px;
+  line-height: 1.6;
+}
+.home .VPHero .actions {
+  justify-content: center;
+}
+.home .vp-doc {
+  max-width: 1008px;
+  margin: 0 auto;
+}
+.home .vp-doc h2 {
+  margin-top: 56px;
+  font-size: 26px;
+}
+
+/* Lists that look like cards. On GitHub they are normal lists. */
+.vp-doc .cards > :is(ul, ol) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+  margin: 20px 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.vp-doc .cards li {
+  position: relative;
+  margin: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+}
+.vp-doc .cards li p {
+  margin: 0;
+  line-height: 1.6;
+}
+.vp-doc .cards li p + p {
+  margin-top: 6px;
+  color: var(--vp-c-text-2);
+}
+.vp-doc .cards a {
+  text-decoration: none;
+}
+/* The whole card is the link. */
+.vp-doc .cards a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+.vp-doc .cards li:has(a):hover {
+  border-color: var(--vp-c-brand-1);
+}
+.vp-doc .cards a:focus-visible {
+  outline: none;
+}
+.vp-doc .cards a:focus-visible::after {
+  outline: 3px solid var(--vp-c-brand-1);
+}
+.vp-doc .steps li::before {
+  counter-increment: step;
+  content: counter(step);
+  display: block;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  background: var(--vp-c-brand-3);
+  color: #fff;
+  font-weight: 600;
+  line-height: 28px;
+  text-align: center;
+}
+.vp-doc .things > ul {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+.vp-doc .things li {
+  text-align: center;
+  line-height: 1.5;
+}
+.vp-doc .things img {
+  width: 96px;
+  height: 96px;
+  margin: 0 auto 8px;
+  object-fit: contain;
+}
+
+/* Text with a picture next to it */
+@media (min-width: 768px) {
+  .vp-doc .beside {
+    display: grid;
+    grid-template-columns: 2fr 3fr;
+    column-gap: 40px;
+    align-content: center;
+  }
+  .vp-doc .beside p {
+    grid-column: 1;
+    margin: 0;
+  }
+  .vp-doc .beside p:first-child {
+    align-self: end;
+  }
+  .vp-doc .beside p + p {
+    margin-top: 16px;
+  }
+  .vp-doc .beside picture {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    margin: 0;
+  }
 }
 
 /* The boxes that talk to a board over USB */

@@ -98,37 +98,60 @@ export default defineConfig({
     },
   },
 
+  // Who installed from the browser doesn't need the page about ESPHome next.
+  transformPageData(page) {
+    if (page.relativePath === 'flash.md') page.frontmatter.next ??= { text: 'Make a device', link: '/devices' }
+  },
+
   themeConfig: {
     logo: '/icon.svg',
     search: { provider: 'local' },
     outline: [2, 3],
     nav: [
-      { text: 'Install', link: '/flash' },
-      { text: 'Make a device', link: '/devices' },
-      { text: 'How it works', link: '/design' },
+      { text: 'Get started', link: '/flash' },
+      { text: 'Devices', link: '/devices' },
+      { text: 'Home Assistant', link: '/home-assistant' },
+      {
+        text: 'Help',
+        items: [
+          { text: 'Troubleshooting', link: '/troubleshooting' },
+          { text: 'Report a problem', link: `${REPO}/issues/new/choose` },
+          { text: 'What changed', link: `${REPO}/releases` },
+        ],
+      },
     ],
     sidebar: [
       {
-        text: 'Use it',
+        text: 'Get started',
         items: [
           { text: 'Home', link: '/' },
           { text: 'Install from the browser', link: '/flash' },
           { text: 'Install with ESPHome', link: '/install' },
-          { text: 'Make a device', link: '/devices' },
-          { text: 'Update a device', link: '/updates' },
-          { text: 'Home Assistant', link: '/home-assistant' },
           { text: 'Boards', link: '/boards' },
           { text: 'Print a case', link: '/enclosure' },
-          { text: 'Troubleshooting', link: '/troubleshooting' },
-          { text: 'Hardware test', link: '/hardware-test' },
         ],
       },
       {
-        text: 'Understand it',
+        text: 'Devices',
         items: [
-          { text: 'Design', link: '/design' },
+          { text: 'Make a device', link: '/devices' },
+          { text: 'Update a device', link: '/updates' },
+        ],
+      },
+      {
+        text: 'Use it',
+        items: [
+          { text: 'Home Assistant', link: '/home-assistant' },
+          { text: 'Troubleshooting', link: '/troubleshooting' },
+        ],
+      },
+      {
+        text: 'Advanced',
+        items: [
+          { text: 'How it works', link: '/design' },
           { text: 'Protocol reference', link: '/protocol' },
           { text: 'Alternatives considered', link: '/alternatives' },
+          { text: 'Hardware test', link: '/hardware-test' },
         ],
       },
     ],
