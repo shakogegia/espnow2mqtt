@@ -8,6 +8,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Fixed
 
+- Home Assistant can add a bridge again after you install it from the browser on a board that it already knows. Before, that failed if ESPHome's integration still had the board's old key, or if you had ignored the board there ([#118](https://github.com/shakogegia/espnow2mqtt/issues/118)).
 - A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. A real board has started and paired with the fix ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
 
 ## [0.5.0] - 2026-12-25

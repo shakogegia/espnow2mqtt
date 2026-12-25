@@ -9,8 +9,13 @@ import ipaddress
 from typing import Any
 
 from homeassistant.components import mqtt
-from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_ZEROCONF, ConfigEntry
-from homeassistant.const import CONF_PASSWORD, CONF_PORT, CONF_USERNAME
+from homeassistant.config_entries import (
+    SOURCE_IGNORE,
+    SOURCE_REAUTH,
+    SOURCE_ZEROCONF,
+    ConfigEntry,
+)
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
@@ -119,7 +124,12 @@ async def _async_esphome_entry(
     """Return the bridge's entry in ESPHome's integration, and add it if there is none."""
     entries = hass.config_entries
     entry = entries.async_entry_for_domain_unique_id(ESPHOME, mac)
-    if entry and entry.source != SOURCE_IGNORE:
+    if entry and entry.source == SOURCE_IGNORE:
+        # ESPHome refuses an ignored device, and now somebody wants it
+        await entries.async_remove(entry.entry_id)
+    elif entry:
+        if entry.data.get(NOISE_KEY) and _has_no_key(found):
+            await _async_forget_key(hass, entry, found)
         return entry
 
     # ESPHome finds the bridge, too, and then its flow waits for a click
@@ -136,6 +146,26 @@ async def _async_esphome_entry(
     if result["type"] is not FlowResultType.CREATE_ENTRY:
         raise HandoverError("esphome_failed")
     return result["result"]
+
+
+def _has_no_key(found: ZeroconfServiceInfo) -> bool:
+    """Return if the bridge waits for a key, such as after a new installation."""
+    properties = found.properties
+    return "api_encryption_supported" in properties and "api_encryption" not in properties
+
+
+async def _async_forget_key(
+    hass: HomeAssistant, entry: ConfigEntry, found: ZeroconfServiceInfo
+) -> None:
+    """Let ESPHome connect without the key that the bridge had before, and set a new one."""
+    data = {key: value for key, value in entry.data.items() if key != NOISE_KEY}
+    if found.port:
+        data |= {CONF_HOST: found.host, CONF_PORT: found.port}
+    hass.config_entries.async_update_entry(entry, data=data)
+    # ESPHome has asked for the right key by now, and has stopped to connect
+    for flow in list(entry.async_get_active_flows(hass, {SOURCE_REAUTH})):
+        hass.config_entries.flow.async_abort(flow["flow_id"])
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def _async_action(
