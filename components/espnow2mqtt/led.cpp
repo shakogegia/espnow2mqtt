@@ -101,9 +101,16 @@ void Led::use_(uint32_t pin) {
   this->in_use_ = true;
 }
 
+bool Led::uses_(int32_t number) const {
+  return this->in_use_ && static_cast<int32_t>(this->number_ & ~INVERTED) == number;
+}
+
 void Led::release_() {
-  if (this->in_use_)
+  if (this->in_use_) {
     this->own_pin_.pin_mode(gpio::FLAG_NONE);
+    // ESP-IDF counts every output as reserved, and why_not() would take it for a pin of the flash
+    esp_gpio_revoke(1ULL << (this->number_ & ~INVERTED));
+  }
   this->in_use_ = false;
   this->blinking_since_.reset();
 }
@@ -123,7 +130,7 @@ void Led::set_pin(int32_t number, bool inverted) {
       err = nvs_commit(this->flash_);
     if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
       this->error_ = "The bridge can't write to its flash";
-  } else if (const char *reason = why_not(number)) {
+  } else if (const char *reason = this->uses_(number) ? nullptr : why_not(number)) {
     this->error_ = reason;
   } else {
     ESP_LOGI(TAG, "Trying the LED on GPIO%d", static_cast<int>(number));

@@ -513,12 +513,14 @@ class Espnow2MqttPanel extends LitElement {
             ${bridge.online ? "Online" : "Offline"}
           </p>
         </div>
-        ${bridge.online && bridge.led.can_set
-          ? this._renderIconButton("led-outline", "LED", () => this._openLed(bridge))
-          : nothing}
         ${bridge.device_id
-          ? html`${this._renderIconButton("pencil-outline", "Rename", () =>
-                this._openRename(bridge.device_id, this._bridgeOwnName(bridge), bridge.title),
+          ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
+                this._openRename(
+                  bridge.device_id,
+                  this._bridgeOwnName(bridge),
+                  bridge.title,
+                  bridge.name,
+                ),
               )}
               ${this._renderDeviceLink(bridge.device_id)}`
           : nothing}
@@ -1333,8 +1335,8 @@ class Espnow2MqttPanel extends LitElement {
     return this._data.devices.find((d) => d.mac === dialog.mac);
   }
 
-  _openRename(id, name, ownName) {
-    this._dialog = { kind: "rename", id, name, ownName };
+  _openRename(id, name, ownName, bridge) {
+    this._dialog = { kind: "rename", id, name, ownName, bridge };
   }
 
   _renderRename(dialog) {
@@ -1351,12 +1353,13 @@ class Espnow2MqttPanel extends LitElement {
       });
     };
     return html`<form @submit=${save}>
-      <h2 id="dialog-title">Rename ${dialog.name}</h2>
+      <h2 id="dialog-title">${dialog.bridge ? "Edit" : "Rename"} ${dialog.name}</h2>
       <label class="field">
         <span>Name</span>
         <input id="name" .defaultValue=${dialog.name} placeholder=${dialog.ownName} autofocus />
       </label>
       <p class="hint">Leave it empty to use its own name, ${dialog.ownName}.</p>
+      ${this._renderLedSetting(this._bridge(dialog.bridge))}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
@@ -1459,45 +1462,77 @@ class Espnow2MqttPanel extends LitElement {
     this._dialog = { kind: "led", bridge: name, pin: led.pin, inverted: led.inverted };
   }
 
+  _renderLedSetting(bridge) {
+    if (!bridge?.online || !bridge.led.can_set) return nothing;
+    const { pin } = bridge.led;
+    return html`<p class="setting">
+      <span>
+        Built-in LED
+        <span class="secondary">${pin === null ? "Not set up" : `Pin ${pin}`}</span>
+      </span>
+      <button type="button" class="text" @click=${() => this._openLed(bridge)}>
+        ${pin === null ? "Set up" : "Change"}
+      </button>
+    </p>`;
+  }
+
   _renderLed(dialog) {
     const { bridge } = dialog;
-    if (dialog.phase === "done") {
+    // The LED blinks, and then the switch is off
+    const set = (pin, inverted) =>
+      this._run(async () => {
+        await this._call("set_led", { bridge, pin, inverted });
+        return { phase: "blinked", pin, inverted };
+      });
+    const remove = (next) =>
+      this._run(async () => {
+        await this._call("set_led", { bridge, pin: null });
+        return next;
+      });
+    if (dialog.phase === "blinked") {
+      const didNotBlink = {
+        phase: "start",
+        pin: null,
+        inverted: false,
+        error: "Your board uses another number, or it has no LED that the chip can switch.",
+      };
       return html`
-        <h2 id="dialog-title">Did the LED blink?</h2>
+        <h2 id="dialog-title">Is the LED off now?</h2>
         <p>
-          <b>Yes:</b> the bridge now has an <b>LED</b> switch in Home Assistant, which is off. If the
-          LED is on, go back and change <b>Reversed</b>.
+          It blinked three times if the number is right. Its switch in Home Assistant is off now, so
+          the LED should be off too.
         </p>
-        <p><b>No:</b> the LED is on another pin, or your board has none that a pin controls.</p>
+        ${this._renderDialogError(dialog)}
         <div class="buttons">
-          <button class="text" @click=${() => (this._dialog = { ...dialog, phase: "start" })}>
-            Back
+          <button class="text" ?disabled=${dialog.busy} @click=${() => remove(didNotBlink)}>
+            It didn't blink
           </button>
-          <button class="primary" @click=${() => this._close()}>Done</button>
+          <button
+            class="text"
+            ?disabled=${dialog.busy}
+            @click=${() => set(dialog.pin, !dialog.inverted)}
+          >
+            No, it's on
+          </button>
+          <button class="primary" ?disabled=${dialog.busy} @click=${() => this._close()}>
+            Yes, it's off
+          </button>
         </div>
       `;
     }
     const save = (event) => {
       event.preventDefault();
       const pin = this.renderRoot.querySelector("#pin").valueAsNumber;
-      const inverted = this.renderRoot.querySelector("#inverted").checked;
-      this._run(async () => {
-        await this._call("set_led", { bridge, pin, inverted });
-        return { phase: "done", pin, inverted };
-      });
+      set(pin, pin === dialog.pin && dialog.inverted);
     };
-    const remove = () =>
-      this._run(async () => {
-        await this._call("set_led", { bridge, pin: null });
-        return undefined;
-      });
     return html`<form @submit=${save}>
-      <h2 id="dialog-title">LED on the bridge's board</h2>
+      <h2 id="dialog-title">Built-in LED of the bridge</h2>
       <p>
-        Many boards have an LED that Home Assistant can turn on and off. Enter its pin, and the LED
-        blinks three times. On an ESP32-C3 SuperMini, it is pin 8 and reversed.
+        Many boards have a small LED built in, and Home Assistant can switch it. You don't connect
+        anything. Enter the number of the pin that your board uses for it, and the LED blinks three
+        times. On an ESP32-C3 SuperMini it is 8.
         <a href="${DOCS}/boards#led-of-the-bridge" target="_blank" rel="noreferrer">
-          More about the pin</a
+          Find the number for your board</a
         >
       </p>
       <label class="field">
@@ -1514,20 +1549,11 @@ class Espnow2MqttPanel extends LitElement {
           ?disabled=${dialog.busy}
         />
       </label>
-      <label class="check">
-        <input
-          id="inverted"
-          type="checkbox"
-          .defaultChecked=${dialog.inverted}
-          ?disabled=${dialog.busy}
-        />
-        <span>Reversed: the LED lights up when the pin is low</span>
-      </label>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         ${dialog.pin === null
           ? nothing
-          : html`<button type="button" class="text" ?disabled=${dialog.busy} @click=${remove}>
+          : html`<button type="button" class="text" ?disabled=${dialog.busy} @click=${() => remove()}>
               Remove
             </button>`}
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
@@ -2337,19 +2363,16 @@ class Espnow2MqttPanel extends LitElement {
       font: inherit;
       font-size: 16px;
     }
-    .check {
+    .setting {
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 12px;
-      min-height: 48px;
-      cursor: pointer;
+      margin-top: 16px;
     }
-    .check input {
-      flex: none;
-      width: 20px;
-      height: 20px;
-      margin: 0;
-      accent-color: var(--primary-color);
+    .setting .secondary {
+      display: block;
+      color: var(--secondary-text-color);
     }
     .field option {
       background: var(--card-background-color, #fff);

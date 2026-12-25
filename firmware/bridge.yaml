@@ -68,8 +68,8 @@ espnow:
 espnow2mqtt:
   # Only for a second bridge on the same MQTT server. Without a name, it finds one.
   # name: garage
-  # Adds a switch for the board's LED to the bridge in Home Assistant. These lines are
-  # for an ESP32-C3 SuperMini. For other boards, see
+  # Adds a switch for the LED that is built into the board to Home Assistant, without any
+  # wiring. These lines are for an ESP32-C3 SuperMini. For other boards, see
   # https://shakogegia.github.io/espnow2mqtt/boards#led-of-the-bridge
   # led_pin:
   #   number: GPIO8
