@@ -1,6 +1,6 @@
-# First test on real hardware
+# Hardware test
 
-So far the code has only run in simulations. This is the order in which to try it. Stop at the first step that fails and keep the log.
+This checklist tries everything once on real boards. Follow the order. Stop at the first step that fails and keep the log.
 
 You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home Assistant with its MQTT integration connected to that broker. For the Arduino examples below you also need a [copy of the repo and PlatformIO](install.md#from-the-command-line).
 
