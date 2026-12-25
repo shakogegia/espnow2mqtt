@@ -6,6 +6,12 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-25
+
+Fixes for devices that you move to a battery, and for the **ESP-NOW** page after an update. **This has run only in tests, not on a real board.**
+
+Update the bridge and the Home Assistant integration. The devices don't need this version.
+
 ### Fixed
 
 - A device that got a firmware for a battery, after one that is always on, still counted as always on until the bridge restarted. If it had no expiry time, Home Assistant said that it stopped reporting after 10 minutes. The bridge needs this version for that.
@@ -269,7 +275,8 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.3...HEAD
+[0.8.3]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.7.0...v0.8.0
