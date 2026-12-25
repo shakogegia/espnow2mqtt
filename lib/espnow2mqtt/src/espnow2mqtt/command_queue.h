@@ -20,7 +20,7 @@ class CommandQueue {
  public:
   struct Command {
     ReportItem item;
-    std::optional<uint64_t> deadline;  // nullopt for never
+    std::optional<uint64_t> deadline;  // nullopt for never, which makes it a setting
   };
 
   struct Batch {
@@ -54,6 +54,23 @@ class CommandQueue {
     });
     batch_ = Batch{id, std::vector<Command>(pending_.begin(), end)};
     pending_.erase(pending_.begin(), end);
+  }
+
+  // The newest setting per entity that the device has not confirmed.
+  std::vector<ReportItem> settings() const {
+    std::vector<ReportItem> items;
+    auto add = [&](const Command& command) {
+      if (command.deadline) return;
+      items.erase(std::remove_if(items.begin(), items.end(),
+                                 [&](const ReportItem& item) {
+                                   return item.entity_id == command.item.entity_id;
+                                 }),
+                  items.end());
+      items.push_back(command.item);
+    };
+    if (batch_) std::for_each(batch_->commands.begin(), batch_->commands.end(), add);
+    std::for_each(pending_.begin(), pending_.end(), add);
+    return items;
   }
 
   void confirm(Seq id) {

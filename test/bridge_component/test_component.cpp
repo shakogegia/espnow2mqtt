@@ -12,7 +12,7 @@ using namespace e2m;
 
 namespace {
 
-constexpr uint8_t RELAY = 1, BUTTON = 2, LEVEL = 3;
+constexpr uint8_t RELAY = 1, BUTTON = 2, LEVEL = 3, INTERVAL = 4;
 constexpr const char *CODE = "sim-pairing-code";
 constexpr const char *USER = "sim-user", *PASSWORD = "sim-password";
 const std::string EPOCH = "espnow2mqtt/epoch";
@@ -44,7 +44,14 @@ Description describe(const std::string &name) {
   level.kind = EntityKind::Sensor;
   level.key = "level";
   level.name = "Level";
-  d.entities = {relay, button, level};
+  Entity interval;
+  interval.id = INTERVAL;
+  interval.kind = EntityKind::Number;
+  interval.key = "interval";
+  interval.name = "Interval";
+  interval.entity_category = "config";
+  interval.range = Range{0, 1000, 1};
+  d.entities = {relay, button, level, interval};
   return d;
 }
 
@@ -67,6 +74,7 @@ struct Node {
 
   std::string id() const { return mac_text(this->config.mac); }
   std::string record() const { return "e2m_devices/" + this->id(); }
+  std::string waiting() const { return "e2m_waiting/" + this->id(); }
   std::string topic(const std::string &rest) const { return "espnow2mqtt/" + this->id() + "/" + rest; }
   std::string discovery() const { return discovery_topic(this->config.mac); }
 };
@@ -423,6 +431,60 @@ TEST(a_command_applies_once_even_if_answers_get_lost) {
     for (int i = 0; i < 10; i++)
       CHECK(node.commands[i].value == Value(i % 2 == 0));
   }
+}
+
+TEST(a_setting_waits_in_flash_until_the_device_has_it) {
+  World world(1, false);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  world.from_home(node.topic("set/interval"), "10");
+  world.run(100);
+  world.from_home(node.topic("set/interval"), "20");
+  world.run(100);
+  CHECK_EQ(chip.flash.count(node.waiting()), 1u);
+
+  world.start();
+  world.run(3500);
+  CHECK(node.commands.empty());
+  node.session->poll();
+  world.run(8000);
+  CHECK(node.commands == (std::vector<ReportItem>{{INTERVAL, 20.0f}}));
+  CHECK_EQ(chip.flash.count(node.waiting()), 0u);
+
+  world.start();
+  world.run(3500);
+  node.session->poll();
+  world.run(8000);
+  CHECK_EQ(node.commands.size(), 1u);
+}
+
+TEST(a_setting_that_can_not_be_saved_brings_no_old_one_back) {
+  World world(1, false);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  world.from_home(node.topic("set/interval"), "10");
+  world.run(100);
+  chip.flash_entries = chip.used_entries() + 10;
+  world.from_home(node.topic("set/interval"), "20");
+  world.run(100);
+  CHECK_EQ(chip.flash.count(node.waiting()), 0u);
+  CHECK_EQ(count_log("Can't save the settings"), 1u);
+  // The device still gets it while the bridge runs
+  node.session->poll();
+  world.run(8000);
+  CHECK(node.commands == (std::vector<ReportItem>{{INTERVAL, 20.0f}}));
+  CHECK_EQ(world.restarts, 0);
+}
+
+TEST(a_forgotten_device_takes_its_settings_along) {
+  World world(1, false);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  world.from_home(node.topic("set/interval"), "10");
+  world.run(100);
+  world.from_home(node.topic("set/e2m_forget"), "PRESS");
+  world.run(200);
+  CHECK_EQ(chip.flash.count(node.waiting()), 0u);
 }
 
 TEST(an_event_and_a_call_reach_mqtt_once) {

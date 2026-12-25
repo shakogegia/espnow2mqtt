@@ -7,6 +7,7 @@
 //   - every event reaches MQTT once if its device got the answer, and never twice,
 //   - every command is applied at most once, in order, and the last one is applied
 //     unless a reboot, a crash or a new pairing dropped it,
+//   - a setting outlives a reboot of the bridge, and only then can come twice,
 //   - values and states never go back, and end up equal on both sides,
 //   - a frame that was used once never has an effect again,
 //   - a device gets only whole firmware that its owner signed, and never an older one,
@@ -257,7 +258,7 @@ class World {
                                                : bridge_channel_);
     ++bridge_epoch_;
     bridge_.emplace(bridge_mac_, bridge_epoch_, g_now);
-    for (const auto& [mac, saved] : bridge_flash_) bridge_->restore(DeviceRecord{mac, saved});
+    for (const auto& [mac, saved] : bridge_flash_) bridge_->restore(DeviceRecord{mac, saved}, bridge_settings_[mac]);
     bridge_->enable_backup(kBackupKey, !owns_keys_);
     connected_ = false;
     subscriptions_.clear();
@@ -266,8 +267,11 @@ class World {
   }
 
   void reboot_bridge() {
-    // Every command that no device has applied is gone.
-    for (auto& [mac, sent] : commands_) sent.dropped_up_to = sent.last;
+    // Every command that no device has applied is gone, unless it is a setting.
+    for (auto& [mac, sent] : commands_) {
+      if (sent.saved < sent.last) sent.dropped_up_to = sent.last;
+      if (!bridge_settings_[mac].empty()) ++sent.repeats[sent.saved];
+    }
     boot_bridge();
     connect_at_ = g_now + random_.between(1, random_.chance(0.2) ? 6000 : 500);
   }
@@ -278,6 +282,8 @@ class World {
     ++g_totals.replaced;
     ++bridge_mac_[5];
     bridge_flash_.clear();
+    bridge_settings_.clear();
+    for (auto& [mac, sent] : commands_) sent.saved = 0;
     bridge_epoch_ = 0;
     owns_keys_ = false;
     reboot_bridge();
@@ -313,15 +319,22 @@ class World {
   void carry_out(Effects effects) {
     if (effects.restore) return restore(*effects.restore);
     enum { kSave, kPublish, kSend, kDone };
-    const bool anything = !effects.save.empty() || !effects.erase.empty() ||
-                          !effects.publish.empty() || !effects.send.empty();
+    const bool anything = !effects.settings.empty() || !effects.save.empty() ||
+                          !effects.erase.empty() || !effects.publish.empty() || !effects.send.empty();
     const int stop = anything && random_.chance(settings_.crash)
                          ? static_cast<int>(random_.below(3))
                          : kDone;
     if (stop > kSave) {
+      for (const SettingsRecord& record : effects.settings) {
+        bridge_settings_[record.mac] = record.settings;
+        commands_[record.mac].saved = commands_[record.mac].last;
+      }
       for (const DeviceRecord& record : effects.save) bridge_flash_[record.mac] = record.saved;
       if (!effects.save.empty()) owns_keys_ = true;
-      for (const Mac& mac : effects.erase) bridge_flash_.erase(mac);
+      for (const Mac& mac : effects.erase) {
+        bridge_flash_.erase(mac);
+        bridge_settings_.erase(mac);
+      }
     }
     if (stop > kPublish) {
       for (const std::string& topic : effects.unsubscribe) subscriptions_.erase(topic);
@@ -393,7 +406,7 @@ class World {
     }
     if (effects.refused == Error::OtherEpoch) ++g_totals.resyncs;
     if (lose_first_answers_ && answered_.insert(bytes).second) effects.send.clear();
-    if (used && (!effects.publish.empty() || !effects.save.empty() || !effects.erase.empty())) {
+    if (used && (!effects.publish.empty() || !effects.settings.empty() || !effects.save.empty() || !effects.erase.empty())) {
       violated("a frame that the bridge had used had an effect again");
     }
     if (!effects.refused) used_by_bridge_.insert(bytes);
@@ -507,6 +520,8 @@ class World {
     int last = 0;           // the newest that the bridge accepted
     int dropped_up_to = 0;  // may never arrive, up to and including this one
     int applied = 0;
+    int saved = 0;       // the newest that the bridge's flash knows about
+    std::map<int, int> repeats;  // how often a setting may come again
     int presses = 0;
   };
 
@@ -517,6 +532,9 @@ class World {
       node.wants_pairing = true;
     }
   }
+
+  // The level of these devices is a setting.
+  static bool has_setting(const Node& node) { return node.config.mac[5] % 3 != 0; }
 
   void drop_commands(const Mac& mac) { commands_[mac].dropped_up_to = commands_[mac].last; }
 
@@ -557,7 +575,9 @@ class World {
     add(kDoor, EntityKind::BinarySensor, "door");
     Entity& button = add(kButton, EntityKind::Event, "button");
     for (int i = 0; i < 250; ++i) button.options.push_back("e" + std::to_string(i));
-    add(kLevel, EntityKind::Number, "level").range = Range{0, 1e6f, 1};
+    Entity& level = add(kLevel, EntityKind::Number, "level");
+    level.range = Range{0, 1e6f, 1};
+    if (has_setting(node)) level.entity_category = "config";
     add(kPress, EntityKind::Button, "press");
     if (node.version % 2 == 1) add(9, EntityKind::TextSensor, "extra");
     if (node.config.update_key) {
@@ -741,7 +761,11 @@ class World {
     const float* level = std::get_if<float>(&command.value);
     const int number = level ? static_cast<int>(*level) : -1;
     trace("device %02x applies %d", node.config.mac[5], number);
-    if (number <= log.applied) violated("command %d was applied after %d", number, log.applied);
+    // The new boot can't know that the device has it, if the confirm got lost
+    const bool again = number == log.applied && log.repeats[number]-- > 0;
+    if (number <= log.applied && !again) {
+      violated("command %d was applied after %d", number, log.applied);
+    }
     if (number >= log.next) violated("command %d was never sent", number);
     log.applied = number;
     node.level = static_cast<float>(number);
@@ -1071,6 +1095,7 @@ class World {
   uint32_t newest_build_ = 1;
   uint8_t bridge_channel_ = 0;
   std::map<Mac, SavedDevice> bridge_flash_;
+  std::map<Mac, Bytes> bridge_settings_;
   std::unordered_set<std::string> used_by_bridge_;
 
   bool connected_ = false;
