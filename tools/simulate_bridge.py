@@ -3,8 +3,8 @@
     python3 tools/simulate_bridge.py [--host localhost] [--port 1883] [--empty]
 
 It answers "Pair new devices", "Forget" and updates as the firmware does. Type "refuse", "offline",
-"online", "pair" or "press" and Enter to make that happen. "refuse BadVersion" gives another reason.
-Needs paho-mqtt.
+"online", "pair", "report" or "press" and Enter to make that happen. "refuse BadVersion" gives
+another reason. Needs paho-mqtt.
 """
 
 import argparse
@@ -238,6 +238,8 @@ class Simulation:
             self.pair()
         elif line in ("offline", "online"):
             self.publish(f"{BRIDGE}/availability", line, True)
+        elif line == "report":
+            self.report()
         elif line == "press":
             self.publish("espnow2mqtt/a10203040502/event/button", {"event_type": "press"})
             self.publish("espnow2mqtt/a10203040502/call", {

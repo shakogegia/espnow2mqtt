@@ -27,12 +27,14 @@ def start_pairing(page: Page):
     return dialog
 
 
-def test_it_shows_the_bridge_and_its_devices(page):
-    bridge = card(page, "ESP-NOW Bridge")
-    expect(bridge).to_contain_text("Online")
-    expect(bridge).to_contain_text("Excellent, -57 dBm")
+def test_it_shows_the_bridge_and_its_devices(page, bridge):
+    bridge_card = card(page, "ESP-NOW Bridge")
+    expect(bridge_card).to_contain_text("Online")
+    expect(bridge_card).to_contain_text("Excellent, -57 dBm")
     for name in ("Bedroom climate", "Desk panel", "Garden sensor", "Hall button", "Mailbox"):
         expect(device_row(page, name)).to_be_visible()
+    # The broker doesn't keep the packet loss, so Home Assistant may have missed it so far
+    bridge("report")
     expect(device_row(page, "Garden sensor")).to_contain_text("12% lost")
 
     open_device(page, "Desk panel")
