@@ -102,6 +102,18 @@ espnow2mqtt:
 
 The bridge's page in Home Assistant then has a switch named **LED**. It is off at first, and keeps its state after a restart. If it does the opposite of what it says, enter the pin again and answer the question about the LED, or change `inverted` in the YAML. To remove it, click **Remove** where you entered the pin, or take the lines out of the YAML.
 
+### What it shows by itself
+
+Once the bridge knows the LED, it also tells you what is wrong when Home Assistant can't:
+
+| The LED | Meaning |
+|---|---|
+| Blinks fast | No Wi-Fi. Check the router, or [connect the bridge again](flash.md#_2-connect-it-to-wi-fi) |
+| Flashes twice, then pauses | Wi-Fi works, but MQTT doesn't. Check that your MQTT broker runs |
+| Blinks slowly | A new device can pair now |
+
+It waits 15 seconds before it shows a missing connection. Otherwise it does what the switch says.
+
 ## Change from your own YAML {#from-yaml}
 
 You can install this firmware on a board that runs a bridge from your own YAML. Choose to erase the board, go through [the steps](flash.md) and pair your devices again. The integration replaces the old encryption key in ESPHome's entry. Without the integration, first delete the bridge from **ESPHome** in **Settings > Devices & services**.

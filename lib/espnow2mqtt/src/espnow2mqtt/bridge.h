@@ -125,6 +125,9 @@ class Bridge {
   // has paired one, because that would overwrite the one it looks for.
   Effects enable_backup(const BackupKey& key, bool may_restore);
 
+  // If a new device can pair now.
+  bool is_pairing() const { return permit_join_until_.has_value(); }
+
   // Call it after the constructor if the keys of the paired devices are gone, so
   // that Home Assistant shows it.
   void lost_all_keys() {
