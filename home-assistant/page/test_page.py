@@ -53,6 +53,23 @@ def test_it_says_when_a_switch_changes(page, bridge, home):
         expect(activity.first).to_contain_text(f"Desk panel: LED, {state}")
 
 
+def test_its_advice_against_packet_loss_fits_the_signal(page):
+    def advice(**device):
+        return page.locator("espnow2mqtt-panel").evaluate(
+            """(panel, device) => {
+                const known = panel._data.devices.find((d) => d.name === "Hall button");
+                return panel._problems({ ...known, loss: 50, ...device })[0].text;
+            }""",
+            device,
+        )
+
+    assert "Move it closer" in advice(rssi=-80)
+    assert "Move it closer" in advice(rssi=None)
+    assert "Try another channel" in advice(rssi=-50)
+    assert "before 0.6.0" in advice(rssi=-50, model="ESP8266")
+    assert "Move it closer" in advice(rssi=-80, model="ESP8266")
+
+
 def test_without_devices_it_offers_to_pair_one(page):
     # In one step, because the next message from the bridge brings its devices back
     text = page.locator("espnow2mqtt-panel").evaluate(
