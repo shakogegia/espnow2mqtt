@@ -23,11 +23,26 @@
 #ifdef USE_BUTTON
 #include "esphome/components/button/button.h"
 #endif
+#ifdef USE_CLIMATE
+#include "esphome/components/climate/climate.h"
+#endif
+#ifdef USE_COVER
+#include "esphome/components/cover/cover.h"
+#endif
 #ifdef USE_DEEP_SLEEP
 #include "esphome/components/deep_sleep/deep_sleep_component.h"
 #endif
 #ifdef USE_EVENT
 #include "esphome/components/event/event.h"
+#endif
+#ifdef USE_FAN
+#include "esphome/components/fan/fan.h"
+#endif
+#ifdef USE_LIGHT
+#include "esphome/components/light/light_state.h"
+#endif
+#ifdef USE_LOCK
+#include "esphome/components/lock/lock.h"
 #endif
 #ifdef USE_NUMBER
 #include "esphome/components/number/number.h"
@@ -41,8 +56,14 @@
 #ifdef USE_SWITCH
 #include "esphome/components/switch/switch.h"
 #endif
+#ifdef USE_TEXT
+#include "esphome/components/text/text.h"
+#endif
 #ifdef USE_TEXT_SENSOR
 #include "esphome/components/text_sensor/text_sensor.h"
+#endif
+#ifdef USE_VALVE
+#include "esphome/components/valve/valve.h"
 #endif
 
 namespace esphome::espnow2mqtt_device {
@@ -86,6 +107,27 @@ class Espnow2MqttDevice final : public Component {
 #ifdef USE_BUTTON
   void add(const char *key, button::Button *button);
 #endif
+#ifdef USE_LIGHT
+  void add(const char *key, light::LightState *light);
+#endif
+#ifdef USE_COVER
+  void add(const char *key, cover::Cover *cover);
+#endif
+#ifdef USE_VALVE
+  void add(const char *key, valve::Valve *valve);
+#endif
+#ifdef USE_LOCK
+  void add(const char *key, lock::Lock *lock);
+#endif
+#ifdef USE_FAN
+  void add(const char *key, fan::Fan *fan);
+#endif
+#ifdef USE_CLIMATE
+  void add(const char *key, climate::Climate *climate);
+#endif
+#ifdef USE_TEXT
+  void add(const char *key, text::Text *text);
+#endif
   void add_watch(const char *path, Trigger<std::string> *on_value);
 
   void call(e2m::Call call);
@@ -120,6 +162,8 @@ class Espnow2MqttDevice final : public Component {
   };
 
   template<typename E> void add_stateful_(const char *key, E *entity, Entry entry);
+  /// For an entity with several values. `values` gets all of them
+  template<typename E> void add_with_attributes_(E *entity, Entry entry, std::function<e2m::Attributes()> values);
   bool usable_() { return this->device_.has_value() && !this->is_failed(); }
 #ifdef USE_DEEP_SLEEP
   bool still_reading_() const;

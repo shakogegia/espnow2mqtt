@@ -96,12 +96,14 @@ examples:
 	$(PIO) run -d examples/mains $(BOARDS:%=-e %)
 	$(PIO) run -d examples/battery $(BOARDS:%=-e %)
 	$(PIO) run -d examples/remote $(BOARDS:%=-e %)
+	$(PIO) run -d examples/light $(BOARDS:%=-e %)
 
 # Apart from the others, because it installs another compiler.
 ESP8266_BOARDS := d1_mini nodemcuv2 esp01_1m
 examples-esp8266:
 	$(PIO) run -d examples/mains $(ESP8266_BOARDS:%=-e %)
 	$(PIO) run -d examples/battery-esp8266 -e d1_mini -e nodemcuv2
+	$(PIO) run -d examples/light -e d1_mini
 
 # ESPHome devices.
 esphome-examples: $(ESPHOME_INSTALLED)
@@ -109,10 +111,12 @@ esphome-examples: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../../components compile examples/esphome/battery.yaml
 	$(ESPHOME) -s source ../../components compile examples/esphome/test-device.yaml
 	$(ESPHOME) compile test/esphome/updates.yaml
+	$(ESPHOME) compile test/esphome/device-types-esp32.yaml
 
 esphome-esp8266: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../../components compile examples/esphome/esp8266.yaml
 	$(ESPHOME) -s source ../../components compile examples/esphome/esp8266-battery.yaml
+	$(ESPHOME) compile test/esphome/device-types-esp8266.yaml
 
 # What the ESPHome components accept, refuse and generate. Compiles nothing.
 test-yaml: $(ESPHOME_INSTALLED)

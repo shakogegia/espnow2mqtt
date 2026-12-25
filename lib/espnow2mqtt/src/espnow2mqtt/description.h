@@ -22,12 +22,26 @@ enum class EntityKind : uint8_t {
   Switch = 6,
   Select = 7,
   Button = 8,
+  // These have several values at once: Entity::attributes says which.
+  Light = 9,
+  Cover = 10,
+  Valve = 11,
+  Lock = 12,
+  Fan = 13,
+  Climate = 14,
+  Text = 15,
 };
 
 struct Range {
   float min = 0;
   float max = 0;
   float step = 0;
+};
+
+// Something that a light, a cover, a valve, a lock, a fan or a thermostat can do.
+struct AttrSpec {
+  Attr attr = Attr::On;
+  std::vector<std::string> options{};  // of an effect, a mode or a preset
 };
 
 struct Entity {
@@ -42,7 +56,10 @@ struct Entity {
   std::optional<std::string> entity_category{};
   std::optional<std::string> icon{};
   std::vector<std::string> options{};
+  // Of a Number, a color temperature in mireds, a fan's speeds (only max counts), the
+  // target temperatures of a thermostat, or the length of a Text.
   std::optional<Range> range{};
+  std::vector<AttrSpec> attributes{};
 };
 
 struct Description {
@@ -57,6 +74,7 @@ struct Description {
 };
 
 bool operator==(const Range& a, const Range& b);
+bool operator==(const AttrSpec& a, const AttrSpec& b);
 bool operator==(const Entity& a, const Entity& b);
 bool operator==(const Description& a, const Description& b);
 
@@ -68,7 +86,7 @@ Result<Description> decode_description(ByteView encoded);
 // What the bridge stores at most for one device, so that a device can't fill
 // its memory. A device checks the same limits before it sends anything.
 constexpr size_t kMaxStoredDescription = 2048;
-constexpr size_t kMaxStoredEntities = 64;
+constexpr size_t kMaxStoredEntities = 64;  // where each attribute counts as one more
 
 // Keys that start with this belong to the entities that the library adds.
 inline constexpr std::string_view kReservedPrefix = "e2m_";

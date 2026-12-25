@@ -93,7 +93,7 @@ A reboot of the bridge is the hard case. The new boot doesn't know what the old 
 
 **Commands: at most once.** The bridge sends the same batch with the same id until the device confirms it. The device saves the id to flash before it applies the commands, so neither a lost confirm nor a power loss applies them twice. A command that crashes the device is not tried again. If the device loses power between the save and the action, that command is lost.
 
-A command for a switch, number, select or button also expires, so that an old press doesn't open a valve days later. It lives as long as the device's values do, or for 1 hour if they don't expire. Numbers, switches and selects with the entity category `config` are settings and never expire. The bridge keeps them in flash until the device confirms them, so they also survive a restart of the bridge. If the bridge restarts just before a confirm arrives, the device gets the same setting again, which changes nothing. A device that sleeps for longer than an hour needs an expiry time to get its other commands.
+A command also expires, so that an old press doesn't open a valve days later. It lives as long as the device's values do, or for 1 hour if they don't expire. A command for a lock, a garage door or a gate lives for only a minute. Entities with the entity category `config` are settings and never expire, unless they are a button or something that moves. The bridge keeps them in flash until the device confirms them, so they also survive a restart of the bridge. If the bridge restarts just before a confirm arrives, the device gets the same setting again, which changes nothing. A device that sleeps for longer than an hour needs an expiry time to get its other commands.
 
 **Everything stops.** A device that gets no answer searches all channels for about 2.4 seconds and gives up. A device on a battery can then sleep. After a failed search it searches less often.
 
@@ -248,7 +248,7 @@ Home Assistant doesn't drop an entity when a new discovery message leaves it out
 
 The description carries an expiry time in seconds, and the discovery config of each sensor and binary sensor sets `expire_after` from it. Those are the only MQTT platforms that accept `expire_after`. The entity becomes unavailable when reports stop.
 
-The bridge retains every value that doesn't expire, so Home Assistant has it again right after a restart. That includes all switches, numbers and selects. It doesn't retain a value that expires, because Home Assistant would count its time from the restart and show an old value as new. Home Assistant restores such a value by itself if it changed within the expiry time. Otherwise the entity is unavailable until the next report. The bridge removes the retained values when you forget a device or when a new description drops the entity.
+The bridge retains every value that doesn't expire, so Home Assistant has it again right after a restart. That includes everything that Home Assistant can control. It doesn't retain a value that expires, because Home Assistant would count its time from the restart and show an old value as new. Home Assistant restores such a value by itself if it changed within the expiry time. Otherwise the entity is unavailable until the next report. The bridge removes the retained values when you forget a device or when a new description drops the entity.
 
 ## Actions by name
 

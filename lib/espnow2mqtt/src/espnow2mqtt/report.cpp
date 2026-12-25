@@ -21,6 +21,13 @@ void write_value(Writer& w, const Value& value) {
                  [&](float f) { w.f32(f); },
                  [&](const std::string& s) { w.str(s); },
                  [&](EnumIndex e) { w.u8(e.index); },
+                 [&](const Attributes& a) {
+                   w.u8(static_cast<uint8_t>(a.items().size()));
+                   for (const Attributes::Item& item : a.items()) {
+                     w.u8(static_cast<uint8_t>(item.attr));
+                     w.f32(item.value);
+                   }
+                 },
              },
              value);
 }
@@ -42,6 +49,17 @@ Result<Value> read_value(Reader& r) {
       return Value(r.str());
     case 5:
       return Value(EnumIndex{r.u8()});
+    case 6: {
+      Attributes attributes;
+      const uint8_t count = r.u8();
+      for (uint8_t i = 0; i < count && !r.failed(); ++i) {
+        const Attr attr = static_cast<Attr>(r.u8());
+        const float value = r.f32();
+        if (!r.failed() && attributes.has(attr)) return Error::BadValue;
+        attributes.set(attr, value);
+      }
+      return Value(std::move(attributes));
+    }
   }
   return Error::UnknownTag;
 }
@@ -77,6 +95,7 @@ size_t encoded_size(const ReportItem& item) {
                             [](float) -> size_t { return 4; },
                             [](const std::string& s) -> size_t { return 1 + s.size(); },
                             [](EnumIndex) -> size_t { return 1; },
+                            [](const Attributes& a) -> size_t { return 1 + 5 * a.items().size(); },
                         },
                         item.value);
 }

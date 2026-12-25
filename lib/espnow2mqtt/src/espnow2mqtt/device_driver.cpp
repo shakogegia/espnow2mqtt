@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/base64.h"
 
 namespace e2m {
@@ -14,7 +15,7 @@ constexpr uint32_t kTrialMs = 5 * 60 * 1000;
 
 bool is_control(EntityKind kind) {
   return kind == EntityKind::Number || kind == EntityKind::Switch || kind == EntityKind::Select ||
-         kind == EntityKind::Button;
+         kind == EntityKind::Button || kind == EntityKind::Text || has_attributes(kind);
 }
 
 // Whether a command has the type that its handler reads.
@@ -27,8 +28,10 @@ bool fits(EntityKind kind, const Value& value) {
       return std::holds_alternative<float>(value);
     case EntityKind::Select:
       return std::holds_alternative<EnumIndex>(value);
+    case EntityKind::Text:
+      return std::holds_alternative<std::string>(value);
     default:
-      return false;
+      return has_attributes(kind) && std::holds_alternative<Attributes>(value);
   }
 }
 
@@ -86,6 +89,7 @@ uint8_t DeviceDriver::add(Entity entity, CommandHandler on_command) {
   entity.id = static_cast<uint8_t>(description_.entities.size() + 1);
   description_.entities.push_back(std::move(entity));
   on_command_.push_back(std::move(on_command));
+  attributes_.emplace_back();
   return description_.entities.back().id;
 }
 
@@ -186,7 +190,24 @@ void DeviceDriver::loop() {
 
 bool DeviceDriver::queue_value(uint8_t entity, Value value) {
   if (!session_) return accepted("set", Error::NotStarted);
-  return accepted("set", session_->set_value(entity, std::move(value)));
+  const Entity* found = find_entity(description_, entity);
+  if (!found || !has_attributes(found->kind)) {
+    return accepted("set", session_->set_value(entity, std::move(value)));
+  }
+  Attributes all;
+  if (const Attributes* newer = std::get_if<Attributes>(&value)) {
+    all = attributes_[entity - 1];
+    update_state(all, *newer);
+    value = all;
+  }
+  if (!accepted("set", session_->set_value(entity, std::move(value)))) return false;
+  attributes_[entity - 1] = std::move(all);
+  return true;
+}
+
+const Attributes& DeviceDriver::attributes(uint8_t entity) const {
+  static const Attributes kNone;
+  return entity > 0 && entity <= attributes_.size() ? attributes_[entity - 1] : kNone;
 }
 
 bool DeviceDriver::fire(uint8_t event, std::string_view option) {
@@ -274,7 +295,15 @@ void DeviceDriver::carry_out(const DeviceEffects& effects) {
 void DeviceDriver::obey(const ReportItem& command) {
   const Entity* entity = find_entity(description_, command.entity_id);
   if (!session_ || !entity || !fits(entity->kind, command.value)) return;
-  if (entity->kind != EntityKind::Button) queue_value(command.entity_id, command.value);
+  if (const Attributes* values = std::get_if<Attributes>(&command.value)) {
+    Attributes state = *values;
+    for (const Attributes::Item& item : values->items()) {
+      if (!find_rule(entity->kind, item.attr)->in_state) state.remove(item.attr);
+    }
+    if (!moves(entity->kind)) queue_value(command.entity_id, std::move(state));
+  } else if (entity->kind != EntityKind::Button) {
+    queue_value(command.entity_id, command.value);
+  }
   const CommandHandler& on_command = on_command_[command.entity_id - 1];
   if (on_command) on_command(command.value);
 }

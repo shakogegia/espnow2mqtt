@@ -1,0 +1,9 @@
+# Only for `make esphome-examples`.
+
+packages:
+  types: !include device-types.yaml
+
+esp32:
+  variant: esp32c3
+  framework:
+    type: esp-idf

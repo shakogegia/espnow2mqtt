@@ -53,7 +53,7 @@ TEST(report_item_size_matches_its_encoding) {
 }
 
 TEST(report_decode_rejects_unknown_tags_and_bad_bools) {
-  CHECK_ERROR(decode_report(check::hex("01 01 06")), Error::UnknownTag);
+  CHECK_ERROR(decode_report(check::hex("01 01 07")), Error::UnknownTag);
   CHECK_ERROR(decode_report(check::hex("01 01 01 02")), Error::BadValue);
 }
 

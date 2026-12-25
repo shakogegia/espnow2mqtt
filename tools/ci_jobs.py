@@ -44,13 +44,13 @@ FIRMWARE = [
       for chip in ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c5", "esp32c6", "esp32c61")),
     Job("esphome-examples", "esphome",
         (LIBRARY, "components/espnow2mqtt_device/*", "examples/esphome/*",
-         "test/esphome/updates.yaml")),
+         "test/esphome/*.yaml")),
     Job("examples", "platformio", (LIBRARY, "examples/*.cpp", "examples/*.ini")),
     Job("target", "platformio", (LIBRARY, "test/target/*")),
     Job("test-esp8266", "platformio-esp8266", (LIBRARY, "test/esp8266/*", "test/host/*")),
     Job("examples-esp8266", "platformio-esp8266", (LIBRARY, "examples/*.cpp", "examples/*.ini")),
     Job("esphome-esp8266", "esphome-esp8266",
-        (LIBRARY, "components/espnow2mqtt_device/*", "examples/esphome/*")),
+        (LIBRARY, "components/espnow2mqtt_device/*", "examples/esphome/*", "test/esphome/*.yaml")),
 ]
 
 # A change to these can break any job.

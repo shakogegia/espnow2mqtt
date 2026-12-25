@@ -4,8 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <string_view>
 
+#include "describe.h"
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -68,45 +68,6 @@ Espnow2MqttDevice::Espnow2MqttDevice() { port(); }
 static e2m::DevicePort &port() { return e2m::esp32_port(); }
 #endif
 
-static std::string_view view(const StringRef &text) { return {text.c_str(), text.size()}; }
-
-/// As much of a text as a packet can take, without half a character at the end
-static std::string cut(std::string_view text) {
-  size_t size = std::min(text.size(), e2m::kMaxString);
-  while (size < text.size() && size > 0 && (static_cast<uint8_t>(text[size]) & 0xC0) == 0x80)
-    --size;
-  return std::string(text.substr(0, size));
-}
-
-static std::optional<std::string> unless_empty(std::string_view text) {
-  if (text.empty())
-    return std::nullopt;
-  return cut(text);
-}
-
-static e2m::Entity describe(e2m::EntityKind kind, const char *key, const EntityBase *entity) {
-  e2m::Entity described;
-  described.kind = kind;
-  described.key = key;
-  char name[ENTITY_NAME_BUF_SIZE];
-  described.name = cut({name, entity->write_name_to(name, sizeof name)});
-  char device_class[MAX_DEVICE_CLASS_LENGTH];
-  described.device_class = unless_empty(entity->get_device_class_to(device_class));
-  char icon[MAX_ICON_LENGTH];
-  described.icon = unless_empty(entity->get_icon_to(icon));
-  switch (entity->get_entity_category()) {
-    case ENTITY_CATEGORY_CONFIG:
-      described.entity_category = "config";
-      break;
-    case ENTITY_CATEGORY_DIAGNOSTIC:
-      described.entity_category = "diagnostic";
-      break;
-    default:
-      break;
-  }
-  return described;
-}
-
 // The state of an entity that has one
 
 #ifdef USE_SENSOR
@@ -127,6 +88,9 @@ static e2m::Value value_of(switch_::Switch *a_switch) { return a_switch->state; 
 #endif
 #ifdef USE_NUMBER
 static e2m::Value value_of(number::Number *number) { return e2m::to_value(number->state); }
+#endif
+#ifdef USE_TEXT
+static e2m::Value value_of(text::Text *text) { return cut(text->state); }
 #endif
 #ifdef USE_SELECT
 static e2m::Value value_of(select::Select *select) {
@@ -222,6 +186,24 @@ void Espnow2MqttDevice::add(const char *key, select::Select *select) {
     select->make_call().set_index(std::get<e2m::EnumIndex>(value).index).perform();
   };
   this->add_stateful_(key, select, std::move(entry));
+}
+#endif
+
+#ifdef USE_TEXT
+void Espnow2MqttDevice::add(const char *key, text::Text *text) {
+  Entry entry{};
+  entry.describe = [key, text] {
+    e2m::Entity described = describe(e2m::EntityKind::Text, key, text);
+    // The rest of a longer text couldn't go through the air
+    const int max = std::min<int>(text->traits.get_max_length(), e2m::kMaxString);
+    const int min = std::clamp(text->traits.get_min_length(), 0, max);
+    described.range = e2m::Range{static_cast<float>(min), static_cast<float>(max), 1};
+    return described;
+  };
+  entry.obey = [text](const e2m::Value &value) {
+    text->make_call().set_value(std::get<std::string>(value)).perform();
+  };
+  this->add_stateful_(key, text, std::move(entry));
 }
 #endif
 
