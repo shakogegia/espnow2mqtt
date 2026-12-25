@@ -406,3 +406,15 @@ TEST(home_assistant_hears_which_states_a_device_wants) {
   CHECK_EQ(payload_on(connect(bridge), topic), R"(["light.hall","sun.sun"])");
   CHECK_EQ(told(true, {}), "");
 }
+
+TEST(a_lock_gets_a_command_at_once_or_not_at_all) {
+  Lamp lamp;
+  Description d = ::lamp();
+  d.entities = {make_entity(1, EntityKind::Lock, "door", "Door")};
+  lamp.device.set(d);
+  describe(lamp.bridge, lamp.device);
+  lamp.command("door", "UNLOCK");
+  CHECK_EQ(lamp.type_in(lamp.say({}, kNow + 59 * 1000)), PacketType::Set);
+  lamp.bridge.tick(kNow + 60 * 1000);
+  CHECK_EQ(lamp.type_in(lamp.say({}, kNow + 60 * 1000)), PacketType::Ack);
+}

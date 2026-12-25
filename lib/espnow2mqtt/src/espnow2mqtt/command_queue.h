@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/description.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/report.h"
@@ -34,8 +35,19 @@ class CommandQueue {
     }
   };
 
-  // The newest command per entity wins, unless the older one is in a batch.
-  void push(ReportItem item, std::optional<uint64_t> deadline) {
+  // The newest command per entity wins, unless the older one is in a batch. Attributes
+  // add up: a thermostat gets its mode and its temperature one after the other.
+  void push(EntityKind kind, ReportItem item, std::optional<uint64_t> deadline) {
+    if (const Attributes* newer = std::get_if<Attributes>(&item.value)) {
+      for (const Command& command : pending_) {
+        const Attributes* older = std::get_if<Attributes>(&command.item.value);
+        if (command.item.entity_id != item.entity_id || !older) continue;
+        Attributes both = *older;
+        update_command(kind, both, *newer);
+        item.value = std::move(both);
+        break;
+      }
+    }
     drop_if(pending_, [&](const Command& c) { return c.item.entity_id == item.entity_id; });
     pending_.push_back(Command{std::move(item), deadline});
   }
@@ -70,7 +82,7 @@ class CommandQueue {
       const Entity* a = find_entity(before, command.item.entity_id);
       const Entity* b = find_entity(after, command.item.entity_id);
       return !a || !b || a->kind != b->kind || a->key != b->key || a->options != b->options ||
-             !(a->range == b->range);
+             !(a->range == b->range) || !(a->attributes == b->attributes);
     });
   }
 

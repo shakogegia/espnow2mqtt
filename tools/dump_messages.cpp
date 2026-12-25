@@ -1,10 +1,16 @@
 // Prints the bridge's MQTT messages for the tests in home-assistant/tests, one
 // per line: a name, the topic and the payload, with tabs between them.
+//
+//   dump_messages <key> <command>
+//
+// prints the state of that entity of the device "types" after the command, as if the
+// device had carried it out, or nothing if the bridge refuses the command.
 
 #include <cstdio>
 #include <string>
 #include <vector>
 
+#include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/discovery.h"
 
 using namespace e2m;
@@ -43,6 +49,69 @@ Description every_kind() {
   return d;
 }
 
+constexpr Mac kTypes = {0xa2, 0x02, 0x03, 0x04, 0x05, 0x06};
+
+// Every kind with attributes, once with all of them and once with as few as possible.
+Description types() {
+  Description d;
+  d.name = "Types";
+  d.model = "ESP32-C3";
+  d.sw_version = "1";
+  d.expire_after_s = 60;
+  auto add = [&](EntityKind kind, const char* key, std::vector<AttrSpec> attributes = {},
+                 std::optional<Range> range = std::nullopt) {
+    Entity e = entity(static_cast<uint8_t>(d.entities.size() + 1), kind, key);
+    e.attributes = std::move(attributes);
+    e.range = range;
+    d.entities.push_back(std::move(e));
+  };
+  add(EntityKind::Light, "lamp",
+      {{Attr::Brightness}, {Attr::ColorTemp}, {Attr::Color}, {Attr::Transition},
+       {Attr::Effect, {"None", "Rainbow, slow"}}},
+      Range{153, 500, 1});
+  add(EntityKind::Light, "bulb");
+  add(EntityKind::Cover, "blind", {{Attr::Position}, {Attr::Tilt}, {Attr::Motion}});
+  add(EntityKind::Cover, "gate");
+  add(EntityKind::Valve, "tap", {{Attr::Position}, {Attr::Motion}});
+  add(EntityKind::Valve, "hose");
+  add(EntityKind::Lock, "door", {{Attr::Latch}});
+  add(EntityKind::Lock, "bolt");
+  add(EntityKind::Fan, "fan",
+      {{Attr::Speed}, {Attr::Oscillating}, {Attr::Direction}, {Attr::Preset, {"auto"}}},
+      Range{1, 4, 1});
+  add(EntityKind::Fan, "hood");
+  add(EntityKind::Climate, "heating",
+      {{Attr::Mode, {"off", "heat"}}, {Attr::Action}, {Attr::CurrentTemperature},
+       {Attr::CurrentHumidity}, {Attr::TargetTemperature}, {Attr::Preset, {"eco"}}},
+      Range{5, 30, 0.5f});
+  add(EntityKind::Climate, "ac",
+      {{Attr::Mode, {"off", "cool", "heat_cool"}}, {Attr::TargetTemperature}, {Attr::TargetLow}, {Attr::TargetHigh},
+       {Attr::FanMode, {"auto", "low"}}, {Attr::SwingMode, {"off", "both"}}},
+      Range{16, 30, 1});
+  add(EntityKind::Text, "note");
+  return d;
+}
+
+Report types_state() {
+  return Report{{
+      {1, Attributes{{Attr::On, 1}, {Attr::Brightness, 128}, {Attr::Color, 0xFF0000}, {Attr::Effect, 0}}},
+      {2, Attributes{{Attr::On, 0}}},
+      {3, Attributes{{Attr::Position, 40}, {Attr::Tilt, 100}, {Attr::Motion, Motion::Closing}}},
+      {4, Attributes{{Attr::Position, 0}, {Attr::Motion, 0}}},
+      {5, Attributes{{Attr::Position, 25}, {Attr::Motion, 0}}},
+      {6, Attributes{{Attr::Position, 100}}},
+      {7, Attributes{{Attr::Lock, LockState::Locked}}},
+      {8, Attributes{{Attr::Lock, LockState::Jammed}}},
+      {9, Attributes{{Attr::On, 1}, {Attr::Speed, 2}, {Attr::Oscillating, 1}, {Attr::Direction, 1}}},
+      {10, Attributes{{Attr::On, 0}}},
+      {11, Attributes{{Attr::Mode, 1}, {Attr::Action, ClimateAction::Heating}, {Attr::CurrentTemperature, 19.4f},
+                      {Attr::CurrentHumidity, 45}, {Attr::TargetTemperature, 21.5f}, {Attr::Preset, 0}}},
+      {12, Attributes{{Attr::Mode, 2}, {Attr::TargetLow, 20}, {Attr::TargetHigh, 25}, {Attr::FanMode, 1},
+                      {Attr::SwingMode, 0}}},
+      {13, std::string("hello")},
+  }};
+}
+
 void print(const char* name, const Message& m) {
   std::printf("%s\t%s\t%s\n", name, m.topic.c_str(), m.payload.c_str());
 }
@@ -56,9 +125,35 @@ void print_report(const char* name, const Report& report) {
   if (messages) print(name, *messages);
 }
 
+void print_types(const char* name, const Report& report) {
+  Result<std::vector<Message>> messages = report_messages(kTypes, types(), report);
+  if (messages) print(name, *messages);
+}
+
+int obey(const std::string& key, const std::string& command) {
+  const Description d = types();
+  for (const Entity& e : d.entities) {
+    if (e.key != key) continue;
+    Result<Value> value = parse_command(e, command);
+    if (!value) return 1;
+    if (const Attributes* newer = std::get_if<Attributes>(&*value)) {
+      Attributes all = std::get<Attributes>(types_state().items[e.id - 1].value);
+      if (newer->get(Attr::Latch)) all.set(Attr::Lock, LockState::Open);
+      if (moves(e.kind)) all.remove(Attr::Motion);
+      update_state(all, *newer);
+      value = Value(all);
+    }
+    print_types("obeyed", Report{{{e.id, *value}}});
+    return 0;
+  }
+  return 1;
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 3) return obey(argv[1], argv[2]);
+
   const Description all = every_kind();
   Description changed = all;  // without temp, and door is a plain sensor now
   changed.entities.erase(changed.entities.begin());
@@ -71,6 +166,13 @@ int main() {
   print("changed", device_discovery(kDevice, kBridge, changed, &all));
   print("removals", state_removals(kDevice, all));
   print("diagnostics", diagnostics_message(kDevice, -61, 3));
+  print("types", device_discovery(kTypes, kBridge, types()));
+  print_types("types_state", types_state());
+  Report unknown;
+  for (const Entity& e : types().entities) {
+    if (e.kind != EntityKind::Text) unknown.items.push_back({e.id, Unknown()});
+  }
+  print_types("types_unknown", unknown);
   Description updating = all;
   updating.product = "test";
   updating.build = 4;

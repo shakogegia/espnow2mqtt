@@ -610,3 +610,59 @@ TEST(any_number_or_text_becomes_a_value) {
   CHECK(to_value(EnumIndex{2}) == Value(EnumIndex{2}));
   CHECK(to_value(Unknown{}) == Value(Unknown{}));
 }
+
+// Lights, covers and other entities with attributes
+
+TEST(driver_reports_a_light_after_a_command_but_leaves_a_cover_to_its_motor) {
+  Air air;
+  Chip chip(air);
+  DeviceOptions options;
+  options.name = "Node";
+  options.stays_awake = true;
+  DeviceDriver driver(chip, options);
+  std::vector<Attributes> lit, moved;
+  Entity lamp = Node::entity(EntityKind::Light, "lamp");
+  lamp.attributes = {{Attr::Brightness}, {Attr::ColorTemp}, {Attr::Color}, {Attr::Transition}};
+  lamp.range = Range{153, 500, 1};
+  uint8_t light = 0;
+  light = driver.add(lamp, [&](const Value& value) {
+    lit.push_back(std::get<Attributes>(value));
+    CHECK_EQ(driver.attributes(light).get(Attr::Brightness).value_or(0), 200.0f);
+  });
+  Entity blind = Node::entity(EntityKind::Cover, "blind");
+  blind.attributes = {{Attr::Position}, {Attr::Motion}};
+  const uint8_t cover = driver.add(blind, [&](const Value& value) {
+    moved.push_back(std::get<Attributes>(value));
+  });
+  auto run = [&] {
+    for (int i = 0; i < 2000; ++i) {
+      driver.loop();
+      ++air.now;
+      air.keep(air.bridge->tick(air.now));
+    }
+  };
+
+  air.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  driver.begin();
+  driver.set(light, Attributes{{Attr::On, false}, {Attr::Brightness, 200}, {Attr::Color, 0xFF0000}});
+  driver.set(cover, Attributes{{Attr::Position, 100}, {Attr::Motion, Motion::Stopped}});
+  run();
+  CHECK_EQ(air.state("lamp"), std::string(R"({"state":"OFF","brightness":200,"color":[255,0,0]})"));
+  CHECK_EQ(air.state("blind"), std::string(R"({"state":"open","position":100})"));
+
+  air.mqtt(kPrefix + "set/lamp", "ON,color_temp=300,transition=2");
+  air.mqtt(kPrefix + "set/blind", "position=20");
+  run();
+  CHECK(lit == (std::vector<Attributes>{{{Attr::On, 1}, {Attr::ColorTemp, 300}, {Attr::Transition, 2}}}));
+  CHECK(moved == std::vector<Attributes>{{{Attr::Position, 20}}});
+  CHECK_EQ(air.state("lamp"), std::string(R"({"state":"ON","brightness":200,"color_temp":300})"));
+  CHECK_EQ(air.state("blind"), std::string(R"({"state":"open","position":100})"));
+
+  driver.set(cover, Attributes{{Attr::Motion, Motion::Closing}});
+  driver.set(light, Unknown());
+  CHECK(!driver.set(light, true));
+  CHECK(!driver.set(light, Attributes{{Attr::Speed, 1}}));
+  run();
+  CHECK_EQ(air.state("blind"), std::string(R"({"state":"closing","position":100})"));
+  CHECK_EQ(air.state("lamp"), std::string("{}"));
+}

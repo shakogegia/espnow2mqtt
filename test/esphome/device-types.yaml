@@ -1,0 +1,144 @@
+# Every kind of entity that has several values, in every form that the component tells
+# apart. device-types-esp32.yaml and device-types-esp8266.yaml compile it.
+
+esphome:
+  name: test-device-types
+  friendly_name: Device types
+
+logger:
+
+external_components:
+  - source: ../../components
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  lights: [plain, dimmable, color, white_and_color]
+  covers: [blind, gate]
+  valves: [garden_valve]
+  locks: [door_lock]
+  fans: [ventilator]
+  climates: [heating, air_conditioner]
+  texts: [message]
+
+output:
+  - platform: template
+    id: relay
+    type: binary
+    write_action: [logger.log: relay]
+  - {platform: template, id: red, type: float, write_action: [logger.log: red]}
+  - {platform: template, id: green, type: float, write_action: [logger.log: green]}
+  - {platform: template, id: blue, type: float, write_action: [logger.log: blue]}
+  - {platform: template, id: white, type: float, write_action: [logger.log: white]}
+  - {platform: template, id: cold, type: float, write_action: [logger.log: cold]}
+  - {platform: template, id: warm, type: float, write_action: [logger.log: warm]}
+
+light:
+  - {platform: binary, id: plain, name: Plain, output: relay}
+  - platform: monochromatic
+    id: dimmable
+    name: Dimmable
+    output: white
+    effects: [pulse:, strobe:]
+  - {platform: rgbw, id: color, name: Color, red: red, green: green, blue: blue, white: white}
+  - platform: rgbww
+    id: white_and_color
+    name: White and color
+    red: red
+    green: green
+    blue: blue
+    cold_white: cold
+    warm_white: warm
+    cold_white_color_temperature: 6500 K
+    warm_white_color_temperature: 2700 K
+
+cover:
+  - platform: template
+    id: blind
+    name: Blind
+    device_class: blind
+    has_position: true
+    optimistic: true
+    tilt_action: [logger.log: tilt]
+    position_action: [logger.log: position]
+    stop_action: [logger.log: stop]
+  - platform: template
+    id: gate
+    name: Gate
+    device_class: gate
+    assumed_state: true
+    open_action: [logger.log: open]
+    close_action: [logger.log: close]
+
+valve:
+  - platform: template
+    id: garden_valve
+    name: Garden
+    device_class: water
+    optimistic: true
+    open_action: [logger.log: open]
+    close_action: [logger.log: close]
+    stop_action: [logger.log: stop]
+
+lock:
+  - platform: template
+    id: door_lock
+    name: Door
+    optimistic: true
+    lock_action: [logger.log: lock]
+    unlock_action: [logger.log: unlock]
+    open_action: [logger.log: open]
+
+fan:
+  - platform: template
+    id: ventilator
+    name: Fan
+    speed_count: 3
+    has_oscillating: true
+    has_direction: true
+    preset_modes: [Night, Turbo]
+
+sensor:
+  - platform: template
+    id: room_temperature
+    name: Room
+    lambda: return 19.5;
+
+climate:
+  - platform: thermostat
+    id: heating
+    name: Heating
+    sensor: room_temperature
+    min_heating_off_time: 60s
+    min_heating_run_time: 60s
+    min_idle_time: 30s
+    heat_action: [logger.log: heat]
+    idle_action: [logger.log: idle]
+    preset:
+      - {name: home, default_target_temperature_low: 21}
+      - {name: Holiday, default_target_temperature_low: 16}
+  - platform: thermostat
+    id: air_conditioner
+    name: Air conditioner
+    sensor: room_temperature
+    min_heating_off_time: 60s
+    min_heating_run_time: 60s
+    min_cooling_off_time: 60s
+    min_cooling_run_time: 60s
+    min_fan_mode_switching_time: 15s
+    min_idle_time: 30s
+    heat_action: [logger.log: heat]
+    cool_action: [logger.log: cool]
+    idle_action: [logger.log: idle]
+    fan_mode_low_action: [logger.log: low]
+    fan_mode_high_action: [logger.log: high]
+    swing_off_action: [logger.log: "off"]
+    swing_vertical_action: [logger.log: vertical]
+    visual: {min_temperature: 16, max_temperature: 30, temperature_step: 0.5}
+
+text:
+  - platform: template
+    id: message
+    name: Message
+    mode: text
+    optimistic: true
+    max_length: 100

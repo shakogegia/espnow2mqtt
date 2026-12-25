@@ -51,6 +51,7 @@ enum class Error : uint8_t {
   QueueFull,
   NoSavedState,
   NotStarted,
+  BadAttribute,
 };
 
 inline const char* error_name(Error error) {
@@ -65,9 +66,9 @@ inline const char* error_name(Error error) {
       "BadAction",      "ReservedKey",   "OtherEpoch",   "Offline",
       "JustBooted",     "PairingClosed", "PairingBusy",  "TooFarAway",
       "TooManyDevices", "NotPaired",     "QueueFull",    "NoSavedState",
-      "NotStarted",
+      "NotStarted",     "BadAttribute",
   };
-  static_assert(std::size(kNames) == static_cast<size_t>(Error::NotStarted) + 1);
+  static_assert(std::size(kNames) == static_cast<size_t>(Error::BadAttribute) + 1);
   return kNames[static_cast<size_t>(error)];
 }
 
@@ -92,15 +93,19 @@ inline const char* error_text(Error error) {
     case Error::DuplicateKey:
       return "two entities have the same key";
     case Error::MissingOptions:
-      return "an event or a select needs options";
+      return "an event, a select, an effect, a mode or a preset needs options, and a thermostat needs modes";
     case Error::MissingRange:
-      return "a number needs a range";
+      return "a number, a color temperature, a fan's speed or a target temperature needs a range that makes sense";
     case Error::BadValue:
       return "the value does not fit the entity";
     case Error::UnknownEntity:
       return "there is no such entity";
     case Error::UnknownDevice:
       return "the device is not paired with this bridge";
+    case Error::UnknownKind:
+      return "it has a kind of entity that this version of the bridge doesn't know, update the bridge";
+    case Error::BadAttribute:
+      return "it has an attribute, a mode or an option that this kind of entity can't have";
     case Error::BadPath:
       return "an entity must look like light.desk, or light.desk#brightness to watch an attribute";
     case Error::BadAction:

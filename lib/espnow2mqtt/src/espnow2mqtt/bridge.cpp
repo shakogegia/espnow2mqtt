@@ -16,6 +16,7 @@ constexpr uint32_t kDiagnosticsMs = 60 * 1000;
 constexpr uint32_t kListeningLapsesMs = 3 * 60 * 1000;
 constexpr uint32_t kDownloadLapsesMs = 10 * 1000;
 constexpr uint64_t kCommandLifetimeMs = 60 * 60 * 1000;  // for a device without an expiry time
+constexpr uint64_t kLockCommandLifetimeMs = 60 * 1000;
 constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the second nudge
 
 // A candidate has this long before another device can take its place.
@@ -58,6 +59,8 @@ std::vector<std::string> without(std::vector<std::string> topics,
 // wanted when the device wakes, and nothing moves or opens because of it.
 std::optional<uint64_t> command_deadline(const Description& description, const Entity& entity,
                                          uint64_t now) {
+  // Nobody wants a door to open later than that.
+  if (entity.kind == EntityKind::Lock) return now + kLockCommandLifetimeMs;
   if (entity.kind != EntityKind::Button && entity.entity_category == "config") return std::nullopt;
   const uint64_t expiry = uint64_t{description.expire_after_s} * 1000;
   return now + (expiry > 0 ? expiry : kCommandLifetimeMs);
@@ -464,7 +467,7 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   if (entity == description.entities.end()) return Error::UnknownEntity;
   Result<Value> value = parse_command(*entity, payload);
   if (!value) return value.error();
-  device.commands.push(ReportItem{entity->id, std::move(*value)},
+  device.commands.push(entity->kind, ReportItem{entity->id, std::move(*value)},
                        command_deadline(description, *entity, now));
   device.nudge.reset();
   send_nudge(device, now, out);
