@@ -20,6 +20,7 @@ CPPFLAGS := -I$(LIB_SRC)
 LDFLAGS := -fsanitize=address,undefined
 
 PIO := pio
+OPENSCAD := openscad
 
 # The ESP8266's compiler and libraries, which PlatformIO installs.
 ESP8266_PACKAGES := $(HOME)/.platformio/packages
@@ -52,7 +53,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha clean
+.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha enclosure test-enclosure clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -127,6 +128,21 @@ test-yaml: $(ESPHOME_INSTALLED)
 test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages
 	DUMP_MESSAGES=$(CURDIR)/$(BUILD)/dump_messages $(HA_VENV)/bin/python -m pytest -q \
 		-p no:cacheprovider -o asyncio_mode=auto home-assistant/tests
+
+# The STL files of the case. They are in the repo, so that nobody needs OpenSCAD
+# to print one. Run this after a change to bridge.scad: make -j4 enclosure
+CASE_BOARDS := c3_supermini xiao devkitc_v4 devkit_v1 s3_devkitc
+CASE_STLS := $(foreach board,$(CASE_BOARDS),enclosure/stl/$(board)-base.stl enclosure/stl/$(board)-lid.stl)
+enclosure: $(CASE_STLS)
+
+$(CASE_STLS): enclosure/bridge.scad
+	@mkdir -p $(@D)
+	$(OPENSCAD) -q --export-format binstl -D 'board="$(word 1,$(subst -, ,$(basename $(@F))))"' \
+		-D 'part="$(word 2,$(subst -, ,$(basename $(@F))))"' -o $@ $<
+
+# Nothing overlaps, the parts are solid, and the STL files match bridge.scad.
+test-enclosure:
+	OPENSCAD=$(OPENSCAD) python3 test/enclosure/test_case.py $(CASE_BOARDS)
 
 # Plays a bridge on an MQTT broker, to work on the page in Home Assistant.
 # make simulate-bridge ARGS="--host 192.0.2.1"

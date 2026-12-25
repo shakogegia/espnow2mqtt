@@ -365,7 +365,7 @@ class Hub:
         await self._clear(
             DISCOVERY_TOPIC.format(f"{DOMAIN}_{mac}"),
             *(topic for topic in topics if topic.startswith(prefix)),
-            *([f"{DOMAIN}/{mac}/update"] if mac in self._updates else []),
+            *(f"{DOMAIN}/{mac}/{key}" for key in ("update", "watch", "owner")),
         )
 
     async def async_remove_bridge(self, name: str) -> None:

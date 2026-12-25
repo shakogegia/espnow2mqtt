@@ -356,7 +356,8 @@ async def test_removing_a_device_clears_its_messages(ws, mqtt_mock):
     cleared = published(mqtt_mock)
     assert cleared[0] == (CONFIG, "")
     assert (f"{BASE}/state/level", "") in cleared
-    assert all(topic == CONFIG or topic.startswith(f"{BASE}/state/") for topic, _ in cleared)
+    others = {topic for topic, _ in cleared if not topic.startswith(f"{BASE}/state/")}
+    assert others == {CONFIG, f"{BASE}/update", f"{BASE}/watch", f"{BASE}/owner"}
 
 
 async def test_firmware_updates(entry, ws, send, messages, mqtt_mock):
