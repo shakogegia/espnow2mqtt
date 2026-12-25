@@ -807,3 +807,25 @@ TEST(a_new_firmware_does_not_overtake_the_announcement_of_a_device) {
   CHECK(payload_on(bridge.tick(kNow), update_topic(second.mac)).find("2 (build 2)") !=
         std::string::npos);
 }
+
+TEST(bridge_switches_the_led_of_its_board) {
+  const std::string kLed = "espnow2mqtt/bridge/set/led";
+  Bridge bridge(kBridge, kBridgeEpoch, 0);
+  bridge.add_led(false);
+  const Effects started = start(bridge, 0);
+  CHECK_EQ(std::count(started.subscribe.begin(), started.subscribe.end(), kLed), 1);
+  bridge.tick(kNow);
+
+  Effects on = bridge.on_mqtt_message(kLed, "ON", kNow);
+  CHECK(on.led == true);
+  CHECK(payload_on(on, kBridgeStateTopic).find(R"("led":"ON")") != std::string::npos);
+  // An automation that repeats itself writes nothing to flash
+  on = bridge.on_mqtt_message(kLed, "ON", kNow);
+  CHECK(!on.led.has_value());
+  CHECK_EQ(on.publish.size(), 1u);
+  CHECK(bridge.on_mqtt_message(kLed, "on", kNow).refused == Error::BadValue);
+  CHECK(bridge.on_mqtt_message(kLed, "OFF", kNow).led == false);
+
+  Bridge without = bridge_with({});
+  CHECK(!without.on_mqtt_message(kLed, "ON", kNow).led.has_value());
+}

@@ -69,6 +69,13 @@ espnow:
 espnow2mqtt:
   # Only for a second bridge on the same MQTT server. Without a name, it finds one.
   # name: garage
+  # Adds a switch for the board's LED to the bridge in Home Assistant. These lines are
+  # for an ESP32-C3 SuperMini. For other boards, see
+  # https://shakogegia.github.io/espnow2mqtt/boards#led-of-the-bridge
+  # led_pin:
+  #   number: GPIO8
+  #   inverted: true
+  #   ignore_strapping_warning: true
   # Keeps an encrypted backup of the paired devices on the broker. A new board
   # with the same key takes over from a dead one. Add backup_key to your secrets
   # and keep a copy: openssl rand -base64 32

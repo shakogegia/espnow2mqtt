@@ -539,6 +539,14 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     code_ = payload;
     candidate_.reset();  // its key came from the old code
     publish_status(out);
+  } else if (led_ && topic == own_.topic(kLedPart)) {
+    if (payload != "ON" && payload != "OFF") {
+      out.refused = Error::BadValue;
+      return out;
+    }
+    const bool on = payload == "ON";
+    if (on != *led_) out.led = led_ = on;
+    publish_status(out);
   } else if (topic == own_.topic(kBackupPart)) {
     read_backup(payload, out);
   } else if (std::optional<FirmwareTopic> firmware = parse_firmware_topic(topic)) {
@@ -848,7 +856,7 @@ void Bridge::publish_status(Effects& out) {
   // The topic may belong to another bridge. settle() makes up for it.
   if (link_ != Link::Settled) return;
   const BridgeStatus status{permit_join_until_.has_value(), !code_.empty(), last_pairing_,
-                            backup_text(), backup_state()};
+                            backup_text(), backup_state(), led_};
   publish(bridge_state_message(own_, status), true, out);
 }
 

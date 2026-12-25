@@ -94,6 +94,7 @@ void Bridge::give_up_name(Effects& out) {
   code_.clear();
   out.unsubscribe.push_back(own_.topic(kPermitJoinPart));
   out.unsubscribe.push_back(own_.topic(kPairingCodePart));
+  if (led_) out.unsubscribe.push_back(own_.topic(kLedPart));
 }
 
 void Bridge::start_work(uint64_t now, Effects& out) {
@@ -103,10 +104,11 @@ void Bridge::start_work(uint64_t now, Effects& out) {
     works_since_ = now;
     out.subscribe.push_back(own_.topic(kPermitJoinPart));
     out.subscribe.push_back(own_.topic(kPairingCodePart));
+    if (led_) out.subscribe.push_back(own_.topic(kLedPart));
   }
   append(out.subscribe, states_.topics());
   append(out.subscribe, firmware_topics());
-  retain(bridge_discovery(own_), out);
+  retain(bridge_discovery(own_, led_.has_value()), out);
 }
 
 void Bridge::settle(Effects& out) {

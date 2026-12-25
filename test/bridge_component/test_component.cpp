@@ -24,7 +24,7 @@ const std::string PREFIX = "espnow2mqtt/bridge/";
 const std::string STATE = PREFIX + kStatePart, PERMIT_JOIN = PREFIX + kPermitJoinPart,
                   PAIRING_CODE = PREFIX + kPairingCodePart, BACKUP = PREFIX + kBackupPart,
                   OLD_BACKUP = PREFIX + kOldBackupPart, AVAILABILITY = PREFIX + kAvailabilityPart,
-                  CLAIM = PREFIX + kClaimPart;
+                  CLAIM = PREFIX + kClaimPart, LED = PREFIX + kLedPart;
 
 Description describe(const std::string &name) {
   Description d;
@@ -56,7 +56,15 @@ Description describe(const std::string &name) {
   return d;
 }
 
+struct Led : esphome::GPIOPin {
+  void setup() override { this->is_output = true; }
+  void digital_write(bool value) override { this->on = value; }
+  bool is_output = false;
+  std::optional<bool> on;
+};
+
 struct Program {
+  Led led;
   esphome::espnow::ESPNowComponent radio;
   esphome::mqtt::MQTTClientComponent mqtt;
   esphome::espnow2mqtt::BridgeName name;
@@ -132,6 +140,8 @@ class World {
       this->program_->name.set_fixed(this->fixed_name.c_str());
     if (!this->backup_key.empty())
       this->program_->component.set_config_backup_key(this->backup_key.c_str());
+    if (this->has_led)
+      this->program_->component.set_led_pin(&this->program_->led);
     if (this->installer_) {
       this->program_->mqtt.set_enable_on_boot(false);
       this->program_->component.set_mqtt_login_from_home_assistant();
@@ -220,6 +230,7 @@ class World {
 
   std::string backup_key;
   std::string fixed_name;
+  bool has_led = false;
 
   int restarts = 0;
   std::function<bool(const Node &)> loses_answer = [](const Node &) { return false; };
@@ -1425,4 +1436,52 @@ TEST(a_router_that_refuses_for_a_moment_does_not_cost_range) {
   CHECK(choice.current() == Power::LOW);
   CHECK(choice.failed());
   CHECK(choice.current() == Power::FULL);
+}
+
+TEST(the_led_is_off_at_first_and_keeps_its_state_after_a_restart) {
+  World world;
+  CHECK(!world.program().led.is_output);
+  CHECK(chip.client_topics.count(LED) == 0);
+  CHECK(chip.retained[STATE].find("\"led\"") == std::string::npos);
+
+  world.has_led = true;
+  world.start();
+  CHECK(world.program().led.is_output);
+  CHECK(world.program().led.on == false);
+  world.run(4000);
+  CHECK(chip.retained[STATE].find("\"led\":\"OFF\"") != std::string::npos);
+
+  for (const bool on : {true, false}) {
+    const std::string text = on ? "ON" : "OFF";
+    world.from_home(LED, text);
+    world.run(100);
+    CHECK(world.program().led.on == on);
+    CHECK(chip.retained[STATE].find("\"led\":\"" + text + "\"") != std::string::npos);
+    world.start();
+    CHECK(world.program().led.on == on);
+    world.run(4000);
+    CHECK(chip.retained[STATE].find("\"led\":\"" + text + "\"") != std::string::npos);
+  }
+
+  // Also after a lost connection, an old retained command does nothing
+  chip.broker_up = false;
+  world.run(100);
+  chip.retained[LED] = "ON";
+  chip.broker_up = true;
+  world.run(4000);
+  CHECK(world.program().led.on == false);
+  CHECK_EQ(world.restarts, 0);
+}
+
+TEST(the_led_works_without_flash_until_a_restart) {
+  World world;
+  world.has_led = true;
+  world.start();
+  world.run(4000);
+  chip.write_fails = [](const std::string &key) { return key == "espnow2mqtt/led"; };
+  world.from_home(LED, "ON");
+  world.run(100);
+  CHECK(world.program().led.on == true);
+  CHECK_EQ(count_log("Can't save the state of the LED"), 1u);
+  CHECK_EQ(world.restarts, 0);
 }

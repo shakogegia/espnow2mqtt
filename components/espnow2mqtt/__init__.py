@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 from typing import Any
 
+from esphome import pins
 import esphome.codegen as cg
 from esphome.components.esp32 import add_idf_sdkconfig_option, require_mbedtls_curve25519
 from esphome.components.espnow import (
@@ -32,6 +33,7 @@ DEPENDENCIES = ["espnow", "mqtt", "wifi"]
 
 CONF_BACKUP_KEY = "backup_key"
 CONF_ESPNOW_ID = "espnow_id"
+CONF_LED_PIN = "led_pin"
 CONF_NAME_ID = "name_id"
 CONF_WIFI_POWER_ID = "wifi_power_id"
 CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT = "mqtt_login_from_home_assistant"
@@ -87,6 +89,7 @@ CONFIG_SCHEMA = cv.All(
             cv.GenerateID(CONF_WIFI_POWER_ID): cv.declare_id(WifiPower),
             cv.Optional(CONF_NAME): _name,
             cv.Optional(CONF_BACKUP_KEY): cv.sensitive(_backup_key),
+            cv.Optional(CONF_LED_PIN): pins.gpio_output_pin_schema,
             cv.Optional(CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT, default=False): cv.boolean,
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -167,5 +170,7 @@ async def to_code(config: ConfigType) -> None:
     await cg.register_parented(var, config[CONF_ESPNOW_ID])
     if CONF_BACKUP_KEY in config:
         cg.add(var.set_config_backup_key(config[CONF_BACKUP_KEY]))
+    if CONF_LED_PIN in config:
+        cg.add(var.set_led_pin(await cg.gpio_pin_expression(config[CONF_LED_PIN])))
     if config[CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT]:
         cg.add(var.set_mqtt_login_from_home_assistant())
