@@ -38,7 +38,7 @@ If **Last pairing result** doesn't change at all:
 
 A sleeping device gets its commands when it next wakes. After the bridge restarts, a command to a device that is always on can take up to 50 seconds.
 
-A command that waits for longer than the device's expiry time, or 1 hour without one, is dropped, so that an old button press doesn't act days later. Settings, which are entities with the category `config`, don't expire.
+A command that waits for longer than the device's expiry time, or 1 hour without one, is dropped, so that an old button press doesn't act days later. A command for a lock, a garage door or a gate is dropped after a minute. Settings, which are entities with the category `config`, don't expire. A cover, a valve or a lock is never a setting.
 
 A restart of the bridge drops the commands that wait for devices, but not the settings.
 

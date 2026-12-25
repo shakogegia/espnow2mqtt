@@ -21,7 +21,6 @@ enum class Error : uint8_t {
   AuthFailed,
   CryptoFailed,
   UnknownKind,
-  UnknownField,
   BadKey,
   DuplicateId,
   DuplicateKey,
@@ -58,7 +57,7 @@ inline const char* error_name(Error error) {
   constexpr const char* kNames[] = {
       "Truncated",      "TrailingBytes", "TooLarge",     "BadString",
       "BadMagic",       "BadVersion",    "UnknownType",  "WrongFraming",
-      "AuthFailed",     "CryptoFailed",  "UnknownKind",  "UnknownField",
+      "AuthFailed",     "CryptoFailed",  "UnknownKind",
       "BadKey",         "DuplicateId",   "DuplicateKey", "MissingOptions",
       "MissingRange",   "UnknownTag",    "BadValue",     "BadPart",
       "HashMismatch",   "UnknownEntity", "WrongDirection", "UnknownDevice",
