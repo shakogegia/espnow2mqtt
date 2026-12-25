@@ -13,7 +13,7 @@ Whatever you give the device shows up in Home Assistant by itself. This is a pan
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-device-dark.webp">
-  <img width="560" src="./images/page-device-light.webp" alt="The values and controls of the panel: LED on, brightness 60, mode comfort, and a restart button.">
+  <img width="420" src="./images/page-device-light.webp" alt="The values and controls of the panel: LED on, brightness 60, mode comfort, and a restart button.">
 </picture>
 
 ## What a device can be

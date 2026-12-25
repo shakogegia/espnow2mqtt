@@ -11,7 +11,7 @@ The bridge and its devices appear in Home Assistant through the MQTT integration
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-dark.webp">
-  <img width="640" src="./images/page-light.webp" alt="The ESP-NOW page in Home Assistant. It shows a device with a low battery, the bridge, and five devices with their signal, packet loss and battery.">
+  <img width="480" src="./images/page-light.webp" alt="The ESP-NOW page in Home Assistant. It shows a device with a low battery, the bridge, and five devices with their signal, packet loss and battery.">
 </picture>
 
 The integration was tested in Home Assistant with a simulated bridge, not with a real board yet. The pictures show that bridge and made-up devices.
@@ -34,6 +34,11 @@ You need Home Assistant 2026.10 or later, and the MQTT integration connected to 
 
 Then open **Settings > Devices & services**. If the bridge runs, **ESP-NOW** is listed as discovered. Add it. If it isn't listed, select **Add integration** and search for ESP-NOW.
 
+The bridge can also be listed as discovered under **ESPHome**. What to do there depends on how you installed it:
+
+- **From the browser:** leave it. Adding **ESP-NOW** adds it for you, and updates and backups need it.
+- **Built in ESPHome:** select **Ignore**. ESPHome already updates this bridge, and its settings are in your YAML.
+
 ## What needs attention
 
 The page lists each device that has a problem, and what you can do about it:
@@ -51,7 +56,7 @@ If a device uses a [relay](devices.md#extend-the-range), or you have several bri
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-connections-dark.webp">
-  <img width="560" src="./images/page-connections-light.webp" alt="The connections: four devices reach the bridge directly, and the garden sensor reaches it through the desk panel.">
+  <img width="420" src="./images/page-connections-light.webp" alt="The connections: four devices reach the bridge directly, and the garden sensor reaches it through the desk panel.">
 </picture>
 
 ## Let devices run actions and read states
@@ -60,7 +65,7 @@ A device can ask to run an action, such as `light.toggle` on `light.desk`, or to
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-permission-dark.webp">
-  <img width="560" src="./images/page-permission-light.webp" alt="The page asks if the desk panel may read light.desk and sun.sun, with a button to allow each and one to refuse it.">
+  <img width="420" src="./images/page-permission-light.webp" alt="The page asks if the desk panel may read light.desk and sun.sun, with a button to allow each and one to refuse it.">
 </picture>
 
 - Your answer counts only for that device, that action and that entity. You can change it on the device's page.

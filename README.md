@@ -23,8 +23,10 @@ ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again
 **Status:** in development. The bridge firmware, pairing, both directions and the device library are written and pass their simulations. **Nothing has run on real hardware yet**, and nobody else has reviewed the security design.
 
 <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/overview-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/images/overview-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.svg">
-  <img width="640" src="docs/images/overview-light.svg" alt="A device sends a reading to the bridge over ESP-NOW. The bridge passes it on to Home Assistant over MQTT.">
+  <img src="docs/images/overview-light.svg" alt="Three devices send readings to the bridge over ESP-NOW. The bridge passes them on to Home Assistant over MQTT.">
 </picture>
 
 ## Install
@@ -41,7 +43,7 @@ If you use ESPHome, you can also [build the bridge there](docs/install.md), or f
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/page-dark.webp">
-  <img width="640" src="docs/images/page-light.webp" alt="The ESP-NOW page in Home Assistant. It shows a device with a low battery, the bridge, and five devices with their signal, packet loss and battery.">
+  <img width="480" src="docs/images/page-light.webp" alt="The ESP-NOW page in Home Assistant. It shows a device with a low battery, the bridge, and five devices with their signal, packet loss and battery.">
 </picture>
 
 _The page in Home Assistant, with a simulated bridge and made-up devices._

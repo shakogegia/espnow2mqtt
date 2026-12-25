@@ -34,6 +34,8 @@ If the connection fails, the page says what to try and shows the board's log.
 1. [Install the ESP-NOW integration](home-assistant.md#install-the-integration) and restart Home Assistant if it asks.
 2. Open **Settings > Devices & services**. The bridge is listed as discovered under **ESP-NOW**. Add it. It gets the login for your MQTT broker from Home Assistant.
 
+Home Assistant may list the same bridge under **ESPHome** too. Don't ignore it there. Adding it under **ESP-NOW** also adds it to ESPHome, which brings the bridge its updates and backup key.
+
 **ESP-NOW** is now in the sidebar, and shows the bridge as online.
 
 ::: details Without the integration
@@ -55,7 +57,7 @@ The test device needs only a board: nothing to wire and nothing to fill in. It s
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">
-     <img width="320" src="./images/page-pairing-light.webp" alt="The page looks for a device for two minutes, and says to power the device now, close to the bridge.">
+     <img width="260" src="./images/page-pairing-light.webp" alt="The page looks for a device for two minutes, and says to power the device now, close to the bridge.">
    </picture>
 
 3. Hold the board within about a meter of the bridge.

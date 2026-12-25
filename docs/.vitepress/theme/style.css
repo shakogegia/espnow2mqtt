@@ -31,7 +31,7 @@
 }
 
 .vp-doc picture img:not([width]) {
-  width: 640px;
+  width: 100%;
 }
 
 /* The first page has no outline beside it, so its lines would get too long. */
