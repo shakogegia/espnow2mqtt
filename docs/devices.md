@@ -83,10 +83,11 @@ A device that is too far from the bridge can reach it through a relay. Any devic
 2. Pair the relay and the far device next to the bridge. Pairing doesn't work through a relay.
 3. Put the relay where it still reaches the bridge, and the far device where it reaches the relay.
 
-There is nothing to choose: a device uses a relay only when the bridge doesn't answer, and any relay in range will do. **Connected through** on the device's page shows the relay's name, or `Bridge`. **Signal strength** is then that of the relay.
+There is nothing to choose: a device uses a relay only when the bridge doesn't answer, and any relay in range that is paired with the same bridge will do. **Connected through** on the device's page shows the relay's name, or `Bridge`. **Signal strength** is then that of the relay.
 
 - The far device needs no new firmware. With version 0.4.0 or later it is awake for a shorter time, because it remembers that it needs a relay.
 - Up to two relays in a row work.
+- With several bridges, a relay helps the devices of its own bridge. Pair both with the same one.
 - Commands, states and [updates](updates.md) work through a relay too, but updates take longer.
 - Without the relay, the devices behind it can't reach the bridge. [A second bridge](install.md#add-another-bridge) is the better choice for a place with Wi-Fi and many devices.
 

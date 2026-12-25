@@ -293,6 +293,7 @@ Far device  ⇄  Relay  ⇄  Bridge
 **How it passes frames on**
 
 - **To the bridge directly, if it can.** A radio confirms a frame to one address and repeats it if it gets lost. The relay knows from the answers to its own packets if it is in the bridge's range. If it isn't, it broadcasts for the next relay.
+- **For its own bridge.** With [several bridges](#more-than-one-bridge), a relay hands the packets of all devices to the bridge that it is paired with, and that one ignores devices that it doesn't know.
 - **Answers are broadcasts.** A packet from the bridge doesn't say for which device it is. Only the key tells.
 - **The bridge answers the radio that it heard.** So the answer goes back through the same relay, and nudges go through the one that brought the device's last packet.
 - **No circles.** A relay sends on the same frame at most once per 50 ms, and never one with a `ttl` of 0. It can't drop a frame for longer, because a device sends it again when an answer is lost. A relay in the bridge's range ignores the answers that other relays send on, because it gets its own.
