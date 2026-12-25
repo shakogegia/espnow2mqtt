@@ -70,7 +70,7 @@ When it works, [make your own device](devices.md).
 
 When there is a new version, Home Assistant offers it on the bridge's page. The bridge downloads it from this website. It keeps its Wi-Fi, its login and its devices.
 
-If you install from this page again, don't choose to erase the board. That deletes the paired devices, and only a [backup](home-assistant.md#backup-of-the-bridge) brings them back.
+If you install from this page again, don't choose to erase the board. That deletes the paired devices, and only a [backup](home-assistant.md#backup-of-the-bridge) brings them back. Without one, you have to [pair each device again](troubleshooting.md#pair-a-device-again), with a button on the device.
 
 ## More than one bridge
 
