@@ -111,10 +111,10 @@ const SENSORS = [
 ]
 
 // Seconds: a new reading starts every STEP, and every device has two turns in the loop.
-const STEP = 1.4
-const FIRST = 0.55 // to the bridge or the relay
-const PAUSE = 0.12
-const SECOND = 0.45
+const STEP = 3
+const FIRST = 1.2 // to the bridge or the relay
+const PAUSE = 0.3
+const SECOND = 1
 
 const at = ([a, b, c, d], t) => [0, 1].map((i) =>
   (1 - t) ** 3 * a[i] + 3 * (1 - t) ** 2 * t * b[i] + 3 * (1 - t) * t * t * c[i] + t ** 3 * d[i])
@@ -125,7 +125,7 @@ function draw({ title, width, height, size, sensors, hub, end, texts, bends, lin
   // The screen is light on every page, like Home Assistant's own default.
   const list = sensors.map((s) => ({ ...s, shown: THEMES.light.icons[s.id] }))
   const readings = list.filter((s) => s.looks !== 'lamp')
-  const half = Math.max(STEP * readings.length, 2.8)
+  const half = Math.max(STEP * readings.length, 6)
   const loop = half * 2
   const pc = (s, of) => `${round((s / of) * 100)}%`
   const rules = []
@@ -184,11 +184,11 @@ function draw({ title, width, height, size, sensors, hub, end, texts, bends, lin
     if (link) travel(`ok-${s.id}`, arrived, [{ ...line, back: true }], answer)
     else travel(`ok-${s.id}`, arrived + SECOND + PAUSE, [back, { ...line, back: true }], answer)
     passes.push(arrived - 0.2)
-    pulse(`lit-${s.id}`, start - 0.25, 1, 0.4, 0.3)
+    pulse(`lit-${s.id}`, start - 0.25, 1, 0.8, 0.5)
     change(`old-${s.id}`, start - 0.2)
     if (link) {
       change(`new-${s.id}`, arrived + SECOND)
-      pulse(`got-${s.id}`, arrived + SECOND, 0.22, 0, 0.8)
+      pulse(`got-${s.id}`, arrived + SECOND, 0.22, 0.3, 1.2)
     }
     if (s.looks === 'door') {
       const open = `transform:translate(${size.door}px,${round(size.door * 0.19)}px)`
@@ -210,7 +210,7 @@ function draw({ title, width, height, size, sensors, hub, end, texts, bends, lin
     animate('knob', loop, start - 0.25, [[[0, half + 0.15, loop], 'transform:none'], [[0.15, half], 'transform:translateX(30px)']])
     pulse('tap', start - 0.4, 0.28, 0.1, 0.3)
     pulse('lit-l', arrived - 0.05, 1, 0.3, 0.3)
-    pulse('got-l', arrived + 0.1 + FIRST + PAUSE + SECOND, 0.22, 0, 0.8)
+    pulse('got-l', arrived + 0.1 + FIRST + PAUSE + SECOND, 0.22, 0.3, 1.2)
     animate('on-b', loop, 0, [[[0, arrived - 0.05, arrived + half + 0.1, loop], show(0)], [[arrived + 0.1, arrived + half - 0.05], show(1)]])
   }
 
