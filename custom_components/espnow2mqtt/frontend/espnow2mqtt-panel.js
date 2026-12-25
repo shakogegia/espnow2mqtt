@@ -1057,8 +1057,9 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _renderActivity(activity, linked = false) {
-    if (!activity.length) return nothing;
-    const newest = [...activity].reverse();
+    // A tab that is open during an update still has the old page, and gets entries that it doesn't know
+    const newest = activity.filter((entry) => entry.type in ACTIVITY).reverse();
+    if (!newest.length) return nothing;
     const problems = newest.filter(isProblem);
     const canFilter = problems.length > 0 && problems.length < newest.length;
     const found = canFilter && this._onlyProblems ? problems : newest;
@@ -1463,7 +1464,7 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _renderLedSetting(bridge) {
-    if (!bridge?.online || !bridge.led.can_set) return nothing;
+    if (!bridge?.online || !bridge.led?.can_set) return nothing;
     const { pin } = bridge.led;
     return html`<p class="setting">
       <span>

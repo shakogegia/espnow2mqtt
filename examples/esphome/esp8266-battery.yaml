@@ -1,7 +1,8 @@
 # An ESP8266 on a battery. It wakes every 10 minutes, reports, picks up commands
 # and goes back to deep sleep.
 #
-# Connect GPIO16 (D0) to RST, or it never wakes. Take that wire off to flash it.
+# Flash it first. Then connect GPIO16 (D0) to RST, or it never wakes, and take the
+# power off and on. Take the wire off again before you flash it the next time.
 # A button from RST to GND wakes it at once.
 #
 # You can paste this file into ESPHome as it is. Set your board below.

@@ -218,6 +218,7 @@ class Bridge {
     Bytes saved_settings;  // as they are in flash
     std::optional<Contact> contact;
     bool listening = false;
+    uint64_t listened_at = 0;  // when it last said so
     std::vector<std::string> watched;  // the paths of the last Hello
     // What Home Assistant knows about them, sorted. nullopt until a Hello has paths.
     std::optional<std::vector<std::string>> told;

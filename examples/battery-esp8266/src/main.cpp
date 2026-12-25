@@ -2,7 +2,8 @@
 // minutes, reports its supply voltage, picks up commands and goes back to deep
 // sleep.
 //
-// Connect D0 (GPIO16) to RST, or it never wakes. Take that wire off to flash it.
+// Flash it first. Then connect D0 (GPIO16) to RST, or it never wakes, and take the
+// power off and on. Take the wire off again before you flash it the next time.
 // A button from RST to GND wakes it at once.
 //
 // A new device looks for a bridge for a minute after the power comes on: turn on

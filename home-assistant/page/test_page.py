@@ -74,6 +74,20 @@ def test_its_advice_against_packet_loss_fits_the_signal(page):
     assert "Move it closer" in advice(rssi=-80, model="ESP8266")
 
 
+def test_an_open_tab_survives_an_update_of_the_integration(page):
+    # It keeps the old page, and gets messages of the new version
+    text = page.locator("espnow2mqtt-panel").evaluate(
+        """async (panel) => {
+            const entry = { time: new Date().toISOString(), mac: null, name: null, bridge: "bridge" };
+            const activity = [{ ...entry, type: "online" }, { ...entry, type: "from_the_future" }];
+            panel._data = { ...panel._data, activity };
+            await panel.updateComplete;
+            return panel.renderRoot.querySelector(".activity").innerText;
+        }"""
+    )
+    assert "Bridge connected" in text
+
+
 def test_without_devices_it_offers_to_pair_one(page):
     # In one step, because the next message from the bridge brings its devices back
     text = page.locator("espnow2mqtt-panel").evaluate(

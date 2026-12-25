@@ -726,6 +726,26 @@ TEST(bridge_publishes_diagnostics_once_a_minute) {
   CHECK_EQ(diagnostics(kNow + 60000, -70), std::string(R"({"rssi":-70,"loss":87,"route":"Bridge"})"));
 }
 
+TEST(a_device_that_sleeps_since_its_last_firmware_no_longer_counts_as_awake) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  receive(bridge, device.hello({true, {}, {}}));
+  uint64_t now = kNow + 60000;
+  auto diagnostics = [&] {
+    auto report = [&] { return device.report(Report{{{1, 21.5f}}}); };
+    return payload_on(exchange(bridge, device, report, now), kDiagnostics);
+  };
+  CHECK(diagnostics().find(R"("awake":true)") != std::string::npos);
+
+  // Without a control, it never says Hello
+  device.epoch++;
+  device.counter = 0;
+  now += 10 * 60000;
+  const std::string later = diagnostics();
+  CHECK(later.find("rssi") != std::string::npos);
+  CHECK(later.find("awake") == std::string::npos);
+}
+
 TEST(loss_meter_forgets_old_losses_and_ignores_reboots) {
   LossMeter meter;
   meter.add(Seq{1, 5}, 0);
