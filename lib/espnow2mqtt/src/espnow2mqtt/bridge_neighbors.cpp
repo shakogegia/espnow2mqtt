@@ -190,6 +190,7 @@ void Bridge::leave_device(const Mac& mac, Device& device, Effects& out) {
   device.listening = false;
   device.nudge.reset();
   device.commands = {};
+  save_settings(mac, device, out);
   device.watched.clear();
   drop_recent(mac);
   device.told.reset();

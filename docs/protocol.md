@@ -224,7 +224,7 @@ The bridge publishes the paths that a device asks for to `espnow2mqtt/<mac>/watc
 - A `Set` with `commands_waiting` means that more commands follow after this batch.
 - When a new description changes the kind, key, options or range of an entity, the bridge drops the waiting commands for it.
 - A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A `Number`, `Switch` or `Select` with the `entity_category` `config` never expires. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
-- Commands live in the bridge's RAM. A reboot of the bridge drops them.
+- Commands live in the bridge's RAM, and a reboot of the bridge drops them. Settings, the ones that never expire, are also in flash until the device confirms them. After a reboot they go out in a batch with a new id, so a device can get a setting twice if its confirm got lost before the reboot.
 
 ### Block
 

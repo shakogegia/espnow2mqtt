@@ -21,9 +21,10 @@ static const char *const TAG = "espnow2mqtt";
 
 // NVS layout: "epoch" and "keys_state" are u32, "backup_key" is a blob and "name" a string. In the other namespace, each
 // device has a blob under its MAC address: the key, then the encoded description. 32 devices with 2 KB each need 2144 entries, or 76 KB with the page that NVS keeps free.
-// ESPHome's partition has 448 KB.
+// ESPHome's partition has 448 KB. In a third namespace, a device has a small blob while settings wait for it.
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
 static constexpr const char *NVS_DEVICES = "e2m_devices";
+static constexpr const char *NVS_WAITING = "e2m_waiting";
 static constexpr const char *NVS_EPOCH = "epoch";
 // Whose device keys are in flash. A new bridge has no value here.
 static constexpr const char *NVS_KEYS = "keys_state";
@@ -136,7 +137,7 @@ void Espnow2MqttComponent::setup() {
     this->bridge_->lost_all_keys();
   for (const e2m::Mac &mac : this->saved_devices_()) {
     if (auto saved = this->load_device_(mac)) {
-      this->bridge_->restore({mac, std::move(*saved)});
+      this->bridge_->restore({mac, std::move(*saved)}, this->load_settings_(mac));
       this->devices_at_boot_++;
     }
   }
@@ -291,6 +292,9 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
     mqtt::global_mqtt_client->disable_shutdown_message();
     App.safe_reboot();
   }
+  // Before the devices, so that a power cut can't leave the settings of an old pairing to a new one
+  for (const auto &record : effects.settings)
+    this->save_settings_(record);
   for (const auto &record : effects.save)
     saved &= this->save_device_(record);
   for (const auto &mac : effects.erase)
@@ -402,6 +406,8 @@ esp_err_t Espnow2MqttComponent::open_flash_() {
   esp_err_t err = nvs_open(NVS_SETTINGS, NVS_READWRITE, &this->settings_);
   if (err == ESP_OK)
     err = nvs_open(NVS_DEVICES, NVS_READWRITE, &this->devices_);
+  if (err == ESP_OK)
+    err = nvs_open(NVS_WAITING, NVS_READWRITE, &this->waiting_);
   if (err != ESP_OK)
     return err;
 
@@ -440,7 +446,11 @@ esp_err_t Espnow2MqttComponent::save_setting_(const char *name, uint32_t value) 
 }
 
 esp_err_t Espnow2MqttComponent::erase_devices_() {
-  esp_err_t err = nvs_erase_all(this->devices_);
+  esp_err_t err = nvs_erase_all(this->waiting_);
+  if (err == ESP_OK)
+    err = nvs_commit(this->waiting_);
+  if (err == ESP_OK)
+    err = nvs_erase_all(this->devices_);
   return err == ESP_OK ? nvs_commit(this->devices_) : err;
 }
 
@@ -482,16 +492,21 @@ std::optional<e2m::SavedDevice> Espnow2MqttComponent::load_device_(const e2m::Ma
   return saved;
 }
 
+esp_err_t Espnow2MqttComponent::check_room_(size_t blob_size) {
+  nvs_stats_t stats;
+  esp_err_t err = nvs_get_stats(nullptr, &stats);
+  if (err == ESP_OK && stats.available_entries < blob_size / NVS_ENTRY_SIZE + NVS_SPARE_ENTRIES)
+    err = ESP_ERR_NVS_NOT_ENOUGH_SPACE;
+  return err;
+}
+
 bool Espnow2MqttComponent::save_device_(const e2m::DeviceRecord &record) {
   const std::string name = e2m::mac_text(record.mac);
   const auto &key = record.saved.key.bytes;
   e2m::Bytes blob(key.begin(), key.end());
   blob.insert(blob.end(), record.saved.description.begin(), record.saved.description.end());
 
-  nvs_stats_t stats;
-  esp_err_t err = nvs_get_stats(nullptr, &stats);
-  if (err == ESP_OK && stats.available_entries < blob.size() / NVS_ENTRY_SIZE + NVS_SPARE_ENTRIES)
-    err = ESP_ERR_NVS_NOT_ENOUGH_SPACE;
+  esp_err_t err = this->check_room_(blob.size());
   if (err == ESP_OK)
     err = nvs_set_blob(this->devices_, name.c_str(), blob.data(), blob.size());
   if (err == ESP_OK)
@@ -512,6 +527,7 @@ bool Espnow2MqttComponent::save_device_(const e2m::DeviceRecord &record) {
 }
 
 void Espnow2MqttComponent::erase_device_(const e2m::Mac &mac) {
+  this->save_settings_({mac, {}});
   const std::string name = e2m::mac_text(mac);
   esp_err_t err = nvs_erase_key(this->devices_, name.c_str());
   if (err == ESP_OK)
@@ -521,6 +537,36 @@ void Espnow2MqttComponent::erase_device_(const e2m::Mac &mac) {
   // Home Assistant must not show a device as gone that comes back at the next boot
   ESP_LOGE(TAG, "Can't erase %s: %s", name.c_str(), esp_err_to_name(err));
   App.safe_reboot();
+}
+
+e2m::Bytes Espnow2MqttComponent::load_settings_(const e2m::Mac &mac) {
+  const std::string name = e2m::mac_text(mac);
+  size_t size = 0;
+  if (nvs_get_blob(this->waiting_, name.c_str(), nullptr, &size) != ESP_OK)
+    return {};
+  e2m::Bytes settings(size);
+  if (nvs_get_blob(this->waiting_, name.c_str(), settings.data(), &size) != ESP_OK)
+    return {};
+  return settings;
+}
+
+void Espnow2MqttComponent::save_settings_(const e2m::SettingsRecord &record) {
+  const std::string name = e2m::mac_text(record.mac);
+  esp_err_t err = ESP_OK;
+  if (!record.settings.empty()) {
+    err = this->check_room_(record.settings.size());
+    if (err == ESP_OK)
+      err = nvs_set_blob(this->waiting_, name.c_str(), record.settings.data(), record.settings.size());
+    if (err != ESP_OK)
+      ESP_LOGW(TAG, "Can't save the settings for %s, a restart would lose them: %s", name.c_str(), esp_err_to_name(err));
+  }
+  // An older setting must not come back after a restart
+  if (record.settings.empty() || err != ESP_OK)
+    err = nvs_erase_key(this->waiting_, name.c_str());
+  if (err == ESP_OK)
+    err = nvs_commit(this->waiting_);
+  if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
+    ESP_LOGE(TAG, "Can't erase the old settings for %s: %s", name.c_str(), esp_err_to_name(err));
 }
 
 // Backup
