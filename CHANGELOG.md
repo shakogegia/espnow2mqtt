@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Fixed
+
+- A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. **The fix hasn't run on a real ESP8266 yet** ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
+
 ## [0.4.2] - 2026-12-25
 
 The bridge now runs on its first real board, an ESP32-C3 SuperMini, installed with ESPHome. From the browser, the same board couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**

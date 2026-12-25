@@ -75,12 +75,17 @@ Result<Ack> read_ack(const Packet& packet) {
 
 // Life cycle
 
-DeviceSession::DeviceSession(DeviceConfig config, Bytes description, const DeviceFlash& flash,
-                             Seq next)
-    : config_(std::move(config)),
+// boot() and wake() build the session on the heap, because it is large for the stack of
+// an ESP8266, which has 4 KB in all.
+
+DeviceSession::DeviceSession(const DeviceConfig& config, Bytes description,
+                             const DeviceFlash& flash, Seq next)
+    : config_(config),
       description_(std::move(description)),
       flash_(flash),
-      seq_(next) {}
+      seq_(next) {
+  if (config_.relay && config_.listening) relay_ = std::make_unique<Relay>();
+}
 
 Result<Bytes> DeviceSession::check(const DeviceConfig& config) {
   if (config.pairing_code.size() > kMaxPairingCode) return Error::TooLarge;
@@ -91,30 +96,31 @@ Result<Bytes> DeviceSession::check(const DeviceConfig& config) {
   return encoded;
 }
 
-Result<DeviceSession> DeviceSession::boot(DeviceConfig config, const DeviceFlash& flash) {
+Result<DeviceSession> DeviceSession::boot(const DeviceConfig& config, const DeviceFlash& flash) {
   Result<Bytes> description = check(config);
   if (!description) return description.error();
   DeviceFlash raised = flash;
   ++raised.epoch;
   if (raised.channel == 0) raised.channel = kChannels[0];
-  DeviceSession session(std::move(config), std::move(*description), raised, Seq{raised.epoch, 0});
-  session.unsaved_ = true;
-  return session;
+  const std::unique_ptr<DeviceSession> session(
+      new DeviceSession(config, std::move(*description), raised, Seq{raised.epoch, 0}));
+  session->unsaved_ = true;
+  return std::move(*session);
 }
 
-Result<DeviceSession> DeviceSession::wake(DeviceConfig config, DeviceRtc& rtc) {
+Result<DeviceSession> DeviceSession::wake(const DeviceConfig& config, DeviceRtc& rtc) {
   const DeviceRtc saved = rtc;
   rtc = DeviceRtc{};
   if (saved.check != check_of(saved)) return Error::NoSavedState;
   Result<Bytes> description = check(config);
   if (!description) return description.error();
-  DeviceSession session(std::move(config), std::move(*description), saved.flash,
-                        Seq{saved.flash.epoch, saved.counter});
-  session.bridge_epoch_ = saved.bridge_epoch;
-  session.failed_searches_ = saved.failed_searches;
-  session.searches_to_skip_ = saved.searches_to_skip;
-  session.relayed_ = saved.relayed != 0;
-  return session;
+  const std::unique_ptr<DeviceSession> session(new DeviceSession(
+      config, std::move(*description), saved.flash, Seq{saved.flash.epoch, saved.counter}));
+  session->bridge_epoch_ = saved.bridge_epoch;
+  session->failed_searches_ = saved.failed_searches;
+  session->searches_to_skip_ = saved.searches_to_skip;
+  session->relayed_ = saved.relayed != 0;
+  return std::move(*session);
 }
 
 DeviceRtc DeviceSession::sleep() {
@@ -244,8 +250,8 @@ DeviceEffects DeviceSession::receive(ByteView frame, const Mac& from, uint64_t n
       on_pair_resp(frame);
     } else if (mine) {
       on_answer(*mine, from, now, out);
-    } else if (to && config_.relay && config_.listening) {
-      out.pass_on = relay_.pass_on(frame, from, config_.mac, to->bridge, !relayed_, now);
+    } else if (to && relay_) {
+      out.pass_on = relay_->pass_on(frame, from, config_.mac, to->bridge, !relayed_, now);
     }
   }
   if (!request_) start(now, out);

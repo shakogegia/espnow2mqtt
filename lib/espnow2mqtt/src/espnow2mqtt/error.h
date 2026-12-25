@@ -139,7 +139,9 @@ inline const char* error_text(Error error) {
 template <class T>
 class [[nodiscard]] Result {
  public:
-  Result(T value) : value_(std::move(value)) {}
+  // Not by value, because a large one would then be on the stack once more.
+  Result(T&& value) : value_(std::move(value)) {}
+  Result(const T& value) : value_(value) {}
   Result(Error error) : value_(error) {}
 
   bool ok() const { return value_.index() == 0; }
