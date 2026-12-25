@@ -6,6 +6,14 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
+The first tests on real boards found problems with the ESP8266, which are fixed here, and Home Assistant now tells you when a device needs attention. An ESP32-C3 SuperMini as the bridge and an ESP8266 as a device have paired and exchange data. **Everything else, and most of this version, has run only in tests and simulations.**
+
+Update the bridge, the Home Assistant integration and every ESP8266. Other devices keep working as they are.
+
+On some boards, a bridge installed from the browser still can't join the Wi-Fi ([#98](https://github.com/shakogegia/espnow2mqtt/issues/98)). Until that is solved, [install it with ESPHome](https://shakogegia.github.io/espnow2mqtt/install) there.
+
 ### Added
 
 - Home Assistant shows a silent device, a low battery and an offline bridge under **Settings > Repairs**, so you notice them without opening the page. You can turn this off in the settings of the integration ([#91](https://github.com/shakogegia/espnow2mqtt/issues/91)).
@@ -184,7 +192,8 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.0...v0.4.1

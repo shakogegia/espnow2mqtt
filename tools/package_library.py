@@ -25,7 +25,7 @@ ESPHome.
 - [Make a device](https://shakogegia.github.io/espnow2mqtt/devices)
 - [Source code and issues](https://github.com/shakogegia/espnow2mqtt)
 
-Nothing has run on real hardware yet. Licensed under the Apache License 2.0.
+Few boards have been tested so far. Licensed under the Apache License 2.0.
 """
 
 
