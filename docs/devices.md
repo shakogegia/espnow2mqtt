@@ -69,7 +69,15 @@ espnow2mqtt_device:
 
 ## Arduino
 
-Start from a copy of the repo, because the examples use the library in it. See [From the command line](install.md#from-the-command-line). Then flash an example with `pio run -d examples/battery -e esp32 -t upload -t monitor`. For another chip, replace `esp32` with a name from the example's `platformio.ini`, such as `esp32-s3`.
+The library is [in the PlatformIO registry](https://registry.platformio.org/libraries/shakogegia/espnow2mqtt). Add it to your project's `platformio.ini`:
+
+```ini
+lib_deps = shakogegia/espnow2mqtt@^0.6.0
+```
+
+Keep `shakogegia/` in front, because another library has the same name. The automatic checks build it with `platform = espressif32@8.0.0` and `espressif8266@4.2.1`. For the Arduino IDE, download `espnow2mqtt-arduino-….zip` from [the latest release](https://github.com/shakogegia/espnow2mqtt/releases/latest) and add it with **Sketch > Include Library > Add .ZIP Library**.
+
+To try the examples, start from a copy of the repo, because they use the library in it. See [From the command line](install.md#from-the-command-line). Then flash an example with `pio run -d examples/battery -e esp32 -t upload -t monitor`. For another chip, replace `esp32` with a name from the example's `platformio.ini`, such as `esp32-s3`.
 
 ```cpp
 #include <Arduino.h>

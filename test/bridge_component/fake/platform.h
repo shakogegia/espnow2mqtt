@@ -231,6 +231,7 @@ void write_log(char level, const char *format, ...) __attribute__((format(printf
 #define ESP_LOGD(tag, ...) write_log('D', __VA_ARGS__)
 #define ESP_LOGCONFIG(tag, ...) write_log('C', __VA_ARGS__)
 #define LOG_STR_ARG(s) (s)
+#define LOG_PIN(prefix, pin) ((void) (pin))
 
 namespace esphome {
 
@@ -282,6 +283,12 @@ class Component {
   bool failed_{false};
 };
 
+
+class GPIOPin {
+ public:
+  virtual void setup() = 0;
+  virtual void digital_write(bool value) = 0;
+};
 
 class StringRef {
  public:

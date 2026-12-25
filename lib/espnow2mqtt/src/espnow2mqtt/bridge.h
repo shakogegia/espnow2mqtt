@@ -88,6 +88,7 @@ struct Effects {
   // Another bridge has the name. Save this one, and restart without a word on the
   // availability topic, which belongs to the other bridge.
   std::optional<std::string> rename;
+  std::optional<bool> led;  // turn the LED on or off, and keep that for the next boot
   std::optional<Error> refused;  // why the input was not used, for the log
   std::vector<std::string> news;  // for the log
 };
@@ -129,6 +130,10 @@ class Bridge {
   void lost_all_keys() {
     last_pairing_.text = "The bridge lost its keys. Without a backup, pair every device again";
   }
+
+  // Lets Home Assistant switch an LED on the bridge's board. Call it after the
+  // constructor. on: as it is now.
+  void add_led(bool on) { led_ = on; }
 
   const BridgeId& id() const { return own_; }
   // On this connection, so that messages to the bridge's own topics are in order.
@@ -345,6 +350,7 @@ class Bridge {
   std::optional<Candidate> candidate_;
   std::string code_;
   LastPairing last_pairing_;
+  std::optional<bool> led_;  // none without an LED
 
   std::optional<BackupKey> backup_key_;
   bool may_restore_ = false;

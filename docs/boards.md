@@ -45,6 +45,26 @@ Boards such as the NodeMCU, the D1 mini and the ESP-01 can be devices, with the 
 
 The examples find the BOOT button of your chip by themselves. The battery examples wake on GPIO 4, which works on all of these chips. Some boards have no LED, or have it on another pin.
 
+## LED of the bridge
+
+Home Assistant can switch the LED on the bridge's board, if you tell the bridge which pin it is on. This needs a bridge from [your own YAML](install.md). Add `led_pin` under `espnow2mqtt`. For an ESP32-C3 SuperMini:
+
+```yaml
+espnow2mqtt:
+  led_pin:
+    number: GPIO8
+    inverted: true
+    ignore_strapping_warning: true
+```
+
+The bridge's page then has a switch named **LED**. It is off at first, and keeps its state after a restart. To remove it, take the lines out again.
+
+- **The pin** is different on each board, so look it up for yours. Many ESP32 boards use `GPIO2`, and some have no LED that a pin controls.
+- **`inverted: true`** is for an LED that lights up when its pin is low. If the switch does the opposite of what it says, add this line or take it out.
+- **`ignore_strapping_warning: true`** hides a warning from ESPHome about pins that the chip reads when it starts, such as GPIO8 on an ESP32-C3. The LED that is already on the board is fine there.
+
+A power LED, often red, is always on, because no pin controls it. Color LEDs, as on many ESP32-S3 and ESP32-C6 boards, don't work with this yet.
+
 ## Wake pins
 
 An Arduino device can sleep until one of several pins changes: `device.sleep({.pins = {...}})`. After the wake, `device.woke_on(pin, HIGH)` says if it was this pin, even if a short press is already over. [`examples/remote`](../examples/remote/src/main.cpp) is a remote control with four buttons.

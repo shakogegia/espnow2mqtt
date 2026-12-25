@@ -616,6 +616,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<name>/backup_old` | bridge | yes | The last backup that a new bridge couldn't read and replaced |
 | `espnow2mqtt/<name>/set/permit_join` | Home Assistant to bridge | no | `ON` or `OFF` |
 | `espnow2mqtt/<name>/set/pairing_code` | Home Assistant to bridge | no | The pairing code, at most 32 bytes |
+| `espnow2mqtt/<name>/set/led` | Home Assistant to bridge | no | `ON` or `OFF`, only if the bridge has an LED to switch |
 | `espnow2mqtt/<name>/health` | bridge to Home Assistant | yes | [Health message](#health-message) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | [Claim](#bridge-names) |
 | `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | [Owner](#owner-of-a-device), also for Home Assistant's integration, which ends all permissions when the key changes. Empty after **Forget device** |
@@ -773,8 +774,9 @@ The bridge publishes a discovery message for itself before those of the devices.
 | `pairing_code` | `text`, mode `password` | Pairing code | Takes the code of the next device |
 | `last_pairing` | `sensor` | Last pairing result | What happened last, in words |
 | `backup` | `sensor` | Backup | How many devices the backup holds, or why there is none |
+| `led` | `switch` | LED | Switches the LED on the board, if the bridge's config has a `led_pin`. Otherwise the component has only its `platform`, which removes an earlier switch from Home Assistant |
 
-The unique id of each is `espnow2mqtt_bridge_<mac>_<key>`. The `connectivity` sensor has no `availability_topic`. With one, it would become unavailable when the bridge goes offline and never show that it is off. The other three have one each.
+The unique id of each is `espnow2mqtt_bridge_<mac>_<key>`. The `connectivity` sensor has no `availability_topic`. With one, it would become unavailable when the bridge goes offline and never show that it is off. The others have one each.
 
 ### Bridge state message
 
@@ -789,6 +791,8 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 | `pairing_error` | Name of the error, such as `TooFarAway`, `TooManyDevices`, `AlreadyPaired` or `BadVersion`, or empty. Next to `paired`, it says why the entities can't be shown |
 
 `pairing_code` is `set` or empty. The bridge never publishes or logs the code. The text entity needs this state topic, because Home Assistant would otherwise show and record the text that you typed. The bridge forgets the code when **Pair new devices** turns off.
+
+`led` is `ON` or `OFF`, and only there if the bridge has an LED to switch. The bridge keeps it in flash.
 
 `backup` is also text for people: `Off` without a backup key, `None yet` on a new bridge, the number of devices, or why the bridge can't use the backup that it found. Programs use `backup_state`:
 

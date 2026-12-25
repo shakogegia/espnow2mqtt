@@ -239,7 +239,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<name>/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |
 | `espnow2mqtt/<name>/backup` | bridge to itself | yes | The encrypted [backup](#backup) of the device keys, if the bridge has a backup key |
 | `espnow2mqtt/<name>/backup_old` | bridge | yes | A backup that a new bridge couldn't read |
-| `espnow2mqtt/<name>/set/<key>` | HA to bridge | no | Pair new devices and the pairing code |
+| `espnow2mqtt/<name>/set/<key>` | HA to bridge | no | Pair new devices, the pairing code and the LED |
 | `espnow2mqtt/<name>/health` | bridge to HA | yes | Version, uptime, signal strength and free memory |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | Whether the [name](#more-than-one-bridge) is taken |
 | `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | Which bridge has the device |
