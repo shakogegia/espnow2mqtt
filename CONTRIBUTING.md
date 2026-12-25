@@ -25,11 +25,13 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 | `components/espnow2mqtt_device` | `make test-yaml` and `make esphome-examples` | |
 | Discovery messages or the blueprint | `make test-ha` | Python 3.14 |
 | `examples/` | `make examples` | PlatformIO |
+| `enclosure/` | `make -j4 enclosure` and `make test-enclosure` | OpenSCAD |
 | `docs/` | `npm ci && npm run build` in `docs` | Node.js 22 |
 
 ## Where things are
 
 - `lib/espnow2mqtt` holds the protocol and both sides of it. It has no dependency on ESPHome, and all but the `esp32_*` files run on a computer. Most changes belong here.
+- `enclosure/` has the printable case. `make enclosure` writes the STL files from `bridge.scad`.
 - `components/` connects the library to ESPHome.
 - `test/host` has the tests and a simulation with a bad radio, power losses and an attacker.
 - [`docs/protocol.md`](docs/protocol.md) is the reference for every byte. Change it together with the code.

@@ -55,6 +55,7 @@ Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.
 - [Update a device](docs/updates.md) sends new firmware through the bridge.
 - [Home Assistant](docs/home-assistant.md) covers the ESP-NOW page, and what devices may do.
 - [Boards](docs/boards.md) says what the bridge and the devices need.
+- [Print a case](docs/enclosure.md) has a 3D-printable case for the bridge, for five common boards or your own.
 - [Troubleshooting](docs/troubleshooting.md) explains the messages and what to try.
 - [Design](docs/design.md) explains the packet format, security, pairing, MQTT topics, and the two ways to build the bridge.
 - [Protocol reference](docs/protocol.md) defines the byte layouts, the validation rules, and the Home Assistant discovery mapping.
@@ -72,6 +73,7 @@ The bridge's ESPHome component is in `components/espnow2mqtt` and the one for de
 | `make test-yaml` | Checks what the ESPHome device component accepts and refuses |
 | `make bridge` | Builds the bridge firmware. It is for the ESP32, and `CHIP=esp32s3` picks another chip |
 | `make examples`, `make esphome-examples` | Builds the example devices |
+| `make test-enclosure` | Checks that the printable case fits the boards. Needs OpenSCAD |
 | `make target` | Builds the library on its own for a chip |
 | `npm ci && npm run dev` in `docs` | Shows the website on this computer. Needs Node.js 22 |
 

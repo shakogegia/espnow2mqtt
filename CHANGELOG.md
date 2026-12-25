@@ -12,6 +12,7 @@ Update the bridge before the devices. Devices that are paired already keep worki
 
 - Lights, covers, valves, locks, fans, thermostats and texts, each with what Home Assistant can show and control: brightness, color, white, effects and transitions, position and tilt, speed and presets, modes and target temperatures. They work in ESPHome and in Arduino. See [What a device can be](https://shakogegia.github.io/espnow2mqtt/devices#what-a-device-can-be) ([#76](https://github.com/shakogegia/espnow2mqtt/issues/76)).
 - Ready-made examples: a motion sensor, a leak sensor, a temperature and humidity sensor, a light, a blind, a lock, a fan and a thermostat.
+- A [case for the bridge](https://shakogegia.github.io/espnow2mqtt/enclosure) that you can 3D print, with files for five common boards and settings for any other. Nobody has printed it yet ([#79](https://github.com/shakogegia/espnow2mqtt/issues/79)).
 
 ### Fixed
 
