@@ -6,8 +6,19 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+Update the bridge before the devices. Devices that are paired already keep working as they are.
+
+### Added
+
+- Lights, covers, valves, locks, fans, thermostats and texts, each with what Home Assistant can show and control: brightness, color, white, effects and transitions, position and tilt, speed and presets, modes and target temperatures. They work in ESPHome and in Arduino. See [What a device can be](https://shakogegia.github.io/espnow2mqtt/devices#what-a-device-can-be) ([#76](https://github.com/shakogegia/espnow2mqtt/issues/76)).
+- Ready-made examples: a motion sensor, a leak sensor, a temperature and humidity sensor, a light, a blind, a lock, a fan and a thermostat.
+
 ### Fixed
 
+- A device that was paired with one bridge and then with a second one now works fully on the second. Before, that bridge didn't count it, offered it no updates and could delete it to make room ([#74](https://github.com/shakogegia/espnow2mqtt/issues/74)).
+- After a wrong pairing code, the **ESP-NOW** page said that no device had asked to pair. Now it names the device and mentions the code.
+- On the **ESP-NOW** page, an answer that comes late no longer closes a dialog that you opened in the meantime.
+- Removing a device from Home Assistant without its bridge no longer leaves messages of that device on the MQTT server.
 - A setting that waits for a sleeping device is no longer lost when the bridge restarts ([#71](https://github.com/shakogegia/espnow2mqtt/issues/71)).
 
 ## [0.3.1] - 2026-12-23

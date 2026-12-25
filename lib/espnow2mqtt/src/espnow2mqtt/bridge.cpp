@@ -7,6 +7,7 @@
 #include <iterator>
 #include <utility>
 
+#include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/report.h"
 
 namespace e2m {
@@ -16,6 +17,7 @@ constexpr uint32_t kDiagnosticsMs = 60 * 1000;
 constexpr uint32_t kListeningLapsesMs = 3 * 60 * 1000;
 constexpr uint32_t kDownloadLapsesMs = 10 * 1000;
 constexpr uint64_t kCommandLifetimeMs = 60 * 60 * 1000;  // for a device without an expiry time
+constexpr uint64_t kDoorCommandLifetimeMs = 60 * 1000;
 constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the second nudge
 
 // A candidate has this long before another device can take its place.
@@ -57,12 +59,22 @@ std::vector<std::string> without(std::vector<std::string> topics,
 // It is still wanted when the device wakes, however late that is, and nothing
 // moves or opens because of it.
 bool is_setting(const Entity& entity) {
-  return entity.kind != EntityKind::Button && entity.entity_category == "config";
+  return entity.kind != EntityKind::Button && !moves(entity.kind) &&
+         entity.entity_category == "config";
+}
+
+// Nobody wants one to open a long time after they asked for it.
+bool opens_a_door(const Entity& entity) {
+  return entity.kind == EntityKind::Lock ||
+         (entity.kind == EntityKind::Cover &&
+          (entity.device_class == "door" || entity.device_class == "garage" ||
+           entity.device_class == "gate"));
 }
 
 // When a command is too old to act. A setting has no such time.
 std::optional<uint64_t> command_deadline(const Description& description, const Entity& entity,
                                          uint64_t now) {
+  if (opens_a_door(entity)) return now + kDoorCommandLifetimeMs;
   if (is_setting(entity)) return std::nullopt;
   const uint64_t expiry = uint64_t{description.expire_after_s} * 1000;
   return now + (expiry > 0 ? expiry : kCommandLifetimeMs);
@@ -108,7 +120,9 @@ void Bridge::restore(const DeviceRecord& record, const Bytes& settings) {
     device.stored = Stored{encoded, description_hash(encoded)};
     for (ReportItem& item : decode_settings(settings, device.stored->hash)) {
       const Entity* entity = find_entity(*description, item.entity_id);
-      if (entity && is_setting(*entity)) device.commands.push(std::move(item), std::nullopt);
+      if (entity && is_setting(*entity)) {
+        device.commands.push(entity->kind, std::move(item), std::nullopt);
+      }
     }
   }
   // If they are of no use, the first packet of the device removes them
@@ -495,7 +509,7 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   if (entity == description.entities.end()) return Error::UnknownEntity;
   Result<Value> value = parse_command(*entity, payload);
   if (!value) return value.error();
-  device.commands.push(ReportItem{entity->id, std::move(*value)},
+  device.commands.push(entity->kind, ReportItem{entity->id, std::move(*value)},
                        command_deadline(description, *entity, now));
   save_settings(target.device, device, out);
   device.nudge.reset();

@@ -160,9 +160,10 @@ TEST(decode_rejects_number_without_range) {
 
 TEST(decode_rejects_unknown_kinds_and_field_bits) {
   CHECK_ERROR(decode_description(description_with({entity(1, 0, "a")})), Error::UnknownKind);
-  CHECK_ERROR(decode_description(description_with({entity(1, 9, "a")})), Error::UnknownKind);
-  CHECK_ERROR(decode_description(description_with({entity(1, 1, "a", {0x80})})),
-              Error::UnknownField);
+  CHECK_ERROR(decode_description(description_with({entity(1, 16, "a")})), Error::UnknownKind);
+  // Attributes, which a sensor can't have
+  CHECK_ERROR(decode_description(description_with({entity(1, 1, "a", {0x80, 1, 2, 0})})),
+              Error::BadAttribute);
 }
 
 TEST(decode_rejects_trailing_bytes) {

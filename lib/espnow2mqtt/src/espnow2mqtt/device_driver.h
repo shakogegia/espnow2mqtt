@@ -108,7 +108,8 @@ struct DeviceOptions {
 template <class T>
 Value to_value(const T& value) {
   if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, EnumIndex> ||
-                std::is_same_v<T, Value> || std::is_same_v<T, Unknown>) {
+                std::is_same_v<T, Value> || std::is_same_v<T, Unknown> ||
+                std::is_same_v<T, Attributes>) {
     return value;
   } else if constexpr (std::is_arithmetic_v<T>) {
     if (std::is_integral_v<T> && static_cast<double>(value) >= INT32_MIN &&
@@ -141,8 +142,10 @@ class DeviceDriver {
   // Call it before begin(). Returns the entity's id for set() and fire().
   //
   // on_command gets the bool of a Switch, the float of a Number, the EnumIndex
-  // of a Select, or true for a Button. The driver then reports that value as
-  // the new state, unless on_command calls set() with another one.
+  // of a Select, the text of a Text, or true for a Button. For a light and the other
+  // kinds with attributes, it gets the Attributes that change. The driver then reports
+  // that value as the new state, unless on_command calls set() with another one. A
+  // cover, a valve or a lock takes time, so it reports nothing for them: call set().
   uint8_t add(Entity entity, CommandHandler on_command = {});
 
   // Gets the state of light.desk, or the attribute of light.desk#brightness,
@@ -162,11 +165,16 @@ class DeviceDriver {
   // Call it as often as possible, at least every 10 ms while !idle().
   void loop();
 
-  // The newest value wins if the last one has not left yet.
+  // The newest value wins if the last one has not left yet. Attributes change only what
+  // is in them. A value of NaN is unknown, and Unknown() makes all of them unknown.
   template <class T>
   bool set(uint8_t entity, const T& value) {
     return queue_value(entity, to_value(value));
   }
+  // All attributes of a light and the like, as set() and the commands left them. In
+  // on_command, the command is already in them. They are gone after deep sleep.
+  const Attributes& attributes(uint8_t entity) const;
+
   bool fire(uint8_t event, std::string_view option);
   bool call(const Call& call);
 
@@ -219,6 +227,7 @@ class DeviceDriver {
   std::string pairing_code_;
   bool stays_awake_;
   std::vector<CommandHandler> on_command_;  // in the order of the entities
+  std::vector<Attributes> attributes_;      // in the same order
   std::vector<Watch> watches_;
   NoticeHandler on_notice_;
   LogHandler on_log_;

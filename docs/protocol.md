@@ -219,11 +219,11 @@ The bridge publishes the paths that a device asks for to `espnow2mqtt/<mac>/watc
 | `count` | `u8` | Number of items |
 | items | | As in [Report](#report) |
 
-- The bridge keeps the newest command per entity until the next `Hello`. It then freezes them into a batch. The id stays the same in every answer until a `Hello` confirms it, and the batch gets no new items.
+- The bridge keeps the newest command per entity until the next `Hello`. For an entity with [attributes](#attributes), it [adds a new command to the one that waits](#commands-with-attributes). It then freezes them into a batch. The id stays the same in every answer until a `Hello` confirms it, and the batch gets no new items.
 - The device saves the id of the batch to flash and then applies the commands. It ignores a batch with the id that it saved last, and confirms it again.
 - A `Set` with `commands_waiting` means that more commands follow after this batch.
-- When a new description changes the kind, key, options or range of an entity, the bridge drops the waiting commands for it.
-- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A `Number`, `Switch` or `Select` with the `entity_category` `config` never expires. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
+- When a new description changes the kind, key, options, range or attributes of an entity, the bridge drops the waiting commands for it.
+- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A command for a `Lock`, or for a `Cover` with the `device_class` `door`, `garage` or `gate`, expires after 60 seconds, so that no door opens long after somebody asked for it. A command for an entity with the `entity_category` `config` never expires, except for a `Button`, a `Cover`, a `Valve` or a `Lock`. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
 - Commands live in the bridge's RAM, and a reboot of the bridge drops them. Settings, the ones that never expire, are also in flash until the device confirms them. After a reboot they go out in a batch with a new id, so a device can get a setting twice if its confirm got lost before the reboot.
 
 ### Block
@@ -250,7 +250,7 @@ A device sends its [encoded description](#description-encoding) in one or more `
 
 - Every `Describe` packet of one description carries that description's `desc_hash` in its header.
 - Every chunk except the last holds 215 bytes. A description can be at most 255 × 215 = 54825 bytes.
-- The bridge accepts at most 2048 bytes and 64 entities, so that one device can't fill its memory. It refuses a larger description with `TooLarge`. It refuses at the first part when `part_count` is above 10, and otherwise at the part that takes the total over 2048 bytes.
+- The bridge accepts at most 2048 bytes and 64 entities, so that one device can't fill its memory. Each [attribute](#attributes) counts as one more entity. It refuses a larger description with `TooLarge`. It refuses at the first part when `part_count` is above 10, and otherwise at the part that takes the total over 2048 bytes.
 - The receiver accepts parts in any order and ignores a part it already has.
 - The receiver starts over when `desc_hash` or `part_count` changes.
 - When every part is in, the receiver joins the chunks in `part` order. It rejects the result with `HashMismatch` if its description hash differs from `desc_hash`.
@@ -291,7 +291,7 @@ Each entity has these fields.
 | 4 | `icon` | `str` |
 | 5 | `options` | `u8` count, then count × `str` |
 | 6 | `range` | `min` `f32`, `max` `f32`, `step` `f32` |
-| 7 | reserved | Must be 0 |
+| 7 | `attributes` | `u8` count, then for each its `attr` `u8` and its options, as in bit 5. See [Attributes](#attributes) |
 
 An `options` field with a count of 0 means no options.
 
@@ -307,6 +307,51 @@ An `options` field with a count of 0 means no options.
 | 6 | `Switch` | |
 | 7 | `Select` | At least one option |
 | 8 | `Button` | |
+| 9 | `Light` | `range` in mireds, if it has `ColorTemp` |
+| 10 | `Cover` | |
+| 11 | `Valve` | |
+| 12 | `Lock` | |
+| 13 | `Fan` | `range`, if it has `Speed`. Only `max` counts |
+| 14 | `Climate` | The attribute `Mode`, and `range` for the target temperatures |
+| 15 | `Text` | |
+
+The kinds from 9 on came after version 0.3.1. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
+
+The `range` of a `Text` is its length in bytes, 0 to 63. The `unit` `°F` makes a `Climate` use Fahrenheit. Without it, its temperatures are in Celsius.
+
+### Attributes
+
+The kinds 9 to 14 have several values at once, such as the brightness and the color of a light. Each is a number. The description lists those that the entity has, except for the ones marked with *, which it always has.
+
+| Value | Attribute | Kinds | Number | Name in MQTT | In commands |
+|---|---|---|---|---|---|
+| 1 | `On` * | `Light`, `Fan` | 0 or 1 | `state` | yes |
+| 2 | `Brightness` | `Light` | 0 to 255 | `brightness` | yes |
+| 3 | `ColorTemp` | `Light` | Mireds, 0 to 1000 | `color_temp` | yes |
+| 4 | `Color` | `Light` | `0xRRGGBB` | `color` | yes |
+| 5 | `Effect` | `Light` | Index into its options | `effect` | yes |
+| 6 | `Transition` | `Light` | Seconds | `transition` | only there |
+| 7 | `Position` | `Cover`, `Valve` | 0 is closed, 100 is open | `position` | yes |
+| 8 | `Tilt` | `Cover` | 0 to 100 | `tilt` | yes |
+| 9 | `Motion` | `Cover`, `Valve` | 0 stopped, 1 opening, 2 closing | `state` | only 0, which stops it |
+| 10 | `Lock` * | `Lock` | 0 locked, 1 unlocked, 2 locking, 3 unlocking, 4 jammed, 5 opening, 6 open | `state` | only 0 and 1 |
+| 11 | `Latch` | `Lock` | 1 opens the door | | only there |
+| 12 | `Speed` | `Fan` | 0 to `max` of the range, at least 2 | `speed` | yes |
+| 13 | `Oscillating` | `Fan` | 0 or 1 | `oscillating` | yes |
+| 14 | `Direction` | `Fan` | 0 forward, 1 reverse | `direction` | yes |
+| 15 | `Preset` | `Fan`, `Climate` | Index into its options, or -1 for none | `preset` | yes |
+| 16 | `Mode` | `Climate` | Index into its options | `mode` | yes |
+| 17 | `Action` | `Climate` | 0 off, 1 idle, 2 heating, 3 cooling, 4 drying, 5 fan, 6 preheating, 7 defrosting | `action` | no |
+| 18 | `CurrentTemperature` | `Climate` | | `current_temperature` | no |
+| 19 | `TargetTemperature` | `Climate` | | `temperature` | yes |
+| 20 | `TargetLow` | `Climate` | | `temperature_low` | yes |
+| 21 | `TargetHigh` | `Climate` | | `temperature_high` | yes |
+| 22 | `FanMode` | `Climate` | Index into its options | `fan_mode` | yes |
+| 23 | `SwingMode` | `Climate` | Index into its options | `swing_mode` | yes |
+| 24 | `CurrentHumidity` | `Climate` | Percent | `current_humidity` | no |
+
+- The options of `Mode` are some of `off`, `auto`, `heat`, `cool`, `heat_cool`, `dry` and `fan_only`. The other options are free text, but `none` and `None` can't be a `Preset`.
+- A `Cover` or a `Valve` without `Position` still reports 0 or 100, and takes 0 and 100 as a command. It lists `Motion` if it can stop.
 
 ### Description validation
 
@@ -318,19 +363,19 @@ A description comes from a device, so the bridge treats it as untrusted. Decodin
 | Bytes remain after the last field | `TrailingBytes` |
 | A string is longer than 63 bytes | `BadString` |
 | `kind` is not in the entity kind table | `UnknownKind` |
-| Bit 7 of `fields` is set | `UnknownField` |
 | `key` does not match `[a-z0-9_]{1,32}` | `BadKey` |
 | Two entities have the same `id` | `DuplicateId` |
 | Two entities have the same `key` | `DuplicateKey` |
-| An `Event` or `Select` entity has no options | `MissingOptions` |
-| A `Number` entity has no `range` | `MissingRange` |
+| An `Event` or `Select` entity has no options, a `Climate` entity has no `Mode`, or an attribute that needs options has none | `MissingOptions` |
+| A `Number` entity has no `range`, or the range of an entity with attributes or of a `Text` is missing or makes no sense | `MissingRange` |
+| An entity has an attribute twice or one that its kind doesn't have, or an option that it can't have | `BadAttribute` |
 | More than 255 entities or options (encoding only) | `TooLarge` |
 
 The bridge and the device library check two more rules before they use a description.
 
 | Rule | Error |
 |---|---|
-| Longer than 2048 bytes, or more than 64 entities | `TooLarge` |
+| Longer than 2048 bytes, or more than 64 entities and attributes | `TooLarge` |
 | A `key` starts with `e2m_`. The library uses those for its [own entities](#entities-that-the-bridge-adds) | `ReservedKey` |
 
 ### Description hash
@@ -364,9 +409,11 @@ Each item is `entity_id` `u8`, then `tag` `u8`, then the value.
 | 3 | `F32` | `f32` | Number |
 | 4 | `Str` | `str` | Text |
 | 5 | `Enum` | `u8` | Index into the entity's options. Used for `Select` state and `Event` event types |
+| 6 | `Attributes` | `u8` count, then for each its `attr` `u8` and its value `f32` | The [attributes](#attributes) of the kinds 9 to 14, which take only this tag and `Unknown` |
 
+- In a report, `Attributes` are the whole state of the entity: what is missing is unknown. In a [`Set`](#set), they are only what changes.
 - A report fits one sealed payload of 217 bytes. Encoding a larger report fails with `TooLarge`.
-- Decoding fails with `UnknownTag` for a tag above 5, and with `BadValue` for a `Bool` byte other than 0 or 1.
+- Decoding fails with `UnknownTag` for a tag above 6, and with `BadValue` for a `Bool` byte other than 0 or 1.
 
 ### Hello
 
@@ -570,7 +617,7 @@ A bridge publishes its state and its backup, and looks for a backup, only 3 seco
 
 A bridge publishes it with the first packet that it accepts from a device after a connect, unless the topic already has its own. When it sees the message of another bridge for one of its devices:
 
-- **Another mark:** the device was paired there. The bridge stops announcing it and unsubscribes from its commands, but keeps the key. If a packet arrives that this key opens, the bridge publishes itself as the owner and announces the device again.
+- **Another mark:** the device was paired there. The bridge stops announcing it and unsubscribes from its commands, but keeps the key. If a packet arrives that this key opens, the bridge publishes itself as the owner and announces the device again. It also announces the device again when its own message arrives after the other one. That happens right after a pairing, because the broker first sends the owner that it had.
 - **The same mark and a higher epoch than its own** (or the same epoch and a lower MAC address): the other bridge has restored a backup. This one deletes the key.
 - **The same mark otherwise:** this bridge publishes itself as the owner.
 
@@ -584,8 +631,31 @@ A bridge that loses a device after it announced it publishes `announce` on the o
 | `Switch` | `ON` or `OFF` | `Bool` |
 | `Select` | One of the options | `Enum` |
 | `Button` | `PRESS` | `Bool`, always 1 |
+| `Text` | Any text of at most 63 bytes | `Str` |
+| `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate` | See [below](#commands-with-attributes) | `Attributes` |
 
 The bridge refuses any other text with `BadValue`. It logs that and queues nothing.
+
+#### Commands with attributes
+
+Such a command is a list of words and of `name=value` pairs with commas between them, such as `ON,brightness=128,transition=1.5`. The names are those of the [attributes](#attributes), and only those that the description lists are accepted. One message is one command, so a light gets its color and its brightness together.
+
+| Kind | Words |
+|---|---|
+| `Light`, `Fan` | `ON`, `OFF` |
+| `Cover`, `Valve` | `OPEN`, `CLOSE`, and `STOP` if it lists `Motion` |
+| `Lock` | `LOCK`, `UNLOCK`, and `OPEN` if it lists `Latch` |
+
+- A color is six hex digits, such as `color=ff8001`. `oscillating` is `ON` or `OFF`. `direction` is `forward` or `reverse`. `preset=none` means no preset.
+- An effect, a mode or a preset takes the rest of the text, because its name can have a comma. So it comes last.
+- A speed or a preset turns a fan on. `speed=0` turns it off.
+
+A new command for the same entity adds to the one that waits, and wins where both set the same attribute. Some contradict each other:
+
+- Turning off removes everything that waited before.
+- `STOP` removes a position and a tilt, and the other way round.
+- A color removes a color temperature, a speed removes a preset, and the other way round.
+- A lock does only the newest command.
 
 ### Discovery payload
 
@@ -610,6 +680,12 @@ Each entity kind maps to one platform.
 | `Switch` | `switch` | state topic | yes | | no |
 | `Select` | `select` | state topic | yes | `options` from `options` | no |
 | `Button` | `button` | none | yes | | no |
+| `Text` | `text` | state topic | yes | `min`, `max` from `range`, or 0 and 63 | no |
+| `Light` | `light` | state topic | yes | `schema` is `template` | no |
+| `Cover`, `Valve`, `Lock`, `Fan` | `cover`, `valve`, `lock`, `fan` | state topic | yes | One topic key and one template key per attribute | no |
+| `Climate` | `climate` | none, because each attribute has its own key | none, for the same reason | The same, and `modes`, `min_temp`, `max_temp`, `temp_step`, `temperature_unit` | no |
+
+An entity with attributes has one state topic and one command topic, although Home Assistant could use one for each attribute. All of its topic keys name these two, and the templates pick the value out or write the command.
 
 Every component has these keys, in this order, when they apply.
 
@@ -763,6 +839,9 @@ A state message goes to `espnow2mqtt/<mac>/state/<key>`. Its payload is the valu
 | `F32` | Number, in the shortest form that reads back as the same `f32`. NaN and infinities become `None` |
 | `Str` | The text. The text `None` therefore also shows as unknown |
 | `Enum` | The option at that index |
+| `Attributes` | A JSON object with the names of the [attributes](#attributes), such as `{"state":"ON","brightness":128,"color":[255,128,0]}` |
+
+An attribute that is unknown is missing from the object, and `Unknown` makes it `{}`. The `state` of a `Cover` or a `Valve` is `opening` or `closing` while it moves, and otherwise `open` or `closed`, from its position.
 
 After **Forget device**, or when a new description drops an entity, changes its kind or gives it an `expire_after`, the bridge publishes an empty retained message on the state topic. That removes the old value from the broker. Home Assistant ignores it.
 

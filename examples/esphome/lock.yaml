@@ -1,0 +1,80 @@
+# A door with an electric strike. Opening it from Home Assistant powers the strike for
+# 3 seconds. A contact shows if the door itself is open.
+#
+# Give a device that opens a door a pairing code.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# pins below.
+#
+# A new device looks for a bridge until it finds one: turn on "Pair new devices" in
+# Home Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
+
+substitutions:
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  chip: esp32
+  boot_pin: ${ 'GPIO0' if chip in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if chip == 'esp32c5' else 'GPIO9' }
+  strike_pin: GPIO4  # must stay low while the board starts. Not every pin does
+  contact_pin: GPIO18  # the contact connects it to GND while the door is closed
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-lock
+  friendly_name: ESP-NOW lock
+
+esp32:
+  variant: ${chip}
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source: ${source}
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  # pairing_code: !secret pairing_code
+  locks: [door_lock]
+  binary_sensors: [door]
+
+switch:
+  - platform: gpio
+    id: strike
+    pin: ${strike_pin}
+    restore_mode: ALWAYS_OFF
+
+lock:
+  - platform: template
+    id: door_lock
+    name: Lock
+    lambda: "return id(strike).state ? LOCK_STATE_UNLOCKED : LOCK_STATE_LOCKED;"
+    unlock_action:
+      - switch.turn_on: strike
+      - delay: 3s
+      - switch.turn_off: strike
+    lock_action:
+      - switch.turn_off: strike
+
+binary_sensor:
+  - platform: gpio
+    id: door
+    name: Door
+    device_class: door
+    pin:
+      number: ${contact_pin}
+      mode: INPUT_PULLUP
+    filters: [delayed_on_off: 50ms]
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:

@@ -1,0 +1,70 @@
+# Temperature and humidity on a battery, with an SHT3x sensor. It measures every
+# 10 minutes and sleeps in between. For another sensor, replace the platform.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# pins below.
+#
+# A new device looks for a bridge for a minute: turn on "Pair new devices" in Home
+# Assistant first. Press reset to try again. To pair a device again that was
+# paired before, press reset, let go, and then press BOOT within 2 seconds.
+
+substitutions:
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  chip: esp32
+  boot_pin: ${ 'GPIO0' if chip in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if chip == 'esp32c5' else 'GPIO9' }
+  sda_pin: GPIO4
+  scl_pin: GPIO18
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-climate
+  friendly_name: ESP-NOW climate
+
+esp32:
+  variant: ${chip}
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source: ${source}
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  sleep_when_delivered: true
+  expire_after: 30min
+  sensors: [temperature, humidity]
+
+deep_sleep:
+  run_duration: 20s  # at most, if the sensor fails or the bridge is away
+  sleep_duration: 10min
+
+i2c:
+  sda: ${sda_pin}
+  scl: ${scl_pin}
+
+sensor:
+  - platform: sht3xd
+    update_interval: 1s
+    temperature:
+      id: temperature
+      name: Temperature
+    humidity:
+      id: humidity
+      name: Humidity
+
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    trigger_on_initial_state: true
+    on_press:
+      - delay: 100ms  # the device may still be starting
+      - espnow2mqtt_device.pair:

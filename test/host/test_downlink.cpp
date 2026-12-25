@@ -505,3 +505,45 @@ TEST(home_assistant_hears_which_states_a_device_wants) {
   CHECK_EQ(payload_on(connect(bridge), topic), R"(["light.hall","sun.sun"])");
   CHECK_EQ(told(true, {}), "");
 }
+
+TEST(a_door_gets_a_command_at_once_or_not_at_all) {
+  Lamp lamp;
+  Description d = ::lamp();
+  d.entities = {make_entity(1, EntityKind::Lock, "door", "Door"),
+                make_entity(2, EntityKind::Cover, "garage", "Garage"),
+                make_entity(3, EntityKind::Cover, "blind", "Blind")};
+  d.entities[0].entity_category = "config";  // and still not a setting
+  d.entities[1].device_class = "garage";
+  d.entities[2].device_class = "blind";
+  lamp.device.set(d);
+  describe(lamp.bridge, lamp.device);
+  lamp.command("door", "UNLOCK");
+  lamp.command("garage", "OPEN");
+  lamp.command("blind", "OPEN");
+  const Set set = lamp.set_in(lamp.say({}, kNow + 59 * 1000));
+  CHECK_EQ(set.items.size(), 3u);
+  lamp.bridge.tick(kNow + 60 * 1000);
+  const Set late = lamp.set_in(lamp.say({}, kNow + 60 * 1000));
+  CHECK_EQ(late.items.size(), 1u);
+  CHECK_EQ(late.items[0].entity_id, 3);
+}
+
+TEST(a_saved_setting_with_attributes_has_all_of_them) {
+  SettingsLamp lamp;
+  Description d = ::lamp();
+  Entity heating = make_entity(1, EntityKind::Climate, "heating", "Heating");
+  heating.entity_category = "config";
+  heating.range = Range{5, 30, 0.5f};
+  heating.attributes = {{Attr::Mode, {"off", "heat"}}, {Attr::TargetTemperature}};
+  d.entities = {heating};
+  lamp.device.set(d);
+  lamp.keep(describe(lamp.bridge, lamp.device));
+  lamp.keep(lamp.command("heating", "temperature=20"));
+  lamp.keep(lamp.say({}));  // now it is in a batch
+  lamp.keep(lamp.command("heating", "mode=heat"));
+
+  lamp.restart(lamp.device.description);
+  const Set set = lamp.set_in(lamp.say({}));
+  const Attributes both{{Attr::TargetTemperature, 20}, {Attr::Mode, 1}};
+  CHECK(set.items == std::vector<ReportItem>{{1, both}});
+}

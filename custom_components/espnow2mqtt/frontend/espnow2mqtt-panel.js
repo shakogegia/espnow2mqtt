@@ -115,6 +115,7 @@ class Espnow2MqttPanel extends LitElement {
     this._sort = { by: "name", down: false };
     this._now = Date.now();
     this._received = 0;
+    this._closed = 0; // how many dialogs so far
   }
 
   connectedCallback() {
@@ -806,6 +807,7 @@ class Espnow2MqttPanel extends LitElement {
   _close() {
     clearTimeout(this._answerTimer);
     this._dialog = undefined;
+    this._closed += 1;
   }
 
   _renderDialog() {
@@ -834,14 +836,18 @@ class Espnow2MqttPanel extends LitElement {
     return dialog.error ? html`<p class="error" role="alert">${dialog.error}</p>` : nothing;
   }
 
+  // The action returns what changes in the dialog, or nothing to close it
   async _run(action) {
+    const opened = this._closed;
     this._dialog = { ...this._dialog, busy: true, error: undefined };
+    let next;
     try {
-      const next = await action();
-      if (this._dialog) this._dialog = next && { ...this._dialog, busy: false, ...next };
+      next = await action();
     } catch (error) {
-      if (this._dialog) this._dialog = { ...this._dialog, busy: false, error: error.message };
+      next = { error: error.message };
     }
+    // Someone may have closed it meanwhile, and opened another one
+    if (this._closed === opened) this._dialog = next && { ...this._dialog, busy: false, ...next };
   }
 
   // Pairing
@@ -957,7 +963,9 @@ class Espnow2MqttPanel extends LitElement {
     if (status !== "paired") {
       return this._renderPairingProblem(
         {
-          timeout: "No device asked to pair within 2 minutes.",
+          timeout: mac
+            ? `The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here, then try again.`
+            : "No device asked to pair within 2 minutes.",
           refused: refusal(message),
         }[status] ?? "Pairing was stopped.",
       );
@@ -1050,7 +1058,9 @@ class Espnow2MqttPanel extends LitElement {
     const device = this._dialogDevice(dialog);
     if (!device) return this._renderGone();
     const name = this._name(device);
+    const closed = this._closed;
     const leave = () => {
+      if (this._closed !== closed) return;
       this._close();
       this._go(HOME);
     };
