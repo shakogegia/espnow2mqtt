@@ -8,6 +8,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Added
 
+- The device library is [in the PlatformIO registry](https://registry.platformio.org/libraries/shakogegia/espnow2mqtt), from 0.6.0 on: `lib_deps = shakogegia/espnow2mqtt` ([#14](https://github.com/shakogegia/espnow2mqtt/issues/14)).
 - The bridge can have an **LED** switch in Home Assistant for the LED on its board. Give it the pin with [`led_pin`](https://shakogegia.github.io/espnow2mqtt/boards#led-of-the-bridge) in the bridge's YAML ([#126](https://github.com/shakogegia/espnow2mqtt/issues/126)).
 
 ### Changed
