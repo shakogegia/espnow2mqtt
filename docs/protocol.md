@@ -331,7 +331,7 @@ An `options` field with a count of 0 means no options. A `Sensor` has no options
 
 #### Firmware version
 
-The device library adds its own version to that of the firmware, such as `1.2.0 (espnow2mqtt 0.8.0)`, or only `espnow2mqtt 0.8.0` if the firmware has none. In ESPHome, the version of the firmware is that of the `project`, or else `ESPHome 2026.12.2`. If the text would be longer than 63 bytes, the library leaves its version out. The bridge passes the text on as it is, except in the [update message](#update-message), where it leaves out the library.
+The device library adds its own version to that of the firmware, such as `1.2.0 (espnow2mqtt 0.8.1)`, or only `espnow2mqtt 0.8.1` if the firmware has none. In ESPHome, the version of the firmware is that of the `project`, or else `ESPHome 2026.12.2`. If the text would be longer than 63 bytes, the library leaves its version out. The bridge passes the text on as it is, except in the [update message](#update-message), where it leaves out the library.
 
 This is not a field of its own, because older bridges refuse a description with bytes that they don't know.
 

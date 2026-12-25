@@ -86,7 +86,7 @@ Result<Bytes> encode(const Description& description);
 Result<Description> decode_description(ByteView encoded);
 
 // The version of a device's firmware with that of this library behind it, such as
-// "1.2.0 (espnow2mqtt 0.8.0)". It has no field of its own, because an older bridge
+// "1.2.0 (espnow2mqtt 0.8.1)". It has no field of its own, because an older bridge
 // refuses a description with one that it doesn't know.
 std::string with_library_version(std::string sw_version);
 std::string without_library_version(std::string sw_version);
