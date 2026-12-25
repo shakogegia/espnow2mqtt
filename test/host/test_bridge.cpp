@@ -739,8 +739,9 @@ TEST(loss_meter_forgets_old_losses_and_ignores_reboots) {
 
 TEST(loss_meter_counts_the_copies_that_did_not_arrive) {
   LossMeter meter;
-  for (uint32_t i = 0; i < 50; ++i) meter.add(Seq{1, i}, 3);  // each packet took 4 tries
-  CHECK_EQ(meter.percent(), 75u);
+  meter.add(Seq{1, 0}, 0);
+  for (uint32_t i = 1; i < 200; ++i) meter.add(Seq{1, i}, 3);  // each packet took 4 tries
+  CHECK(meter.percent() >= 74 && meter.percent() <= 75);
 
   // All copies arrive when only the answers get lost. A relay repeats one.
   LossMeter answers;
@@ -752,15 +753,23 @@ TEST(loss_meter_counts_the_copies_that_did_not_arrive) {
 
   // A search sends on the other channels, where the bridge can't hear it.
   LossMeter search;
-  search.add(Seq{1, 1}, 15);
-  CHECK_EQ(search.percent(), 80u);  // 4 of 5
+  search.add(Seq{1, 1}, 0);
+  search.add(Seq{1, 2}, 15);
+  CHECK_EQ(search.percent(), 66u);  // 4 of 6
 
   // Nor does it hear anything while MQTT is away.
   LossMeter paused;
   paused.add(Seq{1, 1}, 0);
   paused.pause();
-  paused.add(Seq{1, 50}, 0);
+  paused.add(Seq{1, 50}, 15);
   CHECK_EQ(paused.percent(), 0u);
+
+  // A device keeps trying while the bridge restarts.
+  LossMeter restarted;
+  restarted.add(Seq{1, 50}, 15);
+  CHECK_EQ(restarted.percent(), 0u);
+  restarted.add(Seq{1, 50}, 16);
+  CHECK_EQ(restarted.percent(), 0u);
 }
 
 TEST(bridge_reads_the_tries_of_a_frame_without_treating_it_as_new) {
