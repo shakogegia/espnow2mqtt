@@ -894,12 +894,13 @@ Message update_message(const Mac& device, const UpdateStatus& status) {
 }
 
 Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent,
-                            const Route& route) {
+                            const Route& route, bool awake) {
   JsonObject json;
   json.raw("rssi", std::to_string(rssi))
       .raw("loss", std::to_string(loss_percent))
       .string("route", route.name);
   if (route.relay) json.string("relay", mac_text(*route.relay));
+  if (awake) json.raw("awake", "true");
   return {diagnostics_topic(device), json.str()};
 }
 

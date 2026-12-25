@@ -112,8 +112,9 @@ struct Route {
   std::optional<Mac> relay{};   // none if the device reaches the bridge itself
 };
 
+// awake says that the device never sleeps, as far as the bridge knows.
 Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent,
-                            const Route& route);
+                            const Route& route, bool awake);
 
 // The text is for people. Programs read the other fields.
 struct LastPairing {

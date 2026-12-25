@@ -52,7 +52,7 @@ DOINGS = ("event", "call")
 
 # How long a device may be silent, in seconds, if it doesn't say so itself
 QUIET_AFTER = 7 * 24 * 3600  # it can be a button that nobody presses
-QUIET_RELAY_AFTER = 10 * 60  # it never sleeps, and talks to the bridge every minute
+QUIET_AWAKE_AFTER = 10 * 60  # one that never sleeps talks to the bridge every minute
 QUIET_CHECK = timedelta(seconds=10)
 # After Home Assistant or a bridge was away, a device gets this time to report again
 MAX_GRACE = 24 * 3600
@@ -89,6 +89,7 @@ class Contact:
     loss: int | None = None
     route: str | None = None  # the name of a relay, or Bridge
     relay: str | None = None  # its MAC address, if the bridge says it
+    awake: bool = False  # it never sleeps
     quiet: bool = False  # it should have reported since
     low_battery: bool = False
 
@@ -386,9 +387,10 @@ class Hub:
     def _relays(self) -> set[str | None]:
         return {self._relay(device) for device in self._devices.values()}
 
-    @staticmethod
-    def _quiet_after(device: Device, relays: set[str | None]) -> int:
-        return device.expire_after or (QUIET_RELAY_AFTER if device.mac in relays else QUIET_AFTER)
+    def _quiet_after(self, device: Device, relays: set[str | None]) -> int:
+        # An older bridge doesn't say who is awake, but a relay always is
+        awake = self._contacts[device.mac].awake or device.mac in relays
+        return device.expire_after or (QUIET_AWAKE_AFTER if awake else QUIET_AFTER)
 
     @callback
     def _find_problems(self, now: datetime) -> None:
@@ -723,6 +725,7 @@ class Hub:
                 contact.loss = _integer(diagnostics.get("loss"))
                 contact.route = _text(diagnostics.get("route")) or None
                 contact.relay = _text(diagnostics.get("relay")) or None
+                contact.awake = diagnostics.get("awake") is True
             case ["state", key]:
                 if self._devices[mac].components.get(key, {}).get("device_class") == "battery":
                     self._on_battery(mac, contact, str(msg.payload))

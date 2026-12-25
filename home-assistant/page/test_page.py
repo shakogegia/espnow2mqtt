@@ -89,6 +89,24 @@ def test_it_says_what_needs_attention(page, bridge):
     expect(activity).not_to_contain_text("Hall button: Button, press")
 
 
+def test_a_phone_sorts_the_devices(page, bridge):
+    page.set_viewport_size({"width": 390, "height": 844})
+    bridge("more")
+    try:
+        devices = card(page, "Devices")
+        names = devices.locator(".name strong")
+        expect(names).to_have_count(9)
+        expect(names.first).to_have_text("Bedroom climate")
+        devices.get_by_label("Sort devices").select_option("Weak signal")
+        expect(names.first).to_have_text("Lamp 3")
+        expect(names.last).to_have_text("Garden sensor")  # its relay hides it
+        devices.get_by_label("Sort devices").select_option("Low battery")
+        expect(names.first).to_have_text("Garden sensor")
+    finally:
+        bridge("fewer")
+    expect(devices.get_by_label("Sort devices")).to_be_hidden()
+
+
 def test_repairs_lead_to_the_device(page, bridge):
     bridge("report")
     page.goto("/config/repairs")

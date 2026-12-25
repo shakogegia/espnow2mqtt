@@ -59,6 +59,15 @@ function ago(iso, now) {
 
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
+// How a phone sorts, where the column headings don't fit. The worst comes first.
+const SORTS = [
+  ["name", "Name", false],
+  ["signal", "Weak signal", false],
+  ["loss", "Lost packets", true],
+  ["battery", "Low battery", false],
+  ["seen", "Last seen", false],
+];
+
 const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -568,13 +577,15 @@ class Espnow2MqttPanel extends LitElement {
   _sorted(devices) {
     const value = {
       name: (d) => this._name(d).toLowerCase(),
-      signal: (d) => d.rssi ?? -Infinity,
-      loss: (d) => d.loss ?? -1,
-      battery: (d) => this._battery(d) ?? Infinity,
-      seen: (d) => d.last_seen ?? "",
+      signal: (d) => (this._via(d) ? null : d.rssi),
+      loss: (d) => d.loss,
+      battery: (d) => this._battery(d),
+      seen: (d) => d.last_seen,
     }[this._sort.by];
     const order = this._sort.down ? -1 : 1;
-    const compare = (a, b) => (a < b ? -order : a > b ? order : 0);
+    // What nobody knows is always at the end
+    const compare = (a, b) =>
+      (a === null) - (b === null) || (a < b ? -order : a > b ? order : 0);
     return [...devices].sort(
       (a, b) => compare(value(a), value(b)) || this._name(a).localeCompare(this._name(b)),
     );
@@ -636,7 +647,22 @@ class Espnow2MqttPanel extends LitElement {
                 .value=${this._query}
                 @input=${(event) => (this._query = event.target.value)}
               />
-            </label>`
+              </label>
+              <label class="sort-by">
+                ${icon("sort")}
+                <select
+                  aria-label="Sort devices"
+                  @change=${(event) => {
+                    const [by, , down] = SORTS[event.target.selectedIndex];
+                    this._sort = { by, down };
+                  }}
+                >
+                  ${SORTS.map(
+                    ([by, text]) =>
+                      html`<option ?selected=${this._sort.by === by}>${text}</option>`,
+                  )}
+                </select>
+              </label>`
           : nothing}
         ${tabs}
       </div>
@@ -1992,7 +2018,11 @@ class Espnow2MqttPanel extends LitElement {
       background: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
       color: var(--secondary-text-color);
     }
-    .search:focus-within {
+    .sort-by {
+      display: none;
+    }
+    .search:focus-within,
+    .sort-by:focus-within {
       outline: 2px solid var(--primary-color);
     }
     .search input {
@@ -2216,9 +2246,42 @@ class Espnow2MqttPanel extends LitElement {
       }
       .devices .heading {
         flex-wrap: wrap;
+        gap: 8px;
       }
-      .search {
+      /* Search and sorting get a line of their own */
+      .devices .heading:has(.search)::before {
+        content: "";
+        order: 1;
+        flex-basis: 100%;
+      }
+      .search,
+      .sort-by {
+        order: 2;
+        flex: 1 1 0;
+        width: auto;
+        min-width: 0;
+      }
+      .sort-by {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 40px;
+        padding: 0 12px;
+        border-radius: var(--ha-border-radius-pill, 9999px);
+        background: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
+        color: var(--secondary-text-color);
+      }
+      .sort-by select {
         width: 100%;
+        min-width: 0;
+        border: 0;
+        outline: none;
+        background: none;
+        color: var(--primary-text-color);
+        font: inherit;
+      }
+      .sort-by option {
+        background: var(--card-background-color, #fff);
       }
       .devices ul {
         border-top: 1px solid var(--line);

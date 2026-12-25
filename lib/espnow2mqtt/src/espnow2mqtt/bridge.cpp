@@ -289,7 +289,8 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   if (device.to_announce) announce(mac, device, now, out);
   if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
     device.diagnostics_at = now;
-    publish(diagnostics_message(mac, radio.rssi, device.loss.percent(), route(mac, radio.source)),
+    publish(diagnostics_message(mac, radio.rssi, device.loss.percent(), route(mac, radio.source),
+                                device.listening),
             false, out);
   }
 }

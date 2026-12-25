@@ -829,6 +829,8 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 
 `route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. Only then there is also `relay`, which is always the MAC address, such as `"relay":"246f28a1b2c4"`. With two relays in a row, it is the one that the bridge heard. `rssi` is then the signal of that relay. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
 
+`"awake":true` is there if the device said `listening` in its last [Hello](#hello). Such a device talks to the bridge at least every 60 seconds, so somebody who doesn't hear from it for longer knows that it is gone. After a restart of the bridge, it is missing until the device's next `Hello`.
+
 ### Call message
 
 `{"action":"light.turn_on","entity_id":"light.desk","data":"{\"brightness\":128}"}`

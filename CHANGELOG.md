@@ -12,7 +12,8 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - Home Assistant shows a silent device, a low battery and an offline bridge under **Settings > Repairs**, so you notice them without opening the page. You can turn this off in the settings of the integration ([#91](https://github.com/shakogegia/espnow2mqtt/issues/91)).
 - **Connections** on the page shows which devices reach the bridge directly and which through a relay.
 - **Recent activity** says when a device stops reporting and when it is back, when a battery is low, and how an update ended. It can show only the problems, and it survives a restart of Home Assistant.
-- The bridge's diagnostics message has the address of the relay besides its name, so the page can tell two relays with the same name apart.
+- With many devices, the **ESP-NOW** page can sort them on a phone too ([#95](https://github.com/shakogegia/espnow2mqtt/issues/95)).
+- The bridge's diagnostics message has the address of the relay besides its name, so the page can tell two relays with the same name apart. It also says which devices never sleep, so the page notices within 10 minutes when one is gone ([#94](https://github.com/shakogegia/espnow2mqtt/issues/94)).
 
 ### Fixed
 
