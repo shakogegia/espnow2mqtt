@@ -7,6 +7,7 @@
 #include <iterator>
 #include <utility>
 
+#include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/report.h"
 
 namespace e2m {
@@ -16,6 +17,7 @@ constexpr uint32_t kDiagnosticsMs = 60 * 1000;
 constexpr uint32_t kListeningLapsesMs = 3 * 60 * 1000;
 constexpr uint32_t kDownloadLapsesMs = 10 * 1000;
 constexpr uint64_t kCommandLifetimeMs = 60 * 60 * 1000;  // for a device without an expiry time
+constexpr uint64_t kDoorCommandLifetimeMs = 60 * 1000;
 constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the second nudge
 
 // A candidate has this long before another device can take its place.
@@ -54,13 +56,46 @@ std::vector<std::string> without(std::vector<std::string> topics,
   return topics;
 }
 
-// When a command is too old to act. A setting has no such time: it is still
-// wanted when the device wakes, and nothing moves or opens because of it.
+// It is still wanted when the device wakes, however late that is, and nothing
+// moves or opens because of it.
+bool is_setting(const Entity& entity) {
+  return entity.kind != EntityKind::Button && !moves(entity.kind) &&
+         entity.entity_category == "config";
+}
+
+// Nobody wants one to open a long time after they asked for it.
+bool opens_a_door(const Entity& entity) {
+  return entity.kind == EntityKind::Lock ||
+         (entity.kind == EntityKind::Cover &&
+          (entity.device_class == "door" || entity.device_class == "garage" ||
+           entity.device_class == "gate"));
+}
+
+// When a command is too old to act. A setting has no such time.
 std::optional<uint64_t> command_deadline(const Description& description, const Entity& entity,
                                          uint64_t now) {
-  if (entity.kind != EntityKind::Button && entity.entity_category == "config") return std::nullopt;
+  if (opens_a_door(entity)) return now + kDoorCommandLifetimeMs;
+  if (is_setting(entity)) return std::nullopt;
   const uint64_t expiry = uint64_t{description.expire_after_s} * 1000;
   return now + (expiry > 0 ? expiry : kCommandLifetimeMs);
+}
+
+// The hash of the description that the entity ids belong to, then the items.
+Bytes encode_settings(uint16_t desc_hash, const std::vector<ReportItem>& items) {
+  if (items.empty()) return {};
+  Writer w(kMaxStoredDescription);  // each item is smaller than its entity's description
+  w.u16(desc_hash);
+  write_items(w, items);
+  Result<Bytes> encoded = std::move(w).finish();
+  return encoded ? std::move(*encoded) : Bytes{};
+}
+
+// Nothing if they are damaged or belong to another description.
+std::vector<ReportItem> decode_settings(ByteView encoded, uint16_t desc_hash) {
+  Reader r(encoded);
+  if (r.u16() != desc_hash) return {};
+  Result<std::vector<ReportItem>> items = read_items(r);
+  return items && r.finish() ? std::move(*items) : std::vector<ReportItem>{};
 }
 
 // Entity ids in these packets mean what the device's description says.
@@ -75,7 +110,7 @@ Description Bridge::Stored::decode() const {
   return description ? std::move(*description) : Description{};
 }
 
-void Bridge::restore(const DeviceRecord& record) {
+void Bridge::restore(const DeviceRecord& record, const Bytes& settings) {
   Device device;
   device.key = record.saved.key;
   device.key_mark = key_mark(device.key);
@@ -83,7 +118,15 @@ void Bridge::restore(const DeviceRecord& record) {
   Result<Description> description = decode_description(encoded);
   if (description && check_storable(encoded, *description)) {
     device.stored = Stored{encoded, description_hash(encoded)};
+    for (ReportItem& item : decode_settings(settings, device.stored->hash)) {
+      const Entity* entity = find_entity(*description, item.entity_id);
+      if (entity && is_setting(*entity)) {
+        device.commands.push(entity->kind, std::move(item), std::nullopt);
+      }
+    }
   }
+  // If they are of no use, the first packet of the device removes them
+  device.saved_settings = settings;
   devices_.insert_or_assign(record.mac, std::move(device));
 }
 
@@ -226,7 +269,9 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   if (!device->replay.accept(header.seq)) return Error::Replayed;
   accept(mac, *device, header, radio, now, out);
   device->refused.reset();
-  if (Result<void> used = use(*device, *packet, now, out); !used) {
+  Result<void> used = use(*device, *packet, now, out);
+  save_settings(mac, *device, out);
+  if (!used) {
     device->refused = used.error();
     return used;
   }
@@ -464,11 +509,20 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   if (entity == description.entities.end()) return Error::UnknownEntity;
   Result<Value> value = parse_command(*entity, payload);
   if (!value) return value.error();
-  device.commands.push(ReportItem{entity->id, std::move(*value)},
+  device.commands.push(entity->kind, ReportItem{entity->id, std::move(*value)},
                        command_deadline(description, *entity, now));
+  save_settings(target.device, device, out);
   device.nudge.reset();
   send_nudge(device, now, out);
   return {};
+}
+
+void Bridge::save_settings(const Mac& mac, Device& device, Effects& out) {
+  Bytes settings;
+  if (device.stored) settings = encode_settings(device.stored->hash, device.commands.settings());
+  if (settings == device.saved_settings) return;
+  device.saved_settings = settings;
+  out.settings.push_back(SettingsRecord{mac, std::move(settings)});
 }
 
 // A listening device names all of its paths in every Hello. One that sleeps names
@@ -669,6 +723,7 @@ Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
   Device& device = devices_[mac];
   renewed.stored = std::move(device.stored);
   renewed.to_announce = device.to_announce;
+  renewed.saved_settings = std::move(device.saved_settings);  // for handle() to remove
   device = std::move(renewed);
   out.subscribe.push_back(owner_topic(mac));
   out.save.push_back(

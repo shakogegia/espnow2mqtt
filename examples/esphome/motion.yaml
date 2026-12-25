@@ -1,0 +1,69 @@
+# A motion sensor on a battery, with a PIR module that sets its output high for as long
+# as it sees somebody, such as an AM312. The motion wakes the device.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# pins below.
+#
+# A new device looks for a bridge for a minute: turn on "Pair new devices" in Home
+# Assistant first. Press reset to try again. To pair a device again that was
+# paired before, press reset, let go, and then press BOOT within 2 seconds.
+
+substitutions:
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  chip: esp32
+  boot_pin: ${ 'GPIO0' if chip in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if chip == 'esp32c5' else 'GPIO9' }
+  pin: GPIO4  # not every pin can wake the chip: see docs/boards.md
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-motion
+  friendly_name: ESP-NOW motion
+
+esp32:
+  variant: ${chip}
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      # Or the chip changes the pull resistor of the wake pin before it sleeps.
+      CONFIG_ESP_SLEEP_GPIO_ENABLE_INTERNAL_RESISTORS: n
+
+logger:
+
+external_components:
+  - source: ${source}
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  sleep_when_delivered: true
+  binary_sensors: [motion]
+
+deep_sleep:
+  run_duration: 20s  # at most, if the bridge is away
+  sleep_duration: 6h  # reports now and then, so that you notice an empty battery
+  wakeup_pin:
+    number: ${pin}
+    allow_other_uses: true
+  wakeup_pin_mode: INVERT_WAKEUP  # wakes when it starts and when it ends
+
+binary_sensor:
+  - platform: gpio
+    id: motion
+    name: Motion
+    device_class: motion
+    pin:
+      number: ${pin}
+      mode: INPUT_PULLDOWN
+      allow_other_uses: true
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    trigger_on_initial_state: true
+    on_press:
+      - delay: 100ms  # the device may still be starting
+      - espnow2mqtt_device.pair:
