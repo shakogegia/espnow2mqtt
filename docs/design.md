@@ -186,6 +186,7 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 
 ### What this does not protect against
 
+- **Mistakes in the design.** Nobody outside the project has reviewed it yet. Don't use it for locks, alarms or anything that can hurt someone.
 - **A new device takes any bridge.** A device without a pairing code pairs with whatever bridge answers it, also with one that isn't yours. For a mains device that is new or forgotten, that can be at any time. A lock or a garage door would then open for a stranger. Give those a pairing code. ESPHome and the library warn if they have none.
 - **A second bridge knows nothing about the devices of the first.** While **Pair new devices** is on there, a nearby attacker can pair under the address of a device that your other bridge has. That one then gives the device up. Home Assistant asks again for everything that you allowed the device, because the key is another one. Your device takes its place back with its next packet.
 - **Open pairing trusts the moment.** Without a code, an attacker who is active on the radio during those seconds can sit in the middle or pair in place of your device. Later eavesdropping doesn't help him. Look at **Last pairing result** after you pair a device.
@@ -281,7 +282,7 @@ That makes the same code run in ESPHome, on the USB dongle, and in a test on a P
 
 ## Relays
 
-A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](devices.md#extend-the-range). It has run only in the simulations, like everything else here.
+A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](devices.md#extend-the-range). The tests so far ran in the simulation.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/relay-dark.svg">

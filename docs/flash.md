@@ -9,7 +9,7 @@ You need:
 - A computer with Chrome or Edge.
 - Home Assistant with an MQTT broker, such as the Mosquitto add-on, and the MQTT integration.
 
-The firmware hasn't run on real boards yet, so expect problems, and please [report what happens](https://github.com/shakogegia/espnow2mqtt/issues/new/choose).
+If something doesn't work, please [report it](https://github.com/shakogegia/espnow2mqtt/issues/new/choose).
 
 ## 1. Install
 

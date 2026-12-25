@@ -5,13 +5,11 @@ import { readFileSync, writeFileSync } from 'node:fs'
 const THEMES = {
   light: {
     top: '#eff6fd', ground: '#dce9f7', text: '#17324d', quiet: '#46617c', wire: '#7fa9d1', pill: '#ffffff',
-    page: '#eef2f6', card: '#ffffff', ink: '#1c2833', soft: '#5d6b78', bar: '#ffffff', flash: 0.22,
+    page: '#e4eaf0', card: '#ffffff', ink: '#1c2833', soft: '#5d6b78', bar: '#ffffff',
     icons: { t: '#c44a2f', p: '#2f7d4f', d: '#a86a00', l: '#6d4fa8' },
   },
   dark: {
     top: '#1d2e41', ground: '#131f2d', text: '#eaf2fa', quiet: '#a5b8ca', wire: '#4f789f', pill: '#2a4159',
-    page: '#10171f', card: '#1d2833', ink: '#eef4f9', soft: '#a3b1be', bar: '#18222c', flash: 0.4,
-    icons: { t: '#ff9478', p: '#6fce93', d: '#f0b64a', l: '#bda4f2' },
   },
 }
 const CORAL = '#c44a2f'
@@ -28,10 +26,15 @@ const MARKS = {
   sensor: { led: [0.4074, 0.3254, 0.1093, 0.0211, -0.0096, 0.1097] },
   plant: { led: [0.5841, 0.4305, 0.1, 0.0193, -0.0051, 0.0967] },
   plug: { led: [0.5292, 0.2604, 0.1205, 0.0232, -0.0106, 0.1209] },
-  tablet: { screen: [0.2974, 0.2592, 0.0481, 0.0113, -0.0189, 0.0435] },
+  tablet: { screen: [0.1861, 0.2816, 0.0556, 0, 0, 0.0547] },
   lampoff: { led: [0.4415, 0.762, 0.1236, 0.0238, -0.045, 0.0655] },
 }
 const HOUSE = 'M120.001 0c-3.787 0-7.573 1.499-10.444 4.49L12.211 105.905a25.921 25.921 0 0 0-2.098 2.501 35.25 35.25 0 0 0-1.96 2.942c-3.01 5.021-5.285 11.318-6.074 16.898-.03.21-.088.429-.11.636a27.355 27.355 0 0 0-.213 3.317v93.023a14.78 14.78 90 0 0 14.78 14.78h90.92L67.422 198.29a20.2 20.2 90 1 1 12.542-13.06l31.17 32.474V98.726a20.2 20.2 90 1 1 17.734 0v83.44l31.001-32.299a20.2 20.2 90 1 1 12.267 13.357l-43.269 45.082V240h94.9a14.479 14.479 90 0 0 14.478-14.479v-93.314c0-1.059-.069-2.168-.214-3.314-.7-5.73-3.06-12.327-6.183-17.537a35.801 35.801 0 0 0-1.955-2.937 26.271 26.271 0 0 0-2.102-2.506L130.444 4.486C127.573 1.494 123.786-.002 120.001 0'
+
+const LOGOS = {
+  bridge: readFileSync(new URL('../public/icon.svg', import.meta.url), 'utf8').trim().replace('<svg ', '<svg width="24" height="24" '),
+  house: `<path transform="scale(.1)" d="${HOUSE}" fill="#18bcf2"/>`,
+}
 
 const round = (n) => Math.round(n * 100) / 100
 const file = (name) => readFileSync(new URL(`parts/${name}.webp`, import.meta.url)).toString('base64')
@@ -95,7 +98,7 @@ ${lamp ? `<rect x="${x + 128}" y="${y + 60}" width="66" height="36" rx="18" fill
   return `<clipPath id="screen"><rect width="452" height="300" rx="18"/></clipPath><g clip-path="url(#screen)">
 <rect width="452" height="300" fill="${c.page}"/><rect width="452" height="60" fill="${c.bar}"/>
 <path transform="translate(14 10) scale(.165)" d="${HOUSE}" fill="#18bcf2"/>
-<text x="66" y="40" font-size="28" font-weight="700" fill="${c.ink}">Home Assistant</text>
+<text x="66" y="40" font-size="28" font-weight="700" fill="${c.ink}">My home</text>
 ${cards.join('\n')}
 </g>`
 }
@@ -107,7 +110,7 @@ const SENSORS = [
   { id: 'l', looks: 'lamp', color: PURPLE, icon: 'lamp', name: 'Lamp', values: ['On', 'Off'] },
 ]
 
-// Seconds: something new starts every STEP, and every device has two turns in the loop.
+// Seconds: a new reading starts every STEP, and every device has two turns in the loop.
 const STEP = 1.4
 const FIRST = 0.55 // to the bridge or the relay
 const PAUSE = 0.12
@@ -118,101 +121,133 @@ const at = ([a, b, c, d], t) => [0, 1].map((i) =>
 const curve = (p) => `M${p[0]}C${p.slice(1).join(' ')}`
 const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2)
 
-function draw({ title, width, height, size, sensors, hub, end, texts, bends }, c) {
-  const list = sensors.map((s) => ({ ...s, shown: c.icons[s.id] }))
-  // The lamp comes between the others, so that both ways are seen early.
-  const turns = { t: 0, l: 1, p: 2, d: 3 }
-  const loop = STEP * sensors.length * 2
-  const half = loop / 2
+function draw({ title, width, height, size, sensors, hub, end, texts, bends, link }, c) {
+  // The screen is light on every page, like Home Assistant's own default.
+  const list = sensors.map((s) => ({ ...s, shown: THEMES.light.icons[s.id] }))
+  const readings = list.filter((s) => s.looks !== 'lamp')
+  const half = Math.max(STEP * readings.length, 2.8)
+  const loop = half * 2
   const pc = (s, of) => `${round((s / of) * 100)}%`
   const rules = []
   const frames = []
-  const animate = (selector, name, seconds, steps, delay = 0) => {
-    rules.push(`${selector}{animation:${name} ${round(seconds)}s linear ${round(delay)}s infinite backwards}`)
-    frames.push(`@keyframes ${name}{${steps.join('')}}`)
+  // Steps are seconds after the start, so that nothing has to cross the end of the loop.
+  const animate = (name, seconds, start, steps) => {
+    rules.push(`.${name}{animation:${name} ${round(seconds)}s linear ${round(start)}s infinite backwards}`)
+    frames.push(`@keyframes ${name}{${steps.map(([times, css]) => `${[times].flat().map((t) => pc(t, seconds)).join()}{${css}}`).join('')}}`)
   }
+  const show = (o) => `opacity:${o}`
+  const pulse = (name, start, peak, hold, fade) =>
+    animate(name, half, start, [[[0, half], show(0)], [[0.08, 0.08 + hold], show(peak)], [0.08 + hold + fade, show(0)]])
+  // Two states: the first one shows from t on, for half a loop
   const change = (name, t) => {
-    const [x, y] = [pc(t, loop), pc(t + half, loop)]
-    const [x2, y2] = [pc(t + 0.02, loop), pc(t + half + 0.02, loop)]
-    animate(`.${name}-a`, `${name}-a`, loop, [`0%,${x}{opacity:0}`, `${x2},${y}{opacity:1}`, `${y2},100%{opacity:0}`])
-    animate(`.${name}-b`, `${name}-b`, loop, [`0%,${x}{opacity:1}`, `${x2},${y}{opacity:0}`, `${y2},100%{opacity:1}`])
+    animate(`${name}-a`, loop, 0, [[[0, t], show(0)], [[t + 0.02, t + half], show(1)], [[t + half + 0.02, loop], show(0)]])
+    animate(`${name}-b`, loop, 0, [[[0, t], show(1)], [[t + 0.02, t + half], show(0)], [[t + half + 0.02, loop], show(1)]])
   }
-  const wires = []
-  const blinks = []
   const chips = []
-  const last = [[hub.x, hub.y], ...bends.last, [end.x, end.y]]
-  // The other way: a tap in Home Assistant, and the lamp follows.
-  const command = (s, p, start) => {
-    const steps = []
-    const put = (t, [x, y], o) => steps.push(`${pc(t, half)}{transform:translate(${round(x)}px,${round(y)}px);opacity:${o}}`)
-    put(0, last[3], 0)
-    put(start - 0.01, last[3], 0)
-    for (let k = 0; k <= 8; k++) put(start + (SECOND * k) / 8, at(last, 1 - ease(k / 8)), 1)
-    for (let k = 0; k <= 8; k++) put(start + SECOND + PAUSE + (FIRST * k) / 8, at(p, 1 - ease(k / 8)), 1)
-    const there = start + SECOND + PAUSE + FIRST
-    put(there + 0.01, p[0], 0)
-    put(half, p[0], 0)
-    animate('.go-l', 'go-l', half, steps)
-    chips.push(`<g class="go-l" opacity="0"><rect x="-22" y="-14" width="44" height="28" rx="14" fill="${BLUE}"/>${
-      pair('old-l', s.values, 'y="5.5" font-size="15" font-weight="700" text-anchor="middle" fill="#fff"')}</g>`)
-    change('old-l', start - 0.2)
-    change('new-l', start - 0.2)
-    const [on, off] = [there, there + half]
-    animate('.on-b', 'on', loop, [`0%,${pc(on - 0.05, loop)}{opacity:0}`, `${pc(on + 0.1, loop)},${pc(off - 0.05, loop)}{opacity:1}`, `${pc(off + 0.1, loop)},100%{opacity:0}`])
-    animate('.knob', 'knob', loop, [`0%,${pc(start - 0.25, loop)}{transform:none}`, `${pc(start - 0.1, loop)},${pc(start + half - 0.25, loop)}{transform:translateX(30px)}`, `${pc(start + half - 0.1, loop)},100%{transform:none}`])
-    animate('.tap', 'tap', half, [`0%,${pc(Math.max(start - 0.5, 0.01), half)}{opacity:0}`, `${pc(start - 0.3, half)}{opacity:.28}`, `${pc(start + 0.1, half)},100%{opacity:0}`])
-    animate('.lit-l', 'lit-l', half, [`0%,${pc(there - 0.05, half)}{opacity:0}`, `${pc(there + 0.05, half)},${pc(there + 0.35, half)}{opacity:1}`, `${pc(there + 0.6, half)},100%{opacity:0}`])
-    blinks.push(start + SECOND - 0.1)
+  // Something goes along one or more lines, with a short stop out of sight between two of them.
+  const travel = (name, start, lines, inside) => {
+    const steps = [[0, `${show(0)};transform:translate(${lines[0].path[lines[0].back ? 3 : 0].map(round).join('px,')}px)`]]
+    let time = 0
+    for (const { path, back, takes } of lines) {
+      for (let k = 0; k <= 8; k++) {
+        const [x, y] = at(path, back ? 1 - ease(k / 8) : ease(k / 8))
+        steps.push([time + 0.02 + (takes * k) / 8, `${show(1)};transform:translate(${round(x)}px,${round(y)}px)`])
+      }
+      time += takes + PAUSE
+    }
+    const gone = steps.at(-1)[1].replace(show(1), show(0))
+    steps.push([[time - PAUSE + 0.04, half], gone])
+    animate(name, half, start, steps)
+    chips.push(`<g class="${name}" opacity="0">${inside}</g>`)
   }
-  list.forEach((s) => {
-    const p = [[s.x, s.y], ...bends[s.id], [hub.x, hub.y]]
-    wires.push(p)
-    const start = turns[s.id] * STEP + 0.25
-    // The value travels: along the first line, a short stop out of sight, along the second line.
-    if (s.looks === 'lamp') return command(s, p, start)
-    const steps = []
-    const put = (t, [x, y], o) => steps.push(`${pc(t, half)}{transform:translate(${round(x)}px,${round(y)}px);opacity:${o}}`)
-    put(0, p[0], 0)
-    put(start - 0.01, p[0], 0)
-    for (let k = 0; k <= 8; k++) put(start + (FIRST * k) / 8, at(p, ease(k / 8)), 1)
-    for (let k = 0; k <= 8; k++) put(start + FIRST + PAUSE + (SECOND * k) / 8, at(last, ease(k / 8)), 1)
-    put(start + FIRST + PAUSE + SECOND + 0.01, last[3], 0)
-    put(half, last[3], 0)
-    animate(`.go-${s.id}`, `go-${s.id}`, half, steps)
-    const texts = s.values.map((v) => v.replace(' °C', '°'))
+  const chip = (id, texts, color) => {
     const w = Math.max(...texts.map((t) => t.length)) * 8 + 20
-    chips.push(`<g class="go-${s.id}" opacity="0"><rect x="${-w / 2}" y="-13" width="${w}" height="26" rx="13" fill="${s.color}"/>${
-      pair(`old-${s.id}`, texts, 'y="5" font-size="15" font-weight="700" text-anchor="middle" fill="#fff"')}</g>`)
+    return `<rect x="${-w / 2}" y="-13" width="${w}" height="26" rx="13" fill="${color}"/>${
+      pair(`old-${id}`, texts, 'y="5" font-size="15" font-weight="700" text-anchor="middle" fill="#fff"')}`
+  }
+  const answer = `<circle r="11" fill="${c.pill}" stroke="#22a565" stroke-width="2"/><path d="M-4.5 .5l3 3 6-6.5" fill="none" stroke="#22a565" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`
 
-    blinks.push(start + FIRST - 0.1)
+  // The second line has two lanes when it is MQTT, one for each way.
+  const second = (side) => [[hub.x, hub.y], ...bends.last, [end.x, end.y]]
+    .map(([x, y]) => (link ? [x + link.apart[0] * side, y + link.apart[1] * side] : [x, y]))
+  const there = { path: second(-1), takes: SECOND }
+  const back = { path: second(1), takes: SECOND, back: true }
+  const first = (s) => ({ path: [[s.x, s.y], ...bends[s.id], [hub.x, hub.y]], takes: FIRST })
 
-    // Its light, the change of its value, and the change in Home Assistant
-    animate(`.lit-${s.id}`, `lit-${s.id}`, half, [`0%,${pc(start - 0.25, half)}{opacity:0}`, `${pc(start - 0.15, half)},${pc(start + 0.2, half)}{opacity:1}`, `${pc(start + 0.5, half)},100%{opacity:0}`])
+  const passes = []
+  readings.forEach((s, i) => {
+    const start = i * STEP + 0.25
+    const line = first(s)
+    travel(`go-${s.id}`, start, [line, there], chip(s.id, s.values.map((v) => v.replace(' °C', '°')), s.color))
+    // The bridge answers every packet, through the relay if there is one.
+    const arrived = start + FIRST + PAUSE
+    if (link) travel(`ok-${s.id}`, arrived, [{ ...line, back: true }], answer)
+    else travel(`ok-${s.id}`, arrived + SECOND + PAUSE, [back, { ...line, back: true }], answer)
+    passes.push(arrived - 0.2)
+    pulse(`lit-${s.id}`, start - 0.25, 1, 0.4, 0.3)
     change(`old-${s.id}`, start - 0.2)
-    if (end.looks === 'tablet') {
-      const there = start + FIRST + PAUSE + SECOND
-      change(`new-${s.id}`, there)
-      animate(`.got-${s.id}`, `got-${s.id}`, half, [`0%,${pc(there, half)}{opacity:0}`, `${pc(there + 0.08, half)}{opacity:${c.flash}}`, `${pc(there + 0.9, half)},100%{opacity:0}`])
+    if (link) {
+      change(`new-${s.id}`, arrived + SECOND)
+      pulse(`got-${s.id}`, arrived + SECOND, 0.22, 0, 0.8)
     }
     if (s.looks === 'door') {
-      const move = size.door
-      animate('.door', 'door', loop, [`0%,${pc(start - 0.45, loop)}{transform:none}`, `${pc(start - 0.2, loop)},${pc(start + half - 0.45, loop)}{transform:translate(${move}px,${round(move * 0.19)}px)}`, `${pc(start + half - 0.2, loop)},100%{transform:none}`])
+      const open = `transform:translate(${size.door}px,${round(size.door * 0.19)}px)`
+      animate('door', loop, start - 0.45, [[[0, half + 0.25, loop], 'transform:none'], [[0.25, half], open]])
     }
   })
+
+  // The other way: a tap in Home Assistant, the lamp follows, and its answer goes back.
+  const lamp = list.find((s) => s.looks === 'lamp')
+  if (lamp) {
+    const start = STEP * 0.6 + 0.25
+    const line = first(lamp)
+    const arrived = start + SECOND + PAUSE + FIRST
+    travel('go-l', start, [back, { ...line, back: true }], chip('l', lamp.values, BLUE))
+    travel('ok-l', arrived + 0.1, [line, there], answer)
+    passes.push(start + SECOND - 0.1)
+    change('old-l', start - 0.2)
+    change('new-l', start - 0.2)
+    animate('knob', loop, start - 0.25, [[[0, half + 0.15, loop], 'transform:none'], [[0.15, half], 'transform:translateX(30px)']])
+    pulse('tap', start - 0.4, 0.28, 0.1, 0.3)
+    pulse('lit-l', arrived - 0.05, 1, 0.3, 0.3)
+    pulse('got-l', arrived + 0.1 + FIRST + PAUSE + SECOND, 0.22, 0, 0.8)
+    animate('on-b', loop, 0, [[[0, arrived - 0.05, arrived + half + 0.1, loop], show(0)], [[arrived + 0.1, arrived + half - 0.05], show(1)]])
+  }
+
   // The light of the hub, and of the bridge behind a relay, at everything that passes
-  const blink = (id, times) => animate(`.lit-${id}`, `lit-${id}`, half, [
-    '0%{opacity:0}',
-    ...times.sort((a, b) => a - b).map((t) => `${pc(t, half)}{opacity:0}${pc(t + 0.1, half)},${pc(t + 0.3, half)}{opacity:1}${pc(t + 0.6, half)}{opacity:0}`),
-    '100%{opacity:0}',
+  const blink = (id, times) => animate(`lit-${id}`, half, 0, [
+    [[0, half], show(0)],
+    ...times.sort((a, b) => a - b).flatMap((t) => [[t, show(0)], [[t + 0.1, t + 0.3], show(1)], [t + 0.6, show(0)]]),
   ])
-  blink(hub.looks === 'plug' ? 'relay' : 'bridge', blinks)
-  if (end.looks === 'bridge') blink('bridge', blinks.map((t) => t + PAUSE + SECOND))
+  blink(hub.looks === 'plug' ? 'relay' : 'bridge', passes)
+  if (!link) blink('bridge', passes.map((t) => t + PAUSE + SECOND))
+
+  // An arrow for each way between the bridge and Home Assistant
+  const lane = (side) => {
+    const [a, b] = link.shown.map(([x, y]) => [x + link.apart[0] * side, y + link.apart[1] * side])
+    const [from, to] = side < 0 ? [a, b] : [b, a]
+    const [dx, dy] = [Math.sign(to[0] - from[0]), Math.sign(to[1] - from[1])]
+    const wing = (n) => `${to[0] - 8 * dx + 6 * n * dy} ${to[1] - 8 * dy + 6 * n * dx}`
+    return `<path d="M${from}L${to}M${wing(1)}L${to}L${wing(-1)}"/>`
+  }
+  const WRITE = {
+    name: (x, y, text) => `<text class="name" x="${x}" y="${y}">${text}</text>`,
+    note: (x, y, text) => `<text class="note" x="${x}" y="${y}">${text}</text>`,
+    kind: (x, y, text) => `<rect x="${round(x - text.length * 5.2 - 11)}" y="${y - 19}" width="${round(text.length * 10.4 + 22)}" height="28" rx="14" fill="${c.pill}" stroke="${c.wire}" stroke-width="1.5"/><text class="kind" x="${x}" y="${y}">${text}</text>`,
+    // A name with its logo, tied to the object above it
+    tag: (x, y, text, logo, from) => {
+      const w = text.length * 9.6 + 66
+      return `<path d="M${x} ${from}V${y - 24}" stroke="${c.text}" stroke-width="2"/><circle cx="${x}" cy="${from}" r="4" fill="${c.text}"/>
+<rect x="${round(x - w / 2)}" y="${y - 24}" width="${round(w)}" height="36" rx="18" fill="${c.pill}" stroke="${c.text}" stroke-width="1.5"/>
+<g transform="translate(${round(x - w / 2 + 11)} ${y - 18})">${LOGOS[logo]}</g><text class="name" x="${x + 17}" y="${y + 0.5}">${text}</text>`
+    },
+  }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.shown}" height="${Math.round((size.shown * height) / width)}" viewBox="0 0 ${width} ${height}" role="img">
 <title>${title}</title>
 <style>
 text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
-.name{font-size:19px;font-weight:700;fill:${c.text};text-anchor:middle}
+.name{font-size:18px;font-weight:700;fill:${c.text};text-anchor:middle}
 .note{font-size:15px;fill:${c.quiet};text-anchor:middle}
 .kind{font-size:15px;font-weight:700;fill:${c.text};text-anchor:middle}
 ${list.map((s) => `.old-${s.id}-a,.new-${s.id}-a`).join()}{opacity:0}
@@ -224,14 +259,14 @@ ${frames.join('\n')}
 <defs><linearGradient id="ground" x2="0" y2="1"><stop stop-color="${c.top}"/><stop offset="1" stop-color="${c.ground}"/></linearGradient>
 <radialGradient id="warm"><stop stop-color="#ffc861" stop-opacity=".75"/><stop offset="1" stop-color="#ffc861" stop-opacity="0"/></radialGradient></defs>
 <rect width="${width}" height="${height}" rx="18" fill="url(#ground)"/>
-<g fill="none" stroke="${c.wire}" stroke-width="2.5" stroke-linecap="round">
-<g stroke-dasharray=".1 7">${wires.map((p) => `<path d="${curve(p)}"/>`).join('')}${end.looks === 'bridge' ? `<path d="${curve(last)}"/>` : ''}</g>
-${end.looks === 'bridge' ? '' : `<path d="${curve(last)}"/>`}</g>
+<g fill="none" stroke="${c.wire}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<g stroke-dasharray=".1 7">${[...list.map(first), ...(link ? [] : [there])].map(({ path }) => `<path d="${curve(path)}"/>`).join('')}</g>
+${link ? lane(-1) + lane(1) : ''}</g>
 ${chips.join('\n')}
 ${list.map((s) => DRAW[s.looks](s, c, s)).join('\n')}
 ${DRAW[hub.looks](hub, c)}
-${DRAW[end.looks](end, c, list)}
-${texts.map(([kind, x, y, text]) => (kind === 'kind' ? `<rect x="${x - text.length * 5.2 - 11}" y="${y - 19}" width="${text.length * 10.4 + 22}" height="28" rx="14" fill="${c.pill}" stroke="${c.wire}" stroke-width="1.5"/>` : '') + `<text class="${kind}" x="${x}" y="${y}">${text}</text>`).join('\n')}
+${DRAW[end.looks](end, THEMES.light, list)}
+${texts.map(([kind, ...rest]) => WRITE[kind](...rest)).join('\n')}
 </svg>
 `
 }
@@ -242,47 +277,49 @@ const RELAY = 'A far device reaches the bridge over ESP-NOW, through a relay bet
 
 const PICTURES = {
   overview: {
-    title: OVERVIEW, width: 800, height: 404, size: { shown: 1000, door: 15 },
-    sensors: place([76, 104, 154], [204, 108, 184], [68, 254, 164], [204, 254, 150]),
-    hub: { looks: 'bridge', x: 374, y: 186, size: 214 },
-    end: { looks: 'tablet', x: 651, y: 194, size: 374 },
+    title: OVERVIEW, width: 800, height: 392, size: { shown: 1000, door: 15 },
+    sensors: place([76, 100, 154], [204, 104, 184], [68, 246, 164], [204, 248, 150]),
+    hub: { looks: 'bridge', x: 360, y: 184, size: 214 },
+    end: { looks: 'tablet', x: 656, y: 182, size: 382 },
     bends: {
-      t: [[170, 20], [310, 30]], p: [[270, 130], [330, 150]], d: [[180, 356], [330, 350]], l: [[270, 256], [330, 230]],
-      last: [[440, 186], [530, 186]],
+      t: [[170, 20], [300, 30]], p: [[270, 126], [320, 148]], d: [[160, 326], [280, 300]], l: [[260, 250], [310, 230]],
+      last: [[440, 184], [530, 184]],
     },
+    link: { apart: [0, 15], shown: [[436, 184], [514, 184]] },
     texts: [
-      ['kind', 326, 48, 'ESP-NOW'], ['kind', 496, 148, 'MQTT'],
-      ['name', 140, 362, 'Your devices'], ['note', 140, 384, 'sensors, switches, lights'],
-      ['name', 380, 362, 'Bridge'], ['note', 380, 384, 'any ESP32 with Wi-Fi'],
-      ['name', 656, 362, 'Home Assistant'], ['note', 656, 384, 'shows and controls them'],
+      ['kind', 318, 46, 'ESP-NOW'], ['kind', 475, 138, 'MQTT'],
+      ['name', 138, 342, 'Your devices'], ['note', 138, 370, 'sensors, switches, lights'],
+      ['tag', 372, 326, 'espnow2mqtt bridge', 'bridge', 228], ['note', 372, 370, 'any ESP32 with Wi-Fi'],
+      ['tag', 656, 326, 'Home Assistant', 'house', 272], ['note', 656, 370, 'shows and controls them'],
     ],
   },
   'overview-narrow': {
-    title: OVERVIEW, width: 360, height: 664, size: { shown: 360, door: 9 },
+    title: OVERVIEW, width: 360, height: 716, size: { shown: 360, door: 9 },
     sensors: place([48, 104, 118], [137, 98, 146], [218, 106, 126], [312, 104, 124]),
-    hub: { looks: 'bridge', x: 180, y: 290, size: 210 },
-    end: { looks: 'tablet', x: 178, y: 494, size: 456 },
+    hub: { looks: 'bridge', x: 170, y: 286, size: 210 },
+    end: { looks: 'tablet', x: 180, y: 560, size: 470 },
     bends: {
-      t: [[48, 200], [110, 250]], p: [[137, 180], [165, 220]], d: [[218, 180], [195, 220]], l: [[312, 200], [250, 250]],
-      last: [[180, 350], [180, 420]],
+      t: [[48, 200], [100, 250]], p: [[137, 180], [155, 220]], d: [[218, 180], [195, 220]], l: [[312, 200], [250, 250]],
+      last: [[180, 370], [180, 460]],
     },
+    link: { apart: [-17, 0], shown: [[180, 394], [180, 436]] },
     texts: [
       ['name', 180, 32, 'Your devices'], ['kind', 60, 220, 'ESP-NOW'],
-      ['name', 60, 296, 'Bridge'], ['note', 60, 317, 'any ESP32'], ['kind', 234, 378, 'MQTT'],
-      ['name', 180, 644, 'Home Assistant'],
+      ['tag', 180, 374, 'espnow2mqtt bridge', 'bridge', 332], ['kind', 262, 420, 'MQTT'],
+      ['tag', 180, 694, 'Home Assistant', 'house', 662],
     ],
   },
   relay: {
-    title: RELAY, width: 780, height: 300, size: { shown: 1000, door: 17 },
-    sensors: place([134, 120, 176]),
-    hub: { looks: 'plug', x: 390, y: 120, size: 176 },
-    end: { looks: 'bridge', x: 646, y: 118, size: 220 },
-    bends: { t: [[210, 86], [310, 86]], last: [[470, 86], [570, 86]] },
+    title: RELAY, width: 780, height: 296, size: { shown: 1000, door: 17 },
+    sensors: place([134, 114, 176]),
+    hub: { looks: 'plug', x: 390, y: 114, size: 176 },
+    end: { looks: 'bridge', x: 640, y: 112, size: 220 },
+    bends: { t: [[210, 80], [310, 80]], last: [[470, 80], [560, 80]] },
     texts: [
-      ['kind', 262, 74, 'ESP-NOW'], ['kind', 518, 74, 'ESP-NOW'],
-      ['name', 134, 250, 'Far device'], ['note', 134, 270, 'too far for the bridge'],
-      ['name', 390, 250, 'Relay'], ['note', 390, 270, 'a device on mains power'],
-      ['name', 646, 250, 'Bridge'], ['note', 646, 270, 'an ESP32, always on'],
+      ['kind', 262, 66, 'ESP-NOW'], ['kind', 514, 66, 'ESP-NOW'],
+      ['name', 134, 248, 'Far device'], ['note', 134, 272, 'too far for the bridge'],
+      ['name', 390, 248, 'Relay'], ['note', 390, 272, 'a device on mains power'],
+      ['tag', 652, 230, 'espnow2mqtt bridge', 'bridge', 158], ['note', 652, 272, 'an ESP32, always on'],
     ],
   },
 }
