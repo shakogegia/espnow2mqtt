@@ -6,11 +6,16 @@
 # A new device looks for a bridge until it finds one: turn on "Pair new devices" in
 # Home Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
 
-substitutions:
+esp32: &board
   # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
   # or esp32c61.
-  chip: esp32
-  boot_pin: ${ 'GPIO0' if chip in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if chip == 'esp32c5' else 'GPIO9' }
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
   pwm_pin: GPIO4
   # Where ESPHome gets the code.
   source: github://shakogegia/espnow2mqtt@main
@@ -18,11 +23,6 @@ substitutions:
 esphome:
   name: espnow-fan
   friendly_name: ESP-NOW fan
-
-esp32:
-  variant: ${chip}
-  framework:
-    type: esp-idf
 
 logger:
 

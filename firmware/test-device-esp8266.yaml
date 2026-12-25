@@ -6,8 +6,6 @@ packages:
 
 substitutions:
   version: dev
-  # The smallest one with 1 MB of flash, so that one build fits all boards.
-  board: esp01_1m
 
 esphome:
   name: espnow-test-device
@@ -15,3 +13,7 @@ esphome:
   project:
     name: shakogegia.espnow2mqtt-test-device
     version: ${version}
+
+esp8266:
+  # The smallest one with 1 MB of flash, so that one build fits all boards.
+  board: esp01_1m

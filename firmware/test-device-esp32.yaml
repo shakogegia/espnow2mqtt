@@ -1,0 +1,13 @@
+# The test device of the browser installer, for the chip that tools/firmware.py names. ESPHome's dashboard doesn't fill
+# in substitutions when it looks up the board, so examples/esphome/test-device.yaml has the chip itself.
+
+packages:
+  device: !include ../examples/esphome/test-device.yaml
+
+substitutions:
+  version: dev
+  chip: esp32
+  board: ${ dict(variant=chip) }  # for the pin of the BOOT button
+
+esp32:
+  variant: ${chip}

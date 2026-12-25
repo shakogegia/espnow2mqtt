@@ -17,7 +17,7 @@ You can [print a case](enclosure.md) for the bridge.
 
 You can install the bridge [from your browser](flash.md) on all of these except the S31 and the ESP8266. The [test device](flash.md#test-device) also installs on an ESP8266.
 
-In ESPHome, set your chip with `chip` at the top of the config. With the Arduino examples, name it with `-e`, such as `-e esp32-s3`.
+In ESPHome, set your chip with `variant`, under `esp32:` in the config. With the Arduino examples, name it with `-e`, such as `-e esp32-s3`.
 
 ## ESP8266
 

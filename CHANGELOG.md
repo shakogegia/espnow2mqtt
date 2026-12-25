@@ -10,6 +10,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 - A bridge that you installed from the browser can have the **LED** switch too. Click the LED icon on the **ESP-NOW** page and enter the pin of the [LED on its board](https://shakogegia.github.io/espnow2mqtt/boards#led-of-the-bridge). The LED blinks three times, and the bridge saves the pin. The bridge and the integration both need this version ([#131](https://github.com/shakogegia/espnow2mqtt/issues/131)).
 
+### Fixed
+
+- ESPHome's dashboard showed `No boards in the catalog match "${chip}"` or `"${board}"` for the bridge's YAML and the examples, although they worked. The chip is now directly in `variant:` under `esp32:`, and an ESP8266's board in `board:` under `esp8266:`. In a config that you have, you can do the same or ignore the message.
+
 ## [0.7.0] - 2026-12-25
 
 A new bridge joins the Wi-Fi if you type a password with a `/` in the browser installer, which was the reason why the first real board couldn't. The bridge can also switch the LED on its board. **The changes in this version have run only in tests, not on real boards.**

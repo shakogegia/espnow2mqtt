@@ -98,7 +98,7 @@ If you started over with a new Home Assistant, the page says that the backup was
 
 **A bridge from your own YAML**
 
-Flash another board with the same config and the same secrets, with the [backup key](install.md#back-up-the-bridge-s-keys) in them. Change `chip` if the chip is different. If the bridge has a `name`, keep it.
+Flash another board with the same config and the same secrets, with the [backup key](install.md#back-up-the-bridge-s-keys) in them. Change `variant` if the chip is different. If the bridge has a `name`, keep it.
 
 **Good to know**
 
