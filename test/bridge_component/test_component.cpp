@@ -152,6 +152,7 @@ class World {
     chip.to_client.clear();
     chip.on_air.clear();
     chip.pins.clear();
+    chip.claimed = 0x3f000;
     this->guard_([this] {
       this->program_->name.setup();
       this->program_->component.setup();
@@ -1544,6 +1545,27 @@ TEST(home_assistant_sets_the_pin_of_the_led) {
   world.start();
   CHECK(chip.pins.empty());
   CHECK_EQ(world.restarts, 0);
+}
+
+TEST(the_pin_of_the_led_can_be_set_again) {
+  World world;
+  CHECK_EQ(set_led(world, 8), "");
+  CHECK(!chip.pins.at(8));
+  // The other way round, before and after a restart
+  world.program().component.set_led(8, true);
+  world.run(3000);
+  CHECK_EQ(world.program().component.led_error(), "");
+  CHECK(chip.pins.at(8));
+  world.start();
+  CHECK(chip.pins.at(8));
+  CHECK_EQ(set_led(world, 8), "");
+  CHECK(!chip.pins.at(8));
+  // Back to it after another pin, and after no pin
+  CHECK_EQ(set_led(world, 2), "");
+  CHECK_EQ(set_led(world, 8), "");
+  CHECK_EQ(set_led(world, -1), "");
+  CHECK_EQ(set_led(world, 8), "");
+  CHECK(chip.pins == (std::map<int, bool>{{8, false}}));
 }
 
 TEST(the_led_can_not_be_on_a_pin_that_the_board_needs) {

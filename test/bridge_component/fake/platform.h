@@ -55,7 +55,8 @@ struct Chip {
       throw Restart{"power cut"};
   }
 
-  std::map<int, bool> pins;  // the outputs, with their level
+  std::map<int, bool> pins;     // the outputs, with their level
+  uint64_t claimed{0x3f000};    // the flash's pins, and every output since the start
 
   // The radio
   struct Received {
@@ -152,7 +153,8 @@ void nvs_release_iterator(nvs_iterator_t it);
 #define GPIO_IS_VALID_OUTPUT_GPIO(pin) ((pin) >= 0 && (((1ULL << ((pin) & 63)) & 0x3FFFFF) != 0))
 enum gpio_num_t : int {};
 enum gpio_drive_cap_t { GPIO_DRIVE_CAP_2 };
-inline bool esp_gpio_is_reserved(uint64_t mask) { return (mask & 0x3f000) != 0; }
+inline bool esp_gpio_is_reserved(uint64_t mask) { return (chip.claimed & mask) != 0; }
+inline uint64_t esp_gpio_revoke(uint64_t mask) { return std::exchange(chip.claimed, chip.claimed & ~mask); }
 
 // esp_system.h, esp_wifi.h and esp_now.h
 
@@ -315,7 +317,11 @@ class InternalGPIOPin final : public GPIOPin {
   void set_inverted(bool inverted) { this->inverted_ = inverted; }
   void set_drive_strength(gpio_drive_cap_t strength) {}
   void set_flags(gpio::Flags flags) { this->flags_ = flags; }
-  void setup() override { this->pin_mode(this->flags_); }
+  void setup() override {
+    if (this->flags_ == gpio::FLAG_OUTPUT)
+      chip.claimed |= 1ULL << this->pin_;
+    this->pin_mode(this->flags_);
+  }
   void pin_mode(gpio::Flags flags) {
     chip.effect();
     if (flags == gpio::FLAG_OUTPUT) {

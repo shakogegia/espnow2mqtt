@@ -8,7 +8,11 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Changed
 
-- The pin of the bridge's LED is now behind the pencil on the bridge's card, because you set it only once. The LED icon is gone from the card. The page and the docs also say that this is the LED that is built into the board, that you don't connect anything, and where to find its number.
+- The pin of the bridge's LED is now behind the pencil on the bridge's card, because you set it only once. The LED icon is gone from the card. Instead of **Reversed**, the page asks if the LED is off after it blinked, so the switch can't be the wrong way round. The page and the docs also say that this is the LED that is built into the board, that you don't connect anything, and where to find its number.
+
+### Fixed
+
+- The bridge refused to save the pin of its LED a second time, such as to turn the switch around, and said that its flash memory needs the pin. The bridge needs this version for that. Until then, remove the pin, restart the bridge and enter the pin again.
 
 ## [0.8.1] - 2026-12-25
 

@@ -268,17 +268,22 @@ def test_the_led_of_the_bridge(page):
     dialog.get_by_role("button", name="Blink and save").click()
     expect(dialog.get_by_role("alert")).to_have_text("The BOOT button needs this pin")
 
+    # It lights up when the pin is low, so it is on after the first try
     dialog.get_by_label("Pin (").fill("8")
-    dialog.get_by_label("Reversed").check()
     dialog.get_by_role("button", name="Blink and save").click()
-    expect(dialog).to_contain_text("Did the LED blink?")
-    dialog.get_by_role("button", name="Back").click()
-    expect(dialog.get_by_label("Pin (")).to_have_value("8")
-    expect(dialog.get_by_label("Reversed")).to_be_checked()
-    dialog.get_by_role("button", name="Remove").click()
+    expect(dialog).to_contain_text("Is the LED off now?")
+    dialog.get_by_role("button", name="No, it's on").click()
+    dialog.get_by_role("button", name="Yes, it's off").click()
     expect(dialog).to_be_hidden()
-    assert panel.evaluate("(panel) => panel.calls") == [
-        ["set_led", {"bridge": "bridge", "pin": 9, "inverted": False}],
-        ["set_led", {"bridge": "bridge", "pin": 8, "inverted": True}],
-        ["set_led", {"bridge": "bridge", "pin": None}],
-    ]
+
+    # The same pin again keeps what is known about it
+    panel.evaluate(
+        "(panel) => panel._openLed({ name: 'bridge', led: { pin: 8, inverted: true } })"
+    )
+    dialog.get_by_role("button", name="Blink and save").click()
+    dialog.get_by_role("button", name="It didn't blink").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("another number")
+    expect(dialog.get_by_label("Pin (")).to_have_value("")
+    expect(dialog.get_by_role("button", name="Remove")).to_be_hidden()
+    calls = [(values["pin"], values.get("inverted")) for _, values in panel.evaluate("(panel) => panel.calls")]
+    assert calls == [(9, False), (8, False), (8, True), (8, True), (None, None)]

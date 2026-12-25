@@ -39,6 +39,7 @@ class Led {
  private:
   void use_(uint32_t pin);
   void release_();
+  bool uses_(int32_t number) const;
   void finish_();
 
   nvs_handle_t flash_{0};
