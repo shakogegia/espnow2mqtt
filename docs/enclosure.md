@@ -4,11 +4,11 @@ A case for the bridge that you can 3D print. It has two parts that snap together
 
 ![The case, closed, with a USB cable plugged in](images/case.webp)
 
-**Nobody has printed it yet.** The pictures are renders, and the fit is checked only on the computer model. Print the base first and try your board in it. Then please [tell us how it fits](https://github.com/shakogegia/espnow2mqtt/issues/new/choose).
+The case for the ESP32-C3 SuperMini has been printed and fits well.
 
 ## Pick your board
 
-Measure your board before you print. Boards with the same name can differ by a millimeter or more.
+Measure your board before you print, because boards with the same name can differ by a millimeter or more. Print the base first and try your board in it.
 
 | Board | Circuit board | Pins | Files |
 |---|---|---|---|

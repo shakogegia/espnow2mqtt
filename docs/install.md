@@ -1,8 +1,6 @@
 # Install with ESPHome
 
-The easy way is to [install from your browser](flash.md). Use this page if you want your own config, or have no computer with Chrome or Edge.
-
-You flash one ESP32 as the bridge, and one more for each device. Both steps happen in ESPHome.
+Here you build the bridge and a first device in ESPHome. Use this page if you want your own config, or have no computer with Chrome or Edge. It's easier to [install from your browser](flash.md).
 
 You need:
 
@@ -71,47 +69,15 @@ Home Assistant may also offer the same board as a new ESPHome device. Select **I
 3. On the bridge's page in Home Assistant, turn on **Pair new devices**. It stays on for 2 minutes.
 4. Hold the device within about a meter of the bridge.
 
-**My sensor** appears in Home Assistant with its temperature. **Last pairing result** on the bridge's page says what happened if it doesn't.
+**My sensor** appears in Home Assistant with its temperature. If it doesn't, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
 
 ESPHome shows this device as offline. That is normal, because it has no Wi-Fi. You update it over USB, or [through the bridge](updates.md) once you set that up.
-
-## Back up the bridge's keys
-
-This is optional, and only for a bridge from your own YAML. For one from the browser, [Home Assistant does it](home-assistant.md#backup-of-the-bridge). With a backup key, a new board can take over when the bridge dies, and you don't have to pair every device again.
-
-1. Make a key of 32 random bytes with `openssl rand -base64 32`, for example in Home Assistant's Terminal add-on. The bridge refuses a password.
-2. Add it to ESPHome's **Secrets** as `backup_key: "the key"`, and keep a copy outside Home Assistant.
-3. At the end of the bridge's config, remove the `#` in front of `backup_key: !secret backup_key`. Keep the two spaces before it.
-4. Install the bridge again.
-
-**Backup** on the bridge's page now shows how many devices are saved, or `None yet` before you pair one. The backup is encrypted and stored on your MQTT broker.
-
-If the bridge dies, see [Replace a broken bridge](troubleshooting.md#replace-a-broken-bridge).
-
-## Add another bridge
-
-A second bridge helps if one can't reach every device, or if you have more than 32. If only a few devices are out of range, a [relay](devices.md#extend-the-range) may be enough. Install it like the first one, on the same MQTT server. Update the first bridge before that, because version 0.2.0 and older don't answer the new one. It sees that the name `bridge` is taken, calls itself `bridge_` plus the end of its MAC address, and appears in Home Assistant as **ESP-NOW Bridge bridge_…**.
-
-If you build it from YAML, give it a name of your own:
-
-```yaml
-esphome:
-  name: garage-bridge
-
-espnow2mqtt:
-  name: garage
-```
-
-A device belongs to the bridge that paired it last. To move one, [pair it again](troubleshooting.md#pair-a-device-again) with the other bridge. Its entities in Home Assistant stay the same.
-
-You can give each bridge a readable name on the [ESP-NOW page](home-assistant.md). That changes only what Home Assistant shows.
-
-Each bridge makes its own [backup](design.md#backup) under its name. A board that replaces a dead bridge needs the same name and the same backup key. For a bridge from the browser, press **Replace** on the old bridge on the ESP-NOW page, before you pair anything with the new one.
 
 ## Next steps
 
 - [Make a device](devices.md) with your own sensors, switches and buttons, or one that runs on a battery.
 - [Add the ESP-NOW page](home-assistant.md) to Home Assistant, to pair devices there and let them run actions.
+- [Back up the bridge's keys](bridge.md#back-up-the-bridge-s-keys), so that a new board can take over.
 
 ## From the command line
 

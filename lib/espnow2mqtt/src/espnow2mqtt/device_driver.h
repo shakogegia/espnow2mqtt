@@ -38,7 +38,7 @@ struct WakePin {
 };
 
 // Most chips take several pins. An ESP32, S2 or S3 can't combine all levels:
-// docs/boards.md says which. The first pins of the list go first there.
+// docs/arduino.md says which. The first pins of the list go first there.
 struct Sleep {
   uint64_t ms = 0;  // 0 for no limit
   std::vector<WakePin> pins{};

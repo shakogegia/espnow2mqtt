@@ -143,16 +143,29 @@
   text-align: center;
 }
 .vp-doc .things > ul {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  grid-template-columns: repeat(6, 1fr);
+  gap: 12px;
 }
 .vp-doc .things li {
+  padding: 12px 6px;
   text-align: center;
-  line-height: 1.5;
+  line-height: 1.4;
+  font-weight: 600;
+}
+@media (max-width: 767px) {
+  .vp-doc .things > ul {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .vp-doc .things li {
+    font-size: 14px;
+  }
 }
 .vp-doc .things img {
   width: 96px;
-  height: 96px;
-  margin: 0 auto 8px;
+  max-width: 80%;
+  aspect-ratio: 1;
+  margin: 0 auto 4px;
   object-fit: contain;
 }
 

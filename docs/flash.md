@@ -1,6 +1,6 @@
 # Install from your browser
 
-The bridge is an ESP32 that connects your devices to Home Assistant. You can install it from this page, without ESPHome or any other software.
+The bridge is an ESP32 that connects your devices to Home Assistant. You install it from this page, without other software. After that you try it with a second board.
 
 You need:
 
@@ -9,15 +9,17 @@ You need:
 - A computer with Chrome or Edge.
 - Home Assistant with an MQTT broker, such as the Mosquitto add-on, and the MQTT integration.
 
-If something doesn't work, please [report it](https://github.com/shakogegia/espnow2mqtt/issues/new/choose).
+Not sure about your board? See [Boards](boards.md). If you want your own config, [install with ESPHome](install.md).
 
-## 1. Install
+## 1. Install the bridge {#_1-install}
 
 Connect the board to the computer and press the button.
 
 <FlashButton firmware="bridge" label="Install the bridge" />
 
 Pick the board's port in the list. If several look alike, unplug the board to see which one disappears. If the installation doesn't start, hold the **BOOT** button on the board while you press **RESET**, and try again.
+
+If the board was a bridge before, don't choose to erase it. That deletes its paired devices.
 
 ## 2. Connect it to Wi-Fi
 
@@ -62,31 +64,21 @@ The test device needs only a board: nothing to wire and nothing to fill in. It s
 
 3. Hold the board within about a meter of the bridge.
 
-**ESP-NOW test device** appears in Home Assistant. Press **BOOT** on the board, or **FLASH** on a NodeMCU, and its **Button** event fires. It has no Wi-Fi, so you update it by installing it again over USB.
+**ESP-NOW test device** appears in Home Assistant. Press **BOOT** on the board, or **FLASH** on a NodeMCU, and its **Button** event fires. If it doesn't appear, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
 
-On an ESP32 it sends the chip's temperature, and the switch only shows up in the log. On an ESP8266 it sends the supply voltage, and the switch turns on the blue LED. Leave the A0 pin unconnected, because the voltage is measured there. A D1 mini and an ESP-01 have no button: connect GPIO0 (**D3** on the D1 mini) to GND for a moment instead. An ESP8266 needs at least 1 MB of flash, which only the oldest ESP-01 boards don't have.
+::: details What it does on each chip
+- **ESP32:** it sends the chip's temperature, and the switch only shows up in the log.
+- **ESP8266:** it sends the supply voltage, and the switch turns on the blue LED. Leave the A0 pin unconnected, because the voltage is measured there.
+- **D1 mini and ESP-01:** they have no button. Connect GPIO0 (**D3** on the D1 mini) to GND for a moment instead.
+- The oldest ESP-01 boards have less than 1 MB of flash, which is too little.
+:::
 
-When it works, [make your own device](devices.md).
+## What's next
 
-## Updates
-
-When there is a new version, Home Assistant offers it on the **ESP-NOW** page and on the bridge's own page. The bridge downloads it from this website. It keeps its Wi-Fi, its login and its devices.
-
-The bridge looks for a new version when it starts and every 6 hours. To look now, press **Check for updates** on the bridge's page. If there is a new version, **Firmware** on the same page offers it after a few seconds. If nothing changes, there is none, or the bridge couldn't reach this website, which its log says.
-
-A bridge with version 0.8.1 or older doesn't have the button. Open **Settings > System > Updates** in Home Assistant and select **Check for updates** at the top. That works for every version, and checks everything else in Home Assistant too.
-
-If you install from this page again, don't choose to erase the board. That deletes the paired devices, and only a [backup](home-assistant.md#backup-of-the-bridge) brings them back. Without one, you have to [pair each device again](troubleshooting.md#pair-a-device-again), with a button on the device.
-
-## Change from your own YAML {#from-yaml}
-
-You can install this firmware on a board that runs a bridge from your own YAML. Choose to erase the board, go through the steps above and pair your devices again. In step 3, the integration replaces the old encryption key in ESPHome's entry. Without the integration, first delete the bridge from **ESPHome** in **Settings > Devices & services**.
-
-To go back, install your YAML over USB. Home Assistant then asks for the key from your secrets.
-
-## More than one bridge
-
-If one bridge can't reach every device, install a second one in the same way. See [Add another bridge](install.md#add-another-bridge).
+- [Make your own device](devices.md), such as a sensor, a switch or a light.
+- [See what the ESP-NOW page can do](home-assistant.md) in Home Assistant.
+- [Look after the bridge](bridge.md): updates, backup and its LED.
+- [Print a case](enclosure.md) for it.
 
 ## What is in the firmware
 
