@@ -8,10 +8,12 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Changed
 
-- New icon for the project, the same on the website and in Home Assistant.
+- New icon for the project, the same in Home Assistant, on the website and in the README.
+- Without devices, the **ESP-NOW** page offers **Pair new device** in the middle, and links to the test device that you can install from the browser. Before, the button was only in the lower right corner.
 
 ### Fixed
 
+- **Set up a bridge** on the **ESP-NOW** page opens the browser installer instead of the hardware test.
 - Home Assistant's Marketplace and HACS offer a version, such as 0.5.0, instead of the last commit. Releases are no longer marked as pre-releases, which both skip ([#106](https://github.com/shakogegia/espnow2mqtt/issues/106)).
 
 ## [0.4.1] - 2026-12-25

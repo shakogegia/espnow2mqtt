@@ -1,4 +1,4 @@
-# espnow2mqtt
+# <img src="docs/public/icon.svg" width="32" height="32" alt=""> espnow2mqtt
 
 A bridge that brings battery-powered ESP-NOW devices into Home Assistant, the way Zigbee2MQTT brings in Zigbee devices.
 
