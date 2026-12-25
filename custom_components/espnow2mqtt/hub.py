@@ -26,7 +26,14 @@ from homeassistant.util import dt as dt_util
 
 from .approvals import Approvals, Request
 from .backup import BackupKey
-from .const import DISCOVERY_TOPIC, DOMAIN, PERMIT_JOIN_SECONDS, SIGNAL_CHANGED
+from .const import (
+    CONF_REPORT_PROBLEMS,
+    DISCOVERY_TOPIC,
+    DOMAIN,
+    PERMIT_JOIN_SECONDS,
+    SIGNAL_CHANGED,
+)
+from .problems import Problem, Problems
 
 MAC = re.compile(r"[0-9a-f]{12}")
 DEVICE_ID = re.compile(rf"{DOMAIN}_({MAC.pattern})")
@@ -49,6 +56,8 @@ QUIET_RELAY_AFTER = 10 * 60  # it never sleeps, and talks to the bridge every mi
 QUIET_CHECK = timedelta(seconds=10)
 # After Home Assistant or a bridge was away, a device gets this time to report again
 MAX_GRACE = 24 * 3600
+# The page shows a silent device at once. Outside of it, it has to be silent for this much longer
+REPORT_AFTER = 3600
 
 LOW_BATTERY = 15  # percent, also in the page
 GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
@@ -129,7 +138,7 @@ class Bridge:
 
     name: str
     online: bool = False
-    since: datetime = field(default_factory=dt_util.utcnow)  # when it was heard to be online
+    since: datetime = field(default_factory=dt_util.utcnow)  # when it went online or offline
     has_code: bool = False
     pairing: Pairing = field(default_factory=Pairing)
     health: dict[str, Any] = field(default_factory=dict)
@@ -180,6 +189,8 @@ class Hub:
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._notify_timer: asyncio.TimerHandle | None = None
         self._approvals = Approvals(hass)
+        self._problems = Problems(hass)
+        self._reports_problems = entry.options.get(CONF_REPORT_PROBLEMS, True)
         self.backup_key = BackupKey(hass, entry, self._changed)
         self._store = stored_contacts(hass)
         self._activity_store = stored_activity(hass)
@@ -204,7 +215,7 @@ class Hub:
             mqtt.async_subscribe_connection_status(hass, self._on_connection),
             hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
             hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),
-            async_track_time_interval(hass, self._find_quiet, QUIET_CHECK),
+            async_track_time_interval(hass, self._find_problems, QUIET_CHECK),
         ]
         self.backup_key.async_start()
 
@@ -216,6 +227,7 @@ class Hub:
         if self._notify_timer:
             self._notify_timer.cancel()
         self._approvals.async_stop()
+        self._problems.async_show([])
         self.backup_key.async_stop()
 
     async def async_save(self) -> None:
@@ -309,13 +321,21 @@ class Hub:
             ],
         }
 
-    def _registry_id(self, identifier: str) -> str | None:
-        device = None
+    def _registry_device(self, identifier: str) -> dr.DeviceEntry | None:
         if entries := self._hass.config_entries.async_entries(mqtt.DOMAIN):
-            device = dr.async_get(self._hass).async_get_device_by_identifier(
+            return dr.async_get(self._hass).async_get_device_by_identifier(
                 (mqtt.DOMAIN, identifier), entries[0].entry_id
             )
+        return None
+
+    def _registry_id(self, identifier: str) -> str | None:
+        device = self._registry_device(identifier)
         return device.id if device else None
+
+    def _title(self, ident: str, name: str) -> str:
+        """Return the name that the user gave to a device or a bridge, or else its own."""
+        device = self._registry_device(f"{DOMAIN}_{ident}")
+        return (device and device.name_by_user) or name
 
     @callback
     def _changed(self) -> None:
@@ -363,11 +383,23 @@ class Hub:
         ]
         return named[0] if len(named) == 1 else None
 
+    def _relays(self) -> set[str | None]:
+        return {self._relay(device) for device in self._devices.values()}
+
+    @staticmethod
+    def _quiet_after(device: Device, relays: set[str | None]) -> int:
+        return device.expire_after or (QUIET_RELAY_AFTER if device.mac in relays else QUIET_AFTER)
+
     @callback
-    def _find_quiet(self, now: datetime) -> None:
+    def _find_problems(self, now: datetime) -> None:
         if not mqtt.is_connected(self._hass):
             return
-        relays = {self._relay(device) for device in self._devices.values()}
+        self._find_quiet(now)
+        if self._reports_problems:
+            self._problems.async_show(self._lasting_problems(now))
+
+    def _find_quiet(self, now: datetime) -> None:
+        relays = self._relays()
         found = False
         for mac, device in self._devices.items():
             contact = self._contacts.get(mac)
@@ -376,7 +408,7 @@ class Hub:
                 continue
             if not bridge or not bridge.online:
                 continue
-            after = device.expire_after or (QUIET_RELAY_AFTER if mac in relays else QUIET_AFTER)
+            after = self._quiet_after(device, relays)
             silence = (now - datetime.fromisoformat(contact.last_seen)).total_seconds()
             listening = (now - bridge.since).total_seconds()
             if silence > after and listening > min(after, MAX_GRACE):
@@ -384,6 +416,38 @@ class Hub:
                 self._log("quiet", device=mac, bridge=device.bridge, seconds=round(silence))
         if found:
             self._changed()
+
+    def _lasting_problems(self, now: datetime) -> list[Problem]:
+        """Return what deserves a message. One cause gives one message, not one per device."""
+        found = [
+            Problem(
+                "bridge_offline",
+                bridge.name,
+                placeholders={"name": self._title(f"bridge_{mac}", title or bridge.name)},
+            )
+            for bridge in self._bridges.values()
+            for mac, title in [self._bridge_ids.get(bridge.name, ("", ""))]
+            if not bridge.online and (now - bridge.since).total_seconds() > REPORT_AFTER
+        ]
+        relays = self._relays()
+        silent = set()
+        for mac, device in self._devices.items():
+            contact = self._contacts.get(mac)
+            bridge = self._bridges.get(device.bridge)
+            if not contact or not contact.last_seen or not contact.quiet:
+                continue
+            silence = (now - datetime.fromisoformat(contact.last_seen)).total_seconds()
+            listening = (now - bridge.since).total_seconds() if bridge and bridge.online else 0
+            after = self._quiet_after(device, relays)
+            if silence > after + REPORT_AFTER and listening > REPORT_AFTER:
+                silent.add(mac)
+        for mac, device in self._devices.items():
+            place = {"path": f"/device/{mac}", "placeholders": {"name": self._title(mac, device.name)}}
+            if mac in silent and self._relay(device) not in silent:
+                found.append(Problem("silent_relay" if mac in relays else "silent", mac, **place))
+            if (contact := self._contacts.get(mac)) and contact.low_battery:
+                found.append(Problem("low_battery", mac, **place))
+        return found
 
     # What the page does
 
@@ -591,8 +655,9 @@ class Hub:
         online = msg.payload == "online"
         if online != bridge.online and not msg.retain:
             self._log("online" if online else "offline", bridge=bridge.name)
-        if online and not bridge.online:
+        if online != bridge.online:
             bridge.since = dt_util.utcnow()
+        if online and not bridge.online:
             self.backup_key.async_send()
         bridge.online = online
         if not online and bridge.pairing.status == "open":

@@ -33,6 +33,36 @@
       "bridge_connected": "{name} is connected. It is on the ESP-NOW page now."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "report_problems": "Show problems under Repairs"
+        },
+        "data_description": {
+          "report_problems": "Tells you when a device stops reporting, a battery is low or the bridge is offline. The ESP-NOW page shows them in any case."
+        }
+      }
+    }
+  },
+  "issues": {
+    "bridge_offline": {
+      "title": "{name} is offline",
+      "description": "The ESP-NOW bridge {name} has been offline for more than an hour. None of its devices can report or be controlled until it is back.\n\nCheck its power and its Wi-Fi. This message goes away by itself when the bridge is back."
+    },
+    "silent": {
+      "title": "{name} stopped reporting",
+      "description": "The ESP-NOW device {name} should have reported by now. Its battery can be empty, or it is out of range.\n\nThis message goes away by itself when the device reports again."
+    },
+    "silent_relay": {
+      "title": "{name} stopped reporting",
+      "description": "The ESP-NOW device {name} is a relay, and it stopped reporting. The devices that connect through it can't reach the bridge without it, unless another relay is near.\n\nCheck its power. This message goes away by itself when the relay reports again."
+    },
+    "low_battery": {
+      "title": "{name} has a low battery",
+      "description": "The battery of the ESP-NOW device {name} is almost empty.\n\nReplace or charge it. This message goes away by itself when the device reports a better level."
+    }
+  },
   "exceptions": {
     "mqtt_missing": {
       "message": "The MQTT integration is not running"

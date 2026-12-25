@@ -11,5 +11,8 @@ DISCOVERY_TOPIC: Final = "homeassistant/device/{}/config"
 PERMIT_JOIN_SECONDS: Final = 120
 MAX_PAIRING_CODE: Final = 32
 
+# The option to show problems in Home Assistant's repairs, which is on at first
+CONF_REPORT_PROBLEMS: Final = "report_problems"
+
 # Something that the page shows has changed
 SIGNAL_CHANGED: Final = f"{DOMAIN}_changed"

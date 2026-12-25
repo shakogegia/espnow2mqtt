@@ -5,12 +5,21 @@ import logging
 from typing import Any
 
 from homeassistant.components import mqtt
-from homeassistant.config_entries import SOURCE_MQTT, SOURCE_ZEROCONF, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    SOURCE_MQTT,
+    SOURCE_ZEROCONF,
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+import probatio
 
-from .const import DOMAIN
+from .const import CONF_REPORT_PROBLEMS, DOMAIN
 from .handover import HandoverError, async_hand_over
 
 _LOGGER = logging.getLogger(__name__)
@@ -29,6 +38,12 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
         self._found: ZeroconfServiceInfo | None = None
         self._task: asyncio.Task[None] | None = None
         self._error: HandoverError | None = None
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> "Espnow2MqttOptionsFlow":
+        """Return the options."""
+        return Espnow2MqttOptionsFlow()
 
     # A bridge that has its MQTT login already
 
@@ -150,3 +165,19 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
             for flow in self._async_in_progress(include_uninitialized=True)
             if flow["context"]["source"] == source
         ]
+
+
+class Espnow2MqttOptionsFlow(OptionsFlowWithReload):
+    """Lets people turn off the messages about problems."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Show the one option."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        reports = self.config_entry.options.get(CONF_REPORT_PROBLEMS, True)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=probatio.Schema(
+                {probatio.Required(CONF_REPORT_PROBLEMS, default=reports): bool}
+            ),
+        )
