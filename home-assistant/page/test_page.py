@@ -417,3 +417,59 @@ def test_a_new_bridge_takes_the_place_of_a_dead_one(page, bridge):
         dialog.get_by_role("button", name="Done").click()
     finally:
         bridge("online")
+
+
+def test_a_bridge_that_misses_only_mqtt_gets_the_login_again(page, bridge, home):
+    home.post("/api/states/update.bridge", json={"state": "off", "attributes": {}})
+    bridge("offline")
+    try:
+        bridge_card = card(page, "ESP-NOW Bridge")
+        # It may still come back by itself
+        with_data(
+            page, "(data) => { data.bridges[0].update_entity = 'update.bridge'; return data; }"
+        )
+        expect(bridge_card).to_contain_text("Check its power and Wi-Fi")
+        panel = with_data(
+            page,
+            """(data) => {
+                data.bridges[0].update_entity = "update.bridge";
+                data.bridges[0].since = "2026-01-01T00:00:00+00:00";
+                return data;
+            }""",
+        )
+        expect(bridge_card).to_contain_text("The bridge can't connect to MQTT")
+        bridge_card.get_by_role("button", name="Connect").click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("button", name="Connect").click()
+        expect(dialog).to_contain_text("The login works")
+        dialog.get_by_role("button", name="Done").click()
+        assert panel.evaluate("(panel) => panel.calls") == [["connect_bridge", {"bridge": "bridge"}]]
+
+        home.post("/api/states/update.bridge", json={"state": "unavailable"})
+        expect(bridge_card).to_contain_text("Check its power and Wi-Fi")
+    finally:
+        bridge("online")
+
+
+def test_it_says_when_home_assistant_finds_a_new_bridge(page):
+    panel = page.locator("espnow2mqtt-panel")
+    found = card(page, "New bridge on your network")
+
+    def flow(ident: str, mac: str, **changes) -> dict:
+        names = {"name": f"ESP-NOW Bridge {ident}"}
+        context = {"source": "zeroconf", "unique_id": mac, "title_placeholders": names}
+        flow = {"handler": "espnow2mqtt", "context": context, **changes}
+        return {"type": "added", "flow_id": ident, "flow": flow}
+
+    receive = "(panel, changes) => panel._receiveFlows(changes)"
+    others = [flow("other", "a1:02:03:04:05:06", handler="hue"), flow("known", "b1:02:03:04:05:06")]
+    panel.evaluate(receive, others)
+    expect(card(page, "ESP-NOW Bridge")).to_be_visible()
+    expect(found).to_be_hidden()
+    panel.evaluate(receive, [flow("0d0e0f", "34:85:18:0d:0e:0f")])
+    expect(found).to_contain_text("ESP-NOW Bridge 0d0e0f")
+    expect(found.get_by_role("link", name="Add")).to_have_attribute(
+        "href", "/config/integrations/dashboard"
+    )
+    panel.evaluate(receive, [{"type": "removed", "flow_id": "0d0e0f"}])
+    expect(found).to_be_hidden()

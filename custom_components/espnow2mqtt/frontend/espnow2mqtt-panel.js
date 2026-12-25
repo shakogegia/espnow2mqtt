@@ -8,6 +8,7 @@ const HOME = `/${DOMAIN}`;
 const DOCS = "https://shakogegia.github.io/espnow2mqtt";
 const PERMIT_JOIN_SECONDS = 120;
 const ANSWER_MS = 8000; // how long the bridge may take to open pairing
+const RECONNECT_MS = 30000; // how long the bridge may take to be back on MQTT after a short break
 const RESTART_MS = 180000; // how long the bridge may take to be back after an update
 const SEARCH_FROM = 8; // devices
 const ACTIVITY_ROWS = 8;
@@ -158,6 +159,7 @@ class Espnow2MqttPanel extends LitElement {
     _allActivity: { state: true },
     _onlyProblems: { state: true },
     _now: { state: true },
+    _found: { state: true },
     _bridgesUpdating: { state: true },
   };
 
@@ -167,6 +169,7 @@ class Espnow2MqttPanel extends LitElement {
     this._sort = { by: "name", down: false };
     this._view = "list";
     this._now = Date.now();
+    this._found = {};
     this._received = 0;
     this._closed = 0; // how many dialogs so far
   }
@@ -180,8 +183,10 @@ class Espnow2MqttPanel extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     clearInterval(this._ticker);
-    this._unsubscribe?.then((stop) => stop()).catch(() => {});
-    this._unsubscribe = undefined;
+    for (const subscription of [this._unsubscribe, this._unsubscribeFlows]) {
+      subscription?.then((stop) => stop()).catch(() => {});
+    }
+    this._unsubscribe = this._unsubscribeFlows = undefined;
   }
 
   willUpdate(changed) {
@@ -202,6 +207,24 @@ class Espnow2MqttPanel extends LitElement {
     this._unsubscribe.catch((error) => {
       this._error = error.message;
     });
+    this._unsubscribeFlows = this.hass.connection.subscribeMessage(
+      (changes) => this._receiveFlows(changes),
+      { type: "config_entries/flow/subscribe" },
+    );
+    this._unsubscribeFlows.catch(() => {}); // the settings show them, too
+  }
+
+  // The bridges that Home Assistant has found on the network, and that nobody has added
+  _receiveFlows(changes) {
+    const found = { ...this._found };
+    for (const { type, flow_id: id, flow } of changes) {
+      if (type === "removed") delete found[id];
+      else if (flow?.handler === DOMAIN && flow.context.source === "zeroconf") {
+        const { title_placeholders: names, unique_id: mac } = flow.context;
+        found[id] = { name: names?.name ?? "ESP-NOW Bridge", mac: mac?.replaceAll(":", "") };
+      }
+    }
+    this._found = found;
   }
 
   _receive(data) {
@@ -357,6 +380,14 @@ class Espnow2MqttPanel extends LitElement {
     }
   }
 
+  // Its entity in ESPHome's integration needs no MQTT
+  _missesOnlyMqtt(bridge) {
+    const state = this.hass.states[bridge.update_entity]?.state;
+    const reachable = state !== undefined && state !== "unavailable";
+    const waited = this._now - Date.parse(bridge.since) > RECONNECT_MS;
+    return this._data.mqtt_connected && reachable && waited;
+  }
+
   _restartsWithUpdate(bridge) {
     return !bridge.online && Date.now() - (this._bridgesUpdating?.[bridge.name] ?? 0) < RESTART_MS;
   }
@@ -464,8 +495,30 @@ class Espnow2MqttPanel extends LitElement {
     </div>`;
   }
 
+  _newBridges() {
+    // One that is offline can be found, too, and its own card says what to do
+    const known = this._data.bridges.map((b) => b.mac);
+    return Object.values(this._found).filter(({ mac }) => !known.includes(mac));
+  }
+
+  _renderFound() {
+    const names = this._newBridges().map(({ name }) => name);
+    if (!names.length) return nothing;
+    const path = "/config/integrations/dashboard";
+    return html`<section class="card">
+      <div class="heading">
+        <h2 class="grow">${names.length > 1 ? "New bridges" : "New bridge"} on your network</h2>
+        <a class="button primary" href=${path} @click=${(event) => this._link(event, path)}>Add</a>
+      </div>
+      <p class="hint">
+        ${names.join(", ")}. Add it in Home Assistant's settings, where it is listed as discovered.
+      </p>
+    </section>`;
+  }
+
   _renderOverview(data) {
     if (!data.bridges.length) {
+      if (this._newBridges().length) return this._renderFound();
       return this._renderNotice(
         "access-point-off",
         "No bridge yet",
@@ -477,7 +530,7 @@ class Espnow2MqttPanel extends LitElement {
     }
     return html`
       ${this._renderRequests(data.devices)} ${this._renderProblems(data.devices)}
-      ${data.bridges.map((bridge) => this._renderBridge(bridge))} ${this._renderUpdates(data.devices)}
+      ${this._renderFound()} ${data.bridges.map((bridge) => this._renderBridge(bridge))} ${this._renderUpdates(data.devices)}
       ${this._renderDevices(data)} ${this._renderActivity(data.activity, true)}
       ${data.devices.length ? this._renderPairButton(data, "fab") : nothing}
     `;
@@ -565,18 +618,7 @@ class Espnow2MqttPanel extends LitElement {
       ${this._renderBridgeUpdate(bridge)}
       ${bridge.online || this._restartsWithUpdate(bridge)
         ? nothing
-        : html`<p class="hint">
-            Devices can't report until the bridge is back. Check its power and Wi-Fi.
-            ${count
-              ? nothing
-              : html`<button
-                  class="text"
-                  @click=${() => (this._dialog = { kind: "remove-bridge", bridge: bridge.name })}
-                >
-                  Remove this bridge
-                </button>`}
-          </p>
-          ${count ? this._renderReplace(bridge, count) : nothing}`}
+        : this._renderOffline(bridge, count)}
       ${bridge.pairing.status === "open"
         ? html`<button class="pairing" @click=${() => this._openPairing(bridge.name)}>
             ${icon("link-variant")}
@@ -589,6 +631,72 @@ class Espnow2MqttPanel extends LitElement {
       </dl>
       ${this._renderBackup(bridge)}
     </section>`;
+  }
+
+  _renderOffline(bridge, devices) {
+    if (!this._missesOnlyMqtt(bridge)) {
+      return html`<p class="hint">
+          Devices can't report until the bridge is back. Check its power and Wi-Fi.
+          ${devices
+            ? nothing
+            : html`<button
+                class="text"
+                @click=${() => (this._dialog = { kind: "remove-bridge", bridge: bridge.name })}
+              >
+                Remove this bridge
+              </button>`}
+        </p>
+        ${devices ? this._renderReplace(bridge, devices) : nothing}`;
+    }
+    return html`<div class="offer">
+      <p>
+        <strong>The bridge can't connect to MQTT</strong>
+        <span class="secondary">
+          It has power and Wi-Fi. If the login or the address of your MQTT broker has changed, the
+          bridge needs the new one.
+        </span>
+      </p>
+      <button
+        class="primary"
+        @click=${() => (this._dialog = { kind: "connect", bridge: bridge.name })}
+      >
+        Connect
+      </button>
+    </div>`;
+  }
+
+  _renderConnect(dialog) {
+    if (dialog.phase === "started") {
+      return html`
+        <h2 id="dialog-title">The login works</h2>
+        <p>The bridge restarts with it and is back in about a minute.</p>
+        <div class="buttons">
+          <button class="primary" @click=${() => this._close()}>Done</button>
+        </div>
+      `;
+    }
+    return html`
+      <h2 id="dialog-title">Connect the bridge to MQTT?</h2>
+      <p>
+        Home Assistant gives the bridge the address and the login of its own MQTT integration. The
+        bridge tries them first, and keeps them only if they work.
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Cancel</button>
+        <button
+          class="primary"
+          ?disabled=${dialog.busy}
+          @click=${() =>
+            this._run(async () => {
+              await this._call("connect_bridge", { bridge: dialog.bridge });
+              return { phase: "started" };
+            })}
+        >
+          ${dialog.busy ? "Connecting" : "Connect"}
+        </button>
+      </div>
+    `;
   }
 
   // The bridges that can get the devices of one that is gone
@@ -1258,6 +1366,7 @@ class Espnow2MqttPanel extends LitElement {
       "backup-key": () => this._renderBackupKey(dialog),
       led: () => this._renderLed(dialog),
       "take-over": () => this._renderTakeOver(dialog),
+      connect: () => this._renderConnect(dialog),
     }[dialog.kind]();
     return html`<dialog
       aria-labelledby="dialog-title"

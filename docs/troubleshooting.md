@@ -16,6 +16,10 @@ Three problems have their own pages:
 - If the bridge worked before and you have set up its LED, [the LED says](bridge.md#what-it-shows-by-itself) if Wi-Fi or MQTT is missing.
 - `Setup failed` in the log means that the bridge can't use its flash or its radio.
 
+## The bridge is offline after a change of the MQTT password
+
+The bridge has its own copy of the login. On the **ESP-NOW** page, its card says that it can't connect to MQTT. Press **Connect** there, and it gets the new login from Home Assistant. A bridge from your own YAML has the login in ESPHome's secrets.
+
 ## A device was there and is now unavailable
 
 - **Sensors expire.** If the device sets an expiry time, its sensors become unavailable when reports stop. Check its battery, and set the time to at least two or three times the report interval.

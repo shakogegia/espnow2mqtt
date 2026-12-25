@@ -30,6 +30,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_set_backup_key,
         ws_set_led,
         ws_take_over,
+        ws_connect_bridge,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -234,4 +235,17 @@ async def ws_take_over(
 ) -> None:
     """Let a new bridge take the place of one that is gone."""
     await _hub(hass).async_take_over(msg["bridge"], msg["old"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/connect_bridge", probatio.Required("bridge"): str}
+)
+@websocket_api.async_response
+async def ws_connect_bridge(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Give a bridge that is not on MQTT the login of Home Assistant."""
+    await _hub(hass).async_connect_bridge(msg["bridge"])
     connection.send_result(msg["id"])
