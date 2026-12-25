@@ -104,12 +104,12 @@ class DeviceSession {
   // After every reset except a wake from deep sleep. Raises the epoch. The
   // first tick() only asks to save it, and the session uses it from the next
   // call on.
-  static Result<DeviceSession> boot(DeviceConfig config, const DeviceFlash& flash);
+  static Result<DeviceSession> boot(const DeviceConfig& config, const DeviceFlash& flash);
 
   // After deep sleep. Clears rtc, so that a crash from here on leads to
   // boot() and never back to a counter that was used. Fails with NoSavedState
   // if rtc does not hold what sleep() returned: call boot() then.
-  static Result<DeviceSession> wake(DeviceConfig config, DeviceRtc& rtc);
+  static Result<DeviceSession> wake(const DeviceConfig& config, DeviceRtc& rtc);
 
   // Ends the session. Keep the result in RTC memory and go to sleep. What is
   // still queued is lost, so wait for idle().
@@ -205,7 +205,7 @@ class DeviceSession {
     bool told = false;
   };
 
-  DeviceSession(DeviceConfig config, Bytes description, const DeviceFlash& flash, Seq next);
+  DeviceSession(const DeviceConfig& config, Bytes description, const DeviceFlash& flash, Seq next);
   static Result<Bytes> check(const DeviceConfig& config);
 
   std::optional<Link> link() const;
@@ -271,7 +271,7 @@ class DeviceSession {
   std::optional<Pairing> pairing_;
   std::unique_ptr<Update> update_;  // large, and rarely there
   bool reached_bridge_ = false;
-  Relay relay_;
+  std::unique_ptr<Relay> relay_;  // only if config_.relay, because it is large
 };
 
 }  // namespace e2m

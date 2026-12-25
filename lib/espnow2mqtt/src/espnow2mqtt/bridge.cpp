@@ -17,8 +17,17 @@ constexpr uint32_t kDiagnosticsMs = 60 * 1000;
 constexpr uint32_t kListeningLapsesMs = 3 * 60 * 1000;
 constexpr uint32_t kDownloadLapsesMs = 10 * 1000;
 constexpr uint64_t kCommandLifetimeMs = 60 * 60 * 1000;  // for a device without an expiry time
-constexpr uint64_t kDoorCommandLifetimeMs = 60 * 1000;
+// For what opens a door, and for a device that listens: it gets a command at once or
+// something is wrong.
+constexpr uint64_t kPromptCommandLifetimeMs = 60 * 1000;
 constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the second nudge
+
+// A packet that can make something happen must be sealed for an epoch that is at most
+// this old. A device has kRequestLifetimeMs for a request, so an epoch that is about to
+// go out must have that much left.
+constexpr uint32_t kRecentEpochMs = 2 * kRequestLifetimeMs;
+// The same for all other packets. The limit moves on in two steps.
+constexpr uint32_t kOldEpochMs = 60 * 60 * 1000;
 
 // A candidate has this long before another device can take its place.
 constexpr uint32_t kCandidateMs = 5000;
@@ -63,21 +72,27 @@ bool is_setting(const Entity& entity) {
          entity.entity_category == "config";
 }
 
-// Nobody wants one to open a long time after they asked for it.
-bool opens_a_door(const Entity& entity) {
-  return entity.kind == EntityKind::Lock ||
-         (entity.kind == EntityKind::Cover &&
-          (entity.device_class == "door" || entity.device_class == "garage" ||
-           entity.device_class == "gate"));
-}
-
 // When a command is too old to act. A setting has no such time.
 std::optional<uint64_t> command_deadline(const Description& description, const Entity& entity,
-                                         uint64_t now) {
-  if (opens_a_door(entity)) return now + kDoorCommandLifetimeMs;
+                                         bool listening, uint64_t now) {
+  if (opens_a_door(entity)) return now + kPromptCommandLifetimeMs;
   if (is_setting(entity)) return std::nullopt;
   const uint64_t expiry = uint64_t{description.expire_after_s} * 1000;
-  return now + (expiry > 0 ? expiry : kCommandLifetimeMs);
+  const uint64_t lifetime = expiry > 0 ? expiry : kCommandLifetimeMs;
+  return now + (listening ? std::min(lifetime, kPromptCommandLifetimeMs) : lifetime);
+}
+
+// An old press of a button would still open something, and an old state could too. An
+// old measurement can't do much, and a sensor saves battery without another exchange.
+bool must_be_recent(const Description& description, const Packet& packet) {
+  if (packet.header.type == PacketType::Call) return true;
+  if (packet.header.type != PacketType::Report) return false;
+  Result<Report> report = decode_report(packet.payload);
+  return report && std::any_of(report->items.begin(), report->items.end(),
+                               [&](const ReportItem& item) {
+                                 const Entity* entity = find_entity(description, item.entity_id);
+                                 return entity && entity->kind != EntityKind::Sensor;
+                               });
 }
 
 // The hash of the description that the entity ids belong to, then the items.
@@ -168,7 +183,7 @@ void Bridge::publish_backup(Effects& out) {
     publish({own_.topic(kOldBackupPart), std::move(unreadable_backup_)}, true, out);
     unreadable_backup_.clear();
   }
-  Backup backup{own_.mac, epoch_, {}};
+  Backup backup{own_.mac, reserved_epoch_, {}};
   for (const auto& [mac, device] : devices_) backup.devices.push_back({mac, device.key});
   Result<std::string> sealed = seal_backup(*backup_key_, backup);
   backup_error_.reset();
@@ -246,13 +261,8 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   }
   const Header& header = packet->header;
 
-  if (header.peer_epoch != epoch_) {
-    Ack ack;
-    ack.in_reply_to = header.seq.counter;
-    ack.resync = true;
-    Result<void> sent = send(PacketType::Ack, from_candidate ? candidate_->key : device->key,
-                             header.seq.epoch, 0, encode(ack), radio.source, out);
-    return sent ? Error::OtherEpoch : sent;
+  if (header.peer_epoch < oldest_epoch_ || header.peer_epoch > epoch_) {
+    return ask_again(from_candidate ? candidate_->key : device->key, header, radio, now, out);
   }
   if (from_candidate) {
     if (header.type != PacketType::Describe) return Error::Unsupported;
@@ -266,6 +276,13 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     if (device->refused) return *device->refused;
     return answer(*device, *packet, radio.source, out);
   }
+  if (device->replay.last() && header.seq < *device->replay.last()) return Error::Replayed;
+  const bool described = device->stored && device->stored->hash == header.desc_hash;
+  if (!is_recent(header.peer_epoch, now) &&
+      (device->elsewhere ||  // else it would take the device back from the other bridge
+       must_be_recent(described ? device->stored->decode() : Description{}, *packet))) {
+    return ask_again(device->key, header, radio, now, out);
+  }
   if (!device->replay.accept(header.seq)) return Error::Replayed;
   accept(mac, *device, header, radio, now, out);
   device->refused.reset();
@@ -278,10 +295,51 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   return answer(*device, *packet, radio.source, out);
 }
 
+// The bridge did not use the packet. The device seals its content again, and with that
+// it proves that it still wants it.
+Result<void> Bridge::ask_again(const Key& key, const Header& header, const RadioInfo& radio,
+                               uint64_t now, Effects& out) {
+  if (now - epoch_since_ >= kRecentEpochMs - kRequestLifetimeMs) raise_epoch(now, out);
+  Ack ack;
+  ack.in_reply_to = header.seq.counter;
+  ack.resync = true;
+  Result<void> sent =
+      send(PacketType::Ack, key, header.seq.epoch, 0, encode(ack), radio.source, out);
+  return sent ? Error::OtherEpoch : sent;
+}
+
+bool Bridge::is_recent(uint32_t epoch, uint64_t now) const {
+  if (epoch == epoch_) return now - epoch_since_ <= kRecentEpochMs;
+  return last_epoch_since_ && epoch + 1 == epoch_ && now - *last_epoch_since_ <= kRecentEpochMs;
+}
+
+void Bridge::raise_epoch(uint64_t now, Effects& out) {
+  if (epoch_ == reserved_epoch_) {
+    if (reserved_epoch_ > UINT32_MAX - kEpochBlock) return;
+    reserved_epoch_ += kEpochBlock;
+    out.epoch = reserved_epoch_;
+    // Whoever restores the backup must start above it. A bridge that still looks for a
+    // backup has nothing to save.
+    if (!may_restore_) publish_backup(out);
+  }
+  last_epoch_since_ = epoch_since_;
+  epoch_since_ = now;
+  seq_ = SeqCounter(Seq{++epoch_, 0});
+}
+
+void Bridge::drop_old_epochs(uint64_t now, Effects& out) {
+  if (now - half_since_ < kOldEpochMs / 2) return;
+  oldest_epoch_ = half_epoch_;
+  raise_epoch(now, out);
+  half_epoch_ = epoch_;
+  half_since_ = now;
+}
+
 void Bridge::accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
                     uint64_t now, Effects& out) {
   device.contact = Contact{radio.source, radio.rssi, header.seq.epoch, now};
   if (header.type == PacketType::Hello) device.nudge.reset();
+  if (header.type != PacketType::Describe) device.has_its_key = true;
   // It has only one key, so nobody has paired it since
   if (!device.owned) own_device(mac, device, out);
   if (!device.stored) return;
@@ -520,7 +578,7 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   Result<Value> value = parse_command(*entity, payload);
   if (!value) return value.error();
   device.commands.push(entity->kind, ReportItem{entity->id, std::move(*value)},
-                       command_deadline(description, *entity, now));
+                       command_deadline(description, *entity, device.listening, now));
   save_settings(target.device, device, out);
   device.nudge.reset();
   send_nudge(device, now, out);
@@ -629,6 +687,7 @@ void Bridge::announce(const Mac& mac, Device& device, uint64_t now, Effects& out
 
 Effects Bridge::tick(uint64_t now) {
   Effects out;
+  drop_old_epochs(now, out);
   if (permit_join_until_ && now >= *permit_join_until_) {
     if (candidate_) {
       // It got an answer, so it is near enough
@@ -682,11 +741,16 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
   Result<PublicKey> device_key = decode_pair_req(packet.payload);
   if (!device_key) return device_key.error();
   const Mac& mac = packet.header.origin;
-  const bool known = devices_.count(mac) > 0;
+  const auto known = devices_.find(mac);
 
   std::optional<Error> refusal;
   if (radio.rssi < kMinPairingRssi) refusal = Error::TooFarAway;
-  if (!known && device_count() >= kMaxDevices) refusal = Error::TooManyDevices;
+  if (known == devices_.end()) {
+    if (device_count() >= kMaxDevices) refusal = Error::TooManyDevices;
+  } else if (known->second.has_its_key && !known->second.elsewhere) {
+    // Anyone can use its address, and would get its name and what the user allowed it
+    refusal = Error::AlreadyPaired;
+  }
   if (refusal) {
     refuse_pairing(mac, *refusal, now, out);
     return *refusal;
@@ -730,6 +794,7 @@ Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
   renewed.key = candidate_->key;
   renewed.key_mark = key_mark(renewed.key);
   renewed.newly_paired = true;
+  renewed.has_its_key = false;
   Device& device = devices_[mac];
   renewed.stored = std::move(device.stored);
   renewed.to_announce = device.to_announce;

@@ -11,6 +11,50 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - Home Assistant shows a silent device, a low battery and an offline bridge under **Settings > Repairs**, so you notice them without opening the page. You can turn this off in the settings of the integration ([#91](https://github.com/shakogegia/espnow2mqtt/issues/91)).
 - With many devices, the **ESP-NOW** page can sort them on a phone too ([#95](https://github.com/shakogegia/espnow2mqtt/issues/95)).
 - The page notices within 10 minutes when a device that never sleeps is gone, and not only after 7 days. This needs the new version on the bridge ([#94](https://github.com/shakogegia/espnow2mqtt/issues/94)).
+- [Recent activity](https://shakogegia.github.io/espnow2mqtt/home-assistant#recent-activity) lists when a switch, a light or another control changes, and when an on/off sensor does, such as a door. One that changes all the time counts on in one line ([#116](https://github.com/shakogegia/espnow2mqtt/issues/116)).
+
+### Fixed
+
+- A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. A real board has started and paired with the fix ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
+
+## [0.5.0] - 2026-12-25
+
+Security fixes from a review of the project by itself. **Update the bridge and the Home Assistant integration soon**, above all if a device opens a door. The fixes have run only in the simulations, and nobody else has reviewed the security design.
+
+Paired devices stay paired and need no new firmware.
+
+### Security
+
+- The bridge doesn't use button presses, actions and the states of doors and switches that arrive late. The device has to confirm them first, which it does by itself in milliseconds.
+- The bridge refuses to pair a device under the address of one that it has. Press **Forget device** first if yours lost its key.
+- A command for a device that is always on is dropped after a minute if the device doesn't get it.
+- The ESP-NOW page asks again for permissions if a device has got a new key.
+- ESPHome and the device library warn about a lock, a garage door or a gate without a pairing code, and the lock example has one.
+- The names of devices are plain text in notifications.
+
+### Changed
+
+- `boots` in the bridge's health message counts only starts.
+
+## [0.4.2] - 2026-12-25
+
+The bridge now runs on its first real board, an ESP32-C3 SuperMini, installed with ESPHome. From the browser, the same board couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**
+
+### Added
+
+- The bridge's log says why it couldn't join the Wi-Fi, also after a restart.
+
+### Changed
+
+- New icon for the project, the same in Home Assistant, on the website and in the README.
+- Without devices, the **ESP-NOW** page offers **Pair new device** in the middle, and links to the test device that you can install from the browser. Before, the button was only in the lower right corner.
+
+### Fixed
+
+- After the install page, the bridge gave up on the Wi-Fi after two attempts. It now keeps trying for the 30 seconds that the page waits, at full and at low power in turn ([#98](https://github.com/shakogegia/espnow2mqtt/issues/98)).
+- A new board also tries low power when it doesn't find the router.
+- **Set up a bridge** on the **ESP-NOW** page opens the browser installer instead of the hardware test.
+- Home Assistant's Marketplace and HACS offer a version, such as 0.5.0, instead of the last commit. Releases are no longer marked as pre-releases, which both skip ([#106](https://github.com/shakogegia/espnow2mqtt/issues/106)).
 
 ## [0.4.1] - 2026-12-25
 
@@ -130,7 +174,9 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.2...v0.5.0
+[0.4.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.3.0...v0.3.1

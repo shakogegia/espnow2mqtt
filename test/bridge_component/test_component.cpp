@@ -198,6 +198,11 @@ class World {
     return this->run_until([&] { return this->works(node); }, 20000);
   }
 
+  void forget(Node &node) {
+    this->from_home(node.topic("set/e2m_forget"), "PRESS");
+    this->run(100);
+  }
+
   // Both sides are done, and Home Assistant shows the device
   bool works(const Node &node) const {
     return node.session->paired() && node.session->idle() && chip.retained.count(node.discovery()) > 0 &&
@@ -249,7 +254,7 @@ class World {
     CHECK(this->seqs_.emplace(seq.epoch, seq.counter).second);
     uint32_t epoch = 0;
     memcpy(&epoch, chip.flash.at(EPOCH).data(), sizeof epoch);
-    CHECK_EQ(seq.epoch, epoch);
+    CHECK(seq.epoch <= epoch && epoch - seq.epoch < kEpochBlock);
     for (Node &node : this->nodes_) {
       if (node.config.mac == frame.to && node.channel == CHANNEL && !this->loses_answer(node))
         this->carry_out_(node, node.session->receive(frame.bytes, chip.mac, chip.now));
@@ -356,8 +361,12 @@ TEST(a_power_cut_at_any_moment_of_a_pairing_is_harmless) {
     // Nobody could remove a device from Home Assistant that the bridge does not know
     CHECK(chip.retained.count(node.discovery()) <= chip.flash.count(node.record()));
     // After the cut, the pairing went through or it did not. Then the user tries again.
-    if (!world.run_until([&] { return world.works(node); }, 65000))
+    if (!world.run_until([&] { return world.works(node); }, 65000) && !world.pair(node)) {
+      // The bridge has the device, which doesn't know that. Then the user reads what to do.
+      CHECK(chip.retained[STATE].find("press its Forget device button first") != std::string::npos);
+      world.forget(node);
       CHECK(world.pair(node));
+    }
     CHECK(is_useful(world, node));
     if (!was_cut)
       break;
@@ -366,13 +375,16 @@ TEST(a_power_cut_at_any_moment_of_a_pairing_is_harmless) {
   CHECK(cuts > 10);
 }
 
-TEST(a_new_pairing_replaces_the_old_key) {
+TEST(only_a_forgotten_device_can_get_a_new_key) {
   World world;
   Node &node = world.node();
   REQUIRE(world.pair(node));
   const Bytes old = chip.flash[node.record()];
   node.flash = DeviceFlash{};
   node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+  CHECK(!world.pair(node));
+  CHECK(chip.flash[node.record()] == old);
+  world.forget(node);
   REQUIRE(world.pair(node));
   CHECK(chip.flash[node.record()] != old);
   world.start();
@@ -756,14 +768,13 @@ TEST(a_pairing_that_can_not_be_saved_did_not_happen) {
   }
 }
 
-TEST(a_failed_new_pairing_leaves_the_old_one_working) {
+TEST(a_refused_new_pairing_leaves_the_old_one_working) {
   World world;
   Node &node = world.node();
   REQUIRE(world.pair(node));
-  chip.write_fails = [&](const std::string &key) { return key == node.record(); };
   world.press_pair(node);
   world.run(75 * 1000);
-  CHECK_EQ(world.restarts, 1);
+  CHECK_EQ(world.restarts, 0);
   CHECK(is_useful(world, node));
 }
 
@@ -802,6 +813,50 @@ TEST(without_a_saved_epoch_the_bridge_stays_silent) {
   CHECK(chip.published.empty());
   CHECK(chip.client_topics.empty());
   CHECK(count_notices(node, Notice::GaveUp) > 0);
+}
+
+TEST(the_bridge_reserves_epochs_while_it_runs_and_is_silent_if_it_can_not) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  const Bytes before = chip.flash.at(EPOCH);
+  // Each press comes so late that the bridge wants it sealed for a new epoch
+  auto press_often = [&](uint32_t times) {
+    for (uint32_t i = 0; i < times && world.restarts == 0; i++) {
+      chip.now += 10000;
+      CHECK(node.session->add_event(BUTTON, 0).ok());
+      world.run_until([&] { return node.session->idle(); }, 2000);
+    }
+  };
+  press_often(kEpochBlock);
+  CHECK(chip.flash.at(EPOCH) != before);
+  CHECK_EQ(world.restarts, 0);
+  const uint32_t events = count_published(node.topic("event/button"), R"({"event_type":"press"})");
+  CHECK_EQ(events, kEpochBlock);
+
+  // bridge_sends_() checks that no frame has an epoch that is not in flash
+  chip.write_fails = [&](const std::string &key) { return key == EPOCH && world.restarts == 0; };
+  press_often(2 * kEpochBlock);
+  CHECK_EQ(world.restarts, 1);
+  world.run(3500);
+  CHECK(is_useful(world, node));
+}
+
+TEST(the_bridge_counts_its_boots_apart_from_its_epochs) {
+  World world;
+  auto boots = [&](int count) {
+    world.run(4000);
+    return chip.retained[PREFIX + kHealthPart].find("\"boots\":" + std::to_string(count) + ",") != std::string::npos;
+  };
+  CHECK(boots(1));
+  world.start();
+  CHECK(boots(2));
+
+  // From a version that had one epoch per boot
+  chip.flash.erase("espnow2mqtt/boots");
+  chip.flash[EPOCH] = {41, 0, 0, 0};
+  world.start();
+  CHECK(boots(42));
 }
 
 TEST(a_lost_epoch_takes_the_old_keys_with_it) {
@@ -1314,7 +1369,7 @@ TEST(a_board_that_fails_at_full_power_joins_the_wifi_at_low_power) {
   esphome::espnow2mqtt::PowerChoice restarted;
   restarted.set_proven(Power::LOW);
   CHECK(restarted.current() == Power::LOW);
-  CHECK(!restarted.new_credentials());
+  CHECK(!restarted.restart());
   CHECK(restarted.current() == Power::LOW);
 }
 
@@ -1322,7 +1377,7 @@ TEST(a_wrong_password_does_not_leave_a_board_at_low_power) {
   using esphome::espnow2mqtt::Power;
   esphome::espnow2mqtt::PowerChoice choice;
   CHECK(choice.failed());
-  CHECK(choice.new_credentials());
+  CHECK(choice.restart());
   CHECK(choice.current() == Power::FULL);
 }
 

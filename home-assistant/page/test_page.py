@@ -45,6 +45,28 @@ def test_it_shows_the_bridge_and_its_devices(page, bridge):
     expect(device_row(page, "Desk panel")).to_be_visible()
 
 
+def test_it_says_when_a_switch_changes(page, bridge, home):
+    bridge("report")
+    activity = card(page, "Recent activity").get_by_role("listitem")
+    for action, state in (("turn_off", "off"), ("turn_on", "on")):
+        home.post(f"/api/services/switch/{action}", json={"entity_id": "switch.desk_panel_led"})
+        expect(activity.first).to_contain_text(f"Desk panel: LED, {state}")
+
+
+def test_without_devices_it_offers_to_pair_one(page):
+    # In one step, because the next message from the bridge brings its devices back
+    text = page.locator("espnow2mqtt-panel").evaluate(
+        """async (panel) => {
+            panel._data = { ...panel._data, devices: [] };
+            await panel.updateComplete;
+            return panel.renderRoot.querySelector("main").innerText;
+        }"""
+    )
+    assert "No devices yet" in text
+    assert text.count("Pair new device") == 1
+    assert "Install the test device" in text
+
+
 def test_it_shows_which_device_uses_a_relay(page, bridge):
     bridge("report")
     expect(device_row(page, "Garden sensor")).to_contain_text("via Desk panel")
@@ -121,6 +143,7 @@ def test_repairs_lead_to_the_device(page, bridge):
     [
         ("TooFarAway", "Hold it within about a meter of the bridge."),
         ("TooManyDevices", "Forget a device that you no longer use."),
+        ("AlreadyPaired", "If it lost its key, forget it first."),
         ("BadVersion", "different versions of espnow2mqtt. Update both."),
         ("PairingBusy", "The bridge refused the device: PairingBusy."),
     ],

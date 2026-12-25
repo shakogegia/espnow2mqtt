@@ -46,11 +46,24 @@ A device isn't listed as silent while its bridge is offline, because then nobody
 
 If a device uses a [relay](devices.md#extend-the-range), or you have several bridges, **Connections** above the devices shows who connects through whom. Version 0.4.0 of the bridge tells only the name of a relay, so two relays with the same name need a newer bridge. A bridge up to version 0.5.0 doesn't tell which devices never sleep, so there only relays have the limit of 10 minutes.
 
+## Recent activity
+
+The page lists what happened: buttons, actions, controls and on/off sensors that changed, and what goes wrong or right with a device or the bridge. A device's own page has only its own list.
+
+- A control is a switch, a light, a cover, a number and so on. For one with several values, such as a light, only its state counts, not its brightness.
+- For motion, sound and vibration, only the start is listed.
+- If the same control or sensor changes more than 3 times in an hour, its last line counts on.
+- Readings such as a temperature or a voltage are not listed. Home Assistant's own history has them.
+
+The list survives a restart of Home Assistant. It keeps the last 100 changes, the last 100 buttons and actions, and the last 100 of the rest.
+
 ## Let devices run actions and read states
 
 A device can ask to run an action, such as `light.toggle` on `light.desk`, or to read the state of an entity. The first time, the ESP-NOW page and a notification ask if you allow it. Nothing happens until you do.
 
-- Your answer counts only for that device, that action and that entity. You can change it on the device's page.
+- For an action, your answer counts only for that device, that action and that entity. You can change it on the device's page.
+- A state that you share goes to the MQTT server. From then on, your other paired devices can read it too if they ask for it.
+- If something else pairs under the address of a device, its answers are gone, and Home Assistant asks again.
 - An action that you allow runs the next time the device asks for it.
 - For an action without an entity, such as `script.good_night`, the device chooses the details. Allow only actions that can do no harm with any details. Details that name entities, devices or areas are refused.
 - **Forget device** removes the answers too.

@@ -4,7 +4,8 @@ Start with the bridge's page in Home Assistant. **Last pairing result** says wha
 
 ## The bridge doesn't appear in Home Assistant
 
-- Check in the bridge's log that Wi-Fi and MQTT connect. If they don't, check the values in ESPHome's secrets.
+- If you installed it from the browser, connect it over USB and use [Connect to Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash#_2-connect-it-to-wi-fi). If that fails, it says what to try and shows the log.
+- If you built it with ESPHome, check in its log that Wi-Fi and MQTT connect. If they don't, check the values in ESPHome's secrets.
 - Check that Home Assistant's MQTT integration uses the same broker.
 - `Setup failed` in the log means that the bridge can't use its flash or its radio.
 
@@ -15,6 +16,7 @@ Start with the bridge's page in Home Assistant. **Last pairing result** says wha
 | `No device asked to pair in time` | **Pair new devices** turns off after 2 minutes. Turn it on again, then reset the device |
 | `Refused …: too far away` | Hold the device within a meter of the bridge. A relay doesn't help here |
 | `Refused …: the bridge is full` | The bridge holds 32 devices. Press **Forget device** on one that you don't use |
+| `Refused …: it is already paired` | The bridge has a device with this address. If it is yours and lost its key, press **Forget device** on its page, then pair it again |
 | `Refused …: it has another version` | Update the bridge and flash the device again, both with the same version of espnow2mqtt |
 | `Device … did not finish` | Check the device's pairing code and try again |
 | `Paired, but can't show its entities` | The message ends with the reason. Correct the device's config and flash it again |
@@ -39,7 +41,7 @@ If **Last pairing result** doesn't change at all:
 
 A sleeping device gets its commands when it next wakes. After the bridge restarts, a command to a device that is always on can take up to 50 seconds.
 
-A command that waits for longer than the device's expiry time, or 1 hour without one, is dropped, so that an old button press doesn't act days later. A command for a lock, a garage door or a gate is dropped after a minute. Settings, which are entities with the category `config`, don't expire. A cover, a valve or a lock is never a setting.
+A command that waits for longer than the device's expiry time, or 1 hour without one, is dropped, so that an old button press doesn't act days later. A command for a lock, a garage door or a gate is dropped after a minute, and so is one for a device that is always on. Settings, which are entities with the category `config`, don't expire. A cover, a valve or a lock is never a setting.
 
 A restart of the bridge drops the commands that wait for devices, but not the settings.
 

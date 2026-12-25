@@ -146,9 +146,10 @@ jobs:
 
           The ready-made firmware as a whole is under the GPL-3.0. \`FIRMWARE-SOURCES.md\` lists its parts and where their source code is.
           END
-          case "$VERSION" in 0.*) prerelease=--prerelease ;; *) prerelease= ;; esac
+          # Not a pre-release: Home Assistant's Marketplace and HACS skip those,
+          # and then offer the last commit instead of a version
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
-            --title "v$VERSION" --notes-file /tmp/notes.md $prerelease \
+            --title "v$VERSION" --notes-file /tmp/notes.md \
             dist/*
 
       # The website has the firmware for the browser installer and for updates

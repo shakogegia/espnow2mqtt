@@ -77,6 +77,7 @@ const macWithColons = (mac) => mac.toUpperCase().match(/../g).join(":");
 const REFUSALS = {
   TooFarAway: "The device is too far away. Hold it within about a meter of the bridge.",
   TooManyDevices: "The bridge is full. Forget a device that you no longer use.",
+  AlreadyPaired: "The bridge has this device already. If it lost its key, forget it first.",
   BadVersion: "The device and the bridge have different versions of espnow2mqtt. Update both.",
 };
 
@@ -99,7 +100,9 @@ const isProblem = (a) =>
   ["offline", "refused", "quiet", "low_battery", "update_failed"].includes(a.type) ||
   (a.type === "call" && CALL_PROBLEMS.includes(a.result));
 
-// An icon, what happened, and sometimes what to do about it
+const changes = (a) => a.times && `${a.times} changes since ${a.since}`;
+
+// An icon, what happened, and sometimes what to do about it or how often
 const ACTIVITY = {
   online: ["check-network-outline", (a) => `${a.bridge} connected`],
   offline: [
@@ -124,6 +127,8 @@ const ACTIVITY = {
   refused: ["link-variant-off", (a) => refusal(a.message)],
   forgotten: ["delete-outline", (a) => `${a.name} was forgotten`],
   event: ["gesture-tap-button", (a) => `${a.name}: ${a.detail}, ${a.message}`],
+  control: ["toggle-switch-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
+  sensor: ["eye-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
   call: [
     "play-circle-outline",
     (a) => {
@@ -420,7 +425,7 @@ class Espnow2MqttPanel extends LitElement {
         "access-point-off",
         "No bridge yet",
         "Set up an ESP-NOW bridge that uses the same MQTT broker as Home Assistant. It appears here by itself.",
-        html`<a class="button primary" href="${DOCS}/hardware-test" target="_blank" rel="noreferrer">
+        html`<a class="button primary" href="${DOCS}/flash" target="_blank" rel="noreferrer">
           Set up a bridge
         </a>`,
       );
@@ -429,14 +434,18 @@ class Espnow2MqttPanel extends LitElement {
       ${this._renderRequests(data.devices)} ${this._renderProblems(data.devices)}
       ${data.bridges.map((bridge) => this._renderBridge(bridge))} ${this._renderDevices(data)}
       ${this._renderActivity(data.activity, true)}
-      <button
-        class="fab"
-        ?disabled=${!data.mqtt_connected || !data.bridges.some((b) => b.online)}
-        @click=${() => this._openPairing()}
-      >
-        ${icon("plus")} Pair new device
-      </button>
+      ${data.devices.length ? this._renderPairButton(data, "fab") : nothing}
     `;
+  }
+
+  _renderPairButton({ mqtt_connected, bridges }, style) {
+    return html`<button
+      class=${style}
+      ?disabled=${!mqtt_connected || !bridges.some((b) => b.online)}
+      @click=${() => this._openPairing()}
+    >
+      ${icon("plus")} Pair new device
+    </button>`;
   }
 
   _renderProblems(devices) {
@@ -591,14 +600,21 @@ class Espnow2MqttPanel extends LitElement {
     );
   }
 
-  _renderDevices({ devices, bridges }) {
+  _renderDevices(data) {
+    const { devices, bridges } = data;
     if (!devices.length) {
-      return html`<section class="card notice">
-        ${icon("devices")}
-        <h2>No devices yet</h2>
-        <p>Pair a device, and it shows up here and under the MQTT integration.</p>
-        <a class="button" href="${DOCS}/devices" target="_blank" rel="noreferrer">Make a device</a>
-      </section>`;
+      return this._renderNotice(
+        "devices",
+        "No devices yet",
+        "Pair a device, and it shows up here and under the MQTT integration.",
+        html`${this._renderPairButton(data, "primary")}
+          <p>
+            Nothing to pair yet?
+            <a href="${DOCS}/flash#test-device" target="_blank" rel="noreferrer">Install the test device</a>
+            on a second ESP32 board from your browser, or
+            <a href="${DOCS}/devices" target="_blank" rel="noreferrer">make your own</a>.
+          </p>`,
+      );
     }
     // Without a relay and a second bridge, every device connects in the same way
     const hasPaths = bridges.length > 1 || devices.some((d) => this._via(d));
@@ -1002,6 +1018,16 @@ class Espnow2MqttPanel extends LitElement {
     </li>`;
   }
 
+  // In Home Assistant's words, such as "open" for a door that is on
+  _stateThen(device, { key, message }) {
+    const id = key && device?.entities.find((e) => e.key === key)?.entity_id;
+    const now = this.hass.states[id];
+    if (!now) return message;
+    const text = this.hass.formatEntityState(now, message);
+    // People chose the words of the others
+    return /^(select|text)\./.test(id) ? text : text.toLowerCase();
+  }
+
   _when(time) {
     const { language, time_format: format } = this.hass.locale;
     const today = new Date(time).toDateString() === new Date(this._now).toDateString();
@@ -1053,10 +1079,13 @@ class Espnow2MqttPanel extends LitElement {
       ...entry,
       name: device ? this._name(device) : entry.name,
       bridge: bridge ? this._bridgeName(bridge) : "Bridge",
+      state: this._stateThen(device, entry),
+      since: entry.since && this._when(entry.since),
     };
+    const more = advice?.(named);
     const content = html`<span class=${isProblem(entry) ? "tint warn" : "tint"}>${icon(symbol)}</span>
       <span class="grow">
-        ${text(named)}${advice ? html`<small>${advice(named)}</small>` : nothing}
+        ${text(named)}${more ? html`<small>${more}</small>` : nothing}
       </span>
       <time datetime=${entry.time} title=${new Date(entry.time).toLocaleString()}>
         ${this._when(entry.time)}
@@ -1672,6 +1701,9 @@ class Espnow2MqttPanel extends LitElement {
       max-width: 44ch;
       color: var(--secondary-text-color);
     }
+    .notice p a {
+      color: var(--primary-color);
+    }
     .loading {
       padding: 48px;
       color: var(--secondary-text-color);
@@ -1750,7 +1782,7 @@ class Espnow2MqttPanel extends LitElement {
     }
     .facts {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
       gap: 16px;
       padding: 12px 16px 20px;
     }
