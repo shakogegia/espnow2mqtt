@@ -3,3 +3,4 @@ habluetooth==7.1.2
 paho-mqtt
 home-assistant-frontend==20260930.5
 aioesphomeapi==46.6.0
+playwright==1.66.1

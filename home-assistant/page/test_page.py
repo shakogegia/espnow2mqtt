@@ -1,0 +1,121 @@
+"""Uses the ESP-NOW page in a browser, as a user does. Each test leaves the bridge online."""
+
+import re
+
+from playwright.sync_api import Page, expect
+import pytest
+
+
+def card(page: Page, title: str):
+    return page.locator("section").filter(has=page.get_by_role("heading", name=title, exact=True))
+
+
+def device_row(page: Page, name: str):
+    return card(page, "Devices").get_by_role("link", name=name)
+
+
+def open_device(page: Page, name: str) -> None:
+    device_row(page, name).click()
+    expect(page.get_by_role("heading", name=name, level=1)).to_be_visible()
+
+
+def start_pairing(page: Page):
+    page.get_by_role("button", name="Pair new device").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Start pairing").click()
+    expect(dialog).to_contain_text("Looking for a device")
+    return dialog
+
+
+def test_it_shows_the_bridge_and_its_devices(page, bridge):
+    bridge_card = card(page, "ESP-NOW Bridge")
+    expect(bridge_card).to_contain_text("Online")
+    expect(bridge_card).to_contain_text("Excellent, -57 dBm")
+    for name in ("Bedroom climate", "Desk panel", "Garden sensor", "Hall button", "Mailbox"):
+        expect(device_row(page, name)).to_be_visible()
+    # The broker doesn't keep the packet loss, so Home Assistant may have missed it so far
+    bridge("report")
+    expect(device_row(page, "Garden sensor")).to_contain_text("12% lost")
+
+    open_device(page, "Desk panel")
+    expect(card(page, "Values and controls")).to_contain_text("Brightness")
+    expect(page.get_by_text("A1:02:03:04:05:04")).to_be_visible()
+    page.get_by_role("button", name="Back").click()
+    expect(device_row(page, "Desk panel")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    ("reason", "text"),
+    [
+        ("TooFarAway", "Hold it within about a meter of the bridge."),
+        ("TooManyDevices", "Forget a device that you no longer use."),
+        ("BadVersion", "different versions of espnow2mqtt. Update both."),
+        ("PairingBusy", "The bridge refused the device: PairingBusy."),
+    ],
+)
+def test_it_says_why_a_device_can_not_pair(page, bridge, reason, text):
+    dialog = start_pairing(page)
+    bridge(f"refuse {reason}")
+    expect(dialog.get_by_role("alert")).to_contain_text(text)
+    # The bridge still looks for a device
+    expect(dialog).to_contain_text("Looking for a device")
+    dialog.get_by_role("button", name="Stop").click()
+    expect(dialog).to_be_hidden()
+
+
+def test_a_device_pairs_gets_a_name_and_is_forgotten(page, bridge):
+    dialog = start_pairing(page)
+    bridge("pair")
+    expect(dialog).to_contain_text("Window contact is paired")
+    dialog.get_by_role("button", name="Show device").click()
+    expect(page.get_by_role("heading", name="Window contact", level=1)).to_be_visible()
+
+    page.get_by_role("button", name="Rename").click()
+    dialog.get_by_label("Name").fill("Kitchen window")
+    dialog.get_by_role("button", name="Save").click()
+    expect(page.get_by_role("heading", name="Kitchen window", level=1)).to_be_visible()
+
+    # An empty name brings back the one of the device
+    page.get_by_role("button", name="Rename").click()
+    dialog.get_by_label("Name").fill("")
+    dialog.get_by_role("button", name="Save").click()
+    expect(page.get_by_role("heading", name="Window contact", level=1)).to_be_visible()
+
+    page.get_by_role("button", name="Forget", exact=True).click()
+    expect(dialog).to_contain_text("Forget Window contact?")
+    dialog.get_by_role("button", name="Forget").click()
+    expect(dialog).to_be_hidden()
+    expect(device_row(page, "Mailbox")).to_be_visible()
+    expect(device_row(page, "Window contact")).to_be_hidden()
+    expect(card(page, "Recent activity")).to_contain_text("Window contact was forgotten")
+
+
+def test_the_user_decides_what_a_device_may_read(page):
+    open_device(page, "Desk panel")
+    requests = card(page, "Waiting for your permission").get_by_role("listitem")
+    expect(requests).to_have_count(2)
+    requests.filter(has_text="sun.sun").get_by_role("button", name="Allow", exact=True).click()
+    expect(requests).to_have_count(1)
+    requests.get_by_role("button", name="Don't allow").click()
+
+    decisions = card(page, "Permissions").get_by_role("listitem")
+    expect(decisions.filter(has_text="sun.sun")).to_have_text(re.compile(r"^\s*May\s+read"))
+    expect(decisions.filter(has_text="light.desk")).to_have_text(re.compile(r"^\s*May not\s+read"))
+
+
+def test_without_the_bridge_nothing_pairs_and_a_device_only_leaves_home_assistant(page, bridge):
+    bridge("offline")
+    try:
+        expect(card(page, "ESP-NOW Bridge")).to_contain_text("Devices can't report")
+        expect(page.get_by_role("button", name="Pair new device")).to_be_disabled()
+        open_device(page, "Hall button")
+        page.get_by_role("button", name="Forget", exact=True).click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("Remove Hall button from Home Assistant?")
+        expect(dialog).to_contain_text("The bridge is offline")
+        dialog.get_by_role("button", name="Cancel").click()
+        expect(dialog).to_be_hidden()
+    finally:
+        bridge("online")
+    page.get_by_role("button", name="Back").click()
+    expect(page.get_by_role("button", name="Pair new device")).to_be_enabled()

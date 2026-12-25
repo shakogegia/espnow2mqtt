@@ -33,6 +33,8 @@ TESTS = [
     Job("bridge-sim", "", (LIBRARY, "components/espnow2mqtt/*", "test/*")),
     Job("test-yaml", "", ("components/*", "firmware/*.yaml", "examples/esphome/*", "test/esphome/*")),
     Job("test-ha", "", (LIBRARY, "home-assistant/*", "custom_components/*", "tools/*")),
+    Job("test-page", "", ("home-assistant/page/*", "home-assistant/tests/requirements.txt",
+                         "custom_components/*", "tools/simulate_bridge.py")),
     Job("test-enclosure", "", ("enclosure/*", "test/enclosure/*")),
 ]
 
