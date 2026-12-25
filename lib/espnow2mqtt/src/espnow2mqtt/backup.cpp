@@ -11,7 +11,7 @@ namespace {
 constexpr std::string_view kMark = "e2m-backup-1:";
 constexpr size_t kSaltSize = 16;
 constexpr size_t kMaxPlain = 4096;
-constexpr uint32_t kMinEpochJump = 0x10000;
+constexpr uint32_t kMinEpochJump = 0x1000000;
 constexpr uint32_t kRandomEpochs = 0xFFFFFF;
 
 ByteView view(std::string_view s) {

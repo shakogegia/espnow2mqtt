@@ -282,7 +282,48 @@ async def test_forget_takes_the_permissions_away(hass, entry, mqtt_mock, toggles
     assert toggles == []
 
 
+async def test_a_permission_is_for_the_device_with_the_key(hass, entry, mqtt_mock, toggles):
+    owner, bridge, other = f"{BASE}/owner", "3485180d0e0f", "3485180d0eff"
+    hass.states.async_set("sun.sun", "above_horizon")
+    # Decided before the integration knew about keys
+    await decide(hass, entry, TOGGLE, True)
+    await decide(hass, entry, ["state", "sun.sun", ""], True)
+    await send(hass, owner, f"{bridge} 7 0123456789abcdef", retain=True)
+    await call(hass)
+    assert len(toggles) == 1
+
+    # A new bridge with the backup has the same key, and garbage is not a new one
+    await send(hass, owner, f"{other} 65543 0123456789abcdef", retain=True)
+    for text in ("again", "", f"{other} 9 x", f"{other} 9 0123456789ABCDEF"):
+        await send(hass, owner, text)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await describe(hass)
+    await call(hass)
+    assert len(toggles) == 2
+    assert shared(mqtt_mock) == {"sun/sun/state": "above_horizon"}
+
+    # Now something else has paired with the address of the device
+    await send(hass, owner, f"{other} 65543 fedcba9876543210", retain=True)
+    await call(hass)
+    assert len(toggles) == 2
+    assert device(entry)["requests"] == [TOGGLE]
+    assert device(entry)["decisions"] == []
+    assert shared(mqtt_mock) == {}
+
+
 # The page and the notification
+
+
+async def test_a_name_in_the_notification_is_only_text(hass, entry, toggles):
+    name = "[Click](https://example.com)\n# ![x](http://a.b/c)"
+    await send(hass, CONFIG, {"device": {"name": name}, "components": {}})
+    await call(hass)
+    await asyncio.sleep(0.15)
+    await hass.async_block_till_done()
+    (notification,) = hass.data[NOTIFICATIONS].values()
+    text = notification["message"]
+    assert text.startswith(r"\[Click\]\(https\:\/\/example\.com\) \# \!\[x\]\(")
+    assert text.count("](") == 1  # the link to the page
 
 
 async def test_one_notification_while_something_waits(hass, entry, toggles):

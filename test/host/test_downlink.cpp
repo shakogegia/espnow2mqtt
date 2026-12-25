@@ -528,6 +528,19 @@ TEST(a_door_gets_a_command_at_once_or_not_at_all) {
   CHECK_EQ(late.items[0].entity_id, 3);
 }
 
+TEST(a_listening_device_gets_a_command_at_once_or_not_at_all) {
+  // Whoever keeps it from hearing the command decides when a relay switches
+  for (bool listening : {true, false}) {
+    Lamp lamp;
+    lamp.say({listening, std::nullopt, {}});
+    lamp.command("relay", "ON", kNow);
+    lamp.command("restart", "PRESS", kNow);
+    CHECK_EQ(lamp.type_in(lamp.say({}, kNow + 59999)), PacketType::Set);
+    CHECK_EQ(lamp.type_in(lamp.say({}, kNow + 60000)),
+             listening ? PacketType::Ack : PacketType::Set);
+  }
+}
+
 TEST(a_saved_setting_with_attributes_has_all_of_them) {
   SettingsLamp lamp;
   Description d = ::lamp();

@@ -26,6 +26,10 @@ namespace e2m {
 constexpr uint32_t kPermitJoinMs = 120 * 1000;
 constexpr int kMinPairingRssi = -60;  // dBm
 
+// The bridge raises its epoch while it runs. It reserves so many at a time, because
+// each reservation is a write to flash.
+constexpr uint32_t kEpochBlock = 256;
+
 // What the bridge keeps about a device across a reboot.
 struct SavedDevice {
   Key key;
@@ -66,6 +70,9 @@ struct Publish {
 // a pairing. The same goes for settings: an old one in flash would undo a newer
 // one that the device already has.
 struct Effects {
+  // The highest epoch that the bridge may use from now on. If it can't be saved, the
+  // caller must restart without sending anything: the bridge's nonces could repeat.
+  std::optional<uint32_t> epoch;
   std::vector<SettingsRecord> settings;
   std::vector<DeviceRecord> save;
   std::vector<Mac> erase;  // with their settings
@@ -90,13 +97,19 @@ struct Effects {
 // milliseconds of a clock that never goes back.
 class Bridge {
  public:
-  // epoch must be above 0, higher than at any earlier boot and already saved
+  // epoch must be above 0 and above every epoch that an earlier boot had reserved.
+  // It and the rest of its block, so epoch + kEpochBlock - 1, must already be saved
   // to flash: the bridge's nonces repeat otherwise.
   // may_rename: it can take another name if another bridge on the broker has this one.
   Bridge(BridgeId own, uint32_t epoch, uint64_t now_ms, bool may_rename = true)
       : own_(std::move(own)),
         may_rename_(may_rename),
         epoch_(epoch),
+        epoch_since_(now_ms),
+        reserved_epoch_(epoch + kEpochBlock - 1),
+        oldest_epoch_(epoch),
+        half_epoch_(epoch),
+        half_since_(now_ms),
         booted_(now_ms),
         seq_(Seq{epoch, 0}) {}
 
@@ -209,6 +222,7 @@ class Bridge {
     std::optional<uint64_t> diagnostics_at;
     bool to_announce = true;     // on this MQTT connection
     bool newly_paired = false;  // until it has described itself
+    bool has_its_key = true;    // it sent more than its description, so it saw an answer
     Update update;
   };
 
@@ -228,6 +242,11 @@ class Bridge {
   };
 
   Result<void> handle(ByteView frame, const RadioInfo& radio, uint64_t now, Effects& out);
+  Result<void> ask_again(const Key& key, const Header& header, const RadioInfo& radio,
+                         uint64_t now, Effects& out);
+  bool is_recent(uint32_t epoch, uint64_t now) const;
+  void raise_epoch(uint64_t now, Effects& out);
+  void drop_old_epochs(uint64_t now, Effects& out);
   Result<void> pair(const Packet& packet, const RadioInfo& radio, uint64_t now, Effects& out);
   void refuse_pairing(const Mac& mac, Error reason, uint64_t now, Effects& out);
   Device& admit(const Mac& mac, Effects& out);
@@ -294,7 +313,17 @@ class Bridge {
 
   BridgeId own_;
   bool may_rename_;
+
+  // A device names the newest epoch that it knows, so a packet can't be older than the
+  // epoch in it. That is how the bridge sees that somebody held a packet back.
   uint32_t epoch_;
+  uint64_t epoch_since_;
+  std::optional<uint64_t> last_epoch_since_;  // of epoch_ - 1, nullopt if it was another boot's
+  uint32_t reserved_epoch_;  // the highest that is in flash
+  uint32_t oldest_epoch_;    // that a packet may name
+  uint32_t half_epoch_;      // takes its place at the next step
+  uint64_t half_since_;
+
   uint64_t booted_;
   SeqCounter seq_;
   Link link_ = Link::Away;

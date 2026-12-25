@@ -56,7 +56,7 @@ GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
 # Not all of espnow2mqtt/#, because new firmware for devices is there, too, and it is not text
 TOPICS = (
     *("availability", "state", "health"),
-    *("state/+", "event/+", "diagnostics", "call", "watch", "update"),
+    *("state/+", "event/+", "diagnostics", "call", "watch", "update", "owner"),
 )
 
 HEALTH_FIELDS = (
@@ -635,6 +635,10 @@ class Hub:
         if rest == ["watch"]:
             # It can come before the discovery message, because both are retained
             self._approvals.async_watch(mac, str(msg.payload))
+            self._changed()
+            return
+        if rest == ["owner"]:
+            self._approvals.async_owner(mac, str(msg.payload))
             self._changed()
             return
         if rest == ["update"]:
