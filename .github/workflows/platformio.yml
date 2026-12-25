@@ -34,10 +34,25 @@ jobs:
           python-version: "3.14"
       - name: Publish the library
         if: steps.secret.outputs.found
+        shell: bash  # with pipefail
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq 'map(select(.draft | not))[0].tag_name')
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'espnow2mqtt-platformio-*.tar.gz'
           pip install platformio==6.2.0
-          pio pkg publish --type library --no-interactive espnow2mqtt-platformio-*.tar.gz
+          # The registry shows the account's username to everyone, and this log is public.
+          # An account made with Google can have its email address as the username.
+          python - <<'END'
+          import os, re, sys
+          from platformio.account.client import AccountClient
+
+          profile = AccountClient().get_account_info()["profile"]
+          def plain(text): return re.sub(r"[^a-z0-9]", "", text.lower())
+          username, email = profile["username"], profile.get("email") or ""
+          public = username.lower() == os.environ["GITHUB_REPOSITORY_OWNER"].lower()
+          if not public and ("@" in username or plain(username) == plain(email.split("@")[0])):
+              sys.exit("Not published, because the account's username would give away its email address.")
+          END
+          pio pkg publish --type library --no-interactive espnow2mqtt-platformio-*.tar.gz 2>&1 \
+            | sed -E 's/[^ ]+@[^ ]+\.[a-z]+/(hidden)/g'
