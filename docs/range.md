@@ -17,7 +17,7 @@ First look at the signal on the **ESP-NOW** page. Sometimes it is enough to move
   <img src="./images/relay-light.svg" alt="A device that is too far for the bridge sends to a relay, and the relay passes it on to the bridge.">
 </picture>
 
-Any device on mains power can be a relay besides its own work, for example a smart plug halfway. Relays have run only in simulations so far.
+Any device on mains power can be a relay besides its own work, for example a smart plug halfway.
 
 | ESPHome | Arduino |
 |---|---|

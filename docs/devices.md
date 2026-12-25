@@ -17,7 +17,7 @@ Whatever you give the device shows up in Home Assistant by itself. This is a pan
 
 ## What a device can be
 
-A device can have any mix of these. Each example is a complete ESPHome config to start from.
+A device can be almost anything that you can wire to a board and that ESPHome or an Arduino library supports. The table shows how it appears in Home Assistant. A device can have any mix of these, and each example is a complete ESPHome config to start from.
 
 | Device | In Home Assistant | ESPHome list | Example |
 |---|---|---|---|

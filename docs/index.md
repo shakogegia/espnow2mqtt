@@ -47,16 +47,26 @@ Do you use ESPHome? You can also [build the bridge there](install.md).
 
 ## What you can connect
 
+Almost anything that you can wire to a board. If ESPHome or an Arduino library supports it, it can be a device. A few examples:
+
 <div class="cards things">
 
-- <img src="./images/parts/thermo.webp" alt="" width="96"> **Temperature** and other measurements
-- <img src="./images/parts/sensor.webp" alt="" width="96"> **Doors and windows**, motion and leaks
-- <img src="./images/parts/plug.webp" alt="" width="96"> **Plugs** and relays
-- <img src="./images/parts/lampon.webp" alt="" width="96"> **Lights** with color and effects
+- <img src="./images/parts/thermo.webp" alt="" width="96"> Temperature
+- <img src="./images/parts/sensor.webp" alt="" width="96"> Doors
+- <img src="./images/parts/motion.webp" alt="" width="96"> Motion
+- <img src="./images/parts/plant.webp" alt="" width="96"> Plants
+- <img src="./images/parts/remote.webp" alt="" width="96"> Buttons
+- <img src="./images/parts/lampon.webp" alt="" width="96"> Lights
+- <img src="./images/parts/plug.webp" alt="" width="96"> Plugs
+- <img src="./images/parts/blind.webp" alt="" width="96"> Blinds
+- <img src="./images/parts/fan.webp" alt="" width="96"> Fans
+- <img src="./images/parts/thermostat.webp" alt="" width="96"> Thermostats
+- <img src="./images/parts/lock.webp" alt="" width="96"> Locks
+- <img src="./images/parts/board.webp" alt="" width="96"> Your own idea
 
 </div>
 
-Buttons, blinds, valves, locks, fans and thermostats work too. [All devices, with examples](devices.md#what-a-device-can-be) for ESPHome and Arduino.
+One device can also be several of these at once. [Make a device](devices.md) has examples for ESPHome and Arduino.
 
 ## In Home Assistant
 

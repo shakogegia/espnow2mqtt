@@ -11,8 +11,6 @@ The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#
 | ESP32-S31 | Only with ESPHome | Yes, but not the battery example | No example |
 | ESP8266 | No | Yes | Yes |
 
-"Yes" means that the firmware builds for this chip. Not every chip has been tried on a real board.
-
 In ESPHome, set your chip with `variant`, under `esp32:` in the config. With the Arduino examples, name it with `-e`, such as `-e esp32-s3`.
 
 ## ESP8266
