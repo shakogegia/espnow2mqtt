@@ -1,0 +1,11 @@
+# bridge.yaml for the chip that `make bridge CHIP=esp32s3` names. ESPHome's dashboard doesn't fill in substitutions when
+# it looks up the board, so bridge.yaml has the chip itself.
+
+packages:
+  bridge: !include bridge.yaml
+
+substitutions:
+  chip: esp32
+
+esp32:
+  variant: ${chip}

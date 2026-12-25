@@ -8,7 +8,6 @@
 # Assistant. Hold FLASH for 3 seconds to pair it again, with any bridge.
 
 substitutions:
-  board: nodemcuv2  # or d1_mini, esp01_1m, ...
   # Where ESPHome gets the code. `make esphome-esp8266` uses the local copy.
   source: github://shakogegia/espnow2mqtt@main
 
@@ -17,7 +16,7 @@ esphome:
   friendly_name: ESP-NOW ESP8266
 
 esp8266:
-  board: ${board}
+  board: nodemcuv2  # or d1_mini, esp01_1m, ...
 
 logger:
 
