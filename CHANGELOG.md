@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Changed
+
+- The bridge's log says once why it ignores the frames of a device, and then at most once a minute with their number. Before, every frame got its own line.
+
 ### Fixed
 
 - A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. A real board has started and paired with the fix ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
