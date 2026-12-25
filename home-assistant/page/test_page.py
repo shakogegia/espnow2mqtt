@@ -66,7 +66,7 @@ def test_its_advice_against_packet_loss_fits_the_signal(page):
     assert "Move it closer" in advice(rssi=-80)
     assert "Move it closer" in advice(rssi=None)
     assert "Try another channel" in advice(rssi=-50)
-    assert "before 0.5.1" in advice(rssi=-50, model="ESP8266")
+    assert "before 0.6.0" in advice(rssi=-50, model="ESP8266")
     assert "Move it closer" in advice(rssi=-80, model="ESP8266")
 
 

@@ -274,7 +274,7 @@ class Espnow2MqttPanel extends LitElement {
     const near = "Its signal is good, so the distance is not the cause.";
     // The version of the library isn't known here, only that of the device's own firmware
     return device.model.includes("ESP8266")
-      ? `${near} Firmware with espnow2mqtt before 0.5.1 loses about half of them on an ESP8266, so update it if yours is older.`
+      ? `${near} Firmware with espnow2mqtt before 0.6.0 loses about half of them on an ESP8266, so update it if yours is older.`
       : `${near} It can be other Wi-Fi traffic on the same channel. Try another channel on the router.`;
   }
 

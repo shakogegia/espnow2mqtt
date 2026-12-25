@@ -6,6 +6,18 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Changed
+
+- When a device loses packets in spite of a good signal, the **ESP-NOW** page says what can help: newer firmware on an ESP8266, or another Wi-Fi channel.
+
+## [0.6.0] - 2026-12-25
+
+The first tests on real boards found problems with the ESP8266, which are fixed here, and Home Assistant now tells you when a device needs attention. An ESP32-C3 SuperMini as the bridge and an ESP8266 as a device have paired and exchange data. **Everything else, and most of this version, has run only in tests and simulations.**
+
+Update the bridge, the Home Assistant integration and every ESP8266. Other devices keep working as they are.
+
+On some boards, a bridge installed from the browser still can't join the Wi-Fi ([#98](https://github.com/shakogegia/espnow2mqtt/issues/98)). Until that is solved, [install it with ESPHome](https://shakogegia.github.io/espnow2mqtt/install) there.
+
 ### Added
 
 - Home Assistant shows a silent device, a low battery and an offline bridge under **Settings > Repairs**, so you notice them without opening the page. You can turn this off in the settings of the integration ([#91](https://github.com/shakogegia/espnow2mqtt/issues/91)).
@@ -24,7 +36,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - Home Assistant shows a sensor with the decimals that the device gives it, such as 3.28 V instead of 3 V. ESPHome devices take them from `accuracy_decimals`, and in Arduino you set `.decimals`. The bridge and the device both need this version ([#113](https://github.com/shakogegia/espnow2mqtt/issues/113)).
 - Home Assistant can add a bridge again after you install it from the browser on a board that it already knows. Before, that failed if ESPHome's integration still had the board's old key, or if you had ignored the board there ([#118](https://github.com/shakogegia/espnow2mqtt/issues/118)).
 - An ESP8266 next to its bridge showed about half of its packets as lost, and needed a second try for each one. A frame that an ESP8266 sends to one address never reaches an ESP32 that has joined a router, so it now always broadcasts. Install the new firmware on the ESP8266, the bridge can stay as it is ([#112](https://github.com/shakogegia/espnow2mqtt/issues/112)).
-- The **ESP-NOW** page no longer tells you to move a device closer when it loses packets in spite of a good signal, and says what can help instead.
+- The **ESP-NOW** page no longer tells you to move a device closer when it loses packets in spite of a good signal.
 - A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. A real board has started and paired with the fix ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
 
 ## [0.5.0] - 2026-12-25
@@ -184,7 +196,8 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.0...v0.4.1
