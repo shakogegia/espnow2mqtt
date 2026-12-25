@@ -575,7 +575,8 @@ class Espnow2MqttPanel extends LitElement {
                 >
                   Remove this bridge
                 </button>`}
-          </p>`}
+          </p>
+          ${count ? this._renderReplace(bridge, count) : nothing}`}
       ${bridge.pairing.status === "open"
         ? html`<button class="pairing" @click=${() => this._openPairing(bridge.name)}>
             ${icon("link-variant")}
@@ -588,6 +589,41 @@ class Espnow2MqttPanel extends LitElement {
       </dl>
       ${this._renderBackup(bridge)}
     </section>`;
+  }
+
+  // The bridges that can get the devices of one that is gone
+  _successors(bridge) {
+    if (bridge.backup_state !== "on") return [];
+    return this._data.bridges.filter(
+      (b) => b.online && b.can_take_over && !this._data.devices.some((d) => d.bridge === b.name),
+    );
+  }
+
+  _renderReplace(bridge, devices) {
+    const [successor] = this._successors(bridge);
+    if (!successor) {
+      return html`<p class="hint">
+        Is it broken?
+        <a href="${DOCS}/troubleshooting#replace-a-broken-bridge" target="_blank" rel="noreferrer">
+          Replace it with a new one</a
+        >.
+      </p>`;
+    }
+    return html`<div class="offer">
+      <p>
+        <strong>Do you want to replace this bridge?</strong>
+        <span class="secondary">
+          ${this._bridgeName(successor)} is new and can take over its ${count(devices, "device")}.
+        </span>
+      </p>
+      <button
+        class="primary"
+        @click=${() =>
+          (this._dialog = { kind: "take-over", old: bridge.name, bridge: successor.name })}
+      >
+        Replace
+      </button>
+    </div>`;
   }
 
   _renderBridgeUpdate(bridge) {
@@ -1221,6 +1257,7 @@ class Espnow2MqttPanel extends LitElement {
       "remove-bridge": () => this._renderRemoveBridge(dialog),
       "backup-key": () => this._renderBackupKey(dialog),
       led: () => this._renderLed(dialog),
+      "take-over": () => this._renderTakeOver(dialog),
     }[dialog.kind]();
     return html`<dialog
       aria-labelledby="dialog-title"
@@ -1549,6 +1586,63 @@ class Espnow2MqttPanel extends LitElement {
             })}
         >
           Remove
+        </button>
+      </div>
+    `;
+  }
+
+  _renderTakeOver(dialog) {
+    if (dialog.phase === "started") {
+      return html`
+        <h2 id="dialog-title">The new bridge restarts</h2>
+        <p>
+          It takes the devices from the backup, which takes about a minute. The devices find it by
+          themselves, a sleeping one when it next wakes. You don't have to pair them.
+        </p>
+        <div class="buttons">
+          <button class="primary" @click=${() => this._close()}>Done</button>
+        </div>
+      `;
+    }
+    const old = this._bridge(dialog.old);
+    const found = old && !old.online ? this._successors(old) : [];
+    const successor = found.find((b) => b.name === dialog.bridge) ?? found[0];
+    if (!successor) return this._renderGone();
+    return html`
+      <h2 id="dialog-title">Replace ${this._bridgeName(old)}?</h2>
+      ${found.length > 1
+        ? html`<label class="field">
+            <span>New bridge</span>
+            <select
+              ?disabled=${dialog.busy}
+              @change=${(e) => (this._dialog = { ...dialog, bridge: e.target.value })}
+            >
+              ${found.map(
+                (b) =>
+                  html`<option value=${b.name} ?selected=${b === successor}>
+                    ${this._bridgeName(b)}
+                  </option>`,
+              )}
+            </select>
+          </label>`
+        : nothing}
+      <p>
+        ${this._bridgeName(successor)} gets its devices. The old bridge must stay off. If you turn it
+        on again later, it starts without devices.
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Cancel</button>
+        <button
+          class="primary"
+          ?disabled=${dialog.busy}
+          @click=${() =>
+            this._run(async () => {
+              await this._call("take_over", { bridge: successor.name, old: old.name });
+              return { phase: "started" };
+            })}
+        >
+          Replace
         </button>
       </div>
     `;

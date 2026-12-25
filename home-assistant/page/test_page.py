@@ -386,3 +386,34 @@ def test_it_updates_several_devices_at_once(page):
         "(panel) => panel.calls.map(([, { mac }]) => panel._data.devices.find((d) => d.mac === mac).name)"
     )
     assert ([kind for kind, _ in calls], names) == (["install"] * 2, ["Hall button", "Mailbox"])
+
+
+def test_a_new_bridge_takes_the_place_of_a_dead_one(page, bridge):
+    bridge("offline")
+    try:
+        old = card(page, "ESP-NOW Bridge")
+        expect(old.get_by_role("link", name="Replace it with a new one")).to_be_visible()
+        panel = with_data(
+            page,
+            """(data) => {
+                const [old] = data.bridges;
+                const more = { name: "bridge_0d0e0f", mac: "3485180d0e0f", title: "New bridge" };
+                data.bridges.push({ ...old, ...more, online: true, can_take_over: true, backup_state: "none" });
+                return data;
+            }""",
+        )
+        expect(old).to_contain_text(re.compile(r"New bridge is new and can take over its \d devices"))
+        old.get_by_role("button", name="Replace").click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("The old bridge must stay off")
+        dialog.get_by_role("button", name="Replace").click()
+        expect(dialog).to_contain_text("You don't have to pair them")
+        assert panel.evaluate("(panel) => panel.calls") == [
+            ["take_over", {"bridge": "bridge_0d0e0f", "old": "bridge"}]
+        ]
+        # The old name is online again, now with the new board
+        bridge("online")
+        expect(dialog).to_contain_text("You don't have to pair them")
+        dialog.get_by_role("button", name="Done").click()
+    finally:
+        bridge("online")

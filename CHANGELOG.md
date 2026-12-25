@@ -10,6 +10,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 - The **ESP-NOW** page says when there is a new version of the bridge, and installs it. If a device can't pair because it is newer than the bridge, the page points to that update. This is for a bridge that you installed from the browser ([#162](https://github.com/shakogegia/espnow2mqtt/issues/162)).
 - If several devices have new firmware, the page can install all of them. The bridge still updates one at a time ([#92](https://github.com/shakogegia/espnow2mqtt/issues/92)).
+- A new bridge can take over the devices of a broken one with **Replace** on the **ESP-NOW** page. Until now, that needed an action in the developer tools if you have several bridges, or if the old one was still on when the new one came ([#165](https://github.com/shakogegia/espnow2mqtt/issues/165)).
 
 ### Changed
 
