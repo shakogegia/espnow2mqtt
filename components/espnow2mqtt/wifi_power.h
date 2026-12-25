@@ -1,0 +1,43 @@
+#pragma once
+
+#ifdef USE_ESP32
+
+#include <esp_event.h>
+
+#include <atomic>
+#include <cstdint>
+
+#include "esphome/core/component.h"
+
+#include "power_choice.h"
+
+namespace esphome::espnow2mqtt {
+
+/// Many small boards, above all with an ESP32-C3, have an antenna or a power supply that garbles what they send at full
+/// power. They see the router and can't join it. This tries low power when joining fails, and remembers what worked.
+/// It runs in the task of the ESP-IDF events, so that the power changes before ESPHome tries again, and in the main loop.
+class WifiPower final : public Component {
+ public:
+  void setup() override;
+  void loop() override;
+  void dump_config() override;
+  /// Right after wifi, which starts its first attempt in setup()
+  float get_setup_priority() const override { return setup_priority::AFTER_WIFI + 2.0f; }
+
+ protected:
+  static void on_event_(void *self, esp_event_base_t base, int32_t id, void *data);
+  void on_disconnected_(uint8_t reason);
+  void switch_if_(bool changed);
+  void apply_();
+  void save_(Power power);
+
+  PowerChoice choice_;
+  std::atomic<uint32_t> joined_at_{0};  ///< When the router let us in, until we have an address. 0 for not now.
+  std::atomic<bool> has_address_{false};
+  Power saved_{Power::UNKNOWN};
+  uint8_t attempts_{0};
+};
+
+}  // namespace esphome::espnow2mqtt
+
+#endif  // USE_ESP32

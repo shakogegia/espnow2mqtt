@@ -7,6 +7,7 @@
 #include "espnow2mqtt.h"
 #include "espnow2mqtt/base64.h"
 #include "espnow2mqtt/device.h"
+#include "power_choice.h"
 
 using namespace e2m;
 
@@ -1299,4 +1300,44 @@ TEST(a_power_cut_never_mixes_two_logins) {
     CHECK(after == before || after.size() == before.size() + strlen(USER) + strlen(PASSWORD));
     CHECK(world.program().mqtt.is_connected());
   }
+}
+
+TEST(a_board_that_fails_at_full_power_joins_the_wifi_at_low_power) {
+  using esphome::espnow2mqtt::Power;
+  esphome::espnow2mqtt::PowerChoice choice;
+  CHECK(choice.current() == Power::FULL);
+  // The install page gives up after the second attempt, so the second one has low power
+  CHECK(choice.failed());
+  CHECK(choice.current() == Power::LOW);
+  choice.joined();
+  // After a restart, the first attempt has it
+  esphome::espnow2mqtt::PowerChoice restarted;
+  restarted.set_proven(Power::LOW);
+  CHECK(restarted.current() == Power::LOW);
+  CHECK(!restarted.new_credentials());
+  CHECK(restarted.current() == Power::LOW);
+}
+
+TEST(a_wrong_password_does_not_leave_a_board_at_low_power) {
+  using esphome::espnow2mqtt::Power;
+  esphome::espnow2mqtt::PowerChoice choice;
+  CHECK(choice.failed());
+  CHECK(choice.new_credentials());
+  CHECK(choice.current() == Power::FULL);
+}
+
+TEST(a_router_that_refuses_for_a_moment_does_not_cost_range) {
+  using esphome::espnow2mqtt::Power;
+  esphome::espnow2mqtt::PowerChoice choice;
+  choice.joined();
+  CHECK(!choice.failed());
+  CHECK(!choice.failed());
+  choice.joined();
+  CHECK(!choice.failed());
+  CHECK(!choice.failed());
+  // But a board that got worse still gets its chance, and goes back if that doesn't help
+  CHECK(choice.failed());
+  CHECK(choice.current() == Power::LOW);
+  CHECK(choice.failed());
+  CHECK(choice.current() == Power::FULL);
 }

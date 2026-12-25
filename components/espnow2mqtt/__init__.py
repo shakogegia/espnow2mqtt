@@ -20,9 +20,11 @@ from esphome.const import (
     CONF_ID,
     CONF_MQTT,
     CONF_NAME,
+    CONF_OUTPUT_POWER,
     CONF_POWER_SAVE_MODE,
     CONF_WIFI,
 )
+from esphome.core import CORE
 import esphome.final_validate as fv
 from esphome.types import ConfigType
 
@@ -31,6 +33,7 @@ DEPENDENCIES = ["espnow", "mqtt", "wifi"]
 CONF_BACKUP_KEY = "backup_key"
 CONF_ESPNOW_ID = "espnow_id"
 CONF_NAME_ID = "name_id"
+CONF_WIFI_POWER_ID = "wifi_power_id"
 CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT = "mqtt_login_from_home_assistant"
 
 LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
@@ -44,6 +47,7 @@ MAX_NAME = 32
 espnow2mqtt_ns = cg.esphome_ns.namespace("espnow2mqtt")
 Espnow2MqttComponent = espnow2mqtt_ns.class_("Espnow2MqttComponent", cg.Component)
 BridgeName = espnow2mqtt_ns.class_("BridgeName", cg.Component)
+WifiPower = espnow2mqtt_ns.class_("WifiPower", cg.Component)
 
 
 # Matches valid_bridge_name in the library
@@ -80,6 +84,7 @@ CONFIG_SCHEMA = cv.All(
             cv.GenerateID(): cv.declare_id(Espnow2MqttComponent),
             cv.GenerateID(CONF_ESPNOW_ID): cv.use_id(ESPNowComponent),
             cv.GenerateID(CONF_NAME_ID): cv.declare_id(BridgeName),
+            cv.GenerateID(CONF_WIFI_POWER_ID): cv.declare_id(WifiPower),
             cv.Optional(CONF_NAME): _name,
             cv.Optional(CONF_BACKUP_KEY): cv.sensitive(_backup_key),
             cv.Optional(CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT, default=False): cv.boolean,
@@ -151,6 +156,10 @@ async def to_code(config: ConfigType) -> None:
     await cg.register_component(name, {})
     if CONF_NAME in config:
         cg.add(name.set_fixed(config[CONF_NAME]))
+
+    # An output_power in the YAML is final
+    if CORE.config[CONF_WIFI].get(CONF_OUTPUT_POWER) is None:
+        await cg.register_component(cg.new_Pvariable(config[CONF_WIFI_POWER_ID]), {})
 
     var = cg.new_Pvariable(config[CONF_ID])
     cg.add(var.set_name(name))
