@@ -4,12 +4,12 @@ The bridge is an ESP32 that connects your devices to Home Assistant. You can ins
 
 You need:
 
-- An ESP32 board with Wi-Fi: an ESP32, S2, S3, C2, C3, C5, C6 or C61.
+- An ESP32 board with Wi-Fi: an ESP32, S2, S3, C2, C3, C5, C6 or C61. An ESP8266, such as a NodeMCU or a D1 mini, can't be the bridge, but it can be a [device](#test-device).
 - A USB cable that carries data. Many charging cables don't.
 - A computer with Chrome or Edge.
 - Home Assistant with an MQTT broker, such as the Mosquitto add-on, and the MQTT integration.
 
-The firmware hasn't run on real boards yet, so expect problems, and please [report what happens](https://github.com/shakogegia/espnow2mqtt/issues/new/choose).
+If something doesn't work, please [report it](https://github.com/shakogegia/espnow2mqtt/issues/new/choose).
 
 ## 1. Install
 
@@ -47,9 +47,9 @@ The bridge then also shows up under the MQTT integration, with **Pair new device
 
 ## 4. Try it with a second board {#test-device}
 
-The test device needs only a board: nothing to wire and nothing to fill in. It sends the chip's temperature, and has a switch and a button to try.
+The test device needs only a board: nothing to wire and nothing to fill in. It sends a measurement, and has a switch and a button to try.
 
-1. Connect a second ESP32 board and install the test device on it.
+1. Connect a second board, an ESP32 or an ESP8266, and install the test device on it.
 
    <FlashButton firmware="test-device" label="Install the test device" />
 
@@ -62,7 +62,9 @@ The test device needs only a board: nothing to wire and nothing to fill in. It s
 
 3. Hold the board within about a meter of the bridge.
 
-**ESP-NOW test device** appears in Home Assistant. Press **BOOT** on the board, and its **Button** event fires. It has no Wi-Fi, so you update it by installing it again over USB.
+**ESP-NOW test device** appears in Home Assistant. Press **BOOT** on the board, or **FLASH** on a NodeMCU, and its **Button** event fires. It has no Wi-Fi, so you update it by installing it again over USB.
+
+On an ESP32 it sends the chip's temperature, and the switch only shows up in the log. On an ESP8266 it sends the supply voltage, and the switch turns on the blue LED. Leave the A0 pin unconnected, because the voltage is measured there. A D1 mini and an ESP-01 have no button: connect GPIO0 (**D3** on the D1 mini) to GND for a moment instead. An ESP8266 needs at least 1 MB of flash, which only the oldest ESP-01 boards don't have.
 
 When it works, [make your own device](devices.md).
 

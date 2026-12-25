@@ -14,7 +14,7 @@ The bridge and its devices appear in Home Assistant through the MQTT integration
   <img width="480" src="./images/page-light.webp" alt="The ESP-NOW page in Home Assistant. It shows a device with a low battery, the bridge, and five devices with their signal, packet loss and battery.">
 </picture>
 
-The integration was tested in Home Assistant with a simulated bridge, not with a real board yet. The pictures show that bridge and made-up devices.
+_The pictures show a simulated bridge and made-up devices._
 
 ## Install the integration
 

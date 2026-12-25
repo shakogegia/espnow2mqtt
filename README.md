@@ -20,8 +20,6 @@ A bridge that brings battery-powered ESP-NOW devices into Home Assistant, the wa
 
 ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again, so they can run on a small battery. An ESP32 bridge receives those packets and talks MQTT to Mosquitto, and Home Assistant does the rest.
 
-**Status:** in development. The bridge firmware, pairing, both directions and the device library are written and pass their simulations. **Nothing has run on real hardware yet**, and nobody else has reviewed the security design.
-
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/overview-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/images/overview-narrow-light.svg">
@@ -71,7 +69,7 @@ Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.
 
 - [Install from the browser](https://shakogegia.github.io/espnow2mqtt/flash) goes from an empty board to a bridge and a first device.
 - [Install with ESPHome](docs/install.md) does the same with your own config.
-- [First test on real hardware](docs/hardware-test.md) is a checklist that tries everything once.
+- [Hardware test](docs/hardware-test.md) is a checklist that tries everything once.
 - [Make a device](docs/devices.md) shows a device in ESPHome YAML and in Arduino.
 - [Update a device](docs/updates.md) sends new firmware through the bridge.
 - [Home Assistant](docs/home-assistant.md) covers the ESP-NOW page, and what devices may do.
@@ -116,16 +114,12 @@ GitHub Actions runs all of these on every push.
 
 ## Roadmap
 
-1. **Protocol and shared library (done).** The packet layout and the discovery mapping are in [the protocol reference](docs/protocol.md). The C++ library in `lib/espnow2mqtt` packs, unpacks, encrypts, and checks packets, and builds the discovery messages. Its host tests include an RFC 3610 test vector.
-2. **Bridge firmware (written).** An ESPHome external component, with a config in `firmware/bridge.yaml`.
-3. **Device library (written).** For Arduino, ESP-IDF and ESPHome, on the ESP32 and the ESP8266, with deep sleep and channel search.
-4. **Pairing (written).** **Pair new devices**, an optional pairing code, and a **Forget device** button for each device.
-5. **Two-way traffic (written).** Commands, Home Assistant states, and actions that you allow for each device.
-6. **Diagnostics (written).** Signal strength, packet loss, and last seen for each device.
-7. **Relays (written).** Any device on mains power can [extend the range](docs/devices.md#extend-the-range).
+Everything above is built, except for these:
 
-   **Next: [test steps 2 to 7 on real hardware](docs/hardware-test.md).**
-8. **Later.** Build B (USB dongle and a host program) and ESP-NOW Long Range mode.
+- **Build B:** the bridge as a USB dongle, with a program for the computer that runs Home Assistant.
+- **ESP-NOW Long Range mode**, for devices that are far away.
+
+[Open an issue](https://github.com/shakogegia/espnow2mqtt/issues) if you miss something else.
 
 ## Contributing
 

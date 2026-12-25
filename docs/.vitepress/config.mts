@@ -1,6 +1,27 @@
+import type { Plugin } from 'vite'
 import { defineConfig } from 'vitepress'
 
 const REPO = 'https://github.com/shakogegia/espnow2mqtt'
+
+// The installer only says "Your ESP8266 board is not supported". An ESP8266 can be a device, so the bridge's
+// installer says that instead. The text is in the library's code, and nothing on the page can change it.
+const esp8266Message: Plugin = {
+  name: 'esp8266-message',
+  transform(code, id) {
+    if (!/esp-web-tools\/dist\/flash\.js$/.test(id)) return
+    const message = 'message: `Your ${chipFamily} board is not supported.`'
+    if (!code.includes(message)) this.error('ESP Web Tools has another message for boards without a build')
+    const better =
+      "An ESP8266 can't be the bridge, because the bridge needs an ESP32. It can be a device: use " +
+      '"Install the test device" further down on this page.'
+    return code.replace(
+      message,
+      () =>
+        `message: chipFamily === "ESP8266" && manifest.name === "ESP-NOW Bridge" ? ${JSON.stringify(better)} : ` +
+        message.slice('message: '.length),
+    )
+  },
+}
 
 export default defineConfig({
   title: 'espnow2mqtt',
@@ -20,6 +41,8 @@ export default defineConfig({
       },
     ],
   ],
+
+  vite: { plugins: [esp8266Message] },
 
   vue: {
     template: {

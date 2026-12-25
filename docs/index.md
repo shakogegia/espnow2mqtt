@@ -17,8 +17,6 @@ An ESP32 bridge between ESP-NOW devices and Home Assistant. Devices send short e
   <img src="./images/overview-light.svg" alt="Sensors send readings to the bridge over ESP-NOW, and the bridge passes them on to Home Assistant over MQTT. A lamp that you switch in Home Assistant gets its command the other way.">
 </picture>
 
-**In development.** The code passes its tests and simulations, but it hasn't run on real boards yet, and nobody else has reviewed the security design.
-
 ## Get started
 
 You need two ESP32 boards with Wi-Fi, a computer with Chrome or Edge, and Home Assistant with an MQTT broker.

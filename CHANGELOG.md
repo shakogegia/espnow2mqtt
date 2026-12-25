@@ -12,6 +12,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - With many devices, the **ESP-NOW** page can sort them on a phone too ([#95](https://github.com/shakogegia/espnow2mqtt/issues/95)).
 - The page notices within 10 minutes when a device that never sleeps is gone, and not only after 7 days. This needs the new version on the bridge ([#94](https://github.com/shakogegia/espnow2mqtt/issues/94)).
 - [Recent activity](https://shakogegia.github.io/espnow2mqtt/home-assistant#recent-activity) lists when a switch, a light or another control changes, and when an on/off sensor does, such as a door. One that changes all the time counts on in one line ([#116](https://github.com/shakogegia/espnow2mqtt/issues/116)).
+- The browser installer has the test device for the ESP8266, such as a NodeMCU, a D1 mini or an ESP-01. If you try to install the bridge on one, it says that the bridge needs an ESP32.
 
 ### Changed
 
@@ -20,6 +21,8 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Fixed
 
+- An ESP8266 next to its bridge showed about half of its packets as lost, and needed a second try for each one. A frame that an ESP8266 sends to one address never reaches an ESP32 that has joined a router, so it now always broadcasts. Install the new firmware on the ESP8266, the bridge can stay as it is ([#112](https://github.com/shakogegia/espnow2mqtt/issues/112)).
+- The **ESP-NOW** page no longer tells you to move a device closer when it loses packets in spite of a good signal.
 - A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. A real board has started and paired with the fix ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
 
 ## [0.5.0] - 2026-12-25

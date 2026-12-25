@@ -29,9 +29,12 @@ CHIPS = {
     "esp32c5": "ESP32-C5",
     "esp32c6": "ESP32-C6",
     "esp32c61": "ESP32-C61",
+    "esp8266": "ESP8266",
 }
 # Chips without USB. Their boards always have a serial chip, so one build fits all.
 SERIAL_ONLY = {"esp32", "esp32c2"}
+# Can be a device, but not the bridge
+DEVICE_ONLY = {"esp8266"}
 
 
 @dataclass(frozen=True)
@@ -60,10 +63,15 @@ def bridge(chip: str) -> list[Build]:
     ]
 
 
-BRIDGE = [build for chip in CHIPS for build in bridge(chip)]
+BRIDGE = [build for chip in CHIPS if chip not in DEVICE_ONLY for build in bridge(chip)]
 # The page doesn't talk to this one after the installation, so one build per chip is enough.
 TEST_DEVICE = [
-    Build("test-device", chip, "examples/esphome/test-device.yaml", "espnow-test-device")
+    Build(
+        "test-device",
+        chip,
+        "firmware/test-device-esp8266.yaml" if chip == "esp8266" else "examples/esphome/test-device.yaml",
+        "espnow-test-device",
+    )
     for chip in CHIPS
 ]
 BUILDS = {build.name: build for build in BRIDGE + TEST_DEVICE}

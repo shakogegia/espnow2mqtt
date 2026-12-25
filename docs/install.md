@@ -11,7 +11,7 @@ You need:
 - Home Assistant with an MQTT broker, such as the Mosquitto add-on, and the MQTT integration.
 - ESPHome 2026.12 or later, for example as the Home Assistant add-on.
 
-The code hasn't run on real boards yet, so expect problems, and please [report them](https://github.com/shakogegia/espnow2mqtt/issues).
+If something doesn't work, please [report it](https://github.com/shakogegia/espnow2mqtt/issues).
 
 ## 1. Flash the bridge
 

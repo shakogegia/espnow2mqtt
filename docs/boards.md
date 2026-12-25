@@ -1,6 +1,6 @@
 # Boards
 
-The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#esp8266). Nothing has run on a real board yet, so this table says which chips the code builds for.
+The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#esp8266). This table says which chips the code builds for.
 
 | Chip | Bridge | Device in ESPHome | Device in Arduino |
 |---|---|---|---|
@@ -15,7 +15,7 @@ The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#
 
 You can [print a case](enclosure.md) for the bridge.
 
-You can install the bridge [from your browser](flash.md) on all of these except the S31 and the ESP8266.
+You can install the bridge [from your browser](flash.md) on all of these except the S31 and the ESP8266. The [test device](flash.md#test-device) also installs on an ESP8266.
 
 In ESPHome, set your chip with `chip` at the top of the config. With the Arduino examples, name it with `-e`, such as `-e esp32-s3`.
 
