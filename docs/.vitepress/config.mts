@@ -23,6 +23,29 @@ const esp8266Message: Plugin = {
   },
 }
 
+// The installer's window hides the password while you type, and on failure it only says "Unable to connect". A board
+// can't tell a wrong password from other trouble, so people have to see what they typed. Browsers may also fill in a
+// saved password by themselves, unless the field shows it.
+const visiblePassword: Plugin = {
+  name: 'visible-password',
+  transform(code, id) {
+    if (!/esp-web-tools\/dist\/install-dialog\.js$/.test(id)) return
+    const changes = [
+      ['type="password"', 'type="text" autocomplete="off"'],
+      [
+        'error = "Unable to connect"',
+        'error = "The board couldn\'t connect. Check the password. If it is right, close this window and use the button ' +
+          '\\"Connect to Wi-Fi\\" on this page, which says why it fails."',
+      ],
+    ]
+    for (const [from, to] of changes) {
+      if (code.split(from).length !== 2) this.error(`ESP Web Tools has no single ${from}`)
+      code = code.replace(from, () => to)
+    }
+    return code
+  },
+}
+
 export default defineConfig({
   title: 'espnow2mqtt',
   description: 'Battery-powered ESP32 devices in Home Assistant, over ESP-NOW and MQTT',
@@ -42,7 +65,7 @@ export default defineConfig({
     ],
   ],
 
-  vite: { plugins: [esp8266Message] },
+  vite: { plugins: [esp8266Message, visiblePassword] },
 
   vue: {
     template: {
