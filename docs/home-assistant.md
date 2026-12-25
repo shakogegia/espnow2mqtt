@@ -48,7 +48,9 @@ If a device uses a [relay](devices.md#extend-the-range), or you have several bri
 
 A device can ask to run an action, such as `light.toggle` on `light.desk`, or to read the state of an entity. The first time, the ESP-NOW page and a notification ask if you allow it. Nothing happens until you do.
 
-- Your answer counts only for that device, that action and that entity. You can change it on the device's page.
+- For an action, your answer counts only for that device, that action and that entity. You can change it on the device's page.
+- A state that you share goes to the MQTT server. From then on, your other paired devices can read it too if they ask for it.
+- If something else pairs under the address of a device, its answers are gone, and Home Assistant asks again.
 - An action that you allow runs the next time the device asks for it.
 - For an action without an entity, such as `script.good_night`, the device chooses the details. Allow only actions that can do no harm with any details. Details that name entities, devices or areas are refused.
 - **Forget device** removes the answers too.

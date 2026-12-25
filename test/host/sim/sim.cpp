@@ -1,6 +1,6 @@
 // Runs a real Bridge and several real DeviceSessions over a radio that loses,
 // doubles, delays and reorders frames, while an attacker replays recorded
-// frames, every node crashes at any point and the applications block their
+// frames and holds others back until later, every node crashes at any point and the applications block their
 // loop. In half of the runs, some devices are out of the bridge's range and reach it
 // through one or two others. Checks after every step that
 //
@@ -11,6 +11,7 @@
 //   - a setting outlives a reboot of the bridge, and only then can come twice,
 //   - values and states never go back, and end up equal on both sides,
 //   - a frame that was used once never has an effect again,
+//   - an event, a call or a door that somebody held back never arrives late,
 //   - a device gets only whole firmware that its owner signed, and never an older one,
 //   - a new board that restores the backup knows every device,
 //   - a lost answer costs only time,
@@ -29,6 +30,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -101,6 +103,7 @@ struct Totals {
   uint64_t commands = 0, applied = 0, gave_up = 0, states = 0, nudges = 0;
   uint64_t passed_on = 0, far_answered = 0;
   uint64_t releases = 0, updates = 0, update_starts = 0;
+  uint64_t held = 0, refused_late = 0, refused_paired = 0;
 };
 Totals g_totals;
 
@@ -115,11 +118,12 @@ struct Air {
 };
 
 struct Settings {
-  double loss, twice, slow, attack, crash, reboot, busy;
+  double loss, twice, slow, attack, crash, reboot, busy, hold;
   uint32_t delay_ms;
 };
 
 constexpr uint32_t kHeartbeatMs = 50 * 1000;
+constexpr uint32_t kLateMs = 6000;  // for a packet that can make something happen
 const std::string kStateTopic = "espnow2mqtt/bridge/state";
 const std::string kPermitJoinTopic = "espnow2mqtt/bridge/set/permit_join";
 const std::string kPairingCodeTopic = "espnow2mqtt/bridge/set/pairing_code";
@@ -225,6 +229,7 @@ class World {
     settings_.reboot = random_.below(4) * 0.00002;
     settings_.busy = random_.below(3) * 0.0002;
     settings_.delay_ms = random_.between(1, 60);
+    settings_.hold = random_.below(3) * 0.02;
     code_ = random_.chance(0.5) ? "sim-pairing-code" : "";
     nodes_.resize(static_cast<size_t>(device_count));
     for (size_t i = 0; i < nodes_.size(); ++i) {
@@ -290,14 +295,15 @@ class World {
     bridge_channel_ = static_cast<uint8_t>(random_.chance(0.3) || bridge_channel_ == 0
                                                ? random_.between(1, 13)
                                                : bridge_channel_);
-    ++bridge_epoch_;
-    bridge_.emplace(bridge_mac_, bridge_epoch_, g_now);
+    const uint32_t epoch = bridge_epoch_ + 1;
+    bridge_epoch_ += kEpochBlock;
+    bridge_.emplace(bridge_mac_, epoch, g_now);
     for (const auto& [mac, saved] : bridge_flash_) bridge_->restore(DeviceRecord{mac, saved}, bridge_settings_[mac]);
     bridge_->enable_backup(kBackupKey, !owns_keys_);
     connected_ = false;
     subscriptions_.clear();
     to_bridge_.clear();
-    trace("bridge boots with epoch %u on channel %u", bridge_epoch_, bridge_channel_);
+    trace("bridge boots with epoch %u on channel %u", epoch, bridge_channel_);
   }
 
   void reboot_bridge() {
@@ -353,12 +359,13 @@ class World {
   void carry_out(Effects effects) {
     if (effects.restore) return restore(*effects.restore);
     enum { kSave, kPublish, kSend, kDone };
-    const bool anything = !effects.settings.empty() || !effects.save.empty() ||
+    const bool anything = effects.epoch || !effects.settings.empty() || !effects.save.empty() ||
                           !effects.erase.empty() || !effects.publish.empty() || !effects.send.empty();
     const int stop = anything && random_.chance(settings_.crash)
                          ? static_cast<int>(random_.below(3))
                          : kDone;
     if (stop > kSave) {
+      if (effects.epoch) bridge_epoch_ = *effects.epoch;
       for (const SettingsRecord& record : effects.settings) {
         bridge_settings_[record.mac] = record.settings;
         commands_[record.mac].saved = commands_[record.mac].last;
@@ -439,8 +446,21 @@ class World {
             used ? " (seen before)" : "");
     }
     if (effects.refused == Error::OtherEpoch) ++g_totals.resyncs;
+    if (effects.refused == Error::AlreadyPaired) {
+      ++g_totals.refused_paired;
+      forget_first_.insert(peek_header(air.bytes)->origin);
+    }
+    const auto sent = first_sent_.find(bytes);
+    if (sent != first_sent_.end() && g_now - sent->second > kLateMs) {
+      if (effects.refused == Error::OtherEpoch) ++g_totals.refused_late;
+      if (std::any_of(effects.publish.begin(), effects.publish.end(), makes_something_happen)) {
+        violated("a packet acted %llu ms after its device sent it",
+                 static_cast<unsigned long long>(g_now - sent->second));
+      }
+    }
     if (lose_first_answers_ && answered_.insert(bytes).second) effects.send.clear();
-    if (used && (!effects.publish.empty() || !effects.settings.empty() || !effects.save.empty() || !effects.erase.empty())) {
+    // A refusal only tells the user about it
+    if (used && effects.refused != Error::AlreadyPaired && (!effects.publish.empty() || !effects.settings.empty() || !effects.save.empty() || !effects.erase.empty())) {
       violated("a frame that the bridge had used had an effect again");
     }
     if (!effects.refused) used_by_bridge_.insert(bytes);
@@ -452,6 +472,13 @@ class World {
       }
     }
     carry_out(std::move(effects));
+  }
+
+  static bool makes_something_happen(const Publish& p) {
+    for (const char* part : {"/event/", "/call", "/state/door"}) {
+      if (p.topic.find(part) != std::string::npos) return true;
+    }
+    return false;
   }
 
   // Home Assistant and the broker
@@ -877,6 +904,21 @@ class World {
   void transmit(const Mac& from, uint8_t channel, const Frame& frame) {
     ++g_totals.frames;
     if (recorded_.size() < 4000) recorded_.push_back(frame);
+    if (from != bridge_mac_) {
+      const std::string packet = packet_text(frame.bytes);
+      first_sent_.emplace(packet, g_now);
+      if (held_.count(packet) > 0 || g_now < silenced_until_[from]) return;
+      // The attacker drowns out every copy of the packet, and sends the last one itself
+      if (random_.chance(settings_.hold)) {
+        ++g_totals.held;
+        held_.insert(packet);
+        const uint64_t at = g_now + random_.between(100, 20000);
+        air_.push_back(Air{at, channel, kAttacker, frame.to, frame.bytes});
+        // Nothing newer must arrive before it
+        if (random_.chance(0.5)) silenced_until_[from] = at + 1;
+        return;
+      }
+    }
     for (int copies = random_.chance(settings_.twice) ? 2 : 1; copies > 0; --copies) {
       if (random_.chance(settings_.loss)) {
         ++g_totals.lost;
@@ -940,6 +982,16 @@ class World {
     deliver();
     step_bridge();
     for (Node& node : nodes_) step_device(node);
+    // The user reads why the bridge refused a device
+    if (g_now % 500 == 0 && connected_) {
+      for (const Node& node : nodes_) {
+        const std::string forget = command_topic(node.config.mac, kForgetKey);
+        if (node.wants_pairing && subscriptions_.count(forget) > 0 &&
+            forget_first_.erase(node.config.mac) > 0) {
+          tell_bridge(forget, "PRESS");
+        }
+      }
+    }
     if (g_now % 500 == 0 && !permit_join_ && connected_ &&
         std::any_of(nodes_.begin(), nodes_.end(), [](const Node& n) { return n.wants_pairing; })) {
       if (!code_.empty()) tell_bridge(kPairingCodeTopic, code_);
@@ -981,8 +1033,9 @@ class World {
   void calm() {
     trace("the losses stop");
     calm_ = true;
-    settings_ = Settings{0, 0, 0, 0, 0, 0, 0, 3};
+    settings_ = Settings{0, 0, 0, 0, 0, 0, 0, 0, 3};
     for (Node& node : nodes_) node.busy_until = 0;
+    silenced_until_.clear();
   }
 
   void settle() {
@@ -1138,7 +1191,7 @@ class World {
   std::optional<Bridge> bridge_;
   Mac bridge_mac_ = {0x02, 0xBB, 0, 0, 0, 0};
   bool owns_keys_ = false;  // they count more than any backup
-  uint32_t bridge_epoch_ = 0;
+  uint32_t bridge_epoch_ = 0;  // the highest that is reserved
   uint32_t newest_build_ = 1;
   uint8_t bridge_channel_ = 0;
   std::map<Mac, SavedDevice> bridge_flash_;
@@ -1157,6 +1210,10 @@ class World {
   std::vector<Node> nodes_;
   std::vector<Air> air_;
   std::vector<Frame> recorded_;
+  std::unordered_map<std::string, uint64_t> first_sent_;
+  std::unordered_set<std::string> held_;
+  std::map<Mac, uint64_t> silenced_until_;
+  std::set<Mac> forget_first_;
 };
 
 }  // namespace
@@ -1196,7 +1253,9 @@ int main(int argc, char** argv) {
               "  events: %llu, %llu answered, %llu unsure of which %llu arrived. commands: %llu, "
               "%llu applied. %llu states, %llu nudges, %llu seals\n"
               "  relays: %llu frames passed on, %llu events of far devices answered\n"
-              "  firmware: %llu releases, %llu downloads started, %llu installed\n",
+              "  firmware: %llu releases, %llu downloads started, %llu installed\n"
+              "  held back: %llu packets, %llu refused because they were late. refused to pair: "
+              "%llu\n",
               (unsigned long long)shard, (unsigned long long)shards, (unsigned long long)ran,
               (unsigned long long)t.frames, (unsigned long long)t.lost,
               (unsigned long long)t.replays, (unsigned long long)t.replays_of_used,
@@ -1212,7 +1271,9 @@ int main(int argc, char** argv) {
               (unsigned long long)t.states, (unsigned long long)t.nudges,
               (unsigned long long)t.seals, (unsigned long long)t.passed_on,
               (unsigned long long)t.far_answered, (unsigned long long)t.releases,
-              (unsigned long long)t.update_starts, (unsigned long long)t.updates);
+              (unsigned long long)t.update_starts, (unsigned long long)t.updates,
+              (unsigned long long)t.held, (unsigned long long)t.refused_late,
+              (unsigned long long)t.refused_paired);
   if (g_failures == 0 && t.seals == 0) {
     std::printf("sim: no seal was checked, the linker did not wrap it\n");
     return 1;

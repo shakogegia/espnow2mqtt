@@ -193,16 +193,60 @@ TEST(a_new_code_makes_a_new_answer) {
   CHECK(joiner.accept(receive(bridge, joiner.request())).ok());
 }
 
+TEST(nobody_can_pair_with_the_address_of_a_paired_device) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  permit(bridge);
+  Joiner stranger;  // it has the address, but not the key
+  const Effects refused = receive(bridge, stranger.request());
+  CHECK(refused.refused == Error::AlreadyPaired);
+  CHECK(refused.send.empty());
+  CHECK_EQ(payload_on(refused, kStatus),
+           status("ON", "",
+                  {"Refused 246f28a1b2c3: it is already paired, press its Forget device button first",
+                   "refused", kMac, "AlreadyPaired"}));
+  CHECK(describe(bridge, stranger.device).save.empty());
+  CHECK_EQ(payload_on(receive(bridge, device.report(Report{{{1, 1.0f}}})), kState),
+           std::string("1"));
+
+  // The user can still let it in
+  bridge.on_mqtt_message(command_topic(device.mac, kForgetKey), "PRESS", kNow);
+  permit(bridge);
+  REQUIRE_OK(stranger.accept(receive(bridge, stranger.request())));
+  CHECK(!describe(bridge, stranger.device).save.empty());
+}
+
+TEST(a_device_that_never_heard_that_it_is_paired_can_try_again) {
+  Joiner joiner;
+  Bridge bridge = bridge_with({});
+  permit(bridge);
+  REQUIRE_OK(joiner.accept(receive(bridge, joiner.request())));
+  CHECK_EQ(describe(bridge, joiner.device).save.size(), 2u);  // and all answers get lost
+
+  permit(bridge);
+  Joiner again;
+  REQUIRE_OK(again.accept(receive(bridge, again.request())));
+  CHECK_EQ(describe(bridge, again.device).save.size(), 1u);
+  CHECK(!receive(bridge, again.device.report(Report{})).refused);
+
+  // Now it knows, so the next one can only be somebody else
+  permit(bridge);
+  CHECK(receive(bridge, Joiner().request()).refused == Error::AlreadyPaired);
+}
+
 TEST(the_old_key_works_until_the_new_one_is_used) {
   Joiner joiner;
   Device before = joiner.device;
   Bridge bridge = ready_bridge(before);
   permit(bridge);
+  // Only a device that has moved away can pair while the bridge knows it
+  bridge.on_mqtt_message(owner_topic(before.mac), owner_text({{1, 2, 3, 4, 5, 6}, 1, 1}), kNow);
   // Anyone can send a PairReq with this MAC address.
   Joiner stranger;
   receive(bridge, stranger.request());
   Bytes last = before.report(Report{{{1, 1.0f}}});
   CHECK_EQ(payload_on(receive(bridge, last), kState), std::string("1"));
+  bridge.on_mqtt_message(owner_topic(before.mac), owner_text({{1, 2, 3, 4, 5, 6}, 1, 1}), kNow);
 
   REQUIRE_OK(joiner.accept(receive(bridge, joiner.request(), kNow + 5000)));
   Bytes early = joiner.device.report(Report{{{1, 2.0f}}});
@@ -241,9 +285,6 @@ TEST(bridge_stops_at_32_devices) {
   permit(bridge);
   Joiner extra;
   CHECK(receive(bridge, extra.request()).refused == Error::TooManyDevices);
-  Joiner again;
-  again.device.mac = devices[3].mac;
-  CHECK(again.accept(receive(bridge, again.request())).ok());
 }
 
 TEST(a_device_that_moved_to_another_bridge_makes_room) {
