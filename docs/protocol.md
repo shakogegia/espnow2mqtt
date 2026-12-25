@@ -327,7 +327,7 @@ Each entity has these fields.
 | 6 | `range` | `min` `f32`, `max` `f32`, `step` `f32` |
 | 7 | `attributes` | `u8` count, then for each its `attr` `u8` and its options, as in bit 5. See [Attributes](#attributes) |
 
-An `options` field with a count of 0 means no options.
+An `options` field with a count of 0 means no options. A `Sensor` has no options, so its `options` can hold one digit, such as `2`: how many decimals to show. The [discovery message](#discovery-payload) passes it on.
 
 ### Entity kinds
 
@@ -738,6 +738,7 @@ Every component has these keys, in this order, when they apply.
 | `state_class` | Entity `state_class` | When present |
 | `entity_category` | Entity `entity_category` | When present |
 | `icon` | Entity `icon` | When present |
+| `suggested_display_precision` | The digit in the `options` | `Sensor`, when present |
 | `expire_after` | `expire_after_s` | When the kind table says yes and `expire_after_s` is above 0 |
 
 - Only the `sensor` and `binary_sensor` platforms accept `expire_after`.

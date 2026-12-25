@@ -56,6 +56,7 @@ void setup() {
       .unit = "s",
       .device_class = "duration",
       .state_class = "total_increasing",
+      .decimals = 0,
   });
   button = device.add({
       .kind = EntityKind::Event,

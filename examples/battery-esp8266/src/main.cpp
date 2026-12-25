@@ -42,6 +42,7 @@ void setup() {
       .device_class = "voltage",
       .state_class = "measurement",
       .entity_category = "diagnostic",
+      .decimals = 2,
   });
 
   device.begin();

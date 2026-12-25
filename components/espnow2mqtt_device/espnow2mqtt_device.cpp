@@ -121,6 +121,7 @@ void Espnow2MqttDevice::add(const char *key, sensor::Sensor *sensor) {
   entry.describe = [key, sensor] {
     e2m::Entity described = describe(e2m::EntityKind::Sensor, key, sensor);
     described.unit = unless_empty(view(sensor->get_unit_of_measurement_ref()));
+    described.decimals = static_cast<uint8_t>(std::clamp<int>(sensor->get_accuracy_decimals(), 0, 9));
     if (const sensor::StateClass state_class = sensor->get_state_class(); state_class != sensor::STATE_CLASS_NONE)
       described.state_class = progmem_string(reinterpret_cast<ProgmemStr>(sensor::state_class_to_string(state_class)));
     return described;
