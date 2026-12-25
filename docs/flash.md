@@ -72,6 +72,10 @@ When it works, [make your own device](devices.md).
 
 When there is a new version, Home Assistant offers it on the bridge's page. The bridge downloads it from this website. It keeps its Wi-Fi, its login and its devices.
 
+The bridge looks for a new version when it starts and every 6 hours. To look now, press **Check for updates** on the bridge's page. If there is a new version, **Firmware** on the same page offers it after a few seconds. If nothing changes, there is none, or the bridge couldn't reach this website, which its log says.
+
+A bridge with version 0.8.1 or older doesn't have the button. Open **Settings > System > Updates** in Home Assistant and select **Check for updates** at the top. That works for every version, and checks everything else in Home Assistant too.
+
 If you install from this page again, don't choose to erase the board. That deletes the paired devices, and only a [backup](home-assistant.md#backup-of-the-bridge) brings them back. Without one, you have to [pair each device again](troubleshooting.md#pair-a-device-again), with a button on the device.
 
 ## Change from your own YAML {#from-yaml}

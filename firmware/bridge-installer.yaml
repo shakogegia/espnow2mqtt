@@ -131,6 +131,15 @@ update:
     name: Firmware
     source: ${update_manifest}
 
+# The bridge looks for an update when it starts and every 6 hours. This is for people who don't want to wait.
+button:
+  - platform: template
+    name: Check for updates
+    device_class: update
+    entity_category: config
+    on_press:
+      - update.check: firmware_update
+
 wifi:
   # Power save turns the radio off between beacons, and packets get lost.
   power_save_mode: none
