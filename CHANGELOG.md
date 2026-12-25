@@ -12,6 +12,8 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Fixed
 
+- An ESP8266 next to its bridge showed about half of its packets as lost, and needed a second try for each one. A frame that an ESP8266 sends to one address never reaches an ESP32 that has joined a router, so it now always broadcasts. Install the new firmware on the ESP8266, the bridge can stay as it is ([#112](https://github.com/shakogegia/espnow2mqtt/issues/112)).
+- The **ESP-NOW** page no longer tells you to move a device closer when it loses packets in spite of a good signal.
 - A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. A real board has started and paired with the fix ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
 
 ## [0.5.0] - 2026-12-25
