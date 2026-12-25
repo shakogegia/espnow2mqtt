@@ -1,6 +1,6 @@
 {
   "name": "espnow2mqtt",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Battery-powered ESP32 and ESP8266 devices in Home Assistant, over ESP-NOW and MQTT: encrypted packets, pairing, commands and deep sleep, without Wi-Fi on the device",
   "keywords": ["espnow", "esp-now", "mqtt", "home-assistant", "low-power", "deep-sleep"],
   "homepage": "https://shakogegia.github.io/espnow2mqtt/",

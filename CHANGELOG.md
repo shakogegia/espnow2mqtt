@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+Devices can be lights, covers, locks, thermostats and more, and relays extend the range. **Nothing has run on real hardware yet.**
+
 Update the bridge before the devices. Devices that are paired already keep working as they are.
 
 ### Added
@@ -100,7 +104,8 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.1.0...v0.2.0
