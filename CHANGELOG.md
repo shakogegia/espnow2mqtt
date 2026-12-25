@@ -6,6 +6,12 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
+The bridge's LED shows when Wi-Fi or MQTT is missing, and the **ESP-NOW** page updates the bridge and several devices at once. The page can also replace a broken bridge, and it helps if a bridge can't connect to MQTT.
+
+Update the Home Assistant integration, and the bridge if you want its LED to show problems. The devices don't need this version, and nothing has to be paired again.
+
 ### Added
 
 - The [LED of the bridge](https://shakogegia.github.io/espnow2mqtt/bridge#what-it-shows-by-itself) blinks fast without Wi-Fi, flashes twice again and again without MQTT, and blinks slowly while a new device can pair. Otherwise it does what its switch says. This needs an LED that you have set up, and this version on the bridge ([#25](https://github.com/shakogegia/espnow2mqtt/issues/25)).
@@ -288,7 +294,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.3...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.3...v0.9.0
 [0.8.3]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.0...v0.8.1
