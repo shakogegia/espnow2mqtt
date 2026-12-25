@@ -94,10 +94,11 @@ def esphome(hass, monkeypatch):
         async def async_step_zeroconf(self, info):
             await self.async_set_unique_id(MAC)
             self._abort_if_unique_id_configured()
+            self.wants_key = "api_encryption" in info.properties
             return self.async_show_form(step_id="discovery_confirm")
 
         async def async_step_discovery_confirm(self, user_input=None):
-            if fake.asks_for_key:
+            if fake.asks_for_key or self.wants_key:
                 return self.async_show_form(step_id="key")
             return self.async_create_entry(title="Bridge", data={})
 
@@ -157,6 +158,16 @@ async def test_it_takes_over_the_flow_that_esphome_started(hass, broker, esphome
     )
     assert (await submit(hass, await find(hass)))["type"] is FlowResultType.CREATE_ENTRY
     assert not hass.config_entries.flow.async_progress_by_handler("esphome")
+
+
+async def test_esphome_found_the_board_before_a_new_installation(hass, broker, esphome):
+    before = replace(FOUND, properties={**FOUND.properties, "api_encryption": "Noise"})
+    await hass.config_entries.flow.async_init(
+        "esphome", context={"source": SOURCE_ZEROCONF}, data=before
+    )
+    result = await submit(hass, await find(hass))
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert hass.config_entries.flow.async_progress_by_handler("esphome") == []
 
 
 async def test_a_bridge_that_was_ignored_in_esphome(hass, broker, esphome):

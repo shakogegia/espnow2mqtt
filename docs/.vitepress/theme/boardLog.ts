@@ -24,6 +24,11 @@ export function lastReason(lines: string[]): string | undefined {
   }
 }
 
+/** How often a router refused the board, which it does with a wrong password: the first reason is for WPA3, the others for WPA2. */
+export function refusals(lines: string[]): number {
+  return lines.filter((line) => /reason='(Authentication Failed|4-Way Handshake Timeout|Handshake Failed)'/.test(line)).length
+}
+
 /** Takes the bytes from the board, and calls `onLine` with each line of the log. Improv messages are left out. */
 export function logReader(onLine: (line: string) => void) {
   const decoder = new TextDecoder()

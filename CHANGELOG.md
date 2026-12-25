@@ -9,6 +9,12 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 ### Changed
 
 - When a device loses packets in spite of a good signal, the **ESP-NOW** page says what can help: newer firmware on an ESP8266, or another Wi-Fi channel.
+- The install page shows the Wi-Fi password while you type it, and says if the router refuses it. Before, it only said that the board can't connect ([#98](https://github.com/shakogegia/espnow2mqtt/issues/98)).
+
+### Fixed
+
+- The installer in the browser lost each `/` of a Wi-Fi password that you typed, so the bridge couldn't join. A password that you pasted was complete ([#98](https://github.com/shakogegia/espnow2mqtt/issues/98)).
+- Adding a bridge under **ESP-NOW** no longer fails if ESPHome had discovered the same board before, with a firmware from your own YAML. Before, it helped to restart Home Assistant.
 
 ## [0.6.0] - 2026-12-25
 

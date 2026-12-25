@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { ImprovSerial } from '@improv-wifi/serial-sdk/dist/serial'
 import type { Ssid } from '@improv-wifi/serial-sdk/dist/const'
-import { cleanLine, lastReason, logReader } from './boardLog'
+import { cleanLine, lastReason, logReader, refusals } from './boardLog'
 
 // Gives a bridge its Wi-Fi over USB with Improv, the same protocol that the installer uses. It installs nothing.
 
@@ -33,12 +33,15 @@ const networks = ref<Ssid[] | null>()
 const chosen = ref('')
 const typed = ref('')
 const password = ref('')
-const showPassword = ref(false)
+// People can only find a typing error if they see it. Browsers also fill in saved passwords if the field hides them.
+const showPassword = ref(true)
 const ssid = computed(() => (chosen.value === OTHER || networks.value === null ? typed.value : chosen.value))
 const open = computed(() => networks.value?.find((n) => n.name === ssid.value)?.secured === false)
 
 const log = ref<string[]>([])
 const reason = computed(() => lastReason(log.value))
+// One can also happen with the right password.
+const refused = computed(() => refusals(log.value) >= 3)
 const copied = ref(false)
 
 const port = shallowRef<SerialPort>()
@@ -243,6 +246,7 @@ async function copyLog() {
               spellcheck="false"
             />
           </label>
+          <p v-if="password !== password.trim()">This password starts or ends with a space. Is that right?</p>
           <label class="check"><input v-model="showPassword" type="checkbox" /> Show the password</label>
         </template>
         <p>Is your network missing? Most boards see only 2.4 GHz networks.</p>
@@ -263,17 +267,23 @@ async function copyLog() {
 
     <template v-else-if="state === 'failed'">
       <p><strong>The bridge couldn't connect to {{ ssid }}.</strong></p>
-      <p v-if="reason">The last reason in its log: {{ reason }}.</p>
+      <p v-if="refused">
+        The router is in reach, but it refused the bridge again and again. That is almost always a wrong password.
+      </p>
+      <p v-else-if="reason">The last reason in its log: {{ reason }}.</p>
       <ul>
-        <li v-if="old">
+        <li v-if="old && !refused">
           This board has version {{ version }}. Some small boards can't connect at full power, and since
           0.4.1 the bridge then tries again with less. Install the newest version with the button in step
           1, without erasing the board.
         </li>
-        <li>Type the password again, and show it to check it.</li>
-        <li>Use a 2.4 GHz network. Most boards can't use 5 GHz.</li>
+        <li>
+          Press <strong>Try again</strong> and compare the password with the one that works on another device, character
+          by character. Also check that you picked the right network.
+        </li>
+        <li v-if="!refused">Use a 2.4 GHz network. Most boards can't use 5 GHz.</li>
         <li>If your router allows only WPA3, set it to WPA2, or to WPA2 and WPA3 together.</li>
-        <li>Hold the board closer to the router, or try a hotspot on your phone.</li>
+        <li v-if="!refused">Hold the board closer to the router, or try a hotspot on your phone.</li>
       </ul>
       <p v-if="alreadyConnected">Your old network is still saved. Press <strong>RESET</strong> on the board to go back to it.</p>
       <div class="actions">

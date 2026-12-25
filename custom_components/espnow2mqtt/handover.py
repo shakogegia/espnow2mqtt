@@ -132,13 +132,14 @@ async def _async_esphome_entry(
             await _async_forget_key(hass, entry, found)
         return entry
 
-    # ESPHome finds the bridge, too, and then its flow waits for a click
-    flows = entries.flow.async_progress_by_handler(ESPHOME)
-    result = next((f for f in flows if f["context"].get("unique_id") == mac), None)
-    if result is None:
-        result = await entries.flow.async_init(
-            ESPHOME, context={"source": SOURCE_ZEROCONF}, data=found
-        )
+    # ESPHome finds the bridge, too, and its flow waits for a click. That flow may be from before a
+    # new installation and still want the old key, so start again with what is there now.
+    for flow in entries.flow.async_progress_by_handler(ESPHOME):
+        if flow["context"].get("unique_id") == mac:
+            entries.flow.async_abort(flow["flow_id"])
+    result = await entries.flow.async_init(
+        ESPHOME, context={"source": SOURCE_ZEROCONF}, data=found
+    )
     # At any other step it asks for a key that only the owner of the bridge's YAML has
     if result.get("step_id") != "discovery_confirm":
         raise HandoverError("esphome_failed")

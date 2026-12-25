@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { withBase } from 'vitepress'
 
 const props = defineProps<{ firmware: 'bridge' | 'test-device'; label: string }>()
@@ -10,7 +10,15 @@ const manifest = withBase(`/firmware/${props.firmware}/manifest.json`)
 const state = ref<'loading' | 'ready' | 'unsupported' | 'missing'>('loading')
 const version = ref('')
 
+// VitePress opens its search with "/". It can't see that somebody types into the installer's window, because the field
+// is in a shadow tree, so it swallowed each slash of a Wi-Fi password.
+function keepKeys(event: KeyboardEvent) {
+  if ((event.target as Element).localName === 'ewt-install-dialog') event.stopPropagation()
+}
+onUnmounted(() => document.removeEventListener('keydown', keepKeys))
+
 onMounted(async () => {
+  document.addEventListener('keydown', keepKeys)
   // Safari, Firefox and phones have no Web Serial.
   if (!('serial' in navigator)) {
     state.value = 'unsupported'
