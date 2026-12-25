@@ -41,6 +41,9 @@ def test_it_shows_the_bridge_and_its_devices(page, bridge):
     open_device(page, "Desk panel")
     expect(card(page, "Values and controls")).to_contain_text("Brightness")
     expect(page.get_by_text("A1:02:03:04:05:04")).to_be_visible()
+    facts = card(page, "ESP32-S3").locator(".facts div")
+    expect(facts.filter(has_text="Firmware")).to_contain_text("1.2.0")
+    expect(facts.filter(has_text="espnow2mqtt")).to_contain_text(re.compile(r"\d+\.\d+\.\d+$"))
     page.get_by_role("button", name="Back").click()
     expect(device_row(page, "Desk panel")).to_be_visible()
 
@@ -66,7 +69,8 @@ def test_its_advice_against_packet_loss_fits_the_signal(page):
     assert "Move it closer" in advice(rssi=-80)
     assert "Move it closer" in advice(rssi=None)
     assert "Try another channel" in advice(rssi=-50)
-    assert "before 0.6.0" in advice(rssi=-50, model="ESP8266")
+    assert "before 0.6.0" in advice(rssi=-50, model="ESP8266", library="")
+    assert "Try another channel" in advice(rssi=-50, model="ESP8266", library="0.8.0")
     assert "Move it closer" in advice(rssi=-80, model="ESP8266")
 
 
@@ -236,26 +240,29 @@ def test_without_the_bridge_nothing_pairs_and_a_device_only_leaves_home_assistan
 def test_the_led_of_the_bridge(page):
     # The simulated bridge isn't in ESPHome's integration, so this answers in its place
     panel = page.locator("espnow2mqtt-panel")
-    labels = panel.evaluate(
+    without, setting = panel.evaluate(
         """async (panel) => {
             const data = panel._data;
-            const labels = [];
+            const shown = [];
             for (const can_set of [false, true]) {
                 const led = { can_set, pin: null, inverted: false };
                 panel._data = { ...data, bridges: data.bridges.map((b) => ({ ...b, led })) };
+                panel.renderRoot.querySelector(".bridge [aria-label=Edit]").click();
                 await panel.updateComplete;
-                labels.push(panel.renderRoot.querySelector("[aria-label=LED]") !== null);
+                shown.push(panel.renderRoot.querySelector(".setting")?.innerText ?? null);
+                if (!can_set) panel._close();
             }
             panel.calls = [];
             panel._call = async (type, values) => {
                 panel.calls.push([type, values]);
                 if (values.pin === 9) throw new Error("The BOOT button needs this pin");
             };
-            panel.renderRoot.querySelector("[aria-label=LED]").click();
-            return labels;
+            panel.renderRoot.querySelector(".setting button").click();
+            return shown;
         }"""
     )
-    assert labels == [False, True]
+    assert without is None
+    assert "Not set up" in setting
     dialog = page.get_by_role("dialog")
     dialog.get_by_label("Pin (").fill("9")
     dialog.get_by_role("button", name="Blink and save").click()

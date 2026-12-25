@@ -298,7 +298,7 @@ A device sends its [encoded description](#description-encoding) in one or more `
 |---|---|---|
 | `name` | `str` | Device name |
 | `model` | `str` | Device model |
-| `sw_version` | `str` | Firmware version |
+| `sw_version` | `str` | [Firmware version](#firmware-version) |
 | `expire_after_s` | `u16` | Seconds until values from this device expire. `0` means they never expire |
 | `entity_count` | `u8` | Number of entities |
 | entities | | `entity_count` entities |
@@ -328,6 +328,12 @@ Each entity has these fields.
 | 7 | `attributes` | `u8` count, then for each its `attr` `u8` and its options, as in bit 5. See [Attributes](#attributes) |
 
 An `options` field with a count of 0 means no options. A `Sensor` has no options, so its `options` can hold one digit, such as `2`: how many decimals to show. The [discovery message](#discovery-payload) passes it on.
+
+#### Firmware version
+
+The device library adds its own version to that of the firmware, such as `1.2.0 (espnow2mqtt 0.8.1)`, or only `espnow2mqtt 0.8.1` if the firmware has none. In ESPHome, the version of the firmware is that of the `project`, or else `ESPHome 2026.12.2`. If the text would be longer than 63 bytes, the library leaves its version out. The bridge passes the text on as it is, except in the [update message](#update-message), where it leaves out the library.
+
+This is not a field of its own, because older bridges refuse a description with bytes that they don't know.
 
 ### Entity kinds
 

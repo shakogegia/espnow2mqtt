@@ -62,7 +62,7 @@ If your board isn't in the table, look in its pinout picture or its documentatio
 
 ### A bridge from the browser
 
-1. On the **ESP-NOW** page, click the LED icon in the corner of the bridge's card. It is there if the bridge and the integration are both 0.8.0 or later, and the bridge is also under **ESPHome** in Home Assistant.
+1. On the **ESP-NOW** page, click the pencil on the bridge's card, and then **Set up** next to **Built-in LED**. In 0.8.0 and 0.8.1, click the LED icon on the card instead. You see this if the bridge and the integration are both 0.8.0 or later, and the bridge is also under **ESPHome** in Home Assistant.
 2. Enter the number from the table and click **Blink and save**. The LED blinks three times, and the bridge saves the pin.
 
 The bridge refuses pins that its flash memory, USB, serial port or BOOT button need. It can't know what else is on your board, so use only the number of the LED. If a pin makes the bridge restart, it forgets that pin and starts as before.
@@ -83,7 +83,7 @@ espnow2mqtt:
 
 ### The switch
 
-The bridge's page in Home Assistant then has a switch named **LED**. It is off at first, and keeps its state after a restart. If it does the opposite of what it says, change **Reversed** or `inverted`. To remove it, click **Remove** on the ESP-NOW page or take the lines out of the YAML.
+The bridge's page in Home Assistant then has a switch named **LED**. It is off at first, and keeps its state after a restart. If it does the opposite of what it says, change **Reversed** or `inverted`. To remove it, click **Remove** where you entered the pin or take the lines out of the YAML.
 
 A power LED, often red, is always on, because no pin controls it. Color LEDs, as on many ESP32-S3 and ESP32-C6 boards, don't work with this yet.
 

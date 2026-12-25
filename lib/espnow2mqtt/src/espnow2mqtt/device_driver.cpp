@@ -85,6 +85,7 @@ DeviceDriver::DeviceDriver(DevicePort& port, DeviceOptions options)
     description_.build = options.updates->build;
     update_key_ = text_of(options.updates->public_key);
   }
+  description_.sw_version = with_library_version(std::move(description_.sw_version));
 }
 
 uint8_t DeviceDriver::add(Entity entity, CommandHandler on_command) {

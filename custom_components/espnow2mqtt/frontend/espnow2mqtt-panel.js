@@ -272,8 +272,8 @@ class Espnow2MqttPanel extends LitElement {
       return "Move it closer to the bridge, or put a relay in between.";
     }
     const near = "Its signal is good, so the distance is not the cause.";
-    // The version of the library isn't known here, only that of the device's own firmware
-    return device.model.includes("ESP8266")
+    // Only firmware that is newer than that says its version of espnow2mqtt
+    return device.model.includes("ESP8266") && !device.library
       ? `${near} Firmware with espnow2mqtt before 0.6.0 loses about half of them on an ESP8266, so update it if yours is older.`
       : `${near} It can be other Wi-Fi traffic on the same channel. Try another channel on the router.`;
   }
@@ -513,12 +513,14 @@ class Espnow2MqttPanel extends LitElement {
             ${bridge.online ? "Online" : "Offline"}
           </p>
         </div>
-        ${bridge.online && bridge.led.can_set
-          ? this._renderIconButton("led-outline", "LED", () => this._openLed(bridge))
-          : nothing}
         ${bridge.device_id
-          ? html`${this._renderIconButton("pencil-outline", "Rename", () =>
-                this._openRename(bridge.device_id, this._bridgeOwnName(bridge), bridge.title),
+          ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
+                this._openRename(
+                  bridge.device_id,
+                  this._bridgeOwnName(bridge),
+                  bridge.title,
+                  bridge.name,
+                ),
               )}
               ${this._renderDeviceLink(bridge.device_id)}`
           : nothing}
@@ -913,6 +915,7 @@ class Espnow2MqttPanel extends LitElement {
         "Firmware",
         device.update?.installed ?? device.sw_version,
       ],
+      ["espnow2mqtt", device.library || "Unknown"],
       ["Address", macWithColons(device.mac)],
       this._data.bridges.length > 1 && bridge && ["Bridge", this._bridgeName(bridge)],
     ].filter(Boolean);
@@ -1332,8 +1335,8 @@ class Espnow2MqttPanel extends LitElement {
     return this._data.devices.find((d) => d.mac === dialog.mac);
   }
 
-  _openRename(id, name, ownName) {
-    this._dialog = { kind: "rename", id, name, ownName };
+  _openRename(id, name, ownName, bridge) {
+    this._dialog = { kind: "rename", id, name, ownName, bridge };
   }
 
   _renderRename(dialog) {
@@ -1350,12 +1353,13 @@ class Espnow2MqttPanel extends LitElement {
       });
     };
     return html`<form @submit=${save}>
-      <h2 id="dialog-title">Rename ${dialog.name}</h2>
+      <h2 id="dialog-title">${dialog.bridge ? "Edit" : "Rename"} ${dialog.name}</h2>
       <label class="field">
         <span>Name</span>
         <input id="name" .defaultValue=${dialog.name} placeholder=${dialog.ownName} autofocus />
       </label>
       <p class="hint">Leave it empty to use its own name, ${dialog.ownName}.</p>
+      ${this._renderLedSetting(this._bridge(dialog.bridge))}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
@@ -1456,6 +1460,22 @@ class Espnow2MqttPanel extends LitElement {
 
   _openLed({ name, led }) {
     this._dialog = { kind: "led", bridge: name, pin: led.pin, inverted: led.inverted };
+  }
+
+  _renderLedSetting(bridge) {
+    if (!bridge?.online || !bridge.led.can_set) return nothing;
+    const { pin, inverted } = bridge.led;
+    return html`<p class="setting">
+      <span>
+        Built-in LED
+        <span class="secondary">
+          ${pin === null ? "Not set up" : `Pin ${pin}${inverted ? ", reversed" : ""}`}
+        </span>
+      </span>
+      <button type="button" class="text" @click=${() => this._openLed(bridge)}>
+        ${pin === null ? "Set up" : "Change"}
+      </button>
+    </p>`;
   }
 
   _renderLed(dialog) {
@@ -2338,6 +2358,17 @@ class Espnow2MqttPanel extends LitElement {
       color: inherit;
       font: inherit;
       font-size: 16px;
+    }
+    .setting {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .setting .secondary {
+      display: block;
+      color: var(--secondary-text-color);
     }
     .check {
       display: flex;

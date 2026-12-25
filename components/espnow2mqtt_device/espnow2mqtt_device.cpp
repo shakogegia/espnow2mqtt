@@ -22,7 +22,7 @@ static constexpr uint32_t SETTLE_MS = 50;
 #ifdef ESPHOME_PROJECT_VERSION
 static constexpr const char *SW_VERSION = ESPHOME_PROJECT_VERSION;
 #else
-static constexpr const char *SW_VERSION = ESPHOME_VERSION;
+static constexpr const char *SW_VERSION = "ESPHome " ESPHOME_VERSION;
 #endif
 
 #ifdef USE_ESP8266

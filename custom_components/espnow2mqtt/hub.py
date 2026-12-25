@@ -40,6 +40,9 @@ MAC = re.compile(r"[0-9a-f]{12}")
 DEVICE_ID = re.compile(rf"{DOMAIN}_({MAC.pattern})")
 BRIDGE_ID = re.compile(rf"{DOMAIN}_bridge_({MAC.pattern})")
 
+# How a device says its own version and that of the library in it
+VERSIONS = re.compile(r"(?:(?P<own>.*) \()?espnow2mqtt (?P<library>[^ ()]+)\)?")
+
 # The library adds these to every device, and the page shows them in its own way
 LIBRARY_KEY_PREFIX = "e2m_"
 
@@ -121,7 +124,8 @@ class Device:
     bridge: str
     name: str
     model: str
-    sw_version: str
+    sw_version: str  # of its own firmware
+    library: str  # the version of espnow2mqtt in it, or empty if it is too old to say it
     components: dict[str, dict[str, Any]]
 
     @property
@@ -188,6 +192,13 @@ def _json_object(payload: Any) -> dict[str, Any]:
 
 def _text(value: Any) -> str:
     return value if isinstance(value, str) else ""
+
+
+def _versions(text: str) -> tuple[str, str]:
+    """Split what a device says into the version of its firmware and that of the library."""
+    if found := VERSIONS.fullmatch(text):
+        return found["own"] or "", found["library"]
+    return text, ""
 
 
 def _setting(component: dict[str, Any], payload: str) -> str | None:
@@ -341,6 +352,7 @@ class Hub:
             "name": device.name,
             "model": device.model,
             "sw_version": device.sw_version,
+            "library": device.library,
             "device_id": self._registry_id(f"{DOMAIN}_{device.mac}"),
             "expire_after": device.expire_after,
             "last_seen": contact.last_seen,
@@ -659,12 +671,14 @@ class Hub:
         if not isinstance(info, dict) or not isinstance(components, dict):
             self._drop_device(mac)
             return
+        sw_version, library = _versions(_text(info.get("sw_version")))
         self._devices[mac] = Device(
             mac=mac,
             bridge=_bridge_name(config) or "bridge",
             name=_text(info.get("name")) or mac,
             model=_text(info.get("model")),
-            sw_version=_text(info.get("sw_version")),
+            sw_version=sw_version,
+            library=library,
             # A component with only a platform is one that the bridge removes
             components={
                 key: c for key, c in components.items() if isinstance(c, dict) and "unique_id" in c
