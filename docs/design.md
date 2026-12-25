@@ -116,8 +116,9 @@ ESP-NOW's own encryption can't be used. It doesn't work for broadcasts, it allow
 
 - **Cipher.** AES-CCM with an 8-byte tag and a 128-bit key. Each device has its own key. ESP32 chips have AES hardware, and mbedTLS provides AES-CCM on both ESP-IDF and Arduino. The library calls it through the PSA Crypto API. ESP-IDF 6 comes with mbedTLS 4, which no longer makes the older `mbedtls_ccm` functions public. mbedTLS 3.6, which Arduino uses, has the PSA API too. ChaCha20-Poly1305, which EnigmaIOT and Tasmota use, was the alternative. It has no hardware support on the ESP32-C3.
 - **What gets signed.** The header fields marked "signed" are authenticated but not encrypted, so the bridge can read `origin` and the counters before it decrypts. `ttl` stays outside the signature so that relays can lower it.
-- **Nonce.** A direction byte, `epoch`, `counter`, and four zero bytes. The key belongs to one device, so `origin` would add nothing. The device and the bridge share that key, and the direction byte keeps their nonces apart. A repeated nonce would break the encryption, so the rule is strict: each side commits a higher `epoch` to flash at every boot before it seals anything. The device library returns the save alone and seals nothing until the next call. After deep sleep, a device continues the counter from RTC memory, and it clears that copy first. A crash after the wake can then only lead to a new epoch.
-- **Freshness.** Each packet names the epoch of its receiver. The bridge uses only packets that were made for its current boot, so it doesn't have to save the last sequence number of each device. That avoids flash wear and the gap after a crash. The cost is one extra exchange per device after a bridge reboot.
+- **Nonce.** A direction byte, `epoch`, `counter`, and four zero bytes. The key belongs to one device, so `origin` would add nothing. The device and the bridge share that key, and the direction byte keeps their nonces apart. A repeated nonce would break the encryption, so the rule is strict: each side commits a higher `epoch` to flash at every boot before it seals anything. The bridge also raises its epoch while it runs. It reserves 256 epochs with one write to flash, and never uses one that isn't reserved. The device library returns the save alone and seals nothing until the next call. After deep sleep, a device continues the counter from RTC memory, and it clears that copy first. A crash after the wake can then only lead to a new epoch.
+- **Freshness.** Each packet names the epoch of its receiver, so it can't be older than that epoch. The bridge uses only packets that were made during its current boot, so it doesn't have to save the last sequence number of each device. That avoids flash wear and the gap after a crash.
+- **Late packets.** Somebody can keep the bridge from hearing a packet, record it, and send it hours later. So the bridge uses an event, an action or the state of a door, a switch or the like only if its epoch is at most 6 seconds old. Otherwise it answers with a new epoch, and a device that still wants it sends it again. That is one extra exchange for the first press after a while. It takes a few milliseconds, and somebody else can't do it without the key. For a packet that only has numbers from sensors, the limit is an hour, which saves battery. If a number decides something important, send an event with it.
 - **Replay protection.** Within one boot, the bridge accepts a packet only if its (`epoch`, `counter`) pair is higher than the last one. An equal pair means that the device resent its packet, so the bridge only answers it again. It records the pair only after the tag verifies, so a forged packet can't move it. A device uses an answer only if it matches the request that it waits for.
 - **Device keys.** Pairing creates them. Nothing is typed into a config file.
 
@@ -131,7 +132,7 @@ ESP-NOW's own encryption can't be used. It doesn't work for broadcasts, it allow
 6. The bridge answers with its own public key. Both sides derive the device key from the shared secret, both public keys, both MAC addresses, and the code.
 7. The device sends `Describe`, encrypted with the new key. Its entities appear in Home Assistant, and **Pair new devices** turns off.
 
-Both sides keep an older key until the new one has worked. Someone who sends a `PairReq` with the MAC address of your device can't lock it out, because the bridge replaces the key only when a packet with the new one arrives. While **Pair new devices** is on, though, a nearby attacker can pair under that MAC address. Your device then has to be paired again.
+Both sides keep an older key until the new one has worked. Someone who sends a `PairReq` with the MAC address of your device can't lock it out, because the bridge refuses the address of a device that it has. It also refuses your own device if that lost its key, for example because you erased its flash. **Last pairing result** says so, and after **Forget device** you can pair it again. There is one exception: a device that has sent nothing but its description since it paired may have missed the bridge's answer, so it can try again.
 
 The code never goes back to Home Assistant, into the log, or over the radio.
 
@@ -144,7 +145,7 @@ A bridge with a backup key keeps an encrypted copy of the device keys on the bro
 - **The backup key is 32 random bytes** that live outside the bridge, for example in your ESPHome secrets. The bridge refuses anything shorter, because everybody who can read the broker could try to guess a password. Without a backup key, there is no backup.
 - **Only the encrypted form leaves the bridge.** The backup key and the device keys never go into the log or over MQTT.
 - **Only a bridge that has never had a device restores.** Once a bridge has paired or restored a device, its own flash counts more than any backup. So an old message can't bring back a device that you forgot. A new bridge doesn't write a backup before that, so it can't overwrite the one that it looks for. If it can't read that one, for example because its backup key is wrong, it moves it to `espnow2mqtt/<name>/backup_old` before it writes its own.
-- **The epoch jumps.** The old bridge may have rebooted since its last backup, and the same backup can be restored twice. The new bridge starts at the epoch of the backup plus 65536 plus a random number below 2^24, so its nonces don't repeat those of the old one.
+- **The epoch jumps.** The old bridge may have rebooted since its last backup, and the same backup can be restored twice. The new bridge starts at the epoch of the backup plus 2^24 plus a random number below 2^24, so its nonces don't repeat those of the old one.
 - **Devices follow by themselves.** A new board has another MAC address. A device sends every second try as a broadcast, so the new bridge hears it. The device saves the new address when it gets an answer that is sealed with its own key.
 - **Descriptions are not in the backup.** Each device sends its own again at its first contact. Until then, the bridge knows no controls of that device, so commands for it are lost.
 
@@ -183,11 +184,13 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 
 ### What this does not protect against
 
+- **A new device takes any bridge.** A device without a pairing code pairs with whatever bridge answers it, also with one that isn't yours. For a mains device that is new or forgotten, that can be at any time. A lock or a garage door would then open for a stranger. Give those a pairing code. ESPHome and the library warn if they have none.
+- **A second bridge knows nothing about the devices of the first.** While **Pair new devices** is on there, a nearby attacker can pair under the address of a device that your other bridge has. That one then gives the device up. Home Assistant asks again for everything that you allowed the device, because the key is another one. Your device takes its place back with its next packet.
 - **Open pairing trusts the moment.** Without a code, an attacker who is active on the radio during those seconds can sit in the middle or pair in place of your device. Later eavesdropping doesn't help him. Look at **Last pairing result** after you pair a device.
 - **A short code is weak.** The bridge's answer contains a proof that depends on the code. An attacker who answers or requests in that moment can try all short codes against it at home. A 4-digit code stops only someone who doesn't try. Use at least 16 random characters. ESPHome warns about a shorter one. Real protection for short codes needs a password-authenticated key exchange, such as the J-PAKE in mbedTLS. That is an open decision.
-- **A relay can hold packets back.** Somebody who takes over a relay can drop the packets of the devices behind it, but not read, change or repeat them with an effect.
+- **A relay can drop packets.** Somebody who takes over a relay can drop the packets of the devices behind it, but not read or change them, repeat them with an effect, or make an event act more than 6 seconds late.
 - **Metadata is visible.** Everybody in range sees the MAC addresses, the packet types and sizes, the counters, the description hash, and when a device talks. A button press is easy to recognize.
-- **Jamming works.** An attacker can block the channel. Devices then give up and events are lost. Values expire in Home Assistant if the description has an expiry time.
+- **Jamming works.** An attacker can block the channel. Devices then give up and events are lost. A lock that the bridge can't hear keeps its last state in Home Assistant. Values expire in Home Assistant if the description has an expiry time.
 - **Keys are in plain flash.** Someone who holds a device or the bridge can read its keys, unless you turn on flash encryption. A device's key opens only that device's packets. The bridge has all keys.
 - **No forward secrecy.** Someone who records packets and gets the key later can read them.
 - **The broker is trusted.** Anyone who can publish to `espnow2mqtt/#` can control the devices and permit joining. Use a separate MQTT user with access rules.
@@ -263,7 +266,7 @@ The device chooses the data of a call. The integration and the blueprint refuse 
 
 The bridge and the device are two classes without radio, flash, MQTT or a clock. They get events and the time, and return a list of effects such as "save this", "publish this" and "send this frame". The caller carries them out in the order of the struct's members, and saving comes first.
 
-That makes the same code run in ESPHome, on the USB dongle, and in a test on a PC. The simulation in `test/host/sim` runs a real bridge and up to four real devices over a radio that loses, doubles, delays and reorders frames. An attacker replays what he recorded. Every node reboots and crashes at any point, also between two effects. In half of the runs, some devices reach the bridge only through relays. After each step, the test checks the promises of the [Delivery](#delivery) and [Security](#security) sections.
+That makes the same code run in ESPHome, on the USB dongle, and in a test on a PC. The simulation in `test/host/sim` runs a real bridge and up to four real devices over a radio that loses, doubles, delays and reorders frames. An attacker replays what he recorded, and holds packets back to send them later. Every node reboots and crashes at any point, also between two effects. In half of the runs, some devices reach the bridge only through relays. After each step, the test checks the promises of the [Delivery](#delivery) and [Security](#security) sections.
 
 ## The two builds
 
@@ -285,7 +288,7 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 
 **What stays the same.** The far device needs no new firmware. Since the first version, it sends every second try as a broadcast with a `ttl` of 2, and it takes an answer from any radio if its own key opens it. Two relays in a row work, and not more.
 
-**What a relay can't do.** It has no key but its own, so it can't read or change what it passes on. It only lowers the `ttl`, which isn't signed. If it holds a packet back, repeats it or sends it late, that is what an attacker in range can do too, and the rules in [Security](#security) and [Delivery](#delivery) already cover it.
+**What a relay can't do.** It has no key but its own, so it can't read or change what it passes on. It only lowers the `ttl`, which isn't signed. If it holds a packet back, repeats it or sends it late, that is what an attacker in range can do too, and the rules about late and repeated packets in [Security](#security) cover it.
 
 **How it passes frames on**
 

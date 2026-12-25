@@ -1,6 +1,8 @@
 """What each device may do in Home Assistant, and what it asked for.
 
 A device can ask to run an action and to read states. Nothing happens until a person allows it.
+An answer is for the device that has a certain key. Whoever pairs under its address later has to
+ask again.
 A request is a tuple: ("action", action, entity or "") or ("state", entity, attribute or "").
 """
 
@@ -37,6 +39,9 @@ STATE: Final = "state"
 NAME = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
 PATH = re.compile(rf"({NAME.pattern})(?:#([a-z0-9_]+))?")
 
+# The bridge that has the device, its epoch, and a mark of the device's key
+OWNER = re.compile(r"[0-9a-f]{12} [0-9]+ ([0-9a-f]{16})")
+
 # A target inside the data would get around the approval of the entity
 TARGETS = {"entity_id", "device_id", "area_id", "floor_id", "label_id", "target"}
 
@@ -58,6 +63,11 @@ def stored_decisions(hass: HomeAssistant) -> Store[dict[str, list[list[Any]]]]:
     return Store(hass, 1, f"{DOMAIN}.approvals")
 
 
+def stored_keys(hass: HomeAssistant) -> Store[dict[str, str]]:
+    """Return the file that says which key each device had when a person decided."""
+    return Store(hass, 1, f"{DOMAIN}.keys")
+
+
 def valid_request(value: Any) -> Request:
     """Return a request that came over the page's connection. Raises ValueError."""
     if isinstance(value, list) and len(value) == 3 and all(isinstance(v, str) for v in value):
@@ -75,6 +85,11 @@ def _names_target(value: Any) -> bool:
     return isinstance(value, list) and any(_names_target(v) for v in value)
 
 
+def _plain(name: str) -> str:
+    """Return a device's name so that Markdown shows it as it is, without links or images."""
+    return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", " ".join(name.split()))
+
+
 class Approvals:
     """Asks a person once, remembers the answer and acts on it."""
 
@@ -83,6 +98,8 @@ class Approvals:
         self._hass = hass
         self._store = stored_decisions(hass)
         self._decisions: dict[str, dict[Request, bool]] = {}
+        self._key_store = stored_keys(hass)
+        self._keys: dict[str, str] = {}
         self._waiting: dict[str, list[Request]] = {}  # actions only
         self._watched: dict[str, list[Request]] = {}
         # What the notification is about, None if it may be from before a reload
@@ -96,6 +113,7 @@ class Approvals:
         """Load the decisions, and share states once Home Assistant has them."""
         for mac, decisions in (await self._store.async_load() or {}).items():
             self._decisions[mac] = {(k, n, r): allowed for k, n, r, allowed in decisions}
+        self._keys = await self._key_store.async_load() or {}
         self._stop_waiting_for_start = async_at_started(self._hass, self._on_started)
 
     @callback
@@ -134,8 +152,26 @@ class Approvals:
 
     async def async_forget(self, mac: str) -> None:
         """Drop everything about a device that is gone."""
-        self._waiting.pop(mac, None)
         self._watched.pop(mac, None)
+        if self._keys.pop(mac, None):
+            await self._key_store.async_save(self._keys)
+        await self._async_drop_answers(mac)
+
+    @callback
+    def async_owner(self, mac: str, payload: str) -> None:
+        """Take what the bridge says about the key of a device. A new one ends the answers."""
+        found = OWNER.fullmatch(payload)
+        if not found or self._keys.get(mac) == found[1]:
+            return
+        # An answer from before this was kept is for the key that the device has now
+        known = mac in self._keys
+        self._keys[mac] = found[1]
+        self._hass.async_create_task(self._key_store.async_save(self._keys))
+        if known:
+            self._hass.async_create_task(self._async_drop_answers(mac))
+
+    async def _async_drop_answers(self, mac: str) -> None:
+        self._waiting.pop(mac, None)
         if self._decisions.pop(mac, None):
             await self._async_decided()
 
@@ -159,7 +195,7 @@ class Approvals:
         if waiting == self._notified:
             return
         self._notified = waiting
-        asking = [name for mac, name in names.items() if self.requests(mac)]
+        asking = [_plain(name) for mac, name in names.items() if self.requests(mac)]
         ident = f"{DOMAIN}_requests"
         if not asking:
             persistent_notification.async_dismiss(self._hass, ident)

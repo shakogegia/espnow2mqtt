@@ -40,6 +40,14 @@ bool has_attributes(EntityKind kind);
 // Whether it takes time to do what it is told, so that a command isn't its new state.
 bool moves(EntityKind kind);
 
+// Nobody wants one to open a long time after they asked for it, or for a stranger.
+inline bool opens_a_door(const Entity& entity) {
+  return entity.kind == EntityKind::Lock ||
+         (entity.kind == EntityKind::Cover &&
+          (entity.device_class == "door" || entity.device_class == "garage" ||
+           entity.device_class == "gate"));
+}
+
 // The options of an attribute, or nullptr if the entity doesn't list it.
 const AttrSpec* find_spec(const Entity& entity, Attr attr);
 

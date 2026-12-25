@@ -51,6 +51,7 @@ enum class Error : uint8_t {
   NoSavedState,
   NotStarted,
   BadAttribute,
+  AlreadyPaired,
 };
 
 inline const char* error_name(Error error) {
@@ -65,9 +66,9 @@ inline const char* error_name(Error error) {
       "BadAction",      "ReservedKey",   "OtherEpoch",   "Offline",
       "JustBooted",     "PairingClosed", "PairingBusy",  "TooFarAway",
       "TooManyDevices", "NotPaired",     "QueueFull",    "NoSavedState",
-      "NotStarted",     "BadAttribute",
+      "NotStarted",     "BadAttribute", "AlreadyPaired",
   };
-  static_assert(std::size(kNames) == static_cast<size_t>(Error::BadAttribute) + 1);
+  static_assert(std::size(kNames) == static_cast<size_t>(Error::AlreadyPaired) + 1);
   return kNames[static_cast<size_t>(error)];
 }
 
@@ -112,7 +113,7 @@ inline const char* error_text(Error error) {
     case Error::ReservedKey:
       return "a key can't start with e2m_";
     case Error::OtherEpoch:
-      return "the device did not know about the last restart, and now sends it again";
+      return "the device has to prove that it is not an old frame, and sends it again";
     case Error::Offline:
       return "MQTT is not connected";
     case Error::JustBooted:
@@ -121,6 +122,8 @@ inline const char* error_text(Error error) {
       return "a device wants to pair, but \"Pair new devices\" is off";
     case Error::PairingBusy:
       return "another device is pairing";
+    case Error::AlreadyPaired:
+      return "it is already paired, press its Forget device button first";
     case Error::TooFarAway:
       return "too far away, hold it within a meter of the bridge";
     case Error::TooManyDevices:

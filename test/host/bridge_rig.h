@@ -36,8 +36,10 @@ inline Description hall_node() {
   return d;
 }
 
-// A clock reading long after the bridge booted.
+// A clock reading, and when the bridges booted: long enough before it that they answer,
+// and so late that kBridgeEpoch is still a recent one.
 inline constexpr uint64_t kNow = 1000000;
+inline constexpr uint64_t kBooted = kNow - 5500;
 inline constexpr RadioInfo kClose = {{0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3}, -50};
 
 // Seals frames the way a device does.
@@ -123,7 +125,7 @@ inline void own(Bridge& bridge, const Device& device) {
 }
 
 inline Bridge bridge_with(const std::vector<Device>& devices, uint32_t epoch = kBridgeEpoch) {
-  Bridge bridge(kBridge, epoch, 0);
+  Bridge bridge(kBridge, epoch, kBooted);
   for (const Device& device : devices) bridge.restore({device.mac, {device.key, {}}});
   connect(bridge);
   for (const Device& device : devices) own(bridge, device);
@@ -168,6 +170,22 @@ inline Result<Answer> opened(const Device& device, const Effects& effects) {
   Result<Packet> packet = open(device.key, effects.send[0].bytes);
   if (!packet) return packet.error();
   return Answer{packet->header, packet->payload};
+}
+
+// Sends what seal_it makes. If the bridge asks for it with its new epoch, sends it again,
+// as a device does. Returns the effects of both together.
+template <class SealIt>
+Effects exchange(Bridge& bridge, Device& device, SealIt seal_it, uint64_t now = kNow) {
+  Effects first = receive(bridge, seal_it(), now);
+  if (first.refused != Error::OtherEpoch) return first;
+  Result<Answer> answer = opened(device, first);
+  CHECK(answer.ok() && answer->ack().resync);
+  if (!answer) return first;
+  device.peer_epoch = answer->header.seq.epoch;
+  Effects second = receive(bridge, seal_it(), now);
+  if (!second.epoch) second.epoch = first.epoch;
+  second.publish.insert(second.publish.begin(), first.publish.begin(), first.publish.end());
+  return second;
 }
 
 inline std::vector<std::string> topics(const Effects& effects) {
