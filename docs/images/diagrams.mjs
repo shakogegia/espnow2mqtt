@@ -167,9 +167,9 @@ function draw({ title, width, height, size, sensors, hub, end, texts, bends, lin
   }
   const answer = `<circle r="11" fill="${c.pill}" stroke="#22a565" stroke-width="2"/><path d="M-4.5 .5l3 3 6-6.5" fill="none" stroke="#22a565" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`
 
-  // The second line has two lanes when it is MQTT, one for each way.
+  // The second line has two lanes when it is MQTT, one for each way. They part under the bridge.
   const second = (side) => [[hub.x, hub.y], ...bends.last, [end.x, end.y]]
-    .map(([x, y]) => (link ? [x + link.apart[0] * side, y + link.apart[1] * side] : [x, y]))
+    .map(([x, y], i) => (link && i ? [x + link.apart[0] * side, y + link.apart[1] * side] : [x, y]))
   const there = { path: second(-1), takes: SECOND }
   const back = { path: second(1), takes: SECOND, back: true }
   const first = (s) => ({ path: [s.from ?? [s.x, s.y], ...bends[s.id], [hub.x, hub.y]], takes: FIRST })
@@ -233,7 +233,8 @@ function draw({ title, width, height, size, sensors, hub, end, texts, bends, lin
   const WRITE = {
     name: (x, y, text) => `<text class="name" x="${x}" y="${y}">${text}</text>`,
     note: (x, y, text) => `<text class="note" x="${x}" y="${y}">${text}</text>`,
-    kind: (x, y, text) => `<rect x="${round(x - text.length * 5.2 - 11)}" y="${y - 19}" width="${round(text.length * 10.4 + 22)}" height="28" rx="14" fill="${c.pill}" stroke="${c.wire}" stroke-width="1.5"/><text class="kind" x="${x}" y="${y}">${text}</text>`,
+    // The kind of a line. It sits on the line, or is tied to it when the line is too short for that.
+    kind: (x, y, text, to) => (to ? `<path d="M${x} ${y}V${to}" stroke="${c.wire}" stroke-width="2"/><circle cx="${x}" cy="${to}" r="4" fill="${c.wire}"/>` : '') + `<rect x="${round(x - text.length * 5.2 - 11)}" y="${y - 19}" width="${round(text.length * 10.4 + 22)}" height="28" rx="14" fill="${c.pill}" stroke="${c.wire}" stroke-width="1.5"/><text class="kind" x="${x}" y="${y}">${text}</text>`,
     // A name with its logo, tied to the object above it
     tag: (x, y, text, logo, from) => {
       const w = text.length * 9.6 + 66
@@ -284,11 +285,11 @@ const PICTURES = {
     end: { looks: 'tablet', x: 656, y: 198, size: 382 },
     bends: {
       t: [[140, -6], [300, -12]], p: [[270, 142], [320, 164]], d: [[110, 188], [230, 198]], l: [[270, 272], [320, 252]],
-      last: [[440, 200], [530, 200]],
+      last: [[420, 200], [530, 200]],
     },
-    link: { apart: [0, 15], shown: [[436, 200], [514, 200]] },
+    link: { apart: [0, 28], shown: [[444, 200], [514, 200]] },
     texts: [
-      ['kind', 360, 52, 'ESP-NOW'], ['kind', 475, 154, 'MQTT'],
+      ['kind', 312, 102, 'ESP-NOW'], ['kind', 480, 205, 'MQTT'],
       ['name', 138, 360, 'Your devices'], ['note', 138, 386, 'sensors, switches, lights'],
       ['tag', 372, 342, 'espnow2mqtt bridge', 'bridge', 244], ['note', 372, 386, 'any ESP32 with Wi-Fi'],
       ['tag', 656, 342, 'Home Assistant', 'house', 288], ['note', 656, 386, 'shows and controls them'],
@@ -303,10 +304,10 @@ const PICTURES = {
       t: [[48, 200], [100, 250]], p: [[137, 180], [155, 220]], d: [[218, 180], [195, 220]], l: [[312, 200], [250, 250]],
       last: [[180, 370], [180, 460]],
     },
-    link: { apart: [-17, 0], shown: [[180, 394], [180, 436]] },
+    link: { apart: [-58, 0], shown: [[180, 394], [180, 436]] },
     texts: [
-      ['name', 180, 32, 'Your devices'], ['kind', 60, 220, 'ESP-NOW'],
-      ['tag', 180, 374, 'espnow2mqtt bridge', 'bridge', 332], ['kind', 262, 420, 'MQTT'],
+      ['name', 180, 32, 'Your devices'], ['kind', 83, 222, 'ESP-NOW'],
+      ['tag', 180, 374, 'espnow2mqtt bridge', 'bridge', 332], ['kind', 180, 420, 'MQTT'],
       ['tag', 180, 694, 'Home Assistant', 'house', 662],
     ],
   },
@@ -317,7 +318,7 @@ const PICTURES = {
     end: { looks: 'bridge', x: 640, y: 112, size: 220 },
     bends: { t: [[210, 80], [310, 80]], last: [[470, 80], [560, 80]] },
     texts: [
-      ['kind', 262, 66, 'ESP-NOW'], ['kind', 514, 66, 'ESP-NOW'],
+      ['kind', 261, 52, 'ESP-NOW', 88], ['kind', 515, 52, 'ESP-NOW', 88],
       ['name', 134, 248, 'Far device'], ['note', 134, 272, 'too far for the bridge'],
       ['name', 390, 248, 'Relay'], ['note', 390, 272, 'a device on mains power'],
       ['tag', 652, 230, 'espnow2mqtt bridge', 'bridge', 158], ['note', 652, 272, 'an ESP32, always on'],
