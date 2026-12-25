@@ -6,6 +6,12 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-25
+
+The ESP-NOW page shows which version of espnow2mqtt each device has, and the bridge counts lost packets correctly after a restart. **This has run only in tests, not on a real board.**
+
+Update the bridge and the Home Assistant integration. A device needs this version only to show its version.
+
 ### Added
 
 - A device's page shows which version of espnow2mqtt the device has. A device says it once it has firmware with this version, and until then the page shows **Unknown**.
@@ -34,7 +40,7 @@ Update the bridge and the Home Assistant integration. The devices don't need thi
 
 ## [0.7.0] - 2026-12-25
 
-A new bridge joins the Wi-Fi if you type a password with a `/` in the browser installer, which was the reason why the first real board couldn't. The bridge can also switch the LED on its board. **The changes in this version have run only in tests, not on real boards.**
+A new bridge joins the Wi-Fi if you type a password with a `/` in the browser installer. That may be why the first real board couldn't join, but nobody has confirmed it. The bridge can also switch the LED on its board. **The changes in this version have run only in tests, not on real boards.**
 
 Update the Home Assistant integration. The bridge needs this version only for the LED, and the devices don't need it.
 
@@ -239,7 +245,8 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.5.0...v0.6.0
