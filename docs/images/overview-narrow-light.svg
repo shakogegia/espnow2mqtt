@@ -7,81 +7,81 @@ text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helve
 .kind{font-size:15px;font-weight:700;fill:#17324d;text-anchor:middle}
 .old-t-a,.new-t-a,.old-p-a,.new-p-a,.old-d-a,.new-d-a,.old-l-a,.new-l-a{opacity:0}
 @media (prefers-reduced-motion:no-preference){
-.go-t{animation:go-t 4.2s linear 0.25s infinite backwards}
-.ok-t{animation:ok-t 4.2s linear 0.92s infinite backwards}
-.lit-t{animation:lit-t 4.2s linear 0s infinite backwards}
-.old-t-a{animation:old-t-a 8.4s linear 0s infinite backwards}
-.old-t-b{animation:old-t-b 8.4s linear 0s infinite backwards}
-.new-t-a{animation:new-t-a 8.4s linear 0s infinite backwards}
-.new-t-b{animation:new-t-b 8.4s linear 0s infinite backwards}
-.got-t{animation:got-t 4.2s linear 1.37s infinite backwards}
-.go-p{animation:go-p 4.2s linear 1.65s infinite backwards}
-.ok-p{animation:ok-p 4.2s linear 2.32s infinite backwards}
-.lit-p{animation:lit-p 4.2s linear 1.4s infinite backwards}
-.old-p-a{animation:old-p-a 8.4s linear 0s infinite backwards}
-.old-p-b{animation:old-p-b 8.4s linear 0s infinite backwards}
-.new-p-a{animation:new-p-a 8.4s linear 0s infinite backwards}
-.new-p-b{animation:new-p-b 8.4s linear 0s infinite backwards}
-.got-p{animation:got-p 4.2s linear 2.77s infinite backwards}
-.go-d{animation:go-d 4.2s linear 3.05s infinite backwards}
-.ok-d{animation:ok-d 4.2s linear 3.72s infinite backwards}
-.lit-d{animation:lit-d 4.2s linear 2.8s infinite backwards}
-.old-d-a{animation:old-d-a 8.4s linear 0s infinite backwards}
-.old-d-b{animation:old-d-b 8.4s linear 0s infinite backwards}
-.new-d-a{animation:new-d-a 8.4s linear 0s infinite backwards}
-.new-d-b{animation:new-d-b 8.4s linear 0s infinite backwards}
-.got-d{animation:got-d 4.2s linear 4.17s infinite backwards}
-.door{animation:door 8.4s linear 2.6s infinite backwards}
-.go-l{animation:go-l 4.2s linear 1.09s infinite backwards}
-.ok-l{animation:ok-l 4.2s linear 2.31s infinite backwards}
-.old-l-a{animation:old-l-a 8.4s linear 0s infinite backwards}
-.old-l-b{animation:old-l-b 8.4s linear 0s infinite backwards}
-.new-l-a{animation:new-l-a 8.4s linear 0s infinite backwards}
-.new-l-b{animation:new-l-b 8.4s linear 0s infinite backwards}
-.knob{animation:knob 8.4s linear 0.84s infinite backwards}
-.tap{animation:tap 4.2s linear 0.69s infinite backwards}
-.lit-l{animation:lit-l 4.2s linear 2.16s infinite backwards}
-.got-l{animation:got-l 4.2s linear 3.43s infinite backwards}
-.on-b{animation:on-b 8.4s linear 0s infinite backwards}
-.lit-bridge{animation:lit-bridge 4.2s linear 0s infinite backwards}
+.go-t{animation:go-t 9s linear 0.25s infinite backwards}
+.ok-t{animation:ok-t 9s linear 1.75s infinite backwards}
+.lit-t{animation:lit-t 9s linear 0s infinite backwards}
+.old-t-a{animation:old-t-a 18s linear 0s infinite backwards}
+.old-t-b{animation:old-t-b 18s linear 0s infinite backwards}
+.new-t-a{animation:new-t-a 18s linear 0s infinite backwards}
+.new-t-b{animation:new-t-b 18s linear 0s infinite backwards}
+.got-t{animation:got-t 9s linear 2.75s infinite backwards}
+.go-p{animation:go-p 9s linear 3.25s infinite backwards}
+.ok-p{animation:ok-p 9s linear 4.75s infinite backwards}
+.lit-p{animation:lit-p 9s linear 3s infinite backwards}
+.old-p-a{animation:old-p-a 18s linear 0s infinite backwards}
+.old-p-b{animation:old-p-b 18s linear 0s infinite backwards}
+.new-p-a{animation:new-p-a 18s linear 0s infinite backwards}
+.new-p-b{animation:new-p-b 18s linear 0s infinite backwards}
+.got-p{animation:got-p 9s linear 5.75s infinite backwards}
+.go-d{animation:go-d 9s linear 6.25s infinite backwards}
+.ok-d{animation:ok-d 9s linear 7.75s infinite backwards}
+.lit-d{animation:lit-d 9s linear 6s infinite backwards}
+.old-d-a{animation:old-d-a 18s linear 0s infinite backwards}
+.old-d-b{animation:old-d-b 18s linear 0s infinite backwards}
+.new-d-a{animation:new-d-a 18s linear 0s infinite backwards}
+.new-d-b{animation:new-d-b 18s linear 0s infinite backwards}
+.got-d{animation:got-d 9s linear 8.75s infinite backwards}
+.door{animation:door 18s linear 5.8s infinite backwards}
+.go-l{animation:go-l 9s linear 2.05s infinite backwards}
+.ok-l{animation:ok-l 9s linear 4.65s infinite backwards}
+.old-l-a{animation:old-l-a 18s linear 0s infinite backwards}
+.old-l-b{animation:old-l-b 18s linear 0s infinite backwards}
+.new-l-a{animation:new-l-a 18s linear 0s infinite backwards}
+.new-l-b{animation:new-l-b 18s linear 0s infinite backwards}
+.knob{animation:knob 18s linear 1.8s infinite backwards}
+.tap{animation:tap 9s linear 1.65s infinite backwards}
+.lit-l{animation:lit-l 9s linear 4.5s infinite backwards}
+.got-l{animation:got-l 9s linear 7.15s infinite backwards}
+.on-b{animation:on-b 18s linear 0s infinite backwards}
+.lit-bridge{animation:lit-bridge 9s linear 0s infinite backwards}
 }
-@keyframes go-t{0%{opacity:0;transform:translate(48px,104px)}0.48%{opacity:1;transform:translate(48px,104px)}2.11%{opacity:1;transform:translate(48.15px,112.87px)}3.75%{opacity:1;transform:translate(50.37px,137.91px)}5.39%{opacity:1;transform:translate(59.58px,174.8px)}7.02%{opacity:1;transform:translate(82.75px,217.5px)}8.66%{opacity:1;transform:translate(115.97px,251.59px)}10.3%{opacity:1;transform:translate(144.66px,271.78px)}11.93%{opacity:1;transform:translate(163.49px,282.58px)}13.57%{opacity:1;transform:translate(170px,286px)}16.43%{opacity:1;transform:translate(187px,286px)}17.77%{opacity:1;transform:translate(187.91px,293.89px)}19.11%{opacity:1;transform:translate(190.3px,317.79px)}20.45%{opacity:1;transform:translate(193.29px,358.39px)}21.79%{opacity:1;transform:translate(195.75px,417px)}23.13%{opacity:1;transform:translate(196.78px,477.91px)}24.46%{opacity:1;transform:translate(196.98px,522.96px)}25.8%{opacity:1;transform:translate(197px,550.65px)}27.14%{opacity:1;transform:translate(197px,560px)}27.62%,100%{opacity:0;transform:translate(197px,560px)}}
-@keyframes ok-t{0%{opacity:0;transform:translate(170px,286px)}0.48%{opacity:1;transform:translate(170px,286px)}2.11%{opacity:1;transform:translate(163.49px,282.58px)}3.75%{opacity:1;transform:translate(144.66px,271.78px)}5.39%{opacity:1;transform:translate(115.97px,251.59px)}7.02%{opacity:1;transform:translate(82.75px,217.5px)}8.66%{opacity:1;transform:translate(59.58px,174.8px)}10.3%{opacity:1;transform:translate(50.37px,137.91px)}11.93%{opacity:1;transform:translate(48.15px,112.87px)}13.57%{opacity:1;transform:translate(48px,104px)}14.05%,100%{opacity:0;transform:translate(48px,104px)}}
-@keyframes lit-t{0%,100%{opacity:0}1.9%,11.43%{opacity:1}18.57%{opacity:0}}
-@keyframes old-t-a{0%,0.6%{opacity:0}0.83%,50.6%{opacity:1}50.83%,100%{opacity:0}}
-@keyframes old-t-b{0%,0.6%{opacity:1}0.83%,50.6%{opacity:0}50.83%,100%{opacity:1}}
-@keyframes new-t-a{0%,16.31%{opacity:0}16.55%,66.31%{opacity:1}66.55%,100%{opacity:0}}
-@keyframes new-t-b{0%,16.31%{opacity:1}16.55%,66.31%{opacity:0}66.55%,100%{opacity:1}}
-@keyframes got-t{0%,100%{opacity:0}1.9%,1.9%{opacity:0.22}20.95%{opacity:0}}
-@keyframes go-p{0%{opacity:0;transform:translate(137px,98px)}0.48%{opacity:1;transform:translate(137px,98px)}2.11%{opacity:1;transform:translate(137.05px,105.57px)}3.75%{opacity:1;transform:translate(137.8px,126.91px)}5.39%{opacity:1;transform:translate(140.8px,158.73px)}7.02%{opacity:1;transform:translate(147.88px,198px)}8.66%{opacity:1;transform:translate(157.1px,234.97px)}10.3%{opacity:1;transform:translate(164.28px,262.34px)}11.93%{opacity:1;transform:translate(168.59px,279.89px)}13.57%{opacity:1;transform:translate(170px,286px)}16.43%{opacity:1;transform:translate(187px,286px)}17.77%{opacity:1;transform:translate(187.91px,293.89px)}19.11%{opacity:1;transform:translate(190.3px,317.79px)}20.45%{opacity:1;transform:translate(193.29px,358.39px)}21.79%{opacity:1;transform:translate(195.75px,417px)}23.13%{opacity:1;transform:translate(196.78px,477.91px)}24.46%{opacity:1;transform:translate(196.98px,522.96px)}25.8%{opacity:1;transform:translate(197px,550.65px)}27.14%{opacity:1;transform:translate(197px,560px)}27.62%,100%{opacity:0;transform:translate(197px,560px)}}
-@keyframes ok-p{0%{opacity:0;transform:translate(170px,286px)}0.48%{opacity:1;transform:translate(170px,286px)}2.11%{opacity:1;transform:translate(168.59px,279.89px)}3.75%{opacity:1;transform:translate(164.28px,262.34px)}5.39%{opacity:1;transform:translate(157.1px,234.97px)}7.02%{opacity:1;transform:translate(147.88px,198px)}8.66%{opacity:1;transform:translate(140.8px,158.73px)}10.3%{opacity:1;transform:translate(137.8px,126.91px)}11.93%{opacity:1;transform:translate(137.05px,105.57px)}13.57%{opacity:1;transform:translate(137px,98px)}14.05%,100%{opacity:0;transform:translate(137px,98px)}}
-@keyframes lit-p{0%,100%{opacity:0}1.9%,11.43%{opacity:1}18.57%{opacity:0}}
-@keyframes old-p-a{0%,17.26%{opacity:0}17.5%,67.26%{opacity:1}67.5%,100%{opacity:0}}
-@keyframes old-p-b{0%,17.26%{opacity:1}17.5%,67.26%{opacity:0}67.5%,100%{opacity:1}}
-@keyframes new-p-a{0%,32.98%{opacity:0}33.21%,82.98%{opacity:1}83.21%,100%{opacity:0}}
-@keyframes new-p-b{0%,32.98%{opacity:1}33.21%,82.98%{opacity:0}83.21%,100%{opacity:1}}
-@keyframes got-p{0%,100%{opacity:0}1.9%,1.9%{opacity:0.22}20.95%{opacity:0}}
-@keyframes go-d{0%{opacity:0;transform:translate(218px,106px)}0.48%{opacity:1;transform:translate(218px,106px)}2.11%{opacity:1;transform:translate(217.93px,112.84px)}3.75%{opacity:1;transform:translate(216.96px,132.27px)}5.39%{opacity:1;transform:translate(213.01px,161.7px)}7.02%{opacity:1;transform:translate(203.38px,199px)}8.66%{opacity:1;transform:translate(190.15px,235.15px)}10.3%{opacity:1;transform:translate(179.24px,262.35px)}11.93%{opacity:1;transform:translate(172.34px,279.89px)}13.57%{opacity:1;transform:translate(170px,286px)}16.43%{opacity:1;transform:translate(187px,286px)}17.77%{opacity:1;transform:translate(187.91px,293.89px)}19.11%{opacity:1;transform:translate(190.3px,317.79px)}20.45%{opacity:1;transform:translate(193.29px,358.39px)}21.79%{opacity:1;transform:translate(195.75px,417px)}23.13%{opacity:1;transform:translate(196.78px,477.91px)}24.46%{opacity:1;transform:translate(196.98px,522.96px)}25.8%{opacity:1;transform:translate(197px,550.65px)}27.14%{opacity:1;transform:translate(197px,560px)}27.62%,100%{opacity:0;transform:translate(197px,560px)}}
-@keyframes ok-d{0%{opacity:0;transform:translate(170px,286px)}0.48%{opacity:1;transform:translate(170px,286px)}2.11%{opacity:1;transform:translate(172.34px,279.89px)}3.75%{opacity:1;transform:translate(179.24px,262.35px)}5.39%{opacity:1;transform:translate(190.15px,235.15px)}7.02%{opacity:1;transform:translate(203.38px,199px)}8.66%{opacity:1;transform:translate(213.01px,161.7px)}10.3%{opacity:1;transform:translate(216.96px,132.27px)}11.93%{opacity:1;transform:translate(217.93px,112.84px)}13.57%{opacity:1;transform:translate(218px,106px)}14.05%,100%{opacity:0;transform:translate(218px,106px)}}
-@keyframes lit-d{0%,100%{opacity:0}1.9%,11.43%{opacity:1}18.57%{opacity:0}}
-@keyframes old-d-a{0%,33.93%{opacity:0}34.17%,83.93%{opacity:1}84.17%,100%{opacity:0}}
-@keyframes old-d-b{0%,33.93%{opacity:1}34.17%,83.93%{opacity:0}84.17%,100%{opacity:1}}
-@keyframes new-d-a{0%,49.64%{opacity:0}49.88%,99.64%{opacity:1}99.88%,100%{opacity:0}}
-@keyframes new-d-b{0%,49.64%{opacity:1}49.88%,99.64%{opacity:0}99.88%,100%{opacity:1}}
-@keyframes got-d{0%,100%{opacity:0}1.9%,1.9%{opacity:0.22}20.95%{opacity:0}}
-@keyframes door{0%,52.98%,100%{transform:none}2.98%,50%{transform:translate(9px,1.71px)}}
-@keyframes go-l{0%{opacity:0;transform:translate(163px,560px)}0.48%{opacity:1;transform:translate(163px,560px)}1.82%{opacity:1;transform:translate(163px,550.65px)}3.15%{opacity:1;transform:translate(162.98px,522.96px)}4.49%{opacity:1;transform:translate(162.78px,477.91px)}5.83%{opacity:1;transform:translate(161.75px,417px)}7.17%{opacity:1;transform:translate(159.29px,358.39px)}8.51%{opacity:1;transform:translate(156.3px,317.79px)}9.85%{opacity:1;transform:translate(153.91px,293.89px)}11.19%{opacity:1;transform:translate(153px,286px)}14.05%{opacity:1;transform:translate(170px,286px)}15.68%{opacity:1;transform:translate(177.45px,282.58px)}17.32%{opacity:1;transform:translate(199.07px,271.78px)}18.96%{opacity:1;transform:translate(232.25px,251.59px)}20.6%{opacity:1;transform:translate(271px,217.5px)}22.23%{opacity:1;transform:translate(298.27px,174.8px)}23.87%{opacity:1;transform:translate(309.18px,137.91px)}25.51%{opacity:1;transform:translate(311.82px,112.87px)}27.14%{opacity:1;transform:translate(312px,104px)}27.62%,100%{opacity:0;transform:translate(312px,104px)}}
-@keyframes ok-l{0%{opacity:0;transform:translate(312px,104px)}0.48%{opacity:1;transform:translate(312px,104px)}2.11%{opacity:1;transform:translate(311.82px,112.87px)}3.75%{opacity:1;transform:translate(309.18px,137.91px)}5.39%{opacity:1;transform:translate(298.27px,174.8px)}7.02%{opacity:1;transform:translate(271px,217.5px)}8.66%{opacity:1;transform:translate(232.25px,251.59px)}10.3%{opacity:1;transform:translate(199.07px,271.78px)}11.93%{opacity:1;transform:translate(177.45px,282.58px)}13.57%{opacity:1;transform:translate(170px,286px)}16.43%{opacity:1;transform:translate(187px,286px)}17.77%{opacity:1;transform:translate(187.91px,293.89px)}19.11%{opacity:1;transform:translate(190.3px,317.79px)}20.45%{opacity:1;transform:translate(193.29px,358.39px)}21.79%{opacity:1;transform:translate(195.75px,417px)}23.13%{opacity:1;transform:translate(196.78px,477.91px)}24.46%{opacity:1;transform:translate(196.98px,522.96px)}25.8%{opacity:1;transform:translate(197px,550.65px)}27.14%{opacity:1;transform:translate(197px,560px)}27.62%,100%{opacity:0;transform:translate(197px,560px)}}
-@keyframes old-l-a{0%,10.6%{opacity:0}10.83%,60.6%{opacity:1}60.83%,100%{opacity:0}}
-@keyframes old-l-b{0%,10.6%{opacity:1}10.83%,60.6%{opacity:0}60.83%,100%{opacity:1}}
-@keyframes new-l-a{0%,10.6%{opacity:0}10.83%,60.6%{opacity:1}60.83%,100%{opacity:0}}
-@keyframes new-l-b{0%,10.6%{opacity:1}10.83%,60.6%{opacity:0}60.83%,100%{opacity:1}}
-@keyframes knob{0%,51.79%,100%{transform:none}1.79%,50%{transform:translateX(30px)}}
-@keyframes tap{0%,100%{opacity:0}1.9%,4.29%{opacity:0.28}11.43%{opacity:0}}
-@keyframes lit-l{0%,100%{opacity:0}1.9%,9.05%{opacity:1}16.19%{opacity:0}}
-@keyframes got-l{0%,100%{opacity:0}1.9%,1.9%{opacity:0.22}20.95%{opacity:0}}
-@keyframes on-b{0%,25.71%,77.5%,100%{opacity:0}27.5%,75.71%{opacity:1}}
-@keyframes lit-bridge{0%,100%{opacity:0}17.14%{opacity:0}19.52%,24.29%{opacity:1}31.43%{opacity:0}34.29%{opacity:0}36.67%,41.43%{opacity:1}48.57%{opacity:0}50.48%{opacity:0}52.86%,57.62%{opacity:1}64.76%{opacity:0}83.81%{opacity:0}86.19%,90.95%{opacity:1}98.1%{opacity:0}}
+@keyframes go-t{0%{opacity:0;transform:translate(48px,104px)}0.22%{opacity:1;transform:translate(48px,104px)}1.89%{opacity:1;transform:translate(48.15px,112.87px)}3.56%{opacity:1;transform:translate(50.37px,137.91px)}5.22%{opacity:1;transform:translate(59.58px,174.8px)}6.89%{opacity:1;transform:translate(82.75px,217.5px)}8.56%{opacity:1;transform:translate(115.97px,251.59px)}10.22%{opacity:1;transform:translate(144.66px,271.78px)}11.89%{opacity:1;transform:translate(163.49px,282.58px)}13.56%{opacity:1;transform:translate(170px,286px)}16.89%{opacity:1;transform:translate(187px,286px)}18.28%{opacity:1;transform:translate(187.91px,293.89px)}19.67%{opacity:1;transform:translate(190.3px,317.79px)}21.06%{opacity:1;transform:translate(193.29px,358.39px)}22.44%{opacity:1;transform:translate(195.75px,417px)}23.83%{opacity:1;transform:translate(196.78px,477.91px)}25.22%{opacity:1;transform:translate(196.98px,522.96px)}26.61%{opacity:1;transform:translate(197px,550.65px)}28%{opacity:1;transform:translate(197px,560px)}28.22%,100%{opacity:0;transform:translate(197px,560px)}}
+@keyframes ok-t{0%{opacity:0;transform:translate(170px,286px)}0.22%{opacity:1;transform:translate(170px,286px)}1.89%{opacity:1;transform:translate(163.49px,282.58px)}3.56%{opacity:1;transform:translate(144.66px,271.78px)}5.22%{opacity:1;transform:translate(115.97px,251.59px)}6.89%{opacity:1;transform:translate(82.75px,217.5px)}8.56%{opacity:1;transform:translate(59.58px,174.8px)}10.22%{opacity:1;transform:translate(50.37px,137.91px)}11.89%{opacity:1;transform:translate(48.15px,112.87px)}13.56%{opacity:1;transform:translate(48px,104px)}13.78%,100%{opacity:0;transform:translate(48px,104px)}}
+@keyframes lit-t{0%,100%{opacity:0}0.89%,9.78%{opacity:1}15.33%{opacity:0}}
+@keyframes old-t-a{0%,0.28%{opacity:0}0.39%,50.28%{opacity:1}50.39%,100%{opacity:0}}
+@keyframes old-t-b{0%,0.28%{opacity:1}0.39%,50.28%{opacity:0}50.39%,100%{opacity:1}}
+@keyframes new-t-a{0%,15.28%{opacity:0}15.39%,65.28%{opacity:1}65.39%,100%{opacity:0}}
+@keyframes new-t-b{0%,15.28%{opacity:1}15.39%,65.28%{opacity:0}65.39%,100%{opacity:1}}
+@keyframes got-t{0%,100%{opacity:0}0.89%,4.22%{opacity:0.22}17.56%{opacity:0}}
+@keyframes go-p{0%{opacity:0;transform:translate(137px,98px)}0.22%{opacity:1;transform:translate(137px,98px)}1.89%{opacity:1;transform:translate(137.05px,105.57px)}3.56%{opacity:1;transform:translate(137.8px,126.91px)}5.22%{opacity:1;transform:translate(140.8px,158.73px)}6.89%{opacity:1;transform:translate(147.88px,198px)}8.56%{opacity:1;transform:translate(157.1px,234.97px)}10.22%{opacity:1;transform:translate(164.28px,262.34px)}11.89%{opacity:1;transform:translate(168.59px,279.89px)}13.56%{opacity:1;transform:translate(170px,286px)}16.89%{opacity:1;transform:translate(187px,286px)}18.28%{opacity:1;transform:translate(187.91px,293.89px)}19.67%{opacity:1;transform:translate(190.3px,317.79px)}21.06%{opacity:1;transform:translate(193.29px,358.39px)}22.44%{opacity:1;transform:translate(195.75px,417px)}23.83%{opacity:1;transform:translate(196.78px,477.91px)}25.22%{opacity:1;transform:translate(196.98px,522.96px)}26.61%{opacity:1;transform:translate(197px,550.65px)}28%{opacity:1;transform:translate(197px,560px)}28.22%,100%{opacity:0;transform:translate(197px,560px)}}
+@keyframes ok-p{0%{opacity:0;transform:translate(170px,286px)}0.22%{opacity:1;transform:translate(170px,286px)}1.89%{opacity:1;transform:translate(168.59px,279.89px)}3.56%{opacity:1;transform:translate(164.28px,262.34px)}5.22%{opacity:1;transform:translate(157.1px,234.97px)}6.89%{opacity:1;transform:translate(147.88px,198px)}8.56%{opacity:1;transform:translate(140.8px,158.73px)}10.22%{opacity:1;transform:translate(137.8px,126.91px)}11.89%{opacity:1;transform:translate(137.05px,105.57px)}13.56%{opacity:1;transform:translate(137px,98px)}13.78%,100%{opacity:0;transform:translate(137px,98px)}}
+@keyframes lit-p{0%,100%{opacity:0}0.89%,9.78%{opacity:1}15.33%{opacity:0}}
+@keyframes old-p-a{0%,16.94%{opacity:0}17.06%,66.94%{opacity:1}67.06%,100%{opacity:0}}
+@keyframes old-p-b{0%,16.94%{opacity:1}17.06%,66.94%{opacity:0}67.06%,100%{opacity:1}}
+@keyframes new-p-a{0%,31.94%{opacity:0}32.06%,81.94%{opacity:1}82.06%,100%{opacity:0}}
+@keyframes new-p-b{0%,31.94%{opacity:1}32.06%,81.94%{opacity:0}82.06%,100%{opacity:1}}
+@keyframes got-p{0%,100%{opacity:0}0.89%,4.22%{opacity:0.22}17.56%{opacity:0}}
+@keyframes go-d{0%{opacity:0;transform:translate(218px,106px)}0.22%{opacity:1;transform:translate(218px,106px)}1.89%{opacity:1;transform:translate(217.93px,112.84px)}3.56%{opacity:1;transform:translate(216.96px,132.27px)}5.22%{opacity:1;transform:translate(213.01px,161.7px)}6.89%{opacity:1;transform:translate(203.38px,199px)}8.56%{opacity:1;transform:translate(190.15px,235.15px)}10.22%{opacity:1;transform:translate(179.24px,262.35px)}11.89%{opacity:1;transform:translate(172.34px,279.89px)}13.56%{opacity:1;transform:translate(170px,286px)}16.89%{opacity:1;transform:translate(187px,286px)}18.28%{opacity:1;transform:translate(187.91px,293.89px)}19.67%{opacity:1;transform:translate(190.3px,317.79px)}21.06%{opacity:1;transform:translate(193.29px,358.39px)}22.44%{opacity:1;transform:translate(195.75px,417px)}23.83%{opacity:1;transform:translate(196.78px,477.91px)}25.22%{opacity:1;transform:translate(196.98px,522.96px)}26.61%{opacity:1;transform:translate(197px,550.65px)}28%{opacity:1;transform:translate(197px,560px)}28.22%,100%{opacity:0;transform:translate(197px,560px)}}
+@keyframes ok-d{0%{opacity:0;transform:translate(170px,286px)}0.22%{opacity:1;transform:translate(170px,286px)}1.89%{opacity:1;transform:translate(172.34px,279.89px)}3.56%{opacity:1;transform:translate(179.24px,262.35px)}5.22%{opacity:1;transform:translate(190.15px,235.15px)}6.89%{opacity:1;transform:translate(203.38px,199px)}8.56%{opacity:1;transform:translate(213.01px,161.7px)}10.22%{opacity:1;transform:translate(216.96px,132.27px)}11.89%{opacity:1;transform:translate(217.93px,112.84px)}13.56%{opacity:1;transform:translate(218px,106px)}13.78%,100%{opacity:0;transform:translate(218px,106px)}}
+@keyframes lit-d{0%,100%{opacity:0}0.89%,9.78%{opacity:1}15.33%{opacity:0}}
+@keyframes old-d-a{0%,33.61%{opacity:0}33.72%,83.61%{opacity:1}83.72%,100%{opacity:0}}
+@keyframes old-d-b{0%,33.61%{opacity:1}33.72%,83.61%{opacity:0}83.72%,100%{opacity:1}}
+@keyframes new-d-a{0%,48.61%{opacity:0}48.72%,98.61%{opacity:1}98.72%,100%{opacity:0}}
+@keyframes new-d-b{0%,48.61%{opacity:1}48.72%,98.61%{opacity:0}98.72%,100%{opacity:1}}
+@keyframes got-d{0%,100%{opacity:0}0.89%,4.22%{opacity:0.22}17.56%{opacity:0}}
+@keyframes door{0%,51.39%,100%{transform:none}1.39%,50%{transform:translate(9px,1.71px)}}
+@keyframes go-l{0%{opacity:0;transform:translate(163px,560px)}0.22%{opacity:1;transform:translate(163px,560px)}1.61%{opacity:1;transform:translate(163px,550.65px)}3%{opacity:1;transform:translate(162.98px,522.96px)}4.39%{opacity:1;transform:translate(162.78px,477.91px)}5.78%{opacity:1;transform:translate(161.75px,417px)}7.17%{opacity:1;transform:translate(159.29px,358.39px)}8.56%{opacity:1;transform:translate(156.3px,317.79px)}9.94%{opacity:1;transform:translate(153.91px,293.89px)}11.33%{opacity:1;transform:translate(153px,286px)}14.67%{opacity:1;transform:translate(170px,286px)}16.33%{opacity:1;transform:translate(177.45px,282.58px)}18%{opacity:1;transform:translate(199.07px,271.78px)}19.67%{opacity:1;transform:translate(232.25px,251.59px)}21.33%{opacity:1;transform:translate(271px,217.5px)}23%{opacity:1;transform:translate(298.27px,174.8px)}24.67%{opacity:1;transform:translate(309.18px,137.91px)}26.33%{opacity:1;transform:translate(311.82px,112.87px)}28%{opacity:1;transform:translate(312px,104px)}28.22%,100%{opacity:0;transform:translate(312px,104px)}}
+@keyframes ok-l{0%{opacity:0;transform:translate(312px,104px)}0.22%{opacity:1;transform:translate(312px,104px)}1.89%{opacity:1;transform:translate(311.82px,112.87px)}3.56%{opacity:1;transform:translate(309.18px,137.91px)}5.22%{opacity:1;transform:translate(298.27px,174.8px)}6.89%{opacity:1;transform:translate(271px,217.5px)}8.56%{opacity:1;transform:translate(232.25px,251.59px)}10.22%{opacity:1;transform:translate(199.07px,271.78px)}11.89%{opacity:1;transform:translate(177.45px,282.58px)}13.56%{opacity:1;transform:translate(170px,286px)}16.89%{opacity:1;transform:translate(187px,286px)}18.28%{opacity:1;transform:translate(187.91px,293.89px)}19.67%{opacity:1;transform:translate(190.3px,317.79px)}21.06%{opacity:1;transform:translate(193.29px,358.39px)}22.44%{opacity:1;transform:translate(195.75px,417px)}23.83%{opacity:1;transform:translate(196.78px,477.91px)}25.22%{opacity:1;transform:translate(196.98px,522.96px)}26.61%{opacity:1;transform:translate(197px,550.65px)}28%{opacity:1;transform:translate(197px,560px)}28.22%,100%{opacity:0;transform:translate(197px,560px)}}
+@keyframes old-l-a{0%,10.28%{opacity:0}10.39%,60.28%{opacity:1}60.39%,100%{opacity:0}}
+@keyframes old-l-b{0%,10.28%{opacity:1}10.39%,60.28%{opacity:0}60.39%,100%{opacity:1}}
+@keyframes new-l-a{0%,10.28%{opacity:0}10.39%,60.28%{opacity:1}60.39%,100%{opacity:0}}
+@keyframes new-l-b{0%,10.28%{opacity:1}10.39%,60.28%{opacity:0}60.39%,100%{opacity:1}}
+@keyframes knob{0%,50.83%,100%{transform:none}0.83%,50%{transform:translateX(30px)}}
+@keyframes tap{0%,100%{opacity:0}0.89%,2%{opacity:0.28}5.33%{opacity:0}}
+@keyframes lit-l{0%,100%{opacity:0}0.89%,4.22%{opacity:1}7.56%{opacity:0}}
+@keyframes got-l{0%,100%{opacity:0}0.89%,4.22%{opacity:0.22}17.56%{opacity:0}}
+@keyframes on-b{0%,25%,75.83%,100%{opacity:0}25.83%,75%{opacity:1}}
+@keyframes lit-bridge{0%,100%{opacity:0}17.22%{opacity:0}18.33%,20.56%{opacity:1}23.89%{opacity:0}32.78%{opacity:0}33.89%,36.11%{opacity:1}39.44%{opacity:0}50.56%{opacity:0}51.67%,53.89%{opacity:1}57.22%{opacity:0}83.89%{opacity:0}85%,87.22%{opacity:1}90.56%{opacity:0}}
 </style>
 <defs><linearGradient id="ground" x2="0" y2="1"><stop stop-color="#eff6fd"/><stop offset="1" stop-color="#dce9f7"/></linearGradient>
 <radialGradient id="warm"><stop stop-color="#ffc861" stop-opacity=".75"/><stop offset="1" stop-color="#ffc861" stop-opacity="0"/></radialGradient></defs>

@@ -7,21 +7,21 @@ text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helve
 .kind{font-size:15px;font-weight:700;fill:#17324d;text-anchor:middle}
 .old-t-a,.new-t-a{opacity:0}
 @media (prefers-reduced-motion:no-preference){
-.go-t{animation:go-t 2.8s linear 0.25s infinite backwards}
-.ok-t{animation:ok-t 2.8s linear 1.49s infinite backwards}
-.lit-t{animation:lit-t 2.8s linear 0s infinite backwards}
-.old-t-a{animation:old-t-a 5.6s linear 0s infinite backwards}
-.old-t-b{animation:old-t-b 5.6s linear 0s infinite backwards}
-.lit-relay{animation:lit-relay 2.8s linear 0s infinite backwards}
-.lit-bridge{animation:lit-bridge 2.8s linear 0s infinite backwards}
+.go-t{animation:go-t 6s linear 0.25s infinite backwards}
+.ok-t{animation:ok-t 6s linear 3.05s infinite backwards}
+.lit-t{animation:lit-t 6s linear 0s infinite backwards}
+.old-t-a{animation:old-t-a 12s linear 0s infinite backwards}
+.old-t-b{animation:old-t-b 12s linear 0s infinite backwards}
+.lit-relay{animation:lit-relay 6s linear 0s infinite backwards}
+.lit-bridge{animation:lit-bridge 6s linear 0s infinite backwards}
 }
-@keyframes go-t{0%{opacity:0;transform:translate(134px,114px)}0.71%{opacity:1;transform:translate(134px,114px)}3.17%{opacity:1;transform:translate(141.19px,110.91px)}5.63%{opacity:1;transform:translate(163.54px,102.84px)}8.08%{opacity:1;transform:translate(202.84px,93.38px)}10.54%{opacity:1;transform:translate(260.5px,88.5px)}12.99%{opacity:1;transform:translate(318.73px,93.38px)}15.45%{opacity:1;transform:translate(359.15px,102.84px)}17.9%{opacity:1;transform:translate(382.44px,110.91px)}20.36%{opacity:1;transform:translate(390px,114px)}24.64%{opacity:1;transform:translate(390px,114px)}26.65%{opacity:1;transform:translate(397.53px,110.91px)}28.66%{opacity:1;transform:translate(420.43px,102.84px)}30.67%{opacity:1;transform:translate(459.43px,93.34px)}32.68%{opacity:1;transform:translate(515px,88.25px)}34.69%{opacity:1;transform:translate(570.57px,92.64px)}36.7%{opacity:1;transform:translate(609.57px,101.5px)}38.71%{opacity:1;transform:translate(632.47px,109.09px)}40.71%{opacity:1;transform:translate(640px,112px)}41.43%,100%{opacity:0;transform:translate(640px,112px)}}
-@keyframes ok-t{0%{opacity:0;transform:translate(640px,112px)}0.71%{opacity:1;transform:translate(640px,112px)}2.72%{opacity:1;transform:translate(632.47px,109.09px)}4.73%{opacity:1;transform:translate(609.57px,101.5px)}6.74%{opacity:1;transform:translate(570.57px,92.64px)}8.75%{opacity:1;transform:translate(515px,88.25px)}10.76%{opacity:1;transform:translate(459.43px,93.34px)}12.77%{opacity:1;transform:translate(420.43px,102.84px)}14.78%{opacity:1;transform:translate(397.53px,110.91px)}16.79%{opacity:1;transform:translate(390px,114px)}21.07%{opacity:1;transform:translate(390px,114px)}23.53%{opacity:1;transform:translate(382.44px,110.91px)}25.98%{opacity:1;transform:translate(359.15px,102.84px)}28.44%{opacity:1;transform:translate(318.73px,93.38px)}30.89%{opacity:1;transform:translate(260.5px,88.5px)}33.35%{opacity:1;transform:translate(202.84px,93.38px)}35.8%{opacity:1;transform:translate(163.54px,102.84px)}38.26%{opacity:1;transform:translate(141.19px,110.91px)}40.71%{opacity:1;transform:translate(134px,114px)}41.43%,100%{opacity:0;transform:translate(134px,114px)}}
-@keyframes lit-t{0%,100%{opacity:0}2.86%,17.14%{opacity:1}27.86%{opacity:0}}
-@keyframes old-t-a{0%,0.89%{opacity:0}1.25%,50.89%{opacity:1}51.25%,100%{opacity:0}}
-@keyframes old-t-b{0%,0.89%{opacity:1}1.25%,50.89%{opacity:0}51.25%,100%{opacity:1}}
-@keyframes lit-relay{0%,100%{opacity:0}25.71%{opacity:0}29.29%,36.43%{opacity:1}47.14%{opacity:0}}
-@keyframes lit-bridge{0%,100%{opacity:0}46.07%{opacity:0}49.64%,56.79%{opacity:1}67.5%{opacity:0}}
+@keyframes go-t{0%{opacity:0;transform:translate(134px,114px)}0.33%{opacity:1;transform:translate(134px,114px)}2.83%{opacity:1;transform:translate(141.19px,110.91px)}5.33%{opacity:1;transform:translate(163.54px,102.84px)}7.83%{opacity:1;transform:translate(202.84px,93.38px)}10.33%{opacity:1;transform:translate(260.5px,88.5px)}12.83%{opacity:1;transform:translate(318.73px,93.38px)}15.33%{opacity:1;transform:translate(359.15px,102.84px)}17.83%{opacity:1;transform:translate(382.44px,110.91px)}20.33%{opacity:1;transform:translate(390px,114px)}25.33%{opacity:1;transform:translate(390px,114px)}27.42%{opacity:1;transform:translate(397.53px,110.91px)}29.5%{opacity:1;transform:translate(420.43px,102.84px)}31.58%{opacity:1;transform:translate(459.43px,93.34px)}33.67%{opacity:1;transform:translate(515px,88.25px)}35.75%{opacity:1;transform:translate(570.57px,92.64px)}37.83%{opacity:1;transform:translate(609.57px,101.5px)}39.92%{opacity:1;transform:translate(632.47px,109.09px)}42%{opacity:1;transform:translate(640px,112px)}42.33%,100%{opacity:0;transform:translate(640px,112px)}}
+@keyframes ok-t{0%{opacity:0;transform:translate(640px,112px)}0.33%{opacity:1;transform:translate(640px,112px)}2.42%{opacity:1;transform:translate(632.47px,109.09px)}4.5%{opacity:1;transform:translate(609.57px,101.5px)}6.58%{opacity:1;transform:translate(570.57px,92.64px)}8.67%{opacity:1;transform:translate(515px,88.25px)}10.75%{opacity:1;transform:translate(459.43px,93.34px)}12.83%{opacity:1;transform:translate(420.43px,102.84px)}14.92%{opacity:1;transform:translate(397.53px,110.91px)}17%{opacity:1;transform:translate(390px,114px)}22%{opacity:1;transform:translate(390px,114px)}24.5%{opacity:1;transform:translate(382.44px,110.91px)}27%{opacity:1;transform:translate(359.15px,102.84px)}29.5%{opacity:1;transform:translate(318.73px,93.38px)}32%{opacity:1;transform:translate(260.5px,88.5px)}34.5%{opacity:1;transform:translate(202.84px,93.38px)}37%{opacity:1;transform:translate(163.54px,102.84px)}39.5%{opacity:1;transform:translate(141.19px,110.91px)}42%{opacity:1;transform:translate(134px,114px)}42.33%,100%{opacity:0;transform:translate(134px,114px)}}
+@keyframes lit-t{0%,100%{opacity:0}1.33%,14.67%{opacity:1}23%{opacity:0}}
+@keyframes old-t-a{0%,0.42%{opacity:0}0.58%,50.42%{opacity:1}50.58%,100%{opacity:0}}
+@keyframes old-t-b{0%,0.42%{opacity:1}0.58%,50.42%{opacity:0}50.58%,100%{opacity:1}}
+@keyframes lit-relay{0%,100%{opacity:0}25.83%{opacity:0}27.5%,30.83%{opacity:1}35.83%{opacity:0}}
+@keyframes lit-bridge{0%,100%{opacity:0}47.5%{opacity:0}49.17%,52.5%{opacity:1}57.5%{opacity:0}}
 </style>
 <defs><linearGradient id="ground" x2="0" y2="1"><stop stop-color="#eff6fd"/><stop offset="1" stop-color="#dce9f7"/></linearGradient>
 <radialGradient id="warm"><stop stop-color="#ffc861" stop-opacity=".75"/><stop offset="1" stop-color="#ffc861" stop-opacity="0"/></radialGradient></defs>
