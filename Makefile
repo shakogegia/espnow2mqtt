@@ -53,7 +53,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page enclosure test-enclosure clean
+.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -135,6 +135,11 @@ export E2M_BROWSER
 test-page: $(HA_VENV)/.installed
 	PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $(HA_VENV)/bin/python -m pytest -q \
 		-p no:cacheprovider home-assistant/page
+
+# The pictures of the page in the docs. Run it after a change that shows in them.
+pictures: $(HA_VENV)/.installed
+	PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $(HA_VENV)/bin/python -m pytest -q \
+		-p no:cacheprovider home-assistant/page/take_pictures.py
 
 # The STL files of the case. They are in the repo, so that nobody needs OpenSCAD
 # to print one. Run this after a change to bridge.scad: make -j4 enclosure

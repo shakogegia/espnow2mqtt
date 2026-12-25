@@ -30,7 +30,7 @@
   margin: 16px 0 24px;
 }
 
-.vp-doc picture img {
+.vp-doc picture img:not([width]) {
   width: 640px;
 }
 

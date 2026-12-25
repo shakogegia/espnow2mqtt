@@ -9,6 +9,13 @@ A device needs an ESP32 with Wi-Fi or an [ESP8266](#esp8266). It never joins you
 
 ESPHome starts more slowly than a small sketch, so a device that wakes often gets less battery life with it.
 
+Whatever you give the device shows up in Home Assistant by itself. This is a panel with a switch, a number, a list and a button:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/page-device-dark.webp">
+  <img width="560" src="./images/page-device-light.webp" alt="The values and controls of the panel: LED on, brightness 60, mode comfort, and a restart button.">
+</picture>
+
 ## What a device can be
 
 A device can have any mix of these. Each example is a complete ESPHome config to start from.

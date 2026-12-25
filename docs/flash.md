@@ -52,6 +52,12 @@ The test device needs only a board: nothing to wire and nothing to fill in. It s
    <FlashButton firmware="test-device" label="Install the test device" />
 
 2. In Home Assistant, start pairing: **Pair new device** on the **ESP-NOW** page, or **Pair new devices** on the bridge's own page.
+
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">
+     <img width="320" src="./images/page-pairing-light.webp" alt="The page looks for a device for two minutes, and says to power the device now, close to the bridge.">
+   </picture>
+
 3. Hold the board within about a meter of the bridge.
 
 **ESP-NOW test device** appears in Home Assistant. Press **BOOT** on the board, and its **Button** event fires. It has no Wi-Fi, so you update it by installing it again over USB.

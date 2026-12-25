@@ -9,7 +9,12 @@ The bridge and its devices appear in Home Assistant through the MQTT integration
 - allow a device to run an action or read a state
 - install [new firmware on a device](updates.md)
 
-The integration was tested in Home Assistant with a simulated bridge, not with a real board yet.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/page-dark.webp">
+  <img width="640" src="./images/page-light.webp" alt="The ESP-NOW page in Home Assistant. It shows a device with a low battery, the bridge, and five devices with their signal, packet loss and battery.">
+</picture>
+
+The integration was tested in Home Assistant with a simulated bridge, not with a real board yet. The pictures show that bridge and made-up devices.
 
 ## Install the integration
 
@@ -44,9 +49,19 @@ A device isn't listed as silent while its bridge is offline, because then nobody
 
 If a device uses a [relay](devices.md#extend-the-range), or you have several bridges, **Connections** above the devices shows who connects through whom. Version 0.4.0 of the bridge tells only the name of a relay, so two relays with the same name need a newer bridge.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/page-connections-dark.webp">
+  <img width="560" src="./images/page-connections-light.webp" alt="The connections: four devices reach the bridge directly, and the garden sensor reaches it through the desk panel.">
+</picture>
+
 ## Let devices run actions and read states
 
 A device can ask to run an action, such as `light.toggle` on `light.desk`, or to read the state of an entity. The first time, the ESP-NOW page and a notification ask if you allow it. Nothing happens until you do.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/page-permission-dark.webp">
+  <img width="560" src="./images/page-permission-light.webp" alt="The page asks if the desk panel may read light.desk and sun.sun, with a button to allow each and one to refuse it.">
+</picture>
 
 - Your answer counts only for that device, that action and that entity. You can change it on the device's page.
 - An action that you allow runs the next time the device asks for it.

@@ -35,6 +35,13 @@ Do you use ESPHome? You can also [build the bridge there](install.md).
 - **Updates without a cable.** An ESP32 device can get new firmware through the bridge, if you signed it.
 - **Encryption.** Each device gets its own key when it pairs. Replayed packets are refused.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/page-dark.webp">
+  <img width="640" src="./images/page-light.webp" alt="The ESP-NOW page in Home Assistant. It shows a device with a low battery, the bridge, and five devices with their signal, packet loss and battery.">
+</picture>
+
+_The ESP-NOW page in Home Assistant, with a simulated bridge and made-up devices._
+
 ## Example
 
 A device that sends its chip temperature every 10 minutes and sleeps in between. The complete files are in the [examples](../examples).
