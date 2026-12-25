@@ -106,6 +106,9 @@ jobs:
           mv "library/espnow2mqtt-$VERSION.zip" "dist/espnow2mqtt-arduino-$VERSION.zip"
           pio pkg pack library/espnow2mqtt -o "dist/espnow2mqtt-platformio-$VERSION.tar.gz"
 
+      - name: Pack the printable case
+        run: zip -r "dist/espnow2mqtt-case-$VERSION.zip" enclosure LICENSE
+
       - uses: actions/download-artifact@v8
         with:
           pattern: firmware-*
@@ -138,6 +141,8 @@ jobs:
           \`\`\`
 
           For the Arduino IDE, download \`espnow2mqtt-arduino-$VERSION.zip\` and add it with **Sketch > Include Library > Add .ZIP Library**. For PlatformIO, put the address of \`espnow2mqtt-platformio-$VERSION.tar.gz\` in \`lib_deps\`.
+
+          \`espnow2mqtt-case-$VERSION.zip\` has the files for a [printable case](https://shakogegia.github.io/espnow2mqtt/enclosure).
 
           The ready-made firmware as a whole is under the GPL-3.0. \`FIRMWARE-SOURCES.md\` lists its parts and where their source code is.
           END
