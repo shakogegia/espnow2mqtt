@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 #include "espnow2mqtt/random.h"
 
@@ -129,6 +130,34 @@ uint32_t __umodsi3(uint32_t a, uint32_t b) { return static_cast<uint32_t>(__umod
 int32_t __divsi3(int32_t a, int32_t b) {
   const uint32_t size = __udivsi3(static_cast<uint32_t>(std::abs(a)), static_cast<uint32_t>(std::abs(b)));
   return static_cast<int32_t>((a < 0) != (b < 0) ? 0 - size : size);
+}
+
+// These two cut off what doesn't fit, where the ROM rounds. The tests need no more.
+float __floatunsisf(uint32_t value) {
+  if (value == 0) return 0;
+  const int zeros = __builtin_clz(value);
+  const uint32_t bits = static_cast<uint32_t>(127 + 31 - zeros) << 23 | (value << zeros << 1) >> 9;
+  float out;
+  memcpy(&out, &bits, sizeof out);
+  return out;
+}
+float __addsf3(float x, float y) {
+  uint32_t a, b;
+  memcpy(&a, &x, sizeof a);
+  memcpy(&b, &y, sizeof b);
+  if ((a & 0x7fffffff) < (b & 0x7fffffff)) std::swap(a, b);
+  int exponent = a >> 23 & 0xff;
+  const int shift = exponent - static_cast<int>(b >> 23 & 0xff);
+  if ((b & 0x7f800000) == 0 || shift > 23) return a == 0 ? 0 : (memcpy(&x, &a, sizeof x), x);
+  uint32_t sum = (a & 0x7fffff) | 0x800000;
+  const uint32_t other = ((b & 0x7fffff) | 0x800000) >> shift;
+  sum = (a ^ b) >> 31 ? sum - other : sum + other;
+  if (sum == 0) return 0;
+  for (; sum >= 0x1000000; sum >>= 1) ++exponent;
+  for (; sum < 0x800000; sum <<= 1) --exponent;
+  a = (a & 0x80000000) | static_cast<uint32_t>(exponent) << 23 | (sum & 0x7fffff);
+  memcpy(&x, &a, sizeof x);
+  return x;
 }
 }
 

@@ -1,6 +1,7 @@
 #include "espnow2mqtt/device_driver.h"
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 #include "espnow2mqtt/attributes.h"
@@ -149,8 +150,8 @@ bool DeviceDriver::begin() {
   return session_.has_value();
 }
 
-// Not a part of begin(), because a session on the stack is large and pair()
-// needs that room. An ESP8266 has 4 KB in all.
+// The results are on the heap for the stack of an ESP8266, which has 4 KB in all.
+// test/esp8266/test_stack.cpp measures how much of it a device uses.
 [[gnu::noinline]] bool DeviceDriver::open_session(
     bool woke, const std::optional<SigningKey>& update_key) {
   DeviceConfig config{port_.mac(), description_, pairing_code_, stays_awake_};
@@ -159,13 +160,14 @@ bool DeviceDriver::begin() {
   DeviceRtc rtc = port_.take_rtc();
   if (!woke) rtc = DeviceRtc{};
   {
-    Result<DeviceSession> session = DeviceSession::wake(config, rtc);
-    if (session) {
-      session_.emplace(std::move(*session));
+    const auto session = std::unique_ptr<Result<DeviceSession>>(
+        new Result<DeviceSession>(DeviceSession::wake(config, rtc)));
+    if (session->ok()) {
+      session_.emplace(std::move(**session));
       return true;
     }
-    if (session.error() != Error::NoSavedState) {
-      explain(session.error());
+    if (session->error() != Error::NoSavedState) {
+      explain(session->error());
       return false;
     }
   }
@@ -174,12 +176,13 @@ bool DeviceDriver::begin() {
     fail("can't read the flash");
     return false;
   }
-  Result<DeviceSession> session = DeviceSession::boot(config, *flash);
-  if (!session) {
-    explain(session.error());
+  const auto session = std::unique_ptr<Result<DeviceSession>>(
+      new Result<DeviceSession>(DeviceSession::boot(config, *flash)));
+  if (!session->ok()) {
+    explain(session->error());
     return false;
   }
-  session_.emplace(std::move(*session));
+  session_.emplace(std::move(**session));
   return true;
 }
 

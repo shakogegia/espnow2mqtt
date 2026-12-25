@@ -10,6 +10,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 - [Recent activity](https://shakogegia.github.io/espnow2mqtt/home-assistant#recent-activity) lists when a switch, a light or another control changes, and when an on/off sensor does, such as a door. One that changes all the time counts on in one line ([#116](https://github.com/shakogegia/espnow2mqtt/issues/116)).
 
+### Fixed
+
+- A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. A real board has started and paired with the fix ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
+
 ## [0.5.0] - 2026-12-25
 
 Security fixes from a review of the project by itself. **Update the bridge and the Home Assistant integration soon**, above all if a device opens a door. The fixes have run only in the simulations, and nobody else has reviewed the security design.

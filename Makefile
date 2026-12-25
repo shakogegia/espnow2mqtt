@@ -32,7 +32,7 @@ ESP8266_CXXFLAGS := -std=gnu++17 -Os -Wall -Wextra -DESP8266 -DMMU_IRAM_SIZE=0x8
 	-ffunction-sections -fdata-sections
 ESP8266_SRC := $(wildcard test/esp8266/*.S test/esp8266/*.cpp) \
 	$(addprefix test/host/,check.cpp test_crypto.cpp test_protocol.cpp test_pairing.cpp) \
-	$(addprefix $(LIB_SRC)/espnow2mqtt/,crypto_bearssl.cpp pairing.cpp protocol.cpp)
+	$(filter-out %_device.cpp,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
 
 # The bridge's chip: make bridge CHIP=esp32s3
 CHIP := esp32
@@ -64,8 +64,8 @@ test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 		echo "check_vectors and test_ota: skipped, python3 has no cryptography package"; \
 	fi
 
-# The crypto and the packets on an emulated ESP8266 processor, with the libraries
-# of the real one. Needs QEMU: apt install qemu-system-misc
+# The crypto, the packets and the use of the stack on an emulated ESP8266 processor,
+# with the libraries of the real one. Needs QEMU: apt install qemu-system-misc
 test-esp8266: $(BUILD)/esp8266_tests.elf
 	timeout 60 qemu-system-xtensa -M sim -cpu lx106 -nographic -monitor none -semihosting -kernel $<
 
@@ -202,7 +202,7 @@ $(BUILD)/esp8266_tests.elf: $(ESP8266_SRC) $(wildcard $(LIB_SRC)/espnow2mqtt/*.h
 	@mkdir -p $(@D)
 	$(ESP8266_CXX) $(CPPFLAGS) -Itest/host -isystem $(ESP8266_CORE) -isystem $(ESP8266_SDK)/include $(ESP8266_CXXFLAGS) -nostdlib \
 		-T test/esp8266/link.ld -Wl,--gc-sections $(ESP8266_SRC) $(ESP8266_CORE)/StackThunk.cpp $(ESP8266_SDK)/lib/libbearssl.a \
-		-lstdc++ -lc -lgcc -o $@
+		-lstdc++ -lm -lc -lgcc -o $@
 
 $(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(BUILD)/obj/test/signer.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -Wl,--wrap=$(SEAL) -o $@ $^
