@@ -61,9 +61,10 @@ bool worked(const char* what, bool ok) {
   return ok;
 }
 
-bool add_peer(Mac mac) {
+bool add_broadcast_peer() {
+  Mac to = kBroadcast;
   return worked("esp_now_add_peer",
-                esp_now_add_peer(mac.data(), ESP_NOW_ROLE_COMBO, 0, nullptr, 0) == 0);
+                esp_now_add_peer(to.data(), ESP_NOW_ROLE_COMBO, 0, nullptr, 0) == 0);
 }
 
 // The sector that the linker scripts reserve for the EEPROM library.
@@ -144,7 +145,6 @@ bool Esp8266Port::save(const DeviceFlash& flash) { return flash_log().save(flash
 bool Esp8266Port::start_radio(bool hears_devices) {
   hears_all_devices = hears_devices;
   waiting_frames = 0;
-  peer_.reset();
 
   // The core puts the radio to sleep at the start.
   if (wifi_fpm_get_sleep_type() != NONE_SLEEP_T) {
@@ -170,7 +170,7 @@ bool Esp8266Port::start_radio(bool hears_devices) {
          worked("esp_now_init", esp_now_init() == 0) &&
          worked("esp_now_set_self_role", esp_now_set_self_role(ESP_NOW_ROLE_COMBO) == 0) &&
          worked("esp_now_register_recv_cb", esp_now_register_recv_cb(on_radio_frame) == 0) &&
-         add_peer(kBroadcast);
+         add_broadcast_peer();
 }
 
 void Esp8266Port::stop_radio() {
@@ -182,16 +182,13 @@ void Esp8266Port::set_channel(uint8_t channel) {
   worked("wifi_set_channel", wifi_set_channel(channel));
 }
 
+// Always a broadcast. Into a frame to one address, the SDK writes that address as
+// the BSSID too, where an ESP32 writes the broadcast address. An ESP32 that has
+// joined a router never gets such a frame, and the bridge is one.
 // The session sends again if this fails.
 void Esp8266Port::send(const Frame& frame) {
-  Mac to = frame.to;
-  if (to != kBroadcast && to != peer_) {
-    if (peer_) worked("esp_now_del_peer", esp_now_del_peer(peer_->data()) == 0);
-    peer_.reset();
-    if (!add_peer(to)) return;
-    peer_ = to;
-  }
   // The SDK's functions lack const, but don't change what they send.
+  Mac to = kBroadcast;
   uint8_t* data = const_cast<uint8_t*>(frame.bytes.data());
   worked("esp_now_send", esp_now_send(to.data(), data, frame.bytes.size()) == 0);
 }

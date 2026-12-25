@@ -51,6 +51,11 @@ static constexpr size_t MAX_TOPICS = 352;
 
 static constexpr uint32_t HEALTH_INTERVAL_MS = 60 * 1000;
 
+// A device sends each frame several times, and one without a pairing never stops
+static constexpr uint32_t IGNORED_INTERVAL_MS = 60 * 1000;
+// Anyone can send from any address. Above this, repeats get a line each.
+static constexpr size_t MAX_IGNORED = 64;
+
 static constexpr const char *COMMAND_PREFIX = "espnow2mqtt/";
 static constexpr const char *COMMAND_PART = "/set/";
 
@@ -184,6 +189,7 @@ void Espnow2MqttComponent::loop() {
   if (this->login_)
     this->login_->loop();
   this->drain_queue_();
+  this->log_repeats_();
   // After a connect, each tick announces one device. It waits until the last one has left, to save RAM.
   if (this->queue_.empty() || !mqtt::global_mqtt_client->is_connected())
     this->carry_out_(this->bridge_->tick(millis_64()));
@@ -228,10 +234,63 @@ bool Espnow2MqttComponent::handle_frame_(const espnow::ESPNowRecvInfo &info, con
   e2m::RadioInfo radio{.source = {}, .rssi = info.rx_ctrl->rssi};
   std::copy_n(info.src_addr, radio.source.size(), radio.source.begin());
   e2m::Effects effects = this->bridge_->receive(frame, radio, millis_64());
-  if (effects.refused)
-    ESP_LOGD(TAG, "%s: ignored a frame: %s", source, e2m::error_text(*effects.refused));
+  this->log_ignored_(info.src_addr, effects);
   this->carry_out_(std::move(effects));
   return true;
+}
+
+void Espnow2MqttComponent::log_ignored_(const uint8_t *source, const e2m::Effects &effects) {
+  const auto is_from_source = [&](const Ignored &ignored) {
+    return std::equal(ignored.source.begin(), ignored.source.end(), source);
+  };
+  if (!effects.refused) {
+    // It works now, so the older repeats would only confuse
+    for (Ignored &ignored : this->ignored_) {
+      if (is_from_source(ignored))
+        ignored.repeats = 0;
+    }
+    return;
+  }
+  const e2m::Error reason = *effects.refused;
+  const auto known = std::find_if(this->ignored_.begin(), this->ignored_.end(), [&](const Ignored &ignored) {
+    return ignored.reason == reason && is_from_source(ignored);
+  });
+  // Such as "Refused ...: too far away"
+  const bool in_news = std::any_of(effects.news.begin(), effects.news.end(), [&](const std::string &news) {
+    return news.find(e2m::error_text(reason)) != std::string::npos;
+  });
+  if (known != this->ignored_.end()) {
+    if (!in_news)
+      known->repeats++;
+    return;
+  }
+  if (!in_news) {
+    char address[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
+    format_mac_addr_upper(source, address);
+    ESP_LOGD(TAG, "%s: ignored a frame: %s", address, e2m::error_text(reason));
+  }
+  if (this->ignored_.size() >= MAX_IGNORED)
+    return;
+  Ignored ignored{.source = {}, .reason = reason, .since = millis(), .repeats = 0};
+  std::copy_n(source, ignored.source.size(), ignored.source.begin());
+  this->ignored_.push_back(ignored);
+}
+
+void Espnow2MqttComponent::log_repeats_() {
+  const uint32_t now = millis();
+  std::erase_if(this->ignored_, [&](Ignored &ignored) {
+    if (now - ignored.since < IGNORED_INTERVAL_MS)
+      return false;
+    if (ignored.repeats == 0)
+      return true;
+    char address[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
+    format_mac_addr_upper(ignored.source.data(), address);
+    ESP_LOGD(TAG, "%s: ignored %" PRIu32 " more in the last minute: %s", address, ignored.repeats,
+             e2m::error_text(ignored.reason));
+    ignored.since = now;
+    ignored.repeats = 0;
+    return false;
+  });
 }
 
 // Never logs the payload: it can be the pairing code.

@@ -11,7 +11,7 @@ You need:
 - Home Assistant with an MQTT broker, such as the Mosquitto add-on, and the MQTT integration.
 - ESPHome 2026.12 or later, for example as the Home Assistant add-on.
 
-The code hasn't run on real boards yet, so expect problems, and please [report them](https://github.com/shakogegia/espnow2mqtt/issues).
+If something doesn't work, please [report it](https://github.com/shakogegia/espnow2mqtt/issues).
 
 ## 1. Flash the bridge
 
@@ -36,7 +36,7 @@ The code hasn't run on real boards yet, so expect problems, and please [report t
 
 Home Assistant now shows a device named **ESP-NOW Bridge** under the MQTT integration. If it doesn't, see [Troubleshooting](troubleshooting.md).
 
-Home Assistant may also offer the same board as a new ESPHome device. You don't need to add that.
+Home Assistant may also offer the same board as a new ESPHome device. Select **Ignore**. Your devices come through MQTT, and ESPHome would show only the bridge itself.
 
 ## 2. Add a first device
 
@@ -105,7 +105,7 @@ espnow2mqtt:
   name: garage
 ```
 
-A device belongs to the bridge that paired it last. To move one, turn on **Pair new devices** on the other bridge and pair it again. Its entities in Home Assistant stay the same.
+A device belongs to the bridge that paired it last. To move one, [pair it again](troubleshooting.md#pair-a-device-again) with the other bridge. Its entities in Home Assistant stay the same.
 
 You can give each bridge a readable name on the [ESP-NOW page](home-assistant.md). That changes only what Home Assistant shows.
 

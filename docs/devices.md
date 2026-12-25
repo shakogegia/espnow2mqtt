@@ -9,6 +9,13 @@ A device needs an ESP32 with Wi-Fi or an [ESP8266](#esp8266). It never joins you
 
 ESPHome starts more slowly than a small sketch, so a device that wakes often gets less battery life with it.
 
+Whatever you give the device shows up in Home Assistant by itself. This is a panel with a switch, a number, a list and a button:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/page-device-dark.webp">
+  <img width="420" src="./images/page-device-light.webp" alt="The values and controls of the panel: LED on, brightness 60, mode comfort, and a restart button.">
+</picture>
+
 ## What a device can be
 
 A device can have any mix of these. Each example is a complete ESPHome config to start from.
@@ -144,7 +151,7 @@ If no answer comes, it sends again, and then looks for the bridge on other Wi-Fi
 
 - **Keys.** The key identifies an entity in Home Assistant. In ESPHome it is the entity's `id`, unless you set `key`. A new `name` keeps the entity. A new key makes a new one.
 - **Pairing.** A device without a bridge looks for one by itself. On mains power it does so until it finds one. On a battery it looks for a minute after a reset, not after a wake. An ESP8266 on a battery needs the power off and on instead of a reset.
-- **Pairing again.** After **Forget device**, a device deletes its key when it next sends something, and looks for a bridge like a new one. On a battery it looks after a reset. Turn on **Pair new devices** to let it in. A bridge refuses a device that it has already, so if yours lost its key, press **Forget device** first. To move a device to another bridge, start pairing on the device: `espnow2mqtt_device.pair` in ESPHome, `device.pair()` in Arduino. Give every device a way to do that, such as a button. The examples use BOOT, and the comment at the top of each one says when to press it.
+- **Pairing again.** After **Forget device**, a device deletes its key when it next sends something, and looks for a bridge like a new one. On a battery it looks after a reset. Turn on **Pair new devices** to let it in. A bridge refuses a device that it has already, so if yours lost its key, press **Forget device** first. To move a device to another bridge, start pairing on the device: `espnow2mqtt_device.pair` in ESPHome, `device.pair()` in Arduino. Give every device a way to do that, such as a button. The examples use the BOOT or FLASH button. [Pair a device again](troubleshooting.md#pair-a-device-again) says how to press it.
 - **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes. A command that waits longer than the expiry time, or 1 hour without one, is dropped. For a lock, a garage door or a gate, and for every device that is always on, it is dropped after a minute. Settings, which are entities with the category `config`, wait for as long as it takes.
 - **Power loss.** A power loss can drop an event or a command, but never repeats one.
 - **Wake pin.** In Arduino, pass the level that you reported as `WakePin::reported`. Then a change between your reading and the sleep wakes the device at once.

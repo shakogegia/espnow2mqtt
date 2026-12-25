@@ -20,14 +20,35 @@ Start with the bridge's page in Home Assistant. **Last pairing result** says wha
 | `Refused …: it has another version` | Update the bridge and flash the device again, both with the same version of espnow2mqtt |
 | `Device … did not finish` | Check the device's pairing code and try again |
 | `Paired, but can't show its entities` | The message ends with the reason. Correct the device's config and flash it again |
-| `The bridge lost its keys` | Pair every device again, unless the bridge restores them from its backup |
+| `The bridge lost its keys` | [Pair every device again](#pair-a-device-again), unless the bridge restores them from its backup |
 
 If **Last pairing result** doesn't change at all:
 
-- A device that was paired with another bridge doesn't look for a new one by itself. Start pairing on the device. The examples use the BOOT button. See [Make a device](devices.md#rules-for-both).
+- A device that was paired with another bridge doesn't look for a new one by itself. [Pair it again](#pair-a-device-again) with its button.
 - After **Forget device**, a device on a battery looks for a bridge only after a reset. If the bridge restarted before the device sent something, the device doesn't know that it was forgotten. Start pairing on the device then too.
 - A device on a battery looks for a bridge for only a minute after a reset. Turn on **Pair new devices** first, then press reset.
 - If the device has a pairing code, type the same code into **Pairing code** on the bridge's page.
+
+## Pair a device again
+
+A paired device keeps the key of its bridge and talks to that bridge only. It doesn't look for another one by itself, or anyone nearby could take it over. So you have to tell the device to pair again if:
+
+- you erased the bridge or replaced it, and there was no [backup](home-assistant.md#backup-of-the-bridge) to restore. With a backup, the devices come back by themselves.
+- you want to move the device to another bridge.
+
+1. In Home Assistant, turn on **Pair new devices** on the bridge's page, or select **Pair new device** on the **ESP-NOW** page. You have 2 minutes.
+2. Hold the device within about a meter of the bridge, and use its button. With our examples and the test device:
+
+   | Device | What to press |
+   |---|---|
+   | ESP32 on mains power, and the test device | Hold **BOOT** for 3 seconds, then let go |
+   | ESP8266 on mains power | Hold **FLASH** for 3 seconds, then let go |
+   | ESP32 on a battery | Press reset and let go. Then hold **BOOT** right away for 2 seconds |
+   | ESP8266 on a battery | Turn the power off and on. Then hold **FLASH** right away for 2 seconds |
+
+BOOT and FLASH are small buttons on most boards. Both are the same kind of button, and the name depends on the board. Don't hold it while the board starts, because that starts the mode for installing firmware. If this happens, press reset.
+
+Your own device needs [a button or another way to start pairing](devices.md#rules-for-both). A device that you removed with **Forget device** looks for a bridge by itself, so it needs no button.
 
 ## A device was there and is now unavailable
 
@@ -84,7 +105,7 @@ Flash another board with the same config and the same secrets, with the [backup 
 - The devices find the new bridge without pairing. You can send a command to a device once it has reported.
 - **Backup** says `Not readable, made with another backup key` if the new board has a different key. Give it the old one. If you already paired a device on it, it no longer restores. The old backup is then kept in the retained MQTT message `espnow2mqtt/<name>/backup_old`. The name is `bridge`, unless you have several bridges.
 - To start without the old devices but with the same key, first delete the retained MQTT message `espnow2mqtt/<name>/backup`.
-- Without a backup, pair every device again.
+- Without a backup, [pair every device again](#pair-a-device-again).
 
 ## The board doesn't show up over USB
 

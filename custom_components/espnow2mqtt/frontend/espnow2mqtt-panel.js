@@ -284,6 +284,8 @@ class Espnow2MqttPanel extends LitElement {
         text: `${device.loss}% of its packets get lost. ${
           via
             ? `Move it closer to ${via}, or ${via} closer to the bridge.`
+            : device.rssi !== null && signal(device.rssi).tone === "good"
+            ? "Its signal is good, so the distance is not the cause."
             : "Move it closer to the bridge, or put a relay in between."
         }`,
       });

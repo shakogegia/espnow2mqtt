@@ -4,7 +4,7 @@ Bug reports, fixes, documentation and test results from real boards are all welc
 
 ## Report a result or a bug
 
-Nothing has been confirmed on real hardware yet, so a report that a board works helps as much as a bug report. [Open an issue](https://github.com/shakogegia/espnow2mqtt/issues/new/choose) and pick the form that fits. Remove passwords, keys and pairing codes from logs.
+There are many different boards, so a report that a board works helps as much as a bug report. [Open an issue](https://github.com/shakogegia/espnow2mqtt/issues/new/choose) and pick the form that fits. Remove passwords, keys and pairing codes from logs.
 
 Report security problems privately. [SECURITY.md](SECURITY.md) says how.
 
@@ -25,6 +25,8 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 | `components/espnow2mqtt_device` | `make test-yaml` and `make esphome-examples` | |
 | Discovery messages or the blueprint | `make test-ha` | Python 3.14 |
 | `custom_components/` | `make test-ha` and `make test-page` | Python 3.14, and for the page `mosquitto` and Chrome |
+| How the ESP-NOW page looks | `make pictures`, for the docs | The same |
+| The moving pictures at the top of the docs | `node docs/images/diagrams.mjs` | Node.js 22 |
 | `examples/` | `make examples` | PlatformIO |
 | `enclosure/` | `make -j4 enclosure` and `make test-enclosure` | OpenSCAD |
 | `docs/` | `npm ci && npm run build` in `docs` | Node.js 22 |
