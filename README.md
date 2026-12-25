@@ -129,4 +129,6 @@ Everything above is built, except for these:
 
 Copyright 2026 Shalva Gegia. Licensed under the [Apache License 2.0](LICENSE).
 
+espnow2mqtt is free and comes as it is, without any warranty, so you use it at your own risk. The [license](LICENSE) has the exact terms. Don't rely on it alone where a failure could hurt someone or cause damage, such as with locks, heating or relays that switch mains power.
+
 The ESPHome components in `components/` compile against ESPHome's C++ code, which is [GPL-3.0](https://github.com/esphome/esphome/blob/dev/LICENSE). If you distribute firmware built with ESPHome, such as the bridge, the GPL-3.0 applies to that firmware as a whole. The library in `lib/espnow2mqtt` doesn't use ESPHome.
