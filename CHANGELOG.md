@@ -8,7 +8,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [0.8.3] - 2026-12-25
 
-Fixes for devices that you move to a battery, and for the **ESP-NOW** page after an update. **This has run only in tests, not on a real board.**
+Fixes for devices that you move to a battery, and for the **ESP-NOW** page after an update.
 
 Update the bridge and the Home Assistant integration. The devices don't need this version.
 
@@ -20,7 +20,7 @@ Update the bridge and the Home Assistant integration. The devices don't need thi
 
 ## [0.8.2] - 2026-12-25
 
-You can change the pin of the bridge's LED again, and check for a new version of the bridge with a button. The LED switch of 0.8.0 works on a real ESP32-C3. **The changes in this version have run only in tests, not on a real board.**
+You can change the pin of the bridge's LED again, and check for a new version of the bridge with a button.
 
 Update the bridge and the Home Assistant integration. The bridge keeps the pin of its LED. The devices don't need this version.
 
@@ -38,7 +38,7 @@ Update the bridge and the Home Assistant integration. The bridge keeps the pin o
 
 ## [0.8.1] - 2026-12-25
 
-The ESP-NOW page shows which version of espnow2mqtt each device has, and the bridge counts lost packets correctly after a restart. **This has run only in tests, not on a real board.**
+The ESP-NOW page shows which version of espnow2mqtt each device has, and the bridge counts lost packets correctly after a restart.
 
 Update the bridge and the Home Assistant integration. A device needs this version only to show its version.
 
@@ -56,7 +56,7 @@ Update the bridge and the Home Assistant integration. A device needs this versio
 
 ## [0.8.0] - 2026-12-25
 
-A bridge that was installed from the browser can switch the LED on its board too. **This has run only in tests, not on a real board.**
+A bridge that was installed from the browser can switch the LED on its board too.
 
 Update the bridge and the Home Assistant integration. The devices don't need this version.
 
@@ -70,7 +70,7 @@ Update the bridge and the Home Assistant integration. The devices don't need thi
 
 ## [0.7.0] - 2026-12-25
 
-A new bridge joins the Wi-Fi if you type a password with a `/` in the browser installer. That may be why the first real board couldn't join, but nobody has confirmed it. The bridge can also switch the LED on its board. **The changes in this version have run only in tests, not on real boards.**
+A new bridge joins the Wi-Fi if you type a password with a `/` in the browser installer. The bridge can also switch the LED on its board.
 
 Update the Home Assistant integration. The bridge needs this version only for the LED, and the devices don't need it.
 
@@ -91,7 +91,7 @@ Update the Home Assistant integration. The bridge needs this version only for th
 
 ## [0.6.0] - 2026-12-25
 
-The first tests on real boards found problems with the ESP8266, which are fixed here, and Home Assistant now tells you when a device needs attention. An ESP32-C3 SuperMini as the bridge and an ESP8266 as a device have paired and exchange data. **Everything else, and most of this version, has run only in tests and simulations.**
+Fixes for devices on an ESP8266, and Home Assistant now tells you when a device needs attention.
 
 Update the bridge, the Home Assistant integration and every ESP8266. Other devices keep working as they are.
 
@@ -116,11 +116,11 @@ On some boards, a bridge installed from the browser still can't join the Wi-Fi (
 - Home Assistant can add a bridge again after you install it from the browser on a board that it already knows. Before, that failed if ESPHome's integration still had the board's old key, or if you had ignored the board there ([#118](https://github.com/shakogegia/espnow2mqtt/issues/118)).
 - An ESP8266 next to its bridge showed about half of its packets as lost, and needed a second try for each one. A frame that an ESP8266 sends to one address never reaches an ESP32 that has joined a router, so it now always broadcasts. Install the new firmware on the ESP8266, the bridge can stay as it is ([#112](https://github.com/shakogegia/espnow2mqtt/issues/112)).
 - The **ESP-NOW** page no longer tells you to move a device closer when it loses packets in spite of a good signal.
-- A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. A real board has started and paired with the fix ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
+- A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
 
 ## [0.5.0] - 2026-12-25
 
-Security fixes from a review of the project by itself. **Update the bridge and the Home Assistant integration soon**, above all if a device opens a door. The fixes have run only in the simulations, and nobody else has reviewed the security design.
+Security fixes from a review of the project by itself. **Update the bridge and the Home Assistant integration soon**, above all if a device opens a door. Nobody outside the project has reviewed the security design.
 
 Paired devices stay paired and need no new firmware.
 
@@ -139,7 +139,7 @@ Paired devices stay paired and need no new firmware.
 
 ## [0.4.2] - 2026-12-25
 
-The bridge now runs on its first real board, an ESP32-C3 SuperMini, installed with ESPHome. From the browser, the same board couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**
+A fix for bridges that can't join the Wi-Fi after an installation from the browser.
 
 ### Added
 
@@ -159,7 +159,7 @@ The bridge now runs on its first real board, an ESP32-C3 SuperMini, installed wi
 
 ## [0.4.1] - 2026-12-25
 
-The bridge can join the Wi-Fi on boards that fail at full power. Tests on real hardware have only started: a bridge was installed from the browser, and then couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**
+The bridge can join the Wi-Fi on boards that fail at full power.
 
 Update the bridge and, if you use it, the Home Assistant integration. Devices that are paired already keep working as they are.
 
@@ -179,7 +179,7 @@ Update the bridge and, if you use it, the Home Assistant integration. Devices th
 
 ## [0.4.0] - 2026-12-25
 
-Devices can be lights, covers, locks, thermostats and more, and relays extend the range. **Nothing has run on real hardware yet.**
+Devices can be lights, covers, locks, thermostats and more, and relays extend the range.
 
 Update the bridge before the devices. Devices that are paired already keep working as they are.
 
@@ -187,9 +187,9 @@ Update the bridge before the devices. Devices that are paired already keep worki
 
 - Lights, covers, valves, locks, fans, thermostats and texts, each with what Home Assistant can show and control: brightness, color, white, effects and transitions, position and tilt, speed and presets, modes and target temperatures. They work in ESPHome and in Arduino. See [What a device can be](https://shakogegia.github.io/espnow2mqtt/devices#what-a-device-can-be) ([#76](https://github.com/shakogegia/espnow2mqtt/issues/76)).
 - Ready-made examples: a motion sensor, a leak sensor, a temperature and humidity sensor, a light, a blind, a lock, a fan and a thermostat.
-- A device on mains power can be a relay for devices that are too far from the bridge: `relay: true` in ESPHome, `.relay = true` in Arduino. Devices that are already in use work through it without new firmware. Pairing still needs the bridge itself. Relays have run only in simulations ([#73](https://github.com/shakogegia/espnow2mqtt/issues/73)).
+- A device on mains power can be a relay for devices that are too far from the bridge: `relay: true` in ESPHome, `.relay = true` in Arduino. Devices that are already in use work through it without new firmware. Pairing still needs the bridge itself ([#73](https://github.com/shakogegia/espnow2mqtt/issues/73)).
 - Each device has a sensor **Connected through**, which shows its relay.
-- A [case for the bridge](https://shakogegia.github.io/espnow2mqtt/enclosure) that you can 3D print, with files for five common boards and settings for any other. Nobody has printed it yet ([#79](https://github.com/shakogegia/espnow2mqtt/issues/79)).
+- A [case for the bridge](https://shakogegia.github.io/espnow2mqtt/enclosure) that you can 3D print, with files for five common boards and settings for any other ([#79](https://github.com/shakogegia/espnow2mqtt/issues/79)).
 
 ### Fixed
 
@@ -201,7 +201,7 @@ Update the bridge before the devices. Devices that are paired already keep worki
 
 ## [0.3.1] - 2026-12-23
 
-Fixes for the bridge and the Home Assistant integration. Update both. **Nothing has run on real hardware yet.**
+Fixes for the bridge and the Home Assistant integration. Update both.
 
 ### Added
 
@@ -216,7 +216,7 @@ Fixes for the bridge and the Home Assistant integration. Update both. **Nothing 
 
 ## [0.3.0] - 2026-12-23
 
-A broken bridge can be replaced without pairing again, several bridges can work side by side, and devices get updates over ESP-NOW. **Nothing has run on real hardware yet.**
+A broken bridge can be replaced without pairing again, several bridges can work side by side, and devices get updates over ESP-NOW.
 
 Older devices keep working with the new bridge. Update the bridge first, because the new features of a device need it.
 
@@ -225,7 +225,7 @@ Older devices keep working with the new bridge. Update the bridge first, because
 - An encrypted backup of the bridge's keys on the MQTT server. A new board with the same `backup_key` takes over from a dead one, and no device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 - The Home Assistant integration makes this key and gives it to a bridge that was installed from the browser, so replacing one needs no YAML. The **ESP-NOW** page shows the key and takes the one of an earlier Home Assistant.
 - Support for the ESP32-S31.
-- ESP8266 boards, such as the NodeMCU and the D1 mini, can be devices, in ESPHome and in Arduino. The bridge still needs an ESP32. An ESP8266 has not run on real hardware either ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
+- ESP8266 boards, such as the NodeMCU and the D1 mini, can be devices, in ESPHome and in Arduino. The bridge still needs an ESP32 ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
 - The blueprint can run actions without an entity, such as `script.good_night`, if you list them ([#7](https://github.com/shakogegia/espnow2mqtt/issues/7)).
 - Several pins can wake a sleeping device, and `woke_on()` tells which one did. The new example `remote` is a remote control with four buttons ([#8](https://github.com/shakogegia/espnow2mqtt/issues/8)).
 - Devices can get new firmware through the bridge. You sign it with `tools/ota.py`, and Home Assistant offers it as an update. The **ESP-NOW** page shows them and their progress. See [Update a device](https://shakogegia.github.io/espnow2mqtt/updates) ([#9](https://github.com/shakogegia/espnow2mqtt/issues/9)).
@@ -239,7 +239,7 @@ Older devices keep working with the new bridge. Update the bridge first, because
 
 ## [0.2.0] - 2026-12-23
 
-The bridge can now be installed from a web page, and Home Assistant gets an ESP-NOW page. **Nothing has run on real hardware yet.**
+The bridge can now be installed from a web page, and Home Assistant gets an ESP-NOW page.
 
 ### Added
 
@@ -257,7 +257,7 @@ The bridge can now be installed from a web page, and Home Assistant gets an ESP-
 
 ## [0.1.0] - 2026-12-23
 
-The first version. It passes its tests and simulations, but **nothing has run on real hardware yet**, and nobody else has reviewed the security design.
+The first version.
 
 ### Added
 
