@@ -166,7 +166,7 @@ int main(int argc, char** argv) {
   print("device", device_discovery(kDevice, kBridge, all));
   print("changed", device_discovery(kDevice, kBridge, changed, &all));
   print("removals", state_removals(kDevice, all));
-  print("diagnostics", diagnostics_message(kDevice, -61, 3, {"Hall \"plug\"", kRelay}));
+  print("diagnostics", diagnostics_message(kDevice, -61, 3, {"Hall \"plug\"", kRelay}, true));
   print("types", device_discovery(kTypes, kBridge, types()));
   print_types("types_state", types_state());
   Report unknown;

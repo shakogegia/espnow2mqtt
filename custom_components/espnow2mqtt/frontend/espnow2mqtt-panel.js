@@ -59,6 +59,15 @@ function ago(iso, now) {
 
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
+// How a phone sorts, where the column headings don't fit. The worst comes first.
+const SORTS = [
+  ["name", "Name", false],
+  ["signal", "Weak signal", false],
+  ["loss", "Lost packets", true],
+  ["battery", "Low battery", false],
+  ["seen", "Last seen", false],
+];
+
 const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -91,7 +100,9 @@ const isProblem = (a) =>
   ["offline", "refused", "quiet", "low_battery", "update_failed"].includes(a.type) ||
   (a.type === "call" && CALL_PROBLEMS.includes(a.result));
 
-// An icon, what happened, and sometimes what to do about it
+const changes = (a) => a.times && `${a.times} changes since ${a.since}`;
+
+// An icon, what happened, and sometimes what to do about it or how often
 const ACTIVITY = {
   online: ["check-network-outline", (a) => `${a.bridge} connected`],
   offline: [
@@ -116,6 +127,8 @@ const ACTIVITY = {
   refused: ["link-variant-off", (a) => refusal(a.message)],
   forgotten: ["delete-outline", (a) => `${a.name} was forgotten`],
   event: ["gesture-tap-button", (a) => `${a.name}: ${a.detail}, ${a.message}`],
+  control: ["toggle-switch-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
+  sensor: ["eye-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
   call: [
     "play-circle-outline",
     (a) => {
@@ -495,15 +508,9 @@ class Espnow2MqttPanel extends LitElement {
           </p>
         </div>
         ${bridge.device_id
-          ? html`<button
-                class="icon"
-                title="Rename"
-                aria-label="Rename"
-                @click=${() =>
-                  this._openRename(bridge.device_id, this._bridgeOwnName(bridge), bridge.title)}
-              >
-                ${icon("pencil-outline")}
-              </button>
+          ? html`${this._renderIconButton("pencil-outline", "Rename", () =>
+                this._openRename(bridge.device_id, this._bridgeOwnName(bridge), bridge.title),
+              )}
               ${this._renderDeviceLink(bridge.device_id)}`
           : nothing}
       </div>
@@ -553,6 +560,12 @@ class Espnow2MqttPanel extends LitElement {
     </p>`;
   }
 
+  _renderIconButton(symbol, text, action, style = "") {
+    return html`<button class="icon ${style}" title=${text} aria-label=${text} @click=${action}>
+      ${icon(symbol)}
+    </button>`;
+  }
+
   _renderDeviceLink(id) {
     const path = `/config/devices/device/${id}`;
     return html`<a
@@ -575,13 +588,15 @@ class Espnow2MqttPanel extends LitElement {
   _sorted(devices) {
     const value = {
       name: (d) => this._name(d).toLowerCase(),
-      signal: (d) => d.rssi ?? -Infinity,
-      loss: (d) => d.loss ?? -1,
-      battery: (d) => this._battery(d) ?? Infinity,
-      seen: (d) => d.last_seen ?? "",
+      signal: (d) => (this._via(d) ? null : d.rssi),
+      loss: (d) => d.loss,
+      battery: (d) => this._battery(d),
+      seen: (d) => d.last_seen,
     }[this._sort.by];
     const order = this._sort.down ? -1 : 1;
-    const compare = (a, b) => (a < b ? -order : a > b ? order : 0);
+    // What nobody knows is always at the end
+    const compare = (a, b) =>
+      (a === null) - (b === null) || (a < b ? -order : a > b ? order : 0);
     return [...devices].sort(
       (a, b) => compare(value(a), value(b)) || this._name(a).localeCompare(this._name(b)),
     );
@@ -650,7 +665,22 @@ class Espnow2MqttPanel extends LitElement {
                 .value=${this._query}
                 @input=${(event) => (this._query = event.target.value)}
               />
-            </label>`
+              </label>
+              <label class="sort-by">
+                ${icon("sort")}
+                <select
+                  aria-label="Sort devices"
+                  @change=${(event) => {
+                    const [by, , down] = SORTS[event.target.selectedIndex];
+                    this._sort = { by, down };
+                  }}
+                >
+                  ${SORTS.map(
+                    ([by, text]) =>
+                      html`<option ?selected=${this._sort.by === by}>${text}</option>`,
+                  )}
+                </select>
+              </label>`
           : nothing}
         ${tabs}
       </div>
@@ -866,12 +896,10 @@ class Espnow2MqttPanel extends LitElement {
     const strength = device.rssi === null ? null : signal(device.rssi);
     const via = this._via(device);
     const facts = [
-      ["Last seen", ago(device.last_seen, this._now), this._isQuiet(device) ? "warn" : ""],
       [via ? `Signal of ${via}` : "Signal", strength ? `${strength.word}, ${device.rssi} dBm` : "Unknown", strength?.tone === "good" ? "" : strength?.tone],
       ["Packet loss", device.loss === null ? "Unknown" : `${device.loss}%`, lossTone(device.loss)],
       via && ["Connected through", via],
       battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
-      device.model && ["Model", device.model],
       (device.update || device.sw_version) && [
         "Firmware",
         device.update?.installed ?? device.sw_version,
@@ -880,6 +908,9 @@ class Espnow2MqttPanel extends LitElement {
       this._data.bridges.length > 1 && bridge && ["Bridge", this._bridgeName(bridge)],
     ].filter(Boolean);
     const activity = this._data.activity.filter((a) => a.mac === device.mac);
+    let tone = "good";
+    if (this._isQuiet(device)) tone = "warn";
+    else if (!device.last_seen || !bridge?.online) tone = "idle";
     return html`
       ${bridge && !bridge.online
         ? this._renderAlert("bad", "The bridge is offline, so nothing new arrives from this device.")
@@ -888,28 +919,37 @@ class Espnow2MqttPanel extends LitElement {
         .filter(({ update }) => !update) // the card for the update says it
         .map(({ tone, text, symbol }) => this._renderAlert(tone, text, symbol))}
       ${this._renderRequests([device])} ${this._renderUpdate(device, bridge)}
-      <section class="card">
+      <section class="card device">
+        <div class="heading">
+          <span class="badge ${tone}">${icon("chip")}</span>
+          <div class="grow">
+            <h2>${device.model || "Device"}</h2>
+            <p class="status">
+              <span class="dot ${tone}"></span>
+              ${device.last_seen ? `Seen ${ago(device.last_seen, this._now).toLowerCase()}` : "Not seen yet"}
+            </p>
+          </div>
+          <div class="icons">
+            ${device.device_id
+              ? html`${this._renderIconButton("pencil-outline", "Rename", () =>
+                    this._openRename(device.device_id, this._name(device), device.name),
+                  )}
+                  ${this._renderDeviceLink(device.device_id)}`
+              : nothing}
+            ${this._renderIconButton(
+              "delete-outline",
+              "Forget",
+              () => (this._dialog = { kind: "forget", mac: device.mac, phase: "ask" }),
+              "danger",
+            )}
+          </div>
+        </div>
         <dl class="facts">
           ${facts.map(
             ([term, value, tone]) =>
               html`<div><dt>${term}</dt><dd class=${tone || ""}>${value}</dd></div>`,
           )}
         </dl>
-        <div class="actions">
-          <button
-            ?disabled=${!device.device_id}
-            @click=${() => this._openRename(device.device_id, this._name(device), device.name)}
-          >
-            ${icon("pencil-outline")} Rename
-          </button>
-          ${device.device_id ? this._renderDeviceButton(device.device_id) : nothing}
-          <button
-            class="danger"
-            @click=${() => (this._dialog = { kind: "forget", mac: device.mac, phase: "ask" })}
-          >
-            ${icon("delete-outline")} Forget
-          </button>
-        </div>
       </section>
       <section class="card values">
         <div class="heading"><h2>Values and controls</h2></div>
@@ -959,13 +999,6 @@ class Espnow2MqttPanel extends LitElement {
     </section>`;
   }
 
-  _renderDeviceButton(id) {
-    const path = `/config/devices/device/${id}`;
-    return html`<a class="button" href=${path} @click=${(event) => this._link(event, path)}>
-      ${icon("cog-outline")} Open in Home Assistant
-    </a>`;
-  }
-
   _renderEntity(entity) {
     const state = this.hass.states[entity.entity_id];
     let text = "Disabled";
@@ -988,6 +1021,16 @@ class Espnow2MqttPanel extends LitElement {
         <span class="value">${text}</span>
       </button>
     </li>`;
+  }
+
+  // In Home Assistant's words, such as "open" for a door that is on
+  _stateThen(device, { key, message }) {
+    const id = key && device?.entities.find((e) => e.key === key)?.entity_id;
+    const now = this.hass.states[id];
+    if (!now) return message;
+    const text = this.hass.formatEntityState(now, message);
+    // People chose the words of the others
+    return /^(select|text)\./.test(id) ? text : text.toLowerCase();
   }
 
   _when(time) {
@@ -1041,10 +1084,13 @@ class Espnow2MqttPanel extends LitElement {
       ...entry,
       name: device ? this._name(device) : entry.name,
       bridge: bridge ? this._bridgeName(bridge) : "Bridge",
+      state: this._stateThen(device, entry),
+      since: entry.since && this._when(entry.since),
     };
+    const more = advice?.(named);
     const content = html`<span class=${isProblem(entry) ? "tint warn" : "tint"}>${icon(symbol)}</span>
       <span class="grow">
-        ${text(named)}${advice ? html`<small>${advice(named)}</small>` : nothing}
+        ${text(named)}${more ? html`<small>${more}</small>` : nothing}
       </span>
       <time datetime=${entry.time} title=${new Date(entry.time).toLocaleString()}>
         ${this._when(entry.time)}
@@ -1615,6 +1661,16 @@ class Espnow2MqttPanel extends LitElement {
       background: none;
       color: inherit;
     }
+    button.icon.danger {
+      background: none;
+      color: var(--bad);
+    }
+    button.icon.danger:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--bad) 14%, transparent);
+    }
+    .icons {
+      display: contents;
+    }
     .icon ha-icon {
       --mdc-icon-size: 24px;
     }
@@ -1703,8 +1759,14 @@ class Espnow2MqttPanel extends LitElement {
       display: flex;
       color: var(--tone, var(--secondary-text-color));
     }
-    .tint.warn {
+    .badge.warn,
+    .tint.warn,
+    .dot.warn {
       --tone: var(--warn);
+    }
+    .badge.idle,
+    .dot.idle {
+      --tone: var(--secondary-text-color);
     }
     .badge.good,
     .tint.good,
@@ -1752,12 +1814,6 @@ class Espnow2MqttPanel extends LitElement {
     dd {
       overflow-wrap: anywhere;
       font-variant-numeric: tabular-nums;
-    }
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      padding: 0 16px 16px;
     }
 
     .columns,
@@ -2009,7 +2065,11 @@ class Espnow2MqttPanel extends LitElement {
       background: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
       color: var(--secondary-text-color);
     }
-    .search:focus-within {
+    .sort-by {
+      display: none;
+    }
+    .search:focus-within,
+    .sort-by:focus-within {
       outline: 2px solid var(--primary-color);
     }
     .search input {
@@ -2233,9 +2293,42 @@ class Espnow2MqttPanel extends LitElement {
       }
       .devices .heading {
         flex-wrap: wrap;
+        gap: 8px;
       }
-      .search {
+      /* Search and sorting get a line of their own */
+      .devices .heading:has(.search)::before {
+        content: "";
+        order: 1;
+        flex-basis: 100%;
+      }
+      .search,
+      .sort-by {
+        order: 2;
+        flex: 1 1 0;
+        width: auto;
+        min-width: 0;
+      }
+      .sort-by {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 40px;
+        padding: 0 12px;
+        border-radius: var(--ha-border-radius-pill, 9999px);
+        background: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
+        color: var(--secondary-text-color);
+      }
+      .sort-by select {
         width: 100%;
+        min-width: 0;
+        border: 0;
+        outline: none;
+        background: none;
+        color: var(--primary-text-color);
+        font: inherit;
+      }
+      .sort-by option {
+        background: var(--card-background-color, #fff);
       }
       .devices ul {
         border-top: 1px solid var(--line);
@@ -2270,8 +2363,8 @@ class Espnow2MqttPanel extends LitElement {
       .facts {
         grid-template-columns: 1fr 1fr;
       }
-      .actions > * {
-        flex: 1 1 auto;
+      .icons {
+        display: flex;
       }
     }
   `;

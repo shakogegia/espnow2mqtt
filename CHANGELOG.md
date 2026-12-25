@@ -8,10 +8,15 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Added
 
+- Home Assistant shows a silent device, a low battery and an offline bridge under **Settings > Repairs**, so you notice them without opening the page. You can turn this off in the settings of the integration ([#91](https://github.com/shakogegia/espnow2mqtt/issues/91)).
+- With many devices, the **ESP-NOW** page can sort them on a phone too ([#95](https://github.com/shakogegia/espnow2mqtt/issues/95)).
+- The page notices within 10 minutes when a device that never sleeps is gone, and not only after 7 days. This needs the new version on the bridge ([#94](https://github.com/shakogegia/espnow2mqtt/issues/94)).
+- [Recent activity](https://shakogegia.github.io/espnow2mqtt/home-assistant#recent-activity) lists when a switch, a light or another control changes, and when an on/off sensor does, such as a door. One that changes all the time counts on in one line ([#116](https://github.com/shakogegia/espnow2mqtt/issues/116)).
 - The browser installer has the test device for the ESP8266, such as a NodeMCU, a D1 mini or an ESP-01. If you try to install the bridge on one, it says that the bridge needs an ESP32.
 
 ### Changed
 
+- A device's page starts with a card like that of the bridge, with **Rename**, **Open in Home Assistant** and **Forget** as icons in its corner.
 - The bridge's log says once why it ignores the frames of a device, and then at most once a minute with their number. Before, every frame got its own line.
 
 ### Fixed

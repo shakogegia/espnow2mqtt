@@ -26,7 +26,14 @@ from homeassistant.util import dt as dt_util
 
 from .approvals import Approvals, Request
 from .backup import BackupKey
-from .const import DISCOVERY_TOPIC, DOMAIN, PERMIT_JOIN_SECONDS, SIGNAL_CHANGED
+from .const import (
+    CONF_REPORT_PROBLEMS,
+    DISCOVERY_TOPIC,
+    DOMAIN,
+    PERMIT_JOIN_SECONDS,
+    SIGNAL_CHANGED,
+)
+from .problems import Problem, Problems
 
 MAC = re.compile(r"[0-9a-f]{12}")
 DEVICE_ID = re.compile(rf"{DOMAIN}_({MAC.pattern})")
@@ -43,12 +50,30 @@ MAX_ACTIVITY = 100
 # A button would soon push everything else out, so what devices do has its own list
 DOINGS = ("event", "call")
 
+# So has what changes on them. One entity gets this many lines in a while, and then its last
+# line counts on, because a motion sensor would push out the rest
+CHANGES = ("control", "sensor")
+CHANGE_LINES = 3
+CHANGE_WHILE = timedelta(hours=1)
+
+# Entities with a state that people care about, unlike a reading
+CONTROLS = (
+    *("switch", "light", "fan", "cover", "valve", "lock", "climate"),
+    *("number", "select", "text"),
+)
+# Not opening, closing and the like, because the end of it follows soon
+SETTLED = ("on", "off", "open", "closed", "locked", "unlocked", "jammed")
+# When one of these ends, it says nothing new
+MOMENTS = ("motion", "moving", "sound", "vibration")
+
 # How long a device may be silent, in seconds, if it doesn't say so itself
 QUIET_AFTER = 7 * 24 * 3600  # it can be a button that nobody presses
-QUIET_RELAY_AFTER = 10 * 60  # it never sleeps, and talks to the bridge every minute
+QUIET_AWAKE_AFTER = 10 * 60  # one that never sleeps talks to the bridge every minute
 QUIET_CHECK = timedelta(seconds=10)
 # After Home Assistant or a bridge was away, a device gets this time to report again
 MAX_GRACE = 24 * 3600
+# The page shows a silent device at once. Outside of it, it has to be silent for this much longer
+REPORT_AFTER = 3600
 
 LOW_BATTERY = 15  # percent, also in the page
 GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
@@ -80,6 +105,7 @@ class Contact:
     loss: int | None = None
     route: str | None = None  # the name of a relay, or Bridge
     relay: str | None = None  # its MAC address, if the bridge says it
+    awake: bool = False  # it never sleeps
     quiet: bool = False  # it should have reported since
     low_battery: bool = False
 
@@ -129,7 +155,7 @@ class Bridge:
 
     name: str
     online: bool = False
-    since: datetime = field(default_factory=dt_util.utcnow)  # when it was heard to be online
+    since: datetime = field(default_factory=dt_util.utcnow)  # when it went online or offline
     has_code: bool = False
     pairing: Pairing = field(default_factory=Pairing)
     health: dict[str, Any] = field(default_factory=dict)
@@ -159,6 +185,22 @@ def _text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _setting(component: dict[str, Any], payload: str) -> str | None:
+    """Return what the state of a control or an on/off sensor means, in Home Assistant's words."""
+    match component.get("platform"):
+        case "binary_sensor" | "switch":
+            state = payload.lower()
+        case "light" | "fan" | "cover" | "valve" | "lock":
+            state = _text(_json_object(payload).get("state")).lower()
+        case "climate":
+            return _text(_json_object(payload).get("mode")) or None
+        case "number" | "select" | "text":
+            return payload if payload != "None" else None
+        case _:
+            return None
+    return state if state in SETTLED else None
+
+
 def _integer(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
@@ -176,10 +218,14 @@ class Hub:
         self._bridge_ids: dict[str, tuple[str, str]] = {}  # bridge name to its MAC and title
         self._activity: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._doings: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
+        self._changes: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
+        self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._notify_timer: asyncio.TimerHandle | None = None
         self._approvals = Approvals(hass)
+        self._problems = Problems(hass)
+        self._reports_problems = entry.options.get(CONF_REPORT_PROBLEMS, True)
         self.backup_key = BackupKey(hass, entry, self._changed)
         self._store = stored_contacts(hass)
         self._activity_store = stored_activity(hass)
@@ -204,7 +250,7 @@ class Hub:
             mqtt.async_subscribe_connection_status(hass, self._on_connection),
             hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
             hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),
-            async_track_time_interval(hass, self._find_quiet, QUIET_CHECK),
+            async_track_time_interval(hass, self._find_problems, QUIET_CHECK),
         ]
         self.backup_key.async_start()
 
@@ -216,6 +262,7 @@ class Hub:
         if self._notify_timer:
             self._notify_timer.cancel()
         self._approvals.async_stop()
+        self._problems.async_show([])
         self.backup_key.async_stop()
 
     async def async_save(self) -> None:
@@ -296,6 +343,7 @@ class Hub:
             "decisions": self._approvals.decisions(device.mac),
             "entities": [
                 {
+                    "key": key,
                     "name": _text(component.get("name")) or key,
                     "device_class": component.get("device_class"),
                     "entity_id": entities.async_get_entity_id(
@@ -309,13 +357,21 @@ class Hub:
             ],
         }
 
-    def _registry_id(self, identifier: str) -> str | None:
-        device = None
+    def _registry_device(self, identifier: str) -> dr.DeviceEntry | None:
         if entries := self._hass.config_entries.async_entries(mqtt.DOMAIN):
-            device = dr.async_get(self._hass).async_get_device_by_identifier(
+            return dr.async_get(self._hass).async_get_device_by_identifier(
                 (mqtt.DOMAIN, identifier), entries[0].entry_id
             )
+        return None
+
+    def _registry_id(self, identifier: str) -> str | None:
+        device = self._registry_device(identifier)
         return device.id if device else None
+
+    def _title(self, ident: str, name: str) -> str:
+        """Return the name that the user gave to a device or a bridge, or else its own."""
+        device = self._registry_device(f"{DOMAIN}_{ident}")
+        return (device and device.name_by_user) or name
 
     @callback
     def _changed(self) -> None:
@@ -343,10 +399,16 @@ class Hub:
         self._save_later()
 
     def _remember(self, entry: dict[str, Any]) -> None:
-        (self._doings if entry["type"] in DOINGS else self._activity).append(entry)
+        if entry["type"] in DOINGS:
+            self._doings.append(entry)
+        elif entry["type"] in CHANGES:
+            self._changes.append(entry)
+        else:
+            self._activity.append(entry)
 
     def _all_activity(self) -> list[dict[str, Any]]:
-        return sorted([*self._activity, *self._doings], key=lambda entry: entry["time"])
+        entries = [*self._activity, *self._doings, *self._changes]
+        return sorted(entries, key=lambda entry: entry["time"])
 
     # Who connects how, and who is quiet
 
@@ -363,11 +425,24 @@ class Hub:
         ]
         return named[0] if len(named) == 1 else None
 
+    def _relays(self) -> set[str | None]:
+        return {self._relay(device) for device in self._devices.values()}
+
+    def _quiet_after(self, device: Device, relays: set[str | None]) -> int:
+        # An older bridge doesn't say who is awake, but a relay always is
+        awake = self._contacts[device.mac].awake or device.mac in relays
+        return device.expire_after or (QUIET_AWAKE_AFTER if awake else QUIET_AFTER)
+
     @callback
-    def _find_quiet(self, now: datetime) -> None:
+    def _find_problems(self, now: datetime) -> None:
         if not mqtt.is_connected(self._hass):
             return
-        relays = {self._relay(device) for device in self._devices.values()}
+        self._find_quiet(now)
+        if self._reports_problems:
+            self._problems.async_show(self._lasting_problems(now))
+
+    def _find_quiet(self, now: datetime) -> None:
+        relays = self._relays()
         found = False
         for mac, device in self._devices.items():
             contact = self._contacts.get(mac)
@@ -376,7 +451,7 @@ class Hub:
                 continue
             if not bridge or not bridge.online:
                 continue
-            after = device.expire_after or (QUIET_RELAY_AFTER if mac in relays else QUIET_AFTER)
+            after = self._quiet_after(device, relays)
             silence = (now - datetime.fromisoformat(contact.last_seen)).total_seconds()
             listening = (now - bridge.since).total_seconds()
             if silence > after and listening > min(after, MAX_GRACE):
@@ -384,6 +459,38 @@ class Hub:
                 self._log("quiet", device=mac, bridge=device.bridge, seconds=round(silence))
         if found:
             self._changed()
+
+    def _lasting_problems(self, now: datetime) -> list[Problem]:
+        """Return what deserves a message. One cause gives one message, not one per device."""
+        found = [
+            Problem(
+                "bridge_offline",
+                bridge.name,
+                placeholders={"name": self._title(f"bridge_{mac}", title or bridge.name)},
+            )
+            for bridge in self._bridges.values()
+            for mac, title in [self._bridge_ids.get(bridge.name, ("", ""))]
+            if not bridge.online and (now - bridge.since).total_seconds() > REPORT_AFTER
+        ]
+        relays = self._relays()
+        silent = set()
+        for mac, device in self._devices.items():
+            contact = self._contacts.get(mac)
+            bridge = self._bridges.get(device.bridge)
+            if not contact or not contact.last_seen or not contact.quiet:
+                continue
+            silence = (now - datetime.fromisoformat(contact.last_seen)).total_seconds()
+            listening = (now - bridge.since).total_seconds() if bridge and bridge.online else 0
+            after = self._quiet_after(device, relays)
+            if silence > after + REPORT_AFTER and listening > REPORT_AFTER:
+                silent.add(mac)
+        for mac, device in self._devices.items():
+            place = {"path": f"/device/{mac}", "placeholders": {"name": self._title(mac, device.name)}}
+            if mac in silent and self._relay(device) not in silent:
+                found.append(Problem("silent_relay" if mac in relays else "silent", mac, **place))
+            if (contact := self._contacts.get(mac)) and contact.low_battery:
+                found.append(Problem("low_battery", mac, **place))
+        return found
 
     # What the page does
 
@@ -544,12 +651,13 @@ class Hub:
             return
         self._log("forgotten", device=mac)
         # A device has no name yet when it pairs, and nobody can look it up after this
-        for entry in (*self._activity, *self._doings):
+        for entry in (*self._activity, *self._doings, *self._changes):
             if entry["mac"] == mac:
                 entry["name"] = self._devices[mac].name
         del self._devices[mac]
         self._contacts.pop(mac, None)
         self._updates.pop(mac, None)
+        self._settings.pop(mac, None)
         self._hass.async_create_task(self._approvals.async_forget(mac))
         self._save_later()
         if done := self._forgetting.get(mac):
@@ -591,8 +699,9 @@ class Hub:
         online = msg.payload == "online"
         if online != bridge.online and not msg.retain:
             self._log("online" if online else "offline", bridge=bridge.name)
-        if online and not bridge.online:
+        if online != bridge.online:
             bridge.since = dt_util.utcnow()
+        if online and not bridge.online:
             self.backup_key.async_send()
         bridge.online = online
         if not online and bridge.pairing.status == "open":
@@ -644,6 +753,9 @@ class Hub:
         if rest == ["update"]:
             self._on_update(mac, _json_object(msg.payload), msg.retain)
             return
+        if msg.retain and rest[0] == "state" and len(rest) == 2:
+            # What changes is told by comparing with this. The description can come later
+            self._settings.setdefault(mac, {})[rest[1]] = str(msg.payload)
         # A retained value says nothing about when the device sent it, and an empty one is a
         # deleted one
         if msg.retain or not msg.payload or mac not in self._devices:
@@ -662,9 +774,12 @@ class Hub:
                 contact.loss = _integer(diagnostics.get("loss"))
                 contact.route = _text(diagnostics.get("route")) or None
                 contact.relay = _text(diagnostics.get("relay")) or None
+                contact.awake = diagnostics.get("awake") is True
             case ["state", key]:
-                if self._devices[mac].components.get(key, {}).get("device_class") == "battery":
+                component = self._devices[mac].components.get(key, {})
+                if component.get("device_class") == "battery":
                     self._on_battery(mac, contact, str(msg.payload))
+                self._on_setting(mac, key, component, str(msg.payload))
             case ["event", key]:
                 component = self._devices[mac].components.get(key, {})
                 self._log(
@@ -677,6 +792,35 @@ class Hub:
                 self._hass.async_create_task(self._async_call(mac, _json_object(msg.payload)))
         self._save_later()
         self._changed()
+
+    def _on_setting(self, mac: str, key: str, component: dict[str, Any], payload: str) -> None:
+        state = _setting(component, payload)
+        if state is None:
+            return
+        settings = self._settings.setdefault(mac, {})
+        before = _setting(component, settings.get(key, ""))
+        settings[key] = payload
+        # Without a state before, nobody knows if it changed
+        if not before or state == before:
+            return
+        if state == "off" and component.get("device_class") in MOMENTS:
+            return
+        more: dict[str, Any] = {}
+        lines = [e for e in self._changes if e["mac"] == mac and e["key"] == key]
+        if len(lines) >= CHANGE_LINES:
+            first = datetime.fromisoformat(lines[-CHANGE_LINES]["time"])
+            if dt_util.utcnow() - first < CHANGE_WHILE:
+                last = lines[-1]
+                self._changes.remove(last)
+                more = {"times": last.get("times", 1) + 1, "since": last.get("since", last["time"])}
+        self._log(
+            "control" if component["platform"] in CONTROLS else "sensor",
+            device=mac,
+            key=key,
+            detail=_text(component.get("name")) or key,
+            message=state,
+            **more,
+        )
 
     def _on_battery(self, mac: str, contact: Contact, payload: str) -> None:
         try:

@@ -5,6 +5,7 @@
 It answers "Pair new devices", "Forget" and updates as the firmware does. Type "refuse", "offline",
 "online", "pair", "report" or "press" and Enter to make that happen. "refuse BadVersion" gives
 another reason. After "quiet", the bedroom climate stops reporting, and after "talk" it goes on.
+"more" adds four lamps, and "fewer" removes them.
 Needs paho-mqtt.
 """
 
@@ -78,6 +79,12 @@ DEVICES = [
     ]),
     device("a10203040505", "Bedroom climate", "ESP32-C3", -66, 1,
            [temperature("20.8"), battery("78")], 900),
+]  # fmt: skip
+LAMPS = [
+    device(f"a1020304051{n}", f"Lamp {n}", "ESP32-C3", -60 - 8 * n, 0, [
+        entity("switch", "power", "Power", "OFF"),
+    ])
+    for n in range(4)
 ]  # fmt: skip
 NEW_DEVICE = device("a10203040506", "Window contact", "ESP32-C3", -55, 0, [
     entity("binary_sensor", "contact", "Contact", "OFF", device_class="window"),
@@ -201,7 +208,10 @@ class Simulation:
             route = {"route": "Bridge"}
             if mac == FAR_MAC:
                 route = {"route": "Desk panel", "relay": RELAY_MAC}
-            self.publish(f"{base}/diagnostics", {"rssi": rssi, "loss": known["loss"], **route})
+            awake = {} if any(e["key"] == "battery" for e in known["entities"]) else {"awake": True}
+            self.publish(
+                f"{base}/diagnostics", {"rssi": rssi, "loss": known["loss"], **route, **awake}
+            )
 
     def message(self, topic, payload):
         if topic == f"{BRIDGE}/set/permit_join":
@@ -218,16 +228,19 @@ class Simulation:
         if key == "e2m_update":
             threading.Thread(target=self.install, daemon=True).start()
         if key == "e2m_forget":
-            del self.devices[mac]
-            self.publish(f"homeassistant/device/espnow2mqtt_{mac}/config", "", True)
-            self.publish(f"espnow2mqtt/{mac}/watch", "", True)
-            for e in known["entities"]:
-                self.publish(f"espnow2mqtt/{mac}/state/{e['key']}", "", True)
+            self.forget(mac)
             return
         for e in known["entities"]:
             if e["key"] == key and e["value"] is not None:
                 e["value"] = payload
         self.report(mac)
+
+    def forget(self, mac):
+        known = self.devices.pop(mac)
+        self.publish(f"homeassistant/device/espnow2mqtt_{mac}/config", "", True)
+        self.publish(f"espnow2mqtt/{mac}/watch", "", True)
+        for e in known["entities"]:
+            self.publish(f"espnow2mqtt/{mac}/state/{e['key']}", "", True)
 
     def pair(self):
         new = NEW_DEVICE
@@ -255,6 +268,14 @@ class Simulation:
             known = self.devices[QUIET_MAC]
             self.describe({**known, "expire_after": 1} if self.quiet else known)
             self.report(QUIET_MAC)
+        elif line == "more":
+            for lamp in LAMPS:
+                self.devices[lamp["mac"]] = lamp
+                self.describe(lamp)
+                self.report(lamp["mac"])
+        elif line == "fewer":
+            for lamp in LAMPS:
+                self.forget(lamp["mac"])
         elif line == "report":
             self.report()
         elif line == "press":

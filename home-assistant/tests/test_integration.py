@@ -8,6 +8,7 @@ from datetime import timedelta
 import pytest
 from homeassistant.config_entries import SOURCE_MQTT, SOURCE_USER, ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -245,6 +246,80 @@ async def test_a_busy_button_leaves_the_rest_of_the_activity(entry, ready, send)
     assert activity(entry) == ["offline"] + ["event"] * hub_module.MAX_ACTIVITY
 
 
+def changes(entry):
+    return [
+        (a["type"], a["detail"], a["message"], a.get("times"))
+        for a in entry.runtime_data.snapshot()["activity"]
+    ]
+
+
+async def described(send, **components):
+    """Send the description of the device, with these components."""
+    base = {"availability_topic": f"{BRIDGE}/availability"}
+    parts = {
+        key: {**base, "unique_id": key, "name": key.title(), **component}
+        for key, component in components.items()
+    }
+    await send(topic=CONFIG, payload={"device": {"name": "Test"}, "components": parts})
+
+
+@pytest.mark.parametrize(
+    ("component", "payloads", "expected"),
+    [
+        ({"platform": "switch"}, ["OFF", "OFF", "ON", "ON"], ["on"]),
+        ({"platform": "binary_sensor", "device_class": "door"}, ["OFF", "ON", "OFF"], ["on", "off"]),
+        ({"platform": "binary_sensor", "device_class": "motion"}, ["OFF", "ON", "OFF"], ["on"]),
+        (
+            {"platform": "light"},
+            ['{"state":"OFF"}', '{"state":"ON","brightness":9}', '{"state":"ON","brightness":99}'],
+            ["on"],
+        ),
+        (
+            {"platform": "cover"},
+            ['{"state":"closed"}', '{"state":"opening"}', "{}", '{"state":"open"}'],
+            ["open"],
+        ),
+        ({"platform": "lock"}, ['{"state":"LOCKED"}', '{"state":"UNLOCKED"}'], ["unlocked"]),
+        ({"platform": "climate"}, ['{"mode":"off"}', '{"mode":"heat"}'], ["heat"]),
+        ({"platform": "number"}, ["1", "None", "1", "2.5"], ["2.5"]),
+        ({"platform": "sensor"}, ["1", "2"], []),
+    ],
+)
+async def test_activity_has_what_changes(entry, ready, send, component, payloads, expected):
+    await described(send, part=component)
+    for payload in payloads:
+        await send(topic=f"{BASE}/state/part", payload=payload)
+    kind = "sensor" if component["platform"] == "binary_sensor" else "control"
+    assert changes(entry) == [(kind, "Part", state, None) for state in expected]
+
+
+async def test_a_change_counts_from_what_the_broker_kept(entry, send):
+    await send(topic=f"{BASE}/state/led", payload="OFF", retain=True)
+    await described(send, led={"platform": "switch"})
+    assert changes(entry) == []
+    await send(topic=f"{BASE}/state/led", payload="ON")
+    assert changes(entry) == [("control", "Led", "on", None)]
+
+
+async def test_a_busy_sensor_counts_on_in_one_line(hass, entry, ready, send, freezer):
+    door = {"platform": "binary_sensor", "device_class": "door"}
+    await described(send, door=door, led={"platform": "switch"})
+
+    async def change(key, times):
+        for number in range(times + 1):
+            freezer.tick(1)
+            await send(topic=f"{BASE}/state/{key}", payload="ON" if number % 2 else "OFF")
+
+    await change("led", 1)
+    await change("door", 9)
+    lines = [("sensor", "Door", "on", None), ("sensor", "Door", "off", None)]
+    assert changes(entry) == [("control", "Led", "on", None), *lines, ("sensor", "Door", "on", 7)]
+
+    freezer.tick(hub_module.CHANGE_WHILE)
+    await send(topic=f"{BASE}/state/door", payload="OFF")
+    assert changes(entry)[-2:] == [("sensor", "Door", "on", 7), ("sensor", "Door", "off", None)]
+
+
 # Problems
 
 
@@ -297,7 +372,7 @@ async def test_a_device_can_not_be_heard_without_its_bridge(entry, ready, send, 
     assert device(entry)["quiet"]
 
 
-async def test_only_a_relay_has_to_report_often(entry, ready, send, later):
+async def test_only_a_device_that_never_sleeps_has_to_report_often(entry, ready, send, later):
     """Both have no expire_after. One is behind the other, as an older bridge says it."""
     plug, button = "a10203040511", "a10203040512"
     await send(topic=f"homeassistant/device/espnow2mqtt_{plug}/config", payload=config("Plug"))
@@ -315,6 +390,10 @@ async def test_only_a_relay_has_to_report_often(entry, ready, send, later):
     await later(days=8)
     assert of(button) == (plug, True)
 
+    await send(topic=f"espnow2mqtt/{button}/diagnostics", payload={"rssi": -50, "awake": True})
+    await later(minutes=11)
+    assert of(button) == (None, True)
+
     # The address counts more than the name
     named = {"rssi": -50, "route": "Plug", "relay": MAC}
     await send(topic=f"espnow2mqtt/{button}/diagnostics", payload=named)
@@ -327,6 +406,76 @@ async def test_a_low_battery_is_reported_once(entry, ready, send):
         await send(topic=f"{BASE}/state/value", payload=level)
     log = entry.runtime_data.snapshot()["activity"]
     assert [(a["type"], a["message"]) for a in log] == [("low_battery", "14"), ("low_battery", "9")]
+
+
+# The same problems outside of the page
+
+
+@pytest.fixture
+def repairs(hass):
+    def repairs():
+        issues = ir.async_get(hass).issues.values()
+        return {
+            (i.translation_key, i.translation_placeholders["name"])
+            for i in issues
+            if i.domain == DOMAIN and i.active
+        }
+
+    return repairs
+
+
+async def test_repairs_wait_an_hour_for_a_silent_device(entry, ready, send, later, repairs):
+    await send("diagnostics")
+    await later(minutes=30)
+    assert device(entry)["quiet"]
+    assert repairs() == set()
+    await later(minutes=40)
+    assert repairs() == {("silent", "Test")}
+    await send("diagnostics")
+    await later(seconds=10)
+    assert repairs() == set()
+
+
+async def test_repairs_name_the_relay_and_not_what_is_behind_it(ready, send, later, repairs):
+    plug, far = "a10203040511", "a10203040512"
+    for mac, name in ((plug, "Plug"), (far, "Far")):
+        payload = config(name, expire_after=60)
+        await send(topic=f"homeassistant/device/espnow2mqtt_{mac}/config", payload=payload)
+    await send(topic=f"espnow2mqtt/{plug}/diagnostics", payload={"rssi": -50, "route": "Bridge"})
+    through = {"rssi": -50, "route": "Plug", "relay": plug}
+    await send(topic=f"espnow2mqtt/{far}/diagnostics", payload=through)
+    await later(hours=2)  # the integration notices it first, and then waits
+    await later(seconds=10)
+    assert repairs() == {("silent_relay", "Plug")}
+
+
+async def test_repairs_show_an_offline_bridge_and_not_its_devices(ready, send, later, repairs):
+    await send("diagnostics")
+    await later(minutes=2)
+    await send(topic=f"{BRIDGE}/availability", payload="offline")
+    await later(minutes=50)
+    assert repairs() == set()
+    await later(minutes=20)
+    assert repairs() == {("bridge_offline", "ESP-NOW Bridge")}
+    await send(topic=f"{BRIDGE}/availability", payload="online")
+    await later(seconds=10)
+    assert repairs() == set()  # the device gets time to report
+
+
+async def test_repairs_show_a_low_battery_until_they_are_turned_off(
+    hass, entry, ready, send, later, repairs
+):
+    await send(topic=CONFIG, payload=config("Test", device_class="battery"))
+    await send(topic=f"{BASE}/state/value", payload="9")
+    await later(seconds=10)
+    assert repairs() == {("low_battery", "Test")}
+
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(form["flow_id"], {"report_problems": False})
+    await hass.async_block_till_done()
+    await send(topic=CONFIG, payload=config("Test", device_class="battery"), retain=True)
+    await later(seconds=10)
+    assert repairs() == set()
 
 
 async def test_a_second_bridge(entry, ready, send):

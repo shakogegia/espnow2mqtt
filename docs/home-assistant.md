@@ -49,19 +49,32 @@ The page lists each device that has a problem, and what you can do about it:
 
 | Problem | When it is listed |
 |---|---|
-| No report | The device is silent for longer than its `expire_after`. Without one: 10 minutes for a relay, 7 days for any other device, because it may be asleep |
+| No report | The device is silent for longer than its `expire_after`. Without one: 10 minutes for a device that never sleeps, and 7 days for one that does |
 | Low battery | Below 15% |
 | Lost packets | 20% or more |
 | Failed update | Until the update works |
 
 A device isn't listed as silent while its bridge is offline, because then nobody can hear it.
 
-If a device uses a [relay](devices.md#extend-the-range), or you have several bridges, **Connections** above the devices shows who connects through whom. Version 0.4.0 of the bridge tells only the name of a relay, so two relays with the same name need a newer bridge.
+**Settings > Repairs** shows the lasting problems too, so you notice them without opening the page: a device that has been silent for an hour longer than in the table, a low battery, and a bridge that has been offline for an hour. If a relay is silent, it shows only the relay and not the devices behind it. Each message goes away by itself when the problem is solved. To turn this off, open **Settings > Devices & services > ESP-NOW**, select the settings of the integration and turn off **Show problems under Repairs**.
+
+If a device uses a [relay](devices.md#extend-the-range), or you have several bridges, **Connections** above the devices shows who connects through whom. Version 0.4.0 of the bridge tells only the name of a relay, so two relays with the same name need a newer bridge. A bridge up to version 0.5.0 doesn't tell which devices never sleep, so there only relays have the limit of 10 minutes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-connections-dark.webp">
   <img width="420" src="./images/page-connections-light.webp" alt="The connections: four devices reach the bridge directly, and the garden sensor reaches it through the desk panel.">
 </picture>
+
+## Recent activity
+
+The page lists what happened: buttons, actions, controls and on/off sensors that changed, and what goes wrong or right with a device or the bridge. A device's own page has only its own list.
+
+- A control is a switch, a light, a cover, a number and so on. For one with several values, such as a light, only its state counts, not its brightness.
+- For motion, sound and vibration, only the start is listed.
+- If the same control or sensor changes more than 3 times in an hour, its last line counts on.
+- Readings such as a temperature or a voltage are not listed. Home Assistant's own history has them.
+
+The list survives a restart of Home Assistant. It keeps the last 100 changes, the last 100 buttons and actions, and the last 100 of the rest.
 
 ## Let devices run actions and read states
 

@@ -45,6 +45,14 @@ def test_it_shows_the_bridge_and_its_devices(page, bridge):
     expect(device_row(page, "Desk panel")).to_be_visible()
 
 
+def test_it_says_when_a_switch_changes(page, bridge, home):
+    bridge("report")
+    activity = card(page, "Recent activity").get_by_role("listitem")
+    for action, state in (("turn_off", "off"), ("turn_on", "on")):
+        home.post(f"/api/services/switch/{action}", json={"entity_id": "switch.desk_panel_led"})
+        expect(activity.first).to_contain_text(f"Desk panel: LED, {state}")
+
+
 def test_without_devices_it_offers_to_pair_one(page):
     # In one step, because the next message from the bridge brings its devices back
     text = page.locator("espnow2mqtt-panel").evaluate(
@@ -101,6 +109,33 @@ def test_it_says_what_needs_attention(page, bridge):
     activity.get_by_role("button", name="Problems").click()
     expect(activity).to_contain_text("Bedroom climate stopped reporting")
     expect(activity).not_to_contain_text("Hall button: Button, press")
+
+
+def test_a_phone_sorts_the_devices(page, bridge):
+    page.set_viewport_size({"width": 390, "height": 844})
+    bridge("more")
+    try:
+        devices = card(page, "Devices")
+        names = devices.locator(".name strong")
+        expect(names).to_have_count(9)
+        expect(names.first).to_have_text("Bedroom climate")
+        devices.get_by_label("Sort devices").select_option("Weak signal")
+        expect(names.first).to_have_text("Lamp 3")
+        expect(names.last).to_have_text("Garden sensor")  # its relay hides it
+        devices.get_by_label("Sort devices").select_option("Low battery")
+        expect(names.first).to_have_text("Garden sensor")
+    finally:
+        bridge("fewer")
+    expect(devices.get_by_label("Sort devices")).to_be_hidden()
+
+
+def test_repairs_lead_to_the_device(page, bridge):
+    bridge("report")
+    page.goto("/config/repairs")
+    # Home Assistant looks for problems every 10 seconds
+    page.get_by_text("Garden sensor has a low battery").click(timeout=20_000)
+    page.get_by_role("link", name="Learn more").click()
+    expect(page.get_by_role("heading", name="Garden sensor", level=1)).to_be_visible()
 
 
 @pytest.mark.parametrize(
