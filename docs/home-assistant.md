@@ -7,6 +7,7 @@ The bridge and its devices appear in Home Assistant through the MQTT integration
 - see [what needs attention](#what-needs-attention), and which device connects through which relay
 - look up what happened, also before a restart of Home Assistant
 - allow a device to run an action or read a state
+- set the pin of the [LED on the bridge's board](boards.md#led-of-the-bridge), which gives you a switch for it
 - install [new firmware on a device](updates.md)
 
 <picture>

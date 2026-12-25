@@ -124,13 +124,20 @@ struct LastPairing {
   const char* error = "";       // error_name of a refusal or of a bad description
 };
 
+// An LED on the bridge's board that Home Assistant can switch.
+struct BridgeLed {
+  bool on = false;
+  std::optional<uint8_t> pin{};  // if Home Assistant has set it, and not the bridge's YAML
+  bool inverted = false;
+};
+
 struct BridgeStatus {
   bool permit_join = false;
   bool has_code = false;  // the code itself never leaves the bridge
   LastPairing last_pairing;
   std::string backup = "Off";
   const char* backup_state = "off";  // off, none, on, unreadable or failed
-  std::optional<bool> led{};         // none if the bridge has no LED to switch
+  std::optional<BridgeLed> led{};    // none if the bridge has no LED to switch
 };
 
 Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status);

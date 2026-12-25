@@ -231,3 +231,47 @@ def test_without_the_bridge_nothing_pairs_and_a_device_only_leaves_home_assistan
         bridge("online")
     page.get_by_role("button", name="Back").click()
     expect(page.get_by_role("button", name="Pair new device")).to_be_enabled()
+
+
+def test_the_led_of_the_bridge(page):
+    # The simulated bridge isn't in ESPHome's integration, so this answers in its place
+    panel = page.locator("espnow2mqtt-panel")
+    labels = panel.evaluate(
+        """async (panel) => {
+            const data = panel._data;
+            const labels = [];
+            for (const can_set of [false, true]) {
+                const led = { can_set, pin: null, inverted: false };
+                panel._data = { ...data, bridges: data.bridges.map((b) => ({ ...b, led })) };
+                await panel.updateComplete;
+                labels.push(panel.renderRoot.querySelector("[aria-label=LED]") !== null);
+            }
+            panel.calls = [];
+            panel._call = async (type, values) => {
+                panel.calls.push([type, values]);
+                if (values.pin === 9) throw new Error("The BOOT button needs this pin");
+            };
+            panel.renderRoot.querySelector("[aria-label=LED]").click();
+            return labels;
+        }"""
+    )
+    assert labels == [False, True]
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Pin (").fill("9")
+    dialog.get_by_role("button", name="Blink and save").click()
+    expect(dialog.get_by_role("alert")).to_have_text("The BOOT button needs this pin")
+
+    dialog.get_by_label("Pin (").fill("8")
+    dialog.get_by_label("Reversed").check()
+    dialog.get_by_role("button", name="Blink and save").click()
+    expect(dialog).to_contain_text("Did the LED blink?")
+    dialog.get_by_role("button", name="Back").click()
+    expect(dialog.get_by_label("Pin (")).to_have_value("8")
+    expect(dialog.get_by_label("Reversed")).to_be_checked()
+    dialog.get_by_role("button", name="Remove").click()
+    expect(dialog).to_be_hidden()
+    assert panel.evaluate("(panel) => panel.calls") == [
+        ["set_led", {"bridge": "bridge", "pin": 9, "inverted": False}],
+        ["set_led", {"bridge": "bridge", "pin": 8, "inverted": True}],
+        ["set_led", {"bridge": "bridge", "pin": None}],
+    ]

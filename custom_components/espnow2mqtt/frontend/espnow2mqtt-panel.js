@@ -513,6 +513,9 @@ class Espnow2MqttPanel extends LitElement {
             ${bridge.online ? "Online" : "Offline"}
           </p>
         </div>
+        ${bridge.online && bridge.led.can_set
+          ? this._renderIconButton("led-outline", "LED", () => this._openLed(bridge))
+          : nothing}
         ${bridge.device_id
           ? html`${this._renderIconButton("pencil-outline", "Rename", () =>
                 this._openRename(bridge.device_id, this._bridgeOwnName(bridge), bridge.title),
@@ -1125,6 +1128,7 @@ class Espnow2MqttPanel extends LitElement {
       forget: () => this._renderForget(dialog),
       "remove-bridge": () => this._renderRemoveBridge(dialog),
       "backup-key": () => this._renderBackupKey(dialog),
+      led: () => this._renderLed(dialog),
     }[dialog.kind]();
     return html`<dialog
       aria-labelledby="dialog-title"
@@ -1448,6 +1452,89 @@ class Espnow2MqttPanel extends LitElement {
         </button>
       </div>
     `;
+  }
+
+  _openLed({ name, led }) {
+    this._dialog = { kind: "led", bridge: name, pin: led.pin, inverted: led.inverted };
+  }
+
+  _renderLed(dialog) {
+    const { bridge } = dialog;
+    if (dialog.phase === "done") {
+      return html`
+        <h2 id="dialog-title">Did the LED blink?</h2>
+        <p>
+          <b>Yes:</b> the bridge now has an <b>LED</b> switch in Home Assistant, which is off. If the
+          LED is on, go back and change <b>Reversed</b>.
+        </p>
+        <p><b>No:</b> the LED is on another pin, or your board has none that a pin controls.</p>
+        <div class="buttons">
+          <button class="text" @click=${() => (this._dialog = { ...dialog, phase: "start" })}>
+            Back
+          </button>
+          <button class="primary" @click=${() => this._close()}>Done</button>
+        </div>
+      `;
+    }
+    const save = (event) => {
+      event.preventDefault();
+      const pin = this.renderRoot.querySelector("#pin").valueAsNumber;
+      const inverted = this.renderRoot.querySelector("#inverted").checked;
+      this._run(async () => {
+        await this._call("set_led", { bridge, pin, inverted });
+        return { phase: "done", pin, inverted };
+      });
+    };
+    const remove = () =>
+      this._run(async () => {
+        await this._call("set_led", { bridge, pin: null });
+        return undefined;
+      });
+    return html`<form @submit=${save}>
+      <h2 id="dialog-title">LED on the bridge's board</h2>
+      <p>
+        Many boards have an LED that Home Assistant can turn on and off. Enter its pin, and the LED
+        blinks three times. On an ESP32-C3 SuperMini, it is pin 8 and reversed.
+        <a href="${DOCS}/boards#led-of-the-bridge" target="_blank" rel="noreferrer">
+          More about the pin</a
+        >
+      </p>
+      <label class="field">
+        <span>Pin (GPIO number)</span>
+        <input
+          id="pin"
+          type="number"
+          min="0"
+          max="99"
+          required
+          autofocus
+          autocomplete="off"
+          .defaultValue=${String(dialog.pin ?? "")}
+          ?disabled=${dialog.busy}
+        />
+      </label>
+      <label class="check">
+        <input
+          id="inverted"
+          type="checkbox"
+          .defaultChecked=${dialog.inverted}
+          ?disabled=${dialog.busy}
+        />
+        <span>Reversed: the LED lights up when the pin is low</span>
+      </label>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        ${dialog.pin === null
+          ? nothing
+          : html`<button type="button" class="text" ?disabled=${dialog.busy} @click=${remove}>
+              Remove
+            </button>`}
+        <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
+        <button class="primary" ?disabled=${dialog.busy}>
+          ${dialog.busy ? "Trying" : "Blink and save"}
+        </button>
+      </div>
+    </form>`;
   }
 
   _renderBackupKey(dialog) {
@@ -2248,6 +2335,20 @@ class Espnow2MqttPanel extends LitElement {
       color: inherit;
       font: inherit;
       font-size: 16px;
+    }
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 48px;
+      cursor: pointer;
+    }
+    .check input {
+      flex: none;
+      width: 20px;
+      height: 20px;
+      margin: 0;
+      accent-color: var(--primary-color);
     }
     .field option {
       background: var(--card-background-color, #fff);

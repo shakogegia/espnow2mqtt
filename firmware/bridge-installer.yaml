@@ -99,6 +99,24 @@ api:
         - api.respond:
             success: !lambda return id(bridge).rename_error().empty();
             error_message: !lambda return id(bridge).rename_error();
+    - action: set_led
+      description: Adds a switch for the LED on the bridge's board. The LED blinks three times first.
+      variables:
+        pin:
+          type: int
+          description: The number of the GPIO that the LED is on, or -1 to remove the switch.
+        inverted:
+          type: bool
+          default: false
+          description: For an LED that lights up when the pin is low.
+      then:
+        - lambda: id(bridge).set_led(pin, inverted);
+        - wait_until:
+            condition:
+              lambda: return id(bridge).led_done();
+        - api.respond:
+            success: !lambda return id(bridge).led_error().empty();
+            error_message: !lambda return id(bridge).led_error();
 
 # Updates come from the releases, with a button in Home Assistant. There is no platform esphome here: with a key that
 # Home Assistant makes, it would also accept firmware from anyone on the network without a login.

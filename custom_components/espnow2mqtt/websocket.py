@@ -28,6 +28,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_remove_bridge,
         ws_backup_key,
         ws_set_backup_key,
+        ws_set_led,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -196,4 +197,23 @@ def ws_set_backup_key(
             translation_domain=DOMAIN, translation_key="invalid_backup_key"
         ) from err
     _hub(hass).backup_key.async_set(key)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_led",
+        probatio.Required("bridge"): str,
+        # Null for no LED
+        probatio.Required("pin"): probatio.Any(None, probatio.All(int, probatio.Range(0, 99))),
+        probatio.Optional("inverted", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_set_led(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Set the pin of the LED on the bridge's board."""
+    await _hub(hass).async_set_led(msg["bridge"], msg["pin"], msg["inverted"])
     connection.send_result(msg["id"])

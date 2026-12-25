@@ -79,6 +79,12 @@
     "unknown_bridge": {
       "message": "There is no bridge named {name}"
     },
+    "bridge_refused": {
+      "message": "{reason}"
+    },
+    "bridge_unreachable": {
+      "message": "Home Assistant can't reach the bridge through ESPHome now. Try again in a minute"
+    },
     "bridge_online": {
       "message": "This bridge is online, so it stays"
     },

@@ -545,7 +545,7 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
       return out;
     }
     const bool on = payload == "ON";
-    if (on != *led_) out.led = led_ = on;
+    if (on != led_->on) out.led = led_->on = on;
     publish_status(out);
   } else if (topic == own_.topic(kBackupPart)) {
     read_backup(payload, out);
@@ -830,6 +830,19 @@ void Bridge::close_pairing(Effects& out) {
   candidate_.reset();
   code_.clear();
   publish_status(out);
+}
+
+Effects Bridge::set_led(const std::optional<BridgeLed>& led) {
+  Effects out;
+  const bool is_new = led_.has_value() != led.has_value();
+  led_ = led;
+  if (!connected()) return out;  // the next connect does the rest
+  if (is_new) {
+    publish(bridge_discovery(own_, led_.has_value()), true, out);
+    if (link_ != Link::Taken) (led_ ? out.subscribe : out.unsubscribe).push_back(own_.topic(kLedPart));
+  }
+  publish_status(out);
+  return out;
 }
 
 std::string Bridge::backup_text() const {

@@ -1,0 +1,57 @@
+#pragma once
+
+#ifdef USE_ESP32
+
+#include <nvs.h>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+
+#include "esphome/core/gpio.h"
+
+#include "espnow2mqtt/discovery.h"
+
+namespace esphome::espnow2mqtt {
+
+/// An LED on the board that Home Assistant can switch. Its pin is in the YAML, or Home Assistant sets it, for firmware
+/// that doesn't know its board.
+class Led {
+ public:
+  /// From the YAML
+  void set_fixed_pin(GPIOPin *pin) { this->fixed_pin_ = pin; }
+  /// Puts the LED in the state that it had before the restart. It is off on a new bridge.
+  void setup(nvs_handle_t flash);
+  /// Returns if there is a new state() that the bridge must hear of.
+  bool loop();
+
+  /// Uses the LED on this pin, or none if it is negative. The LED blinks first, and only then flash gets the pin. So a pin
+  /// that the board needs for something else, and that stops the bridge, is forgotten after the restart.
+  void set_pin(int32_t number, bool inverted);
+  bool is_done() const { return !this->blinking_since_; }
+  /// Why the last set_pin() failed, in words for the user
+  const std::string &error() const { return this->error_; }
+
+  void turn(bool on);
+  const std::optional<e2m::BridgeLed> &state() const { return this->state_; }
+  void dump_config() const;
+
+ private:
+  void use_(uint32_t pin);
+  void release_();
+  void finish_();
+
+  nvs_handle_t flash_{0};
+  GPIOPin *fixed_pin_{nullptr};
+  InternalGPIOPin own_pin_;  ///< From Home Assistant
+  uint32_t number_{0};       ///< Of own_pin_, with INVERTED
+  bool in_use_{false};       ///< own_pin_ is an output
+  bool changed_{false};
+  std::optional<uint32_t> blinking_since_;
+  std::optional<e2m::BridgeLed> state_;
+  std::string error_;
+};
+
+}  // namespace esphome::espnow2mqtt
+
+#endif  // USE_ESP32

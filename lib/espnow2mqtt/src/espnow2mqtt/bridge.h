@@ -131,9 +131,9 @@ class Bridge {
     last_pairing_.text = "The bridge lost its keys. Without a backup, pair every device again";
   }
 
-  // Lets Home Assistant switch an LED on the bridge's board. Call it after the
-  // constructor. on: as it is now.
-  void add_led(bool on) { led_ = on; }
+  // Lets Home Assistant switch an LED on the bridge's board, or no longer. led is
+  // as it is now.
+  Effects set_led(const std::optional<BridgeLed>& led);
 
   const BridgeId& id() const { return own_; }
   // On this connection, so that messages to the bridge's own topics are in order.
@@ -350,7 +350,7 @@ class Bridge {
   std::optional<Candidate> candidate_;
   std::string code_;
   LastPairing last_pairing_;
-  std::optional<bool> led_;  // none without an LED
+  std::optional<BridgeLed> led_;  // none without an LED
 
   std::optional<BackupKey> backup_key_;
   bool may_restore_ = false;

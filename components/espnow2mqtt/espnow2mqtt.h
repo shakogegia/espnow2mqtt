@@ -12,11 +12,11 @@
 
 #include "esphome/components/espnow/espnow_component.h"
 #include "esphome/core/component.h"
-#include "esphome/core/gpio.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/string_ref.h"
 
 #include "espnow2mqtt/bridge.h"
+#include "led.h"
 #include "mqtt_login.h"
 
 namespace esphome::espnow2mqtt {
@@ -54,8 +54,13 @@ class Espnow2MqttComponent final : public Component,
   void set_name(BridgeName *name) { this->name_ = name; }
   /// The key as base64, from the YAML
   void set_config_backup_key(const char *key) { this->config_backup_key_ = key; }
-  /// An LED on the board that Home Assistant can switch
-  void set_led_pin(GPIOPin *pin) { this->led_pin_ = pin; }
+  /// The LED's pin from the YAML
+  void set_led_pin(GPIOPin *pin) { this->led_.set_fixed_pin(pin); }
+  /// For an api action. Blinks the LED on this pin and then keeps it, or none if the pin is negative. led_done() tells
+  /// when led_error() has the result, which is a sentence for the user or empty.
+  void set_led(int32_t pin, bool inverted) { this->led_.set_pin(pin, inverted); }
+  bool led_done() const { return this->led_.is_done(); }
+  const std::string &led_error() const { return this->led_.error(); }
   /// For an api action. Changes the key while the bridge runs, and keeps it in flash. If it returns false,
   /// backup_key_error() has a sentence for the user.
   bool set_backup_key(const std::string &base64);
@@ -112,8 +117,6 @@ class Espnow2MqttComponent final : public Component,
   void save_settings_(const e2m::SettingsRecord &record);
   esp_err_t save_setting_(const char *name, uint32_t value);
   bool save_name_(const std::string &name);
-  void setup_led_();
-  void set_led_(bool on);
   void load_backup_key_();
   bool restore_(const e2m::Backup &backup);
 
@@ -135,7 +138,7 @@ class Espnow2MqttComponent final : public Component,
   void publish_health_();
 
   BridgeName *name_{nullptr};
-  GPIOPin *led_pin_{nullptr};
+  Led led_;
   std::optional<MqttLogin> login_;
   std::optional<e2m::Bridge> bridge_;
   std::vector<std::string> topics_;  ///< What ESPHome's MQTT client subscribes to for us

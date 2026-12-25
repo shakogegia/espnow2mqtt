@@ -811,7 +811,7 @@ TEST(a_new_firmware_does_not_overtake_the_announcement_of_a_device) {
 TEST(bridge_switches_the_led_of_its_board) {
   const std::string kLed = "espnow2mqtt/bridge/set/led";
   Bridge bridge(kBridge, kBridgeEpoch, 0);
-  bridge.add_led(false);
+  CHECK(bridge.set_led(BridgeLed{}).publish.empty());
   const Effects started = start(bridge, 0);
   CHECK_EQ(std::count(started.subscribe.begin(), started.subscribe.end(), kLed), 1);
   bridge.tick(kNow);
@@ -828,4 +828,28 @@ TEST(bridge_switches_the_led_of_its_board) {
 
   Bridge without = bridge_with({});
   CHECK(!without.on_mqtt_message(kLed, "ON", kNow).led.has_value());
+}
+
+TEST(bridge_gets_an_led_while_it_runs) {
+  const std::string kLed = "espnow2mqtt/bridge/set/led";
+  const std::string kConfig = bridge_discovery_topic(kBridge);
+  Bridge bridge = bridge_with({});
+  Effects out = bridge.set_led(BridgeLed{false, 8, true});
+  CHECK(out.subscribe == std::vector<std::string>{kLed});
+  CHECK(payload_on(out, kConfig).find("Pair new devices") != std::string::npos);
+  CHECK(payload_on(out, kConfig).find(kLed) != std::string::npos);
+  CHECK(payload_on(out, kBridgeStateTopic).find(R"("led":"OFF","led_pin":8,"led_inverted":true})") !=
+        std::string::npos);
+  CHECK(bridge.on_mqtt_message(kLed, "ON", kNow).led == true);
+
+  // Another pin for the same switch
+  out = bridge.set_led(BridgeLed{false, 2});
+  CHECK(topics(out) == std::vector<std::string>{kBridgeStateTopic});
+  CHECK(out.subscribe.empty());
+
+  out = bridge.set_led(std::nullopt);
+  CHECK(out.unsubscribe == std::vector<std::string>{kLed});
+  CHECK(payload_on(out, kConfig).find(R"("led":{"platform":"switch"})") != std::string::npos);
+  CHECK(payload_on(out, kBridgeStateTopic).find("led") == std::string::npos);
+  CHECK(!bridge.on_mqtt_message(kLed, "ON", kNow).led.has_value());
 }

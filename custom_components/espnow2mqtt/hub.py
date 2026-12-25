@@ -33,6 +33,7 @@ from .const import (
     PERMIT_JOIN_SECONDS,
     SIGNAL_CHANGED,
 )
+from .handover import HandoverError, async_call_bridge, bridge_with_action
 from .problems import Problem, Problems
 
 MAC = re.compile(r"[0-9a-f]{12}")
@@ -41,6 +42,8 @@ BRIDGE_ID = re.compile(rf"{DOMAIN}_bridge_({MAC.pattern})")
 
 # The library adds these to every device, and the page shows them in its own way
 LIBRARY_KEY_PREFIX = "e2m_"
+
+LED_ACTION = "set_led"
 
 FORGET_TIMEOUT = 10  # seconds
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
@@ -161,6 +164,8 @@ class Bridge:
     health: dict[str, Any] = field(default_factory=dict)
     backup: str = ""  # in the bridge's words
     backup_state: str = ""  # off, none, on, unreadable or failed
+    led_pin: int | None = None  # if Home Assistant has set it
+    led_inverted: bool = False
 
 
 def stored_contacts(hass: HomeAssistant) -> Store[dict[str, dict[str, Any]]]:
@@ -312,6 +317,12 @@ class Hub:
             "backup": bridge.backup,
             "backup_state": bridge.backup_state,
             "backup_error": self.backup_key.error(mac),
+            "led": {
+                # Not for a bridge that has the pin in its YAML
+                "can_set": bridge_with_action(self._hass, mac, LED_ACTION) is not None,
+                "pin": bridge.led_pin,
+                "inverted": bridge.led_inverted,
+            },
             "pairing": {
                 "status": pairing.status,
                 "device": pairing.device,
@@ -504,6 +515,21 @@ class Hub:
         """Stop pairing."""
         bridge = self._online_bridge(bridge_name)
         await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/permit_join", "OFF", 1)
+
+    async def async_set_led(self, bridge_name: str, pin: int | None, inverted: bool) -> None:
+        """Tell the bridge which pin its LED is on. It blinks the LED before it answers."""
+        bridge = self._online_bridge(bridge_name)
+        mac, _ = self._bridge_ids.get(bridge.name, (None, None))
+        entry = bridge_with_action(self._hass, mac, LED_ACTION)
+        if entry is None:
+            raise self._error("bridge_unreachable")
+        values = {"pin": -1 if pin is None else pin, "inverted": inverted}
+        try:
+            await async_call_bridge(self._hass, entry, LED_ACTION, values)
+        except HandoverError as err:
+            if err.key == "refused":
+                raise self._error("bridge_refused", reason=err.detail) from err
+            raise self._error("bridge_unreachable") from err
 
     async def async_forget(self, mac: str) -> bool:
         """Make the bridge delete a device. Returns if it did so in time.
@@ -713,6 +739,8 @@ class Hub:
         bridge.has_code = bool(state.get("pairing_code"))
         bridge.backup = _text(state.get("backup"))
         bridge.backup_state = _text(state.get("backup_state"))
+        bridge.led_pin = _integer(state.get("led_pin"))
+        bridge.led_inverted = state.get("led_inverted") is True
         before = bridge.pairing
         device = _text(state.get("pairing_device")) or None
         error = _text(state.get("pairing_error")) or None
