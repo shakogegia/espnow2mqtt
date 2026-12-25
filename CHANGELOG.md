@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- The browser installer has the test device for the ESP8266, such as a NodeMCU, a D1 mini or an ESP-01. If you try to install the bridge on one, it says that the bridge needs an ESP32.
+
 ### Fixed
 
 - A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. A real board has started and paired with the fix ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).

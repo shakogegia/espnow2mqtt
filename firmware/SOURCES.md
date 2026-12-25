@@ -9,6 +9,13 @@ The ready-made firmware (`espnow2mqtt-*.bin`) contains code from several project
 | ESP-IDF, with FreeRTOS, lwIP, mbedTLS and others | Apache-2.0, and [others](https://docs.espressif.com/projects/esp-idf/en/stable/COPYRIGHT.html) | [espressif/esp-idf](https://github.com/espressif/esp-idf). ESPHome's `esp32` component names the version |
 | Espressif's Wi-Fi and radio libraries | Apache-2.0 | None. Espressif publishes them only in compiled form: [esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib), [esp-phy-lib](https://github.com/espressif/esp-phy-lib), [esp-coex-lib](https://github.com/espressif/esp-coex-lib) |
 
+The test device for the ESP8266 has these instead of the ones from Espressif above:
+
+| Part | License | Source code |
+|---|---|---|
+| Arduino core for the ESP8266, with lwIP and BearSSL | LGPL-2.1, BSD and MIT | [esp8266/Arduino](https://github.com/esp8266/Arduino). ESPHome's `esp8266` component names the version |
+| Espressif's NonOS SDK, with the Wi-Fi and radio libraries | [Espressif MIT](https://github.com/espressif/ESP8266_NONOS_SDK/blob/master/LICENSE) | None for the libraries. Espressif publishes them only in compiled form: [ESP8266_NONOS_SDK](https://github.com/espressif/ESP8266_NONOS_SDK) |
+
 Every firmware for an ESP32 with Wi-Fi contains those compiled libraries, ESPHome's own included.
 
 ## Build it yourself
