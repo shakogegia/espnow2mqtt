@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "esphome/components/mqtt/mqtt_client.h"
+#include "esphome/components/network/util.h"
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -50,6 +51,9 @@ static constexpr size_t MAX_QUEUED_BYTES = 8 * 1024;
 static constexpr size_t MAX_TOPICS = 352;
 
 static constexpr uint32_t HEALTH_INTERVAL_MS = 60 * 1000;
+
+// The LED says nothing about a start or a short break
+static constexpr uint32_t CUT_OFF_MS = 15 * 1000;
 
 // A device sends each frame several times, and one without a pairing never stops
 static constexpr uint32_t IGNORED_INTERVAL_MS = 60 * 1000;
@@ -191,7 +195,7 @@ void Espnow2MqttComponent::loop() {
   }
   if (this->login_)
     this->login_->loop();
-  if (this->led_.loop())
+  if (this->led_.loop(this->led_signal_()))
     this->carry_out_(this->bridge_->set_led(this->led_.state()));
   this->drain_queue_();
   this->log_repeats_();
@@ -200,6 +204,19 @@ void Espnow2MqttComponent::loop() {
     this->carry_out_(this->bridge_->tick(millis_64()));
   if (this->bridge_->has_name() && (!this->health_at_ || millis() - *this->health_at_ >= HEALTH_INTERVAL_MS))
     this->publish_health_();
+}
+
+LedSignal Espnow2MqttComponent::led_signal_() {
+  const bool wifi = network::is_connected();
+  if (wifi && mqtt::global_mqtt_client->is_connected()) {
+    this->cut_off_since_.reset();
+    return this->bridge_->is_pairing() ? LedSignal::PAIRING : LedSignal::NONE;
+  }
+  if (!this->cut_off_since_)
+    this->cut_off_since_ = millis();
+  if (millis() - *this->cut_off_since_ < CUT_OFF_MS)
+    return LedSignal::NONE;
+  return wifi ? LedSignal::NO_MQTT : LedSignal::NO_WIFI;
 }
 
 // The MQTT login

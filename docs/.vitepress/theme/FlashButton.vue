@@ -41,7 +41,9 @@ onMounted(async () => {
       <esp-web-install-button :manifest="manifest">
         <button slot="activate" class="flash-button">{{ label }}</button>
       </esp-web-install-button>
-      <p>Version {{ version }}. The installer finds out which chip your board has.</p>
+      <p>
+        Version {{ version }} (<a :href="withBase('/changelog')">what’s new</a>). The installer finds out which chip your board has.
+      </p>
     </template>
     <p v-else-if="state === 'unsupported'">
       <strong>This browser can't reach USB devices.</strong> Open this page on a computer, in Chrome

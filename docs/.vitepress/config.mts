@@ -83,6 +83,14 @@ export default defineConfig({
         return code(tokens, i, ...rest)
       }
 
+      // The page "What's new" is the changelog without its introduction and what isn't released yet.
+      md.core.ruler.before('normalize', 'changelog', (state) => {
+        if (state.env.relativePath !== 'changelog.md') return
+        state.src = state.src
+          .replace(/^# Changelog$[^]*?(?=^## \[\d)/m, '')
+          .replace(/^## \[(\d+)\.(\d+)\.(\d+)\] - (.+)$/gm, '## $1.$2.$3 {#v$1-$2-$3}\n\n_$4_')
+      })
+
       // The docs also have to work on GitHub, so they link to files of the repo
       // with relative paths. The site has no such pages, so point those at GitHub.
       md.core.ruler.push('repo-links', (state) => {
@@ -116,7 +124,7 @@ export default defineConfig({
         items: [
           { text: 'Troubleshooting', link: '/troubleshooting' },
           { text: 'Report a problem', link: `${REPO}/issues/new/choose` },
-          { text: 'What changed', link: `${REPO}/releases` },
+          { text: 'What’s new', link: '/changelog' },
         ],
       },
     ],
@@ -135,6 +143,9 @@ export default defineConfig({
         text: 'Devices',
         items: [
           { text: 'Make a device', link: '/devices' },
+          { text: 'Make one with Arduino', link: '/arduino' },
+          { text: 'Pair a device', link: '/pairing' },
+          { text: 'Extend the range', link: '/range' },
           { text: 'Update a device', link: '/updates' },
         ],
       },
@@ -142,7 +153,10 @@ export default defineConfig({
         text: 'Use it',
         items: [
           { text: 'Home Assistant', link: '/home-assistant' },
+          { text: 'Actions and states', link: '/actions' },
+          { text: 'Look after the bridge', link: '/bridge' },
           { text: 'Troubleshooting', link: '/troubleshooting' },
+          { text: 'What’s new', link: '/changelog' },
         ],
       },
       {

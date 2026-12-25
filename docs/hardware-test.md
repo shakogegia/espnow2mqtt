@@ -1,6 +1,6 @@
 # Hardware test
 
-This checklist tries everything once on real boards. Follow the order. Stop at the first step that fails and keep the log.
+This checklist is for people who work on espnow2mqtt or want to help test it. It tries everything once on real boards. Follow the order. Stop at the first step that fails and keep the log.
 
 You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home Assistant with its MQTT integration connected to that broker. For the Arduino examples below you also need a [copy of the repo and PlatformIO](install.md#from-the-command-line).
 
@@ -53,9 +53,9 @@ Each of these is separate, so pick what you need.
 |---|---|
 | [Send new firmware](updates.md) to an ESP32 device | It installs under **Firmware**, restarts and reports again. Please write down how long it took |
 | Take the power off in the middle of that | The device starts with the old firmware |
-| [Replace the bridge](troubleshooting.md#replace-a-broken-bridge) with another board | All devices come back without pairing |
-| [Add a second bridge](install.md#add-another-bridge) and pair a device with it | The device moves, and its entities stay the same |
-| Make a mains device a [relay](devices.md#extend-the-range), and take a paired device out of the bridge's range | **Connected through** shows the relay within a few minutes, and values and commands still arrive |
+| [Replace the bridge](bridge.md#replace-a-broken-bridge) with another board | All devices come back without pairing |
+| [Add a second bridge](range.md#add-another-bridge) and pair a device with it | The device moves, and its entities stay the same |
+| Make a mains device a [relay](range.md), and take a paired device out of the bridge's range | **Connected through** shows the relay within a few minutes, and values and commands still arrive |
 | Unplug that relay | The device can't be reached. It comes back when the relay does |
 | Flash `examples/remote` and press each button | The device wakes and the right event fires |
 
