@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- A bridge that you installed from the browser has a **Check for updates** button on its page in Home Assistant. Otherwise the bridge looks for a new version only when it starts and every 6 hours. With an older bridge, you can [check from Home Assistant's own list of updates](https://shakogegia.github.io/espnow2mqtt/flash#updates) ([#141](https://github.com/shakogegia/espnow2mqtt/issues/141)).
+
 ## [0.8.1] - 2026-12-25
 
 The ESP-NOW page shows which version of espnow2mqtt each device has, and the bridge counts lost packets correctly after a restart. **This has run only in tests, not on a real board.**
