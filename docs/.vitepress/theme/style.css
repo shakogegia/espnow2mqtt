@@ -30,8 +30,8 @@
   margin: 16px 0 24px;
 }
 
-.vp-doc picture img {
-  width: 640px;
+.vp-doc picture img:not([width]) {
+  width: 100%;
 }
 
 /* The first page has no outline beside it, so its lines would get too long. */
