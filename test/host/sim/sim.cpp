@@ -1,7 +1,8 @@
 // Runs a real Bridge and several real DeviceSessions over a radio that loses,
 // doubles, delays and reorders frames, while an attacker replays recorded
 // frames, every node crashes at any point and the applications block their
-// loop. Checks after every step that
+// loop. In half of the runs, some devices are out of the bridge's range and reach it
+// through one or two others. Checks after every step that
 //
 //   - no nonce seals two different contents under one key,
 //   - every event reaches MQTT once if its device got the answer, and never twice,
@@ -98,6 +99,7 @@ struct Totals {
   uint64_t device_crashes = 0, mqtt_drops = 0, pairings = 0, forgets = 0;
   uint64_t events = 0, events_acked = 0, events_unsure = 0, events_unsure_seen = 0;
   uint64_t commands = 0, applied = 0, gave_up = 0, states = 0, nudges = 0;
+  uint64_t passed_on = 0, far_answered = 0;
   uint64_t releases = 0, updates = 0, update_starts = 0;
 };
 Totals g_totals;
@@ -175,6 +177,8 @@ struct Node {
   std::vector<Air> inbox;   // meanwhile the frames wait
   uint32_t give_ups_in_a_row = 0;
   bool wants_pairing = true;
+  int place = 0;             // see World::distance()
+  bool knows_route = true;   // false: like a device from before there were relays
 
   uint32_t build = 1;       // of the firmware that runs
   uint32_t next_build = 0;  // of the one that starts next, 0 for the same
@@ -203,9 +207,10 @@ struct Node {
 
 std::string text(const Bytes& bytes) { return std::string(bytes.begin(), bytes.end()); }
 
-// The copies of a resent packet differ only in the tries.
+// The copies of a packet differ only in the tries and the ttl.
 std::string packet_text(Bytes bytes) {
   set_tries(bytes, 0);
+  set_ttl(bytes, 0);
   return text(bytes);
 }
 
@@ -230,7 +235,9 @@ class World {
       if (i % 3 != 2) node.config.update_key = owner().public_key();
       describe(node);
       node.wake_at = random_.below(500);
+      node.config.relay = node.config.listening;
     }
+    if (random_.chance(0.5)) spread_out();
     for (int i = 0; i < 6; ++i) set_home_state(i);
     boot_bridge();
     connect_at_ = g_now + 100;
@@ -250,6 +257,33 @@ class World {
   }
 
  private:
+  // Who hears whom
+
+  // Everybody hears the places next to their own. The bridge is at 0, and device 1 at 1
+  // is the relay for those at 2. With four devices, one of those is a relay too.
+  void spread_out() {
+    nodes_[0].place = 2;
+    nodes_[1].place = 1;
+    if (nodes_.size() > 2) nodes_[2].place = 2;
+    if (nodes_.size() > 3) {
+      nodes_[2].place = 3;
+      nodes_[3].place = 2;
+    }
+    for (size_t i = 0; i < nodes_.size(); i += 2) nodes_[i].knows_route = random_.chance(0.5);
+  }
+
+  // A user pairs a device near the bridge and then takes it to its place.
+  static int place_of(const Node& node) { return node.wants_pairing ? 0 : node.place; }
+
+  bool in_range(const Mac& from, int place) const {
+    if (from == kAttacker) return true;
+    int other = 0;
+    for (const Node& node : nodes_) {
+      if (node.config.mac == from) other = place_of(node);
+    }
+    return std::abs(other - place) <= 1;
+  }
+
   // The bridge and its surroundings
 
   void boot_bridge() {
@@ -694,6 +728,7 @@ class World {
     if (g_now % 3 == 0) carry_out(node, node.session->tick(g_now));
     if (!node.session || !node.session->idle()) return;
     g_totals.events_acked += node.open.size();
+    if (place_of(node) > 1) g_totals.far_answered += node.open.size();
     for (int n : node.open) {
       if (node.published[n] != 1) violated("event %d was answered but not published", n);
     }
@@ -708,7 +743,8 @@ class World {
 
   void carry_out(Node& node, DeviceEffects effects) {
     enum { kSave, kCommands, kSend, kDone };
-    const bool anything = effects.save || effects.send || !effects.commands.empty();
+    const bool anything =
+        effects.save || effects.send || effects.pass_on || !effects.commands.empty();
     const int stop = anything && random_.chance(settings_.crash)
                          ? static_cast<int>(random_.below(3))
                          : kDone;
@@ -720,6 +756,10 @@ class World {
       drop_commands(node.config.mac);  // the batch counts as applied
     }
     if (stop > kSend) {
+      if (effects.pass_on) {
+        ++g_totals.passed_on;
+        transmit(node.config.mac, node.channel, *effects.pass_on);
+      }
       if (effects.channel) node.channel = *effects.channel;
       if (effects.send) transmit(node.config.mac, node.channel, *effects.send);
       if (effects.notice) notice(node, *effects.notice);
@@ -822,7 +862,8 @@ class World {
     const bool used = node.used.count(bytes) > 0;
     if (used) ++g_totals.replays_of_used;
     const bool waiting = !node.session->idle();
-    DeviceEffects effects = node.session->receive(air.bytes, g_now);
+    const Mac from = node.knows_route ? air.from : bridge_mac_;
+    DeviceEffects effects = node.session->receive(air.bytes, from, g_now);
     const bool effect = !effects.commands.empty() || !effects.states.empty() ||
                         effects.notice == Notice::Paired || effects.firmware;
     if (used && effect) violated("a frame that a device had used had an effect again");
@@ -857,12 +898,13 @@ class World {
       air_[i] = std::move(air_.back());
       air_.pop_back();
       const bool all = air.to == kBroadcast;
-      if (air.from != bridge_mac_ && (all || air.to == bridge_mac_) && air.channel == bridge_channel_) {
+      if (air.from != bridge_mac_ && (all || air.to == bridge_mac_) && air.channel == bridge_channel_ &&
+          in_range(air.from, 0)) {
         bridge_hears(air);
       }
       for (Node& node : nodes_) {
         if (air.from != node.config.mac && (all || air.to == node.config.mac) &&
-            air.channel == node.channel) {
+            air.channel == node.channel && in_range(air.from, place_of(node))) {
           device_hears(node, air);
         }
       }
@@ -1056,18 +1098,23 @@ class World {
     run_quietly(60000);
     const uint64_t frames = g_totals.frames;
     run_quietly(kHeartbeatMs);
-    const uint64_t listening = nodes_.size() / 2;
+    uint64_t expected = 0;  // there and back over every hop
+    for (const Node& node : nodes_) {
+      if (node.config.listening) expected += 2 * std::max(1, node.place);
+    }
     const uint64_t sent = g_totals.frames - frames;
-    if (sent != 2 * listening) {
-      violated("%llu frames in a quiet heartbeat of %llu listening devices",
-               static_cast<unsigned long long>(sent), static_cast<unsigned long long>(listening));
+    if (sent != expected) {
+      violated("%llu frames in a quiet heartbeat instead of %llu",
+               static_cast<unsigned long long>(sent), static_cast<unsigned long long>(expected));
     }
   }
 
   void run_quietly(uint32_t ms) {
-    constexpr uint32_t kStride = 30;  // all periods in step() divide a multiple of it
-    g_now += kStride - g_now % kStride;
-    for (uint32_t i = 0; i < ms / kStride; ++i) step(kStride);
+    // All periods in step() divide a multiple of it, and an answer that comes through a
+    // relay takes four steps, which must be less than the time until a device sends again.
+    const uint32_t stride = nodes_[0].place > 0 ? 10 : 30;
+    g_now += 30 - g_now % 30;
+    for (uint32_t i = 0; i < ms / stride; ++i) step(stride);
   }
 
   struct FromHome {
@@ -1148,6 +1195,7 @@ int main(int argc, char** argv) {
               "%llu cold boots, %llu crashes, %llu pairings, %llu forgotten, %llu gave up\n"
               "  events: %llu, %llu answered, %llu unsure of which %llu arrived. commands: %llu, "
               "%llu applied. %llu states, %llu nudges, %llu seals\n"
+              "  relays: %llu frames passed on, %llu events of far devices answered\n"
               "  firmware: %llu releases, %llu downloads started, %llu installed\n",
               (unsigned long long)shard, (unsigned long long)shards, (unsigned long long)ran,
               (unsigned long long)t.frames, (unsigned long long)t.lost,
@@ -1162,7 +1210,8 @@ int main(int argc, char** argv) {
               (unsigned long long)t.events_unsure, (unsigned long long)t.events_unsure_seen,
               (unsigned long long)t.commands, (unsigned long long)t.applied,
               (unsigned long long)t.states, (unsigned long long)t.nudges,
-              (unsigned long long)t.seals, (unsigned long long)t.releases,
+              (unsigned long long)t.seals, (unsigned long long)t.passed_on,
+              (unsigned long long)t.far_answered, (unsigned long long)t.releases,
               (unsigned long long)t.update_starts, (unsigned long long)t.updates);
   if (g_failures == 0 && t.seals == 0) {
     std::printf("sim: no seal was checked, the linker did not wrap it\n");

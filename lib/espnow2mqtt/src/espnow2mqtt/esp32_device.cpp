@@ -70,6 +70,7 @@ E2M_KEPT uint8_t ext0_gpio;
 static_assert(std::is_trivially_copyable_v<DeviceFlash>);
 
 struct RadioFrame {
+  Mac from;
   uint8_t size;
   uint8_t data[kMaxFrame];
 };
@@ -77,13 +78,18 @@ struct RadioFrame {
 StaticQueue_t queue_state;
 uint8_t queue_memory[kQueuedFrames * sizeof(RadioFrame)];
 QueueHandle_t radio_frames = nullptr;
+bool hears_all_devices = false;  // changes only while the radio is off
 
-// Runs in the Wi-Fi task. Leaves out what other devices and other projects send.
-void on_radio_frame(const esp_now_recv_info_t*, const uint8_t* data, int size) {
+// Runs in the Wi-Fi task. Leaves out what other projects send, and other devices unless
+// this one is a relay.
+void on_radio_frame(const esp_now_recv_info_t* info, const uint8_t* data, int size) {
   if (size <= 0 || static_cast<size_t>(size) > kMaxFrame) return;
   const Result<Header> header = peek_header({data, static_cast<size_t>(size)});
-  if (!header || packet_info(header->type).direction != Direction::BridgeToDevice) return;
+  if (!header) return;
+  const bool from_bridge = packet_info(header->type).direction == Direction::BridgeToDevice;
+  if (!from_bridge && !hears_all_devices) return;
   RadioFrame frame;
+  std::copy_n(info->src_addr, frame.from.size(), frame.from.begin());
   frame.size = static_cast<uint8_t>(size);
   std::copy_n(data, size, frame.data);
   xQueueSend(radio_frames, &frame, 0);
@@ -155,8 +161,9 @@ class Esp32Port final : public DevicePort {
            worked("commit flash", nvs_commit(nvs_));
   }
 
-  bool start_radio() override {
+  bool start_radio(bool hears_devices) override {
     if (!open_flash()) return false;  // the radio keeps its calibration there
+    hears_all_devices = hears_devices;
     if (!radio_frames) {
       radio_frames =
           xQueueCreateStatic(kQueuedFrames, sizeof(RadioFrame), queue_memory, &queue_state);
@@ -207,10 +214,10 @@ class Esp32Port final : public DevicePort {
     worked("esp_now_send", esp_now_send(frame.to.data(), frame.bytes.data(), frame.bytes.size()));
   }
 
-  std::optional<Bytes> receive() override {
+  std::optional<HeardFrame> receive() override {
     RadioFrame frame;
     if (!radio_frames || !xQueueReceive(radio_frames, &frame, 0)) return std::nullopt;
-    return Bytes(frame.data, frame.data + frame.size);
+    return HeardFrame{frame.from, Bytes(frame.data, frame.data + frame.size)};
   }
 
   bool can_update() override { return true; }

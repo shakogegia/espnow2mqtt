@@ -127,7 +127,7 @@ struct Chip final : DevicePort {
     return true;
   }
 
-  bool start_radio() override {
+  bool start_radio(bool) override {
     if (!step()) return false;
     ++radio_starts;
     return radio = true;
@@ -153,10 +153,10 @@ struct Chip final : DevicePort {
     if (!air.answers || channel != kHome) return;
     air.keep(air.bridge->receive(frame.bytes, RadioInfo{kDeviceMac, -40}, air.now));
   }
-  std::optional<Bytes> receive() override {
+  std::optional<HeardFrame> receive() override {
     CHECK(radio);
     if (!powered || air.to_device.empty()) return std::nullopt;
-    Bytes frame = std::move(air.to_device.front());
+    HeardFrame frame{kBridgeMac, std::move(air.to_device.front())};
     air.to_device.pop_front();
     return frame;
   }

@@ -44,6 +44,12 @@ struct Sleep {
   std::vector<WakePin> pins{};
 };
 
+// A frame that arrived, and the MAC address of the radio that sent it.
+struct HeardFrame {
+  Mac from;
+  Bytes bytes;
+};
+
 // What DeviceDriver needs from the chip. esp32_device.h and esp8266_device.h have
 // the real ones, and the host tests simulate one that loses power at any call.
 class DevicePort {
@@ -65,11 +71,12 @@ class DevicePort {
   // True once a power loss can't undo it.
   virtual bool save(const DeviceFlash& flash) = 0;
 
-  virtual bool start_radio() = 0;
+  // hears_devices: receive() also returns what other devices send, for a relay.
+  virtual bool start_radio(bool hears_devices) = 0;
   virtual void stop_radio() = 0;
   virtual void set_channel(uint8_t channel) = 0;
   virtual void send(const Frame& frame) = 0;
-  virtual std::optional<Bytes> receive() = 0;  // the oldest frame that waits, if any
+  virtual std::optional<HeardFrame> receive() = 0;  // the oldest frame that waits, if any
 
   // A new firmware. A chip that can't update has nothing to change here.
   virtual bool can_update() { return false; }
@@ -99,6 +106,8 @@ struct DeviceOptions {
   uint16_t expire_after_s = 0;  // then its values become unavailable; 0 for never
   // The radio stays on, so commands and states arrive at once. For mains power.
   bool stays_awake = false;
+  // Passes on the packets of devices that are too far from the bridge. Needs stays_awake.
+  bool relay = false;
   // Lets the device get new firmware through the bridge. A constant that lives as
   // long as the program. Its version replaces sw_version.
   const Updates* updates = nullptr;
@@ -226,6 +235,7 @@ class DeviceDriver {
   Description description_;
   std::string pairing_code_;
   bool stays_awake_;
+  bool relay_;
   std::vector<CommandHandler> on_command_;  // in the order of the entities
   std::vector<Attributes> attributes_;      // in the same order
   std::vector<Watch> watches_;

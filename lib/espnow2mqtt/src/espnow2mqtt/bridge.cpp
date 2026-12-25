@@ -260,7 +260,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   }
 
   device->commands.drop_expired(now);
-  device->loss.add(header.seq, header.tries);
+  device->loss.add(header.seq, header.tries, radio.source != mac);
   // A device resends its last packet when the answer was lost.
   if (device->replay.last() == header.seq) {
     if (device->refused) return *device->refused;
@@ -289,8 +289,18 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   if (device.to_announce) announce(mac, device, now, out);
   if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
     device.diagnostics_at = now;
-    publish(diagnostics_message(mac, radio.rssi, device.loss.percent()), false, out);
+    publish(diagnostics_message(mac, radio.rssi, device.loss.percent(), route(mac, radio.source)),
+            false, out);
   }
+}
+
+// How a frame of the device came here, for people.
+std::string Bridge::route(const Mac& device, const Mac& source) const {
+  if (source == device) return "Bridge";
+  const auto relay = devices_.find(source);
+  const bool described = relay != devices_.end() && relay->second.stored;
+  const std::string name = described ? relay->second.stored->decode().name : "";
+  return name.empty() ? mac_text(source) : name;
 }
 
 Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Effects& out) {

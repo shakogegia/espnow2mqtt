@@ -251,7 +251,7 @@ class World {
     CHECK_EQ(seq.epoch, epoch);
     for (Node &node : this->nodes_) {
       if (node.config.mac == frame.to && node.channel == CHANNEL && !this->loses_answer(node))
-        this->carry_out_(node, node.session->receive(frame.bytes, chip.now));
+        this->carry_out_(node, node.session->receive(frame.bytes, chip.mac, chip.now));
     }
   }
 

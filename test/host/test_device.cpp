@@ -91,7 +91,7 @@ struct Rig {
 
   DeviceEffects& hear(PacketType type, ByteView payload) {
     ++now;
-    return keep(session.receive(sealed(type, payload, flash.epoch), now));
+    return keep(session.receive(sealed(type, payload, flash.epoch), kBridgeMac, now));
   }
   DeviceEffects& hear(const Ack& ack) { return hear(PacketType::Ack, encode(ack)); }
   DeviceEffects& hear(const State& state) { return hear(PacketType::State, encode(state)); }
@@ -229,11 +229,11 @@ TEST(device_resends_the_same_packet_until_its_answer_arrives) {
   rig.hear(Ack{counter + 1});
   CHECK(!rig.session.idle());
   Bytes other_boot = rig.sealed(PacketType::Ack, encode(Ack{counter}), rig.flash.epoch - 1);
-  rig.session.receive(other_boot, rig.now);
+  rig.session.receive(other_boot, kBridgeMac, rig.now);
   CHECK(!rig.session.idle());
   Bytes forged = rig.sealed(PacketType::Ack, encode(Ack{counter}), rig.flash.epoch);
   forged.back() ^= 1;
-  rig.session.receive(forged, rig.now);
+  rig.session.receive(forged, kBridgeMac, rig.now);
   CHECK(!rig.session.idle());
 
   rig.hear(Ack{counter});
@@ -425,7 +425,7 @@ TEST(device_follows_a_restored_bridge_to_its_new_address) {
 
   auto answer = [&](const Key& key) {
     const Header header{PacketType::Ack, kNewBridge, Seq{70000, 0}, rig.flash.epoch, 0, 2};
-    return rig.keep(rig.session.receive(*seal(key, header, encode(Ack{counter})), rig.now));
+    return rig.keep(rig.session.receive(*seal(key, header, encode(Ack{counter})), kNewBridge, rig.now));
   };
   answer(Key{{8, 8, 8}});  // somebody else
   CHECK(!rig.last.save.has_value());
@@ -648,7 +648,7 @@ struct PairingRig : Rig {
     const Header header{PacketType::PairResp, kBridgeMac, Seq{77, bridge_counter++}, flash.epoch,
                         0, 2};
     Bytes payload = encode(PairResp{device_key, bridge_keys.public_key, result.confirm});
-    return keep(session.receive(*frame_plain(header, payload), ++now));
+    return keep(session.receive(*frame_plain(header, payload), kBridgeMac, ++now));
   }
 };
 
@@ -717,7 +717,7 @@ TEST(device_ignores_an_answer_to_another_device) {
   PublicKey stranger{};
   stranger[0] = 9;
   Bytes payload = encode(PairResp{stranger, rig.bridge_keys.public_key, {}});
-  CHECK(!rig.keep(rig.session.receive(*frame_plain(header, payload), ++rig.now)).send);
+  CHECK(!rig.keep(rig.session.receive(*frame_plain(header, payload), kBridgeMac, ++rig.now)).send);
 }
 
 TEST(a_forgotten_device_drops_its_key_and_what_waits) {

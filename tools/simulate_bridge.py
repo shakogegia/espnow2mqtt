@@ -189,7 +189,10 @@ class Simulation:
                     retain = not known["expire_after"]
                     self.publish(f"{base}/state/{e['key']}", e["value"], retain)
             rssi = known["rssi"] + random.randint(-1, 1)
-            self.publish(f"{base}/diagnostics", {"rssi": rssi, "loss": known["loss"]})
+            self.publish(f"{base}/diagnostics", {
+                "rssi": rssi, "loss": known["loss"],
+                "route": "Desk panel" if known["name"] == "Garden sensor" else "Bridge",
+            })  # fmt: skip
 
     def message(self, topic, payload):
         if topic == f"{BRIDGE}/set/permit_join":

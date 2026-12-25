@@ -36,6 +36,7 @@ EspDevice device({
     // .pairing_code = "secret",  // if the bridge has one
     .expire_after_s = 60,
     .stays_awake = true,
+    // .relay = true,  // pass on the packets of devices that are too far from the bridge
 });
 
 uint8_t uptime, button;

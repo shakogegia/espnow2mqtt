@@ -34,6 +34,7 @@ If you use ESPHome, you can also [build the bridge there](docs/install.md), or f
 - **Devices can run any Home Assistant action by name**, such as `light.turn_on` on `light.living_room`. Home Assistant asks you first, and runs it only if you allowed it for that device.
 - **Devices can read Home Assistant states.** The bridge caches the entity states that devices ask for, and answers from the cache when a device wakes.
 - **Home Assistant can send commands to a sleeping device.** The bridge holds each command and delivers it in its reply to the device's next packet.
+- **Any device on mains power can be a relay** for devices that are too far from the bridge.
 - **Every packet is encrypted and signed, and replays are refused.** A device pairs only while you allow pairing from Home Assistant.
 
 Devices must use this project's packet format. Other ESP-NOW products don't work unless someone writes a decoder for their format.
@@ -90,7 +91,7 @@ GitHub Actions runs all of these on every push.
 | R3 | A device can run any Home Assistant action by name, within an allowlist. |
 | R4 | A device gets Home Assistant state within 100 ms of its wake packet, from a cache on the bridge. |
 | R5 | Packets are authenticated and replay-protected, including broadcasts. A new device pairs only while pairing is allowed. |
-| R6 | Relays can extend the range later without changes to existing devices. |
+| R6 | Relays can extend the range without changes to existing devices. |
 | R7 | The bridge runs on an ESP32 with Wi-Fi. Build A puts the bridge on Wi-Fi. Build B makes it a USB dongle for the computer that runs Home Assistant. |
 
 ## Roadmap
@@ -101,9 +102,10 @@ GitHub Actions runs all of these on every push.
 4. **Pairing (written).** **Pair new devices**, an optional pairing code, and a **Forget device** button for each device.
 5. **Two-way traffic (written).** Commands, Home Assistant states, and actions that you allow for each device.
 6. **Diagnostics (written).** Signal strength, packet loss, and last seen for each device.
+7. **Relays (written).** Any device on mains power can [extend the range](docs/devices.md#extend-the-range).
 
-   **Next: [test steps 2 to 6 on real hardware](docs/hardware-test.md).**
-7. **Later.** Build B (USB dongle and a host program), relays, and ESP-NOW Long Range mode.
+   **Next: [test steps 2 to 7 on real hardware](docs/hardware-test.md).**
+8. **Later.** Build B (USB dongle and a host program) and ESP-NOW Long Range mode.
 
 ## Contributing
 

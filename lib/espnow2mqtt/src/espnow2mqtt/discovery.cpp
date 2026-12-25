@@ -371,6 +371,8 @@ constexpr LibraryEntity kLibraryEntities[] = {
     {"e2m_rssi", "sensor", "Signal strength", "{{ value_json['rssi'] }}", "signal_strength", "dBm",
      "diagnostic"},
     {"e2m_loss", "sensor", "Packet loss", "{{ value_json['loss'] }}", nullptr, "%", "diagnostic"},
+    {"e2m_route", "sensor", "Connected through", "{{ value_json['route'] }}", nullptr, nullptr,
+     "diagnostic"},
     {"e2m_last_seen", "sensor", "Last seen", "{{ now().isoformat() }}", "timestamp", nullptr,
      "diagnostic"},
 };
@@ -891,10 +893,12 @@ Message update_message(const Mac& device, const UpdateStatus& status) {
               .str()};
 }
 
-Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent) {
+Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent,
+                            std::string_view route) {
   return {diagnostics_topic(device), JsonObject()
                                          .raw("rssi", std::to_string(rssi))
                                          .raw("loss", std::to_string(loss_percent))
+                                         .string("route", route)
                                          .str()};
 }
 

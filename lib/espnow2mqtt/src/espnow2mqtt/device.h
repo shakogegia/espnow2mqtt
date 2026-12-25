@@ -14,6 +14,7 @@
 #include "espnow2mqtt/firmware.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
+#include "espnow2mqtt/relay.h"
 #include "espnow2mqtt/replay.h"
 
 namespace e2m {
@@ -28,6 +29,7 @@ struct DeviceConfig {
   bool listening = false;    // the radio stays on, so the bridge can reach the device any time
   // Whose firmware it takes. Its own is in the description. Without a key, it takes none.
   std::optional<SigningKey> update_key{};
+  bool relay = false;  // pass on the frames of others. Only with listening
 };
 
 // What the device keeps in flash. All zero on a new device. Store it as one
@@ -49,7 +51,8 @@ struct DeviceRtc {
   DeviceFlash flash;
   uint8_t failed_searches = 0;
   uint8_t searches_to_skip = 0;
-  uint8_t unused[2] = {};
+  uint8_t relayed = 0;  // the last answer came through a relay
+  uint8_t unused = 0;
 };
 
 enum class Notice : uint8_t {
@@ -85,6 +88,7 @@ struct DeviceEffects {
   std::optional<DeviceFlash> save;
   std::vector<ReportItem> commands;  // set these controls
   std::vector<StateValue> states;
+  std::optional<Frame> pass_on;    // of another device, on the channel where it came
   std::optional<uint8_t> channel;  // switch the radio before sending
   std::optional<Frame> send;
   std::optional<Notice> notice;
@@ -143,7 +147,8 @@ class DeviceSession {
   // True once a bridge has answered with the device's key.
   bool reached_bridge() const { return reached_bridge_; }
 
-  DeviceEffects receive(ByteView frame, uint64_t now_ms);
+  // from is the MAC address of the radio that sent the frame.
+  DeviceEffects receive(ByteView frame, const Mac& from, uint64_t now_ms);
   DeviceEffects tick(uint64_t now_ms);
 
  private:
@@ -219,7 +224,7 @@ class DeviceSession {
   void give_up(uint64_t now, DeviceEffects& out);
   void release();
 
-  void on_answer(ByteView frame, uint64_t now, DeviceEffects& out);
+  void on_answer(const Packet& packet, const Mac& sender, uint64_t now, DeviceEffects& out);
   void on_hello_answer(const Packet& packet, uint64_t now, DeviceEffects& out);
   void on_states(const std::vector<std::optional<std::string>>& values, uint64_t now,
                  DeviceEffects& out);
@@ -242,6 +247,7 @@ class DeviceSession {
 
   SeqCounter seq_;
   uint32_t bridge_epoch_ = 0;
+  bool relayed_ = false;       // the last answer came through a relay
   uint8_t radio_channel_ = 0;  // 0 until the first tune()
   std::optional<Request> request_;
   uint8_t unused_answers_ = 0;  // in a row, each asked to send again
@@ -265,6 +271,7 @@ class DeviceSession {
   std::optional<Pairing> pairing_;
   std::unique_ptr<Update> update_;  // large, and rarely there
   bool reached_bridge_ = false;
+  Relay relay_;
 };
 
 }  // namespace e2m
