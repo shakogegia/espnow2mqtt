@@ -6,6 +6,11 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Fixed
+
+- An ESP8266 next to its bridge showed about half of its packets as lost, and needed a second try for each one. A frame that an ESP8266 sends to one address never reaches an ESP32 that has joined a router, so it now always broadcasts. Install the new firmware on the ESP8266, the bridge can stay as it is ([#112](https://github.com/shakogegia/espnow2mqtt/issues/112)).
+- The **ESP-NOW** page no longer tells you to move a device closer when it loses packets in spite of a good signal.
+
 ## [0.4.2] - 2026-12-25
 
 The bridge now runs on its first real board, an ESP32-C3 SuperMini, installed with ESPHome. From the browser, the same board couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**

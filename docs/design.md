@@ -104,6 +104,7 @@ After a bridge reboot, the bridge doesn't know which devices listen until each o
 
 An ESP8266 can be a device, and it uses the same packets, keys and pairing as an ESP32. It can't be the bridge: its memory is small, and its compiler lacks parts of C++ that the bridge uses.
 
+- **Radio.** Every frame is a broadcast. Into a frame to one address, the ESP8266's SDK writes that address as the BSSID too, and an ESP32 that has joined a router never gets such a frame ([esp-idf#10341](https://github.com/espressif/esp-idf/issues/10341)). A radio doesn't confirm a broadcast, but the bridge's answer does.
 - **Crypto.** The ESP8266 has no mbedTLS. Its Arduino core has BearSSL, which has the same AES-CCM, X25519 and HMAC-SHA256. The encryption is not weaker. `make test-esp8266` runs the tests of the crypto and the packets on an emulated ESP8266 processor, with the library that the real chip gets.
 - **Random numbers.** Pairing needs a random private key. Espressif doesn't document how good the ESP8266's random numbers are. The library takes them with the radio on, takes 16 times as many as it needs, and hashes them. That is the one place where an ESP8266 rests on less evidence than an ESP32.
 - **Stack.** A sketch has 4 KB of stack. X25519 alone needs 2.7 KB, so it runs on the second stack that the core has for BearSSL. That takes 6 KB of heap while it runs.
@@ -294,7 +295,7 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 - **Answers are broadcasts.** A packet from the bridge doesn't say for which device it is. Only the key tells.
 - **The bridge answers the radio that it heard.** So the answer goes back through the same relay, and nudges go through the one that brought the device's last packet.
 - **No circles.** A relay sends on the same frame at most once per 50 ms, and never one with a `ttl` of 0. It can't drop a frame for longer, because a device sends it again when an answer is lost. A relay in the bridge's range ignores the answers that other relays send on, because it gets its own.
-- **Silent when nobody needs it.** The first try of a device goes to the bridge's address, and no relay hears it. Only a device that gets no answer broadcasts.
+- **Silent when nobody needs it.** The first try of a device goes to the bridge's address, and no relay hears it. Only a device that gets no answer broadcasts. An [ESP8266](#esp8266-devices) always broadcasts, so a relay near it also passes on what the bridge already heard. The bridge ignores the copy.
 - **No threshold for the signal.** An earlier version of this design ignored frames with a weak signal. But a far device may have only a weak link, and the devices that need no relay rarely broadcast.
 - **A device that sleeps is never a relay.**
 

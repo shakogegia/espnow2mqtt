@@ -37,9 +37,6 @@ class Esp8266Port : public DevicePort {
   void deep_sleep(const Sleep& sleep) override;
   void restart() override;
   void log(const char* text) override;
-
- private:
-  std::optional<Mac> peer_;
 };
 
 Esp8266Port& esp8266_port();
