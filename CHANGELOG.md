@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Fixed
+
+- The printable case prints cleanly with a 0.4 mm nozzle. The name on the bottom was too fine and is gone, and the ring around the light is wider ([#84](https://github.com/shakogegia/espnow2mqtt/issues/84)).
+
 ## [0.4.0] - 2026-12-25
 
 Devices can be lights, covers, locks, thermostats and more, and relays extend the range. **Nothing has run on real hardware yet.**
