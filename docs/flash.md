@@ -74,6 +74,12 @@ When there is a new version, Home Assistant offers it on the bridge's page. The 
 
 If you install from this page again, don't choose to erase the board. That deletes the paired devices, and only a [backup](home-assistant.md#backup-of-the-bridge) brings them back. Without one, you have to [pair each device again](troubleshooting.md#pair-a-device-again), with a button on the device.
 
+## Change from your own YAML {#from-yaml}
+
+You can install this firmware on a board that runs a bridge from your own YAML. Choose to erase the board, go through the steps above and pair your devices again. In step 3, the integration replaces the old encryption key in ESPHome's entry. Without the integration, first delete the bridge from **ESPHome** in **Settings > Devices & services**.
+
+To go back, install your YAML over USB. Home Assistant then asks for the key from your secrets.
+
 ## More than one bridge
 
 If one bridge can't reach every device, install a second one in the same way. See [Add another bridge](install.md#add-another-bridge).
