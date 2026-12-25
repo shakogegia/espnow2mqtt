@@ -45,6 +45,14 @@ def test_it_shows_the_bridge_and_its_devices(page, bridge):
     expect(device_row(page, "Desk panel")).to_be_visible()
 
 
+def test_it_says_when_a_switch_changes(page, bridge, home):
+    bridge("report")
+    activity = card(page, "Recent activity").get_by_role("listitem")
+    for action, state in (("turn_off", "off"), ("turn_on", "on")):
+        home.post(f"/api/services/switch/{action}", json={"entity_id": "switch.desk_panel_led"})
+        expect(activity.first).to_contain_text(f"Desk panel: LED, {state}")
+
+
 def test_without_devices_it_offers_to_pair_one(page):
     # In one step, because the next message from the bridge brings its devices back
     text = page.locator("espnow2mqtt-panel").evaluate(

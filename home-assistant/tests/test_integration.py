@@ -245,6 +245,80 @@ async def test_a_busy_button_leaves_the_rest_of_the_activity(entry, ready, send)
     assert activity(entry) == ["offline"] + ["event"] * hub_module.MAX_ACTIVITY
 
 
+def changes(entry):
+    return [
+        (a["type"], a["detail"], a["message"], a.get("times"))
+        for a in entry.runtime_data.snapshot()["activity"]
+    ]
+
+
+async def described(send, **components):
+    """Send the description of the device, with these components."""
+    base = {"availability_topic": f"{BRIDGE}/availability"}
+    parts = {
+        key: {**base, "unique_id": key, "name": key.title(), **component}
+        for key, component in components.items()
+    }
+    await send(topic=CONFIG, payload={"device": {"name": "Test"}, "components": parts})
+
+
+@pytest.mark.parametrize(
+    ("component", "payloads", "expected"),
+    [
+        ({"platform": "switch"}, ["OFF", "OFF", "ON", "ON"], ["on"]),
+        ({"platform": "binary_sensor", "device_class": "door"}, ["OFF", "ON", "OFF"], ["on", "off"]),
+        ({"platform": "binary_sensor", "device_class": "motion"}, ["OFF", "ON", "OFF"], ["on"]),
+        (
+            {"platform": "light"},
+            ['{"state":"OFF"}', '{"state":"ON","brightness":9}', '{"state":"ON","brightness":99}'],
+            ["on"],
+        ),
+        (
+            {"platform": "cover"},
+            ['{"state":"closed"}', '{"state":"opening"}', "{}", '{"state":"open"}'],
+            ["open"],
+        ),
+        ({"platform": "lock"}, ['{"state":"LOCKED"}', '{"state":"UNLOCKED"}'], ["unlocked"]),
+        ({"platform": "climate"}, ['{"mode":"off"}', '{"mode":"heat"}'], ["heat"]),
+        ({"platform": "number"}, ["1", "None", "1", "2.5"], ["2.5"]),
+        ({"platform": "sensor"}, ["1", "2"], []),
+    ],
+)
+async def test_activity_has_what_changes(entry, ready, send, component, payloads, expected):
+    await described(send, part=component)
+    for payload in payloads:
+        await send(topic=f"{BASE}/state/part", payload=payload)
+    kind = "sensor" if component["platform"] == "binary_sensor" else "control"
+    assert changes(entry) == [(kind, "Part", state, None) for state in expected]
+
+
+async def test_a_change_counts_from_what_the_broker_kept(entry, send):
+    await send(topic=f"{BASE}/state/led", payload="OFF", retain=True)
+    await described(send, led={"platform": "switch"})
+    assert changes(entry) == []
+    await send(topic=f"{BASE}/state/led", payload="ON")
+    assert changes(entry) == [("control", "Led", "on", None)]
+
+
+async def test_a_busy_sensor_counts_on_in_one_line(hass, entry, ready, send, freezer):
+    door = {"platform": "binary_sensor", "device_class": "door"}
+    await described(send, door=door, led={"platform": "switch"})
+
+    async def change(key, times):
+        for number in range(times + 1):
+            freezer.tick(1)
+            await send(topic=f"{BASE}/state/{key}", payload="ON" if number % 2 else "OFF")
+
+    await change("led", 1)
+    await change("door", 9)
+    lines = [("sensor", "Door", "on", None), ("sensor", "Door", "off", None)]
+    assert changes(entry) == [("control", "Led", "on", None), *lines, ("sensor", "Door", "on", 7)]
+
+    freezer.tick(hub_module.CHANGE_WHILE)
+    await send(topic=f"{BASE}/state/door", payload="OFF")
+    assert changes(entry)[-2:] == [("sensor", "Door", "on", 7), ("sensor", "Door", "off", None)]
+
+
 # Problems
 
 

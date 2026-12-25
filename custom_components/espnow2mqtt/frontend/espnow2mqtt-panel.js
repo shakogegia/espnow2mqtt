@@ -91,7 +91,9 @@ const isProblem = (a) =>
   ["offline", "refused", "quiet", "low_battery", "update_failed"].includes(a.type) ||
   (a.type === "call" && CALL_PROBLEMS.includes(a.result));
 
-// An icon, what happened, and sometimes what to do about it
+const changes = (a) => a.times && `${a.times} changes since ${a.since}`;
+
+// An icon, what happened, and sometimes what to do about it or how often
 const ACTIVITY = {
   online: ["check-network-outline", (a) => `${a.bridge} connected`],
   offline: [
@@ -116,6 +118,8 @@ const ACTIVITY = {
   refused: ["link-variant-off", (a) => refusal(a.message)],
   forgotten: ["delete-outline", (a) => `${a.name} was forgotten`],
   event: ["gesture-tap-button", (a) => `${a.name}: ${a.detail}, ${a.message}`],
+  control: ["toggle-switch-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
+  sensor: ["eye-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
   call: [
     "play-circle-outline",
     (a) => {
@@ -988,6 +992,16 @@ class Espnow2MqttPanel extends LitElement {
     </li>`;
   }
 
+  // In Home Assistant's words, such as "open" for a door that is on
+  _stateThen(device, { key, message }) {
+    const id = key && device?.entities.find((e) => e.key === key)?.entity_id;
+    const now = this.hass.states[id];
+    if (!now) return message;
+    const text = this.hass.formatEntityState(now, message);
+    // People chose the words of the others
+    return /^(select|text)\./.test(id) ? text : text.toLowerCase();
+  }
+
   _when(time) {
     const { language, time_format: format } = this.hass.locale;
     const today = new Date(time).toDateString() === new Date(this._now).toDateString();
@@ -1039,10 +1053,13 @@ class Espnow2MqttPanel extends LitElement {
       ...entry,
       name: device ? this._name(device) : entry.name,
       bridge: bridge ? this._bridgeName(bridge) : "Bridge",
+      state: this._stateThen(device, entry),
+      since: entry.since && this._when(entry.since),
     };
+    const more = advice?.(named);
     const content = html`<span class=${isProblem(entry) ? "tint warn" : "tint"}>${icon(symbol)}</span>
       <span class="grow">
-        ${text(named)}${advice ? html`<small>${advice(named)}</small>` : nothing}
+        ${text(named)}${more ? html`<small>${more}</small>` : nothing}
       </span>
       <time datetime=${entry.time} title=${new Date(entry.time).toLocaleString()}>
         ${this._when(entry.time)}

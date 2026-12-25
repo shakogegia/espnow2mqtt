@@ -43,6 +43,22 @@ MAX_ACTIVITY = 100
 # A button would soon push everything else out, so what devices do has its own list
 DOINGS = ("event", "call")
 
+# So has what changes on them. One entity gets this many lines in a while, and then its last
+# line counts on, because a motion sensor would push out the rest
+CHANGES = ("control", "sensor")
+CHANGE_LINES = 3
+CHANGE_WHILE = timedelta(hours=1)
+
+# Entities with a state that people care about, unlike a reading
+CONTROLS = (
+    *("switch", "light", "fan", "cover", "valve", "lock", "climate"),
+    *("number", "select", "text"),
+)
+# Not opening, closing and the like, because the end of it follows soon
+SETTLED = ("on", "off", "open", "closed", "locked", "unlocked", "jammed")
+# When one of these ends, it says nothing new
+MOMENTS = ("motion", "moving", "sound", "vibration")
+
 # How long a device may be silent, in seconds, if it doesn't say so itself
 QUIET_AFTER = 7 * 24 * 3600  # it can be a button that nobody presses
 QUIET_RELAY_AFTER = 10 * 60  # it never sleeps, and talks to the bridge every minute
@@ -159,6 +175,22 @@ def _text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _setting(component: dict[str, Any], payload: str) -> str | None:
+    """Return what the state of a control or an on/off sensor means, in Home Assistant's words."""
+    match component.get("platform"):
+        case "binary_sensor" | "switch":
+            state = payload.lower()
+        case "light" | "fan" | "cover" | "valve" | "lock":
+            state = _text(_json_object(payload).get("state")).lower()
+        case "climate":
+            return _text(_json_object(payload).get("mode")) or None
+        case "number" | "select" | "text":
+            return payload if payload != "None" else None
+        case _:
+            return None
+    return state if state in SETTLED else None
+
+
 def _integer(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
@@ -176,6 +208,8 @@ class Hub:
         self._bridge_ids: dict[str, tuple[str, str]] = {}  # bridge name to its MAC and title
         self._activity: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._doings: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
+        self._changes: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
+        self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._notify_timer: asyncio.TimerHandle | None = None
@@ -296,6 +330,7 @@ class Hub:
             "decisions": self._approvals.decisions(device.mac),
             "entities": [
                 {
+                    "key": key,
                     "name": _text(component.get("name")) or key,
                     "device_class": component.get("device_class"),
                     "entity_id": entities.async_get_entity_id(
@@ -343,10 +378,16 @@ class Hub:
         self._save_later()
 
     def _remember(self, entry: dict[str, Any]) -> None:
-        (self._doings if entry["type"] in DOINGS else self._activity).append(entry)
+        if entry["type"] in DOINGS:
+            self._doings.append(entry)
+        elif entry["type"] in CHANGES:
+            self._changes.append(entry)
+        else:
+            self._activity.append(entry)
 
     def _all_activity(self) -> list[dict[str, Any]]:
-        return sorted([*self._activity, *self._doings], key=lambda entry: entry["time"])
+        entries = [*self._activity, *self._doings, *self._changes]
+        return sorted(entries, key=lambda entry: entry["time"])
 
     # Who connects how, and who is quiet
 
@@ -544,12 +585,13 @@ class Hub:
             return
         self._log("forgotten", device=mac)
         # A device has no name yet when it pairs, and nobody can look it up after this
-        for entry in (*self._activity, *self._doings):
+        for entry in (*self._activity, *self._doings, *self._changes):
             if entry["mac"] == mac:
                 entry["name"] = self._devices[mac].name
         del self._devices[mac]
         self._contacts.pop(mac, None)
         self._updates.pop(mac, None)
+        self._settings.pop(mac, None)
         self._hass.async_create_task(self._approvals.async_forget(mac))
         self._save_later()
         if done := self._forgetting.get(mac):
@@ -644,6 +686,9 @@ class Hub:
         if rest == ["update"]:
             self._on_update(mac, _json_object(msg.payload), msg.retain)
             return
+        if msg.retain and rest[0] == "state" and len(rest) == 2:
+            # What changes is told by comparing with this. The description can come later
+            self._settings.setdefault(mac, {})[rest[1]] = str(msg.payload)
         # A retained value says nothing about when the device sent it, and an empty one is a
         # deleted one
         if msg.retain or not msg.payload or mac not in self._devices:
@@ -663,8 +708,10 @@ class Hub:
                 contact.route = _text(diagnostics.get("route")) or None
                 contact.relay = _text(diagnostics.get("relay")) or None
             case ["state", key]:
-                if self._devices[mac].components.get(key, {}).get("device_class") == "battery":
+                component = self._devices[mac].components.get(key, {})
+                if component.get("device_class") == "battery":
                     self._on_battery(mac, contact, str(msg.payload))
+                self._on_setting(mac, key, component, str(msg.payload))
             case ["event", key]:
                 component = self._devices[mac].components.get(key, {})
                 self._log(
@@ -677,6 +724,35 @@ class Hub:
                 self._hass.async_create_task(self._async_call(mac, _json_object(msg.payload)))
         self._save_later()
         self._changed()
+
+    def _on_setting(self, mac: str, key: str, component: dict[str, Any], payload: str) -> None:
+        state = _setting(component, payload)
+        if state is None:
+            return
+        settings = self._settings.setdefault(mac, {})
+        before = _setting(component, settings.get(key, ""))
+        settings[key] = payload
+        # Without a state before, nobody knows if it changed
+        if not before or state == before:
+            return
+        if state == "off" and component.get("device_class") in MOMENTS:
+            return
+        more: dict[str, Any] = {}
+        lines = [e for e in self._changes if e["mac"] == mac and e["key"] == key]
+        if len(lines) >= CHANGE_LINES:
+            first = datetime.fromisoformat(lines[-CHANGE_LINES]["time"])
+            if dt_util.utcnow() - first < CHANGE_WHILE:
+                last = lines[-1]
+                self._changes.remove(last)
+                more = {"times": last.get("times", 1) + 1, "since": last.get("since", last["time"])}
+        self._log(
+            "control" if component["platform"] in CONTROLS else "sensor",
+            device=mac,
+            key=key,
+            detail=_text(component.get("name")) or key,
+            message=state,
+            **more,
+        )
 
     def _on_battery(self, mac: str, contact: Contact, payload: str) -> None:
         try:
