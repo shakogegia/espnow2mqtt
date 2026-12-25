@@ -1,4 +1,20 @@
-# <img src="docs/public/icon.svg" width="32" height="32" alt=""> espnow2mqtt
+<p align="center">
+  <img src="docs/public/icon.svg" width="88" height="88" alt="">
+</p>
+
+<h1 align="center">espnow2mqtt</h1>
+
+<p align="center">
+  Battery-powered ESP32 devices in Home Assistant, over ESP-NOW and MQTT
+</p>
+
+<p align="center">
+  <a href="https://shakogegia.github.io/espnow2mqtt/">Website</a> ·
+  <a href="https://shakogegia.github.io/espnow2mqtt/flash">Install</a> ·
+  <a href="https://shakogegia.github.io/espnow2mqtt/devices">Make a device</a> ·
+  <a href="https://shakogegia.github.io/espnow2mqtt/troubleshooting">Troubleshooting</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
 A bridge that brings battery-powered ESP-NOW devices into Home Assistant, the way Zigbee2MQTT brings in Zigbee devices.
 
@@ -7,8 +23,10 @@ ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again
 **Status:** in development. The bridge firmware, pairing, both directions and the device library are written and pass their simulations. **Nothing has run on real hardware yet**, and nobody else has reviewed the security design.
 
 <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/overview-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/images/overview-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.svg">
-  <img width="640" src="docs/images/overview-light.svg" alt="A device sends a reading to the bridge over ESP-NOW. The bridge passes it on to Home Assistant over MQTT.">
+  <img src="docs/images/overview-light.svg" alt="Sensors send readings to the bridge over ESP-NOW, and the bridge passes them on to Home Assistant over MQTT. A lamp that you switch in Home Assistant gets its command the other way.">
 </picture>
 
 ## Install
@@ -22,6 +40,13 @@ You need two ESP32 boards with Wi-Fi, a computer with Chrome or Edge, and Home A
 If you use ESPHome, you can also [build the bridge there](docs/install.md), or from the command line.
 
 ## What it does
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/page-dark.webp">
+  <img width="480" src="docs/images/page-light.webp" alt="The ESP-NOW page in Home Assistant. It shows a device with a low battery, the bridge, and five devices with their signal, packet loss and battery.">
+</picture>
+
+_The page in Home Assistant, with a simulated bridge and made-up devices._
 
 - **New devices appear in Home Assistant by themselves.** A device describes its own entities once, when it pairs. The bridge turns that description into MQTT discovery messages. You never reflash the bridge to add a device.
 - **Many kinds of devices work.** Sensors, motion and door contacts, remotes, relays, lights, blinds, valves, locks, fans and thermostats, each as what it is in Home Assistant. There is [an example for most of them](docs/devices.md#what-a-device-can-be).
