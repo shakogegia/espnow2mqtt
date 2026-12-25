@@ -1,0 +1,27 @@
+// Sections that moved to another page. Links to the old place keep working. Never remove one.
+const MOVED: Record<string, string> = {
+  'boards#led-of-the-bridge': 'bridge#led-of-the-bridge',
+  'boards#what-it-shows-by-itself': 'bridge#what-it-shows-by-itself',
+  'boards#wake-pins': 'arduino#wake-pins',
+  'devices#arduino': 'arduino',
+  'devices#extend-the-range': 'range#use-a-relay',
+  'flash#from-yaml': 'bridge#from-yaml',
+  'flash#more-than-one-bridge': 'range#add-another-bridge',
+  'flash#updates': 'bridge#updates',
+  'home-assistant#backup-of-the-bridge': 'bridge#backup-of-the-bridge',
+  'home-assistant#let-devices-run-actions-and-read-states': 'actions#let-devices-run-actions-and-read-states',
+  'home-assistant#run-actions-with-the-blueprint': 'actions#run-actions-with-the-blueprint',
+  'home-assistant#share-states-with-mqtt-statestream': 'actions#share-states-with-mqtt-statestream',
+  'home-assistant#without-the-integration': 'actions#without-the-integration',
+  'install#add-another-bridge': 'range#add-another-bridge',
+  'install#back-up-the-bridge-s-keys': 'bridge#back-up-the-bridge-s-keys',
+  'troubleshooting#a-device-doesn-t-pair': 'pairing#a-device-doesn-t-pair',
+  'troubleshooting#pair-a-device-again': 'pairing#pair-a-device-again',
+  'troubleshooting#replace-a-broken-bridge': 'bridge#replace-a-broken-bridge',
+}
+
+/** Where a link to an old section should go. `page` is the path below the site's base. */
+export function movedTo(page: string, hash: string): string | undefined {
+  const target = MOVED[page.replace(/\.html$/, '') + hash]
+  return target && `/${target}`
+}

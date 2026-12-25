@@ -1,4 +1,4 @@
-# Design
+# How it works
 
 This document explains how espnow2mqtt works and why. The [protocol reference](protocol.md) has the exact byte layouts, validation rules, and discovery mapping. The open decisions are listed at the end.
 
@@ -283,7 +283,7 @@ That makes the same code run in ESPHome, on the USB dongle, and in a test on a P
 
 ## Relays
 
-A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](devices.md#extend-the-range). The tests so far ran in the simulation.
+A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](range.md). The tests so far ran in the simulation.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/relay-dark.svg">

@@ -2,7 +2,7 @@
 // button it was and goes back to deep sleep.
 //
 // Connect each button between its pin and 3V3, not GND. Then this works with any
-// number of buttons on every chip. See "Wake pins" in docs/boards.md.
+// number of buttons on every chip. See "Wake pins" in docs/arduino.md.
 //
 // A new device looks for a bridge for a minute: turn on "Pair new devices" in Home
 // Assistant first. To try again, or to pair it with another bridge, hold BOOT
