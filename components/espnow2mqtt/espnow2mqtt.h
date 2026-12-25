@@ -136,9 +136,11 @@ class Espnow2MqttComponent final : public Component,
   void send_(const e2m::Frame &frame);
   void finish_send_();
   void publish_health_();
+  LedSignal led_signal_();
 
   BridgeName *name_{nullptr};
   Led led_;
+  std::optional<uint32_t> cut_off_since_;  ///< No Wi-Fi or no MQTT
   std::optional<MqttLogin> login_;
   std::optional<e2m::Bridge> bridge_;
   std::vector<std::string> topics_;  ///< What ESPHome's MQTT client subscribes to for us

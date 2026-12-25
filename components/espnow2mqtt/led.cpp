@@ -26,6 +26,18 @@ static constexpr uint32_t INVERTED = 0x100;        // in NVS_PIN, above the numb
 static constexpr uint32_t BLINK_MS = 300;  // on, and as long off
 static constexpr uint32_t BLINKS = 3;
 
+/// If the LED is lit now. The signals have to look different to someone who doesn't measure them.
+static bool is_lit(LedSignal signal, uint32_t now) {
+  switch (signal) {
+    case LedSignal::NO_WIFI:  // fast
+      return now % 250 < 125;
+    case LedSignal::NO_MQTT:  // twice, then a break
+      return now % 2000 < 600 && now % 400 < 200;
+    default:  // slowly
+      return now % 2000 < 1000;
+  }
+}
+
 #if defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32S3)
 static constexpr int32_t BOOT_BUTTON = 0;
 #elif defined(CONFIG_IDF_TARGET_ESP32C5)
@@ -87,7 +99,12 @@ void Led::setup(nvs_handle_t flash) {
     return;
   }
   this->state_->on = on != 0;
-  (this->in_use_ ? &this->own_pin_ : this->fixed_pin_)->digital_write(on != 0);
+  this->light_(on != 0);
+}
+
+void Led::light_(bool on) {
+  this->lit_ = on;
+  (this->in_use_ ? &this->own_pin_ : this->fixed_pin_)->digital_write(on);
 }
 
 void Led::use_(uint32_t pin) {
@@ -97,8 +114,8 @@ void Led::use_(uint32_t pin) {
   this->own_pin_.set_drive_strength(GPIO_DRIVE_CAP_2);
   this->own_pin_.set_flags(gpio::FLAG_OUTPUT);
   this->own_pin_.setup();
-  this->own_pin_.digital_write(false);
   this->in_use_ = true;
+  this->light_(false);
 }
 
 bool Led::uses_(int32_t number) const {
@@ -140,12 +157,16 @@ void Led::set_pin(int32_t number, bool inverted) {
   }
 }
 
-bool Led::loop() {
+bool Led::loop(LedSignal signal) {
   if (this->blinking_since_) {
     const uint32_t step = (millis() - *this->blinking_since_) / BLINK_MS;
-    this->own_pin_.digital_write(step < 2 * BLINKS && step % 2 == 0);
+    this->light_(step < 2 * BLINKS && step % 2 == 0);
     if (step >= 2 * BLINKS)
       this->finish_();
+  } else if (this->state_) {
+    const bool on = signal == LedSignal::NONE ? this->state_->on : is_lit(signal, millis());
+    if (on != this->lit_)
+      this->light_(on);
   }
   return std::exchange(this->changed_, false);
 }
@@ -171,8 +192,7 @@ void Led::turn(bool on) {
   // While it blinks, the switch is still that of the pin before
   if (!this->state_ || this->blinking_since_)
     return;
-  this->state_->on = on;
-  (this->in_use_ ? &this->own_pin_ : this->fixed_pin_)->digital_write(on);
+  this->state_->on = on;  // loop() shows it, unless there is a signal
   esp_err_t err = nvs_set_u32(this->flash_, NVS_ON, on);
   if (err == ESP_OK)
     err = nvs_commit(this->flash_);

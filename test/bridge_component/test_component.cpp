@@ -1592,3 +1592,61 @@ TEST(a_pin_that_stops_the_bridge_is_gone_after_the_restart) {
   world.start();
   CHECK(chip.pins == (std::map<int, bool>{{8, false}}));
 }
+
+namespace {
+
+// How often the LED on this pin goes on within 10 seconds
+int flashes(World &world, int pin) {
+  int count = 0;
+  bool lit = chip.pins.at(pin);
+  for (int i = 0; i < 500; i++) {
+    world.run(20);
+    count += chip.pins.at(pin) && !lit;
+    lit = chip.pins.at(pin);
+  }
+  return count;
+}
+
+}  // namespace
+
+TEST(the_led_shows_what_is_wrong_and_then_its_switch_again) {
+  World world;
+  CHECK_EQ(set_led(world, 8), "");
+  for (const bool on : {false, true}) {
+    world.from_home(LED, on ? "ON" : "OFF");
+    world.run(100);
+    CHECK_EQ(flashes(world, 8), 0);
+
+    chip.broker_up = false;
+    world.run(14000);
+    CHECK_EQ(chip.pins.at(8), on);
+    world.run(2000);
+    CHECK_EQ(flashes(world, 8), 10);
+    chip.wifi_up = false;
+    world.run(100);
+    CHECK_EQ(flashes(world, 8), 40);
+
+    chip.wifi_up = chip.broker_up = true;
+    world.run(5000);
+    CHECK_EQ(flashes(world, 8), 0);
+    CHECK_EQ(chip.pins.at(8), on);
+  }
+
+  world.from_home(PERMIT_JOIN, "ON");
+  world.run(100);
+  CHECK_EQ(flashes(world, 8), 5);
+  // The switch still works, but shows only afterwards
+  world.from_home(LED, "OFF");
+  CHECK_EQ(flashes(world, 8), 5);
+  CHECK(state_has(R"("led":"OFF")"));
+  world.from_home(PERMIT_JOIN, "OFF");
+  world.run(100);
+  CHECK_EQ(flashes(world, 8), 0);
+  CHECK(!chip.pins.at(8));
+
+  // Without an LED there is nothing to show
+  CHECK_EQ(set_led(world, -1), "");
+  chip.wifi_up = false;
+  world.run(20000);
+  CHECK(chip.pins.empty());
+}

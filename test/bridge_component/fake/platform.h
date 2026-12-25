@@ -77,6 +77,7 @@ struct Chip {
     bool retain;
   };
   bool broker_up = true;
+  bool wifi_up = true;  // only for what asks ESPHome
   bool publish_fails = false;
   // The broker takes longer than a second to confirm. ESP-IDF's client then sends a message with QoS 1 again, and the
   // broker passes on both.

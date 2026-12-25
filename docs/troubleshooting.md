@@ -7,6 +7,7 @@ Start with the bridge's page in Home Assistant. **Last pairing result** says wha
 - If you installed it from the browser, connect it over USB and use [Connect to Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash#_2-connect-it-to-wi-fi). If that fails, it says what to try and shows the log.
 - If you built it with ESPHome, check in its log that Wi-Fi and MQTT connect. If they don't, check the values in ESPHome's secrets.
 - Check that Home Assistant's MQTT integration uses the same broker.
+- If the bridge worked before and you have set up its LED, [the LED says](boards.md#what-it-shows-by-itself) if Wi-Fi or MQTT is missing.
 - `Setup failed` in the log means that the bridge can't use its flash or its radio.
 
 ## A device doesn't pair

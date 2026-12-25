@@ -10,6 +10,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 - The **ESP-NOW** page says when there is a new version of the bridge, and installs it. If a device can't pair because it is newer than the bridge, the page points to that update. This is for a bridge that you installed from the browser ([#162](https://github.com/shakogegia/espnow2mqtt/issues/162)).
 - If several devices have new firmware, the page can install all of them. The bridge still updates one at a time ([#92](https://github.com/shakogegia/espnow2mqtt/issues/92)).
+- The [LED of the bridge](https://shakogegia.github.io/espnow2mqtt/boards#what-it-shows-by-itself) blinks fast without Wi-Fi, flashes twice again and again without MQTT, and blinks slowly while a new device can pair. Otherwise it does what its switch says. This needs an LED that you have set up, and this version on the bridge ([#25](https://github.com/shakogegia/espnow2mqtt/issues/25)).
 
 ### Changed
 
