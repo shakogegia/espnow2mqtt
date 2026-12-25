@@ -63,8 +63,8 @@ class Name(unittest.TestCase):
 class Led(unittest.TestCase):
     def generate(self, text: str, chip: str) -> tuple[str, str]:
         code, output, generated = esphome(
-            ["-s", "source", str(ROOT / "components"), "-s", "chip", chip, "compile", "--only-generate"],
-            text,
+            ["-s", "source", str(ROOT / "components"), "compile", "--only-generate"],
+            text.replace("variant: esp32\n", f"variant: {chip}\n"),
             {"secrets.yaml": SECRETS},
         )
         self.assertEqual(code, 0, output)

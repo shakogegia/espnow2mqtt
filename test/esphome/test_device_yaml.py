@@ -61,6 +61,32 @@ SECRETS = (ROOT / "firmware/secrets.example.yaml").read_text()
 BACKUP_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 
 
+class PastedFiles(unittest.TestCase):
+    """The files that people paste into ESPHome and set their chip in."""
+
+    EXAMPLES = sorted((ROOT / "examples/esphome").glob("*.yaml"))
+
+    def test_the_board_is_no_substitution(self):
+        # ESPHome's dashboard looks it up in the text, and shows an error for ${chip}
+        for path in [*self.EXAMPLES, ROOT / "firmware/bridge.yaml"]:
+            with self.subTest(path.name):
+                boards = re.findall(r"^  (?:variant|board): ([^*].*)$", path.read_text(), re.M)
+                self.assertEqual(len(boards), 1)
+                self.assertRegex(boards[0], r"^\w+( +#.*)?$")
+
+    def test_the_chip_decides_the_pin_of_the_boot_button(self):
+        text = (ROOT / "examples/esphome/sensor.yaml").read_text()
+        text = text.replace("github://shakogegia/espnow2mqtt@main", str(ROOT / "components"))
+        for chip, pin in {"esp32": 0, "esp32c3": 9, "esp32c5": 28}.items():
+            with self.subTest(chip):
+                code, output, _ = esphome(
+                    ["config"], text.replace("variant: esp32\n", f"variant: {chip}\n")
+                )
+                self.assertEqual(code, 0, output)
+                self.assertIn(f"variant: {chip.upper()} ", output)
+                self.assertIn(f"pin: number: {pin} ", output)
+
+
 class BridgeBackupKey(unittest.TestCase):
     def check(self, key: str) -> tuple[int, str]:
         text = BRIDGE.replace("  # backup_key: !secret backup_key", f"  backup_key: '{key}'")

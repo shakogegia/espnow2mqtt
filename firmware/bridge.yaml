@@ -8,9 +8,6 @@
 # again.
 
 substitutions:
-  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6,
-  # esp32c61 or esp32s31.
-  chip: esp32
   # Where ESPHome gets the bridge's code. `make bridge` uses the local copy.
   source: github://shakogegia/espnow2mqtt@main
 
@@ -19,7 +16,9 @@ esphome:
   friendly_name: ESP-NOW Bridge
 
 esp32:
-  variant: ${chip}
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6,
+  # esp32c61 or esp32s31.
+  variant: esp32
   framework:
     type: esp-idf
 

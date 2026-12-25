@@ -8,26 +8,26 @@
 # Assistant first. Press reset to try again. To pair a device again that was
 # paired before, press reset, let go, and then press BOOT within 2 seconds.
 
-substitutions:
+esp32: &board
   # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
   # or esp32c61.
-  chip: esp32
-  boot_pin: ${ 'GPIO0' if chip in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if chip == 'esp32c5' else 'GPIO9' }
-  # Where ESPHome gets the code. `make esphome-examples` uses the local copy.
-  source: github://shakogegia/espnow2mqtt@main
-
-esphome:
-  name: espnow-battery
-  friendly_name: ESP-NOW battery
-
-esp32:
-  variant: ${chip}
+  variant: esp32
   framework:
     type: esp-idf
     sdkconfig_options:
       # Or the chip pulls the wake pin down while the contact is closed, and
       # never sees it open.
       CONFIG_ESP_SLEEP_GPIO_ENABLE_INTERNAL_RESISTORS: n
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  # Where ESPHome gets the code. `make esphome-examples` uses the local copy.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-battery
+  friendly_name: ESP-NOW battery
 
 logger:
 

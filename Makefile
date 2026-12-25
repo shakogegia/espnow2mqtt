@@ -78,7 +78,7 @@ target:
 	$(PIO) run -d test/target
 
 bridge: $(ESPHOME_INSTALLED) firmware/secrets.yaml
-	$(ESPHOME) -s source ../components -s chip $(CHIP) compile firmware/bridge.yaml
+	$(ESPHOME) -s source ../components -s chip $(CHIP) compile firmware/bridge-chip.yaml
 
 # Only installs ESPHome, for tools/firmware.py.
 esphome: $(ESPHOME_INSTALLED)

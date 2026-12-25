@@ -12,7 +12,6 @@
 # wake. To pair it with another bridge, hold FLASH right after the power comes on.
 
 substitutions:
-  board: d1_mini  # or nodemcuv2, esp01_1m, ...
   # Where ESPHome gets the code. `make esphome-esp8266` uses the local copy.
   source: github://shakogegia/espnow2mqtt@main
 
@@ -32,7 +31,7 @@ esphome:
             - espnow2mqtt_device.pair:
 
 esp8266:
-  board: ${board}
+  board: d1_mini  # or nodemcuv2, esp01_1m, ...
 
 logger:
 

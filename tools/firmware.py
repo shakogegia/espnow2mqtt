@@ -69,7 +69,7 @@ TEST_DEVICE = [
     Build(
         "test-device",
         chip,
-        "firmware/test-device-esp8266.yaml" if chip == "esp8266" else "examples/esphome/test-device.yaml",
+        f"firmware/test-device-{'esp8266' if chip == 'esp8266' else 'esp32'}.yaml",
         "espnow-test-device",
     )
     for chip in CHIPS
