@@ -41,7 +41,7 @@ A sleeping device gets its commands when it next wakes. After the bridge restart
 
 A command that waits for longer than the device's expiry time, or 1 hour without one, is dropped, so that an old button press doesn't act days later. Settings, which are entities with the category `config`, don't expire.
 
-A restart of the bridge drops the commands that wait for devices.
+A restart of the bridge drops the commands that wait for devices, but not the settings.
 
 ## An action doesn't run
 

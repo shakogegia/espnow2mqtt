@@ -37,6 +37,13 @@ struct DeviceRecord {
   SavedDevice saved;
 };
 
+// The settings that wait for a device, which must outlive a reboot too. They have
+// a record of their own, because they change more often than the device.
+struct SettingsRecord {
+  Mac mac;
+  Bytes settings;  // empty if none wait, and then the record goes
+};
+
 // How a frame arrived: the MAC address of the radio that sent it, which is a
 // relay's if there is one, and its signal strength in dBm.
 struct RadioInfo {
@@ -56,10 +63,12 @@ struct Publish {
 
 // What the caller must do, in the order of the members. A record is saved
 // before the answer goes out, so that a crash can't separate the two sides of
-// a pairing.
+// a pairing. The same goes for settings: an old one in flash would undo a newer
+// one that the device already has.
 struct Effects {
+  std::vector<SettingsRecord> settings;
   std::vector<DeviceRecord> save;
-  std::vector<Mac> erase;
+  std::vector<Mac> erase;  // with their settings
   std::vector<std::string> unsubscribe;
   std::vector<std::string> subscribe;
   // With QoS 0: an MQTT client sends a message with another QoS again if it hears
@@ -93,7 +102,8 @@ class Bridge {
 
   // Call once per saved device after the constructor. A saved description
   // that is no longer valid is dropped, and the device describes itself again.
-  void restore(const DeviceRecord& record);
+  // settings is what the last SettingsRecord of the device had.
+  void restore(const DeviceRecord& record, const Bytes& settings = {});
 
   // Keeps an encrypted backup of the keys on the broker. Without a call there is
   // none. may_restore: this bridge has never had a device, so it takes over the
@@ -187,6 +197,7 @@ class Bridge {
     std::optional<Error> refused;  // why the packet at replay.last() got no answer
     DescribeAssembler assembler{kMaxStoredDescription};
     CommandQueue commands;
+    Bytes saved_settings;  // as they are in flash
     std::optional<Contact> contact;
     bool listening = false;
     std::vector<std::string> watched;  // the paths of the last Hello
@@ -231,6 +242,7 @@ class Bridge {
 
   Result<void> command(const CommandTarget& target, std::string_view payload, uint64_t now,
                        Effects& out);
+  void save_settings(const Mac& mac, Device& device, Effects& out);
   void forget(const Mac& mac, uint64_t now, Effects& out);
   void tell_watched(const Header& header, Device& device, Effects& out);
   void announce(const Mac& mac, Device& device, uint64_t now, Effects& out);

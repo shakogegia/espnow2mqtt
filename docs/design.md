@@ -93,7 +93,7 @@ A reboot of the bridge is the hard case. The new boot doesn't know what the old 
 
 **Commands: at most once.** The bridge sends the same batch with the same id until the device confirms it. The device saves the id to flash before it applies the commands, so neither a lost confirm nor a power loss applies them twice. A command that crashes the device is not tried again. If the device loses power between the save and the action, that command is lost.
 
-A command for a switch, number, select or button also expires, so that an old press doesn't open a valve days later. It lives as long as the device's values do, or for 1 hour if they don't expire. Numbers, switches and selects with the entity category `config` are settings and never expire. A device that sleeps for longer than an hour needs an expiry time to get its other commands.
+A command for a switch, number, select or button also expires, so that an old press doesn't open a valve days later. It lives as long as the device's values do, or for 1 hour if they don't expire. Numbers, switches and selects with the entity category `config` are settings and never expire. The bridge keeps them in flash until the device confirms them, so they also survive a restart of the bridge. If the bridge restarts just before a confirm arrives, the device gets the same setting again, which changes nothing. A device that sleeps for longer than an hour needs an expiry time to get its other commands.
 
 **Everything stops.** A device that gets no answer searches all channels for about 2.4 seconds and gives up. A device on a battery can then sleep. After a failed search it searches less often.
 
@@ -212,6 +212,7 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 - **It can't save the epoch.** The bridge doesn't start, because its nonces would repeat.
 - **It can't save a new pairing.** The bridge doesn't answer the device and restarts. The old pairing stays valid.
 - **It can't save a changed description.** The bridge keeps running and asks the device again after the next boot.
+- **It can't save a setting that waits for a device.** The device still gets it, unless the bridge restarts first. The log says so.
 - **It can't erase a forgotten device.** The bridge restarts, and the device stays visible so that you can forget it again.
 - **The epoch is gone but keys are left.** The bridge erases all keys. It restores them if there is a backup, and otherwise every device has to pair again.
 

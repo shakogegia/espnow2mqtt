@@ -661,3 +661,29 @@ TEST(bridge_reads_the_tries_of_a_frame_without_treating_it_as_new) {
   CHECK_EQ(header.ttl, 2);
   CHECK_EQ(header.tries, 15);
 }
+
+TEST(a_new_firmware_does_not_overtake_the_announcement_of_a_device) {
+  Device first = hall_device(), second = other_device();
+  Description d = hall_node();
+  d.product = "hall";
+  d.build = 1;
+  Bridge bridge(kBridge, kBridgeEpoch, 0);
+  for (Device* device : {&first, &second}) {
+    device->set(d);
+    bridge.restore({device->mac, {device->key, device->description}});
+  }
+  start(bridge, kNow);
+  CHECK(payload_on(bridge.tick(kNow), kHallTopic) != "(nothing)");
+
+  Manifest m;
+  m.product = "hall";
+  m.version = "2";
+  m.build = 2;
+  m.size = 1;
+  const Bytes manifest = *encode(m);
+  const Effects effects = bridge.on_mqtt_message(
+      manifest_topic("hall"), std::string(manifest.begin(), manifest.end()), kNow);
+  CHECK(topics(effects) == std::vector<std::string>{update_topic(first.mac)});
+  CHECK(payload_on(bridge.tick(kNow), update_topic(second.mac)).find("2 (build 2)") !=
+        std::string::npos);
+}

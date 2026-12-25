@@ -94,9 +94,12 @@ class Espnow2MqttComponent final : public Component,
   esp_err_t open_flash_();
   std::vector<e2m::Mac> saved_devices_();
   std::optional<e2m::SavedDevice> load_device_(const e2m::Mac &mac);
+  esp_err_t check_room_(size_t blob_size);
   bool save_device_(const e2m::DeviceRecord &record);
   void erase_device_(const e2m::Mac &mac);
   esp_err_t erase_devices_();
+  e2m::Bytes load_settings_(const e2m::Mac &mac);
+  void save_settings_(const e2m::SettingsRecord &record);
   esp_err_t save_setting_(const char *name, uint32_t value);
   bool save_name_(const std::string &name);
   void load_backup_key_();
@@ -129,6 +132,7 @@ class Espnow2MqttComponent final : public Component,
   bool peer_added_{false};
   nvs_handle_t settings_{0};
   nvs_handle_t devices_{0};
+  nvs_handle_t waiting_{0};  ///< The settings that wait for a device
   size_t devices_at_boot_{0};
   std::optional<uint32_t> health_at_;  ///< On this connection
   bool keys_lost_{false};
