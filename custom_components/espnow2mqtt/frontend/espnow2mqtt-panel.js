@@ -272,8 +272,8 @@ class Espnow2MqttPanel extends LitElement {
       return "Move it closer to the bridge, or put a relay in between.";
     }
     const near = "Its signal is good, so the distance is not the cause.";
-    // The version of the library isn't known here, only that of the device's own firmware
-    return device.model.includes("ESP8266")
+    // Only firmware that is newer than that says its version of espnow2mqtt
+    return device.model.includes("ESP8266") && !device.library
       ? `${near} Firmware with espnow2mqtt before 0.6.0 loses about half of them on an ESP8266, so update it if yours is older.`
       : `${near} It can be other Wi-Fi traffic on the same channel. Try another channel on the router.`;
   }
@@ -913,6 +913,7 @@ class Espnow2MqttPanel extends LitElement {
         "Firmware",
         device.update?.installed ?? device.sw_version,
       ],
+      ["espnow2mqtt", device.library || "Unknown"],
       ["Address", macWithColons(device.mac)],
       this._data.bridges.length > 1 && bridge && ["Bridge", this._bridgeName(bridge)],
     ].filter(Boolean);

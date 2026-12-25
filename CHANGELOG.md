@@ -8,7 +8,12 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Added
 
+- A device's page shows which version of espnow2mqtt the device has. A device says it once it has firmware with this version, and until then the page shows **Unknown**.
 - A bridge that you installed from the browser can have the **LED** switch too. Click the LED icon on the **ESP-NOW** page and enter the pin of the [LED on its board](https://shakogegia.github.io/espnow2mqtt/boards#led-of-the-bridge). The LED blinks three times, and the bridge saves the pin. The bridge and the integration both need this version ([#131](https://github.com/shakogegia/espnow2mqtt/issues/131)).
+
+### Changed
+
+- The firmware version of a device from ESPHome is now `ESPHome 2026.12.2` instead of only the number, so that nobody takes it for that of espnow2mqtt.
 
 ### Fixed
 

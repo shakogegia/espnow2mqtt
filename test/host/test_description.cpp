@@ -373,3 +373,17 @@ TEST(stored_description_has_a_size_an_entity_and_a_key_limit) {
   reserved.entities[5].key = "e2m";
   CHECK(check(reserved).ok());
 }
+
+TEST(a_firmware_version_has_that_of_the_library_behind_it) {
+  const std::string library = std::string("espnow2mqtt ") + kLibraryVersion;
+  CHECK_EQ(with_library_version("1.2.0"), "1.2.0 (" + library + ")");
+  CHECK_EQ(with_library_version(""), library);
+  const std::string longest(kMaxString, '1');
+  CHECK_EQ(with_library_version(longest), longest);
+
+  for (const std::string& version : {std::string("1.2.0"), std::string("1.2 (beta)"), std::string(),
+                                     longest}) {
+    CHECK_EQ(without_library_version(with_library_version(version)), version);
+    CHECK_EQ(without_library_version(version), version);  // of an older device
+  }
+}

@@ -188,7 +188,8 @@ class Simulation:
         self.publish(f"homeassistant/device/{ident}/config", {
             "device": {
                 "identifiers": [ident], "name": known["name"], "model": known["model"],
-                "sw_version": "1.2.0", "via_device": f"espnow2mqtt_bridge_{BRIDGE_MAC}",
+                "sw_version": f"1.2.0 (espnow2mqtt {VERSION})",
+                "via_device": f"espnow2mqtt_bridge_{BRIDGE_MAC}",
             },
             "origin": {"name": "espnow2mqtt"},
             "availability_topic": f"{BRIDGE}/availability",

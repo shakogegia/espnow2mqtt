@@ -14,6 +14,7 @@ namespace e2m {
 namespace {
 
 constexpr size_t kMaxKey = 32;
+constexpr std::string_view kLibraryName = "espnow2mqtt ";
 constexpr uint8_t kOptionsBit = 1 << 5;
 constexpr uint8_t kRangeBit = 1 << 6;
 constexpr uint8_t kAttributesBit = 1 << 7;
@@ -192,6 +193,20 @@ bool operator==(const Description& a, const Description& b) {
   return std::tie(a.name, a.model, a.sw_version, a.expire_after_s, a.entities, a.product,
                   a.build) == std::tie(b.name, b.model, b.sw_version, b.expire_after_s, b.entities,
                                        b.product, b.build);
+}
+
+std::string with_library_version(std::string sw_version) {
+  const std::string library = std::string(kLibraryName) + kLibraryVersion;
+  if (sw_version.empty()) return library;
+  const std::string both = sw_version + " (" + library + ")";
+  return both.size() > kMaxString ? sw_version : both;
+}
+
+std::string without_library_version(std::string sw_version) {
+  if (sw_version.compare(0, kLibraryName.size(), kLibraryName) == 0) return "";
+  const size_t at = sw_version.rfind(" (" + std::string(kLibraryName));
+  if (at != std::string::npos) sw_version.resize(at);
+  return sw_version;
 }
 
 Result<Bytes> encode(const Description& description) {

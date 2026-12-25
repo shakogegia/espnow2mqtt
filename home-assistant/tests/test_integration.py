@@ -615,6 +615,26 @@ async def test_removing_a_device_clears_its_messages(ws, mqtt_mock):
     assert others == {CONFIG, f"{BASE}/update", f"{BASE}/watch", f"{BASE}/owner"}
 
 
+@pytest.mark.parametrize(
+    ("said", "firmware", "library"),
+    [
+        ("ESPHome 2026.12.2 (espnow2mqtt 0.8.0)", "ESPHome 2026.12.2", "0.8.0"),
+        ("1.2 (beta) (espnow2mqtt 0.8.0)", "1.2 (beta)", "0.8.0"),
+        ("espnow2mqtt 0.8.0", "", "0.8.0"),
+        ("2026.12.2", "2026.12.2", ""),  # an older device
+    ],
+)
+async def test_the_version_of_the_library_in_a_device(
+    entry, send, messages, said, firmware, library
+):
+    ((topic, config),) = [m for m in messages["device"] if m[0] == CONFIG]
+    config = json.loads(config) if isinstance(config, str) else config
+    changed = {**config, "device": {**config["device"], "sw_version": said}}
+    await send(topic=topic, payload=changed, retain=True)
+    assert device(entry)["sw_version"] == firmware
+    assert device(entry)["library"] == library
+
+
 async def test_firmware_updates(entry, ws, send, messages, mqtt_mock):
     def update():
         return device(entry)["update"]

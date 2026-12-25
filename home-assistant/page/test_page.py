@@ -41,6 +41,9 @@ def test_it_shows_the_bridge_and_its_devices(page, bridge):
     open_device(page, "Desk panel")
     expect(card(page, "Values and controls")).to_contain_text("Brightness")
     expect(page.get_by_text("A1:02:03:04:05:04")).to_be_visible()
+    facts = card(page, "ESP32-S3").locator(".facts div")
+    expect(facts.filter(has_text="Firmware")).to_contain_text("1.2.0")
+    expect(facts.filter(has_text="espnow2mqtt")).to_contain_text(re.compile(r"\d+\.\d+\.\d+$"))
     page.get_by_role("button", name="Back").click()
     expect(device_row(page, "Desk panel")).to_be_visible()
 
@@ -66,7 +69,8 @@ def test_its_advice_against_packet_loss_fits_the_signal(page):
     assert "Move it closer" in advice(rssi=-80)
     assert "Move it closer" in advice(rssi=None)
     assert "Try another channel" in advice(rssi=-50)
-    assert "before 0.6.0" in advice(rssi=-50, model="ESP8266")
+    assert "before 0.6.0" in advice(rssi=-50, model="ESP8266", library="")
+    assert "Try another channel" in advice(rssi=-50, model="ESP8266", library="0.8.0")
     assert "Move it closer" in advice(rssi=-80, model="ESP8266")
 
 
