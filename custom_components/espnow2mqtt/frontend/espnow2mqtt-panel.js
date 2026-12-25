@@ -266,6 +266,18 @@ class Espnow2MqttPanel extends LitElement {
     return device.route && device.route !== "Bridge" ? device.route : undefined;
   }
 
+  _lossAdvice(device, via) {
+    if (via) return `Move it closer to ${via}, or ${via} closer to the bridge.`;
+    if (device.rssi === null || signal(device.rssi).tone !== "good") {
+      return "Move it closer to the bridge, or put a relay in between.";
+    }
+    const near = "Its signal is good, so the distance is not the cause.";
+    // The version of the library isn't known here, only that of the device's own firmware
+    return device.model.includes("ESP8266")
+      ? `${near} Firmware with espnow2mqtt before 0.6.0 loses about half of them on an ESP8266, so update it if yours is older.`
+      : `${near} It can be other Wi-Fi traffic on the same channel. Try another channel on the router.`;
+  }
+
   // What is wrong with a device, each with an icon and what to do about it
   _problems(device) {
     const problems = [];
@@ -294,13 +306,7 @@ class Espnow2MqttPanel extends LitElement {
       problems.push({
         symbol: "signal-off",
         tone: "warn",
-        text: `${device.loss}% of its packets get lost. ${
-          via
-            ? `Move it closer to ${via}, or ${via} closer to the bridge.`
-            : device.rssi !== null && signal(device.rssi).tone === "good"
-            ? "Its signal is good, so the distance is not the cause."
-            : "Move it closer to the bridge, or put a relay in between."
-        }`,
+        text: `${device.loss}% of its packets get lost. ${this._lossAdvice(device, via)}`,
       });
     }
     if (device.update?.problem && this._hasUpdate(device) && !device.update.in_progress) {

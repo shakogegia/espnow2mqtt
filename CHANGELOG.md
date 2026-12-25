@@ -10,6 +10,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 - The bridge can have an **LED** switch in Home Assistant for the LED on its board. Give it the pin with [`led_pin`](https://shakogegia.github.io/espnow2mqtt/boards#led-of-the-bridge) in the bridge's YAML ([#126](https://github.com/shakogegia/espnow2mqtt/issues/126)).
 
+### Changed
+
+- When a device loses packets in spite of a good signal, the **ESP-NOW** page says what can help: newer firmware on an ESP8266, or another Wi-Fi channel.
+
 ## [0.6.0] - 2026-12-25
 
 The first tests on real boards found problems with the ESP8266, which are fixed here, and Home Assistant now tells you when a device needs attention. An ESP32-C3 SuperMini as the bridge and an ESP8266 as a device have paired and exchange data. **Everything else, and most of this version, has run only in tests and simulations.**
