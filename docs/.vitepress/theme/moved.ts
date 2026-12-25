@@ -1,6 +1,7 @@
 // Sections that moved to another page. Links to the old place keep working. Never remove one.
 const MOVED: Record<string, string> = {
   'boards#led-of-the-bridge': 'bridge#led-of-the-bridge',
+  'boards#what-it-shows-by-itself': 'bridge#what-it-shows-by-itself',
   'boards#wake-pins': 'arduino#wake-pins',
   'devices#arduino': 'arduino',
   'devices#extend-the-range': 'range#use-a-relay',
