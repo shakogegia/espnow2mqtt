@@ -52,7 +52,8 @@ class LossMeter {
     const uint32_t share = relayed ? 2 : 1;
     const uint32_t sends = kKnownChannelSends / share;
     const uint32_t sent_before = std::min(tries / share, sends);
-    uint32_t missing = sent_before;
+    // The first packet since the bridge listens may have had its earlier tries before that
+    uint32_t missing = last_ ? sent_before : 0;
     if (last_ && *last_ == seq) {
       if (tries <= last_tries_) return;  // from a relay, or replayed
       missing -= std::min(last_tries_ / share + 1, sent_before);
@@ -72,7 +73,7 @@ class LossMeter {
     }
   }
 
-  // The bridge did not listen for a while, so the next gap says nothing.
+  // The bridge did not listen for a while, so the next gap and tries say nothing.
   void pause() { last_.reset(); }
 
   unsigned percent() const { return sent_ == 0 ? 0 : 100 * lost_ / sent_; }
