@@ -33,12 +33,15 @@ class PowerChoice {
     this->failures_ = 0;
   }
 
-  /// The attempts with a wrong password say nothing about the power. Returns true if the power changes.
-  bool new_credentials() {
+  /// The attempts at another network, or with a wrong password, say little about the power. Returns true if the power changes.
+  bool restart() {
     const bool was_low = this->low_;
     this->set_proven(this->proven_);
     return was_low != this->low_;
   }
+
+  /// Whether this board has joined a Wi-Fi before
+  bool proven() const { return this->proven_ != Power::UNKNOWN; }
 
   Power current() const { return this->low_ ? Power::LOW : Power::FULL; }
 

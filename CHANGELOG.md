@@ -6,6 +6,19 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-25
+
+For bridges that are installed from the browser. The bridge now runs on its first real board, an ESP32-C3 SuperMini, installed with ESPHome. From the browser, the same board couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**
+
+### Fixed
+
+- After the install page, the bridge gave up on the Wi-Fi after two attempts. It now keeps trying for the 30 seconds that the page waits, at full and at low power in turn ([#98](https://github.com/shakogegia/espnow2mqtt/issues/98)).
+- A new board also tries low power when it doesn't find the router.
+
+### Added
+
+- The bridge's log says why it couldn't join the Wi-Fi, also after a restart.
+
 ## [0.4.1] - 2026-12-25
 
 The bridge can join the Wi-Fi on boards that fail at full power. Tests on real hardware have only started: a bridge was installed from the browser, and then couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**
@@ -124,7 +137,8 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.3.0...v0.3.1
