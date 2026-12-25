@@ -113,6 +113,7 @@ Result<DeviceSession> DeviceSession::wake(DeviceConfig config, DeviceRtc& rtc) {
   session.bridge_epoch_ = saved.bridge_epoch;
   session.failed_searches_ = saved.failed_searches;
   session.searches_to_skip_ = saved.searches_to_skip;
+  session.relayed_ = saved.relayed != 0;
   return session;
 }
 
@@ -129,6 +130,7 @@ DeviceRtc DeviceSession::sleep() {
   rtc.flash = flash_;
   rtc.failed_searches = failed_searches_;
   rtc.searches_to_skip = searches_to_skip_;
+  rtc.relayed = relayed_;
   rtc.check = check_of(rtc);
   return rtc;
 }
@@ -227,17 +229,23 @@ DeviceEffects DeviceSession::tick(uint64_t now) {
   return out;
 }
 
-DeviceEffects DeviceSession::receive(ByteView frame, uint64_t now) {
+DeviceEffects DeviceSession::receive(ByteView frame, const Mac& from, uint64_t now) {
   DeviceEffects out;
   if (ended_ || save_epoch(out)) return out;
   // From this moment a bridge that rebooted may answer. It can't know whether
   // it used the packet before.
   if (request_ && now - request_->first_sent >= kRequestLifetimeMs) give_up(now, out);
   if (Result<Header> header = peek_header(frame); header) {
+    const std::optional<Link> to = link();
+    const bool down = packet_info(header->type).direction == Direction::BridgeToDevice;
+    const Result<Packet> mine =
+        to && down ? open(to->key, frame) : Result<Packet>(Error::UnknownDevice);
     if (header->type == PacketType::PairResp) {
       on_pair_resp(frame);
-    } else {
-      on_answer(frame, now, out);
+    } else if (mine) {
+      on_answer(*mine, from, now, out);
+    } else if (to && config_.relay && config_.listening) {
+      out.pass_on = relay_.pass_on(frame, from, config_.mac, to->bridge, !relayed_, now);
     }
   }
   if (!request_) start(now, out);
@@ -379,8 +387,8 @@ void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   const std::optional<Attempt> next = attempt(request_->sends);
   if (!next || now - request_->first_sent >= kRequestLifetimeMs) return give_up(now, out);
   tune(next->channel, out);
-  // A relay can only pick up broadcasts.
-  const bool broadcast = request_->sends % 2 == 1;
+  // A relay can only pick up broadcasts, so they go first if the device needs one.
+  const bool broadcast = request_->sends % 2 == (relayed_ ? 0 : 1);
   set_tries(request_->frame, request_->sends);
   out.send = Frame{broadcast ? kBroadcast : link()->bridge, request_->frame};
   request_->next_send = now + next->wait_ms;
@@ -461,12 +469,10 @@ bool DeviceSession::is_event(const Outgoing& queued) const {
 
 // Answers
 
-void DeviceSession::on_answer(ByteView frame, uint64_t now, DeviceEffects& out) {
-  const std::optional<Link> from = link();
-  if (!from) return;
-  Result<Packet> packet = open(from->key, frame);
-  if (!packet || packet->header.peer_epoch != flash_.epoch) return;
-  Result<Ack> ack = read_ack(*packet);
+void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t now,
+                              DeviceEffects& out) {
+  if (packet.header.peer_epoch != flash_.epoch) return;
+  Result<Ack> ack = read_ack(packet);
   if (!ack) return;
   if (ack->nudge) {
     if (config_.listening) {
@@ -479,14 +485,15 @@ void DeviceSession::on_answer(ByteView frame, uint64_t now, DeviceEffects& out) 
 
   reached_bridge_ = true;
   if (ack->forgotten) return be_forgotten(out);
-  bridge_epoch_ = packet->header.seq.epoch;
+  bridge_epoch_ = packet.header.seq.epoch;
+  relayed_ = sender != packet.header.origin;
   if (flash_.channel != radio_channel_) {
     flash_.channel = radio_channel_;
     unsaved_ = true;
   }
   // Only the bridge has the key, but a new bridge that restored a backup has
   // another address. It hears our broadcasts.
-  const Mac& bridge = packet->header.origin;
+  const Mac& bridge = packet.header.origin;
   if (const bool trial = pairing_ && pairing_->trial; !trial && bridge != flash_.bridge) {
     flash_.bridge = bridge;
     unsaved_ = true;
@@ -502,8 +509,8 @@ void DeviceSession::on_answer(ByteView frame, uint64_t now, DeviceEffects& out) 
   }
   unused_answers_ = 0;
   if (pairing_ && pairing_->trial) {
-    flash_.key = from->key;
-    flash_.bridge = from->bridge;
+    flash_.key = pairing_->trial->key;
+    flash_.bridge = pairing_->trial->bridge;
     flash_.paired = 1;
     flash_.applied = {};
     unsaved_ = true;
@@ -512,12 +519,12 @@ void DeviceSession::on_answer(ByteView frame, uint64_t now, DeviceEffects& out) 
   }
 
   if (request_->type == PacketType::Hello) {
-    on_hello_answer(*packet, now, out);
+    on_hello_answer(packet, now, out);
   } else {
     hello_due_ = hello_due_ || ack->commands_waiting;
   }
   if (request_->type == PacketType::Fetch) {
-    on_fetch_answer(*packet, now, out);
+    on_fetch_answer(packet, now, out);
   } else if (ack->update_waiting && config_.update_key && !update_) {
     update_ = std::make_unique<Update>();
   }
@@ -709,6 +716,7 @@ void DeviceSession::on_pair_resp(ByteView frame) {
   // The epoch in a plain header is not authenticated. A wrong one would make
   // packets that a later boot of the bridge accepts as a replay.
   bridge_epoch_ = 0;
+  relayed_ = false;
   confirm_.reset();
   flash_.channel = radio_channel_;
   next_part_ = 0;

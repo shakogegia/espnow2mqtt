@@ -64,7 +64,7 @@ void setup() {
       Effects answer = bridge.receive(step.send->bytes, kNear, now);
       print(answer);
       step = answer.send.empty() ? DeviceEffects{}
-                                 : session->receive(answer.send.front().bytes, now);
+                                 : session->receive(answer.send.front().bytes, kBridge, now);
     }
   }
   reported = reported && session->paired();

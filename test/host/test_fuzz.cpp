@@ -312,7 +312,7 @@ TEST(fuzz_device_with_sealed_payloads) {
     const Bytes prefix = encode(Ack{waiting});
     for (size_t at = 0; at < 4 && at < payload.size(); ++at) payload[at] = prefix[at];
     const Header header{types[type], kBridge, Seq{3, counter++}, flash.epoch, 0, 2};
-    effects = session.receive(*seal(flash.key, header, payload), now + 1);
+    effects = session.receive(*seal(flash.key, header, payload), kBridge, now + 1);
     for (const ReportItem& command : effects.commands) {
       CHECK(check_item(config.description, command).ok());
     }

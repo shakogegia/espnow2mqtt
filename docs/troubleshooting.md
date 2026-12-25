@@ -13,7 +13,7 @@ Start with the bridge's page in Home Assistant. **Last pairing result** says wha
 | Last pairing result | What to do |
 |---|---|
 | `No device asked to pair in time` | **Pair new devices** turns off after 2 minutes. Turn it on again, then reset the device |
-| `Refused …: too far away` | Hold the device within a meter of the bridge |
+| `Refused …: too far away` | Hold the device within a meter of the bridge. A relay doesn't help here |
 | `Refused …: the bridge is full` | The bridge holds 32 devices. Press **Forget device** on one that you don't use |
 | `Refused …: it has another version` | Update the bridge and flash the device again, both with the same version of espnow2mqtt |
 | `Device … did not finish` | Check the device's pairing code and try again |
@@ -32,7 +32,8 @@ If **Last pairing result** doesn't change at all:
 - **Sensors expire.** If the device sets an expiry time, its sensors become unavailable when reports stop. Check its battery, and set the time to at least two or three times the report interval.
 - **Home Assistant restarted.** Values without an expiry time come back at once. A sensor with an expiry time can stay unavailable until its next report.
 - **The Wi-Fi channel changed.** Devices search for the bridge again by themselves. Set a fixed 2.4 GHz channel in the router so that this stays rare.
-- **The signal is weak.** See **Signal strength** and **Packet loss** on the device's page.
+- **The signal is weak.** See **Signal strength** and **Packet loss** on the device's page. A [relay](devices.md#extend-the-range) between the device and the bridge can help.
+- **Its relay is off.** If **Connected through** on the device's page shows another device, check that one.
 
 ## A command arrives late or never
 

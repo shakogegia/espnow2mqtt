@@ -1,0 +1,341 @@
+// A device that is too far from the bridge, one or two relays, and a real Bridge.
+
+#include <deque>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "bridge_rig.h"
+#include "check.h"
+#include "espnow2mqtt/device_driver.h"
+#include "espnow2mqtt/relay.h"
+
+using namespace e2m;
+using rig::kBridge;
+
+namespace {
+
+const Mac kFar = {0x24, 0x6f, 0x28, 0, 0, 1};
+const Mac kPlug = {0x24, 0x6f, 0x28, 0, 0, 2};
+const Mac kLamp = {0x24, 0x6f, 0x28, 0, 0, 3};
+constexpr uint64_t kNow = 1000;
+
+Bytes frame(PacketType type, const Mac& origin, uint8_t ttl = kTtl, uint32_t counter = 1) {
+  return *seal(Key{{1}}, Header{type, origin, Seq{1, counter}, 1, 0, ttl}, Bytes{1, 2, 3});
+}
+
+std::optional<Frame> up(Relay& relay, const Bytes& bytes, bool direct = true, uint64_t now = kNow) {
+  return relay.pass_on(bytes, kFar, kPlug, kBridge, direct, now);
+}
+
+// Devices on a line, where each hears only its neighbours. Place 0 is the bridge.
+struct Line {
+  struct Node {
+    DeviceConfig config;
+    DeviceFlash flash;
+    std::optional<DeviceSession> session;
+    std::vector<ReportItem> commands;
+    std::vector<Notice> notices;
+  };
+  struct Air {
+    size_t from;
+    Frame frame;
+  };
+
+  uint64_t now = 0;
+  Bridge bridge{kBridge, 1, 0};
+  std::vector<Node> nodes;  // node i is at place i + 1
+  std::deque<Air> air;
+  std::vector<Publish> published;
+  std::vector<Air> sent;
+
+  Line(const std::vector<Mac>& macs, const std::vector<bool>& relays) {
+    keep(rig::connect(bridge, now = 10000));
+    for (size_t i = 0; i < macs.size(); ++i) {
+      Node& node = nodes.emplace_back();
+      node.config.mac = macs[i];
+      node.config.listening = relays[i];
+      node.config.relay = relays[i];
+      node.config.description.name = "Node " + std::to_string(i + 1);
+      node.config.description.entities = {
+          rig::make_entity(1, EntityKind::Sensor, "value", "Value"),
+          rig::make_entity(2, EntityKind::Switch, "power", "Power")};
+      node.flash.key = Key{{static_cast<uint8_t>(i + 1)}};
+      node.flash.bridge = kBridge;
+      node.flash.paired = 1;
+      node.flash.channel = 6;
+      bridge.restore({node.config.mac, {node.flash.key, {}}});
+      node.session.emplace(*DeviceSession::boot(node.config, node.flash));
+    }
+  }
+
+  static size_t distance(size_t a, size_t b) { return a > b ? a - b : b - a; }
+  Mac mac_at(size_t place) const { return place == 0 ? kBridge : nodes[place - 1].config.mac; }
+
+  void put(size_t from, const Frame& frame) {
+    sent.push_back({from, frame});
+    air.push_back({from, frame});
+  }
+
+  void keep(Effects effects) {
+    for (Publish& p : effects.publish) published.push_back(std::move(p));
+    for (const Frame& frame : effects.send) put(0, frame);
+  }
+
+  void keep(size_t place, DeviceEffects effects) {
+    Node& node = nodes[place - 1];
+    if (effects.save) node.flash = *effects.save;
+    for (ReportItem& command : effects.commands) node.commands.push_back(std::move(command));
+    if (effects.notice) node.notices.push_back(*effects.notice);
+    if (effects.pass_on) put(place, *effects.pass_on);
+    if (effects.send) put(place, *effects.send);
+  }
+
+  void deliver(const Air& a) {
+    for (size_t place = 0; place <= nodes.size(); ++place) {
+      if (distance(place, a.from) != 1) continue;
+      if (a.frame.to != kBroadcast && a.frame.to != mac_at(place)) continue;
+      if (place == 0) {
+        keep(bridge.receive(a.frame.bytes, RadioInfo{mac_at(a.from), -50}, now));
+      } else {
+        keep(place, nodes[place - 1].session->receive(a.frame.bytes, mac_at(a.from), now));
+      }
+    }
+  }
+
+  void run(uint32_t ms) {
+    for (uint32_t i = 0; i < ms; ++i) {
+      ++now;
+      for (size_t left = air.size(); left > 0; --left) {  // one hop takes 1 ms
+        const Air a = std::move(air.front());
+        air.pop_front();
+        deliver(a);
+      }
+      for (size_t i = 0; i < nodes.size(); ++i) keep(i + 1, nodes[i].session->tick(now));
+      if (now % 10 == 0) keep(bridge.tick(now));
+    }
+  }
+
+  std::string last_on(const std::string& topic) const {
+    std::string payload = "(nothing)";
+    for (const Publish& p : published) {
+      if (p.topic == topic) payload = p.payload;
+    }
+    return payload;
+  }
+  std::string value_of(size_t place) const {
+    return last_on("espnow2mqtt/" + mac_text(mac_at(place)) + "/state/value");
+  }
+};
+
+}  // namespace
+
+TEST(relay_hands_a_packet_to_the_bridge_and_its_answer_to_everyone) {
+  Relay relay;
+  const Bytes report = frame(PacketType::Report, kFar);
+  std::optional<Frame> passed = up(relay, report);
+  REQUIRE(passed.has_value());
+  CHECK(passed->to == kBridge);
+  Bytes expected = report;
+  set_ttl(expected, 1);
+  CHECK_EQ(passed->bytes, expected);
+  CHECK(open(Key{{1}}, passed->bytes).ok());
+
+  passed = relay.pass_on(frame(PacketType::Ack, kBridge), kBridge, kPlug, kBridge, true, kNow);
+  REQUIRE(passed.has_value());
+  CHECK(passed->to == kBroadcast);
+}
+
+TEST(relay_out_of_the_bridges_range_uses_other_relays) {
+  Relay relay;
+  CHECK(up(relay, frame(PacketType::Report, kFar), false)->to == kBroadcast);
+  const Bytes answer = frame(PacketType::Ack, kBridge, 1);
+  CHECK(relay.pass_on(answer, kLamp, kPlug, kBridge, false, kNow).has_value());
+  // One in the bridge's range gets answers from the bridge itself
+  CHECK(!Relay().pass_on(answer, kLamp, kPlug, kBridge, true, kNow).has_value());
+}
+
+TEST(relay_lets_no_frame_circle) {
+  Relay relay;
+  CHECK(!up(relay, frame(PacketType::Report, kFar, 0)).has_value());
+  CHECK(!up(relay, frame(PacketType::Report, kPlug)).has_value());  // its own
+  // Anybody can write a high ttl
+  const std::optional<Frame> passed = up(relay, frame(PacketType::Report, kFar, 15));
+  const Header header = *peek_header(passed->bytes);
+  CHECK_EQ(header.ttl, 1);
+
+  Bytes report = frame(PacketType::Report, kFar, kTtl, 2);
+  CHECK(up(relay, report).has_value());
+  set_ttl(report, 1);
+  CHECK(!up(relay, report, true, kNow + 49).has_value());
+  // The device sends it again when an answer got lost
+  set_tries(report, 3);
+  CHECK(up(relay, report, true, kNow + 49).has_value());
+  CHECK(up(relay, report, true, kNow + 49 + 50).has_value());
+}
+
+TEST(relay_never_passes_on_a_pairing) {
+  Relay relay;
+  for (PacketType type : {PacketType::PairReq, PacketType::PairResp}) {
+    const Bytes plain = *frame_plain(Header{type, kFar, Seq{1, 1}, 0, 0, kTtl}, Bytes(72));
+    CHECK(!up(relay, plain).has_value());
+    CHECK(!relay.pass_on(plain, kBridge, kPlug, kBridge, true, kNow).has_value());
+  }
+  CHECK(!up(relay, Bytes{1, 2, 3}).has_value());
+}
+
+TEST(a_far_device_works_through_one_and_two_relays) {
+  for (size_t far : {2, 3}) {
+    std::vector<Mac> macs = {kPlug, kLamp, kFar};
+    if (far == 2) macs = {kPlug, kFar};
+    std::vector<bool> relays(far, true);
+    relays.back() = false;
+    Line line(macs, relays);
+    DeviceSession& session = *line.nodes[far - 1].session;
+    CHECK(session.set_value(1, 21).ok());
+    line.run(5000);
+    CHECK_EQ(line.value_of(far), std::string("21"));
+    CHECK(session.idle());
+    CHECK(line.nodes[far - 1].notices.empty());
+
+    // Now it knows that it needs a relay, and loses no time with the bridge's address
+    line.sent.clear();
+    CHECK(session.set_value(1, 22).ok());
+    line.run(12);
+    CHECK_EQ(line.value_of(far), std::string("22"));
+    CHECK(session.idle());
+    CHECK_EQ(line.sent.size(), 2 * far);
+
+    // It also remembers that in deep sleep
+    DeviceRtc rtc = session.sleep();
+    session = *DeviceSession::wake(line.nodes[far - 1].config, rtc);
+    CHECK(session.set_value(1, 23).ok());
+    line.run(12);
+    CHECK_EQ(line.value_of(far), std::string("23"));
+
+    // Commands come the same way
+    line.keep(line.bridge.on_mqtt_message(command_topic(kFar, "power"), "ON", line.now));
+    session.poll();
+    line.run(200);
+    CHECK(line.nodes[far - 1].commands == (std::vector<ReportItem>{{2, true}}));
+
+    // Home Assistant sees the name of the relay that the bridge hears
+    line.run(60000);
+    CHECK(session.set_value(1, 24).ok());
+    line.run(200);
+    const std::string topic = "espnow2mqtt/" + mac_text(kFar) + "/diagnostics";
+    CHECK_EQ(line.last_on(topic), std::string(R"({"rssi":-50,"loss":0,"route":"Node 1"})"));
+  }
+}
+
+TEST(a_nudge_reaches_a_listening_device_through_a_relay) {
+  Line line({kPlug, kLamp}, {true, true});
+  line.run(5000);
+  line.keep(line.bridge.on_mqtt_message(command_topic(kLamp, "power"), "ON", line.now));
+  line.run(100);
+  CHECK(line.nodes[1].commands == (std::vector<ReportItem>{{2, true}}));
+}
+
+TEST(without_a_relay_a_far_device_reaches_nobody) {
+  Line line({kPlug, kFar}, {false, false});
+  line.nodes[0].config.listening = true;
+  line.nodes[0].session.emplace(*DeviceSession::boot(line.nodes[0].config, line.nodes[0].flash));
+  CHECK(line.nodes[1].session->set_value(1, 21).ok());
+  line.run(5000);
+  CHECK_EQ(line.value_of(2), std::string("(nothing)"));
+  CHECK(line.nodes[1].notices == std::vector<Notice>{Notice::GaveUp});
+}
+
+TEST(relays_stay_silent_while_devices_reach_the_bridge) {
+  Line line({kPlug, kLamp}, {true, true});
+  line.run(5000);
+  line.sent.clear();
+  CHECK(line.nodes[0].session->set_value(1, 5).ok());
+  line.run(1000);
+  CHECK_EQ(line.sent.size(), size_t{2});
+}
+
+TEST(loss_meter_counts_only_what_a_relay_can_hear) {
+  for (uint8_t first : {0, 1}) {  // the first broadcast, of a device that knows of the relay or not
+    LossMeter meter;
+    for (uint32_t i = 0; i < 50; ++i) meter.add(Seq{1, i}, first, true);
+    CHECK_EQ(meter.percent(), 0u);
+    for (uint32_t i = 50; i < 300; ++i) meter.add(Seq{1, i}, first + 2, true);
+    CHECK(meter.percent() > 45 && meter.percent() <= 50);
+  }
+  LossMeter copies;
+  copies.add(Seq{1, 1}, 1, true);
+  copies.add(Seq{1, 1}, 3, true);
+  CHECK_EQ(copies.percent(), 0u);
+  copies.add(Seq{1, 3}, 1, true);  // one packet of two broadcasts never came
+  CHECK_EQ(copies.percent(), 40u);
+}
+
+namespace {
+
+struct RelayChip final : DevicePort {
+  uint64_t now = 1000;
+  DeviceFlash flash;
+  std::optional<bool> hears_devices;
+  std::deque<HeardFrame> heard;
+  std::vector<Frame> sent;
+
+  Mac mac() override { return kPlug; }
+  uint64_t now_ms() override { return now; }
+  WakeReason wake_reason() override { return WakeReason::Reset; }
+  DeviceRtc take_rtc() override { return {}; }
+  void keep_rtc(const DeviceRtc&) override {}
+  std::optional<DeviceFlash> load() override { return flash; }
+  bool save(const DeviceFlash& next) override {
+    flash = next;
+    return true;
+  }
+  bool start_radio(bool hears) override {
+    hears_devices = hears;
+    return true;
+  }
+  void stop_radio() override {}
+  void set_channel(uint8_t) override {}
+  void send(const Frame& frame) override { sent.push_back(frame); }
+  std::optional<HeardFrame> receive() override {
+    if (heard.empty()) return std::nullopt;
+    HeardFrame next = std::move(heard.front());
+    heard.pop_front();
+    return next;
+  }
+  void deep_sleep(const Sleep&) override {}
+  void restart() override {}
+  void log(const char*) override {}
+};
+
+}  // namespace
+
+TEST(driver_passes_frames_on_only_as_a_relay) {
+  for (bool relay : {false, true}) {
+    RelayChip chip;
+    chip.flash.paired = 1;
+    chip.flash.key = Key{{5}};
+    chip.flash.bridge = kBridge;
+    chip.flash.channel = 6;
+    DeviceOptions options;
+    options.stays_awake = true;
+    options.relay = relay;
+    DeviceDriver driver(chip, options);
+    REQUIRE(driver.begin());
+    driver.loop();
+    driver.loop();
+    chip.sent.clear();
+    CHECK(chip.hears_devices == relay);
+    chip.heard.push_back({kFar, frame(PacketType::Report, kFar)});
+    driver.loop();
+    CHECK_EQ(chip.sent.size(), size_t{relay});
+  }
+
+  RelayChip chip;
+  DeviceOptions sleeper;
+  sleeper.relay = true;
+  DeviceDriver driver(chip, sleeper);
+  CHECK(!driver.begin());
+}

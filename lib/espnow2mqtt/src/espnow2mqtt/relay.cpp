@@ -1,0 +1,47 @@
+#include "espnow2mqtt/relay.h"
+
+#include <algorithm>
+
+namespace e2m {
+namespace {
+
+// Copies through other relays come back within this time. It must be shorter than the
+// time between two broadcasts of a device, because the tries stop counting at 15.
+constexpr uint32_t kSameFrameMs = 50;
+
+}  // namespace
+
+std::optional<Frame> Relay::pass_on(ByteView frame, const Mac& from, const Mac& own,
+                                    const Mac& bridge, bool direct, uint64_t now) {
+  const Result<Header> header = peek_header(frame);
+  if (!header || header->ttl == 0 || header->origin == own) return std::nullopt;
+  const PacketInfo& info = packet_info(header->type);
+  // A device has to be near the bridge to pair, and the bridge would measure the relay's signal.
+  if (info.framing == Framing::Plain) return std::nullopt;
+  const bool up = info.direction == Direction::DeviceToBridge;
+  // The bridge answers each relay that it hears, so one that is in its range doesn't
+  // need the answers that others send on.
+  if (!up && direct && from != bridge) return std::nullopt;
+  if (passed_already(frame, header->tries, now)) return std::nullopt;
+  Bytes copy(frame.begin(), frame.end());
+  // Anyone can write a high ttl, because it isn't signed.
+  set_ttl(copy, static_cast<uint8_t>(std::min(header->ttl, kTtl) - 1));
+  // Radios confirm a frame to one address and repeat it if it gets lost, unlike a broadcast.
+  // The answer has to be one, because only its receiver can tell for whom it is.
+  return Frame{up && direct ? bridge : kBroadcast, std::move(copy)};
+}
+
+bool Relay::passed_already(ByteView frame, uint8_t tries, uint64_t now) {
+  Passed next;
+  std::copy(frame.end() - kTagSize, frame.end(), next.tag.begin());
+  next.tries = tries;
+  next.at = now;
+  for (const Passed& p : passed_) {
+    if (p.at && now - *p.at < kSameFrameMs && p.tries == tries && p.tag == next.tag) return true;
+  }
+  passed_[oldest_] = next;
+  oldest_ = (oldest_ + 1) % passed_.size();
+  return false;
+}
+
+}  // namespace e2m

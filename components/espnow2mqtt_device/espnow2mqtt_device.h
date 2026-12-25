@@ -77,6 +77,7 @@ class Espnow2MqttDevice final : public Component {
 #endif
   void set_pairing_code(const char *pairing_code) { this->pairing_code_ = pairing_code; }
   void set_expire_after(uint16_t seconds) { this->expire_after_s_ = seconds; }
+  void set_relay(bool relay) { this->relay_ = relay; }
   void set_updates(const e2m::Updates *updates) { this->updates_ = updates; }
 #ifdef USE_DEEP_SLEEP
   void set_deep_sleep(deep_sleep::DeepSleepComponent *deep_sleep) { this->deep_sleep_ = deep_sleep; }
@@ -173,6 +174,7 @@ class Espnow2MqttDevice final : public Component {
   const char *pairing_code_{""};
   uint16_t expire_after_s_{0};
   const e2m::Updates *updates_{nullptr};
+  bool relay_{false};
   std::vector<Entry> entries_;
   std::vector<Watch> watches_;
   std::vector<e2m::Call> early_calls_;  // from automations that ran before setup()

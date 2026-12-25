@@ -104,6 +104,10 @@ const std::string kLibraryEntities =
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ value_json['loss'] }}","unit_of_measurement":"%",)"
     R"("state_class":"measurement","entity_category":"diagnostic"},)"
+    R"("e2m_route":{"platform":"sensor","name":"Connected through",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_route",)"
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{{ value_json['route'] }}","entity_category":"diagnostic"},)"
     R"("e2m_last_seen":{"platform":"sensor","name":"Last seen",)"
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)"
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
@@ -332,9 +336,9 @@ TEST(call_message_keeps_the_data_inside_a_json_string) {
 }
 
 TEST(diagnostics_message_has_signal_and_loss) {
-  Message message = diagnostics_message(kDevice, -57, 3);
+  Message message = diagnostics_message(kDevice, -57, 3, "The \"hall\"");
   CHECK_EQ(message.topic, std::string("espnow2mqtt/246f28a1b2c3/diagnostics"));
-  CHECK_EQ(message.payload, std::string(R"({"rssi":-57,"loss":3})"));
+  CHECK_EQ(message.payload, std::string(R"({"rssi":-57,"loss":3,"route":"The \"hall\""})"));
 }
 
 TEST(command_topics_cover_the_controls_and_forget) {

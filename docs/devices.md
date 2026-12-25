@@ -111,6 +111,26 @@ Read about [its limits](boards.md#esp8266) first, above all for a battery.
 
 In Arduino, include `espnow2mqtt/esp8266_device.h` and use `Esp8266Device`. For a sketch that runs on both chips, include `espnow2mqtt/esp_device.h` and use `EspDevice`. A sketch can't use the EEPROM library at the same time.
 
+## Extend the range
+
+A device that is too far from the bridge can reach it through a relay. Any device on mains power can be a relay besides its own work, for example a smart plug halfway. Relays have run only in simulations so far.
+
+| ESPHome | Arduino |
+|---|---|
+| `relay: true` under `espnow2mqtt_device` | `.stays_awake = true, .relay = true` in the options |
+
+1. Turn the option on in a device that never sleeps, and flash it.
+2. Pair the relay and the far device next to the bridge. Pairing doesn't work through a relay.
+3. Put the relay where it still reaches the bridge, and the far device where it reaches the relay.
+
+There is nothing to choose: a device uses a relay only when the bridge doesn't answer, and any relay in range that is paired with the same bridge will do. **Connected through** on the device's page shows the relay's name, or `Bridge`. **Signal strength** is then that of the relay.
+
+- The far device needs no new firmware. With version 0.4.0 or later it is awake for a shorter time, because it remembers that it needs a relay.
+- Up to two relays in a row work.
+- With several bridges, a relay helps the devices of its own bridge. Pair both with the same one.
+- Commands, states and [updates](updates.md) work through a relay too, but updates take longer.
+- Without the relay, the devices behind it can't reach the bridge. [A second bridge](install.md#add-another-bridge) is the better choice for a place with Wi-Fi and many devices.
+
 ## How a battery device works
 
 1. A timer or a pin wakes it.

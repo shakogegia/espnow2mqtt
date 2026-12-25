@@ -13,6 +13,8 @@ The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#
 | ESP32-S31 | builds | builds, but not the battery example | no example |
 | ESP8266 | can't be the bridge | builds | builds |
 
+You can [print a case](enclosure.md) for the bridge.
+
 You can install the bridge [from your browser](flash.md) on all of these except the S31 and the ESP8266.
 
 In ESPHome, set your chip with `chip` at the top of the config. With the Arduino examples, name it with `-e`, such as `-e esp32-s3`.
@@ -71,4 +73,4 @@ An ESP8266 can't wake from a pin at all, only after a time or from its RST pin.
 
 ## Limits of one bridge
 
-One bridge holds up to 32 devices, with up to 64 entities each. It caches up to 64 Home Assistant states for them. For more devices, or for places that one bridge can't reach, [add another bridge](install.md#add-another-bridge).
+One bridge holds up to 32 devices, with up to 64 entities each. It caches up to 64 Home Assistant states for them. For more devices, or for places that one bridge can't reach, [add another bridge](install.md#add-another-bridge). A [relay](devices.md#extend-the-range) also extends the range, but it counts as one of the 32.
