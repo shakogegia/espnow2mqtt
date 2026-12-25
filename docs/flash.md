@@ -34,6 +34,8 @@ If the connection fails, the page says what to try and shows the board's log.
 1. [Install the ESP-NOW integration](home-assistant.md#install-the-integration) and restart Home Assistant if it asks.
 2. Open **Settings > Devices & services**. The bridge is listed as discovered under **ESP-NOW**. Add it. It gets the login for your MQTT broker from Home Assistant.
 
+Home Assistant may list the same bridge under **ESPHome** too. Don't ignore it there. Adding it under **ESP-NOW** also adds it to ESPHome, which brings the bridge its updates and backup key. Your devices themselves always come [through MQTT](home-assistant.md#mqtt-or-esphome).
+
 **ESP-NOW** is now in the sidebar, and shows the bridge as online.
 
 ::: details Without the integration
@@ -52,6 +54,12 @@ The test device needs only a board: nothing to wire and nothing to fill in. It s
    <FlashButton firmware="test-device" label="Install the test device" />
 
 2. In Home Assistant, start pairing: **Pair new device** on the **ESP-NOW** page, or **Pair new devices** on the bridge's own page.
+
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">
+     <img width="260" src="./images/page-pairing-light.webp" alt="The page looks for a device for two minutes, and says to power the device now, close to the bridge.">
+   </picture>
+
 3. Hold the board within about a meter of the bridge.
 
 **ESP-NOW test device** appears in Home Assistant. Press **BOOT** on the board, or **FLASH** on a NodeMCU, and its **Button** event fires. It has no Wi-Fi, so you update it by installing it again over USB.
@@ -64,7 +72,7 @@ When it works, [make your own device](devices.md).
 
 When there is a new version, Home Assistant offers it on the bridge's page. The bridge downloads it from this website. It keeps its Wi-Fi, its login and its devices.
 
-If you install from this page again, don't choose to erase the board. That deletes the paired devices, and only a [backup](home-assistant.md#backup-of-the-bridge) brings them back.
+If you install from this page again, don't choose to erase the board. That deletes the paired devices, and only a [backup](home-assistant.md#backup-of-the-bridge) brings them back. Without one, you have to [pair each device again](troubleshooting.md#pair-a-device-again), with a button on the device.
 
 ## More than one bridge
 

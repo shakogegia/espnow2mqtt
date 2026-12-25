@@ -13,7 +13,8 @@ export default {
     const { isDark } = useData()
     const update = () =>
       document.querySelectorAll<HTMLSourceElement>('.vp-doc picture source').forEach((source) => {
-        source.media = isDark.value ? 'all' : 'not all'
+        const written = (source.dataset.media ??= source.media)
+        source.media = written.replace('(prefers-color-scheme: dark)', isDark.value ? '(min-width: 0)' : '(max-width: 0)')
       })
     onContentUpdated(update)
     watch(isDark, update)
