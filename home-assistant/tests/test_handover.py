@@ -1,11 +1,11 @@
 """Sets up a new bridge with a stand-in for ESPHome's integration."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from ipaddress import ip_address
 from types import SimpleNamespace
 
 import pytest
-from homeassistant.config_entries import SOURCE_ZEROCONF, ConfigFlow
+from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_ZEROCONF, ConfigFlow
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from pytest_homeassistant_custom_component.common import (
@@ -31,6 +31,7 @@ FOUND = ZeroconfServiceInfo(
         "mac": "b10203040506",
         "friendly_name": "ESP-NOW Bridge",
         "project_name": "shakogegia.espnow2mqtt",
+        "api_encryption_supported": "Noise_NNpsk0_25519_ChaChaPoly_SHA256",
     },
     type="_esphomelib._tcp.local.",
 )
@@ -71,9 +72,12 @@ def esphome(hass, monkeypatch):
     fake = FakeEsphome()
 
     async def async_setup_entry(hass, entry):
+        if entry.data.get("noise_psk") == "old key":
+            entry.runtime_data = SimpleNamespace(available=False)
+            return True
         fake.connects += 1
         keyed = fake.connects >= fake.keyed_from_connect
-        hass.config_entries.async_update_entry(entry, data={"noise_psk": "key"})
+        hass.config_entries.async_update_entry(entry, data={**entry.data, "noise_psk": "key"})
         entry.runtime_data = SimpleNamespace(
             available=True,
             client=SimpleNamespace(
@@ -89,6 +93,7 @@ def esphome(hass, monkeypatch):
     class Flow(ConfigFlow):
         async def async_step_zeroconf(self, info):
             await self.async_set_unique_id(MAC)
+            self._abort_if_unique_id_configured()
             return self.async_show_form(step_id="discovery_confirm")
 
         async def async_step_discovery_confirm(self, user_input=None):
@@ -120,9 +125,9 @@ async def broker(hass, mqtt_mock):
     return entry
 
 
-async def find(hass):
+async def find(hass, found=FOUND):
     return await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=FOUND
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=found
     )
 
 
@@ -152,6 +157,35 @@ async def test_it_takes_over_the_flow_that_esphome_started(hass, broker, esphome
     )
     assert (await submit(hass, await find(hass)))["type"] is FlowResultType.CREATE_ENTRY
     assert not hass.config_entries.flow.async_progress_by_handler("esphome")
+
+
+async def test_a_bridge_that_was_ignored_in_esphome(hass, broker, esphome):
+    MockConfigEntry(domain="esphome", unique_id=MAC, source=SOURCE_IGNORE).add_to_hass(hass)
+    assert (await submit(hass, await find(hass)))["type"] is FlowResultType.CREATE_ENTRY
+    (entry,) = hass.config_entries.async_entries("esphome")
+    assert entry.source == SOURCE_ZEROCONF
+    assert len(esphome.calls) == 1
+
+
+async def test_a_bridge_that_lost_its_key_in_a_new_installation(hass, broker, esphome):
+    data = {"host": "192.0.2.4", "port": 6053, "noise_psk": "old key"}
+    entry = MockConfigEntry(domain="esphome", unique_id=MAC, data=data)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert (await submit(hass, await find(hass)))["type"] is FlowResultType.CREATE_ENTRY
+    assert (entry.data["host"], entry.data["noise_psk"]) == ("192.0.2.5", "key")
+    assert len(esphome.calls) == 1
+
+
+async def test_the_key_stays_if_the_bridge_has_one(hass, broker, esphome):
+    entry = MockConfigEntry(domain="esphome", unique_id=MAC, data={"noise_psk": "old key"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    properties = {k: v for k, v in FOUND.properties.items() if k != "api_encryption_supported"}
+    found = replace(FOUND, properties={**properties, "api_encryption": "Noise"})
+    flow = await submit(hass, await find(hass, found))
+    assert flow["errors"] == {"base": "no_connection"}
+    assert entry.data["noise_psk"] == "old key"
 
 
 async def test_a_refused_login_can_be_tried_again(hass, broker, esphome):

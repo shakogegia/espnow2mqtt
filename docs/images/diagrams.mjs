@@ -172,7 +172,7 @@ function draw({ title, width, height, size, sensors, hub, end, texts, bends, lin
     .map(([x, y]) => (link ? [x + link.apart[0] * side, y + link.apart[1] * side] : [x, y]))
   const there = { path: second(-1), takes: SECOND }
   const back = { path: second(1), takes: SECOND, back: true }
-  const first = (s) => ({ path: [[s.x, s.y], ...bends[s.id], [hub.x, hub.y]], takes: FIRST })
+  const first = (s) => ({ path: [s.from ?? [s.x, s.y], ...bends[s.id], [hub.x, hub.y]], takes: FIRST })
 
   const passes = []
   readings.forEach((s, i) => {
@@ -271,26 +271,27 @@ ${texts.map(([kind, ...rest]) => WRITE[kind](...rest)).join('\n')}
 `
 }
 
-const place = (...spots) => spots.map(([x, y, size], i) => ({ ...SENSORS[i], x, y, size }))
+// A line starts in the middle of a device, or at its fourth value.
+const place = (...spots) => spots.map(([x, y, size, from], i) => ({ ...SENSORS[i], x, y, size, from }))
 const OVERVIEW = 'Sensors send readings to the bridge over ESP-NOW, and the bridge passes them on to Home Assistant over MQTT. A lamp that you switch in Home Assistant gets its command the other way.'
 const RELAY = 'A far device reaches the bridge over ESP-NOW, through a relay between them.'
 
 const PICTURES = {
   overview: {
-    title: OVERVIEW, width: 800, height: 392, size: { shown: 1000, door: 15 },
-    sensors: place([76, 100, 154], [204, 104, 184], [68, 246, 164], [204, 248, 150]),
-    hub: { looks: 'bridge', x: 360, y: 184, size: 214 },
-    end: { looks: 'tablet', x: 656, y: 182, size: 382 },
+    title: OVERVIEW, width: 800, height: 408, size: { shown: 1000, door: 15 },
+    sensors: place([76, 116, 154, [108, 70]], [204, 117, 184], [68, 266, 164, [84, 222]], [204, 268, 150]),
+    hub: { looks: 'bridge', x: 360, y: 200, size: 214 },
+    end: { looks: 'tablet', x: 656, y: 198, size: 382 },
     bends: {
-      t: [[170, 20], [300, 30]], p: [[270, 126], [320, 148]], d: [[160, 326], [280, 300]], l: [[260, 250], [310, 230]],
-      last: [[440, 184], [530, 184]],
+      t: [[140, -6], [300, -12]], p: [[270, 142], [320, 164]], d: [[110, 188], [230, 198]], l: [[270, 272], [320, 252]],
+      last: [[440, 200], [530, 200]],
     },
-    link: { apart: [0, 15], shown: [[436, 184], [514, 184]] },
+    link: { apart: [0, 15], shown: [[436, 200], [514, 200]] },
     texts: [
-      ['kind', 318, 46, 'ESP-NOW'], ['kind', 475, 138, 'MQTT'],
-      ['name', 138, 342, 'Your devices'], ['note', 138, 370, 'sensors, switches, lights'],
-      ['tag', 372, 326, 'espnow2mqtt bridge', 'bridge', 228], ['note', 372, 370, 'any ESP32 with Wi-Fi'],
-      ['tag', 656, 326, 'Home Assistant', 'house', 272], ['note', 656, 370, 'shows and controls them'],
+      ['kind', 360, 52, 'ESP-NOW'], ['kind', 475, 154, 'MQTT'],
+      ['name', 138, 360, 'Your devices'], ['note', 138, 386, 'sensors, switches, lights'],
+      ['tag', 372, 342, 'espnow2mqtt bridge', 'bridge', 244], ['note', 372, 386, 'any ESP32 with Wi-Fi'],
+      ['tag', 656, 342, 'Home Assistant', 'house', 288], ['note', 656, 386, 'shows and controls them'],
     ],
   },
   'overview-narrow': {

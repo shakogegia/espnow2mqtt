@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- The browser installer has the test device for the ESP8266, such as a NodeMCU, a D1 mini or an ESP-01. If you try to install the bridge on one, it says that the bridge needs an ESP32.
+
 ### Changed
 
 - The bridge's log says once why it ignores the frames of a device, and then at most once a minute with their number. Before, every frame got its own line.
@@ -13,6 +17,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 ### Fixed
 
 - Home Assistant shows a sensor with the decimals that the device gives it, such as 3.28 V instead of 3 V. ESPHome devices take them from `accuracy_decimals`, and in Arduino you set `.decimals`. The bridge and the device both need this version ([#113](https://github.com/shakogegia/espnow2mqtt/issues/113)).
+- Home Assistant can add a bridge again after you install it from the browser on a board that it already knows. Before, that failed if ESPHome's integration still had the board's old key, or if you had ignored the board there ([#118](https://github.com/shakogegia/espnow2mqtt/issues/118)).
 - An ESP8266 next to its bridge showed about half of its packets as lost, and needed a second try for each one. A frame that an ESP8266 sends to one address never reaches an ESP32 that has joined a router, so it now always broadcasts. Install the new firmware on the ESP8266, the bridge can stay as it is ([#112](https://github.com/shakogegia/espnow2mqtt/issues/112)).
 - The **ESP-NOW** page no longer tells you to move a device closer when it loses packets in spite of a good signal.
 - A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. A real board has started and paired with the fix ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
