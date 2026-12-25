@@ -1,4 +1,4 @@
-"""Sets the pin of the bridge's LED, with a stand-in for ESPHome's integration."""
+"""What the page asks a bridge for over ESPHome, with a stand-in for ESPHome's integration."""
 
 import json
 from types import SimpleNamespace
@@ -166,3 +166,62 @@ async def test_the_page_finds_the_update_of_the_bridge(hass, entry):
         "update", "esphome", f"{MAC_TEXT}-update-firmware", config_entry=bridge.entry
     )
     assert update_entity() == own.entity_id
+
+
+# A new bridge that takes the place of a dead one
+
+
+async def say(hass, topic, payload, retain=False):
+    text = payload if isinstance(payload, str) else json.dumps(payload)
+    async_fire_mqtt_message(hass, topic, text, retain=retain)
+    await hass.async_block_till_done()
+
+
+def discovery(mac, name):
+    topic = f"homeassistant/device/{DOMAIN}_bridge_{mac}/config"
+    return topic, {"device": {}, "availability_topic": f"{DOMAIN}/{name}/availability"}
+
+
+async def test_a_new_bridge_takes_over(hass, entry, hass_ws_client, mqtt_mock):
+    bridge = await Bridge("b1:02:03:04:05:06", action="set_name").add(hass)
+    await say(hass, *discovery("b1020304ffff", "garage"))
+    client = await hass_ws_client(hass)
+
+    async def take_over(old):
+        await client.send_json_auto_id(
+            {"type": f"{DOMAIN}/take_over", "bridge": "bridge", "old": old}
+        )
+        return await client.receive_json()
+
+    assert (await take_over("garage"))["error"]["translation_key"] == "unknown_bridge"
+    await say(hass, f"{DOMAIN}/garage/availability", "online")
+    assert (await take_over("garage"))["error"]["translation_key"] == "old_bridge_online"
+    await say(hass, f"{DOMAIN}/garage/availability", "offline")
+    can = {b["name"]: b["can_take_over"] for b in entry.runtime_data.snapshot()["bridges"]}
+    assert can == {"bridge": True, "garage": False}
+    assert (await take_over("garage"))["success"]
+    assert bridge.calls == [("set_name", {"name": "garage"})]
+    bridge.answer = SimpleNamespace(success=False, error_message="It has devices")
+    assert (await take_over("garage"))["error"]["message"] == "It has devices"
+
+    # It restarts with the other name, and nothing is left of the first one
+    mqtt_mock.async_publish.reset_mock()
+    await say(hass, f"{DOMAIN}/bridge/availability", "offline")
+    await say(hass, *discovery(MAC, "garage"))
+    cleared = {c.args[0] for c in mqtt_mock.async_publish.call_args_list if c.args[1] == ""}
+    assert cleared == {f"{DOMAIN}/bridge/{key}" for key in ("state", "health", "availability")}
+
+
+@pytest.mark.parametrize("in_use", ["online", "devices"])
+async def test_a_name_that_is_in_use_stays(hass, entry, mqtt_mock, in_use):
+    if in_use == "devices":
+        await say(hass, f"{DOMAIN}/bridge/availability", "offline")
+        device = {
+            "device": {"name": "Gate"},
+            "availability_topic": f"{DOMAIN}/bridge/availability",
+            "components": {},
+        }
+        await say(hass, f"homeassistant/device/{DOMAIN}_a1020304aaaa/config", device)
+    mqtt_mock.async_publish.reset_mock()
+    await say(hass, *discovery(MAC, "garage"))
+    assert "" not in [c.args[1] for c in mqtt_mock.async_publish.call_args_list]

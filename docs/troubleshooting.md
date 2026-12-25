@@ -93,7 +93,7 @@ A new board can take over with all devices, if the bridge made a [backup](home-a
 1. [Install the bridge](flash.md) on another board, and add it when Home Assistant finds it.
 2. Wait until its devices are on the **ESP-NOW** page. Home Assistant gives the new bridge the backup key, and the bridge restores them.
 
-If you have several bridges, the new board may need the name of the old one first. See [Add another bridge](install.md#add-another-bridge).
+If the devices don't come, look at the old bridge on the **ESP-NOW** page. If it is listed as offline with a **Replace** button, press that. This happens if you have several bridges, or if the old one was still on when the new one came. It needs a new bridge that you haven't paired anything with.
 
 If you started over with a new Home Assistant, the page says that the backup was made with another key. Enter your copy of the key there before you pair any device.
 
