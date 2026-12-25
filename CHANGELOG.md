@@ -12,6 +12,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Fixed
 
+- After a restart or a swap of the bridge, **Packet loss** no longer starts high. The bridge counted packets as lost that a device had sent while no bridge was listening.
 - ESPHome's dashboard showed `No boards in the catalog match "${chip}"` or `"${board}"` for the bridge's YAML and the examples, although they worked. The chip is now directly in `variant:` under `esp32:`, and an ESP8266's board in `board:` under `esp8266:`. In a config that you have, you can do the same or ignore the message.
 
 ## [0.7.0] - 2026-12-25
