@@ -25,6 +25,26 @@ Paired devices stay paired and need no new firmware.
 
 - `boots` in the bridge's health message counts only starts.
 
+## [0.4.2] - 2026-12-25
+
+The bridge now runs on its first real board, an ESP32-C3 SuperMini, installed with ESPHome. From the browser, the same board couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**
+
+### Added
+
+- The bridge's log says why it couldn't join the Wi-Fi, also after a restart.
+
+### Changed
+
+- New icon for the project, the same in Home Assistant, on the website and in the README.
+- Without devices, the **ESP-NOW** page offers **Pair new device** in the middle, and links to the test device that you can install from the browser. Before, the button was only in the lower right corner.
+
+### Fixed
+
+- After the install page, the bridge gave up on the Wi-Fi after two attempts. It now keeps trying for the 30 seconds that the page waits, at full and at low power in turn ([#98](https://github.com/shakogegia/espnow2mqtt/issues/98)).
+- A new board also tries low power when it doesn't find the router.
+- **Set up a bridge** on the **ESP-NOW** page opens the browser installer instead of the hardware test.
+- Home Assistant's Marketplace and HACS offer a version, such as 0.5.0, instead of the last commit. Releases are no longer marked as pre-releases, which both skip ([#106](https://github.com/shakogegia/espnow2mqtt/issues/106)).
+
 ## [0.4.1] - 2026-12-25
 
 The bridge can join the Wi-Fi on boards that fail at full power. Tests on real hardware have only started: a bridge was installed from the browser, and then couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**
@@ -144,7 +164,8 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
 [Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.5.0...HEAD
-[0.5.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.1...v0.5.0
+[0.5.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.2...v0.5.0
+[0.4.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.3.0...v0.3.1

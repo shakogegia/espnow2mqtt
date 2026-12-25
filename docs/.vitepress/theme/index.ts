@@ -4,6 +4,7 @@ import type { Theme } from 'vitepress'
 import { watch } from 'vue'
 import './style.css'
 import FlashButton from './FlashButton.vue'
+import WifiButton from './WifiButton.vue'
 
 export default {
   extends: DefaultTheme,
@@ -19,5 +20,6 @@ export default {
   },
   enhanceApp({ app }) {
     app.component('FlashButton', FlashButton)
+    app.component('WifiButton', WifiButton)
   },
 } satisfies Theme

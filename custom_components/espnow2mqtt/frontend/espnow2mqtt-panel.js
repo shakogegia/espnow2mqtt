@@ -412,7 +412,7 @@ class Espnow2MqttPanel extends LitElement {
         "access-point-off",
         "No bridge yet",
         "Set up an ESP-NOW bridge that uses the same MQTT broker as Home Assistant. It appears here by itself.",
-        html`<a class="button primary" href="${DOCS}/hardware-test" target="_blank" rel="noreferrer">
+        html`<a class="button primary" href="${DOCS}/flash" target="_blank" rel="noreferrer">
           Set up a bridge
         </a>`,
       );
@@ -421,14 +421,18 @@ class Espnow2MqttPanel extends LitElement {
       ${this._renderRequests(data.devices)} ${this._renderProblems(data.devices)}
       ${data.bridges.map((bridge) => this._renderBridge(bridge))} ${this._renderDevices(data)}
       ${this._renderActivity(data.activity, true)}
-      <button
-        class="fab"
-        ?disabled=${!data.mqtt_connected || !data.bridges.some((b) => b.online)}
-        @click=${() => this._openPairing()}
-      >
-        ${icon("plus")} Pair new device
-      </button>
+      ${data.devices.length ? this._renderPairButton(data, "fab") : nothing}
     `;
+  }
+
+  _renderPairButton({ mqtt_connected, bridges }, style) {
+    return html`<button
+      class=${style}
+      ?disabled=${!mqtt_connected || !bridges.some((b) => b.online)}
+      @click=${() => this._openPairing()}
+    >
+      ${icon("plus")} Pair new device
+    </button>`;
   }
 
   _renderProblems(devices) {
@@ -581,14 +585,21 @@ class Espnow2MqttPanel extends LitElement {
     );
   }
 
-  _renderDevices({ devices, bridges }) {
+  _renderDevices(data) {
+    const { devices, bridges } = data;
     if (!devices.length) {
-      return html`<section class="card notice">
-        ${icon("devices")}
-        <h2>No devices yet</h2>
-        <p>Pair a device, and it shows up here and under the MQTT integration.</p>
-        <a class="button" href="${DOCS}/devices" target="_blank" rel="noreferrer">Make a device</a>
-      </section>`;
+      return this._renderNotice(
+        "devices",
+        "No devices yet",
+        "Pair a device, and it shows up here and under the MQTT integration.",
+        html`${this._renderPairButton(data, "primary")}
+          <p>
+            Nothing to pair yet?
+            <a href="${DOCS}/flash#test-device" target="_blank" rel="noreferrer">Install the test device</a>
+            on a second ESP32 board from your browser, or
+            <a href="${DOCS}/devices" target="_blank" rel="noreferrer">make your own</a>.
+          </p>`,
+      );
     }
     // Without a relay and a second bridge, every device connects in the same way
     const hasPaths = bridges.length > 1 || devices.some((d) => this._via(d));
@@ -1647,6 +1658,9 @@ class Espnow2MqttPanel extends LitElement {
       max-width: 44ch;
       color: var(--secondary-text-color);
     }
+    .notice p a {
+      color: var(--primary-color);
+    }
     .loading {
       padding: 48px;
       color: var(--secondary-text-color);
@@ -1725,7 +1739,7 @@ class Espnow2MqttPanel extends LitElement {
     }
     .facts {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
       gap: 16px;
       padding: 12px 16px 20px;
     }

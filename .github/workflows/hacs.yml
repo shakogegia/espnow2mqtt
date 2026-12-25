@@ -25,5 +25,3 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # Topics only help people to find a repository in HACS's search
-          ignore: topics

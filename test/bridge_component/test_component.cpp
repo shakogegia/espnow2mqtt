@@ -1369,7 +1369,7 @@ TEST(a_board_that_fails_at_full_power_joins_the_wifi_at_low_power) {
   esphome::espnow2mqtt::PowerChoice restarted;
   restarted.set_proven(Power::LOW);
   CHECK(restarted.current() == Power::LOW);
-  CHECK(!restarted.new_credentials());
+  CHECK(!restarted.restart());
   CHECK(restarted.current() == Power::LOW);
 }
 
@@ -1377,7 +1377,7 @@ TEST(a_wrong_password_does_not_leave_a_board_at_low_power) {
   using esphome::espnow2mqtt::Power;
   esphome::espnow2mqtt::PowerChoice choice;
   CHECK(choice.failed());
-  CHECK(choice.new_credentials());
+  CHECK(choice.restart());
   CHECK(choice.current() == Power::FULL);
 }
 
