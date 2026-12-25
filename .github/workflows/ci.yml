@@ -25,6 +25,7 @@ jobs:
     outputs:
       tests: ${{ steps.jobs.outputs.tests }}
       firmware: ${{ steps.jobs.outputs.firmware }}
+      installer: ${{ steps.jobs.outputs.installer }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -95,3 +96,37 @@ jobs:
         if: matrix.target == 'test-esp8266'
       # Uses the placeholders of firmware/secrets.example.yaml.
       - run: make ${{ matrix.target }}
+
+  # For a new version, release.yml publishes these files.
+  installer:
+    name: Firmware ${{ matrix.build }}
+    needs: pick
+    if: needs.pick.outputs.installer != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.pick.outputs.installer) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # Same paths and keys as above
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/esphome/idf
+            ~/.cache/esphome/arduino8266
+            ~/.platformio
+          key: esphome${{ endsWith(matrix.build, 'esp8266') && '-esp8266' || '' }}-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
+      - run: make esphome
+      - run: tools/firmware.py build ${{ matrix.build }} firmware-out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware-${{ matrix.build }}
+          path: firmware-out
+          if-no-files-found: error
+          overwrite: true  # when the job runs again
+          retention-days: 7

@@ -15,6 +15,9 @@ import json
 import subprocess
 import sys
 
+from firmware import BUILDS
+from version import to_release
+
 
 @dataclass(frozen=True)
 class Job:
@@ -47,9 +50,6 @@ FIRMWARE = [
     Job("bridge", "esphome", BRIDGE),
     *(Job(f"bridge CHIP={chip}", "esphome", BRIDGE, only_main=True)
       for chip in ("esp32s3", "esp32c3", "esp32c6", "esp32s31")),
-    Job("installer CHIP=esp32c3", "esphome", BRIDGE),
-    *(Job(f"installer CHIP={chip}", "esphome", BRIDGE, only_main=True)
-      for chip in ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c5", "esp32c6", "esp32c61")),
     # One job for each board, because all of them in one job take 8 minutes.
     Job("examples BOARDS=esp32-c3", "platformio", EXAMPLES),
     *(Job(f"examples BOARDS={board}", "platformio", EXAMPLES, only_main=True)
@@ -59,6 +59,14 @@ FIRMWARE = [
     Job("examples-esp8266", "platformio-esp8266", EXAMPLES),
     Job("esphome-esp8266", "esphome-esp8266",
         (LIBRARY, "components/espnow2mqtt_device/*", "examples/esphome/*", "test/esphome/*.yaml")),
+]
+
+# The firmware of the browser installer. A release publishes these files, so the commit
+# of a new version builds all of them. Other commits on main build one for each chip.
+INSTALLER_PATHS = BRIDGE + ("tools/firmware.py",)
+INSTALLER_BRANCH = ["bridge-esp32c3"]
+INSTALLER_MAIN = [
+    name for name, build in BUILDS.items() if build.product == "bridge" and build.serial != "uart"
 ]
 
 # A change to these can break any job.
@@ -79,6 +87,14 @@ def pick(jobs: list[Job], files: list[str] | None) -> list[dict[str, str]]:
     return [{"target": job.target, "tools": job.tools} for job in jobs]
 
 
+def pick_installer(files: list[str] | None) -> list[str]:
+    if files is None:
+        return list(BUILDS) if to_release() else INSTALLER_MAIN
+    if matches(files, EVERY_CHIP):
+        return INSTALLER_MAIN
+    return INSTALLER_BRANCH if matches(files, INSTALLER_PATHS + EVERY_JOB) else []
+
+
 def main() -> None:
     match sys.argv[1:]:
         case []:
@@ -92,6 +108,7 @@ def main() -> None:
             sys.exit(__doc__)
     print(f"tests={json.dumps(pick(TESTS, files))}")
     print(f"firmware={json.dumps(pick(FIRMWARE, files))}")
+    print(f"installer={json.dumps(pick_installer(files))}")
 
 
 if __name__ == "__main__":
