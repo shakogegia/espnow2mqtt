@@ -261,6 +261,105 @@ TEST(a_command_expires_with_the_values_of_its_device_but_a_setting_never) {
   }
 }
 
+// Settings and a restart of the bridge
+
+namespace {
+
+struct SettingsLamp : Lamp {
+  SettingsLamp() {
+    Description d = ::lamp();
+    d.entities[1].entity_category = "config";
+    device.set(d);
+    describe(bridge, device);
+  }
+
+  // What the flash has after these effects.
+  void keep(const Effects& effects) {
+    for (const SettingsRecord& record : effects.settings) {
+      CHECK(record.mac == device.mac);
+      flash = record.settings;
+    }
+  }
+
+  void restart(const Bytes& description) {
+    device.peer_epoch++;
+    bridge = Bridge(kBridge, device.peer_epoch, 0);
+    bridge.restore({device.mac, {device.key, description}}, flash);
+    connect(bridge);
+  }
+
+  Bytes flash;
+};
+
+}  // namespace
+
+TEST(a_setting_outlives_a_restart_and_other_commands_do_not) {
+  SettingsLamp lamp;
+  CHECK(lamp.command("relay", "ON").settings.empty());
+  lamp.keep(lamp.command("level", "10"));
+  // The second one must win, although the first is in a batch
+  CHECK_EQ(lamp.set_in(lamp.say({})).items.size(), 2u);
+  lamp.keep(lamp.command("level", "20"));
+  CHECK(!lamp.flash.empty());
+
+  lamp.restart(lamp.device.description);
+  const Set set = lamp.set_in(lamp.say({}));
+  CHECK(set.items == std::vector<ReportItem>{{2, 20.0f}});
+  CHECK(!set.ack.commands_waiting);
+  lamp.keep(lamp.say({false, set.batch, {}}));
+  CHECK(lamp.flash.empty());
+  lamp.restart(lamp.device.description);
+  CHECK_EQ(lamp.type_in(lamp.say({})), PacketType::Ack);
+}
+
+TEST(a_setting_is_written_only_when_it_changes) {
+  SettingsLamp lamp;
+  CHECK_EQ(lamp.command("level", "10").settings.size(), 1u);
+  CHECK(lamp.command("level", "10").settings.empty());
+  CHECK(lamp.command("relay", "ON").settings.empty());
+  const Effects sent = lamp.say({});
+  CHECK(sent.settings.empty());
+  const Effects confirmed = lamp.say({false, lamp.set_in(sent).batch, {}});
+  CHECK_EQ(confirmed.settings.size(), 1u);
+  CHECK(lamp.say({}).settings.empty());
+}
+
+TEST(a_saved_setting_never_reaches_another_control) {
+  SettingsLamp lamp;
+  lamp.keep(lamp.command("level", "10"));
+  const Bytes saved = lamp.flash;
+
+  // The power failed before the new description was in flash with its settings
+  Description changed = ::lamp();
+  changed.entities[1].key = "speed";
+  changed.entities[1].entity_category = "config";
+  lamp.device.set(changed);
+  lamp.restart(lamp.device.description);
+  const Effects first = lamp.say({});
+  CHECK_EQ(lamp.type_in(first), PacketType::Ack);
+  lamp.keep(first);
+  CHECK(lamp.flash.empty());
+
+  for (size_t size = 0; size < saved.size(); ++size) {
+    lamp.flash = Bytes(saved.begin(), saved.begin() + size);
+    lamp.device.set(::lamp());
+    lamp.restart(lamp.device.description);
+    CHECK_EQ(lamp.type_in(lamp.say({})), PacketType::Ack);
+  }
+}
+
+TEST(a_new_description_keeps_the_saved_settings_of_the_same_controls) {
+  SettingsLamp lamp;
+  lamp.keep(lamp.command("level", "10"));
+  Description renamed = ::lamp();
+  renamed.name = "Desk lamp";
+  renamed.entities[1].entity_category = "config";
+  lamp.device.set(renamed);
+  lamp.keep(describe(lamp.bridge, lamp.device));
+  lamp.restart(lamp.device.description);
+  CHECK(lamp.set_in(lamp.say({})).items == std::vector<ReportItem>{{2, 10.0f}});
+}
+
 // Home Assistant states
 
 TEST(state_is_unknown_until_home_assistant_publishes_it) {
