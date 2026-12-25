@@ -11,11 +11,11 @@ editLink: false
 An ESP32 bridge between ESP-NOW devices and Home Assistant. Devices send short encrypted packets without joining Wi-Fi, so they can run on a battery and sleep between reports. The bridge passes them on over MQTT.
 
 <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./images/overview-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="./images/overview-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="./images/overview-dark.svg">
-  <img src="./images/overview-light.svg" alt="A device sends a reading to the bridge over ESP-NOW. The bridge passes it on to Home Assistant over MQTT.">
+  <img src="./images/overview-light.svg" alt="Sensors send readings to the bridge over ESP-NOW, and the bridge passes them on to Home Assistant over MQTT. A lamp that you switch in Home Assistant gets its command the other way.">
 </picture>
-
-**In development.** The code passes its tests and simulations, but it hasn't run on real boards yet, and nobody else has reviewed the security design.
 
 ## Get started
 
@@ -34,6 +34,13 @@ Do you use ESPHome? You can also [build the bridge there](install.md).
 - **Actions and states.** A device can run Home Assistant actions that you allowed, and read the states of other entities.
 - **Updates without a cable.** An ESP32 device can get new firmware through the bridge, if you signed it.
 - **Encryption.** Each device gets its own key when it pairs. Replayed packets are refused.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/page-dark.webp">
+  <img width="480" src="./images/page-light.webp" alt="The ESP-NOW page in Home Assistant. It shows a device with a low battery, the bridge, and five devices with their signal, packet loss and battery.">
+</picture>
+
+_The ESP-NOW page in Home Assistant, with a simulated bridge and made-up devices._
 
 ## Example
 

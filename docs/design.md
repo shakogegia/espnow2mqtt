@@ -5,8 +5,10 @@ This document explains how espnow2mqtt works and why. The [protocol reference](p
 ## The parts
 
 <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./images/overview-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="./images/overview-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="./images/overview-dark.svg">
-  <img src="./images/overview-light.svg" alt="A device sends a reading to the bridge over ESP-NOW. The bridge passes it on to Home Assistant over MQTT.">
+  <img src="./images/overview-light.svg" alt="Sensors send readings to the bridge over ESP-NOW, and the bridge passes them on to Home Assistant over MQTT. A lamp that you switch in Home Assistant gets its command the other way.">
 </picture>
 
 - **Device.** An ESP32 or ESP8266 that uses the device library. It sleeps, wakes, sends, and sleeps again.
@@ -104,6 +106,7 @@ After a bridge reboot, the bridge doesn't know which devices listen until each o
 
 An ESP8266 can be a device, and it uses the same packets, keys and pairing as an ESP32. It can't be the bridge: its memory is small, and its compiler lacks parts of C++ that the bridge uses.
 
+- **Radio.** Every frame is a broadcast. Into a frame to one address, the ESP8266's SDK writes that address as the BSSID too, and an ESP32 that has joined a router never gets such a frame ([esp-idf#10341](https://github.com/espressif/esp-idf/issues/10341)). A radio doesn't confirm a broadcast, but the bridge's answer does.
 - **Crypto.** The ESP8266 has no mbedTLS. Its Arduino core has BearSSL, which has the same AES-CCM, X25519 and HMAC-SHA256. The encryption is not weaker. `make test-esp8266` runs the tests of the crypto and the packets on an emulated ESP8266 processor, with the library that the real chip gets.
 - **Random numbers.** Pairing needs a random private key. Espressif doesn't document how good the ESP8266's random numbers are. The library takes them with the radio on, takes 16 times as many as it needs, and hashes them. That is the one place where an ESP8266 rests on less evidence than an ESP32.
 - **Stack.** A sketch has 4 KB of stack. X25519 alone needs 2.7 KB, so it runs on the second stack that the core has for BearSSL. That takes 6 KB of heap while it runs. The rest of the library uses up to 2.6 KB, when it derives the keys of a new pairing. `make test-esp8266` measures that on an emulated processor, and fails above 2.7 KB, because ESPHome, the handlers and interrupts need the rest.
@@ -184,6 +187,7 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 
 ### What this does not protect against
 
+- **Mistakes in the design.** Nobody outside the project has reviewed it yet. Don't use it for locks, alarms or anything that can hurt someone.
 - **A new device takes any bridge.** A device without a pairing code pairs with whatever bridge answers it, also with one that isn't yours. For a mains device that is new or forgotten, that can be at any time. A lock or a garage door would then open for a stranger. Give those a pairing code. ESPHome and the library warn if they have none.
 - **A second bridge knows nothing about the devices of the first.** While **Pair new devices** is on there, a nearby attacker can pair under the address of a device that your other bridge has. That one then gives the device up. Home Assistant asks again for everything that you allowed the device, because the key is another one. Your device takes its place back with its next packet.
 - **Open pairing trusts the moment.** Without a code, an attacker who is active on the radio during those seconds can sit in the middle or pair in place of your device. Later eavesdropping doesn't help him. Look at **Last pairing result** after you pair a device.
@@ -279,7 +283,7 @@ That makes the same code run in ESPHome, on the USB dongle, and in a test on a P
 
 ## Relays
 
-A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](devices.md#extend-the-range). It has run only in the simulations, like everything else here.
+A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](devices.md#extend-the-range). The tests so far ran in the simulation.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/relay-dark.svg">
@@ -297,7 +301,7 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 - **Answers are broadcasts.** A packet from the bridge doesn't say for which device it is. Only the key tells.
 - **The bridge answers the radio that it heard.** So the answer goes back through the same relay, and nudges go through the one that brought the device's last packet.
 - **No circles.** A relay sends on the same frame at most once per 50 ms, and never one with a `ttl` of 0. It can't drop a frame for longer, because a device sends it again when an answer is lost. A relay in the bridge's range ignores the answers that other relays send on, because it gets its own.
-- **Silent when nobody needs it.** The first try of a device goes to the bridge's address, and no relay hears it. Only a device that gets no answer broadcasts.
+- **Silent when nobody needs it.** The first try of a device goes to the bridge's address, and no relay hears it. Only a device that gets no answer broadcasts. An [ESP8266](#esp8266-devices) always broadcasts, so a relay near it also passes on what the bridge already heard. The bridge ignores the copy.
 - **No threshold for the signal.** An earlier version of this design ignored frames with a weak signal. But a far device may have only a weak link, and the devices that need no relay rarely broadcast.
 - **A device that sleeps is never a relay.**
 

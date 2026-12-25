@@ -1,0 +1,92 @@
+"""Takes the pictures of the ESP-NOW page for the README and the docs: make pictures"""
+
+from io import BytesIO
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+from playwright.sync_api import Page, expect
+import pytest
+
+FOLDER = Path(__file__).parents[2] / "docs/images"
+SCALE = 2
+MARGIN = 14
+BORDERS = {"light": "#d5d9de", "dark": "#3a3f45"}
+
+
+@pytest.fixture
+def page(home, browser) -> Page:
+    context = browser.new_context(
+        base_url=home.url,
+        storage_state=home.browser_state(),
+        locale="en-US",
+        device_scale_factor=SCALE,
+    )
+    page = context.new_page()
+    page.goto("/espnow2mqtt")
+    expect(page.get_by_role("heading", name="ESP-NOW", exact=True)).to_be_visible(timeout=30_000)
+    yield page
+    context.close()
+
+
+def save(page: Page, name: str, clip: dict, radius: int = 12) -> None:
+    """Save this part of the page, light and dark, with a thin border and round corners."""
+    for theme, border in BORDERS.items():
+        page.emulate_media(color_scheme=theme)
+        page.wait_for_timeout(700)  # the colors fade
+        image = Image.open(BytesIO(page.screenshot(clip=clip))).convert("RGB")
+        box = (0, 0, image.width - 1, image.height - 1)
+        ImageDraw.Draw(image).rounded_rectangle(box, radius * SCALE, outline=border, width=SCALE)
+        # Four times larger, so that the corners are smooth
+        mask = Image.new("L", (image.width * 4, image.height * 4))
+        box = (0, 0, mask.width - 1, mask.height - 1)
+        ImageDraw.Draw(mask).rounded_rectangle(box, radius * 4 * SCALE, fill=255)
+        image.putalpha(mask.resize(image.size, Image.Resampling.LANCZOS))
+        image.save(FOLDER / f"{name}-{theme}.webp", quality=88, method=6)
+
+
+def around(page: Page, target) -> dict:
+    page.mouse.move(0, 0)  # so that nothing is highlighted
+    page.wait_for_timeout(700)  # until nothing moves
+    return target.bounding_box()
+
+
+def card(page: Page, title: str):
+    return page.locator("section").filter(has=page.get_by_role("heading", name=title, exact=True))
+
+
+def test_pictures(page, bridge):
+    # The size of a small window, so that the text is still easy to read in the docs
+    page.set_viewport_size({"width": 1000, "height": 1200})
+    bridge("report")
+    expect(card(page, "Devices")).to_contain_text("via Desk panel")
+
+    requests = card(page, "Waiting for your permission")
+    expect(requests.get_by_role("listitem")).to_have_count(2)
+    save(page, "page-permission", around(page, requests))
+    for name in ("light.desk", "sun.sun"):
+        question = requests.get_by_role("listitem").filter(has_text=name)
+        question.get_by_role("button", name="Allow", exact=True).click()
+        expect(question).to_be_hidden()
+
+    page.get_by_role("button", name="Pair new device").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Start pairing").click()
+    expect(dialog).to_contain_text("Looking for a device")
+    save(page, "page-pairing", around(page, dialog), radius=28)
+    dialog.get_by_role("button", name="Stop").click()
+    expect(dialog).to_be_hidden()
+
+    devices = card(page, "Devices")
+    devices.get_by_role("button", name="Connections").click()
+    expect(devices).to_contain_text("Relay for 1 device")
+    save(page, "page-connections", around(page, devices))
+    devices.get_by_role("button", name="List").click()
+
+    # Up to the end of the devices. The button to pair one is below, where it hides no device.
+    end = around(page, devices)
+    height = int(end["y"] + end["height"] + MARGIN)
+    save(page, "page", {"x": 0, "y": 0, "width": 1000, "height": height})
+
+    page.get_by_role("link", name="Desk panel").first.click()
+    expect(page.get_by_role("heading", name="Desk panel", level=1)).to_be_visible()
+    save(page, "page-device", around(page, card(page, "Values and controls")))

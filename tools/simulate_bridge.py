@@ -10,6 +10,7 @@ Needs paho-mqtt.
 
 import argparse
 import json
+from pathlib import Path
 import random
 import sys
 import threading
@@ -17,6 +18,8 @@ import time
 
 import paho.mqtt.client as mqtt
 
+LIBRARY = Path(__file__).parents[1] / "lib/espnow2mqtt/library.json"
+VERSION = json.loads(LIBRARY.read_text())["version"]
 BRIDGE = "espnow2mqtt/bridge"
 BRIDGE_MAC = "b10203040506"
 UPDATED_MAC = "a10203040504"  # the device that takes updates
@@ -131,7 +134,7 @@ class Simulation:
 
     def publish_health(self):
         self.publish(f"{BRIDGE}/health", {
-            "version": "0.1.0", "uptime": int(time.time() - self.started) + 273840, "boots": 4,
+            "version": VERSION, "uptime": int(time.time() - self.started) + 273840, "boots": 4,
             "wifi_rssi": -57, "channel": 6, "free_heap": 148480, "devices": len(self.devices),
             "max_devices": 32,
         }, True)  # fmt: skip
