@@ -6,6 +6,25 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
+Security fixes from a review of the project by itself. **Update the bridge and the Home Assistant integration soon**, above all if a device opens a door. The fixes have run only in the simulations, and nobody else has reviewed the security design.
+
+Paired devices stay paired and need no new firmware.
+
+### Security
+
+- The bridge doesn't use button presses, actions and the states of doors and switches that arrive late. The device has to confirm them first, which it does by itself in milliseconds.
+- The bridge refuses to pair a device under the address of one that it has. Press **Forget device** first if yours lost its key.
+- A command for a device that is always on is dropped after a minute if the device doesn't get it.
+- The ESP-NOW page asks again for permissions if a device has got a new key.
+- ESPHome and the device library warn about a lock, a garage door or a gate without a pairing code, and the lock example has one.
+- The names of devices are plain text in notifications.
+
+### Changed
+
+- `boots` in the bridge's health message counts only starts.
+
 ## [0.4.2] - 2026-12-25
 
 The bridge now runs on its first real board, an ESP32-C3 SuperMini, installed with ESPHome. From the browser, the same board couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**
@@ -144,7 +163,8 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.3.1...v0.4.0

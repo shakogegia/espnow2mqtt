@@ -44,6 +44,7 @@ from esphome.const import (
     CONF_ATTRIBUTE,
     CONF_BINARY_SENSORS,
     CONF_DATA,
+    CONF_DEVICE_CLASS,
     CONF_ENTITY_ID,
     CONF_EXPIRE_AFTER,
     CONF_ID,
@@ -96,6 +97,8 @@ SAFE_PAIRING_CODE = 16
 MAX_VERSION = 31  # kMaxFirmwareVersion
 PUBLIC_KEY_SIZE = 65  # SigningKey
 MAX_CALL_DATA = 200  # a call must fit into one packet, together with the names in it
+
+DOORS = ("door", "garage", "gate")  # opens_a_door()
 
 KEY_PATTERN = re.compile(r"[a-z0-9_]{1,32}")
 NAME_PATTERN = re.compile(r"[a-z0-9_]+")
@@ -287,6 +290,15 @@ CONFIG_SCHEMA = cv.All(
 )
 
 
+def _opens_a_door(config: ConfigType, full_config: ConfigType) -> bool:
+    doors = [
+        cover[CONF_ID]
+        for cover in full_config.get("cover", [])
+        if cover.get(CONF_DEVICE_CLASS) in DOORS
+    ]
+    return bool(config[CONF_LOCKS]) or any(entity[CONF_ID] in doors for entity in config[CONF_COVERS])
+
+
 def _final_validate(config: ConfigType) -> ConfigType:
     full_config = fv.full_config.get()
     for other in ("wifi", "espnow"):
@@ -296,6 +308,13 @@ def _final_validate(config: ConfigType) -> ConfigType:
                 "that needs a network, such as api, mqtt and ota. The device reaches Home "
                 "Assistant through the bridge"
             )
+
+    if CONF_PAIRING_CODE not in config and _opens_a_door(config, full_config):
+        _LOGGER.warning(
+            "This device can open a door and has no 'pairing_code'. Until it is paired, and after "
+            "'Forget device', any bridge near it can pair with it and open the door. A code "
+            "changes nothing for a device that is already paired"
+        )
 
     if config[CONF_RELAY] and CONF_DEEP_SLEEP_ID in config:
         raise cv.Invalid(

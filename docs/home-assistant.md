@@ -34,7 +34,11 @@ You need Home Assistant 2026.10 or later, and the MQTT integration connected to 
 
 Then open **Settings > Devices & services**. If the bridge runs, **ESP-NOW** is listed as discovered. Add it. If it isn't listed, select **Add integration** and search for ESP-NOW.
 
-The bridge can also be listed as discovered under **ESPHome**. What to do there depends on how you installed it:
+### MQTT or ESPHome?
+
+The bridge always needs MQTT. All your devices reach Home Assistant through it. The ESPHome integration can't replace it, because it shows only the bridge and not your devices.
+
+The bridge can still be listed as discovered under **ESPHome**. What to do there depends on how you installed it:
 
 - **From the browser:** leave it. Adding **ESP-NOW** adds it for you, and updates and backups need it.
 - **Built in ESPHome:** select **Ignore**. ESPHome already updates this bridge, and its settings are in your YAML.
@@ -68,7 +72,9 @@ A device can ask to run an action, such as `light.toggle` on `light.desk`, or to
   <img width="420" src="./images/page-permission-light.webp" alt="The page asks if the desk panel may read light.desk and sun.sun, with a button to allow each and one to refuse it.">
 </picture>
 
-- Your answer counts only for that device, that action and that entity. You can change it on the device's page.
+- For an action, your answer counts only for that device, that action and that entity. You can change it on the device's page.
+- A state that you share goes to the MQTT server. From then on, your other paired devices can read it too if they ask for it.
+- If something else pairs under the address of a device, its answers are gone, and Home Assistant asks again.
 - An action that you allow runs the next time the device asks for it.
 - For an action without an entity, such as `script.good_night`, the device chooses the details. Allow only actions that can do no harm with any details. Details that name entities, devices or areas are refused.
 - **Forget device** removes the answers too.

@@ -22,7 +22,7 @@ struct Board {
   BridgeId id;
   bool may_rename = true;
   bool backup = false;
-  uint32_t epoch = 10;
+  uint32_t epoch = 10;  // the highest that a boot has reserved
   std::map<Mac, SavedDevice> devices{};
 
   std::unique_ptr<Bridge> bridge{};
@@ -47,8 +47,8 @@ struct Broker {
   }
 
   void boot(Board& board) {
-    ++board.epoch;
-    board.bridge = std::make_unique<Bridge>(board.id, board.epoch, now, board.may_rename);
+    board.bridge = std::make_unique<Bridge>(board.id, board.epoch + 1, now, board.may_rename);
+    board.epoch += kEpochBlock;
     for (const auto& [mac, saved] : board.devices) board.bridge->restore({mac, saved});
     if (board.backup) board.bridge->enable_backup(kKey, board.devices.empty());
     board.connected = false;
@@ -82,6 +82,7 @@ struct Broker {
   }
 
   void carry_out(Board& board, const Effects& effects) {
+    if (effects.epoch) board.epoch = *effects.epoch;
     board.news.insert(board.news.end(), effects.news.begin(), effects.news.end());
     for (const DeviceRecord& record : effects.save) board.devices[record.mac] = record.saved;
     for (const Mac& mac : effects.erase) board.devices.erase(mac);
@@ -120,9 +121,8 @@ struct Broker {
 
   // The device sends a report. Returns whether the bridge used it.
   bool hears(Board& board, rig::Device& device, float value = 1) {
-    device.peer_epoch = board.epoch;
-    const Effects effects =
-        board.bridge->receive(device.report(Report{{{1, value}}}), kClose, now);
+    const Effects effects = exchange(
+        *board.bridge, device, [&] { return device.report(Report{{{1, value}}}); }, now);
     carry_out(board, effects);
     return !effects.refused;
   }
@@ -130,12 +130,13 @@ struct Broker {
   // Returns the device with its new key.
   rig::Device pair(Board& board, const rig::Device& device) {
     Joiner joiner{device};
-    joiner.device.peer_epoch = board.epoch;
     carry_out(board, board.bridge->on_mqtt_message(board.id.topic(kPermitJoinPart), "ON", now));
     const Effects answer = board.bridge->receive(joiner.request(), kClose, now);
     CHECK(joiner.accept(answer));
-    for (const Bytes& frame : joiner.device.describe()) {
-      carry_out(board, board.bridge->receive(frame, kClose, now));
+    // The first one only tells it the epoch
+    for (int i = 0; i < 2; ++i) {
+      carry_out(board, exchange(*board.bridge, joiner.device,
+                                [&] { return joiner.device.describe()[0]; }, now));
     }
     return joiner.device;
   }
@@ -337,6 +338,25 @@ TEST(a_device_moves_to_the_bridge_that_paired_it_last) {
   broker.run(1000);
   CHECK(broker.retained.count(owner_topic(device.mac)) == 0);
   CHECK(broker.retained.count(discovery_topic(device.mac)) == 0);
+}
+
+TEST(an_old_packet_does_not_take_a_device_back) {
+  Broker broker;
+  Device device = hall_device();
+  Board& old_home = broker.add(kLow, {device});
+  broker.boot(old_home);
+  broker.run(kLong);
+  CHECK(broker.hears(old_home, device));
+  const Bytes held = device.report(Report{{{1, 2.0f}}});  // only a measurement
+  broker.run(kLong);
+  broker.publish({owner_topic(device.mac), owner_text({kHigh, 1, 1234}), true, true});
+  broker.run(1000);
+  CHECK_EQ(old_home.bridge->device_count(), 0u);
+
+  broker.carry_out(old_home, old_home.bridge->receive(held, kClose, broker.now));
+  broker.run(1000);
+  CHECK_EQ(old_home.bridge->device_count(), 0u);
+  CHECK_EQ(broker.owner_of(device), mac_text(kHigh));
 }
 
 TEST(a_device_whose_owner_message_is_wrong_comes_back) {

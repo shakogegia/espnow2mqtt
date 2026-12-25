@@ -19,13 +19,15 @@ namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt";
 
-// NVS layout: "epoch" and "keys_state" are u32, "backup_key" is a blob and "name" a string. In the other namespace, each
+// NVS layout: "epoch", "boots" and "keys_state" are u32, "backup_key" is a blob and "name" a string. In the other namespace, each
 // device has a blob under its MAC address: the key, then the encoded description. 32 devices with 2 KB each need 2144 entries, or 76 KB with the page that NVS keeps free.
 // ESPHome's partition has 448 KB. In a third namespace, a device has a small blob while settings wait for it.
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
 static constexpr const char *NVS_DEVICES = "e2m_devices";
 static constexpr const char *NVS_WAITING = "e2m_waiting";
+// The highest epoch that a boot may have used
 static constexpr const char *NVS_EPOCH = "epoch";
+static constexpr const char *NVS_BOOTS = "boots";
 // Whose device keys are in flash. A new bridge has no value here.
 static constexpr const char *NVS_KEYS = "keys_state";
 static constexpr uint32_t KEYS_NONE = 0;
@@ -261,7 +263,7 @@ void Espnow2MqttComponent::publish_health_() {
   this->health_at_ = millis();
   e2m::BridgeHealth health;
   health.uptime_s = static_cast<uint32_t>(millis_64() / 1000);
-  health.boots = this->epoch_;
+  health.boots = this->boots_;
   wifi_ap_record_t router;
   if (esp_wifi_sta_get_ap_info(&router) == ESP_OK) {
     health.wifi_rssi = router.rssi;
@@ -276,6 +278,15 @@ void Espnow2MqttComponent::publish_health_() {
 // Effects
 
 void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
+  if (effects.epoch) {
+    const esp_err_t err = this->save_setting_(NVS_EPOCH, *effects.epoch);
+    if (err != ESP_OK) {
+      ESP_LOGE(TAG, "Can't save the epoch, restarting: %s", esp_err_to_name(err));
+      App.safe_reboot();
+      return;
+    }
+    this->reserved_epoch_ = *effects.epoch;
+  }
   if (effects.restore) {
     // Without it, the bridge stays as empty as it was and tries again after the next connect
     if (!this->restore_(*effects.restore))
@@ -429,10 +440,16 @@ esp_err_t Espnow2MqttComponent::open_flash_() {
     if (err == ESP_OK && this->keys_ == KEYS_RESTORING)
       err = this->erase_devices_();
   }
+  this->reserved_epoch_ = this->epoch_ + e2m::kEpochBlock;
   if (err == ESP_OK)
-    err = this->save_setting_(NVS_EPOCH, this->epoch_ + 1);
+    err = this->save_setting_(NVS_EPOCH, this->reserved_epoch_);
   if (err != ESP_OK)
     return err;
+  // Earlier versions had one epoch per boot, and no other count
+  if (nvs_get_u32(this->settings_, NVS_BOOTS, &this->boots_) != ESP_OK)
+    this->boots_ = this->epoch_;
+  this->boots_++;
+  this->save_setting_(NVS_BOOTS, this->boots_);  // without it, only the count is wrong
   this->epoch_++;
   // The first pairing of an earlier version, or a power cut right after it
   if (this->keys_ == KEYS_NONE && !this->saved_devices_().empty())
@@ -614,7 +631,7 @@ bool Espnow2MqttComponent::set_backup_key(const std::string &base64) {
 
 // Each step is safe to stop after, because the bridge erases the devices at its next boot until the last one is done.
 bool Espnow2MqttComponent::restore_(const e2m::Backup &backup) {
-  const auto epoch = e2m::epoch_after_restore(backup.epoch, this->epoch_, random_uint32());
+  const auto epoch = e2m::epoch_after_restore(backup.epoch, this->reserved_epoch_, random_uint32());
   esp_err_t err = epoch ? this->save_setting_(NVS_KEYS, this->keys_ = KEYS_RESTORING) : ESP_ERR_INVALID_STATE;
   if (err == ESP_OK)
     err = this->erase_devices_();

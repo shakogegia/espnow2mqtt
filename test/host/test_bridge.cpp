@@ -37,7 +37,7 @@ std::string hall_payload(const std::string& components) {
   return R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node",)"
          R"("model":"HN-1","sw_version":"1.2.0",)"
          R"("via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-         R"("origin":{"name":"espnow2mqtt","sw_version":"0.4.2"},)"
+         R"("origin":{"name":"espnow2mqtt","sw_version":"0.5.0"},)"
          R"("availability_topic":"espnow2mqtt/bridge/availability",)"
          R"("components":{)" +
          components + "," + kLibraryEntities + "}}";
@@ -399,10 +399,11 @@ TEST(bridge_asks_to_resync_after_a_reboot_and_uses_nothing_old) {
   Bytes lost = device.report(Report{{{2, EnumIndex{1}}}});
   CHECK(!receive(before, used).publish.empty());
 
-  Bridge after(kBridge, kBridgeEpoch + 1, 0);
+  Bridge after(kBridge, kBridgeEpoch + 1, kNow - 3000);
   after.restore({device.mac, {device.key, device.description}});
   connect(after);
   own(after, device);
+  // The device has kRequestLifetimeMs for its next try, so it gets a new epoch
   for (const Bytes& old : {lost, used}) {
     Effects effects = receive(after, old);
     CHECK(effects.refused == Error::OtherEpoch);
@@ -410,15 +411,134 @@ TEST(bridge_asks_to_resync_after_a_reboot_and_uses_nothing_old) {
     Result<Answer> answer = opened(device, effects);
     REQUIRE_OK(answer);
     CHECK(answer->ack().resync);
-    CHECK_EQ(answer->header.seq.epoch, kBridgeEpoch + 1);
+    CHECK_EQ(answer->header.seq.epoch, kBridgeEpoch + 2);
     CHECK_EQ(answer->header.peer_epoch, device.epoch);
   }
 
   // The refused frames did not move the replay guard, so a lower counter works.
-  device.peer_epoch = kBridgeEpoch + 1;
+  device.peer_epoch = kBridgeEpoch + 2;
   device.counter = 0;
   CHECK(topics(receive(after, device.report(Report{{{1, 3.0f}}}))) ==
         (std::vector<std::string>{kDiagnostics, kState}));
+}
+
+// Packets that somebody held back
+
+TEST(a_press_that_was_held_back_does_nothing_when_it_arrives) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  // An attacker keeps the bridge from hearing these, and has them all
+  const std::vector<Bytes> held = {
+      device.report(Report{{{2, EnumIndex{0}}}}),
+      device.report(Report{{{2, EnumIndex{1}}}}),
+      device.report(Report{{{1, 1.0f}, {2, EnumIndex{0}}}}),
+      device.frame(PacketType::Call, Call{"cover.open_cover", "cover.garage", ""}),
+      device.frame(PacketType::Call, Call{"lock.unlock", "lock.front", ""}),
+  };
+  for (uint64_t later : {kNow + 1000, kNow + 5000, kNow + 60000, kNow + 8 * 3600 * 1000}) {
+    for (const Bytes& frame : held) {
+      const Effects effects = receive(bridge, frame, later);
+      CHECK(effects.refused == Error::OtherEpoch);
+      CHECK(effects.publish.empty());
+      Result<Answer> answer = opened(device, effects);
+      REQUIRE_OK(answer);
+      CHECK(answer->ack().resync);
+    }
+    bridge.tick(later);
+  }
+}
+
+TEST(a_device_that_still_wants_it_seals_it_again_and_that_works) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  const uint64_t later = kNow + 3600 * 1000;
+  const Bytes held = device.report(Report{{{2, EnumIndex{1}}}});
+  auto press = [&] { return device.report(Report{{{2, EnumIndex{0}}}}); };
+  const Effects used = exchange(bridge, device, press, later);
+  CHECK_EQ(payload_on(used, kEvent), std::string(R"({"event_type":"single"})"));
+  // Now the epoch is new, and the next press needs one exchange. Two seconds are nothing.
+  CHECK_EQ(payload_on(receive(bridge, press(), later + 2000), kEvent),
+           std::string(R"({"event_type":"single"})"));
+  CHECK(receive(bridge, held, later + 2000).refused == Error::Replayed);
+}
+
+TEST(a_device_has_time_for_its_request_whatever_the_age_of_the_epoch) {
+  Device device = hall_device();
+  Device other = other_device();
+  Bridge bridge = bridge_with({device, other});
+  describe(bridge, device);
+  describe(bridge, other);
+  auto press = [&] { return device.report(Report{{{2, EnumIndex{0}}}}); };
+  uint64_t now = kNow + 100000;
+  for (int i = 0; i < 40; ++i, now += 700) {
+    // The other one keeps the bridge busy, and gets the new epochs
+    CHECK(!exchange(bridge, other, [&] { return other.report(Report{{{2, EnumIndex{0}}}}); }, now)
+               .refused);
+    const Effects stale = receive(bridge, press(), now);
+    if (!stale.refused) continue;
+    device.peer_epoch = opened(device, stale)->header.seq.epoch;
+    CHECK(!receive(bridge, press(), now + kRequestLifetimeMs).refused);
+    now += kRequestLifetimeMs;
+  }
+}
+
+TEST(a_measurement_needs_no_second_exchange_but_an_old_one_is_not_used) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  auto measure = [&] { return device.report(Report{{{1, 21.0f}}}); };
+  uint64_t now = kNow;
+  // Each answer tells the device the newest epoch
+  for (int i = 0; i < 40; ++i) {
+    now += 10 * 60 * 1000;
+    bridge.tick(now);
+    const Effects effects = receive(bridge, measure(), now);
+    REQUIRE(!effects.refused);
+    device.peer_epoch = opened(device, effects)->header.seq.epoch;
+  }
+  const Bytes held = measure();
+  for (int i = 0; i < 7; ++i) bridge.tick(now += 10 * 60 * 1000);
+  const Effects late = receive(bridge, held, now);
+  CHECK(late.refused == Error::OtherEpoch);
+  CHECK(late.publish.empty());
+  CHECK_EQ(payload_on(exchange(bridge, device, measure, now), kState), std::string("21"));
+}
+
+TEST(new_epochs_are_reserved_before_they_are_used) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  uint32_t reserved = kBridgeEpoch + kEpochBlock - 1;
+  int reservations = 0;
+  uint32_t last = 0;
+  for (uint32_t i = 1; i <= 3 * kEpochBlock; ++i) {
+    const uint64_t now = kNow + uint64_t{i} * 10000;
+    const Effects effects = receive(bridge, device.report(Report{{{2, EnumIndex{0}}}}), now);
+    if (effects.epoch) {
+      CHECK_EQ(*effects.epoch, reserved + kEpochBlock);
+      reserved = *effects.epoch;
+      ++reservations;
+    }
+    Result<Answer> answer = opened(device, effects);
+    REQUIRE_OK(answer);
+    CHECK(answer->header.seq.epoch > last);
+    CHECK(answer->header.seq.epoch <= reserved);
+    last = answer->header.seq.epoch;
+  }
+  CHECK_EQ(reservations, 3);
+}
+
+TEST(the_epochs_never_wrap) {
+  Device device = hall_device();
+  const uint32_t first = UINT32_MAX - kEpochBlock + 1;
+  device.peer_epoch = first;
+  Bridge bridge(kBridge, first, kBooted);
+  bridge.restore({device.mac, {device.key, device.description}});
+  connect(bridge);
+  for (uint32_t i = 1; i <= 2 * kEpochBlock; ++i) {
+    const Effects effects = receive(bridge, device.report(Report{{{2, EnumIndex{0}}}}),
+                                    kNow + uint64_t{i} * 10000);
+    CHECK(!effects.epoch);
+    REQUIRE(opened(device, effects)->header.seq.epoch >= first);
+  }
 }
 
 TEST(bridge_stays_silent_right_after_it_booted) {

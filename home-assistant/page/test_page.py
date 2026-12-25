@@ -108,6 +108,7 @@ def test_it_says_what_needs_attention(page, bridge):
     [
         ("TooFarAway", "Hold it within about a meter of the bridge."),
         ("TooManyDevices", "Forget a device that you no longer use."),
+        ("AlreadyPaired", "If it lost its key, forget it first."),
         ("BadVersion", "different versions of espnow2mqtt. Update both."),
         ("PairingBusy", "The bridge refused the device: PairingBusy."),
     ],

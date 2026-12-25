@@ -132,6 +132,24 @@ class Refused(unittest.TestCase):
             f"espnow2mqtt_device: {{pairing_code: {'x' * 33}}}", "must have 1 to 32 bytes"
         )
 
+    def test_a_door_without_a_pairing_code_warns(self):
+        doors = """
+lock:
+  - {platform: template, id: front, name: Front, optimistic: true}
+cover:
+  - {platform: template, id: garage, name: Garage, optimistic: true, device_class: garage}
+  - {platform: template, id: blind, name: Blind, optimistic: true, device_class: blind}
+"""
+        for config, warns in (
+            ("{locks: [front]}", True),
+            ("{covers: [garage]}", True),
+            ("{covers: [blind]}", False),
+            (f"{{locks: [front], pairing_code: {'x' * 16}}}", False),
+        ):
+            code, output, _ = esphome(["config"], BASE + doors + f"espnow2mqtt_device: {config}")
+            self.assertEqual(code, 0, output)
+            self.assertEqual("can open a door" in output, warns, output)
+
     def test_a_short_pairing_code_only_warns(self):
         for size, warns in ((15, True), (16, False)):
             code, output, _ = esphome(
@@ -244,7 +262,8 @@ class Examples(unittest.TestCase):
                 text = path.read_text().replace(
                     "github://shakogegia/espnow2mqtt@main", str(ROOT / "components")
                 )
-                code, output, _ = esphome(["config"], text)
+                secrets = {"secrets.yaml": "pairing_code: 0123456789abcdef"}
+                code, output, _ = esphome(["config"], text, secrets)
                 self.assertEqual(code, 0, output)
 
 

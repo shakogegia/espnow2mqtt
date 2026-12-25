@@ -1,13 +1,15 @@
 # A door with an electric strike. Opening it from Home Assistant powers the strike for
 # 3 seconds. A contact shows if the door itself is open.
 #
-# Give a device that opens a door a pairing code.
+# A device that opens a door needs a pairing code, or any bridge near it could pair with
+# it while it is new. Make up 16 random characters or more, and add them to ESPHome's
+# secrets as pairing_code.
 #
-# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# Then you can paste this file into ESPHome as it is. Set the chip of your board and the
 # pins below.
 #
-# A new device looks for a bridge until it finds one: turn on "Pair new devices" in
-# Home Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
+# A new device looks for a bridge until it finds one: type its code into the bridge's
+# "Pairing code" in Home Assistant, and turn on "Pair new devices". Hold BOOT for 3 seconds to pair it again, with any bridge.
 
 substitutions:
   # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
@@ -35,7 +37,7 @@ external_components:
     components: [espnow2mqtt_device]
 
 espnow2mqtt_device:
-  # pairing_code: !secret pairing_code
+  pairing_code: !secret pairing_code
   locks: [door_lock]
   binary_sensors: [door]
 

@@ -36,7 +36,7 @@ The code hasn't run on real boards yet, so expect problems, and please [report t
 
 Home Assistant now shows a device named **ESP-NOW Bridge** under the MQTT integration. If it doesn't, see [Troubleshooting](troubleshooting.md).
 
-Home Assistant may also offer the same board as a new ESPHome device. You don't need it, so you can select **Ignore**.
+Home Assistant may also offer the same board as a new ESPHome device. Select **Ignore**. Your devices come through MQTT, and ESPHome would show only the bridge itself.
 
 ## 2. Add a first device
 

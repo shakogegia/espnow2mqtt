@@ -79,8 +79,11 @@ The bridge then makes these checks, in this order. A frame that fails one of the
 | The bridge booted less than 3 seconds ago | `JustBooted` | none |
 | `origin` is not a device that the bridge knows | `UnknownDevice` | none |
 | The tag does not verify | `AuthFailed` | none |
-| `peer_epoch` is not the bridge's epoch | `OtherEpoch` | `Ack` with `resync` |
+| `peer_epoch` is from another boot, or too old for any packet | `OtherEpoch` | `Ack` with `resync` |
 | The sequence number is lower than the last accepted one | `Replayed` | none |
+| `peer_epoch` is too old [for what the packet has](#freshness) | `OtherEpoch` | `Ack` with `resync` |
+
+A packet with the last accepted number is a copy. The bridge only answers it again, so the last check doesn't apply to it.
 
 A device uses a sealed packet only if all of these are true.
 
@@ -93,6 +96,7 @@ A device uses a sealed packet only if all of these are true.
 A sequence number is the pair (`epoch`, `counter`). Pairs compare by `epoch` first, then by `counter`. A pair is also the only changing part of the nonce, so no pair may ever seal two different contents.
 
 - Each side raises its `epoch` at every boot. It commits the new value to flash before it seals the first packet.
+- The bridge also raises its `epoch` while it runs, and starts its `counter` at 0 again. Its flash has the highest epoch that it may use. It reserves 256 at a time, and the next boot starts above all of them.
 - A device that wakes from deep sleep keeps its `epoch` and continues its `counter` from RTC memory. It clears the copy in RTC memory before it seals anything. If the copy is missing or damaged, the device treats the wake as a boot.
 - The bridge has one `counter` for all devices. Each packet that it sends gets the next value, also when it answers a resent packet.
 - A counter never wraps. When it reaches 4294967295, sending fails with `OutOfCounters` until the next boot raises `epoch`.
@@ -102,10 +106,20 @@ A sequence number is the pair (`epoch`, `counter`). Pairs compare by `epoch` fir
 `peer_epoch` proves that a packet was made for the current boot of its receiver.
 
 1. A device sends a packet with the last bridge epoch that it knows, or 0.
-2. If that is not the bridge's epoch, the bridge doesn't use the packet. It answers with `resync`.
+2. If that epoch is not one of the bridge's current boot, or is too old, the bridge doesn't use the packet. It answers with `resync`. If its own epoch is 3 seconds old or older, it raises it first, so the device has at least 3 seconds for its next try.
 3. The device takes the bridge's epoch from the header of that answer. It sends the same content again with a new `counter`.
 
-A device takes the bridge's epoch only from a packet that passes the checks above. It never takes it from a plain packet.
+A device takes the bridge's epoch only from a packet that passes the checks above. It never takes it from a plain packet. It takes it from every answer, also from one without `resync`.
+
+A packet was sealed after the epoch in it began. So the age of that epoch is a limit for the age of the packet, however long somebody held it back:
+
+| Packet | Age of the epoch in it |
+|---|---|
+| `Call`, and `Report` with a value of any entity that is not a `Sensor` | at most 6 seconds |
+| Any packet of a device that [another bridge has](#owner-of-a-device) | at most 6 seconds |
+| All others | at most 1 hour |
+
+For the last row, the bridge raises its epoch every 30 minutes and then drops the ones that began more than one step earlier.
 
 ### Replay protection
 
@@ -196,7 +210,7 @@ A payload must end exactly where its last field ends. Decoding fails with `Trunc
 |---|---|---|
 | 0 | `commands_waiting` | The bridge holds commands for the device. The device sends a `Hello` to get them |
 | 1 | `describe_again` | The bridge did not use the packet, because it lacks the matching description |
-| 2 | `resync` | The bridge did not use the packet, because `peer_epoch` was not its epoch |
+| 2 | `resync` | The bridge did not use the packet, because `peer_epoch` was too old or from another boot |
 | 3 | `nudge` | This packet answers nothing. It asks a listening device for a `Hello` |
 | 4 | `forgotten` | The user pressed **Forget device**. The device deletes its key |
 | 5 | `update_waiting` | The user wants the device to install a firmware. The device sends a [`Fetch`](#fetch) |
@@ -243,7 +257,7 @@ The bridge publishes the paths that a device asks for to `espnow2mqtt/<mac>/watc
 - The device saves the id of the batch to flash and then applies the commands. It ignores a batch with the id that it saved last, and confirms it again.
 - A `Set` with `commands_waiting` means that more commands follow after this batch.
 - When a new description changes the kind, key, options, range or attributes of an entity, the bridge drops the waiting commands for it.
-- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A command for a `Lock`, or for a `Cover` with the `device_class` `door`, `garage` or `gate`, expires after 60 seconds, so that no door opens long after somebody asked for it. A command for an entity with the `entity_category` `config` never expires, except for a `Button`, a `Cover`, a `Valve` or a `Lock`. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
+- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A command for a `Lock`, or for a `Cover` with the `device_class` `door`, `garage` or `gate`, expires after 60 seconds, so that no door opens long after somebody asked for it. So does every command for a device that listens, because it normally gets one at once. A command for an entity with the `entity_category` `config` never expires, except for a `Button`, a `Cover`, a `Valve` or a `Lock`. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
 - Commands live in the bridge's RAM, and a reboot of the bridge drops them. Settings, the ones that never expire, are also in flash until the device confirms them. After a reboot they go out in a batch with a new id, so a device can get a setting twice if its confirm got lost before the reboot.
 
 ### Block
@@ -543,7 +557,7 @@ confirm = the first 8 bytes of HMAC-SHA256(shared, message) with label "confirm"
 ### Steps
 
 1. Home Assistant sets the pairing code, if the device has one, and turns **Pair new devices** on. It turns itself off after 120 seconds.
-2. The bridge accepts a `PairReq` only while **Pair new devices** is on, only at -60 dBm or stronger, and only for up to 32 devices. If a `PairReq` this strong has another `version`, the bridge shows `BadVersion` as the reason and sends no answer. The first four bytes of a frame have the same meaning in every version.
+2. The bridge accepts a `PairReq` only while **Pair new devices** is on, only at -60 dBm or stronger, and only for up to 32 devices. It refuses the MAC address of a device that it has with `AlreadyPaired`, unless that device belongs to another bridge now, or has sent nothing but `Describe` since its pairing in this boot. If a `PairReq` this strong has another `version`, the bridge shows `BadVersion` as the reason and sends no answer. The first four bytes of a frame have the same meaning in every version.
 3. The bridge derives the key and keeps it as a candidate. It answers a resent `PairReq` with the same `PairResp`. For 5 seconds, no other device can replace the candidate.
 4. The device checks `device_key` and `confirm`. It then sends `Describe` packets with the new key and `peer_epoch` 0.
 5. The bridge answers `resync`, because it can't know yet if the device is there now.
@@ -604,7 +618,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<name>/set/pairing_code` | Home Assistant to bridge | no | The pairing code, at most 32 bytes |
 | `espnow2mqtt/<name>/health` | bridge to Home Assistant | yes | [Health message](#health-message) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | [Claim](#bridge-names) |
-| `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | [Owner](#owner-of-a-device). Empty after **Forget device** |
+| `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | [Owner](#owner-of-a-device), also for Home Assistant's integration, which ends all permissions when the key changes. Empty after **Forget device** |
 | `statestream/<domain>/<object>/state` | Home Assistant to bridge | yes | The state of an entity, from `mqtt_statestream` |
 | `statestream/<domain>/<object>/<attribute>` | Home Assistant to bridge | yes | An attribute as JSON, from `mqtt_statestream` |
 
@@ -771,7 +785,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 |---|---|
 | `pairing_result` | `none`, `paired`, `refused`, `timeout`, or `cancelled` if someone turned pairing off first. A refusal stays when pairing ends without a device |
 | `pairing_device` | MAC address of the device in 12 hex digits, or empty |
-| `pairing_error` | Name of the error, such as `TooFarAway`, `TooManyDevices` or `BadVersion`, or empty. Next to `paired`, it says why the entities can't be shown |
+| `pairing_error` | Name of the error, such as `TooFarAway`, `TooManyDevices`, `AlreadyPaired` or `BadVersion`, or empty. Next to `paired`, it says why the entities can't be shown |
 
 `pairing_code` is `set` or empty. The bridge never publishes or logs the code. The text entity needs this state topic, because Home Assistant would otherwise show and record the text that you typed. The bridge forgets the code when **Pair new devices** turns off.
 
@@ -789,7 +803,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32}`.
 
-`uptime` is in seconds. `boots` is the bridge's epoch, which also jumps when it restores a backup. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired.
+`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired.
 
 ### Backup message
 
@@ -799,7 +813,7 @@ A bridge with a backup key publishes this text, retained, after every connect an
 "e2m-backup-1:" | base64(salt | ciphertext | tag)
 ```
 
-The plaintext is the bridge's MAC address (6 bytes), its `epoch` (`u32`), the number of devices (`u8`), and for each device its MAC address (6) and key (16).
+The plaintext is the bridge's MAC address (6 bytes), the highest `epoch` that it has reserved (`u32`), the number of devices (`u8`), and for each device its MAC address (6) and key (16).
 
 ```
 prefix = "e2m-backup-1:"
@@ -809,7 +823,7 @@ key    = the first 16 bytes of HMAC-SHA256(backup key, prefix | "key"  | 0x00 | 
 
 The ciphertext and its 8-byte tag come from AES-128-CCM with `key`, a nonce of 13 zero bytes, and `prefix` as the additional data. The salt depends on the content, so two different backups never share a key.
 
-A restored bridge first saves the epoch `max(backup, own) + 65536 + random (24 bits)`, and its next boot adds 1 as always. It removes the discovery message of the old bridge if that had another MAC address.
+A restored bridge first saves the epoch `max(backup, own) + 16777216 + random (24 bits)`, and its next boot adds 1 as always. It removes the discovery message of the old bridge if that had another MAC address.
 
 ### Entities that the bridge adds
 

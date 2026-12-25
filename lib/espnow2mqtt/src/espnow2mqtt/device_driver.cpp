@@ -114,6 +114,12 @@ bool DeviceDriver::begin() {
     log("relay: only a device with stays_awake can be one");
     return false;
   }
+  const std::vector<Entity>& entities = description_.entities;
+  if (pairing_code_.empty() &&
+      std::any_of(entities.begin(), entities.end(), opens_a_door)) {
+    log("this device can open a door, so give it a pairing_code: without one, any bridge can pair "
+        "with it while it is new");
+  }
   std::optional<SigningKey> update_key;
   if (!description_.product.empty() || !update_key_.empty()) {
     if (!port_.can_update()) {
