@@ -41,6 +41,7 @@ Description every_kind() {
   temperature.unit = "\xC2\xB0" "C";
   temperature.device_class = "temperature";
   temperature.state_class = "measurement";
+  temperature.decimals = 1;
 
   Entity motion = make_entity(2, EntityKind::BinarySensor, "motion", "Motion");
   motion.device_class = "motion";
@@ -127,7 +128,7 @@ TEST(discovery_payload_maps_every_kind) {
       R"("unique_id":"espnow2mqtt_246f28a1b2c3_temperature",)"
       R"("state_topic":"espnow2mqtt/246f28a1b2c3/state/temperature",)"
       R"("unit_of_measurement":"°C","device_class":"temperature","state_class":"measurement",)"
-      R"("expire_after":900},)"
+      R"("suggested_display_precision":1,"expire_after":900},)"
       R"("motion":{"platform":"binary_sensor","name":"Motion",)"
       R"("unique_id":"espnow2mqtt_246f28a1b2c3_motion",)"
       R"("state_topic":"espnow2mqtt/246f28a1b2c3/state/motion",)"

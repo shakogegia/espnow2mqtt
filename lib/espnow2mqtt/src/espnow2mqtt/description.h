@@ -55,6 +55,8 @@ struct Entity {
   std::optional<std::string> state_class{};
   std::optional<std::string> entity_category{};
   std::optional<std::string> icon{};
+  // How many Home Assistant shows of a Sensor, 0 to 9. Without it, that depends on the unit.
+  std::optional<uint8_t> decimals{};
   std::vector<std::string> options{};
   // Of a Number, a color temperature in mireds, a fan's speeds (only max counts), the
   // target temperatures of a thermostat, or the length of a Text.

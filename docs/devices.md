@@ -71,7 +71,7 @@ Start from a copy of the repo, because the examples use the library in it. See [
 e2m::Esp32Device device({.name = "Sensor"});
 
 void setup() {
-  uint8_t temperature = device.add({.key = "temperature", .name = "Temperature", .unit = "°C"});
+  uint8_t temperature = device.add({.key = "temperature", .name = "Temperature", .unit = "°C", .decimals = 1});
   device.begin();
   device.set(temperature, temperatureRead());
   device.sleep({.ms = 5 * 60 * 1000});

@@ -94,6 +94,7 @@ TEST(description_encodes_to_the_spec_layout) {
   Entity temp = make_entity(1, EntityKind::Sensor, "temp", "Temperature");
   temp.unit = "\xC2\xB0" "C";
   temp.device_class = "temperature";
+  temp.decimals = 1;
   Entity mode = make_entity(2, EntityKind::Select, "mode", "Mode");
   mode.options = {"low", "high"};
   Entity level = make_entity(3, EntityKind::Number, "level", "Level");
@@ -102,7 +103,8 @@ TEST(description_encodes_to_the_spec_layout) {
 
   Bytes expected = cat({
       str("Kitchen"), str("K1"), str("1.0"), check::hex("5802"), {0x03},
-      {0x01, 0x01}, str("temp"), str("Temperature"), {0x03}, str("\xC2\xB0" "C"), str("temperature"),
+      {0x01, 0x01}, str("temp"), str("Temperature"), {0x23}, str("\xC2\xB0" "C"), str("temperature"),
+      {0x01}, str("1"),
       {0x02, 0x07}, str("mode"), str("Mode"), {0x20, 0x02}, str("low"), str("high"),
       {0x03, 0x05}, str("level"), str("Level"), {0x40}, check::hex("00000000 0000C842 0000003F"),
   });
@@ -122,6 +124,25 @@ TEST(description_round_trips_every_optional_field) {
   CHECK_EQ(decoded->entities[0].icon.value_or(""), std::string("mdi:thermometer"));
   CHECK_EQ(decoded->entities[0].range->step, 0.5f);
   CHECK(!decoded->entities[2].unit.has_value());
+}
+
+TEST(only_a_sensor_has_decimals) {
+  Description d;
+  d.entities = {make_entity(1, EntityKind::Sensor, "temp", "Temperature")};
+  d.entities[0].decimals = 0;
+  REQUIRE_OK(encode(d));
+  CHECK(*decode_description(*encode(d)) == d);
+
+  d.entities[0].decimals = 10;
+  CHECK_ERROR(encode(d), Error::BadValue);
+  d.entities[0].decimals = 1;
+  d.entities[0].kind = EntityKind::Switch;
+  CHECK_ERROR(encode(d), Error::BadValue);
+
+  // A choice of one digit stays a choice
+  d.entities[0] = make_entity(1, EntityKind::Select, "mode", "Mode");
+  d.entities[0].options = {"1"};
+  CHECK(*decode_description(*encode(d)) == d);
 }
 
 TEST(decode_accepts_keys_of_32_characters) {

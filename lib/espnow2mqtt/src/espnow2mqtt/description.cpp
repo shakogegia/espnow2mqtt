@@ -17,6 +17,7 @@ constexpr size_t kMaxKey = 32;
 constexpr uint8_t kOptionsBit = 1 << 5;
 constexpr uint8_t kRangeBit = 1 << 6;
 constexpr uint8_t kAttributesBit = 1 << 7;
+constexpr uint8_t kMaxDecimals = 9;
 
 // Bits 0 to 4 of the field-present mask, in wire order.
 using OptionalString = std::optional<std::string> Entity::*;
@@ -71,6 +72,9 @@ Result<void> check_rules(const Description& description) {
     if (rule->needs_options && entity.options.empty()) return Error::MissingOptions;
     if (rule->needs_range && !entity.range) return Error::MissingRange;
     if (entity.options.size() > 255) return Error::TooLarge;
+    if (entity.decimals && (entity.kind != EntityKind::Sensor || *entity.decimals > kMaxDecimals)) {
+      return Error::BadValue;
+    }
     if (Result<void> checked = check_attributes(entity); !checked) return checked;
   }
   return {};
@@ -88,7 +92,23 @@ std::vector<std::string> read_strings(Reader& r) {
   return strings;
 }
 
+// The decimals of a sensor travel as its only option, because the mask has no bit
+// left, and a bridge from before 0.5.0 ignores the options of a sensor.
+std::vector<std::string> wire_options(const Entity& entity) {
+  if (entity.decimals) return {std::string(1, static_cast<char>('0' + *entity.decimals))};
+  return entity.options;
+}
+
+void take_decimals(Entity& entity) {
+  if (entity.kind != EntityKind::Sensor || entity.options.size() != 1) return;
+  const std::string& text = entity.options.front();
+  if (text.size() != 1 || text[0] < '0' || text[0] > '9') return;
+  entity.decimals = static_cast<uint8_t>(text[0] - '0');
+  entity.options.clear();
+}
+
 void write_entity(Writer& w, const Entity& entity) {
+  const std::vector<std::string> options = wire_options(entity);
   w.u8(entity.id);
   w.u8(static_cast<uint8_t>(entity.kind));
   w.str(entity.key);
@@ -98,7 +118,7 @@ void write_entity(Writer& w, const Entity& entity) {
   for (size_t bit = 0; bit < std::size(kOptionalStrings); ++bit) {
     if (entity.*kOptionalStrings[bit]) fields |= 1 << bit;
   }
-  if (!entity.options.empty()) fields |= kOptionsBit;
+  if (!options.empty()) fields |= kOptionsBit;
   if (entity.range) fields |= kRangeBit;
   if (!entity.attributes.empty()) fields |= kAttributesBit;
   w.u8(fields);
@@ -106,7 +126,7 @@ void write_entity(Writer& w, const Entity& entity) {
   for (OptionalString field : kOptionalStrings) {
     if (entity.*field) w.str(*(entity.*field));
   }
-  if (!entity.options.empty()) write_strings(w, entity.options);
+  if (!options.empty()) write_strings(w, options);
   if (entity.range) {
     w.f32(entity.range->min);
     w.f32(entity.range->max);
@@ -138,6 +158,7 @@ Result<Entity> read_entity(Reader& r) {
     if (fields & (1 << bit)) entity.*kOptionalStrings[bit] = r.str();
   }
   if (fields & kOptionsBit) entity.options = read_strings(r);
+  take_decimals(entity);
   if (fields & kRangeBit) entity.range = Range{r.f32(), r.f32(), r.f32()};
   if (fields & kAttributesBit) {
     const uint8_t count = r.u8();
@@ -161,9 +182,10 @@ bool operator==(const AttrSpec& a, const AttrSpec& b) {
 
 bool operator==(const Entity& a, const Entity& b) {
   return std::tie(a.id, a.kind, a.key, a.name, a.unit, a.device_class, a.state_class,
-                  a.entity_category, a.icon, a.options, a.range, a.attributes) ==
+                  a.entity_category, a.icon, a.decimals, a.options, a.range, a.attributes) ==
          std::tie(b.id, b.kind, b.key, b.name, b.unit, b.device_class, b.state_class,
-                  b.entity_category, b.icon, b.options, b.range, b.attributes);
+                  b.entity_category, b.icon, b.decimals, b.options, b.range,
+                  b.attributes);
 }
 
 bool operator==(const Description& a, const Description& b) {

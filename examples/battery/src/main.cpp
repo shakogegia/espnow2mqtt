@@ -41,6 +41,7 @@ void setup() {
       .unit = "°C",
       .device_class = "temperature",
       .state_class = "measurement",
+      .decimals = 1,
   });
   const uint8_t interval = device.add(
       {

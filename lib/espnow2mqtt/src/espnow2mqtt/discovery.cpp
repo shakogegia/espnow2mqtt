@@ -348,6 +348,9 @@ std::string component(const Mac& device, const Description& description, const E
     if (field.member == &Entity::unit && entity.kind == EntityKind::Climate) continue;
     if (entity.*field.member) c.string(field.key, *(entity.*field.member));
   }
+  if (entity.decimals) {
+    c.raw("suggested_display_precision", std::to_string(*entity.decimals));
+  }
   if (expires(description, entity)) {
     c.raw("expire_after", std::to_string(description.expire_after_s));
   }

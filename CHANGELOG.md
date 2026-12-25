@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Fixed
+
+- Home Assistant shows a sensor with the decimals that the device gives it, such as 3.28 V instead of 3 V. ESPHome devices take them from `accuracy_decimals`, and in Arduino you set `.decimals`. The bridge and the device both need this version ([#113](https://github.com/shakogegia/espnow2mqtt/issues/113)).
+
 ## [0.4.2] - 2026-12-25
 
 The bridge now runs on its first real board, an ESP32-C3 SuperMini, installed with ESPHome. From the browser, the same board couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**
