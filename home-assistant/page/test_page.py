@@ -301,3 +301,88 @@ def test_the_led_of_the_bridge(page):
     expect(dialog.get_by_role("button", name="Remove")).to_be_hidden()
     calls = [(values["pin"], values.get("inverted")) for _, values in panel.evaluate("(panel) => panel.calls")]
     assert calls == [(9, False), (8, False), (8, True), (8, True), (None, None)]
+
+
+def with_data(page: Page, change: str):
+    """Change what the page gets from Home Assistant, for what the simulated bridge doesn't have."""
+    panel = page.locator("espnow2mqtt-panel")
+    panel.evaluate(
+        f"""(panel) => {{
+            const receive = panel._receive.bind(panel);
+            const change = {change};
+            panel._receive = (data) => receive(change(structuredClone(data)) ?? data);
+            panel._receive(panel._data);
+            panel.calls = [];
+            panel._call = async (type, values) => void panel.calls.push([type, values]);
+        }}"""
+    )
+    return panel
+
+
+def test_it_installs_an_update_of_the_bridge(page, bridge, home):
+    def firmware(state: str, **attributes) -> None:
+        versions = {"installed_version": "0.8.3", "latest_version": "0.9.0"}
+        home.post(
+            "/api/states/update.bridge",
+            json={"state": state, "attributes": {**versions, "in_progress": False, **attributes}},
+        )
+
+    firmware("off")
+    panel = with_data(
+        page, "(data) => { data.bridges[0].update_entity = 'update.bridge'; return data; }"
+    )
+    bridge_card = card(page, "ESP-NOW Bridge")
+    expect(bridge_card.get_by_role("button", name="Install")).to_be_hidden()
+    firmware("on")
+    expect(bridge_card).to_contain_text("Version 0.9.0 is available")
+
+    # The simulated bridge has no entity that can install
+    panel.evaluate(
+        "(panel) => { panel.hass.callService = async (...call) => void panel.calls.push(call); }"
+    )
+    bridge_card.get_by_role("button", name="Install").click()
+    call = ["update", "install", {"entity_id": "update.bridge"}]
+    assert panel.evaluate("(panel) => panel.calls") == [call]
+    firmware("on", in_progress=True, update_percentage=40)
+    expect(bridge_card).to_contain_text("Installing version 0.9.0")
+    bridge("offline")
+    try:
+        expect(bridge_card).to_contain_text("restarts with its new version")
+        expect(bridge_card).not_to_contain_text("Check its power")
+    finally:
+        bridge("online")
+    firmware("off", installed_version="0.9.0")
+    expect(bridge_card).not_to_contain_text("0.9.0 is")
+
+
+def test_a_newer_device_leads_to_the_update_of_the_bridge(page, bridge, home):
+    home.post("/api/states/update.bridge", json={"state": "on", "attributes": {}})
+    with_data(page, "(data) => { data.bridges[0].update_entity = 'update.bridge'; return data; }")
+    text = page.locator("espnow2mqtt-panel").evaluate(
+        "(panel) => panel._refusal(panel._data.bridges[0], 'BadVersion')"
+    )
+    assert "Install the bridge's update" in text
+
+
+def test_it_updates_several_devices_at_once(page):
+    title = "New firmware for 2 devices"
+    expect(page.get_by_role("heading", name="New firmware")).to_be_hidden()
+    panel = with_data(
+        page,
+        """(data) => {
+            for (const d of data.devices) {
+                if (["Mailbox", "Hall button"].includes(d.name)) {
+                    d.update = { installed: "1", latest: "2", in_progress: false, percent: null, problem: "" };
+                } else d.update = null;
+            }
+            return data;
+        }""",
+    )
+    updates = card(page, title)
+    expect(updates).to_contain_text("Hall button, Mailbox.")
+    updates.get_by_role("button", name="Install all").click()
+    calls = panel.evaluate("(panel) => panel.calls")
+    names = panel.evaluate(
+        "(panel) => panel.calls.map(([, { mac }]) => panel._data.devices.find((d) => d.mac === mac).name)"
+    )
+    assert ([kind for kind, _ in calls], names) == (["install"] * 2, ["Hall button", "Mailbox"])

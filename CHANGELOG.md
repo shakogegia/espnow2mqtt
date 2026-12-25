@@ -6,6 +6,15 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- The **ESP-NOW** page says when there is a new version of the bridge, and installs it. If a device can't pair because it is newer than the bridge, the page points to that update. This is for a bridge that you installed from the browser ([#162](https://github.com/shakogegia/espnow2mqtt/issues/162)).
+- If several devices have new firmware, the page can install all of them. The bridge still updates one at a time ([#92](https://github.com/shakogegia/espnow2mqtt/issues/92)).
+
+### Changed
+
+- If no device asks to pair, the page says what to check and links to the help. The message about a silent device says what to do if you no longer use it.
+
 ## [0.8.3] - 2026-12-25
 
 Fixes for devices that you move to a battery, and for the **ESP-NOW** page after an update.
@@ -20,7 +29,7 @@ Update the bridge and the Home Assistant integration. The devices don't need thi
 
 ## [0.8.2] - 2026-12-25
 
-You can change the pin of the bridge's LED again, and check for a new version of the bridge with a button. The LED switch of 0.8.0 works on a real ESP32-C3.
+You can change the pin of the bridge's LED again, and check for a new version of the bridge with a button.
 
 Update the bridge and the Home Assistant integration. The bridge keeps the pin of its LED. The devices don't need this version.
 
@@ -91,7 +100,7 @@ Update the Home Assistant integration. The bridge needs this version only for th
 
 ## [0.6.0] - 2026-12-25
 
-The first tests on real boards found problems with the ESP8266, which are fixed here, and Home Assistant now tells you when a device needs attention. An ESP32-C3 SuperMini as the bridge and an ESP8266 as a device have paired and exchange data.
+Fixes for devices on an ESP8266, and Home Assistant now tells you when a device needs attention.
 
 Update the bridge, the Home Assistant integration and every ESP8266. Other devices keep working as they are.
 
@@ -116,11 +125,11 @@ On some boards, a bridge installed from the browser still can't join the Wi-Fi (
 - Home Assistant can add a bridge again after you install it from the browser on a board that it already knows. Before, that failed if ESPHome's integration still had the board's old key, or if you had ignored the board there ([#118](https://github.com/shakogegia/espnow2mqtt/issues/118)).
 - An ESP8266 next to its bridge showed about half of its packets as lost, and needed a second try for each one. A frame that an ESP8266 sends to one address never reaches an ESP32 that has joined a router, so it now always broadcasts. Install the new firmware on the ESP8266, the bridge can stay as it is ([#112](https://github.com/shakogegia/espnow2mqtt/issues/112)).
 - The **ESP-NOW** page no longer tells you to move a device closer when it loses packets in spite of a good signal.
-- A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has. A real board has started and paired with the fix ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
+- A device on an ESP8266 restarted all the time, with "Stack smashing detected" in its log, because its start needed more stack than the chip has ([#17](https://github.com/shakogegia/espnow2mqtt/issues/17)).
 
 ## [0.5.0] - 2026-12-25
 
-Security fixes from a review of the project by itself. **Update the bridge and the Home Assistant integration soon**, above all if a device opens a door. Nobody else has reviewed the security design.
+Security fixes from a review of the project by itself. **Update the bridge and the Home Assistant integration soon**, above all if a device opens a door. Nobody outside the project has reviewed the security design.
 
 Paired devices stay paired and need no new firmware.
 
@@ -139,7 +148,7 @@ Paired devices stay paired and need no new firmware.
 
 ## [0.4.2] - 2026-12-25
 
-The bridge now runs on its first real board, an ESP32-C3 SuperMini, installed with ESPHome. From the browser, the same board couldn't join the Wi-Fi.
+A fix for bridges that can't join the Wi-Fi after an installation from the browser.
 
 ### Added
 
@@ -257,7 +266,7 @@ The bridge can now be installed from a web page, and Home Assistant gets an ESP-
 
 ## [0.1.0] - 2026-12-23
 
-The first version. Nobody else has reviewed the security design.
+The first version.
 
 ### Added
 

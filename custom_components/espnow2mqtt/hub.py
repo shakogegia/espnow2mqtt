@@ -33,7 +33,7 @@ from .const import (
     PERMIT_JOIN_SECONDS,
     SIGNAL_CHANGED,
 )
-from .handover import HandoverError, async_call_bridge, bridge_with_action
+from .handover import HandoverError, async_call_bridge, bridge_with_action, update_of_bridge
 from .problems import Problem, Problems
 
 MAC = re.compile(r"[0-9a-f]{12}")
@@ -327,6 +327,7 @@ class Hub:
             "online": bridge.online,
             "has_code": bridge.has_code,
             "health": bridge.health,
+            "update_entity": update_of_bridge(self._hass, mac),
             "backup": bridge.backup,
             "backup_state": bridge.backup_state,
             "backup_error": self.backup_key.error(mac),

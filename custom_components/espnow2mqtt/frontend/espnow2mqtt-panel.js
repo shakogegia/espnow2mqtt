@@ -8,6 +8,7 @@ const HOME = `/${DOMAIN}`;
 const DOCS = "https://shakogegia.github.io/espnow2mqtt";
 const PERMIT_JOIN_SECONDS = 120;
 const ANSWER_MS = 8000; // how long the bridge may take to open pairing
+const RESTART_MS = 180000; // how long the bridge may take to be back after an update
 const SEARCH_FROM = 8; // devices
 const ACTIVITY_ROWS = 8;
 const LOW_BATTERY = 15; // percent, also in hub.py
@@ -81,8 +82,12 @@ const REFUSALS = {
   BadVersion: "The device and the bridge have different versions of espnow2mqtt. Update both.",
 };
 
-const refusal = (error) =>
-  REFUSALS[error] ?? `The bridge refused the device${error ? `: ${error}` : ""}.`;
+const refusal = (error, bridgeHasUpdate = false) => {
+  if (error === "BadVersion" && bridgeHasUpdate) {
+    return "The device and the bridge have different versions of espnow2mqtt. Install the bridge's update, which is on this page, and then try again.";
+  }
+  return REFUSALS[error] ?? `The bridge refused the device${error ? `: ${error}` : ""}.`;
+};
 
 const CALL_RESULTS = {
   ran: (action) => `ran ${action}`,
@@ -153,6 +158,7 @@ class Espnow2MqttPanel extends LitElement {
     _allActivity: { state: true },
     _onlyProblems: { state: true },
     _now: { state: true },
+    _bridgesUpdating: { state: true },
   };
 
   constructor() {
@@ -324,6 +330,37 @@ class Espnow2MqttPanel extends LitElement {
     return Boolean(update) && (update.in_progress || update.latest !== update.installed);
   }
 
+  _canInstall(device) {
+    return (
+      this._hasUpdate(device) &&
+      !device.update.in_progress &&
+      Boolean(this._bridge(device.bridge)?.online)
+    );
+  }
+
+  // ESPHome's integration has the firmware of a bridge that came from the browser
+  _bridgeUpdate(bridge) {
+    const state = this.hass.states[bridge?.update_entity];
+    if (!state) return null;
+    const { latest_version: latest, in_progress: running, update_percentage: percent } = state.attributes;
+    return running || state.state === "on" ? { latest, running, percent } : null;
+  }
+
+  async _installOnBridge(bridge) {
+    // It is offline for a while afterwards, and that is no reason to worry
+    this._bridgesUpdating = { ...this._bridgesUpdating, [bridge.name]: Date.now() };
+    try {
+      await this.hass.callService("update", "install", { entity_id: bridge.update_entity });
+    } catch (error) {
+      this._bridgesUpdating = { ...this._bridgesUpdating, [bridge.name]: undefined };
+      this._fire("hass-notification", { message: error.message });
+    }
+  }
+
+  _restartsWithUpdate(bridge) {
+    return !bridge.online && Date.now() - (this._bridgesUpdating?.[bridge.name] ?? 0) < RESTART_MS;
+  }
+
   _secondsLeft(bridge) {
     const { ends_in: endsIn } = bridge.pairing;
     if (endsIn === null) return null;
@@ -440,8 +477,8 @@ class Espnow2MqttPanel extends LitElement {
     }
     return html`
       ${this._renderRequests(data.devices)} ${this._renderProblems(data.devices)}
-      ${data.bridges.map((bridge) => this._renderBridge(bridge))} ${this._renderDevices(data)}
-      ${this._renderActivity(data.activity, true)}
+      ${data.bridges.map((bridge) => this._renderBridge(bridge))} ${this._renderUpdates(data.devices)}
+      ${this._renderDevices(data)} ${this._renderActivity(data.activity, true)}
       ${data.devices.length ? this._renderPairButton(data, "fab") : nothing}
     `;
   }
@@ -525,7 +562,8 @@ class Espnow2MqttPanel extends LitElement {
               ${this._renderDeviceLink(bridge.device_id)}`
           : nothing}
       </div>
-      ${bridge.online
+      ${this._renderBridgeUpdate(bridge)}
+      ${bridge.online || this._restartsWithUpdate(bridge)
         ? nothing
         : html`<p class="hint">
             Devices can't report until the bridge is back. Check its power and Wi-Fi.
@@ -550,6 +588,29 @@ class Espnow2MqttPanel extends LitElement {
       </dl>
       ${this._renderBackup(bridge)}
     </section>`;
+  }
+
+  _renderBridgeUpdate(bridge) {
+    if (this._restartsWithUpdate(bridge)) {
+      return html`<p class="hint" role="status">
+        The bridge restarts with its new version. This takes about a minute.
+      </p>`;
+    }
+    const update = bridge.online && this._bridgeUpdate(bridge);
+    if (!update) return nothing;
+    if (update.running) {
+      return html`<p class="hint" role="status">Installing version ${update.latest}</p>
+        <progress max="100" .value=${update.percent ?? 0} aria-label="Progress"></progress>`;
+    }
+    return html`<div class="offer">
+      <p>
+        <strong>Version ${update.latest} is available</strong>
+        <span class="secondary">
+          Your devices stay paired. They can't reach the bridge for about a minute.
+        </span>
+      </p>
+      <button class="primary" @click=${() => this._installOnBridge(bridge)}>Install</button>
+    </div>`;
   }
 
   _renderBackup(bridge) {
@@ -976,11 +1037,45 @@ class Espnow2MqttPanel extends LitElement {
     `;
   }
 
+  async _install(devices) {
+    try {
+      await Promise.all(devices.map(({ mac }) => this._call("install", { mac })));
+    } catch (error) {
+      this._fire("hass-notification", { message: error.message });
+    }
+  }
+
+  // One update is on the page of its device
+  _renderUpdates(devices) {
+    const found = this._byName(devices.filter((d) => this._canInstall(d)));
+    if (found.length < 2) return nothing;
+    return html`<section class="card">
+      <div class="heading">
+        <h2 class="grow">New firmware for ${found.length} devices</h2>
+        <button class="primary" @click=${() => this._install(found)}>Install all</button>
+      </div>
+      <p class="hint">
+        ${found.map((d) => this._name(d)).join(", ")}. Each bridge updates one device at a time, and
+        a sleeping one when it next wakes.
+      </p>
+    </section>`;
+  }
+
+  // The device that this one has to wait for
+  _updatesBefore({ mac, bridge }) {
+    return this._data.devices.find(
+      (d) => d.mac !== mac && d.bridge === bridge && d.update?.in_progress && d.update.percent !== null,
+    );
+  }
+
   _renderUpdate(device, bridge) {
     if (!this._hasUpdate(device)) return nothing;
     const { latest, in_progress: running, percent, problem } = device.update;
     if (running) {
-      let text = "It starts when the device next talks to the bridge.";
+      const first = this._updatesBefore(device);
+      let text = first
+        ? `It starts after the update of ${this._name(first)}.`
+        : "It starts when the device next talks to the bridge.";
       if (percent !== null) text = `${percent}% sent. Keep the device powered and near the bridge.`;
       if (percent === 100) text = "The device has it and restarts with it.";
       return html`<section class="card">
@@ -989,17 +1084,10 @@ class Espnow2MqttPanel extends LitElement {
         <p class="hint" role="status">${text}</p>
       </section>`;
     }
-    const install = async () => {
-      try {
-        await this._call("install", { mac: device.mac });
-      } catch (error) {
-        this._fire("hass-notification", { message: error.message });
-      }
-    };
     return html`<section class="card">
       <div class="heading">
         <h2 class="grow">New firmware: ${latest}</h2>
-        <button class="primary" ?disabled=${!bridge?.online} @click=${install}>
+        <button class="primary" ?disabled=${!bridge?.online} @click=${() => this._install([device])}>
           ${problem ? "Try again" : "Install"}
         </button>
       </div>
@@ -1253,7 +1341,7 @@ class Espnow2MqttPanel extends LitElement {
         Power the device now, close to the bridge. If it was paired before, start pairing on it.
       </p>
       ${bridge.pairing.message
-        ? html`<p class="error" role="alert">${refusal(bridge.pairing.message)}</p>`
+        ? html`<p class="error" role="alert">${this._refusal(bridge, bridge.pairing.message)}</p>`
         : nothing}
       ${this._renderDialogError(this._dialog)}
       <div class="buttons">
@@ -1272,6 +1360,10 @@ class Espnow2MqttPanel extends LitElement {
     `;
   }
 
+  _refusal(bridge, reason) {
+    return refusal(reason, Boolean(this._bridgeUpdate(bridge)));
+  }
+
   _renderPairingResult(bridge) {
     const { status, device: mac, message } = bridge.pairing;
     if (status !== "paired") {
@@ -1279,8 +1371,8 @@ class Espnow2MqttPanel extends LitElement {
         {
           timeout: mac
             ? `The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here, then try again.`
-            : "No device asked to pair within 2 minutes.",
-          refused: refusal(message),
+            : "No device asked to pair within 2 minutes. Check that it has power and is close to the bridge. If it was paired before, it doesn't look for a bridge by itself, so start pairing on it, for example with its BOOT button.",
+          refused: this._refusal(bridge, message),
         }[status] ?? "Pairing was stopped.",
       );
     }
@@ -1321,6 +1413,9 @@ class Espnow2MqttPanel extends LitElement {
     return html`
       <h2 id="dialog-title">No device paired</h2>
       <p>${text}</p>
+      <p>
+        <a href="${DOCS}/troubleshooting#a-device-doesn-t-pair" target="_blank" rel="noreferrer">More help</a>
+      </p>
       <div class="buttons">
         <button class="text" @click=${() => this._close()}>Close</button>
         <button class="primary" @click=${() => this._openPairing(this._dialog.bridge)}>
@@ -2371,6 +2466,14 @@ class Espnow2MqttPanel extends LitElement {
       gap: 12px;
       margin-top: 16px;
     }
+    .offer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 0 16px 16px;
+    }
+    .offer .secondary,
     .setting .secondary {
       display: block;
       color: var(--secondary-text-color);

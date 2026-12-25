@@ -52,7 +52,7 @@
     },
     "silent": {
       "title": "{name} stopped reporting",
-      "description": "The ESP-NOW device {name} should have reported by now. Its battery can be empty, or it is out of range.\n\nThis message goes away by itself when the device reports again."
+      "description": "The ESP-NOW device {name} should have reported by now. Its battery can be empty, or it is out of range.\n\nThis message goes away by itself when the device reports again. If you no longer use the device, forget it on its page."
     },
     "silent_relay": {
       "title": "{name} stopped reporting",

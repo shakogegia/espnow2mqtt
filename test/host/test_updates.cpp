@@ -11,6 +11,7 @@
 #include <string>
 #include <utility>
 
+#include "bridge_rig.h"
 #include "check.h"
 #include "espnow2mqtt/base64.h"
 #include "espnow2mqtt/bridge.h"
@@ -623,4 +624,47 @@ TEST(a_wrong_key_or_product_is_found_before_the_start) {
   CHECK(!world.driver->set(world.sensor, 1));
   REQUIRE(!world.chip.logs.empty());
   CHECK(world.chip.logs[0].find("tools/ota.py") != std::string::npos);
+}
+
+// Two devices with the same firmware, driven by hand because World has only one.
+TEST(several_updates_wait_for_each_other) {
+  Description d = rig::hall_node();
+  d.product = "remote";
+  d.build = 1;
+  rig::Device first = rig::hall_device(), second = rig::other_device();
+  first.set(d);
+  second.set(d);
+  Bridge bridge = rig::bridge_with({first, second});
+  rig::describe(bridge, first);
+  rig::describe(bridge, second);
+  bridge.on_mqtt_message(manifest_topic("remote"), text(*encode(build(2).manifest(owner()))),
+                         rig::kNow);
+  auto offered = [&](rig::Device& device, uint64_t now = rig::kNow) {
+    Result<rig::Answer> answer = rig::opened(device, rig::receive(bridge, device.report({}), now));
+    CHECK(answer.ok());
+    return answer.ok() && answer->ack().update_waiting;
+  };
+  CHECK(!offered(first));
+  for (const rig::Device& device : {first, second}) {
+    bridge.on_mqtt_message("espnow2mqtt/" + mac_text(device.mac) + "/set/e2m_update", "INSTALL",
+                           rig::kNow);
+  }
+  CHECK(offered(first));
+  CHECK(offered(second));
+
+  rig::receive(bridge, first.frame(PacketType::Fetch, Fetch{}));
+  CHECK(offered(first));
+  CHECK(!offered(second));
+  rig::receive(bridge, first.frame(PacketType::Fetch, Fetch{FetchStep::Done, 2, 0}));
+  CHECK(!offered(first));
+  CHECK(offered(second));
+
+  // One that goes away in the middle doesn't hold up the others
+  bridge.on_mqtt_message("espnow2mqtt/" + mac_text(first.mac) + "/set/e2m_update", "INSTALL",
+                         rig::kNow);
+  rig::receive(bridge, first.frame(PacketType::Fetch, Fetch{}));
+  CHECK(!offered(second));
+  const uint64_t later = rig::kNow + 5 * 60 * 1000;
+  bridge.tick(later);
+  CHECK(offered(second, later));
 }

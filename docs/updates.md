@@ -58,7 +58,7 @@ Give each kind of device its own product. Two devices can share one only if the 
 
 3. In Home Assistant, open the device and install the update under **Firmware**.
 
-A device on mains power starts at once. A device on a battery starts when it next wakes, and stays awake until it is done. The bridge updates one device at a time. How long a download takes depends on the signal.
+A device on mains power starts at once. A device on a battery starts when it next wakes, and stays awake until it is done. The bridge updates one device at a time, and the others wait. If several devices have an update, the **ESP-NOW** page can install all of them. How long a download takes depends on the signal.
 
 `uv run tools/ota.py remove garden_sensor --host …` takes the firmware back from the server.
 

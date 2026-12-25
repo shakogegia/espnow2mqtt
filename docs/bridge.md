@@ -4,7 +4,7 @@ The bridge needs little care. This page is about updates, the backup, a new boar
 
 ## Updates
 
-When there is a new version, Home Assistant offers it on the bridge's page. The bridge downloads it from this website. It keeps its Wi-Fi, its login and its devices. [What's new](changelog.md) lists what changed.
+When there is a new version, Home Assistant offers it on the **ESP-NOW** page and on the bridge's own page. The bridge downloads it from this website. It keeps its Wi-Fi, its login and its devices. [What's new](changelog.md) lists what changed.
 
 The bridge looks for a new version when it starts and every 6 hours. To look now, press **Check for updates** on the bridge's page. If nothing shows up after a few seconds, there is no new version, or the bridge couldn't reach this website, which its log says.
 
