@@ -20,8 +20,9 @@ namespace e2m {
 class CommandQueue {
  public:
   struct Command {
+    EntityKind kind;
     ReportItem item;
-    std::optional<uint64_t> deadline;  // nullopt for never
+    std::optional<uint64_t> deadline;  // nullopt for never, which makes it a setting
   };
 
   struct Batch {
@@ -38,18 +39,7 @@ class CommandQueue {
   // The newest command per entity wins, unless the older one is in a batch. Attributes
   // add up: a thermostat gets its mode and its temperature one after the other.
   void push(EntityKind kind, ReportItem item, std::optional<uint64_t> deadline) {
-    if (const Attributes* newer = std::get_if<Attributes>(&item.value)) {
-      for (const Command& command : pending_) {
-        const Attributes* older = std::get_if<Attributes>(&command.item.value);
-        if (command.item.entity_id != item.entity_id || !older) continue;
-        Attributes both = *older;
-        update_command(kind, both, *newer);
-        item.value = std::move(both);
-        break;
-      }
-    }
-    drop_if(pending_, [&](const Command& c) { return c.item.entity_id == item.entity_id; });
-    pending_.push_back(Command{std::move(item), deadline});
+    add(pending_, Command{kind, std::move(item), deadline});
   }
 
   bool empty() const { return !batch_ && pending_.empty(); }
@@ -66,6 +56,17 @@ class CommandQueue {
     });
     batch_ = Batch{id, std::vector<Command>(pending_.begin(), end)};
     pending_.erase(pending_.begin(), end);
+  }
+
+  // The newest setting per entity that the device has not confirmed.
+  std::vector<ReportItem> settings() const {
+    Batch newest;
+    auto add_setting = [&](const Command& command) {
+      if (!command.deadline) add(newest.commands, command);
+    };
+    if (batch_) std::for_each(batch_->commands.begin(), batch_->commands.end(), add_setting);
+    std::for_each(pending_.begin(), pending_.end(), add_setting);
+    return newest.items();
   }
 
   void confirm(Seq id) {
@@ -87,6 +88,23 @@ class CommandQueue {
   }
 
  private:
+  static void add(std::vector<Command>& commands, Command newest) {
+    const auto older = std::find_if(commands.begin(), commands.end(), [&](const Command& c) {
+      return c.item.entity_id == newest.item.entity_id;
+    });
+    if (older != commands.end()) {
+      const Attributes* before = std::get_if<Attributes>(&older->item.value);
+      const Attributes* after = std::get_if<Attributes>(&newest.item.value);
+      if (before && after) {
+        Attributes both = *before;
+        update_command(newest.kind, both, *after);
+        newest.item.value = std::move(both);
+      }
+      commands.erase(older);
+    }
+    commands.push_back(std::move(newest));
+  }
+
   template <class Predicate>
   static void drop_if(std::vector<Command>& commands, Predicate predicate) {
     commands.erase(std::remove_if(commands.begin(), commands.end(), predicate), commands.end());

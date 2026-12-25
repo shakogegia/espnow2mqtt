@@ -40,7 +40,7 @@ Result<void> Bridge::install(const Mac& mac, Device& device, uint64_t now, Effec
 }
 
 void Bridge::publish_update(const Mac& mac, const Device& device, Effects& out) {
-  if (!device.stored) return;
+  if (!device.stored || device.to_announce) return;  // announce() makes up for it
   const Description description = device.stored->decode();
   if (description.product.empty()) return;
   UpdateStatus status;
