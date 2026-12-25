@@ -23,7 +23,11 @@ Pick the board's port in the list. If several look alike, unplug the board to se
 
 When the installation is done, the same window asks for your Wi-Fi. Use the 2.4 GHz network that Home Assistant is on. The password goes to the board over USB and stays there.
 
-If the window doesn't ask, press **RESET** on the board, press the button above again and choose **Connect to Wi-Fi**.
+If the window doesn't ask, or you want to change the Wi-Fi later, connect the board over USB and use this button. It installs and erases nothing.
+
+<WifiButton />
+
+If the connection fails, the page says what to try and shows the board's log.
 
 ## 3. Add it to Home Assistant
 

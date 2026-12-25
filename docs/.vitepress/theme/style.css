@@ -38,3 +38,44 @@
 .home .VPDoc .content-container {
   max-width: 720px;
 }
+
+/* The boxes that talk to a board over USB */
+.flash {
+  margin: 24px 0;
+  padding: 16px 20px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+}
+.vp-doc .flash p {
+  margin: 0;
+  color: var(--vp-c-text-2);
+}
+.vp-doc .flash p + p,
+.vp-doc .flash esp-web-install-button + p,
+.vp-doc .flash > button + p,
+.vp-doc .flash > p + button {
+  margin-top: 12px;
+}
+.flash-button {
+  padding: 10px 20px;
+  border-radius: 6px;
+  background: var(--vp-c-brand-3);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.flash-button:hover {
+  background: var(--vp-c-brand-2);
+}
+.flash-button:focus-visible {
+  outline: 3px solid var(--vp-c-brand-1);
+  outline-offset: 3px;
+}
+.flash-button.quiet {
+  background: var(--vp-c-default-soft);
+  color: var(--vp-c-text-1);
+}
+.flash-button.quiet:hover {
+  background: var(--vp-c-default-3);
+}
