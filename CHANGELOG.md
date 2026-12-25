@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- The browser installer has the test device for the ESP8266, such as a NodeMCU, a D1 mini or an ESP-01. If you try to install the bridge on one, it says that the bridge needs an ESP32.
+
 ### Changed
 
 - The bridge's log says once why it ignores the frames of a device, and then at most once a minute with their number. Before, every frame got its own line.

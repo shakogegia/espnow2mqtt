@@ -74,20 +74,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [bridge-esp32c3-uart, test-device-esp32c3]
+        build: [bridge-esp32c3-uart, test-device-esp32c3, test-device-esp8266]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      # Same paths and key as in ci.yml
+      # Same paths and keys as in ci.yml
       - uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/esphome/idf
             ~/.cache/esphome/arduino8266
             ~/.platformio
-          key: esphome-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
+          key: esphome${{ endsWith(matrix.build, 'esp8266') && '-esp8266' || '' }}-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
       - run: make esphome
       - run: tools/firmware.py build ${{ matrix.build }} dist
       - name: The manifests describe the builds
@@ -101,4 +101,5 @@ jobs:
           jq -e '.builds | length == 14' dist/manifest.json
           jq -e '[.builds[] | select(.chipFamily == "ESP32-S3") | .serialType] == ["cdc", "uart"]' dist/manifest.json
           jq -e '.builds | all(.serialType == "uart")' dist/manifest-uart.json
-          jq -e '.builds | length == 8' dist/manifest-test-device.json
+          jq -e '.builds | length == 9' dist/manifest-test-device.json
+          jq -e '.builds | any(.chipFamily == "ESP8266") | not' dist/manifest.json

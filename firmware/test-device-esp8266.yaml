@@ -1,0 +1,17 @@
+# The test device of the browser installer, for ESP8266 boards. It is the ESP8266 example under the test device's
+# name. The one for the ESP32 chips is examples/esphome/test-device.yaml.
+
+packages:
+  device: !include ../examples/esphome/esp8266.yaml
+
+substitutions:
+  version: dev
+  # The smallest one with 1 MB of flash, so that one build fits all boards.
+  board: esp01_1m
+
+esphome:
+  name: espnow-test-device
+  friendly_name: ESP-NOW test device
+  project:
+    name: shakogegia.espnow2mqtt-test-device
+    version: ${version}
