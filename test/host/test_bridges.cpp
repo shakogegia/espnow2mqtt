@@ -127,6 +127,19 @@ struct Broker {
     return !effects.refused;
   }
 
+  // Returns the device with its new key.
+  rig::Device pair(Board& board, const rig::Device& device) {
+    Joiner joiner{device};
+    joiner.device.peer_epoch = board.epoch;
+    carry_out(board, board.bridge->on_mqtt_message(board.id.topic(kPermitJoinPart), "ON", now));
+    const Effects answer = board.bridge->receive(joiner.request(), kClose, now);
+    CHECK(joiner.accept(answer));
+    for (const Bytes& frame : joiner.device.describe()) {
+      carry_out(board, board.bridge->receive(frame, kClose, now));
+    }
+    return joiner.device;
+  }
+
   std::string owner_of(const rig::Device& device) {
     const std::optional<Owner> owner = parse_owner(retained[owner_topic(device.mac)]);
     return owner ? mac_text(owner->bridge) : "nobody";
@@ -253,6 +266,34 @@ TEST(a_bridge_works_if_its_claim_gets_no_echo) {
   CHECK_EQ(asked, 5);
   CHECK(bridge.tick(kNow + 3000).publish.size() > 0);
   CHECK(!receive(bridge, device.report(Report{}), kNow + 3010).refused);
+}
+
+TEST(a_device_can_pair_with_another_bridge_while_both_run) {
+  Broker broker;
+  Device device = hall_device();
+  Board& old_home = broker.add(kLow, {device});
+  Board& new_home = broker.add(kHigh, {}, "garage");
+  broker.boot(old_home);
+  broker.boot(new_home);
+  broker.run(kLong);
+  CHECK(broker.hears(old_home, device));
+
+  const Device paired = broker.pair(new_home, device);
+  CHECK(!(paired.key.bytes == device.key.bytes));
+  broker.run(1000);
+  CHECK_EQ(old_home.bridge->device_count(), 0u);
+  CHECK_EQ(new_home.bridge->device_count(), 1u);
+  CHECK_EQ(broker.owner_of(device), mac_text(kHigh));
+  CHECK(broker.shown_by(device, new_home));
+
+  // Also after the next connect, before the device says something
+  broker.cut(new_home);
+  broker.connect(new_home);
+  broker.log.clear();
+  broker.run(kLong);
+  CHECK(std::any_of(broker.log.begin(), broker.log.end(), [&](const Publish& p) {
+    return p.topic == discovery_topic(device.mac);
+  }));
 }
 
 TEST(a_device_moves_to_the_bridge_that_paired_it_last) {

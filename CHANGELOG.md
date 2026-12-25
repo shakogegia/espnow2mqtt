@@ -15,6 +15,10 @@ Update the bridge before the devices. Devices that are paired already keep worki
 
 ### Fixed
 
+- A device that was paired with one bridge and then with a second one now works fully on the second. Before, that bridge didn't count it, offered it no updates and could delete it to make room ([#74](https://github.com/shakogegia/espnow2mqtt/issues/74)).
+- After a wrong pairing code, the **ESP-NOW** page said that no device had asked to pair. Now it names the device and mentions the code.
+- On the **ESP-NOW** page, an answer that comes late no longer closes a dialog that you opened in the meantime.
+- Removing a device from Home Assistant without its bridge no longer leaves messages of that device on the MQTT server.
 - A setting that waits for a sleeping device is no longer lost when the bridge restarts ([#71](https://github.com/shakogegia/espnow2mqtt/issues/71)).
 
 ## [0.3.1] - 2026-12-23

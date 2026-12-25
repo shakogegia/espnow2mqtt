@@ -189,4 +189,38 @@ inline const std::string kState = "espnow2mqtt/246f28a1b2c3/state/temperature";
 inline const std::string kEvent = "espnow2mqtt/246f28a1b2c3/event/button";
 inline const std::string kDiagnostics = "espnow2mqtt/246f28a1b2c3/diagnostics";
 
+// The device's side of a pairing, by hand.
+struct Joiner {
+  Device device = hall_device();
+  KeyPair keys = *generate_key_pair();
+  std::string code = "";
+
+  Bytes request() {
+    const Header header{PacketType::PairReq, device.mac, Seq{device.epoch, device.counter++}, 0, 0,
+                        2};
+    Result<Bytes> frame = frame_plain(header, keys.public_key);
+    return frame ? *frame : Bytes();
+  }
+
+  // Takes over the key if the answer proves the secret and the code.
+  Result<void> accept(const Effects& effects) {
+    if (effects.refused) return *effects.refused;
+    if (effects.send.size() != 1) return Error::Truncated;
+    Result<Packet> packet = open_plain(effects.send[0].bytes);
+    if (!packet) return packet.error();
+    Result<PairResp> response = decode_pair_resp(packet->payload);
+    if (!response) return response.error();
+    if (response->device != keys.public_key) return Error::BadValue;
+    Result<SharedSecret> shared = shared_secret(keys.private_key, response->bridge);
+    if (!shared) return shared.error();
+    Result<PairingResult> result =
+        derive_pairing(*shared, {keys.public_key, response->bridge, device.mac,
+                                 packet->header.origin, code});
+    if (!result) return result.error();
+    if (!same_confirm(result->confirm, response->confirm)) return Error::AuthFailed;
+    device.key = result->key;
+    return {};
+  }
+};
+
 }  // namespace rig
