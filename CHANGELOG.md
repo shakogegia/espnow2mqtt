@@ -6,6 +6,12 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-25
+
+You can change the pin of the bridge's LED again, and check for a new version of the bridge with a button. The LED switch of 0.8.0 works on a real ESP32-C3. **The changes in this version have run only in tests, not on a real board.**
+
+Update the bridge and the Home Assistant integration. The bridge keeps the pin of its LED. The devices don't need this version.
+
 ### Added
 
 - A bridge that you installed from the browser has a **Check for updates** button on its page in Home Assistant. Otherwise the bridge looks for a new version only when it starts and every 6 hours. With an older bridge, you can [check from Home Assistant's own list of updates](https://shakogegia.github.io/espnow2mqtt/flash#updates) ([#141](https://github.com/shakogegia/espnow2mqtt/issues/141)).
@@ -257,7 +263,8 @@ The first version. It passes its tests and simulations, but **nothing has run on
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.6.0...v0.7.0
