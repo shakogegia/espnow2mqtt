@@ -82,7 +82,7 @@ Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.
 
 ## Build and test
 
-The bridge's ESPHome component is in `components/espnow2mqtt` and the one for devices in `components/espnow2mqtt_device`. Both use the library in `lib/espnow2mqtt`, which is also a PlatformIO library.
+The bridge's ESPHome component is in `components/espnow2mqtt` and the one for devices in `components/espnow2mqtt_device`. Both use the library in `lib/espnow2mqtt`, which is also [in the PlatformIO registry](https://registry.platformio.org/libraries/shakogegia/espnow2mqtt).
 
 | Command | What it does |
 |---|---|
