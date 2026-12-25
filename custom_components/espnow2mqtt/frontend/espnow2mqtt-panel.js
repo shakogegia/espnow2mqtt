@@ -10,6 +10,8 @@ const PERMIT_JOIN_SECONDS = 120;
 const ANSWER_MS = 8000; // how long the bridge may take to open pairing
 const SEARCH_FROM = 8; // devices
 const ACTIVITY_ROWS = 8;
+const LOW_BATTERY = 15; // percent, also in hub.py
+const HIGH_LOSS = 20; // percent
 
 const icon = (name) => html`<ha-icon icon="mdi:${name}" aria-hidden="true"></ha-icon>`;
 
@@ -24,7 +26,7 @@ function signal(rssi) {
 
 function lossTone(loss) {
   if (loss < 5) return "";
-  return loss < 20 ? "warn" : "bad";
+  return loss < HIGH_LOSS ? "warn" : "bad";
 }
 
 function batteryIcon(level) {
@@ -45,7 +47,7 @@ function duration(seconds) {
     if (left >= size) parts.push(`${Math.floor(left / size)} ${unit}`);
     left %= size;
   }
-  return parts.slice(0, 2).join(" ") || "Less than a minute";
+  return parts.slice(0, 2).join(" ") || "less than a minute";
 }
 
 function ago(iso, now) {
@@ -54,6 +56,10 @@ function ago(iso, now) {
   if (seconds < 60) return "Just now";
   return `${duration(seconds).split(" ").slice(0, 2).join(" ")} ago`;
 }
+
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
@@ -78,9 +84,33 @@ const CALL_RESULTS = {
   blueprint: (action) => `asked for ${action}, which its automation handles`,
 };
 
+const CALL_PROBLEMS = ["refused", "failed", "missing", "invalid"];
+
+const isProblem = (a) =>
+  ["offline", "refused", "quiet", "low_battery", "update_failed"].includes(a.type) ||
+  (a.type === "call" && CALL_PROBLEMS.includes(a.result));
+
+// An icon, what happened, and sometimes what to do about it
 const ACTIVITY = {
-  online: ["check-network-outline", () => "Bridge connected"],
-  offline: ["close-network-outline", () => "Bridge went offline"],
+  online: ["check-network-outline", (a) => `${a.bridge} connected`],
+  offline: [
+    "close-network-outline",
+    (a) => `${a.bridge} went offline`,
+    () => "No device can report without it. Check its power and Wi-Fi.",
+  ],
+  quiet: [
+    "clock-alert-outline",
+    (a) => `${a.name} stopped reporting`,
+    () => "Its battery can be empty, or it is out of range.",
+  ],
+  back: ["clock-check-outline", (a) => `${a.name} reports again, after ${duration(a.seconds)}`],
+  low_battery: ["battery-alert-variant-outline", (a) => `${a.name} has a low battery, ${a.message}%`],
+  updated: ["package-up", (a) => `${a.name} now runs ${a.detail}`],
+  update_failed: [
+    "package-variant-remove",
+    (a) => `${a.name} could not update to ${a.detail}`,
+    (a) => `${a.message}.`,
+  ],
   paired: ["link-variant", (a) => `${a.name ?? "A new device"} paired`],
   refused: ["link-variant-off", (a) => refusal(a.message)],
   forgotten: ["delete-outline", (a) => `${a.name} was forgotten`],
@@ -105,7 +135,9 @@ class Espnow2MqttPanel extends LitElement {
     _dialog: { state: true },
     _query: { state: true },
     _sort: { state: true },
+    _view: { state: true },
     _allActivity: { state: true },
+    _onlyProblems: { state: true },
     _now: { state: true },
   };
 
@@ -113,6 +145,7 @@ class Espnow2MqttPanel extends LitElement {
     super();
     this._query = "";
     this._sort = { by: "name", down: false };
+    this._view = "list";
     this._now = Date.now();
     this._received = 0;
     this._closed = 0; // how many dialogs so far
@@ -203,10 +236,66 @@ class Espnow2MqttPanel extends LitElement {
     return Number.isFinite(level) ? Math.round(level) : null;
   }
 
-  // Only for a device that says how often it reports. A quiet one can be asleep.
-  _isSilent(device) {
-    if (!device.expire_after || !device.last_seen) return false;
-    return this._now - Date.parse(device.last_seen) > device.expire_after * 1000;
+  // Without its bridge, nobody can hear a device
+  _isQuiet(device) {
+    return device.quiet && Boolean(this._bridge(device.bridge)?.online);
+  }
+
+  _relay(device) {
+    return device.relay && this._data.devices.find((d) => d.mac === device.relay);
+  }
+
+  // The name of the relay that a device uses, if it uses one
+  _via(device) {
+    const relay = this._relay(device);
+    if (relay) return this._name(relay);
+    return device.route && device.route !== "Bridge" ? device.route : undefined;
+  }
+
+  // What is wrong with a device, each with an icon and what to do about it
+  _problems(device) {
+    const problems = [];
+    const via = this._via(device);
+    if (this._isQuiet(device)) {
+      const silence = duration((this._now - Date.parse(device.last_seen)) / 1000);
+      const behind = this._data.devices.filter((d) => d.relay === device.mac).length;
+      const texts = [
+        `No report for ${silence}.`,
+        device.expire_after && `It should report at least every ${duration(device.expire_after)}.`,
+        behind
+          ? `${count(behind, "device")} connected through it. Check its power.`
+          : "Check its power or battery, and if it is still in range.",
+      ];
+      problems.push({ symbol: "clock-alert-outline", tone: "warn", text: texts.filter(Boolean).join(" ") });
+    }
+    const battery = this._battery(device);
+    if (battery !== null && battery < LOW_BATTERY) {
+      problems.push({
+        symbol: "battery-alert-variant-outline",
+        tone: "bad",
+        text: `The battery is at ${battery}%.`,
+      });
+    }
+    if (device.loss >= HIGH_LOSS && !this._isQuiet(device)) {
+      problems.push({
+        symbol: "signal-off",
+        tone: "warn",
+        text: `${device.loss}% of its packets get lost. ${
+          via
+            ? `Move it closer to ${via}, or ${via} closer to the bridge.`
+            : "Move it closer to the bridge, or put a relay in between."
+        }`,
+      });
+    }
+    if (device.update?.problem && this._hasUpdate(device) && !device.update.in_progress) {
+      problems.push({
+        symbol: "package-variant-remove",
+        tone: "warn",
+        text: `The update to ${device.update.latest} failed. ${device.update.problem}.`,
+        update: true,
+      });
+    }
+    return problems;
   }
 
   _hasUpdate({ update }) {
@@ -310,9 +399,9 @@ class Espnow2MqttPanel extends LitElement {
     </section>`;
   }
 
-  _renderAlert(tone, text, action = nothing) {
+  _renderAlert(tone, text, symbol = "alert-outline") {
     return html`<div class="alert ${tone}" role="alert">
-      ${icon("alert-outline")}<span>${text}</span>${action}
+      ${icon(symbol)}<span>${text}</span>
     </div>`;
   }
 
@@ -328,9 +417,9 @@ class Espnow2MqttPanel extends LitElement {
       );
     }
     return html`
-      ${this._renderRequests(data.devices)}
+      ${this._renderRequests(data.devices)} ${this._renderProblems(data.devices)}
       ${data.bridges.map((bridge) => this._renderBridge(bridge))} ${this._renderDevices(data)}
-      ${this._renderActivity(data.activity)}
+      ${this._renderActivity(data.activity, true)}
       <button
         class="fab"
         ?disabled=${!data.mqtt_connected || !data.bridges.some((b) => b.online)}
@@ -339,6 +428,38 @@ class Espnow2MqttPanel extends LitElement {
         ${icon("plus")} Pair new device
       </button>
     `;
+  }
+
+  _renderProblems(devices) {
+    const found = this._byName(devices)
+      .map((device) => [device, this._problems(device)])
+      .filter(([, problems]) => problems.length);
+    if (!found.length) return nothing;
+    return html`<section class="card problems">
+      <div class="heading"><h2>Needs attention</h2></div>
+      <ul>
+        ${found.map(
+          ([device, problems]) => html`<li>
+            ${this._renderDevicePath(
+              device,
+              html`<span class="tint ${problems[0].tone}">${icon(problems[0].symbol)}</span>
+                <span class="grow">
+                  <strong>${this._name(device)}</strong>
+                  ${problems.map(({ text }) => html`<span class="line">${text}</span>`)}
+                </span>
+                ${icon("chevron-right")}`,
+            )}
+          </li>`,
+        )}
+      </ul>
+    </section>`;
+  }
+
+  _renderDevicePath(device, content) {
+    const path = `${HOME}/device/${device.mac}`;
+    return html`<a class="row" href=${path} @click=${(event) => this._link(event, path)}>
+      ${content}
+    </a>`;
   }
 
   _renderBridge(bridge) {
@@ -350,7 +471,7 @@ class Espnow2MqttPanel extends LitElement {
       ["Devices", health.max_devices ? `${count} of ${health.max_devices}` : count],
       ["Wi-Fi signal", wifi !== null && `${signal(wifi).word}, ${wifi} dBm`],
       ["Channel", health.channel],
-      ["Running for", number(health.uptime) !== null && duration(health.uptime)],
+      ["Running for", number(health.uptime) !== null && capital(duration(health.uptime))],
       ["Free memory", number(health.free_heap) !== null && `${Math.round(health.free_heap / 1024)} KB`],
       ["Firmware", health.version],
       ["Backup", bridge.online && bridge.backup],
@@ -440,6 +561,10 @@ class Espnow2MqttPanel extends LitElement {
 
   // Devices
 
+  _byName(devices) {
+    return [...devices].sort((a, b) => this._name(a).localeCompare(this._name(b)));
+  }
+
   _sorted(devices) {
     const value = {
       name: (d) => this._name(d).toLowerCase(),
@@ -462,6 +587,24 @@ class Espnow2MqttPanel extends LitElement {
         <h2>No devices yet</h2>
         <p>Pair a device, and it shows up here and under the MQTT integration.</p>
         <a class="button" href="${DOCS}/devices" target="_blank" rel="noreferrer">Make a device</a>
+      </section>`;
+    }
+    // Without a relay and a second bridge, every device connects in the same way
+    const hasPaths = bridges.length > 1 || devices.some((d) => this._via(d));
+    const showPaths = hasPaths && this._view === "connections";
+    const tab = (view, text) => html`<button
+      aria-pressed=${view === (showPaths ? "connections" : "list")}
+      @click=${() => (this._view = view)}
+    >
+      ${text}
+    </button>`;
+    const tabs = hasPaths
+      ? html`<div class="tabs">${tab("list", "List")} ${tab("connections", "Connections")}</div>`
+      : nothing;
+    if (showPaths) {
+      return html`<section class="card devices">
+        <div class="heading"><h2 class="grow">Devices</h2>${tabs}</div>
+        ${this._renderConnections(devices, bridges)}
       </section>`;
     }
     const query = this._query.trim().toLowerCase();
@@ -495,6 +638,7 @@ class Espnow2MqttPanel extends LitElement {
               />
             </label>`
           : nothing}
+        ${tabs}
       </div>
       <div class="columns">
         ${heading("name", "Name")} ${heading("signal", "Signal")} ${heading("loss", "Packet loss")}
@@ -508,14 +652,73 @@ class Espnow2MqttPanel extends LitElement {
     </section>`;
   }
 
+  // Each bridge with its devices, and under each relay the ones that it passes on
+  _renderConnections(devices, bridges) {
+    const shown = new Set();
+    const branch = (found) => {
+      const fresh = this._byName(found).filter((d) => !shown.has(d.mac));
+      if (!fresh.length) return nothing;
+      for (const { mac } of fresh) shown.add(mac);
+      return html`<ul>
+        ${fresh.map((device) => {
+          const behind = devices.filter((d) => d.relay === device.mac && d.bridge === device.bridge);
+          return html`<li>${this._renderNode(device, behind.length)}${branch(behind)}</li>`;
+        })}
+      </ul>`;
+    };
+    return html`<div class="tree">
+        ${bridges.map((bridge) => {
+          const own = devices.filter((d) => d.bridge === bridge.name);
+          const macs = new Set(own.map((d) => d.mac));
+          const direct = own.filter((d) => !macs.has(d.relay));
+          return html`<div class="root">
+              <span class="tint ${bridge.online ? "good" : "bad"}">${icon("access-point")}</span>
+              <strong class="grow">${this._bridgeName(bridge)}</strong>
+              ${bridge.online ? nothing : html`<small>Offline</small>`}
+            </div>
+            ${branch(direct)}
+            ${/* two that were each other's relay at different times */ branch(own)}`;
+        })}
+      </div>
+      ${devices.some((d) => this._via(d))
+        ? html`<p class="hint">
+            Only the bridge measures the signal, so there is none for a device behind a relay.
+          </p>`
+        : nothing}`;
+  }
+
+  _renderNode(device, behind) {
+    const about = [
+      behind && `Relay for ${count(behind, "device")}`,
+      // Its relay isn't in the tree
+      !this._relay(device) && this._via(device) && `Through ${this._via(device)}`,
+    ].filter(Boolean);
+    const quiet = this._isQuiet(device);
+    return this._renderDevicePath(
+      device,
+      html`<span class="grow name">
+          <strong>${this._name(device)}</strong>
+          ${about.length ? html`<small>${about.join(" · ")}</small>` : nothing}
+        </span>
+        ${quiet
+          ? html`<span class="seen warn">
+              ${icon("alert-outline")}${ago(device.last_seen, this._now)}
+            </span>`
+          : this._via(device)
+            ? nothing
+            : html`<span class="signal">${this._renderSignal(device)}</span>`}`,
+    );
+  }
+
   _renderRow(device, showBridge) {
     const battery = this._battery(device);
     const bridge = showBridge && this._bridge(device.bridge);
     const about = [device.model, this._area(device), bridge && this._bridgeName(bridge)];
-    const path = `${HOME}/device/${device.mac}`;
+    const via = this._via(device);
     return html`<li>
-      <a class="row" href=${path} @click=${(event) => this._link(event, path)}>
-        <span class="name">
+      ${this._renderDevicePath(
+        device,
+        html`<span class="name">
           <strong>${this._name(device)}</strong>
           <small>${about.filter(Boolean).join(" · ")}</small>
           ${this._hasUpdate(device)
@@ -524,20 +727,24 @@ class Espnow2MqttPanel extends LitElement {
               </small>`
             : nothing}
         </span>
-        <span class="signal">${this._renderSignal(device)}</span>
+        <span class="signal">
+          ${via
+            ? html`<span class="via" title="Connected through ${via}">via ${via}</span>`
+            : this._renderSignal(device)}
+        </span>
         <span class="loss ${lossTone(device.loss)}">
           ${device.loss === null ? "" : html`${device.loss}%<span class="unit"> lost</span>`}
         </span>
-        <span class="battery ${battery !== null && battery < 15 ? "bad" : ""}">
+        <span class="battery ${battery !== null && battery < LOW_BATTERY ? "bad" : ""}">
           ${battery === null ? "" : html`${icon(batteryIcon(battery))}${battery}%`}
         </span>
-        <span class="seen ${this._isSilent(device) ? "warn" : ""}">
-          ${this._isSilent(device) ? icon("alert-outline") : nothing}${ago(
+        <span class="seen ${this._isQuiet(device) ? "warn" : ""}">
+          ${this._isQuiet(device) ? icon("alert-outline") : nothing}${ago(
             device.last_seen,
             this._now,
           )}
-        </span>
-      </a>
+        </span>`,
+      )}
     </li>`;
   }
 
@@ -643,12 +850,13 @@ class Espnow2MqttPanel extends LitElement {
     const battery = this._battery(device);
     const bridge = this._bridge(device.bridge);
     const strength = device.rssi === null ? null : signal(device.rssi);
+    const via = this._via(device);
     const facts = [
-      ["Last seen", ago(device.last_seen, this._now), this._isSilent(device) ? "warn" : ""],
-      ["Signal", strength ? `${strength.word}, ${device.rssi} dBm` : "Unknown", strength?.tone === "good" ? "" : strength?.tone],
+      ["Last seen", ago(device.last_seen, this._now), this._isQuiet(device) ? "warn" : ""],
+      [via ? `Signal of ${via}` : "Signal", strength ? `${strength.word}, ${device.rssi} dBm` : "Unknown", strength?.tone === "good" ? "" : strength?.tone],
       ["Packet loss", device.loss === null ? "Unknown" : `${device.loss}%`, lossTone(device.loss)],
-      device.route && device.route !== "Bridge" && ["Connected through", device.route],
-      battery !== null && ["Battery", `${battery}%`, battery < 15 ? "bad" : ""],
+      via && ["Connected through", via],
+      battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
       device.model && ["Model", device.model],
       (device.update || device.sw_version) && [
         "Firmware",
@@ -661,12 +869,10 @@ class Espnow2MqttPanel extends LitElement {
     return html`
       ${bridge && !bridge.online
         ? this._renderAlert("bad", "The bridge is offline, so nothing new arrives from this device.")
-        : this._isSilent(device)
-          ? this._renderAlert(
-              "warn",
-              `No report for ${duration((this._now - Date.parse(device.last_seen)) / 1000)}. This device should report at least every ${duration(device.expire_after)}. Check its battery and its distance to the bridge.`,
-            )
-          : nothing}
+        : nothing}
+      ${this._problems(device)
+        .filter(({ update }) => !update) // the card for the update says it
+        .map(({ tone, text, symbol }) => this._renderAlert(tone, text, symbol))}
       ${this._renderRequests([device])} ${this._renderUpdate(device, bridge)}
       <section class="card">
         <dl class="facts">
@@ -770,37 +976,70 @@ class Espnow2MqttPanel extends LitElement {
     </li>`;
   }
 
-  _renderActivity(activity) {
-    if (!activity.length) return nothing;
-    const newest = [...activity].reverse();
-    const shown = this._allActivity ? newest : newest.slice(0, ACTIVITY_ROWS);
-    const time = new Intl.DateTimeFormat(this.hass.locale.language, {
+  _when(time) {
+    const { language, time_format: format } = this.hass.locale;
+    const today = new Date(time).toDateString() === new Date(this._now).toDateString();
+    return new Date(time).toLocaleString(language, {
+      ...(today ? {} : { month: "short", day: "numeric" }),
       hour: "numeric",
       minute: "2-digit",
-      second: "2-digit",
-      ...({ 12: { hour12: true }, 24: { hour12: false } }[this.hass.locale.time_format] ?? {}),
+      ...({ 12: { hour12: true }, 24: { hour12: false } }[format] ?? {}),
     });
+  }
+
+  _renderActivity(activity, linked = false) {
+    if (!activity.length) return nothing;
+    const newest = [...activity].reverse();
+    const problems = newest.filter(isProblem);
+    const canFilter = problems.length > 0 && problems.length < newest.length;
+    const found = canFilter && this._onlyProblems ? problems : newest;
+    const shown = this._allActivity ? found : found.slice(0, ACTIVITY_ROWS);
     return html`<section class="card activity">
-      <div class="heading"><h2>Recent activity</h2></div>
+      <div class="heading">
+        <h2 class="grow">Recent activity</h2>
+        ${canFilter
+          ? html`<div class="tabs">
+              <button aria-pressed=${!this._onlyProblems} @click=${() => (this._onlyProblems = false)}>
+                All
+              </button>
+              <button aria-pressed=${!!this._onlyProblems} @click=${() => (this._onlyProblems = true)}>
+                Problems
+              </button>
+            </div>`
+          : nothing}
+      </div>
       <ol>
-        ${shown.map((entry) => {
-          const [symbol, text] = ACTIVITY[entry.type];
-          const device = this._data.devices.find((d) => d.mac === entry.mac);
-          const name = device ? this._name(device) : entry.name;
-          return html`<li>
-            ${icon(symbol)}<span class="grow">${text({ ...entry, name })}</span>
-            <time datetime=${entry.time} title=${new Date(entry.time).toLocaleString()}>
-              ${time.format(new Date(entry.time))}
-            </time>
-          </li>`;
-        })}
+        ${shown.map((entry) => this._renderEntry(entry, linked))}
       </ol>
-      ${newest.length > ACTIVITY_ROWS && !this._allActivity
+      ${found.length > ACTIVITY_ROWS && !this._allActivity
         ? html`<button class="text more" @click=${() => (this._allActivity = true)}>
-            Show all ${newest.length}
+            Show all ${found.length}
           </button>`
         : nothing}
     </section>`;
+  }
+
+  _renderEntry(entry, linked) {
+    const [symbol, text, advice] = ACTIVITY[entry.type];
+    const device = this._data.devices.find((d) => d.mac === entry.mac);
+    const bridge = this._data.bridges.length > 1 && this._bridge(entry.bridge);
+    const named = {
+      ...entry,
+      name: device ? this._name(device) : entry.name,
+      bridge: bridge ? this._bridgeName(bridge) : "Bridge",
+    };
+    const content = html`<span class=${isProblem(entry) ? "tint warn" : "tint"}>${icon(symbol)}</span>
+      <span class="grow">
+        ${text(named)}${advice ? html`<small>${advice(named)}</small>` : nothing}
+      </span>
+      <time datetime=${entry.time} title=${new Date(entry.time).toLocaleString()}>
+        ${this._when(entry.time)}
+      </time>`;
+    return html`<li>
+      ${linked && device
+        ? this._renderDevicePath(device, content)
+        : html`<div class="row">${content}</div>`}
+    </li>`;
   }
 
   // Dialogs
@@ -1241,6 +1480,7 @@ class Espnow2MqttPanel extends LitElement {
       --bad: var(--error-color, #db4437);
       --radius: var(--ha-card-border-radius, var(--ha-border-radius-lg, 12px));
       --line: var(--divider-color, rgba(0, 0, 0, 0.12));
+      --tree-line: color-mix(in srgb, var(--secondary-text-color) 45%, transparent);
     }
     *,
     *::before {
@@ -1442,11 +1682,20 @@ class Espnow2MqttPanel extends LitElement {
     .badge ha-icon {
       --mdc-icon-size: 24px;
     }
+    .tint {
+      display: flex;
+      color: var(--tone, var(--secondary-text-color));
+    }
+    .tint.warn {
+      --tone: var(--warn);
+    }
     .badge.good,
+    .tint.good,
     .dot.good {
       --tone: var(--good);
     }
     .badge.bad,
+    .tint.bad,
     .dot.bad {
       --tone: var(--bad);
     }
@@ -1495,7 +1744,7 @@ class Espnow2MqttPanel extends LitElement {
     }
 
     .columns,
-    .devices .row {
+    .devices .row:has(.loss) {
       display: grid;
       grid-template-columns: minmax(0, 2.4fr) 1.2fr 1fr 0.9fr 1.1fr;
       align-items: center;
@@ -1554,6 +1803,8 @@ class Espnow2MqttPanel extends LitElement {
       font-weight: 500;
     }
     .name small,
+    .activity small,
+    .via,
     .unknown {
       color: var(--secondary-text-color);
       font-size: 12px;
@@ -1570,6 +1821,13 @@ class Espnow2MqttPanel extends LitElement {
     .seen ha-icon {
       --mdc-icon-size: 18px;
       color: var(--secondary-text-color);
+    }
+    .signal {
+      min-width: 0;
+    }
+    .via {
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .bars {
       display: inline-flex;
@@ -1630,6 +1888,99 @@ class Espnow2MqttPanel extends LitElement {
     dd.bad::before {
       background: var(--bad);
     }
+    .tabs {
+      display: flex;
+      padding: 2px;
+      border-radius: var(--ha-border-radius-pill, 9999px);
+      background: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
+    }
+    .tabs button {
+      min-height: 36px;
+      padding: 0 14px;
+      font-size: 13px;
+    }
+    .tabs button:not([aria-pressed="true"]) {
+      background: none;
+      color: var(--secondary-text-color);
+    }
+
+    .problems .row,
+    .activity .row,
+    .tree .row,
+    .root {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 8px 16px;
+      color: inherit;
+      text-decoration: none;
+    }
+    .problems .row {
+      min-height: 64px;
+      padding: 12px 16px;
+    }
+    .problems strong,
+    .root strong {
+      font-size: 15px;
+      font-weight: 500;
+    }
+    .problems .line {
+      display: block;
+    }
+    .problems .row > ha-icon {
+      color: var(--secondary-text-color);
+    }
+    .problems .tint ha-icon,
+    .root ha-icon {
+      --mdc-icon-size: 24px;
+    }
+
+    /* The line from a parent ends at its last child */
+    .tree {
+      padding: 4px 0 12px;
+      border-top: 1px solid var(--line);
+    }
+    .root {
+      min-height: 48px;
+    }
+    .root small {
+      color: var(--secondary-text-color);
+    }
+    .tree ul,
+    .devices .tree ul {
+      padding-left: 27px;
+      border: 0;
+    }
+    .tree li {
+      position: relative;
+      border: 0;
+    }
+    .tree li::before,
+    .tree li::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      background: var(--tree-line);
+    }
+    .tree li::before {
+      top: 0;
+      bottom: 0;
+      width: 2px;
+    }
+    .tree li:last-child::before {
+      bottom: auto;
+      height: 26px;
+    }
+    .tree li::after {
+      top: 25px;
+      width: 14px;
+      height: 2px;
+    }
+    .devices .tree .row {
+      min-height: 52px;
+      padding-left: 24px;
+      font-variant-numeric: tabular-nums;
+    }
     .search {
       display: flex;
       align-items: center;
@@ -1656,6 +2007,7 @@ class Espnow2MqttPanel extends LitElement {
 
     .values li:first-child,
     .requests li:first-child,
+    .problems li:first-child,
     .activity li:first-child {
       border-top: 1px solid var(--line);
     }
@@ -1705,14 +2057,12 @@ class Espnow2MqttPanel extends LitElement {
       gap: 8px;
       margin-left: auto;
     }
-    .activity li {
-      display: flex;
-      align-items: center;
-      gap: 16px;
+    .activity .row {
       min-height: 44px;
-      padding: 8px 16px;
     }
-    .activity li ha-icon,
+    .activity small {
+      display: block;
+    }
     time {
       color: var(--secondary-text-color);
     }
@@ -1873,7 +2223,7 @@ class Espnow2MqttPanel extends LitElement {
       .devices ul {
         border-top: 1px solid var(--line);
       }
-      .devices .row {
+      .devices li > .row:has(.loss) {
         grid-template-columns: auto auto auto 1fr;
         grid-template-areas: "name name name seen" "signal loss battery .";
         gap: 6px 16px;

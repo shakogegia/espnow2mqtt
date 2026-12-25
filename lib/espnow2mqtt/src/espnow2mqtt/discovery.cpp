@@ -894,12 +894,13 @@ Message update_message(const Mac& device, const UpdateStatus& status) {
 }
 
 Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent,
-                            std::string_view route) {
-  return {diagnostics_topic(device), JsonObject()
-                                         .raw("rssi", std::to_string(rssi))
-                                         .raw("loss", std::to_string(loss_percent))
-                                         .string("route", route)
-                                         .str()};
+                            const Route& route) {
+  JsonObject json;
+  json.raw("rssi", std::to_string(rssi))
+      .raw("loss", std::to_string(loss_percent))
+      .string("route", route.name);
+  if (route.relay) json.string("relay", mac_text(*route.relay));
+  return {diagnostics_topic(device), json.str()};
 }
 
 Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status) {

@@ -827,7 +827,7 @@ Every device gets these entities in addition to those in its description.
 
 The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted packet, at most once per 60 seconds and device. `rssi` is in dBm. `loss` is the share of the device's transmissions that did not reach the bridge, in percent, over about the last 100 to 200. `tries` shows the bridge how often a packet was sent before it arrived. Only the four sends on the bridge's own channel count, because the bridge can't hear the ones of a channel search. A packet that never arrived counts as four. While MQTT is away the bridge measures nothing.
 
-`route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. With two relays in a row, it is the one that the bridge heard. `rssi` is then the signal of that relay. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
+`route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. Only then there is also `relay`, which is always the MAC address, such as `"relay":"246f28a1b2c4"`. With two relays in a row, it is the one that the bridge heard. `rssi` is then the signal of that relay. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
 
 ### Call message
 

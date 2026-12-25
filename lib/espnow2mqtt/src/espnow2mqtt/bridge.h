@@ -233,7 +233,7 @@ class Bridge {
   Device& admit(const Mac& mac, Effects& out);
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
               uint64_t now, Effects& out);
-  std::string route(const Mac& device, const Mac& source) const;
+  Route route(const Mac& device, const Mac& source) const;
   Result<void> use(Device& device, const Packet& packet, uint64_t now, Effects& out);
   Result<void> describe(Device& device, const Packet& packet, Effects& out);
   Result<void> answer(Device& device, const Packet& packet, const Mac& to, Effects& out);

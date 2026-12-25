@@ -4,6 +4,8 @@ The bridge and its devices appear in Home Assistant through the MQTT integration
 
 - pair, rename and forget devices, and rename bridges
 - see the signal, packet loss, battery and last contact of each device
+- see [what needs attention](#what-needs-attention), and which device connects through which relay
+- look up what happened, also before a restart of Home Assistant
 - allow a device to run an action or read a state
 - install [new firmware on a device](updates.md)
 
@@ -26,6 +28,21 @@ You need Home Assistant 2026.10 or later, and the MQTT integration connected to 
 3. Download **ESP-NOW (espnow2mqtt)** and restart Home Assistant.
 
 Then open **Settings > Devices & services**. If the bridge runs, **ESP-NOW** is listed as discovered. Add it. If it isn't listed, select **Add integration** and search for ESP-NOW.
+
+## What needs attention
+
+The page lists each device that has a problem, and what you can do about it:
+
+| Problem | When it is listed |
+|---|---|
+| No report | The device is silent for longer than its `expire_after`. Without one: 10 minutes for a relay, 7 days for any other device, because it may be asleep |
+| Low battery | Below 15% |
+| Lost packets | 20% or more |
+| Failed update | Until the update works |
+
+A device isn't listed as silent while its bridge is offline, because then nobody can hear it.
+
+If a device uses a [relay](devices.md#extend-the-range), or you have several bridges, **Connections** above the devices shows who connects through whom. Version 0.4.0 of the bridge tells only the name of a relay, so two relays with the same name need a newer bridge.
 
 ## Let devices run actions and read states
 

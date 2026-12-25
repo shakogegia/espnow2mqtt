@@ -18,6 +18,7 @@ using namespace e2m;
 namespace {
 
 constexpr Mac kDevice = {0xa1, 0x02, 0x03, 0x04, 0x05, 0x06};
+constexpr Mac kRelay = {0xa1, 0x02, 0x03, 0x04, 0x05, 0x07};
 constexpr Mac kBridge = {0xb1, 0x02, 0x03, 0x04, 0x05, 0x06};
 
 Entity entity(uint8_t id, EntityKind kind, const char* key) {
@@ -165,7 +166,7 @@ int main(int argc, char** argv) {
   print("device", device_discovery(kDevice, kBridge, all));
   print("changed", device_discovery(kDevice, kBridge, changed, &all));
   print("removals", state_removals(kDevice, all));
-  print("diagnostics", diagnostics_message(kDevice, -61, 3, "Hall \"plug\""));
+  print("diagnostics", diagnostics_message(kDevice, -61, 3, {"Hall \"plug\"", kRelay}));
   print("types", device_discovery(kTypes, kBridge, types()));
   print_types("types_state", types_state());
   Report unknown;

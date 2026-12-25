@@ -106,9 +106,14 @@ struct UpdateStatus {
 Message update_message(const Mac& device, const UpdateStatus& status);
 std::string update_topic(const Mac& device);
 
-// route is the name of the relay that the device uses, or "Bridge" without one.
+// How the packets of a device reach the bridge.
+struct Route {
+  std::string name = "Bridge";  // of the relay, for people
+  std::optional<Mac> relay{};   // none if the device reaches the bridge itself
+};
+
 Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent,
-                            std::string_view route);
+                            const Route& route);
 
 // The text is for people. Programs read the other fields.
 struct LastPairing {
