@@ -8,16 +8,23 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [0.4.2] - 2026-12-25
 
-For bridges that are installed from the browser. The bridge now runs on its first real board, an ESP32-C3 SuperMini, installed with ESPHome. From the browser, the same board couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**
+The bridge now runs on its first real board, an ESP32-C3 SuperMini, installed with ESPHome. From the browser, the same board couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**
+
+### Added
+
+- The bridge's log says why it couldn't join the Wi-Fi, also after a restart.
+
+### Changed
+
+- New icon for the project, the same in Home Assistant, on the website and in the README.
+- Without devices, the **ESP-NOW** page offers **Pair new device** in the middle, and links to the test device that you can install from the browser. Before, the button was only in the lower right corner.
 
 ### Fixed
 
 - After the install page, the bridge gave up on the Wi-Fi after two attempts. It now keeps trying for the 30 seconds that the page waits, at full and at low power in turn ([#98](https://github.com/shakogegia/espnow2mqtt/issues/98)).
 - A new board also tries low power when it doesn't find the router.
-
-### Added
-
-- The bridge's log says why it couldn't join the Wi-Fi, also after a restart.
+- **Set up a bridge** on the **ESP-NOW** page opens the browser installer instead of the hardware test.
+- Home Assistant's Marketplace and HACS offer a version, such as 0.5.0, instead of the last commit. Releases are no longer marked as pre-releases, which both skip ([#106](https://github.com/shakogegia/espnow2mqtt/issues/106)).
 
 ## [0.4.1] - 2026-12-25
 

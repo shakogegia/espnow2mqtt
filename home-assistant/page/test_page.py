@@ -45,6 +45,20 @@ def test_it_shows_the_bridge_and_its_devices(page, bridge):
     expect(device_row(page, "Desk panel")).to_be_visible()
 
 
+def test_without_devices_it_offers_to_pair_one(page):
+    # In one step, because the next message from the bridge brings its devices back
+    text = page.locator("espnow2mqtt-panel").evaluate(
+        """async (panel) => {
+            panel._data = { ...panel._data, devices: [] };
+            await panel.updateComplete;
+            return panel.renderRoot.querySelector("main").innerText;
+        }"""
+    )
+    assert "No devices yet" in text
+    assert text.count("Pair new device") == 1
+    assert "Install the test device" in text
+
+
 def test_it_shows_which_device_uses_a_relay(page, bridge):
     bridge("report")
     expect(device_row(page, "Garden sensor")).to_contain_text("via Desk panel")

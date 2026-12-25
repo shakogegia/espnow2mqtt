@@ -43,7 +43,7 @@ If the connection fails, the page says what to try and shows the board's log.
 The bridge then also shows up under the MQTT integration, with **Pair new devices** and the other controls.
 :::
 
-## 4. Try it with a second board
+## 4. Try it with a second board {#test-device}
 
 The test device needs only a board: nothing to wire and nothing to fill in. It sends the chip's temperature, and has a switch and a button to try.
 
