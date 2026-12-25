@@ -26,7 +26,7 @@
     "espnow2mqtt/+/availability"
   ],
   "requirements": [],
-  "version": "0.8.2",
+  "version": "0.8.3",
   "zeroconf": [
     {
       "type": "_esphomelib._tcp.local.",
