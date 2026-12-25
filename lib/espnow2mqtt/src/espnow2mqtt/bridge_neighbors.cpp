@@ -132,6 +132,10 @@ void Bridge::tick_link(uint64_t now, Effects& out) {
 void Bridge::own_device(const Mac& mac, Device& device, Effects& out) {
   device.owned = true;
   retain({owner_topic(mac), owner_text({own_.mac, epoch_, device.key_mark})}, out);
+  come_back(mac, device, out);
+}
+
+void Bridge::come_back(const Mac& mac, Device& device, Effects& out) {
   if (!device.elsewhere) return;
   device.elsewhere = false;
   device.to_announce = true;
@@ -155,6 +159,8 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
   const bool same_key = owner->key_mark == device.key_mark;
   if (owner->bridge == own_.mac) {
     device.owned = same_key;
+    // After a pairing, the retained owner from before comes first, and then ours
+    if (same_key) come_back(mac, device, out);
     return;
   }
   if (!same_key) {

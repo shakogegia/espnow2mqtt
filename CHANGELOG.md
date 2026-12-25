@@ -6,6 +6,13 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Fixed
+
+- A device that was paired with one bridge and then with a second one now works fully on the second. Before, that bridge didn't count it, offered it no updates and could delete it to make room ([#74](https://github.com/shakogegia/espnow2mqtt/issues/74)).
+- After a wrong pairing code, the **ESP-NOW** page said that no device had asked to pair. Now it names the device and mentions the code.
+- On the **ESP-NOW** page, an answer that comes late no longer closes a dialog that you opened in the meantime.
+- Removing a device from Home Assistant without its bridge no longer leaves messages of that device on the MQTT server.
+
 ## [0.3.1] - 2026-12-23
 
 Fixes for the bridge and the Home Assistant integration. Update both. **Nothing has run on real hardware yet.**

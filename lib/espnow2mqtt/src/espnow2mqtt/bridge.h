@@ -246,6 +246,7 @@ class Bridge {
   void settle(Effects& out);
   void tick_link(uint64_t now, Effects& out);
   void on_owner(const Mac& mac, std::string_view text, Effects& out);
+  void come_back(const Mac& mac, Device& device, Effects& out);
   void own_device(const Mac& mac, Device& device, Effects& out);
   void leave_device(const Mac& mac, Device& device, Effects& out);
   void make_room(Effects& out);
