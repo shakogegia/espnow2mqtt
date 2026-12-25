@@ -4,15 +4,10 @@ This document explains how espnow2mqtt works and why. The [protocol reference](p
 
 ## The parts
 
-```
-Device             sleeps between reports
-  ↕ ESP-NOW
-Bridge             an ESP32, always on
-  ↕ MQTT
-Mosquitto          your MQTT broker
-  ↕ MQTT
-Home Assistant
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/overview-dark.svg">
+  <img src="./images/overview-light.svg" alt="Devices talk to the bridge over ESP-NOW. The bridge and Home Assistant talk over MQTT, through the Mosquitto broker.">
+</picture>
 
 - **Device.** An ESP32 or ESP8266 that uses the device library. It sleeps, wakes, sends, and sleeps again.
 - **Bridge.** An ESP32 that is always on. It runs ESPHome plus this project's external component.
@@ -283,9 +278,10 @@ That makes the same code run in ESPHome, on the USB dongle, and in a test on a P
 
 A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](devices.md#extend-the-range). It has run only in the simulations, like everything else here.
 
-```
-Far device  ⇄  Relay  ⇄  Bridge
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/relay-dark.svg">
+  <img src="./images/relay-light.svg" alt="A far device and the bridge talk over ESP-NOW through a relay between them.">
+</picture>
 
 **What stays the same.** The far device needs no new firmware. Since the first version, it sends every second try as a broadcast with a `ttl` of 2, and it takes an answer from any radio if its own key opens it. Two relays in a row work, and not more.
 

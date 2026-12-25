@@ -6,15 +6,10 @@ ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again
 
 **Status:** in development. The bridge firmware, pairing, both directions and the device library are written and pass their simulations. **Nothing has run on real hardware yet**, and nobody else has reviewed the security design.
 
-```
-Device             sleeps between reports
-  ↕ ESP-NOW
-Bridge             an ESP32, always on
-  ↕ MQTT
-Mosquitto          your MQTT broker
-  ↕ MQTT
-Home Assistant
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.svg">
+  <img src="docs/images/overview-light.svg" alt="Devices talk to the bridge over ESP-NOW. The bridge and Home Assistant talk over MQTT, through the Mosquitto broker.">
+</picture>
 
 ## Install
 
