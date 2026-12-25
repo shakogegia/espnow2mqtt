@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- A bridge that you installed from the browser has a **Check for updates** button on its page in Home Assistant. Otherwise the bridge looks for a new version only when it starts and every 6 hours. With an older bridge, you can [check from Home Assistant's own list of updates](https://shakogegia.github.io/espnow2mqtt/flash#updates) ([#141](https://github.com/shakogegia/espnow2mqtt/issues/141)).
+
 ### Changed
 
 - The pin of the bridge's LED is now behind the pencil on the bridge's card, because you set it only once. The LED icon is gone from the card. Instead of **Reversed**, the page asks if the LED is off after it blinked, so the switch can't be the wrong way round. The page and the docs also say that this is the LED that is built into the board, that you don't connect anything, and where to find its number.
