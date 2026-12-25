@@ -310,7 +310,20 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
                R"("state_topic":"espnow2mqtt/bridge/state",)"
                R"("value_template":"{{ value_json['backup'] }}",)"
                R"("availability_topic":"espnow2mqtt/bridge/availability",)"
-               R"("entity_category":"diagnostic"}}})"));
+               R"("entity_category":"diagnostic"},)"
+               R"("led":{"platform":"switch"}}})"));
+}
+
+TEST(bridge_discovery_has_a_switch_for_an_led) {
+  CHECK(bridge_discovery(kBridge, true)
+            .payload.find(R"("led":{"platform":"switch","name":"LED",)"
+                          R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_led",)"
+                          R"("state_topic":"espnow2mqtt/bridge/state",)"
+                          R"("value_template":"{{ value_json['led'] }}",)"
+                          R"("availability_topic":"espnow2mqtt/bridge/availability",)"
+                          R"("command_topic":"espnow2mqtt/bridge/set/led",)"
+                          R"("icon":"mdi:led-outline","entity_category":"config"}}})") !=
+        std::string::npos);
 }
 
 TEST(bridge_state_message_shows_that_a_code_is_set) {

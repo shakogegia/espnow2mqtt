@@ -6,6 +6,7 @@ import subprocess
 
 import pytest
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 
 BEFORE = {
@@ -161,3 +162,21 @@ async def test_diagnostics_and_bridge_state(hass, send):
     )
     assert list(found.values()) == ["-61", "3", 'Hall "plug"', "on", 'Hall "node"', "Off", "on"]
     assert hass.states.get("sensor.test_last_seen").state not in ("unknown", "unavailable")
+
+
+async def test_the_led_of_the_bridge_is_a_switch_and_goes_with_its_pin(hass, send, mqtt_mock):
+    led = "switch.esp_now_bridge_led"
+    assert hass.states.get(led) is None
+    await send("bridge_led")
+    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
+    await send("bridge_led_on")
+    assert hass.states.get(led).state == "on"
+    assert er.async_get(hass).async_get(led).entity_category == "config"
+    await hass.services.async_call("switch", "turn_off", {"entity_id": led}, blocking=True)
+    topic, payload, *_ = mqtt_mock.async_publish.call_args.args
+    assert (topic, payload) == ("espnow2mqtt/bridge/set/led", "OFF")
+
+    await send("bridge")
+    assert hass.states.get(led) is None
+    assert er.async_get(hass).async_get(led) is None
+    assert hass.states.get("switch.esp_now_bridge_pair_new_devices")

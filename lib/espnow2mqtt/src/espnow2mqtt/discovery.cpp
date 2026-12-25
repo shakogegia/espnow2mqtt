@@ -581,7 +581,7 @@ Message watch_message(const Mac& device, const std::vector<std::string>& paths) 
   return {"espnow2mqtt/" + mac_text(device) + "/watch", paths.empty() ? "" : string_array(paths)};
 }
 
-Message bridge_discovery(const BridgeId& bridge) {
+Message bridge_discovery(const BridgeId& bridge, bool has_led) {
   const std::string id = bridge_id(bridge.mac);
   auto component = [&](const char* platform, const char* key, const char* name) {
     return JsonObject()
@@ -622,7 +622,14 @@ Message bridge_discovery(const BridgeId& bridge) {
                    .str())
           .raw("backup", from_state(component("sensor", "backup", "Backup"), "backup")
                              .string("entity_category", "diagnostic")
-                             .str());
+                             .str())
+          // Only a platform removes the switch of a bridge that had an LED before
+          .raw("led", has_led ? from_state(component("switch", "led", "LED"), "led")
+                                    .string("command_topic", bridge.topic(kLedPart))
+                                    .string("icon", "mdi:led-outline")
+                                    .string("entity_category", "config")
+                                    .str()
+                              : JsonObject().string("platform", "switch").str());
   // With this, Home Assistant shows one device for the bridge's MQTT and its
   // ESPHome API.
   char mac[18];
@@ -908,16 +915,17 @@ Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent,
 }
 
 Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status) {
-  return {bridge.topic(kStatePart), JsonObject()
-                                 .string("permit_join", status.permit_join ? "ON" : "OFF")
-                                 .string("pairing_code", status.has_code ? "set" : "")
-                                 .string("last_pairing", status.last_pairing.text)
-                                 .string("pairing_result", status.last_pairing.result)
-                                 .string("pairing_device", status.last_pairing.device)
-                                 .string("pairing_error", status.last_pairing.error)
-                                 .string("backup", status.backup)
-                                 .string("backup_state", status.backup_state)
-                                 .str()};
+  JsonObject json;
+  json.string("permit_join", status.permit_join ? "ON" : "OFF")
+      .string("pairing_code", status.has_code ? "set" : "")
+      .string("last_pairing", status.last_pairing.text)
+      .string("pairing_result", status.last_pairing.result)
+      .string("pairing_device", status.last_pairing.device)
+      .string("pairing_error", status.last_pairing.error)
+      .string("backup", status.backup)
+      .string("backup_state", status.backup_state);
+  if (status.led) json.string("led", *status.led ? "ON" : "OFF");
+  return {bridge.topic(kStatePart), json.str()};
 }
 
 Message health_message(const BridgeId& bridge, const BridgeHealth& health) {

@@ -162,6 +162,8 @@ int main(int argc, char** argv) {
   changed.entities[0].device_class.reset();
 
   print("bridge", bridge_discovery(kBridge));
+  print("bridge_led", bridge_discovery(kBridge, true));
+  print("bridge_led_on", bridge_state_message(kBridge, BridgeStatus{false, false, {}, "Off", "off", true}));
   print("bridge_state", bridge_state_message(kBridge, BridgeStatus{true, true, {"Hall \"node\""}}));
   print("device", device_discovery(kDevice, kBridge, all));
   print("changed", device_discovery(kDevice, kBridge, changed, &all));

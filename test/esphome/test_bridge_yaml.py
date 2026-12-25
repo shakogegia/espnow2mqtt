@@ -6,9 +6,8 @@ Run it with ESPHome's Python: `make test-yaml`.
 import re
 import unittest
 
-from test_device_yaml import ROOT, esphome
+from test_device_yaml import BRIDGE, ROOT, SECRETS, esphome
 
-BRIDGE = (ROOT / "firmware" / "bridge.yaml").read_text()
 INSTALLER = (ROOT / "firmware" / "bridge-installer.yaml").read_text()
 
 
@@ -59,6 +58,34 @@ class Name(unittest.TestCase):
     def test_nobody_has_to_write_the_availability_messages(self):
         for text in (BRIDGE, INSTALLER):
             self.assertNotIn("birth_message", text)
+
+
+class Led(unittest.TestCase):
+    def generate(self, text: str, chip: str) -> tuple[str, str]:
+        code, output, generated = esphome(
+            ["-s", "source", str(ROOT / "components"), "-s", "chip", chip, "compile", "--only-generate"],
+            text,
+            {"secrets.yaml": SECRETS},
+        )
+        self.assertEqual(code, 0, output)
+        return output, generated
+
+    def test_the_lines_in_the_bridge_config(self):
+        lines = re.search(r"(?m)^  # led_pin:\n(?:  #   .*\n)+", BRIDGE)[0]
+        text = BRIDGE.replace(lines, lines.replace("  # ", "  "))
+        output, generated = self.generate(text, "esp32c3")
+        self.assertIn("set_led_pin(", generated)
+        self.assertIn("set_pin(::GPIO_NUM_8)", generated)
+        self.assertIn("set_inverted(true)", generated)
+        self.assertNotIn("strapping", output)
+
+    def test_only_a_number(self):
+        _, generated = self.generate(BRIDGE.rstrip() + "\n  led_pin: GPIO4\n", "esp32")
+        self.assertIn("set_pin(::GPIO_NUM_4)", generated)
+
+    def test_none_by_default(self):
+        _, generated = self.generate(BRIDGE, "esp32")
+        self.assertNotIn("set_led_pin(", generated)
 
 
 if __name__ == "__main__":
