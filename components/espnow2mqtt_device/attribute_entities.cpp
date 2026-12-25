@@ -1,0 +1,558 @@
+// The entities that have several values: lights, covers, valves, locks, fans and thermostats
+
+#include "espnow2mqtt_device.h"
+
+#if defined(USE_ESP32) || defined(USE_ESP8266)
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+
+#include "describe.h"
+
+namespace esphome::espnow2mqtt_device {
+
+using e2m::Attr;
+using e2m::Attributes;
+
+/// A value that the entity doesn't have at the moment
+static constexpr float NOTHING = NAN;
+
+[[maybe_unused]] static float percent(float fraction) { return std::round(clamp(fraction, 0.0f, 1.0f) * 100.0f); }
+
+[[maybe_unused]] static float index_of(const std::vector<std::string> &options, std::string_view option) {
+  const auto found = std::find(options.begin(), options.end(), option);
+  return found == options.end() ? e2m::kNoOption : static_cast<float>(found - options.begin());
+}
+
+/// The option that a command chose, or an empty text
+[[maybe_unused]] static std::string chosen(const std::vector<std::string> &options, std::optional<float> index) {
+  return index && *index >= 0 && *index < options.size() ? options[static_cast<size_t>(*index)] : std::string();
+}
+
+/// None and none mean that there is no preset, so they can't be the name of one
+[[maybe_unused]] static bool is_none(std::string_view option) { return option == "none" || option == "None"; }
+
+template<typename E>
+void Espnow2MqttDevice::add_with_attributes_(E *entity, Entry entry, std::function<Attributes()> values) {
+  entry.entity = entity;
+  entry.report = [this, values = std::move(values)](uint8_t id) {
+    if (this->usable_())
+      this->device_->set(id, values());
+  };
+  entry.subscribe = [entity, report = entry.report](uint8_t id) {
+    auto changed = [report, id](auto &&...) { report(id); };
+    if constexpr (requires { entity->add_remote_values_callback(changed); }) {
+      entity->add_remote_values_callback(changed);
+    } else {
+      entity->add_on_state_callback(changed);
+    }
+    report(id);
+  };
+  this->entries_.push_back(std::move(entry));
+}
+
+#ifdef USE_LIGHT
+using light::ColorCapability;
+using light::ColorMode;
+
+/// The first of these modes that the light has
+static ColorMode first_mode(const light::LightTraits &traits, std::initializer_list<ColorMode> modes) {
+  for (const ColorMode mode : modes) {
+    if (traits.supports_color_mode(mode))
+      return mode;
+  }
+  return ColorMode::UNKNOWN;
+}
+
+static ColorMode white_mode(const light::LightTraits &traits) {
+  return first_mode(traits, {ColorMode::COLOR_TEMPERATURE, ColorMode::COLD_WARM_WHITE, ColorMode::RGB_COLD_WARM_WHITE,
+                             ColorMode::RGB_COLOR_TEMPERATURE});
+}
+
+static bool has_mireds(const light::LightTraits &traits) {
+  return white_mode(traits) != ColorMode::UNKNOWN && traits.get_min_mireds() >= 1 &&
+         std::floor(traits.get_max_mireds()) >= std::ceil(traits.get_min_mireds());
+}
+
+static uint32_t to_color(float red, float green, float blue) {
+  const float most = std::max({red, green, blue});
+  // The brightness is a value of its own, so the color is always as bright as it can be
+  auto channel = [most](float value) { return static_cast<uint32_t>(std::lround(value / most * 255.0f)); };
+  return most > 0 ? channel(red) << 16 | channel(green) << 8 | channel(blue) : 0xFFFFFF;
+}
+
+static Attributes values_of(light::LightState *light) {
+  const light::LightTraits traits = light->get_traits();
+  const light::LightColorValues &now = light->remote_values;
+  const ColorMode mode = now.get_color_mode();
+  Attributes values{{Attr::On, now.is_on()}};
+  if (traits.supports_color_capability(ColorCapability::BRIGHTNESS))
+    values.set(Attr::Brightness, std::round(now.get_brightness() * 255.0f));
+
+  // Home Assistant knows a light in a color or in a white, but not in both at once
+  float color = NOTHING;
+  float mireds = NOTHING;
+  if ((mode & ColorCapability::RGB) && (mode & ColorCapability::WHITE) &&
+      !(mode & ColorCapability::COLOR_TEMPERATURE)) {
+    const float colored = now.get_color_brightness();
+    const float white = now.get_white();
+    color = to_color(now.get_red() * colored + white, now.get_green() * colored + white,
+                     now.get_blue() * colored + white);
+  } else if ((mode & ColorCapability::RGB) && (now.get_color_brightness() > 0 || !has_mireds(traits))) {
+    color = to_color(now.get_red(), now.get_green(), now.get_blue());
+  } else if (has_mireds(traits)) {
+    mireds = std::round(clamp(now.get_color_temperature(), std::ceil(traits.get_min_mireds()),
+                              std::floor(traits.get_max_mireds())));
+  } else if (traits.supports_color_capability(ColorCapability::RGB)) {
+    color = 0xFFFFFF;
+  }
+  values.set(Attr::Color, color).set(Attr::ColorTemp, mireds);
+  if (light->supports_effects())
+    values.set(Attr::Effect, light->get_current_effect_index());
+  return values;
+}
+
+static void set_color(light::LightCall &call, const light::LightTraits &traits, uint32_t color) {
+  float red = (color >> 16 & 0xFF) / 255.0f;
+  float green = (color >> 8 & 0xFF) / 255.0f;
+  float blue = (color & 0xFF) / 255.0f;
+  const float most = std::max({red, green, blue});
+  if (most == 0)
+    return;
+  red /= most;
+  green /= most;
+  blue /= most;
+  float white = std::min({red, green, blue});
+  // A real white looks better than one from three colors
+  if (white == 1.0f && traits.supports_color_mode(ColorMode::WHITE)) {
+    call.set_color_mode(ColorMode::WHITE).set_white(1.0f);
+    return;
+  }
+  const ColorMode mode = first_mode(
+      traits, {ColorMode::RGB_WHITE, ColorMode::RGB, ColorMode::RGB_COLOR_TEMPERATURE, ColorMode::RGB_COLD_WARM_WHITE});
+  float colored = 1.0f;
+  if (mode == ColorMode::RGB_WHITE) {
+    colored = 1.0f - white;
+    if (colored > 0) {
+      red = (red - white) / colored;
+      green = (green - white) / colored;
+      blue = (blue - white) / colored;
+    }
+  } else {
+    white = 0.0f;
+  }
+  call.set_color_mode(mode).set_rgb(red, green, blue).set_color_brightness(colored);
+  if (mode & ColorCapability::WHITE)
+    call.set_white(white);
+  if (mode & ColorCapability::COLD_WARM_WHITE)
+    call.set_cold_white(0.0f).set_warm_white(0.0f);
+}
+
+static void set_mireds(light::LightCall &call, const light::LightTraits &traits, float mireds) {
+  const ColorMode mode = white_mode(traits);
+  call.set_color_mode(mode).set_color_temperature(clamp(mireds, traits.get_min_mireds(), traits.get_max_mireds()));
+  if (mode & ColorCapability::RGB)
+    call.set_color_brightness(0.0f);
+  if (mode & ColorCapability::WHITE)
+    call.set_white(1.0f);
+}
+
+void Espnow2MqttDevice::add(const char *key, light::LightState *light) {
+  Entry entry{};
+  entry.describe = [key, light] {
+    e2m::Entity described = describe(e2m::EntityKind::Light, key, light);
+    const light::LightTraits traits = light->get_traits();
+    if (traits.supports_color_capability(ColorCapability::BRIGHTNESS)) {
+      described.attributes.push_back({Attr::Brightness});
+      described.attributes.push_back({Attr::Transition});
+    }
+    if (traits.supports_color_capability(ColorCapability::RGB))
+      described.attributes.push_back({Attr::Color});
+    if (has_mireds(traits)) {
+      described.attributes.push_back({Attr::ColorTemp});
+      described.range = e2m::Range{traits.get_min_mireds(), traits.get_max_mireds(), 1};
+    }
+    if (light->supports_effects()) {
+      e2m::AttrSpec effect{Attr::Effect};
+      for (size_t i = 0; i <= light->get_effect_count(); i++)
+        effect.options.push_back(cut(light->get_effect_name_by_index(i)));  // the first is None
+      described.attributes.push_back(std::move(effect));
+    }
+    return described;
+  };
+  entry.obey = [light](const e2m::Value &value) {
+    const Attributes &wanted = std::get<Attributes>(value);
+    const light::LightTraits traits = light->get_traits();
+    light::LightCall call = light->make_call();
+    if (const auto on = wanted.get(Attr::On))
+      call.set_state(*on > 0);
+    if (const auto brightness = wanted.get(Attr::Brightness))
+      call.set_brightness(*brightness / 255.0f);
+    if (const auto color = wanted.get(Attr::Color))
+      set_color(call, traits, static_cast<uint32_t>(*color));
+    if (const auto mireds = wanted.get(Attr::ColorTemp); mireds && has_mireds(traits))
+      set_mireds(call, traits, *mireds);
+    if (const auto effect = wanted.get(Attr::Effect); effect && *effect >= 0)
+      call.set_effect(static_cast<uint32_t>(*effect));
+    if (const auto seconds = wanted.get(Attr::Transition))
+      call.set_transition_length(static_cast<uint32_t>(clamp(*seconds, 0.0f, 86400.0f) * 1000.0f));
+    call.perform();
+  };
+  this->add_with_attributes_(light, std::move(entry), [light] { return values_of(light); });
+}
+#endif
+
+#ifdef USE_COVER
+void Espnow2MqttDevice::add(const char *key, cover::Cover *cover) {
+  Entry entry{};
+  entry.describe = [key, cover] {
+    e2m::Entity described = describe(e2m::EntityKind::Cover, key, cover);
+    const cover::CoverTraits traits = cover->get_traits();
+    if (traits.get_supports_position())
+      described.attributes.push_back({Attr::Position});
+    if (traits.get_supports_tilt())
+      described.attributes.push_back({Attr::Tilt});
+    if (traits.get_supports_stop())
+      described.attributes.push_back({Attr::Motion});
+    return described;
+  };
+  entry.obey = [cover](const e2m::Value &value) {
+    const Attributes &wanted = std::get<Attributes>(value);
+    cover::CoverCall call = cover->make_call();
+    if (wanted.has(Attr::Motion))
+      call.set_command_stop();
+    if (const auto position = wanted.get(Attr::Position))
+      call.set_position(*position / 100.0f);
+    if (const auto tilt = wanted.get(Attr::Tilt))
+      call.set_tilt(*tilt / 100.0f);
+    call.perform();
+  };
+  this->add_with_attributes_(cover, std::move(entry), [cover] {
+    const cover::CoverTraits traits = cover->get_traits();
+    // Without a state, Home Assistant lets the user open and close it at any time
+    const bool only_assumed = traits.get_is_assumed_state() && !traits.get_supports_position();
+    Attributes values{{Attr::Position, only_assumed ? NOTHING : percent(cover->position)}};
+    if (traits.get_supports_tilt())
+      values.set(Attr::Tilt, percent(cover->tilt));
+    switch (cover->current_operation) {
+      case cover::COVER_OPERATION_OPENING:
+        return values.set(Attr::Motion, e2m::Motion::Opening);
+      case cover::COVER_OPERATION_CLOSING:
+        return values.set(Attr::Motion, e2m::Motion::Closing);
+      default:
+        return values.set(Attr::Motion, e2m::Motion::Stopped);
+    }
+  });
+}
+#endif
+
+#ifdef USE_VALVE
+void Espnow2MqttDevice::add(const char *key, valve::Valve *valve) {
+  Entry entry{};
+  entry.describe = [key, valve] {
+    e2m::Entity described = describe(e2m::EntityKind::Valve, key, valve);
+    const valve::ValveTraits traits = valve->get_traits();
+    if (traits.get_supports_position())
+      described.attributes.push_back({Attr::Position});
+    if (traits.get_supports_stop())
+      described.attributes.push_back({Attr::Motion});
+    return described;
+  };
+  entry.obey = [valve](const e2m::Value &value) {
+    const Attributes &wanted = std::get<Attributes>(value);
+    valve::ValveCall call = valve->make_call();
+    if (wanted.has(Attr::Motion))
+      call.set_command_stop();
+    if (const auto position = wanted.get(Attr::Position))
+      call.set_position(*position / 100.0f);
+    call.perform();
+  };
+  this->add_with_attributes_(valve, std::move(entry), [valve] {
+    Attributes values{{Attr::Position, percent(valve->position)}};
+    switch (valve->current_operation) {
+      case valve::VALVE_OPERATION_OPENING:
+        return values.set(Attr::Motion, e2m::Motion::Opening);
+      case valve::VALVE_OPERATION_CLOSING:
+        return values.set(Attr::Motion, e2m::Motion::Closing);
+      default:
+        return values.set(Attr::Motion, e2m::Motion::Stopped);
+    }
+  });
+}
+#endif
+
+#ifdef USE_LOCK
+static Attributes values_of(lock::Lock *lock) {
+  switch (lock->state) {
+    case lock::LOCK_STATE_LOCKED:
+      return {{Attr::Lock, e2m::LockState::Locked}};
+    case lock::LOCK_STATE_UNLOCKED:
+      return {{Attr::Lock, e2m::LockState::Unlocked}};
+    case lock::LOCK_STATE_JAMMED:
+      return {{Attr::Lock, e2m::LockState::Jammed}};
+    case lock::LOCK_STATE_LOCKING:
+      return {{Attr::Lock, e2m::LockState::Locking}};
+    case lock::LOCK_STATE_UNLOCKING:
+      return {{Attr::Lock, e2m::LockState::Unlocking}};
+    case lock::LOCK_STATE_OPENING:
+      return {{Attr::Lock, e2m::LockState::Opening}};
+    case lock::LOCK_STATE_OPEN:
+      return {{Attr::Lock, e2m::LockState::Open}};
+    default:
+      return {{Attr::Lock, NOTHING}};
+  }
+}
+
+void Espnow2MqttDevice::add(const char *key, lock::Lock *lock) {
+  Entry entry{};
+  entry.describe = [key, lock] {
+    e2m::Entity described = describe(e2m::EntityKind::Lock, key, lock);
+    if (lock->traits.get_supports_open())
+      described.attributes.push_back({Attr::Latch});
+    return described;
+  };
+  entry.obey = [lock](const e2m::Value &value) {
+    const Attributes &wanted = std::get<Attributes>(value);
+    if (wanted.has(Attr::Latch)) {
+      lock->open();
+    } else if (wanted.get(Attr::Lock) == static_cast<float>(e2m::LockState::Locked)) {
+      lock->lock();
+    } else if (wanted.get(Attr::Lock) == static_cast<float>(e2m::LockState::Unlocked)) {
+      lock->unlock();
+    }
+  };
+  this->add_with_attributes_(lock, std::move(entry), [lock] { return values_of(lock); });
+}
+#endif
+
+#ifdef USE_FAN
+/// Home Assistant refuses a fan with a single speed, which is only on and off
+static bool has_speeds(const fan::FanTraits &traits) {
+  return traits.supports_speed() && traits.supported_speed_count() >= 2;
+}
+
+static std::vector<std::string> presets_of(fan::Fan *fan) {
+  std::vector<std::string> presets;
+  const fan::FanTraits traits = fan->get_traits();
+  if (traits.supports_preset_modes()) {
+    for (const char *preset : traits.supported_preset_modes()) {
+      if (!is_none(preset))
+        presets.emplace_back(preset);
+    }
+  }
+  return presets;
+}
+
+void Espnow2MqttDevice::add(const char *key, fan::Fan *fan) {
+  Entry entry{};
+  entry.describe = [key, fan] {
+    e2m::Entity described = describe(e2m::EntityKind::Fan, key, fan);
+    const fan::FanTraits traits = fan->get_traits();
+    if (has_speeds(traits)) {
+      described.attributes.push_back({Attr::Speed});
+      described.range = e2m::Range{1, static_cast<float>(traits.supported_speed_count()), 1};
+    }
+    if (traits.supports_oscillation())
+      described.attributes.push_back({Attr::Oscillating});
+    if (traits.supports_direction())
+      described.attributes.push_back({Attr::Direction});
+    if (auto presets = presets_of(fan); !presets.empty())
+      described.attributes.push_back({Attr::Preset, std::move(presets)});
+    return described;
+  };
+  entry.obey = [fan](const e2m::Value &value) {
+    const Attributes &wanted = std::get<Attributes>(value);
+    fan::FanCall call = fan->make_call();
+    if (const auto on = wanted.get(Attr::On))
+      call.set_state(*on > 0);
+    if (const auto speed = wanted.get(Attr::Speed))
+      call.set_speed(static_cast<int>(*speed));
+    if (const auto oscillating = wanted.get(Attr::Oscillating))
+      call.set_oscillating(*oscillating > 0);
+    if (const auto direction = wanted.get(Attr::Direction))
+      call.set_direction(*direction > 0 ? fan::FanDirection::REVERSE : fan::FanDirection::FORWARD);
+    if (const std::string preset = chosen(presets_of(fan), wanted.get(Attr::Preset)); !preset.empty())
+      call.set_preset_mode(preset);
+    call.perform();
+  };
+  this->add_with_attributes_(fan, std::move(entry), [fan] {
+    const fan::FanTraits traits = fan->get_traits();
+    Attributes values{{Attr::On, fan->state}};
+    if (has_speeds(traits))
+      values.set(Attr::Speed, fan->speed);
+    if (traits.supports_oscillation())
+      values.set(Attr::Oscillating, fan->oscillating);
+    if (traits.supports_direction())
+      values.set(Attr::Direction, fan->direction == fan::FanDirection::REVERSE);
+    if (traits.supports_preset_modes())
+      values.set(Attr::Preset, index_of(presets_of(fan), view(fan->get_preset_mode())));
+    return values;
+  });
+}
+#endif
+
+#ifdef USE_CLIMATE
+// Home Assistant's names, in the order of ESPHome's numbers. ESPHome finds them by name too
+static constexpr const char *CLIMATE_MODES[] = {"off", "heat_cool", "cool", "heat", "fan_only", "dry", "auto"};
+static constexpr const char *CLIMATE_FANS[] = {"on",   "off",    "auto",  "low",     "medium",
+                                               "high", "middle", "focus", "diffuse", "quiet"};
+static constexpr const char *CLIMATE_SWINGS[] = {"off", "both", "vertical", "horizontal"};
+static constexpr const char *CLIMATE_PRESETS[] = {"none",    "home", "away",  "boost",
+                                                  "comfort", "eco",  "sleep", "activity"};
+
+template<typename E, size_t N> static std::string_view name_of(E value, const char *const (&names)[N]) {
+  return static_cast<size_t>(value) < N ? names[static_cast<size_t>(value)] : "";
+}
+
+template<typename M, size_t N> static std::vector<std::string> names_of(const M &values, const char *const (&names)[N]) {
+  std::vector<std::string> options;
+  for (const auto value : values) {
+    if (const std::string_view name = name_of(value, names); !name.empty())
+      options.emplace_back(name);
+  }
+  return options;
+}
+
+static std::vector<std::string> fan_modes_of(const climate::ClimateTraits &traits) {
+  std::vector<std::string> modes = names_of(traits.get_supported_fan_modes(), CLIMATE_FANS);
+  for (const char *mode : traits.get_supported_custom_fan_modes())
+    modes.emplace_back(mode);
+  return modes;
+}
+
+static std::vector<std::string> presets_of(const climate::ClimateTraits &traits) {
+  std::vector<std::string> presets = names_of(traits.get_supported_presets(), CLIMATE_PRESETS);
+  for (const char *preset : traits.get_supported_custom_presets())
+    presets.emplace_back(preset);
+  presets.erase(std::remove_if(presets.begin(), presets.end(), is_none), presets.end());
+  return presets;
+}
+
+static bool has_two_targets(const climate::ClimateTraits &traits) {
+  return traits.has_feature_flags(climate::CLIMATE_SUPPORTS_TWO_POINT_TARGET_TEMPERATURE |
+                                  climate::CLIMATE_REQUIRES_TWO_POINT_TARGET_TEMPERATURE);
+}
+
+/// More decimals would only be noise
+static float tenths(float value) { return std::round(value * 10.0f) / 10.0f; }
+
+static e2m::ClimateAction action_of(climate::ClimateAction action) {
+  switch (action) {
+    case climate::CLIMATE_ACTION_COOLING:
+      return e2m::ClimateAction::Cooling;
+    case climate::CLIMATE_ACTION_HEATING:
+      return e2m::ClimateAction::Heating;
+    case climate::CLIMATE_ACTION_IDLE:
+      return e2m::ClimateAction::Idle;
+    case climate::CLIMATE_ACTION_DRYING:
+      return e2m::ClimateAction::Drying;
+    case climate::CLIMATE_ACTION_FAN:
+      return e2m::ClimateAction::Fan;
+    case climate::CLIMATE_ACTION_DEFROSTING:
+      return e2m::ClimateAction::Defrosting;
+    default:
+      return e2m::ClimateAction::Off;
+  }
+}
+
+static Attributes values_of(climate::Climate *climate) {
+  const climate::ClimateTraits traits = climate->get_traits();
+  Attributes values;
+  values.set(Attr::Mode,
+             index_of(names_of(traits.get_supported_modes(), CLIMATE_MODES), name_of(climate->mode, CLIMATE_MODES)));
+  if (traits.has_feature_flags(climate::CLIMATE_SUPPORTS_ACTION))
+    values.set(Attr::Action, action_of(climate->action));
+  if (traits.has_feature_flags(climate::CLIMATE_SUPPORTS_CURRENT_TEMPERATURE))
+    values.set(Attr::CurrentTemperature, tenths(climate->current_temperature));
+  if (traits.has_feature_flags(climate::CLIMATE_SUPPORTS_CURRENT_HUMIDITY))
+    values.set(Attr::CurrentHumidity, std::round(climate->current_humidity));
+  if (has_two_targets(traits)) {
+    values.set(Attr::TargetLow, climate->target_temperature_low);
+    values.set(Attr::TargetHigh, climate->target_temperature_high);
+  } else {
+    values.set(Attr::TargetTemperature, climate->target_temperature);
+  }
+  if (const auto modes = fan_modes_of(traits); !modes.empty()) {
+    const bool standard = climate->fan_mode.has_value();
+    values.set(Attr::FanMode, index_of(modes, standard ? name_of(*climate->fan_mode, CLIMATE_FANS)
+                                                       : view(climate->get_custom_fan_mode())));
+  }
+  if (traits.get_supports_swing_modes()) {
+    values.set(Attr::SwingMode, index_of(names_of(traits.get_supported_swing_modes(), CLIMATE_SWINGS),
+                                         name_of(climate->swing_mode, CLIMATE_SWINGS)));
+  }
+  if (const auto presets = presets_of(traits); !presets.empty()) {
+    const bool standard = climate->preset.has_value();
+    values.set(Attr::Preset, index_of(presets, standard ? name_of(*climate->preset, CLIMATE_PRESETS)
+                                                        : view(climate->get_custom_preset())));
+  }
+  return values;
+}
+
+void Espnow2MqttDevice::add(const char *key, climate::Climate *climate) {
+  Entry entry{};
+  entry.describe = [key, climate] {
+    e2m::Entity described = describe(e2m::EntityKind::Climate, key, climate);
+    const climate::ClimateTraits traits = climate->get_traits();
+    auto &attributes = described.attributes;
+    attributes.push_back({Attr::Mode, names_of(traits.get_supported_modes(), CLIMATE_MODES)});
+    if (traits.has_feature_flags(climate::CLIMATE_SUPPORTS_ACTION))
+      attributes.push_back({Attr::Action});
+    if (traits.has_feature_flags(climate::CLIMATE_SUPPORTS_CURRENT_TEMPERATURE))
+      attributes.push_back({Attr::CurrentTemperature});
+    if (traits.has_feature_flags(climate::CLIMATE_SUPPORTS_CURRENT_HUMIDITY))
+      attributes.push_back({Attr::CurrentHumidity});
+    if (has_two_targets(traits)) {
+      attributes.push_back({Attr::TargetLow});
+      attributes.push_back({Attr::TargetHigh});
+    } else {
+      attributes.push_back({Attr::TargetTemperature});
+    }
+    if (auto modes = fan_modes_of(traits); !modes.empty())
+      attributes.push_back({Attr::FanMode, std::move(modes)});
+    if (traits.get_supports_swing_modes())
+      attributes.push_back({Attr::SwingMode, names_of(traits.get_supported_swing_modes(), CLIMATE_SWINGS)});
+    if (auto presets = presets_of(traits); !presets.empty())
+      attributes.push_back({Attr::Preset, std::move(presets)});
+    described.range = e2m::Range{traits.get_visual_min_temperature(), traits.get_visual_max_temperature(),
+                                 traits.get_visual_target_temperature_step()};
+    if (traits.get_temperature_unit() == TemperatureUnit::FAHRENHEIT)
+      described.unit = "°F";
+    return described;
+  };
+  entry.obey = [climate](const e2m::Value &value) {
+    const Attributes &wanted = std::get<Attributes>(value);
+    const climate::ClimateTraits traits = climate->get_traits();
+    climate::ClimateCall call = climate->make_call();
+    if (const std::string mode = chosen(names_of(traits.get_supported_modes(), CLIMATE_MODES), wanted.get(Attr::Mode));
+        !mode.empty())
+      call.set_mode(mode);
+    if (const auto target = wanted.get(Attr::TargetTemperature))
+      call.set_target_temperature(*target);
+    if (const auto low = wanted.get(Attr::TargetLow))
+      call.set_target_temperature_low(*low);
+    if (const auto high = wanted.get(Attr::TargetHigh))
+      call.set_target_temperature_high(*high);
+    if (const std::string mode = chosen(fan_modes_of(traits), wanted.get(Attr::FanMode)); !mode.empty())
+      call.set_fan_mode(mode);
+    if (const std::string mode =
+            chosen(names_of(traits.get_supported_swing_modes(), CLIMATE_SWINGS), wanted.get(Attr::SwingMode));
+        !mode.empty())
+      call.set_swing_mode(mode);
+    if (const auto preset = wanted.get(Attr::Preset)) {
+      if (*preset == e2m::kNoOption) {
+        call.set_preset(climate::CLIMATE_PRESET_NONE);
+      } else {
+        call.set_preset(chosen(presets_of(traits), preset));
+      }
+    }
+    call.perform();
+  };
+  this->add_with_attributes_(climate, std::move(entry), [climate] { return values_of(climate); });
+}
+#endif
+
+}  // namespace esphome::espnow2mqtt_device
+
+#endif  // USE_ESP32 || USE_ESP8266

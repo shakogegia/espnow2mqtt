@@ -1,0 +1,59 @@
+#pragma once
+
+#include "esphome/core/defines.h"
+
+#if defined(USE_ESP32) || defined(USE_ESP8266)
+
+#include <algorithm>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "esphome/core/entity_base.h"
+#include "esphome/core/string_ref.h"
+#include "espnow2mqtt/description.h"
+
+namespace esphome::espnow2mqtt_device {
+
+inline std::string_view view(const StringRef &text) { return {text.c_str(), text.size()}; }
+
+/// As much of a text as a packet can take, without half a character at the end
+inline std::string cut(std::string_view text) {
+  size_t size = std::min(text.size(), e2m::kMaxString);
+  while (size < text.size() && size > 0 && (static_cast<uint8_t>(text[size]) & 0xC0) == 0x80)
+    --size;
+  return std::string(text.substr(0, size));
+}
+
+inline std::optional<std::string> unless_empty(std::string_view text) {
+  if (text.empty())
+    return std::nullopt;
+  return cut(text);
+}
+
+inline e2m::Entity describe(e2m::EntityKind kind, const char *key, const EntityBase *entity) {
+  e2m::Entity described;
+  described.kind = kind;
+  described.key = key;
+  char name[ENTITY_NAME_BUF_SIZE];
+  described.name = cut({name, entity->write_name_to(name, sizeof name)});
+  char device_class[MAX_DEVICE_CLASS_LENGTH];
+  described.device_class = unless_empty(entity->get_device_class_to(device_class));
+  char icon[MAX_ICON_LENGTH];
+  described.icon = unless_empty(entity->get_icon_to(icon));
+  switch (entity->get_entity_category()) {
+    case ENTITY_CATEGORY_CONFIG:
+      described.entity_category = "config";
+      break;
+    case ENTITY_CATEGORY_DIAGNOSTIC:
+      described.entity_category = "diagnostic";
+      break;
+    default:
+      break;
+  }
+  return described;
+}
+
+}  // namespace esphome::espnow2mqtt_device
+
+#endif  // USE_ESP32 || USE_ESP8266

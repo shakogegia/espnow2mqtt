@@ -1,0 +1,217 @@
+"""Lights, covers and other device types, both ways between Home Assistant and the bridge."""
+
+import logging
+import os
+import subprocess
+
+import pytest
+from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
+
+DUMP = os.environ["DUMP_MESSAGES"]
+
+
+@pytest.fixture
+def expected_lingering_timers():
+    return True  # Home Assistant's MQTT client keeps a periodic timer
+
+
+def dump(*args):
+    run = subprocess.run([DUMP, *args], capture_output=True, text=True)
+    return [line.split("\t") for line in run.stdout.splitlines()]
+
+
+@pytest.fixture(scope="session")
+def messages():
+    return dump()
+
+
+class Device:
+    """Carries out the commands of Home Assistant with the bridge's own code."""
+
+    def __init__(self, hass, mqtt_mock, messages, caplog):
+        self.hass, self.mqtt, self.messages, self.caplog = hass, mqtt_mock, messages, caplog
+
+    async def send(self, name):
+        for found, topic, payload in self.messages:
+            if found == name:
+                async_fire_mqtt_message(self.hass, topic, payload)
+        await self.hass.async_block_till_done()
+        self.check_log()
+
+    def check_log(self):
+        assert not [r.getMessage() for r in self.caplog.records if r.levelno >= logging.WARNING
+                    and ("mqtt" in r.name or "template" in r.name)]
+
+    async def call(self, action, entity_id, **data):
+        """Runs an action. Returns the commands, after the device carried them out."""
+        self.mqtt.async_publish.reset_mock()
+        domain, name = action.split(".")
+        await self.hass.services.async_call(
+            domain, name, {"entity_id": entity_id, **data}, blocking=True
+        )
+        commands = []
+        for published in self.mqtt.async_publish.call_args_list:
+            topic, payload = published.args[:2]
+            prefix, key = topic.rsplit("/", 1)
+            assert prefix == "espnow2mqtt/a20203040506/set"
+            commands.append(payload)
+            states = dump(key, str(payload))
+            assert states, f"the bridge refuses {key} {payload}"
+            for _, state_topic, state in states:
+                async_fire_mqtt_message(self.hass, state_topic, state)
+        await self.hass.async_block_till_done()
+        self.check_log()
+        return commands
+
+    def state(self, entity_id):
+        return self.hass.states.get(entity_id).state
+
+    def attributes(self, entity_id, *names):
+        found = self.hass.states.get(entity_id).attributes
+        return tuple(found.get(name) for name in names)
+
+
+@pytest.fixture
+async def device(hass, mqtt_mock, messages, caplog):
+    device = Device(hass, mqtt_mock, messages, caplog)
+    await device.send("bridge")
+    await device.send("types")
+    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
+    await device.send("types_state")
+    return device
+
+
+STATES = {
+    "light.types_lamp": "on",
+    "light.types_bulb": "off",
+    "cover.types_blind": "closing",
+    "cover.types_gate": "closed",
+    "valve.types_tap": "open",
+    "valve.types_hose": "open",
+    "lock.types_door": "locked",
+    "lock.types_bolt": "jammed",
+    "fan.types_fan": "on",
+    "fan.types_hood": "off",
+    "climate.types_heating": "heat",
+    "climate.types_ac": "heat_cool",
+    "text.types_note": "hello",
+}
+
+
+async def test_every_type_shows_its_state(device):
+    assert {entity: device.state(entity) for entity in STATES} == STATES
+    assert device.attributes("light.types_lamp", "brightness", "rgb_color", "effect", "color_mode") == (
+        128, (255, 0, 0), "None", "hs")
+    assert device.attributes("light.types_bulb", "supported_color_modes") == (["onoff"],)
+    assert device.attributes("cover.types_blind", "current_position", "current_tilt_position") == (40, 100)
+    assert device.attributes("valve.types_tap", "current_position") == (25,)
+    assert device.attributes("fan.types_fan", "percentage", "oscillating", "direction", "preset_mode") == (
+        50, True, "reverse", None)
+    assert device.attributes("climate.types_heating", "hvac_action", "current_temperature",
+                             "current_humidity", "temperature", "preset_mode", "min_temp", "max_temp") == (
+        "heating", 19.4, 45, 21.5, "eco", 5, 30)
+    assert device.attributes("climate.types_ac", "target_temp_low", "target_temp_high", "fan_mode",
+                             "swing_mode", "temperature") == (20, 25, "low", "off", None)
+
+
+async def test_unknown_states_show_as_unknown(device):
+    await device.send("types_unknown")
+    for entity in STATES:
+        if entity != "text.types_note":
+            assert device.state(entity) == "unknown", entity
+
+
+async def test_a_light(device):
+    lamp = "light.types_lamp"
+    assert await device.call("light.turn_on", lamp, brightness=50, rgb_color=[0, 0, 255], transition=1.5) == [
+        "ON,brightness=50,color=0000ff,transition=1.5"]
+    assert device.attributes(lamp, "brightness", "rgb_color") == (50, (0, 0, 255))
+    await device.call("light.turn_on", lamp, color_temp_kelvin=4000)
+    assert device.attributes(lamp, "color_mode", "color_temp_kelvin") == ("color_temp", 4000)
+    for kelvin in (2000, 6535):  # the ends of the range
+        await device.call("light.turn_on", lamp, color_temp_kelvin=kelvin)
+    await device.call("light.turn_on", lamp, effect="Rainbow, slow")
+    assert device.attributes(lamp, "effect") == ("Rainbow, slow",)
+    await device.call("light.turn_off", lamp, transition=2)
+    assert device.state(lamp) == "off"
+    assert await device.call("light.turn_on", "light.types_bulb") == ["ON"]
+    assert device.state("light.types_bulb") == "on"
+
+
+async def test_covers(device):
+    blind = "cover.types_blind"
+    await device.call("cover.set_cover_position", blind, position=0)
+    assert (device.state(blind), device.attributes(blind, "current_position")) == ("closed", (0,))
+    await device.call("cover.open_cover", blind)
+    assert (device.state(blind), device.attributes(blind, "current_position")) == ("open", (100,))
+    assert await device.call("cover.stop_cover", blind) == ["STOP"]
+    await device.call("cover.set_cover_tilt_position", blind, tilt_position=30)
+    assert device.attributes(blind, "current_tilt_position") == (30,)
+    await device.call("cover.close_cover_tilt", blind)
+    assert device.attributes(blind, "current_tilt_position") == (0,)
+    await device.call("cover.open_cover", "cover.types_gate")
+    assert device.state("cover.types_gate") == "open"
+    features = device.attributes("cover.types_gate", "supported_features")[0]
+    assert features == 3  # open and close, but no stop
+
+
+async def test_valves(device):
+    for valve in ("valve.types_tap", "valve.types_hose"):
+        await device.call("valve.close_valve", valve)
+        assert device.state(valve) == "closed"
+        await device.call("valve.open_valve", valve)
+        assert device.state(valve) == "open"
+    await device.call("valve.set_valve_position", "valve.types_tap", position=60)
+    assert device.attributes("valve.types_tap", "current_position") == (60,)
+    assert await device.call("valve.stop_valve", "valve.types_tap") == ["STOP"]
+
+
+async def test_locks(device):
+    await device.call("lock.unlock", "lock.types_door")
+    assert device.state("lock.types_door") == "unlocked"
+    await device.call("lock.open", "lock.types_door")
+    assert device.state("lock.types_door") == "open"
+    await device.call("lock.lock", "lock.types_bolt")
+    assert device.state("lock.types_bolt") == "locked"
+    assert device.attributes("lock.types_bolt", "supported_features") == (0,)
+
+
+async def test_fans(device):
+    fan = "fan.types_fan"
+    await device.call("fan.set_percentage", fan, percentage=75)
+    assert device.attributes(fan, "percentage") == (75,)
+    await device.call("fan.set_preset_mode", fan, preset_mode="auto")
+    assert device.attributes(fan, "preset_mode") == ("auto",)
+    await device.call("fan.oscillate", fan, oscillating=False)
+    await device.call("fan.set_direction", fan, direction="forward")
+    assert device.attributes(fan, "direction") == ("forward",)
+    await device.call("fan.set_percentage", fan, percentage=0)
+    assert device.state(fan) == "off"
+    await device.call("fan.turn_on", fan, percentage=25)
+    assert (device.state(fan), device.attributes(fan, "percentage")) == ("on", (25,))
+    await device.call("fan.turn_on", "fan.types_hood")
+    assert device.state("fan.types_hood") == "on"
+
+
+async def test_thermostats(device):
+    heating, ac = "climate.types_heating", "climate.types_ac"
+    await device.call("climate.set_temperature", heating, temperature=18.5)
+    assert device.attributes(heating, "temperature") == (18.5,)
+    await device.call("climate.set_preset_mode", heating, preset_mode="none")
+    assert device.attributes(heating, "preset_mode") == ("none",)
+    await device.call("climate.set_hvac_mode", heating, hvac_mode="off")
+    assert device.state(heating) == "off"
+    await device.call("climate.turn_on", heating)
+    assert device.state(heating) == "heat"
+    commands = await device.call("climate.set_temperature", ac, target_temp_low=19, target_temp_high=24)
+    assert commands == ["temperature_low=19.0", "temperature_high=24.0"]
+    await device.call("climate.set_fan_mode", ac, fan_mode="auto")
+    assert device.attributes(ac, "fan_mode") == ("auto",)
+    await device.call("climate.set_swing_mode", ac, swing_mode="both")
+    assert device.attributes(ac, "swing_mode") == ("both",)
+
+
+async def test_a_text(device):
+    await device.call("text.set_value", "text.types_note", value="a=b, c")
+    assert device.state("text.types_note") == "a=b, c"
+    assert device.attributes("text.types_note", "max") == (63,)

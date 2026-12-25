@@ -7,6 +7,7 @@
 #include <string_view>
 #include <tuple>
 
+#include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/firmware.h"
 
 namespace e2m {
@@ -15,7 +16,7 @@ namespace {
 constexpr size_t kMaxKey = 32;
 constexpr uint8_t kOptionsBit = 1 << 5;
 constexpr uint8_t kRangeBit = 1 << 6;
-constexpr uint8_t kKnownFieldBits = 0x7F;
+constexpr uint8_t kAttributesBit = 1 << 7;
 
 // Bits 0 to 4 of the field-present mask, in wire order.
 using OptionalString = std::optional<std::string> Entity::*;
@@ -35,9 +36,13 @@ constexpr KindRule kKindRules[] = {
     {EntityKind::Event, true, false},       {EntityKind::TextSensor, false, false},
     {EntityKind::Number, false, true},      {EntityKind::Switch, false, false},
     {EntityKind::Select, true, false},      {EntityKind::Button, false, false},
+    {EntityKind::Light, false, false},      {EntityKind::Cover, false, false},
+    {EntityKind::Valve, false, false},      {EntityKind::Lock, false, false},
+    {EntityKind::Fan, false, false},        {EntityKind::Climate, false, false},
+    {EntityKind::Text, false, false},
 };
 
-const KindRule* find_rule(uint8_t kind) {
+const KindRule* find_kind(uint8_t kind) {
   for (const KindRule& rule : kKindRules) {
     if (static_cast<uint8_t>(rule.kind) == kind) return &rule;
   }
@@ -57,7 +62,7 @@ Result<void> check_rules(const Description& description) {
   std::array<bool, 256> ids{};
   std::set<std::string_view> keys;
   for (const Entity& entity : description.entities) {
-    const KindRule* rule = find_rule(static_cast<uint8_t>(entity.kind));
+    const KindRule* rule = find_kind(static_cast<uint8_t>(entity.kind));
     if (!rule) return Error::UnknownKind;
     if (!valid_key(entity.key)) return Error::BadKey;
     if (ids[entity.id]) return Error::DuplicateId;
@@ -66,8 +71,21 @@ Result<void> check_rules(const Description& description) {
     if (rule->needs_options && entity.options.empty()) return Error::MissingOptions;
     if (rule->needs_range && !entity.range) return Error::MissingRange;
     if (entity.options.size() > 255) return Error::TooLarge;
+    if (Result<void> checked = check_attributes(entity); !checked) return checked;
   }
   return {};
+}
+
+void write_strings(Writer& w, const std::vector<std::string>& strings) {
+  w.u8(static_cast<uint8_t>(strings.size()));
+  for (const std::string& string : strings) w.str(string);
+}
+
+std::vector<std::string> read_strings(Reader& r) {
+  std::vector<std::string> strings;
+  const uint8_t count = r.u8();
+  for (uint8_t i = 0; i < count && !r.failed(); ++i) strings.push_back(r.str());
+  return strings;
 }
 
 void write_entity(Writer& w, const Entity& entity) {
@@ -82,19 +100,24 @@ void write_entity(Writer& w, const Entity& entity) {
   }
   if (!entity.options.empty()) fields |= kOptionsBit;
   if (entity.range) fields |= kRangeBit;
+  if (!entity.attributes.empty()) fields |= kAttributesBit;
   w.u8(fields);
 
   for (OptionalString field : kOptionalStrings) {
     if (entity.*field) w.str(*(entity.*field));
   }
-  if (!entity.options.empty()) {
-    w.u8(static_cast<uint8_t>(entity.options.size()));
-    for (const std::string& option : entity.options) w.str(option);
-  }
+  if (!entity.options.empty()) write_strings(w, entity.options);
   if (entity.range) {
     w.f32(entity.range->min);
     w.f32(entity.range->max);
     w.f32(entity.range->step);
+  }
+  if (!entity.attributes.empty()) {
+    w.u8(static_cast<uint8_t>(entity.attributes.size()));
+    for (const AttrSpec& spec : entity.attributes) {
+      w.u8(static_cast<uint8_t>(spec.attr));
+      write_strings(w, spec.options);
+    }
   }
 }
 
@@ -107,19 +130,22 @@ Result<Entity> read_entity(Reader& r) {
   uint8_t fields = r.u8();
   if (Result<void> status = r.status(); !status) return status.error();
 
-  const KindRule* rule = find_rule(kind);
+  const KindRule* rule = find_kind(kind);
   if (!rule) return Error::UnknownKind;
   entity.kind = rule->kind;
-  if (fields & ~kKnownFieldBits) return Error::UnknownField;
 
   for (size_t bit = 0; bit < std::size(kOptionalStrings); ++bit) {
     if (fields & (1 << bit)) entity.*kOptionalStrings[bit] = r.str();
   }
-  if (fields & kOptionsBit) {
-    uint8_t count = r.u8();
-    for (uint8_t i = 0; i < count && !r.failed(); ++i) entity.options.push_back(r.str());
-  }
+  if (fields & kOptionsBit) entity.options = read_strings(r);
   if (fields & kRangeBit) entity.range = Range{r.f32(), r.f32(), r.f32()};
+  if (fields & kAttributesBit) {
+    const uint8_t count = r.u8();
+    for (uint8_t i = 0; i < count && !r.failed(); ++i) {
+      const Attr attr = static_cast<Attr>(r.u8());
+      entity.attributes.push_back(AttrSpec{attr, read_strings(r)});
+    }
+  }
   return entity;
 }
 
@@ -129,11 +155,15 @@ bool operator==(const Range& a, const Range& b) {
   return a.min == b.min && a.max == b.max && a.step == b.step;
 }
 
+bool operator==(const AttrSpec& a, const AttrSpec& b) {
+  return a.attr == b.attr && a.options == b.options;
+}
+
 bool operator==(const Entity& a, const Entity& b) {
   return std::tie(a.id, a.kind, a.key, a.name, a.unit, a.device_class, a.state_class,
-                  a.entity_category, a.icon, a.options, a.range) ==
+                  a.entity_category, a.icon, a.options, a.range, a.attributes) ==
          std::tie(b.id, b.kind, b.key, b.name, b.unit, b.device_class, b.state_class,
-                  b.entity_category, b.icon, b.options, b.range);
+                  b.entity_category, b.icon, b.options, b.range, b.attributes);
 }
 
 bool operator==(const Description& a, const Description& b) {
@@ -183,7 +213,9 @@ Result<Description> decode_description(ByteView encoded) {
 
 Result<void> check_storable(ByteView encoded, const Description& description) {
   if (encoded.size() > kMaxStoredDescription) return Error::TooLarge;
-  if (description.entities.size() > kMaxStoredEntities) return Error::TooLarge;
+  size_t count = description.entities.size();
+  for (const Entity& entity : description.entities) count += entity.attributes.size();
+  if (count > kMaxStoredEntities) return Error::TooLarge;
   for (const Entity& entity : description.entities) {
     if (std::string_view(entity.key).substr(0, kReservedPrefix.size()) == kReservedPrefix) {
       return Error::ReservedKey;
@@ -202,6 +234,12 @@ const Entity* find_entity(const Description& description, uint8_t id) {
 Result<void> check_item(const Description& description, const ReportItem& item) {
   const Entity* entity = find_entity(description, item.entity_id);
   if (!entity) return Error::UnknownEntity;
+  const Attributes* attributes = std::get_if<Attributes>(&item.value);
+  if (has_attributes(entity->kind)) {
+    if (attributes) return check_attributes(*entity, *attributes);
+    return std::holds_alternative<Unknown>(item.value) ? Result<void>() : Error::BadValue;
+  }
+  if (attributes) return Error::BadValue;
   const EnumIndex* choice = std::get_if<EnumIndex>(&item.value);
   if (choice && choice->index >= entity->options.size()) return Error::BadValue;
   const bool can_be_event = choice || std::holds_alternative<Unknown>(item.value);

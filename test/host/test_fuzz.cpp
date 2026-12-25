@@ -103,12 +103,25 @@ Description every_kind() {
   Description d;
   d.name = "Fuzz \"node\"";
   d.model = "M";
-  for (uint8_t kind = 1; kind <= 8; ++kind) {
+  for (uint8_t kind = 1; kind <= 15; ++kind) {
     d.entities.push_back(make_entity(kind, static_cast<EntityKind>(kind),
                                      "k" + std::to_string(kind), "K"));
     Entity& e = d.entities.back();
     if (e.kind == EntityKind::Event || e.kind == EntityKind::Select) e.options = {"a", "b\"c"};
     if (e.kind == EntityKind::Number) e.range = Range{0, 100, 0.5f};
+    if (e.kind == EntityKind::Light) {
+      e.range = Range{153, 500, 1};
+      e.attributes = {{Attr::Brightness}, {Attr::ColorTemp}, {Attr::Color}, {Attr::Effect, {"a", "b\"c"}}};
+    }
+    if (e.kind == EntityKind::Cover) e.attributes = {{Attr::Position}, {Attr::Tilt}, {Attr::Motion}};
+    if (e.kind == EntityKind::Fan) {
+      e.range = Range{1, 3, 1};
+      e.attributes = {{Attr::Speed}, {Attr::Preset, {"a", "b\"c"}}};
+    }
+    if (e.kind == EntityKind::Climate) {
+      e.range = Range{5, 30, 0.5f};
+      e.attributes = {{Attr::Mode, {"off", "heat"}}, {Attr::TargetTemperature}, {Attr::FanMode, {"b\"c"}}};
+    }
   }
   return d;
 }
@@ -117,11 +130,14 @@ const Ack kAck{7, true};
 
 std::vector<Bytes> bridge_payloads() {
   return {encode(kAck), encode(State{kAck, {"on", std::nullopt, "21.5"}}),
-          *encode(Set{kAck, Seq{1, 2}, {{5, 2.5f}, {6, true}, {7, EnumIndex{1}}}})};
+          *encode(Set{kAck, Seq{1, 2}, {{5, 2.5f}, {6, true}, {7, EnumIndex{1}}}}),
+          *encode(Set{kAck, Seq{1, 3}, {{9, Attributes{{Attr::On, 1}, {Attr::Brightness, 9}}}}})};
 }
 
 std::vector<Bytes> device_payloads() {
   return {*encode(Report{{{1, 21.5f}, {2, EnumIndex{1}}}}),
+          *encode(Report{{{9, Attributes{{Attr::On, 1}, {Attr::Color, 0xFF8000}, {Attr::Effect, 1}}},
+                         {14, Attributes{{Attr::Mode, 1}, {Attr::TargetTemperature, 21.5f}}}}}),
           *encode(Hello{true, Seq{1, 2}, {"light.desk", "sensor.a#unit"}}),
           *encode(Call{"light.toggle", "light.desk", "{\"a\":1}"})};
 }

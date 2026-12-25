@@ -104,6 +104,9 @@ class Refused(unittest.TestCase):
             "espnow2mqtt_device: {switches: [humidity]}", "doesn't inherit from switch_::Switch"
         )
 
+    def test_a_light_in_the_wrong_list(self):
+        self.refuse("espnow2mqtt_device: {lights: [relay]}", "doesn't inherit from light::LightState")
+
     def test_an_unknown_id(self):
         self.refuse("espnow2mqtt_device: {sensors: [nothing]}", "Couldn't find ID 'nothing'")
 
@@ -243,6 +246,19 @@ class Examples(unittest.TestCase):
                 )
                 code, output, _ = esphome(["config"], text)
                 self.assertEqual(code, 0, output)
+
+
+class DeviceTypes(unittest.TestCase):
+    def test_every_list_reaches_the_code(self):
+        text = (ROOT / "test/esphome/device-types.yaml").read_text()
+        text = text.replace("../../components", str(ROOT / "components"))
+        board = "\nesp32: {variant: esp32c3, framework: {type: esp-idf}}\n"
+        code, output, main = esphome(["compile", "--only-generate"], text + board)
+        self.assertEqual(code, 0, output)
+        listed = re.search(r"espnow2mqtt_device:\n(.*?)\n\n", text, re.S)[1]
+        ids = [name for ids in re.findall(r"\[(.*)\]", listed) for name in ids.split(", ")]
+        self.assertEqual(re.findall(r"->add\(\"(\w+)\", \1\);", main), ids)
+        self.assertGreater(len(ids), 10)
 
 
 class Generated(unittest.TestCase):

@@ -10,12 +10,14 @@
 #include <iterator>
 #include <utility>
 
+#include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/pairing.h"
 
 namespace e2m {
 namespace {
 
-enum class Feed : uint8_t { None, State, Event };
+// Other: it has a state, but Home Assistant has no state_topic for it.
+enum class Feed : uint8_t { None, State, Event, Other };
 
 struct Platform {
   EntityKind kind;
@@ -38,6 +40,13 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::Switch,       "switch",        Feed::State, true,   false,  false, false},
     {EntityKind::Select,       "select",        Feed::State, true,   true,   false, false},
     {EntityKind::Button,       "button",        Feed::None,  true,   false,  false, false},
+    {EntityKind::Light,        "light",         Feed::State, true,   false,  false, false},
+    {EntityKind::Cover,        "cover",         Feed::State, true,   false,  false, false},
+    {EntityKind::Valve,        "valve",         Feed::State, true,   false,  false, false},
+    {EntityKind::Lock,         "lock",          Feed::State, true,   false,  false, false},
+    {EntityKind::Fan,          "fan",           Feed::State, true,   false,  false, false},
+    {EntityKind::Climate,      "climate",       Feed::Other, true,   false,  false, false},
+    {EntityKind::Text,         "text",          Feed::State, true,   false,  true,  false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -149,7 +158,161 @@ bool expires(const Description& description, const Entity& entity) {
 }
 
 bool is_retained(const Description& description, const Entity& entity) {
-  return platform(entity.kind).feed == Feed::State && !expires(description, entity);
+  const Feed feed = platform(entity.kind).feed;
+  return (feed == Feed::State || feed == Feed::Other) && !expires(description, entity);
+}
+
+// The template for one attribute of the state, or "None" while it is unknown.
+std::string value_of(const char* name) {
+  return std::string("{{ value_json.get('") + name + "') }}";
+}
+
+std::string command_with(const char* name) { return std::string(name) + "={{ value }}"; }
+
+// Every value of such an entity is in one JSON object on its state topic, and all
+// commands go to its command topic. So a light gets its color and its brightness in one
+// packet, and does not flash up in the old color.
+void add_attributes(JsonObject& c, const Mac& device, const Entity& entity) {
+  const std::string state = state_topic(device, entity.key);
+  const std::string command = command_topic(device, entity.key);
+  auto listed = [&](Attr attr) { return find_spec(entity, attr) != nullptr; };
+  // Home Assistant names the keys of a fan and a thermostat after one pattern each.
+  auto two_way = [&](const std::string& prefix, const char* template_key, Attr attr) {
+    const char* name = find_rule(entity.kind, attr)->name;
+    c.string(prefix + "_state_topic", state)
+        .string(prefix + template_key, value_of(name))
+        .string(prefix + "_command_topic", command)
+        .string(prefix + "_command_template", command_with(name));
+  };
+
+  switch (entity.kind) {
+    case EntityKind::Light: {
+      std::string on = "ON";
+      auto add = [&](const char* variable, const std::string& text) {
+        on += std::string("{% if ") + variable + " is defined %}," + text + "{% endif %}";
+      };
+      // This light, unlike the other entities, wants its state in lowercase
+      c.string("schema", "template")
+          .string("state_template",
+                  "{{ {'ON': 'on', 'OFF': 'off'}.get(value_json.get('state')) }}");
+      if (listed(Attr::Brightness)) {
+        // Empty keeps the last one: this light has no way to forget it
+        c.string("brightness_template", "{{ value_json.get('brightness', '') }}");
+        add("brightness", "brightness={{ brightness }}");
+      }
+      if (listed(Attr::ColorTemp)) {
+        c.string("color_temp_template", value_of("color_temp"))
+            .raw("min_mireds", number(std::ceil(entity.range->min)))
+            .raw("max_mireds", number(std::floor(entity.range->max)));
+        add("color_temp", "color_temp={{ color_temp }}");
+      }
+      if (listed(Attr::Color)) {
+        constexpr const char* kChannels[] = {"red_template", "green_template", "blue_template"};
+        for (size_t i = 0; i < std::size(kChannels); ++i) {
+          c.string(kChannels[i], "{{ (value_json.get('color') or [None] * 3)[" + std::to_string(i) + "] }}");
+        }
+        add("red", "color={{ '%02x%02x%02x' % (red, green, blue) }}");
+      }
+      if (listed(Attr::Transition)) add("transition", "transition={{ transition }}");
+      if (const AttrSpec* effect = find_spec(entity, Attr::Effect)) {
+        c.string("effect_template", "{{ value_json.get('effect', '') }}")
+            .raw("effect_list", string_array(effect->options));
+        add("effect", "effect={{ effect }}");  // last, because it may have a comma
+      }
+      c.string("command_on_template", on)
+          .string("command_off_template",
+                  listed(Attr::Transition)
+                      ? "OFF{% if transition is defined %},transition={{ transition }}{% endif %}"
+                      : "OFF");
+      break;
+    }
+    case EntityKind::Cover:
+      c.string("value_template", value_of("state"));
+      if (!listed(Attr::Motion)) c.raw("payload_stop", "null");
+      if (listed(Attr::Position)) {
+        c.string("position_topic", state)
+            .string("position_template", "{{ value_json.get('position', '') }}")
+            .string("set_position_topic", command)
+            .string("set_position_template", "position={{ position }}");
+      }
+      if (listed(Attr::Tilt)) {
+        c.string("tilt_status_topic", state)
+            .string("tilt_status_template", "{{ value_json.get('tilt', '') }}")
+            .string("tilt_command_topic", command)
+            .string("tilt_command_template", "tilt={{ tilt_position }}");
+      }
+      break;
+    case EntityKind::Valve:
+      if (listed(Attr::Position)) {
+        c.raw("reports_position", "true")
+            .string("value_template", "{{ value if 'position' in value_json else None }}")
+            .string("command_template",
+                    "{{ value if value is string else 'position=%d' % value }}");
+      } else {
+        c.string("value_template", value_of("state"));
+      }
+      if (listed(Attr::Motion)) c.string("payload_stop", "STOP");
+      break;
+    case EntityKind::Lock:
+      c.string("value_template", value_of("state"));
+      if (listed(Attr::Latch)) c.string("payload_open", "OPEN");
+      break;
+    case EntityKind::Fan:
+      c.string("state_value_template", value_of("state"));
+      if (listed(Attr::Speed)) {
+        two_way("percentage", "_value_template", Attr::Speed);
+        c.raw("speed_range_max", number(entity.range->max));
+      }
+      if (listed(Attr::Oscillating)) {
+        two_way("oscillation", "_value_template", Attr::Oscillating);
+        c.string("payload_oscillation_on", "ON").string("payload_oscillation_off", "OFF");
+      }
+      if (listed(Attr::Direction)) two_way("direction", "_value_template", Attr::Direction);
+      if (const AttrSpec* preset = find_spec(entity, Attr::Preset)) {
+        two_way("preset_mode", "_value_template", Attr::Preset);
+        c.raw("preset_modes", string_array(preset->options));
+      }
+      break;
+    case EntityKind::Climate: {
+      auto read_only = [&](Attr attr, const char* topic, const char* template_key) {
+        if (!listed(attr)) return;
+        c.string(topic, state).string(template_key, value_of(find_rule(entity.kind, attr)->name));
+      };
+      two_way("mode", "_state_template", Attr::Mode);
+      c.raw("modes", string_array(find_spec(entity, Attr::Mode)->options));
+      read_only(Attr::Action, "action_topic", "action_template");
+      read_only(Attr::CurrentTemperature, "current_temperature_topic",
+                "current_temperature_template");
+      read_only(Attr::CurrentHumidity, "current_humidity_topic", "current_humidity_template");
+      if (listed(Attr::TargetTemperature)) {
+        two_way("temperature", "_state_template", Attr::TargetTemperature);
+      }
+      if (listed(Attr::TargetLow)) two_way("temperature_low", "_state_template", Attr::TargetLow);
+      if (listed(Attr::TargetHigh)) two_way("temperature_high", "_state_template", Attr::TargetHigh);
+      if (const AttrSpec* fan = find_spec(entity, Attr::FanMode)) {
+        two_way("fan_mode", "_state_template", Attr::FanMode);
+        c.raw("fan_modes", string_array(fan->options));
+      }
+      if (const AttrSpec* swing = find_spec(entity, Attr::SwingMode)) {
+        two_way("swing_mode", "_state_template", Attr::SwingMode);
+        c.raw("swing_modes", string_array(swing->options));
+      }
+      if (const AttrSpec* preset = find_spec(entity, Attr::Preset)) {
+        two_way("preset_mode", "_value_template", Attr::Preset);
+        c.raw("preset_modes", string_array(preset->options));
+      }
+      if (entity.range) {
+        c.raw("min_temp", number(entity.range->min))
+            .raw("max_temp", number(entity.range->max))
+            .raw("temp_step", number(entity.range->step));
+      }
+      c.string("temperature_unit", entity.unit && *entity.unit == "°F" ? "F" : "C")
+          .raw("precision", "0.1");
+      break;
+    }
+    default:
+      break;
+  }
 }
 
 std::string component(const Mac& device, const Description& description, const Entity& entity) {
@@ -166,17 +329,23 @@ std::string component(const Mac& device, const Description& description, const E
       c.string("state_topic", event_topic(device, entity.key))
           .raw("event_types", string_array(entity.options));
       break;
+    case Feed::Other:
     case Feed::None:
       break;
   }
   if (p.command) c.string("command_topic", command_topic(device, entity.key));
   if (p.options) c.raw("options", string_array(entity.options));
-  if (p.range && entity.range) {
+  if (entity.kind == EntityKind::Text) {
+    c.raw("min", number(entity.range ? entity.range->min : 0))
+        .raw("max", number(entity.range ? entity.range->max : kMaxString));
+  } else if (p.range && entity.range) {
     c.raw("min", number(entity.range->min))
         .raw("max", number(entity.range->max))
         .raw("step", number(entity.range->step));
   }
+  if (has_attributes(entity.kind)) add_attributes(c, device, entity);
   for (const OptionalField& field : kOptionalFields) {
+    if (field.member == &Entity::unit && entity.kind == EntityKind::Climate) continue;
     if (entity.*field.member) c.string(field.key, *(entity.*field.member));
   }
   if (expires(description, entity)) {
@@ -309,7 +478,56 @@ std::string removal_payload(const Mac& device, const BridgeId& bridge, const Des
 
 std::string config_topic(const std::string& id) { return "homeassistant/device/" + id + "/config"; }
 
+// The JSON object with the state of a light and the like. What is unknown is not in it.
+std::string attributes_text(const Entity& entity, const Attributes& values) {
+  JsonObject json;
+  if (entity.kind == EntityKind::Cover || entity.kind == EntityKind::Valve) {
+    const std::optional<float> motion = values.get(Attr::Motion);
+    const std::optional<float> position = values.get(Attr::Position);
+    if (motion && *motion > 0) {
+      json.string("state", find_rule(entity.kind, Attr::Motion)->names[static_cast<size_t>(*motion)]);
+    } else if (position) {
+      json.string("state", *position > 0 ? "open" : "closed");
+    }
+  }
+  for (const Attributes::Item& item : values.items()) {
+    const AttrRule& rule = *find_rule(entity.kind, item.attr);
+    if (!rule.in_state || item.attr == Attr::Motion) continue;
+    switch (rule.type) {
+      case AttrType::Flag:
+        json.string(rule.name, item.value > 0 ? "ON" : "OFF");
+        break;
+      case AttrType::Name:
+        json.string(rule.name, rule.names[static_cast<size_t>(item.value)]);
+        break;
+      case AttrType::Option:
+        if (item.value >= 0) {
+          json.string(rule.name,
+                      find_spec(entity, item.attr)->options[static_cast<size_t>(item.value)]);
+        }
+        break;
+      case AttrType::Integer:
+        if (item.attr == Attr::Color) {
+          const auto color = static_cast<uint32_t>(item.value);
+          json.raw(rule.name, "[" + std::to_string(color >> 16) + "," +
+                                  std::to_string(color >> 8 & 0xFF) + "," +
+                                  std::to_string(color & 0xFF) + "]");
+          break;
+        }
+        [[fallthrough]];
+      case AttrType::Decimal:
+        json.raw(rule.name, number(item.value));
+        break;
+    }
+  }
+  return json.str();
+}
+
 std::string state_text(const Entity& entity, const Value& value) {
+  if (has_attributes(entity.kind)) {
+    const Attributes* values = std::get_if<Attributes>(&value);
+    return attributes_text(entity, values ? *values : Attributes());
+  }
   if (const bool* b = std::get_if<bool>(&value)) return *b ? "ON" : "OFF";
   if (const int32_t* i = std::get_if<int32_t>(&value)) return std::to_string(*i);
   if (const std::string* s = std::get_if<std::string>(&value)) return *s;
@@ -446,7 +664,7 @@ Result<std::vector<Message>> report_messages(const Mac& device, const Descriptio
     const Entity& entity = *find_entity(description, item.entity_id);
     const Feed feed = platform(entity.kind).feed;
     std::string text = state_text(entity, item.value);
-    if (feed == Feed::State) {
+    if (feed == Feed::State || feed == Feed::Other) {
       messages.push_back({state_topic(device, entity.key), std::move(text),
                           is_retained(description, entity), true});
     } else if (feed == Feed::Event && !std::holds_alternative<Unknown>(item.value)) {
@@ -503,7 +721,137 @@ std::vector<std::string> command_topics(const Mac& device, const Description& de
   return topics;
 }
 
+namespace {
+
+struct Word {
+  EntityKind kind;
+  std::string_view word;
+  Attr attr;
+  float value;
+};
+
+constexpr Word kWords[] = {
+    {EntityKind::Light, "ON", Attr::On, 1},
+    {EntityKind::Light, "OFF", Attr::On, 0},
+    {EntityKind::Fan, "ON", Attr::On, 1},
+    {EntityKind::Fan, "OFF", Attr::On, 0},
+    {EntityKind::Cover, "OPEN", Attr::Position, 100},
+    {EntityKind::Cover, "CLOSE", Attr::Position, 0},
+    {EntityKind::Cover, "STOP", Attr::Motion, 0},
+    {EntityKind::Valve, "OPEN", Attr::Position, 100},
+    {EntityKind::Valve, "CLOSE", Attr::Position, 0},
+    {EntityKind::Valve, "STOP", Attr::Motion, 0},
+    {EntityKind::Lock, "LOCK", Attr::Lock, static_cast<float>(LockState::Locked)},
+    {EntityKind::Lock, "UNLOCK", Attr::Lock, static_cast<float>(LockState::Unlocked)},
+    {EntityKind::Lock, "OPEN", Attr::Latch, 1},
+};
+
+std::optional<float> parse_number(std::string_view text) {
+  float value = 0;
+  const char* end = text.data() + text.size();
+  const std::from_chars_result parsed = std::from_chars(text.data(), end, value);
+  if (parsed.ec != std::errc() || parsed.ptr != end || !std::isfinite(value)) return std::nullopt;
+  return value;
+}
+
+// The value after the = for one attribute.
+std::optional<float> parse_attribute(const Entity& entity, const AttrRule& rule,
+                                     std::string_view text) {
+  const AttrSpec* spec = find_spec(entity, rule.attr);
+  if (!spec || !rule.in_command) return std::nullopt;
+  if (rule.type == AttrType::Flag) {
+    if (text != "ON" && text != "OFF") return std::nullopt;
+    return text == "ON" ? 1.0f : 0.0f;
+  }
+  if (rule.type == AttrType::Name) {
+    // Only a direction. The other names are states, not commands.
+    for (uint32_t i = 0; rule.attr == Attr::Direction && i < rule.max; ++i) {
+      if (text == rule.names[i]) return static_cast<float>(i);
+    }
+    return std::nullopt;
+  }
+  if (rule.type == AttrType::Option) {
+    const auto found = std::find(spec->options.begin(), spec->options.end(), text);
+    if (found != spec->options.end()) return static_cast<float>(found - spec->options.begin());
+    const bool none = rule.attr == Attr::Preset && text == "none";
+    return none ? std::optional<float>(kNoOption) : std::nullopt;
+  }
+  if (rule.attr == Attr::Color) {
+    uint32_t color = 0;
+    const char* end = text.data() + text.size();
+    const std::from_chars_result parsed = std::from_chars(text.data(), end, color, 16);
+    if (text.size() != 6 || parsed.ec != std::errc() || parsed.ptr != end) return std::nullopt;
+    return static_cast<float>(color);
+  }
+  const std::optional<float> value = parse_number(text);
+  if (!value) return std::nullopt;
+  switch (rule.attr) {
+    case Attr::ColorTemp:  // Home Assistant rounds, which can take it over the edge
+      return std::clamp(std::round(*value), std::ceil(entity.range->min),
+                        std::floor(entity.range->max));
+    case Attr::TargetTemperature:
+    case Attr::TargetLow:
+    case Attr::TargetHigh:
+      if (*value < entity.range->min || *value > entity.range->max) return std::nullopt;
+      return value;
+    case Attr::Speed:
+      if (*value > entity.range->max) return std::nullopt;
+      return value;
+    case Attr::Transition:
+      if (*value < 0) return std::nullopt;
+      return value;
+    default:
+      return std::round(*value);
+  }
+}
+
+// Words and name=value pairs with commas between them. An option takes the rest of the
+// text, because it can have commas itself.
+Result<Value> parse_attributes(const Entity& entity, std::string_view text) {
+  Attributes out;
+  while (true) {
+    const size_t equals = text.find('=');
+    size_t comma = text.find(',');
+    if (equals < comma) {
+      const AttrRule* rule = find_rule(entity.kind, text.substr(0, equals));
+      if (!rule) return Error::BadValue;
+      if (rule->type == AttrType::Option) comma = text.npos;
+      const size_t size = comma == text.npos ? text.npos : comma - equals - 1;
+      const std::optional<float> value =
+          parse_attribute(entity, *rule, text.substr(equals + 1, size));
+      if (!value) return Error::BadValue;
+      out.set(rule->attr, *value);
+    } else {
+      const std::string_view word = text.substr(0, comma);
+      const auto found = std::find_if(std::begin(kWords), std::end(kWords), [&](const Word& w) {
+        return w.kind == entity.kind && w.word == word;
+      });
+      if (found == std::end(kWords)) return Error::BadValue;
+      const bool optional = found->attr == Attr::Motion || found->attr == Attr::Latch;
+      if (optional && !find_spec(entity, found->attr)) return Error::BadValue;
+      out.set(found->attr, found->value);
+    }
+    if (comma == text.npos) break;
+    text.remove_prefix(comma + 1);
+  }
+  // A fan that gets a speed or a preset starts, and the speed 0 stops it.
+  if (entity.kind == EntityKind::Fan && out.get(Attr::Speed) == 0.0f) {
+    out = Attributes{{Attr::On, 0}};
+  } else if (out.has(Attr::Speed) || (entity.kind == EntityKind::Fan && out.has(Attr::Preset))) {
+    out.set(Attr::On, 1);
+  }
+  if (Result<void> checked = check_attributes(entity, out); !checked) return checked.error();
+  return Value(std::move(out));
+}
+
+}  // namespace
+
 Result<Value> parse_command(const Entity& entity, std::string_view payload) {
+  if (has_attributes(entity.kind)) return parse_attributes(entity, payload);
+  if (entity.kind == EntityKind::Text) {
+    if (payload.size() > kMaxString) return Error::BadString;
+    return Value(std::string(payload));
+  }
   if (entity.kind == EntityKind::Button && payload == "PRESS") return Value(true);
   if (entity.kind == EntityKind::Switch && payload == "ON") return Value(true);
   if (entity.kind == EntityKind::Switch && payload == "OFF") return Value(false);

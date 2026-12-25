@@ -11,12 +11,19 @@ import esphome.codegen as cg
 from esphome.components import (
     binary_sensor,
     button,
+    climate,
+    cover,
     event,
+    fan,
+    light,
+    lock,
     number,
     select,
     sensor,
     switch,
+    text,
     text_sensor,
+    valve,
 )
 from esphome.components.const import CONF_BUTTONS
 from esphome.components.deep_sleep import DeepSleepComponent
@@ -62,7 +69,12 @@ AUTO_LOAD = ["json"]
 
 CONF_DEEP_SLEEP_ID = "deep_sleep_id"
 CONF_BUILD = "build"
+CONF_CLIMATES = "climates"
+CONF_COVERS = "covers"
 CONF_EVENTS = "events"
+CONF_FANS = "fans"
+CONF_LIGHTS = "lights"
+CONF_LOCKS = "locks"
 CONF_NUMBERS = "numbers"
 CONF_PAIRING_CODE = "pairing_code"
 CONF_PRODUCT = "product"
@@ -70,13 +82,15 @@ CONF_PUBLIC_KEY = "public_key"
 CONF_RELAY = "relay"
 CONF_SELECTS = "selects"
 CONF_SLEEP_WHEN_DELIVERED = "sleep_when_delivered"
+CONF_TEXTS = "texts"
 CONF_UPDATES = "updates"
+CONF_VALVES = "valves"
 CONF_WATCH = "watch"
 
 LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
 
 # Limits of the library
-MAX_ENTITIES = 64  # kMaxStoredEntities
+MAX_ENTITIES = 64  # kMaxStoredEntities. The device also counts what a light and the like can do
 MAX_PAIRING_CODE = 32
 SAFE_PAIRING_CODE = 16
 MAX_VERSION = 31  # kMaxFirmwareVersion
@@ -106,6 +120,14 @@ ENTITY_LISTS = {
     CONF_NUMBERS: number.Number,
     CONF_SELECTS: select.Select,
     CONF_BUTTONS: button.Button,
+    # New lists go to the end, so that the entities of older configurations keep their numbers
+    CONF_LIGHTS: light.LightState,
+    CONF_COVERS: cover.Cover,
+    CONF_VALVES: valve.Valve,
+    CONF_LOCKS: lock.Lock,
+    CONF_FANS: fan.Fan,
+    CONF_CLIMATES: climate.Climate,
+    CONF_TEXTS: text.Text,
 }
 
 
