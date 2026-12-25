@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Fixed
+
+- ESPHome's dashboard showed `No boards in the catalog match "${chip}"` or `"${board}"` for the bridge's YAML and the examples, although they worked. The chip is now directly in `variant:` under `esp32:`, and an ESP8266's board in `board:` under `esp8266:`. In a config that you have, you can do the same or ignore the message.
+
 ## [0.7.0] - 2026-12-25
 
 A new bridge joins the Wi-Fi if you type a password with a `/` in the browser installer, which was the reason why the first real board couldn't. The bridge can also switch the LED on its board. **The changes in this version have run only in tests, not on real boards.**
@@ -24,7 +28,6 @@ Update the Home Assistant integration. The bridge needs this version only for th
 
 ### Fixed
 
-- ESPHome's dashboard showed `No boards in the catalog match "${chip}"` or `"${board}"` for the bridge's YAML and the examples, although they worked. The chip is now directly in `variant:` under `esp32:`, and an ESP8266's board in `board:` under `esp8266:`. In a config that you have, you can do the same or ignore the message.
 - The installer in the browser lost each `/` of a Wi-Fi password that you typed, so the bridge couldn't join. A password that you pasted was complete ([#98](https://github.com/shakogegia/espnow2mqtt/issues/98)).
 - Adding a bridge under **ESP-NOW** no longer fails if ESPHome had discovered the same board before, with a firmware from your own YAML. Before, it helped to restart Home Assistant.
 
