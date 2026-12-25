@@ -52,7 +52,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha clean
+.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -123,6 +123,13 @@ test-yaml: $(ESPHOME_INSTALLED)
 test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages
 	DUMP_MESSAGES=$(CURDIR)/$(BUILD)/dump_messages $(HA_VENV)/bin/python -m pytest -q \
 		-p no:cacheprovider -o asyncio_mode=auto home-assistant/tests
+
+# The ESP-NOW page in a browser, with Home Assistant, a broker and simulate_bridge.py.
+# Needs mosquitto, and Chrome or another Chromium: make test-page E2M_BROWSER=/path/to/chromium
+export E2M_BROWSER
+test-page: $(HA_VENV)/.installed
+	PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $(HA_VENV)/bin/python -m pytest -q \
+		-p no:cacheprovider home-assistant/page
 
 # Plays a bridge on an MQTT broker, to work on the page in Home Assistant.
 # make simulate-bridge ARGS="--host 192.0.2.1"

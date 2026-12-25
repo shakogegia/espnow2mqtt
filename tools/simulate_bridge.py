@@ -3,7 +3,8 @@
     python3 tools/simulate_bridge.py [--host localhost] [--port 1883] [--empty]
 
 It answers "Pair new devices", "Forget" and updates as the firmware does. Type "refuse", "offline",
-"online", "pair" or "press" and Enter to make that happen. Needs paho-mqtt.
+"online", "pair" or "press" and Enter to make that happen. "refuse BadVersion" gives another reason.
+Needs paho-mqtt.
 """
 
 import argparse
@@ -229,8 +230,9 @@ class Simulation:
         self.report(new["mac"])
 
     def command(self, line):
-        if line == "refuse":
-            self.result = ("refused", NEW_DEVICE["mac"], "TooFarAway")
+        if line.startswith("refuse"):
+            reason = line.removeprefix("refuse").strip() or "TooFarAway"
+            self.result = ("refused", NEW_DEVICE["mac"], reason)
             self.publish_state()
         elif line == "pair" and self.pairing:
             self.pair()
