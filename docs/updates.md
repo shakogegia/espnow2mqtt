@@ -1,5 +1,7 @@
 # Update a device
 
+You can always install new firmware on a device over USB. This page is about updates without a cable.
+
 A device can get new firmware over ESP-NOW, through the bridge. You sign each firmware with your own key, and a device takes only what that key signed. Then it appears in Home Assistant as an update of the device.
 
 It needs a device with this feature on it, so the first firmware goes over USB. The bridge needs nothing extra. An ESP8266 can't take updates this way.

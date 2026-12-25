@@ -67,18 +67,34 @@ The bridge firmware uses ESPHome for Wi-Fi, over-the-air updates, logging, and t
 
 Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.github.io/espnow2mqtt/), or here:
 
+**Get started**
+
 - [Install from the browser](https://shakogegia.github.io/espnow2mqtt/flash) goes from an empty board to a bridge and a first device.
 - [Install with ESPHome](docs/install.md) does the same with your own config.
-- [Hardware test](docs/hardware-test.md) is a checklist that tries everything once.
-- [Make a device](docs/devices.md) shows a device in ESPHome YAML and in Arduino.
+- [Boards](docs/boards.md) says which boards work.
+- [Print a case](docs/enclosure.md) has a case for the bridge, for five common boards or your own.
+
+**Devices**
+
+- [Make a device](docs/devices.md) lists what a device can be, with examples for ESPHome.
+- [Make a device with Arduino](docs/arduino.md) covers the library and its examples.
+- [Pair a device](docs/pairing.md) also says what to do if it doesn't work.
+- [Extend the range](docs/range.md) with a relay or another bridge.
 - [Update a device](docs/updates.md) sends new firmware through the bridge.
-- [Home Assistant](docs/home-assistant.md) covers the ESP-NOW page, and what devices may do.
-- [Boards](docs/boards.md) says what the bridge and the devices need.
-- [Print a case](docs/enclosure.md) has a 3D-printable case for the bridge, for five common boards or your own.
+
+**Use it**
+
+- [Home Assistant](docs/home-assistant.md) covers the ESP-NOW page.
+- [Actions and states](docs/actions.md) is about devices that control your home.
+- [Look after the bridge](docs/bridge.md) covers its updates, its backup, a new board and the LED.
 - [Troubleshooting](docs/troubleshooting.md) explains the messages and what to try.
-- [Design](docs/design.md) explains the packet format, security, pairing, MQTT topics, and the two ways to build the bridge.
+
+**Advanced**
+
+- [How it works](docs/design.md) explains the packet format, security, pairing, MQTT topics, and the two ways to build the bridge.
 - [Protocol reference](docs/protocol.md) defines the byte layouts, the validation rules, and the Home Assistant discovery mapping.
 - [Alternatives considered](docs/alternatives.md) compares existing ESP-NOW gateways and ESPHome's own components with this project's requirements.
+- [Hardware test](docs/hardware-test.md) is a checklist that tries everything once.
 
 ## Build and test
 

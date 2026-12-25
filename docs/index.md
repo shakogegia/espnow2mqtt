@@ -89,11 +89,11 @@ _The picture shows a simulated bridge and made-up devices._
 
   An ESP32 device can get new firmware through the bridge.
 
-- **[More range](devices.md#extend-the-range)**
+- **[More range](range.md)**
 
   A device on mains power can pass on the packets of devices that are too far away.
 
-- **[Devices can control your home](home-assistant.md#let-devices-run-actions-and-read-states)**
+- **[Devices can control your home](actions.md)**
 
   They can run the Home Assistant actions that you allow, and read states.
 
