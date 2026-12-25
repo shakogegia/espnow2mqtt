@@ -24,6 +24,12 @@
   white-space: nowrap;
 }
 
+/* The diagrams */
+.vp-doc picture {
+  display: block;
+  margin: 16px 0 24px;
+}
+
 /* The first page has no outline beside it, so its lines would get too long. */
 .home .VPDoc .content-container {
   max-width: 720px;

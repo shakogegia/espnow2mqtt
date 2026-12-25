@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="488" height="154" viewBox="0 0 488 154" role="img">
+<title>A far device and the bridge talk over ESP-NOW through a relay between them.</title>
+<style>
+text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:14px;text-anchor:middle;fill:#67676c}
+.name{font-size:16px;font-weight:600;fill:#3c3c43}
+.value{font-weight:600;text-anchor:end;fill:#3c3c43}
+.zzz{font-size:13px;font-weight:600;text-anchor:start}
+.tile{fill:#fff;stroke:#c2c2c4}
+.icon{fill:none;stroke:#3c3c43;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.small{stroke:#0b5cad;stroke-width:1.4}
+.led{fill:#18a058;stroke:none}
+.row{fill:#e7eff7;opacity:0}
+.line,.head{fill:none;stroke:#c2c2c4;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.line.air{stroke:#929295;stroke-width:2;stroke-dasharray:0 5}
+.head{stroke:#929295}
+.pill{fill:#0b5cad}
+.on-pill{font-size:12px;font-weight:600;fill:#fff}
+.sleeper{opacity:.45}
+.blink,.packet{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+.packet{animation:9s cubic-bezier(.4,.2,.6,.8) infinite}
+.sleeper{animation:sleeper 9s infinite}
+.blink{animation:awake 9s infinite}
+.zzz{animation:asleep 9s infinite}
+.row{animation:row 9s infinite}
+}
+@keyframes sleeper{0%,12%{opacity:.45}15%,72%{opacity:1}76%,100%{opacity:.45}}
+@keyframes awake{0%,12%{opacity:0}15%,72%{opacity:1}76%,100%{opacity:0}}
+@keyframes asleep{0%,12%{opacity:1}15%,72%{opacity:0}76%,100%{opacity:1}}
+@keyframes row{0%,50%{opacity:0}53%,68%{opacity:1}76%,100%{opacity:0}}
+@keyframes report{0%,16%{transform:translateX(64px);opacity:1}28%{transform:translateX(244px);opacity:1}28.1%,100%{transform:translateX(244px);opacity:0}}
+@keyframes relayed{0%,28%{transform:translateX(244px);opacity:1}40%{transform:translateX(424px);opacity:1}40.1%,100%{transform:translateX(424px);opacity:0}}
+@keyframes answer{0%,44%{transform:translateX(424px);opacity:1}56%{transform:translateX(244px);opacity:1}56.1%,100%{transform:translateX(244px);opacity:0}}
+@keyframes answered{0%,56%{transform:translateX(244px);opacity:1}68%{transform:translateX(64px);opacity:1}68.1%,100%{transform:translateX(64px);opacity:0}}
+</style>
+<path class="line air" d="M109 50H199"/>
+<path class="head" d="M110 46l-5 4 5 4M198 46l5 4-5 4"/>
+<text class="note" x="154" y="37">ESP-NOW</text>
+<path class="line air" d="M289 50H379"/>
+<path class="head" d="M290 46l-5 4 5 4M378 46l5 4-5 4"/>
+<text class="note" x="334" y="37">ESP-NOW</text>
+<g transform="translate(0 50)"><g class="packet" style="animation-name:report"><rect class="pill" x="-22" y="-11" width="44" height="22" rx="11"/><text class="on-pill" y="4.5">22.6°</text></g></g>
+<g transform="translate(0 50)"><g class="packet" style="animation-name:relayed"><rect class="pill" x="-22" y="-11" width="44" height="22" rx="11"/><text class="on-pill" y="4.5">22.6°</text></g></g>
+<g transform="translate(0 50)"><g class="packet" style="animation-name:answer"><circle class="pill" r="5"/></g></g>
+<g transform="translate(0 50)"><g class="packet" style="animation-name:answered"><circle class="pill" r="5"/></g></g>
+<rect class="tile" x="28" y="14" width="72" height="72" rx="16"/>
+<svg class="icon" x="41" y="27" width="46" height="46" viewBox="0 0 40 40"><g class="sleeper"><path d="M12 11V7h5v4h5V7h5v4M4 16h4m-4 5h4m-4 5h4m24-10h4m-4 5h4m-4 5h4"/>
+<rect x="8" y="11" width="24" height="20" rx="3"/><rect x="13" y="16" width="9" height="9" rx="1.5"/></g><circle class="led blink" cx="27" cy="26" r="1.8"/></svg><text class="zzz" x="76" y="33">z<tspan dy="-4" font-size="16">z</tspan></text>
+<text class="name" x="64" y="110">Far device</text>
+<text class="note" x="64" y="130">out of the</text>
+<text class="note" x="64" y="148">bridge’s range</text>
+<rect class="tile" x="208" y="14" width="72" height="72" rx="16"/>
+<svg class="icon" x="221" y="27" width="46" height="46" viewBox="0 0 40 40"><path d="M12 11V7h5v4h5V7h5v4M4 16h4m-4 5h4m-4 5h4m24-10h4m-4 5h4m-4 5h4"/>
+<rect x="8" y="11" width="24" height="20" rx="3"/><rect x="13" y="16" width="9" height="9" rx="1.5"/><circle class="led" cx="27" cy="26" r="1.8"/></svg>
+<text class="name" x="244" y="110">Relay</text>
+<text class="note" x="244" y="130">any device on</text>
+<text class="note" x="244" y="148">mains power</text>
+<rect class="tile" x="388" y="14" width="72" height="72" rx="16"/>
+<svg class="icon" x="401" y="27" width="46" height="46" viewBox="0 0 40 40"><path d="M28 21V10M24.5 13.5a5 5 0 0 1 0-7m7 0a5 5 0 0 1 0 7M21.6 16a9 9 0 0 1 0-12m12.8 0a9 9 0 0 1 0 12M22 27h8"/>
+<rect x="5" y="21" width="30" height="12" rx="3"/><circle class="led" cx="11" cy="27" r="1.8"/></svg>
+<text class="name" x="424" y="110">Bridge</text>
+<text class="note" x="424" y="130">answers through</text>
+<text class="note" x="424" y="148">the same relay</text>
+</svg>
