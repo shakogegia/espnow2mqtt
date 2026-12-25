@@ -1,0 +1,148 @@
+"""Sets the pin of the bridge's LED, with a stand-in for ESPHome's integration."""
+
+import json
+from types import SimpleNamespace
+
+from homeassistant.config_entries import ConfigFlow
+import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    MockModule,
+    async_fire_mqtt_message,
+    mock_config_flow,
+    mock_integration,
+    mock_platform,
+)
+
+from custom_components.espnow2mqtt import handover, hub as hub_module
+from custom_components.espnow2mqtt.const import DOMAIN
+
+MAC = "b10203040506"
+
+
+@pytest.fixture
+def expected_lingering_timers():
+    return True  # Home Assistant's MQTT client keeps a periodic timer
+
+
+async def set_up(hass, entry):
+    return True
+
+
+@pytest.fixture
+async def entry(hass, mqtt_mock, hass_storage, enable_custom_integrations, monkeypatch):
+    monkeypatch.setattr(handover, "POLL", 0)
+    monkeypatch.setattr(handover, "CONNECT_TIMEOUT", 0.1)
+    monkeypatch.setattr(hub_module, "NOTIFY_DELAY", 0)
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    discovery = {
+        "device": {"identifiers": [f"{DOMAIN}_bridge_{MAC}"], "name": "ESP-NOW Bridge"},
+        "availability_topic": f"{DOMAIN}/bridge/availability",
+        "components": {},
+    }
+    topic = f"homeassistant/device/{DOMAIN}_bridge_{MAC}/config"
+    async_fire_mqtt_message(hass, topic, json.dumps(discovery))
+    async_fire_mqtt_message(hass, f"{DOMAIN}/bridge/availability", "online")
+    await hass.async_block_till_done()
+    return entry
+
+
+class Bridge:
+    """A bridge in ESPHome's integration, and the pins that it got."""
+
+    def __init__(self, mac, action="set_led"):
+        self.calls = []
+        self.answer = SimpleNamespace(success=True, error_message="")
+        self.entry = MockConfigEntry(domain="esphome", unique_id=mac)
+        self.data = SimpleNamespace(
+            available=True,
+            device_info=SimpleNamespace(project_name="shakogegia.espnow2mqtt"),
+            client=SimpleNamespace(noise_psk="key", execute_service=self.execute_service),
+            services={1: SimpleNamespace(name=action)},
+        )
+
+    async def execute_service(self, action, data, *, return_response, timeout):
+        self.calls.append((action.name, data))
+        return self.answer
+
+    async def add(self, hass):
+        self.entry.add_to_hass(hass)
+        self.entry.runtime_data = self.data
+        mock_integration(hass, MockModule("esphome", async_setup_entry=set_up))
+        mock_platform(hass, "esphome.config_flow", None)
+        with mock_config_flow("esphome", ConfigFlow):
+            assert await hass.config_entries.async_setup(self.entry.entry_id)
+        await hass.async_block_till_done()
+        return self
+
+
+@pytest.fixture
+async def ask(hass, entry, hass_ws_client):
+    client = await hass_ws_client(hass)
+
+    async def ask(pin, **values):
+        await client.send_json_auto_id(
+            {"type": f"{DOMAIN}/set_led", "bridge": "bridge", "pin": pin, **values}
+        )
+        return await client.receive_json()
+
+    return ask
+
+
+def led(entry):
+    return entry.runtime_data.snapshot()["bridges"][0]["led"]
+
+
+async def test_set_and_remove_the_pin(hass, entry, ask):
+    other = await Bridge("b1:02:03:04:05:07").add(hass)
+    assert not led(entry)["can_set"]
+    bridge = await Bridge("b1:02:03:04:05:06").add(hass)
+    assert led(entry) == {"can_set": True, "pin": None, "inverted": False}
+
+    assert (await ask(8, inverted=True))["success"]
+    assert (await ask(None))["success"]
+    assert bridge.calls == [
+        ("set_led", {"pin": 8, "inverted": True}),
+        ("set_led", {"pin": -1, "inverted": False}),
+    ]
+    assert other.calls == []
+
+
+async def test_the_page_knows_the_pin(hass, entry):
+    topic = f"{DOMAIN}/bridge/state"
+    state = {"led": "ON", "led_pin": 8, "led_inverted": True}
+    async_fire_mqtt_message(hass, topic, json.dumps(state))
+    await hass.async_block_till_done()
+    assert (led(entry)["pin"], led(entry)["inverted"]) == (8, True)
+    async_fire_mqtt_message(hass, topic, "{}")
+    await hass.async_block_till_done()
+    assert (led(entry)["pin"], led(entry)["inverted"]) == (None, False)
+
+
+async def test_the_bridge_says_why_it_refuses_a_pin(hass, entry, ask):
+    bridge = await Bridge("b1:02:03:04:05:06").add(hass)
+    reason = "The board's USB connector needs this pin"
+    bridge.answer = SimpleNamespace(success=False, error_message=reason)
+    assert (await ask(18))["error"]["message"] == reason
+
+
+async def test_a_bridge_that_is_not_there(hass, entry, ask):
+    # From its own YAML, or with older firmware
+    old = await Bridge("b1:02:03:04:05:06", "set_backup_key").add(hass)
+    assert not led(entry)["can_set"]
+    assert "can't reach the bridge" in (await ask(8))["error"]["message"]
+    assert all(name != "set_led" for name, _ in old.calls)
+
+    old.data.services = {1: SimpleNamespace(name="set_led")}
+    old.data.available = False
+    assert led(entry)["can_set"]
+    assert "can't reach the bridge" in (await ask(8))["error"]["message"]
+
+
+@pytest.mark.parametrize("pin", [-1, 100, "8", 1.5])
+async def test_only_a_number_of_a_pin(hass, entry, ask, pin):
+    bridge = await Bridge("b1:02:03:04:05:06").add(hass)
+    assert (await ask(pin))["error"]["code"] == "invalid_format"
+    assert bridge.calls == []

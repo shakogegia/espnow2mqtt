@@ -675,6 +675,7 @@ async def test_only_administrators_get_in(hass, entry, hass_ws_client, hass_read
         {"type": f"{DOMAIN}/forget", "mac": MAC},
         {"type": f"{DOMAIN}/remove_device", "mac": MAC},
         {"type": f"{DOMAIN}/remove_bridge", "name": "bridge"},
+        {"type": f"{DOMAIN}/set_led", "bridge": "bridge", "pin": 8},
     ]
     for command in commands:
         await client.send_json_auto_id(command)

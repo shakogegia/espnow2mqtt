@@ -55,6 +55,8 @@ struct Chip {
       throw Restart{"power cut"};
   }
 
+  std::map<int, bool> pins;  // the outputs, with their level
+
   // The radio
   struct Received {
     e2m::Mac from, to;
@@ -138,6 +140,19 @@ esp_err_t nvs_entry_find_in_handle(nvs_handle_t handle, nvs_type_t type, nvs_ite
 esp_err_t nvs_entry_next(nvs_iterator_t *it);
 esp_err_t nvs_entry_info(nvs_iterator_t it, nvs_entry_info_t *info);
 void nvs_release_iterator(nvs_iterator_t it);
+
+// The pins of an ESP32-C3
+
+#define CONFIG_IDF_TARGET_ESP32C3 1
+#define USB_INT_PHY0_DM_GPIO_NUM 18
+#define USB_INT_PHY0_DP_GPIO_NUM 19
+#define U0RXD_GPIO_NUM 20
+#define U0TXD_GPIO_NUM 21
+#define GPIO_NUM_MAX 22
+#define GPIO_IS_VALID_OUTPUT_GPIO(pin) ((pin) >= 0 && (((1ULL << ((pin) & 63)) & 0x3FFFFF) != 0))
+enum gpio_num_t : int {};
+enum gpio_drive_cap_t { GPIO_DRIVE_CAP_2 };
+inline bool esp_gpio_is_reserved(uint64_t mask) { return (mask & 0x3f000) != 0; }
 
 // esp_system.h, esp_wifi.h and esp_now.h
 
@@ -284,10 +299,40 @@ class Component {
 };
 
 
+namespace gpio {
+enum Flags : uint8_t { FLAG_NONE = 0, FLAG_OUTPUT = 2 };
+}
+
 class GPIOPin {
  public:
   virtual void setup() = 0;
   virtual void digital_write(bool value) = 0;
+};
+
+class InternalGPIOPin final : public GPIOPin {
+ public:
+  void set_pin(gpio_num_t pin) { this->pin_ = pin; }
+  void set_inverted(bool inverted) { this->inverted_ = inverted; }
+  void set_drive_strength(gpio_drive_cap_t strength) {}
+  void set_flags(gpio::Flags flags) { this->flags_ = flags; }
+  void setup() override { this->pin_mode(this->flags_); }
+  void pin_mode(gpio::Flags flags) {
+    chip.effect();
+    if (flags == gpio::FLAG_OUTPUT) {
+      chip.pins[this->pin_] = false;
+    } else {
+      chip.pins.erase(this->pin_);
+    }
+  }
+  void digital_write(bool value) override {
+    if (chip.pins.count(this->pin_) > 0)
+      chip.pins[this->pin_] = value != this->inverted_;
+  }
+
+ private:
+  int pin_{0};
+  bool inverted_{false};
+  gpio::Flags flags_{gpio::FLAG_NONE};
 };
 
 class StringRef {

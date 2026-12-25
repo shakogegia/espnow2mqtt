@@ -19,7 +19,7 @@ namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt";
 
-// NVS layout: "epoch", "boots", "keys_state" and "led" are u32, "backup_key" is a blob and "name" a string. In the other namespace, each
+// NVS layout: "epoch", "boots", "keys_state", "led" and "led_pin" are u32, "backup_key" is a blob and "name" a string. In the other namespace, each
 // device has a blob under its MAC address: the key, then the encoded description. 32 devices with 2 KB each need 2144 entries, or 76 KB with the page that NVS keeps free.
 // ESPHome's partition has 448 KB. In a third namespace, a device has a small blob while settings wait for it.
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
@@ -35,7 +35,6 @@ static constexpr uint32_t KEYS_RESTORING = 1;  // a part of a backup, not to be 
 static constexpr uint32_t KEYS_OWN = 2;        // they count more than any backup, also if there are none left
 static constexpr const char *NVS_BACKUP_KEY = "backup_key";
 static constexpr const char *NVS_NAME = "name";
-static constexpr const char *NVS_LED = "led";  // 1 for on
 static constexpr size_t NVS_ENTRY_SIZE = 32;
 // Left for the next epochs and for ESPHome, because a bridge that can't save its epoch is dead
 static constexpr size_t NVS_SPARE_ENTRIES = 64;
@@ -143,7 +142,8 @@ void Espnow2MqttComponent::setup() {
                         !this->name_->is_fixed());
   if (this->keys_lost_)
     this->bridge_->lost_all_keys();
-  this->setup_led_();
+  this->led_.setup(this->settings_);
+  this->carry_out_(this->bridge_->set_led(this->led_.state()));
   for (const e2m::Mac &mac : this->saved_devices_()) {
     if (auto saved = this->load_device_(mac)) {
       this->bridge_->restore({mac, std::move(*saved)}, this->load_settings_(mac));
@@ -180,7 +180,7 @@ void Espnow2MqttComponent::dump_config() {
                 "  Devices at boot: %zu\n"
                 "  Backup: %s",
                 this->name_->get().c_str(), mac, this->epoch_, this->devices_at_boot_, this->backup_key_ ? "on" : "off, no backup key");
-  LOG_PIN("  LED: ", this->led_pin_);
+  this->led_.dump_config();
 }
 
 void Espnow2MqttComponent::loop() {
@@ -191,6 +191,8 @@ void Espnow2MqttComponent::loop() {
   }
   if (this->login_)
     this->login_->loop();
+  if (this->led_.loop())
+    this->carry_out_(this->bridge_->set_led(this->led_.state()));
   this->drain_queue_();
   this->log_repeats_();
   // After a connect, each tick announces one device. It waits until the last one has left, to save RAM.
@@ -362,7 +364,7 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
   for (const auto &news : effects.news)
     ESP_LOGI(TAG, "%s", news.c_str());
   if (effects.led)
-    this->set_led_(*effects.led);
+    this->led_.turn(*effects.led);
   if (effects.rename && this->save_name_(*effects.rename)) {
     mqtt::global_mqtt_client->disable_shutdown_message();
     App.safe_reboot();
@@ -648,25 +650,6 @@ void Espnow2MqttComponent::save_settings_(const e2m::SettingsRecord &record) {
     err = nvs_commit(this->waiting_);
   if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
     ESP_LOGE(TAG, "Can't erase the old settings for %s: %s", name.c_str(), esp_err_to_name(err));
-}
-
-// The LED
-
-void Espnow2MqttComponent::setup_led_() {
-  if (this->led_pin_ == nullptr)
-    return;
-  uint32_t on = 0;  // stays off on a new bridge
-  nvs_get_u32(this->settings_, NVS_LED, &on);
-  this->led_pin_->setup();
-  this->led_pin_->digital_write(on != 0);
-  this->bridge_->add_led(on != 0);
-}
-
-void Espnow2MqttComponent::set_led_(bool on) {
-  this->led_pin_->digital_write(on);
-  const esp_err_t err = this->save_setting_(NVS_LED, on);
-  if (err != ESP_OK)
-    ESP_LOGW(TAG, "Can't save the state of the LED, a restart would lose it: %s", esp_err_to_name(err));
 }
 
 // Backup

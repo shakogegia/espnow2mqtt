@@ -47,7 +47,27 @@ The examples find the BOOT button of your chip by themselves. The battery exampl
 
 ## LED of the bridge
 
-Home Assistant can switch the LED on the bridge's board, if you tell the bridge which pin it is on. This needs a bridge from [your own YAML](install.md). Add `led_pin` under `espnow2mqtt`. For an ESP32-C3 SuperMini:
+Home Assistant can switch the LED on the bridge's board, if you tell the bridge which pin it is on. The pin is different on each board, and some boards have no LED that a pin controls. These are common ones:
+
+| Board of the bridge | Pin | Reversed |
+|---|---|---|
+| ESP32-C3 SuperMini | 8 | yes |
+| Seeed Studio XIAO ESP32-C6 | 15 | yes |
+| Seeed Studio XIAO ESP32-S3 | 21 | yes |
+| Many ESP32 boards, such as the DOIT DevKit V1 | 2 | no |
+
+**Reversed** means that the LED lights up when its pin is low.
+
+### A bridge from the browser
+
+1. On the **ESP-NOW** page, click the LED icon in the corner of the bridge's card. It is there if the bridge and the integration both have the version after 0.6.0 or a later one, and the bridge is also under **ESPHome** in Home Assistant.
+2. Enter the pin and click **Blink and save**. The LED blinks three times, and the bridge saves the pin.
+
+The bridge refuses pins that its flash memory, USB, serial port or BOOT button need. It can't know what else is connected to your board, so use only the pin of the LED. If a pin makes the bridge restart, it forgets that pin and starts as before.
+
+### A bridge from your own YAML
+
+Add `led_pin` under `espnow2mqtt`. For an ESP32-C3 SuperMini:
 
 ```yaml
 espnow2mqtt:
@@ -57,11 +77,11 @@ espnow2mqtt:
     ignore_strapping_warning: true
 ```
 
-The bridge's page then has a switch named **LED**. It is off at first, and keeps its state after a restart. To remove it, take the lines out again.
+`inverted: true` is for a reversed LED. `ignore_strapping_warning: true` hides a warning from ESPHome about pins that the chip reads when it starts, such as GPIO8 on an ESP32-C3. The LED that is already on the board is fine there.
 
-- **The pin** is different on each board, so look it up for yours. Many ESP32 boards use `GPIO2`, and some have no LED that a pin controls.
-- **`inverted: true`** is for an LED that lights up when its pin is low. If the switch does the opposite of what it says, add this line or take it out.
-- **`ignore_strapping_warning: true`** hides a warning from ESPHome about pins that the chip reads when it starts, such as GPIO8 on an ESP32-C3. The LED that is already on the board is fine there.
+### The switch
+
+The bridge's page in Home Assistant then has a switch named **LED**. It is off at first, and keeps its state after a restart. If it does the opposite of what it says, change **Reversed** or `inverted`. To remove it, click **Remove** on the ESP-NOW page or take the lines out of the YAML.
 
 A power LED, often red, is always on, because no pin controls it. Color LEDs, as on many ESP32-S3 and ESP32-C6 boards, don't work with this yet.
 

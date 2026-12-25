@@ -924,7 +924,13 @@ Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status)
       .string("pairing_error", status.last_pairing.error)
       .string("backup", status.backup)
       .string("backup_state", status.backup_state);
-  if (status.led) json.string("led", *status.led ? "ON" : "OFF");
+  if (status.led) {
+    json.string("led", status.led->on ? "ON" : "OFF");
+    if (status.led->pin) {
+      json.raw("led_pin", std::to_string(*status.led->pin))
+          .raw("led_inverted", status.led->inverted ? "true" : "false");
+    }
+  }
   return {bridge.topic(kStatePart), json.str()};
 }
 

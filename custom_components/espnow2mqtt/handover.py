@@ -87,6 +87,19 @@ def bridges_with_action(hass: HomeAssistant, name: str) -> list[ConfigEntry]:
     return found
 
 
+@callback
+def bridge_with_action(hass: HomeAssistant, mac: str | None, name: str) -> ConfigEntry | None:
+    """Return the bridge with this MAC address, if it has the action."""
+    return next(
+        (
+            entry
+            for entry in bridges_with_action(hass, name)
+            if (entry.unique_id or "").replace(":", "") == mac
+        ),
+        None,
+    )
+
+
 def _action(data: Any, name: str) -> Any | None:
     return next((a for a in data.services.values() if a.name == name), None)
 
