@@ -6,6 +6,14 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Changed
+
+- New icon for the project, the same on the website and in Home Assistant.
+
+### Fixed
+
+- Home Assistant's Marketplace and HACS offer a version, such as 0.5.0, instead of the last commit. Releases are no longer marked as pre-releases, which both skip ([#106](https://github.com/shakogegia/espnow2mqtt/issues/106)).
+
 ## [0.4.1] - 2026-12-25
 
 The bridge can join the Wi-Fi on boards that fail at full power. Tests on real hardware have only started: a bridge was installed from the browser, and then couldn't join the Wi-Fi. **This fix hasn't run on real hardware yet.**
