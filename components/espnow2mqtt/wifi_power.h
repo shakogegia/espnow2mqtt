@@ -29,13 +29,17 @@ class WifiPower final : public Component {
   void on_disconnected_(uint8_t reason);
   void switch_if_(bool changed);
   void apply_();
-  void save_(Power power);
+  void failed_(uint8_t reason);
+  void save_(const char *key, uint8_t value);
 
   PowerChoice choice_;
   std::atomic<uint32_t> joined_at_{0};  ///< When the router let us in, until we have an address. 0 for not now.
   std::atomic<bool> has_address_{false};
   Power saved_{Power::UNKNOWN};
-  uint8_t attempts_{0};
+  /// Why joining failed last, at full and at low power. 0 for not yet.
+  std::atomic<uint8_t> reasons_[2]{};
+  uint8_t saved_reasons_[2]{};
+  bool had_network_{false};
 };
 
 }  // namespace esphome::espnow2mqtt
