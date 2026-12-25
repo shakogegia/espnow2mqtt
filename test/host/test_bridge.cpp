@@ -37,7 +37,7 @@ std::string hall_payload(const std::string& components) {
   return R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node",)"
          R"("model":"HN-1","sw_version":"1.2.0",)"
          R"("via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-         R"("origin":{"name":"espnow2mqtt","sw_version":"0.4.0"},)"
+         R"("origin":{"name":"espnow2mqtt","sw_version":"0.4.1"},)"
          R"("availability_topic":"espnow2mqtt/bridge/availability",)"
          R"("components":{)" +
          components + "," + kLibraryEntities + "}}";
