@@ -6,6 +6,26 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-26
+
+A bridge can change between Wi-Fi and a USB cable from Home Assistant, without a browser and without pairing your devices again. [Switch between Wi-Fi and USB](https://shakogegia.github.io/espnow2mqtt/switch-connection) says how.
+
+Update the Home Assistant integration first, and then the bridge. Your devices keep working. For the fix for battery sensors below, install the new firmware on them too.
+
+### Added
+
+- A bridge on Wi-Fi can change to a USB cable from Home Assistant, without a browser and without pairing its devices again. Plug it into the computer that runs Home Assistant, and select its port under **Add a USB bridge**. If Home Assistant can't reach it over the cable, it goes back to Wi-Fi by itself. The bridge needs this version first ([how](https://shakogegia.github.io/espnow2mqtt/switch-connection#wifi-to-usb), [#303](https://github.com/shakogegia/espnow2mqtt/issues/303)).
+- A bridge on a USB cable can change to Wi-Fi from the ESP-NOW page, without a browser and without pairing its devices again. Click the pencil on its card, then **Use it** next to **Wi-Fi**, and type the name and the password. Home Assistant installs the other firmware over the cable and sets it up. If the bridge can't get online, it goes back to its cable by itself. The bridge needs this version first ([how](https://shakogegia.github.io/espnow2mqtt/switch-connection#usb-to-wifi), [#340](https://github.com/shakogegia/espnow2mqtt/issues/340)).
+
+### Changed
+
+- The list of devices is easier to read: the relay of a device is under its signal, and a newer version of espnow2mqtt is mentioned once below the list and not in every row ([#330](https://github.com/shakogegia/espnow2mqtt/issues/330)).
+
+### Fixed
+
+- A leak, door or motion sensor on a battery that reports while Home Assistant or the MQTT broker is away tries again after 1 minute, then after 2, 4, 8 and so on. Before, it slept for its whole time, which is up to 6 hours in the examples, and Home Assistant didn't know about the leak or the open door until then ([#328](https://github.com/shakogegia/espnow2mqtt/issues/328)).
+- A device keeps the firmware that it has just installed if Home Assistant or the MQTT broker is away at its first start. Before, it went back to the old one ([#325](https://github.com/shakogegia/espnow2mqtt/issues/325)).
+
 ## [0.14.0] - 2026-12-26
 
 Direct control works reliably while Home Assistant is down, also with a bridge on a USB cable. You can choose the external antenna of a board on the **ESP-NOW** page, and see how well a relay hears the devices behind it.
@@ -453,7 +473,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.11.0...v0.12.0
