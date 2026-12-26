@@ -9,7 +9,8 @@ MBEDTLS_EXTRACTED := $(MBEDTLS_DIR)/.extracted
 MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 
 LIB_SRC := lib/espnow2mqtt/src
-LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(BUILD)/obj/lib/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
+LIB_OUT := $(BUILD)/obj/lib
+LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
 BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o computer.o platform.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
@@ -18,7 +19,8 @@ TEST_OBJS := $(patsubst test/host/%.cpp,$(BUILD)/obj/test/%.o,$(wildcard test/ho
 CXX := g++
 CXXFLAGS := -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-rtti \
 	-fsanitize=address,undefined -fno-sanitize-recover=all
-CPPFLAGS := -I$(LIB_SRC)
+LIB_FLAGS :=
+CPPFLAGS := -I$(LIB_SRC) $(LIB_FLAGS)
 LDFLAGS := -fsanitize=address,undefined
 
 PIO := pio
@@ -35,6 +37,12 @@ ESP8266_CXXFLAGS := -std=gnu++17 -Os -Wall -Wextra -DESP8266 -DMMU_IRAM_SIZE=0x8
 ESP8266_SRC := $(wildcard test/esp8266/*.S test/esp8266/*.cpp) \
 	$(addprefix test/host/,check.cpp test_crypto.cpp test_protocol.cpp test_pairing.cpp) \
 	$(filter-out %_device.cpp,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
+
+# What test-versions compares with this code. The first one stands for devices that nobody
+# has updated for a long time, and the last one is a recent release. The code has to work
+# with both. Add a release here if it changed the protocol.
+OLD_RELEASES := v0.6.0 v0.11.0
+OLD_RELEASE_URL := https://github.com/shakogegia/espnow2mqtt/archive/refs/tags
 
 # The bridge's chip: make bridge CHIP=esp32s3
 CHIP := esp32
@@ -56,7 +64,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-sim device-sim examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
+.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-sim device-sim test-versions examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -102,6 +110,10 @@ bridge-sim: $(BUILD)/bridge_sim
 # Runs the ESPHome component of a device on this computer.
 device-sim: $(BUILD)/device_sim
 	$(BUILD)/device_sim
+
+# Old bridges with new devices, and the other way around.
+test-versions: $(OLD_RELEASES:%=$(BUILD)/versions/%/test_versions)
+	@for test in $^; do echo "$$test"; $$test || exit 1; done
 
 # Arduino devices, for every chip in their platformio.ini.
 BOARDS := esp32 esp32-s2 esp32-s3 esp32-c3 esp32-c6
@@ -236,17 +248,53 @@ $(BUILD)/usb_bridge: $(BUILD)/obj/bridge_sim/usb_bridge.o $(BRIDGE_SIM_OBJS) $(L
 $(BUILD)/device_sim: $(DEVICE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
+# This Makefile compiles the old library too, in a namespace of its own.
+.PRECIOUS: $(BUILD)/versions/%/lib/.extracted $(BUILD)/versions/%/old.a
+$(BUILD)/versions/%/test_versions: $(BUILD)/obj/versions/test_versions.o $(BUILD)/obj/versions/check.o $(BUILD)/versions/this.a $(BUILD)/versions/%/old.a $(MBEDCRYPTO)
+	$(CXX) $(LDFLAGS) -o $@ $^
+
+# From git if it has the release. A download in GitHub Actions has only the newest commit.
+$(BUILD)/versions/%/lib/.extracted:
+	@mkdir -p $(@D)
+	if git rev-parse --quiet --verify refs/tags/$* >/dev/null; then \
+		git archive --prefix=$*/ -o $(BUILD)/versions/$*.tar.gz $* lib; \
+	else \
+		curl -fsSL -o $(BUILD)/versions/$*.tar.gz $(OLD_RELEASE_URL)/$*.tar.gz; \
+	fi
+	tar -xzf $(BUILD)/versions/$*.tar.gz -C $(BUILD)/versions/$* --strip-components 1 --wildcards '*/lib/*'
+	touch $@
+
+$(BUILD)/versions/%/old.a: $(BUILD)/versions/%/lib/.extracted test/versions/side.cpp test/versions/sides.h $(MBEDTLS_EXTRACTED)
+	$(MAKE) LIB_SRC=$(BUILD)/versions/$*/$(LIB_SRC) LIB_OUT=$(BUILD)/versions/$*/obj \
+		LIB_FLAGS="-w -De2m=e2m_old -DE2M_RELEASE=$$(echo $* | awk -F '[v.]' '{ print $$2 * 10000 + $$3 * 100 + $$4 }')" \
+		LIBRARY_AND_SIDE=$@.new $@.new
+	mv $@.new $@
+
+LIBRARY_AND_SIDE := $(BUILD)/versions/this.a
+$(LIBRARY_AND_SIDE): $(LIB_OBJS) $(LIB_OUT)/side.o
+	@mkdir -p $(@D)
+	rm -f $@
+	$(AR) rcs $@ $^
+
+$(LIB_OUT)/side.o: test/versions/side.cpp
+$(BUILD)/obj/versions/test_versions.o: test/versions/test_versions.cpp
+$(BUILD)/obj/versions/check.o: test/host/check.cpp
+$(BUILD)/obj/versions/test_versions.o: private CPPFLAGS += -Itest/host
+$(LIB_OUT)/side.o $(BUILD)/obj/versions/test_versions.o $(BUILD)/obj/versions/check.o:
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(filter-out -std=c++17,$(CXXFLAGS)) -std=c++20 -MMD -MP -c $< -o $@
+
 $(BUILD)/dump_vectors $(BUILD)/dump_messages: $(BUILD)/%: $(BUILD)/obj/tools/%.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
 # Only crypto.cpp and the tests' signer see the mbedTLS headers.
-$(BUILD)/obj/lib/crypto.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/include
-$(BUILD)/obj/lib/crypto.o: | $(MBEDTLS_EXTRACTED)
+$(LIB_OUT)/crypto.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/include
+$(LIB_OUT)/crypto.o: | $(MBEDTLS_EXTRACTED)
 
 $(BUILD)/obj/test/signer.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/include
 $(BUILD)/obj/test/signer.o: | $(MBEDTLS_EXTRACTED)
 
-$(BUILD)/obj/lib/%.o: $(LIB_SRC)/espnow2mqtt/%.cpp
+$(LIB_OUT)/%.o: $(LIB_SRC)/espnow2mqtt/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(EXTRA_CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
@@ -298,4 +346,4 @@ $(BUILD)/obj/tools/%.o: tools/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
--include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BRIDGE_SIM_MAINS:.o=.d) $(DEVICE_SIM_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d $(BUILD)/obj/tools/dump_messages.d
+-include $(LIB_OBJS:.o=.d) $(LIB_OUT)/side.d $(BUILD)/obj/versions/test_versions.d $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BRIDGE_SIM_MAINS:.o=.d) $(DEVICE_SIM_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d $(BUILD)/obj/tools/dump_messages.d
