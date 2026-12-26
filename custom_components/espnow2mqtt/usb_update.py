@@ -107,3 +107,6 @@ async def async_install(
                 await asyncio.sleep(POLL)
     except TimeoutError as err:
         raise HandoverError("no_answer") from err
+    if bridge.info["version"] == old["version"] != release.version:
+        reason = "The new firmware did not work, so the bridge went back to the old one"
+        raise HandoverError("update_failed", reason)

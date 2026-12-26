@@ -50,7 +50,9 @@ def expected_lingering_timers():
 MANIFEST = "https://example.com/manifest-usb.json"  # as the program says
 
 
-def publish_firmware(aioclient_mock, firmware=b"firmware 1.3.0 " + bytes(10000), **ota):
+def publish_firmware(
+    aioclient_mock, firmware=b"firmware 1.3.0 " + bytes(10000), version="1.3.0", **ota
+):
     """Put a release on the website."""
     ota = {
         "path": "bridge-usb-esp32c3.ota.bin",
@@ -60,7 +62,7 @@ def publish_firmware(aioclient_mock, firmware=b"firmware 1.3.0 " + bytes(10000),
     }
     builds = [{"chipFamily": "ESP32", "ota": {}}, {"chipFamily": "ESP32-C3", "ota": ota}]
     aioclient_mock.clear_requests()
-    aioclient_mock.get(MANIFEST, json={"version": "1.3.0", "builds": builds})
+    aioclient_mock.get(MANIFEST, json={"version": version, "builds": builds})
     aioclient_mock.get("https://example.com/bridge-usb-esp32c3.ota.bin", content=firmware)
 
 
@@ -358,6 +360,26 @@ async def test_an_update_that_fails(
     assert state.state == "on"
     assert not state.attributes["in_progress"]
     assert bridge()["online"]
+
+
+async def test_a_release_since_the_last_look(hass, entry, bridge, update, aioclient_mock):
+    """The website has another file at the same address then."""
+    newer = b"firmware 1.4.0 " + bytes(5000)
+    publish_firmware(aioclient_mock, newer, version="1.4.0")
+    assert hass.states.get(update).attributes["latest_version"] == "1.3.0"
+    await install(hass, update)
+    state = hass.states.get(update)
+    assert (state.state, state.attributes["latest_version"]) == ("off", "1.4.0")
+    assert usb(entry)["version"] == "1.4.0"
+
+
+async def test_an_update_that_does_not_start(hass, bridge, update, aioclient_mock):
+    publish_firmware(aioclient_mock, b"firmware 1.2.3 " + bytes(5000))  # as if the old one came back
+    with pytest.raises(HomeAssistantError, match="the bridge went back to the old one"):
+        await install(hass, update)
+    state = hass.states.get(update)
+    assert (state.state, state.attributes["installed_version"]) == ("on", "1.2.3")
+    assert not state.attributes["in_progress"]
 
 
 async def test_no_internet_and_no_firmware(hass, services, bridge, update, aioclient_mock):
