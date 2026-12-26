@@ -78,6 +78,25 @@ class PastedFiles(unittest.TestCase):
                 self.assertEqual(len(boards), 1)
                 self.assertRegex(boards[0], r"^\w+( +#.*)?$")
 
+    def test_an_update_of_main_is_used_at_once(self):
+        # By default, ESPHome uses its copy of main for a day, also if that has a bug that is fixed
+        files = [*self.EXAMPLES, ROOT / "firmware/bridge.yaml", ROOT / "docs/install.md"]
+        for path in files:
+            with self.subTest(path.name):
+                sources = re.findall(
+                    r"^( *)- source: (?:\$\{source\}|github://.*)\n(.*)$", path.read_text(), re.M
+                )
+                self.assertEqual(len(sources), 1)
+                indent, line = sources[0]
+                self.assertRegex(line, rf"^{indent}  refresh: 0s( +#.*)?$")
+
+    def test_the_library_is_no_copy(self):
+        # PlatformIO copies a file:// library once, and doesn't look at the original again
+        for component in ("espnow2mqtt", "espnow2mqtt_device"):
+            text = (ROOT / "components" / component / "__init__.py").read_text()
+            self.assertEqual(text.count("cg.add_library("), 1)
+            self.assertIn('.replace("file://", "symlink://", 1))', text)
+
     def test_esphome_accepts_them_all(self):
         texts = {path.name: path.read_text() for path in self.EXAMPLES}
         # The first device of a new user

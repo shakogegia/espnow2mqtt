@@ -152,7 +152,8 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 async def to_code(config: ConfigType) -> None:
-    cg.add_library("espnow2mqtt", None, LIBRARY.as_uri())
+    # PlatformIO copies a file:// library once, and would keep the old code after an update
+    cg.add_library("espnow2mqtt", None, LIBRARY.as_uri().replace("file://", "symlink://", 1))
     # Packets use AES-CCM, and pairing X25519
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_CCM_C", True)
     require_mbedtls_curve25519()

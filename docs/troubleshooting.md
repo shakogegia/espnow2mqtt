@@ -53,6 +53,18 @@ With the integration, check on the device's page that you allowed it. With `mqtt
 - The base topic must be `statestream`, and the entity must be in its list.
 - Home Assistant publishes an entity when its state changes. Change it once to see if the device then gets it.
 
+## An update from ESPHome changes nothing
+
+ESPHome keeps a copy of the code from `@main` and uses it for a day, also if it has a mistake that is fixed by now. Add `refresh: 0s` to your config, and install again:
+
+```yaml
+external_components:
+  - source: github://shakogegia/espnow2mqtt@main
+    refresh: 0s
+```
+
+An ESP8266 with code from before version 0.6.0 restarts all the time, with `Stack smashing detected` in its log. This fixes that too.
+
 ## The board doesn't show up over USB
 
 While the chip sleeps, its USB port can disappear. Hold BOOT while you press reset, then flash it.

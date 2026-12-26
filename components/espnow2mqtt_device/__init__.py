@@ -558,7 +558,8 @@ async def _add_siren(config: ConfigType) -> None:
 
 
 async def to_code(config: ConfigType) -> None:
-    cg.add_library("espnow2mqtt", None, LIBRARY.as_uri())
+    # PlatformIO copies a file:// library once, and would keep the old code after an update
+    cg.add_library("espnow2mqtt", None, LIBRARY.as_uri().replace("file://", "symlink://", 1))
     if CORE.is_esp8266:
         reserve_preferences(1, FLASH_BYTES, in_flash=True)
         reserve_preferences(1, RTC_BYTES, in_flash=False)

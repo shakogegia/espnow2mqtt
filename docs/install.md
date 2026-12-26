@@ -52,6 +52,7 @@ Home Assistant may also offer the same board as a new ESPHome device. Select **I
 
    external_components:
      - source: github://shakogegia/espnow2mqtt@main
+       refresh: 0s
        components: [espnow2mqtt_device]
 
    logger:
