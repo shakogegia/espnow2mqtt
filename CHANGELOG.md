@@ -6,6 +6,17 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+Update the bridge and the Home Assistant integration. The devices that you have don't need this version, and nothing has to be paired again.
+
+### Added
+
+- The **ESP-NOW** page [installs new firmware on a device](https://shakogegia.github.io/espnow2mqtt/updates) from a file that you drop on it. Home Assistant can make and keep the key that signs it, so you need no command line. It needs an ESP32 with `updates` in its firmware. A device that already takes updates needs no USB for this: give Home Assistant the key that you have. The bridge needs this version ([#181](https://github.com/shakogegia/espnow2mqtt/issues/181)).
+- In ESPHome, `updates` needs only the `public_key`. The product is then the name of the device, and the build is the time.
+
+### Fixed
+
+- `tools/ota.py` can check and remove a firmware of more than 2 MB on Mosquitto. Mosquitto holds back only 1000 messages for one reader, and dropped the rest.
+
 ## [0.10.0] - 2026-12-26
 
 A button can control a light without Home Assistant, and a device can read NFC and RFID tags.
@@ -14,18 +25,12 @@ Update the bridge and the Home Assistant integration. The devices that you have 
 
 ### Added
 
-- The **ESP-NOW** page [installs new firmware on a device](https://shakogegia.github.io/espnow2mqtt/updates) from a file that you drop on it. Home Assistant can make and keep the key that signs it, so you need no command line. It needs an ESP32 with `updates` in its firmware. A device that already takes updates needs no USB for this: give Home Assistant the key that you have. The bridge needs this version ([#181](https://github.com/shakogegia/espnow2mqtt/issues/181)).
-- In ESPHome, `updates` needs only the `public_key`. The product is then the name of the device, and the build is the time.
 - A device can be a [tag reader](https://shakogegia.github.io/espnow2mqtt/devices#tags) for NFC and RFID cards. The tags show up under **Tags** in Home Assistant, where an automation can start from them ([#149](https://github.com/shakogegia/espnow2mqtt/issues/149)).
 - A button can [control a light without Home Assistant](https://shakogegia.github.io/espnow2mqtt/actions#without-home-assistant), so it still works while Home Assistant restarts or the MQTT server is off. Set it up under **Direct control** on the button's page. It works for lights, switches, fans and blinds that use the same bridge as the button ([#93](https://github.com/shakogegia/espnow2mqtt/issues/93)).
 
 ### Changed
 
 - On a wide screen, the values on the card of a bridge or a device use the whole width, and short ones such as `ESPHome 2026.12.2` stay on one line.
-
-### Fixed
-
-- `tools/ota.py` can check and remove a firmware of more than 2 MB on Mosquitto. Mosquitto holds back only 1000 messages for one reader, and dropped the rest.
 
 ## [0.9.0] - 2026-12-26
 
