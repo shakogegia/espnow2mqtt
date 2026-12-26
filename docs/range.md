@@ -29,7 +29,7 @@ Any device that is always on mains power can be one. You turn it on with one opt
 
 It does what most people want from a mesh, but it is simpler:
 
-| | |
+| | With relays here |
 |---|---|
 | Devices find their way by themselves | Yes |
 | Commands and [updates](updates.md) work through a relay | Yes, but updates take longer |

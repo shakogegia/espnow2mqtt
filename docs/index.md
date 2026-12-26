@@ -6,7 +6,7 @@ pageClass: home
 hero:
   name: espnow2mqtt
   text: ESP-NOW to MQTT bridge for Home Assistant
-  tagline: A bridge, also called a gateway, for sensors, switches and lights on an ESP32 or ESP8266. They don't join your Wi-Fi, so they can run on a battery.
+  tagline: A bridge, also called a gateway, for sensors, switches and lights on an ESP32 or ESP8266. They don't join your Wi-Fi, so they can run on a battery. Relays extend the range, and an ESP32 device updates over the air.
   actions:
     - theme: brand
       text: Get started
@@ -25,7 +25,7 @@ hero:
 
 ## How to start
 
-You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant. [Getting started](start.md) goes through it in order.
+You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant. [Getting started](start.md) goes through it in order. There is also [a case to print](enclosure.md) for the bridge.
 
 <div class="cards steps">
 
@@ -81,14 +81,24 @@ _The picture shows a simulated bridge and made-up devices._
 
 </div>
 
-## Reach every corner
-
-A device that is too far away can go through another one. Any device on mains power can be such a [relay](range.md), and the others find it by themselves. It is a bit like a mesh, without anything to plan.
+## Long range, and no cable for updates
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/relay-dark.svg">
   <img src="./images/relay-light.svg" alt="A device that is too far for the bridge sends to a relay, and the relay passes it on to the bridge.">
 </picture>
+
+<div class="cards">
+
+- **[Relays extend the range](range.md)**
+
+  A device that is too far away goes through another one on mains power, and finds it by itself. It is a bit like a mesh, without anything to plan.
+
+- **[Updates over the air (OTA)](updates.md)**
+
+  Drop new firmware on a device in Home Assistant, and the bridge sends it by radio. This works with ESP32 devices.
+
+</div>
 
 ## Good to know
 
@@ -102,21 +112,9 @@ A device that is too far away can go through another one. Any device on mains po
 
   Packets are encrypted, and replayed ones are refused.
 
-- **[Updates over the air (OTA)](updates.md)**
-
-  An ESP32 device can get new firmware through the bridge.
-
-- **[More than one bridge](another-bridge.md)**
-
-  For another building, or for more than 32 devices.
-
 - **[Devices can control your home](actions.md)**
 
   They can run the Home Assistant actions that you allow, and read states. A button can control a light even [without Home Assistant](actions.md#without-home-assistant).
-
-- **[A case to print](enclosure.md)**
-
-  For the bridge, in sizes for several boards.
 
 </div>
 

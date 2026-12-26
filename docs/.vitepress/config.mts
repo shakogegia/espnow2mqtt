@@ -132,7 +132,7 @@ export default defineConfig({
       { text: 'Get started', link: '/start' },
       { text: 'Make a device', link: '/devices' },
       { text: 'Examples', link: '/examples' },
-      { text: `What’s new in ${VERSION}`, link: '/changelog' },
+      { text: `What’s new<span class="version"> in ${VERSION}</span>`, link: '/changelog' },
       {
         text: 'Help',
         items: [
