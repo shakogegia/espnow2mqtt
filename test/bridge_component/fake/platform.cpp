@@ -83,6 +83,26 @@ esp_err_t nvs_set_blob(nvs_handle_t handle, const char *key, const void *data, s
   return ESP_OK;
 }
 
+static const esp_partition_t PARTITIONS[] = {{ESP_PARTITION_SUBTYPE_APP_OTA_0}, {ESP_PARTITION_SUBTYPE_APP_OTA_1}};
+
+const esp_partition_t *esp_partition_find_first(esp_partition_type_t, esp_partition_subtype_t subtype, const char *) {
+  const auto found = std::find_if(std::begin(PARTITIONS), std::end(PARTITIONS),
+                                  [&](const esp_partition_t &partition) { return partition.subtype == subtype; });
+  return found == std::end(PARTITIONS) ? nullptr : &*found;
+}
+
+const esp_partition_t *esp_ota_get_running_partition() {
+  return esp_partition_find_first(ESP_PARTITION_TYPE_APP, static_cast<esp_partition_subtype_t>(chip.app), nullptr);
+}
+
+esp_err_t esp_ota_set_boot_partition(const esp_partition_t *partition) {
+  chip.effect();
+  if (partition->subtype != chip.app && !chip.other_app_works)
+    return ESP_FAIL;
+  chip.next_app = partition->subtype;
+  return ESP_OK;
+}
+
 esp_err_t nvs_get_u32(nvs_handle_t handle, const char *key, uint32_t *value) {
   size_t size = sizeof *value;
   return nvs_get_blob(handle, key, value, &size);

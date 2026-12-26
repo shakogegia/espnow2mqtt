@@ -28,6 +28,8 @@ class Connection {
   virtual void start(ConnectionListener *listener) = 0;
 
   virtual bool is_connected() const = 0;
+  /// If a computer at the other end of a cable has the MQTT connection
+  virtual bool is_cable() const { return false; }
   /// If only the MQTT server is missing
   virtual bool has_network() const = 0;
   /// If nobody can read a secret that comes from Home Assistant

@@ -2197,6 +2197,7 @@ class Espnow2MqttPanel extends LitElement {
       "backup-key": () => this._renderBackupKey(dialog),
       led: () => this._renderLed(dialog),
       antenna: () => this._renderAntenna(dialog),
+      cable: () => this._renderCable(dialog),
       channel: () => this._renderChannel(dialog),
       "take-over": () => this._renderTakeOver(dialog),
       replace: () => this._renderReplace(dialog),
@@ -2513,6 +2514,7 @@ class Espnow2MqttPanel extends LitElement {
       ${this._renderLedSetting(this._bridge(dialog.bridge))}
       ${this._renderAntennaSetting(this._bridge(dialog.bridge))}
       ${this._renderChannelSetting(this._bridge(dialog.bridge))}
+      ${this._renderCableSetting(this._bridge(dialog.bridge))}
       ${dialog.bridge && this._data.has_backup_key ? this._renderBackupSetting() : nothing}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
@@ -2903,6 +2905,43 @@ class Espnow2MqttPanel extends LitElement {
         Change
       </button>
     </p>`;
+  }
+
+  _renderCableSetting(bridge) {
+    if (!bridge?.online || !bridge.can_use_cable) return nothing;
+    return html`<p class="setting">
+      <span>
+        USB cable
+        <span class="secondary">
+          Works without Wi-Fi, if the bridge is plugged into the computer with Home Assistant
+        </span>
+      </span>
+      <button
+        type="button"
+        class="text"
+        @click=${() => (this._dialog = { kind: "cable", bridge: bridge.name })}
+      >
+        Use it
+      </button>
+    </p>`;
+  }
+
+  _renderCable(dialog) {
+    return html`
+      <h2 id="dialog-title">Use a USB cable instead of Wi-Fi</h2>
+      <ol class="steps">
+        <li>Plug ${this._bridgeName(this._bridge(dialog.bridge))} into the computer with Home Assistant.</li>
+        <li>
+          Open the settings of ESP-NOW, select <strong>Add a USB bridge</strong>, and select its port.
+        </li>
+        <li>Home Assistant finds the bridge there and asks if it should switch. That takes a minute or two.</li>
+      </ol>
+      <p class="hint">Its devices, its name and its backup stay.</p>
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Close</button>
+        <button class="primary" @click=${() => this._go(SETTINGS)}>Open the settings</button>
+      </div>
+    `;
   }
 
   // Also for a bridge that is offline, because a broken one is a reason to want the key

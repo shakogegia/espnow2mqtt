@@ -134,6 +134,14 @@ def _with_mac(entries: list[ConfigEntry], mac: str | None) -> ConfigEntry | None
 
 
 @callback
+def wifi_bridge(hass: HomeAssistant, mac_end: str) -> ConfigEntry | None:
+    """Return the bridge in ESPHome's integration whose MAC address ends like this."""
+    return next(
+        (e for e in _bridges(hass) if (e.unique_id or "").replace(":", "").endswith(mac_end)), None
+    )
+
+
+@callback
 def bridges_with_action(hass: HomeAssistant, name: str) -> list[ConfigEntry]:
     """Return the bridges in ESPHome's integration that have this action."""
     return [entry for entry in _bridges(hass) if _action(entry.runtime_data, name)]

@@ -21,6 +21,7 @@
 #include "antenna.h"
 #include "led.h"
 #include "mqtt_login.h"
+#include "way_back.h"
 
 namespace esphome::espnow2mqtt {
 
@@ -87,6 +88,12 @@ class Espnow2MqttComponent final : public Component,
   /// restarts. If it returns false, rename_error() has a sentence for the user.
   bool rename(const std::string &name);
   const std::string &rename_error() const { return this->rename_error_; }
+  /// For Home Assistant, before the bridge installs the firmware for a USB cable: it goes back to this one if nobody
+  /// reaches it over the cable. If it returns false, leave_error() has a sentence for the user.
+  bool leave_wifi();
+  const std::string &leave_error() const { return this->leave_error_; }
+  /// The other firmware didn't arrive
+  void stay_on_wifi() { this->way_back_.stay(); }
 
   /// After wifi, which starts the driver that setup() reads the MAC address from.
   float get_setup_priority() const override { return setup_priority::LATE - 1.0f; }
@@ -167,6 +174,8 @@ class Espnow2MqttComponent final : public Component,
   Connection *connection_{nullptr};
   Antenna *antenna_{nullptr};
   std::string antenna_error_;
+  WayBack way_back_;
+  std::string leave_error_;
   Led led_;
   ChipTemperature temperature_;
   std::optional<uint32_t> cut_off_since_;  ///< No network or no MQTT

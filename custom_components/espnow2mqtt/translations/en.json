@@ -70,18 +70,31 @@
           "data": {
             "port": "Port"
           }
+        },
+        "switch": {
+          "title": "Use the USB cable",
+          "description": "{name} is on this port, but it uses Wi-Fi. It can use the cable instead. Its devices, its name and its backup stay.\n\nThe bridge installs the other firmware by itself, which takes a minute or two. If Home Assistant can't reach it over the cable then, it goes back to Wi-Fi after 5 minutes. If it can, Home Assistant removes the bridge from ESPHome, because it doesn't need that any more."
         }
       },
       "error": {
         "no_port": "Home Assistant can't open this port: {detail}",
         "no_bridge": "No ESP-NOW bridge answers on this port. The board needs the firmware for a bridge on a USB cable, and a cable that also carries data.",
-        "other_version": "The bridge and this integration don't fit together. Update both to the newest version."
+        "other_version": "The bridge and this integration don't fit together. Update both to the newest version.",
+        "wifi_bridge": "The bridge on this port uses Wi-Fi. If you want it to use the cable, install the firmware for a USB bridge from your browser first. Its devices stay if you don't erase it.",
+        "wifi_bridge_old": "The bridge on this port uses Wi-Fi. If you want it to use the cable, install its update first, then add it here again.",
+        "not_switched": "Home Assistant doesn't reach the bridge over the cable. The bridge goes back to Wi-Fi within 5 minutes, and then you can try again.",
+        "refused": "The bridge didn't switch: {detail}",
+        "no_answer": "The bridge doesn't answer over Wi-Fi. Try again when it is online.",
+        "no_connection": "Home Assistant isn't connected to the bridge over Wi-Fi. Try again when it is online."
       },
       "abort": {
         "already_configured": "There is a bridge on this port already.",
         "same_port": "The bridge is on this port already.",
         "moved": "The bridge has its new port.",
         "no_ports": "Home Assistant can't list serial ports. Its log says why."
+      },
+      "progress": {
+        "switching": "{name} installs the firmware for a USB cable and restarts. Leave it plugged in."
       }
     }
   },

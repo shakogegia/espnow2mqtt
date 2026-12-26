@@ -116,6 +116,10 @@ struct Chip {
   std::string version = "1.2.3";
   std::string new_firmware;  // the last update, for after a restart
 
+  // Which app partition runs, and which one starts next
+  uint32_t app = 0x10, next_app = 0x10;
+  bool other_app_works = true;
+
   // Of the server at BROKER_HOST. Empty takes any login.
   std::string broker_user, broker_password;
   std::vector<std::string> trials;  // the hosts that the bridge tried a login on
@@ -135,6 +139,18 @@ extern Chip chip;
 // What the broker does. The first one returns false if it can't be reached.
 bool broker_publish(const Chip::Message &message);
 void broker_subscribe(const std::string &topic);
+
+// esp_partition.h and esp_ota_ops.h
+
+enum esp_partition_type_t { ESP_PARTITION_TYPE_APP };
+enum esp_partition_subtype_t : uint32_t { ESP_PARTITION_SUBTYPE_APP_OTA_0 = 0x10, ESP_PARTITION_SUBTYPE_APP_OTA_1 };
+struct esp_partition_t {
+  esp_partition_subtype_t subtype;
+};
+const esp_partition_t *esp_partition_find_first(esp_partition_type_t type, esp_partition_subtype_t subtype,
+                                                const char *label);
+const esp_partition_t *esp_ota_get_running_partition();
+esp_err_t esp_ota_set_boot_partition(const esp_partition_t *partition);
 
 // nvs.h
 
