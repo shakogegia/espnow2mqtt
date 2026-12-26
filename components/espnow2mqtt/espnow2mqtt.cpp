@@ -139,6 +139,8 @@ void Espnow2MqttComponent::setup() {
     this->bridge_->lost_all_keys();
   this->led_.setup(this->settings_);
   this->carry_out_(this->bridge_->set_led(this->led_.state()));
+  if (this->temperature_.setup())
+    this->bridge_->has_temperature();
   for (const e2m::Mac &mac : this->saved_devices_()) {
     if (auto saved = this->load_device_(mac)) {
       this->bridge_->restore({mac, std::move(*saved)}, this->load_settings_(mac));
@@ -349,6 +351,7 @@ void Espnow2MqttComponent::publish_health_() {
   this->connection_->describe(health);
   health.free_heap = esp_get_free_heap_size();
   health.devices = this->bridge_->device_count();
+  health.temperature = this->temperature_.read();
   e2m::Message message = e2m::health_message(this->bridge_->id(), health);
   this->enqueue_message_({std::move(message.topic), std::move(message.payload), true, true});
 }

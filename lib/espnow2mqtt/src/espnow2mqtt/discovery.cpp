@@ -793,7 +793,7 @@ Message watch_message(const Mac& device, const std::vector<std::string>& paths) 
   return {"espnow2mqtt/" + mac_text(device) + "/watch", paths.empty() ? "" : string_array(paths)};
 }
 
-Message bridge_discovery(const BridgeId& bridge, bool has_led) {
+Message bridge_discovery(const BridgeId& bridge, bool has_led, bool has_temperature) {
   const std::string id = bridge_id(bridge.mac);
   auto component = [&](const char* platform, const char* key, const char* name) {
     return JsonObject()
@@ -841,7 +841,21 @@ Message bridge_discovery(const BridgeId& bridge, bool has_led) {
                                     .string("icon", "mdi:led-outline")
                                     .string("entity_category", "config")
                                     .str()
-                              : JsonObject().string("platform", "switch").str());
+                              : JsonObject().string("platform", "switch").str())
+          // A health message without a value makes it unknown
+          .raw("temperature",
+               has_temperature
+                   ? component("sensor", "temperature", "Chip temperature")
+                         .string("state_topic", bridge.topic(kHealthPart))
+                         .string("value_template", "{{ value_json.get('temperature') }}")
+                         .string("availability_topic", bridge.topic(kAvailabilityPart))
+                         .string("unit_of_measurement", "°C")
+                         .string("device_class", "temperature")
+                         .string("state_class", "measurement")
+                         .string("entity_category", "diagnostic")
+                         .raw("enabled_by_default", "false")
+                         .str()
+                   : JsonObject().string("platform", "sensor").str());
   // With this, Home Assistant shows one device for the bridge's MQTT and its
   // ESPHome API.
   char mac[18];
@@ -1214,6 +1228,7 @@ Message health_message(const BridgeId& bridge, const BridgeHealth& health) {
       .raw("devices", std::to_string(health.devices))
       .raw("max_devices", std::to_string(kMaxDevices))
       .raw("max_links", std::to_string(kMaxLinks));
+  if (health.temperature) json.raw("temperature", std::to_string(*health.temperature));
   return {bridge.topic(kHealthPart), json.str()};
 }
 

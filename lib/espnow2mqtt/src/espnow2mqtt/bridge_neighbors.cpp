@@ -120,7 +120,7 @@ void Bridge::start_work(uint64_t now, Effects& out) {
   out.subscribe.push_back(own_.topic(kLinksPart));
   append(out.subscribe, states_.topics());
   append(out.subscribe, firmware_topics());
-  retain(bridge_discovery(own_, led_.has_value()), out);
+  retain(bridge_discovery(own_, led_.has_value(), has_temperature_), out);
 }
 
 void Bridge::settle(Effects& out) {

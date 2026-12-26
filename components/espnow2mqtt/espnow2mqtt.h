@@ -16,6 +16,7 @@
 #include "esphome/core/string_ref.h"
 
 #include "espnow2mqtt/bridge.h"
+#include "chip_temperature.h"
 #include "connection.h"
 #include "led.h"
 #include "mqtt_login.h"
@@ -154,6 +155,7 @@ class Espnow2MqttComponent final : public Component,
   BridgeName *name_{nullptr};
   Connection *connection_{nullptr};
   Led led_;
+  ChipTemperature temperature_;
   std::optional<uint32_t> cut_off_since_;  ///< No network or no MQTT
 #ifdef USE_MQTT
   std::optional<MqttLogin> login_;

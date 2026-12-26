@@ -11,7 +11,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OUT := $(BUILD)/obj/lib
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o computer.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o computer.o platform.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
 ENTITIES := $(BUILD)/entities
@@ -322,11 +322,12 @@ $(BUILD)/obj/bridge_sim/platform.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/i
 $(BUILD)/obj/bridge_sim/platform.o: | $(MBEDTLS_EXTRACTED)
 
 # As ESPHome compiles it, but with exceptions, which stand for a restart.
-$(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CPPFLAGS += -DUSE_ESP32 -DUSE_MQTT -Itest/bridge_component/fake -Icomponents/espnow2mqtt
+$(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CPPFLAGS += -DUSE_ESP32 -DUSE_MQTT -DUSE_ESPNOW2MQTT_TEMPERATURE -Itest/bridge_component/fake -Icomponents/espnow2mqtt
 $(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CXXFLAGS := $(filter-out -std=c++17 -fno-exceptions,$(CXXFLAGS)) -std=c++20 \
 	-Wno-unused-parameter
 
 $(BUILD)/obj/bridge_sim/component.o: components/espnow2mqtt/espnow2mqtt.cpp
+$(BUILD)/obj/bridge_sim/chip_temperature.o: components/espnow2mqtt/chip_temperature.cpp
 $(BUILD)/obj/bridge_sim/color_led.o: components/espnow2mqtt/color_led.cpp
 $(BUILD)/obj/bridge_sim/led.o: components/espnow2mqtt/led.cpp
 $(BUILD)/obj/bridge_sim/mqtt_connection.o: components/espnow2mqtt/mqtt_connection.cpp

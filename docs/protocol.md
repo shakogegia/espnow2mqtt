@@ -954,6 +954,7 @@ The bridge publishes a discovery message for itself before those of the devices.
 | `last_pairing` | `sensor` | Last pairing result | What happened last, in words |
 | `backup` | `sensor` | Backup | How many devices the backup holds, or why there is none |
 | `led` | `switch` | LED | Switches the LED on the board, if the bridge knows its pin, from `led_pin` or `color_led_pin` in its YAML or from Home Assistant. Otherwise the component has only its `platform`, which removes an earlier switch from Home Assistant |
+| `temperature` | `sensor` | Chip temperature | `temperature` of the [health message](#health-message). It is disabled until somebody enables it. Without a sensor in the chip, the component has only its `platform` |
 
 The unique id of each is `espnow2mqtt_bridge_<mac>_<key>`. The `connectivity` sensor has no `availability_topic`. With one, it would become unavailable when the bridge goes offline and never show that it is off. The others have one each.
 
@@ -987,9 +988,9 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 ### Health message
 
-The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64}`.
+The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"temperature":42}`.
 
-`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links). The integration answers each new one with the time.
+`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links). `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. The integration answers each new one with the time.
 
 ### Backup message
 

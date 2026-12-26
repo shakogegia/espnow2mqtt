@@ -1020,6 +1020,30 @@ TEST(health_comes_after_a_connect_and_then_every_minute) {
   CHECK_EQ(count(), 2);
 }
 
+TEST(health_has_the_chip_temperature) {
+  World world;
+  const std::string topic = PREFIX + kHealthPart;
+  const std::string &config = chip.retained[bridge_discovery_topic(BRIDGE_MAC)];
+  CHECK(config.find("\"name\":\"Chip temperature\"") != std::string::npos);
+  CHECK(chip.retained[topic].find("\"temperature\":42}") != std::string::npos);
+  chip.temperature = -3.4f;
+  world.run(60 * 1000);
+  CHECK(chip.retained[topic].find("\"temperature\":-3}") != std::string::npos);
+  chip.temperature.reset();
+  world.run(60 * 1000);
+  CHECK(chip.retained[topic].find("temperature") == std::string::npos);
+
+  // Without the sensor, everything else still works
+  chip.temperature_fails = true;
+  world.start();
+  world.run(4000);
+  CHECK(config.find("Chip temperature") == std::string::npos);
+  CHECK(chip.retained[topic].find("\"uptime\"") != std::string::npos);
+  CHECK(chip.retained[topic].find("temperature") == std::string::npos);
+  CHECK_EQ(count_log("Can't measure the chip temperature"), 1u);
+  CHECK_EQ(world.restarts, 0);
+}
+
 // Overload
 
 TEST(a_stalled_broker_repeats_no_event_and_loses_none_in_silence) {

@@ -1027,7 +1027,7 @@ Effects Bridge::set_led(const std::optional<BridgeLed>& led) {
   led_ = led;
   if (!connected()) return out;  // the next connect does the rest
   if (is_new) {
-    publish(bridge_discovery(own_, led_.has_value()), true, out);
+    publish(bridge_discovery(own_, led_.has_value(), has_temperature_), true, out);
     if (link_ != Link::Taken) (led_ ? out.subscribe : out.unsubscribe).push_back(own_.topic(kLedPart));
   }
   publish_status(out);
