@@ -882,6 +882,10 @@ void Bridge::on_mqtt_disconnected() {
   for (auto& [mac, device] : devices_) device.loss.pause();
 }
 
+void Bridge::changed_channel() {
+  for (auto& [mac, device] : devices_) device.loss = {};
+}
+
 // The answer to a report makes the device forget its values, but the message can
 // still get lost with the connection.
 void Bridge::remember(const Mac& mac, const Message& value, uint64_t now) {

@@ -121,6 +121,15 @@ const ANTENNA_BOARDS = [
 ];
 const CHANNELS = Array.from({ length: 11 }, (_, i) => i + 1);
 
+// Why a USB bridge should use a channel, in the words of channels.py. old is the one that it uses now.
+const CHANNEL_REASONS = {
+  works: (channel) => `Your devices get through well on channel ${channel}, so stay on it.`,
+  similar: (channel) => `No channel is much quieter than ${channel}, so stay on it.`,
+  quietest: (channel, old) => `Channel ${channel} is the quietest one here${channel === old ? ", so stay on it" : ""}.`,
+  lossy: (channel, old) => `Many packets get lost on channel ${old}. Of the others, ${channel} is the quietest.`,
+  silent: (channel, old) => `No device reaches the bridge on channel ${old}. Of the others, ${channel} is the quietest.`,
+};
+
 const refusal = (error, bridgeHasUpdate = false) => {
   if (error === "BadVersion" && bridgeHasUpdate) {
     return "The device and the bridge have different versions of espnow2mqtt. Install the bridge's update, which is on this page, and then try again.";
@@ -437,7 +446,9 @@ class Espnow2MqttPanel extends LitElement {
     // Only firmware that is newer than that says its version of espnow2mqtt
     return device.model.includes("ESP8266") && !device.library
       ? `${near} Firmware with espnow2mqtt before 0.6.0 loses about half of them on an ESP8266, so update it if yours is older.`
-      : `${near} It can be other Wi-Fi traffic on the same channel. Try another channel on the router.`;
+      : `${near} It can be other Wi-Fi traffic on the same channel. Try another channel ${
+          this._bridge(device.bridge)?.can_set_channel ? "in the settings of the bridge" : "on the router"
+        }.`;
   }
 
   // What is wrong with a device, each with an icon and what to do about it
@@ -2989,7 +3000,7 @@ class Espnow2MqttPanel extends LitElement {
       <button
         type="button"
         class="text"
-        @click=${() => (this._dialog = { kind: "channel", bridge: bridge.name, channel })}
+        @click=${() => this._openChannel(bridge.name, channel)}
       >
         Change
       </button>
@@ -3142,7 +3153,30 @@ class Espnow2MqttPanel extends LitElement {
     this._dialog = { kind: "backup-key", phase };
   }
 
+  async _openChannel(bridge, channel) {
+    const opened = this._closed;
+    this._dialog = { kind: "channel", bridge, channel, listens: true };
+    let next;
+    try {
+      next = { suggestion: await this._call("suggest_channel", { bridge }) };
+    } catch (error) {
+      next = { noSuggestion: error.message };
+    }
+    if (this._closed !== opened || this._dialog?.kind !== "channel") return;
+    // Not over a choice that somebody has made meanwhile
+    const best = !this._dialog.chosen && next.suggestion?.channel;
+    this._dialog = { ...this._dialog, ...next, listens: false, ...(best && { channel: best }) };
+  }
+
+  _channelAdvice({ listens, suggestion, noSuggestion }) {
+    if (listens) return "The bridge listens which channels are busy. That takes a few seconds.";
+    if (noSuggestion) return `No suggestion now. ${noSuggestion}`;
+    return CHANNEL_REASONS[suggestion?.reason]?.(suggestion.channel, suggestion.current);
+  }
+
   _renderChannel(dialog) {
+    const networks = dialog.suggestion?.networks ?? {};
+    const advice = this._channelAdvice(dialog);
     const save = (event) => {
       event.preventDefault();
       const channel = Number(this.renderRoot.querySelector("#channel").value);
@@ -3155,7 +3189,7 @@ class Espnow2MqttPanel extends LitElement {
       <h2 id="dialog-title">Wi-Fi channel of the bridge</h2>
       <p>
         The bridge uses no Wi-Fi network, but its devices share the air with the networks around
-        them. Choose a channel far from your router's, such as 1, 6 or 11.
+        them. The channels 1, 6 and 11 don't overlap.
       </p>
       <p>
         The devices look for the bridge on the new channel by themselves. One that sleeps needs
@@ -3163,14 +3197,20 @@ class Espnow2MqttPanel extends LitElement {
       </p>
       <label class="field">
         <span>Channel</span>
-        <select id="channel" ?disabled=${dialog.busy}>
+        <select
+          id="channel"
+          ?disabled=${dialog.busy}
+          @change=${(event) =>
+            (this._dialog = { ...this._dialog, chosen: true, channel: Number(event.target.value) })}
+        >
           ${CHANNELS.map(
-            (number) => html`<option value=${number} ?selected=${number === dialog.channel}>
-              ${number}
+            (number) => html`<option value=${number} .selected=${number === dialog.channel}>
+              ${number}${number in networks ? ` (${count(networks[number], "network")} nearby)` : ""}
             </option>`,
           )}
         </select>
       </label>
+      ${advice ? html`<p class="hint" role="status">${advice}</p>` : nothing}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>

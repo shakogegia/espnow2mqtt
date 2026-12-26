@@ -67,6 +67,7 @@ TEST(a_bridge_with_a_real_cable) {
   World::over_usb = true;
   Cable cable(atoi(getenv("E2M_CABLE")));
   World world;
+  chip.networks = {{{0x0A, 0, 0, 0, 0, 1}, 1, -45}, {{0x0A, 0, 0, 0, 0, 2}, 6, -85}, {{0x0A, 0, 0, 0, 0, 3}, 11, -60}};
   world.other_end = [&] { cable.run(); };
   world.start();
   world.restarts = 0;

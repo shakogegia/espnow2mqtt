@@ -142,6 +142,28 @@ bool Espnow2MqttComponent::prepare_switch() {
   return this->switch_error_.empty();
 }
 
+bool Espnow2MqttComponent::leave_channel() {
+  const auto is_frame = [](const Outgoing &waiting) { return std::holds_alternative<e2m::Frame>(waiting.item); };
+  this->is_away_ = !this->sending_to_ && std::none_of(this->queue_.begin(), this->queue_.end(), is_frame);
+  return this->is_away_;
+}
+
+void Espnow2MqttComponent::return_to_channel() {
+  this->is_away_ = false;
+  if (!this->queue_.empty())
+    App.wake_loop_threadsafe();
+}
+
+std::string Espnow2MqttComponent::why_stay_on_channel() const {
+  if (!this->bridge_ || this->is_failed())
+    return "The bridge can't use its flash or its radio. Its log says why";
+  if (this->bridge_->is_pairing())
+    return "The bridge is waiting for a new device to pair";
+  if (this->bridge_->is_updating())
+    return "A device is getting an update";
+  return "";
+}
+
 void Espnow2MqttComponent::setup() {
   // ESP-NOW peers use the station interface, so this is the address that devices see
   esp_err_t err = esp_wifi_get_mac(WIFI_IF_STA, this->own_mac_.data());
@@ -267,6 +289,10 @@ bool Espnow2MqttComponent::handle_frame_(const espnow::ESPNowRecvInfo &info, con
   const auto header = e2m::peek_header(frame);
   if (!header && is_foreign(header.error()))
     return false;
+
+  // The answer would go out on the bridge's own channel, where the device isn't. It sends the frame again.
+  if (this->is_away_)
+    return true;
 
   char source[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
   format_mac_addr_upper(info.src_addr, source);
@@ -509,7 +535,7 @@ void Espnow2MqttComponent::drain_queue_() {
       }
       this->queued_bytes_ -= size_of(*message);
     } else if (age < e2m::kRequestLifetimeMs) {
-      if (this->sending_to_)
+      if (this->sending_to_ || this->is_away_)
         break;
       this->send_(std::get<e2m::Frame>(next->item));
     }

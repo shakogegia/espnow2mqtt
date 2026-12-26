@@ -43,6 +43,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_set_led,
         ws_set_antenna,
         ws_set_channel,
+        ws_suggest_channel,
         ws_take_over,
         ws_connect_bridge,
     ):
@@ -345,6 +346,21 @@ async def ws_set_channel(
     """Set the Wi-Fi channel of a bridge that has no Wi-Fi."""
     await get_hub(hass).async_set_channel(msg["bridge"], msg["channel"])
     connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/suggest_channel",
+        probatio.Required("bridge"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_suggest_channel(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return which channel is good for a bridge that has no Wi-Fi. That takes some seconds."""
+    connection.send_result(msg["id"], await get_hub(hass).async_suggest_channel(msg["bridge"]))
 
 
 @websocket_api.require_admin
