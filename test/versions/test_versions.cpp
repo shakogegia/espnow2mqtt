@@ -1,0 +1,275 @@
+// An old release and the code as it is now: every bridge has to work with every device,
+// and an update or the way back must not lose a pairing.
+#include <deque>
+#include <map>
+#include <string>
+#include <string_view>
+
+#include "check.h"
+#include "sides.h"
+
+namespace versions {
+namespace {
+
+enum class Version { Old, New };
+using enum Version;
+
+const std::string kDevice = "espnow2mqtt/246f28a1b2c3/";
+
+// If an MQTT subscription covers a topic
+bool covers(std::string_view filter, std::string_view topic) {
+  while (true) {
+    const std::string_view wanted = filter.substr(0, filter.find('/'));
+    const std::string_view part = topic.substr(0, topic.find('/'));
+    if (wanted == "#") return true;
+    if (wanted != "+" && wanted != part) return false;
+    if (wanted.size() == filter.size() || part.size() == topic.size()) {
+      return wanted.size() == filter.size() && part.size() == topic.size();
+    }
+    filter.remove_prefix(wanted.size() + 1);
+    topic.remove_prefix(part.size() + 1);
+  }
+}
+
+// One bridge, one device, and the MQTT broker between the bridge and Home Assistant.
+class Home {
+ public:
+  Home(Version bridge, Version device, bool stays_awake) {
+    start_.stays_awake = stays_awake;
+    start_.has_tag = old_release::kKnowsTags || (bridge == New && device == New);
+    world_.now = 100000;
+    world_.to_bridge = [this](const Raw& frame) { use(bridge_->receive(frame, world_.now)); };
+    start_bridge(bridge);
+    publish({"espnow2mqtt/bridge/set/permit_join", "ON"});
+    start_device(device);
+  }
+
+  // With what it has in its flash, as after an update.
+  void start_bridge(Version version) {
+    bridge_ = version == Old ? old_release::make_bridge(bridge_flash_, world_.now)
+                             : this_code::make_bridge(bridge_flash_, world_.now);
+    to_bridge_.clear();
+    subscriptions_.clear();
+    use(bridge_->connect(world_.now));
+    run(11000);
+    if (std::exchange(restart_, false)) start_bridge(version);
+  }
+
+  void replace_bridge(Version version) {
+    bridge_flash_ = BridgeFlash{};
+    start_bridge(version);
+  }
+
+  void start_device(Version version) {
+    version_ = version;
+    boot(false);
+    run(8000);
+    device_->sleep();  // a device that stays awake doesn't
+    run(1000);
+  }
+
+  size_t saved_devices() const { return bridge_flash_.devices.size(); }
+
+  // Everything that the device reports arrives.
+  void check_report() {
+    const int n = ++round_;
+    const std::string number = std::to_string(n);
+    published_.clear();
+    world_.heard.clear();
+    send_commands();
+    // They wait for a device that sleeps.
+    if (device_->is_asleep()) {
+      run(100);
+      boot(true);
+    }
+    device_->report(n);
+    run(6000);
+
+    check_published("state/temperature", std::to_string(20 + n));
+    check_published("state/door", n % 2 ? "OFF" : "ON");
+    check_published("state/info", "round " + number);
+    check_published("state/level", std::to_string(10 + n));
+    check_published("state/mode", "slow");
+    check_published("state/lamp", "\"brightness\":" + std::to_string(50 + n));
+    check_published("state/blind", "\"position\":" + std::to_string(10 + n));
+    check_published("state/heating", "\"current_temperature\":19.5");
+    check_published("state/note", "note " + number);
+    check_published("event/press", n % 2 ? "single" : "double");
+    if (start_.has_tag) check_published("event/tag", "04-A1-" + number);
+    check_published("call", "light.toggle");
+
+    CHECK_EQ(device_->is_asleep(), !start_.stays_awake);
+    for (const std::string& problem : world_.problems) check::fail(__FILE__, __LINE__, problem);
+    world_.problems.clear();
+  }
+
+  // So does everything that Home Assistant sends, and the bridge shows the result.
+  void check_round() {
+    check_report();
+    const int n = round_;
+    check_heard(n % 2 ? "relay off" : "relay on");
+    check_heard("level " + std::to_string(400 + 10 * n) + "/10");
+    check_heard("mode option 1");
+    check_heard("lamp ");
+    check_heard("heating ");
+    check_heard("note from home " + std::to_string(n));
+    check_heard("reset on");
+    check_heard("light.desk is state " + std::to_string(n));
+    check_published("state/level", std::to_string(40 + n));
+    check_published("state/mode", "fast");
+    check_published("state/lamp", "\"brightness\":7");
+    check_published("state/heating", "\"temperature\":22.5");
+  }
+
+ private:
+  void boot(bool from_sleep) {
+    device_.reset();
+    world_.to_device.clear();
+    DeviceStart start = start_;
+    start.from_sleep = from_sleep;
+    device_ = version_ == Old ? old_release::make_device(memory_, world_, start)
+                              : this_code::make_device(memory_, world_, start);
+  }
+
+  void send_commands() {
+    command("relay", round_ % 2 ? "OFF" : "ON");
+    command("level", std::to_string(40 + round_));
+    command("mode", "fast");
+    command("lamp", "ON,brightness=7");
+    command("heating", "temperature=22.5");
+    command("note", "from home " + std::to_string(round_));
+    command("reset", "PRESS");
+    publish({"statestream/light/desk/state", "state " + std::to_string(round_), true});
+  }
+
+  void command(const std::string& key, const std::string& payload) {
+    publish({kDevice + "set/" + key, payload});
+  }
+
+  void publish(const Message& message) {
+    if (message.retain) retained_[message.topic] = message;
+    for (const std::string& filter : subscriptions_) {
+      if (!covers(filter, message.topic)) continue;
+      to_bridge_.push_back(message);
+      return;
+    }
+  }
+
+  void use(const Output& output) {
+    for (const std::string& filter : output.subscribe) {
+      subscriptions_.push_back(filter);
+      for (const auto& [topic, message] : retained_) {
+        if (covers(filter, topic)) to_bridge_.push_back(message);
+      }
+    }
+    for (const Message& message : output.publish) {
+      published_.push_back(message);
+      publish(message);
+    }
+    for (const Raw& frame : output.send) world_.to_device.push_back(frame);
+    restart_ |= output.restart;
+  }
+
+  void run(int ms) {
+    for (; ms > 0 && !restart_; --ms, ++world_.now) {
+      use(bridge_->tick(world_.now));
+      if (!to_bridge_.empty()) {
+        const Message message = to_bridge_.front();
+        to_bridge_.pop_front();
+        use(bridge_->message(message, world_.now));
+      }
+      if (device_ && !device_->is_asleep()) device_->loop();
+    }
+  }
+
+  void check_published(const std::string& topic, const std::string& part) {
+    for (const Message& message : published_) {
+      if (message.topic == kDevice + topic && message.payload.find(part) != std::string::npos) return;
+    }
+    std::string got;
+    for (const Message& message : published_) {
+      if (message.topic == kDevice + topic) got += "\n    got " + message.payload;
+    }
+    check::fail(__FILE__, __LINE__, "round " + std::to_string(round_) + ": no " + part + " on " + topic + got);
+  }
+
+  void check_heard(const std::string& start) {
+    std::string all;
+    for (const std::string& line : world_.heard) {
+      if (line.compare(0, start.size(), start) == 0) return;
+      all += "\n    got " + line;
+    }
+    check::fail(__FILE__, __LINE__,
+                "round " + std::to_string(round_) + ": the device never heard " + start + all);
+  }
+
+  BridgeFlash bridge_flash_;
+  DeviceMemory memory_;
+  DeviceWorld world_;
+  DeviceStart start_;
+  Version version_ = New;
+  std::unique_ptr<BridgeSide> bridge_;
+  std::unique_ptr<DeviceSide> device_;
+  std::vector<std::string> subscriptions_;
+  std::map<std::string, Message> retained_;
+  std::deque<Message> to_bridge_;
+  std::vector<Message> published_;
+  bool restart_ = false;
+  int round_ = 0;
+};
+
+TEST(an_old_device_pairs_with_this_bridge) {
+  for (bool stays_awake : {true, false}) {
+    Home home(New, Old, stays_awake);
+    REQUIRE(home.saved_devices() == 1);
+    home.check_round();
+    home.check_round();
+  }
+}
+
+TEST(this_device_pairs_with_an_old_bridge) {
+  for (bool stays_awake : {true, false}) {
+    Home home(Old, New, stays_awake);
+    REQUIRE(home.saved_devices() == 1);
+    home.check_round();
+    home.check_round();
+  }
+}
+
+TEST(an_update_of_the_bridge_and_the_way_back_keep_the_device) {
+  for (bool stays_awake : {true, false}) {
+    Home home(Old, Old, stays_awake);
+    home.check_round();
+    home.start_bridge(New);
+    home.check_round();
+    home.start_bridge(Old);
+    home.check_round();
+  }
+}
+
+TEST(an_update_of_the_device_and_the_way_back_keep_the_pairing) {
+  for (Version bridge : {Old, New}) {
+    for (bool stays_awake : {true, false}) {
+      Home home(bridge, Old, stays_awake);
+      home.check_round();
+      home.start_device(New);
+      home.check_round();
+      home.start_device(Old);
+      home.check_round();
+    }
+  }
+}
+
+TEST(a_new_bridge_restores_the_backup_of_an_old_one) {
+  for (bool stays_awake : {true, false}) {
+    Home home(Old, Old, stays_awake);
+    home.check_round();
+    home.replace_bridge(New);
+    REQUIRE(home.saved_devices() == 1);
+    home.check_report();  // the backup has only the keys, so the device describes itself again
+    home.check_round();
+  }
+}
+
+}  // namespace
+}  // namespace versions

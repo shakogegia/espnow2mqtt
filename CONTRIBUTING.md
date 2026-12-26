@@ -20,7 +20,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 
 | You changed | Run | Needs |
 |---|---|---|
-| `lib/` | `make -j3 test` | `g++`, `make`, `curl`, Python 3 |
+| `lib/` | `make -j3 test` and `make -j3 test-versions` | `g++`, `make`, `curl`, Python 3 |
 | `components/espnow2mqtt` | `make bridge-sim` and `make bridge` | The first build downloads several GB |
 | `components/espnow2mqtt_device` | `make device-sim`, `make test-yaml` and `make esphome-examples` | |
 | Discovery messages or the blueprint | `make test-ha` | Python 3.14 and `mosquitto` |

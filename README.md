@@ -104,6 +104,7 @@ The bridge's ESPHome component is in `components/espnow2mqtt` and the one for de
 |---|---|
 | `make -j3 test` | Runs the library's tests and a simulation of the bridge with several devices over a bad radio and an attacker who replays packets |
 | `make bridge-sim` | Runs the bridge's ESPHome component on this computer |
+| `make test-versions` | Runs older versions of the library with this one: old bridges with new devices, and the other way around |
 | `make test-ha` | Gives the bridge's messages and the blueprint to Home Assistant's own code. Needs Python 3.14 or later |
 | `make test-yaml` | Checks what the ESPHome device component accepts and refuses |
 | `make bridge` | Builds the bridge firmware. It is for the ESP32, and `CHIP=esp32s3` picks another chip |
