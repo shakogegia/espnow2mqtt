@@ -9,7 +9,6 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 ### Fixed
 
 - The page about Arduino named an old version of the library for PlatformIO, so new projects got 0.6 ([#188](https://github.com/shakogegia/espnow2mqtt/issues/188)).
-- The file from **Download diagnostics** still had some addresses and names in it, such as those in the activity list. They are now removed ([#189](https://github.com/shakogegia/espnow2mqtt/issues/189)).
 
 ## [0.10.0] - 2026-12-26
 
