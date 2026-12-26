@@ -50,7 +50,8 @@ inline bool opens_a_door(const Entity& entity) {
 
 // Whether a command that comes late does more harm than one that is lost.
 inline bool acts_now_or_never(const Entity& entity) {
-  return opens_a_door(entity) || entity.kind == EntityKind::Siren;
+  return opens_a_door(entity) || entity.kind == EntityKind::Siren ||
+         entity.kind == EntityKind::InfraredEmitter;
 }
 
 // The options of an attribute, or nullptr if the entity doesn't list it.

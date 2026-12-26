@@ -17,6 +17,7 @@
 
 #include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/discovery.h"
+#include "espnow2mqtt/infrared.h"
 #include "espnow2mqtt/links.h"
 
 using namespace e2m;
@@ -112,6 +113,8 @@ Description types() {
       {{Attr::On}, {Attr::Mode, {"off", "eco", "gas"}}, {Attr::CurrentTemperature}, {Attr::TargetTemperature}},
       Range{35, 65, 1});
   add(EntityKind::WaterHeater, "kettle", {{Attr::Mode, {"on"}}, {Attr::CurrentTemperature}});
+  add(EntityKind::InfraredEmitter, "led");
+  add(EntityKind::InfraredReceiver, "eye");
   return d;
 }
 
@@ -227,10 +230,11 @@ int main(int argc, char** argv) {
   print_types("types_state", types_state());
   Report unknown;
   for (const Entity& e : types().entities) {
-    if (e.kind != EntityKind::Text) unknown.items.push_back({e.id, Unknown()});
+    if (e.kind != EntityKind::Text && !comes_in_parts(e.kind)) unknown.items.push_back({e.id, Unknown()});
   }
   print_types("types_unknown", unknown);
   print_types("types_scan", Report{{{14, std::string("04-A2-\"B3\"")}}});
+  print_types("types_signal", Report{{{25, Part{0, 1, *encode(Signal{0, {9000, -4500, 560}})}}}});
   Description updating = all;
   updating.product = "test";
   updating.build = 4;

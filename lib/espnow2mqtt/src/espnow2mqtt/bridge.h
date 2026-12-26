@@ -224,6 +224,7 @@ class Bridge {
     ReplayGuard replay;
     std::optional<Error> refused;  // why the packet at replay.last() got no answer
     DescribeAssembler assembler{kMaxStoredDescription};
+    PartAssembler parts;  // of its reports
     CommandQueue commands;
     Bytes saved_settings;  // as they are in flash
     std::optional<Contact> contact;
@@ -271,6 +272,7 @@ class Bridge {
               uint64_t now, Effects& out);
   Route route(const Mac& device, const Mac& source) const;
   Result<void> use(Device& device, const Packet& packet, uint64_t now, Effects& out);
+  void join_parts(Device& device, Report& report);
   Result<void> describe(Device& device, const Packet& packet, Effects& out);
   Result<void> answer(Device& device, const Packet& packet, const Mac& to, uint64_t now,
                       Effects& out);

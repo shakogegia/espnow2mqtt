@@ -78,6 +78,9 @@
 #include "esphome/components/water_heater/water_heater.h"
 #endif
 
+#ifdef USE_ESPNOW2MQTT_INFRARED
+#include "esphome/components/remote_base/remote_base.h"
+#endif
 #ifdef USE_ESPNOW2MQTT_TIME
 #include "time/bridge_time.h"
 #endif
@@ -152,6 +155,28 @@ class Humidifier final {
 #ifdef USE_BINARY_SENSOR
   binary_sensor::BinarySensor *running_{nullptr};
 #endif
+};
+#endif
+
+#ifdef USE_ESPNOW2MQTT_INFRARED
+/// Sends what Home Assistant wants with a remote_transmitter, or tells it what a remote_receiver hears
+class Infrared final : public remote_base::RemoteReceiverListener {
+ public:
+  Infrared(const char *name, const char *icon) : name_(name), icon_(icon) {}
+  void set_transmitter(remote_base::RemoteTransmitterBase *transmitter) { this->transmitter_ = transmitter; }
+  void add_on_signal_callback(std::function<void(const e2m::Signal &)> &&callback) {
+    this->callback_ = std::move(callback);
+  }
+
+  e2m::Entity describe(const char *key) const;
+  void send(const e2m::Signal &signal);
+  bool on_receive(remote_base::RemoteReceiveData data) override;
+
+ protected:
+  const char *name_;
+  const char *icon_;
+  remote_base::RemoteTransmitterBase *transmitter_{nullptr};  // none for a receiver
+  std::function<void(const e2m::Signal &)> callback_;
 };
 #endif
 
@@ -231,6 +256,9 @@ class Espnow2MqttDevice final : public Component {
 #endif
 #ifdef USE_ESPNOW2MQTT_HUMIDIFIER
   void add(const char *key, Humidifier *humidifier);
+#endif
+#ifdef USE_ESPNOW2MQTT_INFRARED
+  void add(const char *key, Infrared *infrared);
 #endif
   void add(const char *key, Siren *siren);
   void add_watch(const char *path, Trigger<std::string> *on_value);

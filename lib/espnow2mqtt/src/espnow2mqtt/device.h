@@ -131,6 +131,8 @@ class DeviceSession {
   Result<void> add_event(uint8_t entity_id, uint8_t option);
   // The same for a Tag, with the id of the tag.
   Result<void> add_scan(uint8_t entity_id, std::string tag);
+  // The same for an InfraredReceiver, with 1 to kMaxContent bytes.
+  Result<void> add_content(uint8_t entity_id, ByteView content);
   Result<void> add_call(Call call);
 
   // Asks for Home Assistant states. They arrive in DeviceEffects::states. A
@@ -239,6 +241,7 @@ class DeviceSession {
   Result<void> add_moment(ReportItem item);
   bool is_event(const Outgoing& item) const;
   Result<void> queue_event(Outgoing item);
+  Result<void> check_room(size_t events) const;
   bool save_epoch(DeviceEffects& out);
   void save_in(DeviceEffects& out);
 
@@ -258,6 +261,7 @@ class DeviceSession {
   std::vector<Outgoing> outbox_;
   std::optional<size_t> next_part_;  // of the description
   std::optional<Seq> confirm_;
+  PartAssembler parts_;
   bool hello_due_ = false;
   bool nudged_ = false;
   bool hello_was_last_ = true;

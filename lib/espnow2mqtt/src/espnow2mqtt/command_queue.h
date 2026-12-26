@@ -37,9 +37,17 @@ class CommandQueue {
   };
 
   // The newest command per entity wins, unless the older one is in a batch. Attributes
-  // add up: a thermostat gets its mode and its temperature one after the other.
+  // add up: a thermostat gets its mode and its temperature one after the other. A Part
+  // replaces nothing.
   void push(EntityKind kind, ReportItem item, std::optional<uint64_t> deadline) {
     add(pending_, Command{kind, std::move(item), deadline});
+  }
+
+  size_t waiting_parts() const {
+    auto is_part = [](const Command& c) { return std::holds_alternative<Part>(c.item.value); };
+    const auto waiting = std::count_if(pending_.begin(), pending_.end(), is_part);
+    return static_cast<size_t>(waiting) +
+           (batch_ ? std::count_if(batch_->commands.begin(), batch_->commands.end(), is_part) : 0);
   }
 
   bool empty() const { return !batch_ && pending_.empty(); }
@@ -89,6 +97,10 @@ class CommandQueue {
 
  private:
   static void add(std::vector<Command>& commands, Command newest) {
+    if (std::holds_alternative<Part>(newest.item.value)) {
+      commands.push_back(std::move(newest));
+      return;
+    }
     const auto older = std::find_if(commands.begin(), commands.end(), [&](const Command& c) {
       return c.item.entity_id == newest.item.entity_id;
     });

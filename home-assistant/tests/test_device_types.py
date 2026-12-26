@@ -5,8 +5,10 @@ import os
 import subprocess
 
 import pytest
+from homeassistant.components import infrared
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
+from infrared_protocols.commands.nec import NECCommand
 from pytest_homeassistant_custom_component.common import (
     async_capture_events,
     async_fire_mqtt_message,
@@ -147,6 +149,24 @@ async def test_a_tag_scanner(hass, device):
     [reader] = [d for d in dr.async_get(hass).devices if d.name == "Types"]
     assert [scan.data for scan in scans] == [
         {"tag_id": '04-A2-"B3"', "name": None, "device_id": reader.id}]
+
+
+async def test_infrared(hass, device):
+    await infrared.async_send_command(hass, "infrared.types_led", NECCommand(address=4, command=8, repeat_count=1))
+    [published] = device.mqtt.async_publish.call_args_list
+    topic, signal = published.args[:2]
+    assert topic == "espnow2mqtt/a20203040506/set/led"
+    assert signal.startswith("38000,9000,-4500,562,-562,")
+    assert signal.endswith(",9000,-2250,562")  # the repeat
+    assert len(signal) < 400
+    assert dump("led", signal) == []  # it has no state
+    device.check_log()
+
+    heard = []
+    infrared.async_subscribe_receiver(hass, "infrared.types_eye", heard.append)
+    await device.send("types_signal")
+    assert [(signal.timings, signal.modulation) for signal in heard] == [([9000, -4500, 560], None)]
+    assert device.attributes("infrared.types_eye", "device_class") == ("receiver",)
 
 
 async def test_a_light(device):

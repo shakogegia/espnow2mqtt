@@ -12,6 +12,7 @@
 
 #include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/date_time.h"
+#include "espnow2mqtt/infrared.h"
 #include "espnow2mqtt/links.h"
 #include "espnow2mqtt/pairing.h"
 
@@ -56,6 +57,8 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::Time,         "time",          Feed::State, true,   false,  false, false},
     {EntityKind::DateTime,     "datetime",      Feed::State, true,   false,  false, false},
     {EntityKind::WaterHeater,  "water_heater",  Feed::Other, true,   false,  false, false},
+    {EntityKind::InfraredEmitter,  "infrared",  Feed::None,  true,   false,  false, false},
+    {EntityKind::InfraredReceiver, "infrared",  Feed::Event, false,  false,  false, false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -392,6 +395,8 @@ std::string component(const Mac& device, const Description& description, const E
       if (entity.kind == EntityKind::Tag) {
         c.string("topic", event_topic(device, entity.key))
             .string("value_template", "{{ value_json['tag'] }}");
+      } else if (entity.kind == EntityKind::InfraredReceiver) {
+        c.string("state_topic", event_topic(device, entity.key)).string("schema", "receiver");
       } else {
         c.string("state_topic", event_topic(device, entity.key))
             .raw("event_types", string_array(entity.options));
@@ -402,6 +407,11 @@ std::string component(const Mac& device, const Description& description, const E
       break;
   }
   if (p.command) c.string("command_topic", command_topic(device, entity.key));
+  if (entity.kind == EntityKind::InfraredEmitter) {
+    // Not as JSON, which is longer. The timings contain the repeats
+    c.string("schema", "emitter")
+        .string("command_template", "{{ ([modulation or 0] + timings) | join(',') }}");
+  }
   if (p.options) c.raw("options", string_array(entity.options));
   if (entity.kind == EntityKind::Text) {
     c.raw("min", number(entity.range ? entity.range->min : 0))
@@ -466,7 +476,9 @@ std::string library_component(const Mac& device, const LibraryEntity& entity) {
 
 // Home Assistant identifies a component by its key and its platform.
 bool same_component(const Entity& a, const Entity& b) {
-  return a.key == b.key && platform(a.kind).name == platform(b.kind).name;
+  // It can't make an emitter of a receiver
+  const bool same_schema = !comes_in_parts(a.kind) || a.kind == b.kind;
+  return a.key == b.key && platform(a.kind).name == platform(b.kind).name && same_schema;
 }
 
 bool has_component(const Description& description, const Entity& entity) {
@@ -608,6 +620,37 @@ std::string state_text(const Entity& entity, const Value& value) {
   return "None";  // unknown, for every platform of Home Assistant that has a state
 }
 
+std::string signal_text(const Signal& signal) {
+  std::string timings;
+  for (const int32_t timing : signal.timings) {
+    if (!timings.empty()) timings += ',';
+    timings += std::to_string(timing);
+  }
+  JsonObject json;
+  if (signal.frequency > 0) json.raw("modulation", std::to_string(signal.frequency));
+  return json.raw("timings", "[" + timings + "]").str();
+}
+
+// The frequency and the timings, with commas between them.
+Result<Value> parse_signal(std::string_view text) {
+  Signal signal;
+  const char* at = text.data();
+  const char* const end = at + text.size();
+  auto next = [&](auto& number) {
+    const std::from_chars_result parsed = std::from_chars(at, end, number);
+    at = parsed.ptr;
+    return parsed.ec == std::errc();
+  };
+  if (!next(signal.frequency)) return Error::BadValue;
+  while (at != end) {
+    int32_t timing = 0;
+    if (*at++ != ',' || !next(timing)) return Error::BadValue;
+    signal.timings.push_back(timing);
+  }
+  Result<Bytes> content = encode(signal);
+  return content ? Result<Value>(Part{0, 1, std::move(*content)}) : content.error();
+}
+
 }  // namespace
 
 std::string mac_text(const Mac& mac) {
@@ -742,6 +785,13 @@ Result<std::vector<Message>> report_messages(const Mac& device, const Descriptio
     if (Result<void> checked = check_item(description, item); !checked) return checked.error();
     const Entity& entity = *find_entity(description, item.entity_id);
     const Feed feed = platform(entity.kind).feed;
+    if (entity.kind == EntityKind::InfraredReceiver) {
+      if (std::get<Part>(item.value).count > 1) continue;  // the rest is still on its way
+      const std::optional<Signal> signal = signal_of(item.value);
+      if (!signal) return Error::BadValue;
+      events.push_back({event_topic(device, entity.key), signal_text(*signal)});
+      continue;
+    }
     std::string text = state_text(entity, item.value);
     if (feed == Feed::State || feed == Feed::Other) {
       messages.push_back({state_topic(device, entity.key), std::move(text),
@@ -942,6 +992,7 @@ Result<Value> parse_command(const Entity& entity, std::string_view payload) {
     std::optional<std::string> text = date_time_text(entity.kind, payload);
     return text ? Result<Value>(Value(std::move(*text))) : Error::BadValue;
   }
+  if (entity.kind == EntityKind::InfraredEmitter) return parse_signal(payload);
   if (entity.kind == EntityKind::Button && payload == "PRESS") return Value(true);
   if (entity.kind == EntityKind::Switch && payload == "ON") return Value(true);
   if (entity.kind == EntityKind::Switch && payload == "OFF") return Value(false);

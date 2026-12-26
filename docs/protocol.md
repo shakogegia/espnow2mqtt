@@ -259,11 +259,11 @@ The bridge publishes the paths that a device asks for to `espnow2mqtt/<mac>/watc
 | `count` | `u8` | Number of items |
 | items | | As in [Report](#report) |
 
-- The bridge keeps the newest command per entity until the next `Hello`. For an entity with [attributes](#attributes), it [adds a new command to the one that waits](#commands-with-attributes). It then freezes them into a batch. The id stays the same in every answer until a `Hello` confirms it, and the batch gets no new items.
+- The bridge keeps the newest command per entity until the next `Hello`. For an entity with [attributes](#attributes), it [adds a new command to the one that waits](#commands-with-attributes). A [part](#parts) replaces nothing, so several signals can wait. At most 20 parts wait for a device, and the bridge refuses more with `QueueFull`. It then freezes them into a batch. The id stays the same in every answer until a `Hello` confirms it, and the batch gets no new items.
 - The device saves the id of the batch to flash and then applies the commands. It ignores a batch with the id that it saved last, and confirms it again.
 - A `Set` with `commands_waiting` means that more commands follow after this batch.
 - When a new description changes the kind, key, options, range or attributes of an entity, the bridge drops the waiting commands for it.
-- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A command for a `Lock`, a `Siren`, or a `Cover` with the `device_class` `door`, `garage` or `gate`, expires after 60 seconds, so that no door opens and no siren sounds long after somebody asked for it. So does every command for a device that listens, because it normally gets one at once. A command for an entity with the `entity_category` `config` never expires, except for a `Button`, a `Cover`, a `Valve`, a `Lock` or a `Siren`. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
+- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A command for a `Lock`, a `Siren`, an `InfraredEmitter`, or a `Cover` with the `device_class` `door`, `garage` or `gate`, expires after 60 seconds, so that no door opens and no siren sounds long after somebody asked for it. So does every command for a device that listens, because it normally gets one at once. A command for an entity with the `entity_category` `config` never expires, except for a `Button`, a `Cover`, a `Valve`, a `Lock`, a `Siren` or an `InfraredEmitter`. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
 - Commands live in the bridge's RAM, and a reboot of the bridge drops them. Settings, the ones that never expire, are also in flash until the device confirms them. After a reboot they go out in a batch with a new id, so a device can get a setting twice if its confirm got lost before the reboot.
 
 ### Block
@@ -367,10 +367,12 @@ This is not a field of its own, because older bridges refuse a description with 
 | 20 | `Time` | |
 | 21 | `DateTime` | |
 | 22 | `WaterHeater` | The attribute `Mode`, and `range` if it has a target temperature |
+| 23 | `InfraredEmitter` | |
+| 24 | `InfraredReceiver` | |
 
 The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, and those from 17 on came after it. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
 
-A `Tag` is a scanner for tags. Like an `Event`, it has no state, and each scan is reported once.
+A `Tag` is a scanner for tags. Like an `Event`, it has no state, and each scan is reported once. The same goes for the [signals](#signals) of an `InfraredReceiver`. An `InfraredEmitter` has no state either.
 
 The `range` of a `Text` is its length in bytes, 0 to 63. The `unit` `°F` makes a `Climate` or a `WaterHeater` use Fahrenheit. Without it, its temperatures are in Celsius.
 
@@ -473,11 +475,27 @@ Each item is `entity_id` `u8`, then `tag` `u8`, then the value.
 | 4 | `Str` | `str` | Text. For a `Tag`, the id of the tag, which can't be empty. For a `Date`, a `Time` and a `DateTime`, see below |
 | 5 | `Enum` | `u8` | Index into the entity's options. Used for `Select` state and `Event` event types |
 | 6 | `Attributes` | `u8` count, then for each its `attr` `u8` and its value `f32` | The [attributes](#attributes) of the kinds 9 to 14, 17, 18 and 22, which take only this tag and `Unknown` |
+| 7 | `Part` | `index` `u8`, `count` `u8`, `size` `u8`, then `size` bytes | A [part](#parts) of something that can be too long for one packet, or all of it. Used for the kinds 23 and 24, which take only this tag |
 
 - In a report, `Attributes` are the whole state of the entity: what is missing is unknown. In a [`Set`](#set), they are only what changes.
 - A `Date` is a text such as `2026-12-25`, from 1970 on. A `Time` is `07:30:00`. A `DateTime` is `2026-12-25T07:30:00Z`, always in UTC. They take only `Str` and `Unknown`, and any other text fails with `BadValue`.
 - A report fits one sealed payload of 217 bytes. Encoding a larger report fails with `TooLarge`.
-- Decoding fails with `UnknownTag` for a tag above 6, and with `BadValue` for a `Bool` byte other than 0 or 1.
+- Decoding fails with `UnknownTag` for a tag above 7, and with `BadValue` for a `Bool` byte other than 0 or 1.
+
+#### Parts
+
+A content of 1 to 1980 bytes is split into parts of 198 bytes, and the last one has the rest. `index` starts at 0, and `count` is at most 10. A `Part` with other numbers or without data fails with `BadPart`.
+
+The parts of a content travel in order, and nothing else for the same direction gets between them. A part with the `index` 0 starts a new content. If a part is missing, the receiver drops the content and waits for the next `index` 0. The bridge and the device put a content together before they use it.
+
+#### Signals
+
+The content for an `InfraredEmitter` and an `InfraredReceiver` is a list of numbers. Each number has 7 bits a byte, the lowest first, and all of its bytes but the last have the highest bit set.
+
+1. The frequency of the light in Hz, at most 1000000, or 0 if it isn't known. A receiver doesn't know it.
+2. The times in microseconds, each from 1 to 1000000. The light is on for the first one, off for the second, and so on.
+
+A television's signal has about 70 times and fits one packet. That of an air conditioner can have several hundred.
 
 ### Hello
 
@@ -702,6 +720,7 @@ A bridge that loses a device after it announced it publishes `announce` on the o
 | `Date` | A date such as `2026-12-25` | `Str` |
 | `Time` | A time such as `07:30:00` or `07:30`. Parts of a second are dropped | `Str` |
 | `DateTime` | Both, with a time zone, such as `2026-12-25T08:30:00+01:00`. The bridge changes it to UTC | `Str` |
+| `InfraredEmitter` | The frequency in Hz and the times in microseconds, with commas between them, such as `38000,9000,-4500,560`. The light is off for a negative time. Times in a row with the same sign are added up, and what comes before the first light is left out | One `Part` or several |
 | `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate`, `Siren`, `Humidifier`, `WaterHeater` | See [below](#commands-with-attributes) | `Attributes` |
 
 The bridge refuses any other text with `BadValue`. It logs that and queues nothing.
@@ -790,6 +809,8 @@ Each entity kind maps to one platform.
 | `Switch` | `switch` | state topic | yes | | no |
 | `Select` | `select` | state topic | yes | `options` from `options` | no |
 | `Button` | `button` | none | yes | | no |
+| `InfraredEmitter` | `infrared` | none | yes | `schema` is `emitter`, and `command_template` | no |
+| `InfraredReceiver` | `infrared` | event topic of the entity | no | `schema` is `receiver` | no |
 | `Text` | `text` | state topic | yes | `min`, `max` from `range`, or 0 and 63 | no |
 | `Light` | `light` | state topic | yes | `schema` is `template` | no |
 | `Cover`, `Valve`, `Lock`, `Fan` | `cover`, `valve`, `lock`, `fan` | state topic | yes | One topic key and one template key per attribute | no |
@@ -953,7 +974,7 @@ The removal message works only while Home Assistant is connected to the broker. 
 
 ### State and event messages
 
-One report becomes one state message per item that has a state, and one event message per `Event` or `Tag` item. The state messages come first.
+One report becomes one state message per item that has a state, and one event message per `Event` or `Tag` item and per signal. The state messages come first.
 
 A state message goes to `espnow2mqtt/<mac>/state/<key>`. Its payload is the value as plain text. Each entity has its own topic because a report rarely has every value. With one JSON object for all of them, Home Assistant blanks the text sensors that a report leaves out and logs a warning for every missing value.
 
@@ -971,7 +992,7 @@ An attribute that is unknown is missing from the object, and `Unknown` makes it 
 
 After **Forget device**, or when a new description drops an entity, changes its kind or gives it an `expire_after`, the bridge publishes an empty retained message on the state topic. That removes the old value from the broker. Home Assistant ignores it.
 
-An event message goes to `espnow2mqtt/<mac>/event/<key>` for each `Event` item with an `Enum` tag. Its payload is `{"event_type":"<option>"}`. For a `Tag` item with a `Str` tag, it is `{"tag":"<id>"}`. An item of either kind with the `Unknown` tag sends nothing.
+An event message goes to `espnow2mqtt/<mac>/event/<key>` for each `Event` item with an `Enum` tag. Its payload is `{"event_type":"<option>"}`. For a `Tag` item with a `Str` tag, it is `{"tag":"<id>"}`. An item of either kind with the `Unknown` tag sends nothing. For a signal, it is such as `{"modulation":38000,"timings":[9000,-4500,560]}`, without `modulation` if the frequency is 0.
 
 Items for `Button` entities are ignored. Mapping fails with `UnknownEntity` when an item's `entity_id` is not in the description. It fails with `BadValue` when an `Enum` index is outside the options, when an `Event` item has a tag other than `Enum` or `Unknown`, or when a `Tag` item has one other than `Str` or `Unknown`.
 

@@ -54,6 +54,14 @@ espnow2mqtt_device:
       name: Buzzer
       turn_on_action: [logger.log: buzz, espnow2mqtt_device.siren_off: siren]
       turn_off_action: [logger.log: quiet, espnow2mqtt_device.siren_on: siren]
+  infrared:
+    - id: infrared
+      name: Infrared
+      icon: mdi:remote
+      transmitter: infrared_led
+    - id: remote
+      name: Remote
+      receiver: infrared_sensor
 
 output:
   - platform: template
@@ -193,6 +201,12 @@ climate:
     swing_off_action: [logger.log: "off"]
     swing_vertical_action: [logger.log: vertical]
     visual: {min_temperature: 16, max_temperature: 30, temperature_step: 0.5}
+
+remote_transmitter:
+  - {id: infrared_led, pin: GPIO4, carrier_duty_percent: 50%}
+
+remote_receiver:
+  - {id: infrared_sensor, pin: GPIO5}
 
 time:
   - platform: espnow2mqtt_device

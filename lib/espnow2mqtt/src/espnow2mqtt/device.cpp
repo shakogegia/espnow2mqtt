@@ -177,6 +177,17 @@ Result<void> DeviceSession::add_scan(uint8_t entity_id, std::string tag) {
   return add_moment({entity_id, std::move(tag)});
 }
 
+Result<void> DeviceSession::add_content(uint8_t entity_id, ByteView content) {
+  Result<std::vector<Part>> parts = split(content);
+  if (!parts) return parts.error();
+  // All of them or none
+  if (Result<void> room = check_room(parts->size()); !room) return room;
+  for (Part& part : *parts) {
+    if (Result<void> added = add_moment({entity_id, std::move(part)}); !added) return added;
+  }
+  return {};
+}
+
 Result<void> DeviceSession::add_moment(ReportItem item) {
   if (Result<void> checked = check_item(config_.description, item); !checked) return checked;
   if (!is_event(item)) return Error::BadValue;
@@ -189,13 +200,18 @@ Result<void> DeviceSession::add_call(Call call) {
 }
 
 Result<void> DeviceSession::queue_event(Outgoing item) {
-  if (!paired()) return Error::NotPaired;
-  const auto events = std::count_if(outbox_.begin(), outbox_.end(),
-                                    [this](const Outgoing& queued) { return is_event(queued); });
-  if (static_cast<size_t>(events) >= kMaxQueuedEvents) return Error::QueueFull;
+  if (Result<void> room = check_room(1); !room) return room;
   stalled_ = false;
   outbox_.push_back(std::move(item));
   return {};
+}
+
+Result<void> DeviceSession::check_room(size_t events) const {
+  if (!paired()) return Error::NotPaired;
+  const auto queued = std::count_if(outbox_.begin(), outbox_.end(),
+                                    [this](const Outgoing& item) { return is_event(item); });
+  return static_cast<size_t>(queued) + events <= kMaxQueuedEvents ? Result<void>()
+                                                                  : Error::QueueFull;
 }
 
 Result<void> DeviceSession::watch(const std::vector<std::string>& paths) {
@@ -581,7 +597,13 @@ void DeviceSession::on_hello_answer(const Packet& packet, uint64_t now, DeviceEf
     flash_.applied = set->batch;
     unsaved_ = true;
     for (ReportItem& command : set->items) {
-      if (check_item(config_.description, command)) out.commands.push_back(std::move(command));
+      if (!check_item(config_.description, command)) continue;
+      if (const Part* part = std::get_if<Part>(&command.value)) {
+        std::optional<Part> whole = parts_.add(command.entity_id, *part);
+        if (!whole) continue;
+        command.value = std::move(*whole);
+      }
+      out.commands.push_back(std::move(command));
     }
     return;
   }

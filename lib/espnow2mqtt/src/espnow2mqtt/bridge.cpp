@@ -40,6 +40,7 @@ constexpr uint32_t kRecentMs = 45 * 1000;
 constexpr uint32_t kLateValueMs = 30 * 1000;
 
 constexpr size_t kMaxTold = 32;  // paths of one device
+constexpr size_t kMaxWaitingParts = 2 * kMaxParts;  // for one device
 
 void publish(Message message, bool retained, Effects& out) {
   out.publish.push_back(
@@ -68,7 +69,7 @@ std::vector<std::string> without(std::vector<std::string> topics,
 // It is still wanted when the device wakes, however late that is, and nothing
 // moves, opens or sounds because of it.
 bool is_setting(const Entity& entity) {
-  return entity.kind != EntityKind::Button && !moves(entity.kind) && !acts_now_or_never(entity) &&
+  return entity.kind != EntityKind::Button && !comes_in_parts(entity.kind) && !moves(entity.kind) && !acts_now_or_never(entity) &&
          entity.entity_category == "config";
 }
 
@@ -391,6 +392,7 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
     case PacketType::Report: {
       Result<Report> report = decode_report(packet.payload);
       if (!report) return report.error();
+      join_parts(device, *report);
       const Description description = device.stored->decode();
       Result<std::vector<Message>> messages =
           report_messages(header.origin, description, *report);
@@ -420,6 +422,21 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
     }
     default:
       return Error::Unsupported;
+  }
+}
+
+// Leaves the last part of a content as the whole of it, and none of the others.
+void Bridge::join_parts(Device& device, Report& report) {
+  for (auto item = report.items.begin(); item != report.items.end();) {
+    if (const Part* part = std::get_if<Part>(&item->value)) {
+      std::optional<Part> whole = device.parts.add(item->entity_id, *part);
+      if (!whole) {
+        item = report.items.erase(item);
+        continue;
+      }
+      item->value = std::move(*whole);
+    }
+    ++item;
   }
 }
 
@@ -626,7 +643,16 @@ Result<void> Bridge::set_control(const Mac& mac, Device& device, const Descripti
       command_deadline(description, entity, device.listening, now);
   if (latest) deadline = std::min(deadline.value_or(*latest), *latest);
   note_on(device, entity, *value);
-  device.commands.push(entity.kind, ReportItem{entity.id, std::move(*value)}, deadline);
+  if (const Part* whole = std::get_if<Part>(&*value)) {
+    Result<std::vector<Part>> parts = split(whole->data);
+    if (!parts) return parts.error();
+    if (device.commands.waiting_parts() + parts->size() > kMaxWaitingParts) return Error::QueueFull;
+    for (Part& part : *parts) {
+      device.commands.push(entity.kind, ReportItem{entity.id, std::move(part)}, deadline);
+    }
+  } else {
+    device.commands.push(entity.kind, ReportItem{entity.id, std::move(*value)}, deadline);
+  }
   save_settings(mac, device, out);
   device.nudge.reset();
   send_nudge(device, now, out);

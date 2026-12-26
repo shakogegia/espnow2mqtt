@@ -681,6 +681,57 @@ TEST(driver_sends_every_scan_of_a_tag) {
   CHECK(air.on(kPrefix + "event/reader") == Strings(2, R"({"tag":"04-A2"})"));
 }
 
+TEST(driver_sends_and_hears_signals) {
+  Air air;
+  Chip chip(air);
+  DeviceOptions options;
+  options.name = "Node";
+  options.stays_awake = true;
+  DeviceDriver driver(chip, options);
+  std::vector<Signal> sent;
+  const uint8_t led = driver.add(Node::entity(EntityKind::InfraredEmitter, "led"), [&](const Value& value) {
+    sent.push_back(signal_of(value).value_or(Signal{}));
+  });
+  const uint8_t eye = driver.add(Node::entity(EntityKind::InfraredReceiver, "eye"));
+  auto run = [&](int ms) {
+    for (int i = 0; i < ms; ++i) {
+      driver.loop();
+      ++air.now;
+      air.keep(air.bridge->tick(air.now));
+    }
+  };
+  air.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  driver.begin();
+  while (!driver.paired()) run(5);
+  run(100);
+  air.published.clear();
+
+  // An air conditioner's, which needs several packets, and a short one right behind it
+  Signal long_one{38000, {}};
+  std::string text = "38000";
+  for (int i = 0; i < 583; ++i) {
+    long_one.timings.push_back(i % 2 == 0 ? 430 + i : -1300 - i);
+    text += "," + std::to_string(long_one.timings.back());
+  }
+  air.mqtt(kPrefix + "set/led", text);
+  air.mqtt(kPrefix + "set/led", "38000,9000,-4500,560");
+  run(2000);
+  REQUIRE(sent.size() == 2);
+  CHECK(sent[0].timings == long_one.timings);
+  CHECK_EQ(sent[1].timings.size(), 3u);
+
+  CHECK(driver.hear(eye, long_one));
+  CHECK(driver.hear(eye, {0, {500, -600, 700}}));
+  CHECK(!driver.hear(eye, {}));
+  CHECK(!driver.hear(led, long_one));
+  CHECK(!driver.scan(eye, "04-A2"));
+  run(2000);
+  const Strings heard = air.on(kPrefix + "event/eye");
+  REQUIRE(heard.size() == 2);
+  CHECK(heard[0].size() > 583 * 4);
+  CHECK_EQ(heard[1], std::string(R"({"timings":[500,-600,700]})"));
+}
+
 TEST(driver_refuses_what_it_cannot_send) {
   Air air;
   Node node(air);

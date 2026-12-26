@@ -4,3 +4,4 @@ paho-mqtt
 home-assistant-frontend==20260930.5
 aioesphomeapi==46.6.0
 playwright==1.66.1
+infrared-protocols==10.1.0  # as in the manifest of infrared

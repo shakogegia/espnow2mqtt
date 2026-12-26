@@ -1,0 +1,78 @@
+# An infrared remote for Home Assistant: an infrared LED controls the television, the air
+# conditioner or the fan in a room without Wi-Fi, and an infrared receiver hears the
+# buttons of an old remote. Leave out the one that you don't need.
+#
+# Home Assistant's own integrations, such as LG Infrared, then have the codes. An LED
+# needs a transistor for more than a meter.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# pins below.
+#
+# A new device looks for a bridge until it finds one: turn on "Pair new devices" in
+# Home Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  led_pin: GPIO4
+  receiver_pin: GPIO5
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-infrared
+  friendly_name: ESP-NOW infrared
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  infrared:
+    - id: remote_control
+      name: Infrared
+      icon: mdi:remote
+      transmitter: infrared_led
+    - id: remote_sensor
+      name: Infrared receiver
+      icon: mdi:remote
+      receiver: infrared_receiver
+
+remote_transmitter:
+  - id: infrared_led
+    pin: ${led_pin}
+    carrier_duty_percent: 50%
+    non_blocking: true
+
+remote_receiver:
+  - id: infrared_receiver
+    pin:
+      number: ${receiver_pin}
+      inverted: true  # the usual receivers are low while they see light
+      mode: INPUT_PULLUP
+    # An air conditioner pauses for longer in the middle of a signal than a television
+    idle: 25ms
+
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:

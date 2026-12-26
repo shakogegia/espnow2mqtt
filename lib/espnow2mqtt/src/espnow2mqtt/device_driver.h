@@ -14,6 +14,7 @@
 #include "espnow2mqtt/description.h"
 #include "espnow2mqtt/device.h"
 #include "espnow2mqtt/firmware.h"
+#include "espnow2mqtt/infrared.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 #include "espnow2mqtt/report.h"
@@ -153,8 +154,9 @@ class DeviceDriver {
   // Call it before begin(). Returns the entity's id for set(), fire() and scan().
   //
   // on_command gets the bool of a Switch, the float of a Number, the EnumIndex
-  // of a Select, the text of a Text, a Date, a Time or a DateTime, or true for a Button. For a light and the other
-  // kinds with attributes, it gets the Attributes that change. The driver then reports
+  // of a Select, the text of a Text, a Date, a Time or a DateTime, or true for a Button. For an
+  // InfraredEmitter, signal_of() has what to send. For a light and the other kinds with
+  // attributes, it gets the Attributes that change. The driver then reports
   // that value as the new state, unless on_command calls set() with another one. A
   // cover, a valve or a lock takes time, so it reports nothing for them: call set().
   uint8_t add(Entity entity, CommandHandler on_command = {});
@@ -189,6 +191,8 @@ class DeviceDriver {
   bool fire(uint8_t event, std::string_view option);
   // For a Tag, with the id of a tag that was just read, at most 63 bytes.
   bool scan(uint8_t scanner, std::string_view tag);
+  // For an InfraredReceiver, with what it has just heard.
+  bool hear(uint8_t receiver, const Signal& signal);
   bool call(const Call& call);
 
   // Looks for a bridge that permits joining, for a minute. An old pairing

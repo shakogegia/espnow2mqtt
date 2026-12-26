@@ -46,6 +46,8 @@ constexpr KindRule kKindRules[] = {
     {EntityKind::Siren, false, false},      {EntityKind::Humidifier, false, false},
     {EntityKind::Date, false, false},       {EntityKind::Time, false, false},
     {EntityKind::DateTime, false, false},   {EntityKind::WaterHeater, false, false},
+    {EntityKind::InfraredEmitter, false, false},
+    {EntityKind::InfraredReceiver, false, false},
 };
 
 const KindRule* find_kind(uint8_t kind) {
@@ -288,6 +290,13 @@ Result<void> check_item(const Description& description, const ReportItem& item) 
     return std::holds_alternative<Unknown>(item.value) ? Result<void>() : Error::BadValue;
   }
   if (attributes) return Error::BadValue;
+  const Part* part = std::get_if<Part>(&item.value);
+  if (comes_in_parts(entity->kind)) {
+    if (!part) return Error::BadValue;
+    const bool fits = part->index < part->count && part->count <= kMaxParts;
+    return fits && !part->data.empty() ? Result<void>() : Error::BadPart;
+  }
+  if (part) return Error::BadValue;
   const EnumIndex* choice = std::get_if<EnumIndex>(&item.value);
   if (choice && choice->index >= entity->options.size()) return Error::BadValue;
   const bool can_be_event = choice || std::holds_alternative<Unknown>(item.value);
