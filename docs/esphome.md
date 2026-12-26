@@ -2,7 +2,7 @@
 
 You write what the board has in a YAML config, and ESPHome builds the firmware. If ESPHome [has a component](https://esphome.io/components/) for your part, it can be a device.
 
-You need a [bridge](flash.md) that works, a board, and ESPHome 2026.12 or later, for example as the Home Assistant app.
+You need a [bridge](bridges.md) that works, a board, and ESPHome 2026.12 or later, for example as the Home Assistant app.
 
 ## A first device {#first-device}
 

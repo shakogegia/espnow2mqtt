@@ -4,7 +4,7 @@ With this ready-made firmware, a board becomes a sensor for temperature, humidit
 
 You need:
 
-- A [bridge](flash.md) that works in Home Assistant.
+- A [bridge](bridges.md) that works in Home Assistant.
 - An ESP32 with Wi-Fi, or an ESP8266 such as a NodeMCU or a D1 mini.
 - One or more of the parts in the next table, and wires.
 

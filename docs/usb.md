@@ -1,19 +1,10 @@
-# Bridge on a USB cable
+# Install a bridge on a USB cable
 
 The bridge can also plug into the computer that runs Home Assistant. It then uses no Wi-Fi: its messages go over the cable, and Home Assistant hands them to your MQTT broker. Your devices, the **ESP-NOW** page and everything else work in the same way.
 
-You choose this for each bridge. You can have one on Wi-Fi and one on a cable.
+[Set up a bridge](bridges.md) compares this with Wi-Fi. You can have one bridge on Wi-Fi and another one on a cable.
 
-| | On Wi-Fi | On a USB cable |
-|---|---|---|
-| Where it can be | Anywhere with Wi-Fi and power | At the computer that runs Home Assistant |
-| It needs | Your 2.4 GHz network | A free USB port |
-| Wi-Fi channel | The one of your router. If that changes, devices have to search for the bridge | The one that you choose. It stays |
-| If the router is off | Devices can't reach Home Assistant | Nothing changes, if your MQTT broker runs on the same computer |
-
-Is that computer far from your devices? Use Wi-Fi, a longer USB cable, or a [relay](range.md).
-
-You need Home Assistant with the MQTT integration, and version 0.11.0 or later of the bridge and of the ESP-NOW integration.
+You need Home Assistant with the [MQTT integration](start.md#mqtt), and version 0.11.0 or later of the bridge and of the ESP-NOW integration.
 
 ## 1. Install the bridge
 
@@ -29,7 +20,7 @@ It works like [the bridge for Wi-Fi](flash.md#_1-install), but it doesn't ask fo
 2. Plug the bridge into the computer that runs Home Assistant.
 3. Under **Settings > Devices & services**, open **ESP-NOW** and select **Connect a USB bridge**. Select its port.
 
-The bridge is now on the **ESP-NOW** page, and you can [pair devices](pairing.md). It uses the broker and the login of Home Assistant's MQTT integration, so there is no password to enter.
+The bridge is now on the **ESP-NOW** page. [Try a test device](test-device.md), or [pair your own](pairing.md). It uses the broker and the login of Home Assistant's MQTT integration, so there is no password to enter.
 
 Does Home Assistant run in a container or in a virtual machine? Then hand the USB port over to it first. In Docker, that is `devices` in the compose file, with the name of the port under `/dev/serial/by-id`.
 

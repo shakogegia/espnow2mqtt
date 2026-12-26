@@ -1,15 +1,13 @@
-# Install the bridge from your browser
+# Install a bridge on Wi-Fi
 
-The bridge, or gateway, is an ESP32 that connects your devices to Home Assistant. You install it from this page, without other software. After that you try it with a second board.
+You install the bridge from this page, without other software, and it joins your Wi-Fi. To compare this with a USB cable or ESPHome, see [Set up a bridge](bridges.md).
 
 You need:
 
-- An ESP32 board with Wi-Fi: an ESP32, S2, S3, C2, C3, C5, C6 or C61. An ESP8266, such as a NodeMCU or a D1 mini, can't be the bridge, but it can be a [device](#test-device).
+- An ESP32 board with Wi-Fi: an ESP32, S2, S3, C2, C3, C5, C6 or C61. See [Supported boards](boards.md). An ESP8266 can't be the bridge.
 - A USB cable that carries data. Many charging cables don't.
 - A computer with Chrome, Edge, or Firefox 151 or later.
-- Home Assistant with the MQTT integration. If you don't have it yet, [add it first](#mqtt).
-
-Not sure about your board? See [Boards](boards.md). The bridge on this page uses your Wi-Fi. If you want to plug it into the computer that runs Home Assistant, install the [bridge for a USB cable](usb.md). If you want your own config, [install with ESPHome](install.md).
+- Home Assistant with the [MQTT integration](start.md#mqtt).
 
 ## 1. Install the bridge {#_1-install}
 
@@ -47,48 +45,12 @@ Home Assistant may list the same bridge under **ESPHome** too. Don't ignore it t
 The bridge then also shows up under the MQTT integration, with **Pair new devices** and the other controls.
 :::
 
-## 4. Try it with a second board {#test-device}
-
-The test device needs only a board: nothing to wire and nothing to fill in. It sends a measurement, and has a switch and a button to try.
-
-1. Connect a second board, an ESP32 or an ESP8266, and install the test device on it.
-
-   <FlashButton firmware="test-device" label="Install the test device" />
-
-2. In Home Assistant, start pairing: **Pair new device** on the **ESP-NOW** page, or **Pair new devices** on the bridge's own page.
-
-   <picture>
-     <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">
-     <img width="260" src="./images/page-pairing-light.webp" alt="The page looks for a device for two minutes, and says to power the device now, close to the bridge.">
-   </picture>
-
-3. Hold the board within about a meter of the bridge.
-
-**ESP-NOW test device** appears in Home Assistant. Turn on its **LED** switch, and the LED on the board follows. Press **BOOT** on the board briefly, or **FLASH** on a NodeMCU, and its **Button** event fires. An [automation can start from it](actions.md#button). If it doesn't appear, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
-
-::: details What it does on each chip
-- **ESP32:** it sends the chip's temperature. The switch works with the LED of most ESP32 and ESP32-C3 boards. Other boards wire their LED in another way or have a color LED, which stays dark. The log shows each command.
-- **ESP8266:** it sends the supply voltage, and the switch turns on the blue LED. Leave the A0 pin unconnected, because the voltage is measured there.
-- **D1 mini and ESP-01:** they have no button. Connect GPIO0 (**D3** on the D1 mini) to GND for a moment instead.
-- The oldest ESP-01 boards have less than 1 MB of flash, which is too little.
-:::
-
 ## What's next
 
-- [Install a sensor](sensor.md) for temperature, light or a door, also from the browser.
-- [Make your own device](devices.md), or start from one of the [examples](examples.md).
-- [See what the ESP-NOW page can do](home-assistant.md) in Home Assistant.
-- [Look after the bridge](bridge.md): updates, backup and its LED.
-- [Print a case](enclosure.md) for it.
+1. [Try the test device](test-device.md) on a second board. There is nothing to wire.
+2. [Make your own device](devices.md), or start from one of the [examples](examples.md).
 
-## If you don't have MQTT yet {#mqtt}
-
-MQTT is how the bridge and Home Assistant talk to each other. The messages go through a small server, the broker, which Home Assistant can install for you.
-
-1. Open **Settings > Devices & services**, select **Add integration** and search for MQTT.
-2. Choose **Use the official Mosquitto Mqtt Broker app**. Home Assistant installs it and makes its own login.
-
-If Home Assistant runs in a container, it has no apps. Run a broker such as [Mosquitto](https://mosquitto.org/download/) yourself, and enter its address and login instead.
+Later, [look after the bridge](bridge.md) says how updates, the backup and the LED work.
 
 ## What is in the firmware
 

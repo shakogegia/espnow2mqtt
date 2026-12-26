@@ -1,6 +1,6 @@
-# Boards
+# Supported boards
 
-The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#esp8266).
+What counts is the chip on the board, not its name or brand. The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#esp8266). The list isn't complete: [other boards](#other-boards) with these chips are likely to work too.
 
 | Chip | Bridge | Device in ESPHome | Device in Arduino |
 |---|---|---|---|
@@ -10,6 +10,23 @@ The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#
 | ESP32-C2, C61 | Yes | Yes | No example |
 | ESP32-S31 | Only with ESPHome | Yes, but not the battery example | No example |
 | ESP8266 | No | Yes | Yes |
+
+## If your board isn't listed {#other-boards}
+
+There are far more boards than we can try ourselves. If yours has one of the chips above, it will probably work. The chip's name is printed on its metal cover, and the [installer](flash.md) also finds it out.
+
+To try a board, install the [bridge](flash.md) or the [test device](test-device.md) on it from the browser. That needs no config.
+
+These boards have been used so far, with the project running on them:
+
+| Board | Used as |
+|---|---|
+| ESP32-C3 SuperMini | Bridge on Wi-Fi, device on mains power |
+| Board with an ESP8266 | Device on mains power |
+
+For the other chips in the first table, we compile the firmware, but have no report from a board yet. **Did yours work, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml)**, and we add it here.
+
+## Choose the chip in a config {#chip}
 
 In ESPHome, set your chip with `variant`, under `esp32:` in the config. With the Arduino examples, name it with `-e`, such as `-e esp32-s3`.
 

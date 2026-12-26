@@ -1,12 +1,12 @@
 # Install the bridge with ESPHome
 
-Here you build the bridge in ESPHome. Use this page if you want your own config, or have no computer with Chrome or Edge. It's easier to [install from your browser](flash.md).
+Here you build the bridge in ESPHome. Use this page if you want your own config, or have no computer with Chrome, Edge or Firefox. It's easier to [install from your browser](flash.md). [Set up a bridge](bridges.md) compares the ways.
 
 You need:
 
-- An ESP32 with Wi-Fi. See [Boards](boards.md).
+- An ESP32 with Wi-Fi. See [Supported boards](boards.md).
 - A USB cable that carries data.
-- Home Assistant with the MQTT integration. If you don't have it yet, [add it first](flash.md#mqtt).
+- Home Assistant with the [MQTT integration](start.md#mqtt).
 - ESPHome 2026.12 or later, for example as the Home Assistant app.
 
 If something doesn't work, please [report it](https://github.com/shakogegia/espnow2mqtt/issues).

@@ -934,7 +934,7 @@ class Espnow2MqttPanel extends LitElement {
         html`${this._renderPairButton(data, "primary")}
           <p>
             Nothing to pair yet?
-            <a href="${DOCS}/flash#test-device" target="_blank" rel="noreferrer">Install the test device</a>
+            <a href="${DOCS}/test-device" target="_blank" rel="noreferrer">Install the test device</a>
             on a second board from your browser, or
             <a href="${DOCS}/devices" target="_blank" rel="noreferrer">make your own</a>.
           </p>`,

@@ -10,7 +10,7 @@ hero:
   actions:
     - theme: brand
       text: Get started
-      link: /flash
+      link: /start
     - theme: alt
       text: What you can connect
       link: /examples
@@ -23,27 +23,25 @@ hero:
   <img src="./images/overview-light.svg" alt="Sensors send readings to the bridge over ESP-NOW, and the bridge passes them on to Home Assistant over MQTT. A lamp that you switch in Home Assistant gets its command the other way.">
 </picture>
 
-## Get started
+## How to start
 
-You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant with an MQTT broker. The bridge has to be [an ESP32 with Wi-Fi](boards.md).
+You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant. [Getting started](start.md) goes through it in order.
 
 <div class="cards steps">
 
-1. **[Install the bridge](flash.md)**
+1. **[Prepare Home Assistant](start.md#mqtt)**
 
-   Connect the board over USB and press a button on the page. It asks for your Wi-Fi.
+   Add MQTT and the ESP-NOW integration, if you don't have them yet.
 
-2. **[Add it to Home Assistant](flash.md#_3-add-it-to-home-assistant)**
+2. **[Install the bridge](bridges.md)**
 
-   Home Assistant finds the bridge by itself after you install the integration.
+   Connect the board and press a button on the page. Home Assistant finds it by itself.
 
-3. **[Pair a device](flash.md#test-device)**
+3. **[Try a device](test-device.md)**
 
-   Try it with the test device on a second board. There is nothing to wire.
+   Put the test device on a second board and pair it. There is nothing to wire.
 
 </div>
-
-The bridge can also [plug into your Home Assistant computer](usb.md), without Wi-Fi. Do you use ESPHome? You can also [build the bridge there](install.md).
 
 ## What you can connect
 

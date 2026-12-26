@@ -80,4 +80,4 @@ Read about [its limits](boards.md#esp8266) first, above all for a battery.
 
 In Arduino, use `Esp8266Device`, or `EspDevice` for a sketch that runs on both chips. A sketch can't use the EEPROM library at the same time.
 
-If the board was the [test device](flash.md#test-device) or the [ready sensor](sensor.md) before, press **Forget device** on its page before you install your own firmware. Most boards then keep their key in another place, so the new firmware doesn't find it, and the bridge refuses to pair a device that it still has.
+If the board was the [test device](test-device.md) or the [ready sensor](sensor.md) before, press **Forget device** on its page before you install your own firmware. Most boards then keep their key in another place, so the new firmware doesn't find it, and the bridge refuses to pair a device that it still has.

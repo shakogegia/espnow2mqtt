@@ -22,6 +22,8 @@ const MOVED: Record<string, string> = {
   'devices#extend-the-range': 'range#use-a-relay',
   'flash#from-yaml': 'bridge#from-yaml',
   'flash#more-than-one-bridge': 'range#add-another-bridge',
+  'flash#mqtt': 'start#mqtt',
+  'flash#test-device': 'test-device',
   'flash#updates': 'bridge#updates',
   'home-assistant#backup-of-the-bridge': 'bridge#backup-of-the-bridge',
   'home-assistant#let-devices-run-actions-and-read-states': 'actions#let-devices-run-actions-and-read-states',

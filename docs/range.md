@@ -37,7 +37,7 @@ There is nothing to choose: a device uses a relay only when the bridge doesn't a
 
 ## Add another bridge
 
-[Install it](flash.md) like the first one, on the same MQTT broker. Update the first bridge before that, because version 0.2.0 and older don't answer the new one.
+[Install it](bridges.md) like the first one, on the same MQTT broker. Update the first bridge before that, because version 0.2.0 and older don't answer the new one.
 
 The new bridge sees that the name `bridge` is taken. It calls itself `bridge_` plus the end of its MAC address, and appears in Home Assistant as **ESP-NOW Bridge bridge_…**. You can give each bridge a readable name on the [ESP-NOW page](home-assistant.md). That changes only what Home Assistant shows.
 

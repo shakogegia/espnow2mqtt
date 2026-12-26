@@ -13,7 +13,7 @@ const esp8266Message: Plugin = {
     if (!code.includes(message)) this.error('ESP Web Tools has another message for boards without a build')
     const better =
       "An ESP8266 can't be the bridge, because the bridge needs an ESP32. It can be a device: use " +
-      '"Install the test device" further down on this page.'
+      '"Try a test device" in the menu of this website.'
     return code.replace(
       message,
       () =>
@@ -106,9 +106,15 @@ export default defineConfig({
     },
   },
 
-  // Who installed from the browser doesn't need the page about ESPHome next.
+  // "Next page" follows the steps, not the order of the menu: after the bridge comes a device, not another bridge.
   transformPageData(page) {
-    if (page.relativePath === 'flash.md') page.frontmatter.next ??= { text: 'Make a device', link: '/devices' }
+    const next: Record<string, object> = {
+      'start.md': { text: 'Set up a bridge', link: '/bridges' },
+      'flash.md': { text: 'Try a test device', link: '/test-device' },
+      'usb.md': { text: 'Try a test device', link: '/test-device' },
+      'install.md': { text: 'Try a test device', link: '/test-device' },
+    }
+    page.frontmatter.next ??= next[page.relativePath]
   },
 
   themeConfig: {
@@ -116,7 +122,8 @@ export default defineConfig({
     search: { provider: 'local' },
     outline: [2, 3],
     nav: [
-      { text: 'Get started', link: '/flash' },
+      { text: 'Get started', link: '/start' },
+      { text: 'Bridge', link: '/bridges' },
       { text: 'Make a device', link: '/devices' },
       { text: 'Examples', link: '/examples' },
       {
@@ -133,22 +140,24 @@ export default defineConfig({
         text: 'Get started',
         items: [
           { text: 'Home', link: '/' },
-          { text: 'Boards', link: '/boards' },
+          { text: 'Getting started', link: '/start' },
+          { text: 'Supported boards', link: '/boards' },
         ],
       },
       {
         text: 'Bridge',
         items: [
-          { text: 'Install from the browser', link: '/flash' },
-          { text: 'Install with ESPHome', link: '/install' },
-          { text: 'Connect it over USB', link: '/usb' },
+          { text: 'Set up a bridge', link: '/bridges' },
+          { text: 'On Wi-Fi', link: '/flash' },
+          { text: 'On a USB cable', link: '/usb' },
+          { text: 'With ESPHome', link: '/install' },
           { text: 'Look after the bridge', link: '/bridge' },
-          { text: 'Print a case', link: '/enclosure' },
         ],
       },
       {
         text: 'Make a device',
         items: [
+          { text: 'Try a test device', link: '/test-device' },
           { text: 'Choose a way', link: '/devices' },
           { text: 'From the browser', link: '/sensor' },
           { text: 'With ESPHome', link: '/esphome' },
@@ -172,6 +181,10 @@ export default defineConfig({
           { text: 'The ESP-NOW page', link: '/home-assistant' },
           { text: 'Actions and states', link: '/actions' },
         ],
+      },
+      {
+        text: '3D printing',
+        items: [{ text: 'Case for the bridge', link: '/enclosure' }],
       },
       {
         text: 'Help',

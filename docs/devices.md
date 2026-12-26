@@ -1,6 +1,6 @@
 # Make a device
 
-A device is a board with something connected to it, such as a sensor, a button or a lamp. Some people call it a node. It is an ESP32 with Wi-Fi or an [ESP8266](boards.md#esp8266), and it talks to the [bridge](flash.md) without joining your Wi-Fi.
+A device is a board with something connected to it, such as a sensor, a button or a lamp. Some people call it a node. It is an ESP32 with Wi-Fi or an [ESP8266](boards.md#esp8266), and it talks to the [bridge](bridges.md) without joining your Wi-Fi.
 
 There are three ways to make one:
 
