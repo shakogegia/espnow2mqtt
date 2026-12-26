@@ -124,7 +124,7 @@ test-versions: $(OLD_RELEASES:%=$(BUILD)/versions/%/test_versions)
 	@for test in $^; do echo "$$test"; $$test || exit 1; done
 
 # Arduino devices, for every chip in their platformio.ini.
-BOARDS := esp32 esp32-s2 esp32-s3 esp32-c3 esp32-c6
+BOARDS := esp32 esp32-s2 esp32-s3 esp32-c3 esp32-c5 esp32-c6
 examples:
 	$(PIO) run -d examples/mains $(BOARDS:%=-e %)
 	$(PIO) run -d examples/battery $(BOARDS:%=-e %)

@@ -6,8 +6,8 @@ The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#
 |---|---|---|---|
 | ESP32 | Yes | Yes | Yes |
 | ESP32-S2, S3 | Yes | Yes | Yes |
-| ESP32-C3, C6 | Yes | Yes | Yes |
-| ESP32-C2, C5, C61 | Yes | Yes | No example |
+| ESP32-C3, C5, C6 | Yes | Yes | Yes |
+| ESP32-C2, C61 | Yes | Yes | No example |
 | ESP32-S31 | Only with ESPHome | Yes, but not the battery example | No example |
 | ESP8266 | No | Yes | Yes |
 

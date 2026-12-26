@@ -64,7 +64,7 @@ FIRMWARE = [
     # One job for each board, because all of them in one job take 8 minutes.
     Job("examples BOARDS=esp32-c3", "platformio", EXAMPLES),
     *(Job(f"examples BOARDS={board}", "platformio", EXAMPLES, only_main=True)
-      for board in ("esp32", "esp32-s2", "esp32-s3", "esp32-c6")),
+      for board in ("esp32", "esp32-s2", "esp32-s3", "esp32-c5", "esp32-c6")),
     Job("target", "platformio", (LIBRARY, "test/target/*")),
     Job("test-esp8266", "platformio-esp8266", (LIBRARY, "test/esp8266/*", "test/host/*")),
     Job("examples-esp8266", "platformio-esp8266", EXAMPLES),

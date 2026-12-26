@@ -8,7 +8,7 @@ The Arduino library starts faster than ESPHome, so it suits batteries and your o
 
 ```ini
 [env:my-device]
-platform = espressif32@8.0.0
+platform = espressif32@9.0.0
 board = esp32dev
 framework = arduino
 monitor_speed = 115200
