@@ -145,11 +145,21 @@ Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status)
 struct BridgeHealth {
   uint32_t uptime_s = 0;
   uint32_t boots = 0;
-  int wifi_rssi = 0;
+  std::optional<int> wifi_rssi;  // not for a bridge on a USB cable
   int channel = 0;
   uint32_t free_heap = 0;
   size_t devices = 0;
 };
+
+// What a bridge on a USB cable tells the computer first.
+struct UsbInfo {
+  std::string version;  // of the firmware, if it has one
+  std::string chip;
+  int channel = 0;
+  bool works = true;    // if not, its log says why
+};
+
+std::string usb_info(const BridgeId& bridge, const UsbInfo& info);
 
 Message health_message(const BridgeId& bridge, const BridgeHealth& health);
 

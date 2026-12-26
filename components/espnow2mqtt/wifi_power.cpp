@@ -1,6 +1,6 @@
 #include "wifi_power.h"
 
-#ifdef USE_ESP32
+#if defined(USE_ESP32) && defined(USE_WIFI)
 
 #include <esp_netif.h>
 #include <esp_wifi.h>
@@ -209,4 +209,4 @@ void WifiPower::save_(const char *key, uint8_t value) {
 
 }  // namespace esphome::espnow2mqtt
 
-#endif  // USE_ESP32
+#endif  // USE_ESP32 && USE_WIFI

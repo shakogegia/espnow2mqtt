@@ -4,63 +4,14 @@
 
 #include "check.h"
 #include "espnow2mqtt/usb_link.h"
+#include "usb_computer.h"
 
 using namespace e2m;
+using check::Computer;
 
 namespace {
 
 using Kind = UsbLink::Event::Kind;
-
-// The computer's end, as far as a test needs it. The real one is in Python.
-struct Computer {
-  UsbFrameReader reader;
-  std::optional<UsbStream> stream;
-  Bytes received;
-  bool closed = false;
-
-  static Bytes open(uint32_t session, uint8_t version = kUsbVersion) {
-    Writer w(16);
-    w.u8(static_cast<uint8_t>(UsbFrameType::Open));
-    w.u8(version);
-    w.u32(session);
-    return usb_frame(*std::move(w).finish());
-  }
-
-  void take(ByteView bytes, uint64_t now) {
-    for (uint8_t byte : bytes) {
-      const auto content = reader.add(byte);
-      if (!content) continue;
-      Reader fields(*content);
-      const auto type = static_cast<UsbFrameType>(fields.u8());
-      if (type == UsbFrameType::Opened) {
-        CHECK_EQ(fields.u8(), kUsbVersion);
-        const uint32_t session = fields.u32();
-        if (!stream) stream.emplace(session, now);
-        continue;
-      }
-      if (!stream || fields.u32() != stream->session()) continue;
-      if (type == UsbFrameType::Close) closed = true;
-      if (type == UsbFrameType::Ack) stream->on_ack(fields, now);
-      if (type == UsbFrameType::Data) {
-        const ByteView fresh = stream->on_data(fields, now);
-        received.insert(received.end(), fresh.begin(), fresh.end());
-      }
-    }
-  }
-  Bytes next(uint64_t now) {
-    const auto content = stream ? stream->next(now) : std::nullopt;
-    return content ? usb_frame(*content) : Bytes();
-  }
-  void send(uint8_t type, const Bytes& body) { stream->write(as_stream(type, body)); }
-
-  static Bytes as_stream(uint8_t type, const Bytes& body) {
-    Writer w(body.size() + 5);
-    w.u32(static_cast<uint32_t>(body.size() + 1));
-    w.u8(type);
-    w.bytes(body);
-    return *std::move(w).finish();
-  }
-};
 
 Bytes noise(std::mt19937& random, size_t size) {
   Bytes out(size);
@@ -144,9 +95,10 @@ TEST(usb_reader_ignores_the_log) {
   CHECK(read(bytes) == check::text("a frame"));
 }
 
-TEST(usb_bridge_is_silent_until_somebody_opens_a_session) {
+TEST(usb_bridge_says_that_it_started_and_then_nothing_until_somebody_opens_a_session) {
   UsbLink bridge;
-  bridge.send(1, check::text("lost"));
+  CHECK_EQ(bridge.next_frame(0), usb_frame(check::hex("05 00 00 00 00")));
+  bridge.send(static_cast<UsbToComputer>(1), check::text("lost"));
   CHECK(!bridge.is_open());
   CHECK_EQ(bridge.waiting(), 0u);
   for (uint64_t now = 0; now < 60000; now += 100) {
@@ -158,8 +110,8 @@ TEST(usb_bridge_is_silent_until_somebody_opens_a_session) {
 TEST(usb_messages_go_both_ways) {
   Pair pair;
   const Bytes big(5000, 0xAB);
-  pair.bridge.send(3, big);
-  pair.bridge.send(4, {});
+  pair.bridge.send(static_cast<UsbToComputer>(3), big);
+  pair.bridge.send(static_cast<UsbToComputer>(4), {});
   pair.computer.send(9, big);
   std::vector<UsbLink::Event> events;
   for (int i = 0; i < 100; ++i) {
@@ -180,7 +132,7 @@ TEST(usb_messages_go_both_ways) {
 
 TEST(usb_never_sends_more_than_the_window_without_an_answer) {
   Pair pair;
-  pair.bridge.send(1, Bytes(10000, 1));
+  pair.bridge.send(static_cast<UsbToComputer>(1), Bytes(10000, 1));
   size_t bytes = 0;
   for (int i = 0; i < 100; ++i) bytes += pair.bridge.next_frame(pair.now).size();
   CHECK(bytes > kUsbWindow);
@@ -189,7 +141,7 @@ TEST(usb_never_sends_more_than_the_window_without_an_answer) {
 
 TEST(usb_sends_again_what_got_no_answer) {
   Pair pair;
-  pair.bridge.send(1, check::text("again"));
+  pair.bridge.send(static_cast<UsbToComputer>(1), check::text("again"));
   const Bytes first = pair.bridge.next_frame(pair.now);
   CHECK(!first.empty());
   CHECK(pair.bridge.next_frame(pair.now + kUsbResendMs - 1).empty());
@@ -198,7 +150,7 @@ TEST(usb_sends_again_what_got_no_answer) {
 
 TEST(usb_asks_at_once_for_what_is_missing) {
   Pair pair;
-  pair.bridge.send(1, Bytes(1000, 1));
+  pair.bridge.send(static_cast<UsbToComputer>(1), Bytes(1000, 1));
   std::vector<Bytes> frames;
   while (true) {
     frames.push_back(pair.bridge.next_frame(pair.now));
@@ -230,7 +182,7 @@ TEST(usb_session_ends_after_silence_but_not_while_both_are_there) {
 
 TEST(usb_a_new_session_replaces_the_old_one) {
   Pair pair;
-  pair.bridge.send(1, Bytes(1000, 1));
+  pair.bridge.send(static_cast<UsbToComputer>(1), Bytes(1000, 1));
   // The same question again is a lost answer
   CHECK(pair.bridge.receive(Computer::open(7), pair.now).empty());
   CHECK(!pair.bridge.next_frame(pair.now).empty());
@@ -246,6 +198,7 @@ TEST(usb_a_new_session_replaces_the_old_one) {
 TEST(usb_tells_a_computer_that_the_bridge_has_restarted) {
   Pair pair;
   pair.bridge = UsbLink();
+  pair.bridge.next_frame(pair.now);  // lost
   pair.computer.send(1, check::text("to the old one"));
   CHECK(pair.bridge.receive(pair.computer.next(pair.now), pair.now).empty());
   CHECK(!pair.bridge.is_open());
@@ -307,7 +260,7 @@ TEST(usb_stream_survives_a_bad_cable) {
     size_t arrived = 0;
     for (int i = 0; i < 40; ++i) {
       const Bytes down = noise(random, random() % 3000), up = noise(random, random() % 3000);
-      pair.bridge.send(static_cast<uint8_t>(i), down);
+      pair.bridge.send(static_cast<UsbToComputer>(i), down);
       const Bytes stream = Computer::as_stream(static_cast<uint8_t>(i), down);
       sent.insert(sent.end(), stream.begin(), stream.end());
       pair.computer.send(static_cast<uint8_t>(i), up);
@@ -341,6 +294,6 @@ TEST(usb_bridge_takes_any_garbage) {
     bridge.receive(random() % 4 ? usb_frame(content) : content, now);
     bridge.next_frame(now);
     bridge.tick(now);
-    if (random() % 10 == 0) bridge.send(1, noise(random, random() % 500));
+    if (random() % 10 == 0) bridge.send(static_cast<UsbToComputer>(1), noise(random, random() % 500));
   }
 }

@@ -156,8 +156,10 @@ void Espnow2MqttComponent::setup() {
   this->parent_->register_broadcast_handler(this);
 
   this->connection_->start(this);
+#ifdef USE_MQTT
   if (this->login_)
     this->login_->setup(this->settings_);
+#endif
 }
 
 void Espnow2MqttComponent::dump_config() {
@@ -180,8 +182,10 @@ void Espnow2MqttComponent::loop() {
     ESP_LOGE(TAG, "ESP-NOW stopped sending, restarting");
     App.safe_reboot();
   }
+#ifdef USE_MQTT
   if (this->login_)
     this->login_->loop();
+#endif
   if (this->led_.loop(this->led_signal_()))
     this->carry_out_(this->bridge_->set_led(this->led_.state()));
   this->drain_queue_();
@@ -206,6 +210,8 @@ LedSignal Espnow2MqttComponent::led_signal_() {
   return network ? LedSignal::NO_MQTT : LedSignal::NO_NETWORK;
 }
 
+#ifdef USE_MQTT
+
 // The MQTT login
 
 void Espnow2MqttComponent::on_api_client(StringRef info, StringRef address) {
@@ -223,6 +229,8 @@ std::string Espnow2MqttComponent::mqtt_login_error() const {
     return "The bridge can't use its flash or its radio. Its log says why";
   return this->login_ ? this->login_->error() : "This firmware has its MQTT login in the YAML";
 }
+
+#endif
 
 // Inputs
 

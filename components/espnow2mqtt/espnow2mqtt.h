@@ -61,16 +61,16 @@ class Espnow2MqttComponent final : public Component,
   void set_config_backup_key(const char *key) { this->config_backup_key_ = key; }
   /// The LED's pin from the YAML
   void set_led_pin(GPIOPin *pin) { this->led_.set_fixed_pin(pin); }
-  /// For an api action. Blinks the LED on this pin and then keeps it, or none if the pin is negative. led_done() tells
+  /// For Home Assistant. Blinks the LED on this pin and then keeps it, or none if the pin is negative. led_done() tells
   /// when led_error() has the result, which is a sentence for the user or empty.
   void set_led(int32_t pin, bool inverted) { this->led_.set_pin(pin, inverted); }
   bool led_done() const { return this->led_.is_done(); }
   const std::string &led_error() const { return this->led_.error(); }
-  /// For an api action. Changes the key while the bridge runs, and keeps it in flash. If it returns false,
+  /// For Home Assistant. Changes the key while the bridge runs, and keeps it in flash. If it returns false,
   /// backup_key_error() has a sentence for the user.
   bool set_backup_key(const std::string &base64);
   const std::string &backup_key_error() const { return this->backup_key_error_; }
-  /// For an api action, on a bridge without devices: takes the name, and with it the backup, of a dead bridge, and
+  /// For Home Assistant, on a bridge without devices: takes the name, and with it the backup, of a dead bridge, and
   /// restarts. If it returns false, rename_error() has a sentence for the user.
   bool rename(const std::string &name);
   const std::string &rename_error() const { return this->rename_error_; }
@@ -78,6 +78,7 @@ class Espnow2MqttComponent final : public Component,
   /// After wifi, which starts the driver that setup() reads the MAC address from.
   float get_setup_priority() const override { return setup_priority::LATE - 1.0f; }
 
+#ifdef USE_MQTT
   /// Keeps the MQTT client off until flash has a login. The methods below need this.
   void set_mqtt_login_from_home_assistant() { this->login_.emplace(); }
   /// For the api's on_client_connected
@@ -87,6 +88,7 @@ class Espnow2MqttComponent final : public Component,
   void connect_mqtt(std::string host, int32_t port, std::string username, std::string password);
   bool mqtt_login_done() const { return !this->login_ || this->login_->is_done(); }
   std::string mqtt_login_error() const;
+#endif
 
   void on_mqtt_connect() override;
   void on_mqtt_disconnect() override;
@@ -150,7 +152,9 @@ class Espnow2MqttComponent final : public Component,
   Connection *connection_{nullptr};
   Led led_;
   std::optional<uint32_t> cut_off_since_;  ///< No network or no MQTT
+#ifdef USE_MQTT
   std::optional<MqttLogin> login_;
+#endif
   std::optional<e2m::Bridge> bridge_;
   std::vector<std::string> topics_;  ///< What the connection subscribes to for us
   /// In the order of the effects, so an answer waits until the messages before it have left

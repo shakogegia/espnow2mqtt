@@ -1,0 +1,38 @@
+# The bridge for a USB cable, for the firmware that people install from the browser. It has no Wi-Fi and no secrets:
+# Home Assistant's ESP-NOW integration opens the port, and has the MQTT connection.
+#
+# Build it for another chip with: esphome -s chip esp32s3 compile firmware/bridge-usb.yaml
+
+substitutions:
+  version: dev
+  # Any ESP32 with Wi-Fi
+  chip: esp32
+  # A path here is relative to this file
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow2mqtt-usb
+  friendly_name: ESP-NOW Bridge
+  project:
+    name: shakogegia.espnow2mqtt-usb
+    version: ${version}
+
+esp32:
+  variant: ${chip}
+  framework:
+    type: esp-idf
+
+external_components:
+  - source: ${source}
+    components: [espnow2mqtt]
+
+# The bridge talks to the computer on the port of the log.
+logger:
+
+espnow:
+  # Until somebody sets another one in Home Assistant, which stays in flash
+  channel: 1
+
+espnow2mqtt:
+  id: bridge
+  connection: usb

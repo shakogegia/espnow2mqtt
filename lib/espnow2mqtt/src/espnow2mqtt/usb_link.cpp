@@ -166,6 +166,9 @@ std::optional<Bytes> UsbStream::next(uint64_t now_ms) {
 
 // The bridge's end
 
+// Without it, the computer would notice a restart only with its next frame
+UsbLink::UsbLink() : answers_{session_frame(UsbFrameType::Close, 0)} {}
+
 std::vector<UsbLink::Event> UsbLink::receive(ByteView bytes, uint64_t now_ms) {
   std::vector<Event> events;
   for (uint8_t byte : bytes) {
@@ -180,11 +183,11 @@ std::vector<UsbLink::Event> UsbLink::tick(uint64_t now_ms) {
   return events;
 }
 
-void UsbLink::send(uint8_t type, ByteView body) {
+void UsbLink::send(UsbToComputer type, ByteView body) {
   if (!stream_) return;
   Writer w(body.size() + 5);
   w.u32(static_cast<uint32_t>(body.size() + 1));
-  w.u8(type);
+  w.u8(static_cast<uint8_t>(type));
   w.bytes(body);
   stream_->write(w.written());
 }
@@ -244,7 +247,7 @@ void UsbLink::handle(ByteView content, uint64_t now_ms, std::vector<Event>& out)
 void UsbLink::open(Reader& fields, uint64_t now_ms, std::vector<Event>& out) {
   const uint8_t version = fields.u8();
   const uint32_t session = fields.u32();
-  if (fields.failed()) return;
+  if (fields.failed() || session == 0) return;
   // Also to another version, so that the computer can tell which one is too old. A repeated
   // question means that the answer got lost.
   answers_ = {session_frame(UsbFrameType::Opened, session)};

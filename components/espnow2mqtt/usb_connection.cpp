@@ -1,0 +1,295 @@
+#include "usb_connection.h"
+
+#if defined(USE_ESP32) && defined(USE_ESPNOW2MQTT_USB)
+
+#include <esp_wifi.h>
+#include <nvs.h>
+
+#include <algorithm>
+#include <utility>
+
+#include "esphome/components/logger/logger.h"
+#include "esphome/core/application.h"
+#include "esphome/core/hal.h"
+#include "esphome/core/log.h"
+
+namespace esphome::espnow2mqtt {
+
+static const char *const TAG = "espnow2mqtt.usb";
+
+static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
+static constexpr const char *NVS_CHANNEL = "channel";  // u32, only if Home Assistant has set it
+
+// Every country allows these
+static constexpr uint8_t MAX_CHANNEL = 11;
+
+// A message waits in the queue of the bridge above this, where it can still expire
+static constexpr size_t MAX_WAITING = 2 * 1024;
+
+// How long to wait after a write that failed
+static constexpr uint32_t BLOCKED_MS = 100;
+static constexpr uint32_t GOODBYE_TIMEOUT_MS = 1000;
+static constexpr uint32_t BITS_PER_BYTE = 10;  // on a serial line
+
+#if defined(USE_LOGGER_UART_SELECTION_USB_CDC) || defined(USE_LOGGER_UART_SELECTION_USB_SERIAL_JTAG)
+static constexpr bool IS_SERIAL = false;
+#else
+static constexpr bool IS_SERIAL = true;
+#endif
+
+static constexpr uint8_t NO_LED = 255;
+
+static e2m::ByteView view(const std::string &text) {
+  return {reinterpret_cast<const uint8_t *>(text.data()), text.size()};
+}
+
+static std::string text(e2m::ByteView bytes) { return {bytes.begin(), bytes.end()}; }
+
+void UsbConnection::start(ConnectionListener *listener) {
+  this->listener_ = listener;
+  nvs_handle_t settings;
+  uint32_t channel = 0;
+  if (nvs_open(NVS_SETTINGS, NVS_READONLY, &settings) == ESP_OK) {
+    if (nvs_get_u32(settings, NVS_CHANNEL, &channel) == ESP_OK && channel >= 1 && channel <= MAX_CHANNEL)
+      this->parent_->set_channel_from_action(channel);
+    nvs_close(settings);
+  }
+  this->channel_ = this->parent_->get_wifi_channel();
+}
+
+void UsbConnection::dump_config() {
+  ESP_LOGCONFIG(TAG,
+                "Connection: USB\n"
+                "  Channel: %u",
+                this->channel_);
+}
+
+void UsbConnection::describe(e2m::BridgeHealth &health) const { health.channel = this->channel_; }
+
+// The port
+
+void UsbConnection::loop() {
+  this->read_();
+  for (const auto &event : this->link_.tick(millis_64()))
+    this->handle_(event);
+  if (this->led_request_ && this->bridge_->led_done())
+    this->answer_(*std::exchange(this->led_request_, std::nullopt), this->bridge_->led_error());
+  this->write_();
+  this->fast_loop_.set(this->link_.waiting() > 0);
+}
+
+void UsbConnection::read_() {
+  uint8_t bytes[256];
+  size_t size;
+  do {
+    size = 0;
+    while (size < sizeof bytes && logger::global_logger->console_read(bytes[size]))
+      size++;
+    for (const auto &event : this->link_.receive({bytes, size}, millis_64()))
+      this->handle_(event);
+  } while (size == sizeof bytes);
+}
+
+void UsbConnection::write_() {
+  if (static_cast<int32_t>(this->write_at_ - millis()) > 0)
+    return;
+  auto *port = logger::global_logger;
+  while (true) {
+    if (this->unwritten_.empty())
+      this->unwritten_ = this->link_.next_frame(millis_64());
+    const size_t size = this->unwritten_.size();
+    if (size == 0)
+      return;
+    const size_t written = port->console_write(this->unwritten_.data(), size);
+    this->unwritten_.erase(this->unwritten_.begin(), this->unwritten_.begin() + written);
+    if (written < size) {
+      // Nobody reads, or not that fast. Each try can stop the main loop for 20 ms.
+      if (!this->link_.is_open())
+        this->unwritten_.clear();
+      this->write_at_ = millis() + (written == 0 ? BLOCKED_MS : 0);
+      return;
+    }
+    if (IS_SERIAL) {
+      // Another frame would have to wait for this one, and the main loop with it
+      this->write_at_ = millis() + size * BITS_PER_BYTE * 1000 / port->get_baud_rate();
+      return;
+    }
+  }
+}
+
+void UsbConnection::on_safe_shutdown() {
+  if (!this->link_.is_open())
+    return;
+  const uint32_t start = millis();
+  const auto has_time = [start] { return millis() - start < GOODBYE_TIMEOUT_MS; };
+  while (this->link_.waiting() > 0 && has_time()) {
+    uint8_t byte;
+    while (logger::global_logger->console_read(byte))
+      this->link_.receive({&byte, 1}, millis_64());  // only for its confirmations
+    this->write_();
+    delay(1);
+  }
+  this->link_.close();
+  // The goodbye takes a few milliseconds. Without it, the computer notices after the restart.
+  for (int i = 0; i < 50; i++) {
+    this->write_();
+    delay(1);
+  }
+}
+
+// What comes from the computer
+
+void UsbConnection::handle_(const e2m::UsbLink::Event &event) {
+  switch (event.kind) {
+    case e2m::UsbLink::Event::Kind::Opened:
+      ESP_LOGI(TAG, "The computer is there");
+      this->send_info_();
+      break;
+    case e2m::UsbLink::Event::Kind::Closed:
+      ESP_LOGW(TAG, "The computer is gone");
+      this->led_request_.reset();
+      this->disconnect_();
+      break;
+    case e2m::UsbLink::Event::Kind::Message:
+      this->handle_message_(event.message);
+      break;
+  }
+}
+
+void UsbConnection::handle_message_(const e2m::UsbMessage &message) {
+  e2m::Reader fields(message.body);
+  switch (static_cast<e2m::UsbToBridge>(message.type)) {
+    case e2m::UsbToBridge::Connected: {
+      if (!this->works_ || this->listener_ == nullptr)
+        return;
+      this->disconnect_();
+      const uint8_t count = fields.u8();
+      this->link_.send(e2m::UsbToComputer::Ready, {&count, 1});
+      this->connected_ = true;
+      for (const std::string &topic : this->topics_)
+        this->send_(e2m::UsbToComputer::Subscribe, topic);
+      this->listener_->on_mqtt_connect();
+      break;
+    }
+    case e2m::UsbToBridge::Disconnected:
+      this->disconnect_();
+      break;
+    case e2m::UsbToBridge::Message: {
+      const size_t size = fields.u16();
+      const e2m::ByteView rest = fields.rest();
+      if (!this->connected_ || fields.failed() || rest.size() < size)
+        return;
+      const std::string topic = text(rest.first(size)), payload = text(rest.skip(size));
+      this->listener_->on_mqtt_message({topic.c_str(), topic.size()}, {payload.c_str(), payload.size()});
+      break;
+    }
+    case e2m::UsbToBridge::Request:
+      this->handle_request_(fields);
+      break;
+  }
+}
+
+void UsbConnection::disconnect_() {
+  if (std::exchange(this->connected_, false))
+    this->listener_->on_mqtt_disconnect();
+}
+
+void UsbConnection::handle_request_(e2m::Reader &fields) {
+  const uint16_t request = fields.u16();
+  switch (static_cast<e2m::UsbRequest>(fields.u8())) {
+    case e2m::UsbRequest::SetBackupKey:
+      this->bridge_->set_backup_key(text(fields.rest()));
+      this->answer_(request, this->bridge_->backup_key_error());
+      break;
+    case e2m::UsbRequest::SetName:
+      this->bridge_->rename(text(fields.rest()));
+      this->answer_(request, this->bridge_->rename_error());
+      break;
+    case e2m::UsbRequest::SetLed: {
+      const uint8_t pin = fields.u8();
+      this->bridge_->set_led(pin == NO_LED ? -1 : pin, fields.u8() != 0);
+      this->led_request_ = request;
+      break;
+    }
+    case e2m::UsbRequest::SetChannel:
+      this->answer_(request, this->set_channel_(fields.u8()));
+      break;
+    default:
+      this->answer_(request, "The bridge's firmware is too old for this");
+  }
+}
+
+std::string UsbConnection::set_channel_(uint8_t channel) {
+  if (channel < 1 || channel > MAX_CHANNEL)
+    return "The channel must be from 1 to 11";
+  nvs_handle_t settings;
+  esp_err_t err = nvs_open(NVS_SETTINGS, NVS_READWRITE, &settings);
+  if (err == ESP_OK) {
+    err = nvs_set_u32(settings, NVS_CHANNEL, channel);
+    if (err == ESP_OK)
+      err = nvs_commit(settings);
+    nvs_close(settings);
+  }
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "Can't save the channel: %s", esp_err_to_name(err));
+    return "The bridge can't write to its flash";
+  }
+  this->parent_->set_channel_from_action(channel);
+  this->channel_ = channel;
+  this->send_info_();
+  return "";
+}
+
+// What goes to the computer
+
+void UsbConnection::send_(e2m::UsbToComputer type, const std::string &text) { this->link_.send(type, view(text)); }
+
+void UsbConnection::send_info_() {
+  uint8_t mac[6];
+  esp_wifi_get_mac(WIFI_IF_STA, mac);
+  e2m::UsbInfo info;
+#ifdef ESPHOME_PROJECT_VERSION
+  info.version = ESPHOME_PROJECT_VERSION;
+#endif
+  info.chip = ESPHOME_VARIANT;
+  info.channel = this->channel_;
+  info.works = this->works_;
+  e2m::BridgeId id({}, this->name_->get());
+  std::copy_n(mac, id.mac.size(), id.mac.begin());
+  this->send_(e2m::UsbToComputer::Info, e2m::usb_info(id, info));
+}
+
+void UsbConnection::answer_(uint16_t request, const std::string &error) {
+  e2m::Writer answer(2 + error.size());
+  answer.u16(request);
+  answer.bytes(view(error));
+  this->link_.send(e2m::UsbToComputer::Answer, answer.written());
+}
+
+bool UsbConnection::publish(const std::string &topic, const std::string &payload, bool retain) {
+  if (!this->connected_ || this->link_.waiting() >= MAX_WAITING)
+    return false;
+  e2m::Writer message(3 + topic.size() + payload.size());
+  message.u8(retain ? 1 : 0);
+  message.u16(topic.size());
+  message.bytes(view(topic));
+  message.bytes(view(payload));
+  this->link_.send(e2m::UsbToComputer::Publish, message.written());
+  return true;
+}
+
+void UsbConnection::subscribe(const std::string &topic) {
+  this->topics_.push_back(topic);
+  if (this->connected_)
+    this->send_(e2m::UsbToComputer::Subscribe, topic);
+}
+
+void UsbConnection::unsubscribe(const std::string &topic) {
+  std::erase(this->topics_, topic);
+  if (this->connected_)
+    this->send_(e2m::UsbToComputer::Unsubscribe, topic);
+}
+
+}  // namespace esphome::espnow2mqtt
+
+#endif  // USE_ESP32 && USE_ESPNOW2MQTT_USB

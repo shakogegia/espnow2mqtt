@@ -1,0 +1,10 @@
+# bridge-usb.yaml for boards whose USB connector goes to a serial chip, such as a CP2102 or CH340.
+#
+# The newer ESP32 chips have USB built in, and ESPHome uses that by default. The original ESP32 and the C2 have no USB
+# and don't need this file.
+
+packages:
+  bridge: !include bridge-usb.yaml
+
+logger:
+  hardware_uart: UART0

@@ -1,6 +1,8 @@
 #pragma once
 
-#ifdef USE_ESP32
+#include "esphome/core/defines.h"
+
+#if defined(USE_ESP32) && defined(USE_WIFI)
 
 #include <esp_event.h>
 
@@ -44,4 +46,4 @@ class WifiPower final : public Component {
 
 }  // namespace esphome::espnow2mqtt
 
-#endif  // USE_ESP32
+#endif  // USE_ESP32 && USE_WIFI

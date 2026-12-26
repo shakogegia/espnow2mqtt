@@ -2,8 +2,8 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <exception>
+#include <string_view>
 
 namespace check {
 namespace {
@@ -65,15 +65,18 @@ std::string show(float value) {
 
 static const char* g_running = "";
 
-int main() {
+// With an argument, only the tests with that in their name
+int main(int argc, char** argv) {
   // An index out of range in a test throws and ends the run.
   std::set_terminate([] {
     std::printf("FAIL %s (aborted, the tests after it did not run)\n", g_running);
     std::fflush(stdout);
     std::abort();
   });
-  int failed = 0;
+  int ran = 0, failed = 0;
   for (const check::Case& c : check::cases()) {
+    if (argc > 1 && std::string_view(c.name).find(argv[1]) == std::string_view::npos) continue;
+    ++ran;
     check::g_failures_in_case = 0;
     g_running = c.name;
     c.run();
@@ -82,6 +85,6 @@ int main() {
       std::printf("FAIL %s\n", c.name);
     }
   }
-  std::printf("%zu tests, %d failed\n", check::cases().size(), failed);
+  std::printf("%d tests, %d failed\n", ran, failed);
   return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

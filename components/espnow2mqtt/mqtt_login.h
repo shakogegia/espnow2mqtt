@@ -1,6 +1,8 @@
 #pragma once
 
-#ifdef USE_ESP32
+#include "esphome/core/defines.h"
+
+#if defined(USE_ESP32) && defined(USE_MQTT)
 
 #include <mqtt_client.h>
 #include <nvs.h>
@@ -68,4 +70,4 @@ class MqttLogin {
 
 }  // namespace esphome::espnow2mqtt
 
-#endif  // USE_ESP32
+#endif  // USE_ESP32 && USE_MQTT
