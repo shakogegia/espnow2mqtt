@@ -39,7 +39,7 @@ A bridge can change from Wi-Fi to USB, or back. It keeps its paired devices, its
 
 ### From Wi-Fi to USB {#wifi-to-usb}
 
-For a bridge that you installed from the browser:
+For a bridge that you installed from the browser. This needs version 0.15.0 or later of the integration and the bridge. With an older one, [install the firmware for USB](usb.md) from your browser instead, and don't choose to erase the board.
 
 1. [Update the bridge](#updates).
 2. Plug it into the computer that runs Home Assistant. In Docker, [give it the port](usb.md#docker).
