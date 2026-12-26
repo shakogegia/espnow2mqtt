@@ -201,8 +201,13 @@ TEST(fuzz_pairing_payloads) {
   PairResp response{};
   response.device[3] = 1;
   fuzz("pairing response", {encode(response)}, decode_pair_resp);
-  Mutator mutator({Bytes(32, 5)});
-  for (size_t i = rounds(5000); i > 0; --i) (void)decode_pair_req(mutator.next());
+  fuzz("answer with a code", {encode(CodePairResp{})}, decode_code_pair_resp);
+  Mutator mutator({Bytes(32, 5), Bytes(48, 5)});
+  for (size_t i = rounds(5000); i > 0; --i) {
+    const Bytes payload = mutator.next();
+    (void)decode_pair_req(payload);
+    (void)decode_code_pair_req(payload);
+  }
 }
 
 TEST(fuzz_frames) {

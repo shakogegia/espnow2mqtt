@@ -68,16 +68,21 @@ Result<Bytes> ccm_open(const Key& key, const Nonce& nonce, ByteView aad, ByteVie
   return out;
 }
 
-Result<KeyPair> generate_key_pair() {
-  KeyPair pair;
+Result<PrivateKey> generate_private_key() {
+  PrivateKey key;
   if (psa_crypto_init() != PSA_SUCCESS ||
-      psa_generate_random(pair.private_key.data(), pair.private_key.size()) != PSA_SUCCESS) {
+      psa_generate_random(key.data(), key.size()) != PSA_SUCCESS) {
     return Error::CryptoFailed;
   }
-  Result<PublicKey> public_key = public_key_of(pair.private_key);
+  return key;
+}
+
+Result<KeyPair> generate_key_pair() {
+  Result<PrivateKey> private_key = generate_private_key();
+  if (!private_key) return private_key.error();
+  Result<PublicKey> public_key = public_key_of(*private_key);
   if (!public_key) return public_key.error();
-  pair.public_key = *public_key;
-  return pair;
+  return KeyPair{*private_key, *public_key};
 }
 
 Result<PublicKey> public_key_of(const PrivateKey& key) {
@@ -109,6 +114,18 @@ Result<Digest> hmac_sha256(ByteView key, ByteView message) {
   psa_status_t status = psa_mac_compute(imported.id(), kHmac, message.data(), message.size(),
                                         out.data(), out.size(), &written);
   if (status != PSA_SUCCESS || written != out.size()) return Error::CryptoFailed;
+  return out;
+}
+
+Result<LongDigest> sha512(ByteView message) {
+  LongDigest out;
+  size_t written = 0;
+  if (psa_crypto_init() != PSA_SUCCESS ||
+      psa_hash_compute(PSA_ALG_SHA_512, message.data(), message.size(), out.data(), out.size(),
+                       &written) != PSA_SUCCESS ||
+      written != out.size()) {
+    return Error::CryptoFailed;
+  }
   return out;
 }
 

@@ -23,6 +23,11 @@
 
 namespace e2m {
 
+// How long a device on mains power stops to look for a bridge after answers with a wrong
+// pairing code. The time doubles, until the device restarts or its user calls pair().
+constexpr uint32_t kFirstPairWaitMs = 30 * 1000;
+constexpr uint32_t kLongestPairWaitMs = 60 * 60 * 1000;
+
 // Reset is any start that isn't a wake from deep sleep, and Pin is any wake that
 // isn't the timer's.
 enum class WakeReason : uint8_t { Reset, Timer, Pin };
@@ -262,6 +267,7 @@ class DeviceDriver {
   void obey(const ReportItem& command);
   void hand_out(const StateValue& state);
   void heed(Notice notice);
+  void seek_bridge();
   void store(const FirmwarePart& part);
   void judge_firmware();
   bool accepted(const char* what, const Result<void>& result);
@@ -286,6 +292,8 @@ class DeviceDriver {
   bool radio_on_ = false;
   bool talked_ = false;  // sent something since begin()
   bool pairing_ = false;
+  std::optional<uint64_t> pair_at_;  // after answers with a wrong code
+  uint32_t pair_wait_ms_ = kFirstPairWaitMs;
   bool low_power_ = false;  // the log says so
   std::optional<Sleep> sleep_;
 

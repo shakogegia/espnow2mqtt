@@ -234,7 +234,7 @@ class World {
     settings_.busy = random_.below(3) * 0.0002;
     settings_.delay_ms = random_.between(1, 60);
     settings_.hold = random_.below(3) * 0.02;
-    code_ = random_.chance(0.5) ? "sim-pairing-code" : "";
+    code_ = random_.chance(0.5) ? "204816" : "";
     nodes_.resize(static_cast<size_t>(device_count));
     for (size_t i = 0; i < nodes_.size(); ++i) {
       Node& node = nodes_[i];

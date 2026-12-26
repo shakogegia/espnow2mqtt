@@ -179,7 +179,8 @@ TEST(relay_lets_no_frame_circle) {
 
 TEST(relay_never_passes_on_a_pairing) {
   Relay relay;
-  for (PacketType type : {PacketType::PairReq, PacketType::PairResp}) {
+  for (PacketType type : {PacketType::PairReq, PacketType::PairResp, PacketType::CodePairReq,
+                          PacketType::CodePairResp}) {
     const Bytes plain = *frame_plain(Header{type, kFar, Seq{1, 1}, 0, 0, kTtl}, Bytes(72));
     CHECK(!up(relay, plain).has_value());
     CHECK(!relay.pass_on(plain, kBridge, kPlug, kBridge, true, kNow).has_value());

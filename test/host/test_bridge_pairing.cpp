@@ -9,6 +9,7 @@ using namespace rig;
 namespace {
 
 const std::string kStatus = "espnow2mqtt/bridge/state";
+const std::string kCodeTopic = "espnow2mqtt/bridge/set/pairing_code";
 
 Effects permit(Bridge& bridge, const char* on = "ON", uint64_t now = kNow) {
   return bridge.on_mqtt_message("espnow2mqtt/bridge/set/permit_join", on, now);
@@ -231,37 +232,113 @@ TEST(the_reason_of_a_refusal_stays_when_pairing_ends) {
 
 TEST(pairing_code_must_match_and_never_leaves_the_bridge) {
   Bridge bridge = bridge_with({});
-  Effects typed = bridge.on_mqtt_message("espnow2mqtt/bridge/set/pairing_code", "s3cret-code", kNow);
+  Effects typed = bridge.on_mqtt_message(kCodeTopic, "204816", kNow);
   CHECK_EQ(payload_on(typed, kStatus), status("OFF", "set", kNone));
   Effects all = permit(bridge);
 
-  Joiner wrong;
+  CodeJoiner wrong("204817");
   CHECK_ERROR(wrong.accept(receive(bridge, wrong.request())), Error::AuthFailed);
-  Joiner right;
-  right.code = "s3cret-code";
+  CodeJoiner right("204816");
   right.device.mac = {1, 2, 3, 4, 5, 6};
+  right.keys = *code_key_pair("204816", right.session, right.device.mac);
+  CHECK(receive(bridge, right.request(), kNow + 4999).refused == Error::PairingBusy);
   REQUIRE_OK(right.accept(receive(bridge, right.request(), kNow + 5000)));
   Effects paired = describe(bridge, right.device, kNow + 5000);
   CHECK_EQ(payload_on(paired, kStatus), status("OFF", "", {"Paired Hall node (010203040506)", "paired", "010203040506"}));
   for (const Effects* effects : {&typed, &all, &paired}) {
     for (const Publish& p : effects->publish) {
-      CHECK(p.payload.find("s3cret") == std::string::npos);
+      CHECK(p.payload.find("204816") == std::string::npos);
     }
   }
 
-  CHECK(bridge.on_mqtt_message("espnow2mqtt/bridge/set/pairing_code", std::string(33, 'x'), kNow)
-            .refused == Error::TooLarge);
+  CHECK(bridge.on_mqtt_message(kCodeTopic, std::string(33, 'x'), kNow).refused == Error::TooLarge);
 }
 
 TEST(a_new_code_makes_a_new_answer) {
-  Joiner joiner;
+  CodeJoiner joiner("204816");
+  Bridge bridge = bridge_with({});
+  bridge.on_mqtt_message(kCodeTopic, "204817", kNow);
+  permit(bridge);
+  CHECK_ERROR(joiner.accept(receive(bridge, joiner.request())), Error::AuthFailed);
+  bridge.on_mqtt_message(kCodeTopic, "204816", kNow);
+  CHECK(joiner.accept(receive(bridge, joiner.request())).ok());
+}
+
+TEST(an_old_device_can_only_use_a_long_code) {
+  const std::string code = "0123456789abcdef";
   Bridge bridge = bridge_with({});
   permit(bridge);
-  REQUIRE_OK(joiner.accept(receive(bridge, joiner.request())));
-  bridge.on_mqtt_message("espnow2mqtt/bridge/set/pairing_code", "1234", kNow);
-  CHECK_ERROR(joiner.accept(receive(bridge, joiner.request())), Error::AuthFailed);
-  joiner.code = "1234";
+  Joiner joiner;
+  bridge.on_mqtt_message(kCodeTopic, code, kNow);
+  joiner.code = code;
   CHECK(joiner.accept(receive(bridge, joiner.request())).ok());
+
+  // Anybody can say that he is an old device, and could then try all short codes at home
+  joiner.code = code.substr(1);
+  bridge.on_mqtt_message(kCodeTopic, joiner.code, kNow);
+  const Effects refused = receive(bridge, joiner.request());
+  CHECK(refused.refused == Error::TooOldForCode);
+  CHECK(refused.send.empty());
+  CHECK_EQ(payload_on(refused, kStatus),
+           status("ON", "set", {"Refused 246f28a1b2c3: " + std::string(error_text(Error::TooOldForCode)),
+                                "refused", kMac, "TooOldForCode"}));
+}
+
+TEST(the_bridge_says_if_only_one_side_has_a_code) {
+  Bridge bridge = bridge_with({});
+  permit(bridge);
+  CodeJoiner with_code("204816");
+  Joiner same_device;  // it asks in both ways
+  same_device.support = CodeSupport::HasCode;
+  for (const Bytes& request : {with_code.request(), same_device.request()}) {
+    const Effects refused = receive(bridge, request);
+    CHECK(refused.refused == Error::NeedsCode);
+    CHECK(refused.send.empty());
+  }
+  bridge.on_mqtt_message(kCodeTopic, "204816", kNow);
+  const Effects ignored = receive(bridge, same_device.request());
+  CHECK(!ignored.refused.has_value());
+  CHECK(ignored.send.empty());
+  CHECK(with_code.accept(receive(bridge, with_code.request())).ok());
+
+  Bridge other = bridge_with({});
+  Joiner without;
+  without.support = CodeSupport::NoCode;
+  other.on_mqtt_message(kCodeTopic, "0123456789abcdef", kNow);
+  permit(other);
+  const Effects refused = receive(other, without.request());
+  CHECK(refused.refused == Error::HasNoCode);
+  CHECK(refused.send.empty());
+}
+
+TEST(nobody_can_try_more_than_ten_codes_while_pairing_is_open) {
+  Bridge bridge = bridge_with({});
+  bridge.on_mqtt_message(kCodeTopic, "204816", kNow);
+  permit(bridge);
+  uint64_t now = kNow;
+  for (int i = 0; i < 10; ++i) {
+    CodeJoiner guess("00000" + std::to_string(i));
+    const Effects answered = receive(bridge, guess.request(), now);
+    CHECK_ERROR(guess.accept(answered), Error::AuthFailed);
+    // The same request gets the same answer, and that is no other try
+    const Effects again = receive(bridge, guess.request(), now + 1);
+    REQUIRE(again.send.size() == 1);
+    const Bytes payload = open_plain(answered.send[0].bytes)->payload;
+    const Bytes same = open_plain(again.send[0].bytes)->payload;
+    CHECK_EQ(same, payload);
+    now += 5000;
+  }
+  CodeJoiner late("204816");
+  const Effects closed = receive(bridge, late.request(), now);
+  CHECK(closed.refused == Error::TooManyTries);
+  CHECK(closed.send.empty());
+  CHECK_EQ(payload_on(closed, kStatus),
+           status("OFF", "", {"Refused 246f28a1b2c3: too many tries with a wrong code, start again",
+                              "refused", kMac, "TooManyTries"}));
+
+  bridge.on_mqtt_message(kCodeTopic, "204816", now);
+  permit(bridge, "ON", now);
+  CHECK(late.accept(receive(bridge, late.request(), now)).ok());
 }
 
 TEST(nobody_can_pair_with_the_address_of_a_paired_device) {
