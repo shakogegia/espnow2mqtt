@@ -30,6 +30,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - run: python3 test/tools/test_changelog.py
       # A release needs every job to pass on main. To run them all for a branch,
       # start this workflow by hand.
       - id: jobs
