@@ -1,6 +1,6 @@
 # Look after the bridge
 
-The bridge needs little care. This page is about updates, the backup, a new board, and the LED.
+The bridge needs little care. This page is about updates, the backup, a new board, a new computer for Home Assistant, and the LED.
 
 ## Updates
 
@@ -62,6 +62,14 @@ Flash another board with the same config and the same secrets, with the [backup 
 - **Backup** says `Not readable, made with another backup key` if the new board has a different key. Give it the old one. If you already paired a device on it, it no longer restores. The old backup is then kept in the retained MQTT message `espnow2mqtt/<name>/backup_old`. The name is `bridge`, unless you have several bridges.
 - To start without the old devices but with the same key, first delete the retained MQTT message `espnow2mqtt/<name>/backup`.
 - Without a backup, [pair every device again](pairing.md#pair-a-device-again).
+
+## Move Home Assistant to another computer {#move-home-assistant}
+
+1. Restore your backup of Home Assistant on the new computer. It has the integration and the bridge's backup key in it. Include the apps too, if your MQTT broker is one of them.
+2. Open the **ESP-NOW** page. If the bridge's card says that it can't connect to MQTT, press **Connect** there. The bridge then gets the new address. In your own YAML, change the address and install the bridge again.
+3. Plug a bridge on a USB cable into the new computer.
+
+You don't have to pair the devices again. If your MQTT broker starts empty, each device shows its state after its next report.
 
 ## LED of the bridge
 

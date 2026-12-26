@@ -28,7 +28,7 @@ If the log says `Setup failed`, the bridge can't use its flash or its radio.
 | Wait 10 seconds | **Uptime** changes |
 | Press BOOT briefly | The **Button** event fires once |
 | Turn the **LED** switch on and off | The LED follows at once. Boards wire their LED in different ways, so on some it does the opposite or stays off |
-| Unplug the device for over a minute | **Uptime** becomes unavailable |
+| Unplug the device for over 5 minutes | **Uptime** becomes unavailable after a minute, and the **LED** switch after 5 |
 | Plug it in again | It comes back without pairing |
 | Restart Home Assistant | The **LED** switch keeps its state |
 | Restart the bridge | The device reports again within a few seconds |
