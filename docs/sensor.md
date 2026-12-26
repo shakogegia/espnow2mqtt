@@ -1,6 +1,6 @@
-# Make a device from the browser
+# Install a ready-made sensor
 
-With this ready-made firmware, a board becomes a sensor for temperature, humidity, pressure, light, or a door. You install it from the browser. It finds out by itself what you have connected, and Home Assistant shows only that.
+With this firmware, a board becomes a sensor for temperature, humidity, pressure, light, or a door. You install it from the browser. It finds out by itself what you have connected, and Home Assistant shows only that.
 
 You need:
 

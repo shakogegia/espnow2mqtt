@@ -35,7 +35,7 @@ You need an ESP32 with Wi-Fi for the bridge, a second ESP32 or an ESP8266 for a 
 
 1. [Install the bridge from your browser](https://shakogegia.github.io/espnow2mqtt/flash). It asks for your Wi-Fi. If the Wi-Fi changes later, use [Connect to Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash#_2-connect-it-to-wi-fi) on the same page.
 2. [Add it to Home Assistant](docs/integration.md) with the ESP-NOW integration.
-3. [Install the test device](https://shakogegia.github.io/espnow2mqtt/test-device) on the second board, and pair it. With a sensor connected, you can install the [ready sensor](https://shakogegia.github.io/espnow2mqtt/sensor) instead.
+3. [Install the test device](https://shakogegia.github.io/espnow2mqtt/test-device) on the second board, and pair it. With a sensor connected, you can install the [ready-made sensor](https://shakogegia.github.io/espnow2mqtt/sensor) instead.
 
 Instead of Wi-Fi, the bridge can use [a USB cable](https://shakogegia.github.io/espnow2mqtt/usb) to the computer that runs Home Assistant. You can install either one from the browser or with ESPHome. [Set up a bridge](docs/bridges.md) helps you choose.
 
@@ -89,7 +89,7 @@ Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.
 **Make a device**
 
 - [Try a test device](https://shakogegia.github.io/espnow2mqtt/test-device) needs only a board.
-- [Choose a way](docs/devices.md) compares the three: [from the browser](https://shakogegia.github.io/espnow2mqtt/sensor), [with ESPHome](docs/esphome.md) and [with Arduino](docs/arduino.md).
+- [Choose a way](docs/devices.md) compares the three: [a ready-made sensor](https://shakogegia.github.io/espnow2mqtt/sensor) from the browser, [with ESPHome](docs/esphome.md) and [with Arduino](docs/arduino.md).
 - [Examples](docs/examples.md) has complete devices, sorted by what you want to build.
 - [Device types](docs/types.md) lists everything that a device can be.
 
