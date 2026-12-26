@@ -2273,7 +2273,7 @@ class Espnow2MqttPanel extends LitElement {
         <button ?disabled=${!bridge?.online || busy} @click=${choose}>Choose file</button>
         ${hasESPHome
           ? html`<button
-              class="primary"
+              class=${device.changed_file ? "primary" : ""}
               ?disabled=${!bridge?.online || busy}
               @click=${() => this._askFirst([device], () => this._build(device))}
             >
@@ -2302,7 +2302,9 @@ class Espnow2MqttPanel extends LitElement {
               ${hasESPHome && device.changed_file
                 ? html`<b>Changed in ESPHome.</b> Your latest changes aren't on this device yet.`
                 : hasESPHome
-                  ? "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also drop a file here."
+                  ? device.up_to_date && !this._newerVersion(device)
+                    ? "Up to date with ESPHome."
+                    : "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also drop a file here."
                   : html`In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>,
                       and take the <b>${hasNoWayBack(device) ? "Standard" : "OTA"} format</b>. Then
                       drop the file here. For one button that does all of this, tell Home Assistant

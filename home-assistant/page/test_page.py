@@ -1602,7 +1602,19 @@ def test_it_says_what_has_changed_in_esphome(page):
     new = card(page, "Install new firmware")
     expect(new).to_contain_text("Changed in ESPHome. Your latest changes aren't on this device yet.")
     expect(new).not_to_contain_text("ESPHome builds the YAML of this device")
+    install = new.get_by_role("button", name="Install from ESPHome")
+    expect(install).to_have_class("primary")
+    say(changed_file=None, up_to_date=True)
+    expect(new).to_contain_text("Up to date with ESPHome.")
+    expect(new).not_to_contain_text("ESPHome builds")
+    # Nothing to do, but it still works
+    expect(install).not_to_have_class("primary")
+    expect(install).to_be_enabled()
+    # A build would bring this one
+    say(changed_file=None, up_to_date=True, library="0.1.0")
+    expect(new).not_to_contain_text("Up to date")
     say(changed_file=None)
+    expect(new).not_to_contain_text("Up to date")
     expect(new).not_to_contain_text("Changed in ESPHome")
     expect(new).to_contain_text("ESPHome builds the YAML of this device")
 

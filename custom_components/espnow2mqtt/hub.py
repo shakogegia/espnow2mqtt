@@ -590,7 +590,7 @@ class Hub:
             "awake": contact.awake,
             "update": vars(update) if update else None,
             "build": build.snapshot() if (build := self._builds.get(device.mac)) else None,
-            "changed_file": update and self._changed_file(device, update),
+            **self._esphome_state(device, update),
             "requests": self._approvals.requests(device.mac),
             "decisions": self._approvals.decisions(device.mac),
             "entities": [
@@ -1053,13 +1053,17 @@ class Hub:
         finally:
             self._asks_esphome = False
 
-    def _changed_file(self, device: Device, update: Update) -> str | None:
-        """Return the YAML file that has changes which the device doesn't have yet."""
+    def _esphome_state(self, device: Device, update: Update | None) -> dict[str, Any]:
+        """Return the YAML file with changes that the device doesn't have yet, or if it has all."""
         key = self.firmware.public_key
-        build = _build(update.installed)
+        build = update and _build(update.installed)
         if not (key and build and update.product):
-            return None
-        return self._esphome_changes.changed_file(update.product, key, build, device.name)
+            return {"changed_file": None, "up_to_date": False}
+        changes = self._esphome_changes
+        return {
+            "changed_file": changes.changed_file(update.product, key, build, device.name),
+            "up_to_date": changes.is_up_to_date(update.product, key, build),
+        }
 
     def _takes_firmware(self, device: Device) -> Update:
         now = self._updates.get(device.mac)
