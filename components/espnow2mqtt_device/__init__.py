@@ -27,10 +27,12 @@ from esphome.components import (
     text_sensor,
     valve,
 )
+from esphome.components.adc import ESP32_VARIANT_ADC2_PIN_TO_CHANNEL
 from esphome.components.const import CONF_BUTTONS
 from esphome.components.deep_sleep import DeepSleepComponent
 from esphome.components.esp32 import (
     add_idf_sdkconfig_option,
+    get_esp32_variant,
     idf_version,
     only_on_variant,
     request_wifi,
@@ -54,10 +56,13 @@ from esphome.const import (
     CONF_INTERNAL,
     CONF_KEY,
     CONF_NAME,
+    CONF_NUMBER,
     CONF_ON_VALUE,
+    CONF_PIN,
+    CONF_PLATFORM,
     CONF_RUN_DURATION,
-    CONF_SLEEP_DURATION,
     CONF_SENSORS,
+    CONF_SLEEP_DURATION,
     CONF_SWITCHES,
     CONF_TAG,
     CONF_TEXT_SENSORS,
@@ -459,6 +464,23 @@ def _opens_a_door(config: ConfigType, full_config: ConfigType) -> bool:
     return bool(config[CONF_LOCKS]) or any(entity[CONF_ID] in doors for entity in config[CONF_COVERS])
 
 
+def _warn_about_analog_pins(config: ConfigType, full_config: ConfigType) -> None:
+    """Name the pins that some chips can't measure while the radio is on."""
+    # With this option, the radio starts after the readings
+    if config[CONF_SLEEP_WHEN_DELIVERED] or not CORE.is_esp32:
+        return
+    shared = ESP32_VARIANT_ADC2_PIN_TO_CHANNEL.get(get_esp32_variant(), {})
+    for sensor in full_config.get("sensor", []):
+        pin = sensor.get(CONF_PIN) if sensor.get(CONF_PLATFORM) == "adc" else None
+        if isinstance(pin, dict) and pin.get(CONF_NUMBER) in shared:
+            _LOGGER.warning(
+                "The 'adc' sensor on GPIO%s can fail, because this chip measures that pin with "
+                "a part that the radio needs. See 'Pins' on "
+                "https://shakogegia.github.io/espnow2mqtt/boards#pins for the pins that work",
+                pin[CONF_NUMBER],
+            )
+
+
 def _final_validate(config: ConfigType) -> ConfigType:
     full_config = fv.full_config.get()
     for other in ("wifi", "espnow"):
@@ -479,6 +501,8 @@ def _final_validate(config: ConfigType) -> ConfigType:
             "'Forget device', any bridge near it can pair with it and open the door. A code "
             "changes nothing for a device that is already paired"
         )
+
+    _warn_about_analog_pins(config, full_config)
 
     if config[CONF_RELAY] and CONF_DEEP_SLEEP_ID in config:
         raise cv.Invalid(

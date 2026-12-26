@@ -219,6 +219,19 @@ cover:
             "can't be watched",
         )
 
+    def test_an_analog_pin_that_the_radio_needs(self):
+        sleep = "deep_sleep: {run_duration: 9s, sleep_duration: 1h}\n"
+        always_on = "espnow2mqtt_device: {}"
+        for pin, more, warns in (
+            (5, always_on, True),
+            (4, always_on, False),
+            (5, sleep + "espnow2mqtt_device: {sleep_when_delivered: true}", False),
+        ):
+            text = BASE.replace("sensor:\n", f"sensor:\n  - {{platform: adc, pin: {pin}, id: a}}\n", 1)
+            code, output, _ = esphome(["config"], text + more)
+            self.assertEqual(code, 0, output)
+            self.assertEqual("on GPIO5 can fail" in output, warns, output)
+
     def test_values_that_expire_while_the_device_sleeps(self):
         for expire_after, warns in (("5min", True), ("19min", True), ("20min", False)):
             code, output, _ = esphome(
