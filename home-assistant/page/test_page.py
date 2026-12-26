@@ -1,6 +1,7 @@
 """Uses the ESP-NOW page in a browser, as a user does. Each test leaves the bridge online."""
 
 import base64
+import json
 from pathlib import Path
 import re
 import sys
@@ -477,6 +478,122 @@ def with_data(page: Page, change: str):
         }}"""
     )
     return panel
+
+
+def add_bridge(**changes) -> str:
+    """For with_data. A second bridge that is like the first, except for the changes."""
+    second = json.dumps({"name": "garage", "mac": "3485180d0e0f", "title": "Garage", **changes})
+    return f"(data) => {{ data.bridges.push({{ ...data.bridges[0], ...{second} }}); return data; }}"
+
+
+def test_the_backup_key(page):
+    # The simulated bridge never asked for a key, so Home Assistant has made none
+    panel = with_data(
+        page, "(data) => { data.has_backup_key = true; data.bridges[0].backup_state = 'unreadable'; return data; }"
+    )
+    panel.evaluate("(panel) => { delete panel._call; }")
+    page.get_by_role("button", name="Enter the key").click()
+    dialog = page.get_by_role("dialog")
+    key = dialog.get_by_label("Backup key")
+    key.fill("hello")
+    dialog.get_by_role("button", name="Use this key").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("This is not a backup key")
+    earlier = base64.b64encode(bytes(range(32))).decode()
+    key.fill(earlier)
+    dialog.get_by_role("button", name="Use this key").click()
+    expect(dialog).to_be_hidden()
+
+    panel.evaluate("(panel) => { panel._dialog = { kind: 'backup-key', phase: 'show' }; }")
+    dialog.get_by_role("button", name="Copy key").click()
+    expect(dialog.get_by_role("button", name="Copied")).to_be_visible()
+    # Without HTTPS, a browser lets no page copy
+    page.evaluate("() => Object.defineProperty(navigator, 'clipboard', { value: undefined })")
+    dialog.get_by_role("button", name="Copied").click()
+    expect(key).to_have_value(earlier)
+    dialog.get_by_role("button", name="Use another key").click()
+    expect(dialog.get_by_role("heading", name="Use another backup key")).to_be_visible()
+
+
+def test_a_device_pairs_with_the_bridge_that_the_user_chooses(page):
+    panel = with_data(page, add_bridge())
+    expect(card(page, "Garage")).to_contain_text("Online")
+    page.get_by_role("button", name="Pair new device").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Bridge").select_option("Garage")
+    dialog.get_by_role("button", name="Start pairing").click()
+    expect(dialog.get_by_label("Bridge")).to_be_disabled()  # until that bridge answers
+    assert panel.evaluate("(panel) => panel.calls") == [["pair", {"bridge": "garage", "code": ""}]]
+
+
+@pytest.mark.parametrize(
+    ("result", "text"),
+    [
+        ({"status": "timeout"}, "No device asked to pair within 2 minutes"),
+        ({"status": "timeout", "device": "a10203040506"}, "A1:02:03:04:05:06 didn't finish pairing"),
+        ({"status": "refused", "message": "TooFarAway"}, "Hold it within about a meter"),
+        ({"status": "paired", "device": "a10203040506", "message": "BadName"}, "can't use its description: BadName"),
+        ({"status": "idle"}, "Pairing was stopped"),
+    ],
+)  # fmt: skip
+def test_it_says_how_pairing_ended(page, result, text):
+    panel = with_data(page, "(data) => { data.bridges[0].pairing = panel.pairing ?? data.bridges[0].pairing; return data; }")
+
+    def pairing(**state) -> None:
+        state = {"until": None, "device": None, "message": "", **state}
+        panel.evaluate("(panel, state) => { panel.pairing = state; panel._receive(panel._data); }", state)
+
+    pairing(status="idle")
+    page.get_by_role("button", name="Pair new device").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Start pairing").click()
+    pairing(status="open")
+    expect(dialog).to_contain_text("Looking for a device")
+    pairing(**result)
+    expect(dialog).to_contain_text(text)
+    dialog.get_by_role("button", name="Close").click()
+    expect(dialog).to_be_hidden()
+
+
+def test_a_bridge_that_is_gone_can_be_removed(page):
+    panel = with_data(page, add_bridge(online=False))
+    garage = card(page, "Garage")
+    garage.get_by_role("button", name="Remove this bridge").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Remove Garage?")
+    dialog.get_by_role("button", name="Remove").click()
+    expect(dialog).to_be_hidden()
+    assert panel.evaluate("(panel) => panel.calls") == [["remove_bridge", {"name": "garage"}]]
+
+
+def test_without_a_bridge_it_leads_to_the_guide(page):
+    with_data(page, "(data) => ({ ...data, bridges: [], devices: [] })")
+    expect(page.get_by_role("heading", name="No bridge yet")).to_be_visible()
+    guide = page.get_by_role("link", name="Set up a bridge")
+    expect(guide).to_have_attribute("href", re.compile("/flash$"))
+
+
+def test_a_device_that_is_not_paired(page):
+    page.goto("/espnow2mqtt/device/a1ffffffffff")
+    expect(page.get_by_role("heading", name="This device is not paired")).to_be_visible()
+    page.get_by_role("button", name="Show all devices").click()
+    expect(device_row(page, "Mailbox")).to_be_visible()
+
+
+def test_an_update_of_a_device_that_failed(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            const device = data.devices.find((d) => d.name === "Mailbox");
+            const problem = "The device didn't answer";
+            device.update = { installed: "1", latest: "2", in_progress: false, percent: null, problem };
+            return data;
+        }""",
+    )
+    expect(page.get_by_text("The update to 2 failed. The device didn't answer.")).to_be_visible()
+    open_device(page, "Mailbox")
+    page.get_by_role("button", name="Try again").click()
+    calls = panel.evaluate("(panel) => panel.calls")
+    assert [kind for kind, _ in calls] == ["install"]
 
 
 def test_it_installs_an_update_of_the_bridge(page, bridge, home):
