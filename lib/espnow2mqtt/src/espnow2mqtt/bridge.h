@@ -149,6 +149,9 @@ class Bridge {
   // as it is now.
   Effects set_led(const std::optional<BridgeLed>& led);
 
+  // For Home Assistant, which knows what the pins of the board do.
+  Effects set_antenna(const BridgeAntenna& antenna);
+
   // Call it after the constructor if the health messages have the chip's temperature.
   void has_temperature() { has_temperature_ = true; }
 
@@ -458,6 +461,7 @@ class Bridge {
   std::string code_;
   LastPairing last_pairing_;
   std::optional<BridgeLed> led_;  // none without an LED
+  BridgeAntenna antenna_;
   bool has_temperature_ = false;
 
   std::optional<BackupKey> backup_key_;

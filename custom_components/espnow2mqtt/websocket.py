@@ -40,6 +40,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_set_firmware_key,
         ws_firmware_key,
         ws_set_led,
+        ws_set_antenna,
         ws_set_channel,
         ws_take_over,
         ws_connect_bridge,
@@ -290,6 +291,28 @@ async def ws_set_led(
     await get_hub(hass).async_set_led(
         msg["bridge"], msg["pin"], inverted=msg["inverted"], color=msg["color"]
     )
+    connection.send_result(msg["id"])
+
+
+PINS = probatio.All([probatio.All(int, probatio.Range(0, 99))], probatio.Length(max=4))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_antenna",
+        probatio.Required("bridge"): str,
+        # The pins by the level that they need. None at all if the board has nothing to switch.
+        probatio.Required("low"): PINS,
+        probatio.Required("high"): PINS,
+    }
+)
+@websocket_api.async_response
+async def ws_set_antenna(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Choose the antenna of a bridge whose board has more than one."""
+    await get_hub(hass).async_set_antenna(msg["bridge"], msg["low"], msg["high"])
     connection.send_result(msg["id"])
 
 

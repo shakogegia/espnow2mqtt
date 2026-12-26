@@ -139,6 +139,14 @@ struct BridgeLed {
   bool color = false;  // it takes its color as data
 };
 
+// The pins that choose the antenna of the bridge's board, by the level that they need.
+struct BridgeAntenna {
+  std::vector<uint8_t> low, high;
+
+  bool operator==(const BridgeAntenna& other) const { return low == other.low && high == other.high; }
+  bool operator!=(const BridgeAntenna& other) const { return !(*this == other); }
+};
+
 struct BridgeStatus {
   bool permit_join = false;
   bool has_code = false;  // the code itself never leaves the bridge
@@ -146,6 +154,7 @@ struct BridgeStatus {
   std::string backup = "Off";
   const char* backup_state = "off";  // off, none, on, unreadable or failed
   std::optional<BridgeLed> led{};    // none if the bridge has no LED to switch
+  BridgeAntenna antenna{};           // empty unless Home Assistant has set it
 };
 
 Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status);

@@ -29,7 +29,19 @@ If you have a small board already and all your devices have a good signal on the
 
 ### Boards with a built-in antenna and a socket {#antenna-pin}
 
-Some boards use the socket only after the firmware switches a pin. The firmware from the browser [doesn't do that yet](https://github.com/shakogegia/espnow2mqtt/issues/320), so [build the bridge in ESPHome](bridges.md) for such a board. For a Seeed XIAO ESP32-C6, add this to its config, with the pins from [Seeed's documentation](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/):
+Some boards use the socket only after the firmware switches a pin, such as the Seeed Studio XIAO ESP32-C6 and the Waveshare ESP32-C5-Zero. Connect the antenna while the board has no power, and then tell the bridge:
+
+1. On the **ESP-NOW** page, click the pencil on the bridge's card, and then **Set up** next to **Antenna**. The bridge needs firmware that is newer than 0.13.0.
+2. Choose your board and the antenna.
+3. Click **Try and save**.
+
+The bridge tries the antenna for a few seconds. If Home Assistant can't reach the bridge with it, the bridge goes back to the one before within a minute. To see which antenna is better, compare the signal of your devices on the page.
+
+On a XIAO ESP32-C6, choose the board also for the built-in antenna. Without it, [both antennas are much weaker](https://forum.seeedstudio.com/t/xiao-esp32c6-switching-between-builtin-and-external-antenna/276374).
+
+If your board isn't in the list, choose **Another board** and enter the number of the pin from its documentation.
+
+**For a [bridge built in ESPHome](bridges.md)**, add the pins to its config instead. For a XIAO ESP32-C6, with the pins from [Seeed's documentation](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/):
 
 ```yaml
 switch:
@@ -43,7 +55,7 @@ switch:
     restore_mode: ALWAYS_ON
 ```
 
-Connect the antenna first.
+The same lines work for a device.
 
 ## If your board isn't listed {#other-boards}
 

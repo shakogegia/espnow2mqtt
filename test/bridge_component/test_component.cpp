@@ -1320,6 +1320,12 @@ TEST(the_computer_sets_up_a_bridge_without_wifi) {
   CHECK(chip.pins.count(5) == 1);
   CHECK(ask(world, UsbRequest::SetLed, {255, 0}) == "");
   CHECK(!ask(world, UsbRequest::SetLed, {12, 0}).empty());
+  for (int i = 0; i < 2; i++)
+    CHECK_EQ(ask(world, UsbRequest::SetAntenna, {1, 3, 10}), "");
+  CHECK(chip.pins == (std::map<int, bool>{{3, false}, {10, true}}));
+  world.run(100);
+  CHECK(chip.retained[STATE].find(R"("antenna_low":[3],"antenna_high":[10])") != std::string::npos);
+  CHECK(!ask(world, UsbRequest::SetAntenna, {0, 18}).empty());
   CHECK_EQ(ask(world, UsbRequest::SetColorLed, {8}), "");
   CHECK_EQ(chip.colors.count(8), 1u);
   CHECK(!ask(world, UsbRequest::SetColorLed, {9}).empty());  // the BOOT button
@@ -1787,6 +1793,110 @@ TEST(a_pin_that_stops_the_bridge_is_gone_after_the_restart) {
   CHECK(chip.pins.count(5) == 1);
   world.start();
   CHECK(chip.pins == (std::map<int, bool>{{8, false}}));
+}
+
+namespace {
+
+using Pins = std::vector<int>;
+
+// Runs the action set_antenna, and returns what it says
+std::string set_antenna(World &world, const Pins &low, const Pins &high) {
+  auto &component = world.program().component;
+  CHECK_EQ(component.set_antenna(low, high), component.antenna_error().empty());
+  world.run(500);
+  return component.antenna_error();
+}
+
+}  // namespace
+
+TEST(home_assistant_chooses_the_antenna) {
+  World world(1, true, !OVER_USB);
+  if (!OVER_USB)
+    CHECK_EQ(world.connect_mqtt(BROKER_HOST, USER, PASSWORD), "");
+  world.run(4000);
+  const std::map<int, bool> external{{3, false}, {10, true}}, built_in{{3, false}, {10, false}};
+  CHECK(!state_has("antenna"));
+
+  // It isn't kept before the second time
+  CHECK_EQ(set_antenna(world, {3}, {10}), "");
+  CHECK(chip.pins == external);
+  CHECK(!state_has("antenna"));
+  world.run(50000);
+  CHECK_EQ(set_antenna(world, {3}, {10}), "");
+  CHECK(state_has(R"("antenna_low":[3],"antenna_high":[10])"));
+  world.run(120000);
+  CHECK(chip.pins == external);
+  world.start();
+  CHECK(chip.pins == external);
+  world.run(5000);
+  CHECK(state_has(R"("antenna_low":[3],"antenna_high":[10])"));
+
+  // Without a second time, it goes back
+  CHECK_EQ(set_antenna(world, {3, 10}, {}), "");
+  CHECK(chip.pins == built_in);
+  CHECK(state_has(R"("antenna_high":[10])"));
+  world.run(61000);
+  CHECK(chip.pins == external);
+  // Now it is the first time again
+  CHECK_EQ(set_antenna(world, {3, 10}, {}), "");
+  world.start();
+  CHECK(chip.pins == external);
+
+  CHECK_EQ(set_antenna(world, {3, 10}, {}), "");
+  CHECK_EQ(set_antenna(world, {3, 10}, {}), "");
+  CHECK(chip.pins == built_in);
+  world.start();
+  CHECK(chip.pins == built_in);
+
+  for (int i = 0; i < 2; i++)
+    CHECK_EQ(set_antenna(world, {}, {}), "");
+  CHECK(chip.pins.empty());
+  world.run(5000);
+  CHECK(!state_has("antenna"));
+  world.start();
+  CHECK(chip.pins.empty());
+  CHECK_EQ(world.restarts, 0);
+}
+
+TEST(another_antenna_starts_its_own_minute) {
+  World world;
+  CHECK_EQ(set_antenna(world, {3}, {10}), "");
+  world.run(40000);
+  CHECK_EQ(set_antenna(world, {}, {4}), "");
+  CHECK(chip.pins == (std::map<int, bool>{{4, true}}));
+  world.run(40000);
+  CHECK(chip.pins == (std::map<int, bool>{{4, true}}));
+  // Back to the one from flash, which needs no second time
+  CHECK_EQ(set_antenna(world, {}, {}), "");
+  CHECK(chip.pins.empty());
+  world.run(61000);
+  CHECK(chip.pins.empty());
+}
+
+TEST(the_antenna_can_not_be_on_a_pin_that_the_board_needs) {
+  World world;
+  CHECK_EQ(set_led(world, 8), "");
+  const std::map<int, bool> led{{8, false}};
+  for (const auto &[pin, part] : std::map<int, std::string>{
+           {-1, "no pin"}, {8, "already"}, {9, "BOOT"}, {14, "flash"}, {18, "USB"}, {20, "serial"}, {259, "no pin"}}) {
+    CHECK(set_antenna(world, {3, pin}, {}).find(part) != std::string::npos);
+    CHECK(set_antenna(world, {3}, {pin}).find(part) != std::string::npos);
+    CHECK(chip.pins == led);
+  }
+  CHECK(set_antenna(world, {3}, {3}).find("same time") != std::string::npos);
+  CHECK(set_antenna(world, {2, 3, 4}, {5, 6}).find("at most") != std::string::npos);
+  CHECK(chip.pins == led);
+
+  // Neither can the LED be on a pin of the antenna, until the antenna lets go of it
+  CHECK_EQ(set_antenna(world, {3}, {}), "");
+  CHECK(set_led(world, 3).find("already") != std::string::npos);
+  CHECK_EQ(set_antenna(world, {}, {}), "");
+  CHECK_EQ(set_led(world, 3), "");
+
+  chip.write_fails = [](const std::string &key) { return key == "espnow2mqtt/antenna"; };
+  CHECK_EQ(set_antenna(world, {4}, {}), "");
+  CHECK(set_antenna(world, {4}, {}).find("flash") != std::string::npos);
+  CHECK(chip.pins.count(4) == 0);
 }
 
 namespace {

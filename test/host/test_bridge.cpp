@@ -921,6 +921,18 @@ TEST(bridge_switches_the_led_of_its_board) {
   CHECK(!without.on_mqtt_message(kLed, "ON", kNow).led.has_value());
 }
 
+TEST(bridge_tells_the_pins_of_the_antenna) {
+  Bridge bridge(kBridge, kBridgeEpoch, 0);
+  CHECK(bridge.set_antenna({{3}, {14}}).publish.empty());
+  start(bridge, 0);
+  CHECK(payload_on(bridge.tick(kNow), kBridgeStateTopic).find(R"("antenna_low":[3],"antenna_high":[14]})") !=
+        std::string::npos);
+  Effects out = bridge.set_antenna({{3, 14}, {}});
+  CHECK(topics(out) == std::vector<std::string>{kBridgeStateTopic});
+  CHECK(payload_on(out, kBridgeStateTopic).find(R"("antenna_low":[3,14],"antenna_high":[]})") != std::string::npos);
+  CHECK(payload_on(bridge.set_antenna({}), kBridgeStateTopic).find("antenna") == std::string::npos);
+}
+
 TEST(bridge_gets_an_led_while_it_runs) {
   const std::string kLed = "espnow2mqtt/bridge/set/led";
   const std::string kConfig = bridge_discovery_topic(kBridge);

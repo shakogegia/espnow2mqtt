@@ -109,6 +109,12 @@ const USB_PROBLEMS = {
   connected: "The bridge is there. It should be online in a moment.",
 };
 const SETTINGS = "/config/integrations/integration/espnow2mqtt";
+// Boards that switch between a built-in antenna and a socket. The pin is high for the socket, and
+// the pins in low turn on the switch itself.
+const ANTENNA_BOARDS = [
+  { name: "Seeed Studio XIAO ESP32-C6", low: [3], pin: 14 },
+  { name: "Waveshare ESP32-C5-Zero", low: [], pin: 26 },
+];
 const CHANNELS = Array.from({ length: 11 }, (_, i) => i + 1);
 
 const refusal = (error, bridgeHasUpdate = false) => {
@@ -2170,6 +2176,7 @@ class Espnow2MqttPanel extends LitElement {
       "remove-bridge": () => this._renderRemoveBridge(dialog),
       "backup-key": () => this._renderBackupKey(dialog),
       led: () => this._renderLed(dialog),
+      antenna: () => this._renderAntenna(dialog),
       channel: () => this._renderChannel(dialog),
       "take-over": () => this._renderTakeOver(dialog),
       replace: () => this._renderReplace(dialog),
@@ -2484,6 +2491,7 @@ class Espnow2MqttPanel extends LitElement {
       </label>
       <p class="hint">Leave it empty to use its own name, ${dialog.ownName}.</p>
       ${this._renderLedSetting(this._bridge(dialog.bridge))}
+      ${this._renderAntennaSetting(this._bridge(dialog.bridge))}
       ${this._renderChannelSetting(this._bridge(dialog.bridge))}
       ${dialog.bridge && this._data.has_backup_key ? this._renderBackupSetting() : nothing}
       ${this._renderDialogError(dialog)}
@@ -2734,6 +2742,129 @@ class Espnow2MqttPanel extends LitElement {
         ${pin === null ? "Set up" : "Change"}
       </button>
     </p>`;
+  }
+
+  // What the user chose, from the pins that the bridge has
+  _antennaChoice({ low, high }) {
+    const board = ANTENNA_BOARDS.findIndex(
+      (b) => String([...b.low, b.pin]) === String([...low, ...high]),
+    );
+    const isSet = low.length + high.length > 0;
+    if (board >= 0) return { board, external: high.length > 0, isSet };
+    // The first board is only a suggestion. A pin is there if the bridge has one of an unknown board
+    const pin = [...high, ...low][0];
+    const isHigh = high.length > 0 || !low.length;
+    return { board: isSet ? -1 : 0, external: true, pin, isHigh, isSet };
+  }
+
+  _openAntenna({ name, antenna }) {
+    this._dialog = { ...this._antennaChoice(antenna), kind: "antenna", bridge: name };
+  }
+
+  _renderAntennaSetting(bridge) {
+    if (!bridge?.online || !bridge.antenna?.can_set) return nothing;
+    const { board, external, pin, isHigh, isSet } = this._antennaChoice(bridge.antenna);
+    let text = "Only for boards with a built-in antenna and a socket";
+    if (isSet && board >= 0) text = external ? "External, in the socket" : "Built-in";
+    else if (isSet) text = `Pin ${pin} is ${isHigh ? "high" : "low"}`;
+    return html`<p class="setting">
+      <span>
+        Antenna
+        <span class="secondary">${text}</span>
+      </span>
+      <button type="button" class="text" @click=${() => this._openAntenna(bridge)}>
+        ${isSet ? "Change" : "Set up"}
+      </button>
+    </p>`;
+  }
+
+  _renderAntenna(dialog) {
+    const change = (fields) => (this._dialog = { ...this._dialog, ...fields, error: undefined });
+    const set = (low, high) =>
+      this._run(async () => {
+        await this._call("set_antenna", { bridge: dialog.bridge, low, high });
+        return undefined;
+      });
+    const board = ANTENNA_BOARDS[dialog.board];
+    const save = (event) => {
+      event.preventDefault();
+      const pin = board?.pin ?? this.renderRoot.querySelector("#pin").valueAsNumber;
+      const low = board?.low ?? [];
+      if (board ? dialog.external : dialog.isHigh) set(low, [pin]);
+      else set([...low, pin], []);
+    };
+    const choice = (label, isChosen, onchange) => html`<label class="check">
+      <input
+        type="radio"
+        name="choice"
+        .checked=${isChosen}
+        ?disabled=${dialog.busy}
+        @change=${onchange}
+      />
+      <span>${label}</span>
+    </label>`;
+    return html`<form @submit=${save}>
+      <h2 id="dialog-title">Antenna of the bridge</h2>
+      <p>
+        Some boards have a small antenna built in and a socket for a bigger one, and use the socket
+        only if the bridge tells them. Connect the antenna before you choose it here, while the
+        board has no power.
+        <a href="${DOCS}/boards#antenna-pin" target="_blank" rel="noreferrer">More about this</a>
+      </p>
+      <label class="field">
+        <span>Board</span>
+        <select
+          id="board"
+          ?disabled=${dialog.busy}
+          @change=${(event) => change({ board: Number(event.target.value) })}
+        >
+          ${ANTENNA_BOARDS.map(
+            ({ name }, i) =>
+              html`<option value=${i} ?selected=${i === dialog.board}>${name}</option>`,
+          )}
+          <option value="-1" ?selected=${!board}>Another board</option>
+        </select>
+      </label>
+      ${board
+        ? html`${choice("External antenna, in the socket", dialog.external, () => change({ external: true }))}
+          ${choice("Built-in antenna", !dialog.external, () => change({ external: false }))}`
+        : html`<label class="field">
+              <span>Pin that chooses the antenna (GPIO number)</span>
+              <input
+                id="pin"
+                type="number"
+                min="0"
+                max="99"
+                required
+                autocomplete="off"
+                .defaultValue=${String(dialog.pin ?? "")}
+                ?disabled=${dialog.busy}
+              />
+            </label>
+            ${choice("High for the antenna that you want", dialog.isHigh, () => change({ isHigh: true }))}
+            ${choice("Low for the antenna that you want", !dialog.isHigh, () => change({ isHigh: false }))}`}
+      <p class="hint">
+        The bridge tries the antenna for a few seconds. If Home Assistant can't reach the bridge
+        with it, the bridge goes back.
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        ${dialog.isSet
+          ? html`<button
+              type="button"
+              class="text"
+              ?disabled=${dialog.busy}
+              @click=${() => set([], [])}
+            >
+              Remove
+            </button>`
+          : nothing}
+        <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
+        <button class="primary" ?disabled=${dialog.busy}>
+          ${dialog.busy ? "Trying" : "Try and save"}
+        </button>
+      </div>
+    </form>`;
   }
 
   _renderChannelSetting(bridge) {

@@ -165,6 +165,80 @@ async def test_a_bridge_that_is_not_there(hass, entry, ask):
     assert "can't reach the bridge" in (await ask(8))["error"]["message"]
 
 
+@pytest.fixture
+async def choose(hass, entry, hass_ws_client, monkeypatch):
+    monkeypatch.setattr(hub_module, "ANTENNA_TEST", 0)
+    client = await hass_ws_client(hass)
+
+    async def choose(low, high):
+        message = {"type": f"{DOMAIN}/set_antenna", "bridge": "bridge", "low": low, "high": high}
+        await client.send_json_auto_id(message)
+        return await client.receive_json()
+
+    return choose
+
+
+def antenna(entry):
+    return entry.runtime_data.snapshot()["bridges"][0]["antenna"]
+
+
+async def test_choose_the_antenna(hass, entry, choose):
+    assert antenna(entry) == {"can_set": False, "low": [], "high": []}
+    bridge = await Bridge("b1:02:03:04:05:06", "set_antenna").add(hass)
+    assert antenna(entry)["can_set"]
+    assert (await choose([3], [14]))["success"]
+    # The second one tells the bridge to keep it
+    assert bridge.calls == [("set_antenna", {"low": [3], "high": [14]})] * 2
+
+    topic = f"{DOMAIN}/bridge/state"
+    async_fire_mqtt_message(hass, topic, json.dumps({"antenna_low": [3], "antenna_high": [14]}))
+    await hass.async_block_till_done()
+    assert antenna(entry) == {"can_set": True, "low": [3], "high": [14]}
+    async_fire_mqtt_message(hass, topic, json.dumps({"antenna_low": "3", "antenna_high": [None]}))
+    await hass.async_block_till_done()
+    assert antenna(entry) == {"can_set": True, "low": [], "high": []}
+
+
+async def test_an_antenna_that_loses_the_bridge_is_not_kept(hass, entry, choose):
+    bridge = await Bridge("b1:02:03:04:05:06", "set_antenna").add(hass)
+    answer = bridge.execute_service
+
+    async def gone_after_the_first(action, data, **options):
+        if bridge.calls:
+            raise TimeoutError
+        return await answer(action, data, **options)
+
+    bridge.data.client.execute_service = gone_after_the_first
+    assert "goes back" in (await choose([3], [14]))["error"]["message"]
+    assert len(bridge.calls) == 1
+
+
+async def test_the_bridge_says_why_it_refuses_an_antenna(hass, entry, choose):
+    bridge = await Bridge("b1:02:03:04:05:06", "set_antenna").add(hass)
+    reason = "The board's USB connector needs this pin"
+    bridge.answer = SimpleNamespace(success=False, error_message=reason)
+    assert (await choose([], [18]))["error"]["message"] == reason
+    assert len(bridge.calls) == 1
+    bridge.answer = SimpleNamespace(success=True, error_message="")
+    first = bridge.execute_service
+
+    async def refuses_to_keep_it(action, data, **options):
+        answer = await first(action, data, **options)
+        bridge.answer = SimpleNamespace(success=False, error_message="The bridge can't write")
+        return answer
+
+    bridge.data.client.execute_service = refuses_to_keep_it
+    assert (await choose([], [5]))["error"]["message"] == "The bridge can't write"
+
+
+@pytest.mark.parametrize("pins", [[-1], [100], ["8"], [1, 2, 3, 4, 5], None])
+async def test_only_pins_choose_the_antenna(hass, entry, choose, pins):
+    bridge = await Bridge("b1:02:03:04:05:06", "set_antenna").add(hass)
+    assert (await choose(pins, []))["error"]["code"] == "invalid_format"
+    assert (await choose([], pins))["error"]["code"] == "invalid_format"
+    assert bridge.calls == []
+
+
 @pytest.mark.parametrize("pin", [-1, 100, "8", 1.5])
 async def test_only_a_number_of_a_pin(hass, entry, ask, pin):
     bridge = await Bridge("b1:02:03:04:05:06").add(hass)

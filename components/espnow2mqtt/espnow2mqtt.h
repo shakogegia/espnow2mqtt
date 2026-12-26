@@ -18,6 +18,7 @@
 #include "espnow2mqtt/bridge.h"
 #include "chip_temperature.h"
 #include "connection.h"
+#include "antenna.h"
 #include "led.h"
 #include "mqtt_login.h"
 
@@ -58,6 +59,7 @@ class Espnow2MqttComponent final : public Component,
   void dump_config() override;
   void set_name(BridgeName *name) { this->name_ = name; }
   void set_connection(Connection *connection) { this->connection_ = connection; }
+  void set_antenna(Antenna *antenna) { this->antenna_ = antenna; }
   /// The key as base64, from the YAML
   void set_config_backup_key(const char *key) { this->config_backup_key_ = key; }
   /// The LED's pin from the YAML
@@ -70,6 +72,13 @@ class Espnow2MqttComponent final : public Component,
   void set_color_led(int32_t pin) { this->led_.set_pin(pin, false, true); }
   bool led_done() const { return this->led_.is_done(); }
   const std::string &led_error() const { return this->led_.error(); }
+  /// For Home Assistant. Switches the antenna with the pins that have to be low and those that have to be high, for a
+  /// minute. The same pins again within that minute keep them, and no pins at all let go of those before. If it returns
+  /// false, antenna_error() has a sentence for the user.
+  template<typename T> bool set_antenna(const T &low, const T &high) {
+    return this->switch_antenna_({low.begin(), low.end()}, {high.begin(), high.end()});
+  }
+  const std::string &antenna_error() const { return this->antenna_error_; }
   /// For Home Assistant. Changes the key while the bridge runs, and keeps it in flash. If it returns false,
   /// backup_key_error() has a sentence for the user.
   bool set_backup_key(const std::string &base64);
@@ -152,9 +161,12 @@ class Espnow2MqttComponent final : public Component,
   void publish_health_();
   void keep_channel_(uint8_t channel);
   LedSignal led_signal_();
+  bool switch_antenna_(const std::vector<int32_t> &low, const std::vector<int32_t> &high);
 
   BridgeName *name_{nullptr};
   Connection *connection_{nullptr};
+  Antenna *antenna_{nullptr};
+  std::string antenna_error_;
   Led led_;
   ChipTemperature temperature_;
   std::optional<uint32_t> cut_off_since_;  ///< No network or no MQTT

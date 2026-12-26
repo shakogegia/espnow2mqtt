@@ -33,6 +33,10 @@ ACTIONS: dict[str, tuple[Request, Callable[[dict[str, Any]], bytes]]] = {
         ),
     ),
     "set_color_led": (Request.SET_COLOR_LED, lambda values: bytes([values["pin"]])),
+    "set_antenna": (
+        Request.SET_ANTENNA,
+        lambda values: bytes([len(values["low"]), *values["low"], *values["high"]]),
+    ),
     "set_channel": (Request.SET_CHANNEL, lambda values: bytes([values["channel"]])),
 }
 

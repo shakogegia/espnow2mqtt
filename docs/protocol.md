@@ -1024,6 +1024,8 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 `led_pin` and `led_inverted`, such as `8` and `true`, are only there if Home Assistant has set the pin, through the action `set_led` of the bridge's ESPHome API. The bridge saves the pin only after the LED has blinked, so a pin that stops the bridge is gone after the restart. `led_color` is `true`, and only there, for an LED that takes its color as data. The action for it is `set_color_led`.
 
+`antenna_low` and `antenna_high`, such as `[3]` and `[14]`, are only there if Home Assistant has chosen the antenna of a board that has more than one. They are the pins that the bridge holds at that level. The action `set_antenna` tries pins for 60 seconds, and the bridge saves them only if it gets the same action again in that time. So an antenna with which nobody reaches the bridge is not kept.
+
 `backup` is also text for people: `Off` without a backup key, `None yet` on a new bridge, the number of devices, or why the bridge can't use the backup that it found. Programs use `backup_state`:
 
 | `backup_state` | Meaning |

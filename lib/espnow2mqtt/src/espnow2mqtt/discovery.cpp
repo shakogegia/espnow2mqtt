@@ -1196,6 +1196,15 @@ Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned>
   return {diagnostics_topic(device), json.str()};
 }
 
+static std::string numbers(const std::vector<uint8_t>& list) {
+  std::string json = "[";
+  for (const uint8_t number : list) {
+    if (json.size() > 1) json += ',';
+    json += std::to_string(number);
+  }
+  return json + ']';
+}
+
 Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status) {
   JsonObject json;
   json.string("permit_join", status.permit_join ? "ON" : "OFF")
@@ -1213,6 +1222,9 @@ Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status)
           .raw("led_inverted", status.led->inverted ? "true" : "false");
       if (status.led->color) json.raw("led_color", "true");
     }
+  }
+  if (status.antenna != BridgeAntenna{}) {
+    json.raw("antenna_low", numbers(status.antenna.low)).raw("antenna_high", numbers(status.antenna.high));
   }
   return {bridge.topic(kStatePart), json.str()};
 }

@@ -229,6 +229,13 @@ void UsbConnection::handle_request_(e2m::Reader &fields) {
       this->bridge_->set_color_led(fields.u8());
       this->led_request_ = request;
       break;
+    case e2m::UsbRequest::SetAntenna: {
+      const size_t low = fields.u8();
+      const e2m::ByteView pins = fields.rest();
+      this->bridge_->set_antenna(pins.first(low), pins.skip(low));
+      this->answer_(request, this->bridge_->antenna_error());
+      break;
+    }
     case e2m::UsbRequest::SetChannel:
       this->answer_(request, this->set_channel_(fields.u8()));
       break;
