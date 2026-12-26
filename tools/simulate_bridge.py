@@ -86,6 +86,9 @@ LAMPS = [
     ])
     for n in range(4)
 ]  # fmt: skip
+LAMPS[0]["entities"].append(
+    entity("binary_sensor", "battery", "Battery", "ON", device_class="battery")
+)
 NEW_DEVICE = device("a10203040506", "Window contact", "ESP32-C3", -55, 0, [
     entity("binary_sensor", "contact", "Contact", "OFF", device_class="window"),
     battery("100"),
