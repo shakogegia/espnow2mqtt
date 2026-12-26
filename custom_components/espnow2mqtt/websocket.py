@@ -14,6 +14,12 @@ from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED
 from .firmware import FirmwareError
 from .hub import Hub
 
+# Each field is a string that the hub checks
+LINK = {
+    probatio.Required(field): str
+    for field in ("source", "trigger", "when", "target", "control", "command")
+}
+
 
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
@@ -25,7 +31,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_forget,
         ws_install,
         ws_decide,
-        ws_set_link,
+        ws_change_links,
         ws_remove_device,
         ws_remove_bridge,
         ws_backup_key,
@@ -156,23 +162,18 @@ async def ws_decide(
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
-        probatio.Required("type"): f"{DOMAIN}/set_link",
-        probatio.Required("mac"): str,
-        probatio.Required("event"): str,
-        probatio.Required("event_type"): str,
-        probatio.Required("target"): str,
-        probatio.Required("control"): str,
-        # Null removes the link
-        probatio.Required("command"): probatio.Any(str, None),
+        probatio.Required("type"): f"{DOMAIN}/change_links",
+        probatio.Required("bridge"): str,
+        probatio.Optional("remove", default=[]): [LINK],
+        probatio.Optional("add", default=[]): [LINK],
     }
 )
 @websocket_api.async_response
-async def ws_set_link(
+async def ws_change_links(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Let an event of a device set a control of another one, without Home Assistant."""
-    where = {key: msg[key] for key in ("event", "event_type", "target", "control")}
-    await get_hub(hass).async_set_link(msg["mac"], where, msg["command"])
+    """Change what devices do to each other without Home Assistant."""
+    await get_hub(hass).async_change_links(msg["bridge"], msg["remove"], msg["add"])
     connection.send_result(msg["id"])
 
 

@@ -1227,7 +1227,8 @@ Message health_message(const BridgeId& bridge, const BridgeHealth& health) {
       .raw("free_heap", std::to_string(health.free_heap))
       .raw("devices", std::to_string(health.devices))
       .raw("max_devices", std::to_string(kMaxDevices))
-      .raw("max_links", std::to_string(kMaxLinks));
+      .raw("max_links", std::to_string(kMaxLinks))
+      .raw("links_version", std::to_string(kLinksVersion));
   if (health.temperature) json.raw("temperature", std::to_string(*health.temperature));
   return {bridge.topic(kHealthPart), json.str()};
 }

@@ -408,11 +408,11 @@ TEST(an_event_waits_for_the_broker) {
   CHECK(is_useful(world, node));
 }
 
-// The button of the first node toggles the relay of the second one
-std::string link_nodes(World &world) {
+// The button of the first node sets the relay of the second one
+std::string link_nodes(World &world, const char *command = kToggle) {
   const Node &from = world.node(0), &to = world.node(1);
   return links_text(
-      {{from.config.mac, key_mark(from.flash.key), "button", "press", to.config.mac, "relay", kToggle}});
+      {{from.config.mac, key_mark(from.flash.key), "button", "press", to.config.mac, "relay", command}});
 }
 
 // Presses the button. If the relay turns within a second, the device reports it.
@@ -479,6 +479,29 @@ TEST(a_link_works_after_a_power_cut_while_the_broker_is_still_away) {
   world.run(60 * 1000);
   CHECK(!press(world));
   CHECK_EQ(chip.retained[LINKS], links_text({}));
+}
+
+TEST(a_light_goes_off_again_after_a_power_cut_of_the_bridge) {
+  World world(2);
+  REQUIRE(world.pair(world.node(0)));
+  REQUIRE(world.pair(world.node(1)));
+  world.from_home(LINKS, link_nodes(world, "ON+120"), true);
+  world.run(1000);
+  CHECK(press(world) == true);
+  Node &relay = world.node(1);
+  relay.commands.clear();
+  chip.broker_up = false;
+  world.start();
+  world.run(110 * 1000);
+  CHECK(relay.commands.empty());
+  CHECK(world.run_until([&] { return !relay.commands.empty(); }, 20 * 1000));
+  CHECK(relay.commands[0].value == Value(false));
+
+  // It is done, so the next start has nothing to do
+  relay.commands.clear();
+  world.start();
+  world.run(150 * 1000);
+  CHECK(relay.commands.empty());
 }
 
 TEST(messages_that_are_stuck_do_not_hold_up_a_link) {

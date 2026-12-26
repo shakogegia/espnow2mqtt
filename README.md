@@ -53,6 +53,7 @@ _The page in Home Assistant, with a simulated bridge and made-up devices._
 - **Devices can read Home Assistant states.** The bridge caches the entity states that devices ask for, and answers from the cache when a device wakes.
 - **Home Assistant can send commands to a sleeping device.** The bridge holds each command and delivers it in its reply to the device's next packet.
 - **Relays extend the range**, a bit like a mesh. Any device on mains power can [be a relay](docs/range.md) for devices that are too far from the bridge, and they find it by themselves. It works with up to two relays in a row.
+- **ESP32 devices get new firmware over ESP-NOW**, through the bridge, without a cable or Wi-Fi. [Updates (OTA)](docs/updates.md) are signed with your key.
 - **Every packet is encrypted and signed, and replays are refused.** A device pairs only while you allow pairing from Home Assistant.
 
 Devices must use this project's packet format. Other ESP-NOW products don't work unless someone writes a decoder for their format.
@@ -89,7 +90,7 @@ Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.
 
 - [Pair a device](docs/pairing.md) also says what to do if it doesn't work.
 - [Run on a battery](docs/battery.md) says how to make it last.
-- [Update over the air (OTA)](docs/updates.md) installs new firmware without a cable.
+- [Update over ESP-NOW (OTA)](docs/updates.md) installs new firmware without a cable or Wi-Fi.
 - [Extend the range with relays](docs/range.md), and how that compares with a mesh.
 - [Add another bridge](docs/another-bridge.md) for another building or more than 32 devices.
 

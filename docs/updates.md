@@ -1,8 +1,8 @@
-# Update a device over the air (OTA)
+# Update a device over ESP-NOW (OTA)
 
-You can always install new firmware on a device over USB. With OTA updates, you need no cable.
+You can always install new firmware on a device over USB. With OTA updates, you need no cable, and the device needs no Wi-Fi either: the new firmware comes over ESP-NOW, through the bridge.
 
-A device can get new firmware over ESP-NOW, through the bridge. You build it in ESPHome, drop the file on the device in Home Assistant, and the device installs it. Each firmware is signed with your key, and a device takes only what that key signed.
+You build it in ESPHome, drop the file on the device in Home Assistant, and the device installs it. Each firmware is signed with your key, and a device takes only what that key signed.
 
 It needs an ESP32 with this feature on it, so one last firmware goes over USB. An ESP8266 can't take updates this way, because [a failed update could leave it dead](https://github.com/shakogegia/espnow2mqtt/issues/180).
 

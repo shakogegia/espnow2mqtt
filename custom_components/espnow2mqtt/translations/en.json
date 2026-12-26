@@ -141,7 +141,7 @@
       "message": "The bridge can't do this yet. Install its update first, and then press a button of the device once"
     },
     "invalid_link": {
-      "message": "This event can't control that. Both devices need the same bridge, and it must be a light, a switch, a fan or a cover that is no door"
+      "message": "This can't control that. Both devices need the same bridge, and it must be a light, a switch, a fan or a cover that is no door"
     },
     "too_many_links": {
       "message": "The bridge has room for {max} of these. Remove another one first"

@@ -362,13 +362,103 @@ def test_a_button_controls_a_switch_without_home_assistant(page):
     row = links.get_by_role("listitem")
     expect(row).to_have_text(re.compile(r"Hall button: Button, hold, turns off\s+Desk panel: LED"))
 
-    # The other device shows it too
+    # The other device shows it too, and can change it
     page.get_by_role("button", name="Back").click()
     open_device(page, "Desk panel")
     expect(row).to_have_count(1)
-    expect(links.get_by_role("button", name="Add")).to_be_hidden()
+    links.get_by_role("button", name="Change").click()
+    expect(dialog.get_by_label("When this happens")).to_have_value("Hall button: Button: hold")
+    expect(dialog.get_by_label("Do this")).to_have_value("Turn off")
+    dialog.get_by_label("Do this").select_option("Turn on")
+    dialog.get_by_label("And then").select_option("Turn off again after 5 min")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    expect(row).to_have_text(re.compile(r"turns on\s+Desk panel: LED, and off again after 5 min"))
     links.get_by_role("button", name="Remove").click()
-    expect(links).to_be_hidden()
+    expect(row).to_have_count(0)
+
+
+def test_a_sensor_controls_a_switch_without_home_assistant(page):
+    open_device(page, "Desk panel")
+    links = card(page, "Direct control")
+    expect(links).to_contain_text("Let a button or a sensor control this device")
+    links.get_by_role("button", name="Add").click()
+    dialog = page.get_by_role("dialog")
+    # Home Assistant's own word for an opening
+    dialog.get_by_label("When this happens").select_option("Mailbox: Lid: open")
+    dialog.get_by_label("And then").select_option("Turn off again when that ends")
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    row = links.get_by_role("listitem")
+    expect(row).to_have_text(
+        re.compile(r"Mailbox: Lid, open, turns on\s+Desk panel: LED, and off again when that ends")
+    )
+
+    links.get_by_role("button", name="Change").click()
+    dialog.get_by_label("When this happens").select_option("Garden sensor: Soil moisture goes below")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_visible()  # it needs a number
+    dialog.get_by_label("Below (%)").fill("30")
+    dialog.get_by_label("Below (%)").press("Tab")
+    expect(dialog.get_by_label("Above (%)")).to_have_value("33")
+    dialog.get_by_label("Above (%)").fill("35")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    expect(row).to_have_text(
+        re.compile(
+            r"Garden sensor: Soil moisture, below 30 %, turns on\s+Desk panel: LED,"
+            r" and off again above 35 %"
+        )
+    )
+    links.get_by_role("button", name="Remove").click()
+    expect(row).to_have_count(0)
+
+
+def test_a_press_controls_several_lights(page, bridge):
+    bridge("more")
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    links.get_by_role("button", name="Add").click()
+    dialog = page.get_by_role("dialog")
+    first = dialog.get_by_label("Control this")
+    first.select_option("Lamp 1: Dimmer")
+    dialog.get_by_label("Do this").select_option("Make brighter")
+    # Nothing else can do that
+    expect(dialog.get_by_role("button", name="Control one more")).to_be_hidden()
+    dialog.get_by_label("Do this").select_option("Turn on")
+    dialog.get_by_label("Brightness (%)").fill("20")
+    dialog.get_by_role("button", name="Control one more").click()
+    # A switch has no brightness
+    expect(dialog.get_by_label("Brightness (%)")).to_be_hidden()
+    second = dialog.get_by_label("And this")
+    second.select_option("Lamp 2: Power")
+    dialog.get_by_role("button", name="Control one more").click()
+    expect(second).to_have_count(2)
+    second.first.select_option("Nothing else")
+    expect(second).to_have_count(1)
+    expect(second).not_to_have_value("Nothing else")
+    second.select_option("Lamp 3: Power")
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    rows = links.get_by_role("listitem")
+    expect(rows).to_have_count(2)
+    expect(rows.nth(0)).to_have_text(re.compile(r"press, turns on\s+Lamp 1: Dimmer"))
+    expect(rows.nth(1)).to_have_text(re.compile(r"press, turns on\s+Lamp 3: Power"))
+
+    rows.nth(0).get_by_role("button", name="Change").click()
+    dialog.get_by_label("Brightness (%)").fill("20")
+    dialog.get_by_role("button", name="Save").click()
+    dimmed = rows.filter(has_text="Dimmer")
+    expect(dimmed).to_have_text(re.compile(r"Lamp 1: Dimmer at 20%"))
+
+    # The bridge ignores them for a new key, until somebody says that it is the same button
+    bridge("renew")
+    expect(dimmed).to_contain_text("Hall button was paired again. Is it still the same device?")
+    dimmed.get_by_role("button", name="Use again").click()
+    expect(dimmed).not_to_contain_text("paired again")
+    expect(rows.filter(has_text="paired again")).to_have_count(1)
+    bridge("fewer")
+    expect(rows).to_have_count(0)
 
 
 def test_the_user_decides_what_a_device_may_read(page):
