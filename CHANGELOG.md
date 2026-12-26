@@ -6,10 +6,6 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
-### Fixed
-
-- A new bridge can connect to an MQTT broker on another computer if Home Assistant knows it by a short name, such as `nas` ([#195](https://github.com/shakogegia/espnow2mqtt/issues/195)).
-
 ## [0.10.0] - 2026-12-26
 
 A button can control a light without Home Assistant, and a device can read NFC and RFID tags.
