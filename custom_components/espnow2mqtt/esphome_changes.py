@@ -38,6 +38,7 @@ class ESPHomeChanges:
         self._builder = builder
         self._files: dict[str, _File] = {}
         self._stopped = False
+        self._answered = False  # the last time
 
     async def async_check(self, installed: Mapping[str, int]) -> None:
         """Ask ESPHome again. "installed" has the newest build on the devices of each product."""
@@ -60,7 +61,9 @@ class ESPHomeChanges:
                     await self._async_read(esphome, name, file)
                 files[name] = file
             self._files = files
+            self._answered = True
         except FirmwareError as err:
+            self._answered = False
             # The next try would fail as well, and ESPHome locks out who tries too often
             self._stopped = err.key in LOGIN_ERRORS
 
@@ -77,11 +80,7 @@ class ESPHomeChanges:
 
     def changed_file(self, product: str, public_key: str, build: int, title: str) -> str | None:
         """Return the YAML file that has more than this build of a device, or None."""
-        files = {
-            name: file
-            for name, file in self._files.items()
-            if file.product == product and file.public_key == public_key
-        }
+        files = self._files_of(product, public_key)
         for name, file in files.items():
             if file.build == build:
                 return name if file.is_edited else None
@@ -89,3 +88,17 @@ class ESPHomeChanges:
         for name, file in sorted(files.items(), key=lambda item: item[1].title != title):
             return name if file.build > build else None
         return None
+
+    def is_up_to_date(self, product: str, public_key: str, build: int) -> bool:
+        """Return if ESPHome has just said that there is nothing newer than this build."""
+        return self._answered and any(
+            file.build == build and not file.is_edited
+            for file in self._files_of(product, public_key).values()
+        )
+
+    def _files_of(self, product: str, public_key: str) -> dict[str, _File]:
+        return {
+            name: file
+            for name, file in self._files.items()
+            if file.product == product and file.public_key == public_key
+        }

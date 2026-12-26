@@ -1600,10 +1600,21 @@ def test_it_says_what_has_changed_in_esphome(page):
 
     open_device(page, "Desk panel")
     new = card(page, "Install new firmware")
-    expect(new).to_contain_text(
-        "Changed in ESPHome. This device doesn't have the latest changes of desk-panel.yaml yet. ESPHome builds"
-    )
+    expect(new).to_contain_text("Changed in ESPHome. Your latest changes aren't on this device yet.")
+    expect(new).not_to_contain_text("ESPHome builds the YAML of this device")
+    install = new.get_by_role("button", name="Install from ESPHome")
+    expect(install).to_have_class("primary")
+    say(changed_file=None, up_to_date=True)
+    expect(new).to_contain_text("Up to date with ESPHome.")
+    expect(new).not_to_contain_text("ESPHome builds")
+    # Nothing to do, but it still works
+    expect(install).not_to_have_class("primary")
+    expect(install).to_be_enabled()
+    # A build would bring this one
+    say(changed_file=None, up_to_date=True, library="0.1.0")
+    expect(new).not_to_contain_text("Up to date")
     say(changed_file=None)
+    expect(new).not_to_contain_text("Up to date")
     expect(new).not_to_contain_text("Changed in ESPHome")
     expect(new).to_contain_text("ESPHome builds the YAML of this device")
 
@@ -1648,7 +1659,8 @@ def test_all_older_devices_get_firmware_from_esphome(page):
             for (const name of ["Desk panel", "Mailbox"]) {
                 Object.assign(data.devices.find((d) => d.name === name), { library: "0.12.0", update });
             }
-            data.devices.find((d) => d.name === "Garden sensor").library = "0.12.0";
+            const garden = data.devices.find((d) => d.name === "Garden sensor");
+            garden.library = (window.cable ?? true) ? "0.12.0" : "0.99.0";
             return data;
         }""",
     )
@@ -1687,6 +1699,101 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     say(esphome=False)
     expect(devices).to_contain_text("3 devices can get espnow2mqtt 0.99.0")
     expect(devices.get_by_role("button", name="Update them")).to_be_hidden()
+    expect(devices.get_by_role("link", name="Show how")).to_be_visible()
+
+    # The same on the page of one device
+    say(esphome=True, builds={})
+    expect(devices.get_by_role("link", name="Show how")).to_be_visible()  # one needs a cable
+    say(cable=False)
+    expect(devices).to_contain_text("2 devices can get espnow2mqtt 0.99.0")
+    expect(devices.get_by_role("link", name="What's new")).to_have_attribute("href", re.compile("/changelog$"))
+    expect(devices.get_by_role("link", name="Show how")).to_be_hidden()
+    panel.evaluate(
+        "(panel) => { panel.calls = []; panel._call = async (type, values) => void panel.calls.push([type, values]); }"
+    )
+    open_device(page, "Desk panel")
+    hint = page.get_by_text("espnow2mqtt 0.99.0 is out")
+    expect(hint).not_to_contain_text("build its firmware again")
+    expect(hint.get_by_role("link", name="What's new")).to_have_attribute("href", re.compile("/changelog$"))
+    update = page.get_by_role("button", name="Update", exact=True)
+    update.click()
+    assert [call[0] for call in panel.evaluate("(panel) => panel.calls")] == ["build"]
+    say(builds={"Desk panel": build})
+    expect(update).to_be_disabled()
+    # An ESP8266 can't go back, so the page asks first
+    say(builds={})
+    panel.evaluate(
+        "(panel) => { panel._data.devices.find((d) => d.name === 'Desk panel').model = 'ESP8266'; panel.requestUpdate(); }"
+    )
+    update.click()
+    expect(dialog.get_by_role("heading")).to_have_text("Install new firmware on Desk panel?")
+    dialog.get_by_role("button", name="Cancel").click()
+    assert len(panel.evaluate("(panel) => panel.calls")) == 1
+    say(esphome=False)
+    expect(update).to_be_hidden()
+    expect(hint).to_contain_text("build its firmware again and install it below")
+
+
+def test_devices_that_changed_in_esphome_get_their_firmware_from_the_list(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            data.bridges[0].health.version = "0.99.0";
+            data.has_esphome = window.esphome ?? true;
+            data.firmware_key = "key";
+            const update = { product: "x", installed: "1", latest: "1", in_progress: false };
+            for (const device of data.devices) {
+                Object.assign(device, { build: null, library: "0.99.0", update: null, changed_file: null });
+                Object.assign(device, window.about?.[device.name] && { update, ...window.about[device.name] });
+            }
+            return data;
+        }""",
+    )
+
+    def say(**window):
+        panel.evaluate("(panel, w) => { Object.assign(window, w); panel._receive(panel._data); }", window)
+
+    devices = card(page, "Devices")
+    line = devices.locator(".version")
+    dialog = page.get_by_role("dialog")
+    expect(line).to_be_hidden()
+    changed = {"changed_file": "a.yaml"}
+    say(about={"Desk panel": changed})
+    expect(line.locator("p")).to_have_text("Desk panel was changed in ESPHome.")
+    line.get_by_role("button", name="Update it").click()
+    expect(dialog.get_by_role("heading")).to_have_text("Update Desk panel")
+    expect(dialog.get_by_role("listitem")).to_have_text(["Desk panel"])
+    dialog.get_by_role("button", name="Install from ESPHome").click()
+    expect(dialog).to_be_hidden()
+    assert [call[0] for call in panel.evaluate("(panel) => panel.calls")] == ["build"]
+
+    # An ESP8266 gets its warning here too
+    say(about={"Desk panel": changed, "Mailbox": {**changed, "model": "ESP8266"}})
+    expect(line.locator("p")).to_have_text("2 devices were changed in ESPHome.")
+    line.get_by_role("button", name="Update them").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("This is about Mailbox.")
+    dialog.get_by_role("button", name="Cancel").click()
+
+    # One line and one button for both reasons
+    old = {"library": "0.12.0"}
+    say(about={"Desk panel": changed, "Mailbox": old, "Garden sensor": {**changed, **old}})
+    expect(line.locator("p")).to_contain_text(
+        "3 devices can get your changes from ESPHome and espnow2mqtt 0.99.0. What's new"
+    )
+    line.get_by_role("button", name="Update them").click()
+    expect(dialog.get_by_role("listitem").filter(has_text=":")).to_have_text(
+        [
+            "Desk panel: your changes",
+            "Garden sensor: your changes and espnow2mqtt 0.99.0",
+            "Mailbox: espnow2mqtt 0.99.0",
+        ]
+    )
+    dialog.get_by_role("button", name="Cancel").click()
+
+    # Its firmware is there already, so there is a button for that
+    ready = {"product": "x", "installed": "1", "latest": "2", "in_progress": False}
+    say(about={"Desk panel": {**changed, "update": ready}})
+    expect(line).to_be_hidden()
 
 
 def test_the_activity_says_how_long_a_download_took(page):

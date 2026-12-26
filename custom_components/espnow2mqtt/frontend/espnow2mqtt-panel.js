@@ -553,6 +553,21 @@ class Espnow2MqttPanel extends LitElement {
   _renderNewerVersion(device) {
     const newest = this._newerVersion(device);
     if (!newest) return nothing;
+    const { ready, cable } = this._toBuild([device]);
+    if (!cable.length) {
+      return html`<div class="newer">
+        <p class="hint grow">
+          espnow2mqtt ${newest} is out. This device works without it.
+          <a href="${DOCS}/changelog" target="_blank" rel="noreferrer">What's new</a>
+        </p>
+        <button
+          ?disabled=${!ready.length}
+          @click=${() => this._askFirst([device], () => this._build(device))}
+        >
+          Update
+        </button>
+      </div>`;
+    }
     let how = "build its firmware again and install it over USB";
     if (device.sw_version === device.library) how = "install it from your browser again, over USB";
     else if (device.update) {
@@ -1272,40 +1287,56 @@ class Espnow2MqttPanel extends LitElement {
             ${this._sorted(found).map((d) => this._renderRow(d, bridges.length > 1))}
           </ul>`
         : html`<p class="hint">No device matches “${this._query}”.</p>`}
-      ${this._renderNewVersion(devices)}
+      ${this._renderUpdateAll(devices)}
     </section>`;
   }
 
-  // Once for all devices. The page of each one says how it gets the new version.
-  _renderNewVersion(devices) {
+  // If its YAML has more than the device, and no firmware with that waits already
+  _isChanged(device) {
+    return Boolean(this._data.has_esphome && device.changed_file) && !this._hasUpdate(device);
+  }
+
+  // Once for all devices, whether they were changed in ESPHome or could have a newer espnow2mqtt.
+  // The page of each one says how it gets that.
+  _renderUpdateAll(devices) {
     const older = devices.filter((d) => this._newerVersion(d));
-    if (!older.length) return nothing;
-    const [who, works] =
-      older.length === 1
-        ? [this._name(older[0]), "It works"]
-        : [`${older.length} devices`, "They work"];
-    const { ready, waiting } = this._toBuild(older);
+    const changed = devices.filter((d) => this._isChanged(d));
+    const all = devices.filter((d) => older.includes(d) || changed.includes(d));
+    if (!all.length) return nothing;
+    const one = all.length === 1;
+    const who = one ? this._name(all[0]) : `${all.length} devices`;
+    const version = `espnow2mqtt ${this._newest()}`;
+    let text = `${who} can get ${version}. ${one ? "It works" : "They work"} without it.`;
+    if (!older.length) text = `${who} ${one ? "was" : "were"} changed in ESPHome.`;
+    else if (changed.length) text = `${who} can get your changes from ESPHome and ${version}.`;
+    const { ready, waiting, cable } = this._toBuild(all);
+    // How to update matters only for what the button leaves out
+    const [page, link] = cable.length
+      ? ["updates#new-version", "Show how"]
+      : ["changelog", "What's new"];
     return html`<div class="version">
       <p class="hint grow">
-        ${who} can get espnow2mqtt ${this._newest()}. ${works} without it.
-        <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">Show how</a>
+        ${text}
+        ${older.length
+          ? html`<a href="${DOCS}/${page}" target="_blank" rel="noreferrer">${link}</a>`
+          : nothing}
       </p>
       ${ready.length || waiting.length
         ? html`<button
             ?disabled=${!ready.length}
-            @click=${() => (this._dialog = { kind: "build", version: this._newest() })}
+            @click=${() => (this._dialog = { kind: "build" })}
           >
-            ${older.length === 1 ? "Update it" : "Update them"}
+            ${one ? "Update it" : "Update them"}
           </button>`
         : nothing}
     </div>`;
   }
 
-  // Which of the older devices ESPHome can build for now, which ones are not ready for that, and
-  // which ones need a cable
-  _toBuild(older) {
+  // Which of these devices ESPHome can build for now, which ones are not ready for that, and which
+  // ones need a cable
+  _toBuild(devices) {
     const groups = { ready: [], waiting: [], cable: [] };
-    for (const device of this._byName(older)) {
+    for (const device of this._byName(devices)) {
       const takes = this._data.has_esphome && this._data.firmware_key && device.update;
       const busy = device.build?.running || device.update?.in_progress;
       const online = this._bridge(device.bridge)?.online;
@@ -1314,10 +1345,19 @@ class Espnow2MqttPanel extends LitElement {
     return groups;
   }
 
-  // Builds for all devices that have an older version of espnow2mqtt
+  // Builds for all devices that were changed in ESPHome or have an older version of espnow2mqtt
   _renderBuildAll(dialog) {
-    const older = this._data.devices.filter((d) => this._newerVersion(d));
-    const { ready, cable } = this._toBuild(older);
+    const { devices } = this._data;
+    const { ready, cable } = this._toBuild(
+      devices.filter((d) => this._isChanged(d) || this._newerVersion(d)),
+    );
+    const version = `espnow2mqtt ${this._newest()}`;
+    const changed = ready.some((d) => this._isChanged(d));
+    const older = ready.some((d) => this._newerVersion(d));
+    const gets = (device) =>
+      [this._isChanged(device) && "your changes", this._newerVersion(device) && version]
+        .filter(Boolean)
+        .join(" and ");
     const names = (devices) => devices.map((d) => this._name(d)).join(", ");
     const risky = ready.filter(hasNoWayBack);
     const start = async () => {
@@ -1326,10 +1366,15 @@ class Espnow2MqttPanel extends LitElement {
       if (failed) throw failed.reason;
     };
     return html`
-      <h2 id="dialog-title">Update to espnow2mqtt ${dialog.version}</h2>
+      <h2 id="dialog-title">
+        Update
+        ${changed ? (ready.length === 1 ? names(ready) : `${ready.length} devices`) : `to ${version}`}
+      </h2>
       <p>ESPHome builds new firmware for these, and the bridge sends it to them:</p>
       <ul class="names">
-        ${ready.map((d) => html`<li>${this._name(d)}</li>`)}
+        ${ready.map(
+          (d) => html`<li>${this._name(d)}${changed && older ? `: ${gets(d)}` : nothing}</li>`,
+        )}
       </ul>
       <p>
         Each build can take several minutes. It uses the YAML as it is now, with your latest
@@ -2258,7 +2303,7 @@ class Espnow2MqttPanel extends LitElement {
         <button ?disabled=${!bridge?.online || busy} @click=${choose}>Choose file</button>
         ${hasESPHome
           ? html`<button
-              class="primary"
+              class=${device.changed_file ? "primary" : ""}
               ?disabled=${!bridge?.online || busy}
               @click=${() => this._askFirst([device], () => this._build(device))}
             >
@@ -2284,24 +2329,27 @@ class Espnow2MqttPanel extends LitElement {
       ${busy
         ? nothing
         : html`<p class="hint">
-            ${hasESPHome && device.changed_file
-              ? html`<b>Changed in ESPHome.</b> This device doesn't have the latest changes of
-                  ${device.changed_file} yet.`
-              : nothing}
-            ${hasESPHome
-              ? "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also drop a file here."
-              : html`In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>, and take
-                  the <b>${hasNoWayBack(device) ? "Standard" : "OTA"} format</b>. Then drop the file here.
-                  For one button that does all of this, tell Home Assistant where your ESPHome is: open
-                  <a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}
-                    >the ESP-NOW integration</a
-                  >
-                  and select the gear.`}
+              ${hasESPHome && device.changed_file
+                ? html`<b>Changed in ESPHome.</b> Your latest changes aren't on this device yet.`
+                : hasESPHome
+                  ? device.up_to_date && !this._newerVersion(device)
+                    ? "Up to date with ESPHome."
+                    : "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also drop a file here."
+                  : html`In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>,
+                      and take the <b>${hasNoWayBack(device) ? "Standard" : "OTA"} format</b>. Then
+                      drop the file here. For one button that does all of this, tell Home Assistant
+                      where your ESPHome is: open
+                      <a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}
+                        >the ESP-NOW integration</a
+                      >
+                      and select the gear.`}
+            </p>
             ${hasNoWayBack(device)
-              ? html`<b>An ESP8266 can't go back to its old firmware.</b> If the new one doesn't
-                  work, you need a USB cable.`
-              : nothing}
-          </p>`}
+              ? html`<p class="hint">
+                  <b>An ESP8266 can't go back to its old firmware.</b> If the new one doesn't work,
+                  you need a USB cable.
+                </p>`
+              : nothing}`}
       ${build && !upload.busy ? this._renderBuild(build) : nothing}
       ${buildError ? html`<p class="error" role="alert">${buildError}.</p>` : nothing}
       ${upload.error
@@ -4268,6 +4316,14 @@ class Espnow2MqttPanel extends LitElement {
       gap: 16px;
       padding: 12px 16px;
       border-top: 1px solid var(--line);
+    }
+    .newer {
+      display: flex;
+      align-items: center;
+      padding: 0 16px 12px 0;
+    }
+    .newer .hint {
+      padding-bottom: 0;
     }
     .version .hint {
       padding: 0;
