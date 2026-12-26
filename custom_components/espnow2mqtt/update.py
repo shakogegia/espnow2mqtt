@@ -126,6 +126,8 @@ class BridgeUpdate(UpdateEntity):
     @override
     async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
         self._show_progress(0)
+        # The website may have a newer one by now. If not even that works, the download says why
+        await self.async_update()
         try:
             await self._hub.async_install_on_bridge(self._mac, self._release, self._show_progress)
         finally:

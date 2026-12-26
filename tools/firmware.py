@@ -4,6 +4,9 @@
   tools/firmware.py --matrix               the builds, as JSON for GitHub Actions
   tools/firmware.py build <build> <folder> compiles one, such as bridge-esp32s3-uart
   tools/firmware.py manifests <folder>     writes the manifests for all builds in it
+  tools/firmware.py site <out> <release>...
+                                           puts the files of releases where the website has
+                                           them. The first folder is the newest release
 """
 
 from dataclasses import dataclass
@@ -154,6 +157,38 @@ def write_manifests(folder: Path) -> None:
                    new_install_prompt_erase=True, new_install_improv_wait_time=0)
 
 
+def write_site(out: Path, releases: list[Path]) -> None:
+    newest = releases[0]
+    products = {
+        "bridge": {
+            name: name
+            for name in ("manifest.json", "manifest-uart.json", "manifest-usb.json", "manifest-usb-uart.json")
+        },
+        "test-device": {"manifest-test-device.json": "manifest.json"},
+        "sensor": {"manifest-sensor.json": "manifest.json"},
+    }
+    for product, manifests in products.items():
+        for source, name in manifests.items():
+            if not (newest / source).is_file():
+                continue  # a release from before this product
+            folder = out / product
+            folder.mkdir(parents=True, exist_ok=True)
+            manifest = json.loads((newest / source).read_text())
+            for build in manifest["builds"]:
+                for part in build["parts"]:
+                    shutil.copy(newest / part["path"], folder)
+                # Only a bridge updates itself. It keeps the address and the checksum for hours, so
+                # they have to stay true after the next release.
+                if product == "bridge":
+                    build["ota"]["path"] = f"{newest.name}/{build['ota']['path']}"
+            (folder / name).write_text(json.dumps(manifest, indent=2) + "\n")
+    for release in releases:
+        folder = out / "bridge" / release.name
+        folder.mkdir(parents=True)
+        for file in release.glob("espnow2mqtt-bridge-*.ota.bin"):
+            shutil.copy(file, folder)
+
+
 if __name__ == "__main__":
     match sys.argv[1:]:
         case ["--matrix"]:
@@ -162,5 +197,7 @@ if __name__ == "__main__":
             compile_build(BUILDS[name], Path(out))
         case ["manifests", folder]:
             write_manifests(Path(folder))
+        case ["site", out, *releases] if releases:
+            write_site(Path(out), [Path(release) for release in releases])
         case _:
             sys.exit(__doc__)
