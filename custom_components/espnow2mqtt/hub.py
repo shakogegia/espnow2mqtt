@@ -149,6 +149,7 @@ HEALTH_FIELDS = (
     "max_devices",
     "max_links",
     "links_version",
+    "temperature",
 )
 
 

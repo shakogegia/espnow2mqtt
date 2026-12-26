@@ -337,7 +337,7 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
                R"("value_template":"{{ value_json['backup'] }}",)"
                R"("availability_topic":"espnow2mqtt/bridge/availability",)"
                R"("entity_category":"diagnostic"},)"
-               R"("led":{"platform":"switch"}}})"));
+               R"("led":{"platform":"switch"},"temperature":{"platform":"sensor"}}})"));
 }
 
 TEST(bridge_discovery_has_a_switch_for_an_led) {
@@ -348,8 +348,20 @@ TEST(bridge_discovery_has_a_switch_for_an_led) {
                           R"("value_template":"{{ value_json['led'] }}",)"
                           R"("availability_topic":"espnow2mqtt/bridge/availability",)"
                           R"("command_topic":"espnow2mqtt/bridge/set/led",)"
-                          R"("icon":"mdi:led-outline","entity_category":"config"}}})") !=
+                          R"("icon":"mdi:led-outline","entity_category":"config"},)") !=
         std::string::npos);
+}
+
+TEST(bridge_discovery_has_the_chip_temperature_but_disabled) {
+  CHECK(bridge_discovery(kBridge, false, true)
+            .payload.find(R"("temperature":{"platform":"sensor","name":"Chip temperature",)"
+                          R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_temperature",)"
+                          R"("state_topic":"espnow2mqtt/bridge/health",)"
+                          R"("value_template":"{{ value_json.get('temperature') }}",)"
+                          R"("availability_topic":"espnow2mqtt/bridge/availability",)"
+                          R"("unit_of_measurement":"°C","device_class":"temperature",)"
+                          R"("state_class":"measurement","entity_category":"diagnostic",)"
+                          R"("enabled_by_default":false}}})") != std::string::npos);
 }
 
 TEST(bridge_state_message_shows_that_a_code_is_set) {

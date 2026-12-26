@@ -149,6 +149,9 @@ class Bridge {
   // as it is now.
   Effects set_led(const std::optional<BridgeLed>& led);
 
+  // Call it after the constructor if the health messages have the chip's temperature.
+  void has_temperature() { has_temperature_ = true; }
+
   const BridgeId& id() const { return own_; }
   // On this connection, so that messages to the bridge's own topics are in order.
   bool has_name() const { return link_ == Link::Settled; }
@@ -448,6 +451,7 @@ class Bridge {
   std::string code_;
   LastPairing last_pairing_;
   std::optional<BridgeLed> led_;  // none without an LED
+  bool has_temperature_ = false;
 
   std::optional<BackupKey> backup_key_;
   bool may_restore_ = false;

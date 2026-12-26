@@ -34,6 +34,7 @@ const MOVED: Record<string, string> = {
   'install#add-another-bridge': 'another-bridge',
   'install#back-up-the-bridge-s-keys': 'bridge#back-up-the-bridge-s-keys',
   'range#add-another-bridge': 'another-bridge',
+  'usb#yaml': 'usb-esphome#yaml',
   'troubleshooting#a-device-doesn-t-pair': 'pairing#a-device-doesn-t-pair',
   'troubleshooting#pair-a-device-again': 'pairing#pair-a-device-again',
   'troubleshooting#replace-a-broken-bridge': 'bridge#replace-a-broken-bridge',

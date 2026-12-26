@@ -250,6 +250,9 @@ int main(int argc, char** argv) {
 
   print("bridge", bridge_discovery(kBridge));
   print("bridge_led", bridge_discovery(kBridge, true));
+  print("bridge_temperature", bridge_discovery(kBridge, false, true));
+  print("bridge_health", health_message(kBridge, {90, 7, -61, 6, 120000, 3, 42}));
+  print("bridge_health_cold", health_message(kBridge, {90, 7, -61, 6, 120000, 3}));
   print("bridge_led_on", bridge_state_message(kBridge, BridgeStatus{false, false, {}, "Off", "off", BridgeLed{true}}));
   print("bridge_state", bridge_state_message(kBridge, BridgeStatus{true, true, {"Hall \"node\""}}));
   print("awake", kDevice, Reachable::Awake);

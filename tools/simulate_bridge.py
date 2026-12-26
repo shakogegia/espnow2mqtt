@@ -150,7 +150,7 @@ class Simulation:
         self.publish(f"{BRIDGE}/health", {
             "version": VERSION, "uptime": int(time.time() - self.started) + 273840, "boots": 4,
             "wifi_rssi": -57, "channel": 6, "free_heap": 148480, "devices": len(self.devices),
-            "max_devices": 32, "max_links": 64, "links_version": 2,
+            "max_devices": 32, "max_links": 64, "links_version": 2, "temperature": 42,
         }, True)  # fmt: skip
 
     def publish_update(self, percent=None, running=False, problem=""):

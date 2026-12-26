@@ -60,7 +60,7 @@ inline bool operator==(const Message& a, const Message& b) {
 // publishes them. An empty list deletes the retained message.
 Message watch_message(const Mac& device, const std::vector<std::string>& paths);
 
-Message bridge_discovery(const BridgeId& bridge, bool has_led = false);
+Message bridge_discovery(const BridgeId& bridge, bool has_led = false, bool has_temperature = false);
 
 // The device's discovery message, with the entities that the library adds. If
 // `previous` has components that `description` lacks or has on another
@@ -155,6 +155,7 @@ struct BridgeHealth {
   int channel = 0;
   uint32_t free_heap = 0;
   size_t devices = 0;
+  std::optional<int> temperature{};  // of the chip in °C, if it has a sensor
 };
 
 // What a bridge on a USB cable tells the computer first.
