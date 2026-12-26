@@ -168,6 +168,8 @@ class Espnow2MqttComponent final : public Component,
   void log_repeats_();
 
   void carry_out_(e2m::Effects effects);
+  void follow_topics_(const e2m::Effects &effects);
+  bool listens_to_(const std::string &topic) const;
   void subscribe_(const std::string &topic);
   void unsubscribe_(const std::string &topic);
   void enqueue_message_(e2m::Publish message);

@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "../host/check.h"
+#include "../host/topics.h"
 #include "computer.h"
 #include "espnow2mqtt.h"
 #include "espnow2mqtt/base64.h"
@@ -223,7 +224,7 @@ class World {
     } else if (retain) {
       chip.retained[topic] = payload;
     }
-    if (chip.client_topics.count(topic) > 0)
+    if (listens_to(chip.client_topics, topic))
       chip.to_client.push_back({topic, payload, 0, false});
   }
 
@@ -259,7 +260,7 @@ class World {
   // Both sides are done, and Home Assistant shows the device
   bool works(const Node &node) const {
     return node.session->paired() && node.session->idle() && chip.retained.count(node.discovery()) > 0 &&
-           chip.client_topics.count(node.topic("set/relay")) > 0;
+           listens_to(chip.client_topics, node.topic("set/relay"));
   }
 
   size_t frames_sent() const { return this->seqs_.size(); }

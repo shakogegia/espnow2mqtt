@@ -48,7 +48,8 @@ static constexpr uint32_t MESSAGE_LIFETIME_MS = 30 * 1000;
 // Above either limit, no frame and no command gets in
 static constexpr size_t MAX_QUEUED = 32;
 static constexpr size_t MAX_QUEUED_BYTES = 8 * 1024;
-// Each takes about 150 bytes of RAM, here and in ESPHome's MQTT client
+
+// Each takes about 150 bytes of RAM. Only a bridge on a cable can reach it, which needs one for each control
 static constexpr size_t MAX_TOPICS = 352;
 
 static constexpr uint32_t HEALTH_INTERVAL_MS = 60 * 1000;
@@ -67,6 +68,10 @@ static constexpr const char *COMMAND_PART = "/set/";
 static bool is_foreign(e2m::Error error) {
   return error == e2m::Error::BadMagic || error == e2m::Error::Truncated || error == e2m::Error::TooLarge;
 }
+
+// One subscription for all commands of a device
+static bool is_filter(std::string_view topic) { return topic.ends_with('+'); }
+static std::string filter_of(const std::string &topic) { return topic.substr(0, topic.rfind('/') + 1) + "+"; }
 
 // Other topics of ours can be retained on purpose, such as the backup
 static bool is_command(std::string_view topic) {
@@ -459,10 +464,7 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
     saved &= this->save_device_(record);
   for (const auto &mac : effects.erase)
     this->erase_device_(mac);
-  for (const auto &topic : effects.unsubscribe)
-    this->unsubscribe_(topic);
-  for (const auto &topic : effects.subscribe)
-    this->subscribe_(topic);
+  this->follow_topics_(effects);
   for (auto &message : effects.publish)
     this->enqueue_message_(std::move(message));
   // Without an answer the device sends its frame again, and a nudge repeats itself
@@ -475,9 +477,45 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
     App.wake_loop_threadsafe();
 }
 
+void Espnow2MqttComponent::follow_topics_(const e2m::Effects &effects) {
+  // Home Assistant's end of a cable takes only exact topics, so that the bridge can't listen to more than it should
+  if (this->connection_->is_cable()) {
+    for (const auto &topic : effects.unsubscribe) {
+      if (!is_filter(topic)) {
+        this->unsubscribe_(topic);
+      } else if (std::find(effects.subscribe.begin(), effects.subscribe.end(), topic) == effects.subscribe.end()) {
+        for (const auto &command : std::vector<std::string>(this->topics_)) {
+          if (filter_of(command) == topic)
+            this->unsubscribe_(command);
+        }
+      }
+    }
+    for (const auto &topic : effects.clear)
+      this->subscribe_(topic);
+    for (const auto &topic : effects.subscribe) {
+      if (!is_filter(topic))
+        this->subscribe_(topic);
+    }
+    return;
+  }
+  for (const auto &topic : effects.unsubscribe)
+    this->unsubscribe_(topic);
+  // While we listen, clearing a topic would arrive as a command
+  for (const auto &topic : effects.clear) {
+    if (!this->listens_to_(filter_of(topic)))
+      this->connection_->publish(topic, "", true);
+  }
+  for (const auto &topic : effects.subscribe)
+    this->subscribe_(topic);
+}
+
+bool Espnow2MqttComponent::listens_to_(const std::string &topic) const {
+  return std::find(this->topics_.begin(), this->topics_.end(), topic) != this->topics_.end();
+}
+
 void Espnow2MqttComponent::subscribe_(const std::string &topic) {
   // ESPHome keeps the topics over a lost connection and subscribes to them again
-  if (std::find(this->topics_.begin(), this->topics_.end(), topic) != this->topics_.end())
+  if (this->listens_to_(topic))
     return;
   if (this->topics_.size() >= MAX_TOPICS) {
     ESP_LOGW(TAG, "Can't listen to %s, %zu topics are the limit", topic.c_str(), MAX_TOPICS);
@@ -485,7 +523,7 @@ void Espnow2MqttComponent::subscribe_(const std::string &topic) {
   }
   // ESPHome doesn't tell which messages are retained. A retained command would run again and again: allow pairing at
   // every connect, or forget a device whenever it has paired.
-  if (is_command(topic))
+  if (is_command(topic) && !is_filter(topic))
     this->connection_->publish(topic, "", true);
   this->connection_->subscribe(topic);
   this->topics_.push_back(topic);
