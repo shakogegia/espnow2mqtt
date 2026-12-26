@@ -31,6 +31,7 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 | Light, LED strip | Light with brightness, color, white, effects and transitions | `lights` | [`light.yaml`](../examples/esphome/light.yaml) |
 | Blind, curtain, garage door | Cover with position and tilt | `covers` | [`cover.yaml`](../examples/esphome/cover.yaml) |
 | Water or gas valve | Valve with position | `valves` | |
+| Siren, buzzer, chime | Siren with tones, volume and duration | [`sirens`](#sirens) | [`siren.yaml`](../examples/esphome/siren.yaml) |
 | Door lock, electric strike | Lock | `locks` | [`lock.yaml`](../examples/esphome/lock.yaml) |
 | Fan | Fan with speed, oscillation, direction and presets | `fans` | [`fan.yaml`](../examples/esphome/fan.yaml) |
 | Thermostat, air conditioner | Climate with modes, target temperatures, fan, swing and presets | `climates` | [`thermostat.yaml`](../examples/esphome/thermostat.yaml) |
@@ -39,9 +40,9 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
-Lights, covers, valves, locks, fans, thermostats, texts and tag readers need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
+Lights, covers, valves, locks, fans, thermostats, texts, tag readers and sirens need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
 
-A light, a blind or a lock should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
+A light, a blind, a lock or a siren should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
 
 ## ESPHome
 
@@ -61,12 +62,32 @@ espnow2mqtt_device:
         - logger.log: "The light has changed"
 ```
 
-- The table above has all the lists. A device can have 64 entities, and each thing that a light, a cover, a fan or a thermostat can do counts as one more.
+- The table above has all the lists. A device can have 64 entities, and each thing that a light, a cover, a fan, a siren or a thermostat can do counts as one more.
 - A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, the target humidity of a thermostat, and everything after the first 63 bytes of a text.
 - The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
 - To reach a bridge that is far away, [use a relay](range.md).
 - There is no `ota`. New firmware comes over USB, or [through the bridge](updates.md) if you add `updates`.
+
+### Sirens
+
+ESPHome has no sirens, so you say what one does when it goes on and off. This one switches a relay:
+
+```yaml
+espnow2mqtt_device:
+  sirens:
+    - id: siren
+      name: Siren
+      turn_on_action: [switch.turn_on: relay]
+      turn_off_action: [switch.turn_off: relay]
+```
+
+- Home Assistant can turn it on for a number of seconds. The device itself then turns it off.
+- `tones: [Doorbell, Alarm]` lets Home Assistant choose one of them, and `volume: true` lets it set the volume. The `turn_on_action` gets them as `tone` and as `volume` from 0 to 1.
+- The actions `espnow2mqtt_device.siren_on` and `espnow2mqtt_device.siren_off` turn it on and off on the device, such as at the end of a tune.
+- `icon` and `key` work as for other entities.
+
+A button can also [ring it without Home Assistant](actions.md#without-home-assistant).
 
 ### Tags
 
@@ -110,6 +131,6 @@ If no answer comes, it sends again, and then looks for the bridge on other Wi-Fi
 
 - **Keys.** The key identifies an entity in Home Assistant. In ESPHome it is the entity's `id`, unless you set `key`. A new `name` keeps the entity. A new key makes a new one.
 - **Pairing.** A new device looks for a bridge by itself. Also give every device a way to [pair again](pairing.md#pair-a-device-again), such as a button that calls `espnow2mqtt_device.pair` in ESPHome or `device.pair()` in Arduino. The examples use the BOOT or FLASH button.
-- **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes. A command that waits longer than the expiry time, or 1 hour without one, is dropped. For a lock, a garage door or a gate, and for every device that is always on, it is dropped after a minute. Settings, which are entities with the category `config`, wait for as long as it takes.
+- **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes. A command that waits longer than the expiry time, or 1 hour without one, is dropped. For a lock, a garage door, a gate or a siren, and for every device that is always on, it is dropped after a minute. Settings, which are entities with the category `config`, wait for as long as it takes.
 - **Power loss.** A power loss can drop an event or a command, but never repeats one.
 - **Expiry.** With an expiry time, sensors become unavailable when reports stop. Set it to at least two or three times the report interval.
