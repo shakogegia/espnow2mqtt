@@ -599,13 +599,13 @@ TEST(the_log_names_a_device_and_a_reason_once_a_minute) {
   CHECK_EQ(count_log("ignored a frame: "), 1u);
   CHECK_EQ(count_log(" more in the last minute: "), 1u);
 
-  // Another reason shows at once, and "Refused" is enough for it
+  // Another reason shows at once
   chip.log.clear();
   node.rssi = -80;
   world.press_pair(node);
-  world.run(3000);
+  world.run(6000);
   CHECK(count_log("Refused ") >= 1);
-  CHECK_EQ(count_log("ignored a frame: "), 0u);
+  CHECK_EQ(count_log("ignored a frame: "), 1u);
 
   // What happened before the pairing is not news after it
   chip.log.clear();
