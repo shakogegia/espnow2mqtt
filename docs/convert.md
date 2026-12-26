@@ -1,4 +1,4 @@
-# Convert your ESPHome config
+# Convert an existing ESPHome config
 
 Paste the config of a device that is on Wi-Fi, and you get the one for the bridge. It shows every line that changes, and says what is left for you to do.
 

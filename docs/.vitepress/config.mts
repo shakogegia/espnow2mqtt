@@ -201,7 +201,7 @@ export default defineConfig({
           {
             text: 'With ESPHome',
             link: '/esphome',
-            items: [{ text: 'Convert your config', link: '/convert' }],
+            items: [{ text: 'Convert an existing config', link: '/convert' }],
           },
           { text: 'With Arduino', link: '/arduino' },
           { text: 'Pair a device', link: '/pairing' },

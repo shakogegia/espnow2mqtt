@@ -1,4 +1,4 @@
-"""What the page "Change your config" of the website gives people. Compiles nothing.
+"""What the page "Convert an existing ESPHome config" of the website gives people. Compiles nothing.
 
 The tests in docs/test check that its results are these files. Run it with ESPHome's Python: `make test-yaml`.
 """
