@@ -17,6 +17,7 @@ As of December 26, 2026, with the versions 0.12.0 to 0.14.0 unless noted:
 | 0% lost packets over 41 minutes, at -63 dBm (0.8.0) | ESP8266 |
 | Two devices behind a relay | ESP32-S3 as the relay |
 | New firmware over ESP-NOW, directly and through the relay, in about 2 minutes | ESP32-C3 |
+| One update of an [ESP8266](updates.md#esp8266) over ESP-NOW, directly, at -76 dBm (0.18.0, with a bridge on 0.17.0) | ESP8266 |
 | A button that controls a light directly, also while Home Assistant is stopped (0.14.0, with a bridge on USB) | ESP8266 and ESP32-C3 |
 
 On a USB bridge, the devices followed to the channels 6 and 11, but [not to channel 1](https://github.com/shakogegia/espnow2mqtt/issues/311).
