@@ -44,7 +44,7 @@ Say you have five identical window sensors, all with the same firmware. You drop
 
 ## Get a new version of espnow2mqtt {#new-version}
 
-The page says when a newer version of espnow2mqtt is out than the one in a device, such as **espnow2mqtt 0.13.0 is out**. An older device goes on working with a newer bridge, so you need it only if the [changelog](changelog.md) has something that you want.
+The page says when a newer version of espnow2mqtt is out than the one in a device, such as **3 devices can get espnow2mqtt 0.14.0** below the list. An older device goes on working with a newer bridge, so you need it only if the [changelog](changelog.md) has something that you want.
 
 - **ESPHome:** the examples always take the newest code, so install the device again, as above or over USB. If your YAML has a version such as `@v0.12.0` instead of `@main`, change it first.
 - **PlatformIO:** set `lib_deps` to the version [in this guide](arduino.md#get-the-library), and build again.
