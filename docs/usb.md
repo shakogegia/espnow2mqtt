@@ -1,8 +1,8 @@
-# Install a bridge on a USB cable
+# A bridge over USB, from the browser
 
-The bridge can also plug into the computer that runs Home Assistant. It then uses no Wi-Fi: its messages go over the cable, and Home Assistant hands them to your MQTT broker. Your devices, the **ESP-NOW** page and everything else work in the same way.
+This bridge plugs into the computer that runs Home Assistant. It uses no Wi-Fi: its messages go over the cable, and Home Assistant hands them to your MQTT broker. Your devices, the **ESP-NOW** page and everything else work in the same way.
 
-[Set up a bridge](bridges.md) compares this with Wi-Fi. You can have one bridge on Wi-Fi and another one on a cable.
+You install it from this page, without other software. You can also [install it with ESPHome](usb-esphome.md). [Set up a bridge](bridges.md) compares USB with Wi-Fi.
 
 You need Home Assistant with the [MQTT integration](start.md#mqtt), and version 0.11.0 or later of the bridge and of the ESP-NOW integration.
 
@@ -41,6 +41,8 @@ If you want to use another board, [replace the bridge](bridge.md#replace-a-broke
 
 ## Updates
 
+This is about a bridge from the browser. One that you [built in ESPHome](usb-esphome.md#updates) is updated there.
+
 Home Assistant offers new versions on the **ESP-NOW** page. It downloads them from this website and sends them over the cable, which takes a few minutes. The bridge works during that time, and then restarts.
 
 ## If it doesn't work
@@ -52,21 +54,3 @@ The bridge's card on the **ESP-NOW** page says what is wrong.
 - **Home Assistant can't connect it to the MQTT broker.** Check that the MQTT integration works.
 
 The bridge's log is in Home Assistant's own log, if you turn on **Enable debug logging** for ESP-NOW.
-
-## With your own YAML {#yaml}
-
-Use [`bridge-usb.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/main/firmware/bridge-usb.yaml) in place of `bridge.yaml` when you [install with ESPHome](install.md). It needs no secrets. The important line is `connection: usb`:
-
-```yaml
-logger:
-
-espnow:
-  channel: 1
-
-espnow2mqtt:
-  connection: usb
-```
-
-- The bridge uses the port of ESPHome's log, so `logger:` has to be there. If the board's USB connector goes to a serial chip, such as a CP2102 or CH340, and the chip isn't an ESP32 or ESP32-C2, add `hardware_uart: UART0` under `logger:`.
-- Remove `ota:` if you change anything else. With it, Home Assistant offers the firmware from this website as an update, which replaces your own.
-- To update it, install it again from ESPHome. While you do that, disable ESP-NOW under **Settings > Devices & services**, or plug the bridge into another computer. Otherwise both use the port.

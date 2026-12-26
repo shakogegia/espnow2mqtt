@@ -1,6 +1,6 @@
-# Install the bridge with ESPHome
+# A bridge over Wi-Fi, with ESPHome
 
-Here you build the bridge in ESPHome. Use this page if you want your own config, or have no computer with Chrome, Edge or Firefox. It's easier to [install from your browser](flash.md). [Set up a bridge](bridges.md) compares the ways.
+You build this bridge in ESPHome, and it reaches Home Assistant over your Wi-Fi. If you don't need your own config, it's easier [from the browser](flash.md). [Set up a bridge](bridges.md) compares the ways.
 
 You need:
 
@@ -11,7 +11,7 @@ You need:
 
 If something doesn't work, please [report it](https://github.com/shakogegia/espnow2mqtt/issues).
 
-## Flash the bridge
+## 1. Install the bridge {#flash-the-bridge}
 
 1. In ESPHome, create a new device. Skip the installation, open its config and copy the `key` under `api` somewhere. You need it in step 4.
 2. Replace the whole config with [`bridge.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/main/firmware/bridge.yaml). GitHub has a copy button at the top right of the file.
@@ -31,6 +31,8 @@ If something doesn't work, please [report it](https://github.com/shakogegia/espn
    `mqtt_broker` is the IP address of your broker. With the Mosquitto app, that is the address of Home Assistant, and any Home Assistant user can log in.
 
 5. Connect the board over USB and choose **Install**. Later updates go over Wi-Fi.
+
+## 2. Check it in Home Assistant
 
 Home Assistant now shows a device named **ESP-NOW Bridge** under the MQTT integration. If it doesn't, see [Troubleshooting](troubleshooting.md).
 
