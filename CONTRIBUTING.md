@@ -15,7 +15,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 1. Fork the repo and make a branch. Name it after the change, such as `feature/rename-bridges` or `fix/lost-commands`.
 2. Make the change, with a test for it.
 3. Run the checks below that cover it. GitHub Actions runs the ones that your change can affect, and all of them on `main`. `tools/ci_jobs.py` has the list.
-4. Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) if users will notice the change.
+4. If users will notice the change, add a file in `changes/`, as [its README](changes/README.md) says. Leave `CHANGELOG.md` alone.
 5. Open a pull request.
 
 | You changed | Run | Needs |
@@ -39,12 +39,12 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 - `test/host` has the tests and a simulation with a bad radio, power losses and an attacker.
 - [`docs/protocol.md`](docs/protocol.md) is the reference for every byte. Change it together with the code.
 
-A change to the packet format breaks devices that people already use, so it needs a good reason and a line in the changelog.
+A change to the packet format breaks devices that people already use, so it needs a good reason and a file in `changes/`.
 
 ## Make a release
 
 1. Run `tools/version.py 0.2.0` with the new version.
-2. In `CHANGELOG.md`, rename **Unreleased** to `## [0.2.0] - 2027-01-31`, with today's date, add an empty **Unreleased** above it, and update the links at the end.
+2. Run `tools/changelog.py 0.2.0`. It moves the files in `changes/` to `CHANGELOG.md`. Start the new section there with what the version brings and what people have to update.
 3. Merge that to `main`.
 
 When CI has passed on `main`, the release workflow creates the tag and the GitHub release, and updates the website and the PlatformIO registry. The registry needs the secret `PLATFORMIO_AUTH_TOKEN`, which is what `pio account token` prints. Only the commit that sets the version is released, and only if the changelog has a dated section for it. If CI fails on that commit and running it again doesn't help, fix the problem and release the next version.

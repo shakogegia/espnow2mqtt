@@ -8,4 +8,4 @@
 
 - [ ] There is a test for the change, or it can't be tested without hardware
 - [ ] `docs/` matches the change, and `docs/protocol.md` does if packets or topics changed
-- [ ] `CHANGELOG.md` has a line under **Unreleased**, if users will notice the change
+- [ ] There is a file in `changes/`, if users will notice the change
