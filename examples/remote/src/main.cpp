@@ -32,6 +32,11 @@ constexpr Button kButtons[] = {
     {1, "button_2", "Button 2"},
     {3, "button_3", "Button 3"},
     {4, "button_4", "Button 4"},
+#elif CONFIG_IDF_TARGET_ESP32C5
+    {0, "button_1", "Button 1"},
+    {1, "button_2", "Button 2"},
+    {4, "button_3", "Button 3"},
+    {5, "button_4", "Button 4"},
 #elif CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32S3
     {4, "button_1", "Button 1"},
     {5, "button_2", "Button 2"},
