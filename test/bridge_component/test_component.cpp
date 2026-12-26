@@ -1425,7 +1425,7 @@ TEST(a_bridge_goes_back_to_wifi_if_nobody_reaches_it_over_its_new_cable) {
   const auto switch_to_usb = [](World &world) {
     chip.usb = false;
     world.start();
-    CHECK(world.program().component.leave_wifi());
+    CHECK(world.program().component.prepare_switch());
     chip.usb = true;
     chip.next_app = 0x11;
     world.start();
@@ -1453,6 +1453,8 @@ TEST(a_bridge_goes_back_to_wifi_if_nobody_reaches_it_over_its_new_cable) {
     switch_to_usb(world);
     world.run(5000);
     CHECK(world.computer.is_open());
+    CHECK(has_way_back());
+    world.run(MINUTE);
     CHECK(!has_way_back());
     chip.cable = false;
     world.run(20 * MINUTE);
@@ -1467,7 +1469,7 @@ TEST(a_bridge_goes_back_to_wifi_if_nobody_reaches_it_over_its_new_cable) {
     switch_to_usb(world);
     world.run(4 * MINUTE);
     chip.broker_up = true;
-    world.run(2 * MINUTE);
+    world.run(3 * MINUTE);
     CHECK_EQ(chip.app, 0x11u);
     CHECK(!has_way_back());
   }
@@ -1492,16 +1494,60 @@ TEST(a_bridge_goes_back_to_wifi_if_nobody_reaches_it_over_its_new_cable) {
   }
 }
 
+TEST(a_bridge_goes_back_to_its_cable_if_it_does_not_get_to_mqtt_over_wifi) {
+  if (!OVER_USB)
+    return;
+  constexpr uint32_t MINUTE = 60 * 1000;
+  const auto has_way_back = [] { return chip.flash.count("espnow2mqtt/way_back") == 1; };
+  const auto switch_to_wifi = [](World &world) {
+    CHECK_EQ(ask(world, UsbRequest::LeaveUsb, {}), "");
+    chip.usb = false;
+    chip.next_app = 0x11;
+    world.start();
+  };
+  {
+    World world;
+    chip.broker_up = false;
+    switch_to_wifi(world);
+    world.run(4 * MINUTE);
+    CHECK_EQ(chip.app, 0x11u);
+    world.run(2 * MINUTE);
+    CHECK_EQ(world.restarts, 1);
+    CHECK_EQ(chip.app, 0x10u);
+
+    chip.usb = true;
+    chip.broker_up = true;
+    world.start();
+    CHECK(!has_way_back());
+    world.run(5000);
+    CHECK(world.computer.is_open());
+  }
+  {
+    World world;
+    switch_to_wifi(world);
+    world.run(10 * 1000);
+    chip.broker_up = false;  // a new Wi-Fi with a wrong password
+    world.run(2 * MINUTE);
+    CHECK(has_way_back());
+    chip.broker_up = true;
+    world.run(70 * 1000);
+    CHECK(!has_way_back());
+    chip.broker_up = false;
+    world.run(20 * MINUTE);
+    CHECK_EQ(chip.app, 0x11u);
+  }
+}
+
 TEST(a_bridge_that_can_not_save_its_way_back_stays_on_wifi) {
   if (OVER_USB)
     return;
   World world;
   chip.write_fails = [](const std::string &key) { return key == "espnow2mqtt/way_back"; };
-  CHECK(!world.program().component.leave_wifi());
-  CHECK_EQ(world.program().component.leave_error(), std::string("The bridge can't write to its flash"));
+  CHECK(!world.program().component.prepare_switch());
+  CHECK_EQ(world.program().component.switch_error(), std::string("The bridge can't write to its flash"));
   chip.write_fails = [](const std::string &) { return false; };
-  CHECK(world.program().component.leave_wifi());
-  world.program().component.stay_on_wifi();  // the download failed
+  CHECK(world.program().component.prepare_switch());
+  world.program().component.cancel_switch();  // the download failed
   CHECK(chip.flash.count("espnow2mqtt/way_back") == 0);
 }
 
@@ -2129,6 +2175,16 @@ TEST(an_update_over_the_cable) {
   world.run(1000);
   CHECK_EQ(world.restarts, 0);
 
+  // The way back is only for a firmware that arrives
+  const auto has_way_back = [] { return chip.flash.count("espnow2mqtt/way_back") == 1; };
+  CHECK_EQ(ask(UsbRequest::LeaveUsb, {}), "");
+  CHECK(has_way_back());
+  CHECK_EQ(start(5000, md5), "");
+  CHECK(has_way_back());
+  CHECK_EQ(write(4096, firmware.substr(4096)), "The bridge can't install the update");
+  CHECK(!has_way_back());
+  CHECK_EQ(ask(UsbRequest::LeaveUsb, {}), "");
+
   // Without the computer, it can't go on
   CHECK_EQ(start(5000, md5), "");
   CHECK_EQ(write(0, firmware.substr(0, 4096)), "");
@@ -2136,8 +2192,10 @@ TEST(an_update_over_the_cable) {
   CHECK(world.run_until([&] { return world.computer.is_open(); }, 20000));
   world.run(1000);
   CHECK_EQ(write(4096, firmware.substr(4096)), "The bridge can't install the update");
+  CHECK(!has_way_back());
 
   // The devices keep working during the update
+  CHECK_EQ(ask(UsbRequest::LeaveUsb, {}), "");
   CHECK_EQ(start(5000, md5), "");
   CHECK_EQ(write(0, firmware.substr(0, 4096)), "");
   CHECK(node.session->add_event(BUTTON, 0).ok());
@@ -2145,6 +2203,10 @@ TEST(an_update_over_the_cable) {
   world.run(100);
   CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), 1u);
   CHECK_EQ(ask(UsbRequest::FinishUpdate, {}), "");
+  world.computer.hang_up();
+  world.run(100);
+  CHECK_EQ(world.restarts, 0);
+  CHECK(has_way_back());
   CHECK(world.run_until([&] { return world.restarts == 1; }, 2000));
   CHECK_EQ(chip.new_firmware, firmware);
   world.run(5000);

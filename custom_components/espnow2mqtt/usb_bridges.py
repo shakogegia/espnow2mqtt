@@ -1,6 +1,7 @@
 """The bridges on USB cables that the user has added. Each is a subentry of the config entry."""
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 import struct
 from typing import Any
 
@@ -22,6 +23,8 @@ from .usb_bridge import CONNECTED, CONNECTING, UsbBridge
 from .usb_link import Request
 
 NO_PIN = 255
+USB_MANIFEST = "/manifest-usb"  # in the address of the firmware from the browser
+SWITCHING = "switching"  # a state, while the bridge changes to Wi-Fi
 
 
 def usb_bridge_title(mac: str) -> str:
@@ -69,6 +72,8 @@ class UsbBridges:
         self._changed = changed
         self._found = found
         self._bridges: dict[str, UsbBridge] = {}  # by subentry
+        self._borrowed: set[str] = set()  # subentries, with their port
+        self._leaving: set[str] = set()  # subentries
         self._unsubscribe: list[CALLBACK_TYPE] = []
 
     async def async_start(self) -> None:
@@ -98,6 +103,36 @@ class UsbBridges:
         """Return the subentry of the bridge with this MAC address."""
         return next((s for s in self._wanted() if s.unique_id == mac), None)
 
+    @contextmanager
+    def leaving(self, subentry: ConfigSubentry) -> Iterator[None]:
+        """Show that the bridge changes to Wi-Fi. Raises HandoverError if it does so already."""
+        if subentry.subentry_id in self._leaving:
+            raise HandoverError("busy")
+        self._leaving.add(subentry.subentry_id)
+        self._changed()
+        try:
+            yield
+        finally:
+            self._leaving.discard(subentry.subentry_id)
+            self._changed()
+
+    @callback
+    def async_remove(self, subentry: ConfigSubentry) -> None:
+        """Forget a bridge that has no cable any more."""
+        if subentry.subentry_id in self._entry.subentries:
+            self._hass.config_entries.async_remove_subentry(self._entry, subentry.subentry_id)
+
+    @asynccontextmanager
+    async def async_borrow_port(self, subentry: ConfigSubentry) -> AsyncIterator[str]:
+        """Let go of the port of a bridge for a while, for something else than its messages."""
+        self._borrowed.add(subentry.subentry_id)
+        try:
+            await self._async_follow()
+            yield subentry.data[CONF_PORT]
+        finally:
+            self._borrowed.discard(subentry.subentry_id)
+            await self._async_follow()
+
     @callback
     def async_all(self) -> list[UsbBridge]:
         """Return the bridges that answer."""
@@ -109,14 +144,21 @@ class UsbBridges:
         return [
             {
                 "id": subentry.subentry_id,
+                "entry_id": self._entry.entry_id,
                 "mac": subentry.unique_id,
                 "title": subentry.title,
                 "port": subentry.data[CONF_PORT],
                 # None while one port closes and the other opens
-                "state": bridge.state if bridge else CONNECTING,
+                "state": SWITCHING
+                if subentry.subentry_id in self._leaving
+                else bridge.state
+                if bridge
+                else CONNECTING,
                 "detail": bridge.detail if bridge else "",
                 "chip": bridge.info.get("chip") if bridge else None,
                 "version": bridge.info.get("version") if bridge else None,
+                # Not with the firmware that somebody has built with ESPHome
+                "can_use_wifi": bool(bridge and USB_MANIFEST in bridge.info.get("manifest", "")),
             }
             for subentry in self._wanted()
             for bridge in [self._bridges.get(subentry.subentry_id)]
@@ -175,7 +217,11 @@ class UsbBridges:
                 )
 
     async def _async_follow(self) -> None:
-        wanted = {s.subentry_id: s.data[CONF_PORT] for s in self._wanted()}
+        wanted = {
+            s.subentry_id: s.data[CONF_PORT]
+            for s in self._wanted()
+            if s.subentry_id not in self._borrowed
+        }
         old = [i for i, bridge in self._bridges.items() if wanted.get(i) != bridge.port]
         new = [i for i in wanted if i not in self._bridges or i in old]
         gone = [self._bridges.pop(i) for i in old]

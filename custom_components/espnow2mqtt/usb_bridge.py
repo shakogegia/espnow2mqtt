@@ -46,6 +46,7 @@ NO_BROKER = "no_broker"
 TOPICS = ("espnow2mqtt/", "homeassistant/device/espnow2mqtt_", "statestream/")
 
 COLORS = re.compile(rb"\x1b\[[0-9;]*m")
+SECRETS = re.compile(rb"\x1b\[8m.*?(?:\x1b\[28m|\Z)", re.DOTALL)  # which a terminal doesn't show
 
 
 def _is_of_a_bridge(topic: str) -> bool:
@@ -265,7 +266,7 @@ class UsbBridge(asyncio.Protocol):
             self._lost.set_result(None)
 
     def _log(self, text: bytes) -> None:
-        for line in COLORS.sub(b"", text).splitlines():
+        for line in COLORS.sub(b"", SECRETS.sub(b"(hidden)", text)).splitlines():
             if line.strip():
                 _LOGGER.debug("%s: %s", self.port, line.decode(errors="replace").strip())
 

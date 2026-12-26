@@ -67,6 +67,7 @@ class Request(IntEnum):
     FINISH_UPDATE = 7
     SET_COLOR_LED = 8
     SET_ANTENNA = 9
+    LEAVE_USB = 10
 
 
 @dataclass(frozen=True)

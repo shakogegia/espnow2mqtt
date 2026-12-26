@@ -81,17 +81,21 @@ async def _async_download(hass: HomeAssistant, url: str, timeout: int) -> bytes:
         raise HandoverError("update_failed", f"Can't download {url}: {reason}") from err
 
 
-async def async_install(
+async def async_send(
     hass: HomeAssistant,
     bridge: UsbBridge,
     release: Release,
     progress: Callable[[float], None],
+    *,
+    is_for_wifi: bool = False,
 ) -> None:
-    """Download the firmware, send it to the bridge, and wait for the restart. Raises HandoverError."""
+    """Download the firmware and send it to the bridge, which then restarts. Raises HandoverError."""
     firmware = await _async_download(hass, release.url, DOWNLOAD_TIMEOUT)
     if hashlib.md5(firmware, usedforsecurity=False).hexdigest() != release.md5:
         raise HandoverError("update_failed", "The download is damaged")
 
+    if is_for_wifi:
+        await bridge.async_ask(Request.LEAVE_USB, b"")
     start = struct.pack("<I", len(firmware)) + release.md5.encode()
     await bridge.async_ask(Request.START_UPDATE, start)
     for offset in range(0, len(firmware), CHUNK):
@@ -99,8 +103,18 @@ async def async_install(
         part = struct.pack("<I", offset) + firmware[offset : offset + CHUNK]
         await bridge.async_ask(Request.WRITE_UPDATE, part)
     progress(100)
-    old = bridge.info
     await bridge.async_ask(Request.FINISH_UPDATE, b"")
+
+
+async def async_install(
+    hass: HomeAssistant,
+    bridge: UsbBridge,
+    release: Release,
+    progress: Callable[[float], None],
+) -> None:
+    """Install an update, and wait until the bridge answers with it. Raises HandoverError."""
+    old = bridge.info
+    await async_send(hass, bridge, release, progress)
     try:
         async with asyncio.timeout(RESTART_TIMEOUT):
             while not bridge.is_there or bridge.info is old:

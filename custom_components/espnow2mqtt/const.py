@@ -22,3 +22,4 @@ SIGNAL_CHANGED: Final = f"{DOMAIN}_changed"
 SUBENTRY_USB_BRIDGE: Final = "usb_bridge"
 # ESPHome's entry of the bridge from its time on Wi-Fi, until the bridge works on the cable
 CONF_REPLACES: Final = "replaces"
+CONF_SSID = "ssid"

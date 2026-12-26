@@ -54,7 +54,7 @@
       "entry_type": "USB bridge",
       "initiate_flow": {
         "user": "Add a USB bridge",
-        "reconfigure": "Change the port"
+        "reconfigure": "Change the connection"
       },
       "step": {
         "user": {
@@ -65,6 +65,13 @@
           }
         },
         "reconfigure": {
+          "title": "Change the connection",
+          "menu_options": {
+            "port": "Change the port",
+            "wifi": "Use Wi-Fi instead of the cable"
+          }
+        },
+        "port": {
           "title": "Change the port",
           "description": "Select the port that the bridge is on now.",
           "data": {
@@ -74,6 +81,18 @@
         "switch": {
           "title": "Use the USB cable",
           "description": "{name} is on this port, but it uses Wi-Fi. It can use the cable instead. Its devices, its name and its backup stay.\n\nThe bridge installs the other firmware by itself, which takes a minute or two. If Home Assistant can't reach it over the cable then, it goes back to Wi-Fi after 5 minutes. If it can, Home Assistant removes the bridge from ESPHome, because it doesn't need that any more."
+        },
+        "wifi": {
+          "title": "Use Wi-Fi",
+          "description": "{name} can use your Wi-Fi instead of the cable. Its devices, its name and its backup stay. Keep it plugged in until it is done.\n\nHome Assistant installs the other firmware over the cable, connects the bridge to your Wi-Fi and to MQTT, and adds it to ESPHome. That takes a few minutes. If it doesn't work, the bridge goes back to its cable after 5 minutes.\n\nOn Wi-Fi, the bridge uses the channel of your router. Your devices have to search for it, which can take a few minutes, too.",
+          "data": {
+            "ssid": "Name of the Wi-Fi",
+            "password": "Password"
+          },
+          "data_description": {
+            "ssid": "It needs 2.4 GHz.",
+            "password": "Only the bridge keeps it."
+          }
         }
       },
       "error": {
@@ -85,16 +104,30 @@
         "not_switched": "Home Assistant doesn't reach the bridge over the cable. The bridge goes back to Wi-Fi within 5 minutes, and then you can try again.",
         "refused": "The bridge didn't switch: {detail}",
         "no_answer": "The bridge doesn't answer over Wi-Fi. Try again when it is online.",
-        "no_connection": "Home Assistant isn't connected to the bridge over Wi-Fi. Try again when it is online."
+        "no_connection": "Home Assistant isn't connected to the bridge over Wi-Fi. Try again when it is online.",
+        "invalid_wifi": "The name of a Wi-Fi has 1 to 32 characters, and its password at most 64.",
+        "no_wifi": "The bridge can't connect to this Wi-Fi. Check the name and the password, and that it has 2.4 GHz. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
+        "no_cable": "The bridge doesn't answer on its cable. Check that it is plugged in, then try again.",
+        "own_firmware": "You built the firmware of this bridge yourself, so change its connection in its YAML.",
+        "not_found": "The bridge is on your Wi-Fi, but Home Assistant can't find it there. Both have to be in the same network. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
+        "not_added": "The bridge is on your Wi-Fi, but ESPHome can't add it. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
+        "no_mqtt": "The bridge is on your Wi-Fi, but it can't connect to MQTT: {detail}. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
+        "mqtt_missing": "Add the MQTT integration first.",
+        "mqtt_unsupported": "The bridge can't use TLS certificates or WebSockets, which your MQTT integration uses, so it has to stay on its cable.",
+        "busy": "The bridge changes to Wi-Fi already. Wait a few minutes.",
+        "unknown": "Something went wrong. The Home Assistant log says what.",
+        "too_old": "Install the update of the bridge first, then try again."
       },
       "abort": {
         "already_configured": "There is a bridge on this port already.",
         "same_port": "The bridge is on this port already.",
         "moved": "The bridge has its new port.",
-        "no_ports": "Home Assistant can't list serial ports. Its log says why."
+        "no_ports": "Home Assistant can't list serial ports. Its log says why.",
+        "uses_wifi": "The bridge uses Wi-Fi now. You can unplug it from the computer."
       },
       "progress": {
-        "switching": "{name} installs the firmware for a USB cable and restarts. Leave it plugged in."
+        "switching": "{name} installs the firmware for a USB cable and restarts. Leave it plugged in.",
+        "joining": "{name} gets the firmware for Wi-Fi, restarts, and connects to your Wi-Fi and to MQTT. Leave it plugged in."
       }
     }
   },
