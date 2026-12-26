@@ -58,6 +58,7 @@ If nothing happens at all:
 - A device that was paired with another bridge doesn't look for a new one by itself. [Pair it again](#pair-a-device-again) with its button.
 - After **Forget device**, a device on a battery looks for a bridge only when its power comes on, or on an ESP32 also after a reset. If the bridge restarted before the device sent something, the device doesn't know that it was forgotten. Start pairing on the device then too.
 - A device on a battery looks for a bridge for only a minute. Turn on **Pair new devices** first, then take its power off and on. On an ESP32 you can also press reset, but a sleeping ESP8266 takes that for a normal wake.
+- If the bridge is on a USB cable, its channel may work badly where you are. [Try another one](troubleshooting.md#usb-channel).
 - Some small boards [distort their own signal](boards.md#small-boards), so the bridge never hears them. Firmware up to version 0.12.0 has no answer to that, so install a newer one on the device.
 - Opening the log over USB restarts some boards. That does no harm: a new device then starts to look again.
 - If the device has a pairing code, type the same code into **Pairing code** on the bridge's page.
