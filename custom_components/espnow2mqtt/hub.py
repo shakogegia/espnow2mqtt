@@ -24,6 +24,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
+from homeassistant.loader import async_get_loaded_integration
 from homeassistant.util import dt as dt_util
 
 from .approvals import Approvals, Request
@@ -410,6 +411,7 @@ class Hub:
             "has_backup_key": self.backup_key.key is not None,
             "firmware_key": self.firmware.public_key,
             "usb": self.usb.snapshot(),
+            "version": str(async_get_loaded_integration(self._hass, DOMAIN).version),
         }
 
     def _finds_devices(self) -> bool:

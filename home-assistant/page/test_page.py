@@ -70,6 +70,41 @@ def test_it_says_when_a_switch_changes(page, bridge, home):
         expect(activity.first).to_contain_text(f"Desk panel: LED, {state}")
 
 
+def test_it_says_how_a_device_gets_a_newer_version(page):
+    # The other devices have the newest one
+    expect(device_row(page, "Garden sensor")).not_to_contain_text("available")
+    with_data(
+        page,
+        """(data) => {
+            // One build of 0.99.0 is on a bridge already, and a bridge from YAML has ESPHome's version
+            data.bridges[0].health.version = "0.99.0";
+            const old = { update: null, library: "0.12.0", sw_version: "1.0.0" };
+            Object.assign(data.devices.find((d) => d.name === "Garden sensor"), old);
+            return data;
+        }""",
+    )
+    expect(device_row(page, "Garden sensor")).to_contain_text("Version 0.99.0 is available")
+    device_row(page, "Garden sensor").click()
+    expect(page.get_by_text("espnow2mqtt 0.99.0 is available")).to_contain_text("again and install it over USB")
+
+    def text(**device):
+        return page.locator("espnow2mqtt-panel").evaluate(
+            """(panel, device) => {
+                const known = panel._data.devices.find((d) => d.name === "Garden sensor");
+                const hint = panel._renderNewerVersion({ ...known, ...device });
+                return hint.values?.[1];
+            }""",
+            device,
+        )
+
+    update = {"installed": "build 1", "latest": "build 1", "in_progress": False}
+    assert "install it over ESP-NOW" in text(update=update)
+    assert "from your browser" in text(sw_version="0.12.0")
+    for library in ("0.99.0", "1.0.0", "", "dev"):
+        assert text(library=library) is None
+    assert text(update={**update, "latest": "build 2"}) is None  # that one comes first
+
+
 def test_its_advice_against_packet_loss_fits_the_signal(page):
     def advice(**device):
         return page.locator("espnow2mqtt-panel").evaluate(

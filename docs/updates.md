@@ -40,6 +40,17 @@ A device on mains power starts at once. A device on a battery starts when it nex
 
 If other devices take the same firmware, they show an update after that. The page can install all of them.
 
+## Get a new version of espnow2mqtt {#new-version}
+
+The page says when a newer version of espnow2mqtt is available than the one in a device. An older device goes on working with a newer bridge, so you need it only if the [changelog](changelog.md) has something that you want.
+
+- **ESPHome:** the examples always take the newest code, so install the device again, as above or over USB. If your YAML has a version such as `@v0.12.0` instead of `@main`, change it first.
+- **PlatformIO:** set `lib_deps` to the version [in this guide](arduino.md#get-the-library), and build again.
+- **Arduino IDE:** add the ZIP file of [the latest release](https://github.com/shakogegia/espnow2mqtt/releases/latest) as [the first time](arduino.md#get-the-library), and build again.
+- **The ready [sensor](sensor.md#update) or [test device](test-device.md):** connect the board over USB and install it from your browser again. Don't choose to erase the board, and it stays paired.
+
+An ESP8266 takes all of them only over USB.
+
 ## More settings
 
 The public key is enough. These lines are optional, and help if several devices take the same firmware or you want to number your versions:

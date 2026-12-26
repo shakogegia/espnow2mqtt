@@ -74,6 +74,13 @@ const SORTS = [
   ["seen", "Last seen", false],
 ];
 
+// Such as 0.12.0. Undefined for any other text
+const release = (text) => /^(\d+)\.(\d+)\.(\d+)$/.exec(text ?? "")?.slice(1).map(Number);
+const isNewer = (one, other) => {
+  const [a, b] = [release(one), release(other)];
+  const at = a && b ? a.findIndex((n, i) => n !== b[i]) : -1;
+  return at >= 0 && a[at] > b[at];
+};
 const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -443,6 +450,40 @@ class Espnow2MqttPanel extends LitElement {
 
   _hasUpdate({ update }) {
     return Boolean(update) && (update.in_progress || update.latest !== update.installed);
+  }
+
+  // The newest espnow2mqtt that anything here knows of
+  _newest() {
+    const versions = this._data.bridges.flatMap((bridge) => {
+      const { installed_version: installed, latest_version: latest } =
+        this.hass.states[bridge.update_entity]?.attributes ?? {};
+      // ESPHome gives a bridge from somebody's own YAML another kind of version
+      return [bridge.health.version, installed === bridge.health.version && latest];
+    });
+    return [this._data.version, ...versions]
+      .filter(release)
+      .reduce((a, b) => (a && !isNewer(b, a) ? a : b), undefined);
+  }
+
+  // The version that a device could be built with now, if that is newer than its own
+  _newerVersion(device) {
+    const newest = this._newest();
+    return !this._hasUpdate(device) && isNewer(newest, device.library) ? newest : undefined;
+  }
+
+  // An older device goes on working, so this is no problem
+  _renderNewerVersion(device) {
+    const newest = this._newerVersion(device);
+    if (!newest) return nothing;
+    let how = "build its firmware again and install it over USB";
+    if (device.sw_version === device.library) how = "install it from your browser again, over USB";
+    else if (device.update) {
+      how = `build its firmware again and install it ${this._data.firmware_key ? "below" : "over ESP-NOW"}`;
+    }
+    return html`<p class="hint">
+      espnow2mqtt ${newest} is available. This device works without it. To update, ${how}.
+      <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">Show how</a>
+    </p>`;
   }
 
   _canInstall(device) {
@@ -1194,7 +1235,13 @@ class Espnow2MqttPanel extends LitElement {
   _renderRow(device, showBridge) {
     const battery = this._battery(device);
     const bridge = showBridge && this._bridge(device.bridge);
-    const about = [device.model, this._area(device), bridge && this._bridgeName(bridge)];
+    const newer = this._newerVersion(device);
+    const about = [
+      device.model,
+      this._area(device),
+      bridge && this._bridgeName(bridge),
+      newer && `Version ${newer} is available`,
+    ];
     const via = this._via(device);
     return html`<li>
       ${this._renderDevicePath(
@@ -1746,6 +1793,7 @@ class Espnow2MqttPanel extends LitElement {
               html`<div><dt>${term}</dt><dd class=${tone || ""}>${value}</dd></div>`,
           )}
         </dl>
+        ${this._renderNewerVersion(device)}
       </section>
       ${takesFiles ? this._renderFirmware(device, bridge) : nothing}
       <section class="card values">
