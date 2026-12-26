@@ -10,6 +10,9 @@ substitutions:
   # A path here is relative to this file
   source: github://shakogegia/espnow2mqtt@main
 
+  # Written by the release workflow, in the format of ESP Web Tools
+  update_manifest: https://shakogegia.github.io/espnow2mqtt/firmware/bridge/manifest-usb.json
+
 esphome:
   name: espnow2mqtt-usb
   friendly_name: ESP-NOW Bridge
@@ -29,6 +32,11 @@ external_components:
 
 # The bridge talks to the computer on the port of the log.
 logger:
+
+# Home Assistant downloads the updates, and sends them over the cable.
+ota:
+  - platform: espnow2mqtt
+    manifest: ${update_manifest}
 
 espnow:
   # Until somebody sets another one in Home Assistant, which stays in flash

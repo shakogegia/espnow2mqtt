@@ -6,8 +6,10 @@ Only the radio and the device behind it are simulated. See test/bridge_component
 import asyncio
 import contextlib
 import getpass
+import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -17,8 +19,12 @@ import pytest
 from homeassistant.components import mqtt
 from homeassistant.components.mqtt import client
 from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
+from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.setup import async_setup_component
 from paho.mqtt.enums import MQTTProtocolVersion
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -39,6 +45,28 @@ TIMEOUT = 8  # seconds
 @pytest.fixture
 def expected_lingering_timers():
     return True  # Home Assistant's MQTT client keeps a periodic timer
+
+
+MANIFEST = "https://example.com/manifest-usb.json"  # as the program says
+
+
+def publish_firmware(aioclient_mock, firmware=b"firmware 1.3.0 " + bytes(10000), **ota):
+    """Put a release on the website."""
+    ota = {
+        "path": "bridge-usb-esp32c3.ota.bin",
+        "md5": hashlib.md5(firmware).hexdigest(),
+        "release_url": "https://example.com/releases/1.3.0",
+        **ota,
+    }
+    builds = [{"chipFamily": "ESP32", "ota": {}}, {"chipFamily": "ESP32-C3", "ota": ota}]
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(MANIFEST, json={"version": "1.3.0", "builds": builds})
+    aioclient_mock.get("https://example.com/bridge-usb-esp32c3.ota.bin", content=firmware)
+
+
+@pytest.fixture(autouse=True)
+def website(aioclient_mock):
+    publish_firmware(aioclient_mock)
 
 
 @pytest.fixture(autouse=True)
@@ -264,6 +292,96 @@ async def test_what_the_page_sets(hass, entry, board, bridge, hass_ws_client):
     await until(lambda: bridge()["led"]["pin"] is None)
     # Wi-Fi's login is none of its business
     assert not (await ask("connect_bridge"))["success"]
+
+
+@pytest.fixture
+async def update(hass, bridge):
+    """Return the entity for the bridge's firmware, with an update."""
+    await until(lambda: bridge()["update_entity"] and hass.states.get(bridge()["update_entity"]))
+    return bridge()["update_entity"]
+
+
+@pytest.fixture
+async def services(hass):
+    assert await async_setup_component(hass, "homeassistant", {})
+
+
+async def install(hass, entity):
+    await hass.services.async_call("update", "install", {"entity_id": entity}, blocking=True)
+
+
+async def test_an_update_of_the_bridge(hass, entry, bridge, update):
+    state = hass.states.get(update)
+    assert state.state == "on"
+    assert state.attributes["installed_version"] == "1.2.3"
+    assert state.attributes["latest_version"] == "1.3.0"
+    assert state.attributes["release_url"] == "https://example.com/releases/1.3.0"
+    assert update == "update.usb_bridge_0d0e0f_firmware"
+
+    seen = []
+    async_track_state_change_event(
+        hass, update, lambda event: seen.append(event.data["new_state"])
+    )
+    await install(hass, update)
+    shown = [s.attributes["update_percentage"] for s in seen if s.attributes["in_progress"]]
+    assert list(dict.fromkeys(shown)) == [0, 41, 82, 100]
+    assert "unavailable" not in [s.state for s in seen]
+    state = hass.states.get(update)
+    assert (state.state, state.attributes["installed_version"]) == ("off", "1.3.0")
+    assert usb(entry)["version"] == "1.3.0"
+    await until(lambda: bridge()["online"])
+
+
+@pytest.mark.parametrize(
+    ("release", "reason"),
+    [
+        ({"firmware": b"a picture"}, "This is no firmware for this chip"),
+        ({"md5": "0" * 32}, "The download is damaged"),
+        ({"path": "http://example.com/other"}, "doesn't start with https://"),
+        ({"path": "missing"}, "Can't download https://example.com/missing"),
+    ],
+)
+async def test_an_update_that_fails(
+    hass, services, entry, bridge, update, aioclient_mock, release, reason
+):
+    publish_firmware(aioclient_mock, **release)
+    aioclient_mock.get("https://example.com/missing", status=404)
+    await hass.services.async_call(
+        "homeassistant", "update_entity", {"entity_id": update}, blocking=True
+    )
+    with pytest.raises(HomeAssistantError, match=re.escape(reason)):
+        await install(hass, update)
+    state = hass.states.get(update)
+    assert state.state == "on"
+    assert not state.attributes["in_progress"]
+    assert bridge()["online"]
+
+
+async def test_no_internet_and_no_firmware(hass, services, bridge, update, aioclient_mock):
+    async def look():
+        await hass.services.async_call(
+            "homeassistant", "update_entity", {"entity_id": update}, blocking=True
+        )
+        return hass.states.get(update).attributes["latest_version"]
+
+    for answer in ({"exc": TimeoutError()}, {"text": "<html>"}, {"json": {"version": "2.0.0", "builds": []}}):
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(MANIFEST, **answer)
+        assert await look() == "1.3.0"  # what it knows already
+
+
+async def test_the_cable_goes_during_an_update(hass, board, bridge, update):
+    def unplug(event):
+        if event.data["new_state"].attributes["update_percentage"] == 41 and board.program:
+            board.unplug()
+
+    async_track_state_change_event(hass, update, callback(unplug))
+    with pytest.raises(HomeAssistantError, match="doesn't answer on its USB port"):
+        await install(hass, update)
+    assert hass.states.get(update).state == "unavailable"
+    board.plug_in()
+    await until(lambda: hass.states.get(update).state == "on")
+    await until(lambda: bridge()["online"])
 
 
 async def test_the_cable_comes_and_goes(hass, entry, board, bridge):

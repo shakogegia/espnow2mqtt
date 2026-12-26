@@ -125,6 +125,9 @@
     "bridge_unreachable": {
       "message": "Home Assistant can't reach the bridge through ESPHome now. Try again in a minute"
     },
+    "usb_unreachable": {
+      "message": "The bridge doesn't answer on its USB port. Try again in a minute"
+    },
     "bridge_online": {
       "message": "This bridge is online, so it stays"
     },

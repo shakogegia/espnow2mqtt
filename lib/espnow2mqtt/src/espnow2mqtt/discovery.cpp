@@ -1125,15 +1125,16 @@ Message health_message(const BridgeId& bridge, const BridgeHealth& health) {
 }
 
 std::string usb_info(const BridgeId& bridge, const UsbInfo& info) {
-  return JsonObject()
-      .string("mac", mac_text(bridge.mac))
+  JsonObject json;
+  json.string("mac", mac_text(bridge.mac))
       .string("name", bridge.name)
       .string("availability_topic", bridge.topic(kAvailabilityPart))
       .string("version", info.version.empty() ? kLibraryVersion : info.version)
       .string("chip", info.chip)
       .raw("channel", std::to_string(info.channel))
-      .raw("works", info.works ? "true" : "false")
-      .str();
+      .raw("works", info.works ? "true" : "false");
+  if (!info.manifest.empty()) json.string("manifest", info.manifest);
+  return json.str();
 }
 
 }  // namespace e2m

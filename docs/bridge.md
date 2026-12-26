@@ -10,6 +10,8 @@ The bridge looks for a new version when it starts and every 6 hours. To look now
 
 A bridge with version 0.8.1 or older doesn't have that button. Open **Settings > System > Updates** in Home Assistant instead, and select **Check for updates** at the top.
 
+A [bridge on a USB cable](usb.md#updates) gets its updates from Home Assistant, over the cable. To look for one now, run the action `homeassistant.update_entity` on its **Firmware** entity.
+
 To update a bridge from your own YAML, install it again in ESPHome.
 
 ::: warning Don't erase the board
@@ -108,8 +110,8 @@ Once the bridge knows the LED, it also tells you what is wrong when Home Assista
 
 | The LED | Meaning |
 |---|---|
-| Blinks fast | No Wi-Fi. Check the router, or [connect the bridge again](flash.md#_2-connect-it-to-wi-fi) |
-| Flashes twice, then pauses | Wi-Fi works, but MQTT doesn't. Check that your MQTT broker runs |
+| Blinks fast | No Wi-Fi. Check the router, or [connect the bridge again](flash.md#_2-connect-it-to-wi-fi). For a bridge on a USB cable: Home Assistant doesn't have its port open |
+| Flashes twice, then pauses | Wi-Fi or the cable works, but MQTT doesn't. Check that your MQTT broker runs |
 | Blinks slowly | A new device can pair now |
 
 It waits 15 seconds before it shows a missing connection. Otherwise it does what the switch says.

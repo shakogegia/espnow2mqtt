@@ -53,6 +53,9 @@ enum class UsbRequest : uint8_t {
   SetName,           // the name
   SetLed,            // pin u8, 255 for none, inverted u8
   SetChannel,        // channel u8
+  StartUpdate,       // size u32, MD5 as 32 hex digits
+  WriteUpdate,       // offset u32, and up to 4 KB of the firmware from there
+  FinishUpdate,      // checks the firmware, and restarts the bridge with it
 };
 
 enum class UsbFrameType : uint8_t { Open = 1, Opened, Data, Ack, Close };

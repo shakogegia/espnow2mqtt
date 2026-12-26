@@ -39,7 +39,7 @@ DEVICE_ONLY = {"esp8266"}
 
 @dataclass(frozen=True)
 class Build:
-    product: str  # bridge or test-device
+    product: str  # bridge, bridge-usb or test-device
     chip: str
     config: str  # in the repo
     esphome_name: str
@@ -53,17 +53,20 @@ class Build:
         return f"espnow2mqtt-{self.name}.{kind}.bin"
 
 
-def bridge(chip: str) -> list[Build]:
-    usb = "firmware/bridge-installer.yaml"
-    if chip in SERIAL_ONLY:
-        return [Build("bridge", chip, usb, "espnow2mqtt")]
-    return [
-        Build("bridge", chip, usb, "espnow2mqtt", "cdc"),
-        Build("bridge", chip, "firmware/bridge-installer-uart.yaml", "espnow2mqtt", "uart"),
-    ]
+def bridge(product: str, config: str, esphome_name: str) -> list[Build]:
+    builds = []
+    for chip in CHIPS:
+        if chip in SERIAL_ONLY:
+            builds.append(Build(product, chip, f"firmware/{config}.yaml", esphome_name))
+        elif chip not in DEVICE_ONLY:
+            builds.append(Build(product, chip, f"firmware/{config}.yaml", esphome_name, "cdc"))
+            builds.append(Build(product, chip, f"firmware/{config}-uart.yaml", esphome_name, "uart"))
+    return builds
 
 
-BRIDGE = [build for chip in CHIPS if chip not in DEVICE_ONLY for build in bridge(chip)]
+BRIDGE = bridge("bridge", "bridge-installer", "espnow2mqtt")
+# Without Wi-Fi. It talks to Home Assistant over the cable.
+USB_BRIDGE = bridge("bridge-usb", "bridge-usb", "espnow2mqtt-usb")
 # The page doesn't talk to this one after the installation, so one build per chip is enough.
 TEST_DEVICE = [
     Build(
@@ -74,7 +77,7 @@ TEST_DEVICE = [
     )
     for chip in CHIPS
 ]
-BUILDS = {build.name: build for build in BRIDGE + TEST_DEVICE}
+BUILDS = {build.name: build for build in BRIDGE + USB_BRIDGE + TEST_DEVICE}
 
 
 def compile_build(build: Build, out: Path) -> None:
@@ -132,7 +135,12 @@ def write_manifests(folder: Path) -> None:
     write_manifest(folder, "manifest.json", "ESP-NOW Bridge", BRIDGE, new_install_prompt_erase=True)
     write_manifest(folder, "manifest-uart.json", "ESP-NOW Bridge",
                    [b for b in BRIDGE if b.serial == "uart"])
-    # It has no Wi-Fi to ask for.
+    # These have no Wi-Fi to ask for. Both kinds of USB ports need the right build here, also for
+    # an update, so firmware/bridge-usb-uart.yaml has the address of the second one.
+    write_manifest(folder, "manifest-usb.json", "ESP-NOW USB bridge", USB_BRIDGE,
+                   new_install_prompt_erase=True, new_install_improv_wait_time=0)
+    write_manifest(folder, "manifest-usb-uart.json", "ESP-NOW USB bridge",
+                   [b for b in USB_BRIDGE if b.serial == "uart"])
     write_manifest(folder, "manifest-test-device.json", "ESP-NOW test device", TEST_DEVICE,
                    new_install_prompt_erase=True, new_install_improv_wait_time=0)
 

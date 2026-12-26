@@ -82,6 +82,11 @@ class UsbBridges:
         return next((b for b in self._bridges.values() if b.is_there and b.mac == mac), None)
 
     @callback
+    def async_get_subentry(self, mac: str) -> ConfigSubentry | None:
+        """Return the subentry of the bridge with this MAC address."""
+        return next((s for s in self._wanted() if s.unique_id == mac), None)
+
+    @callback
     def async_all(self) -> list[UsbBridge]:
         """Return the bridges that answer."""
         return [bridge for bridge in self._bridges.values() if bridge.is_there]

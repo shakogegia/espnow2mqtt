@@ -35,7 +35,7 @@ You need two ESP32 boards with Wi-Fi, a computer with Chrome, Edge or Firefox, a
 2. Add it to Home Assistant.
 3. Install the test device on the second board from the same page, and pair it.
 
-If you use ESPHome, you can also [build the bridge there](docs/install.md), or from the command line.
+The bridge can also [plug into the computer that runs Home Assistant](https://shakogegia.github.io/espnow2mqtt/usb), without Wi-Fi. If you use ESPHome, you can also [build the bridge there](docs/install.md), or from the command line.
 
 ## What it does
 
@@ -126,14 +126,11 @@ GitHub Actions runs all of these on every push.
 | R4 | A device gets Home Assistant state within 100 ms of its wake packet, from a cache on the bridge. |
 | R5 | Packets are authenticated and replay-protected, including broadcasts. A new device pairs only while pairing is allowed. |
 | R6 | Relays can extend the range without changes to existing devices. |
-| R7 | The bridge runs on an ESP32 with Wi-Fi. Build A puts the bridge on Wi-Fi. Build B makes it a USB dongle for the computer that runs Home Assistant. |
+| R7 | The bridge runs on an ESP32 with Wi-Fi. It connects to Home Assistant over Wi-Fi, or over USB to the computer that runs Home Assistant. |
 
 ## Roadmap
 
-Everything above is built, except for these:
-
-- **Build B:** the bridge as a USB dongle, with a program for the computer that runs Home Assistant.
-- **ESP-NOW Long Range mode**, for devices that are far away.
+Everything above is built. **ESP-NOW Long Range mode**, for devices that are far away, isn't yet.
 
 [Open an issue](https://github.com/shakogegia/espnow2mqtt/issues) if you miss something else.
 

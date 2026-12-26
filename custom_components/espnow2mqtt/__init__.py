@@ -1,11 +1,13 @@
 """The ESP-NOW page for an espnow2mqtt bridge.
 
 The bridge's devices and entities come from Home Assistant's MQTT integration. This
-integration adds no entities. It listens to the same messages and shows them on one page.
+integration listens to the same messages and shows them on one page. It adds only one entity,
+for the updates of a bridge on a USB cable, which has no other way to get them.
 """
 
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
@@ -17,6 +19,8 @@ from .approvals import stored_decisions, stored_keys
 from .const import DOMAIN, SIGNAL_CHANGED
 from .hub import Hub, stored_activity, stored_contacts
 from .upload import FirmwareUploadView
+
+PLATFORMS = [Platform.UPDATE]
 
 type HubConfigEntry = ConfigEntry[Hub]
 
@@ -39,6 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
     await hub.async_start()
     entry.async_on_unload(hub.async_stop)
     entry.runtime_data = hub
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await panel.async_add(hass)
     # The entry counts as loaded only after this function
     entry.async_on_state_change(lambda: async_dispatcher_send(hass, SIGNAL_CHANGED))
@@ -47,6 +52,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
     """Remove the page."""
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
     await entry.runtime_data.async_save()
     panel.async_remove(hass)
     return True

@@ -6,6 +6,7 @@ retained discovery message for Home Assistant's MQTT integration, which says wha
 
 import asyncio
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 import json
@@ -48,6 +49,7 @@ from .links import Link, commands_for, event_types, links_text, parse_links
 from .problems import Problem, Problems
 from .updates import FirmwareUpdates
 from .usb_bridges import UsbBridges, async_ask
+from .usb_update import Release, async_install, usb_update_entity
 
 MAC = re.compile(r"[0-9a-f]{12}")
 DEVICE_ID = re.compile(rf"{DOMAIN}_({MAC.pattern})")
@@ -407,7 +409,8 @@ class Hub:
             "has_code": bridge.has_code,
             # It reports its health once a minute, but a new channel at once
             "health": {**bridge.health, "channel": usb.info["channel"]} if usb else bridge.health,
-            "update_entity": update_of_bridge(self._hass, mac),
+            "update_entity": usb_update_entity(self._hass, mac)
+            or update_of_bridge(self._hass, mac),
             "backup": bridge.backup,
             "backup_state": bridge.backup_state,
             "backup_error": self.backup_key.error(mac),
@@ -676,6 +679,19 @@ class Hub:
             or bridge_with_action(self._hass, mac, action) is not None
         )
 
+    async def async_install_on_bridge(
+        self, mac: str, release: Release, progress: Callable[[float], None]
+    ) -> None:
+        """Update the firmware of a bridge on a USB cable."""
+        if (bridge := self.usb.async_get(mac)) is None:
+            raise self._error("usb_unreachable")
+        try:
+            await async_install(self._hass, bridge, release, progress)
+        except HandoverError as err:
+            if err.detail:
+                raise self._error("bridge_refused", reason=err.detail) from err
+            raise self._error("usb_unreachable") from err
+
     async def _async_ask_bridge(self, bridge: Bridge, action: str, values: dict[str, Any]) -> None:
         mac, _ = self._bridge_ids.get(bridge.name, (None, None))
         usb = self.usb.async_get(mac)
@@ -692,7 +708,7 @@ class Hub:
         except HandoverError as err:
             if err.key == "refused":
                 raise self._error("bridge_refused", reason=err.detail) from err
-            raise self._error("bridge_unreachable") from err
+            raise self._error("usb_unreachable" if usb else "bridge_unreachable") from err
 
     async def async_forget(self, mac: str) -> bool:
         """Make the bridge delete a device. Returns if it did so in time.

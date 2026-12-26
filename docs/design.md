@@ -292,16 +292,24 @@ The device chooses the data of a call. The integration and the blueprint refuse 
 
 The bridge and the device are two classes without radio, flash, MQTT or a clock. They get events and the time, and return a list of effects such as "save this", "publish this" and "send this frame". The caller carries them out in the order of the struct's members, and saving comes first.
 
-That makes the same code run in ESPHome, on the USB dongle, and in a test on a PC. The simulation in `test/host/sim` runs a real bridge and up to four real devices over a radio that loses, doubles, delays and reorders frames. An attacker replays what he recorded, and holds packets back to send them later. Every node reboots and crashes at any point, also between two effects. In half of the runs, some devices reach the bridge only through relays. After each step, the test checks the promises of the [Delivery](#delivery) and [Security](#security) sections.
+That makes the same code run in ESPHome and in a test on a PC. The simulation in `test/host/sim` runs a real bridge and up to four real devices over a radio that loses, doubles, delays and reorders frames. An attacker replays what he recorded, and holds packets back to send them later. Every node reboots and crashes at any point, also between two effects. In half of the runs, some devices reach the bridge only through relays. After each step, the test checks the promises of the [Delivery](#delivery) and [Security](#security) sections.
 
-## The two builds
+## Wi-Fi or USB {#the-two-builds}
 
-**Build A, a Wi-Fi bridge (first).** The bridge joins Wi-Fi and runs ESPHome. It talks to Mosquitto through ESPHome's `mqtt:` component and to devices through ESPHome's `espnow:` component.
+The bridge is an ESPHome component. It reaches Home Assistant in one of two ways, and the rest of it is the same for both. The option `connection` chooses one when the firmware is built.
+
+**Wi-Fi.** The bridge joins Wi-Fi and talks to Mosquitto through ESPHome's `mqtt:` component.
 
 - ESP-NOW must use the router's Wi-Fi channel. Devices find the bridge by probing each channel and remember the channel in RTC memory. Fix the router's 2.4 GHz channel so that devices rarely search.
 - The bridge needs `power_save_mode: NONE`. Wi-Fi modem sleep drops ESP-NOW packets.
 
-**Build B, a USB dongle (later).** The bridge plugs into the computer that runs Home Assistant and never joins Wi-Fi, so its ESP-NOW channel stays fixed. The same bridge logic runs on the dongle. It sends MQTT publish and subscribe requests over USB serial to a small host program, and that program talks to Mosquitto. The host program holds no protocol logic, so both builds share one implementation.
+**USB.** The [bridge plugs into the computer](usb.md) that runs Home Assistant and never joins Wi-Fi, so its channel stays the same.
+
+- Home Assistant's ESP-NOW integration opens the port. For each bridge it keeps an MQTT connection of its own to the broker, with its own last will. The bridge asks it to publish and subscribe. So on MQTT, both kinds of bridges look the same, and the integration knows nothing about the devices' packets.
+- The bridge shares the port with ESPHome's log. Its messages are in frames between zero bytes, encoded with COBS and checked with a CRC-32. What is outside of them is the log.
+- Both ends number their bytes, confirm what arrived, and send the rest again. A serial line has no flow control, so at most 2 KB are on their way.
+- Each start of either end begins a new session. After 10 seconds without a frame, the other end is gone.
+- [`usb_link.h`](https://github.com/shakogegia/espnow2mqtt/blob/main/lib/espnow2mqtt/src/espnow2mqtt/usb_link.h) describes the format.
 
 ## Relays
 

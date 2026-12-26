@@ -2,10 +2,12 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { withBase } from 'vitepress'
 
-const props = defineProps<{ firmware: 'bridge' | 'test-device'; label: string }>()
+const props = defineProps<{ firmware: 'bridge' | 'bridge-usb' | 'test-device'; label: string }>()
 
 // The Docs workflow puts the firmware of the latest release there.
-const manifest = withBase(`/firmware/${props.firmware}/manifest.json`)
+const manifest = withBase(
+  props.firmware === 'bridge-usb' ? '/firmware/bridge/manifest-usb.json' : `/firmware/${props.firmware}/manifest.json`,
+)
 
 const state = ref<'loading' | 'ready' | 'unsupported' | 'missing'>('loading')
 const version = ref('')

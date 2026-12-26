@@ -3,6 +3,9 @@
 # The newer ESP32 chips have USB built in, and ESPHome uses that by default. The original ESP32 and the C2 have no USB
 # and don't need this file.
 
+substitutions:
+  update_manifest: https://shakogegia.github.io/espnow2mqtt/firmware/bridge/manifest-usb-uart.json
+
 packages:
   bridge: !include bridge-usb.yaml
 

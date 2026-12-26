@@ -9,6 +9,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -101,6 +102,10 @@ struct Chip {
   std::deque<uint8_t> usb_to_bridge, usb_to_computer;
   std::function<void()> millisecond;  // everything else, while the bridge waits
   uint8_t channel = 1;
+
+  // A firmware is any text that starts with "firmware ", and then has its version
+  std::string version = "1.2.3";
+  std::string new_firmware;  // the last update, for after a restart
 
   // Of the server at BROKER_HOST. Empty takes any login.
   std::string broker_user, broker_password;
@@ -255,7 +260,8 @@ void run_mqtt_clients();
 
 #define USE_API_NOISE
 #define USE_ESPNOW2MQTT_USB
-#define ESPHOME_PROJECT_VERSION "1.2.3"
+#define USE_OTA
+#define ESPHOME_PROJECT_VERSION chip.version
 #define ESPHOME_VARIANT "ESP32-C3"
 void write_log(char level, const char *format, ...) __attribute__((format(printf, 2, 3)));
 #define ESP_LOGE(tag, ...) write_log('E', __VA_ARGS__)
@@ -416,6 +422,40 @@ class Logger {
 extern Logger *global_logger;
 
 }  // namespace logger
+
+namespace ota {
+
+enum OTAState { OTA_COMPLETED, OTA_STARTED, OTA_IN_PROGRESS, OTA_ABORT, OTA_ERROR };
+enum OTAResponseTypes {
+  OTA_RESPONSE_OK = 0x00,
+  OTA_RESPONSE_ERROR_MAGIC = 0x80,
+  OTA_RESPONSE_ERROR_WRITING_FLASH = 0x83,
+  OTA_RESPONSE_ERROR_UPDATE_END = 0x84,
+  OTA_RESPONSE_ERROR_ESP32_NOT_ENOUGH_SPACE = 0x89,
+  OTA_RESPONSE_ERROR_MD5_MISMATCH = 0x8B,
+  OTA_RESPONSE_ERROR_UPDATE_BUSY = 0x95,
+  OTA_RESPONSE_ERROR_UNKNOWN = 0xFF,
+};
+
+class OTAComponent : public Component {};
+
+class OTABackend {
+ public:
+  static constexpr size_t SPACE = 100000;
+
+  OTAResponseTypes begin(size_t size) { return size > SPACE ? OTA_RESPONSE_ERROR_ESP32_NOT_ENOUGH_SPACE : OTA_RESPONSE_OK; }
+  void set_update_md5(const char *md5) { this->md5_ = md5; }
+  OTAResponseTypes write(uint8_t *data, size_t size);
+  OTAResponseTypes end();
+  void abort() { this->written_.clear(); }
+
+ private:
+  std::string md5_, written_;
+};
+using OTABackendPtr = std::unique_ptr<OTABackend>;
+inline OTABackendPtr make_ota_backend() { return std::make_unique<OTABackend>(); }
+
+}  // namespace ota
 
 namespace mqtt {
 

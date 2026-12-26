@@ -43,7 +43,7 @@ You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant
 
 </div>
 
-Do you use ESPHome? You can also [build the bridge there](install.md).
+The bridge can also [plug into your Home Assistant computer](usb.md), without Wi-Fi. Do you use ESPHome? You can also [build the bridge there](install.md).
 
 ## What you can connect
 
