@@ -74,6 +74,7 @@ struct Program {
   esphome::espnow2mqtt::MqttConnection mqtt_connection;
   esphome::espnow2mqtt::UsbConnection usb;
   esphome::espnow2mqtt::UsbUpdate usb_update;
+  esphome::espnow2mqtt::Antenna antenna;
   esphome::espnow2mqtt::BridgeName name;
   esphome::espnow2mqtt::Espnow2MqttComponent component;
 };
@@ -157,6 +158,7 @@ class World {
       chip.millisecond = this->other_end;
     }
     this->program_->component.set_connection(connection);
+    this->program_->component.set_antenna(&this->program_->antenna);
     this->program_->name.set_connection(connection);
     if (!this->fixed_name.empty())
       this->program_->name.set_fixed(this->fixed_name.c_str());
@@ -183,6 +185,7 @@ class World {
     chip.pins.clear();
     chip.claimed = 0x3f000;
     this->guard_([this] {
+      this->program_->antenna.setup();
       this->program_->name.setup();
       this->program_->component.setup();
     });
@@ -293,6 +296,7 @@ class World {
         program.mqtt.loop();
       }
       esphome::App.wake_requested = false;
+      program.antenna.loop();
       if (!program.component.is_failed())
         program.component.loop();
       if (chip.usb)

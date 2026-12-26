@@ -276,7 +276,7 @@ async def test_a_device_works_through_the_cable(hass, entry, board, bridge):
     await until(lambda: hass.states.get(button).attributes.get("event_type") == "press")
 
 
-async def test_what_the_page_sets(hass, entry, board, bridge, hass_ws_client):
+async def test_what_the_page_sets(hass, entry, board, bridge, hass_ws_client, monkeypatch):
     page = await hass_ws_client(hass)
 
     async def ask(kind, **values):
@@ -287,6 +287,15 @@ async def test_what_the_page_sets(hass, entry, board, bridge, hass_ws_client):
     assert (await ask("set_channel", channel=11))["success"]
     await until(lambda: bridge()["health"]["channel"] == 11)
     assert not (await ask("set_channel", channel=12))["success"]
+
+    monkeypatch.setattr("custom_components.espnow2mqtt.hub.ANTENNA_TEST", 0)
+    assert bridge()["antenna"]["can_set"]
+    assert (await ask("set_antenna", low=[3], high=[10]))["success"]
+    await until(lambda: (bridge()["antenna"]["low"], bridge()["antenna"]["high"]) == ([3], [10]))
+    answer = await ask("set_antenna", low=[], high=[14])
+    assert "flash memory" in answer["error"]["message"]
+    assert (await ask("set_antenna", low=[], high=[]))["success"]
+    await until(lambda: not bridge()["antenna"]["low"])
 
     assert bridge()["led"]["can_set"]
     assert (await ask("set_led", pin=8, inverted=True))["success"]

@@ -642,6 +642,73 @@ def test_the_led_of_the_bridge(page):
     assert calls == [(9, False), (8, False), (8, True), (8, True), (None, None)]
 
 
+def test_the_antenna_of_the_bridge(page):
+    panel = page.locator("espnow2mqtt-panel")
+    shown = panel.evaluate(
+        """async (panel) => {
+            const data = panel._data;
+            const shown = [];
+            for (const [can_set, low, high] of [
+                [false, [], []], [true, [], []], [true, [3], [14]], [true, [3, 14], []], [true, [5], []],
+            ]) {
+                const antenna = { can_set, low, high };
+                panel._data = { ...data, bridges: data.bridges.map((b) => ({ ...b, antenna })) };
+                panel.renderRoot.querySelector(".bridge [aria-label=Edit]").click();
+                await panel.updateComplete;
+                const settings = [...panel.renderRoot.querySelectorAll(".setting")];
+                shown.push(settings.find((s) => s.innerText.includes("Antenna"))?.innerText ?? "");
+                panel._close();
+            }
+            panel.calls = [];
+            panel._call = async (type, values) => {
+                panel.calls.push([type, values.low, values.high]);
+                if (values.high[0] === 9) throw new Error("The BOOT button needs this pin");
+            };
+            panel._openAntenna({ name: "bridge", antenna: { low: [], high: [] } });
+            return shown;
+        }"""
+    )
+    assert shown[0] == ""
+    for text, part in zip(shown[1:], ("a socket", "External", "Built-in", "Pin 5 is low"), strict=True):
+        assert part in text
+    dialog = page.get_by_role("dialog")
+    save = dialog.get_by_role("button", name="Try and save")
+    expect(dialog.get_by_role("button", name="Remove")).to_be_hidden()
+    expect(dialog.get_by_label("External antenna")).to_be_checked()
+    save.click()
+    expect(dialog).to_be_hidden()
+
+    # What the bridge has now
+    open_with = "(panel, [low, high]) => panel._openAntenna({ name: 'bridge', antenna: { low, high } })"
+    panel.evaluate(open_with, [[3], [14]])
+    dialog.get_by_label("Built-in antenna").check()
+    save.click()
+    expect(dialog).to_be_hidden()
+    panel.evaluate(open_with, [[3, 14], []])
+    expect(dialog.get_by_label("Built-in antenna")).to_be_checked()
+    dialog.get_by_label("Board").select_option("Waveshare ESP32-C5-Zero")
+    dialog.get_by_label("External antenna").check()
+    save.click()
+    expect(dialog).to_be_hidden()
+
+    panel.evaluate(open_with, [[5], []])
+    expect(dialog.get_by_label("Board")).to_have_value("-1")
+    expect(dialog.get_by_label("Pin that")).to_have_value("5")
+    expect(dialog.get_by_label("Low for")).to_be_checked()
+    save.click()
+    expect(dialog).to_be_hidden()
+    panel.evaluate(open_with, [[5], []])
+    dialog.get_by_label("Pin that").fill("9")
+    dialog.get_by_label("High for").check()
+    save.click()
+    expect(dialog.get_by_role("alert")).to_have_text("The BOOT button needs this pin")
+    dialog.get_by_role("button", name="Remove").click()
+    expect(dialog).to_be_hidden()
+    assert [pins for _, *pins in panel.evaluate("(panel) => panel.calls")] == [
+        [[3], [14]], [[3, 14], []], [[], [26]], [[5], []], [[], [9]], [[], []],
+    ]
+
+
 def test_a_color_led_of_the_bridge(page):
     panel = page.locator("espnow2mqtt-panel")
     panel.evaluate(

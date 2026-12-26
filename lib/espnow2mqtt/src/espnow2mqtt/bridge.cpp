@@ -1084,6 +1084,13 @@ Effects Bridge::set_led(const std::optional<BridgeLed>& led) {
   return out;
 }
 
+Effects Bridge::set_antenna(const BridgeAntenna& antenna) {
+  Effects out;
+  antenna_ = antenna;
+  if (connected()) publish_status(out);
+  return out;
+}
+
 std::string Bridge::backup_text() const {
   if (!backup_key_) return "Off";
   if (backup_error_ == Error::AuthFailed) return "Not readable, made with another backup key";
@@ -1108,7 +1115,7 @@ void Bridge::publish_status(Effects& out) {
   // The topic may belong to another bridge. settle() makes up for it.
   if (link_ != Link::Settled) return;
   const BridgeStatus status{permit_join_until_.has_value(), !code_.empty(), last_pairing_,
-                            backup_text(), backup_state(), led_};
+                            backup_text(), backup_state(), led_, antenna_};
   publish(bridge_state_message(own_, status), true, out);
 }
 

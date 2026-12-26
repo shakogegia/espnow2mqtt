@@ -366,6 +366,7 @@ char *format_mac_addr_upper(const uint8_t *mac, char *output);
 bool parse_hex(const char *str, uint8_t *data, size_t count);
 
 namespace setup_priority {
+inline constexpr float HARDWARE = 800.0f;
 inline constexpr float AFTER_WIFI = 200.0f;
 inline constexpr float LATE = -100.0f;
 }

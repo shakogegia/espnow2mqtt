@@ -45,6 +45,7 @@ DEPENDENCIES = ["espnow"]
 # The part of the chip that sends the color to an LED
 WITHOUT_RMT = (VARIANT_ESP32C2, VARIANT_ESP32C61)
 
+CONF_ANTENNA_ID = "antenna_id"
 CONF_BACKUP_KEY = "backup_key"
 CONF_COLOR_LED_PIN = "color_led_pin"
 CONF_CONNECTION = "connection"
@@ -76,6 +77,7 @@ Connection = espnow2mqtt_ns.class_("Connection")
 MqttConnection = espnow2mqtt_ns.class_("MqttConnection", Connection)
 UsbConnection = espnow2mqtt_ns.class_("UsbConnection", Connection, cg.Component)
 BridgeName = espnow2mqtt_ns.class_("BridgeName", cg.Component)
+Antenna = espnow2mqtt_ns.class_("Antenna", cg.Component)
 WifiPower = espnow2mqtt_ns.class_("WifiPower", cg.Component)
 
 
@@ -123,6 +125,7 @@ CONFIG_SCHEMA = cv.All(
             cv.GenerateID(CONF_MQTT_CONNECTION_ID): cv.declare_id(MqttConnection),
             cv.GenerateID(CONF_USB_CONNECTION_ID): cv.declare_id(UsbConnection),
             cv.GenerateID(CONF_NAME_ID): cv.declare_id(BridgeName),
+            cv.GenerateID(CONF_ANTENNA_ID): cv.declare_id(Antenna),
             cv.GenerateID(CONF_WIFI_POWER_ID): cv.declare_id(WifiPower),
             cv.Optional(CONF_CONNECTION, default=WIFI): cv.one_of(WIFI, USB, lower=True),
             cv.Optional(CONF_NAME): _name,
@@ -231,6 +234,9 @@ async def to_code(config: ConfigType) -> None:
     if CONF_NAME in config:
         cg.add(name.set_fixed(config[CONF_NAME]))
 
+    antenna = cg.new_Pvariable(config[CONF_ANTENNA_ID])
+    await cg.register_component(antenna, {})
+
     # An output_power in the YAML is final
     if not is_usb and CORE.config[CONF_WIFI].get(CONF_OUTPUT_POWER) is None:
         await cg.register_component(cg.new_Pvariable(config[CONF_WIFI_POWER_ID]), {})
@@ -238,6 +244,7 @@ async def to_code(config: ConfigType) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     cg.add(var.set_name(name))
     cg.add(var.set_connection(connection))
+    cg.add(var.set_antenna(antenna))
     await cg.register_component(var, config)
     await cg.register_parented(var, config[CONF_ESPNOW_ID])
     if is_usb:

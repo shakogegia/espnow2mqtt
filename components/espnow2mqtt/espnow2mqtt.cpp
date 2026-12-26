@@ -18,7 +18,7 @@ namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt";
 
-// NVS layout: "epoch", "boots", "keys_state", "led" and "led_pin" are u32, "backup_key", "links" and "open_links" are blobs and "name" is a string. In the other namespace, each
+// NVS layout: "epoch", "boots", "keys_state", "led" and "led_pin" are u32, "antenna", "backup_key", "links" and "open_links" are blobs and "name" is a string. In the other namespace, each
 // device has a blob under its MAC address: the key, then the encoded description. 32 devices with 2 KB each need 2144 entries, or 76 KB with the page that NVS keeps free.
 // ESPHome's partition has 448 KB. In a third namespace, a device has a small blob while settings wait for it.
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
@@ -121,6 +121,21 @@ bool Espnow2MqttComponent::rename(const std::string &name) {
   return true;
 }
 
+/// Pins that no chip has become 255, which the antenna refuses
+static std::vector<uint8_t> to_pins(const std::vector<int32_t> &numbers) {
+  std::vector<uint8_t> pins;
+  for (const int32_t number : numbers)
+    pins.push_back(number < 0 || number > UINT8_MAX ? UINT8_MAX : number);
+  return pins;
+}
+
+bool Espnow2MqttComponent::switch_antenna_(const std::vector<int32_t> &low, const std::vector<int32_t> &high) {
+  this->antenna_error_ = this->antenna_->set({to_pins(low), to_pins(high)});
+  if (this->bridge_)
+    this->carry_out_(this->bridge_->set_antenna(this->antenna_->kept()));
+  return this->antenna_error_.empty();
+}
+
 void Espnow2MqttComponent::setup() {
   // ESP-NOW peers use the station interface, so this is the address that devices see
   esp_err_t err = esp_wifi_get_mac(WIFI_IF_STA, this->own_mac_.data());
@@ -141,6 +156,7 @@ void Espnow2MqttComponent::setup() {
     this->bridge_->lost_all_keys();
   this->led_.setup(this->settings_);
   this->carry_out_(this->bridge_->set_led(this->led_.state()));
+  this->carry_out_(this->bridge_->set_antenna(this->antenna_->kept()));
   if (this->temperature_.setup())
     this->bridge_->has_temperature();
   for (const e2m::Mac &mac : this->saved_devices_()) {

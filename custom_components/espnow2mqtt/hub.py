@@ -73,6 +73,7 @@ VERSIONS = re.compile(r"(?:(?P<own>.*) \()?espnow2mqtt (?P<library>[^ ()]+)\)?")
 # The library adds these to every device, and the page shows them in its own way
 LIBRARY_KEY_PREFIX = "e2m_"
 
+ANTENNA_ACTION = "set_antenna"
 CHANNEL_ACTION = "set_channel"
 LED_ACTION = "set_led"
 COLOR_LED_ACTION = "set_color_led"
@@ -83,6 +84,8 @@ BUILD = re.compile(r"(?:.* \()?build (\d+)\)?", re.DOTALL)
 CHIP = re.compile(r"ESP32(-[A-Z]\d+)?")
 
 FORGET_TIMEOUT = 10  # seconds
+# How long the bridge has to stay reachable with another antenna. It tries one for 60 seconds.
+ANTENNA_TEST = 10
 OFFER_TIMEOUT = 10  # seconds
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
 SAVE_DELAY = 5 * 60  # seconds
@@ -250,6 +253,8 @@ class Bridge:
     led_pin: int | None = None  # if Home Assistant has set it
     led_inverted: bool = False
     led_color: bool = False
+    antenna_low: list[int] = field(default_factory=list)  # its pins, by their level
+    antenna_high: list[int] = field(default_factory=list)
     links: list[Link] = field(default_factory=list)
 
 
@@ -316,6 +321,10 @@ def _build(text: str) -> int:
 
 def _integer(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _integers(value: Any) -> list[int]:
+    return [v for v in value if _integer(v) is not None] if isinstance(value, list) else []
 
 
 class Hub:
@@ -460,6 +469,11 @@ class Hub:
                 "pin": bridge.led_pin,
                 "inverted": bridge.led_inverted,
                 "color": bridge.led_color,
+            },
+            "antenna": {
+                "can_set": self._has_action(mac, ANTENNA_ACTION),
+                "low": bridge.antenna_low,
+                "high": bridge.antenna_high,
             },
             "links": [
                 self._link_snapshot(link, bridge.name)
@@ -727,6 +741,20 @@ class Hub:
         else:
             values = {"pin": -1 if pin is None else pin, "inverted": inverted}
             await self._async_ask_bridge(bridge, LED_ACTION, values)
+
+    async def async_set_antenna(self, bridge_name: str, low: list[int], high: list[int]) -> None:
+        """Switch the bridge to another antenna, and keep it only if the bridge is still there."""
+        bridge = self._online_bridge(bridge_name)
+        values = {"low": low, "high": high}
+        await self._async_ask_bridge(bridge, ANTENNA_ACTION, values)
+        await asyncio.sleep(ANTENNA_TEST)
+        try:
+            # The second time tells the bridge to keep it
+            await self._async_ask_bridge(bridge, ANTENNA_ACTION, values)
+        except HomeAssistantError as err:
+            if err.translation_key == "bridge_refused":
+                raise
+            raise self._error("antenna_lost") from err
 
     async def async_take_over(self, new_name: str, old_name: str) -> None:
         """Give a bridge without devices the name of a dead one. It restarts and restores its backup."""
@@ -1152,6 +1180,8 @@ class Hub:
         bridge.led_pin = _integer(state.get("led_pin"))
         bridge.led_inverted = state.get("led_inverted") is True
         bridge.led_color = state.get("led_color") is True
+        bridge.antenna_low = _integers(state.get("antenna_low"))
+        bridge.antenna_high = _integers(state.get("antenna_high"))
         before = bridge.pairing
         device = _text(state.get("pairing_device")) or None
         error = _text(state.get("pairing_error")) or None

@@ -132,6 +132,20 @@ api:
         - api.respond:
             success: !lambda return id(bridge).led_error().empty();
             error_message: !lambda return id(bridge).led_error();
+    - action: set_antenna
+      description: Chooses the antenna of a board that has more than one, for a minute. Run it again within that minute to keep the choice.
+      variables:
+        low:
+          type: int[]
+          description: The numbers of the GPIOs that have to be low. Leave both lists empty to go back to a board that switches nothing.
+        high:
+          type: int[]
+          description: The numbers of the GPIOs that have to be high.
+      then:
+        - lambda: id(bridge).set_antenna(low, high);
+        - api.respond:
+            success: !lambda return id(bridge).antenna_error().empty();
+            error_message: !lambda return id(bridge).antenna_error();
 
 # Updates come from the releases, with a button in Home Assistant. There is no platform esphome here: with a key that
 # Home Assistant makes, it would also accept firmware from anyone on the network without a login.
