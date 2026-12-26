@@ -117,6 +117,25 @@ def test_a_tag_scanner_leads_to_the_tags(page):
     page.wait_for_url("**/config/tags")
 
 
+def test_a_button_says_that_nobody_pressed_it_yet(page):
+    open_device(page, "Desk panel")
+    page.locator("espnow2mqtt-panel").evaluate(
+        """(panel) => {
+            const event = (key, name, device_class) => {
+                const entity_id = `event.${key}`;
+                panel.hass.states[entity_id] = { entity_id, state: "unknown", attributes: { device_class } };
+                return { key, name, entity_id, platform: "event", commands: [], event_types: ["press"] };
+            };
+            const events = [event("bell", "Bell", "doorbell"), event("remote", "Remote")];
+            const devices = panel._data.devices.map((d) => ({ ...d, entities: [...d.entities, ...events] }));
+            panel._data = { ...panel._data, devices };
+        }"""
+    )
+    values = card(page, "Values and controls")
+    expect(values.get_by_role("button", name="Bell")).to_contain_text("Not pressed yet")
+    expect(values.get_by_role("button", name="Remote")).to_contain_text("Nothing yet")
+
+
 def test_without_devices_it_offers_to_pair_one(page):
     # In one step, because the next message from the bridge brings its devices back
     text = page.locator("espnow2mqtt-panel").evaluate(

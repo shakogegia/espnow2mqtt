@@ -36,6 +36,9 @@ constexpr uint32_t kOldEpochMs = 60 * 60 * 1000;
 // A candidate has this long before another device can take its place.
 constexpr uint32_t kCandidateMs = 5000;
 constexpr uint32_t kRefusalGapMs = 1000;
+// A near device sounds far away on the channels next to the bridge's own. It asks on all
+// 13 within 1.6 s, so after this long the bridge has missed it twice on the right one.
+constexpr uint32_t kFarAwayMs = 4000;
 
 // How long a dead connection can go unnoticed. ESPHome's keepalive is 15 seconds.
 constexpr uint32_t kRecentMs = 45 * 1000;
@@ -52,6 +55,11 @@ void publish(Message message, bool retained, Effects& out) {
 
 void publish_all(std::vector<Message> messages, bool retained, Effects& out) {
   for (Message& message : messages) publish(std::move(message), retained, out);
+}
+
+LastPairing refusal_of(const Mac& mac, Error reason) {
+  return {"Refused " + mac_text(mac) + ": " + error_text(reason), "refused", mac_text(mac),
+          error_name(reason)};
 }
 
 void append(std::vector<std::string>& to, std::vector<std::string> from) {
@@ -887,10 +895,15 @@ Effects Bridge::tick(uint64_t now) {
     if (candidate_) {
       // It got an answer, so it is near enough
       const std::string mac = mac_text(candidate_->mac);
-      set_last_pairing({"Device " + mac + " did not finish. Check its pairing code and try again",
+      set_last_pairing({"Device " + mac +
+                            " did not finish. Try again, and check its pairing code if it has one",
                         "timeout", mac},
                        out);
-    } else if (!refusal_shown_at_) {  // else the reason of the refusal says more
+    } else if (refusal_shown_at_) {
+      // The reason of the refusal says more
+    } else if (faint_) {
+      set_last_pairing(refusal_of(faint_->mac, Error::TooFarAway), out);
+    } else {
       set_last_pairing({"No device asked to pair in time", "timeout"}, out);
     }
     close_pairing(out);
@@ -948,6 +961,16 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
     // Anyone can use its address, and would get its name and what the user allowed it
     refusal = Error::AlreadyPaired;
   }
+  if (refusal == Error::TooFarAway) {
+    if (!faint_ || (faint_->mac != mac && now - faint_->since >= kFarAwayMs)) {
+      faint_ = Faint{mac, now};
+    }
+    if (faint_->mac == mac && now - faint_->since >= kFarAwayMs) {
+      refuse_pairing(mac, *refusal, now, out);
+    }
+    return *refusal;
+  }
+  if (faint_ && faint_->mac == mac) faint_.reset();
   if (refusal) {
     refuse_pairing(mac, *refusal, now, out);
     return *refusal;
@@ -975,9 +998,7 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
 void Bridge::refuse_pairing(const Mac& mac, Error reason, uint64_t now, Effects& out) {
   if (refusal_shown_at_ && now - *refusal_shown_at_ < kRefusalGapMs) return;
   refusal_shown_at_ = now;
-  set_last_pairing({"Refused " + mac_text(mac) + ": " + error_text(reason), "refused",
-                    mac_text(mac), error_name(reason)},
-                   out);
+  set_last_pairing(refusal_of(mac, reason), out);
   publish_status(out);
 }
 
@@ -1009,6 +1030,7 @@ Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
 void Bridge::open_pairing(uint64_t now, Effects& out) {
   permit_join_until_ = now + kPermitJoinMs;
   refusal_shown_at_.reset();
+  faint_.reset();
   out.news.push_back("Pairing is open for 2 minutes");
   publish_status(out);
 }

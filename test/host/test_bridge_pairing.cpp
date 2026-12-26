@@ -1,4 +1,7 @@
+#include <cstdlib>
+
 #include "bridge_rig.h"
+#include "espnow2mqtt/device.h"
 
 using namespace e2m;
 using namespace rig;
@@ -67,19 +70,72 @@ TEST(pairing_needs_permission_and_a_strong_signal) {
   Bridge bridge = bridge_with({});
   CHECK(receive(bridge, joiner.request()).refused == Error::PairingClosed);
   permit(bridge);
-  Effects far = bridge.receive(joiner.request(), RadioInfo{joiner.device.mac, -61}, kNow);
+  const RadioInfo weak{joiner.device.mac, -61};
+  const Effects first = bridge.receive(joiner.request(), weak, kNow);
+  CHECK(first.refused == Error::TooFarAway);
+  CHECK(first.send.empty());
+  CHECK(first.publish.empty());
+  CHECK(bridge.receive(joiner.request(), weak, kNow + 3999).publish.empty());
+  Effects far = bridge.receive(joiner.request(), weak, kNow + 4000);
   CHECK(far.refused == Error::TooFarAway);
   CHECK(far.send.empty());
   CHECK_EQ(payload_on(far, kStatus),
            status("ON", "",
                   {"Refused 246f28a1b2c3: too far away, hold it within a meter of the bridge",
                    "refused", kMac, "TooFarAway"}));
-  CHECK(bridge.receive(joiner.request(), RadioInfo{joiner.device.mac, -61}, kNow + 500)
-            .publish.empty());
-  CHECK(bridge.receive(joiner.request(), RadioInfo{joiner.device.mac, -60}, kNow).send.size() == 1);
+  CHECK(bridge.receive(joiner.request(), weak, kNow + 4500).publish.empty());
+  const RadioInfo strong{joiner.device.mac, -60};
+  CHECK(bridge.receive(joiner.request(), strong, kNow + 5000).send.size() == 1);
 
   permit(bridge, "OFF");
   CHECK(receive(bridge, joiner.request()).refused == Error::PairingClosed);
+}
+
+TEST(another_far_device_shows_after_the_first_one_has_gone) {
+  Bridge bridge = bridge_with({});
+  permit(bridge);
+  Joiner first, second;
+  second.device.mac = {1, 2, 3, 4, 5, 6};
+  const auto ask = [&](Joiner& joiner, uint64_t ms) {
+    const RadioInfo weak{joiner.device.mac, -80};
+    return payload_on(bridge.receive(joiner.request(), weak, kNow + ms), kStatus);
+  };
+  ask(first, 0);
+  ask(second, 1000);
+  CHECK_EQ(ask(second, 5000), std::string("(nothing)"));
+  CHECK(ask(second, 9000).find("010203040506: too far away") != std::string::npos);
+}
+
+// A device asks on every channel, and the bridge hears it on the ones next to its own, too, but
+// weakly.
+TEST(a_near_device_is_not_too_far_away_on_the_channels_next_to_the_bridge) {
+  for (const uint8_t bridge_channel : {1, 6, 11, 13}) {
+    for (uint64_t head_start = 0; head_start < 1600; head_start += 100) {
+      Bridge bridge = bridge_with({});
+      const Joiner joiner;
+      DeviceConfig config;
+      config.mac = joiner.device.mac;
+      config.description = hall_node();
+      config.listening = true;
+      Result<DeviceSession> device = DeviceSession::boot(config, DeviceFlash{});
+      REQUIRE_OK(device);
+      REQUIRE(device->start_pairing().ok());
+      int channel = 0;
+      size_t answers = 0;
+      for (uint64_t ms = 0; ms < 10000; ms += 10) {
+        if (ms == head_start) permit(bridge, "ON", kNow + ms);
+        const DeviceEffects step = device->tick(kNow + ms);
+        if (step.channel) channel = *step.channel;
+        const int off_by = std::abs(channel - bridge_channel);
+        if (!step.send || off_by > 3) continue;
+        const Effects heard = bridge.receive(
+            step.send->bytes, RadioInfo{config.mac, -30 - 20 * off_by}, kNow + ms);
+        answers += heard.send.size();
+        CHECK(payload_on(heard, kStatus).find("refused") == std::string::npos);
+      }
+      CHECK(answers > 0);
+    }
+  }
 }
 
 TEST(pairing_says_that_a_device_has_another_version) {
@@ -118,7 +174,7 @@ TEST(permit_join_ends_after_two_minutes) {
   CHECK(bridge.tick(kNow + 119999).publish.empty());
   CHECK_EQ(payload_on(bridge.tick(kNow + 120000), kStatus),
            status("OFF", "",
-                  {"Device 246f28a1b2c3 did not finish. Check its pairing code and try again",
+                  {"Device 246f28a1b2c3 did not finish. Try again, and check its pairing code if it has one",
                    "timeout", kMac}));
   CHECK(receive(bridge, joiner.request(), kNow + 120000).refused == Error::PairingClosed);
   CHECK(describe(bridge, joiner.device, kNow + 120000).refused == Error::UnknownDevice);
@@ -151,7 +207,8 @@ TEST(the_reason_of_a_refusal_stays_when_pairing_ends) {
 
   permit(bridge, "ON", kNow + 130000);
   bridge.receive(joiner.request(), far, kNow + 130000);
-  CHECK_EQ(payload_on(permit(bridge, "OFF", kNow + 131000), kStatus), status("OFF", "", refused));
+  bridge.receive(joiner.request(), far, kNow + 134000);
+  CHECK_EQ(payload_on(permit(bridge, "OFF", kNow + 135000), kStatus), status("OFF", "", refused));
 
   permit(bridge, "ON", kNow + 140000);
   CHECK_EQ(payload_on(bridge.tick(kNow + 260000), kStatus),
