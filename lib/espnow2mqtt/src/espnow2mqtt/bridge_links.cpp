@@ -15,7 +15,7 @@ constexpr uint64_t kLinkLifetimeMs = 60 * 1000;
 
 bool can_toggle(EntityKind kind) {
   return kind == EntityKind::Light || kind == EntityKind::Switch || kind == EntityKind::Fan ||
-         kind == EntityKind::Siren;
+         kind == EntityKind::Siren || kind == EntityKind::Humidifier;
 }
 
 }  // namespace

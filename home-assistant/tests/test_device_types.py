@@ -102,6 +102,8 @@ STATES = {
     "text.types_note": "hello",
     "siren.types_siren": "on",
     "siren.types_buzzer": "off",
+    "humidifier.types_mist": "on",
+    "humidifier.types_dryer": "off",
 }
 
 
@@ -115,11 +117,15 @@ async def test_every_type_shows_its_state(device):
     assert device.attributes("fan.types_fan", "percentage", "oscillating", "direction", "preset_mode") == (
         50, True, "reverse", None)
     assert device.attributes("climate.types_heating", "hvac_action", "current_temperature",
-                             "current_humidity", "temperature", "preset_mode", "min_temp", "max_temp") == (
-        "heating", 19.4, 45, 21.5, "eco", 5, 30)
+                             "current_humidity", "temperature", "preset_mode", "min_temp", "max_temp",
+                             "humidity") == ("heating", 19.4, 45, 21.5, "eco", 5, 30, 55)
     assert device.attributes("climate.types_ac", "target_temp_low", "target_temp_high", "fan_mode",
                              "swing_mode", "temperature") == (20, 25, "low", "off", None)
     assert device.attributes("siren.types_siren", "tone", "volume_level") == ("Doorbell, short", 0.4)
+    assert device.attributes("humidifier.types_mist", "action", "current_humidity", "humidity", "mode", "min_humidity",
+                             "max_humidity") == ("humidifying", 44, 50, "Quiet, slow", 35, 75)
+    assert device.attributes("humidifier.types_dryer", "device_class", "humidity", "available_modes") == (
+        "dehumidifier", 60, None)
 
 
 async def test_unknown_states_show_as_unknown(device):
@@ -216,6 +222,8 @@ async def test_thermostats(device):
     assert device.attributes(heating, "temperature") == (18.5,)
     await device.call("climate.set_preset_mode", heating, preset_mode="none")
     assert device.attributes(heating, "preset_mode") == ("none",)
+    assert await device.call("climate.set_humidity", heating, humidity=40) == ["humidity=40"]
+    assert device.attributes(heating, "humidity") == (40,)
     await device.call("climate.set_hvac_mode", heating, hvac_mode="off")
     assert device.state(heating) == "off"
     await device.call("climate.turn_on", heating)
@@ -239,6 +247,18 @@ async def test_sirens(device):
     assert device.state(siren) == "on"
     assert await device.call("siren.turn_on", "siren.types_buzzer") == ["ON"]
     assert device.attributes("siren.types_buzzer", "supported_features", "available_tones") == (3, None)
+
+
+async def test_humidifiers(device):
+    mist = "humidifier.types_mist"
+    assert await device.call("humidifier.set_humidity", mist, humidity=65) == ["humidity=65"]
+    assert device.attributes(mist, "humidity") == (65,)
+    assert await device.call("humidifier.set_mode", mist, mode="Normal") == ["mode=Normal"]
+    assert device.attributes(mist, "mode") == ("Normal",)
+    assert await device.call("humidifier.turn_off", mist) == ["OFF"]
+    assert device.state(mist) == "off"
+    assert await device.call("humidifier.turn_on", "humidifier.types_dryer") == ["ON"]
+    assert device.state("humidifier.types_dryer") == "on"
 
 
 async def test_a_text(device):

@@ -50,6 +50,7 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::Text,         "text",          Feed::State, true,   false,  true,  false},
     {EntityKind::Tag,          "tag",           Feed::Event, false,  false,  false, false},
     {EntityKind::Siren,        "siren",         Feed::State, true,   false,  false, false},
+    {EntityKind::Humidifier,   "humidifier",    Feed::State, true,   false,  false, false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -187,6 +188,10 @@ void add_attributes(JsonObject& c, const Mac& device, const Entity& entity) {
         .string(prefix + "_command_topic", command)
         .string(prefix + "_command_template", command_with(name));
   };
+  auto read_only = [&](Attr attr, const char* topic, const char* template_key) {
+    if (!listed(attr)) return;
+    c.string(topic, state).string(template_key, value_of(find_rule(entity.kind, attr)->name));
+  };
 
   switch (entity.kind) {
     case EntityKind::Light: {
@@ -277,10 +282,6 @@ void add_attributes(JsonObject& c, const Mac& device, const Entity& entity) {
       }
       break;
     case EntityKind::Climate: {
-      auto read_only = [&](Attr attr, const char* topic, const char* template_key) {
-        if (!listed(attr)) return;
-        c.string(topic, state).string(template_key, value_of(find_rule(entity.kind, attr)->name));
-      };
       two_way("mode", "_state_template", Attr::Mode);
       c.raw("modes", string_array(find_spec(entity, Attr::Mode)->options));
       read_only(Attr::Action, "action_topic", "action_template");
@@ -292,6 +293,9 @@ void add_attributes(JsonObject& c, const Mac& device, const Entity& entity) {
       }
       if (listed(Attr::TargetLow)) two_way("temperature_low", "_state_template", Attr::TargetLow);
       if (listed(Attr::TargetHigh)) two_way("temperature_high", "_state_template", Attr::TargetHigh);
+      if (listed(Attr::TargetHumidity)) {
+        two_way("target_humidity", "_state_template", Attr::TargetHumidity);
+      }
       if (const AttrSpec* fan = find_spec(entity, Attr::FanMode)) {
         two_way("fan_mode", "_state_template", Attr::FanMode);
         c.raw("fan_modes", string_array(fan->options));
@@ -336,6 +340,18 @@ void add_attributes(JsonObject& c, const Mac& device, const Entity& entity) {
           .string("command_off_template", "OFF");
       break;
     }
+    case EntityKind::Humidifier:
+      c.string("state_value_template", value_of("state"));
+      two_way("target_humidity", "_state_template", Attr::TargetHumidity);
+      c.raw("min_humidity", number(entity.range->min))
+          .raw("max_humidity", number(entity.range->max));
+      read_only(Attr::CurrentHumidity, "current_humidity_topic", "current_humidity_template");
+      read_only(Attr::Action, "action_topic", "action_template");
+      if (const AttrSpec* mode = find_spec(entity, Attr::Mode)) {
+        two_way("mode", "_state_template", Attr::Mode);
+        c.raw("modes", string_array(mode->options));
+      }
+      break;
     default:
       break;
   }
@@ -776,6 +792,8 @@ constexpr Word kWords[] = {
     {EntityKind::Light, "OFF", Attr::On, 0},
     {EntityKind::Siren, "ON", Attr::On, 1},
     {EntityKind::Siren, "OFF", Attr::On, 0},
+    {EntityKind::Humidifier, "ON", Attr::On, 1},
+    {EntityKind::Humidifier, "OFF", Attr::On, 0},
     {EntityKind::Fan, "ON", Attr::On, 1},
     {EntityKind::Fan, "OFF", Attr::On, 0},
     {EntityKind::Cover, "OPEN", Attr::Position, 100},

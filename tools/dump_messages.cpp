@@ -89,7 +89,8 @@ Description types() {
   add(EntityKind::Fan, "hood");
   add(EntityKind::Climate, "heating",
       {{Attr::Mode, {"off", "heat"}}, {Attr::Action}, {Attr::CurrentTemperature},
-       {Attr::CurrentHumidity}, {Attr::TargetTemperature}, {Attr::Preset, {"eco"}}},
+       {Attr::CurrentHumidity}, {Attr::TargetTemperature}, {Attr::Preset, {"eco"}},
+       {Attr::TargetHumidity}},
       Range{5, 30, 0.5f});
   add(EntityKind::Climate, "ac",
       {{Attr::Mode, {"off", "cool", "heat_cool"}}, {Attr::TargetTemperature}, {Attr::TargetLow}, {Attr::TargetHigh},
@@ -99,6 +100,11 @@ Description types() {
   add(EntityKind::Tag, "reader");
   add(EntityKind::Siren, "siren", {{Attr::Tone, {"Fire", "Doorbell, short"}}, {Attr::Volume}, {Attr::Duration}});
   add(EntityKind::Siren, "buzzer");
+  add(EntityKind::Humidifier, "mist",
+      {{Attr::TargetHumidity}, {Attr::CurrentHumidity}, {Attr::Mode, {"Normal", "Quiet, slow"}}, {Attr::Action}},
+      Range{35, 75, 1});
+  add(EntityKind::Humidifier, "dryer", {{Attr::TargetHumidity}}, Range{30, 100, 1});
+  d.entities.back().device_class = "dehumidifier";
   return d;
 }
 
@@ -115,12 +121,16 @@ Report types_state() {
       {9, Attributes{{Attr::On, 1}, {Attr::Speed, 2}, {Attr::Oscillating, 1}, {Attr::Direction, 1}}},
       {10, Attributes{{Attr::On, 0}}},
       {11, Attributes{{Attr::Mode, 1}, {Attr::Action, ClimateAction::Heating}, {Attr::CurrentTemperature, 19.4f},
-                      {Attr::CurrentHumidity, 45}, {Attr::TargetTemperature, 21.5f}, {Attr::Preset, 0}}},
+                      {Attr::CurrentHumidity, 45}, {Attr::TargetTemperature, 21.5f}, {Attr::Preset, 0},
+                      {Attr::TargetHumidity, 55}}},
       {12, Attributes{{Attr::Mode, 2}, {Attr::TargetLow, 20}, {Attr::TargetHigh, 25}, {Attr::FanMode, 1},
                       {Attr::SwingMode, 0}}},
       {13, std::string("hello")},
       {15, Attributes{{Attr::On, 1}, {Attr::Tone, 1}, {Attr::Volume, 40}}},
       {16, Attributes{{Attr::On, 0}}},
+      {17, Attributes{{Attr::On, 1}, {Attr::TargetHumidity, 50}, {Attr::CurrentHumidity, 43.5f}, {Attr::Mode, 1},
+                      {Attr::Action, HumidifierAction::Humidifying}}},
+      {18, Attributes{{Attr::On, 0}, {Attr::TargetHumidity, 60}}},
   }};
 }
 

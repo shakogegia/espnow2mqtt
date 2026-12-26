@@ -100,6 +100,45 @@ class Siren final : public Component {
   float volume_{100};  // in percent
 };
 
+#ifdef USE_ESPNOW2MQTT_HUMIDIFIER
+/// ESPHome has no humidifiers. This one shows some of its other entities as one
+class Humidifier final {
+ public:
+  Humidifier(const char *name, const char *icon, bool dries, switch_::Switch *on, number::Number *target)
+      : name_(name), icon_(icon), dries_(dries), on_(on), target_(target) {}
+#ifdef USE_SENSOR
+  void set_humidity(sensor::Sensor *humidity) { this->humidity_ = humidity; }
+#endif
+#ifdef USE_SELECT
+  void set_mode(select::Select *mode) { this->mode_ = mode; }
+#endif
+#ifdef USE_BINARY_SENSOR
+  void set_running(binary_sensor::BinarySensor *running) { this->running_ = running; }
+#endif
+  void add_on_state_callback(const std::function<void()> &callback);
+
+  e2m::Entity describe(const char *key) const;
+  e2m::Attributes values() const;
+  void obey(const e2m::Attributes &wanted);
+
+ protected:
+  const char *name_;
+  const char *icon_;
+  bool dries_;
+  switch_::Switch *on_;
+  number::Number *target_;
+#ifdef USE_SENSOR
+  sensor::Sensor *humidity_{nullptr};
+#endif
+#ifdef USE_SELECT
+  select::Select *mode_{nullptr};
+#endif
+#ifdef USE_BINARY_SENSOR
+  binary_sensor::BinarySensor *running_{nullptr};
+#endif
+};
+#endif
+
 /// Reports ESPHome entities to an espnow2mqtt bridge and carries out its commands. The protocol
 /// and the radio are in the espnow2mqtt library.
 class Espnow2MqttDevice final : public Component {
@@ -161,6 +200,9 @@ class Espnow2MqttDevice final : public Component {
 #endif
 #ifdef USE_TEXT
   void add(const char *key, text::Text *text);
+#endif
+#ifdef USE_ESPNOW2MQTT_HUMIDIFIER
+  void add(const char *key, Humidifier *humidifier);
 #endif
   void add(const char *key, Siren *siren);
   void add_watch(const char *path, Trigger<std::string> *on_value);

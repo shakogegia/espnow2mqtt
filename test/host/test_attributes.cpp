@@ -1,4 +1,4 @@
-// Lights, covers, valves, locks, fans, thermostats and sirens: entities with several values.
+// Lights, covers, valves, locks, fans, thermostats, sirens and humidifiers: entities with several values.
 
 #include <cmath>
 
@@ -54,6 +54,12 @@ Entity siren() {
   return make(EntityKind::Siren, {{Attr::Tone, {"Fire", "Doorbell, short"}}, {Attr::Volume}, {Attr::Duration}});
 }
 
+Entity humidifier() {
+  return make(EntityKind::Humidifier,
+              {{Attr::TargetHumidity}, {Attr::CurrentHumidity}, {Attr::Mode, {"Quiet, slow"}}, {Attr::Action}},
+              Range{35, 75, 1});
+}
+
 Description with(Entity entity) {
   Description d;
   d.name = "Node";
@@ -97,7 +103,7 @@ TEST(attributes_encode_to_the_spec_layout) {
 }
 
 TEST(descriptions_with_attributes_round_trip) {
-  for (const Entity& e : {light(), cover(), fan(), thermostat(), make(EntityKind::Lock),
+  for (const Entity& e : {light(), cover(), fan(), thermostat(), siren(), humidifier(), make(EntityKind::Lock),
                           make(EntityKind::Valve, {{Attr::Motion}}),
                           make(EntityKind::Text, {}, Range{1, 20, 0})}) {
     Result<Bytes> encoded = encode(with(e));
@@ -130,6 +136,12 @@ TEST(descriptions_refuse_what_home_assistant_would) {
   CHECK(refusal(make(EntityKind::Text, {}, Range{0, 64, 0})) == Error::MissingRange);
   CHECK(refusal(make(EntityKind::Sensor, {{Attr::Brightness}})) == Error::BadAttribute);
   CHECK(refusal(make(EntityKind::Siren, {{Attr::Tone, {"1"}}})) == Error::BadAttribute);
+  CHECK(refusal(make(EntityKind::Humidifier)) == Error::BadAttribute);
+  CHECK(refusal(make(EntityKind::Humidifier, {{Attr::TargetHumidity}})) == Error::MissingRange);
+  CHECK(refusal(make(EntityKind::Humidifier, {{Attr::TargetHumidity}}, Range{30, 101, 1})) ==
+        Error::MissingRange);
+  CHECK(refusal(make(EntityKind::Humidifier, {{Attr::TargetHumidity}, {Attr::Mode, {"None"}}},
+                     Range{30, 80, 1})) == Error::BadAttribute);
   Entity misplaced = make(EntityKind::Light);
   misplaced.options = {"Rainbow"};
   CHECK(refusal(misplaced) == Error::BadAttribute);
@@ -155,6 +167,12 @@ TEST(states_become_one_json_object) {
 TEST(a_state_of_a_siren_has_what_it_does_now) {
   CHECK_EQ(state(siren(), Attributes{{Attr::On, 1}, {Attr::Volume, 40}, {Attr::Tone, 0}}),
            std::string(R"({"state":"ON","volume":40,"tone":"Fire"})"));
+}
+
+TEST(a_state_of_a_humidifier_has_what_it_does_now) {
+  CHECK_EQ(state(humidifier(), Attributes{{Attr::On, 1}, {Attr::TargetHumidity, 50}, {Attr::CurrentHumidity, 43.5f},
+                                          {Attr::Mode, 0}, {Attr::Action, HumidifierAction::Drying}}),
+           std::string(R"({"state":"ON","humidity":50,"current_humidity":43.5,"mode":"Quiet, slow","action":"drying"})"));
 }
 
 TEST(values_must_fit_the_entity) {
@@ -194,6 +212,9 @@ TEST(commands_become_attributes) {
   CHECK(gives(siren(), "ON,volume=40,duration=5,tone=Doorbell, short",
               {{Attr::On, 1}, {Attr::Volume, 40}, {Attr::Duration, 5}, {Attr::Tone, 1}}));
   CHECK(gives(make(EntityKind::Siren), "OFF", {{Attr::On, 0}}));
+  CHECK(gives(humidifier(), "ON", {{Attr::On, 1}}));
+  CHECK(gives(humidifier(), "humidity=45.4", {{Attr::TargetHumidity, 45}}));
+  CHECK(gives(humidifier(), "mode=Quiet, slow", {{Attr::Mode, 0}}));
   CHECK(gives(make(EntityKind::Lock), "UNLOCK", {{Attr::Lock, LockState::Unlocked}}));
   CHECK(gives(make(EntityKind::Lock, {{Attr::Latch}}), "OPEN", {{Attr::Latch, 1}}));
 
@@ -210,6 +231,10 @@ TEST(commands_become_attributes) {
     CHECK_ERROR(parse_command(siren(), text), Error::BadValue);
   }
   CHECK_ERROR(parse_command(make(EntityKind::Siren), "ON,volume=5"), Error::BadValue);
+  for (const char* text : {"humidity=101", "current_humidity=40", "mode=Fast", "action=drying"}) {
+    CHECK_ERROR(parse_command(humidifier(), text), Error::BadValue);
+  }
+  CHECK_ERROR(parse_command(thermostat(), "humidity=50"), Error::BadValue);
   CHECK_ERROR(parse_command(fan(), "speed=5"), Error::BadValue);
   CHECK_ERROR(parse_command(cover(), "motion=opening"), Error::BadValue);
   CHECK_ERROR(parse_command(make(EntityKind::Lock), "OPEN"), Error::BadValue);
