@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,6 +77,25 @@ class PastedFiles(unittest.TestCase):
                 boards = re.findall(r"^  (?:variant|board): ([^*].*)$", path.read_text(), re.M)
                 self.assertEqual(len(boards), 1)
                 self.assertRegex(boards[0], r"^\w+( +#.*)?$")
+
+    def test_an_update_of_main_is_used_at_once(self):
+        # By default, ESPHome uses its copy of main for a day, also if that has a bug that is fixed
+        files = [*self.EXAMPLES, ROOT / "firmware/bridge.yaml", ROOT / "docs/install.md"]
+        for path in files:
+            with self.subTest(path.name):
+                sources = re.findall(
+                    r"^( *)- source: (?:\$\{source\}|github://.*)\n(.*)$", path.read_text(), re.M
+                )
+                self.assertEqual(len(sources), 1)
+                indent, line = sources[0]
+                self.assertRegex(line, rf"^{indent}  refresh: 0s( +#.*)?$")
+
+    def test_the_library_is_no_copy(self):
+        # PlatformIO copies a file:// library once, and doesn't look at the original again
+        for component in ("espnow2mqtt", "espnow2mqtt_device"):
+            text = (ROOT / "components" / component / "__init__.py").read_text()
+            self.assertEqual(text.count("cg.add_library("), 1)
+            self.assertIn('.replace("file://", "symlink://", 1))', text)
 
     def test_esphome_accepts_them_all(self):
         texts = {path.name: path.read_text() for path in self.EXAMPLES}
@@ -503,6 +523,18 @@ interval:
             f'"{PUBLIC_KEY}", 3u}};',
             "bridge->set_updates(&espnow2mqtt_updates);",
         )
+
+    def test_updates_with_only_the_key(self):
+        text = BASE.replace("name: test}", "name: garden-sensor-2}")
+        config = f"espnow2mqtt_device: {{updates: {{public_key: {PUBLIC_KEY!r}}}}}"
+        before = int(time.time())
+        code, output, main = esphome(["compile", "--only-generate"], text + config)
+        self.assertEqual(code, 0, output)
+        product, version, build = re.search(
+            r'espnow2mqtt_updates = {"e2m-firmware-1", "(.*?)", "(.*?)", ".*?", (\d+)u};', main
+        ).groups()
+        self.assertEqual((product, version), ("garden_sensor_2", ""))
+        self.assertTrue(before <= int(build) <= time.time())
 
     def test_keys_come_from_ids(self):
         added = re.findall(r'bridge->add\("(\w+)", (\w+)\);', self.main)

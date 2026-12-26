@@ -8,6 +8,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Added
 
+- A device can be a [siren](https://shakogegia.github.io/espnow2mqtt/devices#sirens) or a chime, with tones, a volume and a duration. A button can ring it without Home Assistant, as a doorbell ([#150](https://github.com/shakogegia/espnow2mqtt/issues/150)).
 - An ESPHome device doesn't need lists any more: with only `espnow2mqtt_device:`, everything that has a name [shows up in Home Assistant](https://shakogegia.github.io/espnow2mqtt/devices#esphome). If you use lists, ESPHome names the entities that are missing from them ([#202](https://github.com/shakogegia/espnow2mqtt/issues/202)).
 - The docs say how a device can [show how full its battery is](https://shakogegia.github.io/espnow2mqtt/devices#battery-level) ([#197](https://github.com/shakogegia/espnow2mqtt/issues/197)).
 - The **ESP-NOW** page and **Repairs** say so if the options of the MQTT integration keep Home Assistant from finding devices ([#206](https://github.com/shakogegia/espnow2mqtt/issues/206)).
@@ -24,6 +25,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - A new bridge can connect to an MQTT broker on another computer if Home Assistant knows it by a short name, such as `nas` ([#195](https://github.com/shakogegia/espnow2mqtt/issues/195)).
 - The page also warns about a low battery if a device has a binary sensor for it. A warning goes away if new firmware no longer has a battery sensor ([#197](https://github.com/shakogegia/espnow2mqtt/issues/197)).
 - The file from **Download diagnostics** still had some addresses and names in it, such as those in the activity list. They are now removed ([#189](https://github.com/shakogegia/espnow2mqtt/issues/189)).
+- The first device on the [page about Arduino](https://shakogegia.github.io/espnow2mqtt/arduino) didn't compile in the Arduino IDE. It now does, it shows in the serial monitor how the pairing goes, and it can pair again. It is also in the IDE's menu, under the library's examples ([#210](https://github.com/shakogegia/espnow2mqtt/issues/210)).
 
 ## [0.10.0] - 2026-12-26
 
@@ -34,7 +36,6 @@ Update the bridge and the Home Assistant integration. The devices that you have 
 ### Added
 
 - A device can be a [tag reader](https://shakogegia.github.io/espnow2mqtt/devices#tags) for NFC and RFID cards. The tags show up under **Tags** in Home Assistant, where an automation can start from them ([#149](https://github.com/shakogegia/espnow2mqtt/issues/149)).
-- A device can be a [siren](https://shakogegia.github.io/espnow2mqtt/devices#sirens) or a chime, with tones, a volume and a duration. A button can ring it without Home Assistant, as a doorbell ([#150](https://github.com/shakogegia/espnow2mqtt/issues/150)).
 - A button can [control a light without Home Assistant](https://shakogegia.github.io/espnow2mqtt/actions#without-home-assistant), so it still works while Home Assistant restarts or the MQTT server is off. Set it up under **Direct control** on the button's page. It works for lights, switches, fans and blinds that use the same bridge as the button ([#93](https://github.com/shakogegia/espnow2mqtt/issues/93)).
 
 ### Changed

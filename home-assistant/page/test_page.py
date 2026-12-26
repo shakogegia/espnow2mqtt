@@ -1,9 +1,17 @@
 """Uses the ESP-NOW page in a browser, as a user does. Each test leaves the bridge online."""
 
+import base64
+from pathlib import Path
 import re
+import sys
+import time
 
 from playwright.sync_api import Page, expect
 import pytest
+
+sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
+
+from ota import firmware  # noqa: E402
 
 
 def card(page: Page, title: str):
@@ -567,3 +575,83 @@ def test_it_says_when_home_assistant_finds_a_new_bridge(page):
     )
     panel.evaluate(receive, [{"type": "removed", "flow_id": "0d0e0f"}])
     expect(found).to_be_hidden()
+
+
+def make_firmware(public_key: str, product: str = "desk_panel") -> dict:
+    """A file with what the page looks for, as if it came from ESPHome."""
+    facts = firmware.UPDATES.pack(
+        firmware.LABEL, product.encode(), b"", public_key.encode(), int(time.time())
+    )
+    head = bytes([0xE9]) + bytes(11) + b"\x09" + bytes(19) + firmware.APP_MAGIC
+    # More than Mosquitto keeps ready for a slow reader
+    image = (head + bytes(300) + facts).ljust(1200 * firmware.BLOCK, b"\x5a")
+    return {"name": f"{product}.ota.bin", "mimeType": "application/octet-stream", "buffer": image}
+
+
+def test_a_firmware_from_a_file_is_signed_and_installed(page):
+    open_device(page, "Desk panel")
+    card(page, "Updates without a cable").get_by_role("button", name="Set up").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Everybody who controls this Home Assistant")
+    dialog.get_by_role("button", name="Make a key").click()
+    lines = dialog.get_by_label("For the YAML").input_value()
+    public_key = re.fullmatch(
+        r'espnow2mqtt_device:\n  updates:\n    public_key: "(.{88})"', lines
+    )[1]
+    with page.expect_download() as download:
+        dialog.get_by_role("button", name="Save key").click()
+    assert download.value.suggested_filename == "firmware-key.pem"
+    saved = download.value.path().read_bytes()
+    assert firmware.public_text(firmware.load_key(saved)) == public_key
+    dialog.get_by_role("button", name="Close").click()
+
+    files = card(page, "Install new firmware")
+    choose = files.get_by_label("Firmware file")
+    choose.set_input_files(make_firmware(public_key, "garden_sensor"))
+    expect(files.get_by_role("alert")).to_contain_text("is for garden_sensor, and this device takes desk_panel")
+
+    # As a file that comes from outside the browser
+    file = make_firmware(public_key)
+    data = page.evaluate_handle(
+        """async ([name, size, head]) => {
+            const bytes = new Uint8Array(size).fill(0x5a);
+            bytes.set(Uint8Array.from(atob(head), (c) => c.charCodeAt(0)));
+            const data = new DataTransfer();
+            data.items.add(new File([bytes], name));
+            return data;
+        }""",
+        [file["name"], len(file["buffer"]), base64.b64encode(file["buffer"][:600]).decode()],
+    )
+    files.dispatch_event("dragenter", {"dataTransfer": data})
+    expect(files).to_have_class(re.compile("dragging"))
+    files.dispatch_event("drop", {"dataTransfer": data})
+    expect(page.get_by_role("heading", name="Installing build from")).to_be_visible(timeout=20_000)
+    expect(files).to_be_hidden()
+    expect(page.get_by_text("% sent. Keep the device powered")).to_be_visible()
+    # The last 20 seconds of the update are always the same, so nobody has to wait for them
+
+
+def test_a_key_from_the_command_line(page):
+    pem = firmware.make_key()
+    open_device(page, "Mailbox")
+    card(page, "Updates without a cable").get_by_role("button", name="Set up").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name=re.compile("I have a key|Change key")).click()
+    text = dialog.get_by_label("Or paste its text")
+    text.fill("hello")
+    dialog.get_by_role("button", name="Use this key").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("This is not a key for firmware")
+    dialog.get_by_label("Choose the file").set_input_files(
+        {"name": "firmware-key.pem", "mimeType": "application/x-pem-file", "buffer": pem}
+    )
+    expect(text).to_have_value(pem.decode())
+    dialog.get_by_role("button", name="Use this key").click()
+    public_key = firmware.public_text(firmware.load_key(pem))
+    expect(dialog.get_by_label("For the YAML")).to_have_value(re.compile(re.escape(public_key)))
+
+
+def test_an_esp8266_gets_no_firmware_from_the_page(page):
+    with_data(page, "(data) => { for (const d of data.devices) d.model = 'ESP8266'; return data; }")
+    open_device(page, "Mailbox")
+    expect(card(page, "Values and controls")).to_be_visible()
+    expect(page.get_by_role("heading", name="Updates without a cable")).to_be_hidden()

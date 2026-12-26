@@ -137,7 +137,7 @@ bool DeviceDriver::begin() {
     }
     update_key = parse_signing_key(update_key_);
     if (!update_key || !valid_product(description_.product)) {
-      log("updates: needs the public key from tools/ota.py, and a product of a-z, 0-9 and _");
+      log("updates: needs the public key from the ESP-NOW page or tools/ota.py, and a product of a-z, 0-9 and _");
       return false;
     }
   }

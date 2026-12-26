@@ -9,7 +9,7 @@ Your devices appear in Home Assistant through its MQTT integration. This project
 - [allow a device to run an action or read a state](actions.md)
 - let a button [control a light without Home Assistant](actions.md#without-home-assistant)
 - get a switch for the [LED that is built into the bridge's board](bridge.md#led-of-the-bridge)
-- install new firmware on the bridge, and on [one device or all of them](updates.md)
+- install new firmware on the bridge, and [on a device from a file](updates.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-dark.webp">
