@@ -10,7 +10,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import textwrap
 import time
 import unittest
 
@@ -112,8 +111,8 @@ class PastedFiles(unittest.TestCase):
         texts = {path.name: path.read_text() for path in self.EXAMPLES}
         # The first device of a new user
         page = (ROOT / "docs/esphome.md").read_text()
-        (first,) = re.findall(r"```yaml\n( +esphome:.*?)```", page, re.S)
-        texts["esphome.md"] = textwrap.dedent(first)
+        (first,) = re.findall(r"^```yaml\n(esphome:.*?)```", page, re.S | re.M)
+        texts["esphome.md"] = first
         secrets = "pairing_code: 0123456789abcdef"
 
         def generate(text: str) -> tuple[int, str, str]:

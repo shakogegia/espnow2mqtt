@@ -79,7 +79,7 @@ Do you have a device in ESPHome? Replace its Wi-Fi part with these lines, and ke
 
 Install it, [pair it](pairing.md) once, and it is in Home Assistant. [Connect an ESPHome device](esphome.md) has all the steps. For your own code, there is [a library for Arduino](arduino.md).
 
-Sensors, lights, blinds, locks and thermostats all work, and so does [much more](types.md). The [examples](examples.md) show how.
+Sensors, switches, lights, blinds and thermostats all work, and so does [much more](types.md). The [examples](examples.md) show how.
 
 ## How to start
 

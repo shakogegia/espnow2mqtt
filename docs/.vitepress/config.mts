@@ -63,6 +63,10 @@ export default defineConfig({
         content: 'ESP-NOW to MQTT bridge (gateway) for Home Assistant, for battery-powered ESP32 and ESP8266 devices',
       },
     ],
+    // The picture that a link to the site shows on X, Mastodon and in chats
+    ['meta', { property: 'og:image', content: 'https://shakogegia.github.io/espnow2mqtt/social.png' }],
+    ['meta', { property: 'og:image:alt', content: 'Devices talk to the bridge over ESP-NOW, and the bridge talks to Home Assistant' }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
   ],
 
   vite: { plugins: [esp8266Message, visiblePassword] },
@@ -89,6 +93,20 @@ export default defineConfig({
         state.src = state.src
           .replace(/^# Changelog$[^]*?(?=^## \[\d)/m, '')
           .replace(/^## \[(\d+)\.(\d+)\.(\d+)\] - (.+)$/gm, '## $1.$2.$3 {#v$1-$2-$3}\n\n_$4_')
+      })
+
+      // GitHub colors a ```diff block, but its plus and minus signs would end up in a copied config.
+      // VitePress has its own way to mark lines, and its copy button leaves out the removed ones.
+      md.core.ruler.push('yaml-diff', (state) => {
+        for (const block of state.tokens) {
+          if (block.type !== 'fence' || block.info !== 'diff') continue
+          block.info = 'yaml'
+          block.content = block.content
+            .replace(/^-\n/gm, '')
+            .replace(/^([-+ ]?)(.*)$/gm, (_, sign, line) =>
+              line && sign.trim() ? `${line} # [!code ${sign}${sign}]` : line,
+            )
+        }
       })
 
       // The docs also have to work on GitHub, so they link to files of the repo
