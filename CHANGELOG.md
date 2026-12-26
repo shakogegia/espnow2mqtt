@@ -20,8 +20,6 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Fixed
 
-- ESPHome uses its copy of `main` for a day, so a new install could still get old code. An ESP8266 restarted all the time again that way, with a mistake that was fixed long before. The bridge's YAML and all examples now have `refresh: 0s`. In a config that you have, add it below `source:` under `external_components`.
-- An ESPHome build with PlatformIO kept the old device library after an update, until you cleaned the build files.
 - The page about Arduino named an old version of the library for PlatformIO, so new projects got 0.6 ([#188](https://github.com/shakogegia/espnow2mqtt/issues/188)).
 - A door contact or a text sensor on a device that is always on no longer becomes unavailable when it stays the same for longer than `expire_after`. The device repeats its state. Install this version on the device to get this ([#190](https://github.com/shakogegia/espnow2mqtt/issues/190)).
 - A new bridge can connect to an MQTT broker on another computer if Home Assistant knows it by a short name, such as `nas` ([#195](https://github.com/shakogegia/espnow2mqtt/issues/195)).
