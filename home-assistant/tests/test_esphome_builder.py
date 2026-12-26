@@ -42,8 +42,10 @@ class ESPHome:
         self.devices = {}  # the YAML file to its config, or None if ESPHome can't read it
         self.built = []
         self.succeeds = True
-        self.needs_login = False
+        self.password = None
+        self.logins = 0
         self.files = ["firmware.ota.bin"]
+        self.breaks = False  # in the middle of a build
         self.go_on = asyncio.Event()
         self.go_on.set()
 
@@ -60,21 +62,39 @@ class ESPHome:
             },
         }
 
-    async def list(self, _):
+    def check(self, request):
+        if self.password and request.headers.get("Authorization") != f"Bearer {self.password}-token":
+            raise web.HTTPUnauthorized
+
+    def app(self):
+        app = web.Application()
+        app.router.add_get("/devices", self.list)
+        app.router.add_get("/json-config", self.config)
+        app.router.add_get("/compile", self.compile)
+        app.router.add_get("/ws", self.page)
+        app.router.add_get("/api/firmware/download", self.download)
+        return app
+
+    async def list(self, request):
+        self.check(request)
         devices = [device["device"] for device in self.devices.values()]
         return web.json_response({"configured": devices, "importable": []})
 
     async def config(self, request):
+        self.check(request)
         config = self.devices[request.query["configuration"]]["config"]
         return web.Response(status=422) if config is None else web.json_response(config)
 
     async def compile(self, request):
+        self.check(request)
         client = web.WebSocketResponse()
         await client.prepare(request)
         self.built.append((await client.receive_json())["configuration"])
         for line in ("INFO Compiling app...\n", "[2/40] Building a\n", "[1/9] Building boot\n"):
             await client.send_json({"event": "line", "data": line})
         await self.go_on.wait()
+        if self.breaks:
+            return client
         if self.succeeds:
             await client.send_json({"event": "line", "data": "[40/40] Generating the binary\n"})
         else:
@@ -85,9 +105,21 @@ class ESPHome:
     async def page(self, request):
         client = web.WebSocketResponse()
         await client.prepare(request)
-        await client.send_json({"server_version": "1.30.2", "requires_auth": self.needs_login})
+        header = request.headers.get("Authorization")
+        locked = bool(self.password) and header != f"Bearer {self.password}-token"
+        await client.send_json({"server_version": "1.30.2", "requires_auth": locked})
         async for message in client:
             command = message.json()
+            if locked:
+                assert command["command"] == "auth/login"
+                answer = {"message_id": command["message_id"]}
+                if locked := command["args"] != {"username": "me", "password": self.password}:
+                    answer |= {"error_code": "not_authenticated", "details": "Invalid credentials"}
+                else:
+                    answer["result"] = {"token": f"{self.password}-token", "expires_at": 1}
+                    self.logins += 1
+                await client.send_json(answer)
+                continue
             assert command["command"] == "firmware/download_token"
             file = command["args"]["file"]
             assert file in ("firmware.ota.bin", "firmware.bin")
@@ -124,24 +156,27 @@ def dashboard(monkeypatch):
 
 
 @pytest.fixture
-async def esphome(hass, dashboard, public_key, broker, aiohttp_server, socket_enabled):
+async def elsewhere(public_key, broker, aiohttp_server, socket_enabled):
+    """An ESPHome that Home Assistant doesn't know."""
     esphome = ESPHome(make_image(public_key))
-    app = web.Application()
-    app.router.add_get("/devices", esphome.list)
-    app.router.add_get("/json-config", esphome.config)
-    app.router.add_get("/compile", esphome.compile)
-    app.router.add_get("/ws", esphome.page)
-    app.router.add_get("/api/firmware/download", esphome.download)
-    server = await aiohttp_server(app)
+    server = await aiohttp_server(esphome.app())
     esphome.server = server
     esphome.add("kitchen", uses=("esp32", "wifi"))
     esphome.add("garden-sensor", {"public_key": public_key})
-    await dashboard.async_set_dashboard_info(hass, "esphome", str(server.host), server.port)
+    esphome.url = f"http://{server.host}:{server.port}"
     return esphome
 
 
 @pytest.fixture
-async def build(hass, ws, entry, esphome):
+async def esphome(hass, dashboard, elsewhere):
+    """ESPHome as an app of Home Assistant."""
+    server = elsewhere.server
+    await dashboard.async_set_dashboard_info(hass, "esphome", str(server.host), server.port)
+    return elsewhere
+
+
+@pytest.fixture
+async def build(hass, ws, entry):
     async def build():
         answer = await ws("build", mac=MAC)
         assert answer["success"], answer
@@ -253,7 +288,7 @@ async def test_what_would_fail_later_fails_before_the_build(esphome, build, publ
     assert "another public key" in await build()
     esphome.add("garden-sensor", {"version": "1"})
     assert "Add 'updates' with the public key" in await build()
-    esphome.needs_login = True
+    esphome.password = "secret"
     assert "asks for a password" in await build()
     assert esphome.built == []
 
@@ -279,7 +314,12 @@ async def test_esphome_without_the_file_or_without_an_answer(esphome, build, ent
     esphome.image = b"not a firmware"
     assert "not a firmware for an ESP32" in await build()
     await esphome.server.close()
-    assert "doesn't answer" in await build()
+    assert "can't reach ESPHome" in await build()
+
+
+async def test_esphome_stops_during_a_build(esphome, build):
+    esphome.breaks = True
+    assert "can't reach ESPHome" in await build()
 
 
 async def test_a_device_that_takes_no_firmware_starts_no_build(ws, entry, esphome, broker, hass):
@@ -292,6 +332,89 @@ async def test_a_device_that_takes_no_firmware_starts_no_build(ws, entry, esphom
 
 async def test_without_esphome(ws, entry, broker, public_key):
     assert not entry.runtime_data.snapshot()["has_esphome"]
+
+
+@pytest.fixture
+def set_options(hass, entry):
+    async def set_options(**options):
+        """Return the errors in the form."""
+        form = await hass.config_entries.options.async_init(entry.entry_id)
+        shown = {str(key): key.description for key in form["data_schema"].schema}
+        assert "suggested_value" not in (shown["password"] or {})
+        options = {"report_problems": True, **options}
+        result = await hass.config_entries.options.async_configure(form["flow_id"], options)
+        await hass.async_block_till_done()
+        return result.get("errors")
+
+    return set_options
+
+
+async def test_an_esphome_somewhere_else(hass, entry, elsewhere, set_options):
+    assert not await set_options(url=f"{elsewhere.url}/device/garden-sensor")
+    assert entry.options == {"report_problems": True, "url": elsewhere.url}
+    assert entry.runtime_data.snapshot()["has_esphome"]
+    assert await entry.runtime_data._builder.async_build(
+        "garden_sensor", "Garden", esphome_builder.Build(), lambda updates: None
+    )
+    # Changing something else doesn't need ESPHome
+    await elsewhere.server.close()
+    assert not await set_options(url=elsewhere.url, report_problems=False)
+    assert entry.options["report_problems"] is False
+    assert not await set_options()
+    assert not entry.runtime_data.snapshot()["has_esphome"]
+
+
+async def test_an_esphome_with_a_password(hass, entry, elsewhere, set_options, aiohttp_server):
+    elsewhere.password = "secret"
+    url = elsewhere.url
+    assert await set_options(url=url) == {"password": "esphome_needs_login"}
+    wrong = {"url": url, "username": "me", "password": "wrong"}
+    assert await set_options(**wrong) == {"password": "esphome_login_refused"}
+    assert not await set_options(url=url, username="me", password="secret")
+    logins = elsewhere.logins
+    for _ in range(2):
+        assert await entry.runtime_data._builder.async_build(
+            "garden_sensor", "Garden", esphome_builder.Build(), lambda updates: None
+        )
+    assert elsewhere.logins == logins + 1  # the token stays valid
+    assert "secret" not in str(await async_get_config_entry_diagnostics(hass, entry))
+
+    # An empty password keeps the old one, but only for the same address and name
+    assert not await set_options(url=url, username="me", report_problems=False)
+    assert entry.options["password"] == "secret"
+    assert await set_options(url=url, username="you") == {"password": "esphome_login_refused"}
+    other = await aiohttp_server(elsewhere.app())
+    other_url = f"http://{other.host}:{other.port}"
+    assert await set_options(url=other_url, username="me") == {"password": "esphome_login_refused"}
+
+
+async def test_an_address_without_esphome(set_options, aiohttp_server, socket_enabled):
+    server = await aiohttp_server(web.Application())
+    url = f"http://{server.host}:{server.port}"
+    assert await set_options(url=url) == {"url": "esphome_too_old"}
+    await server.close()
+    assert await set_options(url=url) == {"url": "esphome_away"}
+    assert await set_options(url="ftp://192.0.2.1") == {"url": "invalid_address"}
+
+
+@pytest.mark.parametrize(
+    ("typed", "url"),
+    [
+        ("192.0.2.10", "http://192.0.2.10:6052"),
+        (" 192.0.2.10:80/ ", "http://192.0.2.10"),
+        ("nas.local:6052/device/garden?tab=logs#x", "http://nas.local:6052"),
+        ("https://esphome.example.com", "https://esphome.example.com"),
+        ("https://example.com/esphome/", "https://example.com/esphome"),
+    ],
+)
+def test_the_address_as_people_type_it(typed, url):
+    assert esphome_builder.full_url(typed) == url
+
+
+@pytest.mark.parametrize("typed", ["http://", "ftp://192.0.2.10", "http://me:pw@192.0.2.10", "a:b"])
+def test_what_is_no_address(typed):
+    with pytest.raises(ValueError):
+        esphome_builder.full_url(typed)
 
 
 def test_the_percent_of_a_line():

@@ -2273,7 +2273,12 @@ class Espnow2MqttPanel extends LitElement {
             ${hasESPHome
               ? "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also drop a file here."
               : html`In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>, and take
-                  the <b>${hasNoWayBack(device) ? "Standard" : "OTA"} format</b>. Then drop the file here.`}
+                  the <b>${hasNoWayBack(device) ? "Standard" : "OTA"} format</b>. Then drop the file here.
+                  For one button that does all of this, tell Home Assistant where your ESPHome is: open
+                  <a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}
+                    >the ESP-NOW integration</a
+                  >
+                  and select the gear.`}
             ${hasNoWayBack(device)
               ? html`<b>An ESP8266 can't go back to its old firmware.</b> If the new one doesn't
                   work, you need a USB cable.`
