@@ -105,7 +105,19 @@ TEST(a_long_content_travels_in_parts) {
   CHECK(!assembler.add(4, (*parts)[2]));
 }
 
+TEST(parts_of_different_contents_do_not_fit) {
+  PartAssembler assembler;
+  CHECK(!assembler.add(4, Part{0, 2, Bytes{1}}));
+  CHECK(!assembler.add(4, Part{1, 3, Bytes{2}}));
+  CHECK(!assembler.add(4, Part{2, 3, Bytes{3}}));
+}
+
 TEST(a_content_has_a_limit) {
+  PartAssembler assembler;
+  for (uint8_t i = 0; i <= kMaxParts; ++i) {
+    CHECK(!assembler.add(4, Part{i, kMaxParts + 1, Bytes(kPartSize)}));
+  }
+
   CHECK_EQ(split(Bytes(kPartSize))->size(), 1u);
   CHECK_EQ(split(Bytes(kPartSize + 1))->size(), 2u);
   CHECK_EQ(split(Bytes(kMaxContent))->size(), kMaxParts);

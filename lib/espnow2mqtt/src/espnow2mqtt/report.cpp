@@ -102,10 +102,13 @@ Result<std::vector<Part>> split(ByteView content) {
 std::optional<Part> PartAssembler::add(uint8_t entity_id, const Part& part) {
   if (part.index == 0) {
     entity_id_ = entity_id;
+    count_ = part.count;
     next_ = 0;
     content_.clear();
   }
-  if (part.index != next_ || entity_id != entity_id_) {
+  // Without the limit, a device could fill the memory of the bridge
+  if (part.index != next_ || part.count != count_ || part.count > kMaxParts ||
+      entity_id != entity_id_) {
     next_ = 0;
     content_ = {};
     return std::nullopt;

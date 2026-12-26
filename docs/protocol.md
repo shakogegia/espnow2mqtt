@@ -495,7 +495,7 @@ Each item is `entity_id` `u8`, then `tag` `u8`, then the value.
 
 A content of 1 to 1980 bytes is split into parts of 198 bytes, and the last one has the rest. `index` starts at 0, and `count` is at most 10. A `Part` with other numbers or without data fails with `BadPart`.
 
-The parts of a content travel in order, and nothing else for the same direction gets between them. A part with the `index` 0 starts a new content. If a part is missing, the receiver drops the content and waits for the next `index` 0. The bridge and the device put a content together before they use it.
+The parts of a content travel in order, and nothing else for the same direction gets between them. A part with the `index` 0 starts a new content. If a part is missing, or its `count` is above 10 or not that of the first part, the receiver drops the content and waits for the next `index` 0. The bridge and the device put a content together before they use it.
 
 #### Signals
 
