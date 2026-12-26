@@ -4,6 +4,25 @@ This checklist is for people who work on espnow2mqtt or want to help test it. It
 
 You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home Assistant with its MQTT integration connected to that broker. For the Arduino examples below you also need a [copy of the repo and PlatformIO](arduino.md#copy-of-the-repo).
 
+## What has already worked on real boards {#results}
+
+As of December 26, 2026, with the versions 0.12.0 and 0.13.0 unless noted:
+
+| What | Boards |
+|---|---|
+| A bridge installed from the browser, over Wi-Fi and over USB, and its update from the **ESP-NOW** page over Wi-Fi | ESP32-C3 |
+| Changing that bridge from Wi-Fi to USB. It kept its devices | ESP32-C3 |
+| The bridge's LED, for a normal LED | ESP32-C3 |
+| Pairing, values, a button and an LED switch | ESP8266 (from 0.4.1 on), ESP32-C3 |
+| 0% lost packets over 41 minutes, at -63 dBm (0.8.0) | ESP8266 |
+| Two devices behind a relay | ESP32-S3 as the relay |
+| New firmware over ESP-NOW, directly and through the relay, in about 2 minutes | ESP32-C3 |
+| A button that controls a light directly, while Home Assistant runs | ESP8266 and ESP32-C3 |
+
+On a USB bridge, the devices followed to the channels 6 and 11, but [not to channel 1](https://github.com/shakogegia/espnow2mqtt/issues/311).
+
+[This list](https://github.com/shakogegia/espnow2mqtt/issues/172) has what is still open, such as deep sleep, replacing a bridge and most kinds of sensors. If you try one of them, please write there what you see.
+
 ## 1. Flash the bridge
 
 [Install it from your browser](flash.md), or [with ESPHome](install.md) and then watch the bridge's log until Wi-Fi and MQTT connect.
