@@ -164,6 +164,8 @@ class World {
       this->program_->component.set_config_backup_key(this->backup_key.c_str());
     if (this->has_led)
       this->program_->component.set_led_pin(&this->program_->led);
+    if (this->color_led_pin)
+      this->program_->component.set_color_led_pin(*this->color_led_pin);
     if (this->installer_) {
       this->program_->mqtt.set_enable_on_boot(false);
       this->program_->component.set_mqtt_login_from_home_assistant();
@@ -261,6 +263,7 @@ class World {
   std::string backup_key;
   std::string fixed_name;
   bool has_led = false;
+  std::optional<uint8_t> color_led_pin;
 
   Computer computer;
   // What is at the other end of the USB cable, for one millisecond

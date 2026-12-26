@@ -6,7 +6,13 @@ from typing import Any
 
 from esphome import pins
 import esphome.codegen as cg
-from esphome.components.esp32 import add_idf_sdkconfig_option, require_mbedtls_curve25519
+from esphome.components.esp32 import (
+    add_idf_sdkconfig_option,
+    get_esp32_variant,
+    include_builtin_idf_component,
+    require_mbedtls_curve25519,
+)
+from esphome.components.esp32.const import VARIANT_ESP32C2, VARIANT_ESP32C61
 from esphome.components.espnow import (
     CONF_MAX_PAYLOAD_SIZE,
     DOMAIN as ESPNOW_DOMAIN,
@@ -20,8 +26,10 @@ from esphome.const import (
     CONF_ENABLE_ON_BOOT,
     CONF_ENCRYPTION,
     CONF_ID,
+    CONF_INVERTED,
     CONF_MQTT,
     CONF_NAME,
+    CONF_NUMBER,
     CONF_OUTPUT_POWER,
     CONF_POWER_SAVE_MODE,
     CONF_WIFI,
@@ -32,7 +40,11 @@ from esphome.types import ConfigType
 
 DEPENDENCIES = ["espnow"]
 
+# The part of the chip that sends the color to an LED
+WITHOUT_RMT = (VARIANT_ESP32C2, VARIANT_ESP32C61)
+
 CONF_BACKUP_KEY = "backup_key"
+CONF_COLOR_LED_PIN = "color_led_pin"
 CONF_CONNECTION = "connection"
 CONF_ESPNOW_ID = "espnow_id"
 CONF_LED_PIN = "led_pin"
@@ -93,6 +105,14 @@ def _backup_key(value: Any) -> str:
     return value
 
 
+def _color_led_pin(value: ConfigType) -> ConfigType:
+    if (variant := get_esp32_variant()) in WITHOUT_RMT:
+        raise cv.Invalid(f"An {variant} can't control a color LED")
+    if value[CONF_INVERTED]:
+        raise cv.Invalid("A color LED has no 'inverted'")
+    return value
+
+
 CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
@@ -105,7 +125,10 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_CONNECTION, default=WIFI): cv.one_of(WIFI, USB, lower=True),
             cv.Optional(CONF_NAME): _name,
             cv.Optional(CONF_BACKUP_KEY): cv.sensitive(_backup_key),
-            cv.Optional(CONF_LED_PIN): pins.gpio_output_pin_schema,
+            cv.Exclusive(CONF_LED_PIN, "led"): pins.gpio_output_pin_schema,
+            cv.Exclusive(CONF_COLOR_LED_PIN, "led"): cv.All(
+                pins.internal_gpio_output_pin_schema, _color_led_pin
+            ),
             cv.Optional(CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT, default=False): cv.boolean,
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -225,5 +248,8 @@ async def to_code(config: ConfigType) -> None:
         cg.add(var.set_config_backup_key(config[CONF_BACKUP_KEY]))
     if CONF_LED_PIN in config:
         cg.add(var.set_led_pin(await cg.gpio_pin_expression(config[CONF_LED_PIN])))
+    if CONF_COLOR_LED_PIN in config:
+        cg.add(var.set_color_led_pin(config[CONF_COLOR_LED_PIN][CONF_NUMBER]))
+    include_builtin_idf_component("esp_driver_rmt")
     if config[CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT]:
         cg.add(var.set_mqtt_login_from_home_assistant())

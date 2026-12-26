@@ -129,6 +129,28 @@ class Led(unittest.TestCase):
     def test_none_by_default(self):
         _, generated = self.generate(BRIDGE, "esp32")
         self.assertNotIn("set_led_pin(", generated)
+        self.assertNotIn("set_color_led_pin(", generated)
+
+    def test_a_color_led(self):
+        _, generated = self.generate(BRIDGE.rstrip() + "\n  color_led_pin: GPIO48\n", "esp32s3")
+        self.assertIn("set_color_led_pin(48)", generated)
+        self.assertNotIn("set_led_pin(", generated)
+
+    def test_a_color_led_that_can_not_work(self):
+        for chip, lines, problem in (
+            ("esp32c2", "color_led_pin: GPIO8", "can't control a color LED"),
+            ("esp32s3", "color_led_pin: {number: GPIO48, inverted: true}", "no 'inverted'"),
+            ("esp32s3", "color_led_pin: GPIO48\n  led_pin: GPIO4", "led_pin"),
+        ):
+            with self.subTest(lines=lines, chip=chip):
+                code, output, _ = esphome(
+                    ["-s", "source", str(ROOT / "components"), "config"],
+                    BRIDGE.rstrip().replace("variant: esp32\n", f"variant: {chip}\n")
+                    + f"\n  {lines}\n",
+                    {"secrets.yaml": SECRETS},
+                )
+                self.assertNotEqual(code, 0)
+                self.assertIn(problem, output)
 
 
 if __name__ == "__main__":

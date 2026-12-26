@@ -288,8 +288,11 @@ async def test_what_the_page_sets(hass, entry, board, bridge, hass_ws_client):
     await until(lambda: bridge()["led"]["pin"] == 8 and bridge()["led"]["inverted"])
     answer = await ask("set_led", pin=12)
     assert "flash memory" in answer["error"]["message"]
-    assert (await ask("set_led", pin=None))["success"]
-    await until(lambda: bridge()["led"]["pin"] is None)
+    assert bridge()["led"]["can_set_color"]
+    assert (await ask("set_led", pin=5, color=True))["success"]
+    await until(lambda: bridge()["led"]["pin"] == 5 and bridge()["led"]["color"])
+    assert (await ask("set_led", pin=None, color=True))["success"]
+    await until(lambda: bridge()["led"]["pin"] is None and not bridge()["led"]["color"])
     # Wi-Fi's login is none of its business
     assert not (await ask("connect_bridge"))["success"]
 

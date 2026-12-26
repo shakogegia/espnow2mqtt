@@ -76,6 +76,8 @@ espnow2mqtt:
   #   number: GPIO8
   #   inverted: true
   #   ignore_strapping_warning: true
+  # For a color LED (WS2812), as on many boards with an ESP32-S3 or an ESP32-C6:
+  # color_led_pin: GPIO48
   # Keeps an encrypted backup of the paired devices on the broker. A new board
   # with the same key takes over from a dead one. Add backup_key to your secrets
   # and keep a copy: openssl rand -base64 32

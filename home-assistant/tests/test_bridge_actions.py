@@ -102,7 +102,13 @@ async def test_set_and_remove_the_pin(hass, entry, ask):
     other = await Bridge("b1:02:03:04:05:07").add(hass)
     assert not led(entry)["can_set"]
     bridge = await Bridge("b1:02:03:04:05:06").add(hass)
-    assert led(entry) == {"can_set": True, "pin": None, "inverted": False}
+    assert led(entry) == {
+        "can_set": True,
+        "can_set_color": False,  # it has older firmware
+        "pin": None,
+        "inverted": False,
+        "color": False,
+    }
 
     assert (await ask(8, inverted=True))["success"]
     assert (await ask(None))["success"]
@@ -111,6 +117,21 @@ async def test_set_and_remove_the_pin(hass, entry, ask):
         ("set_led", {"pin": -1, "inverted": False}),
     ]
     assert other.calls == []
+
+
+async def test_set_the_pin_of_a_color_led(hass, entry, ask):
+    bridge = await Bridge("b1:02:03:04:05:06", "set_color_led").add(hass)
+    assert led(entry)["can_set_color"]
+    assert (await ask(48, color=True))["success"]
+    assert bridge.calls == [("set_color_led", {"pin": 48})]
+    # An older one can't
+    bridge.data.services = {1: SimpleNamespace(name="set_led")}
+    assert "can't reach the bridge" in (await ask(48, color=True))["error"]["message"]
+
+    state = json.dumps({"led": "ON", "led_pin": 48, "led_inverted": False, "led_color": True})
+    async_fire_mqtt_message(hass, f"{DOMAIN}/bridge/state", state)
+    await hass.async_block_till_done()
+    assert (led(entry)["pin"], led(entry)["color"]) == (48, True)
 
 
 async def test_the_page_knows_the_pin(hass, entry):

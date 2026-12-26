@@ -63,6 +63,7 @@ LIBRARY_KEY_PREFIX = "e2m_"
 
 CHANNEL_ACTION = "set_channel"
 LED_ACTION = "set_led"
+COLOR_LED_ACTION = "set_color_led"
 NAME_ACTION = "set_name"
 
 # How the bridge says which build a device has
@@ -221,6 +222,7 @@ class Bridge:
     backup_state: str = ""  # off, none, on, unreadable or failed
     led_pin: int | None = None  # if Home Assistant has set it
     led_inverted: bool = False
+    led_color: bool = False
     links: list[Link] = field(default_factory=list)
 
 
@@ -416,8 +418,10 @@ class Hub:
             "led": {
                 # Not for a bridge that has the pin in its YAML
                 "can_set": self._has_action(mac, LED_ACTION),
+                "can_set_color": self._has_action(mac, COLOR_LED_ACTION),
                 "pin": bridge.led_pin,
                 "inverted": bridge.led_inverted,
+                "color": bridge.led_color,
             },
             "links": [
                 {
@@ -641,10 +645,16 @@ class Hub:
         bridge = self._online_bridge(bridge_name)
         await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/permit_join", "OFF", 1)
 
-    async def async_set_led(self, bridge_name: str, pin: int | None, inverted: bool) -> None:
+    async def async_set_led(
+        self, bridge_name: str, pin: int | None, *, inverted: bool, color: bool
+    ) -> None:
         """Tell the bridge which pin its LED is on. It blinks the LED before it answers."""
-        values = {"pin": -1 if pin is None else pin, "inverted": inverted}
-        await self._async_ask_bridge(self._online_bridge(bridge_name), LED_ACTION, values)
+        bridge = self._online_bridge(bridge_name)
+        if color and pin is not None:
+            await self._async_ask_bridge(bridge, COLOR_LED_ACTION, {"pin": pin})
+        else:
+            values = {"pin": -1 if pin is None else pin, "inverted": inverted}
+            await self._async_ask_bridge(bridge, LED_ACTION, values)
 
     async def async_take_over(self, new_name: str, old_name: str) -> None:
         """Give a bridge without devices the name of a dead one. It restarts and restores its backup."""
@@ -1040,6 +1050,7 @@ class Hub:
         bridge.backup_state = _text(state.get("backup_state"))
         bridge.led_pin = _integer(state.get("led_pin"))
         bridge.led_inverted = state.get("led_inverted") is True
+        bridge.led_color = state.get("led_color") is True
         before = bridge.pairing
         device = _text(state.get("pairing_device")) or None
         error = _text(state.get("pairing_error")) or None
