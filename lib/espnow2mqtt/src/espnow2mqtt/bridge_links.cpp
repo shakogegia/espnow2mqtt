@@ -315,7 +315,7 @@ bool Bridge::works_offline(const Device& device, const Packet& packet) const {
   const Header& header = packet.header;
   if (device.elsewhere || !device.stored || device.stored->hash != header.desc_hash) return false;
   if (header.type == PacketType::Hello) return true;
-  if (header.type != PacketType::Report) return false;
+  if (header.type != PacketType::Report || !is_linked(header.origin)) return false;
   const Result<Report> report = decode_report(packet.payload);
   if (!report) return false;
   const Description description = device.stored->decode();
@@ -335,6 +335,26 @@ bool Bridge::works_offline(const Device& device, const Packet& packet) const {
          std::all_of(messages->begin(), messages->end(), [&](const Message& m) {
            return m.is_value && (m.retain || has_value);
          });
+}
+
+// The device keeps its description and its values, and sends them again later. But it drops
+// events, pictures and updates when it gives up. So these get no answer, and MQTT has as long
+// as possible to come back.
+bool Bridge::can_wait(const Device& device, const Packet& packet) const {
+  const Header& header = packet.header;
+  if (device.elsewhere) return false;
+  if (header.type == PacketType::Hello || header.type == PacketType::Describe) return true;
+  if (header.type != PacketType::Report || !device.stored ||
+      device.stored->hash != header.desc_hash) {
+    return false;
+  }
+  const Result<Report> report = decode_report(packet.payload);
+  if (!report) return false;
+  const Description description = device.stored->decode();
+  return std::all_of(report->items.begin(), report->items.end(), [&](const ReportItem& item) {
+    const Entity* entity = find_entity(description, item.entity_id);
+    return entity && !happens_once(entity->kind);
+  });
 }
 
 }  // namespace e2m

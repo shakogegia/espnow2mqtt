@@ -504,6 +504,43 @@ TEST(a_light_goes_off_again_after_a_power_cut_of_the_bridge) {
   CHECK(relay.commands.empty());
 }
 
+// Most devices measure something too, and those values are of no use when they are late
+TEST(a_link_works_every_time_while_home_assistant_is_away) {
+  World world(2);
+  for (size_t i = 0; i < 2; i++) {
+    Node &node = world.node(i);
+    node.config.description.expire_after_s = 300;
+    node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+    REQUIRE(world.pair(node));
+  }
+  world.from_home(LINKS, link_nodes(world), true);
+  world.run(1000);
+  chip.cable = false;
+  chip.broker_up = false;
+  world.run(20 * 1000);
+  int worked = 0;
+  for (int i = 0; i < 20; i++) {
+    for (size_t n = 0; n < 2; n++)
+      CHECK(world.node(n).session->set_value(LEVEL, float(100 + i)).ok());
+    world.run(700 * i);
+    // It can have asked just before, and then waits a second
+    Node &light = world.node(1);
+    light.commands.clear();
+    CHECK(world.node(0).session->add_event(BUTTON, 0).ok());
+    worked += world.run_until([&] { return !light.commands.empty(); }, 1500);
+  }
+  CHECK_EQ(worked, 20);
+
+  // The devices still have the values of that time
+  chip.cable = true;
+  chip.broker_up = true;
+  world.run(20 * 1000);
+  for (size_t n = 0; n < 2; n++) {
+    CHECK_EQ(count_published(world.node(n).topic("state/level"), "119"), 1u);
+    CHECK(is_useful(world, world.node(n)));
+  }
+}
+
 TEST(messages_that_are_stuck_do_not_hold_up_a_link) {
   if (OVER_USB)
     return;  // the computer takes every message

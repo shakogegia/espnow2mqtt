@@ -308,6 +308,9 @@ class Bridge {
   Result<void> handle(ByteView frame, const RadioInfo& radio, uint64_t now, Effects& out);
   Result<void> ask_again(const Key& key, const Header& header, const RadioInfo& radio,
                          uint64_t now, Effects& out);
+  Result<void> put_off(const Key& key, const Header& header, const RadioInfo& radio, Effects& out);
+  Result<void> send_resync(const Key& key, const Header& header, const RadioInfo& radio,
+                           Effects& out);
   bool is_recent(uint32_t epoch, uint64_t now) const;
   void raise_epoch(uint64_t now, Effects& out);
   void drop_old_epochs(uint64_t now, Effects& out);
@@ -396,6 +399,7 @@ class Bridge {
   static void note_state(Device& device, const Entity& entity, const Value& value);
   bool is_linked(const Mac& mac) const;
   bool works_offline(const Device& device, const Packet& packet) const;
+  bool can_wait(const Device& device, const Packet& packet) const;
 
   // Updates, in bridge_updates.cpp
   Result<void> install(const Mac& mac, Device& device, uint64_t now, Effects& out);
