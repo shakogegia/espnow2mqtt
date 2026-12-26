@@ -74,6 +74,9 @@
 #ifdef USE_VALVE
 #include "esphome/components/valve/valve.h"
 #endif
+#ifdef USE_WATER_HEATER
+#include "esphome/components/water_heater/water_heater.h"
+#endif
 
 #ifdef USE_ESPNOW2MQTT_TIME
 #include "time/bridge_time.h"
@@ -222,6 +225,9 @@ class Espnow2MqttDevice final : public Component {
 #endif
 #ifdef USE_DATETIME_DATETIME
   void add(const char *key, datetime::DateTimeEntity *datetime);
+#endif
+#ifdef USE_WATER_HEATER
+  void add(const char *key, water_heater::WaterHeater *heater);
 #endif
 #ifdef USE_ESPNOW2MQTT_HUMIDIFIER
   void add(const char *key, Humidifier *humidifier);

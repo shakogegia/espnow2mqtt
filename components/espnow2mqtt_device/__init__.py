@@ -28,6 +28,7 @@ from esphome.components import (
     text,
     text_sensor,
     valve,
+    water_heater,
 )
 from esphome.components.const import CONF_BUTTONS
 from esphome.components.deep_sleep import DeepSleepComponent
@@ -109,6 +110,7 @@ CONF_TEXTS = "texts"
 CONF_TONES = "tones"
 CONF_UPDATES = "updates"
 CONF_VALVES = "valves"
+CONF_WATER_HEATERS = "water_heaters"
 CONF_WATCH = "watch"
 
 LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
@@ -163,6 +165,7 @@ ENTITY_LISTS = {
     CONF_CLIMATES: climate.Climate,
     CONF_TEXTS: text.Text,
     CONF_DATETIMES: datetime.DateTimeBase,
+    CONF_WATER_HEATERS: water_heater.WaterHeater,
 }
 
 

@@ -45,7 +45,7 @@ constexpr KindRule kKindRules[] = {
     {EntityKind::Text, false, false},       {EntityKind::Tag, false, false},
     {EntityKind::Siren, false, false},      {EntityKind::Humidifier, false, false},
     {EntityKind::Date, false, false},       {EntityKind::Time, false, false},
-    {EntityKind::DateTime, false, false},
+    {EntityKind::DateTime, false, false},   {EntityKind::WaterHeater, false, false},
 };
 
 const KindRule* find_kind(uint8_t kind) {

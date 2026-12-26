@@ -108,6 +108,10 @@ Description types() {
   add(EntityKind::Date, "changed");
   add(EntityKind::Time, "alarm");
   add(EntityKind::DateTime, "next");
+  add(EntityKind::WaterHeater, "boiler",
+      {{Attr::On}, {Attr::Mode, {"off", "eco", "gas"}}, {Attr::CurrentTemperature}, {Attr::TargetTemperature}},
+      Range{35, 65, 1});
+  add(EntityKind::WaterHeater, "kettle", {{Attr::Mode, {"on"}}, {Attr::CurrentTemperature}});
   return d;
 }
 
@@ -137,6 +141,8 @@ Report types_state() {
       {19, std::string("2026-12-25")},
       {20, std::string("07:30:00")},
       {21, std::string("2026-12-25T07:30:00Z")},
+      {22, Attributes{{Attr::Mode, 1}, {Attr::CurrentTemperature, 48.5f}, {Attr::TargetTemperature, 55}}},
+      {23, Attributes{{Attr::Mode, 0}, {Attr::CurrentTemperature, 95}}},
   }};
 }
 
@@ -171,6 +177,7 @@ int obey(const std::string& key, const std::string& command) {
       }
       if (newer->get(Attr::Latch)) all.set(Attr::Lock, LockState::Open);
       if (moves(e.kind)) all.remove(Attr::Motion);
+      if (e.kind == EntityKind::WaterHeater && newer->has(Attr::On)) all.set(Attr::Mode, *newer->get(Attr::On));
       update_state(all, *newer);
       all.remove(Attr::Duration);
       value = Value(all);

@@ -17,6 +17,10 @@ constexpr const char* kHumidifierActions[] = {"off", "idle", "humidifying", "dry
 // The only ones that Home Assistant knows for a thermostat.
 constexpr std::string_view kModes[] = {"off", "auto", "heat", "cool", "heat_cool", "dry", "fan_only"};
 
+// The same for a water heater, and "on" for one that has no modes.
+constexpr std::string_view kWaterModes[] = {"off",       "on",          "eco",        "electric",
+                                            "gas",       "heat_pump",   "high_demand", "performance"};
+
 constexpr uint32_t kMaxColor = 0xFFFFFF;
 constexpr uint32_t kMaxMireds = 1000;
 constexpr uint32_t kMaxSpeed = 0xFFFF;
@@ -77,6 +81,13 @@ constexpr AttrRule kRules[] = {
      false},
     {EntityKind::Humidifier, Attr::Mode, "mode", AttrType::Option, true, true},
     named(EntityKind::Humidifier, Attr::Action, "action", kHumidifierActions, false),
+
+    // Its mode says whether it is on, so a report never has On
+    {EntityKind::WaterHeater, Attr::On, "power", AttrType::Flag, false, true},
+    {EntityKind::WaterHeater, Attr::Mode, "mode", AttrType::Option, true, true},
+    {EntityKind::WaterHeater, Attr::CurrentTemperature, "current_temperature", AttrType::Decimal,
+     true, false},
+    {EntityKind::WaterHeater, Attr::TargetTemperature, "temperature", AttrType::Decimal, true, true},
 };
 
 bool needs_range(Attr attr) {
@@ -104,11 +115,15 @@ bool range_fits(const Entity& entity) {
   }
 }
 
+template <size_t N>
+bool is_one_of(const std::string_view (&names)[N], std::string_view name) {
+  return std::find(std::begin(names), std::end(names), name) != std::end(names);
+}
+
 bool option_fits(EntityKind kind, Attr attr, std::string_view option) {
   if (option.empty()) return false;
-  if (kind == EntityKind::Climate && attr == Attr::Mode) {
-    return std::find(std::begin(kModes), std::end(kModes), option) != std::end(kModes);
-  }
+  if (kind == EntityKind::Climate && attr == Attr::Mode) return is_one_of(kModes, option);
+  if (kind == EntityKind::WaterHeater && attr == Attr::Mode) return is_one_of(kWaterModes, option);
   // Home Assistant takes it for the number, and then doesn't find the tone.
   if (attr == Attr::Tone && option.find_first_not_of("0123456789") == option.npos) return false;
   // It means that there is none, and Home Assistant refuses it as the name of one.
@@ -169,7 +184,8 @@ const AttrRule* find_rule(EntityKind kind, std::string_view name) {
 
 bool has_attributes(EntityKind kind) {
   return (kind >= EntityKind::Light && kind <= EntityKind::Climate) ||
-         kind == EntityKind::Siren || kind == EntityKind::Humidifier;
+         kind == EntityKind::Siren || kind == EntityKind::Humidifier ||
+         kind == EntityKind::WaterHeater;
 }
 
 bool moves(EntityKind kind) {
@@ -206,7 +222,8 @@ Result<void> check_attributes(const Entity& entity) {
     if (needs_range(spec.attr) && !range_fits(entity)) return Error::MissingRange;
   }
   const bool has_mode = find_spec(entity, Attr::Mode) != nullptr;
-  if (entity.kind == EntityKind::Climate && !has_mode) return Error::MissingOptions;
+  const bool needs_mode = entity.kind == EntityKind::Climate || entity.kind == EntityKind::WaterHeater;
+  if (needs_mode && !has_mode) return Error::MissingOptions;
   // Home Assistant has no humidifier without a target
   const bool has_target = find_spec(entity, Attr::TargetHumidity) != nullptr;
   if (entity.kind == EntityKind::Humidifier && !has_target) return Error::BadAttribute;
@@ -227,6 +244,9 @@ void update_state(Attributes& state, const Attributes& newer) { update(state, ne
 void update_command(EntityKind kind, Attributes& command, const Attributes& newer) {
   const bool turns_off = newer.get(Attr::On) == 0.0f;
   if (kind == EntityKind::Lock || newer.has(Attr::Motion) || turns_off) command = {};
+  // It goes on in its last mode, or in the one that the command names
+  if (kind == EntityKind::WaterHeater && newer.has(Attr::On)) command.remove(Attr::Mode);
+  if (kind == EntityKind::WaterHeater && newer.has(Attr::Mode)) command.remove(Attr::On);
   if (newer.has(Attr::Position) || newer.has(Attr::Tilt)) command.remove(Attr::Motion);
   update(command, newer);
 }

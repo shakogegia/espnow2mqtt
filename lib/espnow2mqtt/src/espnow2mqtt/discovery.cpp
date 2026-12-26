@@ -55,6 +55,7 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::Date,         "date",          Feed::State, true,   false,  false, false},
     {EntityKind::Time,         "time",          Feed::State, true,   false,  false, false},
     {EntityKind::DateTime,     "datetime",      Feed::State, true,   false,  false, false},
+    {EntityKind::WaterHeater,  "water_heater",  Feed::Other, true,   false,  false, false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -176,6 +177,11 @@ std::string value_of(const char* name) {
 }
 
 std::string command_with(const char* name) { return std::string(name) + "={{ value }}"; }
+
+void add_temperature_unit(JsonObject& c, const Entity& entity) {
+  c.string("temperature_unit", entity.unit && *entity.unit == "°F" ? "F" : "C")
+      .raw("precision", "0.1");
+}
 
 // Every value of such an entity is in one JSON object on its state topic, and all
 // commands go to its command topic. So a light gets its color and its brightness in one
@@ -317,8 +323,7 @@ void add_attributes(JsonObject& c, const Mac& device, const Entity& entity) {
             .raw("max_temp", number(entity.range->max))
             .raw("temp_step", number(entity.range->step));
       }
-      c.string("temperature_unit", entity.unit && *entity.unit == "°F" ? "F" : "C")
-          .raw("precision", "0.1");
+      add_temperature_unit(c, entity);
       break;
     }
     case EntityKind::Siren: {
@@ -344,6 +349,18 @@ void add_attributes(JsonObject& c, const Mac& device, const Entity& entity) {
           .string("command_off_template", "OFF");
       break;
     }
+    case EntityKind::WaterHeater:
+      two_way("mode", "_state_template", Attr::Mode);
+      c.raw("modes", string_array(find_spec(entity, Attr::Mode)->options));
+      if (listed(Attr::On)) c.string("power_command_topic", command);
+      read_only(Attr::CurrentTemperature, "current_temperature_topic",
+                "current_temperature_template");
+      if (listed(Attr::TargetTemperature)) {
+        two_way("temperature", "_state_template", Attr::TargetTemperature);
+        c.raw("min_temp", number(entity.range->min)).raw("max_temp", number(entity.range->max));
+      }
+      add_temperature_unit(c, entity);
+      break;
     case EntityKind::Humidifier:
       c.string("state_value_template", value_of("state"));
       two_way("target_humidity", "_state_template", Attr::TargetHumidity);
@@ -396,7 +413,8 @@ std::string component(const Mac& device, const Description& description, const E
   }
   if (has_attributes(entity.kind)) add_attributes(c, device, entity);
   for (const OptionalField& field : kOptionalFields) {
-    if (field.member == &Entity::unit && entity.kind == EntityKind::Climate) continue;
+    const bool has_unit = p.feed == Feed::Other;  // among its attributes
+    if (field.member == &Entity::unit && has_unit) continue;
     if (entity.*field.member) c.string(field.key, *(entity.*field.member));
   }
   if (entity.decimals) {
@@ -798,6 +816,8 @@ constexpr Word kWords[] = {
     {EntityKind::Siren, "OFF", Attr::On, 0},
     {EntityKind::Humidifier, "ON", Attr::On, 1},
     {EntityKind::Humidifier, "OFF", Attr::On, 0},
+    {EntityKind::WaterHeater, "ON", Attr::On, 1},
+    {EntityKind::WaterHeater, "OFF", Attr::On, 0},
     {EntityKind::Fan, "ON", Attr::On, 1},
     {EntityKind::Fan, "OFF", Attr::On, 0},
     {EntityKind::Cover, "OPEN", Attr::Position, 100},
@@ -892,7 +912,8 @@ Result<Value> parse_attributes(const Entity& entity, std::string_view text) {
         return w.kind == entity.kind && w.word == word;
       });
       if (found == std::end(kWords)) return Error::BadValue;
-      const bool optional = found->attr == Attr::Motion || found->attr == Attr::Latch;
+      const bool optional = found->attr == Attr::Motion || found->attr == Attr::Latch ||
+                            entity.kind == EntityKind::WaterHeater;
       if (optional && !find_spec(entity, found->attr)) return Error::BadValue;
       out.set(found->attr, found->value);
     }

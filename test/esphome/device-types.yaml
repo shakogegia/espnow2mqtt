@@ -25,6 +25,7 @@ espnow2mqtt_device:
   climates: [heating, air_conditioner]
   texts: [message]
   datetimes: [filter_changed, wake_up, next_visit]
+  water_heaters: [boiler, tank]
   humidifiers:
     - id: humidifier
       name: Humidifier
@@ -202,6 +203,21 @@ datetime:
   - {platform: template, id: filter_changed, name: Filter changed, type: date, optimistic: true}
   - {platform: template, id: wake_up, name: Wake up, type: time, optimistic: true}
   - {platform: template, id: next_visit, name: Next visit, type: datetime, optimistic: true}
+
+water_heater:
+  - platform: template
+    id: boiler
+    name: Boiler
+    visual: {min_temperature: 35, max_temperature: 65, target_temperature_step: 1}
+    current_temperature: return 48.5f;
+    target_temperature: return 55.0f;
+    is_on: return true;
+    supported_modes: [ECO, GAS]
+    optimistic: false
+  - platform: template
+    id: tank
+    name: Tank
+    current_temperature: return 20.0f;
 
 text:
   - platform: template
