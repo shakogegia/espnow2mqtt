@@ -182,7 +182,7 @@ export default defineConfig({
         items: [
           { text: 'Pair a device', link: '/pairing' },
           { text: 'Run on a battery', link: '/battery' },
-          { text: 'Update over the air (OTA)', link: '/updates' },
+          { text: 'Update over ESP-NOW (OTA)', link: '/updates' },
         ],
       },
       {
