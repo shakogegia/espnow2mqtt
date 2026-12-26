@@ -198,8 +198,11 @@ export default defineConfig({
       {
         text: 'Connect your devices',
         items: [
-          { text: 'With ESPHome', link: '/esphome' },
-          { text: 'Convert your config', link: '/convert' },
+          {
+            text: 'With ESPHome',
+            link: '/esphome',
+            items: [{ text: 'Convert your config', link: '/convert' }],
+          },
           { text: 'With Arduino', link: '/arduino' },
           { text: 'Pair a device', link: '/pairing' },
           { text: 'Run on a battery', link: '/battery' },
