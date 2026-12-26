@@ -6,6 +6,21 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-26
+
+The ESP-NOW page now shows which devices don't have your latest changes from ESPHome yet, and [one button installs them](https://shakogegia.github.io/espnow2mqtt/updates#build). It also always shows what a device is connected through.
+
+Update the Home Assistant integration for this. If you have an ESP8266 that takes updates over ESP-NOW, update the bridge too: it can then tell you when the ESP8266 needs a reset first. Other devices and relays need no update.
+
+### Added
+
+- The ESP-NOW page shows **Update available** at a device whose YAML has changed in ESPHome since you installed its firmware, and the page of the device names the file. It goes away once the device has the changes ([#378](https://github.com/shakogegia/espnow2mqtt/issues/378)).
+- The page of a device always shows what it is connected through: the bridge or a relay ([#387](https://github.com/shakogegia/espnow2mqtt/issues/387)).
+
+### Changed
+
+- **Set up the device** says that an ESP8266 needs a reset after its install over USB, and an update that fails without it says what to do. The card **Updates without a cable** links to the guide ([#385](https://github.com/shakogegia/espnow2mqtt/issues/385)).
+
 ## [0.18.0] - 2026-12-26
 
 A new ESPHome device needs the USB cable only once: Home Assistant gives you the lines for its config, with your key for updates in them. An ESP8266 can now take updates over ESP-NOW too, if you turn that on.
@@ -528,7 +543,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.15.0...v0.16.0
