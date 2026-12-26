@@ -3,7 +3,7 @@
 
 #include "espnow2mqtt_device.h"
 
-#if defined(USE_ESP32) || defined(USE_ESP8266)
+#if defined(USE_ESP32) || defined(USE_ESP8266) || defined(USE_HOST)
 
 #include <algorithm>
 #include <cmath>
@@ -602,7 +602,7 @@ static bool has_target(const water_heater::WaterHeaterTraits &traits) {
 
 static Attributes values_of(water_heater::WaterHeater *heater) {
   const water_heater::WaterHeaterTraits traits = heater->get_traits();
-  size_t mode = traits.get_supported_modes().empty() ? WATER_ON : heater->get_mode();
+  size_t mode = traits.get_supported_modes().empty() ? WATER_ON : size_t{heater->get_mode()};
   if (can_switch(traits) && !heater->is_on())
     mode = water_heater::WATER_HEATER_MODE_OFF;
   Attributes values{{Attr::Mode, index_of(modes_of(traits), WATER_MODES[mode])}};
@@ -824,4 +824,4 @@ void Espnow2MqttDevice::add(const char *key, Siren *siren) {
 
 }  // namespace esphome::espnow2mqtt_device
 
-#endif  // USE_ESP32 || USE_ESP8266
+#endif  // USE_ESP32 || USE_ESP8266 || USE_HOST

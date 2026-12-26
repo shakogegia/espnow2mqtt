@@ -14,6 +14,10 @@ LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(
 BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o computer.o platform.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
+ENTITIES := $(BUILD)/entities
+ENTITIES_OBJS := $(addprefix $(BUILD)/obj/entities/,component.o attributes.o test_entities.o check.o)
+# The parts of ESPHome that test-entities runs.
+ENTITIES_PARTS := core $(addprefix components/,binary_sensor climate cover fan host light lock number select sensor switch valve water_heater)
 TEST_OBJS := $(patsubst test/host/%.cpp,$(BUILD)/obj/test/%.o,$(wildcard test/host/*.cpp))
 
 CXX := g++
@@ -64,7 +68,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-sim device-sim test-versions examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
+.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-sim device-sim test-entities test-versions examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -110,6 +114,10 @@ bridge-sim: $(BUILD)/bridge_sim
 # Runs the ESPHome component of a device on this computer.
 device-sim: $(BUILD)/device_sim
 	$(BUILD)/device_sim
+
+# The same component with the lights, covers, thermostats and so on of ESPHome's own code.
+test-entities: $(BUILD)/test_entities
+	ESPHOME_PREFDIR=$(ENTITIES)/prefs ASAN_OPTIONS=detect_leaks=0 $(BUILD)/test_entities
 
 # Old bridges with new devices, and the other way around.
 test-versions: $(OLD_RELEASES:%=$(BUILD)/versions/%/test_versions)
@@ -248,6 +256,9 @@ $(BUILD)/usb_bridge: $(BUILD)/obj/bridge_sim/usb_bridge.o $(BRIDGE_SIM_OBJS) $(L
 $(BUILD)/device_sim: $(DEVICE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
+$(BUILD)/test_entities: $(ENTITIES_OBJS) $(ENTITIES)/libesphome.a $(LIB_OBJS) $(MBEDCRYPTO)
+	$(CXX) $(LDFLAGS) -o $@ $^ -lpthread
+
 # This Makefile compiles the old library too, in a namespace of its own.
 .PRECIOUS: $(BUILD)/versions/%/lib/.extracted $(BUILD)/versions/%/old.a
 $(BUILD)/versions/%/test_versions: $(BUILD)/obj/versions/test_versions.o $(BUILD)/obj/versions/check.o $(BUILD)/versions/this.a $(BUILD)/versions/%/old.a $(MBEDCRYPTO)
@@ -342,8 +353,36 @@ $(DEVICE_SIM_OBJS):
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
+# ESPHome's sources with our defines.h, which ESPHome otherwise writes for each build. They have
+# to be in one folder, because ESPHome includes that file from the folder of its own files.
+$(ENTITIES)/.copied: $(ESPHOME_INSTALLED) $(wildcard test/entities/esphome/*/*.h test/entities/esphome/*/*/*.h) Makefile
+	rm -rf $(ENTITIES)
+	mkdir -p $(ENTITIES)/src/esphome/components
+	cd $(ESPHOME_VENV)/lib/python3*/site-packages/esphome && \
+		for part in $(ENTITIES_PARTS); do cp -r $$part $(CURDIR)/$(ENTITIES)/src/esphome/$$part || exit 1; done
+	cp -r test/entities/esphome $(ENTITIES)/src/
+	touch $@
+
+ENTITIES_FLAGS := -DUSE_HOST -isystem $(ENTITIES)/src
+ENTITIES_CXXFLAGS := $(filter-out -std=c++17 -O1,$(CXXFLAGS)) -std=gnu++20 -Wno-unused-parameter
+
+$(ENTITIES)/libesphome.a: $(ENTITIES)/.copied
+	find $(ENTITIES)/src -name '*.cpp' | xargs -P 4 -I{} $(CXX) $(ENTITIES_FLAGS) $(ENTITIES_CXXFLAGS) -w -c {} -o {}.o
+	ar rcs $@ $$(find $(ENTITIES)/src -name '*.o')
+
+$(ENTITIES_OBJS): private CPPFLAGS += -Icomponents/espnow2mqtt_device $(ENTITIES_FLAGS)
+$(ENTITIES_OBJS): private CXXFLAGS := $(ENTITIES_CXXFLAGS)
+
+$(BUILD)/obj/entities/component.o: components/espnow2mqtt_device/espnow2mqtt_device.cpp
+$(BUILD)/obj/entities/attributes.o: components/espnow2mqtt_device/attribute_entities.cpp
+$(BUILD)/obj/entities/test_entities.o: test/entities/test_entities.cpp
+$(BUILD)/obj/entities/check.o: test/host/check.cpp
+$(ENTITIES_OBJS): $(ENTITIES)/.copied
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $(filter %.cpp,$^) -o $@
+
 $(BUILD)/obj/tools/%.o: tools/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
--include $(LIB_OBJS:.o=.d) $(LIB_OUT)/side.d $(BUILD)/obj/versions/test_versions.d $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BRIDGE_SIM_MAINS:.o=.d) $(DEVICE_SIM_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d $(BUILD)/obj/tools/dump_messages.d
+-include $(LIB_OBJS:.o=.d) $(LIB_OUT)/side.d $(BUILD)/obj/versions/test_versions.d $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BRIDGE_SIM_MAINS:.o=.d) $(DEVICE_SIM_OBJS:.o=.d) $(ENTITIES_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d $(BUILD)/obj/tools/dump_messages.d
