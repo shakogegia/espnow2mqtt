@@ -56,7 +56,7 @@ void loop() {
 }
 ```
 
-Start [pairing](pairing.md) in Home Assistant, hold the board close to the bridge, and install the sketch. The device looks for a bridge for a minute after it starts. If you were too late, press reset.
+Start [pairing](pairing.md) in Home Assistant, hold the board close to the bridge, and install the sketch. The device looks for a bridge for a minute after it starts. If you were too late, press reset. **Sensor** then appears in Home Assistant with its temperature.
 
 The serial monitor, at 115200 baud, shows how the pairing goes. If it stays empty, the USB connector goes straight to the chip. Then turn on **Tools > USB CDC On Boot** in the Arduino IDE, or add `build_flags = -DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1` to `platformio.ini`.
 
@@ -74,7 +74,19 @@ The serial monitor, at 115200 baud, shows how the pairing goes. If it stays empt
 | [`remote`](../examples/remote/src/main.cpp) | A remote control with four buttons, on a battery |
 | [`battery-esp8266`](../examples/battery-esp8266/src/main.cpp) | An ESP8266 on a battery |
 
-The Arduino IDE has them in its menu. With PlatformIO, they use the library in the repo, so start from a copy of it. See [From the command line](install.md#from-the-command-line). Then flash an example with `pio run -d examples/battery -e esp32 -t upload -t monitor`. For another chip, replace `esp32` with a name from the example's `platformio.ini`, such as `esp32-s3`.
+The Arduino IDE has them in its menu. With PlatformIO, they use the library in the repo, so start from a copy of it.
+
+### With PlatformIO {#copy-of-the-repo}
+
+You need `git` and [PlatformIO](https://platformio.org/install/cli).
+
+```
+git clone https://github.com/shakogegia/espnow2mqtt.git
+cd espnow2mqtt
+pio run -d examples/battery -e esp32 -t upload -t monitor
+```
+
+This builds an example, flashes it and shows its log. For another chip, replace `esp32` with a name from the example's `platformio.ini`, such as `esp32-s3`. If the log stays empty, turn on the `build_flags` line in that file.
 
 ## Lights, covers and thermostats
 
@@ -91,7 +103,7 @@ device.set(light, Attributes{{Attr::On, true}, {Attr::Brightness, 128}});
 - `set()` changes only the attributes that you name. `device.attributes(light)` has all of them, with the command already in it.
 - After a command, a light, a fan or a thermostat reports its new state by itself. A cover, a valve, a lock and a robot need time, so call `set()` when they start and when they are done.
 
-New firmware comes over USB, or [over the air](updates.md) if you add `updates`.
+New firmware comes over USB, or [over ESP-NOW](updates.md) if you add `updates`.
 
 ## Wake pins
 

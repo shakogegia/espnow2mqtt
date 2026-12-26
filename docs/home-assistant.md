@@ -1,14 +1,14 @@
-# Home Assistant
+# The ESP-NOW page
 
-Your devices appear in Home Assistant through its MQTT integration. This project also has its own integration, which adds an **ESP-NOW** page to the sidebar. There you can:
+Your devices appear in Home Assistant through its MQTT integration. This project's own integration adds an **ESP-NOW** page to the sidebar. If you don't have it yet, [install it](integration.md). On the page you can:
 
 - pair, rename and forget devices, and rename bridges
 - see the signal, packet loss, battery and last contact of each device
 - see [what needs attention](#what-needs-attention), and which device connects through which relay
 - look up [what happened](#recent-activity)
-- [allow a device to run an action or read a state](actions.md)
-- let a button or a sensor [control a light without Home Assistant](actions.md#without-home-assistant)
-- get a switch for the [LED that is built into the bridge's board](bridge.md#led-of-the-bridge)
+- [allow a device to run an action or read a state](device-actions.md)
+- let a button or a sensor [control a light without Home Assistant](direct-control.md)
+- get a switch for the [LED that is built into the bridge's board](led.md)
 - install new firmware on the bridge, and [on a device from a file](updates.md)
 
 It also shows the pictures of a [camera](types.md#cameras), which MQTT alone can't do.
@@ -19,33 +19,6 @@ It also shows the pictures of a [camera](types.md#cameras), which MQTT alone can
 </picture>
 
 _The pictures show a simulated bridge and made-up devices._
-
-## Install the integration
-
-You need Home Assistant 2026.10 or later, and the MQTT integration connected to the same broker as the bridge.
-
-**Home Assistant 2026.11 or later**
-
-1. Open **Settings > Marketplace** and select **Add from link** in the upper right corner.
-2. Enter `shakogegia/espnow2mqtt` and select **Add**. If you haven't connected a GitHub account yet, the Marketplace asks for one.
-3. Open **ESP-NOW (espnow2mqtt)** in the list and select **Install**. Restart Home Assistant if it asks.
-
-**With HACS**
-
-1. In HACS, open the menu with the three dots and select **Custom repositories**.
-2. Enter `shakogegia/espnow2mqtt`, choose the type **Integration** and add it.
-3. Download **ESP-NOW (espnow2mqtt)** and restart Home Assistant.
-
-Then open **Settings > Devices & services**. If the bridge runs, **ESP-NOW** is listed as discovered. Add it. If it isn't listed, select **Add integration** and search for ESP-NOW.
-
-### MQTT or ESPHome?
-
-The bridge always needs MQTT. All your devices reach Home Assistant through it. The ESPHome integration can't replace it, because it shows only the bridge and not your devices.
-
-The bridge can still be listed as discovered under **ESPHome**. What to do there depends on how you installed it:
-
-- **From the browser:** leave it. Adding **ESP-NOW** adds it for you, and updates and backups need it.
-- **Built in ESPHome:** select **Ignore**. ESPHome already updates this bridge, and its settings are in your YAML.
 
 ## What needs attention
 
@@ -62,7 +35,7 @@ A device isn't listed as silent while its bridge is offline, because then nobody
 
 **Settings > Repairs** shows the lasting problems too, so you notice them without opening the page: a device that has been silent for an hour longer than in the table, a low battery, and a bridge that has been offline for an hour. If a relay is silent, it shows only the relay and not the devices behind it. Each message goes away by itself when the problem is solved. To turn this off, open **Settings > Devices & services > ESP-NOW**, select the settings of the integration and turn off **Show problems under Repairs**.
 
-If a device uses a [relay](range.md), or you have several bridges, **Connections** above the devices shows who connects through whom. Bridges older than 0.6.0 show less here, so [update yours](bridge.md#updates).
+If a device uses a [relay](relay.md), or you have several bridges, **Connections** above the devices shows who connects through whom. Bridges older than 0.6.0 show less here, so [update yours](bridge.md#updates).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-connections-dark.webp">

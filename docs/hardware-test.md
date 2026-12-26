@@ -2,11 +2,18 @@
 
 This checklist is for people who work on espnow2mqtt or want to help test it. It tries everything once on real boards. Follow the order. Stop at the first step that fails and keep the log.
 
-You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home Assistant with its MQTT integration connected to that broker. For the Arduino examples below you also need a [copy of the repo and PlatformIO](install.md#from-the-command-line).
+You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home Assistant with its MQTT integration connected to that broker. For the Arduino examples below you also need a [copy of the repo and PlatformIO](arduino.md#copy-of-the-repo).
 
 ## 1. Flash the bridge
 
 [Install it from your browser](flash.md), or [with ESPHome](install.md) and then watch the bridge's log until Wi-Fi and MQTT connect.
+
+To test the code in your copy instead of the code on GitHub, copy `firmware/secrets.example.yaml` to `firmware/secrets.yaml` and fill it in. Then build and flash the bridge:
+
+```
+make bridge CHIP=esp32
+ESPHOME_DATA_DIR=$PWD/build/esphome build/esphome-venv/bin/esphome -s source ../components -s chip esp32 run firmware/bridge-chip.yaml
+```
 
 **Expected:** Home Assistant shows a device named `ESP-NOW Bridge` with **Pair new devices**, **Pairing code**, **Last pairing result** and **Connection**. **Connection** is on.
 
@@ -34,7 +41,7 @@ If the log says `Setup failed`, the bridge can't use its flash or its radio.
 | Restart the bridge | The device reports again within a few seconds |
 | Change the Wi-Fi channel in the router | The device finds the bridge again. Then set the channel to a fixed one |
 
-To test actions and watched states, set up the [integration or the blueprint](home-assistant.md) first. The example calls `light.toggle` on `light.desk` and watches `sun.sun`, so change those names to entities that you have.
+To test actions and watched states, set up the [integration](integration.md) or [the blueprint](device-actions.md#run-actions-with-the-blueprint) first. The example calls `light.toggle` on `light.desk` and watches `sun.sun`, so change those names to entities that you have.
 
 ## 4. Try deep sleep
 
@@ -55,12 +62,12 @@ Each of these is separate, so pick what you need.
 | Turn on **Save battery** on that device | It sleeps, reports every 5 minutes, and at once when the contact changes. Turned off again, it stays awake after its next report |
 | [Send new firmware](updates.md) to an ESP32 device | It installs under **Firmware**, restarts and reports again. Please write down how long it took |
 | Take the power off in the middle of that | The device starts with the old firmware |
-| Let a button [control a light directly](actions.md#without-home-assistant), and stop Home Assistant | Each press still toggles the light at once |
+| Let a button [control a light directly](direct-control.md), and stop Home Assistant | Each press still toggles the light at once |
 | Stop the MQTT server too, and wait a minute | The same. When the server is back, Home Assistant shows the right state |
 | Let a sensor turn on a light directly, and off again a minute after that ends. Restart the bridge while the light is on | The light goes off a minute after the sensor says that it is over |
-| [Replace the bridge](bridge.md#replace-a-broken-bridge) with another board | All devices come back without pairing |
+| [Replace the bridge](backup.md#replace-a-broken-bridge) with another board | All devices come back without pairing |
 | [Add a second bridge](another-bridge.md) and pair a device with it | The device moves, and its entities stay the same |
-| Make a mains device a [relay](range.md), and take a paired device out of the bridge's range | **Connected through** shows the relay within a few minutes, and values and commands still arrive |
+| Make a mains device a [relay](relay.md), and take a paired device out of the bridge's range | **Connected through** shows the relay within a few minutes, and values and commands still arrive |
 | Unplug that relay | The device can't be reached. It comes back when the relay does |
 | Flash `examples/remote` and press each button | The device wakes and the right event fires |
 

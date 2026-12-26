@@ -27,7 +27,7 @@ Whatever you give the device shows up in Home Assistant by itself. This is a pan
 
 ## Good to know {#rules-for-both}
 
-- **Keys.** The key identifies an entity in Home Assistant. In ESPHome it is the entity's `id`, unless you set `key`. An entity without an `id` gets a key from its name, so a new name makes a new entity. With an `id`, a new `name` keeps the entity. A new key makes a new one.
+- **Keys.** An entity is one thing that a device shows in Home Assistant, such as a temperature or a switch. Its key is how Home Assistant recognizes it. In ESPHome it is the entity's `id`, unless you set `key`. An entity without an `id` gets a key from its name, so a new name makes a new entity. With an `id`, a new `name` keeps the entity. A new key makes a new one.
 - **Pairing.** A new device looks for a bridge by itself. Also give every device a way to [pair again](pairing.md#pair-a-device-again), such as a button that calls `espnow2mqtt_device.pair` in ESPHome or `device.pair()` in Arduino. The examples use the BOOT or FLASH button.
 - **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes. A command that waits longer than the expiry time, or 1 hour without one, is dropped. For a lock, a garage door, a gate, a siren, a robot or an alarm panel, and for every device that is always on, it is dropped after a minute. Settings, which are entities with the category `config`, wait for as long as it takes.
 - **Power loss.** A power loss can drop an event or a command, but never repeats one.

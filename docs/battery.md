@@ -13,6 +13,8 @@ So a battery suits sensors, contacts and buttons. A light, a blind, a lock or a 
 
 ## Set it up
 
+How you make a device sleep depends on how you made it:
+
 | | How |
 |---|---|
 | [The ready sensor](sensor.md#battery) | Turn on **Save battery** on its page in Home Assistant |

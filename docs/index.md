@@ -23,6 +23,8 @@ hero:
   <img src="./images/overview-light.svg" alt="Sensors send readings to the bridge over ESP-NOW, and the bridge passes them on to Home Assistant over MQTT. A lamp that you switch in Home Assistant gets its command the other way.">
 </picture>
 
+**ESP-NOW** is a radio link that ESP32 and ESP8266 boards have built in. They use it to talk to each other directly, without a router. **MQTT** is how the bridge passes the messages on to Home Assistant.
+
 ## What makes it useful
 
 <div class="cards">
@@ -35,7 +37,7 @@ hero:
 
   A device tells the bridge what it has, and Home Assistant shows it. You write no MQTT topics and never flash the bridge again for a new device.
 
-- **[Relays extend the range](range.md)**
+- **[Relays extend the range](relay.md)**
 
   A device that is too far away goes through another one on mains power, and finds it by itself. It is a bit like a mesh.
 
@@ -47,7 +49,7 @@ hero:
 
   You control devices, and a sleeping one gets the command when it wakes. A button can run the actions that you allow, or switch a light without Home Assistant.
 
-- **[Keys and a backup](bridge.md#backup-of-the-bridge)**
+- **[Keys and a backup](backup.md#backup-of-the-bridge)**
 
   Every device has its own key, and all packets are encrypted. If the bridge breaks, a new board takes over your devices from the backup.
 
@@ -55,17 +57,17 @@ hero:
 
 ## How to start
 
-You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant. [Getting started](start.md) goes through it in order. There is also [a case to print](enclosure.md) for the bridge.
+You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant with [MQTT](start.md#mqtt). [Getting started](start.md) goes through it in order. There is also [a case to print](enclosure.md) for the bridge.
 
 <div class="cards steps">
 
-1. **[Prepare Home Assistant](start.md#mqtt)**
+1. **[Install the bridge](bridges.md)**
 
-   Add MQTT and the ESP-NOW integration, if you don't have them yet.
+   Connect the board and press a button on the page. It asks for your Wi-Fi.
 
-2. **[Install the bridge](bridges.md)**
+2. **[Add it to Home Assistant](integration.md)**
 
-   Connect the board and press a button on the page. Home Assistant finds it by itself.
+   Home Assistant finds the bridge by itself after you install the integration.
 
 3. **[Try a device](test-device.md)**
 
@@ -115,7 +117,7 @@ _The pictures show a simulated bridge and made-up devices._
 
 It also shows how each device reaches the bridge. Here, the garden sensor is too far away and goes through the desk panel.
 
-There is nothing to choose. [Relays](range.md) are found by themselves.
+There is nothing to choose. [Relays](relay.md) are found by themselves.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-connections-dark.webp">

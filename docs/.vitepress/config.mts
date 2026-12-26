@@ -52,7 +52,7 @@ export default defineConfig({
   lang: 'en',
   base: '/espnow2mqtt/',
   cleanUrls: true,
-  srcExclude: ['README.md'],
+  srcExclude: ['README.md', 'parts/**'],
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/espnow2mqtt/icon.svg' }],
     ['meta', { property: 'og:title', content: 'espnow2mqtt' }],
@@ -163,6 +163,15 @@ export default defineConfig({
             ],
           },
           { text: 'Look after the bridge', link: '/bridge' },
+          { text: 'Back up and replace it', link: '/backup' },
+          { text: 'Its LED', link: '/led' },
+        ],
+      },
+      {
+        text: 'Home Assistant',
+        items: [
+          { text: 'Add the bridge', link: '/integration' },
+          { text: 'The ESP-NOW page', link: '/home-assistant' },
         ],
       },
       {
@@ -188,15 +197,18 @@ export default defineConfig({
       {
         text: 'Extend the range',
         items: [
-          { text: 'Relays', link: '/range' },
+          { text: 'Choose a way', link: '/range' },
+          { text: 'Use a relay', link: '/relay' },
           { text: 'Add another bridge', link: '/another-bridge' },
         ],
       },
       {
-        text: 'Home Assistant',
+        text: 'Control things',
         items: [
-          { text: 'The ESP-NOW page', link: '/home-assistant' },
-          { text: 'Actions and states', link: '/actions' },
+          { text: 'Choose a way', link: '/actions' },
+          { text: 'Start an automation', link: '/button-automation' },
+          { text: 'Without Home Assistant', link: '/direct-control' },
+          { text: 'Let a device decide', link: '/device-actions' },
         ],
       },
       {

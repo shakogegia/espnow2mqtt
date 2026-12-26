@@ -71,7 +71,7 @@ espnow2mqtt:
   # name: garage
   # Adds a switch for the LED that is built into the board to Home Assistant, without any
   # wiring. These lines are for an ESP32-C3 SuperMini. For other boards, see
-  # https://shakogegia.github.io/espnow2mqtt/bridge#led-of-the-bridge
+  # https://shakogegia.github.io/espnow2mqtt/led
   # led_pin:
   #   number: GPIO8
   #   inverted: true
