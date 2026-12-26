@@ -67,7 +67,7 @@ A weak signal alone is no problem. Look at the packet loss on the **ESP-NOW** pa
 **If the relay is off,** it depends on where the device is:
 
 - **In range of the bridge or of another relay,** it uses that by itself, also if the relay went off while the device slept.
-- **Out of range of both,** it tries again later. Its values arrive when the relay is back. An event, such as a press of a button, is lost, because a late one could switch something when nobody expects it.
+- **Out of range of both,** it tries again later. Its newest values arrive when the relay is back. An event, such as a press of a button, is lost, because a late one could switch something when nobody expects it.
 
 ## Good to know
 
