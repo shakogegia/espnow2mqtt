@@ -16,6 +16,7 @@
 #include "esphome/core/string_ref.h"
 
 #include "espnow2mqtt/bridge.h"
+#include "connection.h"
 #include "led.h"
 #include "mqtt_login.h"
 
@@ -30,6 +31,7 @@ class BridgeName final : public Component {
     this->name_ = name;
     this->fixed_ = true;
   }
+  void set_connection(Connection *connection) { this->connection_ = connection; }
   void setup() override;
   float get_setup_priority() const override { return setup_priority::AFTER_WIFI + 1.0f; }
 
@@ -39,19 +41,22 @@ class BridgeName final : public Component {
  protected:
   std::string name_{e2m::kDefaultBridgeName};
   bool fixed_{false};
+  Connection *connection_{nullptr};
 };
 
-/// Connects the radio, MQTT and flash to e2m::Bridge, which holds the protocol. Everything here runs in the main loop.
+/// Connects the radio, the MQTT server and flash to e2m::Bridge, which holds the protocol. Everything here runs in the main loop.
 class Espnow2MqttComponent final : public Component,
                                    public Parented<espnow::ESPNowComponent>,
                                    public espnow::ESPNowUnknownPeerHandler,
                                    public espnow::ESPNowReceivedPacketHandler,
-                                   public espnow::ESPNowBroadcastHandler {
+                                   public espnow::ESPNowBroadcastHandler,
+                                   public ConnectionListener {
  public:
   void setup() override;
   void loop() override;
   void dump_config() override;
   void set_name(BridgeName *name) { this->name_ = name; }
+  void set_connection(Connection *connection) { this->connection_ = connection; }
   /// The key as base64, from the YAML
   void set_config_backup_key(const char *key) { this->config_backup_key_ = key; }
   /// The LED's pin from the YAML
@@ -82,6 +87,10 @@ class Espnow2MqttComponent final : public Component,
   void connect_mqtt(std::string host, int32_t port, std::string username, std::string password);
   bool mqtt_login_done() const { return !this->login_ || this->login_->is_done(); }
   std::string mqtt_login_error() const;
+
+  void on_mqtt_connect() override;
+  void on_mqtt_disconnect() override;
+  void on_mqtt_message(StringRef topic, StringRef payload) override;
 
   bool on_unknown_peer(const espnow::ESPNowRecvInfo &info, const uint8_t *data, uint16_t size) override {
     return this->handle_frame_(info, data, size);
@@ -125,9 +134,6 @@ class Espnow2MqttComponent final : public Component,
   bool handle_frame_(const espnow::ESPNowRecvInfo &info, const uint8_t *data, uint16_t size);
   void log_ignored_(const uint8_t *source, const e2m::Effects &effects);
   void log_repeats_();
-  void handle_message_(StringRef topic, StringRef payload);
-  void on_mqtt_connect_();
-  void on_mqtt_disconnect_();
 
   void carry_out_(e2m::Effects effects);
   void subscribe_(const std::string &topic);
@@ -141,11 +147,12 @@ class Espnow2MqttComponent final : public Component,
   LedSignal led_signal_();
 
   BridgeName *name_{nullptr};
+  Connection *connection_{nullptr};
   Led led_;
-  std::optional<uint32_t> cut_off_since_;  ///< No Wi-Fi or no MQTT
+  std::optional<uint32_t> cut_off_since_;  ///< No network or no MQTT
   std::optional<MqttLogin> login_;
   std::optional<e2m::Bridge> bridge_;
-  std::vector<std::string> topics_;  ///< What ESPHome's MQTT client subscribes to for us
+  std::vector<std::string> topics_;  ///< What the connection subscribes to for us
   /// In the order of the effects, so an answer waits until the messages before it have left
   std::vector<Outgoing> queue_;
   std::vector<Ignored> ignored_;

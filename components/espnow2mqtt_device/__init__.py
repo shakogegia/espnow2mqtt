@@ -1,5 +1,7 @@
 import base64
 import binascii
+from collections.abc import Iterator
+from itertools import chain, count
 import json
 import logging
 from pathlib import Path
@@ -49,6 +51,7 @@ from esphome.const import (
     CONF_EXPIRE_AFTER,
     CONF_ICON,
     CONF_ID,
+    CONF_INTERNAL,
     CONF_KEY,
     CONF_NAME,
     CONF_ON_VALUE,
@@ -66,12 +69,14 @@ from esphome.const import (
     PLATFORM_ESP8266,
 )
 from esphome.core import CORE, ID, Lambda
-from esphome.cpp_generator import MockObj, TemplateArgsType
+from esphome.cpp_generator import MockObj, MockObjClass, TemplateArgsType
 import esphome.final_validate as fv
+from esphome.helpers import slugify
 from esphome.types import ConfigType
 
 _LOGGER = logging.getLogger(__name__)
 
+DOMAIN = "espnow2mqtt_device"
 AUTO_LOAD = ["json"]
 
 CONF_DEEP_SLEEP_ID = "deep_sleep_id"
@@ -109,7 +114,8 @@ MAX_CALL_DATA = 200  # a call must fit into one packet, together with the names 
 
 DOORS = ("door", "garage", "gate")  # opens_a_door()
 
-KEY_PATTERN = re.compile(r"[a-z0-9_]{1,32}")
+MAX_KEY = 32
+KEY_PATTERN = re.compile(rf"[a-z0-9_]{{1,{MAX_KEY}}}")
 NAME_PATTERN = re.compile(r"[a-z0-9_]+")
 RESERVED_PREFIX = "e2m_"
 
@@ -228,6 +234,88 @@ SIREN_SCHEMA = _own_entity_schema(
 OWN_ENTITY_LISTS = {
     CONF_SIRENS: SIREN_SCHEMA,
 }
+
+
+def _shown_entities(value: Any) -> Iterator[ConfigType]:
+    """Yield every entity of a configuration that ESPHome would show, also those in a sensor's."""
+    if isinstance(value, list):
+        for item in value:
+            yield from _shown_entities(item)
+    elif isinstance(value, dict):
+        id_ = value.get(CONF_ID)
+        # ESPHome makes an entity without a name internal
+        if (
+            isinstance(id_, ID)
+            and id_.is_declaration
+            and isinstance(id_.type, MockObjClass)
+            and id_.type.inherits_from(cg.EntityBase)
+            and CONF_NAME in value
+            and not value.get(CONF_INTERNAL)
+        ):
+            yield value
+        for item in value.values():
+            yield from _shown_entities(item)
+
+
+def _kind(entity: ConfigType) -> str | None:
+    """Return the list that an entity belongs in, if there is one."""
+    kinds = (name for name, kind in ENTITY_LISTS.items() if entity[CONF_ID].type.inherits_from(kind))
+    return next(kinds, None)
+
+
+def _others(full_config: ConfigType) -> list[ConfigType]:
+    return [
+        entity
+        for name, component in full_config.items()
+        if name != DOMAIN
+        for entity in _shown_entities(component)
+    ]
+
+
+def _is_automatic(config: ConfigType) -> bool:
+    return not _entities(config)
+
+
+def _automatic_key(entity: ConfigType, taken: set[str]) -> str:
+    # An id that ESPHome made up changes with the order in the file
+    id_ = entity[CONF_ID]
+    text = id_.id.lower() if id_.is_manual else slugify(entity[CONF_NAME])
+    key = re.sub(r"[^a-z0-9_]", "", text).removeprefix(RESERVED_PREFIX)[:MAX_KEY] or "main"
+    others = (f"{key[: MAX_KEY - 3]}_{number}" for number in count(2))
+    return next(free for free in chain([key], others) if free not in taken)
+
+
+def _with_all_entities(config: ConfigType, full_config: ConfigType) -> ConfigType:
+    """Fill the lists with everything that has a name, because the user made none."""
+    lists: ConfigType = {name: [] for name in ENTITY_LISTS}
+    keys: set[str] = set()
+    for entity in _others(full_config):
+        if kind := _kind(entity):
+            key = _automatic_key(entity, keys)
+            keys.add(key)
+            lists[kind].append({CONF_ID: entity[CONF_ID], CONF_KEY: key})
+    return _check_entities({**config, **lists})
+
+
+def _title(entity: ConfigType) -> str:
+    return entity[CONF_NAME] or CORE.friendly_name or CORE.name
+
+
+def _warn_about_the_rest(config: ConfigType, full_config: ConfigType) -> None:
+    """Say which entities the user may miss in Home Assistant."""
+    listed = {entity[CONF_ID].id for _, _, entity in _entities(config)}
+    others = [e for e in _others(full_config) if e[CONF_ID].id not in listed]
+    if missing := [f"'{_title(e)}' to '{kind}'" for e in others if (kind := _kind(e))]:
+        _LOGGER.warning(
+            "Home Assistant gets only the entities in the lists of espnow2mqtt_device. "
+            "To show the others, add %s. If you don't need them there, give them 'internal: true'",
+            ", ".join(missing),
+        )
+    if unknown := [f"'{_title(e)}'" for e in others if _kind(e) is None]:
+        _LOGGER.warning(
+            "espnow2mqtt_device can't show this kind of entity in Home Assistant: %s",
+            ", ".join(unknown),
+        )
 
 
 def _entities(config: ConfigType) -> list[tuple[str, int, ConfigType]]:
@@ -380,6 +468,10 @@ def _final_validate(config: ConfigType) -> ConfigType:
                 "Assistant through the bridge"
             )
 
+    if _is_automatic(config):
+        config = _with_all_entities(config, full_config)
+    _warn_about_the_rest(config, full_config)
+
     if CONF_PAIRING_CODE not in config and _opens_a_door(config, full_config):
         _LOGGER.warning(
             "This device can open a door and has no 'pairing_code'. Until it is paired, and after "
@@ -482,6 +574,8 @@ async def to_code(config: ConfigType) -> None:
     for siren in config[CONF_SIRENS]:
         await _add_siren(siren)
 
+    if _is_automatic(config):
+        config = _with_all_entities(config, CORE.config)
     for _, _, entity in _entities(config):
         cg.add(var.add(entity[CONF_KEY], await cg.get_variable(entity[CONF_ID])))
 

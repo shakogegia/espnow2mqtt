@@ -176,9 +176,10 @@ struct Node {
   std::string code;
   bool has_controls = true;
   std::vector<std::string> watched;
+  uint16_t expire_after_s = 0;
 
   std::unique_ptr<DeviceDriver> driver;
-  uint8_t temperature = 0, button = 0, relay = 0, level = 0;
+  uint8_t temperature = 0, button = 0, relay = 0, level = 0, door = 0;
   std::vector<bool> relay_commands;
   std::vector<float> level_commands;
   std::vector<std::string> states;
@@ -202,6 +203,7 @@ struct Node {
     options.name = "Node";
     options.pairing_code = code;
     options.stays_awake = stays_awake;
+    options.expire_after_s = expire_after_s;
     driver = std::make_unique<DeviceDriver>(chip, options);
     temperature = driver->add(entity(EntityKind::Sensor, "temperature"));
     Entity e = entity(EntityKind::Event, "button");
@@ -218,6 +220,7 @@ struct Node {
         driver->set(level, 10);  // as far as this one goes
       });
     }
+    door = driver->add(entity(EntityKind::BinarySensor, "door"));
     for (const std::string& path : watched) {
       driver->watch(path, [this, path](const std::optional<std::string>& state) {
         states.push_back(path + "=" + state.value_or("?"));
@@ -548,6 +551,38 @@ TEST(driver_on_mains_power_looks_for_a_bridge_until_it_finds_one) {
   node.permit_join();
   node.pass(kPairingMs);
   CHECK(node.driver->paired());
+}
+
+TEST(driver_on_mains_power_repeats_a_state_before_it_expires) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.expire_after_s = 60;
+  node.permit_join();
+  node.start();
+  node.driver->set(node.door, false);
+  node.driver->set(node.temperature, 20);
+  node.pass(5000);
+  CHECK(air.on(kPrefix + "state/door") == Strings{"OFF"});
+  node.driver->set(node.door, true);
+  node.pass(20000);
+  CHECK(air.on(kPrefix + "state/door") == (Strings{"OFF", "ON"}));
+
+  node.pass(60000);
+  CHECK(air.on(kPrefix + "state/door") == (Strings{"OFF", "ON", "ON", "ON"}));
+  // One that measures would have reported by itself
+  CHECK(air.on(kPrefix + "state/temperature") == Strings{"20"});
+}
+
+TEST(driver_repeats_nothing_that_does_not_expire) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.permit_join();
+  node.start();
+  node.driver->set(node.door, true);
+  node.pass(100000);
+  CHECK(air.on(kPrefix + "state/door") == Strings{"ON"});
 }
 
 TEST(driver_on_a_battery_looks_for_a_bridge_only_after_a_reset) {

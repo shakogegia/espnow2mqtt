@@ -10,8 +10,6 @@
 #include <cinttypes>
 #include <utility>
 
-#include "esphome/components/mqtt/mqtt_client.h"
-#include "esphome/components/network/util.h"
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -86,13 +84,8 @@ void BridgeName::setup() {
       this->name_ = name;
     nvs_close(settings);
   }
-  // Every entity of every device uses this topic for its availability. A planned reboot disconnects cleanly, and then
-  // the broker drops the will, so the shutdown message says the same.
-  const std::string topic = e2m::BridgeId({}, this->name_).topic(e2m::kAvailabilityPart);
-  auto *client = mqtt::global_mqtt_client;
-  client->set_birth_message({.topic = topic, .payload = "online", .qos = 0, .retain = true});
-  client->set_last_will({.topic = topic, .payload = "offline", .qos = 0, .retain = true});
-  client->set_shutdown_message({.topic = topic, .payload = "offline", .qos = 0, .retain = true});
+  // Every entity of every device uses this topic for its availability
+  this->connection_->set_availability_topic(e2m::BridgeId({}, this->name_).topic(e2m::kAvailabilityPart));
 }
 
 bool Espnow2MqttComponent::save_name_(const std::string &name) {
@@ -135,10 +128,7 @@ void Espnow2MqttComponent::setup() {
     // Sending without a new epoch would repeat nonces
     ESP_LOGE(TAG, "Setup failed, the flash or the radio does not work: %s", esp_err_to_name(err));
     // Otherwise Home Assistant shows a bridge that is online and does nothing
-    auto *client = mqtt::global_mqtt_client;
-    client->publish(e2m::BridgeId(this->own_mac_, this->name_->get()).topic(e2m::kAvailabilityPart),
-                    std::string("offline"), 0, true);
-    client->disable();
+    this->connection_->give_up();
     this->mark_failed();
     return;
   }
@@ -165,12 +155,7 @@ void Espnow2MqttComponent::setup() {
   this->parent_->register_receive_handler(this);
   this->parent_->register_broadcast_handler(this);
 
-  auto *client = mqtt::global_mqtt_client;
-  client->set_on_connect([this](bool session_present) { this->on_mqtt_connect_(); });
-  client->set_on_disconnect([this](mqtt::MQTTClientDisconnectReason reason) { this->on_mqtt_disconnect_(); });
-  // mqtt's wait_for_connection option connects before this setup()
-  if (client->is_connected())
-    this->on_mqtt_connect_();
+  this->connection_->start(this);
   if (this->login_)
     this->login_->setup(this->settings_);
 }
@@ -202,15 +187,15 @@ void Espnow2MqttComponent::loop() {
   this->drain_queue_();
   this->log_repeats_();
   // After a connect, each tick announces one device. It waits until the last one has left, to save RAM.
-  if (this->queue_.empty() || !mqtt::global_mqtt_client->is_connected())
+  if (this->queue_.empty() || !this->connection_->is_connected())
     this->carry_out_(this->bridge_->tick(millis_64()));
   if (this->bridge_->has_name() && (!this->health_at_ || millis() - *this->health_at_ >= HEALTH_INTERVAL_MS))
     this->publish_health_();
 }
 
 LedSignal Espnow2MqttComponent::led_signal_() {
-  const bool wifi = network::is_connected();
-  if (wifi && mqtt::global_mqtt_client->is_connected()) {
+  const bool network = this->connection_->has_network();
+  if (network && this->connection_->is_connected()) {
     this->cut_off_since_.reset();
     return this->bridge_->is_pairing() ? LedSignal::PAIRING : LedSignal::NONE;
   }
@@ -218,7 +203,7 @@ LedSignal Espnow2MqttComponent::led_signal_() {
     this->cut_off_since_ = millis();
   if (millis() - *this->cut_off_since_ < CUT_OFF_MS)
     return LedSignal::NONE;
-  return wifi ? LedSignal::NO_MQTT : LedSignal::NO_WIFI;
+  return network ? LedSignal::NO_MQTT : LedSignal::NO_NETWORK;
 }
 
 // The MQTT login
@@ -318,7 +303,7 @@ void Espnow2MqttComponent::log_repeats_() {
 }
 
 // Never logs the payload: it can be the pairing code.
-void Espnow2MqttComponent::handle_message_(StringRef topic, StringRef payload) {
+void Espnow2MqttComponent::on_mqtt_message(StringRef topic, StringRef payload) {
   // A state only updates the cache, and the queue may drop the nudges that follow
   if (this->is_queue_full_() && is_command({topic.c_str(), topic.size()})) {
     ESP_LOGW(TAG, "Lost a command on %s, the queue is full", topic.c_str());
@@ -331,12 +316,12 @@ void Espnow2MqttComponent::handle_message_(StringRef topic, StringRef payload) {
   this->carry_out_(std::move(effects));
 }
 
-void Espnow2MqttComponent::on_mqtt_connect_() {
+void Espnow2MqttComponent::on_mqtt_connect() {
   this->mqtt_away_ = false;
   this->carry_out_(this->bridge_->on_mqtt_connected(millis_64()));
 }
 
-void Espnow2MqttComponent::on_mqtt_disconnect_() {
+void Espnow2MqttComponent::on_mqtt_disconnect() {
   this->bridge_->on_mqtt_disconnected();
   this->health_at_.reset();
   // An answer whose messages are stuck must not go out. The later ones have none.
@@ -353,11 +338,7 @@ void Espnow2MqttComponent::publish_health_() {
   e2m::BridgeHealth health;
   health.uptime_s = static_cast<uint32_t>(millis_64() / 1000);
   health.boots = this->boots_;
-  wifi_ap_record_t router;
-  if (esp_wifi_sta_get_ap_info(&router) == ESP_OK) {
-    health.wifi_rssi = router.rssi;
-    health.channel = router.primary;
-  }
+  this->connection_->describe(health);
   health.free_heap = esp_get_free_heap_size();
   health.devices = this->bridge_->device_count();
   e2m::Message message = e2m::health_message(this->bridge_->id(), health);
@@ -381,7 +362,7 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
     if (!this->restore_(*effects.restore))
       return;
     for (const auto &message : effects.publish)
-      mqtt::global_mqtt_client->publish(message.topic, message.payload, 0, message.retain);
+      this->connection_->publish(message.topic, message.payload, message.retain);
     App.safe_reboot();
   }
   const bool full = this->is_queue_full_();
@@ -393,7 +374,7 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
   if (effects.links)
     this->save_links_(*effects.links);
   if (effects.rename && this->save_name_(*effects.rename)) {
-    mqtt::global_mqtt_client->disable_shutdown_message();
+    this->connection_->leave_quietly();
     App.safe_reboot();
   }
   // Before the devices, so that a power cut can't leave the settings of an old pairing to a new one
@@ -424,12 +405,11 @@ void Espnow2MqttComponent::subscribe_(const std::string &topic) {
     ESP_LOGW(TAG, "Can't listen to %s, %zu topics are the limit", topic.c_str(), MAX_TOPICS);
     return;
   }
-  auto *client = mqtt::global_mqtt_client;
   // ESPHome doesn't tell which messages are retained. A retained command would run again and again: allow pairing at
   // every connect, or forget a device whenever it has paired.
   if (is_command(topic))
-    client->publish(topic, "", 0, 0, true);
-  client->subscribe(topic, [this](StringRef from, StringRef payload) { this->handle_message_(from, payload); });
+    this->connection_->publish(topic, "", true);
+  this->connection_->subscribe(topic);
   this->topics_.push_back(topic);
 }
 
@@ -438,7 +418,7 @@ void Espnow2MqttComponent::unsubscribe_(const std::string &topic) {
   if (found == this->topics_.end())
     return;
   this->topics_.erase(found);
-  mqtt::global_mqtt_client->unsubscribe(topic);
+  this->connection_->unsubscribe(topic);
 }
 
 // The queue
@@ -472,7 +452,7 @@ void Espnow2MqttComponent::drain_queue_() {
       } else if (this->mqtt_away_) {
         ++next;  // the frames behind it don't depend on it
         continue;
-      } else if (!mqtt::global_mqtt_client->publish(message->topic, message->payload, 0, message->retain)) {
+      } else if (!this->connection_->publish(message->topic, message->payload, message->retain)) {
         break;
       }
       this->queued_bytes_ -= size_of(*message);
@@ -719,7 +699,7 @@ void Espnow2MqttComponent::load_backup_key_() {
 bool Espnow2MqttComponent::set_backup_key(const std::string &base64) {
   const auto key = e2m::parse_backup_key(base64);
   this->backup_key_error_.clear();
-  if (!is_api_encrypted()) {
+  if (!this->connection_->is_private()) {
     this->backup_key_error_ = "The connection to the bridge is not encrypted, so the backup key would not be safe";
   } else if (this->config_backup_key_ != nullptr) {
     this->backup_key_error_ = "The backup key is in the bridge's YAML, so change it there";

@@ -48,7 +48,9 @@ A light, a blind, a lock or a siren should listen all the time, so give it mains
 
 [Install with ESPHome](install.md#_2-add-a-first-device) has a complete config to start from, and you can paste the examples above into ESPHome as they are.
 
-Write a normal ESPHome config without `wifi`, `api`, `ota` and `mqtt`, and list the entities that Home Assistant should see. Names, units and icons come from the entities themselves.
+Write a normal ESPHome config without `wifi`, `api`, `ota` and `mqtt`, and add `espnow2mqtt_device:`. Everything in it that has a name shows up in Home Assistant, with its name, unit and icon. You can turn a device that you already have into an ESP-NOW device in this way.
+
+To choose what Home Assistant sees, list the entities by their `id`. Then the others stay on the device. This is also where the options go:
 
 ```yaml
 espnow2mqtt_device:
@@ -183,8 +185,8 @@ A chip that can only tell if the battery is low works too: use a binary sensor w
 
 ## Good to know {#rules-for-both}
 
-- **Keys.** The key identifies an entity in Home Assistant. In ESPHome it is the entity's `id`, unless you set `key`. A new `name` keeps the entity. A new key makes a new one.
+- **Keys.** The key identifies an entity in Home Assistant. In ESPHome it is the entity's `id`, unless you set `key`. An entity without an `id` gets a key from its name, so a new name makes a new entity. With an `id`, a new `name` keeps the entity. A new key makes a new one.
 - **Pairing.** A new device looks for a bridge by itself. Also give every device a way to [pair again](pairing.md#pair-a-device-again), such as a button that calls `espnow2mqtt_device.pair` in ESPHome or `device.pair()` in Arduino. The examples use the BOOT or FLASH button.
 - **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes. A command that waits longer than the expiry time, or 1 hour without one, is dropped. For a lock, a garage door, a gate or a siren, and for every device that is always on, it is dropped after a minute. Settings, which are entities with the category `config`, wait for as long as it takes.
 - **Power loss.** A power loss can drop an event or a command, but never repeats one.
-- **Expiry.** With an expiry time, sensors become unavailable when reports stop. Set it to at least two or three times the report interval.
+- **Expiry.** With an expiry time, sensors become unavailable when reports stop. Set it to at least two or three times the report interval. A device that is always on repeats the state of a binary sensor and a text sensor by itself, because those often stay the same for days. It doesn't repeat a number, so a broken sensor still shows up.
