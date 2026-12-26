@@ -74,6 +74,7 @@ bool can_be_linked(const Entity& entity) {
     case EntityKind::Light:
     case EntityKind::Switch:
     case EntityKind::Fan:
+    case EntityKind::Siren:
     case EntityKind::Cover:
       return !opens_a_door(entity) && entity.entity_category != "config";
     default:

@@ -48,6 +48,9 @@ enum class Attr : uint8_t {
   FanMode = 22,     // an index into its options
   SwingMode = 23,   // an index into its options
   CurrentHumidity = 24,
+  Tone = 25,        // an index into its options
+  Volume = 26,      // in percent
+  Duration = 27,    // in seconds, after which it is off again. Only in commands
 };
 
 constexpr float kNoOption = -1;

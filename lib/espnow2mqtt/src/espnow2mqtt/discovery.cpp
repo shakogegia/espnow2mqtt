@@ -49,6 +49,7 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::Climate,      "climate",       Feed::Other, true,   false,  false, false},
     {EntityKind::Text,         "text",          Feed::State, true,   false,  true,  false},
     {EntityKind::Tag,          "tag",           Feed::Event, false,  false,  false, false},
+    {EntityKind::Siren,        "siren",         Feed::State, true,   false,  false, false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -310,6 +311,29 @@ void add_attributes(JsonObject& c, const Mac& device, const Entity& entity) {
       }
       c.string("temperature_unit", entity.unit && *entity.unit == "°F" ? "F" : "C")
           .raw("precision", "0.1");
+      break;
+    }
+    case EntityKind::Siren: {
+      // It reads JSON, in which it knows only its own names
+      std::string values = R"({"state":"{{ value_json.get('state') }}")";
+      std::string on = "ON";
+      c.raw("support_volume_set", listed(Attr::Volume) ? "true" : "false")
+          .raw("support_duration", listed(Attr::Duration) ? "true" : "false");
+      if (listed(Attr::Volume)) {
+        values += R"({% if 'volume' in value_json %},"volume_level":{{ value_json['volume'] / 100 }}{% endif %})";
+        on += "{% if volume_level is defined %},volume={{ (volume_level * 100) | round | int }}{% endif %}";
+      }
+      if (listed(Attr::Duration)) {
+        on += "{% if duration is defined %},duration={{ duration }}{% endif %}";
+      }
+      if (const AttrSpec* tone = find_spec(entity, Attr::Tone)) {
+        c.raw("available_tones", string_array(tone->options));
+        values += R"({% if 'tone' in value_json %},"tone":{{ value_json['tone'] | to_json }}{% endif %})";
+        on += "{% if tone is defined %},tone={{ tone }}{% endif %}";  // last, because it may have a comma
+      }
+      c.string("state_value_template", values + "}")
+          .string("command_template", on)
+          .string("command_off_template", "OFF");
       break;
     }
     default:
@@ -750,6 +774,8 @@ struct Word {
 constexpr Word kWords[] = {
     {EntityKind::Light, "ON", Attr::On, 1},
     {EntityKind::Light, "OFF", Attr::On, 0},
+    {EntityKind::Siren, "ON", Attr::On, 1},
+    {EntityKind::Siren, "OFF", Attr::On, 0},
     {EntityKind::Fan, "ON", Attr::On, 1},
     {EntityKind::Fan, "OFF", Attr::On, 0},
     {EntityKind::Cover, "OPEN", Attr::Position, 100},

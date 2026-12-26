@@ -30,7 +30,7 @@ A press of a button normally goes through the bridge and the MQTT server to Home
 2. Under **Direct control**, select **Add**.
 3. Choose the press, what it controls, and what happens.
 
-It can toggle a light, a switch or a fan or turn it on or off, and open, close or stop a blind.
+It can toggle a light, a switch, a fan or a siren or turn it on or off, and open, close or stop a blind.
 
 - If an automation already does the same, turn it off. Otherwise both act, and a light that toggles twice stays as it was.
 - Both devices have to be paired with the same bridge, and only the bridge needs the update for this. It runs up to 64 of these.

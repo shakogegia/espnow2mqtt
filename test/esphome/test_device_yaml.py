@@ -302,9 +302,28 @@ class DeviceTypes(unittest.TestCase):
         code, output, main = esphome(["compile", "--only-generate"], text + board)
         self.assertEqual(code, 0, output)
         listed = re.search(r"espnow2mqtt_device:\n(.*?)\n\n", text, re.S)[1]
-        ids = [name for ids in re.findall(r"\[(.*)\]", listed) for name in ids.split(", ")]
+        own = re.findall(r"- id: (\w+)", listed)
+        listed = re.sub(r"  \w+:\n    - (.|\n)*", "", listed)
+        ids = [name for ids in re.findall(r"\[(.*)\]", listed) for name in ids.split(", ")] + own
         self.assertEqual(re.findall(r"->add\(\"(\w+)\", \1\);", main), ids)
         self.assertGreater(len(ids), 10)
+
+
+class Sirens(unittest.TestCase):
+    def check(self, siren: str) -> tuple[int, str]:
+        actions = "turn_on_action: [logger.log: loud], turn_off_action: [logger.log: quiet]"
+        device = f"espnow2mqtt_device: {{sirens: {{id: horn, name: Horn, {siren} {actions}}}}}"
+        code, output, _ = esphome(["config"], BASE + device)
+        return code, output
+
+    def test_a_siren_needs_only_its_actions(self):
+        code, output = self.check("")
+        self.assertEqual(code, 0, output)
+
+    def test_a_number_is_no_tone(self):
+        code, output = self.check('tones: ["1"],')
+        self.assertNotEqual(code, 0)
+        self.assertIn("can't be a tone", output)
 
 
 class Generated(unittest.TestCase):

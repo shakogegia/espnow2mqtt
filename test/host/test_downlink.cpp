@@ -506,12 +506,13 @@ TEST(home_assistant_hears_which_states_a_device_wants) {
   CHECK_EQ(told(true, {}), "");
 }
 
-TEST(a_door_gets_a_command_at_once_or_not_at_all) {
+TEST(a_door_or_a_siren_gets_a_command_at_once_or_not_at_all) {
   Lamp lamp;
   Description d = ::lamp();
   d.entities = {make_entity(1, EntityKind::Lock, "door", "Door"),
                 make_entity(2, EntityKind::Cover, "garage", "Garage"),
-                make_entity(3, EntityKind::Cover, "blind", "Blind")};
+                make_entity(3, EntityKind::Cover, "blind", "Blind"),
+                make_entity(4, EntityKind::Siren, "siren", "Siren")};
   d.entities[0].entity_category = "config";  // and still not a setting
   d.entities[1].device_class = "garage";
   d.entities[2].device_class = "blind";
@@ -520,8 +521,9 @@ TEST(a_door_gets_a_command_at_once_or_not_at_all) {
   lamp.command("door", "UNLOCK");
   lamp.command("garage", "OPEN");
   lamp.command("blind", "OPEN");
+  lamp.command("siren", "ON");
   const Set set = lamp.set_in(lamp.say({}, kNow + 59 * 1000));
-  CHECK_EQ(set.items.size(), 3u);
+  CHECK_EQ(set.items.size(), 4u);
   lamp.bridge.tick(kNow + 60 * 1000);
   const Set late = lamp.set_in(lamp.say({}, kNow + 60 * 1000));
   CHECK_EQ(late.items.size(), 1u);

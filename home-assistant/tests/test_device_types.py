@@ -100,6 +100,8 @@ STATES = {
     "climate.types_heating": "heat",
     "climate.types_ac": "heat_cool",
     "text.types_note": "hello",
+    "siren.types_siren": "on",
+    "siren.types_buzzer": "off",
 }
 
 
@@ -117,6 +119,7 @@ async def test_every_type_shows_its_state(device):
         "heating", 19.4, 45, 21.5, "eco", 5, 30)
     assert device.attributes("climate.types_ac", "target_temp_low", "target_temp_high", "fan_mode",
                              "swing_mode", "temperature") == (20, 25, "low", "off", None)
+    assert device.attributes("siren.types_siren", "tone", "volume_level") == ("Doorbell, short", 0.4)
 
 
 async def test_unknown_states_show_as_unknown(device):
@@ -223,6 +226,19 @@ async def test_thermostats(device):
     assert device.attributes(ac, "fan_mode") == ("auto",)
     await device.call("climate.set_swing_mode", ac, swing_mode="both")
     assert device.attributes(ac, "swing_mode") == ("both",)
+
+
+async def test_sirens(device):
+    siren = "siren.types_siren"
+    assert await device.call("siren.turn_on", siren, tone="Doorbell, short", volume_level=0.29, duration=5) == [
+        "ON,volume=29,duration=5,tone=Doorbell, short"]
+    assert device.attributes(siren, "tone", "volume_level") == ("Doorbell, short", 0.29)
+    assert await device.call("siren.turn_off", siren) == ["OFF"]
+    assert device.state(siren) == "off"
+    assert await device.call("siren.turn_on", siren, tone="Fire") == ["ON,tone=Fire"]
+    assert device.state(siren) == "on"
+    assert await device.call("siren.turn_on", "siren.types_buzzer") == ["ON"]
+    assert device.attributes("siren.types_buzzer", "supported_features", "available_tones") == (3, None)
 
 
 async def test_a_text(device):

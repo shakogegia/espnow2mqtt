@@ -48,8 +48,10 @@ from esphome.const import (
     CONF_DEVICE_CLASS,
     CONF_ENTITY_ID,
     CONF_EXPIRE_AFTER,
+    CONF_ICON,
     CONF_ID,
     CONF_KEY,
+    CONF_NAME,
     CONF_ON_VALUE,
     CONF_RUN_DURATION,
     CONF_SENSORS,
@@ -57,7 +59,10 @@ from esphome.const import (
     CONF_TAG,
     CONF_TEXT_SENSORS,
     CONF_TRIGGER_ID,
+    CONF_TURN_OFF_ACTION,
+    CONF_TURN_ON_ACTION,
     CONF_VERSION,
+    CONF_VOLUME,
     PLATFORM_ESP32,
     PLATFORM_ESP8266,
 )
@@ -84,8 +89,10 @@ CONF_PRODUCT = "product"
 CONF_PUBLIC_KEY = "public_key"
 CONF_RELAY = "relay"
 CONF_SELECTS = "selects"
+CONF_SIRENS = "sirens"
 CONF_SLEEP_WHEN_DELIVERED = "sleep_when_delivered"
 CONF_TEXTS = "texts"
+CONF_TONES = "tones"
 CONF_UPDATES = "updates"
 CONF_VALVES = "valves"
 CONF_WATCH = "watch"
@@ -98,6 +105,7 @@ MAX_PAIRING_CODE = 32
 SAFE_PAIRING_CODE = 16
 MAX_VERSION = 31  # kMaxFirmwareVersion
 PUBLIC_KEY_SIZE = 65  # SigningKey
+MAX_STRING = 63  # kMaxString
 MAX_CALL_DATA = 200  # a call must fit into one packet, together with the names in it
 
 DOORS = ("door", "garage", "gate")  # opens_a_door()
@@ -112,9 +120,13 @@ RTC_BYTES = 52  # DeviceRtc
 
 espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
 Espnow2MqttDevice = espnow2mqtt_device_ns.class_("Espnow2MqttDevice", cg.Component)
+Siren = espnow2mqtt_device_ns.class_("Siren", cg.Component)
+SirenOnTrigger = automation.Trigger.template(cg.std_string, cg.float_)
 StateTrigger = automation.Trigger.template(cg.std_string)
 CallAction = espnow2mqtt_device_ns.class_("CallAction", automation.Action)
 PairAction = espnow2mqtt_device_ns.class_("PairAction", automation.Action)
+SirenOffAction = espnow2mqtt_device_ns.class_("SirenOffAction", automation.Action)
+SirenOnAction = espnow2mqtt_device_ns.class_("SirenOnAction", automation.Action)
 TagScannedAction = espnow2mqtt_device_ns.class_("TagScannedAction", automation.Action)
 
 ENTITY_LISTS = {
@@ -147,29 +159,82 @@ def _key(value: Any) -> str:
     return value
 
 
-def _entity_schema(entity_class: MockObj) -> cv.Schema:
-    def add_key(config: ConfigType) -> ConfigType:
-        if CONF_KEY in config:
-            return config
-        try:
-            return {**config, CONF_KEY: _key(config[CONF_ID].id.lower())}
-        except cv.Invalid as err:
-            raise cv.Invalid(f"{err}. Give this entity another one with 'key:'") from err
+def _add_key(config: ConfigType) -> ConfigType:
+    if CONF_KEY in config:
+        return config
+    try:
+        return {**config, CONF_KEY: _key(config[CONF_ID].id.lower())}
+    except cv.Invalid as err:
+        raise cv.Invalid(f"{err}. Give this entity another one with 'key:'") from err
 
+
+def _entity_schema(entity_class: MockObj) -> cv.Schema:
     return cv.maybe_simple_value(
         {
             cv.Required(CONF_ID): cv.use_id(entity_class),
             cv.Optional(CONF_KEY): _key,
         },
-        add_key,
+        _add_key,
         key=CONF_ID,
     )
+
+
+def _short_text(value: Any) -> str:
+    value = cv.string_strict(value)
+    if not 0 < len(value.encode()) <= MAX_STRING:
+        raise cv.Invalid(f"This text must have 1 to {MAX_STRING} bytes")
+    return value
+
+
+def _own_entity_schema(entity_class: MockObj, more: dict[Any, Any]) -> cv.Schema:
+    """Return the schema of an entity that ESPHome doesn't have, so that this component makes it."""
+    return cv.All(
+        cv.Schema(
+            {
+                cv.Required(CONF_ID): cv.declare_id(entity_class),
+                cv.Required(CONF_NAME): _short_text,
+                cv.Optional(CONF_KEY): _key,
+                cv.Optional(CONF_ICON, default=""): cv.icon,
+                **more,
+            }
+        ),
+        _add_key,
+    )
+
+
+def _tone(value: Any) -> str:
+    value = _short_text(value)
+    if value.isdigit():
+        raise cv.Invalid(f"'{value}' can't be a tone, because Home Assistant takes it for a number")
+    return value
+
+
+def _trigger(trigger_class: MockObj) -> cv.Schema:
+    return automation.validate_automation(
+        {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(trigger_class)}, single=True
+    )
+
+
+SIREN_SCHEMA = _own_entity_schema(
+    Siren,
+    {
+        cv.Optional(CONF_TONES, default=[]): cv.ensure_list(_tone),
+        cv.Optional(CONF_VOLUME, default=False): cv.boolean,
+        cv.Required(CONF_TURN_ON_ACTION): _trigger(SirenOnTrigger),
+        cv.Required(CONF_TURN_OFF_ACTION): _trigger(automation.Trigger.template()),
+    },
+)
+
+# After the others, so that these keep their numbers here, too
+OWN_ENTITY_LISTS = {
+    CONF_SIRENS: SIREN_SCHEMA,
+}
 
 
 def _entities(config: ConfigType) -> list[tuple[str, int, ConfigType]]:
     return [
         (name, index, entity)
-        for name in ENTITY_LISTS
+        for name in (*ENTITY_LISTS, *OWN_ENTITY_LISTS)
         for index, entity in enumerate(config[name])
     ]
 
@@ -283,6 +348,10 @@ CONFIG_SCHEMA = cv.All(
                 cv.Optional(name, default=[]): cv.ensure_list(_entity_schema(entity_class))
                 for name, entity_class in ENTITY_LISTS.items()
             },
+            **{
+                cv.Optional(name, default=[]): cv.ensure_list(schema)
+                for name, schema in OWN_ENTITY_LISTS.items()
+            },
             cv.Optional(CONF_RELAY, default=False): cv.boolean,
             cv.Optional(CONF_UPDATES): cv.All(cv.only_on_esp32, UPDATES_SCHEMA),
             cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
@@ -381,6 +450,21 @@ def _add_updates(var: MockObj, updates: ConfigType) -> None:
     cg.add(var.set_updates(cg.RawExpression("&espnow2mqtt_updates")))
 
 
+async def _add_siren(config: ConfigType) -> None:
+    var = cg.new_Pvariable(config[CONF_ID], config[CONF_NAME], config[CONF_ICON])
+    await cg.register_component(var, config)
+    for tone in config[CONF_TONES]:
+        cg.add(var.add_tone(tone))
+    cg.add(var.set_has_volume(config[CONF_VOLUME]))
+    turn_on = cg.new_Pvariable(config[CONF_TURN_ON_ACTION][CONF_TRIGGER_ID])
+    await automation.build_automation(
+        turn_on, [(cg.std_string, "tone"), (cg.float_, "volume")], config[CONF_TURN_ON_ACTION]
+    )
+    turn_off = cg.new_Pvariable(config[CONF_TURN_OFF_ACTION][CONF_TRIGGER_ID])
+    await automation.build_automation(turn_off, [], config[CONF_TURN_OFF_ACTION])
+    cg.add(var.set_triggers(turn_on, turn_off))
+
+
 async def to_code(config: ConfigType) -> None:
     cg.add_library("espnow2mqtt", None, LIBRARY.as_uri())
     if CORE.is_esp8266:
@@ -407,6 +491,9 @@ async def to_code(config: ConfigType) -> None:
 
     if CONF_UPDATES in config:
         _add_updates(var, config[CONF_UPDATES])
+
+    for siren in config[CONF_SIRENS]:
+        await _add_siren(siren)
 
     for _, _, entity in _entities(config):
         cg.add(var.add(entity[CONF_KEY], await cg.get_variable(entity[CONF_ID])))
@@ -510,4 +597,21 @@ async def tag_scanned_to_code(
     await cg.register_parented(var, config[CONF_ID])
     cg.add((await cg.get_variable(config[CONF_ID])).set_scans_tags(True))
     cg.add(var.set_tag(await cg.templatable(config[CONF_TAG], args, cg.std_string)))
+    return var
+
+
+SIREN_ACTION_SCHEMA = automation.maybe_simple_id({cv.Required(CONF_ID): cv.use_id(Siren)})
+
+
+@automation.register_action(
+    "espnow2mqtt_device.siren_on", SirenOnAction, SIREN_ACTION_SCHEMA, synchronous=True
+)
+@automation.register_action(
+    "espnow2mqtt_device.siren_off", SirenOffAction, SIREN_ACTION_SCHEMA, synchronous=True
+)
+async def siren_to_code(
+    config: ConfigType, action_id: ID, template_arg: cg.TemplateArguments, args: TemplateArgsType
+) -> MockObj:
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
     return var

@@ -257,7 +257,7 @@ The bridge publishes the paths that a device asks for to `espnow2mqtt/<mac>/watc
 - The device saves the id of the batch to flash and then applies the commands. It ignores a batch with the id that it saved last, and confirms it again.
 - A `Set` with `commands_waiting` means that more commands follow after this batch.
 - When a new description changes the kind, key, options, range or attributes of an entity, the bridge drops the waiting commands for it.
-- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A command for a `Lock`, or for a `Cover` with the `device_class` `door`, `garage` or `gate`, expires after 60 seconds, so that no door opens long after somebody asked for it. So does every command for a device that listens, because it normally gets one at once. A command for an entity with the `entity_category` `config` never expires, except for a `Button`, a `Cover`, a `Valve` or a `Lock`. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
+- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A command for a `Lock`, a `Siren`, or a `Cover` with the `device_class` `door`, `garage` or `gate`, expires after 60 seconds, so that no door opens and no siren sounds long after somebody asked for it. So does every command for a device that listens, because it normally gets one at once. A command for an entity with the `entity_category` `config` never expires, except for a `Button`, a `Cover`, a `Valve`, a `Lock` or a `Siren`. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
 - Commands live in the bridge's RAM, and a reboot of the bridge drops them. Settings, the ones that never expire, are also in flash until the device confirms them. After a reboot they go out in a batch with a new id, so a device can get a setting twice if its confirm got lost before the reboot.
 
 ### Block
@@ -355,8 +355,9 @@ This is not a field of its own, because older bridges refuse a description with 
 | 14 | `Climate` | The attribute `Mode`, and `range` for the target temperatures |
 | 15 | `Text` | |
 | 16 | `Tag` | |
+| 17 | `Siren` | |
 
-The kinds 9 to 15 came after version 0.3.1, and 16 came after 0.9.0. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
+The kinds 9 to 15 came after version 0.3.1, and those from 16 on came after 0.9.0. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
 
 A `Tag` is a scanner for tags. Like an `Event`, it has no state, and each scan is reported once.
 
@@ -364,11 +365,11 @@ The `range` of a `Text` is its length in bytes, 0 to 63. The `unit` `°F` makes 
 
 ### Attributes
 
-The kinds 9 to 14 have several values at once, such as the brightness and the color of a light. Each is a number. The description lists those that the entity has, except for the ones marked with *, which it always has.
+The kinds 9 to 14 and 17 have several values at once, such as the brightness and the color of a light. Each is a number. The description lists those that the entity has, except for the ones marked with *, which it always has.
 
 | Value | Attribute | Kinds | Number | Name in MQTT | In commands |
 |---|---|---|---|---|---|
-| 1 | `On` * | `Light`, `Fan` | 0 or 1 | `state` | yes |
+| 1 | `On` * | `Light`, `Fan`, `Siren` | 0 or 1 | `state` | yes |
 | 2 | `Brightness` | `Light` | 0 to 255 | `brightness` | yes |
 | 3 | `ColorTemp` | `Light` | Mireds, 0 to 1000 | `color_temp` | yes |
 | 4 | `Color` | `Light` | `0xRRGGBB` | `color` | yes |
@@ -392,6 +393,9 @@ The kinds 9 to 14 have several values at once, such as the brightness and the co
 | 22 | `FanMode` | `Climate` | Index into its options | `fan_mode` | yes |
 | 23 | `SwingMode` | `Climate` | Index into its options | `swing_mode` | yes |
 | 24 | `CurrentHumidity` | `Climate` | Percent | `current_humidity` | no |
+| 25 | `Tone` | `Siren` | Index into its options, which can't be whole numbers | `tone` | yes |
+| 26 | `Volume` | `Siren` | 0 to 100 | `volume` | yes |
+| 27 | `Duration` | `Siren` | Seconds, 0 to 86400. The device turns itself off after them. Never in a report | `duration` | only there |
 
 - The options of `Mode` are some of `off`, `auto`, `heat`, `cool`, `heat_cool`, `dry` and `fan_only`. The other options are free text, but `none` and `None` can't be a `Preset`.
 - A `Cover` or a `Valve` without `Position` still reports 0 or 100, and takes 0 and 100 as a command. It lists `Motion` if it can stop.
@@ -452,7 +456,7 @@ Each item is `entity_id` `u8`, then `tag` `u8`, then the value.
 | 3 | `F32` | `f32` | Number |
 | 4 | `Str` | `str` | Text. For a `Tag`, the id of the tag, which can't be empty |
 | 5 | `Enum` | `u8` | Index into the entity's options. Used for `Select` state and `Event` event types |
-| 6 | `Attributes` | `u8` count, then for each its `attr` `u8` and its value `f32` | The [attributes](#attributes) of the kinds 9 to 14, which take only this tag and `Unknown` |
+| 6 | `Attributes` | `u8` count, then for each its `attr` `u8` and its value `f32` | The [attributes](#attributes) of the kinds 9 to 14 and 17, which take only this tag and `Unknown` |
 
 - In a report, `Attributes` are the whole state of the entity: what is missing is unknown. In a [`Set`](#set), they are only what changes.
 - A report fits one sealed payload of 217 bytes. Encoding a larger report fails with `TooLarge`.
@@ -677,7 +681,7 @@ A bridge that loses a device after it announced it publishes `announce` on the o
 | `Select` | One of the options | `Enum` |
 | `Button` | `PRESS` | `Bool`, always 1 |
 | `Text` | Any text of at most 63 bytes | `Str` |
-| `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate` | See [below](#commands-with-attributes) | `Attributes` |
+| `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate`, `Siren` | See [below](#commands-with-attributes) | `Attributes` |
 
 The bridge refuses any other text with `BadValue`. It logs that and queues nothing.
 
@@ -687,12 +691,12 @@ Such a command is a list of words and of `name=value` pairs with commas between 
 
 | Kind | Words |
 |---|---|
-| `Light`, `Fan` | `ON`, `OFF` |
+| `Light`, `Fan`, `Siren` | `ON`, `OFF` |
 | `Cover`, `Valve` | `OPEN`, `CLOSE`, and `STOP` if it lists `Motion` |
 | `Lock` | `LOCK`, `UNLOCK`, and `OPEN` if it lists `Latch` |
 
 - A color is six hex digits, such as `color=ff8001`. `oscillating` is `ON` or `OFF`. `direction` is `forward` or `reverse`. `preset=none` means no preset.
-- An effect, a mode or a preset takes the rest of the text, because its name can have a comma. So it comes last.
+- An effect, a mode, a preset or a tone takes the rest of the text, because its name can have a comma. So it comes last.
 - A speed or a preset turns a fan on. `speed=0` turns it off.
 
 A new command for the same entity adds to the one that waits, and wins where both set the same attribute. Some contradict each other:
@@ -723,7 +727,7 @@ e2m-links-1
 
 - The bridge skips a line that it can't read, a line that is there twice, and everything after 64 links. It ignores a message with another first line.
 - The first line alone removes all links, and so does an empty message while the bridge is connected. If the broker has no message 3 seconds after a connect, the bridge publishes the links that it has.
-- Only a `Light`, a `Switch`, a `Fan` and a `Cover` can be controlled, but no `Cover` with the `device_class` `door`, `garage` or `gate`, and nothing with the `entity_category` `config`.
+- Only a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Cover` can be controlled, but no `Cover` with the `device_class` `door`, `garage` or `gate`, and nothing with the `entity_category` `config`.
 - The bridge follows the links of an event when it uses the report, after all [checks](#frame-checks), so once per event at most. The event also goes to Home Assistant.
 - The command goes the same way as one from MQTT. It expires after 60 seconds, or earlier if other commands for the entity do.
 - `TOGGLE` is for a `Light`, a `Switch` and a `Fan`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on.
@@ -766,6 +770,7 @@ Each entity kind maps to one platform.
 | `Text` | `text` | state topic | yes | `min`, `max` from `range`, or 0 and 63 | no |
 | `Light` | `light` | state topic | yes | `schema` is `template` | no |
 | `Cover`, `Valve`, `Lock`, `Fan` | `cover`, `valve`, `lock`, `fan` | state topic | yes | One topic key and one template key per attribute | no |
+| `Siren` | `siren` | state topic | yes | `available_tones`, `support_volume_set`, `support_duration`, and the templates | no |
 | `Climate` | `climate` | none, because each attribute has its own key | none, for the same reason | The same, and `modes`, `min_temp`, `max_temp`, `temp_step`, `temperature_unit` | no |
 
 An entity with attributes has one state topic and one command topic, although Home Assistant could use one for each attribute. All of its topic keys name these two, and the templates pick the value out or write the command.
