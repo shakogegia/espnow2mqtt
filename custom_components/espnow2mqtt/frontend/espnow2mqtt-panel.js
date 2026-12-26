@@ -17,7 +17,7 @@ const RESTART_MS = 180000; // how long the bridge may take to be back after an u
 const SEARCH_FROM = 8; // devices
 const ACTIVITY_ROWS = 8;
 const LOW_BATTERY = 15; // percent, also in hub.py
-const HIGH_LOSS = 20; // percent
+const HIGH_LOSS = 30; // percent, also in hub.py
 // The first version of a bridge and of a relay that says how well the relay hears other devices
 const RELAY_SIGNAL_SINCE = "0.14.0";
 
@@ -388,6 +388,13 @@ class Espnow2MqttPanel extends LitElement {
     return device.quiet && Boolean(this._bridge(device.bridge)?.online);
   }
 
+  // Then its relay is the likely cause
+  _isBehindQuiet(device) {
+    const relay = this._relay(device);
+    if (!relay || relay.relay === device.mac) return false;
+    return this._isQuiet(device) && this._isQuiet(relay);
+  }
+
   _relay(device) {
     return device.relay && this._data.devices.find((d) => d.mac === device.relay);
   }
@@ -444,33 +451,43 @@ class Espnow2MqttPanel extends LitElement {
   _problems(device) {
     const problems = [];
     const via = this._via(device);
-    if (this._isQuiet(device)) {
+    const isQuiet = this._isQuiet(device);
+    if (isQuiet) {
+      // Its entities can be unavailable, so the battery is also what the integration remembers
       const silence = duration((this._now - Date.parse(device.last_seen)) / 1000);
       const behind = this._data.devices.filter((d) => d.relay === device.mac).length;
+      let advice = "Check its power or battery, and if it is still in range.";
+      if (this._isBehindQuiet(device)) {
+        advice = `It connects through ${via}, which is silent too, so check that one first.`;
+      } else if (behind) {
+        advice = `${count(behind, "device")} connected through it. Check its power.`;
+      } else if (this._isBatteryLow(device) || device.low_battery) {
+        advice = "Its battery was low, so it is probably empty. Replace or charge it.";
+      }
       const texts = [
         `No report for ${silence}.`,
         device.expire_after
           ? `It should report at least every ${duration(device.expire_after)}.`
           : device.interval && !device.awake && `Before that, it reported every ${duration(device.interval)}.`,
-        behind
-          ? `${count(behind, "device")} connected through it. Check its power.`
-          : "Check its power or battery, and if it is still in range.",
+        advice,
       ];
       problems.push({ symbol: "clock-alert-outline", tone: "warn", text: texts.filter(Boolean).join(" ") });
     }
-    if (this._isBatteryLow(device)) {
+    if (!isQuiet && this._isBatteryLow(device)) {
       const battery = this._battery(device);
       problems.push({
         symbol: "battery-alert-variant-outline",
         tone: "bad",
-        text: battery === null ? "The battery is low." : `The battery is at ${battery}%.`,
+        text: `${battery === null ? "The battery is low." : `The battery is at ${battery}%.`} Replace or charge it soon.`,
       });
     }
-    if (device.loss >= HIGH_LOSS && !this._isQuiet(device)) {
+    if (device.lossy && !isQuiet) {
+      const rssi = this._rssi(device);
+      const isWeak = rssi !== null && signal(rssi).word === "Weak";
       problems.push({
         symbol: "signal-off",
         tone: "warn",
-        text: `${device.loss}% of its packets get lost. ${this._lossAdvice(device, via)}`,
+        text: `${isWeak ? "Its signal is weak, and " : ""}${device.loss}% of its packets get lost. ${this._lossAdvice(device, via)}`,
       });
     }
     if (device.update?.problem && this._hasUpdate(device) && !device.update.in_progress) {
@@ -797,6 +814,7 @@ class Espnow2MqttPanel extends LitElement {
 
   _renderProblems(devices) {
     const found = this._byName(devices)
+      .filter((device) => !this._isBehindQuiet(device)) // the relay is the one to look at
       .map((device) => [device, this._problems(device)])
       .filter(([, problems]) => problems.length);
     if (!found.length) return nothing;

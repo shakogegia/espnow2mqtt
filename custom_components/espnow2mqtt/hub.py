@@ -134,6 +134,10 @@ MIN_QUIET = 3600
 # The page shows a silent device at once. Outside of it, it has to be silent for this much longer
 REPORT_AFTER = 3600
 
+# Each packet is sent up to four times, so a device works well with less than this
+HIGH_LOSS = 30  # percent, also in the page
+LOSSY_AFTER = 1800  # seconds. Somebody can be moving the device, or the Wi-Fi is busy for a while
+
 LOW_BATTERY = 15  # percent, also in the page
 GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
 
@@ -172,7 +176,16 @@ class Contact:
     quiet: bool = False  # it should have reported since
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
     low_battery: bool = False
+    lossy_since: str | None = None  # every report since then came with a high packet loss
 
+
+    @property
+    def is_lossy(self) -> bool:
+        """Return if the packet loss has been high for long, and not just in a bad moment."""
+        if not self.lossy_since or not self.last_seen:
+            return False
+        lasted = datetime.fromisoformat(self.last_seen) - datetime.fromisoformat(self.lossy_since)
+        return lasted.total_seconds() >= LOSSY_AFTER
 
     @property
     def interval(self) -> int | None:
@@ -532,10 +545,12 @@ class Hub:
             "last_seen": contact.last_seen,
             "rssi": contact.rssi,
             "loss": contact.loss,
+            "lossy": contact.is_lossy,
             "route": contact.route,
             "relay": self._relay(device),
             "relay_rssi": contact.relay_rssi,
             "quiet": contact.quiet,
+            "low_battery": contact.low_battery,
             "awake": contact.awake,
             "update": vars(update) if update else None,
             "requests": self._approvals.requests(device.mac),
@@ -1287,6 +1302,10 @@ class Hub:
                 diagnostics = _json_object(msg.payload)
                 contact.rssi = _integer(diagnostics.get("rssi"))
                 contact.loss = _integer(diagnostics.get("loss"))
+                if contact.loss is None or contact.loss < HIGH_LOSS:
+                    contact.lossy_since = None
+                elif contact.lossy_since is None:
+                    contact.lossy_since = contact.last_seen
                 contact.route = _text(diagnostics.get("route")) or None
                 contact.relay = _text(diagnostics.get("relay")) or None
                 contact.relay_rssi = _integer(diagnostics.get("relay_rssi"))
