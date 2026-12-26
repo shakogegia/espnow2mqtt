@@ -110,10 +110,11 @@ export default defineConfig({
   transformPageData(page) {
     const next: Record<string, object> = {
       'start.md': { text: 'Set up a bridge', link: '/bridges' },
-      'flash.md': { text: 'Try a test device', link: '/test-device' },
-      'usb.md': { text: 'Try a test device', link: '/test-device' },
-      'install.md': { text: 'Try a test device', link: '/test-device' },
-      'usb-esphome.md': { text: 'Try a test device', link: '/test-device' },
+      'esphome.md': { text: 'Pair a device', link: '/pairing' },
+      'flash.md': { text: 'Connect an ESPHome device', link: '/esphome' },
+      'usb.md': { text: 'Connect an ESPHome device', link: '/esphome' },
+      'install.md': { text: 'Connect an ESPHome device', link: '/esphome' },
+      'usb-esphome.md': { text: 'Connect an ESPHome device', link: '/esphome' },
     }
     page.frontmatter.next ??= next[page.relativePath]
   },
@@ -125,7 +126,7 @@ export default defineConfig({
     nav: [
       { text: 'Get started', link: '/start' },
       { text: 'Bridge', link: '/bridges' },
-      { text: 'Make a device', link: '/devices' },
+      { text: 'Connect your devices', link: '/esphome' },
       { text: 'What’s new', link: '/changelog' },
       {
         text: 'Help',
@@ -176,23 +177,23 @@ export default defineConfig({
         ],
       },
       {
-        text: 'Make a device',
+        text: 'Connect your devices',
         items: [
-          { text: 'Try a test device', link: '/test-device' },
-          { text: 'Choose a way', link: '/devices' },
-          { text: 'Ready-made sensor', link: '/sensor' },
           { text: 'With ESPHome', link: '/esphome' },
           { text: 'With Arduino', link: '/arduino' },
-          { text: 'Examples', link: '/examples' },
-          { text: 'Device types', link: '/types' },
-        ],
-      },
-      {
-        text: 'Use your devices',
-        items: [
           { text: 'Pair a device', link: '/pairing' },
           { text: 'Run on a battery', link: '/battery' },
           { text: 'Update over ESP-NOW (OTA)', link: '/updates' },
+          { text: 'Device types', link: '/types' },
+          { text: 'How devices behave', link: '/devices' },
+        ],
+      },
+      {
+        text: 'Examples',
+        items: [
+          { text: 'All examples', link: '/examples' },
+          { text: 'Test device', link: '/test-device' },
+          { text: 'Ready-made sensor', link: '/sensor' },
         ],
       },
       {

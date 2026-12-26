@@ -1,6 +1,6 @@
 # Device types
 
-This is what a device can be, how it appears in Home Assistant, and the name of its list under `espnow2mqtt_device` in [ESPHome](esphome.md#your-own-config). To start from a complete config, see [Examples](examples.md).
+This is what a device can be, how it appears in Home Assistant, and the name of its list under `espnow2mqtt_device` in [ESPHome](esphome.md#options). To start from a complete config, see [Examples](examples.md).
 
 | Device | In Home Assistant | In ESPHome |
 |---|---|---|
