@@ -1273,6 +1273,9 @@ TEST(the_computer_sets_up_a_bridge_without_wifi) {
   CHECK(chip.pins.count(5) == 1);
   CHECK(ask(world, UsbRequest::SetLed, {255, 0}) == "");
   CHECK(!ask(world, UsbRequest::SetLed, {12, 0}).empty());
+  CHECK_EQ(ask(world, UsbRequest::SetColorLed, {8}), "");
+  CHECK_EQ(chip.colors.count(8), 1u);
+  CHECK(!ask(world, UsbRequest::SetColorLed, {9}).empty());  // the BOOT button
   CHECK(ask(world, UsbRequest::SetBackupKey, check::text("short")).find("32 bytes") != std::string::npos);
   CHECK_EQ(ask(world, UsbRequest::SetBackupKey, check::text(BACKUP_KEY.c_str())), "");
   world.run(100);

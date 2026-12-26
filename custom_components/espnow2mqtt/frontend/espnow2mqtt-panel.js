@@ -1895,6 +1895,7 @@ class Espnow2MqttPanel extends LitElement {
     if (message) {
       return this._renderPairingProblem(
         `The device paired, but the bridge can't use its description: ${message}. Update the device's firmware, then pair it again.`,
+        "Paired, but not ready",
       );
     }
     const device = this._data.devices.find((d) => d.mac === mac);
@@ -1955,9 +1956,9 @@ class Espnow2MqttPanel extends LitElement {
     </form>`;
   }
 
-  _renderPairingProblem(text) {
+  _renderPairingProblem(text, title = "No device paired") {
     return html`
-      <h2 id="dialog-title">No device paired</h2>
+      <h2 id="dialog-title">${title}</h2>
       <p>${text}</p>
       <p>
         <a href="${DOCS}/pairing#a-device-doesn-t-pair" target="_blank" rel="noreferrer">More help</a>
