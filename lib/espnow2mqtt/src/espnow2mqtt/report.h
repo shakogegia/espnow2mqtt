@@ -151,6 +151,7 @@ class PartAssembler {
  private:
   Bytes content_;
   uint8_t entity_id_ = 0;
+  uint8_t count_ = 0;
   uint8_t next_ = 0;
 };
 
