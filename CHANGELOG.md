@@ -6,6 +6,28 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-26
+
+One button on the ESP-NOW page now updates every device that you changed in ESPHome or that can get a newer espnow2mqtt. The page of a device has its own **Update** button. For both, set up [updates over ESP-NOW](https://shakogegia.github.io/espnow2mqtt/updates#set-it-up-once) once.
+
+Update the Home Assistant integration first, and then the bridge. Your devices and relays keep working and need no update.
+
+### Added
+
+- When a newer espnow2mqtt is out, the page of a device has an **Update** button next to it, if ESPHome can build its firmware ([#394](https://github.com/shakogegia/espnow2mqtt/issues/394)).
+- **Update them** below the list of devices also installs what you changed in ESPHome ([#394](https://github.com/shakogegia/espnow2mqtt/issues/394)).
+
+### Changed
+
+- A bridge on Wi-Fi listens to all controls of a device with one MQTT subscription, instead of one for each. It needs less memory, and no control is left out when many devices have many controls ([#383](https://github.com/shakogegia/espnow2mqtt/issues/383)).
+- The lines about a newer espnow2mqtt link to what's new in it. How to update by hand is there only for devices that need it ([#394](https://github.com/shakogegia/espnow2mqtt/issues/394)).
+- A device that you changed in ESPHome says so in fewer words, and the warning for an ESP8266 has its own line ([#394](https://github.com/shakogegia/espnow2mqtt/issues/394)).
+- **Install from ESPHome** stands out only if you changed the device in ESPHome. If the device has everything, the page says **Up to date with ESPHome** ([#394](https://github.com/shakogegia/espnow2mqtt/issues/394)).
+
+### Fixed
+
+- If the MQTT server doesn't keep all of a new firmware, devices are no longer offered it, and the older one stays ([#397](https://github.com/shakogegia/espnow2mqtt/issues/397)).
+
 ## [0.19.0] - 2026-12-26
 
 The ESP-NOW page now shows which devices don't have your latest changes from ESPHome yet, and [one button installs them](https://shakogegia.github.io/espnow2mqtt/updates#build). It also always shows what a device is connected through.
@@ -543,7 +565,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.16.0...v0.17.0
