@@ -88,6 +88,13 @@ bool answers(const Effects& effects, const Device& device) {
   return answer.ok() && !answer->ack().resync;
 }
 
+bool puts_off(Effects effects, const Device& device) {
+  if (effects.refused != Error::Offline) return false;
+  effects.refused.reset();
+  Result<Answer> answer = opened(device, effects);
+  return answer.ok() && answer->ack().resync;
+}
+
 }  // namespace
 
 // What a link does
@@ -615,7 +622,9 @@ TEST(only_what_loses_nothing_is_answered_without_mqtt) {
 
   // The event without a link is for Home Assistant
   CHECK(receive(house.bridge, house.event(1)).refused == Error::Offline);
-  CHECK(house.from_lamp(house.lamp.report(Report{{{9, 5.0f}}})).refused == Error::Offline);
+  const Effects measured = house.from_lamp(house.lamp.report(Report{{{9, 5.0f}}}));
+  CHECK(measured.refused == Error::Offline);
+  CHECK(puts_off(measured, house.lamp));
   const Call call{"light.turn_on", "light.desk", {}};
   CHECK(receive(house.bridge, house.button.frame(PacketType::Call, call)).refused ==
         Error::Offline);
@@ -625,12 +634,22 @@ TEST(only_what_loses_nothing_is_answered_without_mqtt) {
   CHECK(!house.press().refused);
 }
 
-TEST(device_without_a_link_gets_no_answer_without_mqtt) {
+TEST(device_without_a_link_stays_on_the_channel_without_mqtt) {
   House house;
   house.link({});
+  const Bytes used = house.lamp.report(Report{{{1, Attributes{{Attr::On, true}}}}});
+  CHECK(!house.from_lamp(used).refused);
   house.bridge.on_mqtt_disconnected();
-  CHECK(house.press().refused == Error::Offline);
-  CHECK(house.from_lamp(house.lamp.hello(kListening)).refused == Error::Offline);
+  // The bridge has used this one, so it can't say that it did not
+  CHECK(house.from_lamp(used).send.empty());
+  CHECK(answers(house.from_lamp(house.lamp.hello(kListening)), house.lamp));
+  // It sends these again later
+  CHECK(puts_off(house.light_is(true), house.lamp));
+  for (const Bytes& frame : house.lamp.describe()) CHECK(puts_off(house.from_lamp(frame), house.lamp));
+  // And this never again, so it may try as long as it can
+  const Effects pressed = house.press();
+  CHECK(pressed.refused == Error::Offline);
+  CHECK(pressed.send.empty());
 }
 
 TEST(packet_that_was_refused_without_mqtt_is_used_after_the_connect) {

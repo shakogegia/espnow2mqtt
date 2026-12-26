@@ -75,7 +75,7 @@ The bridge then makes these checks, in this order. A frame that fails one of the
 | Check | Error | Answer |
 |---|---|---|
 | `type` is a bridge-to-device type | `WrongDirection` | none |
-| MQTT is disconnected, except for [devices in a link](#without-mqtt) | `Offline` | none |
+| MQTT is disconnected, except for [what the bridge can use then](#without-mqtt) | `Offline` | none, or `Ack` with `resync` |
 | The bridge booted less than 3 seconds ago | `JustBooted` | none |
 | `origin` is not a device that the bridge knows | `UnknownDevice` | none |
 | The tag does not verify | `AuthFailed` | none |
@@ -876,14 +876,17 @@ If the link starts again before they are over, they start again at the next end.
 
 #### Without MQTT
 
-While MQTT is disconnected, the bridge ignores every device that is in no link. From a device that is in one, it uses these packets, if the `desc_hash` is that of the stored description:
+While MQTT is disconnected, the bridge uses a `Hello` from every device that it knows, if the `desc_hash` is that of the stored description. From a device that is in a link, it also uses these packets:
 
-- `Hello`
 - `Report` with an event that starts a link
 - `Report` in which every item is a value, if one of them is of a sensor that can start a link
 - `Report` in which every item is a value that never expires
 
 The bridge publishes the newest values after the next connect, for at most 64 entities.
+
+It answers any other `Hello`, any `Describe`, and a `Report` that has only values with `resync`. The device keeps what is in them, gives up at the sixth such answer, and tries again later. Without an answer, it would search all channels and lose the events of that time.
+
+Everything else gets no answer, because the device drops it when it gives up. This way, it tries for as long as it can. A copy of a packet that the bridge has used before gets no answer either, because its message may be stuck.
 
 An event that arrives then is not published later, and neither is a value that expires and came with it more than 30 seconds before the connect.
 

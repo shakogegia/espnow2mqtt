@@ -257,7 +257,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     return Error::WrongDirection;
   }
   const bool offline = !connected();
-  if (offline && (peeked->type == PacketType::PairReq || !is_linked(peeked->origin))) {
+  if (offline && (peeked->type == PacketType::PairReq || devices_.count(peeked->origin) == 0)) {
     return Error::Offline;
   }
   if (now - booted_ < kRequestLifetimeMs) return Error::JustBooted;
@@ -286,7 +286,11 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     return sent ? Error::UnknownDevice : sent;
   }
   const Header& header = packet->header;
-  if (offline && !works_offline(*device, *packet)) return Error::Offline;
+  if (offline && !works_offline(*device, *packet)) {
+    // The bridge may have used an earlier copy, whose message is stuck
+    if (device->replay.last() == header.seq || !can_wait(*device, *packet)) return Error::Offline;
+    return put_off(device->key, header, radio, out);
+  }
 
   if (header.peer_epoch < oldest_epoch_ || header.peer_epoch > epoch_) {
     return ask_again(from_candidate ? candidate_->key : device->key, header, radio, now, out);
@@ -328,13 +332,26 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
 Result<void> Bridge::ask_again(const Key& key, const Header& header, const RadioInfo& radio,
                                uint64_t now, Effects& out) {
   if (now - epoch_since_ >= kRecentEpochMs - kRequestLifetimeMs) raise_epoch(now, out);
+  const Result<void> sent = send_resync(key, header, radio, out);
+  return sent ? Error::OtherEpoch : sent;
+}
+
+// Without MQTT, the bridge can't use the packet. Without an answer, the device would search
+// all channels for the bridge, and lose the events of that time. With this one, it gives up
+// after a few tries, stays on the channel, and tries again later.
+Result<void> Bridge::put_off(const Key& key, const Header& header, const RadioInfo& radio,
+                             Effects& out) {
+  const Result<void> sent = send_resync(key, header, radio, out);
+  return sent ? Error::Offline : sent;
+}
+
+Result<void> Bridge::send_resync(const Key& key, const Header& header, const RadioInfo& radio,
+                                 Effects& out) {
   Ack ack;
   ack.in_reply_to = header.seq.counter;
   ack.resync = true;
   ack.wants_signals = true;
-  Result<void> sent =
-      send(PacketType::Ack, key, header.seq.epoch, 0, encode(ack), radio.source, out);
-  return sent ? Error::OtherEpoch : sent;
+  return send(PacketType::Ack, key, header.seq.epoch, 0, encode(ack), radio.source, out);
 }
 
 bool Bridge::is_recent(uint32_t epoch, uint64_t now) const {
