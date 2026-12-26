@@ -121,6 +121,11 @@ Description types() {
   d.entities.back().options = {"arm_away"};
   add(EntityKind::Notify, "display");
   add(EntityKind::Presence, "keys", {}, Range{0, 600, 0});
+  add(EntityKind::Vacuum, "robot",
+      {{Attr::Task, {"start", "pause", "stop", "dock", "clean_spot", "locate"}}, {Attr::FanMode, {"quiet", "Turbo, loud"}}});
+  add(EntityKind::Vacuum, "sweeper", {{Attr::Task, {"start"}}});
+  add(EntityKind::LawnMower, "mower", {{Attr::Task, {"start", "pause", "stop", "dock"}}});
+  add(EntityKind::LawnMower, "goat", {{Attr::Task, {"start"}}});
   return d;
 }
 
@@ -154,6 +159,10 @@ Report types_state() {
       {23, Attributes{{Attr::Mode, 0}, {Attr::CurrentTemperature, 95}}},
       {26, EnumIndex{0}},
       {27, EnumIndex{2}},
+      {30, Attributes{{Attr::Action, RobotState::Docked}, {Attr::FanMode, 0}}},
+      {31, Attributes{{Attr::Action, RobotState::Error}}},
+      {32, Attributes{{Attr::Action, RobotState::Working}}},
+      {33, Attributes{{Attr::Action, RobotState::Returning}}},
   }};
 }
 
@@ -195,6 +204,14 @@ int obey(const std::string& key, const std::string& command) {
       if (e.kind == EntityKind::WaterHeater && newer->has(Attr::On)) all.set(Attr::Mode, *newer->get(Attr::On));
       update_state(all, *newer);
       all.remove(Attr::Duration);
+      if (newer->has(Attr::Task)) {
+        const std::string& task = find_spec(e, Attr::Task)->options[static_cast<size_t>(*newer->get(Attr::Task))];
+        if (task == "start" || task == "clean_spot") all.set(Attr::Action, RobotState::Working);
+        if (task == "pause") all.set(Attr::Action, RobotState::Paused);
+        if (task == "stop") all.set(Attr::Action, RobotState::Idle);
+        if (task == "dock") all.set(Attr::Action, RobotState::Returning);
+        all.remove(Attr::Task);
+      }
       value = Value(all);
     }
     print_types("obeyed", Report{{{e.id, *value}}});

@@ -71,6 +71,8 @@ from esphome.const import (
     CONF_RUN_DURATION,
     CONF_SENSORS,
     CONF_SLEEP_DURATION,
+    CONF_STATE,
+    CONF_STOP_ACTION,
     CONF_SWITCHES,
     CONF_SWITCH,
     CONF_TAG,
@@ -98,20 +100,28 @@ CONF_ALARM_CONTROL_PANELS = "alarm_control_panels"
 CONF_AWAY_AFTER = "away_after"
 CONF_DEEP_SLEEP_ID = "deep_sleep_id"
 CONF_BUILD = "build"
+CONF_CLEAN_SPOT_ACTION = "clean_spot_action"
 CONF_CLIMATES = "climates"
 CONF_COVERS = "covers"
 CONF_DATETIMES = "datetimes"
+CONF_DOCK_ACTION = "dock_action"
 CONF_EVENTS = "events"
+CONF_FAN_SPEED = "fan_speed"
+CONF_FAN_SPEED_ACTION = "fan_speed_action"
+CONF_FAN_SPEEDS = "fan_speeds"
 CONF_FANS = "fans"
 CONF_HUMIDIFIERS = "humidifiers"
 CONF_INFRARED = "infrared"
+CONF_LAWN_MOWERS = "lawn_mowers"
 CONF_LIGHTS = "lights"
+CONF_LOCATE_ACTION = "locate_action"
 CONF_LOCKS = "locks"
 CONF_MESSAGES = "messages"
 CONF_OPTIONAL = "optional"
 CONF_NUMBERS = "numbers"
 CONF_ON_MESSAGE = "on_message"
 CONF_PAIRING_CODE = "pairing_code"
+CONF_PAUSE_ACTION = "pause_action"
 CONF_PRESENCE = "presence"
 CONF_PRODUCT = "product"
 CONF_PUBLIC_KEY = "public_key"
@@ -122,11 +132,13 @@ CONF_RUNNING = "running"
 CONF_SIRENS = "sirens"
 CONF_SLEEP_SWITCH = "sleep_switch"
 CONF_SLEEP_WHEN_DELIVERED = "sleep_when_delivered"
+CONF_START_ACTION = "start_action"
 CONF_TARGET_HUMIDITY = "target_humidity"
 CONF_TEXTS = "texts"
 CONF_TONES = "tones"
 CONF_TRANSMITTER = "transmitter"
 CONF_UPDATES = "updates"
+CONF_VACUUMS = "vacuums"
 CONF_VALVES = "valves"
 CONF_WATER_HEATERS = "water_heaters"
 CONF_WATCH = "watch"
@@ -166,9 +178,13 @@ SirenOnTrigger = automation.Trigger.template(cg.std_string, cg.float_)
 StateTrigger = automation.Trigger.template(cg.std_string)
 CallAction = espnow2mqtt_device_ns.class_("CallAction", automation.Action)
 PairAction = espnow2mqtt_device_ns.class_("PairAction", automation.Action)
+LawnMower = espnow2mqtt_device_ns.class_("LawnMower")
+LawnMowerStateAction = espnow2mqtt_device_ns.class_("LawnMowerStateAction", automation.Action)
 SirenOffAction = espnow2mqtt_device_ns.class_("SirenOffAction", automation.Action)
 SirenOnAction = espnow2mqtt_device_ns.class_("SirenOnAction", automation.Action)
 TagScannedAction = espnow2mqtt_device_ns.class_("TagScannedAction", automation.Action)
+Vacuum = espnow2mqtt_device_ns.class_("Vacuum")
+VacuumStateAction = espnow2mqtt_device_ns.class_("VacuumStateAction", automation.Action)
 
 ENTITY_LISTS = {
     CONF_SENSORS: sensor.Sensor,
@@ -274,6 +290,49 @@ SIREN_SCHEMA = _own_entity_schema(
     },
 )
 
+# What a robot can do: the actions here, and the names in the library
+MOWER_TASKS = {
+    CONF_START_ACTION: "start",
+    CONF_PAUSE_ACTION: "pause",
+    CONF_STOP_ACTION: "stop",
+    CONF_DOCK_ACTION: "dock",
+}
+VACUUM_TASKS = {
+    **MOWER_TASKS,
+    CONF_CLEAN_SPOT_ACTION: "clean_spot",
+    CONF_LOCATE_ACTION: "locate",
+}
+
+
+def _fan_speed(value: Any) -> str:
+    value = _short_text(value)
+    if value.lower() in VACUUM_TASKS.values() and value.isupper():
+        raise cv.Invalid(f"'{value}' can't be a fan speed, because it is a command for the robot")
+    return value
+
+
+def _tasks(tasks: dict[str, str]) -> dict[Any, Any]:
+    return {cv.Optional(task): _trigger(automation.Trigger.template()) for task in tasks}
+
+
+VACUUM_SCHEMA = cv.All(
+    _own_entity_schema(
+        Vacuum,
+        {
+            **_tasks(VACUUM_TASKS),
+            cv.Inclusive(CONF_FAN_SPEEDS, "fan_speeds and fan_speed_action"): cv.All(
+                cv.ensure_list(_fan_speed), cv.Length(min=1)
+            ),
+            cv.Inclusive(CONF_FAN_SPEED_ACTION, "fan_speeds and fan_speed_action"): _trigger(StateTrigger),
+        },
+    ),
+    cv.has_at_least_one_key(*VACUUM_TASKS),
+)
+
+LAWN_MOWER_SCHEMA = cv.All(
+    _own_entity_schema(LawnMower, _tasks(MOWER_TASKS)), cv.has_at_least_one_key(*MOWER_TASKS)
+)
+
 HUMIDIFIER_SCHEMA = _own_entity_schema(
     Humidifier,
     {
@@ -320,6 +379,8 @@ OWN_ENTITY_LISTS = {
     CONF_INFRARED: INFRARED_SCHEMA,
     CONF_MESSAGES: MESSAGE_SCHEMA,
     CONF_PRESENCE: PRESENCE_SCHEMA,
+    CONF_VACUUMS: VACUUM_SCHEMA,
+    CONF_LAWN_MOWERS: LAWN_MOWER_SCHEMA,
 }
 
 
@@ -690,6 +751,27 @@ async def _add_siren(config: ConfigType) -> None:
     cg.add(var.set_triggers(turn_on, turn_off))
 
 
+async def _add_robot(config: ConfigType, tasks: dict[str, str]) -> MockObj:
+    var = cg.new_Pvariable(config[CONF_ID], config[CONF_NAME], config[CONF_ICON])
+    for action, task in tasks.items():
+        if action in config:
+            trigger = cg.new_Pvariable(config[action][CONF_TRIGGER_ID])
+            await automation.build_automation(trigger, [], config[action])
+            cg.add(var.add_task(task, trigger))
+    return var
+
+
+async def _add_vacuum(config: ConfigType) -> None:
+    var = await _add_robot(config, VACUUM_TASKS)
+    if CONF_FAN_SPEEDS in config:
+        for speed in config[CONF_FAN_SPEEDS]:
+            cg.add(var.add_fan_speed(speed))
+        action = config[CONF_FAN_SPEED_ACTION]
+        trigger = cg.new_Pvariable(action[CONF_TRIGGER_ID])
+        await automation.build_automation(trigger, [(cg.std_string, "x")], action)
+        cg.add(var.set_fan_speed_trigger(trigger))
+
+
 async def _add_humidifier(config: ConfigType) -> None:
     var = cg.new_Pvariable(
         config[CONF_ID],
@@ -772,6 +854,10 @@ async def to_code(config: ConfigType) -> None:
         await _add_message(message)
     for presence in config[CONF_PRESENCE]:
         _add_presence(presence)
+    for vacuum in config[CONF_VACUUMS]:
+        await _add_vacuum(vacuum)
+    for mower in config[CONF_LAWN_MOWERS]:
+        await _add_robot(mower, MOWER_TASKS)
 
     if _is_automatic(config):
         config = _with_all_entities(config, CORE.config)
@@ -896,4 +982,46 @@ async def siren_to_code(
 ) -> MockObj:
     var = cg.new_Pvariable(action_id, template_arg)
     await cg.register_parented(var, config[CONF_ID])
+    return var
+
+
+# Working is cleaning or mowing
+ROBOT_STATES = ("docked", "paused", "idle", "returning", "error")
+
+
+@automation.register_action(
+    "espnow2mqtt_device.vacuum_state",
+    VacuumStateAction,
+    cv.All(
+        cv.Schema(
+            {
+                cv.Required(CONF_ID): cv.use_id(Vacuum),
+                cv.Optional(CONF_STATE): cv.templatable(cv.one_of("cleaning", *ROBOT_STATES)),
+                cv.Optional(CONF_FAN_SPEED): cv.templatable(_fan_speed),
+            }
+        ),
+        cv.has_at_least_one_key(CONF_STATE, CONF_FAN_SPEED),
+    ),
+    synchronous=True,
+)
+@automation.register_action(
+    "espnow2mqtt_device.lawn_mower_state",
+    LawnMowerStateAction,
+    cv.Schema(
+        {
+            cv.Required(CONF_ID): cv.use_id(LawnMower),
+            cv.Required(CONF_STATE): cv.templatable(cv.one_of("mowing", *ROBOT_STATES)),
+        }
+    ),
+    synchronous=True,
+)
+async def robot_state_to_code(
+    config: ConfigType, action_id: ID, template_arg: cg.TemplateArguments, args: TemplateArgsType
+) -> MockObj:
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    for value in (CONF_STATE, CONF_FAN_SPEED):
+        if value in config:
+            text = await cg.templatable(config[value], args, cg.std_string)
+            cg.add(getattr(var, f"set_{value}")(text))
     return var

@@ -338,6 +338,13 @@ async def described(send, **components):
             ["disarmed", "arming", "armed_away", "pending", "triggered", "None", "disarmed"],
             ["armed_away", "triggered", "disarmed"],
         ),
+        (
+            {"platform": "vacuum"},
+            ['{"state":"docked"}', '{"state":"cleaning"}', '{"state":"cleaning","fan_speed":"Turbo"}',
+             '{"state":"returning"}', '{"state":null}', '{"state":"docked"}'],
+            ["cleaning", "docked"],
+        ),
+        ({"platform": "lawn_mower"}, ['{"state":"mowing"}', "{}", '{"state":"error"}'], ["error"]),
         ({"platform": "device_tracker"}, ["home", "home", "not_home"], ["not_home"]),
         # In the time zone of the tests, which is that of San Diego
         ({"platform": "datetime"}, ["2026-12-25T07:30:00Z", "2026-12-26T07:30:00Z"], ["2026-12-25 23:30:00"]),

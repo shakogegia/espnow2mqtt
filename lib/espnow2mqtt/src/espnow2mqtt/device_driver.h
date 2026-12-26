@@ -163,7 +163,7 @@ class DeviceDriver {
   // it gets the message, which can be longer than any other text. For a light and the
   // other kinds with attributes, it gets the Attributes that change. The driver then reports
   // that value as the new state, unless on_command calls set() with another one. A cover,
-  // a valve, a lock or an alarm decides itself, so it reports nothing for them: call set().
+  // a valve, a lock, a robot or an alarm decides itself, so it reports nothing for them: call set().
   uint8_t add(Entity entity, CommandHandler on_command = {});
 
   // Gets the state of light.desk, or the attribute of light.desk#brightness,

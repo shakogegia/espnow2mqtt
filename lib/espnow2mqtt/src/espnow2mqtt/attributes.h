@@ -34,8 +34,16 @@ struct AttrRule {
 const AttrRule* find_rule(EntityKind kind, Attr attr);
 const AttrRule* find_rule(EntityKind kind, std::string_view name);
 
-// Lights, covers, valves, locks, fans, thermostats, sirens, humidifiers and water heaters.
+// Lights, covers, valves, locks, fans, thermostats, sirens, humidifiers, water heaters and
+// robots.
 bool has_attributes(EntityKind kind);
+
+inline bool is_robot(EntityKind kind) {
+  return kind == EntityKind::Vacuum || kind == EntityKind::LawnMower;
+}
+
+// The index of a task in the options of the robot's Attr::Task, for a word such as START.
+std::optional<float> find_task(const Entity& robot, std::string_view word);
 
 // Whether it takes time to do what it is told, so that a command isn't its new state.
 bool moves(EntityKind kind);
@@ -51,7 +59,8 @@ inline bool opens_a_door(const Entity& entity) {
 // Whether a command that comes late does more harm than one that is lost.
 inline bool acts_now_or_never(const Entity& entity) {
   return opens_a_door(entity) || entity.kind == EntityKind::Siren ||
-         entity.kind == EntityKind::InfraredEmitter || entity.kind == EntityKind::AlarmPanel;
+         entity.kind == EntityKind::InfraredEmitter || entity.kind == EntityKind::AlarmPanel ||
+         is_robot(entity.kind);
 }
 
 // The options of an attribute, or nullptr if the entity doesn't list it.

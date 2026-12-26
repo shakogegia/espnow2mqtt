@@ -21,6 +21,12 @@ constexpr std::string_view kModes[] = {"off", "auto", "heat", "cool", "heat_cool
 constexpr std::string_view kWaterModes[] = {"off",       "on",          "eco",        "electric",
                                             "gas",       "heat_pump",   "high_demand", "performance"};
 
+constexpr const char* kVacuumStates[] = {"cleaning", "docked", "paused", "idle", "returning", "error"};
+constexpr const char* kMowerStates[] = {"mowing", "docked", "paused", "idle", "returning", "error"};
+// What a robot can do. A lawn mower has only the first ones.
+constexpr std::string_view kTasks[] = {"start", "pause", "stop", "dock", "clean_spot", "locate"};
+constexpr size_t kMowerTasks = 4;
+
 constexpr uint32_t kMaxColor = 0xFFFFFF;
 constexpr uint32_t kMaxMireds = 1000;
 constexpr uint32_t kMaxSpeed = 0xFFFF;
@@ -88,6 +94,13 @@ constexpr AttrRule kRules[] = {
     {EntityKind::WaterHeater, Attr::CurrentTemperature, "current_temperature", AttrType::Decimal,
      true, false},
     {EntityKind::WaterHeater, Attr::TargetTemperature, "temperature", AttrType::Decimal, true, true},
+
+    named(EntityKind::Vacuum, Attr::Action, "state", kVacuumStates, false),
+    {EntityKind::Vacuum, Attr::Task, "task", AttrType::Option, false, true},
+    {EntityKind::Vacuum, Attr::FanMode, "fan_speed", AttrType::Option, true, true},
+
+    named(EntityKind::LawnMower, Attr::Action, "state", kMowerStates, false),
+    {EntityKind::LawnMower, Attr::Task, "task", AttrType::Option, false, true},
 };
 
 bool needs_range(Attr attr) {
@@ -120,8 +133,24 @@ bool is_one_of(const std::string_view (&names)[N], std::string_view name) {
   return std::find(std::begin(names), std::end(names), name) != std::end(names);
 }
 
+// Whether this command, such as CLEAN_SPOT, is for this task.
+bool names_task(std::string_view word, std::string_view task) {
+  return std::equal(word.begin(), word.end(), task.begin(), task.end(), [](char upper, char lower) {
+    return lower == '_' ? upper == '_' : upper == lower - 'a' + 'A';
+  });
+}
+
 bool option_fits(EntityKind kind, Attr attr, std::string_view option) {
   if (option.empty()) return false;
+  if (attr == Attr::Task) {
+    const auto end = kind == EntityKind::LawnMower ? kTasks + kMowerTasks : std::end(kTasks);
+    return std::find(std::begin(kTasks), end, option) != end;
+  }
+  // Home Assistant sends the speed of a vacuum just like a task
+  if (kind == EntityKind::Vacuum) {
+    return std::none_of(std::begin(kTasks), std::end(kTasks),
+                        [&](std::string_view task) { return names_task(option, task); });
+  }
   if (kind == EntityKind::Climate && attr == Attr::Mode) return is_one_of(kModes, option);
   if (kind == EntityKind::WaterHeater && attr == Attr::Mode) return is_one_of(kWaterModes, option);
   // Home Assistant takes it for the number, and then doesn't find the tone.
@@ -185,11 +214,20 @@ const AttrRule* find_rule(EntityKind kind, std::string_view name) {
 bool has_attributes(EntityKind kind) {
   return (kind >= EntityKind::Light && kind <= EntityKind::Climate) ||
          kind == EntityKind::Siren || kind == EntityKind::Humidifier ||
-         kind == EntityKind::WaterHeater;
+         kind == EntityKind::WaterHeater || is_robot(kind);
 }
 
 bool moves(EntityKind kind) {
-  return kind == EntityKind::Cover || kind == EntityKind::Valve || kind == EntityKind::Lock;
+  return kind == EntityKind::Cover || kind == EntityKind::Valve || kind == EntityKind::Lock ||
+         is_robot(kind);
+}
+
+std::optional<float> find_task(const Entity& robot, std::string_view word) {
+  const AttrSpec* spec = find_spec(robot, Attr::Task);
+  for (size_t i = 0; spec && i < spec->options.size(); ++i) {
+    if (names_task(word, spec->options[i])) return static_cast<float>(i);
+  }
+  return std::nullopt;
 }
 
 const AttrSpec* find_spec(const Entity& entity, Attr attr) {
@@ -224,6 +262,7 @@ Result<void> check_attributes(const Entity& entity) {
   const bool has_mode = find_spec(entity, Attr::Mode) != nullptr;
   const bool needs_mode = entity.kind == EntityKind::Climate || entity.kind == EntityKind::WaterHeater;
   if (needs_mode && !has_mode) return Error::MissingOptions;
+  if (is_robot(entity.kind) && !find_spec(entity, Attr::Task)) return Error::MissingOptions;
   // Home Assistant has no humidifier without a target
   const bool has_target = find_spec(entity, Attr::TargetHumidity) != nullptr;
   if (entity.kind == EntityKind::Humidifier && !has_target) return Error::BadAttribute;

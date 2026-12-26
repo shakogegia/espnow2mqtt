@@ -263,7 +263,7 @@ The bridge publishes the paths that a device asks for to `espnow2mqtt/<mac>/watc
 - The device saves the id of the batch to flash and then applies the commands. It ignores a batch with the id that it saved last, and confirms it again.
 - A `Set` with `commands_waiting` means that more commands follow after this batch.
 - When a new description changes the kind, key, options, range or attributes of an entity, the bridge drops the waiting commands for it.
-- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A command for a `Lock`, a `Siren`, an `InfraredEmitter`, an `AlarmPanel`, or a `Cover` with the `device_class` `door`, `garage` or `gate`, expires after 60 seconds, so that no door opens and no siren sounds long after somebody asked for it. So does every command for a device that listens, because it normally gets one at once. A command for an entity with the `entity_category` `config` never expires, except for a `Button`, a `Cover`, a `Valve`, a `Lock`, a `Siren`, an `InfraredEmitter` or an `AlarmPanel`. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
+- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A command for a `Lock`, a `Siren`, an `InfraredEmitter`, an `AlarmPanel`, a `Vacuum`, a `LawnMower`, or a `Cover` with the `device_class` `door`, `garage` or `gate`, expires after 60 seconds, so that no door opens, no siren sounds and no blade turns long after somebody asked for it. So does every command for a device that listens, because it normally gets one at once. A command for an entity with the `entity_category` `config` never expires, except for a `Button`, a `Cover`, a `Valve`, a `Lock`, a `Siren`, an `InfraredEmitter`, an `AlarmPanel`, a `Vacuum` or a `LawnMower`. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
 - Commands live in the bridge's RAM, and a reboot of the bridge drops them. Settings, the ones that never expire, are also in flash until the device confirms them. After a reboot they go out in a batch with a new id, so a device can get a setting twice if its confirm got lost before the reboot.
 
 ### Block
@@ -372,6 +372,8 @@ This is not a field of its own, because older bridges refuse a description with 
 | 25 | `AlarmPanel` | At least one option, only from the list below |
 | 26 | `Notify` | |
 | 27 | `Presence` | `range`. Only `max` counts, from 10 to 604800 |
+| 28 | `Vacuum` | The attribute `Task` |
+| 29 | `LawnMower` | The attribute `Task` |
 
 The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, and those from 17 on came after it. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
 
@@ -387,7 +389,7 @@ The `range` of a `Text` is its length in bytes, 0 to 63. The `unit` `°F` makes 
 
 ### Attributes
 
-The kinds 9 to 14, 17, 18 and 22 have several values at once, such as the brightness and the color of a light. Each is a number. The description lists those that the entity has, except for the ones marked with *, which it always has.
+The kinds 9 to 14, 17, 18, 22, 28 and 29 have several values at once, such as the brightness and the color of a light. Each is a number. The description lists those that the entity has, except for the ones marked with *, which it always has.
 
 | Value | Attribute | Kinds | Number | Name in MQTT | In commands |
 |---|---|---|---|---|---|
@@ -410,20 +412,24 @@ The kinds 9 to 14, 17, 18 and 22 have several values at once, such as the bright
 | 16 | `Mode` | `Climate`, `Humidifier`, `WaterHeater` | Index into its options | `mode` | yes |
 | 17 | `Action` | `Climate` | 0 off, 1 idle, 2 heating, 3 cooling, 4 drying, 5 fan, 6 preheating, 7 defrosting | `action` | no |
 | 17 | `Action` | `Humidifier` | 0 off, 1 idle, 2 humidifying, 3 drying | `action` | no |
+| 17 | `Action` * | `Vacuum`, `LawnMower` | 0 cleaning or mowing, 1 docked, 2 paused, 3 idle, 4 returning, 5 error | `state` | no |
 | 18 | `CurrentTemperature` | `Climate`, `WaterHeater` | | `current_temperature` | no |
 | 19 | `TargetTemperature` | `Climate`, `WaterHeater` | | `temperature` | yes |
 | 20 | `TargetLow` | `Climate` | | `temperature_low` | yes |
 | 21 | `TargetHigh` | `Climate` | | `temperature_high` | yes |
 | 22 | `FanMode` | `Climate` | Index into its options | `fan_mode` | yes |
+| 22 | `FanMode` | `Vacuum` | Index into its options | `fan_speed` | yes |
 | 23 | `SwingMode` | `Climate` | Index into its options | `swing_mode` | yes |
 | 24 | `CurrentHumidity` | `Climate`, `Humidifier` | Percent | `current_humidity` | no |
 | 25 | `Tone` | `Siren` | Index into its options, which can't be whole numbers | `tone` | yes |
 | 26 | `Volume` | `Siren` | 0 to 100 | `volume` | yes |
 | 27 | `Duration` | `Siren` | Seconds, 0 to 86400. The device turns itself off after them. Never in a report | `duration` | only there |
 | 28 | `TargetHumidity` | `Climate`, `Humidifier` | Percent, a whole number | `humidity` | yes |
+| 29 | `Task` | `Vacuum`, `LawnMower` | Index into its options. Never in a report | `task` | only there |
 
 - The options of the `Mode` of a `Climate` are some of `off`, `auto`, `heat`, `cool`, `heat_cool`, `dry` and `fan_only`. The other options are free text, but `none` and `None` can't be a `Preset` or a `Mode`.
 - The options of the `Mode` of a `WaterHeater` are some of `off`, `eco`, `electric`, `gas`, `heat_pump`, `high_demand` and `performance`, or `on` if it has no modes.
+- The options of a `Task` are some of `start`, `pause`, `stop` and `dock`, and for a `Vacuum` also `clean_spot` and `locate`. The `FanMode` of a `Vacuum` can't have the name of a [command](#commands-with-attributes) such as `START`.
 - A `Climate` with `TargetHumidity` has no range for it. Home Assistant offers 30 to 99, and the device uses the nearest value that it can.
 - A `Cover` or a `Valve` without `Position` still reports 0 or 100, and takes 0 and 100 as a command. It lists `Motion` if it can stop.
 
@@ -440,7 +446,7 @@ A description comes from a device, so the bridge treats it as untrusted. Decodin
 | `key` does not match `[a-z0-9_]{1,32}` | `BadKey` |
 | Two entities have the same `id` | `DuplicateId` |
 | Two entities have the same `key` | `DuplicateKey` |
-| An `Event`, `Select` or `AlarmPanel` entity has no options, a `Climate` or `WaterHeater` entity has no `Mode`, or an attribute that needs options has none | `MissingOptions` |
+| An `Event`, `Select` or `AlarmPanel` entity has no options, a `Climate` or `WaterHeater` entity has no `Mode`, a `Vacuum` or `LawnMower` entity has no `Task`, or an attribute that needs options has none | `MissingOptions` |
 | A `Number` entity has no `range`, or the range of an entity with attributes, of a `Text` or of a `Presence` is missing or makes no sense | `MissingRange` |
 | An entity has an attribute twice or one that its kind doesn't have, or an option that it can't have, or a `Humidifier` has no `TargetHumidity` | `BadAttribute` |
 | More than 255 entities or options (encoding only) | `TooLarge` |
@@ -737,7 +743,7 @@ A bridge that loses a device after it announced it publishes `announce` on the o
 | `InfraredEmitter` | The frequency in Hz and the times in microseconds, with commas between them, such as `38000,9000,-4500,560`. The light is off for a negative time. Times in a row with the same sign are added up, and what comes before the first light is left out | One `Part` or several |
 | `AlarmPanel` | `DISARM`, or `ARM_HOME`, `ARM_AWAY`, `ARM_NIGHT`, `ARM_VACATION`, `ARM_CUSTOM_BYPASS` or `TRIGGER` if its options have it. After a space, the code that somebody typed, if any. At most 63 bytes in all | `Str`, the same text. The device checks the code |
 | `Notify` | Any text that isn't empty | One `Part` or several |
-| `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate`, `Siren`, `Humidifier`, `WaterHeater` | See [below](#commands-with-attributes) | `Attributes` |
+| `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate`, `Siren`, `Humidifier`, `WaterHeater`, `Vacuum`, `LawnMower` | See [below](#commands-with-attributes) | `Attributes` |
 
 The bridge refuses any other text with `BadValue`. It logs that and queues nothing.
 
@@ -751,9 +757,11 @@ Such a command is a list of words and of `name=value` pairs with commas between 
 | `WaterHeater` | `ON` and `OFF` if it lists `On` |
 | `Cover`, `Valve` | `OPEN`, `CLOSE`, and `STOP` if it lists `Motion` |
 | `Lock` | `LOCK`, `UNLOCK`, and `OPEN` if it lists `Latch` |
+| `Vacuum`, `LawnMower` | `START`, `PAUSE`, `STOP`, `DOCK`, `CLEAN_SPOT` and `LOCATE`, if the options of its `Task` have it |
 
 - A color is six hex digits, such as `color=ff8001`. `oscillating` is `ON` or `OFF`. `direction` is `forward` or `reverse`. `preset=none` means no preset.
 - An effect, a mode, a preset or a tone takes the rest of the text, because its name can have a comma. So it comes last.
+- A command for a `Vacuum` or a `LawnMower` has only one word. For a `Vacuum`, it can also be one of its fan speeds, just as it is, because Home Assistant has no template for it.
 - A speed or a preset turns a fan on. `speed=0` turns it off.
 
 A new command for the same entity adds to the one that waits, and wins where both set the same attribute. Some contradict each other:
@@ -762,7 +770,7 @@ A new command for the same entity adds to the one that waits, and wins where bot
 - `STOP` removes a position and a tilt, and the other way round.
 - A color removes a color temperature, a speed removes a preset, and the other way round.
 - `ON` for a water heater removes a mode, and the other way round.
-- A lock does only the newest command.
+- A lock does only the newest command, and a robot only the newest task.
 
 ### Presence
 
@@ -857,6 +865,8 @@ Each entity kind maps to one platform.
 | `Siren` | `siren` | state topic | yes | `available_tones`, `support_volume_set`, `support_duration`, and the templates | no |
 | `Humidifier` | `humidifier` | state topic | yes | `min_humidity`, `max_humidity`, `modes`, and one topic key and one template key per attribute | no |
 | `Date`, `Time`, `DateTime` | `date`, `time`, `datetime` | state topic | yes | | no |
+| `Vacuum` | `vacuum` | state topic | yes | `supported_features`, one payload key per task, and `set_fan_speed_topic` and `fan_speed_list` | no |
+| `LawnMower` | `lawn_mower` | none. `activity_state_topic` is the state topic | none. Each task has its own key for it | `activity_value_template`, and one topic key and one template key per task | no |
 | `AlarmPanel` | `alarm_control_panel` | state topic | yes | `supported_features`, `code`, `code_arm_required`, `code_trigger_required`, `command_template` | no |
 | `Notify` | `notify` | none | yes | | no |
 | `Presence` | `device_tracker` | state topic | no | `source_type` is `router`, and its own `availability` | no |
@@ -1034,7 +1044,7 @@ A state message goes to `espnow2mqtt/<mac>/state/<key>`. Its payload is the valu
 | `Enum` | The option at that index |
 | `Attributes` | A JSON object with the names of the [attributes](#attributes), such as `{"state":"ON","brightness":128,"color":[255,128,0]}` |
 
-An attribute that is unknown is missing from the object, and `Unknown` makes it `{}`. The `state` of a `Cover` or a `Valve` is `opening` or `closing` while it moves, and otherwise `open` or `closed`, from its position.
+An attribute that is unknown is missing from the object, and `Unknown` makes it `{}`. For a `Vacuum`, an unknown `state` and `fan_speed` are `null`, because Home Assistant keeps the last value of what is missing. The `state` of a `Cover` or a `Valve` is `opening` or `closing` while it moves, and otherwise `open` or `closed`, from its position.
 
 After **Forget device**, or when a new description drops an entity, changes its kind or gives it an `expire_after`, the bridge publishes an empty retained message on the state topic. That removes the old value from the broker. Home Assistant ignores it.
 

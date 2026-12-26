@@ -37,6 +37,8 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 | Siren, buzzer, chime | Siren with tones, volume and duration | [`sirens`](#sirens) | [`siren.yaml`](../examples/esphome/siren.yaml) |
 | Humidifier, dehumidifier | Humidifier with a target humidity and modes | [`humidifiers`](#humidifiers) | [`humidifier.yaml`](../examples/esphome/humidifier.yaml) |
 | Door lock, electric strike | Lock | `locks` | [`lock.yaml`](../examples/esphome/lock.yaml) |
+| Robot vacuum | Vacuum with its state and fan speeds | [`vacuums`](#robots) | [`vacuum.yaml`](../examples/esphome/vacuum.yaml) |
+| Robot lawn mower | Lawn mower with its state | [`lawn_mowers`](#robots) | [`lawn-mower.yaml`](../examples/esphome/lawn-mower.yaml) |
 | Fan | Fan with speed, oscillation, direction and presets | `fans` | [`fan.yaml`](../examples/esphome/fan.yaml) |
 | Thermostat, air conditioner | Climate with modes, target temperatures, target humidity, fan, swing and presets | `climates` | [`thermostat.yaml`](../examples/esphome/thermostat.yaml) |
 | Water heater, boiler | Water heater with modes, target temperature and the current one | `water_heaters` | [`water-heater.yaml`](../examples/esphome/water-heater.yaml) |
@@ -51,9 +53,9 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
-Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates, times, infrared, alarm panels, messages and presence need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
+Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates, times, infrared, alarm panels, messages, presence and robots need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
 
-A light, a blind, a lock, a siren, an alarm panel or an infrared remote should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
+A light, a blind, a lock, a siren, a robot, an alarm panel or an infrared remote should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
 
 ## ESPHome
 
@@ -75,7 +77,7 @@ espnow2mqtt_device:
         - logger.log: "The light has changed"
 ```
 
-- The table above has all the lists. A device can have 64 entities, and each thing that a light, a cover, a fan, a siren, a humidifier, a water heater or a thermostat can do counts as one more.
+- The table above has all the lists. A device can have 64 entities, and each thing that a light, a cover, a fan, a siren, a robot, a humidifier, a water heater or a thermostat can do counts as one more.
 - A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, the away mode and the two targets of a water heater, and everything after the first 63 bytes of a text.
 - The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
@@ -217,6 +219,56 @@ espnow2mqtt_device:
 
 In Arduino, add an entity of the kind `EntityKind::Presence`, with the seconds as the `max` of its `range`.
 
+### Robots
+
+ESPHome has no robot vacuums and lawn mowers, so you say how one does its tasks, and what it does now:
+
+```yaml
+espnow2mqtt_device:
+  vacuums:
+    - id: robot
+      name: Robot
+      start_action: [button.press: clean]
+      pause_action: [button.press: pause]
+      dock_action: [button.press: home]
+  lawn_mowers:
+    - id: mower
+      name: Mower
+      start_action: [button.press: mow]
+      dock_action: [button.press: go_home]
+
+binary_sensor:
+  - platform: gpio
+    pin: GPIO4
+    id: on_the_dock
+    trigger_on_initial_state: true
+    on_press:
+      - espnow2mqtt_device.vacuum_state: {id: robot, state: docked}
+    on_release:
+      - espnow2mqtt_device.vacuum_state: {id: robot, state: cleaning}
+```
+
+- The actions for both are `start_action`, `pause_action`, `stop_action` and `dock_action`. A vacuum also has `clean_spot_action` and `locate_action`. One is enough, and Home Assistant offers only those that you give.
+- Home Assistant shows what the robot does, not what somebody asked for. So use the actions `espnow2mqtt_device.vacuum_state` and `espnow2mqtt_device.lawn_mower_state` when that changes. The state is `cleaning` or `mowing`, `docked`, `paused`, `idle`, `returning` or `error`. In a lambda, use `id(robot).set_state("docked");`.
+- `fan_speeds: [Quiet, Turbo]` lets Home Assistant choose how strong the vacuum sucks. The `fan_speed_action` gets the speed as `x`. If the robot changes it by itself, use `espnow2mqtt_device.vacuum_state` with a `fan_speed`.
+- A new task stops the action of the last one, also if that still waits in a `delay`.
+- A command that reaches the robot more than a minute late is dropped, so no blade starts when nobody expects it. Keep all of the mower's own safety, such as its stop button.
+- There are no maps and no rooms.
+- `icon` and `key` work as for other entities.
+
+In Arduino, add an entity of the kind `EntityKind::Vacuum` or `EntityKind::LawnMower`, and list what it can do in the options of its attribute `Attr::Task`. A command has the index of one of them:
+
+```cpp
+mower = device.add({.kind = EntityKind::LawnMower, .key = "mower", .name = "Mower",
+                    .attributes = {{Attr::Task, {"start", "dock"}}}},
+                   [](const Value& value) {
+                     const auto task = std::get<Attributes>(value).get(Attr::Task);
+                     if (task == 0) start_mowing();
+                     if (task == 1) drive_home();
+                   });
+device.set(mower, Attributes{{Attr::Action, RobotState::Docked}});  // when it is on its dock
+```
+
 ### Sirens
 
 ESPHome has no sirens, so you say what one does when it goes on and off. This one switches a relay:
@@ -333,7 +385,7 @@ A chip that can only tell if the battery is low works too: use a binary sensor w
 
 - **Keys.** The key identifies an entity in Home Assistant. In ESPHome it is the entity's `id`, unless you set `key`. An entity without an `id` gets a key from its name, so a new name makes a new entity. With an `id`, a new `name` keeps the entity. A new key makes a new one.
 - **Pairing.** A new device looks for a bridge by itself. Also give every device a way to [pair again](pairing.md#pair-a-device-again), such as a button that calls `espnow2mqtt_device.pair` in ESPHome or `device.pair()` in Arduino. The examples use the BOOT or FLASH button.
-- **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes. A command that waits longer than the expiry time, or 1 hour without one, is dropped. For a lock, a garage door, a gate, a siren or an alarm panel, and for every device that is always on, it is dropped after a minute. Settings, which are entities with the category `config`, wait for as long as it takes.
+- **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes. A command that waits longer than the expiry time, or 1 hour without one, is dropped. For a lock, a garage door, a gate, a siren, a robot or an alarm panel, and for every device that is always on, it is dropped after a minute. Settings, which are entities with the category `config`, wait for as long as it takes.
 - **Power loss.** A power loss can drop an event or a command, but never repeats one.
 - **Unavailable.** A device that is always on becomes unavailable in Home Assistant when the bridge has heard nothing from it for 5 minutes. One that sleeps needs an expiry time for that. Without one it stays available, because a door contact can be silent for months. A button keeps showing its last press.
 - **Expiry.** With an expiry time, a device that sleeps and its sensors become unavailable when reports stop. Set it to at least two or three times the report interval. A device that is always on repeats the state of a binary sensor and a text sensor by itself, because those often stay the same for days. It doesn't repeat a number, so a broken sensor still shows up.

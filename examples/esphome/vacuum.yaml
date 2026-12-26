@@ -1,0 +1,138 @@
+# A robot vacuum with the serial port of iRobot's Open Interface, such as a Roomba of the
+# 500 and 600 series. Home Assistant can start it, pause it, send it to its dock and let it
+# clean a spot, and shows what it does.
+#
+# The port is a round socket with 7 holes under the cover of the robot. Connect its
+#   - TXD to rx_pin with a voltage divider, because it has 5 V. An ESP32 takes 3.3 V.
+#   - RXD to tx_pin.
+#   - BRC to the collector of an NPN transistor. Its emitter goes to GND, and its base to
+#     wake_pin with a resistor of 10 kOhm.
+#   - GND to GND.
+#   - Vpwr to a step-down converter that makes 5 V or 3.3 V for the board. It has the full
+#     voltage of the battery, up to about 20 V.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# pins below.
+#
+# A new device looks for a bridge until it finds one: turn on "Pair new devices" in Home
+# Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  tx_pin: GPIO4
+  rx_pin: GPIO5
+  wake_pin: GPIO18
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-vacuum
+  friendly_name: ESP-NOW vacuum
+  on_boot:
+    - uart.write: [128]  # start of the Open Interface
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  vacuums:
+    - id: robot
+      name: Robot
+      icon: mdi:robot-vacuum
+      # The command "clean" also pauses a robot that cleans
+      start_action:
+        - if:
+            condition:
+              lambda: return !id(moves) || id(returns);
+            then:
+              - uart.write: [128, 135]
+        - globals.set: {id: returns, value: "false"}
+      pause_action:
+        - if:
+            condition:
+              lambda: return id(moves);
+            then:
+              - uart.write: [128, 135]
+      dock_action:
+        - uart.write: [128, 143]
+        - globals.set: {id: returns, value: "true"}
+      clean_spot_action:
+        - uart.write: [128, 134]
+        - globals.set: {id: returns, value: "false"}
+
+globals:
+  - id: moves
+    type: bool
+  - id: returns
+    type: bool
+
+uart:
+  id: serial
+  tx_pin: ${tx_pin}
+  rx_pin: ${rx_pin}
+  baud_rate: 115200
+
+output:
+  - platform: gpio
+    id: wake
+    pin: ${wake_pin}
+
+interval:
+  # Asks for the charging state, the current of the battery and the charger
+  - interval: 5s
+    then:
+      - uart.write: [149, 3, 21, 23, 34]
+      - delay: 100ms
+      - lambda: |-
+          uint8_t answer[4];
+          if (id(serial).available() != sizeof(answer) || !id(serial).read_array(answer, sizeof(answer))) {
+            // It was off, or it says something else
+            uint8_t rest;
+            while (id(serial).available() > 0 && id(serial).read_byte(&rest)) {}
+            id(serial).write_byte(128);
+            return;
+          }
+          const int current = static_cast<int16_t>(answer[1] << 8 | answer[2]);  // in mA
+          id(moves) = current < -300;  // the motors take that much from the battery
+          if (answer[0] == 5) {
+            id(robot).set_state("error");
+          } else if (answer[3] != 0) {
+            id(returns) = false;
+            id(robot).set_state("docked");
+          } else if (!id(moves)) {
+            id(robot).set_state("paused");
+          } else {
+            id(robot).set_state(id(returns) ? "returning" : "cleaning");
+          }
+  # Without this, the robot falls asleep after 5 minutes and doesn't hear anything
+  - interval: 1min
+    then:
+      - output.turn_on: wake
+      - delay: 100ms
+      - output.turn_off: wake
+
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:

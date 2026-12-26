@@ -1,0 +1,128 @@
+# Any robot lawn mower that has buttons but no network. The device presses the buttons
+# "start", "stop" and "home", and two inputs tell it what the mower does. Home Assistant can
+# then start, stop and dock the mower, for example when it begins to rain.
+#
+# Solder an optocoupler or a small relay across each button. Give charger_pin a signal that
+# is high while the mower charges, and motor_pin one that is high while its wheels turn. Use
+# voltage dividers: a pin takes 3.3 V.
+#
+# The mower must keep all of its own safety: its stop button, its tilt sensor and its PIN.
+# Don't let the device bypass one of them.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# pins below.
+#
+# A new device looks for a bridge until it finds one: turn on "Pair new devices" in Home
+# Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  start_pin: GPIO4
+  stop_pin: GPIO5
+  home_pin: GPIO18
+  charger_pin: GPIO19
+  motor_pin: GPIO21
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-lawn-mower
+  friendly_name: ESP-NOW lawn mower
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  lawn_mowers:
+    - id: mower
+      name: Mower
+      start_action:
+        - globals.set: {id: returns, value: "false"}
+        - button.press: start
+      stop_action:
+        - button.press: stop
+      dock_action:
+        - globals.set: {id: returns, value: "true"}
+        - button.press: stop  # a mower that mows doesn't look at the other buttons
+        - delay: 2s
+        - button.press: home
+
+globals:
+  - id: returns
+    type: bool
+
+script:
+  - id: say_state
+    then:
+      - lambda: |-
+          if (id(charger).state) {
+            id(returns) = false;
+            id(mower).set_state("docked");
+          } else if (!id(motor).state) {
+            id(mower).set_state("idle");
+          } else {
+            id(mower).set_state(id(returns) ? "returning" : "mowing");
+          }
+
+output:
+  - platform: gpio
+    id: start_button
+    pin: ${start_pin}
+  - platform: gpio
+    id: stop_button
+    pin: ${stop_pin}
+  - platform: gpio
+    id: home_button
+    pin: ${home_pin}
+
+button:
+  - platform: output
+    id: start
+    output: start_button
+    duration: 500ms
+  - platform: output
+    id: stop
+    output: stop_button
+    duration: 500ms
+  - platform: output
+    id: home
+    output: home_button
+    duration: 500ms
+
+binary_sensor:
+  - platform: gpio
+    id: charger
+    pin: {number: "${charger_pin}", mode: INPUT_PULLDOWN}
+    filters: [delayed_on_off: 1s]
+    trigger_on_initial_state: true
+    on_state: [script.execute: say_state]
+  - platform: gpio
+    id: motor
+    pin: {number: "${motor_pin}", mode: INPUT_PULLDOWN}
+    filters: [delayed_on_off: 5s]  # it stops when it turns
+    trigger_on_initial_state: true
+    on_state: [script.execute: say_state]
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:

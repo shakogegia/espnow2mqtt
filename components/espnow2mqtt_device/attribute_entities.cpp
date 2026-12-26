@@ -1,5 +1,5 @@
-// The entities that have several values: lights, covers, valves, locks, fans, thermostats, water heaters, humidifiers and
-// sirens
+// The entities that have several values: lights, covers, valves, locks, fans, thermostats, water heaters, humidifiers,
+// sirens and robots
 
 #include "espnow2mqtt_device.h"
 
@@ -11,8 +11,12 @@
 #include <type_traits>
 
 #include "describe.h"
+#include "espnow2mqtt/attributes.h"
+#include "esphome/core/log.h"
 
 namespace esphome::espnow2mqtt_device {
+
+ESPHOME_LOG_TAG(TAG, "espnow2mqtt_device");
 
 using e2m::Attr;
 using e2m::Attributes;
@@ -774,6 +778,69 @@ void Espnow2MqttDevice::add(const char *key, Humidifier *humidifier) {
   this->add_with_attributes_(humidifier, std::move(entry), [humidifier] { return humidifier->values(); });
 }
 #endif
+
+e2m::Entity Robot::describe(const char *key) const {
+  e2m::Entity described;
+  described.kind = this->kind_;
+  described.key = key;
+  described.name = this->name_;
+  described.icon = unless_empty(this->icon_);
+  described.attributes.push_back({Attr::Task, this->tasks_});
+  if (!this->fan_speeds_.empty())
+    described.attributes.push_back({Attr::FanMode, this->fan_speeds_});
+  return described;
+}
+
+void Robot::obey(const Attributes &wanted) {
+  if (const auto speed = wanted.get(Attr::FanMode)) {
+    this->set_(Attr::FanMode, *speed);
+    this->fan_speed_trigger_->trigger(chosen(this->fan_speeds_, speed));
+  }
+  if (const auto task = wanted.get(Attr::Task); task && *task < this->tasks_.size()) {
+    const size_t index = static_cast<size_t>(*task);
+    if (this->tasks_[index] != "locate") {
+      // A start that still waits for something must not go on after a stop
+      for (Trigger<> *trigger : this->task_triggers_)
+        trigger->stop_action();
+    }
+    this->task_triggers_[index]->trigger();
+  }
+}
+
+void Robot::set_state(const std::string &state) {
+  const e2m::AttrRule &rule = *e2m::find_rule(this->kind_, Attr::Action);
+  for (size_t i = 0; i < rule.max; ++i) {
+    if (state == rule.names[i]) {
+      this->set_(Attr::Action, i);
+      return;
+    }
+  }
+  ESP_LOGW(TAG, "%s: '%s' is not a state", this->name_, state.c_str());
+}
+
+void Robot::set_(Attr attr, float value) {
+  if (this->values_.get(attr) == value)
+    return;
+  this->values_.set(attr, value);
+  for (const auto &callback : this->callbacks_)
+    callback();
+}
+
+void Vacuum::set_fan_speed(const std::string &speed) {
+  const float index = index_of(this->fan_speeds_, speed);
+  if (index == e2m::kNoOption) {
+    ESP_LOGW(TAG, "%s: '%s' is not one of its fan speeds", this->name_, speed.c_str());
+  } else {
+    this->set_(Attr::FanMode, index);
+  }
+}
+
+void Espnow2MqttDevice::add(const char *key, Robot *robot) {
+  Entry entry{};
+  entry.describe = [key, robot] { return robot->describe(key); };
+  entry.obey = [robot](const e2m::Value &value) { robot->obey(std::get<Attributes>(value)); };
+  this->add_with_attributes_(robot, std::move(entry), [robot] { return robot->values(); });
+}
 
 e2m::Entity Siren::describe(const char *key) const {
   e2m::Entity described;

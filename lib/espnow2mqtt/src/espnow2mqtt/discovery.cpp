@@ -64,6 +64,8 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::AlarmPanel, "alarm_control_panel", Feed::State, true, false, false, false},
     {EntityKind::Notify,       "notify",        Feed::None,  true,   false,  false, false},
     {EntityKind::Presence,     "device_tracker", Feed::State, false, false,  false, false},
+    {EntityKind::Vacuum,       "vacuum",        Feed::State, true,   false,  false, false},
+    {EntityKind::LawnMower,    "lawn_mower",    Feed::Other, true,   false,  false, false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -381,6 +383,35 @@ void add_attributes(JsonObject& c, const Mac& device, const Entity& entity) {
         c.raw("modes", string_array(mode->options));
       }
       break;
+    case EntityKind::Vacuum: {
+      std::vector<std::string> features = find_spec(entity, Attr::Task)->options;
+      for (std::string& feature : features) {
+        if (feature == "dock") feature = "return_home";
+      }
+      if (const AttrSpec* speed = find_spec(entity, Attr::FanMode)) {
+        features.push_back("fan_speed");
+        // It has no template, so the name of the speed is the whole command
+        c.string("set_fan_speed_topic", command).raw("fan_speed_list", string_array(speed->options));
+      }
+      c.raw("supported_features", string_array(features))
+          .string("payload_start", "START")
+          .string("payload_pause", "PAUSE")
+          .string("payload_stop", "STOP")
+          .string("payload_return_to_base", "DOCK")
+          .string("payload_clean_spot", "CLEAN_SPOT")
+          .string("payload_locate", "LOCATE");
+      break;
+    }
+    case EntityKind::LawnMower:
+      c.string("activity_state_topic", state)
+          .string("activity_value_template", value_of(find_rule(entity.kind, Attr::Action)->name));
+      for (const auto& [word, key] : {std::pair{"START", "start_mowing"}, {"PAUSE", "pause"},
+                                      {"STOP", "stop"}, {"DOCK", "dock"}}) {
+        if (!find_task(entity, word)) continue;
+        c.string(std::string(key) + "_command_topic", command)
+            .string(std::string(key) + "_command_template", word);
+      }
+      break;
     default:
       break;
   }
@@ -617,6 +648,11 @@ std::string config_topic(const std::string& id) { return "homeassistant/device/"
 // The JSON object with the state of a light and the like. What is unknown is not in it.
 std::string attributes_text(const Entity& entity, const Attributes& values) {
   JsonObject json;
+  if (entity.kind == EntityKind::Vacuum) {
+    // Home Assistant keeps the last value of what is missing
+    if (!values.has(Attr::Action)) json.raw("state", "null");
+    if (!values.has(Attr::FanMode)) json.raw("fan_speed", "null");
+  }
   if (entity.kind == EntityKind::Cover || entity.kind == EntityKind::Valve) {
     const std::optional<float> motion = values.get(Attr::Motion);
     const std::optional<float> position = values.get(Attr::Position);
@@ -1002,6 +1038,14 @@ std::optional<float> parse_attribute(const Entity& entity, const AttrRule& rule,
 // text, because it can have commas itself.
 Result<Value> parse_attributes(const Entity& entity, std::string_view text) {
   Attributes out;
+  if (is_robot(entity.kind)) {
+    if (const std::optional<float> task = find_task(entity, text)) {
+      return Value(Attributes{{Attr::Task, *task}});
+    }
+    const std::optional<float> speed =
+        parse_attribute(entity, *find_rule(EntityKind::Vacuum, Attr::FanMode), text);
+    return speed ? Result<Value>(Value(Attributes{{Attr::FanMode, *speed}})) : Error::BadValue;
+  }
   while (true) {
     const size_t equals = text.find('=');
     size_t comma = text.find(',');

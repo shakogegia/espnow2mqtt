@@ -44,6 +44,9 @@ enum class EntityKind : uint8_t {
   AlarmPanel = 25,  // its options are in alarm.h
   Notify = 26,      // gets messages for people
   Presence = 27,    // the bridge says if the device is home
+  // They have several values, too.
+  Vacuum = 28,
+  LawnMower = 29,
 };
 
 // What happens on such an entity is reported once and never again.
