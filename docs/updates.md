@@ -9,7 +9,11 @@ You change the YAML in ESPHome and select one button in Home Assistant, and the 
   <img width="560" src="./images/sketches/update-light.svg" alt="ESPHome builds a file. The ESP-NOW page in Home Assistant signs it, and the bridge sends it to the device over ESP-NOW.">
 </picture>
 
-It needs an ESP32 with this feature on it, so one last firmware goes over USB. An ESP8266 can't take updates this way, because [a failed update could leave it dead](https://github.com/shakogegia/espnow2mqtt/issues/180).
+A device takes updates only after you turn this on for it. For that, one last firmware goes over USB.
+
+::: warning An ESP8266 can't go back to its old firmware
+An ESP32 starts its old firmware again if the new one doesn't work. An ESP8266 can't, so a bad update leaves it dead until you connect it to a computer over USB. [Read this first](#esp8266) if you have one.
+:::
 
 ## Set it up once
 
@@ -24,6 +28,8 @@ It needs an ESP32 with this feature on it, so one last firmware goes over USB. A
    ```
 
 4. Install it over USB, for the last time.
+
+On an ESP8266, the lines also have [`accept_risk: true`](#esp8266).
 
 All your devices can have the same key. For the next one, only steps 3 and 4 are left.
 
@@ -52,7 +58,7 @@ Home Assistant checks that ESPHome answers, and the page then has the button. Th
 
 If you use Arduino, or build the firmware somewhere else, drop the file on the page:
 
-1. In ESPHome, select **Install** and **Download firmware binary**, and take the **OTA format**. The factory format doesn't work here.
+1. In ESPHome, select **Install** and **Download firmware binary**, and take the **OTA format**. The factory format doesn't work here. For an ESP8266, take the **Standard format**.
 2. On the **ESP-NOW** page, open the device and drop the file on **Install new firmware**.
 
 ### What happens then
@@ -73,8 +79,6 @@ The page says when a newer version of espnow2mqtt is out than the one in a devic
 - **PlatformIO:** set `lib_deps` to the version [in this guide](arduino.md#get-the-library), and build again.
 - **Arduino IDE:** add the ZIP file of [the latest release](https://github.com/shakogegia/espnow2mqtt/releases/latest) as [the first time](arduino.md#get-the-library), and build again.
 - **The ready-made [sensor](sensor.md#update) or [test device](test-device.md):** connect the board over USB and install it from your browser again. Don't choose to erase the board, and it stays paired.
-
-An ESP8266 takes all of them only over USB.
 
 ## More settings
 
@@ -105,6 +109,49 @@ e2m::Esp32Device device({.name = "Garden", .updates = &updates});
 
 The first text always stays the same. It is how Home Assistant finds the rest in the firmware. Raise the build, the last number, for each new firmware. PlatformIO writes the file to `.pio/build/<board>/firmware.bin`, and you can drop it on the page, too.
 
+## On an ESP8266 {#esp8266}
+
+::: danger A failed update can leave the device dead
+**It stays dead until you connect it to a computer over USB,** and nothing in Home Assistant can bring it back. This happens if:
+
+- **the new firmware doesn't work,** so it crashes or can't reach the bridge
+- **the power fails while the device installs it.** That takes some seconds at the end, after the download
+:::
+
+An ESP32 keeps its old firmware next to the new one and starts it again if something goes wrong. An ESP8266 has only one place for a firmware, so it copies the new one over the old one. So don't use this for a device that you can't reach, such as one on a roof or inside a wall.
+
+These updates are off, as on an ESP32. To turn them on, [set them up](#set-it-up-once) in the same way, with one more line that says that you know the risk. Without it, ESPHome refuses the config:
+
+```yaml
+espnow2mqtt_device:
+  updates:
+    public_key: "BNX6tjpP…"
+    accept_risk: true
+```
+
+In Arduino, it is an option of the device. Without it, `begin()` returns `false`:
+
+```cpp
+e2m::Esp8266Device device({.name = "Mailbox", .updates = &updates, .accept_update_risk = true});
+```
+
+The bridge and the integration need version 0.18.0 or later. The page then warns you each time before it installs a firmware on an ESP8266.
+
+**To keep the risk low:**
+
+- Try each new firmware first on a board that you can reach. If it works there, install it on the others.
+- Install small changes, and don't touch the pairing code, the pins or the sleep times without a cable at hand.
+- Don't take the power off until the device reports again. On a battery, charge or change it first.
+- After you flashed the board over USB, take the power off and on once. Until then, it refuses updates, because its next restart would not start the new firmware.
+
+**What the device checks.** It copies the new firmware only when all of it has arrived, your signature fits, and nothing in it is damaged. A lost connection or an empty battery during the download changes nothing. But no check can tell if the firmware works.
+
+**If the device is dead,** connect it over USB and install a firmware that works, as [the first time](esphome.md). It stays paired if you don't erase the board.
+
+**It needs free space.** The old and the new firmware must fit into the flash together. With 4 MB, as on a NodeMCU or a D1 mini, they always do. With 1 MB, as on many ESP-01 boards, each can have about 450 KB. If there is no room, the device says so and keeps its old firmware.
+
+This is new, and we have tested it only on an emulated ESP8266 so far. **Did it work on your board, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml).**
+
 ## Keep the key on your computer {#command-line}
 
 Then Home Assistant can't sign, and nobody who controls it can put their own firmware on a device. You need the [repo](https://github.com/shakogegia/espnow2mqtt) and [uv](https://docs.astral.sh/uv/), which gets the Python packages of the tool.
@@ -133,7 +180,7 @@ If you want to install from the page later, select **Set up** and **I have a key
 ## If something goes wrong
 
 - **A lost connection or an empty battery** changes nothing. The old firmware stays until the new one is complete and checked. The device tries up to three times.
-- **A firmware that can't reach the bridge** is taken back. After its first start, it has 5 minutes to get an answer from the bridge. If it doesn't, or if it crashes or sleeps before that, the old firmware starts again.
+- **A firmware that can't reach the bridge** is taken back on an ESP32. After its first start, it has 5 minutes to get an answer from the bridge. If it doesn't, or if it crashes or sleeps before that, the old firmware starts again. An ESP8266 [can't do that](#esp8266).
 - **A firmware that reaches the bridge but does something else wrong** stays. Install a fixed one with a higher build. A device never goes back to a lower build over the air.
 
 The reason of a failure is in the update's details in Home Assistant, and in the bridge's log.
@@ -148,6 +195,8 @@ The reason of a failure is in the update's details in Home Assistant, and in the
 - The signature protects updates over the air. Somebody who holds the device can still flash it over USB.
 
 ## What it needs
+
+An ESP8266 needs only [free space](#esp8266) and the broker. An ESP32 needs all of this:
 
 - **Two app partitions.** ESPHome and Arduino have them by default on boards with 4 MB of flash or more. In Arduino, don't pick a partition table without OTA, such as "Huge APP".
 - **The rollback of the ESP-IDF bootloader.** ESPHome turns it on by itself when you add `updates`. Arduino has it on. In your own ESP-IDF project, set `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. A device that was flashed over USB before you added `updates` needs USB once more, because the bootloader doesn't change over the air.

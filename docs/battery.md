@@ -30,7 +30,7 @@ How a device goes to sleep depends on its firmware:
 - Set a fixed 2.4 GHz channel in your router. If the channel changes, devices search for the bridge, and that costs battery.
 - Use Arduino if the device wakes often, because it starts faster than ESPHome.
 - In ESPHome, set `level: WARN` under `logger:` once the device works. On a board with a serial chip, each line of the log takes about 5 ms.
-- An ESP8266 has [limits](boards.md#esp8266): it needs a wire to wake up, and it sleeps for about 3 hours at most.
+- An ESP8266 has [limits](boards.md#esp8266): it needs a wire to wake up, and it sleeps for about 3 hours at most. A weak battery that fails during [an update](updates.md#esp8266) can leave it dead.
 
 ## Show how full the battery is {#battery-level}
 

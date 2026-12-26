@@ -24,6 +24,7 @@ _LOGGER = logging.getLogger(__name__)
 MANAGER = "esphome_dashboard_manager"  # in hass.data
 COMPONENT = "espnow2mqtt_device"
 OTA_FILE = "firmware.ota.bin"
+ONLY_FILE = "firmware.bin"  # of an ESP8266, if ESPHome makes no other
 ANSWER_TIMEOUT = 30  # seconds
 READ_TIMEOUT = ClientTimeout(total=60)  # it checks the whole YAML file
 FILE_TIMEOUT = ClientTimeout(total=120)
@@ -197,7 +198,16 @@ class ESPHome:
 
     async def async_download(self, file: str) -> bytes:
         """Return the firmware of the last build."""
-        link = await self._async_ask("firmware/download_token", configuration=file, file=OTA_FILE)
+
+        async def ask(name: str) -> dict[str, Any]:
+            return await self._async_ask("firmware/download_token", configuration=file, file=name)
+
+        try:
+            link = await ask(OTA_FILE)
+        except FirmwareError as err:
+            if err.key != "no_file_from_esphome":
+                raise
+            link = await ask(ONLY_FILE)
         try:
             async with self._session.get(
                 f"{self.url}/api/firmware/download",

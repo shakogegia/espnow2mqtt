@@ -14,6 +14,7 @@ const RETURN_MS = 7 * 86400000; // how long the page waits for devices after a r
 const RETURNED_MS = 3600000; // how long it says that they are all back
 const MISSING_NAMES = 4;
 const RESTART_MS = 180000; // how long the bridge may take to be back after an update
+const BACK_AFTER = 120000; // how long an ESP8266 may take to install a firmware and be back
 const SEARCH_FROM = 8; // devices
 const ACTIVITY_ROWS = 8;
 const LOW_BATTERY = 15; // percent, also in hub.py
@@ -83,6 +84,9 @@ const isNewer = (one, other) => {
   const at = a && b ? a.findIndex((n, i) => n !== b[i]) : -1;
   return at >= 0 && a[at] > b[at];
 };
+// An ESP8266 copies new firmware over the old one
+const hasNoWayBack = ({ model }) => model.includes("ESP8266");
+
 const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -550,8 +554,6 @@ class Espnow2MqttPanel extends LitElement {
     else if (device.update) {
       how = `build its firmware again and install it ${this._data.firmware_key ? "below" : "over ESP-NOW"}`;
     }
-    // Or it looks as if only the old version needed the cable
-    if (device.model.includes("ESP8266") && !device.update) how += ", which is the only way for an ESP8266";
     return html`<p class="hint">
       espnow2mqtt ${newest} is out. This device works without it. To update, ${how}.
       <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">Show how</a>
@@ -1313,6 +1315,7 @@ class Espnow2MqttPanel extends LitElement {
     const older = this._data.devices.filter((d) => this._newerVersion(d));
     const { ready, cable } = this._toBuild(older);
     const names = (devices) => devices.map((d) => this._name(d)).join(", ");
+    const risky = ready.filter(hasNoWayBack);
     const start = async () => {
       const calls = ready.map(({ mac }) => this._call("build", { mac }));
       const failed = (await Promise.allSettled(calls)).find((c) => c.status === "rejected");
@@ -1331,15 +1334,16 @@ class Espnow2MqttPanel extends LitElement {
       ${cable.length
         ? html`<p>You can update these only over USB: ${names(cable)}.</p>`
         : nothing}
+      ${risky.length ? this._renderRisk(risky, ready.length > risky.length) : nothing}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button class="text" @click=${() => this._close()}>Cancel</button>
         <button
-          class="primary"
+          class=${risky.length ? "danger" : "primary"}
           ?disabled=${dialog.busy || !ready.length}
           @click=${() => this._run(start)}
         >
-          Build and install
+          Build and install${risky.length ? " anyway" : ""}
         </button>
       </div>
     `;
@@ -2019,6 +2023,56 @@ class Espnow2MqttPanel extends LitElement {
     </section>`;
   }
 
+  // What can go wrong on an ESP8266, before every install on one
+  _renderRisk(devices, withNames) {
+    const names = devices.map((d) => this._name(d)).join(", ");
+    return html`${this._renderAlert(
+        "bad",
+        html`<b>An ESP8266 can't go back to its old firmware.</b> ${withNames
+          ? html`This is about ${names}.`
+          : nothing}`,
+      )}
+      <p>It stays dead until you connect it to a computer over USB, if:</p>
+      <ul class="names">
+        <li>the new firmware crashes or can't reach the bridge</li>
+        <li>the power fails while it installs the firmware, which takes some seconds</li>
+      </ul>
+      <p>
+        Try new firmware on a device that you can reach easily, and don't update with a weak
+        battery. <a href="${DOCS}/updates#esp8266" target="_blank" rel="noreferrer">More about it</a>
+      </p>`;
+  }
+
+  // Installs at once, or after a warning if one of the devices is an ESP8266
+  _askFirst(devices, install) {
+    if (!devices.some(hasNoWayBack)) return install();
+    this._dialog = { kind: "risk", macs: devices.map((d) => d.mac), install };
+    return undefined;
+  }
+
+  _renderRiskDialog({ macs, install }) {
+    const devices = this._data.devices.filter((d) => macs.includes(d.mac));
+    const risky = devices.filter(hasNoWayBack);
+    if (!risky.length) return this._renderGone();
+    const where = devices.length === 1 ? this._name(devices[0]) : `${devices.length} devices`;
+    return html`
+      <h2 id="dialog-title">Install new firmware on ${where}?</h2>
+      ${this._renderRisk(risky, devices.length > 1)}
+      <div class="buttons">
+        <button class="text" autofocus @click=${() => this._close()}>Cancel</button>
+        <button
+          class="danger"
+          @click=${() => {
+            this._close();
+            install();
+          }}
+        >
+          Install anyway
+        </button>
+      </div>
+    `;
+  }
+
   async _install(devices) {
     try {
       await Promise.all(devices.map(({ mac }) => this._call("install", { mac })));
@@ -2040,7 +2094,9 @@ class Espnow2MqttPanel extends LitElement {
             ? `Same firmware as ${this._name(other)}: install it on ${found.length} more?`
             : `Firmware to install on ${found.length} devices`}
         </h2>
-        <button class="primary" @click=${() => this._install(found)}>Install all</button>
+        <button class="primary" @click=${() => this._askFirst(found, () => this._install(found))}>
+          Install all
+        </button>
       </div>
       <p class="hint">
         ${found.map((d) => this._name(d)).join(", ")}. Each bridge updates one device at a time, and
@@ -2065,7 +2121,14 @@ class Espnow2MqttPanel extends LitElement {
         ? `It starts after the update of ${this._name(first)}.`
         : "It starts when the device next talks to the bridge.";
       if (percent !== null) text = `${percent}% sent. Keep the device powered and near the bridge.`;
-      if (percent === 100) text = "The device has it and restarts with it.";
+      if (percent === 100) {
+        text = "The device has it and restarts with it.";
+        if (hasNoWayBack(device)) {
+          text = this._now - Date.parse(device.last_seen) < BACK_AFTER
+            ? "The device has it and installs it now. Don't turn its power off."
+            : "The device has not come back since it got the firmware. If it stays away, install firmware over USB.";
+        }
+      }
       return html`<section class="card">
         <div class="heading"><h2>Installing ${this._version(latest)}</h2></div>
         <progress max="100" .value=${percent ?? 0} aria-label="Progress"></progress>
@@ -2085,7 +2148,11 @@ class Espnow2MqttPanel extends LitElement {
             ? `Same firmware as ${this._name(other)}: install it here too?`
             : `Firmware to install: ${this._version(latest)}`}
         </h2>
-        <button class="primary" ?disabled=${!bridge?.online} @click=${() => this._install([device])}>
+        <button
+          class="primary"
+          ?disabled=${!bridge?.online}
+          @click=${() => this._askFirst([device], () => this._install([device]))}
+        >
           ${problem ? "Try again" : "Install"}
         </button>
       </div>
@@ -2097,9 +2164,7 @@ class Espnow2MqttPanel extends LitElement {
     this._dialog = { kind: "firmware-key", mac: device.mac };
   }
 
-  // An ESP8266 can't take firmware without a cable
   _renderFirmwareSetup(device) {
-    if (device.model.includes("ESP8266")) return nothing;
     return html`<section class="card">
       <div class="heading">
         <h2 class="grow">Updates without a cable</h2>
@@ -2109,6 +2174,10 @@ class Espnow2MqttPanel extends LitElement {
         ${device.update
           ? "Home Assistant needs the key of this device to send it new firmware from this page."
           : "Send new firmware to this device from here. That needs one last install over USB."}
+        ${hasNoWayBack(device)
+          ? html`<b>On an ESP8266, this is risky:</b> it can't go back to its old firmware, so an
+              update that goes wrong needs the cable again.`
+          : nothing}
       </p>
     </section>`;
   }
@@ -2147,6 +2216,8 @@ class Espnow2MqttPanel extends LitElement {
     const busy = upload.busy || Boolean(build?.running);
     const hasESPHome = this._data.has_esphome;
     const choose = () => this.renderRoot.querySelector("#firmware").click();
+    const send = (file) =>
+      file && this._askFirst([device], () => this._sendFirmware(device, file));
     // Files over the card count for the card, whatever is under the pointer
     const over = (event) => {
       if (!event.dataTransfer.types.includes("Files")) return;
@@ -2156,7 +2227,7 @@ class Espnow2MqttPanel extends LitElement {
     };
     const drop = (event) => {
       event.preventDefault();
-      if (this._dragging) this._sendFirmware(device, event.dataTransfer.files[0]);
+      if (this._dragging) send(event.dataTransfer.files[0]);
       this._dragging = false;
     };
     return html`<section
@@ -2175,7 +2246,7 @@ class Espnow2MqttPanel extends LitElement {
           ? html`<button
               class="primary"
               ?disabled=${!bridge?.online || busy}
-              @click=${() => this._build(device)}
+              @click=${() => this._askFirst([device], () => this._build(device))}
             >
               Build and install
             </button>`
@@ -2188,7 +2259,7 @@ class Espnow2MqttPanel extends LitElement {
         aria-label="Firmware file"
         hidden
         @change=${(event) => {
-          this._sendFirmware(device, event.target.files[0]);
+          send(event.target.files[0]);
           event.target.value = "";
         }}
       />
@@ -2202,12 +2273,16 @@ class Espnow2MqttPanel extends LitElement {
             ${hasESPHome
               ? "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also drop a file here."
               : html`In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>, and take
-                  the <b>OTA format</b>. Then drop the file here. For one button that does all of
-                  this, tell Home Assistant where your ESPHome is: open
+                  the <b>${hasNoWayBack(device) ? "Standard" : "OTA"} format</b>. Then drop the file here.
+                  For one button that does all of this, tell Home Assistant where your ESPHome is: open
                   <a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}
                     >the ESP-NOW integration</a
                   >
                   and select the gear.`}
+            ${hasNoWayBack(device)
+              ? html`<b>An ESP8266 can't go back to its old firmware.</b> If the new one doesn't
+                  work, you need a USB cable.`
+              : nothing}
           </p>`}
       ${build && !upload.busy ? this._renderBuild(build) : nothing}
       ${buildError ? html`<p class="error" role="alert">${buildError}.</p>` : nothing}
@@ -2218,7 +2293,6 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   async _sendFirmware({ mac }, file) {
-    if (!file) return;
     const upload = { mac, file: file.name };
     this._upload = { ...upload, busy: true };
     this._buildError = undefined;
@@ -2371,6 +2445,7 @@ class Espnow2MqttPanel extends LitElement {
       forget: () => this._renderForget(dialog),
       before: () => this._renderReplaceOld(dialog),
       build: () => this._renderBuildAll(dialog),
+      risk: () => this._renderRiskDialog(dialog),
       "remove-bridge": () => this._renderRemoveBridge(dialog),
       "backup-key": () => this._renderBackupKey(dialog),
       led: () => this._renderLed(dialog),
@@ -2537,8 +2612,8 @@ class Espnow2MqttPanel extends LitElement {
       </label>
       ${key
         ? html`<p class="hint">
-            For an ESP8266, leave out <code>updates</code> and the key. It takes new firmware only
-            over USB.
+            Is it an ESP8266? Then leave out <code>updates</code> and the key, or first
+            <a href="${DOCS}/updates#esp8266" target="_blank" rel="noreferrer">read about the risk</a>.
           </p>`
         : html`<p>
             Do you want to update it without the cable later? Then make a key first, and the lines
@@ -3629,6 +3704,9 @@ class Espnow2MqttPanel extends LitElement {
 
   _renderFirmwareKey(dialog) {
     const key = this._data.firmware_key;
+    const device = this._dialogDevice(dialog);
+    const risky = Boolean(device && hasNoWayBack(device));
+    const risk = risky ? this._renderRisk([device]) : nothing;
     const enter = () => (this._dialog = { ...dialog, phase: "enter", error: undefined });
     const cancel = html`<button type="button" class="text" @click=${() => this._close()}>Cancel</button>`;
     if (dialog.phase === "enter") {
@@ -3684,6 +3762,7 @@ class Espnow2MqttPanel extends LitElement {
           firmware on these devices. If you don't want that,
           <a href="${DOCS}/updates#command-line" target="_blank" rel="noreferrer">keep the key on your computer</a>.
         </p>
+        ${risk}
         ${this._renderDialogError(dialog)}
         <div class="buttons">
           ${cancel}
@@ -3692,7 +3771,8 @@ class Espnow2MqttPanel extends LitElement {
         </div>
       `;
     }
-    const lines = `espnow2mqtt_device:\n  updates:\n    public_key: "${key}"`;
+    let lines = `espnow2mqtt_device:\n  updates:\n    public_key: "${key}"`;
+    if (risky) lines += "\n    accept_risk: true";
     const save = () =>
       this._run(async () => {
         const { key: text } = await this._call("firmware_key");
@@ -3703,7 +3783,6 @@ class Espnow2MqttPanel extends LitElement {
         URL.revokeObjectURL(link.href);
         return {};
       });
-    const device = this._dialogDevice(dialog);
     return html`
       <h2 id="dialog-title">${device?.update ? "Key for firmware" : "Set up the device"}</h2>
       ${device?.update
@@ -3713,6 +3792,7 @@ class Espnow2MqttPanel extends LitElement {
             <li>Install it over USB, for the last time.</li>
             <li>From then on, install new firmware from this page.</li>
           </ol>`}
+      ${risk}
       <label class="field">
         <span>For the YAML</span>
         <textarea id="lines" rows="4" readonly wrap="off" .value=${lines}></textarea>

@@ -63,7 +63,7 @@ Does the device send video, sound or other large data? Then leave it on Wi-Fi. E
 
 ## 2. Install it
 
-Connect the board over USB and choose **Install** in ESPHome. The first time needs the cable. Later, a new version can [come over ESP-NOW](updates.md) if you set that up.
+Connect the board over USB and choose **Install** in ESPHome. The first time needs the cable. Later, a new version can [come over ESP-NOW](updates.md) if you set that up. On an ESP8266, that has [a risk](updates.md#esp8266).
 
 ESPHome then shows the device as offline. That is normal, because it has no Wi-Fi.
 

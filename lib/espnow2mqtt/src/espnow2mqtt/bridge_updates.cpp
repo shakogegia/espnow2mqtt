@@ -21,6 +21,11 @@ std::string version_text(const std::string& version, uint32_t build) {
   return version.empty() ? number : version + " (" + number + ")";
 }
 
+// The chip isn't in the protocol, but ESPHome and the examples name it as the model.
+bool has_no_way_back(const Description& description) {
+  return description.model.find("ESP8266") != std::string::npos;
+}
+
 }  // namespace
 
 // The user
@@ -54,6 +59,7 @@ void Bridge::publish_update(const Mac& mac, const Device& device, Effects& out) 
   status.in_progress = device.update.target != 0 || device.update.restarted.has_value();
   status.percent = device.update.percent;
   status.note = device.update.note;
+  status.risky = has_no_way_back(description) && status.latest != status.installed;
   Message message = update_message(mac, status);
   out.publish.push_back(Publish{std::move(message.topic), std::move(message.payload), true, true});
 }
