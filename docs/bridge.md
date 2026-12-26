@@ -35,10 +35,27 @@ Connect the bridge to a computer over USB and use [Connect to Wi-Fi](https://sha
 
 ## Change the connection
 
-A bridge can change from Wi-Fi to USB, or back. Install the other firmware on the same board, and **don't choose to erase it**. The board keeps its paired devices.
+A bridge can change from Wi-Fi to USB, or back. It keeps its paired devices, its name and its backup.
 
-- **From Wi-Fi to USB:** [update the bridge](#updates) first. Then it stays on your router's Wi-Fi channel, and your devices don't have to search for it. Install the USB firmware, and connect it as in [step 2](usb.md#_2-add-it-to-home-assistant). Then delete the old bridge under **Settings > Devices & services > ESPHome**.
-- **From USB to Wi-Fi:** delete it under **Settings > Devices & services > ESP-NOW**. Then follow the steps to [connect it to Wi-Fi](flash.md#_2-connect-it-to-wi-fi).
+### From Wi-Fi to USB {#wifi-to-usb}
+
+For a bridge that you installed from the browser:
+
+1. [Update the bridge](#updates).
+2. Plug it into the computer that runs Home Assistant. In Docker, [give it the port](usb.md#docker).
+3. Under **Settings > Devices & services**, open **ESP-NOW** and select **Add a USB bridge**. Select its port.
+4. Home Assistant finds the bridge there and asks if it should use the cable. Select **Submit** and wait a minute or two.
+
+The bridge downloads the other firmware by itself, and stays on your router's Wi-Fi channel, so your devices don't have to search for it. When it is online on the cable, Home Assistant removes it from ESPHome.
+
+If something goes wrong, such as a cable that only has power, the bridge goes back to Wi-Fi after 5 minutes.
+
+For a bridge with your own YAML, change its connection [in ESPHome](usb-esphome.md) and install it over the cable. Then delete the old one under **Settings > Devices & services > ESPHome**.
+
+### From USB to Wi-Fi {#usb-to-wifi}
+
+1. Delete the bridge under **Settings > Devices & services > ESP-NOW**.
+2. [Install the firmware for Wi-Fi](flash.md) from your browser. **Don't choose to erase the board**, or you have to pair your devices again.
 
 If you want to use another board, [replace the bridge](backup.md#replace-a-broken-bridge). A bridge on a cable can take over from one on Wi-Fi, and the other way around.
 

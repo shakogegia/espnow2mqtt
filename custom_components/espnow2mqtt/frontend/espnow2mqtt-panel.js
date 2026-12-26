@@ -1231,7 +1231,22 @@ class Espnow2MqttPanel extends LitElement {
             ${this._sorted(found).map((d) => this._renderRow(d, bridges.length > 1))}
           </ul>`
         : html`<p class="hint">No device matches “${this._query}”.</p>`}
+      ${this._renderNewVersion(devices)}
     </section>`;
+  }
+
+  // Once for all devices. The page of each one says how it gets the new version.
+  _renderNewVersion(devices) {
+    const older = devices.filter((d) => this._newerVersion(d));
+    if (!older.length) return nothing;
+    const [who, works] =
+      older.length === 1
+        ? [this._name(older[0]), "It works"]
+        : [`${older.length} devices`, "They work"];
+    return html`<p class="hint version">
+      ${who} can get espnow2mqtt ${this._newest()}. ${works} without it.
+      <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">Show how</a>
+    </p>`;
   }
 
   // Each bridge with its devices, and under each relay the ones that it passes on
@@ -1294,14 +1309,12 @@ class Espnow2MqttPanel extends LitElement {
   _renderRow(device, showBridge) {
     const battery = this._battery(device);
     const bridge = showBridge && this._bridge(device.bridge);
-    const newer = this._newerVersion(device);
     const about = [
       device.model,
       this._area(device),
       bridge && this._bridgeName(bridge),
-      this._via(device) && `via ${this._via(device)}`,
-      newer && `espnow2mqtt ${newer} is out`,
     ];
+    const via = this._via(device);
     return html`<li>
       ${this._renderDevicePath(
         device,
@@ -1312,7 +1325,14 @@ class Espnow2MqttPanel extends LitElement {
             ? html`<small class="new">${this._firmwareHint(device)}</small>`
             : nothing}
         </span>
-        <span class="signal">${this._renderSignal(device)}</span>
+        <span class="signal">
+          ${this._renderSignal(device)}
+          ${via
+            ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${via}`}
+                >via ${via}</small
+              >`
+            : nothing}
+        </span>
         <span class="loss ${lossTone(device.loss)}">
           ${device.loss === null
             ? html`<span class="unknown">${device.rssi === null ? "" : "Measuring"}</span>`
@@ -1334,17 +1354,17 @@ class Espnow2MqttPanel extends LitElement {
   _renderSignal(device) {
     const rssi = this._rssi(device);
     if (rssi === null) {
-      return this._via(device)
-        ? html`<span class="unknown" title=${this._whyNoSignal(device, "it")}>Not measured</span>`
-        : html`<span class="unknown">Unknown</span>`;
+      return this._via(device) ? nothing : html`<span class="unknown">Unknown</span>`;
     }
     const { bars, word, tone } = signal(rssi);
-    return html`<span class="bars ${tone}" role="img" aria-label=${word}>
+    return html`<span class="level">
+      <span class="bars ${tone}" role="img" aria-label=${word}>
         ${[1, 2, 3, 4].map(
           (n) => html`<i class=${n <= bars ? "on" : ""} style="height: ${n * 25}%"></i>`,
         )}
       </span>
-      <span class="dbm">${rssi} dBm</span>`;
+      <span class="dbm">${rssi} dBm</span>
+    </span>`;
   }
 
   // What devices may do
@@ -2186,6 +2206,7 @@ class Espnow2MqttPanel extends LitElement {
       "backup-key": () => this._renderBackupKey(dialog),
       led: () => this._renderLed(dialog),
       antenna: () => this._renderAntenna(dialog),
+      cable: () => this._renderCable(dialog),
       channel: () => this._renderChannel(dialog),
       "take-over": () => this._renderTakeOver(dialog),
       replace: () => this._renderReplace(dialog),
@@ -2502,6 +2523,7 @@ class Espnow2MqttPanel extends LitElement {
       ${this._renderLedSetting(this._bridge(dialog.bridge))}
       ${this._renderAntennaSetting(this._bridge(dialog.bridge))}
       ${this._renderChannelSetting(this._bridge(dialog.bridge))}
+      ${this._renderCableSetting(this._bridge(dialog.bridge))}
       ${dialog.bridge && this._data.has_backup_key ? this._renderBackupSetting() : nothing}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
@@ -2892,6 +2914,43 @@ class Espnow2MqttPanel extends LitElement {
         Change
       </button>
     </p>`;
+  }
+
+  _renderCableSetting(bridge) {
+    if (!bridge?.online || !bridge.can_use_cable) return nothing;
+    return html`<p class="setting">
+      <span>
+        USB cable
+        <span class="secondary">
+          Works without Wi-Fi, if the bridge is plugged into the computer with Home Assistant
+        </span>
+      </span>
+      <button
+        type="button"
+        class="text"
+        @click=${() => (this._dialog = { kind: "cable", bridge: bridge.name })}
+      >
+        Use it
+      </button>
+    </p>`;
+  }
+
+  _renderCable(dialog) {
+    return html`
+      <h2 id="dialog-title">Use a USB cable instead of Wi-Fi</h2>
+      <ol class="steps">
+        <li>Plug ${this._bridgeName(this._bridge(dialog.bridge))} into the computer with Home Assistant.</li>
+        <li>
+          Open the settings of ESP-NOW, select <strong>Add a USB bridge</strong>, and select its port.
+        </li>
+        <li>Home Assistant finds the bridge there and asks if it should switch. That takes a minute or two.</li>
+      </ol>
+      <p class="hint">Its devices, its name and its backup stay.</p>
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Close</button>
+        <button class="primary" @click=${() => this._go(SETTINGS)}>Open the settings</button>
+      </div>
+    `;
   }
 
   // Also for a bridge that is offline, because a broken one is a reason to want the key
@@ -3633,12 +3692,13 @@ class Espnow2MqttPanel extends LitElement {
       font-weight: 500;
     }
     .name small,
+    .signal small,
     .activity small,
     .unknown {
       color: var(--secondary-text-color);
       font-size: 12px;
     }
-    .signal,
+    .level,
     .battery,
     .seen {
       display: flex;
@@ -3653,6 +3713,18 @@ class Espnow2MqttPanel extends LitElement {
     }
     .signal {
       min-width: 0;
+    }
+    .signal small {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .version {
+      padding-top: 12px;
+      padding-bottom: 12px;
+      border-top: 1px solid var(--line);
+      font-size: 12px;
     }
     .bars {
       display: inline-flex;
@@ -4158,6 +4230,7 @@ class Espnow2MqttPanel extends LitElement {
       }
       .name {
         grid-area: name;
+        min-width: 0;
       }
       .seen {
         grid-area: seen;
@@ -4167,9 +4240,14 @@ class Espnow2MqttPanel extends LitElement {
       }
       .signal {
         grid-area: signal;
+        min-width: max-content;
+      }
+      .signal small {
+        max-width: 120px;
       }
       .loss {
         grid-area: loss;
+        white-space: nowrap;
       }
       .battery {
         grid-area: battery;
@@ -4183,6 +4261,11 @@ class Espnow2MqttPanel extends LitElement {
       }
       .icons {
         display: flex;
+      }
+    }
+    @media (max-width: 350px) {
+      .unit {
+        display: none;
       }
     }
   `;

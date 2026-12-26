@@ -24,11 +24,12 @@ from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 import probatio
 
-from .const import CONF_REPORT_PROBLEMS, DOCS, DOMAIN, SUBENTRY_USB_BRIDGE
+from .const import CONF_REPLACES, CONF_REPORT_PROBLEMS, DOCS, DOMAIN, SUBENTRY_USB_BRIDGE
 from .handover import HandoverError, async_hand_over
 from .markdown import as_text
 from .usb_bridge import async_find_bridge
 from .usb_bridges import async_prepare_ports, usb_bridge_title
+from .usb_switch import async_find_wifi_bridge, async_switch, bridge_to_switch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -194,6 +195,13 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
 class UsbBridgeFlow(ConfigSubentryFlow):
     """Adds a bridge on a USB cable, or moves it to another port."""
 
+    def __init__(self) -> None:
+        """Start without a bridge on Wi-Fi."""
+        self._port = ""
+        self._wifi: ConfigEntry | None = None
+        self._task: asyncio.Task[str] | None = None
+        self._error: HandoverError | None = None
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Ask for the port."""
         return await self._async_step("user", user_input)
@@ -225,6 +233,14 @@ class UsbBridgeFlow(ConfigSubentryFlow):
                 error = err
             else:
                 return self._async_finish(entry, moved, port, bridge["mac"])
+            if not moved and error.key == "no_bridge":
+                try:
+                    if mac_end := await async_find_wifi_bridge(self.hass, port):
+                        self._wifi = bridge_to_switch(self.hass, mac_end)
+                        self._port = port
+                        return await self.async_step_switch()
+                except HandoverError as err:
+                    error = err
         return self.async_show_form(
             step_id=step,
             data_schema=self.add_suggested_values_to_schema(
@@ -235,10 +251,58 @@ class UsbBridgeFlow(ConfigSubentryFlow):
             description_placeholders={"detail": error.detail if error else ""},
         )
 
+    async def async_step_switch(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Ask if the bridge on this port should use the cable instead of Wi-Fi."""
+        if user_input is not None:
+            return await self.async_step_switching()
+        error, self._error = self._error, None
+        return self.async_show_form(
+            step_id="switch",
+            errors={"base": error.key} if error else None,
+            description_placeholders={
+                "name": as_text(self._wifi.title),
+                "detail": as_text(error.detail) if error else "",
+            },
+        )
+
+    async def async_step_switching(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Wait until the bridge answers over the cable, which takes a minute or two."""
+        if self._task is None:
+            self._task = self.hass.async_create_task(
+                async_switch(self.hass, self._wifi, self._port), eager_start=False
+            )
+        if not self._task.done():
+            return self.async_show_progress(
+                step_id="switching",
+                progress_action="switching",
+                description_placeholders={"name": as_text(self._wifi.title)},
+                progress_task=self._task,
+            )
+        try:
+            self._task.result()
+        except HandoverError as err:
+            self._task = None
+            self._error = err
+            return self.async_show_progress_done(next_step_id="switch")
+        return self.async_show_progress_done(next_step_id="switched")
+
+    async def async_step_switched(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Add the bridge. Its old entry goes when it is online."""
+        return self._async_finish(self._get_entry(), None, self._port, self._task.result())
+
     @callback
     def _async_finish(
         self, entry: ConfigEntry, moved: ConfigSubentry | None, port: str, mac: str
     ) -> SubentryFlowResult:
+        data = {CONF_PORT: port}
+        if self._wifi:
+            data[CONF_REPLACES] = self._wifi.entry_id
         known = next((s for s in entry.subentries.values() if s.unique_id == mac), None)
         if known and known is not moved:
             if moved:
@@ -247,11 +311,9 @@ class UsbBridgeFlow(ConfigSubentryFlow):
             moved = known
         if moved:
             return self.async_update_and_abort(
-                entry, moved, unique_id=mac, data_updates={CONF_PORT: port}, reason="moved"
+                entry, moved, unique_id=mac, data_updates=data, reason="moved"
             )
-        return self.async_create_entry(
-            title=usb_bridge_title(mac), data={CONF_PORT: port}, unique_id=mac
-        )
+        return self.async_create_entry(title=usb_bridge_title(mac), data=data, unique_id=mac)
 
 
 class Espnow2MqttOptionsFlow(OptionsFlowWithReload):

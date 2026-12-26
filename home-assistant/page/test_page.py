@@ -72,7 +72,7 @@ def test_it_says_when_a_switch_changes(page, bridge, home):
 
 def test_it_says_how_a_device_gets_a_newer_version(page):
     # The other devices have the newest one
-    expect(device_row(page, "Garden sensor")).not_to_contain_text("is out")
+    expect(card(page, "Devices")).not_to_contain_text("can get espnow2mqtt")
     with_data(
         page,
         """(data) => {
@@ -83,7 +83,10 @@ def test_it_says_how_a_device_gets_a_newer_version(page):
             return data;
         }""",
     )
-    expect(device_row(page, "Garden sensor")).to_contain_text("espnow2mqtt 0.99.0 is out")
+    # Once for all devices
+    devices = card(page, "Devices")
+    expect(devices).to_contain_text("5 devices can get espnow2mqtt 0.99.0. They work without it.")
+    expect(device_row(page, "Garden sensor")).not_to_contain_text("0.99.0")
     device_row(page, "Garden sensor").click()
     expect(page.get_by_text("espnow2mqtt 0.99.0 is out")).to_contain_text("again and install it over USB")
 
@@ -224,7 +227,8 @@ def test_without_devices_it_offers_to_pair_one(page):
 def test_it_shows_which_device_uses_a_relay(page, bridge):
     bridge("report")
     expect(device_row(page, "Garden sensor")).to_contain_text("via Desk panel")
-    expect(device_row(page, "Garden sensor")).to_contain_text(re.compile(r"-7\d dBm"))
+    signal = device_row(page, "Garden sensor").locator(".signal")
+    expect(signal).to_have_text(re.compile(r"-7\d dBm\s*via Desk panel"))
     devices = card(page, "Devices")
     devices.get_by_role("button", name="Connections").click()
     relay = devices.get_by_role("listitem").filter(has_text="Relay for 1 device")
@@ -252,13 +256,14 @@ def test_it_says_why_the_signal_at_a_relay_is_missing(page):
     }"""
     panel = with_data(page, change.replace("BRIDGE", "'0.12.0'"))
     row = device_row(page, "Garden sensor")
-    expect(row).to_contain_text("Not measured")
+    expect(row.locator(".signal")).to_have_text("via Desk panel")
     devices = card(page, "Devices")
     devices.get_by_role("button", name="Connections").click()
     both = "ESP-NOW Bridge and Desk panel"
     expect(devices).to_contain_text(reason.format("the devices behind it", both))
     devices.get_by_role("link", name="Garden sensor").click()
     expect(page.get_by_text(reason.format("this device", both))).to_be_visible()
+    expect(page.locator("dl")).to_contain_text("Not measured")
 
     def why(relay, version="0.14.0"):
         return panel.evaluate(
@@ -652,6 +657,33 @@ def test_the_led_of_the_bridge(page):
     expect(dialog.get_by_role("button", name="Remove")).to_be_hidden()
     calls = [(values["pin"], values.get("inverted")) for _, values in panel.evaluate("(panel) => panel.calls")]
     assert calls == [(9, False), (8, False), (8, True), (8, True), (None, None)]
+
+
+def test_a_bridge_on_wifi_can_use_its_cable(page):
+    panel = page.locator("espnow2mqtt-panel")
+    shown = panel.evaluate(
+        """async (panel) => {
+            const data = panel._data;
+            const shown = [];
+            for (const values of [{ can_use_cable: false }, { can_use_cable: true, online: false },
+                                  { can_use_cable: true }]) {
+                panel._data = { ...data, bridges: data.bridges.map((b) => ({ ...b, ...values })) };
+                panel.renderRoot.querySelector(".bridge [aria-label=Edit]")?.click();
+                await panel.updateComplete;
+                const settings = [...panel.renderRoot.querySelectorAll(".setting")];
+                shown.push(settings.some((s) => s.innerText.includes("USB cable")));
+                if (!shown.at(-1)) panel._close();
+            }
+            return shown;
+        }"""
+    )
+    assert shown == [False, False, True]
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Use it").click()
+    expect(dialog).to_contain_text("Add a USB bridge")
+    panel.evaluate("(panel) => (panel._go = (path) => (panel.went = path))")
+    dialog.get_by_role("button", name="Open the settings").click()
+    assert panel.evaluate("(panel) => panel.went") == "/config/integrations/integration/espnow2mqtt"
 
 
 def test_the_antenna_of_the_bridge(page):

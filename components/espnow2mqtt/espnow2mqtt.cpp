@@ -18,7 +18,7 @@ namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt";
 
-// NVS layout: "epoch", "boots", "keys_state", "led" and "led_pin" are u32, "antenna", "backup_key", "links" and "open_links" are blobs and "name" is a string. In the other namespace, each
+// NVS layout: "epoch", "boots", "keys_state", "led", "led_pin" and "way_back" are u32, "antenna", "backup_key", "links" and "open_links" are blobs and "name" is a string. In the other namespace, each
 // device has a blob under its MAC address: the key, then the encoded description. 32 devices with 2 KB each need 2144 entries, or 76 KB with the page that NVS keeps free.
 // ESPHome's partition has 448 KB. In a third namespace, a device has a small blob while settings wait for it.
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
@@ -136,6 +136,12 @@ bool Espnow2MqttComponent::switch_antenna_(const std::vector<int32_t> &low, cons
   return this->antenna_error_.empty();
 }
 
+bool Espnow2MqttComponent::leave_wifi() {
+  this->leave_error_ =
+      this->is_failed() ? "The bridge can't use its flash or its radio. Its log says why" : this->way_back_.leave();
+  return this->leave_error_.empty();
+}
+
 void Espnow2MqttComponent::setup() {
   // ESP-NOW peers use the station interface, so this is the address that devices see
   esp_err_t err = esp_wifi_get_mac(WIFI_IF_STA, this->own_mac_.data());
@@ -155,6 +161,7 @@ void Espnow2MqttComponent::setup() {
   if (this->keys_lost_)
     this->bridge_->lost_all_keys();
   this->led_.setup(this->settings_);
+  this->way_back_.setup(this->settings_, this->connection_->is_cable());
   this->carry_out_(this->bridge_->set_led(this->led_.state()));
   this->carry_out_(this->bridge_->set_antenna(this->antenna_->kept()));
   if (this->temperature_.setup())
@@ -208,6 +215,7 @@ void Espnow2MqttComponent::loop() {
 #endif
   if (this->led_.loop(this->led_signal_()))
     this->carry_out_(this->bridge_->set_led(this->led_.state()));
+  this->way_back_.loop(this->connection_->is_connected());
   this->drain_queue_();
   this->log_repeats_();
   // After a connect, each tick announces one device. It waits until the last one has left, to save RAM.

@@ -1419,6 +1419,92 @@ TEST(a_bridge_that_leaves_wifi_for_a_cable_keeps_its_channel) {
   CHECK_EQ(channel_on_a_cable(world), 1);
 }
 
+TEST(a_bridge_goes_back_to_wifi_if_nobody_reaches_it_over_its_new_cable) {
+  constexpr uint32_t MINUTE = 60 * 1000;
+  // The firmware for Wi-Fi installs the other one
+  const auto switch_to_usb = [](World &world) {
+    chip.usb = false;
+    world.start();
+    CHECK(world.program().component.leave_wifi());
+    chip.usb = true;
+    chip.next_app = 0x11;
+    world.start();
+  };
+  const auto has_way_back = [] { return chip.flash.count("espnow2mqtt/way_back") == 1; };
+  {
+    World world;
+    chip.cable = false;
+    switch_to_usb(world);
+    world.run(4 * MINUTE);
+    world.start();  // a power cut
+    CHECK_EQ(chip.app, 0x11u);
+    world.run(4 * MINUTE);
+    CHECK_EQ(world.restarts, 0);
+    world.run(2 * MINUTE);
+    CHECK_EQ(world.restarts, 1);
+    CHECK_EQ(chip.app, 0x10u);
+
+    chip.usb = false;
+    world.start();
+    CHECK(!has_way_back());
+  }
+  {
+    World world;
+    switch_to_usb(world);
+    world.run(5000);
+    CHECK(world.computer.is_open());
+    CHECK(!has_way_back());
+    chip.cable = false;
+    world.run(20 * MINUTE);
+    world.start();
+    world.run(20 * MINUTE);
+    CHECK_EQ(world.restarts, 0);
+    CHECK_EQ(chip.app, 0x11u);
+  }
+  {  // The computer is there, but not Home Assistant's broker
+    World world;
+    chip.broker_up = false;
+    switch_to_usb(world);
+    world.run(4 * MINUTE);
+    chip.broker_up = true;
+    world.run(2 * MINUTE);
+    CHECK_EQ(chip.app, 0x11u);
+    CHECK(!has_way_back());
+  }
+  {  // Somebody has installed the firmware from the browser meanwhile
+    World world;
+    chip.cable = false;
+    switch_to_usb(world);
+    chip.next_app = 0x10;
+    world.start();
+    world.run(20 * MINUTE);
+    CHECK_EQ(world.restarts, 0);
+    CHECK(!has_way_back());
+  }
+  {
+    World world;
+    chip.cable = false;
+    chip.other_app_works = false;
+    switch_to_usb(world);
+    world.run(20 * MINUTE);
+    CHECK_EQ(world.restarts, 0);
+    CHECK_EQ(chip.app, 0x11u);
+  }
+}
+
+TEST(a_bridge_that_can_not_save_its_way_back_stays_on_wifi) {
+  if (OVER_USB)
+    return;
+  World world;
+  chip.write_fails = [](const std::string &key) { return key == "espnow2mqtt/way_back"; };
+  CHECK(!world.program().component.leave_wifi());
+  CHECK_EQ(world.program().component.leave_error(), std::string("The bridge can't write to its flash"));
+  chip.write_fails = [](const std::string &) { return false; };
+  CHECK(world.program().component.leave_wifi());
+  world.program().component.stay_on_wifi();  // the download failed
+  CHECK(chip.flash.count("espnow2mqtt/way_back") == 0);
+}
+
 TEST(a_bridge_that_needed_low_power_on_wifi_keeps_it_on_a_cable) {
   if (!OVER_USB)
     return;
