@@ -88,6 +88,21 @@ def test_an_open_tab_survives_an_update_of_the_integration(page):
     assert "Bridge connected" in text
 
 
+def test_a_tag_scanner_leads_to_the_tags(page):
+    open_device(page, "Desk panel")
+    page.locator("espnow2mqtt-panel").evaluate(
+        """(panel) => {
+            const scanner = { key: "reader", name: "Reader", platform: "tag", commands: [], event_types: [] };
+            const devices = panel._data.devices.map((d) => ({ ...d, entities: [...d.entities, scanner] }));
+            const read = { time: new Date().toISOString(), type: "tag", detail: "Reader" };
+            panel._data = { ...panel._data, devices, activity: [{ ...read, mac: "a10203040504" }] };
+        }"""
+    )
+    expect(card(page, "Recent activity")).to_contain_text("Desk panel: Reader read a tag")
+    card(page, "Values and controls").get_by_role("button", name="Reader").click()
+    page.wait_for_url("**/config/tags")
+
+
 def test_without_devices_it_offers_to_pair_one(page):
     # In one step, because the next message from the bridge brings its devices back
     text = page.locator("espnow2mqtt-panel").evaluate(

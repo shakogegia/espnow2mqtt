@@ -53,6 +53,7 @@ from esphome.const import (
     CONF_RUN_DURATION,
     CONF_SENSORS,
     CONF_SWITCHES,
+    CONF_TAG,
     CONF_TEXT_SENSORS,
     CONF_TRIGGER_ID,
     CONF_VERSION,
@@ -113,6 +114,7 @@ Espnow2MqttDevice = espnow2mqtt_device_ns.class_("Espnow2MqttDevice", cg.Compone
 StateTrigger = automation.Trigger.template(cg.std_string)
 CallAction = espnow2mqtt_device_ns.class_("CallAction", automation.Action)
 PairAction = espnow2mqtt_device_ns.class_("PairAction", automation.Action)
+TagScannedAction = espnow2mqtt_device_ns.class_("TagScannedAction", automation.Action)
 
 ENTITY_LISTS = {
     CONF_SENSORS: sensor.Sensor,
@@ -472,4 +474,26 @@ async def pair_to_code(
 ) -> MockObj:
     var = cg.new_Pvariable(action_id, template_arg)
     await cg.register_parented(var, config[CONF_ID])
+    return var
+
+
+@automation.register_action(
+    "espnow2mqtt_device.tag_scanned",
+    TagScannedAction,
+    cv.maybe_simple_value(
+        {
+            cv.GenerateID(): cv.use_id(Espnow2MqttDevice),
+            cv.Required(CONF_TAG): cv.templatable(cv.string_strict),
+        },
+        key=CONF_TAG,
+    ),
+    synchronous=True,
+)
+async def tag_scanned_to_code(
+    config: ConfigType, action_id: ID, template_arg: cg.TemplateArguments, args: TemplateArgsType
+) -> MockObj:
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    cg.add((await cg.get_variable(config[CONF_ID])).set_scans_tags(True))
+    cg.add(var.set_tag(await cg.templatable(config[CONF_TAG], args, cg.std_string)))
     return var

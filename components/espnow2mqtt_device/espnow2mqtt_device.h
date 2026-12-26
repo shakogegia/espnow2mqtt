@@ -78,6 +78,7 @@ class Espnow2MqttDevice final : public Component {
   void set_pairing_code(const char *pairing_code) { this->pairing_code_ = pairing_code; }
   void set_expire_after(uint16_t seconds) { this->expire_after_s_ = seconds; }
   void set_relay(bool relay) { this->relay_ = relay; }
+  void set_scans_tags(bool scans_tags) { this->scans_tags_ = scans_tags; }
   void set_updates(const e2m::Updates *updates) { this->updates_ = updates; }
 #ifdef USE_DEEP_SLEEP
   void set_deep_sleep(deep_sleep::DeepSleepComponent *deep_sleep) { this->deep_sleep_ = deep_sleep; }
@@ -133,6 +134,7 @@ class Espnow2MqttDevice final : public Component {
 
   void call(e2m::Call call);
   void pair();
+  void tag_scanned(const std::string &tag);
 
   void setup() override;
   void loop() override;
@@ -175,12 +177,14 @@ class Espnow2MqttDevice final : public Component {
   uint16_t expire_after_s_{0};
   const e2m::Updates *updates_{nullptr};
   bool relay_{false};
+  bool scans_tags_{false};
+  uint8_t tag_scanner_{0};
   std::vector<Entry> entries_;
   std::vector<Watch> watches_;
   std::vector<e2m::Call> early_calls_;  // from automations that ran before setup()
   std::optional<e2m::DeviceDriver> device_;
   HighFrequencyLoopRequester high_freq_;
-  /// An event or a call waits, which must not wait for the readings
+  /// An event, a tag or a call waits, which must not wait for the readings
   bool urgent_{false};
 #ifdef USE_DEEP_SLEEP
   deep_sleep::DeepSleepComponent *deep_sleep_{nullptr};
@@ -223,6 +227,13 @@ template<typename... Ts> class CallAction : public Action<Ts...>, public Parente
 template<typename... Ts> class PairAction : public Action<Ts...>, public Parented<Espnow2MqttDevice> {
  public:
   void play(const Ts &...x) override { this->parent_->pair(); }
+};
+
+template<typename... Ts> class TagScannedAction : public Action<Ts...>, public Parented<Espnow2MqttDevice> {
+ public:
+  TEMPLATABLE_VALUE(std::string, tag)
+
+  void play(const Ts &...x) override { this->parent_->tag_scanned(this->tag_.value(x...)); }
 };
 
 }  // namespace esphome::espnow2mqtt_device

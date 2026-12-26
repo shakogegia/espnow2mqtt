@@ -41,7 +41,7 @@ constexpr KindRule kKindRules[] = {
     {EntityKind::Light, false, false},      {EntityKind::Cover, false, false},
     {EntityKind::Valve, false, false},      {EntityKind::Lock, false, false},
     {EntityKind::Fan, false, false},        {EntityKind::Climate, false, false},
-    {EntityKind::Text, false, false},
+    {EntityKind::Text, false, false},       {EntityKind::Tag, false, false},
 };
 
 const KindRule* find_kind(uint8_t kind) {
@@ -290,6 +290,8 @@ Result<void> check_item(const Description& description, const ReportItem& item) 
   if (entity->kind == EntityKind::Event && !can_be_event) return Error::BadValue;
   const std::string* text = std::get_if<std::string>(&item.value);
   if (text && text->size() > kMaxString) return Error::BadString;
+  const bool can_be_tag = text ? !text->empty() : std::holds_alternative<Unknown>(item.value);
+  if (entity->kind == EntityKind::Tag && !can_be_tag) return Error::BadValue;
   return {};
 }
 

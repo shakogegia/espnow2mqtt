@@ -26,6 +26,7 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 | Door or window contact | Binary sensor | `binary_sensors` | [`battery.yaml`](../examples/esphome/battery.yaml), on a battery |
 | Water leak sensor | Binary sensor | `binary_sensors` | [`leak.yaml`](../examples/esphome/leak.yaml), on a battery |
 | Button or remote control | Event | `events` | [`sensor.yaml`](../examples/esphome/sensor.yaml), and [`remote`](../examples/remote/src/main.cpp) in Arduino, on a battery |
+| Tag reader for NFC and RFID cards | On the **Tags** page of Home Assistant | [an action](#tags) | [`tag-reader.yaml`](../examples/esphome/tag-reader.yaml) |
 | Relay, plug | Switch | `switches` | [`sensor.yaml`](../examples/esphome/sensor.yaml) |
 | Light, LED strip | Light with brightness, color, white, effects and transitions | `lights` | [`light.yaml`](../examples/esphome/light.yaml) |
 | Blind, curtain, garage door | Cover with position and tilt | `covers` | [`cover.yaml`](../examples/esphome/cover.yaml) |
@@ -38,7 +39,7 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
-Lights, covers, valves, locks, fans, thermostats and texts need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
+Lights, covers, valves, locks, fans, thermostats, texts and tag readers need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
 
 A light, a blind or a lock should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
 
@@ -66,6 +67,20 @@ espnow2mqtt_device:
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
 - To reach a bridge that is far away, [use a relay](range.md).
 - There is no `ota`. New firmware comes over USB, or [through the bridge](updates.md) if you add `updates`.
+
+### Tags
+
+A reader such as the PN532, the RC522 or the RDM6300 has `on_tag` in ESPHome. Give it the action `espnow2mqtt_device.tag_scanned`:
+
+```yaml
+pn532_i2c:
+  on_tag:
+    - espnow2mqtt_device.tag_scanned: !lambda return x;
+```
+
+Home Assistant lists each tag that it has seen under **Settings**, **Tags**. There you can give a tag a name, and an automation can start from it. A tag has no entity, because it has no state.
+
+Many cards and stickers can be copied, so think twice before you let one open a door.
 
 ## ESP8266
 
