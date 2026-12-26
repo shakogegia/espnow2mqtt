@@ -1184,11 +1184,11 @@ Message update_message(const Mac& device, const UpdateStatus& status) {
               .str()};
 }
 
-Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent,
+Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned> loss_percent,
                             const Route& route, bool awake) {
   JsonObject json;
   json.raw("rssi", std::to_string(rssi))
-      .raw("loss", std::to_string(loss_percent))
+      .raw("loss", loss_percent ? std::to_string(*loss_percent) : "null")
       .string("route", route.name);
   if (route.relay) json.string("relay", mac_text(*route.relay));
   if (awake) json.raw("awake", "true");

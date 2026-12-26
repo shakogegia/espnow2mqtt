@@ -759,10 +759,14 @@ TEST(bridge_publishes_diagnostics_once_a_minute) {
     return payload_on(bridge.receive(device.report(Report{}), RadioInfo{device.mac, rssi}, now),
                       kDiagnostics);
   };
-  CHECK_EQ(diagnostics(kNow, -61), std::string(R"({"rssi":-61,"loss":0,"route":"Bridge"})"));
+  CHECK_EQ(diagnostics(kNow, -61), std::string(R"({"rssi":-61,"loss":null,"route":"Bridge"})"));
   CHECK_EQ(diagnostics(kNow + 59999, -50), std::string("(nothing)"));
   device.counter += 7;  // seven packets of four sends that never arrived, after three that did
-  CHECK_EQ(diagnostics(kNow + 60000, -70), std::string(R"({"rssi":-70,"loss":87,"route":"Bridge"})"));
+  CHECK_EQ(diagnostics(kNow + 60000, -70),
+           std::string(R"({"rssi":-70,"loss":null,"route":"Bridge"})"));
+  for (int i = 5; i < 20; ++i) diagnostics(kNow + 61000, -70);
+  CHECK_EQ(diagnostics(kNow + 120000, -70),
+           std::string(R"({"rssi":-70,"loss":58,"route":"Bridge"})"));  // 28 of 48
 }
 
 TEST(a_device_that_sleeps_since_its_last_firmware_no_longer_counts_as_awake) {
@@ -794,6 +798,18 @@ TEST(loss_meter_forgets_old_losses_and_ignores_reboots) {
   CHECK(meter.percent() > 90);
   for (uint32_t i = 1; i < 2000; ++i) meter.add(Seq{2, 1000000 + i}, 0);
   CHECK_EQ(meter.percent(), 0u);
+}
+
+TEST(one_lost_packet_never_looks_like_a_bad_connection) {
+  for (uint32_t lost = 1; lost < 40; ++lost) {
+    LossMeter meter;
+    for (uint32_t i = 0; i < 60; ++i) {
+      if (i == lost) continue;
+      meter.add(Seq{1, i}, 0);
+      if (meter.has_enough()) CHECK(meter.percent() < 20);  // where the ESP-NOW page turns red
+    }
+    CHECK(meter.has_enough());
+  }
 }
 
 TEST(loss_meter_counts_the_copies_that_did_not_arrive) {

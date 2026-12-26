@@ -237,6 +237,11 @@ async def test_diagnostics_and_bridge_state(hass, send):
     assert list(found.values()) == ["-61", "3", 'Hall "plug"', "on", 'Hall "node"', "Off", "on"]
     assert hass.states.get("sensor.test_last_seen").state not in ("unknown", "unavailable")
 
+    # After a restart, the bridge has to hear more first
+    await send("diagnostics_early")
+    assert hass.states.get("sensor.test_packet_loss").state == "unknown"
+    assert hass.states.get("sensor.test_signal_strength").state == "-61"
+
 
 async def test_the_led_of_the_bridge_is_a_switch_and_goes_with_its_pin(hass, send, mqtt_mock):
     led = "switch.esp_now_bridge_led"
