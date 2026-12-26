@@ -23,7 +23,7 @@ If your board isn't in the tables, look in its pinout picture for `LED`, `LED_BU
 
 ## A bridge from the browser {#led-browser}
 
-The bridge has to be [added to Home Assistant](flash.md#_3-add-it-to-home-assistant) with the integration. [Update](bridge.md#updates) both if they are older than 0.8.2.
+The bridge has to be [added to Home Assistant](integration.md) with the integration. [Update](bridge.md#updates) both if they are older than 0.8.2.
 
 1. On the **ESP-NOW** page, click the pencil on the bridge's card, and then **Set up** next to **Built-in LED**.
 2. Enter the number from the table. For a color LED, select **It is a color LED**, which needs a bridge that is newer than 0.11.0.

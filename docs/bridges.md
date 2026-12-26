@@ -37,7 +37,7 @@ Each page has all the steps for that combination.
 | **Over Wi-Fi** | [Wi-Fi from the browser](flash.md) | [Wi-Fi with ESPHome](install.md) |
 | **Over USB** | [USB from the browser](usb.md) | [USB with ESPHome](usb-esphome.md) |
 
-You can [change the connection later](usb.md#change-a-bridge-from-wi-fi-to-usb-or-back), without pairing your devices again. You can also have [more than one bridge](another-bridge.md), such as one on Wi-Fi and one on a cable.
+You can [change the connection later](bridge.md#change-the-connection), without pairing your devices again. You can also have [more than one bridge](another-bridge.md), such as one on Wi-Fi and one on a cable.
 
 ## When it runs
 

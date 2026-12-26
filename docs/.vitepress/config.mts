@@ -52,7 +52,7 @@ export default defineConfig({
   lang: 'en',
   base: '/espnow2mqtt/',
   cleanUrls: true,
-  srcExclude: ['README.md'],
+  srcExclude: ['README.md', 'parts/**'],
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/espnow2mqtt/icon.svg' }],
     ['meta', { property: 'og:title', content: 'espnow2mqtt' }],

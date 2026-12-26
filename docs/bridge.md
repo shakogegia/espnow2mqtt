@@ -6,6 +6,8 @@ The bridge needs little care. If something is wrong, its card on the **ESP-NOW**
 |---|---|
 | Install a new version | [Updates](#updates) |
 | Enter a new Wi-Fi password | [Change the Wi-Fi](#change-the-wi-fi) |
+| Use a USB cable instead of Wi-Fi, or the other way around | [Change the connection](#change-the-connection) |
+| Move a USB bridge to a quieter Wi-Fi channel | [Its Wi-Fi channel](#its-wi-fi-channel) |
 | Use a new board, because the old one broke | [Replace a broken bridge](backup.md#replace-a-broken-bridge) |
 | Move Home Assistant to another computer | [Move Home Assistant](backup.md#move-home-assistant) |
 | Switch the small LED on the board, or see what its blinking means | [LED of the bridge](led.md) |
@@ -19,9 +21,9 @@ The bridge looks for a new version when it starts and every 6 hours. To look now
 
 A bridge with version 0.8.1 or older doesn't have that button. Open **Settings > System > Updates** in Home Assistant instead, and select **Check for updates** at the top.
 
-A [bridge on a USB cable](usb.md#updates) gets its updates from Home Assistant, over the cable. To look for one now, run the action `homeassistant.update_entity` on its **Firmware** entity.
+**On a USB cable**, Home Assistant downloads the new version and sends it over the cable, which takes a few minutes. The bridge works during that time, and then restarts. To look for one now, run the action `homeassistant.update_entity` on its **Firmware** entity.
 
-To update a bridge from your own YAML, install it again in ESPHome.
+**Built in ESPHome**, the bridge is updated there: install it again. If it is on a USB cable, disable ESP-NOW under **Settings > Devices & services** while you do that, or plug the bridge into another computer. Otherwise both use the port.
 
 ::: warning Don't erase the board
 You can also install a new version [from the browser](flash.md). If it asks, don't choose to erase the board. That deletes the paired devices, and only a [backup](backup.md#backup-of-the-bridge) brings them back.
@@ -30,6 +32,21 @@ You can also install a new version [from the browser](flash.md). If it asks, don
 ## Change the Wi-Fi
 
 Connect the bridge to a computer over USB and use [Connect to Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash#_2-connect-it-to-wi-fi). It keeps its devices. For a bridge from your own YAML, change ESPHome's secrets and install it again.
+
+## Change the connection
+
+A bridge can change from Wi-Fi to USB, or back. Install the other firmware on the same board, and **don't choose to erase it**. The board keeps its paired devices.
+
+- **From Wi-Fi to USB:** connect it as in [step 2](usb.md#_2-add-it-to-home-assistant). Then delete the old bridge under **Settings > Devices & services > ESPHome**.
+- **From USB to Wi-Fi:** delete it under **Settings > Devices & services > ESP-NOW**. Then follow the steps to [connect it to Wi-Fi](flash.md#_2-connect-it-to-wi-fi).
+
+If you want to use another board, [replace the bridge](backup.md#replace-a-broken-bridge). A bridge on a cable can take over from one on Wi-Fi, and the other way around.
+
+## Its Wi-Fi channel
+
+Devices talk to the bridge by radio, on a Wi-Fi channel. A bridge on Wi-Fi uses the channel of your router. A bridge on a USB cable has its own, and starts on channel 1. If your router uses the same one, choose another: click the pencil on the bridge's card, and then **Change** next to **Wi-Fi channel**. Channels 1, 6 and 11 don't overlap.
+
+Your devices search for the bridge and find it on its new channel. You don't pair them again.
 
 ## Chip temperature
 
@@ -42,3 +59,9 @@ The chip is always warmer than the air around it, and the value can be off by a 
 You can install this firmware on a board that runs a bridge from your own YAML. Choose to erase the board, go through [the steps](flash.md) and pair your devices again. The integration replaces the old encryption key in ESPHome's entry. Without the integration, first delete the bridge from **ESPHome** in **Settings > Devices & services**.
 
 To go back, install your YAML over USB. Home Assistant then asks for the key from your secrets.
+
+## What is in the firmware
+
+The firmware that you install from the browser is built by GitHub from the [public source code](https://github.com/shakogegia/espnow2mqtt), for each release. It contains no accounts or passwords, and it only contacts your Wi-Fi, Home Assistant, your MQTT broker and this website.
+
+It also contains ESPHome and Espressif's Wi-Fi libraries, and as a whole it is under the GPL-3.0. [The list of its parts](../firmware/SOURCES.md) says where the source code of each one is.

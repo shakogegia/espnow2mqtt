@@ -2,11 +2,18 @@
 
 This checklist is for people who work on espnow2mqtt or want to help test it. It tries everything once on real boards. Follow the order. Stop at the first step that fails and keep the log.
 
-You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home Assistant with its MQTT integration connected to that broker. For the Arduino examples below you also need a [copy of the repo and PlatformIO](install.md#from-the-command-line).
+You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home Assistant with its MQTT integration connected to that broker. For the Arduino examples below you also need a [copy of the repo and PlatformIO](arduino.md#copy-of-the-repo).
 
 ## 1. Flash the bridge
 
 [Install it from your browser](flash.md), or [with ESPHome](install.md) and then watch the bridge's log until Wi-Fi and MQTT connect.
+
+To test the code in your copy instead of the code on GitHub, copy `firmware/secrets.example.yaml` to `firmware/secrets.yaml` and fill it in. Then build and flash the bridge:
+
+```
+make bridge CHIP=esp32
+ESPHOME_DATA_DIR=$PWD/build/esphome build/esphome-venv/bin/esphome -s source ../components -s chip esp32 run firmware/bridge-chip.yaml
+```
 
 **Expected:** Home Assistant shows a device named `ESP-NOW Bridge` with **Pair new devices**, **Pairing code**, **Last pairing result** and **Connection**. **Connection** is on.
 

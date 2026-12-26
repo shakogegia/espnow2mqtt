@@ -39,3 +39,12 @@ The bridge can still be listed as discovered under **ESPHome**. What to do there
 
 - **From the browser:** leave it. Adding **ESP-NOW** adds it for you, and updates and backups need it.
 - **Built in ESPHome:** select **Ignore**. ESPHome already updates this bridge, and its settings are in your YAML.
+
+## Without the integration
+
+A bridge on Wi-Fi from the browser also works with ESPHome's integration alone. You then don't get the **ESP-NOW** page.
+
+1. In **Settings > Devices & services**, add the bridge that ESPHome discovered.
+2. In **Developer tools > Actions**, search for `connect_mqtt`, fill in the user name and password of your MQTT broker and run it. Leave the host empty if the broker runs on the same machine as Home Assistant. The bridge keeps the login if it works, and says why if it doesn't.
+
+The bridge then also shows up under the MQTT integration, with **Pair new devices** and the other controls.

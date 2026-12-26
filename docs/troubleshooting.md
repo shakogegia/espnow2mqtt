@@ -14,8 +14,18 @@ Three problems have their own pages:
 - If you built it with ESPHome, check in its log that Wi-Fi and MQTT connect. If they don't, check the values in ESPHome's secrets.
 - Check that Home Assistant's MQTT integration uses the same broker.
 - If the bridge worked before and you have set up its LED, [the LED says](led.md#what-it-shows-by-itself) if Wi-Fi or MQTT is missing.
-- If it is on a USB cable, see [what its card says](usb.md#if-it-doesn-t-work).
+- If it is on a USB cable, see [what its card says](#usb-bridge).
 - `Setup failed` in the log means that the bridge can't use its flash or its radio.
+
+## A bridge on USB doesn't connect {#usb-bridge}
+
+The bridge's card on the **ESP-NOW** page says what is wrong.
+
+- **Home Assistant can't open the port.** The cable is unplugged, or another program uses the port, such as ESPHome with an open log. If you moved the bridge to another USB port, select **Change the port**. The names under `/dev/serial/by-id` stay the same for most boards.
+- **The bridge doesn't answer.** Check that the cable carries data. If the board has the firmware for Wi-Fi, install [the one for USB](usb.md).
+- **Home Assistant can't connect it to the MQTT broker.** Check that the MQTT integration works.
+
+The bridge's log is in Home Assistant's own log, if you turn on **Enable debug logging** for ESP-NOW.
 
 ## The bridge is offline after a change of the MQTT login or address {#mqtt-login}
 
