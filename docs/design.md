@@ -330,6 +330,8 @@ The bridge is an ESPHome component. It reaches Home Assistant in one of two ways
 - Each start of either end begins a new session. After 10 seconds without a frame, the other end is gone.
 - [`usb_link.h`](https://github.com/shakogegia/espnow2mqtt/blob/main/lib/espnow2mqtt/src/espnow2mqtt/usb_link.h) describes the format.
 
+**From one to the other.** Each connection has a firmware of its own, and the bridge has room for two. Before it changes, it saves which half of the flash has the old one. The new firmware goes back to it if it hasn't been on MQTT within 5 minutes, and forgets it after a minute on MQTT. So a wrong Wi-Fi password or a bad cable can't make a bridge unreachable. The password for the Wi-Fi goes over the cable to the new firmware, with [Improv](https://www.improv-wifi.com/serial/).
+
 ## Relays
 
 A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](relay.md). The tests so far ran in the simulation.

@@ -6,7 +6,7 @@ The bridge needs little care. If something is wrong, its card on the **ESP-NOW**
 |---|---|
 | Install a new version | [Updates](#updates) |
 | Enter a new Wi-Fi password | [Change the Wi-Fi](#change-the-wi-fi) |
-| Use a USB cable instead of Wi-Fi, or the other way around | [Change the connection](#change-the-connection) |
+| Use a USB cable instead of Wi-Fi, or the other way around | [Switch between Wi-Fi and USB](switch-connection.md) |
 | Move a USB bridge to a quieter Wi-Fi channel | [Its Wi-Fi channel](#its-wi-fi-channel) |
 | Use a new board, because the old one broke | [Replace a broken bridge](backup.md#replace-a-broken-bridge) |
 | Move Home Assistant to another computer | [Move Home Assistant](backup.md#move-home-assistant) |
@@ -35,29 +35,7 @@ Connect the bridge to a computer over USB and use [Connect to Wi-Fi](https://sha
 
 ## Change the connection
 
-A bridge can change from Wi-Fi to USB, or back. It keeps its paired devices, its name and its backup.
-
-### From Wi-Fi to USB {#wifi-to-usb}
-
-For a bridge that you installed from the browser:
-
-1. [Update the bridge](#updates).
-2. Plug it into the computer that runs Home Assistant. In Docker, [give it the port](usb.md#docker).
-3. Under **Settings > Devices & services**, open **ESP-NOW** and select **Add a USB bridge**. Select its port.
-4. Home Assistant finds the bridge there and asks if it should use the cable. Select **Submit** and wait a minute or two.
-
-The bridge downloads the other firmware by itself, and stays on your router's Wi-Fi channel, so your devices don't have to search for it. When it is online on the cable, Home Assistant removes it from ESPHome.
-
-If something goes wrong, such as a cable that only has power, the bridge goes back to Wi-Fi after 5 minutes.
-
-For a bridge with your own YAML, change its connection [in ESPHome](usb-esphome.md) and install it over the cable. Then delete the old one under **Settings > Devices & services > ESPHome**.
-
-### From USB to Wi-Fi {#usb-to-wifi}
-
-1. Delete the bridge under **Settings > Devices & services > ESP-NOW**.
-2. [Install the firmware for Wi-Fi](flash.md) from your browser. **Don't choose to erase the board**, or you have to pair your devices again.
-
-If you want to use another board, [replace the bridge](backup.md#replace-a-broken-bridge). A bridge on a cable can take over from one on Wi-Fi, and the other way around.
+A bridge can [switch between Wi-Fi and USB](switch-connection.md) from Home Assistant. It keeps its paired devices, its name and its backup.
 
 ## Its Wi-Fi channel
 

@@ -8,7 +8,7 @@ Any ESP32 with Wi-Fi can be the bridge. How far it reaches depends on [its anten
 
 ## 1. How it connects to Home Assistant {#connection}
 
-The bridge passes everything that your devices send on to Home Assistant, over your Wi-Fi or over a USB cable. Wi-Fi is right for most homes, because the bridge can then be close to your devices. You can [change it later](bridge.md#change-the-connection) without pairing your devices again.
+The bridge passes everything that your devices send on to Home Assistant, over your Wi-Fi or over a USB cable. Wi-Fi is right for most homes, because the bridge can then be close to your devices. You can [change it later](switch-connection.md) without pairing your devices again.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/sketches/connection-dark.svg">
