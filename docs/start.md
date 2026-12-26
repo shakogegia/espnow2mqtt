@@ -64,7 +64,7 @@ A board that was paired before doesn't look for a bridge by itself. During the c
 
 ## 6. Make your own
 
-- **You have a sensor for temperature, light or a door:** the [ready sensor](sensor.md) needs no config.
+- **You have a sensor for temperature, light or a door:** the [ready-made sensor](sensor.md) needs no config.
 - **You want something else:** look for it in the [examples](examples.md), or see [the three ways to make a device](devices.md).
 
 If something doesn't work, [Troubleshooting](troubleshooting.md) explains the messages and what to try.

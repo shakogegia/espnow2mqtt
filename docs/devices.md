@@ -4,13 +4,13 @@ A device is a board with something connected to it, such as a sensor, a button o
 
 There are three ways to make one:
 
-| | [From the browser](sensor.md) | [With ESPHome](esphome.md) | [With Arduino](arduino.md) |
+| | [Ready-made sensor](sensor.md) | [With ESPHome](esphome.md) | [With Arduino](arduino.md) |
 |---|---|---|---|
 | Good for | A sensor for temperature, light, motion or a door | Almost anything, without programming | Your own code, and the longest battery life |
-| You need | Chrome, Edge or Firefox | ESPHome | PlatformIO or the Arduino IDE |
+| You need | Chrome, Edge or Firefox, to install it from the browser | ESPHome | PlatformIO or the Arduino IDE |
 | You write | Nothing | A YAML config | C++ |
 
-Not sure? Start from the browser if your part is [in its list](sensor.md#connect), and with ESPHome if it isn't. [Examples](examples.md) has configs that you can copy, sorted by what you want to build.
+Not sure? Take the ready-made sensor if your part is [in its list](sensor.md#connect), and with ESPHome if it isn't. [Examples](examples.md) has configs that you can copy, sorted by what you want to build.
 
 Then [pair the device](pairing.md) with the bridge. You do that once.
 

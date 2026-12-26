@@ -96,7 +96,7 @@ Almost anything that you can wire to a board. If ESPHome or an Arduino library s
 
 </div>
 
-For temperature, light and doors, there is a [ready sensor](sensor.md) to install from the browser. One device can also be several of these at once. [Examples](examples.md) has the configs to copy, for ESPHome and Arduino.
+For temperature, light and doors, there is a [ready-made sensor](sensor.md) to install from the browser. One device can also be several of these at once. [Examples](examples.md) has the configs to copy, for ESPHome and Arduino.
 
 ## In Home Assistant
 

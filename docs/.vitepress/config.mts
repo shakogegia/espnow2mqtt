@@ -179,7 +179,7 @@ export default defineConfig({
         items: [
           { text: 'Try a test device', link: '/test-device' },
           { text: 'Choose a way', link: '/devices' },
-          { text: 'From the browser', link: '/sensor' },
+          { text: 'Ready-made sensor', link: '/sensor' },
           { text: 'With ESPHome', link: '/esphome' },
           { text: 'With Arduino', link: '/arduino' },
           { text: 'Examples', link: '/examples' },

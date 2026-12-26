@@ -2,6 +2,8 @@
 
 Complete devices to start from, sorted by what you want to build.
 
+**Just want a sensor for temperature, light, motion or a door?** [Install the ready-made one](sensor.md) from your browser, without a config.
+
 - **ESPHome:** copy the file into a new device in ESPHome. Set the chip of your board and the pins at the places that the file names, and install it. [Make a device with ESPHome](esphome.md) has the steps.
 - **Arduino:** the examples are in the menu of the Arduino IDE, and [work with PlatformIO](arduino.md#try-the-examples) too.
 
@@ -80,4 +82,4 @@ Read about [its limits](boards.md#esp8266) first, above all for a battery.
 
 In Arduino, use `Esp8266Device`, or `EspDevice` for a sketch that runs on both chips. A sketch can't use the EEPROM library at the same time.
 
-If the board was the [test device](test-device.md) or the [ready sensor](sensor.md) before, press **Forget device** on its page before you install your own firmware. Most boards then keep their key in another place, so the new firmware doesn't find it, and the bridge refuses to pair a device that it still has.
+If the board was the [test device](test-device.md) or the [ready-made sensor](sensor.md) before, press **Forget device** on its page before you install your own firmware. Most boards then keep their key in another place, so the new firmware doesn't find it, and the bridge refuses to pair a device that it still has.
