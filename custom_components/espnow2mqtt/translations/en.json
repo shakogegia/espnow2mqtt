@@ -46,6 +46,10 @@
     }
   },
   "issues": {
+    "no_discovery": {
+      "title": "ESP-NOW devices can't appear in Home Assistant",
+      "description": "The options of the MQTT integration keep Home Assistant from finding the ESP-NOW bridge and its devices, so they get no entities.\n\nOpen Settings > Devices & services > MQTT and its options. Turn on discovery, and set the discovery prefix to `homeassistant`. This message then goes away by itself."
+    },
     "bridge_offline": {
       "title": "{name} is offline",
       "description": "The ESP-NOW bridge {name} has been offline for more than an hour. None of its devices can report or be controlled until it is back.\n\nCheck its power and its Wi-Fi. This message goes away by itself when the bridge is back."

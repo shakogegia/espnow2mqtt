@@ -51,7 +51,7 @@ The page lists each device that has a problem, and what you can do about it:
 
 | Problem | When it is listed |
 |---|---|
-| No report | The device is silent for longer than its `expire_after`. Without one: 10 minutes for a device that never sleeps, and 7 days for one that does |
+| No report | The device is silent for longer than its `expire_after`. Without one: 10 minutes for a device that never sleeps, three missed reports for one that wakes at regular times, and 7 days for the others, such as a button |
 | Low battery | Below 15% |
 | Lost packets | 20% or more |
 | Failed update | Until the update works |

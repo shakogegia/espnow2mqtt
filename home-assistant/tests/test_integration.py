@@ -431,6 +431,42 @@ async def test_only_a_device_that_never_sleeps_has_to_report_often(entry, ready,
     assert of(button) == (MAC, False)
 
 
+async def test_a_device_that_wakes_at_regular_times_is_missed_sooner(entry, ready, send, later):
+    async def report(hours):
+        await later(hours=hours)
+        # A report is more than one message
+        await send(topic=f"{BASE}/diagnostics", payload={"rssi": -50})
+        await send(topic=f"{BASE}/state/value", payload="OFF")
+
+    await send(topic=CONFIG, payload=config("Leak", platform="binary_sensor"))
+    await send(topic=f"{BASE}/diagnostics", payload={"rssi": -50})
+    for hours in (6, 6.1, 1, 6, 5.9):  # it also reports when its contact moves
+        await report(hours)
+    assert device(entry)["interval"] is None
+    await later(hours=20)
+    assert not device(entry)["quiet"]
+    for hours in (0.5, 6):
+        await report(hours)
+    assert device(entry)["interval"] == pytest.approx(6.1 * 3600, abs=20)
+    # One long silence before makes it more patient
+    await later(hours=29)
+    assert not device(entry)["quiet"]
+    await later(hours=3)
+    assert device(entry)["quiet"]
+
+
+async def test_a_button_is_not_missed(entry, ready, send, later):
+    await send(topic=CONFIG, payload=config("Button", platform="event"))
+    for hours in (0, 0.1, 9, 0.3, 12, 2, 0.02, 7, 14, 1, 24, 0.5):
+        await later(hours=hours)
+        await send(topic=f"{BASE}/event/value", payload={"event_type": "press"})
+    assert device(entry)["interval"] is None
+    await later(days=6)
+    assert not device(entry)["quiet"]
+    await later(days=2)
+    assert device(entry)["quiet"]
+
+
 async def test_a_low_battery_is_reported_once(entry, ready, send):
     await send(topic=CONFIG, payload=config("Test", device_class="battery"))
     for level in ("16", "unknown", "nan", "14", "15", "13", "20", "9"):
@@ -456,7 +492,7 @@ def repairs(hass):
     def repairs():
         issues = ir.async_get(hass).issues.values()
         return {
-            (i.translation_key, i.translation_placeholders["name"])
+            (i.translation_key, (i.translation_placeholders or {}).get("name"))
             for i in issues
             if i.domain == DOMAIN and i.active
         }
@@ -474,6 +510,25 @@ async def test_repairs_wait_an_hour_for_a_silent_device(entry, ready, send, late
     await send("diagnostics")
     await later(seconds=10)
     assert repairs() == set()
+
+
+@pytest.mark.parametrize(
+    ("options", "works"),
+    [
+        ({"discovery": True, "discovery_prefix": "homeassistant"}, True),
+        ({"discovery": False}, False),
+        ({"discovery_prefix": "ha"}, False),
+    ],
+)
+async def test_it_says_when_home_assistant_finds_no_devices(
+    hass, entry, ready, later, repairs, options, works
+):
+    (broker,) = hass.config_entries.async_entries("mqtt")
+    hass.config_entries.async_update_entry(broker, options=options)
+    await hass.async_block_till_done()
+    await later(seconds=10)
+    assert entry.runtime_data.snapshot()["finds_devices"] is works
+    assert repairs() == (set() if works else {("no_discovery", None)})
 
 
 async def test_repairs_name_the_relay_and_not_what_is_behind_it(ready, send, later, repairs):

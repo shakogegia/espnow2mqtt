@@ -29,7 +29,7 @@ static constexpr uint32_t BLINKS = 3;
 /// If the LED is lit now. The signals have to look different to someone who doesn't measure them.
 static bool is_lit(LedSignal signal, uint32_t now) {
   switch (signal) {
-    case LedSignal::NO_WIFI:  // fast
+    case LedSignal::NO_NETWORK:  // fast
       return now % 250 < 125;
     case LedSignal::NO_MQTT:  // twice, then a break
       return now % 2000 < 600 && now % 400 < 200;

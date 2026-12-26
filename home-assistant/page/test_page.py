@@ -174,6 +174,21 @@ def test_it_says_what_needs_attention(page, bridge):
     expect(activity).not_to_contain_text("Hall button: Button, press")
 
 
+def test_it_says_when_home_assistant_finds_no_devices(page, home):
+    alert = page.get_by_role("alert").filter(has_text="Devices get no entities")
+    expect(alert).to_be_hidden()
+    home.set_options("mqtt", {"discovery": False})
+    try:
+        expect(alert).to_be_visible()
+        alert.get_by_role("link", name="the MQTT integration").click()
+        expect(page).to_have_url(re.compile("/config/integrations/integration/mqtt$"))
+    finally:
+        home.set_options("mqtt", {"discovery": True})
+    page.goto("/espnow2mqtt")
+    expect(device_row(page, "Mailbox")).to_be_visible()
+    expect(alert).to_be_hidden()
+
+
 def test_a_battery_that_only_says_if_it_is_low(page, bridge):
     problems = card(page, "Needs attention").get_by_role("listitem")
     bridge("more")
@@ -230,6 +245,30 @@ def test_it_says_why_a_device_can_not_pair(page, bridge, reason, text):
     expect(dialog).to_contain_text("Looking for a device")
     dialog.get_by_role("button", name="Stop").click()
     expect(dialog).to_be_hidden()
+
+
+def test_a_device_gets_a_name_right_after_pairing(page, bridge):
+    dialog = start_pairing(page)
+    bridge("pair")
+    expect(dialog.get_by_label("Name")).to_have_value("Window contact")
+    dialog.get_by_label("Name").fill("Attic window")
+    dialog.get_by_role("button", name="Pair another").click()
+    expect(dialog.get_by_role("button", name="Start pairing")).to_be_visible()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_be_hidden()
+
+    page.get_by_role("link", name="Attic window").first.click()
+    expect(page.get_by_role("heading", name="Attic window", level=1)).to_be_visible()
+
+    # Home Assistant remembers the name of a device that is gone, so give it back first
+    page.get_by_role("button", name="Rename").click()
+    dialog.get_by_label("Name").fill("")
+    dialog.get_by_role("button", name="Save").click()
+    page.get_by_role("button", name="Forget", exact=True).click()
+    expect(dialog).to_contain_text("Forget Window contact?")
+    dialog.get_by_role("button", name="Forget").click()
+    expect(dialog).to_be_hidden()
+    expect(device_row(page, "Window contact")).to_be_hidden()
 
 
 def test_a_device_pairs_gets_a_name_and_is_forgotten(page, bridge):

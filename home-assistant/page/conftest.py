@@ -135,6 +135,14 @@ class HomeAssistant:
         step = self.post(f"{flows}/{step['flow_id']}", json=answers)
         assert step["type"] == "create_entry", step
 
+    def set_options(self, domain: str, answers: dict) -> None:
+        entries = self.session.get(f"{self.url}/api/config/config_entries/entry", timeout=60).json()
+        (entry,) = (e["entry_id"] for e in entries if e["domain"] == domain)
+        flows = "/api/config/config_entries/options/flow"
+        step = self.post(flows, json={"handler": entry})
+        step = self.post(f"{flows}/{step['flow_id']}", json=answers)
+        assert step["type"] == "create_entry", step
+
     def browser_state(self) -> dict:
         """What the frontend keeps in the browser after a login."""
         tokens = {

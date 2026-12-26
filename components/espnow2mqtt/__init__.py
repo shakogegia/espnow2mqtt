@@ -32,6 +32,7 @@ from esphome.types import ConfigType
 DEPENDENCIES = ["espnow", "mqtt", "wifi"]
 
 CONF_BACKUP_KEY = "backup_key"
+CONF_CONNECTION_ID = "connection_id"
 CONF_ESPNOW_ID = "espnow_id"
 CONF_LED_PIN = "led_pin"
 CONF_NAME_ID = "name_id"
@@ -48,6 +49,8 @@ MAX_NAME = 32
 
 espnow2mqtt_ns = cg.esphome_ns.namespace("espnow2mqtt")
 Espnow2MqttComponent = espnow2mqtt_ns.class_("Espnow2MqttComponent", cg.Component)
+Connection = espnow2mqtt_ns.class_("Connection")
+MqttConnection = espnow2mqtt_ns.class_("MqttConnection", Connection)
 BridgeName = espnow2mqtt_ns.class_("BridgeName", cg.Component)
 WifiPower = espnow2mqtt_ns.class_("WifiPower", cg.Component)
 
@@ -85,6 +88,7 @@ CONFIG_SCHEMA = cv.All(
         {
             cv.GenerateID(): cv.declare_id(Espnow2MqttComponent),
             cv.GenerateID(CONF_ESPNOW_ID): cv.use_id(ESPNowComponent),
+            cv.GenerateID(CONF_CONNECTION_ID): cv.declare_id(MqttConnection),
             cv.GenerateID(CONF_NAME_ID): cv.declare_id(BridgeName),
             cv.GenerateID(CONF_WIFI_POWER_ID): cv.declare_id(WifiPower),
             cv.Optional(CONF_NAME): _name,
@@ -155,7 +159,10 @@ async def to_code(config: ConfigType) -> None:
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECDH_C", True)
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED", True)
 
+    connection = cg.new_Pvariable(config[CONF_CONNECTION_ID])
+
     name = cg.new_Pvariable(config[CONF_NAME_ID])
+    cg.add(name.set_connection(connection))
     await cg.register_component(name, {})
     if CONF_NAME in config:
         cg.add(name.set_fixed(config[CONF_NAME]))
@@ -166,6 +173,7 @@ async def to_code(config: ConfigType) -> None:
 
     var = cg.new_Pvariable(config[CONF_ID])
     cg.add(var.set_name(name))
+    cg.add(var.set_connection(connection))
     await cg.register_component(var, config)
     await cg.register_parented(var, config[CONF_ESPNOW_ID])
     if CONF_BACKUP_KEY in config:
