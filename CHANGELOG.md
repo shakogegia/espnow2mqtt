@@ -6,6 +6,54 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-26
+
+Small boards with a weak radio, such as many with an ESP32-C3, are easier to pair. Sensors can control lights without Home Assistant, and what they turn on can turn off again by itself. The bridge answers devices faster. This version also has security fixes, so we recommend it for everyone.
+
+Update the Home Assistant integration and the bridge. Paired devices keep working and don't have to be paired again. If a small board has trouble pairing, install the new firmware on it too.
+
+### Security
+
+- Fixes and stricter checks from a second security review inside the project ([#279](https://github.com/shakogegia/espnow2mqtt/issues/279)). Update the integration and the bridge to get them.
+- ESPHome and the library warn if a device with an alarm panel has no [pairing code](https://github.com/shakogegia/espnow2mqtt/blob/main/docs/pairing.md).
+
+### Added
+
+- The Arduino examples also work on an ESP32-C5 ([#260](https://github.com/shakogegia/espnow2mqtt/issues/260)).
+- If a new bridge can still get the devices of an earlier one, the **ESP-NOW** page asks before you pair a device with it, because the bridge can't do that afterwards ([#275](https://github.com/shakogegia/espnow2mqtt/issues/275)).
+- The bridge's page in Home Assistant has the temperature of the bridge's chip. It is disabled at first, and a bridge with the first ESP32 doesn't have it ([how to turn it on](https://shakogegia.github.io/espnow2mqtt/bridge#chip-temperature), [#269](https://github.com/shakogegia/espnow2mqtt/issues/269)).
+- A sensor can [control a light without Home Assistant](https://shakogegia.github.io/espnow2mqtt/direct-control) too, not only a button. Motion turns on a light, humidity a fan, or bright light closes a blind ([#273](https://github.com/shakogegia/espnow2mqtt/issues/273)).
+- What a button or a sensor turns on can turn off again by itself: some time after the press or the motion, or when the value is low enough. This also works after a restart of the bridge. Update the bridge and the integration for it ([#273](https://github.com/shakogegia/espnow2mqtt/issues/273)).
+- **Direct control** is also on the page of the light, and you can change what is there, or control several lights at once ([#273](https://github.com/shakogegia/espnow2mqtt/issues/273)).
+- A button can turn on a light with a brightness that you choose, or make it brighter or darker, without Home Assistant ([#273](https://github.com/shakogegia/espnow2mqtt/issues/273)).
+- A device on an ESP32 now lowers its transmit power by itself if the bridge doesn't hear it at full power. Some [small boards](https://shakogegia.github.io/espnow2mqtt/boards#small-boards) need that. Boards with a good radio keep their range ([#265](https://github.com/shakogegia/espnow2mqtt/issues/265)).
+- The **LED** switch of the test device for ESP32 chips now turns on the LED of common boards. Before, it was **Test switch** and only showed up in the log ([#265](https://github.com/shakogegia/espnow2mqtt/issues/265)).
+- Cameras that send single pictures, such as of a water meter. Home Assistant shows the last one with its time, and needs this project's integration for it. ESPHome gets them as [`cameras`](https://github.com/shakogegia/espnow2mqtt/blob/main/docs/types.md#cameras) with the action `espnow2mqtt_device.send_picture`, and there is [an example for an ESP32-CAM](https://github.com/shakogegia/espnow2mqtt/blob/main/examples/esphome/camera.yaml). Update the integration, the bridge and any relay before you install such a device ([#159](https://github.com/shakogegia/espnow2mqtt/issues/159)).
+- **Replace** on the card of a bridge that is offline shows [how to replace it](https://shakogegia.github.io/espnow2mqtt/backup#replace-a-broken-bridge), step by step. The card of the new bridge then lists the devices that aren't back yet, and says when all are ([#271](https://github.com/shakogegia/espnow2mqtt/issues/271)).
+- Robot vacuums, with their state, their fan speeds and the commands to start, pause, stop, dock, clean a spot and make a sound. ESPHome gets them as [`vacuums`](https://github.com/shakogegia/espnow2mqtt/blob/main/docs/types.md#robots), and there is [an example for a Roomba](https://github.com/shakogegia/espnow2mqtt/blob/main/examples/esphome/vacuum.yaml) ([#157](https://github.com/shakogegia/espnow2mqtt/issues/157)).
+- Robot lawn mowers, with their state and the commands to start, pause, stop and dock. ESPHome gets them as [`lawn_mowers`](https://github.com/shakogegia/espnow2mqtt/blob/main/docs/types.md#robots), and there is [an example for a mower with buttons](https://github.com/shakogegia/espnow2mqtt/blob/main/examples/esphome/lawn-mower.yaml). Update the bridge before you install such a device ([#158](https://github.com/shakogegia/espnow2mqtt/issues/158)).
+
+### Changed
+
+- The bridge answers devices faster. An update over ESP-NOW should take about half as long, a press arrives sooner, and a device on a battery is awake for less time ([#277](https://github.com/shakogegia/espnow2mqtt/issues/277)).
+- With PlatformIO, the Arduino examples and [the first device](https://shakogegia.github.io/espnow2mqtt/arduino) now use version 4 of Espressif's Arduino package, as in the Arduino IDE. The library also works with version 3 ([#260](https://github.com/shakogegia/espnow2mqtt/issues/260)).
+- If you forget a device and pair it again, what it controls directly is still there. For a button or a sensor, the page asks first if it is still the same device ([#273](https://github.com/shakogegia/espnow2mqtt/issues/273)).
+- The card of a bridge on the **ESP-NOW** page mentions the [backup key](https://shakogegia.github.io/espnow2mqtt/backup#backup-of-the-bridge) only if something is wrong with the backup. To copy the key, click the pencil on the card.
+- The card of a bridge that is offline says since when, what to check and what it means for your devices. A restart no longer looks like a problem ([#270](https://github.com/shakogegia/espnow2mqtt/issues/270)).
+- If a bridge has no backup or can't use it, its card says what that means for you and what to do ([#271](https://github.com/shakogegia/espnow2mqtt/issues/271)).
+- An ESPHome device with `sleep_when_delivered` turns its radio off up to 50 ms sooner, and one with `deep_sleep` starts faster because it checks its firmware only when it doesn't come from a sleep. The faster start needs one update over a cable ([#281](https://github.com/shakogegia/espnow2mqtt/issues/281)).
+
+### Fixed
+
+- The bridge no longer refuses a device that is close but has to send with low power ([#265](https://github.com/shakogegia/espnow2mqtt/issues/265)).
+- A device on a battery that had lost its bridge no longer stops in the middle of pairing with another one ([#265](https://github.com/shakogegia/espnow2mqtt/issues/265)).
+- The bridge no longer says that a device is too far away when it is close. It now waits 4 seconds for a stronger signal before it says so ([#262](https://github.com/shakogegia/espnow2mqtt/issues/262)).
+- If a device doesn't finish its pairing, the bridge no longer makes it sound as if every device had a pairing code ([#262](https://github.com/shakogegia/espnow2mqtt/issues/262)).
+- The ESP-NOW page says **Not pressed yet** for a new button, in place of **Unknown** ([#262](https://github.com/shakogegia/espnow2mqtt/issues/262)).
+- The update of a bridge no longer fails as damaged when a new release came out a short time before ([#250](https://github.com/shakogegia/espnow2mqtt/issues/250)).
+- If a bridge on a USB cable goes back to its old firmware after an update, Home Assistant says so ([#251](https://github.com/shakogegia/espnow2mqtt/issues/251)).
+- The ESP-NOW page lists a device that never sleeps as silent after 5 minutes, at the same time as its entities become unavailable ([#252](https://github.com/shakogegia/espnow2mqtt/issues/252)).
+
 ## [0.12.0] - 2026-12-26
 
 A device that lost its power or its connection now shows as unavailable in Home Assistant. There is a ready sensor to install from the browser, and the bridge can use the color LED that many boards have.
@@ -378,7 +426,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.9.0...v0.10.0
