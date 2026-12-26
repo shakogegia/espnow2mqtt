@@ -1534,6 +1534,23 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
     expect(settings).to_have_attribute("href", "/config/integrations/integration/espnow2mqtt")
 
 
+def test_the_lines_for_a_new_device_get_the_key(page):
+    panel = with_data(page, "(data) => { data.firmware_key = window.key ?? null; return data; }")
+    page.get_by_role("button", name="Pair new device").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Prepare it in ESPHome").click()
+    lines = dialog.get_by_label("For the YAML")
+    expect(lines).to_have_value(re.compile(r"external_components:[^!]+\n\nespnow2mqtt_device:$"))
+    dialog.get_by_role("button", name="Make a key").click()
+    assert panel.evaluate("(panel) => panel.calls.at(-1)[0]") == "create_firmware_key"
+    panel.evaluate("(panel) => { window.key = 'BNX6'; panel._receive(panel._data); }")
+    expect(lines).to_have_value(re.compile('espnow2mqtt_device:\n  updates:\n    public_key: "BNX6"$'))
+    expect(dialog).to_contain_text("Later updates need no cable")
+    dialog.get_by_role("button", name="Copy lines").click()
+    dialog.get_by_role("button", name="Back").click()
+    expect(dialog.get_by_role("button", name="Start pairing")).to_be_visible()
+
+
 def test_the_options_open_from_the_integration(page):
     page.goto(page.url.split("/espnow2mqtt")[0] + "/config/integrations/integration/espnow2mqtt")
     page.get_by_role("button", name="Configure").click()

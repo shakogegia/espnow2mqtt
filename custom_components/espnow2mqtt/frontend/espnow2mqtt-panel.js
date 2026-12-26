@@ -2366,6 +2366,7 @@ class Espnow2MqttPanel extends LitElement {
     if (!dialog) return nothing;
     const content = {
       pair: () => this._renderPairing(dialog),
+      prepare: () => this._renderPrepare(dialog),
       rename: () => this._renderRename(dialog),
       forget: () => this._renderForget(dialog),
       before: () => this._renderReplaceOld(dialog),
@@ -2482,6 +2483,16 @@ class Espnow2MqttPanel extends LitElement {
           <input id="code" type="password" maxlength="32" autocomplete="off" ?disabled=${waiting} />
         </label>
       </details>
+      <p class="hint">
+        Is it new and has nothing for this bridge on it yet?
+        <button
+          type="button"
+          class="link"
+          @click=${() => (this._dialog = { kind: "prepare", bridge: bridge.name })}
+        >
+          Prepare it in ESPHome</button
+        >
+      </p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
@@ -2490,6 +2501,78 @@ class Espnow2MqttPanel extends LitElement {
         </button>
       </div>
     </form>`;
+  }
+
+  // The lines for the YAML of a new device. With the key in them, it needs the cable only once.
+  _renderPrepare(dialog) {
+    const key = this._data.firmware_key;
+    const lines = [
+      "external_components:",
+      "  - source: github://shakogegia/espnow2mqtt@main",
+      "    refresh: 0s",
+      "    components: [espnow2mqtt_device]",
+      "",
+      "espnow2mqtt_device:",
+      ...(key ? ["  updates:", `    public_key: "${key}"`] : []),
+    ];
+    const create = () =>
+      this._run(async () => {
+        await this._call("create_firmware_key");
+        return { copied: false };
+      });
+    return html`
+      <h2 id="dialog-title">Prepare a device in ESPHome</h2>
+      <ol class="steps">
+        <li>
+          Add these lines to its YAML, and remove <code>wifi</code>, <code>api</code> and
+          <code>ota</code>.
+          <a href="${DOCS}/esphome" target="_blank" rel="noreferrer">Show an example</a>
+        </li>
+        <li>Install it over USB.${key ? " Later updates need no cable." : nothing}</li>
+        <li>Come back here and pair it.</li>
+      </ol>
+      <label class="field">
+        <span>For the YAML</span>
+        <textarea id="lines" rows=${lines.length} readonly wrap="off" .value=${lines.join("\n")}></textarea>
+      </label>
+      ${key
+        ? html`<p class="hint">
+            For an ESP8266, leave out <code>updates</code> and the key. It takes new firmware only
+            over USB.
+          </p>`
+        : html`<p>
+            Do you want to update it without the cable later? Then make a key first, and the lines
+            get it. Everybody who controls this Home Assistant, or has one of its backups, can then
+            install firmware on the device.
+            <a href="${DOCS}/updates" target="_blank" rel="noreferrer">More about it</a>
+          </p>`}
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._openPairing(dialog.bridge)}>Back</button>
+        ${key
+          ? nothing
+          : html`<button class="text" ?disabled=${dialog.busy} @click=${create}>Make a key</button>`}
+        <button
+          class="primary"
+          autofocus
+          ?disabled=${dialog.busy}
+          @click=${() => this._copyLines(lines.join("\n"))}
+        >
+          ${dialog.copied ? "Copied" : "Copy lines"}
+        </button>
+      </div>
+    `;
+  }
+
+  _copyLines(lines) {
+    return this._run(async () => {
+      const text = this.renderRoot.querySelector("#lines");
+      text.focus();
+      text.select();
+      // Browsers only allow it over HTTPS. Without it, the text is ready to be copied by hand
+      await navigator.clipboard?.writeText(lines);
+      return { copied: Boolean(navigator.clipboard) };
+    });
   }
 
   // A bridge takes the devices of an earlier one only before its first pairing
@@ -3610,15 +3693,6 @@ class Espnow2MqttPanel extends LitElement {
       `;
     }
     const lines = `espnow2mqtt_device:\n  updates:\n    public_key: "${key}"`;
-    const copy = () =>
-      this._run(async () => {
-        const text = this.renderRoot.querySelector("#lines");
-        text.focus();
-        text.select();
-        // Browsers only allow it over HTTPS. Without it, the text is ready to be copied by hand
-        await navigator.clipboard?.writeText(lines);
-        return { copied: Boolean(navigator.clipboard) };
-      });
     const save = () =>
       this._run(async () => {
         const { key: text } = await this._call("firmware_key");
@@ -3637,7 +3711,7 @@ class Espnow2MqttPanel extends LitElement {
         : html`<ol class="steps">
             <li>Add <code>updates</code> with this key to <code>espnow2mqtt_device</code> in its YAML.</li>
             <li>Install it over USB, for the last time.</li>
-            <li>From then on, drop new firmware on this page.</li>
+            <li>From then on, install new firmware from this page.</li>
           </ol>`}
       <label class="field">
         <span>For the YAML</span>
@@ -3654,7 +3728,7 @@ class Espnow2MqttPanel extends LitElement {
         <button class="text" @click=${enter}>Change key</button>
         <button class="text" ?disabled=${dialog.busy} @click=${save}>Save key</button>
         <button class="text" @click=${() => this._close()}>Close</button>
-        <button class="primary" autofocus ?disabled=${dialog.busy} @click=${copy}>
+        <button class="primary" autofocus ?disabled=${dialog.busy} @click=${() => this._copyLines(lines)}>
           ${dialog.copied ? "Copied" : "Copy lines"}
         </button>
       </div>
@@ -3798,6 +3872,16 @@ class Espnow2MqttPanel extends LitElement {
     }
     button.text:hover {
       background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+    }
+    /* Looks like the links in a text */
+    button.link,
+    button.link:hover {
+      min-height: 0;
+      padding: 0;
+      background: none;
+      color: var(--primary-color);
+      font: inherit;
+      text-decoration: underline;
     }
     button.icon,
     a.icon {
