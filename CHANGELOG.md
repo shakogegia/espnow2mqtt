@@ -12,6 +12,11 @@ Update the bridge and the Home Assistant integration. The devices don't need thi
 
 - A button can [control a light without Home Assistant](https://shakogegia.github.io/espnow2mqtt/actions#without-home-assistant), so it still works while Home Assistant restarts or the MQTT server is off. Set it up under **Direct control** on the button's page. It works for lights, switches, fans and blinds that use the same bridge as the button ([#93](https://github.com/shakogegia/espnow2mqtt/issues/93)).
 
+### Fixed
+
+- ESPHome uses its copy of `main` for a day, so a new install could still get old code. An ESP8266 restarted all the time again that way, with a mistake that was fixed long before. The bridge's YAML and all examples now have `refresh: 0s`. In a config that you have, add it below `source:` under `external_components`.
+- An ESPHome build with PlatformIO kept the old device library after an update, until you cleaned the build files.
+
 ## [0.9.0] - 2026-12-26
 
 The bridge's LED shows when Wi-Fi or MQTT is missing, and the **ESP-NOW** page updates the bridge and several devices at once. The page can also replace a broken bridge, and it helps if a bridge can't connect to MQTT.

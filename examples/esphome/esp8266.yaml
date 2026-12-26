@@ -22,6 +22,7 @@ logger:
 
 external_components:
   - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
     components: [espnow2mqtt_device]
 
 espnow2mqtt_device:
