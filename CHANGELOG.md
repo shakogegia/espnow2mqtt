@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Fixed
+
+- A door contact or a text sensor on a device that is always on no longer becomes unavailable when it stays the same for longer than `expire_after`. The device repeats its state. Install this version on the device to get this ([#190](https://github.com/shakogegia/espnow2mqtt/issues/190)).
+
 ## [0.10.0] - 2026-12-26
 
 A button can control a light without Home Assistant, and a device can read NFC and RFID tags.

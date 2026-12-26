@@ -19,6 +19,12 @@ bool is_control(EntityKind kind) {
          kind == EntityKind::Button || kind == EntityKind::Text || has_attributes(kind);
 }
 
+// Whether an entity normally reports only when its value changes. A Sensor reports each
+// time it measures, so one that stops is broken.
+bool reports_changes(EntityKind kind) {
+  return kind == EntityKind::BinarySensor || kind == EntityKind::TextSensor;
+}
+
 // Whether a command has the type that its handler reads.
 bool fits(EntityKind kind, const Value& value) {
   switch (kind) {
@@ -196,6 +202,7 @@ void DeviceDriver::loop() {
   judge_firmware();
   if (!session_) return;
   if ((stays_awake_ || !session_->idle()) && !start_radio()) return;
+  repeat_values();
   carry_out(session_->tick(port_.now_ms()));
   if (sleep_ && session_ && finish()) {
     const Sleep sleep = *sleep_;
@@ -208,7 +215,12 @@ bool DeviceDriver::queue_value(uint8_t entity, Value value) {
   if (!session_) return accepted("set", Error::NotStarted);
   const Entity* found = find_entity(description_, entity);
   if (!found || !has_attributes(found->kind)) {
-    return accepted("set", session_->set_value(entity, std::move(value)));
+    const bool repeats = stays_awake_ && description_.expire_after_s > 0 && found &&
+                         reports_changes(found->kind);
+    ReportItem item{entity, repeats ? value : Value()};
+    if (!accepted("set", session_->set_value(entity, std::move(value)))) return false;
+    if (repeats) keep_repeating(std::move(item));
+    return true;
   }
   Attributes all;
   if (const Attributes* newer = std::get_if<Attributes>(&value)) {
@@ -219,6 +231,26 @@ bool DeviceDriver::queue_value(uint8_t entity, Value value) {
   if (!accepted("set", session_->set_value(entity, std::move(value)))) return false;
   attributes_[entity - 1] = std::move(all);
   return true;
+}
+
+void DeviceDriver::keep_repeating(ReportItem item) {
+  const auto same = std::find_if(
+      repeated_.begin(), repeated_.end(),
+      [&](const ReportItem& other) { return other.entity_id == item.entity_id; });
+  if (same != repeated_.end()) {
+    *same = std::move(item);
+    return;
+  }
+  if (repeated_.empty()) repeat_at_ = port_.now_ms() + repeat_every_ms();
+  repeated_.push_back(std::move(item));
+}
+
+void DeviceDriver::repeat_values() {
+  if (repeated_.empty() || port_.now_ms() < repeat_at_) return;
+  repeat_at_ = port_.now_ms() + repeat_every_ms();
+  for (const ReportItem& item : repeated_) {
+    accepted("set", session_->set_value(item.entity_id, item.value));
+  }
 }
 
 const Attributes& DeviceDriver::attributes(uint8_t entity) const {
