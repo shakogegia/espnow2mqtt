@@ -770,7 +770,7 @@ The bridge publishes `home` or `not_home`, retained, on the state topic of a `Pr
 - **Home:** the bridge accepted a packet of the device, directly or through a relay, whose `desc_hash` is that of the stored description. A `Describe` counts only right after a pairing. The bridge first makes sure that the packet is a new one, with a [resync](#ack) if it has to.
 - **Away:** the bridge has accepted none for the time in the description. After a start or a connect to MQTT, the bridge counts from then on, and it says nothing while MQTT is disconnected.
 
-A device without anything to report sends a `Hello` after each wake.
+A device without anything to report sends a `Hello` after each wake. A listening device sends one at least three times in the time after which it would be away.
 
 ### Links
 

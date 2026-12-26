@@ -23,7 +23,6 @@ constexpr size_t kSearchRounds = 2;
 constexpr uint8_t kChannels[] = {1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13};
 
 constexpr uint32_t kPairReqWaitMs = 120;
-constexpr uint32_t kHelloGapMs = 50 * 1000;  // of a listening device
 constexpr uint32_t kNudgedHelloGapMs = 1000;
 constexpr uint32_t kAskAgainMs = 150;
 constexpr uint32_t kUnknownStateMs = 700;
@@ -85,6 +84,11 @@ DeviceSession::DeviceSession(const DeviceConfig& config, Bytes description,
       flash_(flash),
       seq_(next) {
   if (config_.relay && config_.listening) relay_ = std::make_unique<Relay>();
+  if (const Entity* presence = find_presence(config_.description)) {
+    // A lost packet or two must not say that the device is away
+    const auto away_after_ms = static_cast<uint32_t>(presence->range->max * 1000);
+    hello_gap_ms_ = std::min(kHelloGapMs, away_after_ms / 3);
+  }
 }
 
 Result<Bytes> DeviceSession::check(const DeviceConfig& config) {
@@ -349,7 +353,7 @@ bool DeviceSession::wants_hello(uint64_t now) const {
                                       [](const Watched& w) { return !w.answered; });
   if (unanswered && now >= ask_at_) return true;
   if (!config_.listening) return false;
-  return !last_hello_ || now - *last_hello_ >= (nudged_ ? kNudgedHelloGapMs : kHelloGapMs);
+  return !last_hello_ || now - *last_hello_ >= (nudged_ ? kNudgedHelloGapMs : hello_gap_ms_);
 }
 
 void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
