@@ -48,6 +48,6 @@ You can also have [more than one bridge](another-bridge.md), such as one on Wi-F
 ## When it runs
 
 - [Add it to Home Assistant](integration.md), if you haven't done that yet.
-- [Try the test device](test-device.md), or [make your own](devices.md).
+- Connect your devices, [with ESPHome](esphome.md) or [with Arduino](arduino.md), or [try the test device](test-device.md) first.
 - [Look after the bridge](bridge.md): updates, its [backup](backup.md) and its [LED](led.md).
 - [Print a case](enclosure.md) for it.

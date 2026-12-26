@@ -15,13 +15,13 @@ So a battery suits sensors, contacts and buttons. A light, a blind, a lock or a 
 
 ## Set it up
 
-How you make a device sleep depends on how you made it:
+How a device goes to sleep depends on its firmware:
 
 | | How |
 |---|---|
-| [The ready sensor](sensor.md#battery) | Turn on **Save battery** on its page in Home Assistant |
-| [ESPHome](esphome.md#your-own-config) | `deep_sleep`, and `sleep_when_delivered: true` under `espnow2mqtt_device`. The [examples](examples.md) with a battery have both |
+| [ESPHome](esphome.md#options) | `deep_sleep`, and `sleep_when_delivered: true` under `espnow2mqtt_device`. The [examples](examples.md) with a battery have both |
 | [Arduino](arduino.md#wake-pins) | `device.sleep()`, with a time, pins that wake it, or both |
+| [The ready-made sensor](sensor.md#battery) | Turn on **Save battery** on its page in Home Assistant |
 
 ## Make the battery last
 
