@@ -100,7 +100,7 @@ MOMENTS = ("motion", "moving", "sound", "vibration")
 
 # How long a device may be silent, in seconds, if it doesn't say so itself
 QUIET_AFTER = 7 * 24 * 3600  # it can be a button that nobody presses
-QUIET_AWAKE_AFTER = 10 * 60  # one that never sleeps talks to the bridge every minute
+QUIET_AWAKE_AFTER = 5 * 60  # one that never sleeps talks every minute. The bridge has the same
 QUIET_CHECK = timedelta(seconds=10)
 # After Home Assistant or a bridge was away, a device gets this time to report again
 MAX_GRACE = 24 * 3600
@@ -562,8 +562,10 @@ class Hub:
     def _quiet_after(self, device: Device, relays: set[str | None]) -> int:
         # An older bridge doesn't say who is awake, but a relay always is
         awake = self._contacts[device.mac].awake or device.mac in relays
-        if device.expire_after or awake:
-            return device.expire_after or QUIET_AWAKE_AFTER
+        if awake:
+            return min(device.expire_after or QUIET_AWAKE_AFTER, QUIET_AWAKE_AFTER)
+        if device.expire_after:
+            return device.expire_after
         contact = self._contacts[device.mac]
         if (interval := contact.interval) is None:
             return QUIET_AFTER

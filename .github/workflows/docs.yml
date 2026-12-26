@@ -3,9 +3,9 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths: [docs/**, CHANGELOG.md, .github/workflows/docs.yml]
+    paths: [docs/**, CHANGELOG.md, tools/firmware.py, .github/workflows/docs.yml]
   pull_request:
-    paths: [docs/**, CHANGELOG.md, .github/workflows/docs.yml]
+    paths: [docs/**, CHANGELOG.md, tools/firmware.py, .github/workflows/docs.yml]
   workflow_dispatch:
 
 permissions:
@@ -27,31 +27,22 @@ jobs:
       - run: npm test
         working-directory: docs
       # For the browser installer and for updates. Browsers can't load it from the
-      # release itself.
-      - name: Get the firmware of the latest release
+      # release itself. A bridge may still want the firmware of the release before.
+      - name: Get the firmware of the last releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq 'map(select(.draft | not) | select(any(.assets[]; .name == "manifest.json")))[0].tag_name // empty')
-          if [ -n "$tag" ]; then
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir firmware-assets \
-              --pattern 'manifest*.json' --pattern 'espnow2mqtt-*.bin' --pattern FIRMWARE-SOURCES.md
-            mkdir -p docs/public/firmware/bridge docs/public/firmware/test-device
-            cd firmware-assets
-            cp FIRMWARE-SOURCES.md ../docs/public/firmware/
-            mv manifest.json manifest-uart.json espnow2mqtt-bridge-*.bin ../docs/public/firmware/bridge/
-            if [ -e manifest-usb.json ]; then
-              mv manifest-usb.json manifest-usb-uart.json ../docs/public/firmware/bridge/
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq 'map(select(.draft | not) | select(any(.assets[]; .name == "manifest.json")))[:3][].tag_name')
+          for tag in $tags; do
+            files=(--pattern 'espnow2mqtt-bridge-*.ota.bin')
+            if [ ! -e releases ]; then
+              files=(--pattern 'manifest*.json' --pattern 'espnow2mqtt-*.bin' --pattern FIRMWARE-SOURCES.md)
             fi
-            if [ -e manifest-test-device.json ]; then
-              mv manifest-test-device.json ../docs/public/firmware/test-device/manifest.json
-              mv espnow2mqtt-test-device-*.bin ../docs/public/firmware/test-device/
-            fi
-            if [ -e manifest-sensor.json ]; then
-              mkdir -p ../docs/public/firmware/sensor
-              mv manifest-sensor.json ../docs/public/firmware/sensor/manifest.json
-              mv espnow2mqtt-sensor-*.bin ../docs/public/firmware/sensor/
-            fi
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "releases/$tag" "${files[@]}"
+          done
+          if [ -n "$tags" ]; then
+            python3 tools/firmware.py site docs/public/firmware $(printf 'releases/%s ' $tags)
+            cp "releases/$(head -n 1 <<< "$tags")/FIRMWARE-SOURCES.md" docs/public/firmware/
           fi
       # Fails on dead links between the pages.
       - run: npm run build

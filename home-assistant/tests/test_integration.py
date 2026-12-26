@@ -461,7 +461,17 @@ async def test_only_a_device_that_never_sleeps_has_to_report_often(entry, ready,
     assert of(button) == (plug, True)
 
     await send(topic=f"espnow2mqtt/{button}/diagnostics", payload={"rssi": -50, "awake": True})
-    await later(minutes=11)
+    await later(minutes=4)
+    assert of(button) == (None, False)
+    await later(minutes=2)
+    assert of(button) == (None, True)
+
+    # The bridge doesn't wait for longer either
+    slow = config("Far", expire_after=3600)
+    await send(topic=f"homeassistant/device/espnow2mqtt_{button}/config", payload=slow)
+    await send(topic=f"espnow2mqtt/{button}/diagnostics", payload={"rssi": -50, "awake": True})
+    assert of(button) == (None, False)
+    await later(minutes=6)
     assert of(button) == (None, True)
 
     # The address counts more than the name
