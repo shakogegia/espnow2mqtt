@@ -32,7 +32,7 @@
       "mqtt_missing": "Add the MQTT integration first. It can install a broker for you. Then add ESP-NOW again.",
       "no_bridge": "The message that Home Assistant found is not from a running bridge.",
       "already_configured": "ESP-NOW is already set up. Its page is in the sidebar.",
-      "add_wifi_bridge": "ESP-NOW is already set up, and its page is in the sidebar. You only need this for another bridge:\n\n1. [Install the bridge from your browser]({guide}) on an ESP32, and connect it to your Wi-Fi.\n2. Home Assistant finds it. Under **Settings > Devices & services**, select **Add** on it.\n\nFor a bridge on a USB cable, close this and select **Connect a USB bridge**.",
+      "add_wifi_bridge": "ESP-NOW is already set up, and its page is in the sidebar. You only need this for another bridge:\n\n1. [Install the bridge from your browser]({guide}) on an ESP32, and connect it to your Wi-Fi.\n2. Home Assistant finds it. Under **Settings > Devices & services**, select **Add** on it.\n\nFor a bridge on a USB cable, close this and select **Add a USB bridge**.",
       "already_in_progress": "Home Assistant already offers to set up this bridge.",
       "bridge_connected": "{name} is connected. It is on the ESP-NOW page now."
     }
@@ -53,12 +53,12 @@
     "usb_bridge": {
       "entry_type": "USB bridge",
       "initiate_flow": {
-        "user": "Connect a USB bridge",
+        "user": "Add a USB bridge",
         "reconfigure": "Change the port"
       },
       "step": {
         "user": {
-          "title": "Connect a USB bridge",
+          "title": "Add a USB bridge",
           "description": "Plug the bridge into the computer that runs Home Assistant, then select its port.",
           "data": {
             "port": "Port"
