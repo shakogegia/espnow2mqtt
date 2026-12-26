@@ -26,7 +26,9 @@ Connect the bridge to a computer over USB and use [Connect to Wi-Fi](https://sha
 
 The bridge keeps an encrypted backup of its devices on the MQTT broker. If the board breaks, [a new one takes over](#replace-a-broken-bridge), and you don't have to pair the devices again.
 
-If you installed the bridge from the browser and use the ESP-NOW integration, there is nothing to set up. Home Assistant makes the key and keeps it in its own backups. The **ESP-NOW** page shows how many devices are saved. With **Backup key** you can copy the key, in case you ever start over without a backup of Home Assistant.
+If you installed the bridge from the browser and use the ESP-NOW integration, there is nothing to set up. Home Assistant makes the key and keeps it in its own backups. The **ESP-NOW** page shows how many devices are saved, and says so if something is wrong with the backup.
+
+To copy the key, in case you ever start over without a backup of Home Assistant, click the pencil on the bridge's card, and then **Show** next to **Backup key**.
 
 ### With your own YAML {#back-up-the-bridge-s-keys}
 
@@ -50,7 +52,7 @@ A new board can take over with all devices, if the bridge made a [backup](#backu
 
 If the devices don't come, look at the old bridge on the **ESP-NOW** page. If it is listed as offline with a **Replace** button, press that. This happens if you have several bridges, or if the old one was still on when the new one came. It needs a new bridge that you haven't paired anything with.
 
-If you started over with a new Home Assistant, the page says that the backup was made with another key. Enter your copy of the key there before you pair any device.
+If you started over with a new Home Assistant, the page says that the backup was made with another key. Click **Enter the key** there and use your copy of the key before you pair any device.
 
 ### A bridge from your own YAML {#replace-yaml}
 

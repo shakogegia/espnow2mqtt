@@ -25,7 +25,10 @@
 namespace e2m {
 
 constexpr uint32_t kPermitJoinMs = 120 * 1000;
-constexpr int kMinPairingRssi = -60;  // dBm
+// In dBm. Only near devices can pair. One that sends with low power arrives 11.5 dB weaker, and
+// the boards that need it have poor antennas: some reach -71 from a meter away.
+constexpr int kMinPairingRssi = -60;
+constexpr int kMinPairingRssiLowPower = -75;
 
 // The bridge raises its epoch while it runs. It reserves so many at a time, because
 // each reservation is a write to flash.
@@ -274,6 +277,12 @@ class Bridge {
     uint64_t since;
   };
 
+  // A device whose requests to pair have all been too weak so far.
+  struct Faint {
+    Mac mac;
+    uint64_t since;
+  };
+
   Result<void> handle(ByteView frame, const RadioInfo& radio, uint64_t now, Effects& out);
   Result<void> ask_again(const Key& key, const Header& header, const RadioInfo& radio,
                          uint64_t now, Effects& out);
@@ -408,6 +417,7 @@ class Bridge {
 
   std::optional<uint64_t> permit_join_until_;
   std::optional<uint64_t> refusal_shown_at_;
+  std::optional<Faint> faint_;
   std::optional<Candidate> candidate_;
   std::string code_;
   LastPairing last_pairing_;

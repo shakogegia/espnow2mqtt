@@ -863,22 +863,24 @@ class Espnow2MqttPanel extends LitElement {
     </div>`;
   }
 
+  // Only what needs attention. The key itself is behind the pencil
   _renderBackup(bridge) {
-    if (!this._data.has_backup_key || !bridge.backup) return nothing;
-    const open = (phase) => (this._dialog = { kind: "backup-key", phase });
-    if (bridge.online && bridge.backup_state === "unreadable") {
+    if (!this._data.has_backup_key || !bridge.online) return nothing;
+    if (bridge.backup_state === "unreadable") {
       return html`<p class="hint">
         There is a backup of an earlier bridge, made with another backup key. Enter that key before
         you pair a device, and the bridge gets the earlier devices back.
-        <button class="text" @click=${() => open("enter")}>Enter the key</button>
+        <button class="text" @click=${() => this._openBackupKey("enter")}>Enter the key</button>
       </p>`;
     }
-    let text = "If this bridge breaks, a new one gets its devices back by itself.";
+    let text;
     if (bridge.backup_error) text = `The bridge refused the backup key: ${bridge.backup_error}.`;
     else if (bridge.backup_state === "off") text = "This bridge doesn't have the backup key yet.";
+    else if (bridge.backup_state === "failed") text = "The backup of this bridge doesn't work.";
+    else return nothing;
     return html`<p class="hint">
       ${text}
-      <button class="text" @click=${() => open("show")}>Backup key</button>
+      <button class="text" @click=${() => this._openBackupKey("show")}>Backup key</button>
     </p>`;
   }
 
@@ -1616,6 +1618,10 @@ class Espnow2MqttPanel extends LitElement {
       const isTime = /^\d{4}-\d\d-\d\dT/.test(state.state);
       if (state.entity_id.startsWith("button.")) text = "Button";
       else if (isTime) text = ago(state.state, this._now);
+      else if (state.entity_id.startsWith("event.") && state.state === "unknown") {
+        const isPressed = ["button", "doorbell"].includes(state.attributes.device_class);
+        text = isPressed ? "Not pressed yet" : "Nothing yet";
+      }
       else text = this.hass.formatEntityState(state);
     }
     return html`<li>
@@ -2009,6 +2015,7 @@ class Espnow2MqttPanel extends LitElement {
       <p class="hint">Leave it empty to use its own name, ${dialog.ownName}.</p>
       ${this._renderLedSetting(this._bridge(dialog.bridge))}
       ${this._renderChannelSetting(this._bridge(dialog.bridge))}
+      ${dialog.bridge && this._data.has_backup_key ? this._renderBackupSetting() : nothing}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
@@ -2198,6 +2205,21 @@ class Espnow2MqttPanel extends LitElement {
         Change
       </button>
     </p>`;
+  }
+
+  // Also for a bridge that is offline, because a broken one is a reason to want the key
+  _renderBackupSetting() {
+    return html`<p class="setting">
+      <span>
+        Backup key
+        <span class="secondary">Opens the backup of the devices</span>
+      </span>
+      <button type="button" class="text" @click=${() => this._openBackupKey("show")}>Show</button>
+    </p>`;
+  }
+
+  _openBackupKey(phase) {
+    this._dialog = { kind: "backup-key", phase };
   }
 
   _renderChannel(dialog) {

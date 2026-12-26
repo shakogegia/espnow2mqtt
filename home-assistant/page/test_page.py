@@ -117,6 +117,25 @@ def test_a_tag_scanner_leads_to_the_tags(page):
     page.wait_for_url("**/config/tags")
 
 
+def test_a_button_says_that_nobody_pressed_it_yet(page):
+    open_device(page, "Desk panel")
+    page.locator("espnow2mqtt-panel").evaluate(
+        """(panel) => {
+            const event = (key, name, device_class) => {
+                const entity_id = `event.${key}`;
+                panel.hass.states[entity_id] = { entity_id, state: "unknown", attributes: { device_class } };
+                return { key, name, entity_id, platform: "event", commands: [], event_types: ["press"] };
+            };
+            const events = [event("bell", "Bell", "doorbell"), event("remote", "Remote")];
+            const devices = panel._data.devices.map((d) => ({ ...d, entities: [...d.entities, ...events] }));
+            panel._data = { ...panel._data, devices };
+        }"""
+    )
+    values = card(page, "Values and controls")
+    expect(values.get_by_role("button", name="Bell")).to_contain_text("Not pressed yet")
+    expect(values.get_by_role("button", name="Remote")).to_contain_text("Nothing yet")
+
+
 def test_without_devices_it_offers_to_pair_one(page):
     # In one step, because the next message from the bridge brings its devices back
     text = page.locator("espnow2mqtt-panel").evaluate(
@@ -503,7 +522,8 @@ def test_the_backup_key(page):
     dialog.get_by_role("button", name="Use this key").click()
     expect(dialog).to_be_hidden()
 
-    panel.evaluate("(panel) => { panel._dialog = { kind: 'backup-key', phase: 'show' }; }")
+    card(page, "ESP-NOW Bridge").get_by_role("button", name="Edit").click()
+    dialog.locator(".setting").filter(has_text="Backup key").get_by_role("button").click()
     dialog.get_by_role("button", name="Copy key").click()
     expect(dialog.get_by_role("button", name="Copied")).to_be_visible()
     # Without HTTPS, a browser lets no page copy
@@ -512,6 +532,32 @@ def test_the_backup_key(page):
     expect(key).to_have_value(earlier)
     dialog.get_by_role("button", name="Use another key").click()
     expect(dialog.get_by_role("heading", name="Use another backup key")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    ("changes", "text"),
+    [
+        ({"backup_state": "on"}, None),
+        ({"backup_state": "none", "backup": "None yet"}, None),
+        ({"backup_state": "off", "backup": "Off"}, "This bridge doesn't have the backup key yet."),
+        ({"backup_error": "too short"}, "The bridge refused the backup key: too short."),
+        ({"backup_state": "failed", "backup": "Failed, TooLarge"}, "The backup of this bridge doesn't work."),
+        ({"backup_state": "off", "online": False}, None),
+    ],
+)
+def test_the_card_mentions_the_backup_key_only_if_something_is_wrong(page, changes, text):
+    with_data(
+        page,
+        f"(data) => {{ data.has_backup_key = true; Object.assign(data.bridges[0], {json.dumps(changes)}); return data; }}",
+    )
+    bridge_card = card(page, "ESP-NOW Bridge")
+    expect(bridge_card).to_contain_text("Online" if changes.get("online", True) else "Offline")
+    button = bridge_card.get_by_role("button", name="Backup key")
+    if text:
+        expect(bridge_card).to_contain_text(text)
+        expect(button).to_be_visible()
+    else:
+        expect(button).to_be_hidden()
 
 
 def test_a_device_pairs_with_the_bridge_that_the_user_chooses(page):

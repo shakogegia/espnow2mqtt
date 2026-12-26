@@ -83,6 +83,7 @@ struct Chip final : DevicePort {
   bool powered = true;
   bool radio = false;
   uint8_t channel = 0;
+  bool low_power = false;
   std::optional<Sleep> asleep;
   bool restarting = false;
 
@@ -92,6 +93,8 @@ struct Chip final : DevicePort {
   int failing_save = kNever;
   bool readable = true;
   int radio_starts = 0;
+  bool distorts = false;  // nobody understands what it sends at full power
+  int distorted = 0;
 
   bool step() {
     if (powered && calls++ == power_lost_at) powered = false;
@@ -103,6 +106,7 @@ struct Chip final : DevicePort {
     powered = true;
     radio = false;
     channel = 0;
+    low_power = false;
     air.to_device.clear();
     asleep.reset();
     restarting = false;
@@ -136,6 +140,11 @@ struct Chip final : DevicePort {
   void set_channel(uint8_t next) override {
     if (step()) channel = next;
   }
+  bool can_lower_power() override { return true; }
+  void set_low_power(bool low) override {
+    CHECK(radio);
+    if (step()) low_power = low;
+  }
 
   void send(const Frame& frame) override {
     if (!step()) return;
@@ -150,8 +159,12 @@ struct Chip final : DevicePort {
         air.sent.emplace(std::pair(header->seq.epoch, header->seq.counter), packet);
     CHECK(fresh || at->second == packet);
 
+    if (distorts && !low_power) {
+      ++distorted;
+      return;
+    }
     if (!air.answers || channel != kHome) return;
-    air.keep(air.bridge->receive(frame.bytes, RadioInfo{kDeviceMac, -40}, air.now));
+    air.keep(air.bridge->receive(frame.bytes, RadioInfo{kDeviceMac, low_power ? -71 : -40}, air.now));
   }
   std::optional<HeardFrame> receive() override {
     CHECK(radio);
@@ -296,6 +309,39 @@ TEST(driver_pairs_a_new_device_by_itself_and_continues_after_deep_sleep) {
   CHECK(node.driver->woke_on(5, true));
   CHECK(!node.driver->woke_on(5, false));
   CHECK(!node.driver->woke_on(4, true));
+}
+
+TEST(driver_finds_the_power_that_the_bridge_hears_and_keeps_it_in_deep_sleep) {
+  Air air;
+  Node node(air);
+  node.chip.distorts = true;
+  std::vector<std::string> lines;
+  const auto wake = [&](WakeReason why, int temperature) {
+    node.start(why);
+    node.driver->on_log([&](const char* text) {
+      if (std::string(text).find("power") != std::string::npos) lines.push_back(text);
+    });
+    node.chip.distorted = 0;
+    node.driver->set(node.temperature, temperature);
+    node.driver->sleep({60000, {}});
+    const uint32_t took = node.run();
+    CHECK(node.chip.asleep.has_value());
+    CHECK_EQ(air.state("temperature"), std::to_string(temperature));
+    return took;
+  };
+  node.permit_join();
+  CHECK(wake(WakeReason::Reset, 20) < 6000);
+  CHECK(node.notices == std::vector<Notice>{Notice::Paired});
+  wake(WakeReason::Timer, 21);
+  CHECK_EQ(lines.size(), size_t{1});
+
+  CHECK(wake(WakeReason::Timer, 22) < 100);
+  CHECK_EQ(node.chip.distorted, 0);
+  CHECK_EQ(lines.size(), size_t{1});  // not after every sleep
+
+  // A reset forgets it, so a board that was repaired is not stuck
+  CHECK(wake(WakeReason::Reset, 23) < 1000);
+  CHECK(node.chip.distorted > 0);
 }
 
 TEST(driver_says_that_values_expire_before_the_next_report) {

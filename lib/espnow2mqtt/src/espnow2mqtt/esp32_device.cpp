@@ -203,6 +203,17 @@ class Esp32Port final : public DevicePort {
     worked("esp_wifi_set_channel", esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE));
   }
 
+  // There is no power to set before the radio has started, and a stop forgets it.
+  bool can_lower_power() override { return true; }
+  void set_low_power(bool low) override {
+    constexpr auto low_power = static_cast<int8_t>(kLowPowerDbm * 4);
+    if (low && !worked("esp_wifi_get_max_tx_power", esp_wifi_get_max_tx_power(&full_power_))) {
+      return;
+    }
+    worked("esp_wifi_set_max_tx_power",
+           esp_wifi_set_max_tx_power(low ? std::min(low_power, full_power_) : full_power_));
+  }
+
   // The session sends again if this fails.
   void send(const Frame& frame) override {
     if (frame.to != kBroadcast && frame.to != peer_) {
@@ -407,6 +418,7 @@ class Esp32Port final : public DevicePort {
   esp_ota_handle_t update_ = 0;
   const esp_partition_t* target_ = nullptr;
   std::optional<Mac> peer_;
+  int8_t full_power_ = 0;  // in quarters of a dBm, from the last switch to low power
 };
 
 }  // namespace
