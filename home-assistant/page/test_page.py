@@ -72,7 +72,7 @@ def test_it_says_when_a_switch_changes(page, bridge, home):
 
 def test_it_says_how_a_device_gets_a_newer_version(page):
     # The other devices have the newest one
-    expect(device_row(page, "Garden sensor")).not_to_contain_text("available")
+    expect(device_row(page, "Garden sensor")).not_to_contain_text("is out")
     with_data(
         page,
         """(data) => {
@@ -83,9 +83,9 @@ def test_it_says_how_a_device_gets_a_newer_version(page):
             return data;
         }""",
     )
-    expect(device_row(page, "Garden sensor")).to_contain_text("Version 0.99.0 is available")
+    expect(device_row(page, "Garden sensor")).to_contain_text("espnow2mqtt 0.99.0 is out")
     device_row(page, "Garden sensor").click()
-    expect(page.get_by_text("espnow2mqtt 0.99.0 is available")).to_contain_text("again and install it over USB")
+    expect(page.get_by_text("espnow2mqtt 0.99.0 is out")).to_contain_text("again and install it over USB")
 
     def text(**device):
         return page.locator("espnow2mqtt-panel").evaluate(

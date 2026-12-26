@@ -42,7 +42,7 @@ If other devices take the same firmware, they show an update after that. The pag
 
 ## Get a new version of espnow2mqtt {#new-version}
 
-The page says when a newer version of espnow2mqtt is available than the one in a device. An older device goes on working with a newer bridge, so you need it only if the [changelog](changelog.md) has something that you want.
+The page says when a newer version of espnow2mqtt is out than the one in a device, such as **espnow2mqtt 0.13.0 is out**. **New firmware ready** means something else: a file that you added for this device waits for **Install**. An older device goes on working with a newer bridge, so you need it only if the [changelog](changelog.md) has something that you want.
 
 - **ESPHome:** the examples always take the newest code, so install the device again, as above or over USB. If your YAML has a version such as `@v0.12.0` instead of `@main`, change it first.
 - **PlatformIO:** set `lib_deps` to the version [in this guide](arduino.md#get-the-library), and build again.

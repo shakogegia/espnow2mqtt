@@ -481,7 +481,7 @@ class Espnow2MqttPanel extends LitElement {
       how = `build its firmware again and install it ${this._data.firmware_key ? "below" : "over ESP-NOW"}`;
     }
     return html`<p class="hint">
-      espnow2mqtt ${newest} is available. This device works without it. To update, ${how}.
+      espnow2mqtt ${newest} is out. This device works without it. To update, ${how}.
       <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">Show how</a>
     </p>`;
   }
@@ -1240,7 +1240,7 @@ class Espnow2MqttPanel extends LitElement {
       device.model,
       this._area(device),
       bridge && this._bridgeName(bridge),
-      newer && `Version ${newer} is available`,
+      newer && `espnow2mqtt ${newer} is out`,
     ];
     const via = this._via(device);
     return html`<li>
@@ -1251,7 +1251,7 @@ class Espnow2MqttPanel extends LitElement {
           <small>${about.filter(Boolean).join(" · ")}</small>
           ${this._hasUpdate(device)
             ? html`<small class="new">
-                ${device.update.in_progress ? "Updating" : "Update available"}
+                ${device.update.in_progress ? "Updating" : "New firmware ready"}
               </small>`
             : nothing}
         </span>
@@ -1867,7 +1867,7 @@ class Espnow2MqttPanel extends LitElement {
       <p class="hint">
         ${problem
           ? `The last try failed. ${problem}.`
-          : "The bridge sends it to the device, which then restarts."}
+          : "This is the file that you added for this device. The bridge sends it, and the device then restarts."}
       </p>
     </section>`;
   }
