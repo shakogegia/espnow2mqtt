@@ -1690,10 +1690,13 @@ def test_the_setup_for_an_esp8266_warns_and_has_one_more_line(page):
     open_device(page, "Mailbox")
     setup = card(page, "Updates without a cable")
     expect(setup).to_contain_text("On an ESP8266, this is risky")
+    more = setup.get_by_role("link", name="More about it")
+    expect(more).to_have_attribute("href", re.compile("/updates#esp8266$"))
     setup.get_by_role("button", name="Set up").click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_role("alert")).to_contain_text("can't go back to its old firmware")
     expect(dialog).to_contain_text("stays dead until you connect it to a computer over USB")
+    expect(dialog).to_contain_text("Press RST on the board")
     expect(dialog.get_by_label("For the YAML")).to_have_value(
         'espnow2mqtt_device:\n  updates:\n    public_key: "key"\n    accept_risk: true'
     )
@@ -1703,8 +1706,10 @@ def test_the_setup_for_an_esp8266_warns_and_has_one_more_line(page):
     open_device(page, "Desk panel")
     setup = card(page, "Updates without a cable")
     expect(setup).not_to_contain_text("risky")
+    expect(more).to_have_attribute("href", re.compile("/updates#set-it-up-once$"))
     setup.get_by_role("button", name="Set up").click()
     expect(dialog.get_by_role("alert")).to_be_hidden()
+    expect(dialog).not_to_contain_text("Press RST")
     expect(dialog.get_by_label("For the YAML")).not_to_have_value(re.compile("accept_risk"))
 
 

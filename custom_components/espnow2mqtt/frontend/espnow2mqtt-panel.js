@@ -2180,6 +2180,12 @@ class Espnow2MqttPanel extends LitElement {
           ? html`<b>On an ESP8266, this is risky:</b> it can't go back to its old firmware, so an
               update that goes wrong needs the cable again.`
           : nothing}
+        <a
+          href="${DOCS}/updates#${hasNoWayBack(device) ? "esp8266" : "set-it-up-once"}"
+          target="_blank"
+          rel="noreferrer"
+          >More about it</a
+        >
       </p>
     </section>`;
   }
@@ -3796,6 +3802,9 @@ class Espnow2MqttPanel extends LitElement {
         : html`<ol class="steps">
             <li>Add <code>updates</code> with this key to <code>espnow2mqtt_device</code> in its YAML.</li>
             <li>Install it over USB, for the last time.</li>
+            ${risky
+              ? html`<li>Press RST on the board, or unplug it and plug it in again. Until then, it takes no updates.</li>`
+              : nothing}
             <li>From then on, install new firmware from this page.</li>
           </ol>`}
       ${risk}
