@@ -143,6 +143,7 @@ const ACTIVITY = {
   refused: ["link-variant-off", (a) => refusal(a.message)],
   forgotten: ["delete-outline", (a) => `${a.name} was forgotten`],
   event: ["gesture-tap-button", (a) => `${a.name}: ${a.detail}, ${a.message}`],
+  tag: ["nfc-variant", (a) => `${a.name}: ${a.detail} read a tag`],
   control: ["toggle-switch-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
   sensor: ["eye-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
   call: [
@@ -1510,6 +1511,16 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _renderEntity(entity) {
+    // It has no state, because Home Assistant has a page for all tags
+    if (entity.platform === "tag") {
+      return html`<li>
+        <button class="row entity" @click=${() => this._go("/config/tags")}>
+          ${icon("nfc-variant")}
+          <span class="grow">${entity.name}</span>
+          <span class="value">Tags</span>
+        </button>
+      </li>`;
+    }
     const state = this.hass.states[entity.entity_id];
     let text = "Disabled";
     if (state) {

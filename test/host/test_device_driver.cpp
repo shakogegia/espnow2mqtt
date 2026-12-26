@@ -576,6 +576,39 @@ TEST(driver_hands_out_states_and_later_changes) {
   CHECK_EQ(node.states.size(), size_t{2});
 }
 
+TEST(driver_sends_every_scan_of_a_tag) {
+  Air air;
+  Chip chip(air);
+  DeviceOptions options;
+  options.name = "Node";
+  options.stays_awake = true;
+  DeviceDriver driver(chip, options);
+  const uint8_t reader = driver.add(Node::entity(EntityKind::Tag, "reader"));
+  const uint8_t level = driver.add(Node::entity(EntityKind::Sensor, "level"));
+  CHECK(!driver.scan(reader, "04-A2"));  // not started
+  auto run = [&](int ms) {
+    for (int i = 0; i < ms; ++i) {
+      driver.loop();
+      ++air.now;
+      air.keep(air.bridge->tick(air.now));
+    }
+  };
+  air.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  driver.begin();
+  while (!driver.paired()) run(5);
+  run(100);
+  air.published.clear();
+  CHECK(driver.scan(reader, "04-A2"));
+  CHECK(driver.scan(reader, "04-A2"));
+  CHECK(!driver.scan(reader, ""));
+  CHECK(!driver.scan(reader, std::string(64, 'x')));
+  CHECK(!driver.scan(level, "04-A2"));
+  CHECK(!driver.set(reader, "04-A2"));
+  CHECK(!driver.fire(reader, "04-A2"));
+  run(2000);
+  CHECK(air.on(kPrefix + "event/reader") == Strings(2, R"({"tag":"04-A2"})"));
+}
+
 TEST(driver_refuses_what_it_cannot_send) {
   Air air;
   Node node(air);

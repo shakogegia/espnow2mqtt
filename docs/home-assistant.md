@@ -76,11 +76,12 @@ A device's page shows two versions:
 
 ## Recent activity
 
-The page lists what happened: buttons, actions, controls and on/off sensors that changed, and what goes wrong or right with a device or the bridge. A device's own page has only its own list.
+The page lists what happened: buttons, scanned tags, actions, controls and on/off sensors that changed, and what goes wrong or right with a device or the bridge. A device's own page has only its own list.
 
 - A control is a switch, a light, a cover, a number and so on. For one with several values, such as a light, only its state counts, not its brightness.
 - For motion, sound and vibration, only the start is listed.
 - If the same control or sensor changes more than 3 times in an hour, its last line counts on.
+- A scanned tag is listed without its id. Home Assistant shows it under **Settings**, **Tags**.
 - Readings such as a temperature or a voltage are not listed. Home Assistant's own history has them.
 
-The list survives a restart of Home Assistant. It keeps the last 100 changes, the last 100 buttons and actions, and the last 100 of the rest.
+The list survives a restart of Home Assistant. It keeps the last 100 changes, the last 100 buttons, tags and actions, and the last 100 of the rest.

@@ -1,6 +1,6 @@
 # Install from your browser
 
-The bridge is an ESP32 that connects your devices to Home Assistant. You install it from this page, without other software. After that you try it with a second board.
+The bridge, or gateway, is an ESP32 that connects your devices to Home Assistant. You install it from this page, without other software. After that you try it with a second board.
 
 You need:
 

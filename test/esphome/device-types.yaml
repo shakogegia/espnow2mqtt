@@ -11,6 +11,11 @@ external_components:
   - source: ../../components
     components: [espnow2mqtt_device]
 
+interval:
+  - interval: 1min
+    then:
+      - espnow2mqtt_device.tag_scanned: 04-A2-B3
+
 espnow2mqtt_device:
   lights: [plain, dimmable, color, white_and_color]
   covers: [blind, gate]

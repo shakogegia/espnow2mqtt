@@ -148,7 +148,7 @@ class DeviceDriver {
   DeviceDriver(const DeviceDriver&) = delete;
   DeviceDriver& operator=(const DeviceDriver&) = delete;
 
-  // Call it before begin(). Returns the entity's id for set() and fire().
+  // Call it before begin(). Returns the entity's id for set(), fire() and scan().
   //
   // on_command gets the bool of a Switch, the float of a Number, the EnumIndex
   // of a Select, the text of a Text, or true for a Button. For a light and the other
@@ -185,6 +185,8 @@ class DeviceDriver {
   const Attributes& attributes(uint8_t entity) const;
 
   bool fire(uint8_t event, std::string_view option);
+  // For a Tag, with the id of a tag that was just read, at most 63 bytes.
+  bool scan(uint8_t scanner, std::string_view tag);
   bool call(const Call& call);
 
   // Looks for a bridge that permits joining, for a minute. An old pairing

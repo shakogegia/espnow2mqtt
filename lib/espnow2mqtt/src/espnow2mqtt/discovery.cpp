@@ -48,6 +48,7 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::Fan,          "fan",           Feed::State, true,   false,  false, false},
     {EntityKind::Climate,      "climate",       Feed::Other, true,   false,  false, false},
     {EntityKind::Text,         "text",          Feed::State, true,   false,  true,  false},
+    {EntityKind::Tag,          "tag",           Feed::Event, false,  false,  false, false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -327,8 +328,13 @@ std::string component(const Mac& device, const Description& description, const E
       c.string("state_topic", state_topic(device, entity.key));
       break;
     case Feed::Event:
-      c.string("state_topic", event_topic(device, entity.key))
-          .raw("event_types", string_array(entity.options));
+      if (entity.kind == EntityKind::Tag) {
+        c.string("topic", event_topic(device, entity.key))
+            .string("value_template", "{{ value_json['tag'] }}");
+      } else {
+        c.string("state_topic", event_topic(device, entity.key))
+            .raw("event_types", string_array(entity.options));
+      }
       break;
     case Feed::Other:
     case Feed::None:
@@ -679,8 +685,8 @@ Result<std::vector<Message>> report_messages(const Mac& device, const Descriptio
       messages.push_back({state_topic(device, entity.key), std::move(text),
                           is_retained(description, entity), true});
     } else if (feed == Feed::Event && !std::holds_alternative<Unknown>(item.value)) {
-      events.push_back(
-          {event_topic(device, entity.key), JsonObject().string("event_type", text).str()});
+      const char* key = entity.kind == EntityKind::Tag ? "tag" : "event_type";
+      events.push_back({event_topic(device, entity.key), JsonObject().string(key, text).str()});
     }
   }
   messages.insert(messages.end(), events.begin(), events.end());

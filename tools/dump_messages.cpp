@@ -96,6 +96,7 @@ Description types() {
        {Attr::FanMode, {"auto", "low"}}, {Attr::SwingMode, {"off", "both"}}},
       Range{16, 30, 1});
   add(EntityKind::Text, "note");
+  add(EntityKind::Tag, "reader");
   return d;
 }
 
@@ -198,6 +199,7 @@ int main(int argc, char** argv) {
     if (e.kind != EntityKind::Text) unknown.items.push_back({e.id, Unknown()});
   }
   print_types("types_unknown", unknown);
+  print_types("types_scan", Report{{{14, std::string("04-A2-\"B3\"")}}});
   Description updating = all;
   updating.product = "test";
   updating.build = 4;

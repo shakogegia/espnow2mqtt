@@ -261,6 +261,27 @@ TEST(an_unknown_event_sends_nothing) {
   CHECK(unknown->empty());
 }
 
+TEST(a_tag_scanner_sends_each_tag_like_an_event) {
+  Description d;
+  d.entities = {make_entity(1, EntityKind::Tag, "reader", "Reader")};
+  const std::string topic = "espnow2mqtt/246f28a1b2c3/event/reader";
+  const std::string discovery = discovery_payload(kDevice, kBridge, d);
+  CHECK(discovery.find(R"("reader":{"platform":"tag","name":"Reader",)"
+                       R"("unique_id":"espnow2mqtt_246f28a1b2c3_reader","topic":")" +
+                       topic + R"(","value_template":"{{ value_json['tag'] }}"})") !=
+        std::string::npos);
+
+  Result<std::vector<Message>> scan =
+      report_messages(kDevice, d, Report{{{1, std::string("04-A2-B3")}}});
+  REQUIRE_OK(scan);
+  CHECK(*scan == (std::vector<Message>{{topic, R"({"tag":"04-A2-B3"})"}}));
+  CHECK(!scan->front().retain && !scan->front().is_value);
+  CHECK(report_messages(kDevice, d, Report{{{1, Unknown()}}})->empty());
+  CHECK_ERROR(report_messages(kDevice, d, Report{{{1, std::string()}}}), Error::BadValue);
+  CHECK_ERROR(report_messages(kDevice, d, Report{{{1, 4}}}), Error::BadValue);
+  CHECK(state_removals(kDevice, d).empty());
+}
+
 TEST(report_items_must_fit_the_description) {
   Description d = every_kind();
   CHECK_ERROR(report_messages(kDevice, d, Report{{{99, true}}}), Error::UnknownEntity);

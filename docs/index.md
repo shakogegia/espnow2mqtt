@@ -6,7 +6,7 @@ pageClass: home
 hero:
   name: espnow2mqtt
   text: ESP-NOW to MQTT bridge for Home Assistant
-  tagline: Sensors, switches and lights on an ESP32 or ESP8266. They don't join your Wi-Fi, so they can run on a battery.
+  tagline: A bridge, also called a gateway, for sensors, switches and lights on an ESP32 or ESP8266. They don't join your Wi-Fi, so they can run on a battery.
   actions:
     - theme: brand
       text: Get started

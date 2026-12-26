@@ -70,7 +70,7 @@ SAVE_DELAY = 5 * 60  # seconds
 MAX_ACTIVITY = 100
 
 # A button would soon push everything else out, so what devices do has its own list
-DOINGS = ("event", "call")
+DOINGS = ("event", "tag", "call")
 
 # So has what changes on them. One entity gets this many lines in a while, and then its last
 # line counts on, because a motion sensor would push out the rest
@@ -412,6 +412,7 @@ class Hub:
                 {
                     "key": key,
                     "name": _text(component.get("name")) or key,
+                    "platform": _text(component.get("platform")),
                     "device_class": component.get("device_class"),
                     "event_types": event_types(component),
                     "commands": commands_for(component),
@@ -992,12 +993,12 @@ class Hub:
                 self._on_setting(mac, key, component, str(msg.payload))
             case ["event", key]:
                 component = self._devices[mac].components.get(key, {})
-                self._log(
-                    "event",
-                    device=mac,
-                    detail=_text(component.get("name")) or key,
-                    message=_text(_json_object(msg.payload).get("event_type")),
-                )
+                detail = _text(component.get("name")) or key
+                if component.get("platform") == "tag":
+                    self._log("tag", device=mac, detail=detail)  # without its id, which can be a key
+                else:
+                    event_type = _text(_json_object(msg.payload).get("event_type"))
+                    self._log("event", device=mac, detail=detail, message=event_type)
             case ["call"]:
                 self._hass.async_create_task(self._async_call(mac, _json_object(msg.payload)))
         self._save_later()

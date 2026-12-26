@@ -182,6 +182,9 @@ class Simulation:
             fields["unique_id"] = f"{ident}_{e['key']}"
             if e["platform"] == "event":
                 fields["state_topic"] = f"{base}/event/{e['key']}"
+            elif e["platform"] == "tag":
+                fields["topic"] = f"{base}/event/{e['key']}"
+                fields["value_template"] = "{{ value_json['tag'] }}"
             elif e["platform"] != "button":
                 fields["state_topic"] = f"{base}/state/{e['key']}"
             if e["platform"] in ("switch", "number", "select", "button"):

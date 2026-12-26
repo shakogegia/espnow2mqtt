@@ -6,12 +6,13 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
-Update the bridge and the Home Assistant integration. The devices don't need this version, and nothing has to be paired again.
+Update the bridge and the Home Assistant integration. The devices that you have don't need this version, and nothing has to be paired again. Update the bridge before you build one of the new kinds of devices, because an older bridge can't show them.
 
 ### Added
 
 - The **ESP-NOW** page [installs new firmware on a device](https://shakogegia.github.io/espnow2mqtt/updates) from a file that you drop on it. Home Assistant can make and keep the key that signs it, so you need no command line. It needs an ESP32 with `updates` in its firmware. A device that already takes updates needs no USB for this: give Home Assistant the key that you have. The bridge needs this version ([#181](https://github.com/shakogegia/espnow2mqtt/issues/181)).
 - In ESPHome, `updates` needs only the `public_key`. The product is then the name of the device, and the build is the time.
+- A device can be a [tag reader](https://shakogegia.github.io/espnow2mqtt/devices#tags) for NFC and RFID cards. The tags show up under **Tags** in Home Assistant, where an automation can start from them ([#149](https://github.com/shakogegia/espnow2mqtt/issues/149)).
 - A button can [control a light without Home Assistant](https://shakogegia.github.io/espnow2mqtt/actions#without-home-assistant), so it still works while Home Assistant restarts or the MQTT server is off. Set it up under **Direct control** on the button's page. It works for lights, switches, fans and blinds that use the same bridge as the button ([#93](https://github.com/shakogegia/espnow2mqtt/issues/93)).
 
 ### Changed

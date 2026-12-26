@@ -236,6 +236,11 @@ bool DeviceDriver::fire(uint8_t event, std::string_view option) {
   return accepted("fire", session_->add_event(event, index));
 }
 
+bool DeviceDriver::scan(uint8_t scanner, std::string_view tag) {
+  if (!session_) return accepted("scan", Error::NotStarted);
+  return accepted("scan", session_->add_scan(scanner, std::string(tag)));
+}
+
 bool DeviceDriver::call(const Call& call) {
   if (!session_) return accepted("call", Error::NotStarted);
   return accepted("call", session_->add_call(call));
