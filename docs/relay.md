@@ -21,7 +21,9 @@ Any device that is always on mains power can be one. You turn it on with one opt
 2. Pair the relay and the far device next to the bridge. Pairing doesn't work through a relay.
 3. Put the relay where it still reaches the bridge, and the far device where it reaches the relay.
 
-**Connected through** on the far device's page now shows the relay's name instead of `Bridge`. **Signal strength** is then that of the relay. On the **ESP-NOW** page, **Connections** shows which device goes through which relay.
+**Connected through** on the far device's page now shows the relay's name instead of `Bridge`. **Signal strength** is then that of the relay.
+
+On the **ESP-NOW** page, **Connections** shows which device goes through which relay, and how well the relay hears it. So you can see if the far device is in a good place. For this, the bridge and the relay need version 0.14.0 or later. The far device needs no new firmware. The number can take a few reports to appear, and an ESP8266 as the relay can't measure it.
 
 ## Is it a mesh? {#mesh}
 

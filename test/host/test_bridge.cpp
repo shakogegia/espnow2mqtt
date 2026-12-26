@@ -78,6 +78,13 @@ Description description_of_size(size_t size) {
   return d;
 }
 
+// What the bridge answers when it has nothing else to say
+Ack wants_signals(uint32_t in_reply_to) {
+  Ack ack{in_reply_to};
+  ack.wants_signals = true;
+  return ack;
+}
+
 }  // namespace
 
 // Descriptions and reports
@@ -112,7 +119,7 @@ TEST(bridge_ack_names_the_packet_the_epochs_and_the_stored_description) {
   CHECK_EQ(answer->header.peer_epoch, 9u);
   CHECK_EQ(answer->header.desc_hash, device.hash());
   CHECK_EQ(answer->header.ttl, 2);
-  CHECK(answer->ack() == Ack{0x01020304});
+  CHECK(answer->ack() == wants_signals(0x01020304));
 }
 
 TEST(bridge_turns_a_description_into_discovery_and_saves_it) {
@@ -149,7 +156,7 @@ TEST(bridge_publishes_report_values_and_events) {
   CHECK(!value.publish.back().ordered);
   Result<Answer> answer = opened(device, value);
   REQUIRE_OK(answer);
-  CHECK(answer->ack() == Ack{2});
+  CHECK(answer->ack() == wants_signals(2));
 
   Effects event = receive(bridge, device.report(Report{{{2, EnumIndex{1}}}}));
   CHECK_EQ(payload_on(event, kEvent), std::string(R"({"event_type":"double"})"));

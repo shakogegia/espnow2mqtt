@@ -8,10 +8,12 @@ namespace e2m {
 namespace {
 
 constexpr bool Ack::*kAckFlags[] = {&Ack::commands_waiting, &Ack::describe_again, &Ack::resync,
-                                    &Ack::nudge, &Ack::forgotten, &Ack::update_waiting};
+                                    &Ack::nudge, &Ack::forgotten, &Ack::update_waiting,
+                                    &Ack::wants_signals};
 
 constexpr uint8_t kListening = 1 << 0;
 constexpr uint8_t kHasConfirm = 1 << 1;
+constexpr uint8_t kHasSignals = 1 << 2;
 
 constexpr uint8_t kUnknownYet = 0;
 constexpr uint8_t kHasValue = 1;
@@ -128,14 +130,22 @@ Result<Set> decode_set(ByteView payload) {
 }
 
 Result<Bytes> encode(const Hello& hello) {
-  if (hello.paths.size() > 255) return Error::TooLarge;
+  if (hello.paths.size() > 255 || hello.signals.size() > 255) return Error::TooLarge;
   Writer w(kMaxSealedPayload);
-  w.u8((hello.listening ? kListening : 0) | (hello.confirm ? kHasConfirm : 0));
+  w.u8((hello.listening ? kListening : 0) | (hello.confirm ? kHasConfirm : 0) |
+       (hello.signals.empty() ? 0 : kHasSignals));
   if (hello.confirm) write_seq(w, *hello.confirm);
   w.u8(static_cast<uint8_t>(hello.paths.size()));
   for (const std::string& path : hello.paths) {
     if (!valid_path(path)) return Error::BadPath;
     w.str(path);
+  }
+  if (!hello.signals.empty()) {
+    w.u8(static_cast<uint8_t>(hello.signals.size()));
+    for (const HeardDevice& signal : hello.signals) {
+      w.bytes(signal.device);
+      w.u8(static_cast<uint8_t>(signal.rssi));
+    }
   }
   return std::move(w).finish();
 }
@@ -148,6 +158,14 @@ Result<Hello> decode_hello(ByteView payload) {
   if (flags & kHasConfirm) hello.confirm = read_seq(r);
   uint8_t count = r.u8();
   for (uint8_t i = 0; i < count && !r.failed(); ++i) hello.paths.push_back(r.str());
+  if (flags & kHasSignals) {
+    count = r.u8();
+    for (uint8_t i = 0; i < count && !r.failed(); ++i) {
+      HeardDevice& signal = hello.signals.emplace_back();
+      for (uint8_t& byte : signal.device) byte = r.u8();
+      signal.rssi = static_cast<int8_t>(r.u8());
+    }
+  }
   if (Result<void> status = r.finish(); !status) return status.error();
   if (!std::all_of(hello.paths.begin(), hello.paths.end(), valid_path)) return Error::BadPath;
   return hello;

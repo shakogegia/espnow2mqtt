@@ -21,6 +21,7 @@ const Mac kFar = {0x24, 0x6f, 0x28, 0, 0, 1};
 const Mac kPlug = {0x24, 0x6f, 0x28, 0, 0, 2};
 const Mac kLamp = {0x24, 0x6f, 0x28, 0, 0, 3};
 constexpr uint64_t kNow = 1000;
+constexpr int8_t kRssi = -61;  // between two devices
 
 Bytes frame(PacketType type, const Mac& origin, uint8_t ttl = kTtl, uint32_t counter = 1) {
   return *seal(Key{{1}}, Header{type, origin, Seq{1, counter}, 1, 0, ttl}, Bytes{1, 2, 3});
@@ -100,7 +101,7 @@ struct Line {
       if (place == 0) {
         keep(bridge.receive(a.frame.bytes, RadioInfo{mac_at(a.from), -50}, now));
       } else {
-        keep(place, nodes[place - 1].session->receive(a.frame.bytes, mac_at(a.from), now));
+        keep(place, nodes[place - 1].session->receive(a.frame.bytes, mac_at(a.from), now, kRssi));
       }
     }
   }
@@ -221,13 +222,14 @@ TEST(a_far_device_works_through_one_and_two_relays) {
     line.run(200);
     CHECK(line.nodes[far - 1].commands == (std::vector<ReportItem>{{2, true}}));
 
-    // Home Assistant sees which relay the bridge hears
+    // Home Assistant sees which relay the bridge hears, and how well that one hears the device
     line.run(60000);
     CHECK(session.set_value(1, 24).ok());
     line.run(200);
     const std::string topic = "espnow2mqtt/" + mac_text(kFar) + "/diagnostics";
+    const std::string signal = far == 2 ? R"(,"relay_rssi":-61)" : "";
     CHECK_EQ(line.last_on(topic), R"({"rssi":-50,"loss":0,"route":"Node 1","relay":")" +
-                                      mac_text(line.mac_at(1)) + "\"}");
+                                      mac_text(line.mac_at(1)) + "\"" + signal + "}");
   }
 }
 
@@ -237,6 +239,66 @@ TEST(a_nudge_reaches_a_listening_device_through_a_relay) {
   line.keep(line.bridge.on_mqtt_message(command_topic(kLamp, "power"), "ON", line.now));
   line.run(100);
   CHECK(line.nodes[1].commands == (std::vector<ReportItem>{{2, true}}));
+}
+
+TEST(relay_notes_only_the_signals_of_devices_that_it_hears_itself) {
+  Relay relay;
+  const auto hear = [&](PacketType type, const Mac& origin, const Mac& from, int8_t rssi) {
+    relay.hear(*peek_header(frame(type, origin)), from, rssi);
+  };
+  hear(PacketType::Report, kFar, kLamp, -40);
+  hear(PacketType::Ack, kBridge, kBridge, -40);
+  hear(PacketType::Report, kFar, kFar, -70);
+  hear(PacketType::Report, kLamp, kLamp, -50);
+  hear(PacketType::Hello, kFar, kFar, -72);
+  CHECK(relay.take_signals(1) == (std::vector<HeardDevice>{{kLamp, -50}}));
+  CHECK(relay.take_signals(9) == (std::vector<HeardDevice>{{kFar, -72}}));
+  CHECK(relay.take_signals(9).empty());
+
+  for (uint8_t i = 0; i < 40; ++i) {
+    const Mac mac = {0x24, 0x6f, 0x28, 0, 1, i};
+    hear(PacketType::Report, mac, mac, -70);
+  }
+  const std::vector<HeardDevice> kept = relay.take_signals(100);
+  CHECK_EQ(kept.size(), size_t{32});
+  CHECK_EQ(kept.front().device[5], 8);
+}
+
+TEST(a_relay_sends_signals_only_to_a_bridge_that_wants_them) {
+  DeviceConfig config;
+  config.mac = kPlug;
+  config.listening = config.relay = true;
+  config.description.entities = {rig::make_entity(1, EntityKind::Sensor, "value", "Value")};
+  DeviceFlash flash;
+  flash.key = Key{{1}};
+  flash.bridge = kBridge;
+  flash.paired = 1;
+  flash.channel = 6;
+  DeviceSession session = *DeviceSession::boot(config, flash);
+  uint64_t now = 0;
+  uint32_t counter = 0;
+  DeviceEffects last;
+  while (!last.send) last = session.tick(++now);
+
+  // What it sends after an answer to its last packet
+  const auto answer = [&](bool wants, bool resync) {
+    const Header asked = open(flash.key, last.send->bytes)->header;
+    Ack ack;
+    ack.in_reply_to = asked.seq.counter;
+    ack.wants_signals = wants;
+    ack.resync = resync;
+    const Header header{PacketType::Ack, kBridge, Seq{1, ++counter}, asked.seq.epoch, 0, 0};
+    last = session.receive(*seal(flash.key, header, encode(ack)), kBridge, now);
+    const Bytes far = *seal(Key{{9}}, Header{PacketType::Report, kFar, Seq{1, counter}, 1, 0, 2},
+                            Bytes{1, 2, 3});
+    if (!last.send) session.receive(far, kFar, now, kRssi);
+    while (!last.send) last = session.tick(++now);
+    return decode_hello(open(flash.key, last.send->bytes)->payload)->signals;
+  };
+  const std::vector<HeardDevice> heard = {{kFar, kRssi}};
+  CHECK(answer(false, false).empty());
+  CHECK(answer(true, false) == heard);
+  CHECK(answer(false, true).empty());  // an older bridge has taken over
 }
 
 TEST(without_a_relay_a_far_device_reaches_nobody) {

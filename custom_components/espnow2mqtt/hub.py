@@ -163,6 +163,7 @@ class Contact:
     loss: int | None = None
     route: str | None = None  # the name of a relay, or Bridge
     relay: str | None = None  # its MAC address, if the bridge says it
+    relay_rssi: int | None = None  # how well the relay hears it, if the relay says it
     awake: bool = False  # it never sleeps
     quiet: bool = False  # it should have reported since
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
@@ -516,6 +517,7 @@ class Hub:
             "loss": contact.loss,
             "route": contact.route,
             "relay": self._relay(device),
+            "relay_rssi": contact.relay_rssi,
             "quiet": contact.quiet,
             "awake": contact.awake,
             "update": vars(update) if update else None,
@@ -1254,6 +1256,7 @@ class Hub:
                 contact.loss = _integer(diagnostics.get("loss"))
                 contact.route = _text(diagnostics.get("route")) or None
                 contact.relay = _text(diagnostics.get("relay")) or None
+                contact.relay_rssi = _integer(diagnostics.get("relay_rssi"))
                 contact.awake = diagnostics.get("awake") is True
             case ["state", key]:
                 component = self._devices[mac].components.get(key, {})

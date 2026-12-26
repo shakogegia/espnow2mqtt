@@ -50,6 +50,7 @@ struct Sleep {
 struct HeardFrame {
   Mac from;
   Bytes bytes;
+  std::optional<int8_t> rssi{};  // in dBm, if the chip measures it
 };
 
 // What DeviceDriver needs from the chip. esp32_device.h and esp8266_device.h have

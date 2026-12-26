@@ -282,7 +282,8 @@ DeviceEffects DeviceSession::tick(uint64_t now) {
   return out;
 }
 
-DeviceEffects DeviceSession::receive(ByteView frame, const Mac& from, uint64_t now) {
+DeviceEffects DeviceSession::receive(ByteView frame, const Mac& from, uint64_t now,
+                                     std::optional<int8_t> rssi) {
   DeviceEffects out;
   if (ended_ || save_epoch(out)) return out;
   // From this moment a bridge that rebooted may answer. It can't know whether
@@ -298,6 +299,7 @@ DeviceEffects DeviceSession::receive(ByteView frame, const Mac& from, uint64_t n
     } else if (mine) {
       on_answer(*mine, from, now, out);
     } else if (to && relay_) {
+      if (rssi) relay_->hear(*header, from, *rssi);
       out.pass_on = relay_->pass_on(frame, from, config_.mac, to->bridge, !relayed_, now);
     }
   }
@@ -393,6 +395,11 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
     if (w.answered && config_.listening) hello.paths.push_back(w.path);
   }
   Result<Bytes> payload = encode(hello);
+  if (relay_ && wants_signals_ && payload && payload->size() < kMaxSealedPayload) {
+    const size_t room = kMaxSealedPayload - payload->size() - 1;
+    hello.signals = relay_->take_signals(room / kSignalSize);
+    payload = encode(hello);
+  }
   hello_due_ = false;
   nudged_ = false;
   last_hello_ = now;
@@ -494,6 +501,7 @@ void DeviceSession::tune(uint8_t channel, bool low_power, DeviceEffects& out) {
 
 void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
   release();
+  wants_signals_ = false;  // an older bridge may have taken over
   unused_answers_ = 0;
   if (next_part_) next_part_ = 0;
   if (pairing_ && pairing_->trial) {
@@ -579,6 +587,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   if (ack->forgotten) return be_forgotten(out);
   bridge_epoch_ = packet.header.seq.epoch;
   relayed_ = sender != packet.header.origin;
+  wants_signals_ = ack->wants_signals;
   if (flash_.channel != radio_channel_) {
     flash_.channel = radio_channel_;
     unsaved_ = true;

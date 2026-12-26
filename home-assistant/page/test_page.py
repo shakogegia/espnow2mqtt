@@ -139,6 +139,10 @@ def test_its_advice_against_packet_loss_fits_the_signal(page):
     assert "before 0.6.0" in advice(rssi=-50, model="ESP8266", library="")
     assert "Try another channel" in advice(rssi=-50, model="ESP8266", library="0.8.0")
     assert "Move it closer" in advice(rssi=-80, model="ESP8266")
+    either = "Move it closer to Plug, or Plug closer to the bridge."
+    assert either in advice(route="Plug", rssi=-50, relay_rssi=None)
+    assert "Move it closer to Plug." in advice(route="Plug", rssi=-50, relay_rssi=-80)
+    assert "Move Plug closer to the bridge." in advice(route="Plug", rssi=-80, relay_rssi=-50)
 
 
 def test_an_open_tab_survives_an_update_of_the_integration(page):
@@ -206,18 +210,57 @@ def test_without_devices_it_offers_to_pair_one(page):
 def test_it_shows_which_device_uses_a_relay(page, bridge):
     bridge("report")
     expect(device_row(page, "Garden sensor")).to_contain_text("via Desk panel")
+    expect(device_row(page, "Garden sensor")).to_contain_text(re.compile(r"-7\d dBm"))
     devices = card(page, "Devices")
     devices.get_by_role("button", name="Connections").click()
     relay = devices.get_by_role("listitem").filter(has_text="Relay for 1 device")
     expect(relay.get_by_role("link")).to_have_count(2)
-    expect(relay.get_by_role("listitem")).to_contain_text("Garden sensor")
+    expect(relay.get_by_role("listitem")).to_contain_text(re.compile(r"Garden sensor\s*-7\d dBm"))
 
     relay.get_by_role("link", name="Garden sensor").click()
-    expect(page.get_by_text("Signal of Desk panel")).to_be_visible()
+    facts = page.locator("dl > div")
+    expect(facts.filter(has_text="Signal at Desk panel")).to_contain_text("Fair, -7")
     page.get_by_role("button", name="Back").click()
     expect(relay).to_be_visible()
     devices.get_by_role("button", name="List").click()
     expect(device_row(page, "Mailbox")).to_contain_text("3% lost")
+
+
+def test_it_says_why_the_signal_at_a_relay_is_missing(page):
+    reason = "To see how well Desk panel hears {}, update {} to espnow2mqtt 0.14.0 or later."
+    change = """(data) => {
+        for (const d of data.devices) {
+            if (d.name === "Desk panel") d.library = "0.12.0";
+            if (d.name === "Garden sensor") Object.assign(d, { route: "Desk panel", relay: "a10203040504", relay_rssi: null });
+        }
+        data.bridges[0].health.version = BRIDGE;
+        return data;
+    }"""
+    panel = with_data(page, change.replace("BRIDGE", "'0.12.0'"))
+    row = device_row(page, "Garden sensor")
+    expect(row).to_contain_text("Not measured")
+    devices = card(page, "Devices")
+    devices.get_by_role("button", name="Connections").click()
+    both = "ESP-NOW Bridge and Desk panel"
+    expect(devices).to_contain_text(reason.format("the devices behind it", both))
+    devices.get_by_role("link", name="Garden sensor").click()
+    expect(page.get_by_text(reason.format("this device", both))).to_be_visible()
+
+    def why(relay, version="0.14.0"):
+        return panel.evaluate(
+            """(panel, [relay, version]) => {
+                const known = panel._data.devices.find((d) => d.name === "Desk panel");
+                Object.assign(known, relay);
+                panel._data.bridges[0].health.version = version;
+                const device = panel._data.devices.find((d) => d.name === "Garden sensor");
+                return panel._whyNoSignal(device, "it");
+            }""",
+            [relay, version],
+        )
+
+    assert why({}) == reason.format("it", "Desk panel")
+    assert why({"library": "0.14.0"}).startswith("Desk panel hasn't said yet")
+    assert why({"model": "ESP8266"}).startswith("Desk panel is an ESP8266")
 
 
 def test_it_says_what_needs_attention(page, bridge):
@@ -283,7 +326,7 @@ def test_a_phone_sorts_the_devices(page, bridge):
         expect(names.first).to_have_text("Bedroom climate")
         devices.get_by_label("Sort devices").select_option("Weak signal")
         expect(names.first).to_have_text("Lamp 3")
-        expect(names.last).to_have_text("Garden sensor")  # its relay hides it
+        expect(names.last).to_have_text("Desk panel")
         devices.get_by_label("Sort devices").select_option("Low battery")
         expect(names.first).to_have_text("Garden sensor")
     finally:

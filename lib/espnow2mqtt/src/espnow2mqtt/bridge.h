@@ -200,6 +200,12 @@ class Bridge {
     uint64_t at;
   };
 
+  // What a relay last said about a device behind it.
+  struct RelaySignal {
+    Mac relay;
+    int8_t rssi;
+  };
+
   struct Nudge {
     uint8_t sent;
     uint64_t next;
@@ -258,6 +264,7 @@ class Bridge {
     std::optional<Nudge> nudge;
     std::map<uint8_t, KnownState> known;  // by entity id, only what can be toggled
     LossMeter loss;
+    std::optional<RelaySignal> relay_signal;
     std::optional<uint64_t> diagnostics_at;
     bool to_announce = true;     // on this MQTT connection
     bool newly_paired = false;  // until it has described itself

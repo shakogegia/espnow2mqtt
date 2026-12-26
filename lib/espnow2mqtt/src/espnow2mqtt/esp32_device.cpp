@@ -72,6 +72,7 @@ static_assert(std::is_trivially_copyable_v<DeviceFlash>);
 
 struct RadioFrame {
   Mac from;
+  int8_t rssi;
   uint8_t size;
   uint8_t data[kMaxFrame];
 };
@@ -91,6 +92,7 @@ void on_radio_frame(const esp_now_recv_info_t* info, const uint8_t* data, int si
   if (!from_bridge && !hears_all_devices) return;
   RadioFrame frame;
   std::copy_n(info->src_addr, frame.from.size(), frame.from.begin());
+  frame.rssi = static_cast<int8_t>(info->rx_ctrl->rssi);
   frame.size = static_cast<uint8_t>(size);
   std::copy_n(data, size, frame.data);
   xQueueSend(radio_frames, &frame, 0);
@@ -229,7 +231,7 @@ class Esp32Port final : public DevicePort {
   std::optional<HeardFrame> receive() override {
     RadioFrame frame;
     if (!radio_frames || !xQueueReceive(radio_frames, &frame, 0)) return std::nullopt;
-    return HeardFrame{frame.from, Bytes(frame.data, frame.data + frame.size)};
+    return HeardFrame{frame.from, Bytes(frame.data, frame.data + frame.size), frame.rssi};
   }
 
   bool can_update() override { return true; }

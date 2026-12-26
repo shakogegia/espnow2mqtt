@@ -228,7 +228,8 @@ A payload must end exactly where its last field ends. Decoding fails with `Trunc
 | 3 | `nudge` | This packet answers nothing. It asks a listening device for a `Hello` |
 | 4 | `forgotten` | The user pressed **Forget device**. The device deletes its key |
 | 5 | `update_waiting` | The user wants the device to install a firmware. The device sends a [`Fetch`](#fetch) |
-| 6 and 7 | reserved | Sent as 0. Receivers ignore them |
+| 6 | `wants_signals` | A relay may add [`signals`](#hello) to its next `Hello`. Bridges since 0.14.0 set it in every answer |
+| 7 | reserved | Sent as 0. Receivers ignore it |
 
 The bridge sets `describe_again` in its answer to a `Report` or a `Hello` when it has no description for the device, or when the `desc_hash` of the packet differs from the stored hash. The device then sends every part of its description, and after that the packet's content again with a new sequence number. A device acts on the flag and not on the `desc_hash` of the `Ack`, because a real hash can also be 0.
 
@@ -535,10 +536,12 @@ The content for a `Notify` is the text of a message in UTF-8. The bridge cuts a 
 
 | Field | Type | Value |
 |---|---|---|
-| `flags` | `u8` | Bit 0 `listening`: the radio stays on. Bit 1 `has_confirm`. The others are 0 |
+| `flags` | `u8` | Bit 0 `listening`: the radio stays on. Bit 1 `has_confirm`. Bit 2 `has_signals`. The others are 0 |
 | `confirm` | `seq` | Id of the last batch that the device applied. Only with `has_confirm` |
 | `count` | `u8` | Number of paths |
 | paths | | `count` × `str` |
+| `signals` | `u8` | Number of devices that a relay heard. Only with `has_signals` |
+| signals | | For each, its MAC address and its signal in dBm as an `i8`, 7 bytes together. Only with `has_signals` |
 
 A path is `<domain>.<object>` for the state of a Home Assistant entity, or `<domain>.<object>#<attribute>` for one of its attributes. Each of the three parts matches `[a-z0-9_]+`, and the attribute can't be `state`. Anything else fails with `BadPath`. A path can therefore never contain an MQTT wildcard or a slash.
 
@@ -550,6 +553,8 @@ The bridge first removes the batch that `confirm` names. It then answers with th
 4. `Ack`.
 
 The bridge watches the paths of a listening device's last `Hello`. Every `Hello` of such a device therefore has all of its paths, with those that it has no answer for first. A listening device sends a `Hello` at least every 60 seconds. The library sends one after 50.
+
+A [relay](#relays) says in `signals` how well it hears other devices. It names a device if a sealed packet of it came from the device's own radio, and not from another relay, since the last `Hello`. It leaves out what doesn't fit next to the paths. A bridge from before 0.14.0 refuses a `Hello` with signals, so a relay sends them only if `wants_signals` was set in the last answer that it got. The bridge ignores devices that it doesn't know.
 
 ### Call
 
@@ -1071,7 +1076,7 @@ Every device gets these entities in addition to those in its description.
 
 The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted packet, at most once per 60 seconds and device. `rssi` is in dBm. `loss` is the share of the device's transmissions that did not reach the bridge, in percent, over about the last 100 to 200. `tries` shows the bridge how often a packet was sent before it arrived. Only the four sends on the bridge's own channel count, because the bridge can't hear the ones of a channel search. A packet that never arrived counts as four. While MQTT is away the bridge measures nothing.
 
-`route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. Only then there is also `relay`, which is always the MAC address, such as `"relay":"246f28a1b2c4"`. With two relays in a row, it is the one that the bridge heard. `rssi` is then the signal of that relay. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
+`route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. Only then there is also `relay`, which is always the MAC address, such as `"relay":"246f28a1b2c4"`. With two relays in a row, it is the one that the bridge heard. `rssi` is then the signal of that relay. `"relay_rssi":-61` says how well this relay hears the device, from the relay's last [`Hello`](#hello). It is missing until the relay has said it, and always if the relay is an ESP8266 or runs a version before 0.14.0. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
 
 `"awake":true` is there if the device said `listening` in its last [Hello](#hello). Such a device talks to the bridge at least every 60 seconds, so somebody who doesn't hear from it for longer knows that it is gone. After a restart of the bridge, it is missing until the device's next `Hello`.
 

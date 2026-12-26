@@ -115,6 +115,7 @@ std::string update_topic(const Mac& device);
 struct Route {
   std::string name = "Bridge";  // of the relay, for people
   std::optional<Mac> relay{};   // none if the device reaches the bridge itself
+  std::optional<int> relay_rssi{};  // how well the relay hears the device, if it said so
 };
 
 // awake says that the device never sleeps, as far as the bridge knows.

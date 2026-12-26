@@ -1191,6 +1191,7 @@ Message diagnostics_message(const Mac& device, int rssi, unsigned loss_percent,
       .raw("loss", std::to_string(loss_percent))
       .string("route", route.name);
   if (route.relay) json.string("relay", mac_text(*route.relay));
+  if (route.relay_rssi) json.raw("relay_rssi", std::to_string(*route.relay_rssi));
   if (awake) json.raw("awake", "true");
   return {diagnostics_topic(device), json.str()};
 }

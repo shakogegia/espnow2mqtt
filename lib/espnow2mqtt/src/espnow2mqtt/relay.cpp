@@ -9,6 +9,8 @@ namespace {
 // time between two broadcasts of a device, because the tries stop counting at 15.
 constexpr uint32_t kSameFrameMs = 50;
 
+constexpr size_t kMaxNewSignals = 32;
+
 }  // namespace
 
 std::optional<Frame> Relay::pass_on(ByteView frame, const Mac& from, const Mac& own,
@@ -29,6 +31,29 @@ std::optional<Frame> Relay::pass_on(ByteView frame, const Mac& from, const Mac& 
   // Radios confirm a frame to one address and repeat it if it gets lost, unlike a broadcast.
   // The answer has to be one, because only its receiver can tell for whom it is.
   return Frame{up && direct ? bridge : kBroadcast, std::move(copy)};
+}
+
+void Relay::hear(const Header& header, const Mac& from, int8_t rssi) {
+  const PacketInfo& info = packet_info(header.type);
+  if (from != header.origin || info.framing == Framing::Plain ||
+      info.direction != Direction::DeviceToBridge) {
+    return;
+  }
+  const auto known = std::find_if(new_signals_.begin(), new_signals_.end(),
+                                  [&](const HeardDevice& s) { return s.device == from; });
+  if (known != new_signals_.end()) {
+    new_signals_.erase(known);
+  } else if (new_signals_.size() == kMaxNewSignals) {
+    new_signals_.erase(new_signals_.begin());
+  }
+  new_signals_.push_back({from, rssi});
+}
+
+std::vector<HeardDevice> Relay::take_signals(size_t max) {
+  const auto end = new_signals_.begin() + std::min(max, new_signals_.size());
+  std::vector<HeardDevice> taken(new_signals_.begin(), end);
+  new_signals_.erase(new_signals_.begin(), end);
+  return taken;
 }
 
 bool Relay::passed_already(ByteView frame, uint8_t tries, uint64_t now) {
