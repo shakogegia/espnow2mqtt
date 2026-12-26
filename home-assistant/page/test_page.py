@@ -142,6 +142,9 @@ def test_its_advice_against_packet_loss_fits_the_signal(page):
     assert "before 0.6.0" in advice(rssi=-50, model="ESP8266", library="")
     assert "Try another channel" in advice(rssi=-50, model="ESP8266", library="0.8.0")
     assert "Move it closer" in advice(rssi=-80, model="ESP8266")
+    assert "on the router" in advice(rssi=-50)
+    with_data(page, "(data) => { data.bridges[0].can_set_channel = true; return data; }")
+    assert "in the settings of the bridge" in advice(rssi=-50)
     either = "Move it closer to Plug, or Plug closer to the bridge."
     assert either in advice(route="Plug", rssi=-50, relay_rssi=None)
     assert "Move it closer to Plug." in advice(route="Plug", rssi=-50, relay_rssi=-80)
@@ -1159,7 +1162,83 @@ def test_the_channel_of_a_bridge_on_a_usb_cable(page):
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).to_be_hidden()
     panel = page.locator("espnow2mqtt-panel")
-    assert panel.evaluate("(panel) => panel.calls") == [["set_channel", {"bridge": "bridge", "channel": 11}]]
+    assert panel.evaluate("(panel) => panel.calls") == [
+        ["suggest_channel", {"bridge": "bridge"}],
+        ["set_channel", {"bridge": "bridge", "channel": 11}],
+    ]
+
+
+def test_it_suggests_a_channel(page):
+    panel = with_data(
+        page,
+        "(data) => { Object.assign(data.bridges[0], { port: '/dev/ttyUSB0', can_set_channel: true }); return data; }",
+    )
+    panel.evaluate(
+        """(panel) => {
+            panel._call = (type, values) => {
+                panel.calls.push([type, values]);
+                return new Promise((resolve, reject) => Object.assign(panel, { resolve, reject }));
+            };
+        }"""
+    )
+    dialog = page.get_by_role("dialog")
+    channel, advice = dialog.get_by_label("Channel"), dialog.get_by_role("status")
+
+    def open_dialog():
+        panel.evaluate("(panel) => { panel._close(); panel._openChannel('bridge', 1); }")
+        expect(advice).to_contain_text("The bridge listens")
+
+    def answer(best, reason, current=1):
+        panel.evaluate(
+            "(panel, answer) => panel.resolve(answer)",
+            {"channel": best, "reason": reason, "current": current, "networks": {"1": 9, "6": 1, "11": 4}},
+        )
+
+    open_dialog()
+    expect(channel).to_have_value("1")
+    answer(6, "quietest")
+    expect(advice).to_have_text("Channel 6 is the quietest one here.")
+    expect(channel).to_have_value("6")
+    expect(channel.locator("option")).to_have_text(
+        [
+            f"{number}{networks}"
+            for number in range(1, 12)
+            for networks in [{1: " (9 networks nearby)", 6: " (1 network nearby)", 11: " (4 networks nearby)"}.get(number, "")]
+        ]
+    )
+    dialog.get_by_role("button", name="Save").click()
+    assert panel.evaluate("(panel) => panel.calls.at(-1)") == ["set_channel", {"bridge": "bridge", "channel": 6}]
+
+    for reason, best, text in (
+        ("silent", 6, "No device reaches the bridge on channel 1. Of the others, 6 is the quietest."),
+        ("lossy", 6, "Many packets get lost on channel 1. Of the others, 6 is the quietest."),
+        ("works", 1, "Your devices get through well on channel 1, so stay on it."),
+        ("quietest", 1, "Channel 1 is the quietest one here, so stay on it."),
+        ("similar", 1, "No channel is much quieter than 1, so stay on it."),
+    ):
+        open_dialog()
+        answer(best, reason)
+        expect(advice).to_have_text(text)
+        expect(channel).to_have_value(str(best))
+
+    # Somebody has chosen one already
+    open_dialog()
+    channel.select_option("11")
+    answer(6, "quietest")
+    expect(advice).to_contain_text("Channel 6")
+    expect(channel).to_have_value("11")
+
+    # Without a suggestion, everything else works
+    open_dialog()
+    panel.evaluate("(panel) => panel.reject(new Error('The bridge is waiting for a new device to pair'))")
+    expect(advice).to_have_text("No suggestion now. The bridge is waiting for a new device to pair")
+    expect(channel).to_have_value("1")
+
+    # The answer comes after the dialog is closed
+    open_dialog()
+    dialog.get_by_role("button", name="Cancel").click()
+    answer(6, "quietest")
+    expect(dialog).to_be_hidden()
 
 
 def test_it_says_what_a_bridge_on_a_usb_cable_misses(page, bridge):

@@ -29,7 +29,7 @@ The bridge's log is in Home Assistant's own log, if you turn on **Enable debug l
 
 ## A bridge on USB is online, but its devices are gone {#usb-channel}
 
-This can happen after you change a bridge from Wi-Fi to USB, or change its channel. Give the devices a few minutes to find it. If they don't, [change the bridge's channel](bridge.md#its-wi-fi-channel) to another one of 1, 6 and 11, and wait again. Not every channel works equally well in every place. You don't have to restart or pair anything.
+This can happen after you change a bridge from Wi-Fi to USB, or change its channel. Give the devices a few minutes to find it. If they don't, [change the bridge's channel](bridge.md#its-wi-fi-channel) to the one that the page suggests, and wait again. Not every channel works equally well in every place. You don't have to restart or pair anything.
 
 ## The bridge is offline after a change of the MQTT login or address {#mqtt-login}
 

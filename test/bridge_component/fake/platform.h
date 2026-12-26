@@ -112,6 +112,21 @@ struct Chip {
   uint8_t channel = 1;
   int8_t max_tx_power = 80;  // in quarters of a dBm
 
+  // The Wi-Fi networks around the bridge
+  struct Network {
+    e2m::Mac mac;
+    uint8_t channel;
+    int8_t rssi;
+    int second = 0;  // the other half of 40 MHz: 1 above, -1 below
+  };
+  std::vector<Network> networks;
+  bool scan_fails = false;
+  bool scan_hangs = false;  // the driver never says that it is done
+  bool away = false;        // on another channel, until the bridge returns
+  std::vector<uint8_t> scanned;
+  uint64_t scan_ends = 0;  // 0 while there is none
+  std::deque<Network> heard;
+
   // A firmware is any text that starts with "firmware ", and then has its version
   std::string version = "1.2.3";
   std::string new_firmware;  // the last update, for after a restart
@@ -268,11 +283,39 @@ inline uint32_t esp_get_free_heap_size() { return 150000; }
 enum wifi_interface_t { WIFI_IF_STA };
 esp_err_t esp_wifi_get_mac(wifi_interface_t interface, uint8_t *mac);
 struct wifi_ap_record_t {
+  uint8_t bssid[6];
   uint8_t primary;
+  int second;
   int8_t rssi;
 };
 esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router);
 esp_err_t esp_wifi_set_max_tx_power(int8_t power);
+
+// A scan leaves the radio on the channel that it was for
+enum wifi_second_chan_t { WIFI_SECOND_CHAN_NONE, WIFI_SECOND_CHAN_ABOVE, WIFI_SECOND_CHAN_BELOW };
+enum wifi_scan_type_t { WIFI_SCAN_TYPE_ACTIVE, WIFI_SCAN_TYPE_PASSIVE };
+struct wifi_scan_config_t {
+  uint8_t channel;
+  bool show_hidden;
+  wifi_scan_type_t scan_type;
+  struct {
+    uint32_t passive;
+  } scan_time;
+};
+esp_err_t esp_wifi_set_channel(uint8_t channel, wifi_second_chan_t second);
+esp_err_t esp_wifi_scan_start(const wifi_scan_config_t *config, bool block);
+esp_err_t esp_wifi_scan_stop();
+esp_err_t esp_wifi_scan_get_ap_record(wifi_ap_record_t *network);
+esp_err_t esp_wifi_clear_ap_list();
+// Lets a scan end
+void run_wifi_scan();
+
+// esp_event.h
+
+inline constexpr const char *WIFI_EVENT = "WIFI_EVENT";
+enum { WIFI_EVENT_SCAN_DONE = 1 };
+esp_err_t esp_event_handler_register(const char *base, int32_t id,
+                                     void (*handler)(void *arg, const char *base, int32_t id, void *data), void *arg);
 bool esp_now_is_peer_exist(const uint8_t *mac);
 
 // ESP-IDF's mqtt_client.h. A client reports its first event when the main loop runs again.

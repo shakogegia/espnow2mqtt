@@ -69,6 +69,14 @@ class Usb(unittest.TestCase):
     def test_a_bridge_on_wifi_still_needs_both(self):
         self.refuses(USB_WITHOUT_UPDATES.replace("  connection: usb\n", ""), "needs 'wifi:', unless it has 'connection: usb'")
 
+    def test_only_a_bridge_without_a_router_chooses_its_channel(self):
+        self.assertIn("  choose_channel: true\n", USB)
+        self.refuses(INSTALLER.replace("  id: bridge\n", "  id: bridge\n  choose_channel: true\n"), "uses the channel of the router")
+        for text, chooses in ((USB, True), (USB.replace("  choose_channel: true\n", ""), False)):
+            with self.subTest(chooses=chooses):
+                _, generated = generate(self, text, "esp32c3")
+                self.assertEqual("set_choose_channel()" in generated, chooses)
+
     def test_where_updates_come_from(self):
         self.assertIn("\n  update_manifest: https://", USB)
         self.refuses(USB.replace("update_manifest: https:", "update_manifest: http:"), "must start with https://")
