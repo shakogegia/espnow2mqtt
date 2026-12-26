@@ -146,7 +146,7 @@ ESP-NOW's own encryption can't be used. It doesn't work for broadcasts, it allow
 2. You turn on the bridge's **Pair new devices** switch. Pairing stays allowed for 2 minutes.
 3. You hold the new device near the bridge and start its pairing mode.
 4. The device broadcasts `PairReq` with an X25519 public key.
-5. The bridge accepts the request only while pairing is allowed and only if the signal is strong. That means the device has to be close. A device that sends [with low power](protocol.md#transmit-power) says so, and may arrive weaker.
+5. The bridge accepts the request only while pairing is allowed and only if the signal is strong. An ordinary device has to be close for that. This keeps a neighbor's device out, but it isn't [protection against an attacker](#what-this-does-not-protect-against). A device that sends [with low power](protocol.md#transmit-power) says so, and may arrive weaker.
 6. The bridge answers with its own public key. Both sides derive the device key from the shared secret, both public keys, both MAC addresses, and the code.
 7. The device sends `Describe`, encrypted with the new key. Its entities appear in Home Assistant, and **Pair new devices** turns off.
 
@@ -196,7 +196,7 @@ A firmware travels over the broker and the bridge, and a device trusts neither o
 - **A new firmware must prove that it can get the next one.** Until the bridge has answered it, any restart brings the old one back. A firmware without radio would otherwise need a cable, and the device may be on a roof.
 - **The user starts it.** A battery device spends energy on the download, so the bridge never starts one by itself.
 - **The blocks are on the broker, not in the bridge's flash.** The bridge has no room for a second firmware next to its own. It holds two blocks of 2000 bytes in RAM.
-- **The firmware isn't encrypted.** Whoever can read the broker can read it.
+- **The firmware isn't encrypted.** Whoever can read the broker can read it, with everything that is compiled into it, such as the pairing code or the code of an alarm.
 
 **Who signs.** The owner chooses between two places for the private key:
 
@@ -210,9 +210,10 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 ### What this does not protect against
 
 - **Mistakes in the design.** Nobody outside the project has reviewed it yet. Don't use it for locks, alarms or anything that can hurt someone.
-- **A new device takes any bridge.** A device without a pairing code pairs with whatever bridge answers it, also with one that isn't yours. For a mains device that is new or forgotten, that can be at any time. A lock or a garage door would then open for a stranger. Give those a pairing code. ESPHome and the library warn if they have none.
+- **A new device takes any bridge.** A device without a pairing code pairs with whatever bridge answers it, also with one that isn't yours. For a mains device that is new or forgotten, that can be at any time. A lock or a garage door would then open for a stranger, and an alarm would show him its state. Give those a pairing code. ESPHome and the library warn if they have none.
 - **A second bridge knows nothing about the devices of the first.** While **Pair new devices** is on there, a nearby attacker can pair under the address of a device that your other bridge has. That one then gives the device up. Home Assistant asks again for everything that you allowed the device, because the key is another one. Your device takes its place back with its next packet.
 - **Open pairing trusts the moment.** Without a code, an attacker who is active on the radio during those seconds can sit in the middle or pair in place of your device. Later eavesdropping doesn't help him. Look at **Last pairing result** after you pair a device.
+- **A strong signal proves nothing.** While pairing is allowed, an attacker far away can send with more power or a better antenna. He can also say that his device sends with low power, because nobody can check that before the pairing. Only a code keeps him out.
 - **A short code is weak.** The bridge's answer contains a proof that depends on the code. An attacker who answers or requests in that moment can try all short codes against it at home. A 4-digit code stops only someone who doesn't try. Use at least 16 random characters. ESPHome warns about a shorter one. Real protection for short codes needs a password-authenticated key exchange, such as the J-PAKE in mbedTLS. That is an open decision.
 - **A relay can drop packets.** Somebody who takes over a relay can drop the packets of the devices behind it, but not read or change them, repeat them with an effect, or make an event act more than 6 seconds late.
 - **Metadata is visible.** Everybody in range sees the MAC addresses, the packet types and sizes, the counters, the description hash, and when a device talks. A button press is easy to recognize.
@@ -220,6 +221,9 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 - **Keys are in plain flash.** Someone who holds a device or the bridge can read its keys, unless you turn on flash encryption. A device's key opens only that device's packets. The bridge has all keys.
 - **No forward secrecy.** Someone who records packets and gets the key later can read them.
 - **The broker is trusted.** Anyone who can publish to `espnow2mqtt/#` can control the devices and permit joining. Use a separate MQTT user with access rules.
+- **A new bridge is trusted when Home Assistant first connects it.** Home Assistant finds it in your network and gives it the MQTT login after you agree. Another device in your network could pretend to be a new bridge, and would then get that login. Agree only when you have just installed a bridge.
+- **A bridge on a USB cable uses the login of Home Assistant.** So Home Assistant passes on only the topics that a bridge needs: `espnow2mqtt/…`, `statestream/…` and the discovery of its own devices. Within those, it can do what every bridge can.
+- **The bridge's own updates aren't signed.** They come over HTTPS from this project's website and its releases on GitHub. Whoever takes over the project there could change them.
 
 ### Known gaps in delivery
 

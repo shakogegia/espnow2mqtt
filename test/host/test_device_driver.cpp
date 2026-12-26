@@ -344,6 +344,33 @@ TEST(driver_finds_the_power_that_the_bridge_hears_and_keeps_it_in_deep_sleep) {
   CHECK(node.chip.distorted > 0);
 }
 
+TEST(driver_says_that_a_door_or_an_alarm_needs_a_pairing_code) {
+  const auto warns = [](EntityKind kind, const char* device_class, const char* code) {
+    Air air;
+    Chip chip(air);
+    DeviceOptions options;
+    options.name = "Node";
+    options.stays_awake = true;
+    options.pairing_code = code;
+    DeviceDriver driver(chip, options);
+    Entity entity = Node::entity(kind, "one");
+    entity.device_class = device_class;
+    if (kind == EntityKind::AlarmPanel) entity.options = {"arm_away"};
+    driver.add(entity, [](const Value&) {});
+    int lines = 0;
+    driver.on_log([&](const char* text) {
+      if (std::string(text).find("give it a pairing_code") != std::string::npos) ++lines;
+    });
+    CHECK(driver.begin());
+    return lines == 1;
+  };
+  CHECK(warns(EntityKind::Lock, "", ""));
+  CHECK(warns(EntityKind::Cover, "garage", ""));
+  CHECK(warns(EntityKind::AlarmPanel, "", ""));
+  CHECK(!warns(EntityKind::Switch, "", ""));
+  CHECK(!warns(EntityKind::AlarmPanel, "", "a-long-pairing-code"));
+}
+
 TEST(driver_says_that_values_expire_before_the_next_report) {
   const auto lines_about_sleep = [](uint16_t expire_after_s, uint64_t ms) {
     Air air;

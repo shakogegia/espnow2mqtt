@@ -116,6 +116,8 @@ A packet was sealed after the epoch in it began. So the age of that epoch is a l
 | Packet | Age of the epoch in it |
 |---|---|
 | `Call`, and `Report` with a value of any entity that is not a `Sensor` | at most 6 seconds |
+| `Picture` | at most 6 seconds |
+| Any packet except `Describe` of a device with a presence entity | at most 6 seconds |
 | Any packet of a device that [another bridge has](#owner-of-a-device) | at most 6 seconds |
 | All others | at most 1 hour |
 

@@ -32,6 +32,7 @@ jobs:
           fetch-depth: 0
       - run: python3 test/tools/test_changelog.py
       - run: python3 test/tools/test_firmware.py
+      - run: python3 test/tools/test_workflows.py
       # A new version needs every job to pass on main. To try one before, or to run every
       # job for a branch, start this workflow by hand.
       - id: jobs

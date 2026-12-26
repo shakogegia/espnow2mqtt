@@ -653,7 +653,7 @@ class Hub:
             Problem(
                 "bridge_offline",
                 bridge.name,
-                placeholders={"name": self._title(f"bridge_{mac}", title or bridge.name)},
+                name=self._title(f"bridge_{mac}", title or bridge.name),
             )
             for bridge in self._bridges.values()
             for mac, title in [self._bridge_ids.get(bridge.name, ("", ""))]
@@ -674,7 +674,7 @@ class Hub:
             if silence > after + REPORT_AFTER and listening > REPORT_AFTER:
                 silent.add(mac)
         for mac, device in self._devices.items():
-            place = {"path": f"/device/{mac}", "placeholders": {"name": self._title(mac, device.name)}}
+            place = {"path": f"/device/{mac}", "name": self._title(mac, device.name)}
             if mac in silent and self._relay(device) not in silent:
                 found.append(Problem("silent_relay" if mac in relays else "silent", mac, **place))
             if (contact := self._contacts.get(mac)) and contact.low_battery:
