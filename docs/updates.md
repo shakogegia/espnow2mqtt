@@ -63,6 +63,8 @@ You need [the setup](#set-it-up-once) for both ways. Leave the `name` and the `p
 
 ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so, and ESPHome shows why when you open the device there.
 
+If the YAML has changes that the device doesn't have yet, the list of devices says **Update available**, and the page of the device says **Changed in ESPHome**. This needs version 0.19.0 of the integration. As in ESPHome, every saved edit counts, even a comment.
+
 Versions 0.16 and 0.17 of the integration call the button **Build and install**, and older ones don't have it. If ESPHome is an app in Home Assistant, it is there without a setup.
 
 #### ESPHome in its own container or on another computer {#esphome-address}
