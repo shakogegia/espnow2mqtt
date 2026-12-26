@@ -876,6 +876,22 @@ def test_a_new_bridge_takes_the_place_of_a_dead_one(page, bridge):
         assert panel.evaluate("(panel) => panel.calls") == [
             ["take_over", {"bridge": "bridge_0d0e0f", "old": "bridge"}]
         ]
+        dialog.get_by_role("button", name="Done").click()
+        # With a device, the new one can't take over
+        panel = with_data(
+            page,
+            """(data) => {
+                const [old] = data.bridges;
+                if (!old.online) old.offline_since = "2026-01-01T00:00:00+00:00";
+                const more = { name: "bridge_0d0e0f", mac: "3485180d0e0f", title: "New bridge" };
+                data.bridges.push({ ...old, ...more, online: true, can_take_over: true });
+                data.devices[0].bridge = "bridge_0d0e0f";
+                return data;
+            }""",
+        )
+        old.get_by_role("button", name="Replace").click()
+        expect(dialog).to_contain_text("Remove that device here first")
+        panel.evaluate("(panel) => { panel._dialog = { kind: 'take-over', old: 'bridge', phase: 'started' }; }")
         # The old name is online again, now with the new board
         bridge("online")
         expect(dialog).to_contain_text("You don't have to pair them")

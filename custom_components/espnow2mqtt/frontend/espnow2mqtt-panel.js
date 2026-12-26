@@ -2267,6 +2267,7 @@ class Espnow2MqttPanel extends LitElement {
     const usb = this._usb(bridge) || bridge.port;
     const found = this._newBridges();
     const path = usb ? SETTINGS : "/config/integrations/dashboard";
+    const others = this._data.bridges.some((b) => b.online && b.can_take_over);
     return html`
       <h2 id="dialog-title">Replace ${this._bridgeName(bridge)}</h2>
       <ol class="steps">
@@ -2293,6 +2294,12 @@ class Espnow2MqttPanel extends LitElement {
             : "Pair the devices again, because this bridge has no backup. They keep their names."}
         </li>
       </ol>
+      ${others && this._hasBackup(bridge)
+        ? html`<p class="hint">
+            Did you already pair a device with the new bridge? Remove that device here first. The new
+            bridge can then get the others, and you pair the removed one again.
+          </p>`
+        : nothing}
       <div class="buttons">
         <button class="text" @click=${() => this._close()}>Close</button>
       </div>
