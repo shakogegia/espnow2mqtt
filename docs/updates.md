@@ -2,7 +2,12 @@
 
 You can always install new firmware on a device over USB. With OTA updates, you need no cable, and the device needs no Wi-Fi either: the new firmware comes over ESP-NOW, through the bridge.
 
-You change the YAML in ESPHome and select one button in Home Assistant, and the device installs it. Each firmware is signed with your key, and a device takes only what that key signed.
+There are two ways to [install new firmware](#install-new-firmware), both on the **ESP-NOW** page in Home Assistant:
+
+- **[Upload a file](#file)** that you built, with ESPHome or Arduino.
+- **[Build and install](#build)**, which is easier if you use ESPHome. One button builds the firmware and installs it.
+
+Either way, Home Assistant signs the firmware with your key, and a device takes only what that key signed.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/sketches/update-dark.svg">
@@ -37,14 +42,30 @@ The public key isn't secret. The private one is in Home Assistant's backups. Wit
 
 ## Install new firmware
 
-1. Change the device's YAML in ESPHome and save it. Leave its `name` and `public_key` as they are, or the device refuses the firmware.
+You need [the setup](#set-it-up-once) for both ways. Leave the `name` and the `public_key` in the device's YAML as they are, or the device refuses the firmware.
+
+| | [Upload a file](#file) | [Build and install](#build) |
+|---|---|---|
+| Works with | ESPHome and Arduino | ESPHome |
+| What you do | Build the firmware, download it and drop it on the page | Select one button |
+
+### Upload a file {#file}
+
+1. Build the firmware and get its file:
+   - **ESPHome:** select **Install** and **Download firmware binary**, and take the **OTA format**. The factory format doesn't work here. For an ESP8266, take the **Standard format**.
+   - **Arduino:** see [where the file is](#arduino).
+2. On the **ESP-NOW** page, open the device and drop the file on **Install new firmware**.
+
+### Build and install with ESPHome {#build}
+
+1. Change the device's YAML in ESPHome and save it.
 2. On the **ESP-NOW** page, open the device and select **Build and install**.
 
 ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so, and ESPHome shows why when you open the device there.
 
 The button needs version 0.16.0 of the integration. If ESPHome is an app in Home Assistant, it is there without a setup.
 
-### ESPHome in its own container or on another computer {#esphome-address}
+#### ESPHome in its own container or on another computer {#esphome-address}
 
 Tell Home Assistant once where your ESPHome is:
 
@@ -54,16 +75,9 @@ Tell Home Assistant once where your ESPHome is:
 
 Home Assistant checks that ESPHome answers, and the page then has the button. This needs version 0.17.0 of the integration and a current version of ESPHome, which has to run while you build.
 
-### From a file {#file}
-
-If you use Arduino, or build the firmware somewhere else, drop the file on the page:
-
-1. In ESPHome, select **Install** and **Download firmware binary**, and take the **OTA format**. The factory format doesn't work here. For an ESP8266, take the **Standard format**.
-2. On the **ESP-NOW** page, open the device and drop the file on **Install new firmware**.
-
 ### What happens then
 
-Home Assistant checks that the file has your key and fits this device, signs it, and tells the bridge to send it. If something doesn't fit, the page says what.
+Home Assistant checks that the firmware has your key and fits this device, signs it, and tells the bridge to send it. If something doesn't fit, the page says what.
 
 A device on mains power starts at once. A device on a battery starts when it next wakes, and stays awake until it is done. The bridge updates one device at a time, and the others wait. How long a download takes depends on the signal. On an ESP32-C3 with a fair signal of -71 dBm, it took about two minutes.
 
