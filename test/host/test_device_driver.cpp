@@ -494,6 +494,43 @@ TEST(driver_reports_a_command_or_what_the_handler_made_of_it) {
   CHECK_EQ(node.relay_commands.size(), size_t{1});
 }
 
+TEST(driver_hands_over_a_choice_and_a_text) {
+  Air air;
+  Chip chip(air);
+  DeviceOptions options;
+  options.name = "Node";
+  options.stays_awake = true;
+  DeviceDriver driver(chip, options);
+  std::vector<uint8_t> modes;
+  Strings messages;
+  Entity mode = Node::entity(EntityKind::Select, "mode");
+  mode.options = {"eco", "comfort"};
+  driver.add(mode, [&](const Value& value) { modes.push_back(std::get<EnumIndex>(value).index); });
+  Entity message = Node::entity(EntityKind::Text, "message");
+  message.range = Range{0, 20, 1};
+  driver.add(message, [&](const Value& value) { messages.push_back(std::get<std::string>(value)); });
+  auto run = [&] {
+    for (int i = 0; i < 2000; ++i) {
+      driver.loop();
+      ++air.now;
+      air.keep(air.bridge->tick(air.now));
+    }
+  };
+  air.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  driver.begin();
+  driver.sleep({60000, {}});  // refused, because the radio has to stay on
+  run();
+  CHECK(!chip.asleep);
+  air.mqtt(kPrefix + "set/mode", "comfort");
+  air.mqtt(kPrefix + "set/mode", "party");
+  air.mqtt(kPrefix + "set/message", "Hällo");
+  run();
+  CHECK(modes == std::vector<uint8_t>{1});
+  CHECK(messages == Strings{"Hällo"});
+  CHECK_EQ(air.state("mode"), std::string("comfort"));
+  CHECK_EQ(air.state("message"), std::string("Hällo"));
+}
+
 TEST(driver_on_mains_power_looks_for_a_bridge_until_it_finds_one) {
   Air air;
   Node node(air);

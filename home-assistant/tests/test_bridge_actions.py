@@ -3,6 +3,7 @@
 import json
 from types import SimpleNamespace
 
+from aioesphomeapi import APIConnectionError
 from homeassistant.config_entries import ConfigFlow
 from homeassistant.helpers import entity_registry as er
 import pytest
@@ -147,6 +148,23 @@ async def test_a_bridge_that_is_not_there(hass, entry, ask):
 async def test_only_a_number_of_a_pin(hass, entry, ask, pin):
     bridge = await Bridge("b1:02:03:04:05:06").add(hass)
     assert (await ask(pin))["error"]["code"] == "invalid_format"
+    assert bridge.calls == []
+
+
+@pytest.mark.parametrize("error", [TimeoutError, APIConnectionError])
+async def test_a_bridge_that_stops_answering(hass, entry, ask, error):
+    async def stop(*args, **kwargs):
+        raise error
+
+    bridge = await Bridge("b1:02:03:04:05:06").add(hass)
+    bridge.data.client.execute_service = stop
+    assert (await ask(8))["error"]["translation_key"] == "bridge_unreachable"
+
+
+async def test_nothing_works_without_the_broker(hass, entry, ask, mqtt_mock):
+    bridge = await Bridge("b1:02:03:04:05:06").add(hass)
+    mqtt_mock.connected = False
+    assert (await ask(8))["error"]["translation_key"] == "mqtt_disconnected"
     assert bridge.calls == []
 
 
