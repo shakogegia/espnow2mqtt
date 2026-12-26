@@ -4,6 +4,8 @@ The bridge, or gateway, is an ESP32 that connects your devices to Home Assistant
 
 **Not sure? Take [Wi-Fi, installed from the browser](flash.md).** That fits most homes.
 
+Any ESP32 with Wi-Fi can be the bridge. How far it reaches depends on [its antenna](boards.md#bridge-board).
+
 ## 1. How it connects to Home Assistant {#connection}
 
 The bridge passes everything that your devices send on to Home Assistant, over your Wi-Fi or over a USB cable. Wi-Fi is right for most homes, because the bridge can then be close to your devices. You can [change it later](bridge.md#change-the-connection) without pairing your devices again.
