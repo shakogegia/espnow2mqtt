@@ -2,6 +2,8 @@
 
 from typing import Final
 
+from homeassistant.util.hass_dict import HassKey
+
 DOMAIN: Final = "espnow2mqtt"
 DOCS: Final = "https://shakogegia.github.io/espnow2mqtt"
 
@@ -17,6 +19,9 @@ CONF_REPORT_PROBLEMS: Final = "report_problems"
 
 # Something that the page shows has changed
 SIGNAL_CHANGED: Final = f"{DOMAIN}_changed"
+
+# Who has the page open
+WATCHERS: HassKey[set[object]] = HassKey(f"{DOMAIN}_watchers")
 
 # A bridge on a USB cable, below the config entry
 SUBENTRY_USB_BRIDGE: Final = "usb_bridge"
