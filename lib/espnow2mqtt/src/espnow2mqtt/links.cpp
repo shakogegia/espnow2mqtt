@@ -1,5 +1,8 @@
 #include "espnow2mqtt/links.h"
 
+// An ESP8266 can only be a device. Its compiler lacks what the bridge needs.
+#ifndef ESP8266
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -171,3 +174,5 @@ bool can_be_linked(const Entity& entity) {
 }
 
 }  // namespace e2m
+
+#endif
