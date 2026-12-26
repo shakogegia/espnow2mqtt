@@ -51,6 +51,7 @@ Everything that has a `name` shows up in Home Assistant, with its unit and icon.
 | In your config | Do this |
 |---|---|
 | `captive_portal`, `mqtt`, `web_server`, `http_request`, `improv_serial`, `bluetooth_proxy` | Remove it, because it needs a network |
+| `safe_mode`, also as a button or a switch | Remove it, because it waits for an update over Wi-Fi |
 | The sensors `wifi_signal` and `wifi_info`, and the binary sensor `status` | Remove them. The [ESP-NOW page](home-assistant.md) shows the signal, and if the device is there |
 | `platform: homeassistant` under `sensor`, `text_sensor` or `binary_sensor` | [Read the state](#options) with `watch` |
 | `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options) |
