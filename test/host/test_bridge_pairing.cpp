@@ -91,6 +91,20 @@ TEST(pairing_needs_permission_and_a_strong_signal) {
   CHECK(receive(bridge, joiner.request()).refused == Error::PairingClosed);
 }
 
+TEST(a_device_with_low_power_can_be_weaker_but_not_far_away) {
+  Bridge bridge = bridge_with({});
+  permit(bridge);
+  Joiner joiner;
+  Bytes request = joiner.request();
+  mark_low_power(request, true);
+  CHECK(bridge.receive(request, RadioInfo{joiner.device.mac, -76}, kNow).refused ==
+        Error::TooFarAway);
+  CHECK(bridge.receive(request, RadioInfo{joiner.device.mac, -75}, kNow).send.size() == 1);
+  mark_low_power(request, false);
+  CHECK(bridge.receive(request, RadioInfo{joiner.device.mac, -61}, kNow).refused ==
+        Error::TooFarAway);
+}
+
 TEST(another_far_device_shows_after_the_first_one_has_gone) {
   Bridge bridge = bridge_with({});
   permit(bridge);
