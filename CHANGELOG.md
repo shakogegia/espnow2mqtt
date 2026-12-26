@@ -6,6 +6,14 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- The docs say how a device can [show how full its battery is](https://shakogegia.github.io/espnow2mqtt/devices#battery-level) ([#197](https://github.com/shakogegia/espnow2mqtt/issues/197)).
+
+### Fixed
+
+- The page also warns about a low battery if a device has a binary sensor for it. A warning goes away if new firmware no longer has a battery sensor ([#197](https://github.com/shakogegia/espnow2mqtt/issues/197)).
+
 ## [0.10.0] - 2026-12-26
 
 A button can control a light without Home Assistant, and a device can read NFC and RFID tags.

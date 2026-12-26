@@ -426,6 +426,15 @@ async def test_a_low_battery_is_reported_once(entry, ready, send):
     assert [(a["type"], a["message"]) for a in log] == [("low_battery", "14"), ("low_battery", "9")]
 
 
+async def test_a_battery_that_only_says_if_it_is_low(entry, ready, send):
+    low = config("Test", platform="binary_sensor", device_class="battery")
+    await send(topic=CONFIG, payload=low)
+    for payload in ("OFF", "ON", "None", "ON", "ON", "OFF", "ON"):
+        await send(topic=f"{BASE}/state/value", payload=payload)
+    log = [a for a in entry.runtime_data.snapshot()["activity"] if a["type"] == "low_battery"]
+    assert [a.get("message") for a in log] == [None, None]
+
+
 # The same problems outside of the page
 
 
@@ -492,6 +501,17 @@ async def test_repairs_show_a_low_battery_until_they_are_turned_off(
     await hass.config_entries.options.async_configure(form["flow_id"], {"report_problems": False})
     await hass.async_block_till_done()
     await send(topic=CONFIG, payload=config("Test", device_class="battery"), retain=True)
+    await later(seconds=10)
+    assert repairs() == set()
+
+
+async def test_repairs_drop_a_battery_that_new_firmware_leaves_out(ready, send, later, repairs):
+    await send(topic=CONFIG, payload=config("Test", device_class="battery"))
+    await send(topic=f"{BASE}/state/value", payload="9")
+    await send(topic=CONFIG, payload=config("Test", device_class="battery"))
+    await later(seconds=10)
+    assert repairs() == {("low_battery", "Test")}
+    await send(topic=CONFIG, payload=config("Test"))
     await later(seconds=10)
     assert repairs() == set()
 

@@ -166,6 +166,17 @@ def test_it_says_what_needs_attention(page, bridge):
     expect(activity).not_to_contain_text("Hall button: Button, press")
 
 
+def test_a_battery_that_only_says_if_it_is_low(page, bridge):
+    problems = card(page, "Needs attention").get_by_role("listitem")
+    bridge("more")
+    try:
+        expect(problems.filter(has_text="Lamp 0")).to_contain_text("The battery is low.")
+        activity = card(page, "Recent activity")
+        expect(activity.get_by_text("Lamp 0 has a low battery", exact=True)).to_be_visible()
+    finally:
+        bridge("fewer")
+
+
 def test_a_phone_sorts_the_devices(page, bridge):
     page.set_viewport_size({"width": 390, "height": 844})
     bridge("more")

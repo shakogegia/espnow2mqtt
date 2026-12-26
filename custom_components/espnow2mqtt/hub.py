@@ -781,6 +781,11 @@ class Hub:
                 key: c for key, c in components.items() if isinstance(c, dict) and "unique_id" in c
             },
         )
+        # New firmware can leave the battery out, and then nothing says that it is good again
+        components = self._devices[mac].components.values()
+        if not any(c.get("device_class") == "battery" for c in components):
+            if contact := self._contacts.get(mac):
+                contact.low_battery = False
         self._changed()
 
     def _drop_device(self, mac: str) -> None:
@@ -925,7 +930,8 @@ class Hub:
             case ["state", key]:
                 component = self._devices[mac].components.get(key, {})
                 if component.get("device_class") == "battery":
-                    self._on_battery(mac, contact, str(msg.payload))
+                    is_binary = component.get("platform") == "binary_sensor"
+                    self._on_battery(mac, contact, str(msg.payload), is_binary=is_binary)
                 self._on_setting(mac, key, component, str(msg.payload))
             case ["event", key]:
                 component = self._devices[mac].components.get(key, {})
@@ -969,7 +975,14 @@ class Hub:
             **more,
         )
 
-    def _on_battery(self, mac: str, contact: Contact, payload: str) -> None:
+    def _on_battery(self, mac: str, contact: Contact, payload: str, *, is_binary: bool) -> None:
+        if is_binary:  # only says if it is low
+            if payload == "ON" and not contact.low_battery:
+                contact.low_battery = True
+                self._log("low_battery", device=mac)
+            elif payload == "OFF":
+                contact.low_battery = False
+            return
         try:
             level = float(payload)
         except ValueError:
