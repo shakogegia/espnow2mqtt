@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Fixed
+
+- The page about Arduino named an old version of the library for PlatformIO, so new projects got 0.6 ([#188](https://github.com/shakogegia/espnow2mqtt/issues/188)).
+
 ## [0.10.0] - 2026-12-26
 
 A button can control a light without Home Assistant, and a device can read NFC and RFID tags.
