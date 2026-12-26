@@ -2,7 +2,7 @@
 
 #include "esphome/core/defines.h"
 
-#if defined(USE_ESP32) || defined(USE_ESP8266)
+#if defined(USE_ESP32) || defined(USE_ESP8266) || defined(USE_HOST)
 
 #include <algorithm>
 #include <optional>
@@ -56,4 +56,4 @@ inline e2m::Entity describe(e2m::EntityKind kind, const char *key, const EntityB
 
 }  // namespace esphome::espnow2mqtt_device
 
-#endif  // USE_ESP32 || USE_ESP8266
+#endif  // USE_ESP32 || USE_ESP8266 || USE_HOST

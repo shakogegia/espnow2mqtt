@@ -38,6 +38,8 @@ TESTS = [
     Job("bridge-sim", "", (LIBRARY, "components/espnow2mqtt/*", "test/*")),
     Job("device-sim", "", (LIBRARY, "components/espnow2mqtt_device/*", "test/device_component/*",
                           "test/host/check.*")),
+    Job("test-entities", "", (LIBRARY, "components/espnow2mqtt_device/*", "test/entities/*",
+                             "test/device_component/world.h", "test/host/check.*")),
     Job("test-versions", "", (LIBRARY, "test/versions/*", "test/host/check.*")),
     Job("test-yaml", "", ("components/*", "firmware/*.yaml", "examples/esphome/*", "test/esphome/*")),
     # One of its bridges is the real component, on a USB cable.

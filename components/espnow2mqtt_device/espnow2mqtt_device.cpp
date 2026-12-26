@@ -1,6 +1,6 @@
 #include "espnow2mqtt_device.h"
 
-#if defined(USE_ESP32) || defined(USE_ESP8266)
+#if defined(USE_ESP32) || defined(USE_ESP8266) || defined(USE_HOST)
 
 #include <algorithm>
 #include <cmath>
@@ -695,4 +695,4 @@ void Espnow2MqttDevice::dump_config() {
 
 }  // namespace esphome::espnow2mqtt_device
 
-#endif  // USE_ESP32 || USE_ESP8266
+#endif  // USE_ESP32 || USE_ESP8266 || USE_HOST
