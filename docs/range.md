@@ -26,4 +26,4 @@ A relay is one of your normal devices that also helps others. Another bridge is 
 | Devices belong to | The bridge that you have | The new bridge |
 | Room for more devices | No, it counts as one of the 32 | 32 more |
 
-**Not sure? Take [a relay](relay.md).** You can use both together.
+**Not sure? Take [a relay](relay.md).** A spare board becomes one [from the browser](relay.md#browser). You can use both together.

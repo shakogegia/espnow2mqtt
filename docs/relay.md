@@ -11,7 +11,22 @@ Devices find a relay by themselves, and there are no routes to set up. A device 
 
 ## Set it up
 
-Any device that is always on mains power can be one. You turn it on with one option:
+Any device that is always on mains power can be one.
+
+### From the browser {#browser}
+
+A spare ESP32 or ESP8266 and a USB charger are enough, with nothing connected to the board:
+
+1. [Install the ready sensor](sensor.md#install) on it, and [pair it](sensor.md#pair) next to the bridge.
+2. On its page in Home Assistant, turn on **Relay**. The board restarts, and passes on what other devices send.
+3. Pair the far device next to the bridge too, if you haven't yet. Pairing doesn't work through a relay.
+4. Put the relay where it still reaches the bridge, and the far device where it reaches the relay.
+
+If you connect a sensor to the board, it measures as well. A relay must always be on, so leave **Save battery** off.
+
+### With your own firmware {#own}
+
+You turn it on with one option:
 
 | ESPHome | Arduino |
 |---|---|
@@ -19,7 +34,11 @@ Any device that is always on mains power can be one. You turn it on with one opt
 
 1. Add the option to a device that never sleeps, and flash it.
 2. Pair the relay and the far device next to the bridge. Pairing doesn't work through a relay.
-3. Put the relay where it still reaches the bridge, and the far device where it reaches the relay.
+3. Put both in their places, as above.
+
+In ESPHome, `relay_switch: extend_range` instead of `relay: true` lets a switch of the device decide. When it changes, the device restarts.
+
+### See if it works {#check}
 
 **Connected through** on the far device's page now shows the relay's name instead of `Bridge`. **Signal strength** is then that of the relay.
 

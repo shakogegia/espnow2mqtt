@@ -66,7 +66,7 @@ espnow2mqtt_device:
 - A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, the away mode and the two targets of a water heater, and everything after the first 63 bytes of a text.
 - The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
-- `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts.
+- `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts. `relay_switch` does the same for a [relay](relay.md#own).
 - An entity in `sensors`, `binary_sensors` or `text_sensors` with `optional: true`, such as `- {id: pressure, optional: true}`, reaches Home Assistant only after its first value. So one firmware fits boards with different sensors. The device remembers what it has found until you pair it again.
 - To reach a bridge that is far away, [use a relay](relay.md).
 - There is no `ota`. New firmware comes over USB, or [over ESP-NOW](updates.md) if you add `updates`.

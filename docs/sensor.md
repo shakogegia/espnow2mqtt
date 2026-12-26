@@ -65,6 +65,10 @@ An ESP32 can sleep between two reports. Turn on **Save battery** on the device's
 
 Boards with a power LED or a USB chip use a battery up much faster, also while the chip sleeps. An ESP8266 with this firmware is always on.
 
+## Extend the range with it {#relay}
+
+A sensor on mains power can also pass on what other devices send, if they are too far from the bridge. Turn on **Relay** on its page in Home Assistant. A board with nothing connected can do this too. [Use a relay](relay.md#browser) has the steps.
+
 ## Update it {#update}
 
 A new version of this firmware goes over the cable, as the first one did: connect the board and press the button under [Install the firmware](#install). If it asks, **don't choose to erase the board**. Then it stays paired and keeps its settings.
