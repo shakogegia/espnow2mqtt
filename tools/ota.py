@@ -148,17 +148,23 @@ def publish(server: Server, image: bytes, updates: firmware.Updates, manifest: b
     before = server.retained(updates.product)
     firmware.check_published(before.get(base, b""), image, updates)
     blocks = firmware.make_blocks(image, updates)
+    not_kept = Problem(
+        "The MQTT server didn't keep everything. Check that it allows retained messages of "
+        f"{firmware.BLOCK} bytes, and at least {len(blocks) + 1} of them"
+    )
     # A device sees a new manifest only when all of its blocks are there
     server.keep(blocks)
+    kept = server.retained(updates.product)
+    if any(kept.get(topic) != block for topic, block in blocks.items()):
+        useless = firmware.useless_topics(before, base, manifest, blocks)
+        server.keep({topic: b"" for topic in useless})
+        raise not_kept
     server.keep({base: manifest})
     server.keep({topic: b"" for topic in before if topic != base and topic not in blocks})
 
     after = server.retained(updates.product)
     if after != {base: manifest, **blocks}:
-        raise Problem(
-            "The MQTT server didn't keep everything. Check that it allows retained messages of "
-            f"{firmware.BLOCK} bytes, and at least {len(blocks) + 1} of them"
-        )
+        raise not_kept
 
 
 # Commands

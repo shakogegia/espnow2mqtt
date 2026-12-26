@@ -239,6 +239,7 @@ Effects Bridge::receive(ByteView frame, const RadioInfo& radio, uint64_t now) {
     // The next connect makes up for it
     out.publish.clear();
     out.subscribe.clear();
+    out.clear.clear();
     out.unsubscribe.clear();
   }
   return out;
@@ -536,7 +537,12 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   if (!device.to_announce) old_topics = command_topics(mac, previous);
   const std::vector<std::string> topics = command_topics(mac, *description);
   append(out.unsubscribe, without(old_topics, topics));
-  append(out.subscribe, without(topics, old_topics));
+  if (!without(topics, old_topics).empty()) {
+    if (!device.to_announce) out.unsubscribe.push_back(command_filter(mac));
+    // All of them, because the broker repeats what is retained for the old ones, too
+    append(out.clear, topics);
+    out.subscribe.push_back(command_filter(mac));
+  }
   tell_heard(mac, device, out);
   publish_all(device_discovery(mac, own_, *description, device.stored ? &previous : nullptr), true,
               out);
@@ -803,7 +809,7 @@ void Bridge::tell_watched(const Header& header, Device& device, Effects& out) {
 void Bridge::forget(const Mac& mac, uint64_t now, Effects& out) {
   auto found = devices_.find(mac);
   Device& device = found->second;
-  append(out.unsubscribe, command_topics(mac, device.stored ? device.stored->decode() : Description{}));
+  out.unsubscribe.push_back(command_filter(mac));
   out.unsubscribe.push_back(owner_topic(mac));
   publish({owner_topic(mac), ""}, true, out);
   publish({discovery_topic(mac), ""}, true, out);
@@ -914,13 +920,11 @@ void Bridge::drop_old_recent(uint64_t now) {
 
 void Bridge::announce(const Mac& mac, Device& device, uint64_t now, Effects& out) {
   device.to_announce = false;
-  if (!device.stored) {
-    // A restored device that never comes back can still be forgotten.
-    append(out.subscribe, command_topics(mac, Description{}));
-    return;
-  }
-  const Description description = device.stored->decode();
-  append(out.subscribe, command_topics(mac, description));
+  // A restored device that never comes back can still be forgotten.
+  const Description description = device.stored ? device.stored->decode() : Description{};
+  append(out.clear, command_topics(mac, description));
+  out.subscribe.push_back(command_filter(mac));
+  if (!device.stored) return;
   // An old bridge didn't say it, and then Home Assistant would wait for it
   if (!device.reachable) tell_reachable(mac, device, Reachable::Unknown, out);
   publish_all(device_discovery(mac, own_, description), true, out);

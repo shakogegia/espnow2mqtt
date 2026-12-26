@@ -40,6 +40,7 @@
 #include "espnow2mqtt/firmware.h"
 
 #include "../signer.h"
+#include "../topics.h"
 
 // The linker sends every call of e2m::ccm_seal() here (--wrap in the Makefile).
 #define SEAL_SYMBOL "_ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_"
@@ -387,10 +388,11 @@ class World {
     }
     if (stop > kPublish) {
       for (const std::string& topic : effects.unsubscribe) subscriptions_.erase(topic);
+      clear_retained(broker_, subscriptions_, effects.clear);
       for (const std::string& topic : effects.subscribe) {
         subscriptions_.insert(topic);
-        auto retained = broker_.find(topic);
-        if (retained != broker_.end()) tell_bridge(topic, retained->second);
+        each_retained(broker_, topic,
+                      [&](const auto& found, const auto& payload) { tell_bridge(found, payload); });
       }
       for (const Publish& p : effects.publish) at_home(p);
     }
@@ -421,7 +423,7 @@ class World {
     if (!to_bridge_.empty() && g_now >= to_bridge_.front().at) {
       const FromHome message = std::move(to_bridge_.front());
       to_bridge_.pop_front();
-      if (subscriptions_.count(message.topic) == 0) return;
+      if (!listens_to(subscriptions_, message.topic)) return;
       Effects effects = bridge_->on_mqtt_message(message.topic, message.payload, g_now);
       if (message.command && !effects.refused) {
         commands_[*message.command].last = message.number;
@@ -501,7 +503,7 @@ class World {
                                          : "statestream/light/s" + id + "/level";
     const std::string value = std::to_string(home_states_[i]);
     broker_[topic] = i % 2 == 0 ? value : "\"" + value + "\"";
-    if (subscriptions_.count(topic) > 0) tell_bridge(topic, broker_[topic]);
+    if (listens_to(subscriptions_, topic)) tell_bridge(topic, broker_[topic]);
   }
 
   static std::string path(int i) {
@@ -510,7 +512,7 @@ class World {
 
   void publish_from_home(const std::string& topic, const Bytes& payload) {
     broker_[topic] = text(payload);
-    if (subscriptions_.count(topic) > 0) tell_bridge(topic, broker_[topic]);
+    if (listens_to(subscriptions_, topic)) tell_bridge(topic, broker_[topic]);
   }
 
   // The blocks of the older firmware go, as tools/ota.py does it.
@@ -539,7 +541,7 @@ class World {
       violated("the pairing code was published");
     }
     if (p.retain && !p.payload.empty()) broker_[p.topic] = p.payload;
-    if (subscriptions_.count(p.topic)) tell_bridge(p.topic, p.payload);
+    if (listens_to(subscriptions_, p.topic)) tell_bridge(p.topic, p.payload);
     if (p.payload.empty()) {
       broker_.erase(p.topic);
       return;
@@ -617,7 +619,7 @@ class World {
     CommandLog& log = commands_[node.config.mac];
     const bool press = random_.chance(0.3);
     const std::string topic = command_topic(node.config.mac, press ? "press" : "level");
-    if (!connected_ || subscriptions_.count(topic) == 0) return;
+    if (!connected_ || !listens_to(subscriptions_, topic)) return;
     if (press) {
       ++log.presses;
       tell_bridge(topic, "PRESS");
@@ -1010,7 +1012,7 @@ class World {
     if (g_now % 500 == 0 && connected_) {
       for (const Node& node : nodes_) {
         const std::string forget = command_topic(node.config.mac, kForgetKey);
-        if (node.wants_pairing && subscriptions_.count(forget) > 0 &&
+        if (node.wants_pairing && listens_to(subscriptions_, forget) &&
             forget_first_.erase(node.config.mac) > 0) {
           tell_bridge(forget, "PRESS");
         }
@@ -1031,7 +1033,7 @@ class World {
     if (random_.chance(0.00004)) release_firmware();
     if (random_.chance(0.0002)) {
       const std::string topic = command_topic(node.config.mac, kUpdateKey);
-      if (subscriptions_.count(topic) > 0) tell_bridge(topic, "INSTALL");
+      if (listens_to(subscriptions_, topic)) tell_bridge(topic, "INSTALL");
     }
     if (random_.chance(settings_.reboot)) {
       ++g_totals.bridge_reboots;

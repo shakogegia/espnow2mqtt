@@ -242,9 +242,14 @@ async def test_a_newer_build_on_the_server_stays(upload, broker, public_key):
 
 
 async def test_a_server_that_forgets_is_noticed(upload, broker, public_key):
-    broker.loses = "/5/1"
-    assert await upload(make_image(public_key)) == (400, "firmware_not_kept")
+    assert await upload(make_image(public_key, size=9000)) == (200, None)
+    before = dict(broker.kept)
+    broker.installs.clear()
+    broker.loses = "/6/1"
+    assert await upload(make_image(public_key, build=6, size=9000)) == (400, "firmware_not_kept")
     assert broker.installs == []
+    # Devices still get the older one, whole
+    assert broker.kept == before
 
 
 async def test_only_administrators_upload(hass, hass_client, hass_read_only_access_token, broker):

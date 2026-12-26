@@ -79,16 +79,22 @@ class FirmwareUpdates:
         async with self._lock:
             before = await self._async_kept(base)
             firmware.check_published(before.get(base, b""), image, updates)
+            not_kept = FirmwareError(
+                "firmware_not_kept", size=str(firmware.BLOCK), count=str(len(blocks) + 1)
+            )
             # A device sees a new manifest only when all of its blocks are there
             await self._async_keep(blocks)
+            kept = await self._async_kept(base)
+            if any(kept.get(topic) != block for topic, block in blocks.items()):
+                useless = firmware.useless_topics(before, base, manifest, blocks)
+                await self._async_keep({topic: b"" for topic in useless})
+                raise not_kept
             await self._async_keep({base: manifest})
             await self._async_keep(
                 {topic: b"" for topic in before if topic != base and topic not in blocks}
             )
             if await self._async_kept(base) != {base: manifest, **blocks}:
-                raise FirmwareError(
-                    "firmware_not_kept", size=str(firmware.BLOCK), count=str(len(blocks) + 1)
-                )
+                raise not_kept
 
     async def _async_keep(self, messages: dict[str, bytes]) -> None:
         """Return once the server has them. An empty one deletes the topic."""

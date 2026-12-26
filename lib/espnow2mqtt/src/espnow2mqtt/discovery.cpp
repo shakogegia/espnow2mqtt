@@ -958,6 +958,8 @@ std::optional<CommandTarget> parse_command_topic(std::string_view topic) {
   return target;
 }
 
+std::string command_filter(const Mac& device) { return command_topic(device, "+"); }
+
 std::vector<std::string> command_topics(const Mac& device, const Description& description) {
   std::vector<std::string> topics = {command_topic(device, kForgetKey)};
   for (const Entity& entity : description.entities) {
