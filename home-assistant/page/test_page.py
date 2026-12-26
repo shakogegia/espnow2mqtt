@@ -1648,7 +1648,8 @@ def test_all_older_devices_get_firmware_from_esphome(page):
             for (const name of ["Desk panel", "Mailbox"]) {
                 Object.assign(data.devices.find((d) => d.name === name), { library: "0.12.0", update });
             }
-            data.devices.find((d) => d.name === "Garden sensor").library = "0.12.0";
+            const garden = data.devices.find((d) => d.name === "Garden sensor");
+            garden.library = (window.cable ?? true) ? "0.12.0" : "0.99.0";
             return data;
         }""",
     )
@@ -1687,15 +1688,22 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     say(esphome=False)
     expect(devices).to_contain_text("3 devices can get espnow2mqtt 0.99.0")
     expect(devices.get_by_role("button", name="Update them")).to_be_hidden()
+    expect(devices.get_by_role("link", name="Show how")).to_be_visible()
 
     # The same on the page of one device
     say(esphome=True, builds={})
+    expect(devices.get_by_role("link", name="Show how")).to_be_visible()  # one needs a cable
+    say(cable=False)
+    expect(devices).to_contain_text("2 devices can get espnow2mqtt 0.99.0")
+    expect(devices.get_by_role("link", name="What's new")).to_have_attribute("href", re.compile("/changelog$"))
+    expect(devices.get_by_role("link", name="Show how")).to_be_hidden()
     panel.evaluate(
         "(panel) => { panel.calls = []; panel._call = async (type, values) => void panel.calls.push([type, values]); }"
     )
     open_device(page, "Desk panel")
     hint = page.get_by_text("espnow2mqtt 0.99.0 is out")
     expect(hint).not_to_contain_text("build its firmware again")
+    expect(hint.get_by_role("link", name="What's new")).to_have_attribute("href", re.compile("/changelog$"))
     update = page.get_by_role("button", name="Update", exact=True)
     update.click()
     assert [call[0] for call in panel.evaluate("(panel) => panel.calls")] == ["build"]

@@ -554,7 +554,7 @@ class Espnow2MqttPanel extends LitElement {
       return html`<div class="newer">
         <p class="hint grow">
           espnow2mqtt ${newest} is out. This device works without it.
-          <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">More about it</a>
+          <a href="${DOCS}/changelog" target="_blank" rel="noreferrer">What's new</a>
         </p>
         <button
           ?disabled=${!ready.length}
@@ -1295,11 +1295,15 @@ class Espnow2MqttPanel extends LitElement {
       older.length === 1
         ? [this._name(older[0]), "It works"]
         : [`${older.length} devices`, "They work"];
-    const { ready, waiting } = this._toBuild(older);
+    const { ready, waiting, cable } = this._toBuild(older);
+    // How to update matters only for what the button leaves out
+    const [page, link] = cable.length
+      ? ["updates#new-version", "Show how"]
+      : ["changelog", "What's new"];
     return html`<div class="version">
       <p class="hint grow">
         ${who} can get espnow2mqtt ${this._newest()}. ${works} without it.
-        <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">Show how</a>
+        <a href="${DOCS}/${page}" target="_blank" rel="noreferrer">${link}</a>
       </p>
       ${ready.length || waiting.length
         ? html`<button
