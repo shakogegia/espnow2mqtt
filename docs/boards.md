@@ -11,6 +11,15 @@ What counts is the chip on the board, not its name or brand. The bridge needs an
 | ESP32-S31 | Only with ESPHome | Yes, but not the battery example | No example |
 | ESP8266 | No | Yes | Yes |
 
+## Which board for the bridge? {#bridge-board}
+
+Any ESP32 with Wi-Fi works, so start with one that you have. If you buy one, look at its antenna, because all your devices have to reach the bridge:
+
+- **Good:** a board with a larger antenna printed on it, as most boards of full size have, or one with a socket for an external antenna. Such a board often uses the external one only after a change on the board or in the config, so read its description.
+- **Less good:** a very small board with a tiny antenna chip. It works, but it reaches less far, and [some send badly at full power](#small-boards). Use it for a device that is close to the bridge.
+
+If your bridge is a small board and all your devices have a good signal on the **ESP-NOW** page, keep it. You can [move to another board](backup.md#replace-a-broken-bridge) later without pairing your devices again.
+
 ## If your board isn't listed {#other-boards}
 
 There are far more boards than we can try ourselves. If yours has one of the chips above, it will probably work. The chip's name is printed on its metal cover, and the [installer](flash.md) also finds it out.
