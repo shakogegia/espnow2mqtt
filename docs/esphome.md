@@ -8,7 +8,9 @@ No config yet? [Start with a new device](#first-device).
 
 ## 1. Change the config {#change}
 
-Take the config that you have. Remove the lines with a minus, add those with a plus, and keep the rest:
+[**Convert an existing config**](https://shakogegia.github.io/espnow2mqtt/convert) does this step for you: paste it, and you get the one for the bridge. It runs in your browser, and nothing is sent.
+
+Or do it by hand. Take the config that you have. Remove the lines with a minus, add those with a plus, and keep the rest:
 
 ```diff
  esphome:
