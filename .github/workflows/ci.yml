@@ -61,7 +61,7 @@ jobs:
         if: matrix.target == 'test'
       # The runner has Chrome already.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mosquitto
-        if: matrix.target == 'test-page'
+        if: matrix.target == 'test-page' || matrix.target == 'test-ha'
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends openscad
         if: matrix.target == 'test-enclosure'
       - run: make -j4 ${{ matrix.target }}

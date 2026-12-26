@@ -45,6 +45,42 @@
       }
     }
   },
+  "config_subentries": {
+    "usb_bridge": {
+      "entry_type": "USB bridge",
+      "initiate_flow": {
+        "user": "Connect a USB bridge",
+        "reconfigure": "Change the port"
+      },
+      "step": {
+        "user": {
+          "title": "Connect a USB bridge",
+          "description": "Plug the bridge into the computer that runs Home Assistant, then select its port.",
+          "data": {
+            "port": "Port"
+          }
+        },
+        "reconfigure": {
+          "title": "Change the port",
+          "description": "Select the port that the bridge is on now.",
+          "data": {
+            "port": "Port"
+          }
+        }
+      },
+      "error": {
+        "no_port": "Home Assistant can't open this port: {detail}",
+        "no_bridge": "No ESP-NOW bridge answers on this port. The board needs the firmware for a bridge on a USB cable, and a cable that also carries data.",
+        "other_version": "The bridge and this integration don't fit together. Update both to the newest version."
+      },
+      "abort": {
+        "already_configured": "There is a bridge on this port already.",
+        "same_port": "The bridge is on this port already.",
+        "moved": "The bridge has its new port.",
+        "no_ports": "Home Assistant can't list serial ports. Its log says why."
+      }
+    }
+  },
   "issues": {
     "no_discovery": {
       "title": "ESP-NOW devices can't appear in Home Assistant",
@@ -52,7 +88,7 @@
     },
     "bridge_offline": {
       "title": "{name} is offline",
-      "description": "The ESP-NOW bridge {name} has been offline for more than an hour. None of its devices can report or be controlled until it is back.\n\nCheck its power and its Wi-Fi. This message goes away by itself when the bridge is back."
+      "description": "The ESP-NOW bridge {name} has been offline for more than an hour. None of its devices can report or be controlled until it is back.\n\nCheck its power, and its Wi-Fi or USB cable. This message goes away by itself when the bridge is back."
     },
     "silent": {
       "title": "{name} stopped reporting",

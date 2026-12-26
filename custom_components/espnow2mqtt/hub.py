@@ -47,6 +47,7 @@ from .handover import (
 from .links import Link, commands_for, event_types, links_text, parse_links
 from .problems import Problem, Problems
 from .updates import FirmwareUpdates
+from .usb_bridges import UsbBridges, async_ask
 
 MAC = re.compile(r"[0-9a-f]{12}")
 DEVICE_ID = re.compile(rf"{DOMAIN}_({MAC.pattern})")
@@ -58,6 +59,7 @@ VERSIONS = re.compile(r"(?:(?P<own>.*) \()?espnow2mqtt (?P<library>[^ ()]+)\)?")
 # The library adds these to every device, and the page shows them in its own way
 LIBRARY_KEY_PREFIX = "e2m_"
 
+CHANNEL_ACTION = "set_channel"
 LED_ACTION = "set_led"
 NAME_ACTION = "set_name"
 
@@ -304,8 +306,9 @@ class Hub:
         self._approvals = Approvals(hass)
         self._problems = Problems(hass)
         self._reports_problems = entry.options.get(CONF_REPORT_PROBLEMS, True)
-        self.backup_key = BackupKey(hass, entry, self._changed)
         self.firmware = FirmwareUpdates(hass, entry, self._changed)
+        self.usb = UsbBridges(hass, entry, self._changed, lambda: self.backup_key.async_send())
+        self.backup_key = BackupKey(hass, entry, self.usb, self._changed)
         self._store = stored_contacts(hass)
         self._activity_store = stored_activity(hass)
         self._save_waits = False
@@ -334,9 +337,9 @@ class Hub:
             async_track_time_interval(hass, self._find_problems, QUIET_CHECK),
         ]
         self.backup_key.async_start()
+        await self.usb.async_start()
 
-    @callback
-    def async_stop(self) -> None:
+    async def async_stop(self) -> None:
         """Unsubscribe."""
         while self._unsubscribe:
             self._unsubscribe.pop()()
@@ -345,6 +348,7 @@ class Hub:
         self._approvals.async_stop()
         self._problems.async_show([])
         self.backup_key.async_stop()
+        await self.usb.async_stop()
 
     async def async_save(self) -> None:
         """Save the contacts and the activity now."""
@@ -368,6 +372,7 @@ class Hub:
             # The page asks for the key itself only when someone wants to see it
             "has_backup_key": self.backup_key.key is not None,
             "firmware_key": self.firmware.public_key,
+            "usb": self.usb.snapshot(),
         }
 
     def _finds_devices(self) -> bool:
@@ -391,6 +396,7 @@ class Hub:
         if pairing.status == "open" and pairing.ends_at is not None:
             ends_in = max(0, round(pairing.ends_at - self._hass.loop.time()))
         mac, title = self._bridge_ids.get(bridge.name, (None, None))
+        usb = self.usb.async_get(mac)
         return {
             "name": bridge.name,
             "mac": mac,
@@ -399,14 +405,15 @@ class Hub:
             "online": bridge.online,
             "since": bridge.since.isoformat(),
             "has_code": bridge.has_code,
-            "health": bridge.health,
+            # It reports its health once a minute, but a new channel at once
+            "health": {**bridge.health, "channel": usb.info["channel"]} if usb else bridge.health,
             "update_entity": update_of_bridge(self._hass, mac),
             "backup": bridge.backup,
             "backup_state": bridge.backup_state,
             "backup_error": self.backup_key.error(mac),
             "led": {
                 # Not for a bridge that has the pin in its YAML
-                "can_set": bridge_with_action(self._hass, mac, LED_ACTION) is not None,
+                "can_set": self._has_action(mac, LED_ACTION),
                 "pin": bridge.led_pin,
                 "inverted": bridge.led_inverted,
             },
@@ -420,7 +427,10 @@ class Hub:
                 if link.key_mark == self._approvals.key_mark(link.source)
             ],
             # It can still get the name of another one, with its devices
-            "can_take_over": bridge_with_action(self._hass, mac, NAME_ACTION) is not None,
+            "can_take_over": self._has_action(mac, NAME_ACTION),
+            # Wi-Fi gives a bridge the channel of the router
+            "port": usb.port if usb else None,
+            "can_set_channel": usb is not None,
             "pairing": {
                 "status": pairing.status,
                 "device": pairing.device,
@@ -655,13 +665,27 @@ class Hub:
             raise self._error(err.key) from err
         await self._async_ask_bridge(self._bridges[name], LOGIN_ACTION, login)
 
+    async def async_set_channel(self, bridge_name: str, channel: int) -> None:
+        """Move a bridge without Wi-Fi to another channel. Its devices look for it and follow."""
+        values = {"channel": channel}
+        await self._async_ask_bridge(self._online_bridge(bridge_name), CHANNEL_ACTION, values)
+
+    def _has_action(self, mac: str | None, action: str) -> bool:
+        return (
+            self.usb.async_get(mac) is not None
+            or bridge_with_action(self._hass, mac, action) is not None
+        )
+
     async def _async_ask_bridge(self, bridge: Bridge, action: str, values: dict[str, Any]) -> None:
         mac, _ = self._bridge_ids.get(bridge.name, (None, None))
+        usb = self.usb.async_get(mac)
         entry = bridge_with_action(self._hass, mac, action)
-        if entry is None:
+        if usb is None and entry is None:
             raise self._error("bridge_unreachable")
         try:
-            if action == LOGIN_ACTION:
+            if usb:
+                await async_ask(usb, action, values)
+            elif action == LOGIN_ACTION:
                 await async_give_login(self._hass, entry, values)
             else:
                 await async_call_bridge(self._hass, entry, action, values)

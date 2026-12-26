@@ -18,6 +18,8 @@ from homeassistant.const import EVENT_SERVICE_REGISTERED
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 
 from .handover import ESPHOME, HandoverError, async_call_bridge, bridges_with_action
+from .usb_bridge import UsbBridge
+from .usb_bridges import UsbBridges, async_ask
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,13 +44,16 @@ def valid_key(value: Any) -> str:
 class BackupKey:
     """The one key for all bridges."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, changed: Callable[[], None]):
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, usb: UsbBridges, changed: Callable[[], None]
+    ) -> None:
         """Call "changed" when the page has something new to show."""
         self._hass = hass
         self._entry = entry
+        self._usb = usb
         self._changed = changed
         self._errors: dict[str, str] = {}  # a bridge's MAC address to what it said
-        self._tasks: dict[str, asyncio.Task[None]] = {}  # by ESPHome's config entry
+        self._tasks: dict[str, asyncio.Task[None]] = {}  # by ESPHome's config entry or the port
         self._unsubscribe: CALLBACK_TYPE | None = None
 
     @property
@@ -86,18 +91,19 @@ class BackupKey:
     @callback
     def async_send(self) -> None:
         """Send the key to every bridge. One that has it already does nothing."""
-        for bridge in bridges_with_action(self._hass, ACTION):
+        for bridge in [*bridges_with_action(self._hass, ACTION), *self._usb.async_all()]:
+            place = bridge.port if isinstance(bridge, UsbBridge) else bridge.entry_id
             if self.key is None:
                 self._store(base64.b64encode(secrets.token_bytes(KEY_SIZE)).decode())
                 self._changed()
-            if bridge.entry_id not in self._tasks:
+            if place not in self._tasks:
                 task = self._entry.async_create_background_task(
                     self._hass, self._async_send_to(bridge), "espnow2mqtt backup key"
                 )
                 if not task.done():
-                    self._tasks[bridge.entry_id] = task
+                    self._tasks[place] = task
                     task.add_done_callback(
-                        lambda done, entry_id=bridge.entry_id: self._forget_task(entry_id, done)
+                        lambda done, place=place: self._forget_task(place, done)
                     )
 
     @callback
@@ -116,19 +122,25 @@ class BackupKey:
             task.cancel()
         self._tasks.clear()
 
-    def _forget_task(self, entry_id: str, task: asyncio.Task[None]) -> None:
-        # After a cancel, a new task can have its place
-        if self._tasks.get(entry_id) is task:
-            del self._tasks[entry_id]
+    def _forget_task(self, place: str, task: asyncio.Task[None]) -> None:
+        # After a cancel, there can be a new one
+        if self._tasks.get(place) is task:
+            del self._tasks[place]
 
-    async def _async_send_to(self, bridge: ConfigEntry) -> None:
-        mac = (bridge.unique_id or "").replace(":", "")
+    async def _async_send_to(self, bridge: ConfigEntry | UsbBridge) -> None:
+        values = {"key": self.key}
+        if isinstance(bridge, UsbBridge):
+            mac, title = bridge.mac, bridge.port
+            answer = async_ask(bridge, ACTION, values)
+        else:
+            mac, title = (bridge.unique_id or "").replace(":", ""), bridge.title
+            answer = async_call_bridge(self._hass, bridge, ACTION, values)
         try:
-            await async_call_bridge(self._hass, bridge, ACTION, {"key": self.key})
+            await answer
         except HandoverError as err:
             if err.key != "refused":
                 # It isn't there now. It gets the key when it is back.
-                _LOGGER.debug("Can't send the backup key to %s: %s", bridge.title, err.key)
+                _LOGGER.debug("Can't send the backup key to %s: %s", title, err.key)
                 return
             self._errors[mac] = err.detail
         else:

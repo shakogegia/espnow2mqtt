@@ -518,6 +518,50 @@ def test_it_updates_several_devices_at_once(page):
     assert ([kind for kind, _ in calls], names) == (["install"] * 2, ["Hall button", "Mailbox"])
 
 
+def test_the_channel_of_a_bridge_on_a_usb_cable(page):
+    with_data(
+        page,
+        "(data) => { Object.assign(data.bridges[0], { port: '/dev/ttyUSB0', can_set_channel: true }); return data; }",
+    )
+    bridge_card = card(page, "ESP-NOW Bridge")
+    expect(bridge_card).to_contain_text("USB")
+    bridge_card.get_by_role("button", name="Edit").click()
+    dialog = page.get_by_role("dialog")
+    dialog.locator(".setting").filter(has_text="Wi-Fi channel").get_by_role("button").click()
+    dialog.get_by_label("Channel").select_option("11")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    panel = page.locator("espnow2mqtt-panel")
+    assert panel.evaluate("(panel) => panel.calls") == [["set_channel", {"bridge": "bridge", "channel": 11}]]
+
+
+def test_it_says_what_a_bridge_on_a_usb_cable_misses(page, bridge):
+    bridge("offline")
+    try:
+        with_data(
+            page,
+            """(data) => {
+                const usb = { port: "/dev/ttyUSB0", detail: "" };
+                data.usb = [
+                    { ...usb, mac: data.bridges[0].mac, title: "Known", state: "no_port", detail: "No such file" },
+                    { ...usb, mac: "3485180d0e0f", title: "USB bridge 0d0e0f", state: "no_broker" },
+                ];
+                return data;
+            }""",
+        )
+        known = card(page, "ESP-NOW Bridge")
+        expect(known).to_contain_text("can't open its USB port. Check the cable. No such file")
+        expect(known).not_to_contain_text("Check its power and Wi-Fi")
+        expect(known.get_by_role("link", name="Change the port")).to_have_attribute(
+            "href", "/config/integrations/integration/espnow2mqtt"
+        )
+        # MQTT has never seen this one
+        expect(card(page, "USB bridge 0d0e0f")).to_contain_text("can't connect it to your MQTT broker")
+        expect(card(page, "Known")).to_be_hidden()
+    finally:
+        bridge("online")
+
+
 def test_a_new_bridge_takes_the_place_of_a_dead_one(page, bridge):
     bridge("offline")
     try:

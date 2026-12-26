@@ -11,16 +11,23 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
+    ConfigSubentry,
+    ConfigSubentryFlow,
     OptionsFlowWithReload,
+    SubentryFlowResult,
 )
+from homeassistant.const import CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import format_mac
+from homeassistant.helpers.selector import SerialPortSelector
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 import probatio
 
-from .const import CONF_REPORT_PROBLEMS, DOMAIN
+from .const import CONF_REPORT_PROBLEMS, DOMAIN, SUBENTRY_USB_BRIDGE
 from .handover import HandoverError, async_hand_over
+from .usb_bridge import async_find_bridge
+from .usb_bridges import async_prepare_ports
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,6 +51,14 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_options_flow(config_entry: ConfigEntry) -> "Espnow2MqttOptionsFlow":
         """Return the options."""
         return Espnow2MqttOptionsFlow()
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        """Return what can be added below the config entry."""
+        return {SUBENTRY_USB_BRIDGE: UsbBridgeFlow}
 
     # A bridge that has its MQTT login already
 
@@ -165,6 +180,69 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
             for flow in self._async_in_progress(include_uninitialized=True)
             if flow["context"]["source"] == source
         ]
+
+
+class UsbBridgeFlow(ConfigSubentryFlow):
+    """Adds a bridge on a USB cable, or moves it to another port."""
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Ask for the port."""
+        return await self._async_step("user", user_input)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Ask for another port."""
+        return await self._async_step("reconfigure", user_input)
+
+    async def _async_step(
+        self, step: str, user_input: dict[str, Any] | None
+    ) -> SubentryFlowResult:
+        entry = self._get_entry()
+        moved = self._get_reconfigure_subentry() if step == "reconfigure" else None
+        if not await async_prepare_ports(self.hass):
+            return self.async_abort(reason="no_ports")
+        error = None
+        if user_input is not None:
+            port = user_input[CONF_PORT]
+            used = {s.data[CONF_PORT]: s for s in entry.subentries.values()}
+            if moved and used.get(port) is moved:
+                return self.async_abort(reason="same_port")
+            if port in used:
+                return self.async_abort(reason="already_configured")
+            try:
+                bridge = await async_find_bridge(self.hass, port)
+            except HandoverError as err:
+                error = err
+            else:
+                return self._async_finish(entry, moved, port, bridge["mac"])
+        return self.async_show_form(
+            step_id=step,
+            data_schema=self.add_suggested_values_to_schema(
+                probatio.Schema({probatio.Required(CONF_PORT): SerialPortSelector()}),
+                user_input or (moved.data if moved else None),
+            ),
+            errors={CONF_PORT: error.key} if error else None,
+            description_placeholders={"detail": error.detail if error else ""},
+        )
+
+    @callback
+    def _async_finish(
+        self, entry: ConfigEntry, moved: ConfigSubentry | None, port: str, mac: str
+    ) -> SubentryFlowResult:
+        known = next((s for s in entry.subentries.values() if s.unique_id == mac), None)
+        if known and known is not moved:
+            if moved:
+                return self.async_abort(reason="already_configured")
+            # The same bridge in another connector, or with another name for its port
+            moved = known
+        if moved:
+            return self.async_update_and_abort(
+                entry, moved, unique_id=mac, data_updates={CONF_PORT: port}, reason="moved"
+            )
+        return self.async_create_entry(
+            title=f"USB bridge {mac[-6:]}", data={CONF_PORT: port}, unique_id=mac
+        )
 
 
 class Espnow2MqttOptionsFlow(OptionsFlowWithReload):

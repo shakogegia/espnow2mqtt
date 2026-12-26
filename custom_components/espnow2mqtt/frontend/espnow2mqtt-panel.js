@@ -83,6 +83,21 @@ const REFUSALS = {
   BadVersion: "The device and the bridge have different versions of espnow2mqtt. Update both.",
 };
 
+// Why a bridge on a USB cable isn't online
+const USB_PROBLEMS = {
+  connecting: "Home Assistant is looking for the bridge on its USB port.",
+  no_port: "Home Assistant can't open its USB port. Check the cable.",
+  no_bridge:
+    "The bridge doesn't answer on its USB port. Unplug it and plug it in again. If that doesn't help, install its firmware again.",
+  other_version:
+    "The bridge and Home Assistant's ESP-NOW integration don't fit together. Update both to the newest version.",
+  broken: "The bridge can't start. Unplug it and plug it in again.",
+  no_broker: "The bridge is there, but Home Assistant can't connect it to your MQTT broker.",
+  connected: "The bridge is there. It should be online in a moment.",
+};
+const SETTINGS = "/config/integrations/integration/espnow2mqtt";
+const CHANNELS = Array.from({ length: 11 }, (_, i) => i + 1);
+
 const refusal = (error, bridgeHasUpdate = false) => {
   if (error === "BadVersion" && bridgeHasUpdate) {
     return "The device and the bridge have different versions of espnow2mqtt. Install the bridge's update, which is on this page, and then try again.";
@@ -561,21 +576,57 @@ class Espnow2MqttPanel extends LitElement {
     </section>`;
   }
 
+  // The bridges on USB cables that MQTT has never seen
+  _strandedBridges() {
+    const known = this._data.bridges.map((b) => b.mac);
+    return (this._data.usb ?? []).filter(({ mac }) => !known.includes(mac));
+  }
+
+  _renderStranded() {
+    return this._strandedBridges().map(
+      ({ title, state, detail }) => html`<section class="card bridge">
+        <div class="heading">
+          <span class="badge bad">${icon("access-point")}</span>
+          <div class="grow">
+            <h2>${title}</h2>
+            <p class="status"><span class="dot bad"></span> Offline</p>
+          </div>
+        </div>
+        ${this._renderUsbProblem({ state, detail })}
+      </section>`,
+    );
+  }
+
+  _renderUsbProblem({ state, detail }) {
+    return html`<p class="hint">
+      ${USB_PROBLEMS[state]} ${detail ? html`<span class="detail">${detail}</span>` : nothing}
+      ${state === "no_port" || state === "no_bridge"
+        ? html`<a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}>Change the port</a>`
+        : nothing}
+    </p>`;
+  }
+
   _renderOverview(data) {
     if (!data.bridges.length) {
-      if (this._newBridges().length) return this._renderFound();
+      if (this._newBridges().length || this._strandedBridges().length)
+        return html`${this._renderFound()} ${this._renderStranded()}`;
       return this._renderNotice(
         "access-point-off",
         "No bridge yet",
         "Set up an ESP-NOW bridge that uses the same MQTT broker as Home Assistant. It appears here by itself.",
         html`<a class="button primary" href="${DOCS}/flash" target="_blank" rel="noreferrer">
-          Set up a bridge
-        </a>`,
+            Set up a bridge
+          </a>
+          <p class="hint">
+            Is it on a USB cable?
+            <a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}>Select its port</a>
+          </p>`,
       );
     }
     return html`
       ${this._renderRequests(data.devices)} ${this._renderProblems(data.devices)}
-      ${this._renderFound()} ${data.bridges.map((bridge) => this._renderBridge(bridge))} ${this._renderUpdates(data.devices)}
+      ${this._renderFound()} ${this._renderStranded()}
+      ${data.bridges.map((bridge) => this._renderBridge(bridge))} ${this._renderUpdates(data.devices)}
       ${this._renderDevices(data)} ${this._renderActivity(data.activity, true)}
       ${data.devices.length ? this._renderPairButton(data, "fab") : nothing}
     `;
@@ -631,6 +682,7 @@ class Espnow2MqttPanel extends LitElement {
     const facts = [
       ["Devices", health.max_devices ? `${count} of ${health.max_devices}` : count],
       ["Wi-Fi signal", wifi !== null && `${signal(wifi).word}, ${wifi} dBm`],
+      ["Connection", bridge.port && "USB"],
       ["Channel", health.channel],
       ["Running for", number(health.uptime) !== null && capital(duration(health.uptime))],
       ["Free memory", number(health.free_heap) !== null && `${Math.round(health.free_heap / 1024)} KB`],
@@ -680,8 +732,11 @@ class Espnow2MqttPanel extends LitElement {
 
   _renderOffline(bridge, devices) {
     if (!this._missesOnlyMqtt(bridge)) {
-      return html`<p class="hint">
-          Devices can't report until the bridge is back. Check its power and Wi-Fi.
+      const usb = this._data.usb?.find((b) => b.mac === bridge.mac);
+      return html`${usb ? this._renderUsbProblem(usb) : nothing}
+        <p class="hint">
+          Devices can't report until the bridge is back.
+          ${usb ? nothing : "Check its power and Wi-Fi."}
           ${devices
             ? nothing
             : html`<button
@@ -1671,6 +1726,7 @@ class Espnow2MqttPanel extends LitElement {
       "remove-bridge": () => this._renderRemoveBridge(dialog),
       "backup-key": () => this._renderBackupKey(dialog),
       led: () => this._renderLed(dialog),
+      channel: () => this._renderChannel(dialog),
       "take-over": () => this._renderTakeOver(dialog),
       connect: () => this._renderConnect(dialog),
       link: () => this._renderAddLink(dialog),
@@ -1945,6 +2001,7 @@ class Espnow2MqttPanel extends LitElement {
       </label>
       <p class="hint">Leave it empty to use its own name, ${dialog.ownName}.</p>
       ${this._renderLedSetting(this._bridge(dialog.bridge))}
+      ${this._renderChannelSetting(this._bridge(dialog.bridge))}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
@@ -2116,6 +2173,61 @@ class Espnow2MqttPanel extends LitElement {
         ${pin === null ? "Set up" : "Change"}
       </button>
     </p>`;
+  }
+
+  _renderChannelSetting(bridge) {
+    if (!bridge?.online || !bridge.can_set_channel) return nothing;
+    const { channel } = bridge.health;
+    return html`<p class="setting">
+      <span>
+        Wi-Fi channel
+        <span class="secondary">${channel}</span>
+      </span>
+      <button
+        type="button"
+        class="text"
+        @click=${() => (this._dialog = { kind: "channel", bridge: bridge.name, channel })}
+      >
+        Change
+      </button>
+    </p>`;
+  }
+
+  _renderChannel(dialog) {
+    const save = (event) => {
+      event.preventDefault();
+      const channel = Number(this.renderRoot.querySelector("#channel").value);
+      this._run(async () => {
+        await this._call("set_channel", { bridge: dialog.bridge, channel });
+        return undefined;
+      });
+    };
+    return html`<form @submit=${save}>
+      <h2 id="dialog-title">Wi-Fi channel of the bridge</h2>
+      <p>
+        The bridge uses no Wi-Fi network, but its devices share the air with the networks around
+        them. Choose a channel far from your router's, such as 1, 6 or 11.
+      </p>
+      <p>
+        The devices look for the bridge on the new channel by themselves. One that sleeps needs
+        until it has something to report.
+      </p>
+      <label class="field">
+        <span>Channel</span>
+        <select id="channel" ?disabled=${dialog.busy}>
+          ${CHANNELS.map(
+            (number) => html`<option value=${number} ?selected=${number === dialog.channel}>
+              ${number}
+            </option>`,
+          )}
+        </select>
+      </label>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
+        <button class="primary" ?disabled=${dialog.busy}>Save</button>
+      </div>
+    </form>`;
   }
 
   _renderLed(dialog) {
