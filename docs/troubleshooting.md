@@ -14,6 +14,7 @@ Three problems have their own pages:
 - If you built it with ESPHome, check in its log that Wi-Fi and MQTT connect. If they don't, check the values in ESPHome's secrets.
 - Check that Home Assistant's MQTT integration uses the same broker.
 - If the bridge worked before and you have set up its LED, [the LED says](bridge.md#what-it-shows-by-itself) if Wi-Fi or MQTT is missing.
+- If it is on a USB cable, see [what its card says](usb.md#if-it-doesn-t-work).
 - `Setup failed` in the log means that the bridge can't use its flash or its radio.
 
 ## The bridge is offline after a change of the MQTT password

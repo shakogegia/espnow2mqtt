@@ -95,9 +95,8 @@ struct Effects {
   std::vector<std::string> news;  // for the log
 };
 
-// The bridge's protocol logic, without radio, MQTT, flash or a clock. Build A
-// runs it inside ESPHome, build B on the USB dongle. now_ms is the time in
-// milliseconds of a clock that never goes back.
+// The bridge's protocol logic, without radio, MQTT, flash or a clock.
+// now_ms is the time in milliseconds of a clock that never goes back.
 class Bridge {
  public:
   // epoch must be above 0 and above every epoch that an earlier boot had reserved.

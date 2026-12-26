@@ -134,6 +134,7 @@ export default defineConfig({
         items: [
           { text: 'Home', link: '/' },
           { text: 'Install from the browser', link: '/flash' },
+          { text: 'Bridge on a USB cable', link: '/usb' },
           { text: 'Install with ESPHome', link: '/install' },
           { text: 'Boards', link: '/boards' },
           { text: 'Print a case', link: '/enclosure' },

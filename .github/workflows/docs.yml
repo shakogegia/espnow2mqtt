@@ -38,6 +38,9 @@ jobs:
             cd firmware-assets
             cp FIRMWARE-SOURCES.md ../docs/public/firmware/
             mv manifest.json manifest-uart.json espnow2mqtt-bridge-*.bin ../docs/public/firmware/bridge/
+            if [ -e manifest-usb.json ]; then
+              mv manifest-usb.json manifest-usb-uart.json ../docs/public/firmware/bridge/
+            fi
             if [ -e manifest-test-device.json ]; then
               mv manifest-test-device.json ../docs/public/firmware/test-device/manifest.json
               mv espnow2mqtt-test-device-*.bin ../docs/public/firmware/test-device/
