@@ -182,6 +182,15 @@ async def test_the_page_shows_the_bridge_and_its_device(entry, ready, send):
     assert bridge(entry)["health"] == {"uptime": 5}
 
 
+async def test_a_bridge_gets_the_time_every_minute(entry, ready, send, mqtt_mock, freezer):
+    freezer.move_to("2026-12-25T07:30:00.6Z")
+    mqtt_mock.async_publish.reset_mock()
+    await send(topic=f"{BRIDGE}/health", payload={"uptime": 5}, retain=True)
+    assert published(mqtt_mock) == []  # it can be from a bridge that is gone
+    await send(topic=f"{BRIDGE}/health", payload={"uptime": 65})
+    assert published(mqtt_mock) == [(f"{BRIDGE}/set/time", "1798183801")]
+
+
 async def test_only_what_a_device_sends_now_counts_as_seen(entry, ready, send):
     await send(topic=f"{BASE}/state/level", payload="5", retain=True)
     await send(topic=f"{BASE}/state/level", payload="")
@@ -314,6 +323,9 @@ async def described(send, **components):
         ({"platform": "humidifier"}, ['{"state":"OFF"}', '{"state":"ON","humidity":50}'], ["on"]),
         ({"platform": "climate"}, ['{"mode":"off"}', '{"mode":"heat"}'], ["heat"]),
         ({"platform": "number"}, ["1", "None", "1", "2.5"], ["2.5"]),
+        ({"platform": "time"}, ["07:30:00", "None", "06:45:00"], ["06:45:00"]),
+        # In the time zone of the tests, which is that of San Diego
+        ({"platform": "datetime"}, ["2026-12-25T07:30:00Z", "2026-12-26T07:30:00Z"], ["2026-12-25 23:30:00"]),
         ({"platform": "sensor"}, ["1", "2"], []),
     ],
 )

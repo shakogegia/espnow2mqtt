@@ -125,6 +125,17 @@ uint64_t __umoddi3(uint64_t a, uint64_t b) {
   __udivmoddi4(a, b, &rest);
   return rest;
 }
+int64_t __divdi3(int64_t a, int64_t b) {
+  const uint64_t size = __udivdi3(static_cast<uint64_t>(std::llabs(a)), static_cast<uint64_t>(std::llabs(b)));
+  return static_cast<int64_t>((a < 0) != (b < 0) ? 0 - size : size);
+}
+uint64_t __umulsidi3(uint32_t a, uint32_t b) {
+  uint64_t product = 0;
+  for (int i = 0; i < 32; ++i) {
+    if (b >> i & 1) product += static_cast<uint64_t>(a) << i;
+  }
+  return product;
+}
 uint32_t __udivsi3(uint32_t a, uint32_t b) { return static_cast<uint32_t>(__udivdi3(a, b)); }
 uint32_t __umodsi3(uint32_t a, uint32_t b) { return static_cast<uint32_t>(__umoddi3(a, b)); }
 int32_t __divsi3(int32_t a, int32_t b) {

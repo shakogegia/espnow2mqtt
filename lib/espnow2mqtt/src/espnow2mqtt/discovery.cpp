@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "espnow2mqtt/attributes.h"
+#include "espnow2mqtt/date_time.h"
 #include "espnow2mqtt/links.h"
 #include "espnow2mqtt/pairing.h"
 
@@ -51,6 +52,9 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::Tag,          "tag",           Feed::Event, false,  false,  false, false},
     {EntityKind::Siren,        "siren",         Feed::State, true,   false,  false, false},
     {EntityKind::Humidifier,   "humidifier",    Feed::State, true,   false,  false, false},
+    {EntityKind::Date,         "date",          Feed::State, true,   false,  false, false},
+    {EntityKind::Time,         "time",          Feed::State, true,   false,  false, false},
+    {EntityKind::DateTime,     "datetime",      Feed::State, true,   false,  false, false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -912,6 +916,10 @@ Result<Value> parse_command(const Entity& entity, std::string_view payload) {
   if (entity.kind == EntityKind::Text) {
     if (payload.size() > kMaxString) return Error::BadString;
     return Value(std::string(payload));
+  }
+  if (is_date_or_time(entity.kind)) {
+    std::optional<std::string> text = date_time_text(entity.kind, payload);
+    return text ? Result<Value>(Value(std::move(*text))) : Error::BadValue;
   }
   if (entity.kind == EntityKind::Button && payload == "PRESS") return Value(true);
   if (entity.kind == EntityKind::Switch && payload == "ON") return Value(true);

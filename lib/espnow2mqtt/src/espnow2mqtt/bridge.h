@@ -272,7 +272,8 @@ class Bridge {
   Route route(const Mac& device, const Mac& source) const;
   Result<void> use(Device& device, const Packet& packet, uint64_t now, Effects& out);
   Result<void> describe(Device& device, const Packet& packet, Effects& out);
-  Result<void> answer(Device& device, const Packet& packet, const Mac& to, Effects& out);
+  Result<void> answer(Device& device, const Packet& packet, const Mac& to, uint64_t now,
+                      Effects& out);
   Result<void> send(PacketType type, const Key& key, uint32_t device_epoch, uint16_t desc_hash,
                     ByteView payload, const Mac& to, Effects& out);
 
@@ -284,6 +285,8 @@ class Bridge {
   void save_settings(const Mac& mac, Device& device, Effects& out);
   void forget(const Mac& mac, uint64_t now, Effects& out);
   void tell_watched(const Header& header, Device& device, Effects& out);
+  Result<void> on_time(std::string_view payload, uint64_t now);
+  std::optional<std::string> time_at(uint64_t now) const;
   void announce(const Mac& mac, Device& device, uint64_t now, Effects& out);
   void remember(const Mac& mac, const Message& value, uint64_t now);
   void drop_recent(const Mac& mac);
@@ -367,6 +370,7 @@ class Bridge {
   // The keys of deleted devices, only to tell them. A restart drops them.
   std::map<Mac, Key> forgotten_;
   StateCache states_;
+  std::optional<int64_t> epoch_ms_;  // the time when now_ms was 0
   std::vector<Recent> recent_;  // oldest first, one per topic
   std::vector<ControlLink> links_;
   // From the broker on this connection, until it is sure that they are for this bridge

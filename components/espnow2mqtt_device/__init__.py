@@ -16,6 +16,7 @@ from esphome.components import (
     button,
     climate,
     cover,
+    datetime,
     event,
     fan,
     light,
@@ -47,6 +48,7 @@ from esphome.const import (
     CONF_ATTRIBUTE,
     CONF_BINARY_SENSORS,
     CONF_DATA,
+    CONF_DEVICE,
     CONF_DEVICE_CLASS,
     CONF_ENTITY_ID,
     CONF_EXPIRE_AFTER,
@@ -87,6 +89,7 @@ CONF_DEEP_SLEEP_ID = "deep_sleep_id"
 CONF_BUILD = "build"
 CONF_CLIMATES = "climates"
 CONF_COVERS = "covers"
+CONF_DATETIMES = "datetimes"
 CONF_EVENTS = "events"
 CONF_FANS = "fans"
 CONF_HUMIDIFIERS = "humidifiers"
@@ -159,6 +162,7 @@ ENTITY_LISTS = {
     CONF_FANS: fan.Fan,
     CONF_CLIMATES: climate.Climate,
     CONF_TEXTS: text.Text,
+    CONF_DATETIMES: datetime.DateTimeBase,
 }
 
 

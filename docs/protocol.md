@@ -240,9 +240,15 @@ An item is `0` when the bridge has no value yet. It is `1` followed by a `str` w
 
 The bridge subscribes to a path when a device first asks for it, so the first answer is usually "no value yet". The device asks again every 150 ms. When there is still no value after 700 ms, it reports the state as unknown. The bridge keeps the 64 paths that were asked for last.
 
+#### Time
+
+The path `bridge.time` has the time in seconds since 1970, in UTC. It comes from the bridge's own clock and not from a topic of `mqtt_statestream`. The bridge sets this clock when Home Assistant publishes the time, and has no value before that. A change of the time sends no nudge.
+
+An older bridge takes it for the state of an entity, and never has a value.
+
 #### Watched states
 
-The bridge publishes the paths that a device asks for to `espnow2mqtt/<mac>/watch`, as a sorted JSON list such as `["light.desk#brightness","sun.sun"]`. Home Assistant can then offer to share those states. A listening device names all of its paths in each `Hello`, so the list is exact. A device that sleeps names only those that it still lacks, so the bridge adds them up until the device's `epoch` changes. The list has at most 32 paths. It is empty after **Forget device**, and for a listening device that no longer watches anything the payload is empty too.
+The bridge publishes the paths that a device asks for to `espnow2mqtt/<mac>/watch`, as a sorted JSON list such as `["light.desk#brightness","sun.sun"]`. `bridge.time` is not in it. Home Assistant can then offer to share those states. A listening device names all of its paths in each `Hello`, so the list is exact. A device that sleeps names only those that it still lacks, so the bridge adds them up until the device's `epoch` changes. The list has at most 32 paths. It is empty after **Forget device**, and for a listening device that no longer watches anything the payload is empty too.
 
 ### Set
 
@@ -357,6 +363,9 @@ This is not a field of its own, because older bridges refuse a description with 
 | 16 | `Tag` | |
 | 17 | `Siren` | |
 | 18 | `Humidifier` | The attribute `TargetHumidity`, and `range` for it within 0 to 100. The `device_class` `dehumidifier` makes it one |
+| 19 | `Date` | |
+| 20 | `Time` | |
+| 21 | `DateTime` | |
 
 The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, and those from 17 on came after it. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
 
@@ -458,11 +467,12 @@ Each item is `entity_id` `u8`, then `tag` `u8`, then the value.
 | 1 | `Bool` | `u8`, 0 or 1 | Off or on |
 | 2 | `I32` | `i32` | Integer |
 | 3 | `F32` | `f32` | Number |
-| 4 | `Str` | `str` | Text. For a `Tag`, the id of the tag, which can't be empty |
+| 4 | `Str` | `str` | Text. For a `Tag`, the id of the tag, which can't be empty. For a `Date`, a `Time` and a `DateTime`, see below |
 | 5 | `Enum` | `u8` | Index into the entity's options. Used for `Select` state and `Event` event types |
 | 6 | `Attributes` | `u8` count, then for each its `attr` `u8` and its value `f32` | The [attributes](#attributes) of the kinds 9 to 14, 17 and 18, which take only this tag and `Unknown` |
 
 - In a report, `Attributes` are the whole state of the entity: what is missing is unknown. In a [`Set`](#set), they are only what changes.
+- A `Date` is a text such as `2026-12-25`, from 1970 on. A `Time` is `07:30:00`. A `DateTime` is `2026-12-25T07:30:00Z`, always in UTC. They take only `Str` and `Unknown`, and any other text fails with `BadValue`.
 - A report fits one sealed payload of 217 bytes. Encoding a larger report fails with `TooLarge`.
 - Decoding fails with `UnknownTag` for a tag above 6, and with `BadValue` for a `Bool` byte other than 0 or 1.
 
@@ -634,6 +644,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<name>/set/permit_join` | Home Assistant to bridge | no | `ON` or `OFF` |
 | `espnow2mqtt/<name>/set/pairing_code` | Home Assistant to bridge | no | The pairing code, at most 32 bytes |
 | `espnow2mqtt/<name>/set/led` | Home Assistant to bridge | no | `ON` or `OFF`, only if the bridge has an LED to switch |
+| `espnow2mqtt/<name>/set/time` | Home Assistant to bridge | no | The time in seconds since 1970, in UTC, for devices that ask for `bridge.time` |
 | `espnow2mqtt/<name>/health` | bridge to Home Assistant | yes | [Health message](#health-message) |
 | `espnow2mqtt/<name>/links` | Home Assistant to bridge, and back if the broker lost it | yes | [Links](#links) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | [Claim](#bridge-names) |
@@ -685,6 +696,9 @@ A bridge that loses a device after it announced it publishes `announce` on the o
 | `Select` | One of the options | `Enum` |
 | `Button` | `PRESS` | `Bool`, always 1 |
 | `Text` | Any text of at most 63 bytes | `Str` |
+| `Date` | A date such as `2026-12-25` | `Str` |
+| `Time` | A time such as `07:30:00` or `07:30`. Parts of a second are dropped | `Str` |
+| `DateTime` | Both, with a time zone, such as `2026-12-25T08:30:00+01:00`. The bridge changes it to UTC | `Str` |
 | `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate`, `Siren`, `Humidifier` | See [below](#commands-with-attributes) | `Attributes` |
 
 The bridge refuses any other text with `BadValue`. It logs that and queues nothing.
@@ -776,6 +790,7 @@ Each entity kind maps to one platform.
 | `Cover`, `Valve`, `Lock`, `Fan` | `cover`, `valve`, `lock`, `fan` | state topic | yes | One topic key and one template key per attribute | no |
 | `Siren` | `siren` | state topic | yes | `available_tones`, `support_volume_set`, `support_duration`, and the templates | no |
 | `Humidifier` | `humidifier` | state topic | yes | `min_humidity`, `max_humidity`, `modes`, and one topic key and one template key per attribute | no |
+| `Date`, `Time`, `DateTime` | `date`, `time`, `datetime` | state topic | yes | | no |
 | `Climate` | `climate` | none, because each attribute has its own key | none, for the same reason | The same, and `modes`, `min_temp`, `max_temp`, `temp_step`, `temperature_unit` | no |
 
 An entity with attributes has one state topic and one command topic, although Home Assistant could use one for each attribute. All of its topic keys name these two, and the templates pick the value out or write the command.
@@ -869,7 +884,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64}`.
 
-`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links).
+`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links). The integration answers each new one with the time.
 
 ### Backup message
 

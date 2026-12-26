@@ -223,7 +223,7 @@ async def test_an_automation_from_the_blueprint_comes_first(hass, entry, toggles
 
 async def test_states_are_shared_only_after_a_person_allowed_it(hass, entry, mqtt_mock):
     hass.states.async_set("light.desk", "on", {"brightness": 128, "name": "Désk"})
-    await send(hass, f"{BASE}/watch", ["light.desk", "light.desk#brightness", "../x", 5], True)
+    await send(hass, f"{BASE}/watch", ["light.desk", "light.desk#brightness", "bridge.time", "../x", 5], True)
     state, brightness = ["state", "light.desk", ""], ["state", "light.desk", "brightness"]
     assert device(entry)["requests"] == [state, brightness]
     assert shared(mqtt_mock) == {}

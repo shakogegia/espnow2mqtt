@@ -29,6 +29,15 @@
 #ifdef USE_COVER
 #include "esphome/components/cover/cover.h"
 #endif
+#ifdef USE_DATETIME_DATE
+#include "esphome/components/datetime/date_entity.h"
+#endif
+#ifdef USE_DATETIME_DATETIME
+#include "esphome/components/datetime/datetime_entity.h"
+#endif
+#ifdef USE_DATETIME_TIME
+#include "esphome/components/datetime/time_entity.h"
+#endif
 #ifdef USE_DEEP_SLEEP
 #include "esphome/components/deep_sleep/deep_sleep_component.h"
 #endif
@@ -64,6 +73,10 @@
 #endif
 #ifdef USE_VALVE
 #include "esphome/components/valve/valve.h"
+#endif
+
+#ifdef USE_ESPNOW2MQTT_TIME
+#include "time/bridge_time.h"
 #endif
 
 namespace esphome::espnow2mqtt_device {
@@ -201,11 +214,23 @@ class Espnow2MqttDevice final : public Component {
 #ifdef USE_TEXT
   void add(const char *key, text::Text *text);
 #endif
+#ifdef USE_DATETIME_DATE
+  void add(const char *key, datetime::DateEntity *date);
+#endif
+#ifdef USE_DATETIME_TIME
+  void add(const char *key, datetime::TimeEntity *time);
+#endif
+#ifdef USE_DATETIME_DATETIME
+  void add(const char *key, datetime::DateTimeEntity *datetime);
+#endif
 #ifdef USE_ESPNOW2MQTT_HUMIDIFIER
   void add(const char *key, Humidifier *humidifier);
 #endif
   void add(const char *key, Siren *siren);
   void add_watch(const char *path, Trigger<std::string> *on_value);
+#ifdef USE_ESPNOW2MQTT_TIME
+  void set_time(BridgeTime *time) { this->time_ = time; }
+#endif
 
   void call(e2m::Call call);
   void pair();
@@ -256,6 +281,9 @@ class Espnow2MqttDevice final : public Component {
   uint8_t tag_scanner_{0};
   std::vector<Entry> entries_;
   std::vector<Watch> watches_;
+#ifdef USE_ESPNOW2MQTT_TIME
+  BridgeTime *time_{nullptr};
+#endif
   std::vector<e2m::Call> early_calls_;  // from automations that ran before setup()
   std::optional<e2m::DeviceDriver> device_;
   HighFrequencyLoopRequester high_freq_;

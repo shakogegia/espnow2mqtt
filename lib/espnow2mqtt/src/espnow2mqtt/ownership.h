@@ -45,6 +45,7 @@ inline constexpr char kLedPart[] = "set/led";
 inline constexpr char kBackupPart[] = "backup";  // encrypted
 inline constexpr char kOldBackupPart[] = "backup_old";
 inline constexpr char kLinksPart[] = "links";
+inline constexpr char kTimePart[] = "set/time";  // in seconds since 1970
 inline constexpr char kClaimPart[] = "claim";
 
 // A bridge says this on its claim topic after a connect, so that two with one name
