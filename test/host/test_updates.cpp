@@ -82,6 +82,7 @@ struct Chip final : DevicePort {
 
   // The partitions.
   bool updatable = true;
+  bool way_back = true;    // false: like an ESP8266, with room for only one firmware that runs
   Bytes other;             // the app partition that doesn't run
   bool other_first = false;  // what the bootloader starts next
   bool on_trial = false;
@@ -107,6 +108,7 @@ struct Chip final : DevicePort {
   void restart() override { restarting = true; }
 
   bool can_update() override { return updatable; }
+  bool keeps_old_firmware() override { return way_back; }
   std::optional<UpdateProblem> store_firmware(const FirmwarePart& part) override {
     if (broken) return broken;
     if (part.offset == 0) other.clear();
@@ -138,6 +140,7 @@ struct World {
   std::optional<Firmware> previous;
   SigningKey trusted = owner().public_key();
   bool stays_awake = false;
+  bool accepts_risk = false;
   Chip chip{*this};
   Updates updates{};
   std::unique_ptr<DeviceDriver> driver;
@@ -221,7 +224,7 @@ struct World {
       });
       REQUIRE(found != released.end());
       running = found->second;
-      chip.on_trial = true;
+      chip.on_trial = chip.way_back;
     }
     chip.other_first = false;
     chip.reason = why;
@@ -237,8 +240,10 @@ struct World {
     updates.build = running.build;
     DeviceOptions options;
     options.name = "Remote";
+    if (!chip.way_back) options.model = "ESP8266";
     options.stays_awake = stays_awake;
     options.updates = &updates;
+    options.accept_update_risk = accepts_risk;
     driver = std::make_unique<DeviceDriver>(chip, options);
     Entity e;
     e.kind = EntityKind::Sensor;
@@ -729,6 +734,31 @@ TEST(a_chip_that_can_not_update_says_so_at_the_start) {
   CHECK(!world.driver->set(world.sensor, 1));
   REQUIRE(!world.chip.logs.empty());
   CHECK(world.chip.logs[0].find("this chip can't") != std::string::npos);
+}
+
+TEST(a_chip_without_a_way_back_updates_only_if_the_user_accepts_that) {
+  World world;
+  world.chip.way_back = false;
+  world.chip.logs.clear();
+  world.start();
+  CHECK(!world.driver->set(world.sensor, 1));
+  REQUIRE(!world.chip.logs.empty());
+  CHECK(world.chip.logs[0].find("USB cable") != std::string::npos);
+  CHECK(world.chip.logs[0].find("accept_update_risk") != std::string::npos);
+
+  world.accepts_risk = true;
+  world.wake();
+  CHECK(world.status_has("\"release_summary\":\"\""));
+  world.release(build(2));
+  world.wake();
+  CHECK(world.status_has("can't go back to its old firmware"));
+  world.mqtt(kInstall, "INSTALL");
+  world.wake();
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  CHECK(world.status_has("\"installed_version\":\"1.1.0 (build 2)\""));
+  CHECK(world.status_has("\"in_progress\":false"));
+  CHECK(world.status_has("\"release_summary\":\"\""));
 }
 
 TEST(a_wrong_key_or_product_is_found_before_the_start) {

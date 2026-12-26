@@ -452,13 +452,30 @@ class Esp8266(unittest.TestCase):
         code, output, _ = esphome(["config"], ESP8266 + "espnow2mqtt_device: {sensors: [humidity]}")
         self.assertEqual(code, 0, output)
 
-    def test_takes_no_updates(self):
-        updates = f"{{product: garden, build: 1, public_key: {PUBLIC_KEY!r}}}"
-        code, output, _ = esphome(
-            ["config"], ESP8266 + f"espnow2mqtt_device: {{updates: {updates}}}"
-        )
-        self.assertNotEqual(code, 0)
-        self.assertIn("only available on", output)
+    UPDATES = f"public_key: {PUBLIC_KEY!r}, product: garden, build: 1"
+
+    def test_takes_updates_only_if_the_user_accepts_the_risk(self):
+        for more in ("", ", accept_risk: false"):
+            with self.subTest(more):
+                code, output, _ = esphome(
+                    ["config"], ESP8266 + f"espnow2mqtt_device: {{updates: {{{self.UPDATES}{more}}}}}"
+                )
+                self.assertNotEqual(code, 0)
+                output = " ".join(output.split())
+                self.assertIn("can't go back to its old firmware", output)
+                self.assertIn("connect it to a computer over USB", output)
+                self.assertIn("add 'accept_risk: true'", output)
+
+    def test_takes_updates_with_a_warning(self):
+        config = f"espnow2mqtt_device: {{updates: {{{self.UPDATES}, accept_risk: true}}}}"
+        code, output, main = esphome(["compile", "--only-generate"], ESP8266 + config)
+        self.assertEqual(code, 0, output)
+        self.assertIn("WARNING An ESP8266 can't go back to its old firmware", output)
+        self.assertNotIn("weak battery", output)
+        self.assertIn("->set_updates(&espnow2mqtt_updates);", main)
+        self.assertNotIn("USE_OTA_ROLLBACK", main)
+        _, output, _ = esphome(["config"], ESP8266 + "deep_sleep: {sleep_duration: 1min}\n" + config)
+        self.assertIn("don't update with a weak battery", output)
 
 
 class Relay(unittest.TestCase):

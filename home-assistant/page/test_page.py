@@ -103,7 +103,8 @@ def test_it_says_how_a_device_gets_a_newer_version(page):
     update = {"installed": "build 1", "latest": "build 1", "in_progress": False}
     assert "install it over ESP-NOW" in text(update=update)
     assert "from your browser" in text(sw_version="0.12.0")
-    assert text(model="ESP8266").endswith("over USB, which is the only way for an ESP8266")
+    assert "install it over USB" in text(model="ESP8266")
+    assert "install it over ESP-NOW" in text(model="ESP8266", update=update)
     for library in ("0.99.0", "1.0.0", "", "dev"):
         assert text(library=library) is None
     assert text(update={**update, "latest": "build 2"}) is None  # that one comes first
@@ -1617,11 +1618,119 @@ def test_a_key_from_the_command_line(page):
     expect(dialog.get_by_label("For the YAML")).to_have_value(re.compile(re.escape(public_key)))
 
 
-def test_an_esp8266_gets_no_firmware_from_the_page(page):
-    with_data(page, "(data) => { for (const d of data.devices) d.model = 'ESP8266'; return data; }")
+ESP8266 = """(data) => {
+    const update = { product: "x", installed: "1", latest: "1", in_progress: false, percent: null, problem: "" };
+    data.firmware_key = "key";
+    data.has_esphome = window.esphome ?? false;
+    for (const name of ["Mailbox", "Garden sensor", "Desk panel"]) {
+        const model = name === "Desk panel" ? "ESP32-S3" : "ESP8266";
+        const now = window.updates === undefined ? update : window.updates && { ...update, ...window.updates };
+        Object.assign(data.devices.find((d) => d.name === name), { model, update: now, build: null });
+    }
+    return data;
+}"""
+
+
+def test_the_setup_for_an_esp8266_warns_and_has_one_more_line(page):
+    page.evaluate("window.updates = null")
+    with_data(page, ESP8266)
     open_device(page, "Mailbox")
-    expect(card(page, "Values and controls")).to_be_visible()
-    expect(page.get_by_role("heading", name="Updates without a cable")).to_be_hidden()
+    setup = card(page, "Updates without a cable")
+    expect(setup).to_contain_text("On an ESP8266, this is risky")
+    setup.get_by_role("button", name="Set up").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("alert")).to_contain_text("can't go back to its old firmware")
+    expect(dialog).to_contain_text("stays dead until you connect it to a computer over USB")
+    expect(dialog.get_by_label("For the YAML")).to_have_value(
+        'espnow2mqtt_device:\n  updates:\n    public_key: "key"\n    accept_risk: true'
+    )
+    dialog.get_by_role("button", name="Close").click()
+
+    page.get_by_role("button", name="Back").click()
+    open_device(page, "Desk panel")
+    setup = card(page, "Updates without a cable")
+    expect(setup).not_to_contain_text("risky")
+    setup.get_by_role("button", name="Set up").click()
+    expect(dialog.get_by_role("alert")).to_be_hidden()
+    expect(dialog.get_by_label("For the YAML")).not_to_have_value(re.compile("accept_risk"))
+
+
+def test_every_install_on_an_esp8266_asks_first(page):
+    page.evaluate("window.esphome = true")
+    panel = with_data(page, ESP8266)
+    dialog = page.get_by_role("dialog")
+    sure = dialog.get_by_role("button", name="Install anyway")
+
+    def calls():
+        return panel.evaluate("(panel) => panel.calls.splice(0).map(([type]) => type)")
+
+    def say(**window):
+        panel.evaluate("(panel, w) => { Object.assign(window, w); panel._receive(panel._data); }", window)
+
+    # From ESPHome
+    open_device(page, "Mailbox")
+    new = card(page, "Install new firmware")
+    expect(new).to_contain_text("An ESP8266 can't go back to its old firmware")
+    new.get_by_role("button", name="Build and install").click()
+    expect(dialog.get_by_role("heading")).to_have_text("Install new firmware on Mailbox?")
+    expect(dialog).to_contain_text("the new firmware crashes or can't reach the bridge")
+    expect(dialog).to_contain_text("the power fails while it installs the firmware")
+    dialog.get_by_role("button", name="Cancel").click()
+    assert calls() == []
+    new.get_by_role("button", name="Build and install").click()
+    sure.click()
+    expect(dialog).to_be_hidden()
+    assert calls() == ["build"]
+
+    # From a file
+    say(esphome=False)
+    expect(new).to_contain_text("Standard format")
+    panel.evaluate("(panel) => { panel._sendFirmware = (d, file) => panel.calls.push([file.name]); }")
+    file = {"name": "mailbox.bin", "mimeType": "application/octet-stream", "buffer": b"x"}
+    new.get_by_label("Firmware file").set_input_files(file)
+    expect(sure).to_be_visible()
+    assert calls() == []
+    sure.click()
+    assert calls() == ["mailbox.bin"]
+
+    # One that is on the MQTT server
+    say(updates={"latest": "2"})
+    page.get_by_role("button", name="Install", exact=True).click()
+    assert calls() == []
+    sure.click()
+    assert calls() == ["install"]
+
+    # An ESP32 goes back by itself
+    page.get_by_role("button", name="Back").click()
+    open_device(page, "Desk panel")
+    expect(card(page, "Install new firmware")).not_to_contain_text("ESP8266")
+    page.get_by_role("button", name="Install", exact=True).click()
+    expect(dialog).to_be_hidden()
+    assert calls() == ["install"]
+
+    # All at once
+    page.get_by_role("button", name="Back").click()
+    page.get_by_role("button", name="Install all").click()
+    expect(dialog.get_by_role("heading")).to_have_text("Install new firmware on 3 devices?")
+    expect(dialog.get_by_role("alert")).to_contain_text("This is about Garden sensor, Mailbox.")
+    sure.click()
+    assert calls() == ["install"] * 3
+
+
+def test_it_says_if_an_esp8266_does_not_come_back(page):
+    page.evaluate("window.updates = { latest: '2', in_progress: true, percent: 100 }")
+    panel = with_data(page, ESP8266)
+    open_device(page, "Mailbox")
+    running = card(page, "Installing 2")
+    text = """(panel, minutes) => {
+        const device = panel._data.devices.find((d) => d.name === "Mailbox");
+        device.last_seen = new Date(panel._now - minutes * 60000).toISOString();
+        panel.requestUpdate();
+    }"""
+    panel.evaluate(text, 0)
+    expect(running).to_contain_text("Don't turn its power off")
+    panel.evaluate(text, 5)
+    expect(running).to_contain_text("install firmware over USB")
 
 
 def test_a_device_can_replace_the_one_that_it_was_on_wifi(page):

@@ -4,7 +4,9 @@
 
 #include <Arduino.h>
 #include <bearssl/bearssl.h>
+#include <eboot_command.h>
 #include <espnow.h>
+#include <esp8266_peri.h>
 #include <flash_hal.h>
 #include <user_interface.h>
 
@@ -12,6 +14,7 @@
 #include <array>
 #include <cstring>
 
+#include "espnow2mqtt/esp8266_update.h"
 #include "espnow2mqtt/flash_log.h"
 #include "espnow2mqtt/random.h"
 
@@ -22,6 +25,9 @@ constexpr size_t kQueuedFrames = 8;
 constexpr uint32_t kRestartDelayMs = 1000;
 constexpr uint64_t kSleepWithoutPinMs = 60000;
 constexpr uint32_t kRadioStartMs = 1000;
+constexpr uint32_t kFlashAddress = 0x40200000;
+// The chip keeps how it was started. A restart then waits for the computer again.
+constexpr uint32_t kUartBoot = 1;
 
 // The core uses the first 128 of the 512 bytes for updates over the air.
 constexpr size_t kRtcUserMemory = 512;
@@ -79,7 +85,22 @@ class EepromSector final : public FlashSector {
   bool erase() override { return worked("erase flash", ESP.flashEraseSector(start() / kSize)); }
 
  private:
-  static uint32_t start() { return EEPROM_start - 0x40200000; }
+  static uint32_t start() { return EEPROM_start - kFlashAddress; }
+};
+
+class WholeFlash final : public Esp8266Flash {
+ public:
+  bool read(uint32_t at, uint8_t* out, size_t size) override {
+    ESP.wdtFeed();
+    return worked("read flash", ESP.flashRead(at, out, size));
+  }
+  bool write(uint32_t at, const uint8_t* data, size_t size) override {
+    return worked("write flash", ESP.flashWrite(at, data, size));
+  }
+  bool erase(uint32_t sector) override {
+    ESP.wdtFeed();
+    return worked("erase flash", ESP.flashEraseSector(sector));
+  }
 };
 
 FlashLog<DeviceFlash>& flash_log() {
@@ -210,6 +231,29 @@ void Esp8266Port::deep_sleep(const Sleep& sleep) {
   }
   // Beyond its limit, the timer never fires. 0 is no timer at all.
   ESP.deepSleep(std::min(ms * 1000, ESP.deepSleepMax()));
+}
+
+std::optional<UpdateProblem> Esp8266Port::store_firmware(const FirmwarePart& part) {
+  if (part.offset == 0) {
+    eboot_command_clear();  // or a crash from now on would start half a firmware
+    if ((GPI >> 16 & 0xf) == kUartBoot) {
+      log("update: after an install over USB, turn the power off and on once");
+      return UpdateProblem::FlashFailed;
+    }
+    if (!worked("size of the flash", ESP.checkFlashConfig())) return UpdateProblem::FlashFailed;
+  }
+  static WholeFlash flash;
+  static Esp8266Update update(flash);
+  const uint32_t room_end = FS_start - kFlashAddress;
+  if (const auto problem = update.store(part, ESP.getSketchSize(), room_end)) return problem;
+  if (!part.last) return std::nullopt;
+  eboot_command order{};
+  order.action = ACTION_COPY_RAW;
+  order.args[0] = update.start();
+  order.args[1] = 0;
+  order.args[2] = part.size;
+  eboot_command_write(&order);
+  return std::nullopt;
 }
 
 void Esp8266Port::restart() {

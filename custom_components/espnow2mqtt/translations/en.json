@@ -219,10 +219,13 @@
       "message": "This is not a backup key. A backup key has 44 characters and ends with ="
     },
     "no_firmware": {
-      "message": "This is not a firmware for an ESP32. In ESPHome, download the OTA format"
+      "message": "This is not a firmware for an ESP32 or an ESP8266. In ESPHome, download the OTA format, or the standard format for an ESP8266"
     },
     "factory_firmware": {
       "message": "This file has more than the app in it. In ESPHome, download the OTA format, and not the factory format"
+    },
+    "damaged_firmware": {
+      "message": "This firmware is damaged. Build it again and try that file"
     },
     "firmware_without_updates": {
       "message": "This firmware could never be updated again without a cable. Add 'updates' with the public key to its YAML, build it again and try that file"

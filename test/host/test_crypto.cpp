@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <utility>
 
 #include "check.h"
 #include "espnow2mqtt/crypto.h"
@@ -146,4 +147,36 @@ TEST(x25519_refuses_public_keys_that_make_the_secret_zero) {
     std::copy(bytes.begin(), bytes.end(), other.begin());
     CHECK_ERROR(shared_secret(own.private_key, other), Error::CryptoFailed);
   }
+}
+
+// RFC 6979, A.2.5, with SHA-256 and the message "sample".
+TEST(a_signature_with_p256_is_checked) {
+  const SigningKey key = array_of<65>(
+      "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6"
+      "7903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299");
+  const Signature signature = array_of<64>(
+      "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716"
+      "f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8");
+  CHECK(verify(key, check::text("sample"), signature).ok());
+  CHECK_ERROR(verify(key, check::text("Sample"), signature), Error::AuthFailed);
+
+  Signature changed = signature;
+  changed[63] ^= 1;
+  CHECK_ERROR(verify(key, check::text("sample"), changed), Error::AuthFailed);
+  CHECK_ERROR(verify(key, check::text("sample"), Signature{}), Error::AuthFailed);
+  SigningKey other = key;
+  other[64] ^= 1;  // not on the curve
+  CHECK(!verify(other, check::text("sample"), signature).ok());
+}
+
+TEST(sha256_of_pieces) {
+  Sha256 hash;
+  hash.add(check::text("a"));
+  hash.add(Bytes());
+  Sha256 moved = std::move(hash);
+  moved.add(check::text("bc"));
+  const Result<Digest> digest = moved.finish();
+  REQUIRE_OK(digest);
+  CHECK_EQ(bytes_of(*digest),
+           check::hex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
 }

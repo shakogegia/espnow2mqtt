@@ -31,6 +31,24 @@ def make_image(build: int = 5, product: str = "garden", size: int = 4321, key=KE
     return (head + body).ljust(size, b"\x5a")
 
 
+def crc_of_the_core(image: bytes) -> int:
+    """As crc8266() in the core's elf2bin.py, bit by bit."""
+    crc = 0xFFFFFFFF
+    for byte in image:
+        for bit in range(7, -1, -1):
+            high = crc >> 31 != byte >> bit & 1
+            crc = (crc << 1 & 0xFFFFFFFF) ^ (0x04C11DB7 if high else 0)
+    return crc
+
+
+def make_esp8266_image(**more) -> bytes:
+    app = make_image(**more).replace(firmware.APP_MAGIC, bytes(4))
+    image = bytearray(bytes([0xE9]).ljust(4096, b"\xaa") + app)
+    struct.pack_into("<II", image, 4112, 0, 0)
+    struct.pack_into("<II", image, 4112, len(image), crc_of_the_core(image))
+    return bytes(image)
+
+
 class FakeServer:
     def __init__(self):
         self.topics: dict[str, bytes] = {}
@@ -81,6 +99,15 @@ class Firmware(unittest.TestCase):
             firmware.Updates("garden", "1.2.0", firmware.public_text(KEY), 5),
         )
         self.assertEqual(firmware.chip(make_image()), "ESP32-C3")
+
+    def test_for_an_esp8266(self):
+        image = make_esp8266_image()
+        self.assertEqual(firmware.find_updates(image).product, "garden")
+        self.assertEqual(firmware.chip(image), "ESP8266")
+        with self.assertRaisesRegex(firmware.FirmwareError, "damaged_firmware"):
+            firmware.find_updates(image[:-1] + b"x")
+        with self.assertRaisesRegex(firmware.FirmwareError, "factory_firmware"):
+            firmware.find_updates(image[:-1])
 
     def test_that_no_device_could_use_is_refused(self):
         app = make_image()
