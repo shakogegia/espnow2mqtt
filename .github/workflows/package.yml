@@ -5,6 +5,7 @@ on:
     paths:
       - lib/**
       - examples/**
+      - docs/arduino.md
       - firmware/**
       - components/**
       - tools/*.py
@@ -60,6 +61,7 @@ jobs:
             tools-bin/arduino-cli compile --library dist/espnow2mqtt --fqbn "$1" "dist/espnow2mqtt/examples/$2"
           }
           for chip in esp32 esp32s3 esp32c3; do
+            compile "esp32:esp32:$chip" first
             compile "esp32:esp32:$chip" mains
             compile "esp32:esp32:$chip" battery
           done
