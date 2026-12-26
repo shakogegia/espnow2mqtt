@@ -82,6 +82,7 @@ class UsbConnection final : public Component, public Connection, public Parented
   bool connected_{false};
   bool works_{true};
   uint8_t channel_{0};
+  bool low_power_{false};
   std::optional<uint16_t> led_request_;  ///< Gets its answer after the LED has blinked
   e2m::Bytes unwritten_;                 ///< The rest of a frame
   uint32_t write_at_{0};

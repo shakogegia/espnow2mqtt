@@ -1376,6 +1376,18 @@ TEST(a_bridge_that_leaves_wifi_for_a_cable_keeps_its_channel) {
   CHECK_EQ(channel_on_a_cable(world), 1);
 }
 
+TEST(a_bridge_that_needed_low_power_on_wifi_keeps_it_on_a_cable) {
+  if (!OVER_USB)
+    return;
+  World world;
+  CHECK_EQ(int{chip.max_tx_power}, 80);
+  for (const auto &[saved, power] : {std::pair<uint8_t, int>{1, 80}, {2, 34}}) {
+    chip.flash["espnow2mqtt/wifi_power"] = {saved};
+    world.start();
+    CHECK_EQ(int{chip.max_tx_power}, power);
+  }
+}
+
 TEST(a_bridge_on_wifi_writes_its_channel_only_when_it_changes) {
   if (OVER_USB)
     return;

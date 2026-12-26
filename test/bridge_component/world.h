@@ -178,6 +178,7 @@ class World {
     chip.to_client.clear();
     chip.usb_to_bridge.clear();
     chip.channel = 1;
+    chip.max_tx_power = 80;
     chip.on_air.clear();
     chip.pins.clear();
     chip.claimed = 0x3f000;

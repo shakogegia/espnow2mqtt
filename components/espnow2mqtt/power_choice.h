@@ -7,6 +7,8 @@ namespace esphome::espnow2mqtt {
 
 enum class Power : uint8_t { UNKNOWN = 0, FULL = 1, LOW = 2 };
 
+static constexpr int8_t LOW_POWER = 34;  ///< 8.5 dBm, in quarters of a dBm
+
 /// Whether to join the Wi-Fi at full or at low power. Low power costs range, so a board only gets it if it needs it.
 class PowerChoice {
  public:

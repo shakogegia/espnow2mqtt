@@ -88,6 +88,11 @@ esp_err_t nvs_get_u32(nvs_handle_t handle, const char *key, uint32_t *value) {
   return nvs_get_blob(handle, key, value, &size);
 }
 
+esp_err_t nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *value) {
+  size_t size = sizeof *value;
+  return nvs_get_blob(handle, key, value, &size);
+}
+
 esp_err_t nvs_set_u32(nvs_handle_t handle, const char *key, uint32_t value) {
   return nvs_set_blob(handle, key, &value, sizeof value);
 }
@@ -156,6 +161,11 @@ esp_err_t esp_wifi_get_mac(wifi_interface_t, uint8_t *mac) {
 
 esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router) {
   *router = {chip.router_channel, -55};
+  return ESP_OK;
+}
+
+esp_err_t esp_wifi_set_max_tx_power(int8_t power) {
+  chip.max_tx_power = power;
   return ESP_OK;
 }
 
