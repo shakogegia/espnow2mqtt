@@ -11,6 +11,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - An ESPHome device doesn't need lists any more: with only `espnow2mqtt_device:`, everything that has a name [shows up in Home Assistant](https://shakogegia.github.io/espnow2mqtt/devices#esphome). If you use lists, ESPHome names the entities that are missing from them ([#202](https://github.com/shakogegia/espnow2mqtt/issues/202)).
 - The docs say how a device can [show how full its battery is](https://shakogegia.github.io/espnow2mqtt/devices#battery-level) ([#197](https://github.com/shakogegia/espnow2mqtt/issues/197)).
 - The **ESP-NOW** page and **Repairs** say so if the options of the MQTT integration keep Home Assistant from finding devices ([#206](https://github.com/shakogegia/espnow2mqtt/issues/206)).
+- After pairing, the **ESP-NOW** page asks for the name of the device. This helps if you have more devices with the same firmware ([#208](https://github.com/shakogegia/espnow2mqtt/issues/208)).
 
 ### Changed
 

@@ -239,6 +239,30 @@ def test_it_says_why_a_device_can_not_pair(page, bridge, reason, text):
     expect(dialog).to_be_hidden()
 
 
+def test_a_device_gets_a_name_right_after_pairing(page, bridge):
+    dialog = start_pairing(page)
+    bridge("pair")
+    expect(dialog.get_by_label("Name")).to_have_value("Window contact")
+    dialog.get_by_label("Name").fill("Attic window")
+    dialog.get_by_role("button", name="Pair another").click()
+    expect(dialog.get_by_role("button", name="Start pairing")).to_be_visible()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_be_hidden()
+
+    page.get_by_role("link", name="Attic window").first.click()
+    expect(page.get_by_role("heading", name="Attic window", level=1)).to_be_visible()
+
+    # Home Assistant remembers the name of a device that is gone, so give it back first
+    page.get_by_role("button", name="Rename").click()
+    dialog.get_by_label("Name").fill("")
+    dialog.get_by_role("button", name="Save").click()
+    page.get_by_role("button", name="Forget", exact=True).click()
+    expect(dialog).to_contain_text("Forget Window contact?")
+    dialog.get_by_role("button", name="Forget").click()
+    expect(dialog).to_be_hidden()
+    expect(device_row(page, "Window contact")).to_be_hidden()
+
+
 def test_a_device_pairs_gets_a_name_and_is_forgotten(page, bridge):
     dialog = start_pairing(page)
     bridge("pair")

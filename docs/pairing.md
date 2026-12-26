@@ -11,7 +11,7 @@ Pairing gives a device its own key and tells it which bridge is its own. You do 
 
 2. Hold the device within about a meter of the bridge and turn it on. A new device looks for a bridge by itself: on mains power until it finds one, and on a battery for a minute after its power comes on.
 
-The device appears in Home Assistant within a few seconds. After that you can put it where you need it.
+The device appears in Home Assistant within a few seconds. The **ESP-NOW** page then asks for its name, which helps if you have more devices with the same firmware. After that you can put it where you need it.
 
 ## Pair a device again
 
