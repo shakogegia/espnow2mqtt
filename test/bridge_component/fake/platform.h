@@ -110,6 +110,7 @@ struct Chip {
   std::deque<uint8_t> usb_to_bridge, usb_to_computer;
   std::function<void()> millisecond;  // everything else, while the bridge waits
   uint8_t channel = 1;
+  int8_t max_tx_power = 80;  // in quarters of a dBm
 
   // A firmware is any text that starts with "firmware ", and then has its version
   std::string version = "1.2.3";
@@ -160,6 +161,7 @@ esp_err_t nvs_get_blob(nvs_handle_t handle, const char *key, void *out, size_t *
 esp_err_t nvs_set_blob(nvs_handle_t handle, const char *key, const void *data, size_t size);
 esp_err_t nvs_get_u32(nvs_handle_t handle, const char *key, uint32_t *value);
 esp_err_t nvs_set_u32(nvs_handle_t handle, const char *key, uint32_t value);
+esp_err_t nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *value);
 esp_err_t nvs_erase_key(nvs_handle_t handle, const char *key);
 esp_err_t nvs_erase_all(nvs_handle_t handle);
 esp_err_t nvs_get_stats(const char *partition, nvs_stats_t *stats);
@@ -254,6 +256,7 @@ struct wifi_ap_record_t {
   int8_t rssi;
 };
 esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router);
+esp_err_t esp_wifi_set_max_tx_power(int8_t power);
 bool esp_now_is_peer_exist(const uint8_t *mac);
 
 // ESP-IDF's mqtt_client.h. A client reports its first event when the main loop runs again.

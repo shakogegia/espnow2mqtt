@@ -18,9 +18,8 @@ static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
 static constexpr const char *NVS_POWER = "wifi_power";
 static constexpr const char *NVS_REASONS[] = {"fail_full", "fail_low"};
 
-// In quarters of a dBm: 20 and 8.5 dBm
+// In quarters of a dBm
 static constexpr int8_t FULL_POWER = 80;
-static constexpr int8_t LOW_POWER = 34;
 
 // The install page gives up after 30 s
 static constexpr uint32_t ADDRESS_TIMEOUT_MS = 10 * 1000;
