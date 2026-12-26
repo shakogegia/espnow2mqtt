@@ -223,12 +223,22 @@ class Pairing:
 
 
 @dataclass
+class Restore:
+    """How a new bridge got the devices of an earlier one from the backup."""
+
+    at: datetime
+    done_at: datetime | None = None  # when the last device was back
+
+
+@dataclass
 class Bridge:
     """A bridge, under the name in its topics."""
 
     name: str
     online: bool = False
     since: datetime = field(default_factory=dt_util.utcnow)  # when it went online or offline
+    offline_since: datetime | None = None  # if Home Assistant has seen it go
+    restore: Restore | None = None
     has_code: bool = False
     pairing: Pairing = field(default_factory=Pairing)
     health: dict[str, Any] = field(default_factory=dict)
@@ -333,6 +343,9 @@ class Hub:
         self._store = stored_contacts(hass)
         self._activity_store = stored_activity(hass)
         self._save_waits = False
+        # From before the restart, by the name of the bridge
+        self._offline: dict[str, datetime] = {}
+        self._restores: dict[str, Restore] = {}
 
     async def async_start(self) -> None:
         """Load what was saved and subscribe."""
@@ -342,6 +355,7 @@ class Hub:
             self._contacts[mac] = Contact(**{k: v for k, v in contact.items() if k in known})
         for entry in await self._activity_store.async_load() or []:
             self._remember(entry)
+            self._recall(entry)
         await self._approvals.async_start()
         hass = self._hass
         self._unsubscribe = [
@@ -426,6 +440,8 @@ class Hub:
             "device_id": self._registry_id(f"{DOMAIN}_bridge_{mac}"),
             "online": bridge.online,
             "since": bridge.since.isoformat(),
+            "offline_since": bridge.offline_since and bridge.offline_since.isoformat(),
+            "restore": self._restore_snapshot(bridge),
             "has_code": bridge.has_code,
             # It reports its health once a minute, but a new channel at once
             "health": {**bridge.health, "channel": usb.info["channel"]} if usb else bridge.health,
@@ -461,6 +477,15 @@ class Hub:
                 "message": pairing.message,
                 "ends_in": ends_in,
             },
+        }
+
+    def _restore_snapshot(self, bridge: Bridge) -> dict[str, Any] | None:
+        if not (restore := bridge.restore):
+            return None
+        return {
+            "at": restore.at.isoformat(),
+            "done_at": restore.done_at and restore.done_at.isoformat(),
+            "missing": self._missing(bridge),
         }
 
     def _device_snapshot(self, device: Device) -> dict[str, Any]:
@@ -556,6 +581,20 @@ class Hub:
             self._changes.append(entry)
         else:
             self._activity.append(entry)
+
+    def _recall(self, entry: dict[str, Any]) -> None:
+        """Take what a bridge did before the restart of Home Assistant from the activity."""
+        at = datetime.fromisoformat(entry["time"])
+        match entry["type"]:
+            case "offline":
+                self._offline[entry["bridge"]] = at
+            case "online":
+                self._offline.pop(entry["bridge"], None)
+            case "restored":
+                self._restores[entry["bridge"]] = Restore(at)
+            case "all_back":
+                if restore := self._restores.get(entry["bridge"]):
+                    restore.done_at = at
 
     def _all_activity(self) -> list[dict[str, Any]]:
         entries = [*self._activity, *self._doings, *self._changes]
@@ -1006,6 +1045,7 @@ class Hub:
                 entry["name"] = self._devices[mac].name
         del self._devices[mac]
         self._contacts.pop(mac, None)
+        self._check_restores()
         self._updates.pop(mac, None)
         self._settings.pop(mac, None)
         self._hass.async_create_task(self._approvals.async_forget(mac))
@@ -1061,7 +1101,9 @@ class Hub:
         )
 
     def _bridge(self, name: str) -> Bridge:
-        return self._bridges.setdefault(name, Bridge(name))
+        if name not in self._bridges:
+            self._bridges[name] = Bridge(name, restore=self._restores.get(name))
+        return self._bridges[name]
 
     def _on_availability(self, bridge: Bridge, msg: mqtt.ReceiveMessage) -> None:
         online = msg.payload == "online"
@@ -1069,6 +1111,13 @@ class Hub:
             self._log("online" if online else "offline", bridge=bridge.name)
         if online != bridge.online:
             bridge.since = dt_util.utcnow()
+        if online:
+            bridge.offline_since = None
+        elif not msg.retain:
+            bridge.offline_since = dt_util.utcnow()
+        elif bridge.offline_since is None:
+            bridge.offline_since = self._offline.get(bridge.name)
+        self._offline.pop(bridge.name, None)
         if online and not bridge.online:
             self.backup_key.async_send()
         bridge.online = online
@@ -1080,7 +1129,7 @@ class Hub:
         state = _json_object(msg.payload)
         bridge.has_code = bool(state.get("pairing_code"))
         bridge.backup = _text(state.get("backup"))
-        bridge.backup_state = _text(state.get("backup_state"))
+        backup_before, bridge.backup_state = bridge.backup_state, _text(state.get("backup_state"))
         bridge.led_pin = _integer(state.get("led_pin"))
         bridge.led_inverted = state.get("led_inverted") is True
         bridge.led_color = state.get("led_color") is True
@@ -1088,6 +1137,9 @@ class Hub:
         device = _text(state.get("pairing_device")) or None
         error = _text(state.get("pairing_error")) or None
         result = _text(state.get("pairing_result"))
+        # A bridge without devices gets some from a pairing or from the backup
+        if (backup_before, bridge.backup_state) == ("none", "on") and result != "paired":
+            self._on_restore(bridge)
 
         if state.get("permit_join") == "ON":
             if before.status != "open":
@@ -1110,6 +1162,35 @@ class Hub:
             bridge.pairing = Pairing(status, device, error)
             if status in ("paired", "refused"):
                 self._log(status, device=device, bridge=bridge.name, message=error)
+
+    def _on_restore(self, bridge: Bridge) -> None:
+        bridge.restore = Restore(dt_util.utcnow())
+        if self._missing(bridge):
+            self._log("restored", bridge=bridge.name)
+        else:
+            bridge.restore = None
+
+    def _missing(self, bridge: Bridge) -> list[str]:
+        """Return the devices that the bridge has from the backup and hasn't heard since."""
+        if not bridge.restore or bridge.restore.done_at:
+            return []
+        seen = {mac: contact.last_seen for mac, contact in self._contacts.items()}
+        return [
+            device.mac
+            for device in self._devices.values()
+            if device.bridge == bridge.name
+            and not (
+                (last := seen.get(device.mac))
+                and datetime.fromisoformat(last) >= bridge.restore.at
+            )
+        ]
+
+    def _check_restores(self) -> None:
+        for bridge in self._bridges.values():
+            restore = bridge.restore
+            if restore and not restore.done_at and not self._missing(bridge):
+                restore.done_at = dt_util.utcnow()
+                self._log("all_back", bridge=bridge.name)
 
     def _on_device_message(self, mac: str, rest: list[str], msg: mqtt.ReceiveMessage) -> None:
         if rest == ["watch"]:
@@ -1148,6 +1229,7 @@ class Hub:
                 self._log("back", device=mac, seconds=silence)
         contact.quiet = False
         contact.last_seen = now.isoformat()
+        self._check_restores()
         match rest:
             case ["diagnostics"]:
                 diagnostics = _json_object(msg.payload)
