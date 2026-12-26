@@ -1,0 +1,22 @@
+esphome: {name: remote}
+esp32: {variant: esp32c3, framework: {type: esp-idf}}
+logger:
+wifi: {ssid: a, password: abcdefgh}
+api:
+ota: {platform: esphome}
+time: {platform: sntp, servers: [0.pool.ntp.org], id: my_clock}
+sensor: [{platform: wifi_signal, name: Signal}, {platform: uptime, name: Uptime, web_server: {sorting_weight: 1}}]
+web_server: {version: 3}
+binary_sensor:
+- platform: gpio
+  pin: GPIO4
+  name: Left
+  on_press: [{homeassistant.service: {service: light.toggle, data: {entity_id: light.desk}}}]
+- platform: gpio
+  pin: GPIO5
+  name: Right
+  on_press:
+  - homeassistant.action: {action: light.turn_on, data: {transition: "2", entity_id: light.desk}}
+  - homeassistant.action:
+      action: script.good_night
+- {platform: status, name: Status}

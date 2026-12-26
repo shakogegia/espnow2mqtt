@@ -1,0 +1,85 @@
+esphome:
+  name: bedroom
+  friendly_name: Bedroom
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+# Enable logging
+logger:
+
+# Enable Home Assistant API
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+  # Enable fallback hotspot (captive portal) in case wifi connection fails
+  ap:
+    ssid: "Bedroom Fallback Hotspot"
+    password: !secret ap_password
+
+captive_portal:
+
+# The sensor sits below the lamp, so it reads a bit too much
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+
+sensor:
+  - platform: sht3xd
+    temperature:
+      name: Temperature
+      filters:
+        - offset: -0.8   # measured with another thermometer
+    humidity:
+      name: Humidity
+    update_interval: 60s
+
+  # Reports the WiFi signal strength/RSSI in dB
+  - platform: wifi_signal
+    name: "WiFi Signal dB"
+    id: wifi_signal_db
+    update_interval: 60s
+    entity_category: "diagnostic"
+
+  # The same in %
+  - platform: copy
+    source_id: wifi_signal_db
+    name: "WiFi Signal Percent"
+    filters:
+      - lambda: return min(max(2 * (x + 100.0), 0.0), 100.0);
+    unit_of_measurement: "Signal %"
+    entity_category: "diagnostic"
+    device_class: ""
+
+  - platform: uptime
+    name: Uptime
+
+binary_sensor:
+  - platform: status
+    name: Status
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: IP address
+    ssid:
+      name: Network
+  - platform: version
+    name: ESPHome version
+
+button:
+  - platform: restart
+    name: Restart
+  - platform: safe_mode
+    name: Restart in safe mode

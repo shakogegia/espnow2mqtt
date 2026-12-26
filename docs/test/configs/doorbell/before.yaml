@@ -1,0 +1,76 @@
+esphome:
+  name: doorbell
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  actions:
+    - action: ring
+      variables:
+        times: int
+      then:
+        - switch.turn_on: chime
+  on_client_connected:
+    - switch.turn_off: chime
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  on_disconnect:
+    - logger.log: "No Wi-Fi"
+
+sensor:
+  - platform: wifi_signal
+    id: signal_db
+    name: Signal
+
+time:
+  - platform: sntp
+    id: sntp_time
+    servers: [0.pool.ntp.org, 1.pool.ntp.org]
+  - platform: homeassistant
+    id: ha_time
+
+switch:
+  - platform: gpio
+    pin: GPIO5
+    id: chime
+    name: Chime
+  - platform: homeassistant
+    id: hall_light
+    name: Hall light
+    entity_id: switch.hall
+
+binary_sensor:
+  - platform: gpio
+    pin: GPIO18
+    name: Bell
+    on_press:
+      - if:
+          condition:
+            api.connected:
+          then:
+            - homeassistant.event:
+                event: esphome.doorbell
+                data:
+                  door: front
+          else:
+            - switch.turn_on: chime
+      - homeassistant.action:
+          action: notify.phone
+          data_template:
+            message: "Someone is at the {{ door }}"
+          variables:
+            door: return "front";
+      - homeassistant.action:
+          action: light.turn_on
+          data:
+            entity_id: light.hall, light.stairs
+      - lambda: |-
+          ESP_LOGI("bell", "Signal: %.0f", id(signal_db).state);
+          ESP_LOGI("bell", "Pressed");

@@ -155,6 +155,7 @@ esphome-esp8266: $(ESPHOME_INSTALLED)
 test-yaml: $(ESPHOME_INSTALLED)
 	$(ESPHOME_VENV)/bin/python test/esphome/test_device_yaml.py
 	$(ESPHOME_VENV)/bin/python test/esphome/test_bridge_yaml.py
+	$(ESPHOME_VENV)/bin/python test/esphome/test_website_configs.py
 
 # The blueprint and the bridge's messages in Home Assistant itself.
 test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages $(BUILD)/usb_bridge

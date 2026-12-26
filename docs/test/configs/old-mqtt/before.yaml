@@ -1,0 +1,48 @@
+esphome:
+  name: boiler
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+logger:
+
+mqtt:
+  broker: 192.168.1.2
+  username: !secret mqtt_user
+  password: !secret mqtt_password
+  on_message:
+    - topic: boiler/reset
+      then:
+        - switch.turn_off: burner
+
+ota:
+  - platform: esphome
+
+one_wire:
+  - platform: gpio
+    pin: GPIO4
+
+sensor:
+  - platform: dallas_temp
+    name: Boiler
+    state_topic: boiler/temperature
+    expire_after: 5min
+    qos: 1
+  - platform: mqtt_subscribe
+    name: Room
+    id: room
+    topic: room/temperature
+
+switch:
+  - platform: gpio
+    pin: GPIO16
+    id: burner
+    name: Burner
+    retain: false
+    command_topic: boiler/burner/set

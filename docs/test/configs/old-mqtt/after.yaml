@@ -1,0 +1,30 @@
+esphome:
+  name: boiler
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+external_components:
+  - source: github://shakogegia/espnow2mqtt@main
+    refresh: 0s
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+
+logger:
+
+one_wire:
+  - platform: gpio
+    pin: GPIO4
+
+sensor:
+  - platform: dallas_temp
+    name: Boiler
+
+switch:
+  - platform: gpio
+    pin: GPIO16
+    id: burner
+    name: Burner

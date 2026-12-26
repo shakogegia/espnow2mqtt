@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { compare, convert } from '../.vitepress/theme/convert.ts'
+
+// Each folder in configs has a config for Wi-Fi and what becomes of it. `make test-yaml` gives both to ESPHome.
+// After a change on purpose, UPDATE=1 npm test writes the results anew. Then read the difference.
+const CONFIGS = new URL('configs/', import.meta.url)
+const file = (name: string) => readFileSync(new URL(name, CONFIGS), 'utf8')
+
+const todos = (text: string) => convert(text).todos.map(({ line, text }) => (line ? `${line}: ${text}` : text))
+const ESP = 'esphome:\n  name: a\n\nesp32:\n  variant: esp32\n'
+const WIFI = 'wifi:\n  ssid: a\n'
+
+for (const name of readdirSync(CONFIGS)) {
+  test(`the config ${name}`, () => {
+    const before = file(`${name}/before.yaml`)
+    const result = convert(before)
+    assert.equal(result.problem, undefined)
+    if (process.env.UPDATE) writeFileSync(new URL(`${name}/after.yaml`, CONFIGS), result.text)
+    assert.equal(result.text, file(`${name}/after.yaml`))
+    // Nothing is left to change.
+    assert.equal(convert(result.text).text, result.text)
+    // The comparison has every line of both.
+    const rows = compare(before, result.text)
+    const side = (sign: string) => rows.filter((row) => row.sign !== sign).map((row) => `${row.text}\n`).join('')
+    assert.equal(side('+'), before)
+    assert.equal(side('-'), result.text)
+  })
+}
+
+test('the example of the guide', () => {
+  const page = readFileSync(new URL('../esphome.md', import.meta.url), 'utf8')
+  const lines = /```diff\n([^]*?)```/.exec(page)![1].trimEnd().split('\n')
+  const side = (sign: string) => lines.filter((line) => line[0] !== sign).map((line) => `${line.slice(1)}\n`).join('')
+  const result = convert(side('+'))
+  assert.equal(result.text, side('-'))
+  assert.deepEqual(result.todos, [])
+})
+
+test('what the person still has to do is on the right line', () => {
+  const lines = file('doorbell/after.yaml').split('\n')
+  const found = convert(file('doorbell/before.yaml')).todos.flatMap(({ line }) => (line ? lines[line - 1].trim() : []))
+  assert.deepEqual(found, [
+    'api.connected:',
+    '- homeassistant.event:',
+    '- homeassistant.action:',
+    '- homeassistant.action:',
+    'ESP_LOGI("bell", "Signal: %.0f", id(signal_db).state);',
+  ])
+})
+
+test('nothing to do for the common configs', () => {
+  for (const name of ['climate-sensor', 'desk-light', 'flow', 'garden-relay', 'sleeping-meter', 'thermostat', 'wall-panel']) {
+    assert.deepEqual(convert(file(`${name}/before.yaml`)).todos, [], name)
+  }
+})
+
+test('Home Assistant only asks if the device uses it', () => {
+  assert.equal(convert(file('wall-panel/before.yaml')).asks, true)
+  assert.equal(convert(file('climate-sensor/before.yaml')).asks, false)
+})
+
+test('what can’t be changed at all', () => {
+  const problem = (text: string) => convert(text).problem
+  assert.match(problem('')!.text, /no ESPHome config/)
+  assert.match(problem('Hello, how are you?')!.text, /no ESPHome config/)
+  assert.match(problem('- a\n- b\n')!.text, /no ESPHome config/)
+  assert.equal(problem('esphome:\n  name: a\n  comment: "b\napi:\n')!.line, 5)
+  assert.match(problem('a: 1\n---\nb: 1\n')!.text, /multiple documents/)
+  assert.match(problem(`${ESP}espnow2mqtt:\n  id: bridge\n`)!.text, /config of a bridge/)
+  assert.match(problem('esphome:\n  name: a\nrp2040:\n  board: rpipicow\n')!.text, /`rp2040`/)
+  assert.equal(problem('esphome:\n  name: a\nesp32:\n  variant: esp32h2\n')!.line, 4)
+  assert.match(problem('esphome:\n  name: a\nesp32:\n  board: esp32-p4-evboard\n')!.text, /no Wi-Fi radio/)
+})
+
+test('a device that needs the network should stay on it', () => {
+  assert.match(convert(`${ESP}${WIFI}api:\nbluetooth_proxy:\n  active: true\n`).stay!, /`bluetooth_proxy`/)
+  assert.equal(convert(`${ESP}${WIFI}`).stay, undefined)
+})
+
+test('a config that is changed already stays the same', () => {
+  const done = file('wall-panel/after.yaml')
+  assert.deepEqual(convert(done).changes, [])
+})
+
+test('sections that are there already get the new lines', () => {
+  const text = `${ESP}\nespnow2mqtt_device:\n\n${WIFI}\nsensor:\n  - platform: homeassistant\n    id: x\n    entity_id: sensor.x\n`
+  const { text: after } = convert(text)
+  assert.match(after, /^espnow2mqtt_device:\n  watch:\n    - entity_id: sensor\.x\n/m)
+  assert.equal(after.match(/espnow2mqtt_device:/g)!.length, 1)
+
+  const filled = todos(text.replace('espnow2mqtt_device:\n', 'espnow2mqtt_device:\n  expire_after: 30min\n'))
+  assert.match(filled.join(), /has `espnow2mqtt_device` already/)
+
+  assert.match(todos(`${ESP}${WIFI}external_components: github://a/b\n`).join(), /to your `external_components`/)
+})
+
+test('comments', () => {
+  const text = `# My device\n${ESP}\n# Stays\n\n# About Wi-Fi\n${WIFI}  # password: b\n\n  # ap:\n\n# About the log\nlogger:   # quiet\n`
+  assert.equal(
+    convert(text).text.replace(/external_components:[^]*?_device:\n\n/, ''),
+    `# My device\n${ESP}\n# Stays\n\n# About the log\nlogger:   # quiet\n`,
+  )
+})
+
+test('files that the page can’t see', () => {
+  const found = todos(`${ESP}${WIFI}sensor: !include sensors.yaml\nswitch:\n  - !include {file: relay.yaml, vars: {pin: 4}}\n`)
+  assert.equal(found.length, 2)
+  assert.match(found[0], /^14: .*`sensors\.yaml`/)
+  assert.match(found[1], /^16: .*`relay\.yaml`/)
+  assert.match(todos(`<<: !include common.yaml\n${ESP}`).join(), /^1: .*`packages:`/)
+})
+
+test('a file for other configs doesn’t get the component', () => {
+  const { text, todos } = convert(`logger:\n\n${WIFI}\nsensor:\n  - platform: uptime\n    name: Uptime\n`)
+  assert.equal(text, 'logger:\n\nsensor:\n  - platform: uptime\n    name: Uptime\n')
+  assert.match(todos[0].text, /only a part/)
+  assert.equal(convert('- platform: wifi_signal\n  name: a\n- platform: uptime\n  name: b\n').text, '- platform: uptime\n  name: b\n')
+})
+
+test('a state that `watch` can’t read stays', () => {
+  const sensor = (more: string) => `${ESP}${WIFI}sensor:\n  - platform: homeassistant\n    id: x\n${more}`
+  assert.match(todos(sensor('    entity_id: Sensor.X\n')).join(), /still reads `Sensor.X`/)
+  assert.match(todos(sensor('    entity_id: sensor.x\n    attribute: Total kWh\n')).join(), /attribute `Total kWh`/)
+  assert.match(convert(sensor('    entity_id: ${what}\n')).text, /- entity_id: \$\{what\}\n/)
+})
+
+test('lines from Windows', () => {
+  assert.equal(convert(`${ESP}${WIFI}`.replaceAll('\n', '\r\n')).text, convert(`${ESP}${WIFI}`).text)
+})

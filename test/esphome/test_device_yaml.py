@@ -50,6 +50,7 @@ def esphome(
         path = Path(folder) / "test.yaml"
         path.write_text(text)
         for name, content in (files or {}).items():
+            (Path(folder) / name).parent.mkdir(parents=True, exist_ok=True)
             (Path(folder) / name).write_text(content)
         run = subprocess.run(
             [sys.executable, "-m", "esphome", *command, str(path)],
