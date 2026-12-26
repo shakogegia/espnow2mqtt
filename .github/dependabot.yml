@@ -19,6 +19,9 @@ updates:
     directory: /home-assistant/page
     schedule:
       interval: monthly
+    # Home Assistant says which version it needs
+    ignore:
+      - dependency-name: paho-mqtt
     groups:
       home-assistant:
         patterns: ["*"]
