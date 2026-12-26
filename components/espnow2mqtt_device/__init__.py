@@ -56,6 +56,7 @@ from esphome.const import (
     CONF_NAME,
     CONF_ON_VALUE,
     CONF_RUN_DURATION,
+    CONF_SLEEP_DURATION,
     CONF_SENSORS,
     CONF_SWITCHES,
     CONF_TAG,
@@ -482,6 +483,16 @@ def _final_validate(config: ConfigType) -> ConfigType:
     if config[CONF_RELAY] and CONF_DEEP_SLEEP_ID in config:
         raise cv.Invalid(
             "A relay must always be on, so it can't have 'deep_sleep'", path=[CONF_RELAY]
+        )
+
+    sleep = full_config.get("deep_sleep", {}).get(CONF_SLEEP_DURATION)
+    expire_after = config.get(CONF_EXPIRE_AFTER)
+    if sleep and expire_after and expire_after.total_seconds < 2 * sleep.total_seconds:
+        _LOGGER.warning(
+            "'expire_after' is %s and the device sleeps for %s. One late or lost report then makes "
+            "its sensors unavailable. Set 'expire_after' to at least two or three times the sleep",
+            expire_after,
+            sleep,
         )
 
     if config[CONF_SLEEP_WHEN_DELIVERED]:

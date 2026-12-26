@@ -12,6 +12,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - The docs say how a device can [show how full its battery is](https://shakogegia.github.io/espnow2mqtt/devices#battery-level) ([#197](https://github.com/shakogegia/espnow2mqtt/issues/197)).
 - The **ESP-NOW** page and **Repairs** say so if the options of the MQTT integration keep Home Assistant from finding devices ([#206](https://github.com/shakogegia/espnow2mqtt/issues/206)).
 - After pairing, the **ESP-NOW** page asks for the name of the device. This helps if you have more devices with the same firmware ([#208](https://github.com/shakogegia/espnow2mqtt/issues/208)).
+- ESPHome warns, and an Arduino device says in its log, if values expire before a sleeping device reports again. Set `expire_after` to at least two or three times the sleep ([#212](https://github.com/shakogegia/espnow2mqtt/issues/212)).
 
 ### Changed
 
