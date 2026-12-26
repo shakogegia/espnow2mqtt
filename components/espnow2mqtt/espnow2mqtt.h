@@ -61,9 +61,12 @@ class Espnow2MqttComponent final : public Component,
   void set_config_backup_key(const char *key) { this->config_backup_key_ = key; }
   /// The LED's pin from the YAML
   void set_led_pin(GPIOPin *pin) { this->led_.set_fixed_pin(pin); }
+  void set_color_led_pin(uint8_t pin) { this->led_.set_fixed_color_pin(pin); }
   /// For Home Assistant. Blinks the LED on this pin and then keeps it, or none if the pin is negative. led_done() tells
   /// when led_error() has the result, which is a sentence for the user or empty.
-  void set_led(int32_t pin, bool inverted) { this->led_.set_pin(pin, inverted); }
+  void set_led(int32_t pin, bool inverted) { this->led_.set_pin(pin, inverted, false); }
+  /// The same for an LED that takes its color as data, such as a WS2812
+  void set_color_led(int32_t pin) { this->led_.set_pin(pin, false, true); }
   bool led_done() const { return this->led_.is_done(); }
   const std::string &led_error() const { return this->led_.error(); }
   /// For Home Assistant. Changes the key while the bridge runs, and keeps it in flash. If it returns false,

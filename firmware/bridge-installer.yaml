@@ -118,6 +118,20 @@ api:
         - api.respond:
             success: !lambda return id(bridge).led_error().empty();
             error_message: !lambda return id(bridge).led_error();
+    - action: set_color_led
+      description: The same for a color LED, such as a WS2812. Many boards with an ESP32-S3 or an ESP32-C6 have one.
+      variables:
+        pin:
+          type: int
+          description: The number of the GPIO that the LED is on.
+      then:
+        - lambda: id(bridge).set_color_led(pin);
+        - wait_until:
+            condition:
+              lambda: return id(bridge).led_done();
+        - api.respond:
+            success: !lambda return id(bridge).led_error().empty();
+            error_message: !lambda return id(bridge).led_error();
 
 # Updates come from the releases, with a button in Home Assistant. There is no platform esphome here: with a key that
 # Home Assistant makes, it would also accept firmware from anyone on the network without a login.

@@ -57,6 +57,8 @@ struct Chip {
   }
 
   std::map<int, bool> pins;     // the outputs, with their level
+  std::map<int, std::vector<uint8_t>> colors;  // what the color LEDs got last. They keep it without the bridge
+  bool rmt_fails{false};
   uint64_t claimed{0x3f000};    // the flash's pins, and every output since the start
 
   // The radio
@@ -173,6 +175,51 @@ enum gpio_num_t : int {};
 enum gpio_drive_cap_t { GPIO_DRIVE_CAP_2 };
 inline bool esp_gpio_is_reserved(uint64_t mask) { return (chip.claimed & mask) != 0; }
 inline uint64_t esp_gpio_revoke(uint64_t mask) { return std::exchange(chip.claimed, chip.claimed & ~mask); }
+
+// driver/rmt_tx.h, for one LED at a time
+
+#define SOC_RMT_SUPPORTED 1
+#define SOC_RMT_MEM_WORDS_PER_CHANNEL 48
+enum { RMT_CLK_SRC_DEFAULT };
+struct rmt_tx_channel_config_t {
+  gpio_num_t gpio_num;
+  int clk_src;
+  uint32_t resolution_hz;
+  size_t mem_block_symbols, trans_queue_depth;
+};
+struct rmt_symbol_word_t {
+  uint16_t duration0, level0, duration1, level1;
+};
+struct rmt_bytes_encoder_config_t {
+  rmt_symbol_word_t bit0, bit1;
+  struct {
+    uint32_t msb_first;
+  } flags;
+};
+struct rmt_transmit_config_t {
+  int loop_count;
+  struct {
+    uint32_t queue_nonblocking;
+  } flags;
+};
+struct FakeRmtChannel {
+  int pin;
+  bool enabled;
+};
+struct FakeRmtEncoder {
+  rmt_bytes_encoder_config_t bits;
+};
+using rmt_channel_handle_t = FakeRmtChannel *;
+using rmt_encoder_handle_t = FakeRmtEncoder *;
+esp_err_t rmt_new_tx_channel(const rmt_tx_channel_config_t *config, rmt_channel_handle_t *channel);
+esp_err_t rmt_new_bytes_encoder(const rmt_bytes_encoder_config_t *config, rmt_encoder_handle_t *encoder);
+esp_err_t rmt_enable(rmt_channel_handle_t channel);
+esp_err_t rmt_disable(rmt_channel_handle_t channel);
+esp_err_t rmt_del_channel(rmt_channel_handle_t channel);
+esp_err_t rmt_del_encoder(rmt_encoder_handle_t encoder);
+esp_err_t rmt_transmit(rmt_channel_handle_t channel, rmt_encoder_handle_t encoder, const void *data, size_t size,
+                       const rmt_transmit_config_t *config);
+inline esp_err_t rmt_tx_wait_all_done(rmt_channel_handle_t channel, int timeout_ms) { return ESP_OK; }
 
 // esp_system.h, esp_wifi.h and esp_now.h
 

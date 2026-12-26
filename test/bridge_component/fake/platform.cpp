@@ -479,3 +479,61 @@ void ESPNowComponent::loop() {
 
 }  // namespace espnow
 }  // namespace esphome
+
+// driver/rmt_tx.h
+
+esp_err_t rmt_new_tx_channel(const rmt_tx_channel_config_t *config, rmt_channel_handle_t *channel) {
+  chip.effect();
+  if (chip.rmt_fails)
+    return ESP_FAIL;
+  // Two outputs on one pin
+  if (chip.pins.count(config->gpio_num) > 0 || config->resolution_hz != 10000000 || config->mem_block_symbols < 24)
+    abort();
+  chip.claimed |= 1ULL << config->gpio_num;
+  static FakeRmtChannel only;
+  only = {config->gpio_num, false};
+  *channel = &only;
+  return ESP_OK;
+}
+
+esp_err_t rmt_new_bytes_encoder(const rmt_bytes_encoder_config_t *config, rmt_encoder_handle_t *encoder) {
+  static FakeRmtEncoder only;
+  only = {*config};
+  *encoder = &only;
+  return ESP_OK;
+}
+
+esp_err_t rmt_enable(rmt_channel_handle_t channel) {
+  channel->enabled = true;
+  return ESP_OK;
+}
+
+esp_err_t rmt_disable(rmt_channel_handle_t channel) {
+  channel->enabled = false;
+  return ESP_OK;
+}
+
+esp_err_t rmt_del_channel(rmt_channel_handle_t channel) {
+  if (channel->enabled)
+    abort();
+  return ESP_OK;
+}
+
+esp_err_t rmt_del_encoder(rmt_encoder_handle_t encoder) {
+  return ESP_OK;
+}
+
+esp_err_t rmt_transmit(rmt_channel_handle_t channel, rmt_encoder_handle_t encoder, const void *data, size_t size,
+                       const rmt_transmit_config_t *) {
+  if (!channel->enabled)
+    return ESP_ERR_INVALID_STATE;
+  const auto &[zero, one, flags] = encoder->bits;
+  // As a WS2812 reads it: the first bit is the highest, and a pulse above 0.55 us is a 1
+  const bool readable = flags.msb_first && zero.level0 && one.level0 && !zero.level1 && !one.level1 &&
+                        zero.duration0 >= 2 && zero.duration0 <= 5 && one.duration0 >= 6 && one.duration0 <= 10 &&
+                        zero.duration0 + zero.duration1 == 12 && one.duration0 + one.duration1 == 12;
+  const auto *bytes = static_cast<const uint8_t *>(data);
+  if (readable)
+    chip.colors[channel->pin].assign(bytes, bytes + size);
+  return ESP_OK;
+}

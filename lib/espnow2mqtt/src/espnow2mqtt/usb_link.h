@@ -56,6 +56,7 @@ enum class UsbRequest : uint8_t {
   StartUpdate,       // size u32, MD5 as 32 hex digits
   WriteUpdate,       // offset u32, and up to 4 KB of the firmware from there
   FinishUpdate,      // checks the firmware, and restarts the bridge with it
+  SetColorLed,       // pin u8, for an LED that takes its color as data
 };
 
 enum class UsbFrameType : uint8_t { Open = 1, Opened, Data, Ack, Close };

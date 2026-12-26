@@ -1542,6 +1542,105 @@ TEST(the_pin_of_the_led_can_be_set_again) {
   CHECK(chip.pins == (std::map<int, bool>{{8, false}}));
 }
 
+namespace {
+
+std::string set_color_led(World &world, int pin) {
+  world.program().component.set_color_led(pin);
+  CHECK(world.run_until([&] { return world.program().component.led_done(); }, 5000));
+  world.run(500);
+  return world.program().component.led_error();
+}
+
+const std::map<int, std::vector<uint8_t>> DARK = {{8, {0, 0, 0}}};
+const std::map<int, std::vector<uint8_t>> WHITE = {{8, {16, 16, 16}}};
+
+}  // namespace
+
+TEST(home_assistant_sets_the_pin_of_a_color_led) {
+  World world(1, true, !OVER_USB);
+  if (!OVER_USB)
+    CHECK_EQ(world.connect_mqtt(BROKER_HOST, USER, PASSWORD), "");
+  world.run(4000);
+  int blinks = 0;
+  bool lit = false;
+  world.program().component.set_color_led(8);
+  while (!world.program().component.led_done()) {
+    world.run(20);
+    const bool now_lit = chip.colors == WHITE;
+    blinks += now_lit && !lit;
+    lit = now_lit;
+  }
+  world.run(500);
+  CHECK_EQ(blinks, 3);
+  CHECK_EQ(world.program().component.led_error(), "");
+  CHECK(chip.colors == DARK);
+  CHECK(chip.pins.empty());
+  CHECK(state_has(R"("led":"OFF","led_pin":8,"led_inverted":false,"led_color":true)"));
+  world.from_home(LED, "ON");
+  world.run(100);
+  CHECK(chip.colors == WHITE);
+
+  // The LED keeps its color during a restart, and then shows its switch
+  world.start();
+  CHECK(chip.colors == WHITE);
+  world.run(5000);
+  CHECK(state_has(R"("led":"ON","led_pin":8)"));
+  CHECK(state_has(R"("led_color":true)"));
+  world.from_home(LED, "OFF");
+  world.run(100);
+  CHECK(chip.colors == DARK);
+
+  // The pin is free again for a plain LED, and the other way around
+  CHECK_EQ(set_led(world, 8), "");
+  CHECK(chip.pins == (std::map<int, bool>{{8, false}}));
+  CHECK(!state_has("led_color"));
+  CHECK_EQ(set_color_led(world, 8), "");
+  CHECK(chip.pins.empty());
+
+  world.from_home(LED, "ON");
+  world.run(100);
+  CHECK(chip.colors == WHITE);
+  CHECK_EQ(set_led(world, -1), "");
+  CHECK(chip.colors == DARK);
+  CHECK(!state_has("led"));
+  CHECK(set_color_led(world, 9).find("BOOT") != std::string::npos);
+  CHECK_EQ(world.restarts, 0);
+}
+
+TEST(a_color_led_that_can_not_start) {
+  World world;
+  CHECK_EQ(set_led(world, 2), "");
+  chip.rmt_fails = true;
+  CHECK(set_color_led(world, 8).find("log says why") != std::string::npos);
+  CHECK(!state_has("led"));
+  CHECK_EQ(count_log("Can't use the color LED"), 1u);
+  // The last one that worked is still in flash
+  world.start();
+  world.run(5000);
+  CHECK(state_has(R"("led_pin":2)"));
+}
+
+TEST(a_color_led_from_the_yaml) {
+  World world;
+  world.color_led_pin = 8;
+  world.start();
+  world.run(5000);
+  CHECK(chip.colors == DARK);
+  CHECK(state_has(R"("led":"OFF")"));
+  CHECK(!state_has("led_pin"));
+  CHECK(set_led(world, 2).find("YAML") != std::string::npos);
+  world.from_home(PERMIT_JOIN, "ON");
+  int blinks = 0;
+  bool lit = false;
+  for (int i = 0; i < 500; i++) {
+    world.run(20);
+    const bool now_lit = chip.colors == WHITE;
+    blinks += now_lit && !lit;
+    lit = now_lit;
+  }
+  CHECK_EQ(blinks, 5);
+}
+
 TEST(the_led_can_not_be_on_a_pin_that_the_board_needs) {
   World world;
   CHECK_EQ(set_led(world, 8), "");

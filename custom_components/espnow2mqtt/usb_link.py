@@ -65,6 +65,7 @@ class Request(IntEnum):
     START_UPDATE = 5
     WRITE_UPDATE = 6
     FINISH_UPDATE = 7
+    SET_COLOR_LED = 8
 
 
 @dataclass(frozen=True)

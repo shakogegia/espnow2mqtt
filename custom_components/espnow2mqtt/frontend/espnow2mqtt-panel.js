@@ -2164,16 +2164,16 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _openLed({ name, led }) {
-    this._dialog = { kind: "led", bridge: name, pin: led.pin, inverted: led.inverted };
+    this._dialog = { ...led, kind: "led", bridge: name };
   }
 
   _renderLedSetting(bridge) {
     if (!bridge?.online || !bridge.led?.can_set) return nothing;
-    const { pin } = bridge.led;
+    const { pin, color } = bridge.led;
     return html`<p class="setting">
       <span>
         Built-in LED
-        <span class="secondary">${pin === null ? "Not set up" : `Pin ${pin}`}</span>
+        <span class="secondary">${pin === null ? "Not set up" : `Pin ${pin}${color ? ", color LED" : ""}`}</span>
       </span>
       <button type="button" class="text" @click=${() => this._openLed(bridge)}>
         ${pin === null ? "Set up" : "Change"}
@@ -2239,10 +2239,10 @@ class Espnow2MqttPanel extends LitElement {
   _renderLed(dialog) {
     const { bridge } = dialog;
     // The LED blinks, and then the switch is off
-    const set = (pin, inverted) =>
+    const set = (pin, inverted, color) =>
       this._run(async () => {
-        await this._call("set_led", { bridge, pin, inverted });
-        return { phase: "blinked", pin, inverted };
+        await this._call("set_led", { bridge, pin, inverted, color });
+        return { phase: "blinked", pin, inverted, color };
       });
     const remove = (next) =>
       this._run(async () => {
@@ -2254,7 +2254,11 @@ class Espnow2MqttPanel extends LitElement {
         phase: "start",
         pin: null,
         inverted: false,
-        error: "Your board uses another number, or it has no LED that the chip can switch.",
+        error: dialog.color
+          ? "Your board uses another number, or its LED is not a color LED."
+          : `Your board uses another number, or it has ${
+              dialog.can_set_color ? "a color LED" : "no LED that the chip can switch"
+            }.`,
       };
       return html`
         <h2 id="dialog-title">Is the LED off now?</h2>
@@ -2267,13 +2271,15 @@ class Espnow2MqttPanel extends LitElement {
           <button class="text" ?disabled=${dialog.busy} @click=${() => remove(didNotBlink)}>
             It didn't blink
           </button>
-          <button
-            class="text"
-            ?disabled=${dialog.busy}
-            @click=${() => set(dialog.pin, !dialog.inverted)}
-          >
-            No, it's on
-          </button>
+          ${dialog.color
+            ? nothing
+            : html`<button
+                class="text"
+                ?disabled=${dialog.busy}
+                @click=${() => set(dialog.pin, !dialog.inverted, false)}
+              >
+                No, it's on
+              </button>`}
           <button class="primary" ?disabled=${dialog.busy} @click=${() => this._close()}>
             Yes, it's off
           </button>
@@ -2283,7 +2289,8 @@ class Espnow2MqttPanel extends LitElement {
     const save = (event) => {
       event.preventDefault();
       const pin = this.renderRoot.querySelector("#pin").valueAsNumber;
-      set(pin, pin === dialog.pin && dialog.inverted);
+      const color = this.renderRoot.querySelector("#color")?.checked ?? false;
+      set(pin, !color && pin === dialog.pin && dialog.inverted, color);
     };
     return html`<form @submit=${save}>
       <h2 id="dialog-title">Built-in LED of the bridge</h2>
@@ -2309,6 +2316,22 @@ class Espnow2MqttPanel extends LitElement {
           ?disabled=${dialog.busy}
         />
       </label>
+      ${dialog.can_set_color
+        ? html`<label class="check">
+            <input
+              id="color"
+              type="checkbox"
+              .defaultChecked=${Boolean(dialog.color)}
+              ?disabled=${dialog.busy}
+            />
+            <span>
+              It is a color LED
+              <span class="secondary">
+                Most ESP32-S3 and ESP32-C6 boards have one. It is often called RGB LED.
+              </span>
+            </span>
+          </label>`
+        : nothing}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         ${dialog.pin === null
@@ -3296,7 +3319,21 @@ class Espnow2MqttPanel extends LitElement {
       gap: 16px;
       padding: 0 16px 16px;
     }
+    .check {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .check input {
+      width: 20px;
+      height: 20px;
+      margin: 0;
+      flex: none;
+      accent-color: var(--primary-color);
+    }
     .offer .secondary,
+    .check .secondary,
     .setting .secondary {
       display: block;
       color: var(--secondary-text-color);
