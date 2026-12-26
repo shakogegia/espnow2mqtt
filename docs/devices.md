@@ -80,6 +80,8 @@ pn532_i2c:
 
 Home Assistant lists each tag that it has seen under **Settings**, **Tags**. There you can give a tag a name, and an automation can start from it. A tag has no entity, because it has no state.
 
+In Arduino, add an entity of the kind `EntityKind::Tag`, and call `device.scan(reader, id)` for each tag.
+
 Many cards and stickers can be copied, so think twice before you let one open a door.
 
 ## ESP8266
