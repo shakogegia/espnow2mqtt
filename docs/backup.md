@@ -16,7 +16,13 @@ This backup is optional.
 
 1. Make a key of 32 random bytes with `openssl rand -base64 32`, for example in Home Assistant's Terminal app. The bridge refuses a password.
 2. Add it to ESPHome's **Secrets** as `backup_key: "the key"`, and keep a copy outside Home Assistant.
-3. At the end of the bridge's config, remove the `#` in front of `backup_key: !secret backup_key`. Keep the two spaces before it.
+3. At the end of the bridge's config, remove the `#` in front of `backup_key`. Keep the two spaces before it:
+
+   ```diff
+   -  # backup_key: !secret backup_key
+   +  backup_key: !secret backup_key
+   ```
+
 4. Install the bridge again.
 
 **Backup** on the bridge's page now shows how many devices are saved, or `None yet` before you pair one.
