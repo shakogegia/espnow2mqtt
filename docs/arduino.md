@@ -7,7 +7,7 @@ The Arduino library starts faster than ESPHome, so it suits batteries and your o
 The library is [in the PlatformIO registry](https://registry.platformio.org/libraries/shakogegia/espnow2mqtt). Add it to your project's `platformio.ini`:
 
 ```ini
-lib_deps = shakogegia/espnow2mqtt@^0.6.0
+lib_deps = shakogegia/espnow2mqtt@^0.10.0
 ```
 
 Keep `shakogegia/` in front, because another library has the same name. The automatic checks build it with `platform = espressif32@8.0.0` and `espressif8266@4.2.1`. For the Arduino IDE, download `espnow2mqtt-arduino-….zip` from [the latest release](https://github.com/shakogegia/espnow2mqtt/releases/latest) and add it with **Sketch > Include Library > Add .ZIP Library**.

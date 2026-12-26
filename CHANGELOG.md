@@ -16,6 +16,7 @@ Update the bridge and the Home Assistant integration. The devices that you have 
 ### Fixed
 
 - `tools/ota.py` can check and remove a firmware of more than 2 MB on Mosquitto. Mosquitto holds back only 1000 messages for one reader, and dropped the rest.
+- The page about Arduino named an old version of the library for PlatformIO, so new projects got 0.6 ([#188](https://github.com/shakogegia/espnow2mqtt/issues/188)).
 
 ## [0.10.0] - 2026-12-26
 
