@@ -58,6 +58,7 @@ struct Chip {
 
   std::map<int, bool> pins;     // the outputs, with their level
   std::map<int, std::vector<uint8_t>> colors;  // what the color LEDs got last. They keep it without the bridge
+  bool rmt_paused{true};  // long enough since the last color
   bool rmt_fails{false};
   uint64_t claimed{0x3f000};    // the flash's pins, and every output since the start
 
@@ -329,6 +330,10 @@ inline void delay(uint32_t ms) {
     if (chip.millisecond)
       chip.millisecond();
   }
+}
+inline void delayMicroseconds(uint32_t us) {
+  if (us >= 280)  // what the newest WS2812 needs
+    chip.rmt_paused = true;
 }
 inline uint32_t random_uint32() { return static_cast<uint32_t>(chip.now * 2654435761u); }
 

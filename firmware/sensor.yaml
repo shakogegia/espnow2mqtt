@@ -14,6 +14,7 @@ esphome:
   project:
     name: shakogegia.espnow2mqtt-sensor
     version: ${version}
+  includes: sensor_parts.h
   on_boot:
     priority: -200  # after the sensors
     then:
@@ -43,16 +44,13 @@ one_wire:
     pin: ${pins.probe}
 
 globals:
-  # The sensor that Temperature and Humidity come from, if there are several
-  - id: source
-    type: int
-    initial_value: "0"
+  - id: was_dht11
+    type: bool
+    restore_value: true
+    initial_value: "false"
   - id: ticks
     type: int
     initial_value: "0"
-  - id: is_dht11
-    type: bool
-    initial_value: "false"
   - id: contact_closed_once
     type: bool
     restore_value: true
@@ -195,8 +193,8 @@ sensor:
     update_interval: never
     on_value:
       - lambda: if (std::isfinite(x)) id(probe_temperature).publish_state(x);
-  # Each publishes its temperature first. What a DHT11 sends has a good checksum for a DHT22, but
-  # more than 100% of humidity, which is NaN here. So it can't be taken for the other one.
+  # Both read the same pin, and sensor_parts.h finds out which one is right. Each publishes its
+  # temperature first.
   - platform: dht
     id: dht22_sensor
     model: DHT22
@@ -207,13 +205,13 @@ sensor:
     humidity:
       id: dht22_humidity
       on_value:
-        - lambda: if (std::isnan(x) && std::isfinite(id(dht22_temperature).state)) id(is_dht11) = true;
-        - if:
-            condition:
-              lambda: return std::isfinite(x);
-            then:
-              - script.execute: {id: use_temperature, from: 9, value: !lambda "return id(dht22_temperature).state;"}
-              - script.execute: {id: use_humidity, from: 9, value: !lambda return x;}
+        if:
+          condition:
+            lambda: return connected_dht.takes_as_dht22(id(dht22_temperature).state, x);
+          then:
+            - globals.set: {id: was_dht11, value: "false"}
+            - script.execute: {id: use_temperature, from: 9, value: !lambda "return id(dht22_temperature).state;"}
+            - script.execute: {id: use_humidity, from: 9, value: !lambda return x;}
   - platform: dht
     id: dht11_sensor
     model: DHT11
@@ -221,30 +219,28 @@ sensor:
     update_interval: never
     temperature:
       id: dht11_temperature
-      on_value: [script.execute: {id: use_temperature, from: 10, value: !lambda return x;}]
     humidity:
       id: dht11_humidity
-      on_value: [script.execute: {id: use_humidity, from: 10, value: !lambda return x;}]
+      on_value:
+        if:
+          condition:
+            lambda: return connected_dht.takes_as_dht11(id(dht11_temperature).state, x, id(was_dht11));
+          then:
+            - globals.set: {id: was_dht11, value: "true"}
+            - script.execute: {id: use_temperature, from: 10, value: !lambda "return id(dht11_temperature).state;"}
+            - script.execute: {id: use_humidity, from: 10, value: !lambda return x;}
 
 script:
   - id: use_temperature
     mode: parallel
     parameters: {from: int, value: float}
     then:
-      - lambda: |-
-          if (!std::isfinite(value))
-            return;
-          if (id(source) == 0)
-            id(source) = from;
-          if (id(source) == from)
-            id(temperature).publish_state(value);
+      - lambda: if (std::isfinite(value) && source.takes_temperature(from)) id(temperature).publish_state(value);
   - id: use_humidity
     mode: parallel
     parameters: {from: int, value: float}
     then:
-      - lambda: |-
-          if (std::isfinite(value) && id(source) == from)
-            id(humidity).publish_state(value);
+      - lambda: if (std::isfinite(value) && source.takes_humidity(from)) id(humidity).publish_state(value);
   - id: use_pressure
     mode: parallel
     parameters: {value: float}
@@ -270,7 +266,7 @@ script:
       - component.update: ds18b20_sensor
       - if:
           condition:
-            lambda: return !id(is_dht11);
+            lambda: return !connected_dht.is_dht11();
           then:
             - component.update: dht22_sensor
       - delay: 300ms
@@ -285,14 +281,14 @@ script:
             - component.update: sht3x_sensor
       - if:
           condition:
-            lambda: return id(is_dht11);
+            lambda: return !connected_dht.is_dht22();
           then:
-            - delay: 2s  # it needs a pause between two readings
+            - delay: 2s  # both need a pause between two readings
             - component.update: dht11_sensor
 
 interval:
-  # After the start, every 3 seconds for a minute until something answers, and then every 30 seconds
-  - interval: 3s
+  # After the start, every 5 seconds for a minute until something answers, and then every 30 seconds
+  - interval: 5s
     then:
       - if:
           condition:
@@ -300,7 +296,7 @@ interval:
               const int tick = ++id(ticks);
               const bool found = id(temperature).has_state() || id(illuminance).has_state() ||
                                  id(probe_temperature).has_state();
-              return tick % 10 == 0 || (tick < 20 && !found);
+              return tick % 6 == 0 || (tick < 12 && !found);
           then:
             - script.execute: measure
 
@@ -334,4 +330,5 @@ binary_sensor:
         max_length: 60s
         then:
           - globals.set: {id: contact_closed_once, value: "false"}
+          - globals.set: {id: was_dht11, value: "false"}
           - espnow2mqtt_device.pair:

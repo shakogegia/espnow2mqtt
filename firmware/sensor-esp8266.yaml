@@ -12,3 +12,5 @@ substitutions:
 esp8266:
   # The smallest one with 1 MB of flash, so that one build fits all boards.
   board: esp01_1m
+  # Or a power cut makes it forget that the contact was closed once
+  restore_from_flash: true

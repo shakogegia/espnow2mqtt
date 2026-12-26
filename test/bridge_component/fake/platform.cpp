@@ -2,6 +2,7 @@
 
 #include <cstdarg>
 #include <cstdlib>
+#include <utility>
 
 #include <mbedtls/md5.h>
 
@@ -533,7 +534,7 @@ esp_err_t rmt_transmit(rmt_channel_handle_t channel, rmt_encoder_handle_t encode
                         zero.duration0 >= 2 && zero.duration0 <= 5 && one.duration0 >= 6 && one.duration0 <= 10 &&
                         zero.duration0 + zero.duration1 == 12 && one.duration0 + one.duration1 == 12;
   const auto *bytes = static_cast<const uint8_t *>(data);
-  if (readable)
+  if (readable && std::exchange(chip.rmt_paused, false))
     chip.colors[channel->pin].assign(bytes, bytes + size);
   return ESP_OK;
 }

@@ -67,4 +67,4 @@ Boards with a power LED or a USB chip use a battery up much faster, also while t
 
 This firmware has fixed pins and times. For other parts, another interval, or a device that also switches something, [make your own](devices.md). If you install that on the same board, press **Forget device** on its page first.
 
-To pair the sensor again with another bridge, or if it should forget a part that you took off, hold **BOOT** for 3 seconds. With **Save battery** on, press **RESET** and hold **BOOT** right after it.
+To pair the sensor again with another bridge, or if it should forget a part that you took off, hold **BOOT** for 3 seconds. After a minute at most, it restarts and looks at what is connected. With **Save battery** on, press **RESET** and hold **BOOT** right after it.

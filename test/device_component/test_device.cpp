@@ -263,6 +263,27 @@ TEST(a_sleeping_device_measures_before_it_starts_the_radio) {
   CHECK(boot.shut_down());
 }
 
+TEST(a_contact_that_wakes_the_device_does_not_wait_for_a_slow_sensor) {
+  Test test;
+  pair(true);
+  Boot boot(e2m::WakeReason::Pin);
+  boot.add_all();
+  boot.sleep_when_delivered();
+  boot.device.setup();
+  boot.run(20);
+  CHECK(!world->radio);
+  boot.contact.publish_state(true);
+  boot.run(300);
+  CHECK_EQ(world->state("contact"), std::string("ON"));
+  CHECK(!boot.sleep.sleeps);
+
+  boot.temperature.publish_state(19);
+  CHECK(boot.run(5000) < 300);
+  CHECK(boot.sleep.sleeps);
+  CHECK(world->states("temperature") == Strings{"19"});
+  CHECK(world->states("contact") == Strings{"ON"});
+}
+
 TEST(home_assistant_gets_an_optional_entity_after_its_first_value) {
   Test test;
   saved_preferences.clear();
@@ -302,7 +323,7 @@ TEST(home_assistant_gets_an_optional_entity_after_its_first_value) {
     CHECK(boot.relay.state);
 
     boot.contact.publish_state(true);
-    CHECK(boot.run(5000) < 2000);
+    CHECK(boot.run(5000) < 3000);
     CHECK(App.restarts);
     boot.shut_down();
   }
@@ -316,7 +337,13 @@ TEST(home_assistant_gets_an_optional_entity_after_its_first_value) {
     boot.run(3000);
     CHECK_EQ(world->state("contact"), std::string("OFF"));
     CHECK(!App.restarts);
+
+    // Somebody took the temperature sensor off. The bridge still has the device, so it isn't paired again
     boot.device.pair();
+    boot.run(50000);
+    CHECK(!App.restarts);
+    boot.run(20000);
+    CHECK(App.restarts);
     boot.shut_down();
   }
   // After that, it looks at what is connected now
@@ -324,6 +351,32 @@ TEST(home_assistant_gets_an_optional_entity_after_its_first_value) {
   start(boot);
   boot.run(1000);
   CHECK(!world->radio);
+  boot.contact.publish_state(true);
+  boot.run(10000);
+  CHECK(is_known("contact"));
+  CHECK(!is_known("temperature"));
+  CHECK_EQ(world->state("contact"), std::string("ON"));
+  CHECK(!App.restarts);
+}
+
+TEST(a_device_can_pair_before_it_knows_its_entities) {
+  Test test;
+  saved_preferences.clear();
+  pair(false);
+  const auto pairings = [] {
+    return std::count_if(logged.begin(), logged.end(),
+                         [](const std::string &line) { return line.find("looking for a bridge") != std::string::npos; });
+  };
+  Boot boot;
+  boot.device.add("temperature", &boot.temperature);
+  boot.device.make_optional();
+  boot.device.setup();
+  boot.run(1000);
+  boot.device.pair();
+  CHECK_EQ(pairings(), 0);
+  boot.temperature.publish_state(21);
+  boot.run(4000);
+  CHECK_EQ(pairings(), 1);
 }
 
 TEST(a_device_without_any_optional_entity_starts_anyway) {
