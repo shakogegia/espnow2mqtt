@@ -305,7 +305,8 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   const bool described = device->stored && device->stored->hash == header.desc_hash;
   if (!is_recent(header.peer_epoch, now) &&
       (device->elsewhere ||  // else it would take the device back from the other bridge
-       must_be_recent(described ? device->stored->decode() : Description{}, *packet))) {
+       must_be_recent(described ? device->stored->decode() : Description{}, *packet) ||
+       (described && changes_a_link(*device, *packet)))) {
     return ask_again(device->key, header, radio, now, out);
   }
   if (!device->replay.accept(header.seq)) return Error::Replayed;
@@ -519,6 +520,7 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   drop_recent(mac);
   device.commands.keep_same_controls(previous, *description);
   device.on.clear();
+  restart_links(mac, now);
   device.stored = Stored{std::move(encoded), packet.header.desc_hash};
   out.save.push_back(DeviceRecord{mac, SavedDevice{device.key, device.stored->encoded}});
   if (description->build >= device.update.target) device.update = {};
@@ -677,7 +679,11 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   const Description description = device.stored->decode();
   const Entity* entity = find_entity(description, target.key);
   if (!entity) return Error::UnknownEntity;
-  return set_control(target.device, device, description, *entity, payload, std::nullopt, now, out);
+  Result<void> done =
+      set_control(target.device, device, description, *entity, payload, std::nullopt, now, out);
+  // Now it is as somebody wants it, and no link sets it back
+  if (done) close_links(target.device, target.key, {}, out);
+  return done;
 }
 
 // latest is when it must be too old at the latest.
@@ -825,14 +831,18 @@ void Bridge::tell_heard(const Mac& mac, Device& device, Effects& out) {
   tell_reachable(mac, device, device.stays_awake ? Reachable::Awake : Reachable::Unknown, out);
 }
 
+bool Bridge::is_silent(const Device& device, uint64_t listens_since, uint64_t now) {
+  const uint32_t gone_after = device.stays_awake ? kGoneAfterMs : device.expires_after_ms;
+  if (gone_after == 0) return false;  // it can be silent for months, and still work
+  const uint64_t since =
+      device.contact ? std::max(listens_since, device.contact->at) : listens_since;
+  return now - since >= gone_after;
+}
+
 void Bridge::find_gone(uint64_t now, Effects& out) {
   for (auto& [mac, device] : devices_) {
     if (!device.owned || device.to_announce || !device.reachable) continue;
-    const uint32_t gone_after = device.stays_awake ? kGoneAfterMs : device.expires_after_ms;
-    if (gone_after == 0) continue;  // it can be silent for months, and still work
-    const uint64_t since =
-        device.contact ? std::max(listens_since_, device.contact->at) : listens_since_;
-    if (now - since >= gone_after) tell_reachable(mac, device, Reachable::Gone, out);
+    if (is_silent(device, listens_since_, now)) tell_reachable(mac, device, Reachable::Gone, out);
   }
 }
 
@@ -913,6 +923,7 @@ Effects Bridge::tick(uint64_t now) {
   }
   if (download_ && now - download_->used_at >= kDownloadLapsesMs) end_download(out);
   tick_link(now, out);
+  set_back(now, out);
   if (!connected()) return out;
   find_absent(now, out);
   find_gone(now, out);

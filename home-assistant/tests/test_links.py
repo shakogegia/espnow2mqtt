@@ -1,4 +1,4 @@
-"""What a button controls without Home Assistant: the list that the page makes for the bridge."""
+"""What devices control without Home Assistant: the list that the page makes for the bridge."""
 
 import json
 import os
@@ -13,8 +13,9 @@ from custom_components.espnow2mqtt.links import FORMAT, commands_for
 BUTTON, LAMP = "a10203040506", "a20203040506"
 MARK, OTHER_MARK = "0123456789abcdef", "fedcba9876543210"
 BRIDGE = "espnow2mqtt/bridge"
-PRESS = {"mac": BUTTON, "event": "button", "event_type": "long press"}
-LIGHT = {"target": LAMP, "control": "light"}
+LINK = {
+    "source": BUTTON, "trigger": "button", "when": "long press", "target": LAMP, "control": "light",
+}  # fmt: skip
 
 
 @pytest.fixture
@@ -51,9 +52,22 @@ async def entry(hass, enable_custom_integrations, mqtt_mock, hass_storage):
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await send(hass, f"{BRIDGE}/availability", "online")
-    await send(hass, f"{BRIDGE}/health", {"max_links": 2})
+    await send(hass, f"{BRIDGE}/health", {"max_links": 2, "links_version": 2})
     await describe(
-        hass, BUTTON, "Button", {"button": {"platform": "event", "event_types": ["long press"]}}
+        hass,
+        BUTTON,
+        "Button",
+        {
+            "button": {"platform": "event", "event_types": ["long press"]},
+            "motion": {"platform": "binary_sensor", "device_class": "motion"},
+            "humidity": {"platform": "sensor", "unit_of_measurement": "%"},
+            "status": {"platform": "sensor"},
+            "rssi": {
+                "platform": "sensor",
+                "unit_of_measurement": "dBm",
+                "entity_category": "diagnostic",
+            },
+        },
     )
     await describe(
         hass,
@@ -73,16 +87,32 @@ async def entry(hass, enable_custom_integrations, mqtt_mock, hass_storage):
 
 
 @pytest.fixture
-async def set_link(hass, entry, hass_ws_client):
+async def change_links(hass, entry, hass_ws_client):
     client = await hass_ws_client(hass)
 
-    async def set_link(command, **where):
-        message = {"type": f"{DOMAIN}/set_link", **PRESS, **LIGHT, **where, "command": command}
+    async def change_links(bridge="bridge", **lists):
+        message = {"type": f"{DOMAIN}/change_links", "bridge": bridge, **lists}
         await client.send_json_auto_id(message)
         answer = await client.receive_json()
         return None if answer["success"] else answer["error"]["translation_key"]
 
-    return set_link
+    return change_links
+
+
+@pytest.fixture
+async def add(change_links):
+    async def add(command, **fields):
+        return await change_links(add=[{**LINK, **fields, "command": command}])
+
+    return add
+
+
+@pytest.fixture
+async def remove(change_links):
+    async def remove(command):
+        return await change_links(remove=[{**LINK, "command": command}])
+
+    return remove
 
 
 def shown(entry):
@@ -95,18 +125,18 @@ def last_list(mqtt_mock):
     return call.args[1]
 
 
-async def test_a_link_reaches_the_bridge(entry, set_link, mqtt_mock):
-    assert await set_link("TOGGLE") is None
+async def test_a_link_reaches_the_bridge(entry, add, remove, mqtt_mock):
+    assert await add("TOGGLE") is None
     text = f"{FORMAT}\n{BUTTON} {MARK} button {LAMP} light TOGGLE long press"
     assert last_list(mqtt_mock) == text
     assert dump("links", text) == text  # the bridge reads the same
     (link,) = shown(entry)
     assert link["works"] and link["command"] == "TOGGLE" and "key_mark" not in link
 
-    # Another command takes its place, and none removes it
-    assert await set_link("OFF") is None
+    # Another command takes its place
+    assert await add("OFF") is None
     assert [k["command"] for k in shown(entry)] == ["OFF"]
-    assert await set_link(None) is None
+    assert await remove("OFF") is None
     assert last_list(mqtt_mock) == FORMAT
     assert shown(entry) == []
 
@@ -119,47 +149,101 @@ async def test_a_link_reaches_the_bridge(entry, set_link, mqtt_mock):
         ("STOP", {"control": "blind"}),
         ("BLINK", {}),
         ("ON", {"control": "nothing"}),
-        ("ON", {"event_type": "short press"}),
-        ("ON", {"event": "nothing"}),
+        ("ON", {"when": "short press"}),
+        ("ON", {"trigger": "nothing"}),
         ("ON", {"target": "a30203040506"}),
+        ("ON", {"trigger": "motion", "when": "detected"}),
+        ("ON", {"trigger": "humidity", "when": "on"}),
+        ("ON", {"trigger": "humidity", "when": "above 60"}),
+        ("ON", {"trigger": "humidity", "when": "above 60 61"}),
+        ("ON", {"trigger": "humidity", "when": "below 60 59"}),
+        ("ON", {"trigger": "humidity", "when": "above 60 57\n"}),
+        ("ON", {"trigger": "status", "when": "above 60 57"}),
+        ("ON", {"trigger": "rssi", "when": "above -60 -65"}),
+        ("TOGGLE+60", {}),
+        ("ON+", {}),
+        ("ON+90000", {}),
     ],
 )
-async def test_what_a_link_can_not_do(set_link, mqtt_mock, command, where):
+async def test_what_a_link_can_not_do(add, mqtt_mock, command, where):
     mqtt_mock.async_publish.reset_mock()
-    assert await set_link(command, **where) == "invalid_link"
+    assert await add(command, **where) == "invalid_link"
     mqtt_mock.async_publish.assert_not_called()
 
 
-async def test_the_limits_of_the_bridge(hass, set_link):
-    assert await set_link("ON") is None
-    assert await set_link("ON", control="relay") is None
-    assert await set_link("OPEN", control="blind") == "too_many_links"
-    assert await set_link("OFF") is None  # in the place of the first one
+async def test_the_limits_of_the_bridge(hass, add):
+    assert await add("ON") is None
+    assert await add("ON", control="relay") is None
+    assert await add("OPEN", control="blind") == "too_many_links"
+    assert await add("OFF") is None  # in the place of the first one
     await send(hass, f"{BRIDGE}/health", {"version": "0.9.0"})
-    assert await set_link("ON") == "links_unsupported"
+    assert await add("ON") == "links_unsupported"
 
 
-async def test_both_devices_need_the_same_bridge(hass, entry, set_link):
-    assert await set_link("ON") is None
+@pytest.mark.parametrize(
+    ("command", "fields"),
+    [
+        ("ON+300", {}),
+        ("ON+0", {"trigger": "motion", "when": "on"}),
+        ("TOGGLE", {"trigger": "motion", "when": "off"}),
+        ("OPEN+0", {"trigger": "humidity", "when": "above 60.5 57", "control": "blind"}),
+        ("OFF+60", {"trigger": "humidity", "when": "below -5 -4.5"}),
+    ],
+)
+async def test_sensors_and_ends_need_a_newer_bridge(hass, entry, add, mqtt_mock, command, fields):
+    assert await add(command, **fields) is None
+    text = last_list(mqtt_mock)
+    assert dump("links", text) == text
+    assert shown(entry)[0]["works"]
+    async_fire_mqtt_message(hass, f"{BRIDGE}/health", json.dumps({"max_links": 2}))
+    await hass.async_block_till_done()
+    assert await add(command, **fields) == "links_unsupported"
+
+
+async def test_a_change_takes_the_place_of_the_old_one(entry, add, change_links, mqtt_mock):
+    assert await add("ON") is None
+    assert await add("ON", control="relay") is None
+    old, new = {**LINK, "command": "ON"}, {**LINK, "when": "on", "trigger": "motion"}
+    mqtt_mock.async_publish.reset_mock()
+    # The bridge has no room for a third one
+    assert await change_links(add=[{**new, "command": "ON+60"}]) == "too_many_links"
+    assert await change_links(remove=[old], add=[{**new, "command": "ON+60"}]) is None
+    assert mqtt_mock.async_publish.call_count == 1
+    assert [k["command"] for k in shown(entry)] == ["ON", "ON+60"]
+    # One that can't be changed stays
+    assert await change_links(remove=[{**new, "command": "ON+60"}], add=[{**old, "when": "x"}])
+    assert len(shown(entry)) == 2
+    assert await change_links(bridge="nothing") == "unknown_bridge"
+
+
+async def test_the_page_knows_what_can_start_a_link(entry):
+    device = next(d for d in entry.runtime_data.snapshot()["devices"] if d["mac"] == BUTTON)
+    assert {e["key"]: e["trigger"] for e in device["entities"]} == {
+        "button": "event", "motion": "state", "humidity": "value", "status": None, "rssi": None,
+    }  # fmt: skip
+
+
+async def test_both_devices_need_the_same_bridge(hass, entry, add, remove):
+    assert await add("ON") is None
     await send(hass, "espnow2mqtt/garage/availability", "online")
     await describe(hass, LAMP, "Lamp", {"light": {"platform": "light"}}, bridge="garage")
     assert [k["works"] for k in shown(entry)] == [False]
-    assert await set_link("ON") == "invalid_link"
-    assert await set_link(None) is None
+    assert await add("ON") == "invalid_link"
+    assert await remove("ON") is None
     assert shown(entry) == []
 
 
-async def test_a_new_key_ends_the_links_of_a_button(hass, entry, set_link, mqtt_mock):
-    assert await set_link("ON") is None
+async def test_a_new_key_ends_the_links_of_a_button(hass, entry, add, mqtt_mock):
+    assert await add("ON") is None
     await own(hass, BUTTON, OTHER_MARK)
     assert shown(entry) == []
-    assert await set_link("ON") is None
+    assert await add("ON") is None
     assert f"{BUTTON} {OTHER_MARK} " in last_list(mqtt_mock)
 
 
 @pytest.mark.parametrize("gone", [BUTTON, LAMP])
-async def test_a_forgotten_device_takes_its_links_along(hass, entry, set_link, mqtt_mock, gone):
-    assert await set_link("ON") is None
+async def test_a_forgotten_device_takes_its_links_along(hass, entry, add, mqtt_mock, gone):
+    assert await add("ON") is None
     await send(hass, f"homeassistant/device/espnow2mqtt_{gone}/config", "")
     assert last_list(mqtt_mock) == FORMAT
     assert shown(entry) == []
@@ -167,7 +251,7 @@ async def test_a_forgotten_device_takes_its_links_along(hass, entry, set_link, m
 
 async def test_the_broker_has_the_list(hass, entry):
     await send(hass, f"{BRIDGE}/links", f"{FORMAT}\n{BUTTON} {MARK} button {LAMP} light ON a b\n???")
-    assert [k["event_type"] for k in shown(entry)] == ["a b"]
+    assert [k["when"] for k in shown(entry)] == ["a b"]
     assert not shown(entry)[0]["works"]  # the button has no such event
     for broken in ("e2m-links-2\nnews", "\xff", ""):
         await send(hass, f"{BRIDGE}/links", broken)

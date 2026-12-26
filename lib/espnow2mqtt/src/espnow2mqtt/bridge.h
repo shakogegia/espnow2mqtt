@@ -93,7 +93,9 @@ struct Effects {
   // availability topic, which belongs to the other bridge.
   std::optional<std::string> rename;
   std::optional<bool> led;  // turn the LED on or off, and keep that for the next boot
-  std::optional<std::string> links;  // keep them for restore_links() at the next boot
+  // Keep these two for restore_links() at the next boot.
+  std::optional<std::string> links;
+  std::optional<std::string> open_links;
   std::optional<Error> refused;  // why the input was not used, for the log
   std::vector<std::string> news;  // for the log
 };
@@ -123,8 +125,10 @@ class Bridge {
   // settings is what the last SettingsRecord of the device had.
   void restore(const DeviceRecord& record, const Bytes& settings = {});
 
-  // The last Effects::links, so that links work before MQTT does.
-  void restore_links(std::string_view text);
+  // The last Effects::links, so that links work before MQTT does, and the last
+  // Effects::open_links, so that nothing stays on because of a restart. Call it after
+  // restore().
+  void restore_links(std::string_view links, std::string_view open_links = {});
 
   // Keeps an encrypted backup of the keys on the broker. Without a call there is
   // none. may_restore: this bridge has never had a device, so it takes over the
@@ -259,6 +263,14 @@ class Bridge {
     std::optional<Presence> presence;
   };
 
+  struct RunningLink {
+    ControlLink link;
+    std::optional<bool> met{};  // what the last value of its sensor said
+    // It has set something that it has to set back, after the end of what started it
+    bool open = false;
+    std::optional<uint64_t> back_at{};  // since that end
+  };
+
   // A value that may have gone into a connection that was dead already.
   struct Recent {
     Mac device;
@@ -298,6 +310,8 @@ class Bridge {
   void find_absent(uint64_t now, Effects& out);
   void tell_reachable(const Mac& mac, Device& device, Reachable reachable, Effects& out);
   void tell_heard(const Mac& mac, Device& device, Effects& out);
+  // listens_since is from when the bridge could hear it.
+  static bool is_silent(const Device& device, uint64_t listens_since, uint64_t now);
   void find_gone(uint64_t now, Effects& out);
   Result<void> push_parts(Device& device, const Entity& entity, const Part& whole,
                           std::optional<uint64_t> deadline);
@@ -346,11 +360,26 @@ class Bridge {
   void on_links(std::string_view text, Effects& out);
   void take_links(Effects& out);
   void settle_links(Effects& out);
-  bool starts(const ControlLink& link, const Mac& mac, const Device& device, const Entity& entity,
-              const ReportItem& item) const;
+  std::vector<ControlLink> control_links() const;
+  void save_open_links(Effects& out) const;
+  static bool is_from(const ControlLink& link, const Mac& mac, const Device& device,
+                      const Entity& entity);
   void follow_links(const Mac& mac, Device& device, const Description& description,
                     const Report& report, uint64_t now, Effects& out);
-  Result<void> follow(const ControlLink& link, uint64_t now, Effects& out);
+  void follow_value(RunningLink& running, const Entity& entity, const Value& value, uint64_t now,
+                    Effects& out);
+  void begin(RunningLink& running, uint64_t now, Effects& out);
+  static void end(RunningLink& running, uint64_t now);
+  void set_back(uint64_t now, Effects& out);
+  bool is_open(const Mac& target, std::string_view control, std::string_view back) const;
+  void close_links(const Mac& target, std::string_view control, std::string_view back,
+                   Effects& out);
+  void restart_links(const Mac& mac, uint64_t now);
+  static void tell_failure(const ControlLink& link, Error error, Effects& out);
+  Result<void> control(const ControlLink& link, std::string_view command,
+                       std::optional<uint64_t> latest, uint64_t now, Effects& out);
+  bool changes_a_link(const Device& device, const Packet& packet) const;
+  std::optional<bool> is_on(const ControlLink& link) const;
   static void note_on(Device& device, const Entity& entity, const Value& value);
   bool is_linked(const Mac& mac) const;
   bool works_offline(const Device& device, const Packet& packet) const;
@@ -404,7 +433,7 @@ class Bridge {
   uint64_t listens_since_ = 0;  // since the last connect
   std::optional<int64_t> epoch_ms_;  // the time when now_ms was 0
   std::vector<Recent> recent_;  // oldest first, one per topic
-  std::vector<ControlLink> links_;
+  std::vector<RunningLink> links_;
   // From the broker on this connection, until it is sure that they are for this bridge
   std::optional<std::vector<ControlLink>> heard_links_;
 

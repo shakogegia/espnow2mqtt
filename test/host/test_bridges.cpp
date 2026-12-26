@@ -434,5 +434,5 @@ TEST(health_has_what_a_support_question_needs) {
   CHECK_EQ(message.payload,
            std::string(R"({"version":")") + kLibraryVersion +
                R"(","mac":"3485180d0e0f","uptime":90,"boots":7,"wifi_rssi":-61,"channel":6,)"
-               R"("free_heap":120000,"devices":3,"max_devices":32,"max_links":64})");
+               R"("free_heap":120000,"devices":3,"max_devices":32,"max_links":64,"links_version":2})");
 }

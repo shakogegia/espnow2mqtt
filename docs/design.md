@@ -28,7 +28,7 @@ Six shapes carry everything. The rest of the design follows from them.
 | **Description** | Sent once by the device, stored in its device record | Device name, model, firmware version, expiry time, and a list of entities. Each entity has a 1-byte id, a kind, a key, a name, and optional fields such as unit and device class |
 | **Report** | Packet, device to bridge | Pairs of entity id and value, and events |
 | **State cache** | Bridge RAM | The latest state or attribute for up to 64 paths that devices asked for |
-| **Links** | Bridge flash and a retained message | Which event sets which control without Home Assistant |
+| **Links** | Bridge flash and a retained message | Which event or sensor sets which control without Home Assistant |
 | **Downlink queue** | Bridge RAM, one per device | Commands from Home Assistant that wait for the device's next packet |
 
 Entity kinds in the first version: `Sensor`, `BinarySensor`, `Event`, `TextSensor`, and the controls `Number`, `Switch`, `Select`, and `Button`. A control is an entity that Home Assistant can set. The bridge queues each change for the device.
@@ -106,16 +106,19 @@ After a bridge reboot, the bridge doesn't know which devices listen until each o
 
 ### Links between devices
 
-A button can control a light without Home Assistant. You make a *link* on the ESP-NOW page: this event of this device sets this control of that device. The bridge then sends the command itself when the event arrives. The [protocol reference](protocol.md#links) has the format.
+A button can control a light without Home Assistant. You make a *link* on the ESP-NOW page: this event of this device sets this control of that device. The bridge then sends the command itself when the event arrives. A sensor can start a link too, when its state changes or when its value passes a limit. The [protocol reference](protocol.md#links) has the format.
 
 - **The bridge does it, not the devices.** Two devices that talk to each other would need a key for each pair and new firmware on both. For the light, a link is a command like any other, so every device can take part as it is.
 - **Only a person can make a link.** A device can't ask for one. The link has a mark of the button's key, so whatever pairs under its address later gets nothing.
 - **Not for doors.** The bridge refuses to control locks, valves, garage doors and the like through a link, whatever the list says. It also refuses settings.
-- **An old press does nothing.** The rules for events stay as they are: recent, and at most once. The command expires after a minute, also for a device that sleeps.
+- **An old press does nothing.** The rules for events stay as they are: recent, and at most once. They also hold for a measurement that passes a limit. The command expires after a minute, also for a device that sleeps.
 - **The list is a retained message, and the bridge has a copy in its flash.** Home Assistant can change it while the bridge is off. A bridge that replaces another one gets it with its name. The copy is for a start without the broker. If the broker lost the message, the bridge publishes its copy, so the page always shows what the bridge does.
-- **It works without the broker too.** Without MQTT, the bridge doesn't answer, so that no device believes that something was published. For a device in a link it makes an exception, but only for packets that lose nothing by it: the event that starts a link, and values that it can publish after the reconnect.
+- **It works without the broker too.** Without MQTT, the bridge doesn't answer, so that no device believes that something was published. For a device in a link it makes an exception, but only for packets that lose nothing by it: the event that starts a link, the values of a sensor in a link, and values that it can publish after the reconnect.
+- **What a link turns on, it turns off again.** That is an option for all but toggling. The bridge remembers it in flash, so a restart leaves nothing on. A sensor that falls silent counts as the end, because a fan that runs until somebody notices is worse than one that stops too early.
+- **It doesn't fight with anybody.** If the light was on before, or something else sets it in the meantime, the bridge leaves it alone.
+- **The first value after a restart starts nothing**, because the bridge can't tell a change from the way things are. What ends by itself is an exception: it follows the sensor, so it has to be as the sensor says.
 
-A press only sets a fixed state or toggles. Dimming for as long as you hold a button would need a new command in the devices, and conditions belong in Home Assistant.
+Each link has one trigger and one action, and there are no conditions. Those belong in Home Assistant. Dimming for as long as you hold a button would need a new command in the devices.
 
 ## ESP8266 devices
 
@@ -266,7 +269,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<name>/backup_old` | bridge | yes | A backup that a new bridge couldn't read |
 | `espnow2mqtt/<name>/set/<key>` | HA to bridge | no | Pair new devices, the pairing code and the LED |
 | `espnow2mqtt/<name>/health` | bridge to HA | yes | Version, uptime, signal strength and free memory |
-| `espnow2mqtt/<name>/links` | HA to bridge | yes | What the bridge does by itself after an event, see [Links between devices](#links-between-devices) |
+| `espnow2mqtt/<name>/links` | HA to bridge | yes | What the bridge does by itself after an event or a measurement, see [Links between devices](#links-between-devices) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | Whether the [name](#more-than-one-bridge) is taken |
 | `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | Which bridge has the device |
 | `statestream/<domain>/<object_id>/…` | HA to bridge | yes | Entity states from `mqtt_statestream` |

@@ -881,10 +881,7 @@ async def test_only_administrators_get_in(hass, entry, hass_ws_client, hass_read
         {"type": f"{DOMAIN}/firmware_key"},
         {"type": f"{DOMAIN}/create_firmware_key"},
         {"type": f"{DOMAIN}/set_firmware_key", "key": "key"},
-        {
-            "type": f"{DOMAIN}/set_link", "mac": MAC, "event": "button", "event_type": "press",
-            "target": MAC, "control": "relay", "command": "ON",
-        },
+        {"type": f"{DOMAIN}/change_links", "bridge": "bridge"},
     ]
     for command in commands:
         await client.send_json_auto_id(command)

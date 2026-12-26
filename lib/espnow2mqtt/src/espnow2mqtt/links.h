@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -9,24 +10,28 @@
 #include "espnow2mqtt/description.h"
 #include "espnow2mqtt/error.h"
 #include "espnow2mqtt/protocol.h"
+#include "espnow2mqtt/report.h"
 
 namespace e2m {
 
-// The user can let an event of one device set a control of another one. The bridge does
+// The user can let an entity of one device set a control of another one. The bridge does
 // that by itself, so it works without Home Assistant.
 struct ControlLink {
   Mac source{};
   uint64_t key_mark = 0;   // of the source, so that nothing else can pair under its address
-  std::string event;       // the key of the entity
-  std::string event_type;  // one of its options
+  std::string trigger;     // the key of the entity
+  std::string when;        // an event type, "on", "off", "above 60 57" or "below 18 19"
   Mac target{};
   std::string control;  // the key of the entity
-  std::string command;  // as in MQTT, or kToggle
+  // As in MQTT, or kToggle. ON+300 is OFF again 300 seconds after the end of what started it.
+  std::string command;
 };
 
 bool operator==(const ControlLink& a, const ControlLink& b);
 
 constexpr size_t kMaxLinks = 64;
+// Version 1 starts only with events, and never sets anything back.
+constexpr int kLinksVersion = 2;
 inline constexpr char kToggle[] = "TOGGLE";
 
 // A line for the format, then one per link. It is the retained message on a topic of the
@@ -35,6 +40,19 @@ std::string links_text(const std::vector<ControlLink>& links);
 // BadVersion if this is no list of links. Skips a line that it can't read, one that is
 // there twice, which would toggle twice, and what goes beyond kMaxLinks.
 Result<std::vector<ControlLink>> parse_links(std::string_view text);
+
+// Whether this value is what the link waits for. nullopt if it doesn't say, because it is
+// no value or between the two limits: "above 60 57" begins above 60 and ends below 57.
+std::optional<bool> is_met(const Entity& entity, std::string_view when, const Value& value);
+
+struct LinkAction {
+  std::string_view command;
+  // How long after the end of what started it the opposite follows. nullopt for never.
+  std::optional<uint32_t> back_after_s;
+};
+LinkAction parse_action(std::string_view command);
+// OFF for ON and for ON,brightness=20. Empty if nothing undoes the command.
+std::string_view opposite(std::string_view command);
 
 // Whether a link may set it: a light, a switch, a fan, or a cover that is no door.
 bool can_be_linked(const Entity& entity);

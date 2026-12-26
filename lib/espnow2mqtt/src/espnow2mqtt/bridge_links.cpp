@@ -1,5 +1,8 @@
 // The bridge's part in links: it does by itself what the user wants to happen after an
-// event. For the devices in a link, that works without MQTT too.
+// event, or when a sensor has a value. For the devices in a link, that works without MQTT too.
+//
+// A link that sets something back is open from when it has set it until then. Meanwhile it
+// follows its sensor. An event is over as soon as it is there.
 
 #include <algorithm>
 #include <utility>
@@ -18,10 +21,37 @@ bool can_toggle(EntityKind kind) {
          kind == EntityKind::Siren || kind == EntityKind::Humidifier;
 }
 
+bool is_event(const ControlLink& link, const Entity& entity, const Value& value) {
+  const EnumIndex* type = std::get_if<EnumIndex>(&value);
+  return entity.kind == EntityKind::Event && type && type->index < entity.options.size() &&
+         link.when == entity.options[type->index];
+}
+
+// What the link sets back in the end, and to what.
+bool sets_back(const ControlLink& link, const Mac& target, std::string_view control,
+               std::string_view to) {
+  return link.target == target && link.control == control &&
+         opposite(parse_action(link.command).command) == to;
+}
+
 }  // namespace
 
-void Bridge::restore_links(std::string_view text) {
-  if (Result<std::vector<ControlLink>> links = parse_links(text)) links_ = std::move(*links);
+void Bridge::restore_links(std::string_view links, std::string_view open_links) {
+  Result<std::vector<ControlLink>> list = parse_links(links);
+  if (!list) return;
+  links_.clear();
+  for (ControlLink& link : *list) links_.push_back(RunningLink{std::move(link)});
+  Result<std::vector<ControlLink>> open = parse_links(open_links);
+  if (!open) return;
+  for (RunningLink& running : links_) {
+    running.open = std::find(open->begin(), open->end(), running.link) != open->end();
+    // Of a sensor, the next value says if it is over
+    const auto source = devices_.find(running.link.source);
+    if (source == devices_.end() || !source->second.stored) continue;
+    const Description description = source->second.stored->decode();
+    const Entity* entity = find_entity(description, running.link.trigger);
+    if (entity && entity->kind == EntityKind::Event) end(running, booted_);
+  }
 }
 
 // The list
@@ -30,31 +60,60 @@ void Bridge::on_links(std::string_view text, Effects& out) {
   if (link_ == Link::Away) return;
   Result<std::vector<ControlLink>> links =
       text.empty() ? std::vector<ControlLink>() : parse_links(text);
-  if (!links) {
+  if (links) {
+    heard_links_ = std::move(*links);
+  } else {
+    // The message of a newer version stays as it is
     out.refused = links.error();
-    links = links_;  // the message of a newer version stays as it is
+    heard_links_ = control_links();
   }
-  heard_links_ = std::move(*links);
   // Until then, the message can be that of another bridge with this name
   if (link_ == Link::Settled || link_ == Link::Taken) take_links(out);
 }
 
+std::vector<ControlLink> Bridge::control_links() const {
+  std::vector<ControlLink> links;
+  for (const RunningLink& running : links_) links.push_back(running.link);
+  return links;
+}
+
 void Bridge::take_links(Effects& out) {
   if (!heard_links_) return;
-  const bool same = *heard_links_ == links_;
-  links_ = std::move(*heard_links_);
+  const std::vector<ControlLink> heard = std::move(*heard_links_);
   heard_links_.reset();
-  if (same) return;
-  out.links = links_text(links_);
-  out.news.push_back("Links from events to controls: " + std::to_string(links_.size()));
+  if (heard == control_links()) return;
+  // A link that stays goes on with what it does
+  std::vector<RunningLink> links;
+  for (const ControlLink& link : heard) {
+    const auto old = std::find_if(links_.begin(), links_.end(),
+                                  [&](const RunningLink& r) { return r.link == link; });
+    links.push_back(old == links_.end() ? RunningLink{link} : *old);
+  }
+  auto count_open = [](const std::vector<RunningLink>& all) {
+    return std::count_if(all.begin(), all.end(), [](const RunningLink& r) { return r.open; });
+  };
+  const bool same_open = count_open(links) == count_open(links_);
+  links_ = std::move(links);
+  if (!same_open) save_open_links(out);
+  out.links = links_text(heard);
+  out.news.push_back("Links between devices: " + std::to_string(links_.size()));
 }
 
 // Without a message, the broker has lost it. An empty list is a message too.
 void Bridge::settle_links(Effects& out) {
   if (!heard_links_ && !links_.empty()) {
-    out.publish.push_back(Publish{own_.topic(kLinksPart), links_text(links_), true, true});
+    out.publish.push_back(
+        Publish{own_.topic(kLinksPart), links_text(control_links()), true, true});
   }
   take_links(out);
+}
+
+void Bridge::save_open_links(Effects& out) const {
+  std::vector<ControlLink> open;
+  for (const RunningLink& running : links_) {
+    if (running.open) open.push_back(running.link);
+  }
+  out.open_links = links_text(open);
 }
 
 // What happens
@@ -69,12 +128,14 @@ void Bridge::note_on(Device& device, const Entity& entity, const Value& value) {
   }
 }
 
-bool Bridge::starts(const ControlLink& link, const Mac& mac, const Device& device,
-                    const Entity& entity, const ReportItem& item) const {
-  const EnumIndex* type = std::get_if<EnumIndex>(&item.value);
-  return entity.kind == EntityKind::Event && type && type->index < entity.options.size() &&
-         link.source == mac && link.key_mark == device.key_mark && link.event == entity.key &&
-         link.event_type == entity.options[type->index];
+std::optional<bool> Bridge::is_on(const ControlLink& link) const {
+  const auto target = devices_.find(link.target);
+  if (target == devices_.end() || !target->second.stored) return std::nullopt;
+  const Description description = target->second.stored->decode();
+  const Entity* entity = find_entity(description, link.control);
+  if (!entity) return std::nullopt;
+  const auto on = target->second.on.find(entity->id);
+  return on == target->second.on.end() ? std::nullopt : std::optional<bool>(on->second);
 }
 
 void Bridge::follow_links(const Mac& mac, Device& device, const Description& description,
@@ -83,17 +144,123 @@ void Bridge::follow_links(const Mac& mac, Device& device, const Description& des
     const Entity& entity = *find_entity(description, item.entity_id);
     device.on.erase(entity.id);
     note_on(device, entity, item.value);
-    for (const ControlLink& link : links_) {
-      if (!starts(link, mac, device, entity, item)) continue;
-      if (Result<void> done = follow(link, now, out); !done) {
-        out.news.push_back("The link to " + link.control + " of " + mac_text(link.target) +
-                           " did nothing: " + error_text(done.error()));
+    for (RunningLink& running : links_) {
+      if (!is_from(running.link, mac, device, entity)) continue;
+      if (is_event(running.link, entity, item.value)) {
+        begin(running, now, out);
+        end(running, now);
+      } else {
+        follow_value(running, entity, item.value, now, out);
       }
     }
   }
 }
 
-Result<void> Bridge::follow(const ControlLink& link, uint64_t now, Effects& out) {
+void Bridge::follow_value(RunningLink& running, const Entity& entity, const Value& value,
+                          uint64_t now, Effects& out) {
+  if (std::holds_alternative<Unknown>(value)) {
+    running.met.reset();
+    return end(running, now);
+  }
+  // Between the limits, it stays what it was
+  const bool met = is_met(entity, running.link.when, value)
+                       .value_or(running.met.value_or(running.open));
+  const std::optional<bool> before = std::exchange(running.met, met);
+  if (before == met) return;
+  if (!met) return end(running, now);
+  // The first value after a restart is no change. But what follows the sensor has to be
+  // as it says.
+  if (before || parse_action(running.link.command).back_after_s) begin(running, now, out);
+}
+
+void Bridge::begin(RunningLink& running, uint64_t now, Effects& out) {
+  const ControlLink& link = running.link;
+  const LinkAction action = parse_action(link.command);
+  // Without one, nothing sets it back
+  const std::string_view back = action.back_after_s ? opposite(action.command) : "";
+  const std::optional<bool> on = is_on(link);
+  std::string_view command = action.command;
+  if (command == kToggle && on) command = *on ? "OFF" : "ON";
+  if (command == kToggle) command = "ON";
+  const Result<void> done = action.back_after_s && back.empty()
+                                ? Result<void>(Error::BadValue)
+                                : control(link, command, now + kLinkLifetimeMs, now, out);
+  if (!done) return tell_failure(link, done.error(), out);
+  // What was on already stays on, unless that was a link too
+  const bool was_so = on && *on != (back == "ON") && !is_open(link.target, link.control, back);
+  close_links(link.target, link.control, back, out);
+  running.back_at.reset();
+  if (running.open || back.empty() || was_so) return;
+  running.open = true;
+  save_open_links(out);
+}
+
+// What started it is over.
+void Bridge::end(RunningLink& running, uint64_t now) {
+  if (!running.open || running.back_at) return;
+  const uint32_t seconds = parse_action(running.link.command).back_after_s.value_or(0);
+  running.back_at = now + uint64_t{seconds} * 1000;
+}
+
+void Bridge::set_back(uint64_t now, Effects& out) {
+  for (RunningLink& running : links_) {
+    if (!running.open) continue;
+    const ControlLink& link = running.link;
+    const auto source = devices_.find(link.source);
+    if (source == devices_.end() || source->second.key_mark != link.key_mark ||
+        source->second.elsewhere || is_silent(source->second, booted_, now)) {
+      running.met.reset();
+      end(running, now);
+    }
+    if (!running.back_at || now < *running.back_at) continue;
+    running.open = false;
+    running.back_at.reset();
+    save_open_links(out);
+    const std::string_view back = opposite(parse_action(link.command).command);
+    // The last one that is done sets it back
+    if (is_open(link.target, link.control, back)) continue;
+    const Result<void> done = control(link, back, std::nullopt, now, out);
+    if (!done) tell_failure(link, done.error(), out);
+  }
+}
+
+bool Bridge::is_open(const Mac& target, std::string_view control, std::string_view back) const {
+  return std::any_of(links_.begin(), links_.end(), [&](const RunningLink& r) {
+    return r.open && sets_back(r.link, target, control, back);
+  });
+}
+
+// Something else has set it, so no link sets it back any more, except to the same.
+void Bridge::close_links(const Mac& target, std::string_view control, std::string_view back,
+                         Effects& out) {
+  for (RunningLink& running : links_) {
+    if (!running.open || running.link.target != target || running.link.control != control ||
+        sets_back(running.link, target, control, back)) {
+      continue;
+    }
+    running.open = false;
+    running.back_at.reset();
+    save_open_links(out);
+  }
+}
+
+// It has another firmware, so its entities can mean something else.
+void Bridge::restart_links(const Mac& mac, uint64_t now) {
+  for (RunningLink& running : links_) {
+    if (running.link.source != mac) continue;
+    running.met.reset();
+    end(running, now);
+  }
+}
+
+void Bridge::tell_failure(const ControlLink& link, Error error, Effects& out) {
+  out.news.push_back("The link to " + link.control + " of " + mac_text(link.target) +
+                     " did nothing: " + error_text(error));
+}
+
+// latest is when it must be too old at the latest.
+Result<void> Bridge::control(const ControlLink& link, std::string_view command,
+                             std::optional<uint64_t> latest, uint64_t now, Effects& out) {
   auto found = devices_.find(link.target);
   if (found == devices_.end() || found->second.elsewhere) return Error::UnknownDevice;
   Device& target = found->second;
@@ -103,26 +270,41 @@ Result<void> Bridge::follow(const ControlLink& link, uint64_t now, Effects& out)
   if (!entity) return Error::UnknownEntity;
   // Whoever can write to the broker could do it anyway, but then it is no mistake
   if (!can_be_linked(*entity)) return Error::Unsupported;
-  std::string_view command = link.command;
-  if (command == kToggle) {
-    if (!can_toggle(entity->kind)) return Error::BadValue;
-    const auto on = target.on.find(entity->id);
-    command = on != target.on.end() && on->second ? "OFF" : "ON";
-  }
-  return set_control(link.target, target, description, *entity, command, now + kLinkLifetimeMs,
-                     now, out);
+  if (link.command == kToggle && !can_toggle(entity->kind)) return Error::BadValue;
+  return set_control(link.target, target, description, *entity, command, latest, now, out);
+}
+
+// An old measurement must not switch anything.
+bool Bridge::changes_a_link(const Device& device, const Packet& packet) const {
+  if (packet.header.type != PacketType::Report) return false;
+  const Result<Report> report = decode_report(packet.payload);
+  if (!report) return false;
+  const Description description = device.stored->decode();
+  return std::any_of(report->items.begin(), report->items.end(), [&](const ReportItem& item) {
+    const Entity* entity = find_entity(description, item.entity_id);
+    return entity && std::any_of(links_.begin(), links_.end(), [&](const RunningLink& r) {
+             if (!is_from(r.link, packet.header.origin, device, *entity)) return false;
+             const std::optional<bool> met = is_met(*entity, r.link.when, item.value);
+             return met && met != r.met;
+           });
+  });
 }
 
 // Without MQTT
 
+bool Bridge::is_from(const ControlLink& link, const Mac& mac, const Device& device,
+                     const Entity& entity) {
+  return link.source == mac && link.key_mark == device.key_mark && link.trigger == entity.key;
+}
+
 bool Bridge::is_linked(const Mac& mac) const {
-  return std::any_of(links_.begin(), links_.end(), [&](const ControlLink& link) {
-    return link.source == mac || link.target == mac;
+  return std::any_of(links_.begin(), links_.end(), [&](const RunningLink& r) {
+    return r.link.source == mac || r.link.target == mac;
   });
 }
 
 // The answer makes the device forget what it sent. So without MQTT, the bridge takes only
-// what it can do itself or keep.
+// what it can do itself or keep, and the values of a sensor in a link: they expire anyway.
 bool Bridge::works_offline(const Device& device, const Packet& packet) const {
   const Header& header = packet.header;
   if (device.elsewhere || !device.stored || device.stored->hash != header.desc_hash) return false;
@@ -131,20 +313,22 @@ bool Bridge::works_offline(const Device& device, const Packet& packet) const {
   const Result<Report> report = decode_report(packet.payload);
   if (!report) return false;
   const Description description = device.stored->decode();
+  bool has_value = false;
   for (const ReportItem& item : report->items) {
     const Entity* entity = find_entity(description, item.entity_id);
     if (!entity || std::holds_alternative<Part>(item.value)) return false;
-    if (std::any_of(links_.begin(), links_.end(), [&](const ControlLink& link) {
-          return starts(link, header.origin, device, *entity, item);
-        })) {
-      return true;
+    for (const RunningLink& running : links_) {
+      if (!is_from(running.link, header.origin, device, *entity)) continue;
+      if (is_event(running.link, *entity, item.value)) return true;
+      has_value |= entity->kind != EntityKind::Event;
     }
   }
   const Result<std::vector<Message>> messages =
       report_messages(header.origin, description, *report);
   return messages && recent_.size() + messages->size() <= kMaxRecent &&
-         std::all_of(messages->begin(), messages->end(),
-                     [](const Message& m) { return m.is_value && m.retain; });
+         std::all_of(messages->begin(), messages->end(), [&](const Message& m) {
+           return m.is_value && (m.retain || has_value);
+         });
 }
 
 }  // namespace e2m
