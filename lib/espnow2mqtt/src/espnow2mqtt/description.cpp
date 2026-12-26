@@ -53,6 +53,7 @@ constexpr KindRule kKindRules[] = {
     {EntityKind::Notify, false, false},
     {EntityKind::Presence, false, true},
     {EntityKind::Vacuum, false, false},     {EntityKind::LawnMower, false, false},
+    {EntityKind::Picture, false, false},
 };
 
 const KindRule* find_kind(uint8_t kind) {
@@ -326,7 +327,9 @@ Result<void> check_item(const Description& description, const ReportItem& item) 
     const bool fits = part->index < part->count && part->count <= kMaxParts;
     return fits && !part->data.empty() ? Result<void>() : Error::BadPart;
   }
-  if (part || entity->kind == EntityKind::Presence) return Error::BadValue;
+  if (part || entity->kind == EntityKind::Presence || entity->kind == EntityKind::Picture) {
+    return Error::BadValue;
+  }
   const EnumIndex* choice = std::get_if<EnumIndex>(&item.value);
   if (entity->kind == EntityKind::AlarmPanel) {
     if (const std::string* command = std::get_if<std::string>(&item.value)) {

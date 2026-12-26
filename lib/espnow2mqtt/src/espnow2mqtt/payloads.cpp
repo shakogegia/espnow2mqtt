@@ -191,6 +191,28 @@ Result<Fetch> decode_fetch(ByteView payload) {
   return fetch;
 }
 
+Result<Bytes> encode(const Piece& piece) {
+  Writer w(kMaxSealedPayload);
+  w.u8(piece.entity_id);
+  w.u32(piece.crc);
+  w.u32(piece.size);
+  w.u32(piece.offset);
+  w.bytes(piece.data);
+  return std::move(w).finish();
+}
+
+Result<Piece> decode_piece(ByteView payload) {
+  Reader r(payload);
+  Piece piece{r.u8(), r.u32(), r.u32(), r.u32(), {}};
+  const ByteView data = r.rest();
+  if (Result<void> status = r.finish(); !status) return status.error();
+  if (piece.size > kMaxPicture) return Error::TooLarge;
+  const bool fits = piece.offset < piece.size && data.size() <= piece.size - piece.offset;
+  if (data.size() == 0 || !fits) return Error::BadPart;
+  piece.data.assign(data.begin(), data.end());
+  return piece;
+}
+
 Bytes encode(const Block& block) {
   Writer w(kMaxSealedPayload);
   write_ack(w, block.ack);

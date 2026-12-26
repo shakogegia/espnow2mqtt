@@ -46,6 +46,7 @@ from .handover import (
     update_of_bridge,
 )
 from .links import Link, commands_for, event_types, links_text, parse_links
+from .pictures import Pictures
 from .problems import Problem, Problems
 from .updates import FirmwareUpdates
 from .usb_bridges import UsbBridges, async_ask
@@ -340,6 +341,7 @@ class Hub:
                 await mqtt.async_subscribe(hass, f"{DOMAIN}/+/{topic}", self._on_message, qos=1)
                 for topic in TOPICS
             ],
+            await Pictures(hass).async_subscribe(),
             mqtt.async_subscribe_connection_status(hass, self._on_connection),
             hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
             hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),

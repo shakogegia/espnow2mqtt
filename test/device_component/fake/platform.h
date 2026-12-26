@@ -8,6 +8,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@
 #define USE_SWITCH
 #define USE_NUMBER
 #define USE_EVENT
+#define USE_CAMERA
 #define USE_DEEP_SLEEP
 #define ESPHOME_VARIANT "ESP32"
 #define ESPHOME_VERSION "2026.12.2"
@@ -26,6 +28,7 @@
 #define ESPHOME_LOG_TAG(name, text) [[maybe_unused]] static constexpr const char *name = text
 #define ESP_LOGW(tag, ...) esphome::log(__VA_ARGS__)
 #define ESP_LOGI(tag, ...) esphome::log(__VA_ARGS__)
+#define ESP_LOGD(tag, ...) esphome::log(__VA_ARGS__)
 #define ESP_LOGCONFIG(tag, ...) esphome::log(__VA_ARGS__)
 #define LOG_STR(text) text
 #define YESNO(value) ((value) ? "YES" : "NO")
@@ -320,6 +323,44 @@ class Event : public EntityBase {
   std::vector<std::function<void(StringRef)>> callbacks_;
 };
 }  // namespace event
+
+namespace camera {
+enum CameraRequester : uint8_t { IDLE, API_REQUESTER };
+class CameraImage {
+ public:
+  CameraImage(std::string data, uint8_t requesters) : data_(std::move(data)), requesters_(requesters) {}
+  uint8_t *get_data_buffer() { return reinterpret_cast<uint8_t *>(this->data_.data()); }
+  size_t get_data_length() { return this->data_.size(); }
+  bool was_requested_by(CameraRequester requester) const { return this->requesters_ & (1 << requester); }
+
+ protected:
+  std::string data_;
+  uint8_t requesters_;
+};
+class CameraListener {
+ public:
+  virtual void on_camera_image(const std::shared_ptr<CameraImage> &) {}
+};
+class Camera : public EntityBase, public Component {
+ public:
+  void add_listener(CameraListener *listener) { this->listener_ = listener; }
+  void request_image(CameraRequester requester) { this->requesters_ |= 1 << requester; }
+  bool asked() const { return this->requesters_ != 0; }
+  /// The camera has only one buffer, so it takes no picture while somebody still uses the last one
+  bool take(const std::string &data) {
+    if (this->last_.use_count() > 1)
+      return false;
+    this->last_ = std::make_shared<CameraImage>(data, std::exchange(this->requesters_, 0));
+    this->listener_->on_camera_image(this->last_);
+    return true;
+  }
+
+ protected:
+  CameraListener *listener_{nullptr};
+  std::shared_ptr<CameraImage> last_;
+  uint8_t requesters_{0};
+};
+}  // namespace camera
 
 namespace deep_sleep {
 /// Tears everything down before it sleeps, as ESPHome does. `run_duration` calls begin_sleep(), too.

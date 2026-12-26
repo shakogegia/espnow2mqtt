@@ -135,6 +135,11 @@ class DeviceSession {
   // The same for an InfraredReceiver, with 1 to kMaxContent bytes.
   Result<void> add_content(uint8_t entity_id, ByteView content);
   Result<void> add_call(Call call);
+  // For a Picture, with a whole JPEG file of up to kMaxPicture bytes. It goes piece by
+  // piece, after everything else, and is lost when the bridge doesn't answer. Fails with
+  // QueueFull while the last one is on its way.
+  Result<void> send_picture(uint8_t entity_id, std::shared_ptr<const uint8_t> data, size_t size);
+  bool sending_picture() const { return picture_.has_value(); }
 
   // Asks for Home Assistant states. They arrive in DeviceEffects::states. A
   // listening device also gets later changes, until the next watch().
@@ -210,6 +215,11 @@ class DeviceSession {
     bool told = false;
   };
 
+  struct Picture {
+    std::shared_ptr<const uint8_t> data;
+    Piece next;  // without its data
+  };
+
   DeviceSession(const DeviceConfig& config, Bytes description, const DeviceFlash& flash, Seq next);
   static Result<Bytes> check(const DeviceConfig& config);
 
@@ -219,6 +229,7 @@ class DeviceSession {
   void start_outbox(uint64_t now, DeviceEffects& out);
   void start_hello(uint64_t now, DeviceEffects& out);
   bool wants_hello(uint64_t now) const;
+  void start_picture(uint64_t now, DeviceEffects& out);
   void start_fetch(uint64_t now, DeviceEffects& out);
   void begin(PacketType type, ByteView payload, uint64_t now, DeviceEffects& out);
   std::optional<Attempt> attempt(size_t sends) const;
@@ -260,6 +271,7 @@ class DeviceSession {
   uint8_t unused_answers_ = 0;  // in a row, each asked to send again
 
   std::vector<Outgoing> outbox_;
+  std::optional<Picture> picture_;
   std::optional<size_t> next_part_;  // of the description
   std::optional<Seq> confirm_;
   PartAssembler parts_;

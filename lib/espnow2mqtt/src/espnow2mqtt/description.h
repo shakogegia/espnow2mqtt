@@ -47,12 +47,13 @@ enum class EntityKind : uint8_t {
   // They have several values, too.
   Vacuum = 28,
   LawnMower = 29,
+  Picture = 30,  // from a camera. It has no state, and its pictures have a packet of their own
 };
 
 // What happens on such an entity is reported once and never again.
 inline bool happens_once(EntityKind kind) {
   return kind == EntityKind::Event || kind == EntityKind::Tag ||
-         kind == EntityKind::InfraredReceiver;
+         kind == EntityKind::InfraredReceiver || kind == EntityKind::Picture;
 }
 
 // What goes to it or comes from it can be too long for one packet. No later one replaces it.

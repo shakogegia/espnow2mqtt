@@ -192,6 +192,7 @@ A relay changes nothing about the checks of the bridge and the device. Both igno
 | 9 | `Ack` | bridge to device | sealed | [Ack](#ack) |
 | 10 | `Fetch` | device to bridge | sealed | [Fetch](#fetch) |
 | 11 | `Block` | bridge to device | sealed | [Block](#block) |
+| 12 | `Picture` | device to bridge | sealed | [Picture](#picture) |
 
 A payload must end exactly where its last field ends. Decoding fails with `Truncated` or `TrailingBytes` otherwise.
 
@@ -374,6 +375,7 @@ This is not a field of its own, because older bridges refuse a description with 
 | 27 | `Presence` | `range`. Only `max` counts, from 10 to 604800 |
 | 28 | `Vacuum` | The attribute `Task` |
 | 29 | `LawnMower` | The attribute `Task` |
+| 30 | `Picture` | |
 
 The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, and those from 17 on came after it. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
 
@@ -565,6 +567,23 @@ A device sends this after it saw `update_waiting`. See [Firmware updates](#firmw
 
 The bridge answers with a plain `Ack` if it has no firmware for this device now. The device then stops.
 
+### Picture
+
+A piece of a picture from a camera. The device splits a JPEG file into pieces of 200 bytes, and the last one has the rest.
+
+| Field | Type | Value |
+|---|---|---|
+| `entity_id` | `u8` | An entity of the kind `Picture` |
+| `crc` | `u32` | CRC-32 of the whole picture, as in zlib |
+| `size` | `u32` | Size of the whole picture, at most 65536 |
+| `offset` | `u32` | Where this piece starts |
+| `data` | bytes | The rest of the payload, at least 1 byte |
+
+- Decoding fails with `TooLarge` for a larger `size`, and with `BadPart` for a piece that is empty or doesn't fit in `size`.
+- The pieces go in order, and each waits for the answer to the last one. A piece without an answer goes again, like any other packet. When the device gives up on one, it drops the picture.
+- Everything else that the device has to say goes first, also between two pieces.
+- The bridge publishes each piece at once on the [picture topic](#pictures) and keeps nothing. While MQTT is away, it doesn't answer.
+
 ## Firmware updates
 
 The firmware is on the MQTT server. The Home Assistant integration or `tools/ota.py` puts it there, the bridge passes it on, and the device checks it.
@@ -671,6 +690,8 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/state/<key>` | bridge to Home Assistant | when the entity has no `expire_after` | [State message](#state-and-event-messages) |
 | `espnow2mqtt/<mac>/event/<key>` | bridge to Home Assistant | no | [Event message](#state-and-event-messages) |
 | `espnow2mqtt/<mac>/call` | bridge to Home Assistant | no | [Call message](#call-message) |
+| `espnow2mqtt/<mac>/picture/<key>` | bridge to Home Assistant's integration | no | A piece of a [picture](#pictures) |
+| `espnow2mqtt/<mac>/image/<key>` | Home Assistant's integration to Home Assistant | no | A whole [picture](#pictures) |
 | `espnow2mqtt/<mac>/reachable` | bridge to Home Assistant, and to itself after a restart | yes | [Whether the device is there](#reachable-devices). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
@@ -867,6 +888,7 @@ Each entity kind maps to one platform.
 | `Date`, `Time`, `DateTime` | `date`, `time`, `datetime` | state topic | yes | | no |
 | `Vacuum` | `vacuum` | state topic | yes | `supported_features`, one payload key per task, and `set_fan_speed_topic` and `fan_speed_list` | no |
 | `LawnMower` | `lawn_mower` | none. `activity_state_topic` is the state topic | none. Each task has its own key for it | `activity_value_template`, and one topic key and one template key per task | no |
+| `Picture` | `image` | none. `image_topic` is the image topic | no | `content_type` is `image/jpeg` | no |
 | `AlarmPanel` | `alarm_control_panel` | state topic | yes | `supported_features`, `code`, `code_arm_required`, `code_trigger_required`, `command_template` | no |
 | `Notify` | `notify` | none | yes | | no |
 | `Presence` | `device_tracker` | state topic | no | `source_type` is `router`, and its own `availability` | no |
@@ -1014,6 +1036,17 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 `{"action":"light.turn_on","entity_id":"light.desk","data":"{\"brightness\":128}"}`
 
 `data` is a JSON string and not JSON, so a device can't change the structure around it. The Home Assistant package parses it.
+
+### Pictures
+
+The bridge publishes the payload of each [`Picture`](#picture) without its `entity_id`: `crc`, `size` and `offset`, 4 bytes each with the lowest first, and then the data.
+
+Home Assistant's MQTT image needs the whole picture in one message, and the bridge has no memory for that. So the integration puts the pieces together:
+
+1. A piece with the `offset` 0 starts a new picture and drops one that isn't complete.
+2. A piece that leaves a gap, or that has another `crc` or `size`, drops the picture.
+3. A piece that came before doesn't matter. The device sends one again if it didn't hear the answer.
+4. When all bytes are there and the `crc` is right, it publishes the picture on the image topic. The message isn't retained, or each restart of Home Assistant would make it look like a new one.
 
 ### Entity removal
 

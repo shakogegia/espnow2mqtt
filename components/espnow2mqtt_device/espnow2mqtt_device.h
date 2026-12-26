@@ -21,6 +21,9 @@
 #ifdef USE_ALARM_CONTROL_PANEL
 #include "esphome/components/alarm_control_panel/alarm_control_panel.h"
 #endif
+#ifdef USE_CAMERA
+#include "esphome/components/camera/camera.h"
+#endif
 #ifdef USE_BINARY_SENSOR
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #endif
@@ -344,6 +347,9 @@ class Espnow2MqttDevice final : public Component {
 #ifdef USE_ALARM_CONTROL_PANEL
   void add(const char *key, alarm_control_panel::AlarmControlPanel *alarm);
 #endif
+#ifdef USE_CAMERA
+  void add(const char *key, camera::Camera *camera);
+#endif
   /// The entity of the last add() stays out of Home Assistant until it has had a value
   void make_optional() { this->entries_.back().is_optional = true; }
   void add(const char *key, Notifier *notifier);
@@ -358,6 +364,10 @@ class Espnow2MqttDevice final : public Component {
   void call(e2m::Call call);
   void pair();
   void tag_scanned(const std::string &tag);
+#ifdef USE_CAMERA
+  /// Takes a picture and sends it
+  void send_picture(camera::Camera *camera);
+#endif
 
   void setup() override;
   void loop() override;
@@ -423,6 +433,19 @@ class Espnow2MqttDevice final : public Component {
   std::optional<uint32_t> start_at_;    // it waits for the first values
   std::optional<uint32_t> restart_at_;  // to tell the bridge about other entities, or to sleep
   std::vector<Watch> watches_;
+#ifdef USE_CAMERA
+  /// Gets the pictures of a camera, which also takes some that nobody asked for
+  struct Photographer final : public camera::CameraListener {
+    Photographer(Espnow2MqttDevice *device, camera::Camera *camera) : device(device), camera(camera) {}
+    void on_camera_image(const std::shared_ptr<camera::CameraImage> &image) override;
+
+    Espnow2MqttDevice *device;
+    camera::Camera *camera;
+    uint8_t id{0};
+    bool wanted{false};  // a picture was asked for and is not there yet
+  };
+  std::vector<std::unique_ptr<Photographer>> photographers_;
+#endif
 #ifdef USE_ESPNOW2MQTT_TIME
   BridgeTime *time_{nullptr};
 #endif
@@ -506,6 +529,18 @@ template<typename... Ts> class LawnMowerStateAction : public Action<Ts...>, publ
 
   void play(const Ts &...x) override { this->parent_->set_state(this->state_.value(x...)); }
 };
+
+#ifdef USE_CAMERA
+template<typename... Ts> class SendPictureAction : public Action<Ts...>, public Parented<Espnow2MqttDevice> {
+ public:
+  void set_camera(camera::Camera *camera) { this->camera_ = camera; }
+
+  void play(const Ts &...x) override { this->parent_->send_picture(this->camera_); }
+
+ protected:
+  camera::Camera *camera_{nullptr};
+};
+#endif
 
 template<typename... Ts> class TagScannedAction : public Action<Ts...>, public Parented<Espnow2MqttDevice> {
  public:

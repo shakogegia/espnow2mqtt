@@ -39,6 +39,7 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 | Door lock, electric strike | Lock | `locks` | [`lock.yaml`](../examples/esphome/lock.yaml) |
 | Robot vacuum | Vacuum with its state and fan speeds | [`vacuums`](#robots) | [`vacuum.yaml`](../examples/esphome/vacuum.yaml) |
 | Robot lawn mower | Lawn mower with its state | [`lawn_mowers`](#robots) | [`lawn-mower.yaml`](../examples/esphome/lawn-mower.yaml) |
+| Camera for single pictures, such as of a water meter | Image, the last picture with its time | [`cameras`](#cameras) | [`camera.yaml`](../examples/esphome/camera.yaml) |
 | Fan | Fan with speed, oscillation, direction and presets | `fans` | [`fan.yaml`](../examples/esphome/fan.yaml) |
 | Thermostat, air conditioner | Climate with modes, target temperatures, target humidity, fan, swing and presets | `climates` | [`thermostat.yaml`](../examples/esphome/thermostat.yaml) |
 | Water heater, boiler | Water heater with modes, target temperature and the current one | `water_heaters` | [`water-heater.yaml`](../examples/esphome/water-heater.yaml) |
@@ -53,7 +54,7 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
-Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates, times, infrared, alarm panels, messages, presence and robots need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
+Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates, times, infrared, alarm panels, messages, presence, robots and cameras need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
 
 A light, a blind, a lock, a siren, a robot, an alarm panel or an infrared remote should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
 
@@ -101,6 +102,48 @@ espnow2mqtt_device:
 - Give an alarm a [pairing code](pairing.md), so that nobody else can pair with it after **Forget device**.
 
 In Arduino, add an entity of the kind `EntityKind::AlarmPanel`. Its `options` say what it can do, such as `arm_home`, `arm_away`, `trigger` and `code`. Its handler gets the action and the code with `parse_alarm_command(text)`, and must check the code. Report the state with `device.set(alarm, AlarmState::ArmedAway)`.
+
+### Cameras
+
+An `esp32_camera` can send single pictures, but no video. Give it a name, and say when it sends one:
+
+```yaml
+esp32_camera:
+  id: picture
+  name: Picture
+  resolution: 640x480
+  jpeg_quality: 15        # a higher number makes a smaller picture
+  idle_framerate: 0 fps   # no pictures that nobody asked for
+  # and the pins of your board
+
+interval:
+  - interval: 1h
+    then:
+      - espnow2mqtt_device.send_picture: picture
+
+espnow2mqtt_device:
+  cameras: [picture]
+```
+
+- You need the [integration](home-assistant.md) of this project in Home Assistant. It puts the pieces of a picture together. Without it, the image stays unknown.
+- A picture has at most 64 KB. One with 640x480 has about 20 to 60 KB. If yours is too large, the log of the device says so.
+- One of 20 KB is about 100 packets, and one of 60 KB is about 300. Other values and commands of the device go first.
+- If a piece gets lost for good, Home Assistant keeps the last picture. The device doesn't keep a picture for later, so while the bridge or MQTT is away, it is lost.
+- After a restart of Home Assistant, the image is unknown until the next picture.
+- To ask for a picture from Home Assistant, add a button that runs the action. The [example](../examples/esphome/camera.yaml) has one, and switches on a lamp for the picture.
+- A [relay](range.md) needs the same version as the device, or a newer one.
+
+In Arduino, add an entity of the kind `EntityKind::Picture`, and send the JPEG file with `send_picture`. It stays in memory until it has left. With the `esp32-camera` library:
+
+```cpp
+camera = device.add({.kind = EntityKind::Picture, .key = "picture", .name = "Picture"});
+
+camera_fb_t* fb = esp_camera_fb_get();
+if (fb) {
+  std::shared_ptr<const uint8_t> jpeg(fb->buf, [fb](const uint8_t*) { esp_camera_fb_return(fb); });
+  device.send_picture(camera, jpeg, fb->len);
+}
+```
 
 ### Dates and times
 

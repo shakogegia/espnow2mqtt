@@ -126,6 +126,7 @@ Description types() {
   add(EntityKind::Vacuum, "sweeper", {{Attr::Task, {"start"}}});
   add(EntityKind::LawnMower, "mower", {{Attr::Task, {"start", "pause", "stop", "dock"}}});
   add(EntityKind::LawnMower, "goat", {{Attr::Task, {"start"}}});
+  add(EntityKind::Picture, "camera");
   return d;
 }
 
@@ -264,7 +265,8 @@ int main(int argc, char** argv) {
   print_types("types_state", types_state());
   Report unknown;
   for (const Entity& e : types().entities) {
-    if (e.kind != EntityKind::Text && e.kind != EntityKind::Presence && !comes_in_parts(e.kind)) unknown.items.push_back({e.id, Unknown()});
+    const bool has_unknown = e.kind != EntityKind::Text && e.kind != EntityKind::Presence && e.kind != EntityKind::Picture;
+    if (has_unknown && !comes_in_parts(e.kind)) unknown.items.push_back({e.id, Unknown()});
   }
   print_types("types_unknown", unknown);
   print_types("types_scan", Report{{{14, std::string("04-A2-\"B3\"")}}});

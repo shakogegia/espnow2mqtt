@@ -198,6 +198,10 @@ class DeviceDriver {
   bool scan(uint8_t scanner, std::string_view tag);
   // For an InfraredReceiver, with what it has just heard.
   bool hear(uint8_t receiver, const Signal& signal);
+  // For a Picture, with a whole JPEG file of up to 64 KB, which stays in memory until it has
+  // left. False while the last one is still on its way.
+  bool send_picture(uint8_t camera, std::shared_ptr<const uint8_t> data, size_t size);
+  bool sending_picture() const { return session_ && session_->sending_picture(); }
   bool call(const Call& call);
 
   // Looks for a bridge that permits joining, for a minute. An old pairing

@@ -954,3 +954,123 @@ TEST(driver_reports_a_light_after_a_command_but_leaves_a_cover_or_a_robot_to_its
   CHECK_EQ(air.state("blind"), std::string(R"({"state":"closing","position":100})"));
   CHECK_EQ(air.state("lamp"), std::string("{}"));
 }
+
+// Pictures
+
+namespace {
+
+struct Camera {
+  Air air;
+  Chip chip{air};
+  std::optional<DeviceDriver> driver;
+  uint8_t camera = 0, button = 0;
+  Bytes picture;
+
+  explicit Camera(size_t size) : picture(size) {
+    for (size_t i = 0; i < size; ++i) picture[i] = static_cast<uint8_t>(i * 7 + i / 256);
+    DeviceOptions options;
+    options.name = "Door";
+    options.stays_awake = true;
+    driver.emplace(chip, options);
+    camera = driver->add(Node::entity(EntityKind::Picture, "camera"));
+    Entity e = Node::entity(EntityKind::Event, "button");
+    e.options = {"press"};
+    button = driver->add(e);
+    air.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+    driver->begin();
+    run(2000);
+  }
+
+  void run(int ms) {
+    for (; ms > 0; --ms) {
+      driver->loop();
+      ++air.now;
+      air.keep(air.bridge->tick(air.now));
+    }
+  }
+
+  bool send() {
+    return driver->send_picture(camera, std::shared_ptr<const uint8_t>(std::shared_ptr<void>(), picture.data()),
+                                picture.size());
+  }
+
+  // What the integration makes of the pieces, if none is missing.
+  Bytes arrived() const {
+    Bytes whole;
+    for (const std::string& piece : air.on(kPrefix + "picture/camera")) {
+      const Bytes bytes(piece.begin(), piece.end());
+      Reader r(bytes);
+      CHECK_EQ(r.u32(), crc32(picture));
+      CHECK_EQ(r.u32(), picture.size());
+      CHECK_EQ(r.u32(), whole.size());
+      const ByteView data = r.rest();
+      whole.insert(whole.end(), data.begin(), data.end());
+    }
+    return whole;
+  }
+};
+
+}  // namespace
+
+TEST(a_picture_arrives_piece_by_piece) {
+  for (const size_t size : {size_t{1}, kPictureChunk, kPictureChunk + 1, size_t{kMaxPicture}}) {
+    Camera door(size);
+    CHECK(door.send());
+    CHECK(!door.driver->idle());
+    CHECK(!door.send());  // one after the other
+    door.run(2000);
+    CHECK(!door.driver->sending_picture());
+    CHECK(door.arrived() == door.picture);
+    CHECK_EQ(door.air.on(kPrefix + "picture/camera").size(), (size + kPictureChunk - 1) / kPictureChunk);
+    CHECK(door.send());
+  }
+}
+
+TEST(a_button_does_not_wait_for_a_picture) {
+  Camera door(20000);
+  CHECK(door.send());
+  door.driver->loop();
+  CHECK(door.driver->fire(door.button, "press"));
+  door.run(3);
+  CHECK_EQ(door.air.on(kPrefix + "event/button").size(), 1u);
+  CHECK(door.driver->sending_picture());
+  door.run(2000);
+  CHECK(door.arrived() == door.picture);
+}
+
+TEST(a_picture_survives_lost_packets_but_not_a_lost_bridge) {
+  Camera door(5000);
+  CHECK(door.send());
+  door.driver->loop();
+  door.air.answers = false;
+  door.run(150);
+  door.air.answers = true;
+  door.run(1000);
+  CHECK(door.arrived() == door.picture);
+
+  CHECK(door.send());
+  door.air.answers = false;
+  door.run(10000);
+  CHECK(!door.driver->sending_picture());
+}
+
+TEST(a_picture_is_lost_when_the_broker_goes_away) {
+  Camera door(5000);
+  CHECK(door.send());
+  door.driver->loop();
+  door.air.bridge->on_mqtt_disconnected();
+  door.run(3000);
+  CHECK(!door.driver->sending_picture());
+  CHECK(door.arrived().size() < door.picture.size());
+}
+
+TEST(only_a_camera_sends_pictures) {
+  Camera door(100);
+  const std::shared_ptr<const uint8_t> data(std::shared_ptr<void>(), door.picture.data());
+  CHECK(!door.driver->send_picture(door.button, data, 100));
+  CHECK(!door.driver->send_picture(9, data, 100));
+  CHECK(!door.driver->send_picture(door.camera, data, 0));
+  CHECK(!door.driver->send_picture(door.camera, data, kMaxPicture + 1));
+  CHECK(!door.driver->send_picture(door.camera, nullptr, 100));
+  CHECK(!door.driver->set(door.camera, 1));
+}

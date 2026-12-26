@@ -76,6 +76,7 @@ That is 33 bytes of overhead, which leaves 217 bytes of payload. `ttl` is the la
 | `Ack` | bridge to device | The counter it confirms, and flags. `State`, `Set` and `Block` start with the same fields |
 | `Fetch` | device to bridge | Asks for the next piece of a new firmware, or tells how the update ended |
 | `Block` | bridge to device | A piece of a new firmware |
+| `Picture` | device to bridge | A piece of a camera's picture. The bridge passes it on at once, because it has no memory for a whole one, and the integration puts them together |
 
 The bridge answers every packet that it accepts with `Ack`, `State`, `Set` or `Block`. A device that has nothing more to say goes back to sleep after the answer. A device that gets no answer resends it. The bridge recognizes the resent packet by its sequence number and answers it again, but doesn't publish it twice. A device that sees "commands waiting" sends a `Hello` and gets the `Set`.
 
@@ -256,6 +257,8 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/update` | bridge to HA | yes | Which firmware the device has, which one is offered, and the progress |
 | `espnow2mqtt/firmware/<product>/…` | HA or `tools/ota.py` to bridge | yes | The signed firmware, in blocks of 2000 bytes |
 | `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The integration or the blueprint runs it |
+| `espnow2mqtt/<mac>/picture/<key>` | bridge to HA | no | A piece of a picture |
+| `espnow2mqtt/<mac>/image/<key>` | HA to HA | no | The whole picture, from the integration |
 | `espnow2mqtt/<mac>/reachable` | bridge to HA | yes | Whether the bridge still hears the device |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength, packet loss and the relay. Its arrival sets "last seen" |
 | `espnow2mqtt/<name>/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |

@@ -149,7 +149,7 @@ bool DeviceSession::idle() const {
   if (unsaved_ || request_ || pairing_) return false;
   if (stalled_ || !paired()) return true;
   if (update_) return false;
-  return outbox_.empty() && !next_part_ && !confirm_ && !hello_due_ && !nudged_ &&
+  return outbox_.empty() && !picture_ && !next_part_ && !confirm_ && !hello_due_ && !nudged_ &&
          std::all_of(watched_.begin(), watched_.end(), [](const Watched& w) { return w.answered; });
 }
 
@@ -201,6 +201,20 @@ Result<void> DeviceSession::add_moment(ReportItem item) {
 Result<void> DeviceSession::add_call(Call call) {
   if (Result<Bytes> encoded = encode(call); !encoded) return encoded.error();
   return queue_event(std::move(call));
+}
+
+Result<void> DeviceSession::send_picture(uint8_t entity_id, std::shared_ptr<const uint8_t> data,
+                                         size_t size) {
+  const Entity* entity = find_entity(config_.description, entity_id);
+  if (!entity) return Error::UnknownEntity;
+  if (entity->kind != EntityKind::Picture || !data || size == 0) return Error::BadValue;
+  if (size > kMaxPicture) return Error::TooLarge;
+  if (!paired()) return Error::NotPaired;
+  if (picture_) return Error::QueueFull;
+  stalled_ = false;
+  const uint32_t crc = crc32(ByteView(data.get(), size));
+  picture_ = Picture{std::move(data), Piece{entity_id, crc, static_cast<uint32_t>(size), 0, {}}};
+  return {};
 }
 
 Result<void> DeviceSession::queue_event(Outgoing item) {
@@ -317,6 +331,7 @@ void DeviceSession::start(uint64_t now, DeviceEffects& out) {
   const bool hello = wants_hello(now);
   if (!outbox_.empty() && (hello_was_last_ || !hello)) return start_outbox(now, out);
   if (hello) return start_hello(now, out);
+  if (picture_) return start_picture(now, out);
   if (update_ && !update_->storing && !update_->told && now >= update_->ask_at) {
     start_fetch(now, out);
   }
@@ -378,6 +393,14 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
   if (!unknown_after_) unknown_after_ = now + kUnknownStateMs;
   begin(PacketType::Hello, payload ? *payload : Bytes(), now, out);
   if (request_) request_->asked = std::move(hello.paths);
+}
+
+void DeviceSession::start_picture(uint64_t now, DeviceEffects& out) {
+  Piece piece = picture_->next;
+  const uint8_t* from = picture_->data.get() + piece.offset;
+  piece.data.assign(from, from + std::min<size_t>(kPictureChunk, piece.size - piece.offset));
+  Result<Bytes> payload = encode(piece);
+  begin(PacketType::Picture, payload ? *payload : Bytes(), now, out);
 }
 
 void DeviceSession::start_fetch(uint64_t now, DeviceEffects& out) {
@@ -446,6 +469,7 @@ void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
   outbox_.erase(std::remove_if(outbox_.begin(), outbox_.end(),
                                [this](const Outgoing& item) { return is_event(item); }),
                 outbox_.end());
+  picture_.reset();
   hello_due_ = false;
   nudged_ = false;
   if (!config_.listening) watched_.clear();
@@ -565,6 +589,10 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
     Result<std::vector<Bytes>> parts = split_description(description_);
     if (!parts || ++*next_part_ >= parts->size()) next_part_.reset();
   }
+  if (request_->type == PacketType::Picture) {
+    picture_->next.offset += kPictureChunk;
+    if (picture_->next.offset >= picture_->next.size) picture_.reset();
+  }
   outbox_.erase(outbox_.begin(), outbox_.begin() + request_->items);
   request_.reset();
 }
@@ -583,6 +611,7 @@ void DeviceSession::be_forgotten(DeviceEffects& out) {
   outbox_.erase(std::remove_if(outbox_.begin(), outbox_.end(),
                                [this](const Outgoing& item) { return is_event(item); }),
                 outbox_.end());
+  picture_.reset();
   next_part_.reset();
   confirm_.reset();
   hello_due_ = false;
