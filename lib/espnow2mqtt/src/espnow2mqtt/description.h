@@ -31,6 +31,7 @@ enum class EntityKind : uint8_t {
   Climate = 14,
   Text = 15,
   Tag = 16,  // a scanner of tags. It has no state
+  Siren = 17,  // has several values, too
 };
 
 // What happens on such an entity is reported once and never again.
@@ -44,10 +45,10 @@ struct Range {
   float step = 0;
 };
 
-// Something that a light, a cover, a valve, a lock, a fan or a thermostat can do.
+// Something that a light or another entity with several values can do.
 struct AttrSpec {
   Attr attr = Attr::On;
-  std::vector<std::string> options{};  // of an effect, a mode or a preset
+  std::vector<std::string> options{};  // of an effect, a mode, a preset or a tone
 };
 
 struct Entity {

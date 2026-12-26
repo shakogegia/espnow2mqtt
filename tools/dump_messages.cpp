@@ -97,6 +97,8 @@ Description types() {
       Range{16, 30, 1});
   add(EntityKind::Text, "note");
   add(EntityKind::Tag, "reader");
+  add(EntityKind::Siren, "siren", {{Attr::Tone, {"Fire", "Doorbell, short"}}, {Attr::Volume}, {Attr::Duration}});
+  add(EntityKind::Siren, "buzzer");
   return d;
 }
 
@@ -117,6 +119,8 @@ Report types_state() {
       {12, Attributes{{Attr::Mode, 2}, {Attr::TargetLow, 20}, {Attr::TargetHigh, 25}, {Attr::FanMode, 1},
                       {Attr::SwingMode, 0}}},
       {13, std::string("hello")},
+      {15, Attributes{{Attr::On, 1}, {Attr::Tone, 1}, {Attr::Volume, 40}}},
+      {16, Attributes{{Attr::On, 0}}},
   }};
 }
 
@@ -145,10 +149,14 @@ int obey(const std::string& key, const std::string& command) {
     Result<Value> value = parse_command(e, command);
     if (!value) return 1;
     if (const Attributes* newer = std::get_if<Attributes>(&*value)) {
-      Attributes all = std::get<Attributes>(types_state().items[e.id - 1].value);
+      Attributes all;
+      for (const ReportItem& item : types_state().items) {
+        if (item.entity_id == e.id) all = std::get<Attributes>(item.value);
+      }
       if (newer->get(Attr::Latch)) all.set(Attr::Lock, LockState::Open);
       if (moves(e.kind)) all.remove(Attr::Motion);
       update_state(all, *newer);
+      all.remove(Attr::Duration);
       value = Value(all);
     }
     print_types("obeyed", Report{{{e.id, *value}}});

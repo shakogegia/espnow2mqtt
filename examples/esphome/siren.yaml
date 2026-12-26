@@ -1,0 +1,83 @@
+# A siren or a chime with a passive buzzer, which can play tunes. Home Assistant offers the
+# tones "Doorbell" and "Alarm". The alarm goes on until you turn it off, or for as long as
+# the action siren.turn_on says.
+#
+# A passive buzzer needs a transistor if it takes more current than a pin can give. For a
+# siren with its own sound, switch it with a relay in the two actions instead.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# pins below.
+#
+# A new device looks for a bridge until it finds one: turn on "Pair new devices" in Home
+# Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  buzzer_pin: GPIO4
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-siren
+  friendly_name: ESP-NOW siren
+
+logger:
+
+external_components:
+  - source: ${source}
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  sirens:
+    - id: siren
+      name: Siren
+      icon: mdi:bullhorn
+      tones: [Doorbell, Alarm]
+      turn_on_action:
+        - rtttl.play: !lambda |-
+            if (tone == "Doorbell")
+              return "doorbell:d=4,o=5,b=140:e6,2c6";
+            return "alarm:d=8,o=6,b=180:a,e,a,e,a,e,a,e";
+        # The alarm starts again when its tune ends. The doorbell rings once
+        - while:
+            condition:
+              lambda: return tone == "Alarm";
+            then:
+              - wait_until:
+                  not: rtttl.is_playing
+              - rtttl.play: "alarm:d=8,o=6,b=180:a,e,a,e,a,e,a,e"
+        - wait_until:
+            not: rtttl.is_playing
+        - espnow2mqtt_device.siren_off: siren
+      turn_off_action:
+        - rtttl.stop
+
+output:
+  - platform: ledc
+    id: buzzer
+    pin: ${buzzer_pin}
+
+rtttl:
+  output: buzzer
+
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:

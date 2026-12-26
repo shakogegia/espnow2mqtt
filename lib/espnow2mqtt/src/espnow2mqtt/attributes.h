@@ -34,7 +34,7 @@ struct AttrRule {
 const AttrRule* find_rule(EntityKind kind, Attr attr);
 const AttrRule* find_rule(EntityKind kind, std::string_view name);
 
-// Lights, covers, valves, locks, fans and thermostats.
+// Lights, covers, valves, locks, fans, thermostats and sirens.
 bool has_attributes(EntityKind kind);
 
 // Whether it takes time to do what it is told, so that a command isn't its new state.
@@ -46,6 +46,11 @@ inline bool opens_a_door(const Entity& entity) {
          (entity.kind == EntityKind::Cover &&
           (entity.device_class == "door" || entity.device_class == "garage" ||
            entity.device_class == "gate"));
+}
+
+// Whether a command that comes late does more harm than one that is lost.
+inline bool acts_now_or_never(const Entity& entity) {
+  return opens_a_door(entity) || entity.kind == EntityKind::Siren;
 }
 
 // The options of an attribute, or nullptr if the entity doesn't list it.

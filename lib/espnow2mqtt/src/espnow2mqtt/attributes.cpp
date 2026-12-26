@@ -19,6 +19,7 @@ constexpr std::string_view kModes[] = {"off", "auto", "heat", "cool", "heat_cool
 constexpr uint32_t kMaxColor = 0xFFFFFF;
 constexpr uint32_t kMaxMireds = 1000;
 constexpr uint32_t kMaxSpeed = 0xFFFF;
+constexpr uint32_t kMaxDuration = 24 * 60 * 60;
 
 template <size_t N>
 constexpr AttrRule named(EntityKind kind, Attr attr, const char* name, const char* const (&names)[N],
@@ -62,6 +63,11 @@ constexpr AttrRule kRules[] = {
     {EntityKind::Climate, Attr::FanMode, "fan_mode", AttrType::Option, true, true},
     {EntityKind::Climate, Attr::SwingMode, "swing_mode", AttrType::Option, true, true},
     {EntityKind::Climate, Attr::Preset, "preset", AttrType::Option, true, true},
+
+    {EntityKind::Siren, Attr::On, "state", AttrType::Flag, true, true},
+    {EntityKind::Siren, Attr::Tone, "tone", AttrType::Option, true, true},
+    {EntityKind::Siren, Attr::Volume, "volume", AttrType::Integer, true, true, 100},
+    {EntityKind::Siren, Attr::Duration, "duration", AttrType::Integer, false, true, kMaxDuration},
 };
 
 bool needs_range(Attr attr) {
@@ -92,6 +98,8 @@ bool option_fits(Attr attr, std::string_view option) {
   if (attr == Attr::Mode) {
     return std::find(std::begin(kModes), std::end(kModes), option) != std::end(kModes);
   }
+  // Home Assistant takes it for the number, and then doesn't find the tone.
+  if (attr == Attr::Tone && option.find_first_not_of("0123456789") == option.npos) return false;
   // It means that there is no preset, and Home Assistant refuses it as one.
   return attr != Attr::Preset || (option != "none" && option != "None");
 }
@@ -149,7 +157,7 @@ const AttrRule* find_rule(EntityKind kind, std::string_view name) {
 }
 
 bool has_attributes(EntityKind kind) {
-  return kind >= EntityKind::Light && kind <= EntityKind::Climate;
+  return (kind >= EntityKind::Light && kind <= EntityKind::Climate) || kind == EntityKind::Siren;
 }
 
 bool moves(EntityKind kind) {

@@ -68,6 +68,38 @@
 
 namespace esphome::espnow2mqtt_device {
 
+/// ESPHome has no sirens. The actions of this one say how it makes its noise.
+class Siren final : public Component {
+ public:
+  Siren(const char *name, const char *icon) : name_(name), icon_(icon) {}
+  void add_tone(const char *tone) { this->tones_.emplace_back(tone); }
+  void set_has_volume(bool has_volume) { this->has_volume_ = has_volume; }
+  void set_triggers(Trigger<std::string, float> *turn_on, Trigger<> *turn_off) {
+    this->on_trigger_ = turn_on;
+    this->off_trigger_ = turn_off;
+  }
+  void add_on_state_callback(std::function<void()> &&callback) { this->callbacks_.push_back(std::move(callback)); }
+
+  e2m::Entity describe(const char *key) const;
+  e2m::Attributes values() const;
+  void obey(const e2m::Attributes &wanted);
+  /// In the last tone and volume
+  void turn_on() { this->obey({{e2m::Attr::On, true}}); }
+  void turn_off() { this->obey({{e2m::Attr::On, false}}); }
+
+ protected:
+  const char *name_;
+  const char *icon_;
+  std::vector<std::string> tones_;
+  bool has_volume_{false};
+  Trigger<std::string, float> *on_trigger_{nullptr};
+  Trigger<> *off_trigger_{nullptr};
+  std::vector<std::function<void()>> callbacks_;
+  bool on_{false};
+  uint8_t tone_{0};
+  float volume_{100};  // in percent
+};
+
 /// Reports ESPHome entities to an espnow2mqtt bridge and carries out its commands. The protocol
 /// and the radio are in the espnow2mqtt library.
 class Espnow2MqttDevice final : public Component {
@@ -130,6 +162,7 @@ class Espnow2MqttDevice final : public Component {
 #ifdef USE_TEXT
   void add(const char *key, text::Text *text);
 #endif
+  void add(const char *key, Siren *siren);
   void add_watch(const char *path, Trigger<std::string> *on_value);
 
   void call(e2m::Call call);
@@ -149,7 +182,7 @@ class Espnow2MqttDevice final : public Component {
  protected:
   /// A listed entity, ready for setup(), when its name, unit and so on are known
   struct Entry {
-    EntityBase *entity;
+    EntityBase *entity;  // none if ESPHome has no such entity
     std::function<e2m::Entity()> describe;
     /// Reports the state from before setup(), and every later one
     std::function<void(uint8_t id)> subscribe;
@@ -227,6 +260,16 @@ template<typename... Ts> class CallAction : public Action<Ts...>, public Parente
 template<typename... Ts> class PairAction : public Action<Ts...>, public Parented<Espnow2MqttDevice> {
  public:
   void play(const Ts &...x) override { this->parent_->pair(); }
+};
+
+template<typename... Ts> class SirenOnAction : public Action<Ts...>, public Parented<Siren> {
+ public:
+  void play(const Ts &...x) override { this->parent_->turn_on(); }
+};
+
+template<typename... Ts> class SirenOffAction : public Action<Ts...>, public Parented<Siren> {
+ public:
+  void play(const Ts &...x) override { this->parent_->turn_off(); }
 };
 
 template<typename... Ts> class TagScannedAction : public Action<Ts...>, public Parented<Espnow2MqttDevice> {
