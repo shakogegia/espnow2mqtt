@@ -155,7 +155,7 @@ esp_err_t esp_wifi_get_mac(wifi_interface_t, uint8_t *mac) {
 }
 
 esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router) {
-  *router = {6, -55};
+  *router = {chip.router_channel, -55};
   return ESP_OK;
 }
 

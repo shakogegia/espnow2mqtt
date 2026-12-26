@@ -37,14 +37,14 @@ Connect the bridge to a computer over USB and use [Connect to Wi-Fi](https://sha
 
 A bridge can change from Wi-Fi to USB, or back. Install the other firmware on the same board, and **don't choose to erase it**. The board keeps its paired devices.
 
-- **From Wi-Fi to USB:** connect it as in [step 2](usb.md#_2-add-it-to-home-assistant). Then delete the old bridge under **Settings > Devices & services > ESPHome**.
+- **From Wi-Fi to USB:** [update the bridge](#updates) first. Then it stays on your router's Wi-Fi channel, and your devices don't have to search for it. Install the USB firmware, and connect it as in [step 2](usb.md#_2-add-it-to-home-assistant). Then delete the old bridge under **Settings > Devices & services > ESPHome**.
 - **From USB to Wi-Fi:** delete it under **Settings > Devices & services > ESP-NOW**. Then follow the steps to [connect it to Wi-Fi](flash.md#_2-connect-it-to-wi-fi).
 
 If you want to use another board, [replace the bridge](backup.md#replace-a-broken-bridge). A bridge on a cable can take over from one on Wi-Fi, and the other way around.
 
 ## Its Wi-Fi channel
 
-Devices talk to the bridge by radio, on a Wi-Fi channel. A bridge on Wi-Fi uses the channel of your router. A bridge on a USB cable has its own, and starts on channel 1. If your router uses the same one, choose another: click the pencil on the bridge's card, and then **Change** next to **Wi-Fi channel**. Channels 1, 6 and 11 don't overlap.
+Devices talk to the bridge by radio, on a Wi-Fi channel. A bridge on Wi-Fi uses the channel of your router. A bridge on a USB cable has its own. It starts on channel 1, or on your router's channel if it was on Wi-Fi before. If your router uses the same one, choose another: click the pencil on the bridge's card, and then **Change** next to **Wi-Fi channel**. Channels 1, 6 and 11 don't overlap.
 
 Your devices search for the bridge and find it on its new channel. You don't pair them again.
 

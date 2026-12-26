@@ -101,6 +101,8 @@ struct Chip {
   std::set<std::string> client_topics;
   size_t double_subscriptions = 0;  // ESPHome calls back once for each
 
+  uint8_t router_channel = 6;
+
   // The USB cable, for a bridge that has one instead of Wi-Fi
   bool usb = false;
   bool cable = true;
