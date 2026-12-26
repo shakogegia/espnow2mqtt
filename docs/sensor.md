@@ -10,6 +10,8 @@ You need:
 
 ## 1. Connect the parts {#connect}
 
+Choose what you want to measure. The last column names the pins that the part goes to, and the table after it says where they are on your board.
+
 | Part | Measures | Its pins |
 |---|---|---|
 | SHT3x, SHT4x, AHT20, HTU21D, SHT2x, Si7021 | Temperature and humidity | SDA and SCL |
@@ -21,7 +23,7 @@ You need:
 | Reed contact of a door or window | Open or closed | Contact, and GND |
 | Motion sensor, such as AM312 or HC-SR501 | Motion | Contact |
 
-These are the pins on each chip. The number is the GPIO number, which most boards have printed next to the pin:
+These are the pins on each chip. **SDA** and **SCL** are the two wires that the parts in the first four rows send their values over. The number is the GPIO number, which most boards have printed next to the pin:
 
 | Chip | SDA | SCL | DHT | Probe | Contact |
 |---|---|---|---|---|---|
@@ -46,11 +48,11 @@ Connect the board to a computer with Chrome, Edge, or Firefox 151 or later, and 
 ## 3. Pair it {#pair}
 
 1. In Home Assistant, start pairing: **Pair new device** on the **ESP-NOW** page.
-2. Hold the board within about a meter of the bridge.
+2. Hold the board within about a meter of the bridge, and wait a few seconds. A new board finds the bridge by itself.
 
 **ESP-NOW sensor** appears with what it measures, and a new value comes every 30 seconds. A contact appears after it was closed once, so close the door.
 
-If something is missing, check its wires and press **RESET** on the board. If you add a part later, take the power off first. The sensor finds it when it starts again.
+If the sensor doesn't appear, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair). If only one value is missing, check its wires and press **RESET** on the board. If you add a part later, take the power off first. The sensor finds it when it starts again.
 
 For a motion sensor, open the settings of **Contact** in Home Assistant and set **Show as** to **Motion**.
 

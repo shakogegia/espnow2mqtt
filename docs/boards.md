@@ -45,7 +45,7 @@ Some small boards distort their own signal when they send at full power. Then th
 
 You don't have to set anything. A device on an ESP32 notices this by itself and sends with less power, and its log says so. A board with a good radio stays at full power. The bridge does the same with its Wi-Fi.
 
-Less power means less range. Our board arrived at the bridge with -71 dBm from only a meter away, which is enough for all packets and for updates. If the device is unreliable at its place, put a [relay](range.md) between them, or take a board with a better antenna.
+Less power means less range. Our board arrived at the bridge with -71 dBm from only a meter away, which is enough for all packets and for updates. If the device is unreliable at its place, put a [relay](relay.md) between them, or take a board with a better antenna.
 
 ## What doesn't work
 
@@ -54,9 +54,11 @@ Less power means less range. Our board arrived at the bridge with -71 dBm from o
 
 ## Limits of one bridge
 
-One bridge holds up to 32 devices, with up to 64 entities each. It caches up to 64 Home Assistant states for them. For more devices, or for places that one bridge can't reach, [add another bridge](another-bridge.md). A [relay](range.md) also extends the range, but it counts as one of the 32.
+One bridge holds up to 32 devices, with up to 64 values and controls each. It caches up to 64 Home Assistant states for them. For more devices, or for places that one bridge can't reach, [add another bridge](another-bridge.md). A [relay](relay.md) also extends the range, but it counts as one of the 32.
 
 ## Pins
+
+You need this if you connect something to the board yourself. The numbers are GPIO numbers, which most boards have printed next to the pin.
 
 | | BOOT button | Pins that can wake the chip from deep sleep | Pins for analog sensors |
 |---|---|---|---|
@@ -72,10 +74,4 @@ On some chips, more pins can measure, but not while the radio is on. ESPHome nam
 
 The examples find the BOOT button of your chip by themselves. The battery examples wake on GPIO 4, which works on all of these chips. [Wake pins](arduino.md#wake-pins) explains how to use several.
 
-For the LED on the bridge's board, see [LED of the bridge](bridge.md#led-of-the-bridge).
-
-## Tips
-
-- Devices search for the bridge again when your router changes its Wi-Fi channel, and that costs battery. A fixed 2.4 GHz channel in the router avoids it.
-- To save battery, pick a board with a low current in deep sleep. Power LEDs and voltage regulators on development boards can use more than the sleeping chip.
-- If the serial monitor stays empty with an Arduino example, the USB connector probably goes straight to the chip. Turn on the `build_flags` line in the example's `platformio.ini`.
+For the LED on the bridge's board, see [LED of the bridge](led.md).

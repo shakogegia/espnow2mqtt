@@ -1,0 +1,56 @@
+# Control a light without Home Assistant
+
+A button or a sensor can control a light, a fan or a blind directly. A press of a button normally goes through the bridge and the MQTT broker to Home Assistant, which then tells the light what to do. If both are ESP-NOW devices, the bridge can do that by itself. Then the button also works while Home Assistant restarts, and while the MQTT broker is off.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/sketches/direct-dark.svg">
+  <img width="560" src="./images/sketches/direct-light.svg" alt="A press of the button goes to the bridge, and the bridge toggles the light. Home Assistant, which normally decides what happens, may be off.">
+</picture>
+
+## Set it up
+
+1. Open the button or the light on the **ESP-NOW** page.
+2. Under **Direct control**, select **Add**.
+3. Choose what has to happen, what it controls, and what it does.
+4. Under **And then**, choose if it ends by itself.
+5. Press the button to try it, or let the sensor notice something.
+
+## What it can do
+
+These are a few examples of what you can choose:
+
+| When this happens | Do this | And then |
+|---|---|---|
+| A button is pressed | Toggle the light | |
+| A button is pressed | Turn the light on | Turn it off after 5 minutes |
+| A button is held | Make the light brighter | |
+| A motion sensor detects something | Turn the light on | Turn it off 5 minutes after the motion ends |
+| The humidity goes above 60 % | Turn the fan on | Turn it off when the humidity is below 57 % |
+| The light level goes above 20000 lx | Close the blind | Open it when the level is below 15000 lx |
+
+It can toggle a light, a switch, a fan, a humidifier or a siren or turn it on or off, and open, close or stop a blind. A light with a brightness can turn on at the one that you choose, and a press can make it brighter or darker by a fifth.
+
+For more than one light, select **Control one more**. Each gets an entry of its own. For anything with conditions, such as only at night, make an automation.
+
+## How it ends
+
+- Every new press or motion starts the time again.
+- If the light was on already, it stays on. It also stays on if you, an automation or another button turn it on in the meantime.
+- If two motion sensors turn on the same light, it goes off after the last of them.
+- If the sensor falls silent, that counts as the end. So a fan stops if the battery of its sensor is empty.
+- If the bridge restarts in the meantime, it still turns the light off.
+
+A measurement starts something once, when it passes the limit. It has to pass the second limit before it can start it again, so a value that goes up and down a little switches nothing all the time.
+
+## Good to know
+
+- If an automation already does the same, turn it off. Otherwise both act, and a light that toggles twice stays as it was.
+- Both devices have to be paired with the same bridge. It runs up to 64 of these. Only the bridge needs an update for this, not the devices.
+- What you control should be always on. A device that sleeps does it only if it wakes up within a minute.
+- Locks, valves, and covers that are a door, a garage door or a gate can't be controlled this way, and neither can settings.
+- If something else pairs under the address of the button, it gets nothing of this. If you forget the button and pair it again, the page asks if it is still the same device. Select **Use again**, and everything is as before.
+- If you [replace the bridge](backup.md#replace-a-broken-bridge), the new one goes on with all of this.
+- After a restart, the bridge doesn't know if a light is on, so the first press turns it on. The first value of a sensor starts only what also ends by itself.
+- A bridge on Wi-Fi still needs the router. If that is off, nothing works.
+
+Home Assistant still gets every press, so you can use the same button in automations for other things.

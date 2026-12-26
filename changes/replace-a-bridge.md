@@ -1,6 +1,6 @@
 ### Added
 
-- **Replace** on the card of a bridge that is offline shows [how to replace it](https://shakogegia.github.io/espnow2mqtt/bridge#replace-a-broken-bridge), step by step. The card of the new bridge then lists the devices that aren't back yet, and says when all are ([#271](https://github.com/shakogegia/espnow2mqtt/issues/271)).
+- **Replace** on the card of a bridge that is offline shows [how to replace it](https://shakogegia.github.io/espnow2mqtt/backup#replace-a-broken-bridge), step by step. The card of the new bridge then lists the devices that aren't back yet, and says when all are ([#271](https://github.com/shakogegia/espnow2mqtt/issues/271)).
 
 ### Changed
 

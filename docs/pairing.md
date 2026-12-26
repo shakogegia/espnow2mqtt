@@ -17,7 +17,7 @@ The device appears in Home Assistant within a few seconds. The **ESP-NOW** page 
 
 A paired device keeps the key of its bridge and talks to that bridge only. It doesn't look for another one by itself, or anyone nearby could take it over. So you have to tell the device to pair again if:
 
-- you erased the bridge or replaced it, and there was no [backup](bridge.md#backup-of-the-bridge) to restore. With a backup, the devices come back by themselves.
+- you erased the bridge or replaced it, and there was no [backup](backup.md#backup-of-the-bridge) to restore. With a backup, the devices come back by themselves.
 - you want to move the device to another bridge.
 
 This is how:

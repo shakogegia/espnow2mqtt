@@ -1,0 +1,50 @@
+# Add the bridge to Home Assistant
+
+This comes after you [set up the bridge](bridges.md). The ESP-NOW integration connects the bridge to Home Assistant, and adds the page where you pair your devices.
+
+You need Home Assistant 2026.10 or later, and [its MQTT integration](start.md#mqtt).
+
+## 1. Install the integration {#install-the-integration}
+
+**Home Assistant 2026.11 or later**
+
+1. Open **Settings > Marketplace** and select **Add from link** in the upper right corner.
+2. Enter `shakogegia/espnow2mqtt` and select **Add**. If you haven't connected a GitHub account yet, the Marketplace asks for one.
+3. Open **ESP-NOW (espnow2mqtt)** in the list and select **Install**. Restart Home Assistant if it asks.
+
+**With HACS**
+
+1. In HACS, open the menu with the three dots and select **Custom repositories**.
+2. Enter `shakogegia/espnow2mqtt`, choose the type **Integration** and add it.
+3. Download **ESP-NOW (espnow2mqtt)** and restart Home Assistant.
+
+You can also do this before you have a bridge.
+
+## 2. Add the bridge {#add}
+
+Open **Settings > Devices & services**.
+
+- **A bridge on Wi-Fi:** if it runs, **ESP-NOW** is listed as discovered. Add it. If it isn't listed, select **Add integration** and search for ESP-NOW.
+- **A bridge on a USB cable:** plug it into the computer that runs Home Assistant. If **ESP-NOW** isn't there yet, select **Add integration** and search for it. Then open it, select **Connect a USB bridge**, and select its port.
+
+**ESP-NOW** is now in the sidebar, and shows the bridge as online.
+
+**Next:** [try a test device](test-device.md), or [make your own](devices.md).
+
+## MQTT or ESPHome?
+
+The bridge always needs MQTT. All your devices reach Home Assistant through it. The ESPHome integration can't replace it, because it shows only the bridge and not your devices.
+
+The bridge can still be listed as discovered under **ESPHome**. What to do there depends on how you installed it:
+
+- **From the browser:** leave it. Adding **ESP-NOW** adds it for you, and updates and backups need it.
+- **Built in ESPHome:** select **Ignore**. ESPHome already updates this bridge, and its settings are in your YAML.
+
+## Without the integration
+
+A bridge on Wi-Fi from the browser also works with ESPHome's integration alone. You then don't get the **ESP-NOW** page.
+
+1. In **Settings > Devices & services**, add the bridge that ESPHome discovered.
+2. In **Developer tools > Actions**, search for `connect_mqtt`, fill in the user name and password of your MQTT broker and run it. Leave the host empty if the broker runs on the same machine as Home Assistant. The bridge keeps the login if it works, and says why if it doesn't.
+
+The bridge then also shows up under the MQTT integration, with **Pair new devices** and the other controls.

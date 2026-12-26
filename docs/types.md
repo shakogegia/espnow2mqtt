@@ -9,7 +9,7 @@ This is what a device can be, how it appears in Home Assistant, and the name of 
 | Motion sensor | Binary sensor | `binary_sensors` |
 | Door or window contact | Binary sensor | `binary_sensors` |
 | Water leak sensor | Binary sensor | `binary_sensors` |
-| Button or remote control | Event, to [start an automation](actions.md#button) | `events` |
+| Button or remote control | Event, to [start an automation](button-automation.md) | `events` |
 | Tag reader for NFC and RFID cards | On the **Tags** page of Home Assistant | [an action](#tags) |
 | Relay, plug | Switch | `switches` |
 | Light, LED strip | Light with brightness, color, white, effects and transitions | `lights` |
@@ -31,7 +31,7 @@ This is what a device can be, how it appears in Home Assistant, and the name of 
 | Display or speaker for messages | Notify, which the action `notify.send_message` writes to | [`messages`](#messages) |
 | Tag for keys, a bag or a car | Device tracker, home or away | [`presence`](#presence) |
 | Any text that the device reports | Sensor | `text_sensors` |
-| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](actions.md#let-devices-run-actions-and-read-states) | `watch` |
+| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](device-actions.md) | `watch` |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
@@ -49,7 +49,7 @@ espnow2mqtt_device:
 ```
 
 - The device itself watches its sensors and sounds the siren, so it also does that while Home Assistant or the bridge is off.
-- The device checks the code. Home Assistant asks for one and passes on what somebody typed, but doesn't know the right one. What they typed goes through your MQTT server as plain text, and over the air it is encrypted.
+- The device checks the code. Home Assistant asks for one and passes on what somebody typed, but doesn't know the right one. What they typed goes through your MQTT broker as plain text, and over the air it is encrypted.
 - The device drops an action that reaches it more than a minute late.
 - Give an alarm a [pairing code](pairing.md), so that nobody else can pair with it after **Forget device**.
 
@@ -77,13 +77,13 @@ espnow2mqtt_device:
   cameras: [picture]
 ```
 
-- You need the [integration](home-assistant.md) of this project in Home Assistant. It puts the pieces of a picture together. Without it, the image stays unknown.
+- You need the [integration](integration.md) of this project in Home Assistant. It puts the pieces of a picture together. Without it, the image stays unknown.
 - A picture has at most 64 KB. One with 640x480 has about 20 to 60 KB. If yours is too large, the log of the device says so.
 - One of 20 KB is about 100 packets, and one of 60 KB is about 300. Other values and commands of the device go first.
 - If a piece gets lost for good, Home Assistant keeps the last picture. The device doesn't keep a picture for later, so while the bridge or MQTT is away, it is lost.
 - After a restart of Home Assistant, the image is unknown until the next picture.
 - To ask for a picture from Home Assistant, add a button that runs the action. The [example](../examples/esphome/camera.yaml) has one, and switches on a lamp for the picture.
-- A [relay](range.md) needs the same version as the device, or a newer one.
+- A [relay](relay.md) needs the same version as the device, or a newer one.
 
 In Arduino, add an entity of the kind `EntityKind::Picture`, and send the JPEG file with `send_picture`. It stays in memory until it has left. With the `esp32-camera` library:
 
@@ -119,7 +119,7 @@ datetime:
 
 - The device asks for the time about once a minute, and each time that it wakes. In between, and while the bridge is away, its clock goes on by itself. After a power loss it has no time until the bridge answers.
 - ESPHome takes the time zone from the computer that builds the firmware. For another one, set `timezone`.
-- The bridge gets the time from the [integration](home-assistant.md). Without it, let an automation publish `{{ now().timestamp() | int }}` to `espnow2mqtt/bridge/set/time` every minute, with the name of your bridge.
+- The bridge gets the time from the [integration](integration.md). Without it, let an automation publish `{{ now().timestamp() | int }}` to `espnow2mqtt/bridge/set/time` every minute, with the name of your bridge.
 - In Arduino, `device.watch("bridge.time", …)` gives the seconds since 1970 in UTC. The kinds are `EntityKind::Date`, `EntityKind::Time` and `EntityKind::DateTime`, and their values are texts such as `2026-12-25`, `07:30:00` and, in UTC, `2026-12-25T07:30:00Z`.
 
 ## Humidifiers
@@ -209,7 +209,7 @@ espnow2mqtt_device:
 - The device is home from the first packet that the bridge gets, and away when the bridge has heard nothing from it for `away_after`. A device on a battery should wake at least two or three times in that time, because a packet can get lost.
 - To see it as a person, open **Settings**, **People** in Home Assistant and choose the device under the person.
 - While the bridge or Home Assistant is off, nobody leaves. A bridge that starts again listens for the whole time before it says that somebody is away.
-- A device that reaches the bridge through a [relay](range.md) is home, too.
+- A device that reaches the bridge through a [relay](relay.md) is home, too.
 - A device can have one of these, along with any other entities.
 
 In Arduino, add an entity of the kind `EntityKind::Presence`, with the seconds as the `max` of its `range`.
@@ -282,7 +282,7 @@ espnow2mqtt_device:
 - The actions `espnow2mqtt_device.siren_on` and `espnow2mqtt_device.siren_off` turn it on and off on the device, such as at the end of a tune.
 - `icon` and `key` work as for other entities.
 
-A button can also [ring it without Home Assistant](actions.md#without-home-assistant).
+A button can also [ring it without Home Assistant](direct-control.md).
 
 ## Tags
 

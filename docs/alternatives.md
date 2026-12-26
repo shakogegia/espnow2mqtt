@@ -36,6 +36,8 @@ Also looked at and set aside: `tanishqmanuja/espnow2mqtt` (discovery for switche
 
 ## Ideas taken from these projects
 
+None of them fits as it is, but several solved a part of the problem well:
+
 | Idea | From | Where it went in the design |
 |---|---|---|
 | The device describes its entities, and the bridge turns that into discovery messages | EnigmaIOT | Description and `DESCRIBE` |
