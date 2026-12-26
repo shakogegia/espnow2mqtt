@@ -6,6 +6,11 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Fixed
+
+- ESPHome uses its copy of `main` for a day, so a new install could still get old code. An ESP8266 restarted all the time again that way, with a mistake that was fixed long before. The bridge's YAML and all examples now have `refresh: 0s`. In a config that you have, add it below `source:` under `external_components`.
+- An ESPHome build with PlatformIO kept the old device library after an update, until you cleaned the build files.
+
 ## [0.10.0] - 2026-12-26
 
 A button can control a light without Home Assistant, and a device can read NFC and RFID tags.
@@ -20,11 +25,6 @@ Update the bridge and the Home Assistant integration. The devices that you have 
 ### Changed
 
 - On a wide screen, the values on the card of a bridge or a device use the whole width, and short ones such as `ESPHome 2026.12.2` stay on one line.
-
-### Fixed
-
-- ESPHome uses its copy of `main` for a day, so a new install could still get old code. An ESP8266 restarted all the time again that way, with a mistake that was fixed long before. The bridge's YAML and all examples now have `refresh: 0s`. In a config that you have, add it below `source:` under `external_components`.
-- An ESPHome build with PlatformIO kept the old device library after an update, until you cleaned the build files.
 
 ## [0.9.0] - 2026-12-26
 
