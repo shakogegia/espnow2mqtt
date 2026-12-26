@@ -550,6 +550,8 @@ class Espnow2MqttPanel extends LitElement {
     else if (device.update) {
       how = `build its firmware again and install it ${this._data.firmware_key ? "below" : "over ESP-NOW"}`;
     }
+    // Or it looks as if only the old version needed the cable
+    if (device.model.includes("ESP8266") && !device.update) how += ", which is the only way for an ESP8266";
     return html`<p class="hint">
       espnow2mqtt ${newest} is out. This device works without it. To update, ${how}.
       <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">Show how</a>
