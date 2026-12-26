@@ -1590,6 +1590,16 @@ TEST(home_assistant_sets_the_pin_of_a_color_led) {
   world.run(100);
   CHECK(chip.colors == DARK);
 
+  // The power was off, so the LED must get its color again
+  world.from_home(LED, "ON");
+  world.run(100);
+  chip.colors = DARK;
+  world.start();
+  CHECK(chip.colors == WHITE);
+  world.run(5000);
+  world.from_home(LED, "OFF");
+  world.run(100);
+
   // The pin is free again for a plain LED, and the other way around
   CHECK_EQ(set_led(world, 8), "");
   CHECK(chip.pins == (std::map<int, bool>{{8, false}}));

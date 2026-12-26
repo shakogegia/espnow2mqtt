@@ -22,8 +22,8 @@ ESPHOME_LOG_TAG(TAG, "espnow2mqtt_device");
 static constexpr uint32_t SETTLE_MS = 50;
 /// How long a device without any known optional entity waits for the first one
 static constexpr uint32_t FIND_MS = 6000;
-/// The others of the same sensor come with it
-static constexpr uint32_t FIND_MORE_MS = 1500;
+/// The others come with it, or soon after
+static constexpr uint32_t FIND_MORE_MS = 2500;
 static constexpr size_t MAX_OPTIONAL = 32;
 
 #ifdef ESPHOME_PROJECT_VERSION
@@ -164,6 +164,7 @@ void Espnow2MqttDevice::add(const char *key, sensor::Sensor *sensor) {
 void Espnow2MqttDevice::add(const char *key, binary_sensor::BinarySensor *sensor) {
   Entry entry{};
   entry.is_reading = true;
+  entry.can_wake = true;
   entry.describe = [key, sensor] { return describe(e2m::EntityKind::BinarySensor, key, sensor); };
   this->add_stateful_(key, sensor, std::move(entry));
 }
@@ -561,6 +562,8 @@ void Espnow2MqttDevice::start_() {
   for (e2m::Call &call : this->early_calls_)
     this->call(std::move(call));
   this->early_calls_.clear();
+  if (this->pairs_early_)
+    this->device_->pair();
 }
 
 void Espnow2MqttDevice::loop() {
@@ -577,8 +580,12 @@ void Espnow2MqttDevice::loop() {
       return;
   } else if (this->find_optional_()) {
     ESP_LOGI(TAG, "A new sensor, so the device restarts to tell Home Assistant about it");
-    this->keep_found_();
+    if (!this->forgets_found_)
+      this->keep_found_();
     this->restart_at_ = started_ms + FIND_MORE_MS;
+  } else if (this->forgets_found_ && !this->restart_at_ && !this->device_->pairing()) {
+    ESP_LOGI(TAG, "The device restarts to find out again what is connected");
+    this->restart_at_ = started_ms + SETTLE_MS;
   }
   if (this->restart_at_ && static_cast<int32_t>(started_ms - *this->restart_at_) >= 0) {
     this->restart_at_.reset();
@@ -595,7 +602,8 @@ void Espnow2MqttDevice::loop() {
     }
   }
   // Until the readings are there, the radio would only cost energy
-  if (this->sleep_when_delivered_ && !this->urgent_ && !this->device_->pairing() && this->still_reading_())
+  if (this->sleep_when_delivered_ && !this->urgent_ && !this->device_->pairing() && !this->woken_by_change_() &&
+      this->still_reading_())
     return;
 #endif
   this->device_->loop();
@@ -611,6 +619,12 @@ void Espnow2MqttDevice::loop() {
 bool Espnow2MqttDevice::still_reading_() const {
   return std::any_of(this->entries_.begin(), this->entries_.end(),
                      [](const Entry &entry) { return entry.is_reading && !entry.entity->has_state(); });
+}
+
+bool Espnow2MqttDevice::woken_by_change_() const {
+  return this->device_->wake_reason() == e2m::WakeReason::Pin &&
+         std::any_of(this->entries_.begin(), this->entries_.end(),
+                     [](const Entry &entry) { return entry.can_wake && entry.entity->has_state(); });
 }
 
 void Espnow2MqttDevice::maybe_sleep_() {
@@ -651,14 +665,20 @@ void Espnow2MqttDevice::call(e2m::Call call) {
 }
 
 void Espnow2MqttDevice::pair() {
-  // Whoever pairs it again may have connected something else
-  if (!this->optional_.empty() && this->found_ != 0) {
+  if (!this->device_.has_value()) {
+    this->pairs_early_ = true;
+    return;
+  }
+  if (!this->usable_())
+    return;
+  // Whoever pairs it again may have connected something else. After the pairing, it restarts to look for that
+  if (!this->optional_.empty()) {
     const uint32_t none = 0;
     this->found_preference_.save(&none);
     global_preferences->sync();
+    this->forgets_found_ = true;
   }
-  if (this->usable_())
-    this->device_->pair();
+  this->device_->pair();
 }
 
 void Espnow2MqttDevice::tag_scanned(const std::string &tag) {

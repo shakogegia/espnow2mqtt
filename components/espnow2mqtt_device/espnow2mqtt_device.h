@@ -337,6 +337,8 @@ class Espnow2MqttDevice final : public Component {
     std::function<void(uint8_t id)> report;
     /// Every wake is there to measure it
     bool is_reading;
+    /// A contact or a button, which people wait for
+    bool can_wake;
     bool is_optional;
     const char *key;  // of an optional one
   };
@@ -356,6 +358,8 @@ class Espnow2MqttDevice final : public Component {
   bool usable_() { return this->device_.has_value() && !this->is_failed(); }
 #ifdef USE_DEEP_SLEEP
   bool still_reading_() const;
+  /// A contact has woken the device, and its state is known. That must not wait for the readings
+  bool woken_by_change_() const;
   void maybe_sleep_();
 #endif
 
@@ -369,6 +373,8 @@ class Espnow2MqttDevice final : public Component {
   std::vector<Entry> optional_;  // all of them, in the order of the configuration
   uint32_t found_{0};            // a bit for each of them
   ESPPreferenceObject found_preference_;
+  bool forgets_found_{false};
+  bool pairs_early_{false};  // somebody asked for it before start_()
   std::optional<uint32_t> start_at_;    // it waits for the first values
   std::optional<uint32_t> restart_at_;  // to tell the bridge about other entities, or to sleep
   std::vector<Watch> watches_;

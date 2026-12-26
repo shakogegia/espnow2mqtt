@@ -2,6 +2,7 @@
 
 #ifdef USE_ESP32
 
+#include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
 namespace esphome::espnow2mqtt {
@@ -20,6 +21,8 @@ static constexpr uint16_t LONG = 9;
 static constexpr uint8_t WHITE[] = {16, 16, 16};
 static constexpr uint8_t DARK[] = {0, 0, 0};
 static constexpr int SENT_WITHIN_MS = 10;  // it takes 30 us
+/// The LED shows a color after this pause. It takes one that comes sooner for the next LED in a row, and ignores it.
+static constexpr uint32_t PAUSE_US = 300;
 
 bool ColorLed::is_supported() { return true; }
 
@@ -54,6 +57,8 @@ bool ColorLed::start(int32_t pin) {
 void ColorLed::write(bool on) {
   if (!this->started_)
     return;
+  rmt_tx_wait_all_done(this->channel_, SENT_WITHIN_MS);
+  delayMicroseconds(PAUSE_US);
   rmt_transmit_config_t once = {};
   once.flags.queue_nonblocking = 1;
   const uint8_t *color = on ? WHITE : DARK;
@@ -66,6 +71,7 @@ void ColorLed::stop() {
   if (this->started_) {
     this->write(false);
     rmt_tx_wait_all_done(this->channel_, SENT_WITHIN_MS);
+    delayMicroseconds(PAUSE_US);
     rmt_disable(this->channel_);
   }
   this->started_ = false;
