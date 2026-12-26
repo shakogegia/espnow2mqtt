@@ -25,6 +25,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - A new bridge can connect to an MQTT broker on another computer if Home Assistant knows it by a short name, such as `nas` ([#195](https://github.com/shakogegia/espnow2mqtt/issues/195)).
 - The page also warns about a low battery if a device has a binary sensor for it. A warning goes away if new firmware no longer has a battery sensor ([#197](https://github.com/shakogegia/espnow2mqtt/issues/197)).
 - The file from **Download diagnostics** still had some addresses and names in it, such as those in the activity list. They are now removed ([#189](https://github.com/shakogegia/espnow2mqtt/issues/189)).
+- The first device on the [page about Arduino](https://shakogegia.github.io/espnow2mqtt/arduino) didn't compile in the Arduino IDE. It now does, it shows in the serial monitor how the pairing goes, and it can pair again. It is also in the IDE's menu, under the library's examples ([#210](https://github.com/shakogegia/espnow2mqtt/issues/210)).
 
 ## [0.10.0] - 2026-12-26
 

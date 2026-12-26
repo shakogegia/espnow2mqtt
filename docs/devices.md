@@ -116,7 +116,7 @@ Read about [its limits](boards.md#esp8266) first, above all for a battery.
 | ESPHome | [`esp8266.yaml`](../examples/esphome/esp8266.yaml) | [`esp8266-battery.yaml`](../examples/esphome/esp8266-battery.yaml) |
 | Arduino | [`mains`](../examples/mains/src/main.cpp) and [`light`](../examples/light/src/main.cpp) with `-e d1_mini`, `nodemcuv2` or `esp01_1m` | [`battery-esp8266`](../examples/battery-esp8266/src/main.cpp) with `-e d1_mini` or `nodemcuv2` |
 
-In Arduino, include `espnow2mqtt/esp8266_device.h` and use `Esp8266Device`. For a sketch that runs on both chips, include `espnow2mqtt/esp_device.h` and use `EspDevice`. A sketch can't use the EEPROM library at the same time.
+In Arduino, use `Esp8266Device`, or `EspDevice` for a sketch that runs on both chips. A sketch can't use the EEPROM library at the same time.
 
 If the board was the [test device](flash.md#test-device) before, press **Forget device** on its page before you install your own firmware. Most boards then keep their key in another place, so the new firmware doesn't find it, and the bridge refuses to pair a device that it still has.
 

@@ -4,28 +4,49 @@ The Arduino library starts faster than ESPHome, so it suits batteries and your o
 
 ## Get the library
 
-The library is [in the PlatformIO registry](https://registry.platformio.org/libraries/shakogegia/espnow2mqtt). Add it to your project's `platformio.ini`:
+**With PlatformIO**, the library is [in the registry](https://registry.platformio.org/libraries/shakogegia/espnow2mqtt). This is a complete `platformio.ini` for a new project:
 
 ```ini
+[env:my-device]
+platform = espressif32@8.0.0
+board = esp32dev
+framework = arduino
+monitor_speed = 115200
 lib_deps = shakogegia/espnow2mqtt@^0.10.0
 ```
 
-Keep `shakogegia/` in front, because another library has the same name. The automatic checks build it with `platform = espressif32@8.0.0` and `espressif8266@4.2.1`. For the Arduino IDE, download `espnow2mqtt-arduino-….zip` from [the latest release](https://github.com/shakogegia/espnow2mqtt/releases/latest) and add it with **Sketch > Include Library > Add .ZIP Library**.
+Set `board` to [the name of yours](https://docs.platformio.org/en/latest/boards/index.html#espressif-32). Keep `shakogegia/` in front of the library, because another one has the same name. For an ESP8266, use `platform = espressif8266@4.2.1`.
+
+**With the Arduino IDE**, install the newest **esp32** by Espressif in the **Boards Manager**, or **esp8266** for an ESP8266. Then download `espnow2mqtt-arduino-….zip` from [the latest release](https://github.com/shakogegia/espnow2mqtt/releases/latest) and add it with **Sketch > Include Library > Add .ZIP Library**. The examples are then under **File > Examples > espnow2mqtt**. This page's first device is there, too, as `first`.
 
 ## A first device
 
-This one sends a temperature every 5 minutes and sleeps in between.
+This one sends the temperature of its chip every 5 minutes and sleeps in between. It needs an ESP32 with nothing connected to it.
 
 ```cpp
 #include <Arduino.h>
-#include "espnow2mqtt/esp32_device.h"
+#include <e2m.h>
 
 e2m::Esp32Device device({.name = "Sensor"});
 
 void setup() {
-  uint8_t temperature = device.add({.key = "temperature", .name = "Temperature", .unit = "°C", .decimals = 1});
+  Serial.begin(115200);
+  device.on_log([](const char* text) { Serial.println(text); });
+  pinMode(BOOT_PIN, INPUT_PULLUP);
+
+  uint8_t temperature = device.add({.key = "temperature",
+                                    .name = "Temperature",
+                                    .unit = "°C",
+                                    .device_class = "temperature",
+                                    .decimals = 1});
   device.begin();
   device.set(temperature, temperatureRead());
+
+  // Press reset, let go, and hold BOOT for 2 seconds to pair it again
+  if (device.wake_reason() == e2m::WakeReason::Reset) {
+    delay(1000);
+    if (digitalRead(BOOT_PIN) == LOW) device.pair();
+  }
   device.sleep({.ms = 5 * 60 * 1000});
 }
 
@@ -35,9 +56,11 @@ void loop() {
 }
 ```
 
-[`device_driver.h`](../lib/espnow2mqtt/src/espnow2mqtt/device_driver.h) describes every function.
+Start [pairing](pairing.md) in Home Assistant, hold the board close to the bridge, and install the sketch. The device looks for a bridge for a minute after it starts. If you were too late, press reset.
 
-Then [pair it](pairing.md) with the bridge.
+The serial monitor, at 115200 baud, shows how the pairing goes. If it stays empty, the USB connector goes straight to the chip. Then turn on **Tools > USB CDC On Boot** in the Arduino IDE, or add `build_flags = -DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1` to `platformio.ini`.
+
+[`device_driver.h`](../lib/espnow2mqtt/src/espnow2mqtt/device_driver.h) describes every function.
 
 ## Try the examples
 
@@ -49,7 +72,7 @@ Then [pair it](pairing.md) with the bridge.
 | [`remote`](../examples/remote/src/main.cpp) | A remote control with four buttons, on a battery |
 | [`battery-esp8266`](../examples/battery-esp8266/src/main.cpp) | An ESP8266 on a battery |
 
-The examples use the library in the repo, so start from a copy of it. See [From the command line](install.md#from-the-command-line). Then flash an example with `pio run -d examples/battery -e esp32 -t upload -t monitor`. For another chip, replace `esp32` with a name from the example's `platformio.ini`, such as `esp32-s3`.
+The Arduino IDE has them in its menu. With PlatformIO, they use the library in the repo, so start from a copy of it. See [From the command line](install.md#from-the-command-line). Then flash an example with `pio run -d examples/battery -e esp32 -t upload -t monitor`. For another chip, replace `esp32` with a name from the example's `platformio.ini`, such as `esp32-s3`.
 
 ## Lights, covers and thermostats
 

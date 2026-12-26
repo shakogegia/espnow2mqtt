@@ -5,7 +5,8 @@
 
 Writes <folder>/espnow2mqtt with the library, the license, a readme and the Arduino
 examples, and packs it as espnow2mqtt-<version>.zip for the Arduino IDE. In the
-repo, the examples and the license are outside of lib/.
+repo, the examples and the license are outside of lib/. The example "first" is the
+first device of docs/arduino.md, so the checks compile what people paste.
 """
 
 from pathlib import Path
@@ -25,7 +26,7 @@ ESPHome.
 - [Make a device](https://shakogegia.github.io/espnow2mqtt/devices)
 - [Source code and issues](https://github.com/shakogegia/espnow2mqtt)
 
-Few boards have been tested so far. Licensed under the Apache License 2.0.
+Licensed under the Apache License 2.0.
 """
 
 
@@ -38,14 +39,15 @@ def package(out: Path) -> Path:
     shutil.copy(ROOT / "LICENSE", library)
     (library / "README.md").write_text(README)
 
+    page = (ROOT / "docs/arduino.md").read_text()
+    sketches = {"first": page.split("```cpp\n")[1].split("```")[0]}
     for sketch in sorted((ROOT / "examples").glob("*/src/main.cpp")):
-        name = sketch.parent.parent.name
+        sketches[sketch.parent.parent.name] = sketch.read_text()
+    for name, text in sketches.items():
         folder = library / "examples" / name
         folder.mkdir(parents=True)
         # The Arduino IDE finds the library by the header at its top level.
-        text = re.sub(
-            r'#include "espnow2mqtt/esp\d*_device\.h"', "#include <e2m.h>", sketch.read_text()
-        )
+        text = re.sub(r'#include "espnow2mqtt/esp\d*_device\.h"', "#include <e2m.h>", text)
         (folder / f"{name}.ino").write_text(text)
 
     return Path(
