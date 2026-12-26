@@ -16,3 +16,6 @@ CONF_REPORT_PROBLEMS: Final = "report_problems"
 
 # Something that the page shows has changed
 SIGNAL_CHANGED: Final = f"{DOMAIN}_changed"
+
+# A bridge on a USB cable, below the config entry
+SUBENTRY_USB_BRIDGE: Final = "usb_bridge"

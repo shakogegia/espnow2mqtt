@@ -24,6 +24,7 @@ esp32:
 
 external_components:
   - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
     components: [espnow2mqtt]
 
 # The bridge talks to the computer on the port of the log.

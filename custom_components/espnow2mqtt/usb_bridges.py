@@ -1,0 +1,144 @@
+"""The bridges on USB cables that the user has added. Each is a subentry of the config entry."""
+
+from collections.abc import Callable
+import struct
+from typing import Any
+
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigSubentry,
+)
+from homeassistant.const import CONF_PORT, EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.setup import async_setup_component
+
+from .const import SUBENTRY_USB_BRIDGE
+from .handover import HandoverError
+from .usb_bridge import CONNECTING, UsbBridge
+from .usb_link import Request
+
+NO_PIN = 255
+
+# The names are those of the actions of a bridge on Wi-Fi
+ACTIONS: dict[str, tuple[Request, Callable[[dict[str, Any]], bytes]]] = {
+    "set_backup_key": (Request.SET_BACKUP_KEY, lambda values: values["key"].encode()),
+    "set_name": (Request.SET_NAME, lambda values: values["name"].encode()),
+    "set_led": (
+        Request.SET_LED,
+        lambda values: struct.pack(
+            "<B?", NO_PIN if values["pin"] < 0 else values["pin"], values["inverted"]
+        ),
+    ),
+    "set_channel": (Request.SET_CHANNEL, lambda values: bytes([values["channel"]])),
+}
+
+
+async def async_prepare_ports(hass: HomeAssistant) -> bool:
+    """Load the integration that lists serial ports and installs what opens them."""
+    return await async_setup_component(hass, "usb", {})
+
+
+class UsbBridges:
+    """Follows the subentries, so that nothing else has to reload when one comes or goes."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        changed: Callable[[], None],
+        found: Callable[[], None],
+    ) -> None:
+        """Call "changed" after everything that happens, and "found" when a bridge answers."""
+        self._hass = hass
+        self._entry = entry
+        self._changed = changed
+        self._found = found
+        self._bridges: dict[str, UsbBridge] = {}  # by subentry
+        self._unsubscribe: list[CALLBACK_TYPE] = []
+
+    async def async_start(self) -> None:
+        """Open the ports."""
+        self._unsubscribe = [
+            async_dispatcher_connect(self._hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._on_entry),
+            # Home Assistant doesn't unload anything when it stops
+            self._hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self.async_stop),
+        ]
+        await self._async_follow()
+
+    async def async_stop(self, _event: Event | None = None) -> None:
+        """Close them."""
+        while self._unsubscribe:
+            self._unsubscribe.pop()()
+        while self._bridges:
+            _, bridge = self._bridges.popitem()
+            await bridge.async_stop()
+
+    @callback
+    def async_get(self, mac: str | None) -> UsbBridge | None:
+        """Return the bridge with this MAC address, if it answers."""
+        return next((b for b in self._bridges.values() if b.is_there and b.mac == mac), None)
+
+    @callback
+    def async_all(self) -> list[UsbBridge]:
+        """Return the bridges that answer."""
+        return [bridge for bridge in self._bridges.values() if bridge.is_there]
+
+    @callback
+    def snapshot(self) -> list[dict[str, Any]]:
+        """Return what the page shows, also for a bridge that never gets to MQTT."""
+        return [
+            {
+                "id": subentry.subentry_id,
+                "mac": subentry.unique_id,
+                "title": subentry.title,
+                "port": subentry.data[CONF_PORT],
+                # None while one port closes and the other opens
+                "state": bridge.state if bridge else CONNECTING,
+                "detail": bridge.detail if bridge else "",
+                "chip": bridge.info.get("chip") if bridge else None,
+                "version": bridge.info.get("version") if bridge else None,
+            }
+            for subentry in self._wanted()
+            for bridge in [self._bridges.get(subentry.subentry_id)]
+        ]
+
+    def _wanted(self) -> list[ConfigSubentry]:
+        return [
+            subentry
+            for subentry in self._entry.subentries.values()
+            if subentry.subentry_type == SUBENTRY_USB_BRIDGE
+        ]
+
+    @callback
+    def _on_entry(self, change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        if entry is self._entry and change is ConfigEntryChange.UPDATED:
+            self._entry.async_create_task(self._hass, self._async_follow())
+
+    async def _async_follow(self) -> None:
+        wanted = {s.subentry_id: s.data[CONF_PORT] for s in self._wanted()}
+        old = [i for i, bridge in self._bridges.items() if wanted.get(i) != bridge.port]
+        new = [i for i in wanted if i not in self._bridges or i in old]
+        gone = [self._bridges.pop(i) for i in old]
+        for bridge in gone:
+            await bridge.async_stop()
+        if new:
+            await async_prepare_ports(self._hass)
+        for subentry_id in new:
+            # Not started twice, and not after async_stop
+            if subentry_id not in self._bridges and self._unsubscribe:
+                bridge = UsbBridge(self._hass, wanted[subentry_id], self._changed, self._found)
+                self._bridges[subentry_id] = bridge
+                bridge.async_start()
+        if old or new:
+            self._changed()
+
+
+async def async_ask(bridge: UsbBridge, name: str, values: dict[str, Any]) -> None:
+    """Run what is an action of a bridge on Wi-Fi. Raises HandoverError."""
+    if name not in ACTIONS:
+        raise HandoverError("own_login")
+    request, encode = ACTIONS[name]
+    await bridge.async_ask(request, encode(values))

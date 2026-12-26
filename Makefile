@@ -10,7 +10,8 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(BUILD)/obj/lib/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o led.o mqtt_connection.o mqtt_login.o usb_connection.o test_component.o computer.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o led.o mqtt_connection.o mqtt_login.o usb_connection.o computer.o platform.o check.o)
+BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
 TEST_OBJS := $(patsubst test/host/%.cpp,$(BUILD)/obj/test/%.o,$(wildcard test/host/*.cpp))
 
 CXX := g++
@@ -130,7 +131,7 @@ test-yaml: $(ESPHOME_INSTALLED)
 	$(ESPHOME_VENV)/bin/python test/esphome/test_bridge_yaml.py
 
 # The blueprint and the bridge's messages in Home Assistant itself.
-test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages
+test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages $(BUILD)/usb_bridge
 	DUMP_MESSAGES=$(CURDIR)/$(BUILD)/dump_messages $(HA_VENV)/bin/python -m pytest -q \
 		-p no:cacheprovider -o asyncio_mode=auto home-assistant/tests
 
@@ -217,7 +218,11 @@ $(BUILD)/esp8266_tests.elf: $(ESP8266_SRC) $(wildcard $(LIB_SRC)/espnow2mqtt/*.h
 $(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(BUILD)/obj/test/signer.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -Wl,--wrap=$(SEAL) -o $@ $^
 
-$(BUILD)/bridge_sim: $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
+$(BUILD)/bridge_sim: $(BUILD)/obj/bridge_sim/test_component.o $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
+	$(CXX) $(LDFLAGS) -o $@ $^
+
+# The same bridge with a real cable, for test-ha.
+$(BUILD)/usb_bridge: $(BUILD)/obj/bridge_sim/usb_bridge.o $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
 $(BUILD)/dump_vectors $(BUILD)/dump_messages: $(BUILD)/%: $(BUILD)/obj/tools/%.o $(LIB_OBJS) $(MBEDCRYPTO)
@@ -243,8 +248,8 @@ $(BUILD)/obj/sim/%.o: test/host/sim/%.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 # As ESPHome compiles it, but with exceptions, which stand for a restart.
-$(BRIDGE_SIM_OBJS): private CPPFLAGS += -DUSE_ESP32 -DUSE_MQTT -Itest/bridge_component/fake -Icomponents/espnow2mqtt
-$(BRIDGE_SIM_OBJS): private CXXFLAGS := $(filter-out -std=c++17 -fno-exceptions,$(CXXFLAGS)) -std=c++20 \
+$(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CPPFLAGS += -DUSE_ESP32 -DUSE_MQTT -Itest/bridge_component/fake -Icomponents/espnow2mqtt
+$(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CXXFLAGS := $(filter-out -std=c++17 -fno-exceptions,$(CXXFLAGS)) -std=c++20 \
 	-Wno-unused-parameter
 
 $(BUILD)/obj/bridge_sim/component.o: components/espnow2mqtt/espnow2mqtt.cpp
@@ -253,10 +258,11 @@ $(BUILD)/obj/bridge_sim/mqtt_connection.o: components/espnow2mqtt/mqtt_connectio
 $(BUILD)/obj/bridge_sim/mqtt_login.o: components/espnow2mqtt/mqtt_login.cpp
 $(BUILD)/obj/bridge_sim/usb_connection.o: components/espnow2mqtt/usb_connection.cpp
 $(BUILD)/obj/bridge_sim/test_component.o: test/bridge_component/test_component.cpp
+$(BUILD)/obj/bridge_sim/usb_bridge.o: test/bridge_component/usb_bridge.cpp
 $(BUILD)/obj/bridge_sim/computer.o: test/bridge_component/computer.cpp
 $(BUILD)/obj/bridge_sim/platform.o: test/bridge_component/fake/platform.cpp
 $(BUILD)/obj/bridge_sim/check.o: test/host/check.cpp
-$(BRIDGE_SIM_OBJS):
+$(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS):
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
@@ -264,4 +270,4 @@ $(BUILD)/obj/tools/%.o: tools/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
--include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d $(BUILD)/obj/tools/dump_messages.d
+-include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BRIDGE_SIM_MAINS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d $(BUILD)/obj/tools/dump_messages.d

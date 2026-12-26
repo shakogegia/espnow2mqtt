@@ -5,6 +5,7 @@
     "automation",
     "esphome",
     "mqtt_statestream",
+    "usb",
     "zeroconf"
   ],
   "codeowners": [

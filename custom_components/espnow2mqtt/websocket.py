@@ -34,6 +34,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_set_firmware_key,
         ws_firmware_key,
         ws_set_led,
+        ws_set_channel,
         ws_take_over,
         ws_connect_bridge,
     ):
@@ -284,6 +285,23 @@ async def ws_set_led(
 ) -> None:
     """Set the pin of the LED on the bridge's board."""
     await get_hub(hass).async_set_led(msg["bridge"], msg["pin"], msg["inverted"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_channel",
+        probatio.Required("bridge"): str,
+        probatio.Required("channel"): probatio.All(int, probatio.Range(1, 11)),
+    }
+)
+@websocket_api.async_response
+async def ws_set_channel(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Set the Wi-Fi channel of a bridge that has no Wi-Fi."""
+    await get_hub(hass).async_set_channel(msg["bridge"], msg["channel"])
     connection.send_result(msg["id"])
 
 

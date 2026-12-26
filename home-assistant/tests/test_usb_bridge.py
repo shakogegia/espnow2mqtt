@@ -1,0 +1,405 @@
+"""A bridge on a USB cable, with the bridge's real program, a real broker and a serial port.
+
+Only the radio and the device behind it are simulated. See test/bridge_component/usb_bridge.cpp.
+"""
+
+import asyncio
+import contextlib
+import getpass
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import tty
+
+import pytest
+from homeassistant.components import mqtt
+from homeassistant.components.mqtt import client
+from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
+from paho.mqtt.enums import MQTTProtocolVersion
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.espnow2mqtt import (
+    hub as hub_module,
+    usb_bridge,
+    usb_broker,
+    usb_link,
+)
+from custom_components.espnow2mqtt.const import DOMAIN
+
+ROOT = Path(__file__).parents[2]
+PROGRAM = ROOT / "build" / "usb_bridge"
+MAC = "3485180d0e0f"
+TIMEOUT = 8  # seconds
+
+
+@pytest.fixture
+def expected_lingering_timers():
+    return True  # Home Assistant's MQTT client keeps a periodic timer
+
+
+@pytest.fixture(autouse=True)
+def fast(monkeypatch, enable_custom_integrations, socket_enabled):
+    monkeypatch.setattr(hub_module, "NOTIFY_DELAY", 0)
+    monkeypatch.setattr(usb_bridge, "RETRY_AFTER", 0.1)
+    monkeypatch.setattr(client, "RECONNECT_INTERVAL_SECONDS", 1)
+    # It waits so long for an answer of the old broker before it subscribes on the new one
+    monkeypatch.setattr(client, "TIMEOUT_ACK", 1)
+
+
+class Mosquitto:
+    """The broker, with a login."""
+
+    def __init__(self, tmp_path):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        passwords = tmp_path / "passwords"
+        subprocess.run(
+            ["mosquitto_passwd", "-b", "-c", passwords, "sim-user", "sim-password"], check=True
+        )
+        passwords.chmod(0o644)
+        self.config = tmp_path / "mosquitto.conf"
+        self.config.write_text(
+            f"user {getpass.getuser()}\nlistener {self.port} 127.0.0.1\n"
+            f"allow_anonymous false\npassword_file {passwords}\n"
+        )
+        self.process = None
+
+    async def start(self):
+        self.process = subprocess.Popen(
+            [shutil.which("mosquitto") or "/usr/sbin/mosquitto", "-c", self.config],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        async with asyncio.timeout(TIMEOUT):
+            while True:
+                with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", self.port)):
+                    return
+                await asyncio.sleep(0.02)
+
+    def stop(self):
+        self.process.terminate()
+        self.process.wait()
+
+
+class Board:
+    """The bridge's program, on a serial port that has the same name after each plug."""
+
+    def __init__(self, port):
+        self.port = port
+        self.program = None
+
+    def plug_in(self):
+        master, slave = os.openpty()
+        tty.setraw(slave)
+        self.port.unlink(missing_ok=True)
+        self.port.symlink_to(os.ttyname(slave))
+        self.program = subprocess.Popen(
+            [PROGRAM],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            env={"E2M_CABLE": str(master), "PATH": ""},
+            pass_fds=[master],
+        )
+        os.close(master)
+        # The other end stays open, or the program couldn't write before Home Assistant is there
+        self.slave = slave
+
+    def unplug(self):
+        """End the program, which also closes the port."""
+        self.program.stdin.close()
+        output = self.program.stdout.read().decode()
+        self.program.stdout.close()
+        assert self.program.wait() == 0, output
+        self.program = None
+        os.close(self.slave)
+        self.port.unlink()
+
+    def happens(self, what):
+        self.program.stdin.write(f"{what}\n".encode())
+        self.program.stdin.flush()
+
+
+@pytest.fixture
+async def broker(tmp_path):
+    broker = Mosquitto(tmp_path)
+    await broker.start()
+    yield broker
+    broker.stop()
+
+
+@pytest.fixture
+def board(tmp_path):
+    board = Board(tmp_path / "usb-Espressif-if00")
+    board.plug_in()
+    yield board
+    if board.program:
+        board.unplug()
+
+
+@pytest.fixture
+async def entry(hass, broker, hass_storage, mock_hass_config):
+    server = MockConfigEntry(
+        domain=mqtt.DOMAIN,
+        data={
+            mqtt.CONF_BROKER: "127.0.0.1",
+            "port": broker.port,
+            "username": "sim-user",
+            "password": "sim-password",
+            "protocol": "5",
+        },
+        version=mqtt.CONFIG_ENTRY_VERSION,
+        minor_version=mqtt.CONFIG_ENTRY_MINOR_VERSION,
+    )
+    server.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(server.entry_id)
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    yield entry
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_unload(server.entry_id)
+
+
+async def until(condition):
+    async with asyncio.timeout(TIMEOUT):
+        while not condition():
+            await asyncio.sleep(0.02)
+
+
+async def choose(hass, entry, port, **context):
+    """Go through the dialog that adds or moves a bridge."""
+    flows = hass.config_entries.subentries
+    form = await flows.async_init(
+        (entry.entry_id, "usb_bridge"), context={"source": SOURCE_USER, **context}
+    )
+    assert form["type"] is FlowResultType.FORM
+    return await flows.async_configure(form["flow_id"], {"port": str(port)})
+
+
+@pytest.fixture
+async def bridge(hass, entry, board):
+    """Return what the page shows about a bridge that the user has just added."""
+    result = await choose(hass, entry, board.port)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+    def snapshot():
+        bridges = entry.runtime_data.snapshot()["bridges"]
+        return bridges[0] if bridges else {"online": False, "mac": None, "health": {}}
+
+    await until(lambda: snapshot()["online"] and snapshot()["mac"] and snapshot()["health"])
+    return snapshot
+
+
+def usb(entry):
+    (bridge,) = entry.runtime_data.snapshot()["usb"]
+    return bridge
+
+
+async def test_a_new_bridge_comes_online(hass, entry, board, bridge):
+    (subentry,) = entry.subentries.values()
+    assert subentry.unique_id == MAC
+    assert dict(subentry.data) == {"port": str(board.port)}
+    assert usb(entry) == {
+        "id": subentry.subentry_id,
+        "mac": MAC,
+        "title": "USB bridge 0d0e0f",
+        "port": str(board.port),
+        "state": "connected",
+        "detail": "",
+        "chip": "ESP32-C3",
+        "version": "1.2.3",
+    }
+    assert bridge()["mac"] == MAC
+    assert bridge()["port"] == str(board.port)
+    assert bridge()["health"]["channel"] == 1
+    assert "wifi_rssi" not in bridge()["health"]
+    # It got the key for its backup without a question
+    await until(lambda: bridge()["backup_state"] == "none")
+    assert bridge()["backup_error"] is None
+
+
+async def test_a_device_works_through_the_cable(hass, entry, board, bridge):
+    hub = entry.runtime_data
+    await hub.async_pair("bridge", "")
+    await until(lambda: bridge()["pairing"]["status"] == "open")
+    board.happens("pair")
+    await until(lambda: hub.snapshot()["devices"])
+    entities = er.async_get(hass)
+
+    def entity(platform, key):
+        return entities.async_get_entity_id(platform, "mqtt", f"espnow2mqtt_020000000001_{key}")
+
+    await until(lambda: entity("switch", "relay") and entity("event", "button"))
+    relay, button = entity("switch", "relay"), entity("event", "button")
+    await until(lambda: hass.states.get(relay) and hass.states.get(relay).state != "unavailable")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": relay}, blocking=True)
+    await until(lambda: hass.states.get(relay).state == "on")
+    board.happens("press")
+    await until(lambda: hass.states.get(button).attributes.get("event_type") == "press")
+
+
+async def test_what_the_page_sets(hass, entry, board, bridge, hass_ws_client):
+    page = await hass_ws_client(hass)
+
+    async def ask(kind, **values):
+        await page.send_json_auto_id({"type": f"{DOMAIN}/{kind}", "bridge": "bridge", **values})
+        return await page.receive_json()
+
+    assert bridge()["can_set_channel"]
+    assert (await ask("set_channel", channel=11))["success"]
+    await until(lambda: bridge()["health"]["channel"] == 11)
+    assert not (await ask("set_channel", channel=12))["success"]
+
+    assert bridge()["led"]["can_set"]
+    assert (await ask("set_led", pin=8, inverted=True))["success"]
+    await until(lambda: bridge()["led"]["pin"] == 8 and bridge()["led"]["inverted"])
+    answer = await ask("set_led", pin=12)
+    assert "flash memory" in answer["error"]["message"]
+    assert (await ask("set_led", pin=None))["success"]
+    await until(lambda: bridge()["led"]["pin"] is None)
+    # Wi-Fi's login is none of its business
+    assert not (await ask("connect_bridge"))["success"]
+
+
+async def test_the_cable_comes_and_goes(hass, entry, board, bridge):
+    board.unplug()
+    await until(lambda: not bridge()["online"])
+    await until(lambda: usb(entry)["state"] == "no_port")
+    assert usb(entry)["mac"] == MAC
+    assert bridge()["port"] is None
+    board.plug_in()
+    await until(lambda: bridge()["online"])
+    assert usb(entry)["state"] == "connected"
+
+
+async def test_a_restart_of_the_bridge(hass, entry, board, bridge):
+    seen = []
+    await mqtt.async_subscribe(
+        hass, "espnow2mqtt/bridge/availability", lambda msg: seen.append(msg.payload)
+    )
+    await until(lambda: seen == ["online"])
+    board.happens("restart")
+    await until(lambda: seen == ["online", "offline", "online"])
+
+
+async def test_the_broker_comes_and_goes(hass, entry, broker, board, bridge):
+    broker.stop()
+    await until(lambda: usb(entry)["state"] == "no_broker")
+    await broker.start()
+    await until(lambda: usb(entry)["state"] == "connected")
+    # The new broker is empty
+    await until(lambda: bridge()["online"] and bridge()["mac"])
+
+
+async def test_home_assistant_restarts(hass, entry, board, bridge):
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await until(lambda: usb(entry)["state"] == "connected" and bridge()["online"])
+
+
+async def test_a_bridge_that_goes_says_offline(hass, entry, board, bridge):
+    (subentry,) = entry.subentries.values()
+    assert hass.config_entries.async_remove_subentry(entry, subentry.subentry_id)
+    await until(lambda: not bridge()["online"])
+    assert entry.runtime_data.snapshot()["usb"] == []
+    # And the port is free again
+    await until(lambda: entry.runtime_data.usb.async_get(MAC) is None)
+    result = await choose(hass, entry, board.port)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_the_bridge_moves_to_another_port(hass, entry, board, bridge, tmp_path):
+    (subentry,) = entry.subentries.values()
+    where = {"source": SOURCE_RECONFIGURE, "subentry_id": subentry.subentry_id}
+    result = await choose(hass, entry, board.port, **where)
+    assert result["reason"] == "same_port"
+
+    board.unplug()
+    board.port = tmp_path / "usb-other-if00"
+    board.plug_in()
+    result = await choose(hass, entry, board.port, **where)
+    assert result["reason"] == "moved"
+    await until(lambda: bridge()["online"])
+    assert usb(entry)["port"] == str(board.port)
+
+    # Also if somebody adds it again instead
+    board.unplug()
+    board.port = tmp_path / "usb-third-if00"
+    board.plug_in()
+    result = await choose(hass, entry, board.port)
+    assert result["reason"] == "moved"
+    await until(lambda: usb(entry)["state"] == "connected")
+    assert len(entry.subentries) == 1
+
+
+async def test_a_port_without_a_bridge(hass, entry, monkeypatch, tmp_path):
+    monkeypatch.setattr(usb_bridge, "NO_ANSWER_AFTER", 0.3)
+    result = await choose(hass, entry, tmp_path / "missing")
+    assert result["errors"] == {"port": "no_port"}
+    assert "missing" in result["description_placeholders"]["detail"]
+
+    master, slave = os.openpty()
+    try:
+        result = await choose(hass, entry, os.ttyname(slave))
+        assert result["errors"] == {"port": "no_bridge"}
+        assert not entry.subentries
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+async def test_a_bridge_with_another_version(hass, entry, board, monkeypatch):
+    monkeypatch.setattr(usb_link, "VERSION", 2)
+    result = await choose(hass, entry, board.port)
+    assert result["errors"] == {"port": "other_version"}
+
+
+async def test_a_message_on_its_way_when_the_broker_goes(hass, entry, broker, board, bridge):
+    device = "homeassistant/device/espnow2mqtt_020000000009/config"
+    (port,) = entry.runtime_data.usb.async_all()
+    seen = []
+    await mqtt.async_subscribe(hass, "homeassistant/device/+/config", lambda m: seen.append(m.topic))
+    broker.stop()
+    await until(lambda: usb(entry)["state"] == "no_broker")
+
+    def publish(topic, *, retain):
+        name = topic.encode()
+        body = bytes([retain, len(name), 0]) + name + b"{}"
+        port._on_message(usb_link.FromBridge.PUBLISH, body)
+
+    publish(device, retain=True)
+    publish(device.replace("09", "08"), retain=False)  # an old event must not come late
+    await broker.start()
+    await until(lambda: device in seen)
+    await until(lambda: any("_bridge_" in topic for topic in seen))
+    assert device.replace("09", "08") not in seen
+
+
+async def test_the_login_of_the_mqtt_integration(hass, tmp_path, monkeypatch):
+    def client(**config):
+        nothing = {f"on_{what}": lambda *_: None for what in ("connected", "disconnected", "message")}
+        config = {"broker": "nas", **config}
+        return usb_broker.Broker(hass, config, "a/availability", **nothing)._new_client()
+
+    plain = client()
+    assert plain.username is None
+    assert plain.transport == "tcp"
+    assert plain.protocol == MQTTProtocolVersion.MQTTv311
+    assert client(protocol="5").protocol == MQTTProtocolVersion.MQTTv5
+    assert client(protocol="3.1").protocol == MQTTProtocolVersion.MQTTv31
+    full = client(
+        username="me", password="secret", transport="websockets", ws_path="/mqtt",
+        ws_headers={"a": "b"}, certificate="auto", tls_insecure=True,
+    )  # fmt: skip
+    assert (full.username, full.password) == ("me", "secret")
+    assert full.transport == "websockets"
+    assert (full._websocket_path, full._websocket_extra_headers) == ("/mqtt", {"a": "b"})
+    assert full._ssl
+    assert full._tls_insecure
+    assert (full._will_topic, full._will_payload, full._will_retain) == (
+        b"a/availability", b"offline", True,
+    )  # fmt: skip

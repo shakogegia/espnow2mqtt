@@ -23,8 +23,8 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 | `lib/` | `make -j3 test` | `g++`, `make`, `curl`, Python 3 |
 | `components/espnow2mqtt` | `make bridge-sim` and `make bridge` | The first build downloads several GB |
 | `components/espnow2mqtt_device` | `make test-yaml` and `make esphome-examples` | |
-| Discovery messages or the blueprint | `make test-ha` | Python 3.14 |
-| `custom_components/` | `make test-ha` and `make test-page` | Python 3.14, and for the page `mosquitto` and Chrome |
+| Discovery messages or the blueprint | `make test-ha` | Python 3.14 and `mosquitto` |
+| `custom_components/` | `make test-ha` and `make test-page` | Python 3.14, `mosquitto`, and Chrome for the page |
 | How the ESP-NOW page looks | `make pictures`, for the docs | The same |
 | The moving pictures at the top of the docs | `node docs/images/diagrams.mjs` | Node.js 22 |
 | `examples/` | `make examples` | PlatformIO |
