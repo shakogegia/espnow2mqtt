@@ -229,3 +229,14 @@ ewt-no-port-picked-dialog {
   position: relative;
   z-index: 1000;
 }
+
+/* On a phone, let long names in a table wrap, so that both columns fit */
+@media (max-width: 767px) {
+  .vp-doc :is(th, td) {
+    padding: 8px 10px;
+  }
+  .vp-doc td code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
