@@ -36,11 +36,30 @@ Instead of Wi-Fi, it can use a USB cable to the computer that runs Home Assistan
 
 [Install the ESP-NOW integration](integration.md) from the Marketplace or with HACS. It finds the bridge and adds the **ESP-NOW** page, where you pair devices.
 
-## 4. Try a first device
+## 4. Install a first device
 
-[Install the test device](test-device.md) on the second board. There is nothing to wire. You pair it, and it shows up in Home Assistant with a measurement, a switch and a button.
+[Install the test device](test-device.md) on the second board, from your browser. There is nothing to wire. It has a measurement, a switch and a button to try.
 
-## 5. Make your own
+## 5. Pair it with the bridge {#pair}
+
+Until you pair it, the device doesn't show up in Home Assistant.
+
+1. Put the device within about a meter of the bridge, and leave it on. Any USB power will do.
+2. In Home Assistant, open **ESP-NOW** in the sidebar and select **Pair new device**. A countdown of 2 minutes starts.
+
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">
+     <img width="260" src="./images/page-pairing-light.webp" alt="The page looks for a device for two minutes, and says to power the device now, close to the bridge.">
+   </picture>
+
+3. Wait a few seconds. A new device finds the bridge by itself, so you don't press anything on it.
+4. If nothing happens, unplug the device and plug it in again while the countdown runs.
+
+It worked when the page says that the device **is paired**. The device is then listed there, and also under the MQTT integration. For the test device, turn on its **LED** switch to see the board react.
+
+A board that was paired before doesn't look for a bridge by itself. During the countdown, hold its **BOOT** button, or **FLASH** on an ESP8266, for 3 seconds and let go. For anything else, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
+
+## 6. Make your own
 
 - **You have a sensor for temperature, light or a door:** the [ready sensor](sensor.md) needs no config.
 - **You want something else:** look for it in the [examples](examples.md), or see [the three ways to make a device](devices.md).

@@ -840,6 +840,10 @@ async def to_code(config: ConfigType) -> None:
     if CONF_DEEP_SLEEP_ID in config:
         cg.add(var.set_deep_sleep(await cg.get_variable(config[CONF_DEEP_SLEEP_ID])))
         cg.add(var.set_sleep_when_delivered(config[CONF_SLEEP_WHEN_DELIVERED]))
+        if CORE.is_esp32:
+            # Or the bootloader reads the whole firmware at every wake to check it. Any other
+            # start still does, and Arduino has the same setting
+            add_idf_sdkconfig_option("CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP", True)
     if CONF_SLEEP_SWITCH in config:
         cg.add(var.set_sleep_switch(await cg.get_variable(config[CONF_SLEEP_SWITCH])))
 

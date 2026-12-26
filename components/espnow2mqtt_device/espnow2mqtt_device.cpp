@@ -18,7 +18,7 @@ namespace esphome::espnow2mqtt_device {
 
 ESPHOME_LOG_TAG(TAG, "espnow2mqtt_device");
 
-/// A command can start something that publishes its result a moment later
+/// A reading, a command or a state can start something that publishes its result a moment later
 static constexpr uint32_t SETTLE_MS = 50;
 /// How long a device without any known optional entity waits for the first one
 static constexpr uint32_t FIND_MS = 6000;
@@ -565,8 +565,9 @@ void Espnow2MqttDevice::start_() {
     const uint8_t id = static_cast<uint8_t>(&entry - this->entries_.data() + 1);
     e2m::DeviceDriver::CommandHandler obey;
     if (entry.obey) {
-      obey = [&entry, id](const e2m::Value &value) {
+      obey = [this, &entry, id](const e2m::Value &value) {
         entry.obey(value);
+        this->changed_at_ = millis();
         // The entity may have refused, or have made something else of it
         if (entry.report)
           entry.report(id);
@@ -582,14 +583,16 @@ void Espnow2MqttDevice::start_() {
     this->tag_scanner_ = this->device_->add(std::move(scanner));
   }
   for (const Watch &watch : this->watches_) {
-    this->device_->watch(watch.path, [&watch](const std::optional<std::string> &state) {
+    this->device_->watch(watch.path, [this, &watch](const std::optional<std::string> &state) {
       watch.on_value->trigger(state.value_or("unknown"));
+      this->changed_at_ = millis();
     });
   }
 #ifdef USE_ESPNOW2MQTT_TIME
   this->device_->watch(e2m::kTimePath, [this](const std::optional<std::string> &epoch) {
     if (const auto seconds = parse_number<uint32_t>(epoch.value_or("")))
       this->time_->set_epoch_time(*seconds);
+    this->changed_at_ = millis();
   });
 #endif
   if (!this->device_->begin()) {
@@ -655,7 +658,7 @@ void Espnow2MqttDevice::loop() {
   this->high_freq_.set(this->relay_ || !this->device_->idle());
 #ifdef USE_DEEP_SLEEP
   if (this->sleep_when_delivered_)
-    this->maybe_sleep_();
+    this->maybe_sleep_(started_ms);
 #endif
 }
 
@@ -676,17 +679,15 @@ bool Espnow2MqttDevice::woken_by_change_() const {
                      [](const Entry &entry) { return entry.can_wake && entry.entity->has_state(); });
 }
 
-void Espnow2MqttDevice::maybe_sleep_() {
+void Espnow2MqttDevice::maybe_sleep_(uint32_t started_ms) {
   if (this->asked_to_sleep_ || this->still_reading_())
     return;
-  if (!this->device_->finish()) {
-    this->done_since_.reset();
-    return;
-  }
-  const uint32_t now = millis();
-  if (!this->done_since_)
-    this->done_since_ = now;
-  if (now - *this->done_since_ < SETTLE_MS)
+  const bool done = this->device_->finish();
+  // The start of the radio and the way to the bridge count too, so that the radio isn't on for longer
+  if (!this->sending_ && (!done || !this->changed_at_))
+    this->changed_at_ = started_ms;
+  this->sending_ = !done;
+  if (!done || millis() - *this->changed_at_ < SETTLE_MS)
     return;
   this->asked_to_sleep_ = true;
   this->deep_sleep_->begin_sleep();  // waits for deep_sleep.allow by itself
