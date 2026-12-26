@@ -86,7 +86,7 @@ DeviceSession::DeviceSession(const DeviceConfig& config, Bytes description,
   if (config_.relay && config_.listening) relay_ = std::make_unique<Relay>();
   if (const Entity* presence = find_presence(config_.description)) {
     // A lost packet or two must not say that the device is away
-    const auto away_after_ms = static_cast<uint32_t>(presence->range->max * 1000);
+    const auto away_after_ms = static_cast<uint32_t>(presence->range->max) * 1000;
     hello_gap_ms_ = std::min(kHelloGapMs, away_after_ms / 3);
   }
 }
