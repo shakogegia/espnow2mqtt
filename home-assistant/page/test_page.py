@@ -44,6 +44,11 @@ def test_it_shows_the_bridge_and_its_devices(page, bridge):
     facts = card(page, "ESP32-S3").locator(".facts div")
     expect(facts.filter(has_text="Firmware")).to_contain_text("1.2.0")
     expect(facts.filter(has_text="espnow2mqtt")).to_contain_text(re.compile(r"\d+\.\d+\.\d+$"))
+    # All in one row, up to the end of the card
+    boxes = [fact.bounding_box() for fact in facts.all()]
+    assert len({box["y"] for box in boxes}) == 1
+    end = card(page, "ESP32-S3").bounding_box()
+    assert boxes[-1]["x"] + boxes[-1]["width"] > end["x"] + end["width"] - 24
     page.get_by_role("button", name="Back").click()
     expect(device_row(page, "Desk panel")).to_be_visible()
 

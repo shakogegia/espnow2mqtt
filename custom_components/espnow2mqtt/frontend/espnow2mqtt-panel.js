@@ -2388,10 +2388,14 @@ class Espnow2MqttPanel extends LitElement {
       font-variant-numeric: tabular-nums;
     }
     .facts {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-      gap: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px 24px;
       padding: 12px 16px 20px;
+    }
+    /* Each as wide as its text, and an equal share of what is left */
+    .facts div {
+      flex: 1 1 auto;
     }
     dt {
       color: var(--secondary-text-color);
@@ -2970,6 +2974,7 @@ class Espnow2MqttPanel extends LitElement {
         display: inline;
       }
       .facts {
+        display: grid;
         grid-template-columns: 1fr 1fr;
       }
       .icons {
