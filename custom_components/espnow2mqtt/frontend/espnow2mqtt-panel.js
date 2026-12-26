@@ -549,6 +549,21 @@ class Espnow2MqttPanel extends LitElement {
   _renderNewerVersion(device) {
     const newest = this._newerVersion(device);
     if (!newest) return nothing;
+    const { ready, cable } = this._toBuild([device]);
+    if (!cable.length) {
+      return html`<div class="newer">
+        <p class="hint grow">
+          espnow2mqtt ${newest} is out. This device works without it.
+          <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">More about it</a>
+        </p>
+        <button
+          ?disabled=${!ready.length}
+          @click=${() => this._askFirst([device], () => this._build(device))}
+        >
+          Update
+        </button>
+      </div>`;
+    }
     let how = "build its firmware again and install it over USB";
     if (device.sw_version === device.library) how = "install it from your browser again, over USB";
     else if (device.update) {
@@ -4264,6 +4279,14 @@ class Espnow2MqttPanel extends LitElement {
       gap: 16px;
       padding: 12px 16px;
       border-top: 1px solid var(--line);
+    }
+    .newer {
+      display: flex;
+      align-items: center;
+      padding: 0 16px 12px 0;
+    }
+    .newer .hint {
+      padding-bottom: 0;
     }
     .version .hint {
       padding: 0;

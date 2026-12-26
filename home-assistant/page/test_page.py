@@ -1688,6 +1688,32 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     expect(devices).to_contain_text("3 devices can get espnow2mqtt 0.99.0")
     expect(devices.get_by_role("button", name="Update them")).to_be_hidden()
 
+    # The same on the page of one device
+    say(esphome=True, builds={})
+    panel.evaluate(
+        "(panel) => { panel.calls = []; panel._call = async (type, values) => void panel.calls.push([type, values]); }"
+    )
+    open_device(page, "Desk panel")
+    hint = page.get_by_text("espnow2mqtt 0.99.0 is out")
+    expect(hint).not_to_contain_text("build its firmware again")
+    update = page.get_by_role("button", name="Update", exact=True)
+    update.click()
+    assert [call[0] for call in panel.evaluate("(panel) => panel.calls")] == ["build"]
+    say(builds={"Desk panel": build})
+    expect(update).to_be_disabled()
+    # An ESP8266 can't go back, so the page asks first
+    say(builds={})
+    panel.evaluate(
+        "(panel) => { panel._data.devices.find((d) => d.name === 'Desk panel').model = 'ESP8266'; panel.requestUpdate(); }"
+    )
+    update.click()
+    expect(dialog.get_by_role("heading")).to_have_text("Install new firmware on Desk panel?")
+    dialog.get_by_role("button", name="Cancel").click()
+    assert len(panel.evaluate("(panel) => panel.calls")) == 1
+    say(esphome=False)
+    expect(update).to_be_hidden()
+    expect(hint).to_contain_text("build its firmware again and install it below")
+
 
 def test_a_key_from_the_command_line(page):
     pem = firmware.make_key()
