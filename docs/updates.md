@@ -149,7 +149,7 @@ In Arduino, it is an option of the device. Without it, `begin()` returns `false`
 e2m::Esp8266Device device({.name = "Mailbox", .updates = &updates, .accept_update_risk = true});
 ```
 
-The bridge and the integration need version 0.18.0 or later. The page then warns you each time before it installs a firmware on an ESP8266.
+The device and the integration need version 0.18.0 or later. The **ESP-NOW** page then warns you each time before it installs a firmware on an ESP8266. An older bridge can send the firmware too, but Home Assistant's own update dialog shows the warning only if the bridge has 0.18.0 as well.
 
 **To keep the risk low:**
 
@@ -164,7 +164,7 @@ The bridge and the integration need version 0.18.0 or later. The page then warns
 
 **It needs free space.** The old and the new firmware must fit into the flash together. With 4 MB, as on a NodeMCU or a D1 mini, they always do. With 1 MB, as on many ESP-01 boards, each can have about 450 KB. If there is no room, the device says so and keeps its old firmware.
 
-This is new, and we have tested it only on an emulated ESP8266 so far. **Did it work on your board, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml).**
+This is new. It has worked once on a real ESP8266 so far, and nobody has tried yet what happens if the power fails. **Did it work on your board, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml).**
 
 ## Keep the key on your computer {#command-line}
 
