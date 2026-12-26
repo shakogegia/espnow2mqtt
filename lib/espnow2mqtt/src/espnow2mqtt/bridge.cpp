@@ -390,12 +390,14 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   }
   if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
     device.diagnostics_at = now;
+    std::optional<unsigned> loss;
+    if (device.loss.has_enough()) loss = device.loss.percent();
     Route way = route(mac, radio.source);
     // With two relays in a row, the signal is from the other one
     if (device.relay_signal && way.relay == device.relay_signal->relay) {
       way.relay_rssi = device.relay_signal->rssi;
     }
-    publish(diagnostics_message(mac, radio.rssi, device.loss.percent(), way, device.listening),
+    publish(diagnostics_message(mac, radio.rssi, loss, way, device.listening),
             false, out);
   }
 }

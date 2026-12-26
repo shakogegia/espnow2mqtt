@@ -390,6 +390,8 @@ TEST(call_message_keeps_the_data_inside_a_json_string) {
 TEST(diagnostics_message_has_signal_and_loss) {
   CHECK_EQ(diagnostics_message(kDevice, -57, 3, {}, false).payload,
            std::string(R"({"rssi":-57,"loss":3,"route":"Bridge"})"));
+  CHECK_EQ(diagnostics_message(kDevice, -57, std::nullopt, {}, false).payload,
+           std::string(R"({"rssi":-57,"loss":null,"route":"Bridge"})"));
   const Mac relay{0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc4};
   Message message = diagnostics_message(kDevice, -57, 3, {"The \"hall\"", relay}, true);
   CHECK_EQ(message.topic, std::string("espnow2mqtt/246f28a1b2c3/diagnostics"));

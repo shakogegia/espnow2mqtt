@@ -263,6 +263,7 @@ int main(int argc, char** argv) {
   print("changed", device_discovery(kDevice, kBridge, changed, &all));
   print("removals", state_removals(kDevice, all));
   print("diagnostics", diagnostics_message(kDevice, -61, 3, {"Hall \"plug\"", kRelay}, true));
+  print("diagnostics_early", diagnostics_message(kDevice, -61, std::nullopt, {}, true));
   print("types", device_discovery(kTypes, kBridge, types()));
   print("types_reachable", kTypes, Reachable::Unknown);
   print_types("types_state", types_state());

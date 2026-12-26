@@ -228,7 +228,7 @@ TEST(a_far_device_works_through_one_and_two_relays) {
     line.run(200);
     const std::string topic = "espnow2mqtt/" + mac_text(kFar) + "/diagnostics";
     const std::string signal = far == 2 ? R"(,"relay_rssi":-61)" : "";
-    CHECK_EQ(line.last_on(topic), R"({"rssi":-50,"loss":0,"route":"Node 1","relay":")" +
+    CHECK_EQ(line.last_on(topic), R"({"rssi":-50,"loss":null,"route":"Node 1","relay":")" +
                                       mac_text(line.mac_at(1)) + "\"" + signal + "}");
   }
 }
