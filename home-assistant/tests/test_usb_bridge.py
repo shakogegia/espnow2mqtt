@@ -23,6 +23,7 @@ from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.setup import async_setup_component
@@ -420,6 +421,32 @@ async def test_the_cable_comes_and_goes(hass, entry, board, bridge):
     board.plug_in()
     await until(lambda: bridge()["online"])
     assert usb(entry)["state"] == "connected"
+
+
+async def test_another_bridge_on_the_same_port(hass, entry, board, bridge, update):
+    """A port can keep its name, such as in a container."""
+    old = er.async_get(hass).async_get(update).device_id
+    board.happens("replace")
+    await until(lambda: usb(entry)["mac"] == "348518999999")
+    assert usb(entry)["title"] == "USB bridge 999999"
+    (subentry,) = entry.subentries.values()
+    assert subentry.data == {"port": str(board.port)}
+
+    def new_update():
+        return er.async_get(hass).async_get_entity_id("update", DOMAIN, "348518999999")
+
+    await until(new_update)
+    assert er.async_get(hass).async_get_entity_id("update", DOMAIN, MAC) is None
+    device = dr.async_get(hass).async_get(old)
+    assert device is None or entry.entry_id not in device.config_entries
+    await until(lambda: usb(entry)["state"] == "connected")
+
+    # With a name from the user, only the address changes
+    hass.config_entries.async_update_subentry(entry, subentry, title="Attic")
+    board.unplug()
+    board.plug_in()
+    await until(lambda: usb(entry)["mac"] == MAC)
+    assert usb(entry)["title"] == "Attic"
 
 
 async def test_a_restart_of_the_bridge(hass, entry, board, bridge):

@@ -28,7 +28,7 @@ A new board can take over with all devices, if the bridge made a [backup](#backu
 ### A bridge from the browser
 
 1. On the **ESP-NOW** page, press **Replace** on the card of the old bridge. It shows these steps too, and what is next.
-2. [Install the bridge](flash.md) on another board, and add it when Home Assistant finds it.
+2. [Install the bridge](flash.md) on another board, and add it when Home Assistant finds it. If it is on a USB cable, plug it in and select its port. If the port has the same name as before, such as in Docker, Home Assistant finds it without that.
 3. Wait about a minute. Home Assistant gives the new bridge the backup key, and the bridge restores its devices.
 
 The card then lists the devices that haven't reported yet, and says when all are back. A device that sleeps comes back when it next wakes.

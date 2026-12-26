@@ -12,15 +12,22 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_PORT, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.setup import async_setup_component
 
-from .const import SUBENTRY_USB_BRIDGE
+from .const import DOMAIN, SUBENTRY_USB_BRIDGE
 from .handover import HandoverError
 from .usb_bridge import CONNECTING, UsbBridge
 from .usb_link import Request
 
 NO_PIN = 255
+
+
+def usb_bridge_title(mac: str) -> str:
+    """Return the name of a bridge as long as nobody gives it another one."""
+    return f"USB bridge {mac[-6:]}"
+
 
 # The names are those of the actions of a bridge on Wi-Fi
 ACTIONS: dict[str, tuple[Request, Callable[[dict[str, Any]], bytes]]] = {
@@ -123,6 +130,34 @@ class UsbBridges:
         if entry is self._entry and change is ConfigEntryChange.UPDATED:
             self._entry.async_create_task(self._hass, self._async_follow())
 
+    @callback
+    def _on_change(self) -> None:
+        for subentry in self._wanted():
+            bridge = self._bridges.get(subentry.subentry_id)
+            if bridge and bridge.is_there and self.async_get_subentry(bridge.mac) is None:
+                self._async_replace(subentry, bridge.mac)
+        self._changed()
+
+    @callback
+    def _async_replace(self, subentry: ConfigSubentry, mac: str) -> None:
+        """Another bridge is on the port. Its name can stay the same, such as in a container."""
+        old = subentry.unique_id or ""
+        title = usb_bridge_title(mac) if subentry.title == usb_bridge_title(old) else subentry.title
+        self._hass.config_entries.async_update_subentry(
+            self._entry, subentry, unique_id=mac, title=title
+        )
+        # The update of the old bridge, and its device unless MQTT has it too
+        entities = er.async_get(self._hass)
+        if update := entities.async_get_entity_id("update", DOMAIN, old):
+            device_id = entities.entities[update].device_id
+            entities.async_remove(update)
+            if device_id:
+                dr.async_get(self._hass).async_update_device(
+                    device_id,
+                    remove_config_entry_id=self._entry.entry_id,
+                    remove_config_subentry_id=subentry.subentry_id,
+                )
+
     async def _async_follow(self) -> None:
         wanted = {s.subentry_id: s.data[CONF_PORT] for s in self._wanted()}
         old = [i for i, bridge in self._bridges.items() if wanted.get(i) != bridge.port]
@@ -135,7 +170,7 @@ class UsbBridges:
         for subentry_id in new:
             # Not started twice, and not after async_stop
             if subentry_id not in self._bridges and self._unsubscribe:
-                bridge = UsbBridge(self._hass, wanted[subentry_id], self._changed, self._found)
+                bridge = UsbBridge(self._hass, wanted[subentry_id], self._on_change, self._found)
                 self._bridges[subentry_id] = bridge
                 bridge.async_start()
         if old or new:
