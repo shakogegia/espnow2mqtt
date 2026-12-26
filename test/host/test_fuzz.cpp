@@ -270,10 +270,13 @@ TEST(fuzz_mqtt_messages) {
 TEST(fuzz_links) {
   Device device = hall_device();
   Bridge bridge = ready_bridge(device);
-  const std::string text = links_text(
-      {{device.mac, key_mark(device.key), "button", "single", device.mac, "relay", kToggle},
-       {device.mac, key_mark(device.key), "button", "long press", device.mac, "relay", "OFF"}});
-  Mutator mutator({check::text(text)});
+  const Mac& mac = device.mac;
+  const uint64_t mark = key_mark(device.key);
+  Mutator mutator({check::text(links_text({
+      {mac, mark, "button", "single", mac, "relay", kToggle},
+      {mac, mark, "button", "long press", mac, "relay", "ON+300"},
+      {mac, mark, "temperature", "above 60.5 57", mac, "relay", "OFF+0"},
+  }))});
   size_t used = 0;
   for (size_t i = rounds(20000); i > 0; --i) {
     const Bytes bytes = mutator.next();
@@ -282,9 +285,20 @@ TEST(fuzz_links) {
       used += !links->empty();
       // The bridge's copy and the one on the broker have to stay the same.
       CHECK(parse_links(links_text(*links)).value() == *links);
+      for (const ControlLink& link : *links) {
+        const LinkAction action = parse_action(link.command);
+        CHECK(action.command.size() <= link.command.size());
+        const Entity sensor = make_entity(1, EntityKind::Sensor, "temperature", "Temperature");
+        // It can't have begun and be over with the same value
+        if (is_met(sensor, link.when, 1e30f) == true) {
+          CHECK(is_met(sensor, link.when, -1e30f) != true);
+        }
+      }
       mutator.keep(bytes);
     }
     bridge.on_mqtt_message("espnow2mqtt/bridge/links", changed, kNow);
+    if (i % 10 == 0) receive(bridge, device.report(Report{{{1, static_cast<float>(i % 90)}}}));
+    if (i % 10 == 5) receive(bridge, device.report(Report{{{2, EnumIndex{0}}}}));
   }
   CHECK(used > rounds(20000) / 50);
 }

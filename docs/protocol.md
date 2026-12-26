@@ -115,7 +115,7 @@ A packet was sealed after the epoch in it began. So the age of that epoch is a l
 
 | Packet | Age of the epoch in it |
 |---|---|
-| `Call`, and `Report` with a value of any entity that is not a `Sensor` | at most 6 seconds |
+| `Call`, and `Report` with a value of any entity that is not a `Sensor`, or with one that passes a limit of a [link](#links) | at most 6 seconds |
 | Any packet of a device that [another bridge has](#owner-of-a-device) | at most 6 seconds |
 | All others | at most 1 hour |
 
@@ -815,30 +815,57 @@ A device without anything to report sends a `Hello` after each wake. A listening
 
 ### Links
 
-A link lets an event of one device set a control of another one. The bridge does that by itself. It keeps the links of the last message in flash. The message is text, with `e2m-links-1` in the first line and one link in each other line:
+A link lets an event or a sensor of one device set a control of another one. The bridge does that by itself. It keeps the links of the last message in flash. The message is text, with `e2m-links-1` in the first line and one link in each other line:
 
 ```
 e2m-links-1
 246f28a1b2c3 9f86d081884c7d65 button 246f28ffffff light TOGGLE single
+246f28a1b2c4 1b4f0e9851971998 motion 246f28ffffff light ON+300 on
+246f28a1b2c4 1b4f0e9851971998 humidity 246f28eeeeee fan ON+0 above 60 57
 ```
 
 | Word | Value |
 |---|---|
-| 1 | MAC address of the device with the event |
+| 1 | MAC address of the device that starts it |
 | 2 | The mark of its key, as in the [owner message](#owner-of-a-device). With another key, the device starts nothing |
-| 3 | Key of the `Event` entity |
+| 3 | Key of the `Event`, the `BinarySensor` or the `Sensor` that starts it |
 | 4 | MAC address of the device to control |
 | 5 | Key of the entity to control |
-| 6 | A [command](#commands) without spaces, or `TOGGLE` |
-| Rest of the line | The event type, which can have spaces |
+| 6 | A [command](#commands) without spaces, or `TOGGLE`, `BRIGHTER` or `DARKER`. After `ON`, `OFF`, `OPEN` and `CLOSE`, also with more behind a comma, `+` and a number of seconds up to 86400 say that the bridge [sets it back](#end-of-a-link) |
+| Rest of the line | What starts it, see below. It can have spaces |
 
+| Entity | What starts it |
+|---|---|
+| `Event` | The event type |
+| `BinarySensor` | `on` or `off`, when it changes to that |
+| `Sensor` | `above`, a limit and a second one that is not higher. It starts when the value goes above the first, and again only after the value was below the second |
+| `Sensor` | `below`, a limit and a second one that is not lower. The same the other way round |
+
+- The first value of a sensor after a start of the bridge, after a new description or after an unknown value is no change. It starts only a link with an end.
 - The bridge skips a line that it can't read, a line that is there twice, and everything after 64 links. It ignores a message with another first line.
 - The first line alone removes all links, and so does an empty message while the bridge is connected. If the broker has no message 3 seconds after a connect, the bridge publishes the links that it has.
 - Only a `Light`, a `Switch`, a `Fan`, a `Siren`, a `Humidifier` and a `Cover` can be controlled, but no `Cover` with the `device_class` `door`, `garage` or `gate`, and nothing with the `entity_category` `config`.
 - The bridge follows the links of an event when it uses the report, after all [checks](#frame-checks), so once per event at most. The event also goes to Home Assistant.
 - The command goes the same way as one from MQTT. It expires after 60 seconds, or earlier if other commands for the entity do.
 - `TOGGLE` is for a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Humidifier`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on.
+- `BRIGHTER` and `DARKER` are for a `Light` with `Brightness`. The bridge sends `ON,brightness=` with the next multiple of 51 above or below what it knows, from 13 to 255. If the light is off, `BRIGHTER` turns it on with 51, and `DARKER` does nothing. If the bridge knows no brightness, it starts from 128.
 - Both devices must belong to this bridge.
+- A `Report` with a value that passes a limit of a link must be as recent as one with an event, see [freshness](#freshness).
+- A bridge with `links_version` 2 in its [health message](#health-message) does all of this. An older one knows only events, no `BRIGHTER` and `DARKER` and nothing with a `+`, and does nothing for the other lines.
+
+#### End of a link
+
+A link with `+` in its command is open from when it has set the control until it sets it back. The seconds start when what started it is over:
+
+- for an event, at once
+- for a sensor, when it says that its condition no longer holds, or that its value is unknown
+- when the bridge has heard nothing from the device of the sensor for as long as it takes to be [gone](#reachable-devices), or when that device is no longer paired or has a new description
+
+If the link starts again before they are over, they start again at the next end. Then the bridge sends `OFF` after `ON`, `ON` after `OFF`, `CLOSE` after `OPEN` and `OPEN` after `CLOSE`.
+
+- A link does not open if the control was as it wants it already, except because of another open link.
+- A command from MQTT or from another link for the control closes the link, and nothing sets it back. A link that sets it back to the same is an exception: the last one that ends does it.
+- The bridge keeps the open links in flash. After a start, the seconds of an event start again, and a sensor has to say that it is over.
 
 #### Without MQTT
 
@@ -846,7 +873,10 @@ While MQTT is disconnected, the bridge ignores every device that is in no link. 
 
 - `Hello`
 - `Report` with an event that starts a link
-- `Report` in which every item is a value that never expires. The bridge publishes the newest ones after the next connect, for at most 64 entities.
+- `Report` in which every item is a value, if one of them is of a sensor that can start a link
+- `Report` in which every item is a value that never expires
+
+The bridge publishes the newest values after the next connect, for at most 64 entities.
 
 An event that arrives then is not published later, and neither is a value that expires and came with it more than 30 seconds before the connect.
 
@@ -999,9 +1029,9 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 ### Health message
 
-The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"temperature":42}`.
+The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"links_version":2,"temperature":42}`.
 
-`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links). `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. The integration answers each new one with the time.
+`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. The integration answers each new one with the time.
 
 ### Backup message
 
