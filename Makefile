@@ -10,7 +10,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(BUILD)/obj/lib/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o led.o mqtt_connection.o mqtt_login.o usb_connection.o computer.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o computer.o platform.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
 TEST_OBJS := $(patsubst test/host/%.cpp,$(BUILD)/obj/test/%.o,$(wildcard test/host/*.cpp))
 
@@ -247,6 +247,10 @@ $(BUILD)/obj/sim/%.o: test/host/sim/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
+# The simulated flash checks an update with MD5.
+$(BUILD)/obj/bridge_sim/platform.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/include
+$(BUILD)/obj/bridge_sim/platform.o: | $(MBEDTLS_EXTRACTED)
+
 # As ESPHome compiles it, but with exceptions, which stand for a restart.
 $(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CPPFLAGS += -DUSE_ESP32 -DUSE_MQTT -Itest/bridge_component/fake -Icomponents/espnow2mqtt
 $(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CXXFLAGS := $(filter-out -std=c++17 -fno-exceptions,$(CXXFLAGS)) -std=c++20 \
@@ -257,6 +261,7 @@ $(BUILD)/obj/bridge_sim/led.o: components/espnow2mqtt/led.cpp
 $(BUILD)/obj/bridge_sim/mqtt_connection.o: components/espnow2mqtt/mqtt_connection.cpp
 $(BUILD)/obj/bridge_sim/mqtt_login.o: components/espnow2mqtt/mqtt_login.cpp
 $(BUILD)/obj/bridge_sim/usb_connection.o: components/espnow2mqtt/usb_connection.cpp
+$(BUILD)/obj/bridge_sim/usb_update.o: components/espnow2mqtt/ota/usb_update.cpp
 $(BUILD)/obj/bridge_sim/test_component.o: test/bridge_component/test_component.cpp
 $(BUILD)/obj/bridge_sim/usb_bridge.o: test/bridge_component/usb_bridge.cpp
 $(BUILD)/obj/bridge_sim/computer.o: test/bridge_component/computer.cpp
@@ -264,7 +269,7 @@ $(BUILD)/obj/bridge_sim/platform.o: test/bridge_component/fake/platform.cpp
 $(BUILD)/obj/bridge_sim/check.o: test/host/check.cpp
 $(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS):
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(EXTRA_CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 $(BUILD)/obj/tools/%.o: tools/%.cpp
 	@mkdir -p $(@D)

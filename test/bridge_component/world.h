@@ -10,6 +10,7 @@
 #include "espnow2mqtt/base64.h"
 #include "espnow2mqtt/device.h"
 #include "mqtt_connection.h"
+#include "ota/usb_update.h"
 #include "power_choice.h"
 #include "usb_connection.h"
 
@@ -17,6 +18,7 @@ using namespace e2m;
 
 inline constexpr uint8_t RELAY = 1, BUTTON = 2, LEVEL = 3, INTERVAL = 4;
 inline constexpr const char *CODE = "sim-pairing-code";
+inline constexpr const char *MANIFEST = "https://example.com/manifest-usb.json";
 inline constexpr const char *USER = "sim-user", *PASSWORD = "sim-password";
 inline const std::string EPOCH = "espnow2mqtt/epoch";
 inline const std::string BACKUP_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
@@ -71,6 +73,7 @@ struct Program {
   esphome::mqtt::MQTTClientComponent mqtt;
   esphome::espnow2mqtt::MqttConnection mqtt_connection;
   esphome::espnow2mqtt::UsbConnection usb;
+  esphome::espnow2mqtt::UsbUpdate usb_update;
   esphome::espnow2mqtt::BridgeName name;
   esphome::espnow2mqtt::Espnow2MqttComponent component;
 };
@@ -148,6 +151,8 @@ class World {
       connection = &this->program_->usb;
       this->program_->usb.set_parent(&this->program_->radio);
       this->program_->usb.set_bridge(&this->program_->component, &this->program_->name);
+      this->program_->usb_update.set_manifest(MANIFEST);
+      this->program_->usb.set_update(&this->program_->usb_update);
       esphome::App.usb_connection = &this->program_->usb;
       chip.millisecond = this->other_end;
     }
@@ -163,6 +168,8 @@ class World {
       this->program_->mqtt.set_enable_on_boot(false);
       this->program_->component.set_mqtt_login_from_home_assistant();
     }
+    if (!chip.new_firmware.empty())
+      chip.version = chip.new_firmware.substr(9, chip.new_firmware.find(' ', 9) - 9);
     chip.written = chip.flash;
     chip.peers.clear();
     chip.client_topics.clear();
@@ -286,6 +293,7 @@ class World {
       if (chip.usb)
         program.usb.loop();
       program.component.run_timeouts();
+      program.usb_update.run_timeouts();
     });
   }
 

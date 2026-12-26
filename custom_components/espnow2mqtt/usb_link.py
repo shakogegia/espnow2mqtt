@@ -62,6 +62,9 @@ class Request(IntEnum):
     SET_NAME = 2
     SET_LED = 3
     SET_CHANNEL = 4
+    START_UPDATE = 5
+    WRITE_UPDATE = 6
+    FINISH_UPDATE = 7
 
 
 @dataclass(frozen=True)

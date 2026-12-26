@@ -39,6 +39,8 @@ static constexpr bool IS_SERIAL = true;
 
 static constexpr uint8_t NO_LED = 255;
 
+static constexpr const char *TOO_OLD = "The bridge's firmware is too old for this";
+
 static e2m::ByteView view(const std::string &text) {
   return {reinterpret_cast<const uint8_t *>(text.data()), text.size()};
 }
@@ -148,6 +150,8 @@ void UsbConnection::handle_(const e2m::UsbLink::Event &event) {
     case e2m::UsbLink::Event::Kind::Closed:
       ESP_LOGW(TAG, "The computer is gone");
       this->led_request_.reset();
+      if (this->updater_ != nullptr)
+        this->updater_->stop();
       this->disconnect_();
       break;
     case e2m::UsbLink::Event::Kind::Message:
@@ -196,7 +200,8 @@ void UsbConnection::disconnect_() {
 
 void UsbConnection::handle_request_(e2m::Reader &fields) {
   const uint16_t request = fields.u16();
-  switch (static_cast<e2m::UsbRequest>(fields.u8())) {
+  const auto kind = static_cast<e2m::UsbRequest>(fields.u8());
+  switch (kind) {
     case e2m::UsbRequest::SetBackupKey:
       this->bridge_->set_backup_key(text(fields.rest()));
       this->answer_(request, this->bridge_->backup_key_error());
@@ -214,9 +219,22 @@ void UsbConnection::handle_request_(e2m::Reader &fields) {
     case e2m::UsbRequest::SetChannel:
       this->answer_(request, this->set_channel_(fields.u8()));
       break;
+    case e2m::UsbRequest::StartUpdate:
+    case e2m::UsbRequest::WriteUpdate:
+    case e2m::UsbRequest::FinishUpdate:
+      this->answer_(request, this->updater_ == nullptr ? TOO_OLD : this->update_(kind, fields));
+      break;
     default:
-      this->answer_(request, "The bridge's firmware is too old for this");
+      this->answer_(request, TOO_OLD);
   }
+}
+
+std::string UsbConnection::update_(e2m::UsbRequest request, e2m::Reader &fields) {
+  if (request == e2m::UsbRequest::FinishUpdate)
+    return this->updater_->finish();
+  const uint32_t number = fields.u32();
+  return request == e2m::UsbRequest::StartUpdate ? this->updater_->start(number, text(fields.rest()))
+                                                 : this->updater_->write(number, fields.rest());
 }
 
 std::string UsbConnection::set_channel_(uint8_t channel) {
@@ -254,6 +272,8 @@ void UsbConnection::send_info_() {
   info.chip = ESPHOME_VARIANT;
   info.channel = this->channel_;
   info.works = this->works_;
+  if (this->updater_ != nullptr)
+    info.manifest = this->updater_->manifest();
   e2m::BridgeId id({}, this->name_->get());
   std::copy_n(mac, id.mac.size(), id.mac.begin());
   this->send_(e2m::UsbToComputer::Info, e2m::usb_info(id, info));

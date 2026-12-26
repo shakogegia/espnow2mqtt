@@ -9,6 +9,7 @@ import unittest
 from test_device_yaml import BRIDGE, ROOT, SECRETS, esphome
 
 USB = (ROOT / "firmware" / "bridge-usb.yaml").read_text()
+USB_WITHOUT_UPDATES = USB.replace("ota:\n  - platform: espnow2mqtt\n    manifest: ${update_manifest}\n", "")
 INSTALLER = (ROOT / "firmware" / "bridge-installer.yaml").read_text()
 
 
@@ -66,7 +67,16 @@ class Usb(unittest.TestCase):
         self.refuses(USB.replace("logger:\n", ""), "with a baud rate above 0")
 
     def test_a_bridge_on_wifi_still_needs_both(self):
-        self.refuses(USB.replace("  connection: usb\n", ""), "needs 'wifi:', unless it has 'connection: usb'")
+        self.refuses(USB_WITHOUT_UPDATES.replace("  connection: usb\n", ""), "needs 'wifi:', unless it has 'connection: usb'")
+
+    def test_where_updates_come_from(self):
+        self.assertIn("\n  update_manifest: https://", USB)
+        self.refuses(USB.replace("update_manifest: https:", "update_manifest: http:"), "must start with https://")
+        ota = "ota:\n  - platform: espnow2mqtt\n    manifest: https://example.com/manifest.json\n"
+        self.refuses(INSTALLER.replace("ota:\n", ota), "for a bridge with 'connection: usb'")
+        # With your own changes, updates from the website would remove them
+        code, output = self.config(USB_WITHOUT_UPDATES)
+        self.assertEqual(code, 0, output)
 
 
 class Name(unittest.TestCase):
