@@ -412,6 +412,63 @@ TEST(a_siren_sounds_as_long_as_it_should) {
   CHECK((heard == Strings{"chime 50", "off", "chime 50", "alarm 50"}));
 }
 
+TEST(automations_get_states_and_messages_of_home_assistant) {
+  Test test;
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  Boot boot;
+  Trigger<std::string> on_state;
+  Trigger<std::string> on_message;
+  Strings states;
+  Strings messages;
+  on_state.on_trigger = [&](const std::string &state) { states.push_back(state); };
+  on_message.on_trigger = [&](const std::string &message) { messages.push_back(message); };
+  espnow2mqtt_device::Notifier notifier("Messages", "");
+  notifier.set_trigger(&on_message);
+  boot.device.add("messages", &notifier);
+  boot.device.add_watch("weather.home", &on_state);
+  boot.device.setup();
+  boot.run(5000);
+  CHECK(states == Strings{"unknown"});  // nobody shares it yet
+
+  world->mqtt("statestream/weather/home/state", "sunny");
+  boot.run(2000);
+  world->mqtt("statestream/weather/home/state", "sunny");
+  boot.run(2000);
+  CHECK((states == Strings{"unknown", "sunny"}));
+
+  const std::string story(1000, 'x');  // more than one packet can have
+  world->mqtt(PREFIX + "set/messages", "Dinner is ready");
+  world->mqtt(PREFIX + "set/messages", story);
+  boot.run(2000);
+  CHECK((messages == Strings{"Dinner is ready", story}));
+}
+
+TEST(the_id_of_a_tag_arrives) {
+  Test test;
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  Boot boot;
+  boot.device.set_scans_tags(true);
+  boot.device.setup();
+  boot.run(5000);
+  boot.device.tag_scanned("04-A1-B2-C3");
+  boot.run(2000);
+  CHECK(world->on(PREFIX + "event/tag_scanner") == Strings{"{\"tag\":\"04-A1-B2-C3\"}"});
+}
+
+TEST(a_device_with_presence_is_home_until_its_time_is_over) {
+  Test test;
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  Boot boot;
+  espnow2mqtt_device::Presence presence("Car", "", 20);
+  boot.device.add("car", &presence);
+  boot.device.setup();
+  boot.run(120000);
+  CHECK(world->states("car") == Strings{"home"});  // although it has nothing to say
+  world->in_range = false;
+  boot.run(30000);
+  CHECK((world->states("car") == Strings{"home", "not_home"}));
+}
+
 TEST(a_device_that_can_not_start_says_why_and_does_nothing) {
   Test test;
   Boot boot;
