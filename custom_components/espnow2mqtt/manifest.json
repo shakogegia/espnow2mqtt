@@ -8,6 +8,10 @@
     "usb",
     "zeroconf"
   ],
+  "categories": [
+    "hubs_protocols.wireless_protocols",
+    "diy_makers.boards_hardware"
+  ],
   "codeowners": [
     "@shakogegia"
   ],
