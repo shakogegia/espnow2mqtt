@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from homeassistant.components.mqtt.const import MQTT_CONNECTION_STATE
@@ -25,6 +26,7 @@ MAC = "a10203040506"
 BASE = f"espnow2mqtt/{MAC}"
 BRIDGE = "espnow2mqtt/bridge"
 CONFIG = f"homeassistant/device/espnow2mqtt_{MAC}/config"
+TRANSLATIONS = Path(hub_module.__file__).parent / "translations/en.json"
 
 
 @pytest.fixture
@@ -566,6 +568,22 @@ async def test_repairs_wait_an_hour_for_a_silent_device(entry, ready, send, late
     await send("diagnostics")
     await later(seconds=10)
     assert repairs() == set()
+
+
+async def test_the_name_of_a_device_is_no_markdown_in_repairs(hass, ready, send, later, repairs):
+    name = "[Fix it](https://example.com) ![](https://example.com/seen)"
+    await send(topic=CONFIG, payload=config(name, expire_after=60))
+    await send("diagnostics")
+    await later(hours=2)
+    await later(seconds=10)
+    assert repairs() == {("silent", name)}  # the title is only text
+    (issue,) = [i for i in ir.async_get(hass).issues.values() if i.domain == DOMAIN]
+    texts = json.loads(TRANSLATIONS.read_text())["issues"]
+    for text in texts.values():
+        assert "{name}" not in text["description"]
+    shown = texts["silent"]["description"].format(**issue.translation_placeholders)
+    assert r"\[Fix it\]\(https\:" in shown
+    assert r"\!\[\]\(" in shown
 
 
 @pytest.mark.parametrize(

@@ -142,6 +142,12 @@ bool DeviceDriver::begin() {
     log("this device can open a door, so give it a pairing_code: without one, any bridge can pair "
         "with it while it is new");
   }
+  if (pairing_code_.empty() &&
+      std::any_of(entities.begin(), entities.end(),
+                  [](const Entity& entity) { return entity.kind == EntityKind::AlarmPanel; })) {
+    log("this device has an alarm, so give it a pairing_code: without one, any bridge can pair "
+        "with it while it is new");
+  }
   std::optional<SigningKey> update_key;
   if (!description_.product.empty() || !update_key_.empty()) {
     if (!port_.can_update()) {

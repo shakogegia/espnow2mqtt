@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import getpass
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -428,6 +429,31 @@ async def test_a_restart_of_the_bridge(hass, entry, board, bridge):
     await until(lambda: seen == ["online"])
     board.happens("restart")
     await until(lambda: seen == ["online", "offline", "online"])
+
+
+async def test_the_cable_brings_only_messages_of_a_bridge(hass, entry, bridge, monkeypatch):
+    """What is on the port uses Home Assistant's login, so it must not get at everything."""
+    (cable,) = entry.runtime_data.usb.async_all()
+    calls = []
+    for name in ("async_publish", "async_subscribe"):
+        monkeypatch.setattr(cable._broker, name, lambda topic, *_, **__: calls.append(topic))
+    allowed = [
+        "espnow2mqtt/bridge/state",
+        "homeassistant/device/espnow2mqtt_a10203040506/config",
+        "statestream/light/desk/state",
+    ]
+    for topic in (*allowed, "zigbee2mqtt/door/set", "homeassistant/lock/door/config", "", "#",
+                  "espnow2mqtt/#", "espnow2mqtt/+/set/pairing_code"):
+        data = topic.encode()
+        cable._on_message(usb_link.FromBridge.SUBSCRIBE, data)
+        cable._on_message(
+            usb_link.FromBridge.PUBLISH, b"\0" + len(data).to_bytes(2, "little") + data + b"ON"
+        )
+    assert calls == [topic for topic in allowed for _ in range(2)]
+    # Its last will is a message, too
+    info = {**cable.info, "availability_topic": "zigbee2mqtt/bridge/state"}
+    cable._on_message(usb_link.FromBridge.INFO, json.dumps(info).encode())
+    assert cable.info["availability_topic"] == "espnow2mqtt/bridge/availability"
 
 
 async def test_the_broker_comes_and_goes(hass, entry, broker, board, bridge):

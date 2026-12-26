@@ -98,6 +98,8 @@ std::optional<uint64_t> command_deadline(const Description& description, const E
 // old measurement can't do much, and a sensor saves battery without another exchange.
 bool must_be_recent(const Description& description, const Packet& packet) {
   if (packet.header.type == PacketType::Call) return true;
+  // The last piece makes a picture appear, and nobody sees that it is an old one
+  if (packet.header.type == PacketType::Picture) return true;
   // Somebody who comes home can unlock a door
   if (packet.header.type != PacketType::Describe && find_presence(description)) return true;
   if (packet.header.type != PacketType::Report) return false;

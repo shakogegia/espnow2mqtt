@@ -17,11 +17,11 @@ jobs:
   publish:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      PLATFORMIO_AUTH_TOKEN: ${{ secrets.PLATFORMIO_AUTH_TOKEN }}
     steps:
       - name: Look for the secret
         id: secret
+        env:
+          PLATFORMIO_AUTH_TOKEN: ${{ secrets.PLATFORMIO_AUTH_TOKEN }}
         run: |
           if [ -n "$PLATFORMIO_AUTH_TOKEN" ]; then
             echo "found=true" >> "$GITHUB_OUTPUT"
@@ -32,15 +32,20 @@ jobs:
         if: steps.secret.outputs.found
         with:
           python-version: "3.14"
-      - name: Publish the library
+      - name: Get the library and PlatformIO
         if: steps.secret.outputs.found
-        shell: bash  # with pipefail
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq 'map(select(.draft | not))[0].tag_name')
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'espnow2mqtt-platformio-*.tar.gz'
           pip install platformio==6.2.0
+      - name: Publish the library
+        if: steps.secret.outputs.found
+        shell: bash  # with pipefail
+        env:
+          PLATFORMIO_AUTH_TOKEN: ${{ secrets.PLATFORMIO_AUTH_TOKEN }}
+        run: |
           # The registry shows the account's username to everyone, and this log is public.
           # An account made with Google can have its email address as the username.
           python - <<'END'

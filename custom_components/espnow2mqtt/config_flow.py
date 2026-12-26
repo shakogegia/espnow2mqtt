@@ -26,6 +26,7 @@ import probatio
 
 from .const import CONF_REPORT_PROBLEMS, DOMAIN, SUBENTRY_USB_BRIDGE
 from .handover import HandoverError, async_hand_over
+from .markdown import as_text
 from .usb_bridge import async_find_bridge
 from .usb_bridges import async_prepare_ports
 
@@ -146,7 +147,7 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_show_progress(
                 step_id="connect",
                 progress_action="connect",
-                description_placeholders=self.context["title_placeholders"],
+                description_placeholders=self._name_in_text(),
                 progress_task=self._task,
             )
         task, self._task = self._task, None
@@ -168,11 +169,15 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
         """Add the page, unless it is there from an earlier bridge."""
         await self.async_set_unique_id(DOMAIN, raise_on_progress=False)
         self._abort_if_unique_id_configured(
-            error="bridge_connected", description_placeholders=self.context["title_placeholders"]
+            error="bridge_connected", description_placeholders=self._name_in_text()
         )
         for flow in self._others(SOURCE_MQTT):
             self.hass.config_entries.flow.async_abort(flow["flow_id"])
         return self.async_create_entry(title="ESP-NOW", data={})
+
+    def _name_in_text(self) -> dict[str, str]:
+        # Anything in the network can say that it is a bridge, with any name
+        return {"name": as_text(self.context["title_placeholders"]["name"])}
 
     def _others(self, source: str) -> list[Any]:
         return [

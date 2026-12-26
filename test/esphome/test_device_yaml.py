@@ -275,6 +275,17 @@ cover:
             self.assertEqual(code, 0, output)
             self.assertEqual("can open a door" in output, warns, output)
 
+    def test_an_alarm_without_a_pairing_code_warns(self):
+        alarm = """
+alarm_control_panel:
+  - {platform: template, id: house, name: House, codes: ["1234"]}
+"""
+        for code, warns in (("", True), (f", pairing_code: {'x' * 16}", False)):
+            config = f"espnow2mqtt_device: {{alarm_control_panels: [house]{code}}}"
+            result, output, _ = esphome(["config"], BASE + alarm + config)
+            self.assertEqual(result, 0, output)
+            self.assertEqual("has an alarm" in output, warns, output)
+
     def test_a_short_pairing_code_only_warns(self):
         for size, warns in ((15, True), (16, False)):
             code, output, _ = esphome(

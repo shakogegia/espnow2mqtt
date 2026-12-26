@@ -661,6 +661,12 @@ def _final_validate(config: ConfigType) -> ConfigType:
             "changes nothing for a device that is already paired"
         )
 
+    if CONF_PAIRING_CODE not in config and config[CONF_ALARM_CONTROL_PANELS]:
+        _LOGGER.warning(
+            "This device has an alarm and no 'pairing_code'. Until it is paired, and after 'Forget "
+            "device', any bridge near it can pair with it, see the alarm and use it"
+        )
+
     _warn_about_analog_pins(config, full_config)
 
     if CONF_UPDATES in config:
