@@ -6,6 +6,30 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-26
+
+Keep your devices up to date without files: one button builds the firmware in ESPHome and sends it over ESP-NOW. This needs the ESPHome app in Home Assistant. If ESPHome runs somewhere else, you can still drop the file on the page. A device that was on Wi-Fi with ESPHome can keep its entities and history when it moves to the bridge.
+
+Update the Home Assistant integration first, and then the bridge. Your devices keep working and need no update.
+
+### Added
+
+- The button **Build and install** on the page of a device builds its firmware in ESPHome and sends it over ESP-NOW, so you don't have to download a file and drop it on the page. It needs the ESPHome app in Home Assistant ([#354](https://github.com/shakogegia/espnow2mqtt/issues/354)).
+- The website can change your ESPHome config for the bridge. [Paste it](https://shakogegia.github.io/espnow2mqtt/convert), and you see what goes, what is new and what is left for you. It runs in your browser, so nothing is sent ([#347](https://github.com/shakogegia/espnow2mqtt/issues/347)).
+- A device that was on Wi-Fi with ESPHome can keep its entity IDs, its history, its names and its area when it moves to the bridge. Pair it, then select **Replace the old one** on its page under **ESP-NOW** ([#346](https://github.com/shakogegia/espnow2mqtt/issues/346)).
+- The ESP-NOW page suggests a Wi-Fi channel for a bridge on a USB cable, and says why. The bridge listens for the Wi-Fi networks around it, and the page also looks at how well your devices get through. Click the pencil on the bridge's card, then **Change** next to **Wi-Fi channel**. The bridge needs this version first ([how](https://shakogegia.github.io/espnow2mqtt/bridge#its-wi-fi-channel), [#351](https://github.com/shakogegia/espnow2mqtt/issues/351)).
+- A new bridge on a USB cable takes the quietest of the channels 1, 6 and 11 by itself, instead of always 1. A bridge that has devices stays on its channel. In your own ESPHome config, add `choose_channel: true` under `espnow2mqtt:` for this ([#351](https://github.com/shakogegia/espnow2mqtt/issues/351)).
+- The button **Update them** below the list of devices updates all devices that can get a newer version of espnow2mqtt. ESPHome builds the firmware of one after the other, and the bridge sends it. It needs the ESPHome app in Home Assistant too ([#360](https://github.com/shakogegia/espnow2mqtt/issues/360)).
+
+### Changed
+
+- **Needs attention** on the ESP-NOW page is calmer and says what to do: lost packets are listed from 30%, and only if they last for half an hour. A silent relay is listed once, without the silent devices behind it. A low battery says to replace or charge it, and a device that stopped after a low battery says that the battery is probably empty ([#350](https://github.com/shakogegia/espnow2mqtt/issues/350)).
+- If a config still has parts that need Wi-Fi, such as `api` or `ota`, the ESPHome component names all of them at once and links to what to use instead. Before, ESPHome only said that `api` requires `network` ([#361](https://github.com/shakogegia/espnow2mqtt/issues/361)).
+
+### Fixed
+
+- If packets get lost at a good signal, the page of a device on a USB bridge suggests to change the channel of the bridge, not of the router ([#351](https://github.com/shakogegia/espnow2mqtt/issues/351)).
+
 ## [0.15.0] - 2026-12-26
 
 A bridge can change between Wi-Fi and a USB cable from Home Assistant, without a browser and without pairing your devices again. [Switch between Wi-Fi and USB](https://shakogegia.github.io/espnow2mqtt/switch-connection) says how.
@@ -473,7 +497,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.12.0...v0.13.0

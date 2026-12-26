@@ -42,7 +42,12 @@ jobs:
       - name: PlatformIO accepts the package
         run: |
           pip install platformio==6.2.0
-          pio pkg pack dist/espnow2mqtt -o dist/espnow2mqtt.tar.gz
+          # It downloads the list of licenses to check the package, which fails now and then.
+          for try in 1 2 3; do
+            pio pkg pack dist/espnow2mqtt -o dist/espnow2mqtt.tar.gz && exit 0
+            sleep $((try * 20))
+          done
+          exit 1
 
       - name: The Arduino Library Manager would accept it
         run: |
