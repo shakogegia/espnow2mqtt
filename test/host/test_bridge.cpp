@@ -7,27 +7,29 @@ using namespace rig;
 
 namespace {
 
+// These don't become unavailable with the device
+#define kBridgeThere R"("availability":[{"topic":"espnow2mqtt/bridge/availability"}],)"
 const std::string kLibraryEntities =
     R"("e2m_forget":{"platform":"button","name":"Forget device",)"
-    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_forget",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_forget",)" kBridgeThere
     R"("command_topic":"espnow2mqtt/246f28a1b2c3/set/e2m_forget","entity_category":"config"},)"
     R"("e2m_rssi":{"platform":"sensor","name":"Signal strength",)"
-    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_rssi",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_rssi",)" kBridgeThere
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ value_json['rssi'] }}","unit_of_measurement":"dBm",)"
     R"("state_class":"measurement","device_class":"signal_strength",)"
     R"("entity_category":"diagnostic"},)"
     R"("e2m_loss":{"platform":"sensor","name":"Packet loss",)"
-    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_loss",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_loss",)" kBridgeThere
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ value_json['loss'] }}","unit_of_measurement":"%",)"
     R"("state_class":"measurement","entity_category":"diagnostic"},)"
     R"("e2m_route":{"platform":"sensor","name":"Connected through",)"
-    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_route",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_route",)" kBridgeThere
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ value_json['route'] }}","entity_category":"diagnostic"},)"
     R"("e2m_last_seen":{"platform":"sensor","name":"Last seen",)"
-    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)" kBridgeThere
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ now().isoformat() }}","device_class":"timestamp",)"
     R"("entity_category":"diagnostic"})";
@@ -38,7 +40,9 @@ std::string hall_payload(const std::string& components) {
          R"("model":"HN-1","sw_version":"1.2.0",)"
          R"("via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
          R"("origin":{"name":"espnow2mqtt","sw_version":"0.11.0"},)"
-         R"("availability_topic":"espnow2mqtt/bridge/availability",)"
+         R"("availability":[{"topic":"espnow2mqtt/bridge/availability"},{"topic":)"
+         R"("espnow2mqtt/246f28a1b2c3/reachable","value_template":)"
+         R"("{{ 'offline' if value == 'offline' else 'online' }}"}],"availability_mode":"all",)"
          R"("components":{)" +
          components + "," + kLibraryEntities + "}}";
 }
@@ -51,7 +55,7 @@ const std::string kButton =
     R"("button":{"platform":"event","name":"Button",)"
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_button",)"
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/event/button",)"
-    R"("event_types":["single","double"]})";
+    R"("event_types":["single","double"],"availability":[{"topic":"espnow2mqtt/bridge/availability"}]})";
 
 // A valid description that is exactly `size` bytes long when encoded.
 Description description_of_size(size_t size) {
@@ -122,11 +126,11 @@ TEST(bridge_turns_a_description_into_discovery_and_saves_it) {
   own(bridge, device);
 
   Effects effects = describe(bridge, device);
-  REQUIRE(effects.publish.size() == 1);
-  CHECK_EQ(effects.publish[0].topic, kHallTopic);
-  CHECK_EQ(effects.publish[0].payload, hall_payload(kTemperature + "," + kButton));
-  CHECK(effects.publish[0].retain);
-  CHECK(effects.publish[0].ordered);
+  CHECK(topics(effects) == (std::vector<std::string>{reachable_topic(device.mac), kHallTopic}));
+  REQUIRE(effects.publish.size() == 2);
+  CHECK_EQ(effects.publish[1].payload, hall_payload(kTemperature + "," + kButton));
+  CHECK(effects.publish[1].retain);
+  CHECK(effects.publish[1].ordered);
   CHECK(effects.subscribe.empty());
   REQUIRE(effects.save.size() == 1);
   CHECK(effects.save[0].mac == device.mac);
@@ -191,7 +195,7 @@ TEST(bridge_joins_a_description_from_parts_in_any_order) {
     CHECK(opened(device, effects).ok());
   }
   Effects last = receive(bridge, device.frame(PacketType::Describe, ByteView((*parts)[1])));
-  CHECK_EQ(last.publish.size(), 1u);
+  CHECK(topics(last) == (std::vector<std::string>{reachable_topic(device.mac), kHallTopic}));
   REQUIRE(last.save.size() == 1);
   CHECK_EQ(last.save[0].saved.description, device.description);
 }
@@ -599,8 +603,10 @@ TEST(bridge_claims_its_name_and_then_announces_one_device_per_tick) {
   // The claim comes last, so that its echo follows the retained messages of the others
   Effects connected = bridge.on_mqtt_connected(kNow);
   CHECK(topics(connected) == std::vector<std::string>{kClaimTopic});
-  CHECK(connected.subscribe == (std::vector<std::string>{owner_topic(device.mac),
-                                                         owner_topic(silent.mac), kClaimTopic}));
+  CHECK(connected.subscribe ==
+        (std::vector<std::string>{owner_topic(device.mac), reachable_topic(device.mac),
+                                  owner_topic(silent.mac), reachable_topic(silent.mac),
+                                  kClaimTopic}));
   CHECK(bridge.tick(kNow).publish.empty());
   Effects claimed = bridge.on_mqtt_message(kClaimTopic, connected.publish[0].payload, kNow);
   CHECK(topics(claimed) == std::vector<std::string>{
@@ -624,7 +630,8 @@ TEST(bridge_announces_a_device_before_its_first_values) {
   bridge.restore({device.mac, {device.key, device.description}});
   start(bridge, kNow);
   CHECK(topics(receive(bridge, device.report(Report{{{1, 1.0f}}}))) ==
-        (std::vector<std::string>{owner_topic(device.mac), kHallTopic, kDiagnostics, kState}));
+        (std::vector<std::string>{owner_topic(device.mac), reachable_topic(device.mac), kHallTopic,
+                                  kDiagnostics, kState}));
   CHECK(bridge.tick(kNow).publish.empty());
 }
 

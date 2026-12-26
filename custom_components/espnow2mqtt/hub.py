@@ -1235,7 +1235,9 @@ def _bridge_name(config: dict[str, Any]) -> str | None:
     components = config.get("components")
     inside = components.values() if isinstance(components, dict) else ()
     for part in (config, *(c for c in inside if isinstance(c, dict))):
-        topic = _text(part.get("availability_topic")).split("/")
-        if len(topic) == 3 and topic[0] == DOMAIN and topic[2] == "availability":
-            return topic[1]
+        listed = part.get("availability")
+        for entry in (part.get("availability_topic"), *(listed if isinstance(listed, list) else ())):
+            topic = _text(entry.get("topic") if isinstance(entry, dict) else entry).split("/")
+            if len(topic) == 3 and topic[0] == DOMAIN and topic[2] == "availability":
+                return topic[1]
     return None

@@ -237,6 +237,9 @@ class Bridge {
     Bytes saved_settings;  // as they are in flash
     std::optional<Contact> contact;
     bool listening = false;
+    bool stays_awake = false;  // the same, but also from before the bridge's last restart
+    uint32_t expires_after_ms = 0;  // as its description says, 0 for never
+    std::optional<Reachable> reachable;  // what the broker has, on this connection
     uint64_t listened_at = 0;  // when it last said so
     std::vector<std::string> watched;  // the paths of the last Hello
     // What Home Assistant knows about them, sorted. nullopt until a Hello has paths.
@@ -281,9 +284,12 @@ class Bridge {
               uint64_t now, Effects& out);
   Route route(const Mac& device, const Mac& source) const;
   Result<void> use(Device& device, const Packet& packet, uint64_t now, Effects& out);
-  void follow_presence(Device& device, const Description& description, uint64_t now);
+  void follow_silence(Device& device, const Description& description, uint64_t now);
   void tell_presence(const Mac& mac, Device& device, bool home, Effects& out);
   void find_absent(uint64_t now, Effects& out);
+  void tell_reachable(const Mac& mac, Device& device, Reachable reachable, Effects& out);
+  void tell_heard(const Mac& mac, Device& device, Effects& out);
+  void find_gone(uint64_t now, Effects& out);
   Result<void> push_parts(Device& device, const Entity& entity, const Part& whole,
                           std::optional<uint64_t> deadline);
   void join_parts(Device& device, Report& report);
@@ -386,6 +392,7 @@ class Bridge {
   // The keys of deleted devices, only to tell them. A restart drops them.
   std::map<Mac, Key> forgotten_;
   StateCache states_;
+  uint64_t listens_since_ = 0;  // since the last connect
   std::optional<int64_t> epoch_ms_;  // the time when now_ms was 0
   std::vector<Recent> recent_;  // oldest first, one per topic
   std::vector<ControlLink> links_;

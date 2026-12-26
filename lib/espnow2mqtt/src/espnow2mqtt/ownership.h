@@ -71,6 +71,19 @@ std::string owner_text(const Owner& owner);
 std::optional<Owner> parse_owner(std::string_view text);
 uint64_t key_mark(const Key& key);
 
+// The retained message on a device's reachable topic, which also tells the bridge after a
+// restart what it knew. Home Assistant shows the device as unavailable if it is Gone.
+enum class Reachable : uint8_t {
+  Unknown,  // it sleeps, or nobody has heard it yet
+  Awake,    // it is always on, so its silence means something
+  Gone,
+};
+
+std::string reachable_topic(const Mac& device);
+std::optional<Mac> parse_reachable_topic(std::string_view topic);
+const char* reachable_text(Reachable reachable);
+std::optional<Reachable> parse_reachable(std::string_view text);
+
 // Marks and MAC addresses in messages, as hex digits.
 std::string mark_text(uint64_t key_mark);
 std::optional<uint64_t> parse_mark(std::string_view text);

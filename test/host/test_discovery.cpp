@@ -90,27 +90,29 @@ TEST(ids_and_topics_use_the_lowercase_mac) {
 namespace {
 
 // What the library adds to the components of every device.
+// These don't become unavailable with the device
+#define kBridgeThere R"("availability":[{"topic":"espnow2mqtt/bridge/availability"}],)"
 const std::string kLibraryEntities =
     R"("e2m_forget":{"platform":"button","name":"Forget device",)"
-    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_forget",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_forget",)" kBridgeThere
     R"("command_topic":"espnow2mqtt/246f28a1b2c3/set/e2m_forget","entity_category":"config"},)"
     R"("e2m_rssi":{"platform":"sensor","name":"Signal strength",)"
-    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_rssi",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_rssi",)" kBridgeThere
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ value_json['rssi'] }}","unit_of_measurement":"dBm",)"
     R"("state_class":"measurement","device_class":"signal_strength",)"
     R"("entity_category":"diagnostic"},)"
     R"("e2m_loss":{"platform":"sensor","name":"Packet loss",)"
-    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_loss",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_loss",)" kBridgeThere
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ value_json['loss'] }}","unit_of_measurement":"%",)"
     R"("state_class":"measurement","entity_category":"diagnostic"},)"
     R"("e2m_route":{"platform":"sensor","name":"Connected through",)"
-    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_route",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_route",)" kBridgeThere
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ value_json['route'] }}","entity_category":"diagnostic"},)"
     R"("e2m_last_seen":{"platform":"sensor","name":"Last seen",)"
-    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)" kBridgeThere
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ now().isoformat() }}","device_class":"timestamp",)"
     R"("entity_category":"diagnostic"})";
@@ -122,7 +124,9 @@ TEST(discovery_payload_maps_every_kind) {
       R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node","model":"HN-1",)"
       R"("sw_version":"1.2.0","via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
       R"("origin":{"name":"espnow2mqtt","sw_version":"0.11.0"},)"
-      R"("availability_topic":"espnow2mqtt/bridge/availability",)"
+      R"("availability":[{"topic":"espnow2mqtt/bridge/availability"},{"topic":)"
+      R"("espnow2mqtt/246f28a1b2c3/reachable","value_template":)"
+      R"("{{ 'offline' if value == 'offline' else 'online' }}"}],"availability_mode":"all",)"
       R"("components":{)"
       R"("temperature":{"platform":"sensor","name":"Temperature",)"
       R"("unique_id":"espnow2mqtt_246f28a1b2c3_temperature",)"
@@ -136,7 +140,8 @@ TEST(discovery_payload_maps_every_kind) {
       R"("button":{"platform":"event","name":"Button",)"
       R"("unique_id":"espnow2mqtt_246f28a1b2c3_button",)"
       R"("state_topic":"espnow2mqtt/246f28a1b2c3/event/button",)"
-      R"("event_types":["single","double","long"],"device_class":"button"},)"
+      R"("event_types":["single","double","long"],)"
+      kBridgeThere R"("device_class":"button"},)"
       R"("status":{"platform":"sensor","name":"Status",)"
       R"("unique_id":"espnow2mqtt_246f28a1b2c3_status",)"
       R"("state_topic":"espnow2mqtt/246f28a1b2c3/state/status",)"

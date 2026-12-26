@@ -112,6 +112,48 @@ async def test_a_button_starts_an_automation_once_for_each_press(hass, send):
     assert len(presses) == 2
 
 
+async def test_a_device_that_is_gone_is_unavailable(hass, send):
+    changed = []
+    hass.bus.async_listen(
+        "state_changed",
+        lambda event: changed.append(event.data["entity_id"]),
+    )
+    await send("awake")
+    await send("full")
+    await send("diagnostics")
+    press = hass.states.get("event.test_button").state
+    ours = [s.entity_id for s in hass.states.async_all() if ".test_" in s.entity_id]
+    changed.clear()
+    await send("gone")
+    # Its last press stays, and so does what tells the user where it was and since when
+    stays = {
+        "button.test_forget_device",
+        "event.test_button",
+        "sensor.test_connected_through",
+        "sensor.test_last_seen",
+        "sensor.test_packet_loss",
+        "sensor.test_signal_strength",
+    }
+    gone = {e for e in ours if hass.states.get(e).state == "unavailable"}
+    assert gone == set(ours) - stays
+    assert set(BEFORE) < gone
+    assert "button.test_restart" in gone
+
+    await send("awake")
+    assert states(hass, BEFORE) == BEFORE
+    assert hass.states.get("event.test_button").state == press
+    assert "event.test_button" not in changed  # so no automation runs
+
+
+async def test_the_devices_of_a_bridge_that_is_off_are_unavailable(hass, send):
+    await send("full")
+    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "offline")
+    await hass.async_block_till_done()
+    ours = [s for s in hass.states.async_all() if ".test_" in s.entity_id]
+    assert ours
+    assert {s.state for s in ours} == {"unavailable"}
+
+
 async def test_a_partial_report_leaves_the_other_entities_alone(hass, send):
     await send("full")
     await send("partial")

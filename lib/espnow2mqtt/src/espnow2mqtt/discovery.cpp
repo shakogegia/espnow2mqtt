@@ -402,7 +402,12 @@ void add_alarm(JsonObject& c, const Entity& entity) {
       .string("command_template", "{{ action }}{% if code %} {{ code }}{% endif %}");
 }
 
-std::string component(const Mac& device, const Description& description, const Entity& entity) {
+std::string bridge_availability(const BridgeId& bridge) {
+  return JsonObject().string("topic", bridge.topic(kAvailabilityPart)).str();
+}
+
+std::string component(const Mac& device, const BridgeId& bridge, const Description& description,
+                      const Entity& entity) {
   const Platform& p = platform(entity.kind);
   JsonObject c;
   c.string("platform", p.name)
@@ -420,7 +425,9 @@ std::string component(const Mac& device, const Description& description, const E
         c.string("state_topic", event_topic(device, entity.key)).string("schema", "receiver");
       } else {
         c.string("state_topic", event_topic(device, entity.key))
-            .raw("event_types", string_array(entity.options));
+            .raw("event_types", string_array(entity.options))
+            // Else an old press would start automations again when the device comes back
+            .raw("availability", "[" + bridge_availability(bridge) + "]");
       }
       break;
     case Feed::Other:
@@ -435,10 +442,12 @@ std::string component(const Mac& device, const Description& description, const E
   }
   if (entity.kind == EntityKind::AlarmPanel) add_alarm(c, entity);
   if (entity.kind == EntityKind::Presence) {
-    // Nobody leaves because the bridge is off, so it doesn't use the topic of the others
+    // Nobody leaves because the bridge is off, so it doesn't use the topics of the others
     c.string("source_type", "router")
-        .string("availability_topic", state_topic(device, entity.key))
-        .string("availability_template", "online");
+        .raw("availability", "[" + JsonObject()
+                                       .string("topic", state_topic(device, entity.key))
+                                       .string("value_template", "online")
+                                       .str() + "]");
   }
   if (p.options) c.raw("options", string_array(entity.options));
   if (entity.kind == EntityKind::Text) {
@@ -487,11 +496,24 @@ constexpr LibraryEntity kLibraryEntities[] = {
      "diagnostic"},
 };
 
-std::string library_component(const Mac& device, const LibraryEntity& entity) {
+// The bridge and the device must both be there.
+std::string device_availability(const Mac& device, const BridgeId& bridge) {
+  return "[" + bridge_availability(bridge) + "," +
+         JsonObject()
+             .string("topic", reachable_topic(device))
+             .string("value_template", "{{ 'offline' if value == 'offline' else 'online' }}")
+             .str() +
+         "]";
+}
+
+// These stay when the device is gone. They say since when, and Forget device removes it.
+std::string library_component(const Mac& device, const BridgeId& bridge,
+                              const LibraryEntity& entity) {
   JsonObject c;
   c.string("platform", entity.platform)
       .string("name", entity.name)
-      .string("unique_id", device_id(device) + "_" + entity.key);
+      .string("unique_id", device_id(device) + "_" + entity.key)
+      .raw("availability", "[" + bridge_availability(bridge) + "]");
   if (entity.template_) {
     c.string("state_topic", diagnostics_topic(device)).string("value_template", entity.template_);
   } else {
@@ -542,14 +564,16 @@ JsonObject open_payload(const Mac& device, const BridgeId& bridge, const Descrip
       .string("via_device", bridge_id(bridge.mac))
       .close()
       .raw("origin", origin_info())
-      .string("availability_topic", bridge.topic(kAvailabilityPart))
+      .raw("availability", device_availability(device, bridge))
+      .string("availability_mode", "all")
       .open("components");
   return json;
 }
 
-std::string close_payload(const Mac& device, const Description& description, JsonObject& json) {
+std::string close_payload(const Mac& device, const BridgeId& bridge, const Description& description,
+                          JsonObject& json) {
   for (const LibraryEntity& entity : kLibraryEntities) {
-    json.raw(entity.key, library_component(device, entity));
+    json.raw(entity.key, library_component(device, bridge, entity));
   }
   if (!description.product.empty()) {
     json.raw(kUpdateKey, JsonObject()
@@ -576,7 +600,7 @@ std::string removal_payload(const Mac& device, const BridgeId& bridge, const Des
                                  description.entities.size() + previous.entities.size() / 5);
   for (const Entity& entity : description.entities) {
     if (has_key(previous, entity.key) && !has_component(previous, entity)) continue;
-    json.raw(entity.key, component(device, description, entity));
+    json.raw(entity.key, component(device, bridge, description, entity));
   }
   for (const Entity& old : previous.entities) {
     if (has_component(description, old)) continue;
@@ -585,7 +609,7 @@ std::string removal_payload(const Mac& device, const BridgeId& bridge, const Des
   if (loses_updates(description, previous)) {
     json.raw(kUpdateKey, JsonObject().string("platform", "update").str());
   }
-  return close_payload(device, description, json);
+  return close_payload(device, bridge, description, json);
 }
 
 std::string config_topic(const std::string& id) { return "homeassistant/device/" + id + "/config"; }
@@ -715,9 +739,9 @@ std::string discovery_payload(const Mac& device, const BridgeId& bridge,
                               const Description& description) {
   JsonObject json = open_payload(device, bridge, description, description.entities.size());
   for (const Entity& entity : description.entities) {
-    json.raw(entity.key, component(device, description, entity));
+    json.raw(entity.key, component(device, bridge, description, entity));
   }
-  return close_payload(device, description, json);
+  return close_payload(device, bridge, description, json);
 }
 
 Message watch_message(const Mac& device, const std::vector<std::string>& paths) {

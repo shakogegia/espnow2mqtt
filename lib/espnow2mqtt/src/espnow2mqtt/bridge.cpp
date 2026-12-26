@@ -16,6 +16,9 @@ namespace {
 
 constexpr uint32_t kDiagnosticsMs = 60 * 1000;
 constexpr uint32_t kListeningLapsesMs = 3 * 60 * 1000;
+// A device that is always on says Hello at least every 50 seconds. After this long it had
+// several tries, and time to find the bridge again on another channel.
+constexpr uint32_t kGoneAfterMs = 5 * 60 * 1000;
 constexpr uint32_t kDownloadLapsesMs = 10 * 1000;
 constexpr uint64_t kCommandLifetimeMs = 60 * 60 * 1000;  // for a device without an expiry time
 // For what opens a door, and for a device that listens: it gets a command at once or
@@ -136,7 +139,7 @@ void Bridge::restore(const DeviceRecord& record, const Bytes& settings) {
   Result<Description> description = decode_description(encoded);
   if (description && check_storable(encoded, *description)) {
     device.stored = Stored{encoded, description_hash(encoded)};
-    follow_presence(device, *description, booted_);
+    follow_silence(device, *description, booted_);
     for (ReportItem& item : decode_settings(settings, device.stored->hash)) {
       const Entity* entity = find_entity(*description, item.entity_id);
       if (entity && is_setting(*entity)) {
@@ -357,12 +360,15 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   } else if (now - device.listened_at > kListeningLapsesMs) {
     // It got a firmware that sleeps, and one without controls never says Hello
     device.listening = false;
+    device.stays_awake = false;
   }
   if (header.type != PacketType::Describe) device.has_its_key = true;
   if (!connected()) return;
   // It has only one key, so nobody has paired it since
   if (!device.owned) own_device(mac, device, out);
   if (!device.stored) return;
+  // A Hello says first if the device is always on
+  if (header.type != PacketType::Hello) tell_heard(mac, device, out);
   judge_update(mac, device, header, out);
   if (device.to_announce) announce(mac, device, now, out);
   // A packet with another description can be an old one
@@ -416,6 +422,8 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
       Result<Hello> hello = decode_hello(packet.payload);
       if (!hello) return hello.error();
       device.listening = hello->listening;
+      device.stays_awake = hello->listening;
+      tell_heard(header.origin, device, out);
       device.listened_at = now;
       device.watched = std::move(hello->paths);
       tell_watched(header, device, out);
@@ -482,12 +490,13 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   const std::vector<std::string> topics = command_topics(mac, *description);
   append(out.unsubscribe, without(old_topics, topics));
   append(out.subscribe, without(topics, old_topics));
+  tell_heard(mac, device, out);
   publish_all(device_discovery(mac, own_, *description, device.stored ? &previous : nullptr), true,
               out);
   publish_all(state_removals(mac, previous, &*description), true, out);
   device.to_announce = false;
   const bool same = device.stored && device.stored->encoded == encoded;
-  if (!same || just_paired) follow_presence(device, *description, now);
+  if (!same || just_paired) follow_silence(device, *description, now);
   if (just_paired && device.presence) tell_presence(mac, device, true, out);
   if (same) return {};
 
@@ -571,6 +580,16 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     on_claim(payload, now, out);
   } else if (std::optional<Mac> owned = parse_owner_topic(topic)) {
     on_owner(*owned, payload, out);
+  } else if (std::optional<Mac> known = parse_reachable_topic(topic)) {
+    // What was true before a restart, and an echo of our own later
+    auto device = devices_.find(*known);
+    if (device != devices_.end() && !connected()) {
+      device->second.reachable = parse_reachable(payload);
+      if (device->second.reachable == Reachable::Awake) {
+        device->second.stays_awake = true;
+        device->second.listened_at = now;
+      }
+    }
   } else if (topic == own_.topic(kAvailabilityPart)) {
     // The last word of another bridge that had this name for a moment
     if (payload == "offline" && connected()) {
@@ -735,6 +754,7 @@ void Bridge::forget(const Mac& mac, uint64_t now, Effects& out) {
   out.unsubscribe.push_back(owner_topic(mac));
   publish({owner_topic(mac), ""}, true, out);
   publish({discovery_topic(mac), ""}, true, out);
+  publish({reachable_topic(mac), ""}, true, out);
   if (device.stored) publish_all(state_removals(mac, device.stored->decode()), true, out);
   publish(watch_message(mac, {}), true, out);
   out.erase.push_back(mac);
@@ -753,9 +773,10 @@ void Bridge::forget(const Mac& mac, uint64_t now, Effects& out) {
   publish_status(out);
 }
 
-// Presence
+// Silence
 
-void Bridge::follow_presence(Device& device, const Description& description, uint64_t now) {
+void Bridge::follow_silence(Device& device, const Description& description, uint64_t now) {
+  device.expires_after_ms = description.expire_after_s * 1000u;
   device.presence.reset();
   const Entity* entity = find_presence(description);
   if (!entity) return;
@@ -775,6 +796,27 @@ void Bridge::find_absent(uint64_t now, Effects& out) {
     uint64_t since = device.presence->listens_since;
     if (device.contact) since = std::max(since, device.contact->at);
     if (now - since >= device.presence->away_after_ms) tell_presence(mac, device, false, out);
+  }
+}
+
+void Bridge::tell_reachable(const Mac& mac, Device& device, Reachable reachable, Effects& out) {
+  if (!connected() || device.elsewhere || device.reachable == reachable) return;
+  device.reachable = reachable;
+  publish({reachable_topic(mac), reachable_text(reachable)}, true, out);
+}
+
+void Bridge::tell_heard(const Mac& mac, Device& device, Effects& out) {
+  tell_reachable(mac, device, device.stays_awake ? Reachable::Awake : Reachable::Unknown, out);
+}
+
+void Bridge::find_gone(uint64_t now, Effects& out) {
+  for (auto& [mac, device] : devices_) {
+    if (!device.owned || device.to_announce || !device.reachable) continue;
+    const uint32_t gone_after = device.stays_awake ? kGoneAfterMs : device.expires_after_ms;
+    if (gone_after == 0) continue;  // it can be silent for months, and still work
+    const uint64_t since =
+        device.contact ? std::max(listens_since_, device.contact->at) : listens_since_;
+    if (now - since >= gone_after) tell_reachable(mac, device, Reachable::Gone, out);
   }
 }
 
@@ -818,6 +860,8 @@ void Bridge::announce(const Mac& mac, Device& device, uint64_t now, Effects& out
   }
   const Description description = device.stored->decode();
   append(out.subscribe, command_topics(mac, description));
+  // An old bridge didn't say it, and then Home Assistant would wait for it
+  if (!device.reachable) tell_reachable(mac, device, Reachable::Unknown, out);
   publish_all(device_discovery(mac, own_, description), true, out);
   if (device.told) publish(watch_message(mac, *device.told), true, out);
   follow_products(out);
@@ -850,6 +894,7 @@ Effects Bridge::tick(uint64_t now) {
   tick_link(now, out);
   if (!connected()) return out;
   find_absent(now, out);
+  find_gone(now, out);
   drop_old_recent(now);
   auto next = std::find_if(devices_.begin(), devices_.end(),
                            [](const auto& entry) {

@@ -394,8 +394,8 @@ TEST(the_bridge_tells_the_time_by_itself) {
         (std::vector<std::string>{"statestream/light/desk/state", "statestream/sun/sun/state"}));
   CHECK(lamp.values_in(first) == (Values{std::nullopt, std::nullopt, std::nullopt}));
   // Home Assistant isn't asked for it
-  REQUIRE(first.publish.size() == 1);
-  CHECK_EQ(first.publish[0].payload, std::string(R"(["light.desk","sun.sun"])"));
+  CHECK_EQ(payload_on(first, "espnow2mqtt/246f28a1b2c3/watch"),
+           std::string(R"(["light.desk","sun.sun"])"));
 
   CHECK(!lamp.bridge.on_mqtt_message(topic, "1798183800", kNow - 61500).refused);
   lamp.bridge.on_mqtt_message("statestream/sun/sun/state", "up", kNow);
@@ -408,7 +408,9 @@ TEST(the_bridge_tells_the_time_by_itself) {
 
 TEST(a_device_that_only_wants_the_time_watches_nothing) {
   Lamp lamp;
-  CHECK(lamp.say({true, std::nullopt, {"bridge.time"}}).publish.empty());
+  CHECK_EQ(payload_on(lamp.say({true, std::nullopt, {"bridge.time"}}),
+                      "espnow2mqtt/246f28a1b2c3/watch"),
+           std::string("(nothing)"));
 }
 
 TEST(commands_go_out_before_states) {
@@ -482,6 +484,7 @@ TEST(forget_deletes_the_device_and_its_entities) {
   // Its retained values go too. A button has none.
   CHECK(topics(effects) ==
         (std::vector<std::string>{owner_topic(lamp.device.mac), kHallTopic,
+                                  reachable_topic(lamp.device.mac),
                                   "espnow2mqtt/246f28a1b2c3/state/relay",
                                   "espnow2mqtt/246f28a1b2c3/state/level",
                                   "espnow2mqtt/246f28a1b2c3/watch"}));

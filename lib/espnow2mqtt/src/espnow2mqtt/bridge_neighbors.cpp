@@ -43,6 +43,7 @@ Effects Bridge::on_mqtt_connected(uint64_t now) {
   link_ = Link::Asking;
   heard_links_.reset();
   asked_first_ = now;
+  listens_since_ = now;
   // The echo of the claim comes after the retained messages of the topics before it
   for (auto& [mac, device] : devices_) {
     device.to_announce = true;
@@ -51,7 +52,9 @@ Effects Bridge::on_mqtt_connected(uint64_t now) {
       device.presence->home.reset();
       device.presence->listens_since = now;
     }
+    device.reachable.reset();
     out.subscribe.push_back(owner_topic(mac));
+    out.subscribe.push_back(reachable_topic(mac));
   }
   out.subscribe.push_back(own_.topic(kClaimPart));
   ask_for_name(now, out);
@@ -104,6 +107,7 @@ void Bridge::give_up_name(Effects& out) {
 }
 
 void Bridge::start_work(uint64_t now, Effects& out) {
+  for (const auto& entry : devices_) out.unsubscribe.push_back(reachable_topic(entry.first));
   out.subscribe.push_back(own_.topic(kAvailabilityPart));
   if (link_ != Link::Taken) {
     link_ = Link::Settling;
@@ -149,6 +153,7 @@ void Bridge::own_device(const Mac& mac, Device& device, Effects& out) {
 void Bridge::come_back(const Mac& mac, Device& device, Effects& out) {
   if (!device.elsewhere) return;
   device.elsewhere = false;
+  device.reachable.reset();
   device.to_announce = true;
   follow_products(out);
   out.news.push_back(mac_text(mac) + " is back from another bridge");
@@ -159,7 +164,10 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
   if (found == devices_.end()) return;
   Device& device = found->second;
   if (text == kAnnounceAgain) {
-    if (device.owned) device.to_announce = true;
+    if (!device.owned) return;
+    device.to_announce = true;
+    const std::optional<Reachable> reachable = std::exchange(device.reachable, std::nullopt);
+    if (reachable) tell_reachable(mac, device, *reachable, out);
     return;
   }
   const std::optional<Owner> owner = parse_owner(text);
@@ -199,6 +207,8 @@ void Bridge::leave_device(const Mac& mac, Device& device, Effects& out) {
   device.owned = false;
   device.elsewhere = true;
   device.listening = false;
+  device.stays_awake = false;
+  device.reachable.reset();
   device.nudge.reset();
   device.commands = {};
   save_settings(mac, device, out);

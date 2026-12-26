@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
+#include <iterator>
 
 #include "espnow2mqtt/discovery.h"
 
@@ -11,6 +12,8 @@ namespace {
 
 constexpr std::string_view kPrefix = "espnow2mqtt/";
 constexpr std::string_view kOwner = "/owner";
+constexpr std::string_view kReachable = "/reachable";
+constexpr const char* kReachableTexts[] = {"online", "awake", "offline"};
 constexpr size_t kMacDigits = 12;
 
 // All digits of the text, or nothing.
@@ -27,6 +30,21 @@ bool read(std::string_view text, Mac& mac) {
     if (!read(text.substr(2 * i, 2), 16, mac[i])) return false;
   }
   return true;
+}
+
+std::string device_topic(const Mac& device, std::string_view part) {
+  return std::string(kPrefix) + mac_text(device) + std::string(part);
+}
+
+std::optional<Mac> parse_device_topic(std::string_view topic, std::string_view part) {
+  Mac mac;
+  if (topic.size() != kPrefix.size() + kMacDigits + part.size() ||
+      topic.substr(0, kPrefix.size()) != kPrefix ||
+      topic.substr(kPrefix.size() + kMacDigits) != part ||
+      !read(topic.substr(kPrefix.size(), kMacDigits), mac)) {
+    return std::nullopt;
+  }
+  return mac;
 }
 
 }  // namespace
@@ -84,19 +102,10 @@ std::optional<Claim> parse_claim(std::string_view text) {
   return claim;
 }
 
-std::string owner_topic(const Mac& device) {
-  return std::string(kPrefix) + mac_text(device) + std::string(kOwner);
-}
+std::string owner_topic(const Mac& device) { return device_topic(device, kOwner); }
 
 std::optional<Mac> parse_owner_topic(std::string_view topic) {
-  Mac mac;
-  if (topic.size() != kPrefix.size() + kMacDigits + kOwner.size() ||
-      topic.substr(0, kPrefix.size()) != kPrefix ||
-      topic.substr(kPrefix.size() + kMacDigits) != kOwner ||
-      !read(topic.substr(kPrefix.size(), kMacDigits), mac)) {
-    return std::nullopt;
-  }
-  return mac;
+  return parse_device_topic(topic, kOwner);
 }
 
 std::string owner_text(const Owner& owner) {
@@ -111,6 +120,22 @@ std::optional<Owner> parse_owner(std::string_view text) {
     return std::nullopt;
   }
   return owner;
+}
+
+std::string reachable_topic(const Mac& device) { return device_topic(device, kReachable); }
+
+std::optional<Mac> parse_reachable_topic(std::string_view topic) {
+  return parse_device_topic(topic, kReachable);
+}
+
+const char* reachable_text(Reachable reachable) {
+  return kReachableTexts[static_cast<size_t>(reachable)];
+}
+
+std::optional<Reachable> parse_reachable(std::string_view text) {
+  const auto found = std::find(std::begin(kReachableTexts), std::end(kReachableTexts), text);
+  if (found == std::end(kReachableTexts)) return std::nullopt;
+  return static_cast<Reachable>(found - std::begin(kReachableTexts));
 }
 
 uint64_t key_mark(const Key& key) {

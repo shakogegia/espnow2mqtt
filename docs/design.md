@@ -215,7 +215,7 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 - **A short code is weak.** The bridge's answer contains a proof that depends on the code. An attacker who answers or requests in that moment can try all short codes against it at home. A 4-digit code stops only someone who doesn't try. Use at least 16 random characters. ESPHome warns about a shorter one. Real protection for short codes needs a password-authenticated key exchange, such as the J-PAKE in mbedTLS. That is an open decision.
 - **A relay can drop packets.** Somebody who takes over a relay can drop the packets of the devices behind it, but not read or change them, repeat them with an effect, or make an event act more than 6 seconds late.
 - **Metadata is visible.** Everybody in range sees the MAC addresses, the packet types and sizes, the counters, the description hash, and when a device talks. A button press is easy to recognize.
-- **Jamming works.** An attacker can block the channel. Devices then give up and events are lost. A lock that the bridge can't hear keeps its last state in Home Assistant. Values expire in Home Assistant if the description has an expiry time.
+- **Jamming works.** An attacker can block the channel. Devices then give up and events are lost. A device that is always on becomes unavailable after 5 minutes. A sleeping one keeps its last state in Home Assistant, unless the description has an expiry time.
 - **Keys are in plain flash.** Someone who holds a device or the bridge can read its keys, unless you turn on flash encryption. A device's key opens only that device's packets. The bridge has all keys.
 - **No forward secrecy.** Someone who records packets and gets the key later can read them.
 - **The broker is trusted.** Anyone who can publish to `espnow2mqtt/#` can control the devices and permit joining. Use a separate MQTT user with access rules.
@@ -256,6 +256,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/update` | bridge to HA | yes | Which firmware the device has, which one is offered, and the progress |
 | `espnow2mqtt/firmware/<product>/…` | HA or `tools/ota.py` to bridge | yes | The signed firmware, in blocks of 2000 bytes |
 | `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The integration or the blueprint runs it |
+| `espnow2mqtt/<mac>/reachable` | bridge to HA | yes | Whether the bridge still hears the device |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength, packet loss and the relay. Its arrival sets "last seen" |
 | `espnow2mqtt/<name>/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |
 | `espnow2mqtt/<name>/backup` | bridge to itself | yes | The encrypted [backup](#backup) of the device keys, if the bridge has a backup key |
@@ -271,7 +272,15 @@ Each `Event` entity gets its own event topic, because Home Assistant's MQTT `eve
 
 Home Assistant doesn't drop an entity when a new discovery message leaves it out. When a device's new description lacks an entity, or moves it to another platform, the bridge first publishes a message that [removes the old entity](protocol.md#entity-removal).
 
-The description carries an expiry time in seconds, and the discovery config of each sensor and binary sensor sets `expire_after` from it. Those are the only MQTT platforms that accept `expire_after`. The entity becomes unavailable when reports stop. A door contact reports only when the door moves, so a device that is always on repeats its binary and text sensors after half of that time.
+The description carries an expiry time in seconds, and the discovery config of each sensor and binary sensor sets `expire_after` from it. Those are the only MQTT platforms that accept `expire_after`. The entity becomes unavailable when its reports stop. A door contact reports only when the door moves, so a device that is always on repeats its binary and text sensors after half of that time.
+
+The bridge also says when a whole device is gone, on its `reachable` topic. A device that is always on is gone after 5 minutes of silence, because it says `Hello` every 50 seconds. A sleeping device is gone after its expiry time. Without one it never is, because a door contact can be silent for months and still work. The message is retained, and it also says if the device is always on, so a bridge that restarts knows which silence means something. A bridge first listens for as long again after each connect, so its own absence makes no device look gone.
+
+When a device is gone, Home Assistant shows its entities as unavailable, except for these:
+
+- The entities that the library adds. They say since when, and **Forget device** must work then.
+- An `Event`. Its last press would come back with the device and could start an automation again.
+- A `Presence`, which has its own rules.
 
 The bridge retains every value that doesn't expire, so Home Assistant has it again right after a restart. That includes everything that Home Assistant can control. It doesn't retain a value that expires, because Home Assistant would count its time from the restart and show an old value as new. Home Assistant restores such a value by itself if it changed within the expiry time. Otherwise the entity is unavailable until the next report. The bridge removes the retained values when you forget a device or when a new description drops the entity.
 

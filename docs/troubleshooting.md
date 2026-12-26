@@ -23,7 +23,10 @@ The bridge has its own copy of the login. On the **ESP-NOW** page, its card says
 
 ## A device was there and is now unavailable
 
-- **Sensors expire.** If the device sets an expiry time, its sensors become unavailable when reports stop. Check its battery, and set the time to at least two or three times the report interval.
+**Last seen** on the device's page says when the bridge heard it for the last time.
+
+- **It has no power.** A device that is always on becomes unavailable when the bridge has heard nothing from it for 5 minutes.
+- **Its expiry time is over.** A device that sleeps becomes unavailable if it has an expiry time and is silent for longer. Check its battery, and set the time to at least two or three times the report interval.
 - **Home Assistant restarted.** Values without an expiry time come back at once. A sensor with an expiry time can stay unavailable until its next report.
 - **The Wi-Fi channel changed.** Devices search for the bridge again by themselves. Set a fixed 2.4 GHz channel in the router so that this stays rare.
 - **The signal is weak.** See **Signal strength** and **Packet loss** on the device's page. A [relay](range.md) between the device and the bridge can help.

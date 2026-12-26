@@ -232,15 +232,19 @@ async def test_a_new_bridge_takes_over(hass, entry, hass_ws_client, mqtt_mock):
     }
 
 
-@pytest.mark.parametrize("in_use", ["online", "devices"])
+@pytest.mark.parametrize("in_use", ["online", "devices", "devices of an old bridge"])
 async def test_a_name_that_is_in_use_stays(hass, entry, mqtt_mock, in_use):
-    if in_use == "devices":
+    if in_use != "online":
         await say(hass, f"{DOMAIN}/bridge/availability", "offline")
         device = {
             "device": {"name": "Gate"},
-            "availability_topic": f"{DOMAIN}/bridge/availability",
             "components": {},
         }
+        topic = f"{DOMAIN}/bridge/availability"
+        if in_use == "devices":
+            device["availability"] = [{"topic": topic}, {"topic": f"{DOMAIN}/a1020304aaaa/reachable"}]
+        else:
+            device["availability_topic"] = topic
         await say(hass, f"homeassistant/device/{DOMAIN}_a1020304aaaa/config", device)
     mqtt_mock.async_publish.reset_mock()
     await say(hass, *discovery(MAC, "garage"))
