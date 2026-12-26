@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util.json import json_loads_object
 
 from . import usb_link
+from .channels import Load, parse_loads
 from .handover import HandoverError
 from .usb_broker import Broker
 from .usb_link import FromBridge, Request, ToBridge, UsbLink
@@ -113,6 +114,7 @@ class UsbBridge(asyncio.Protocol):
         self.state = CONNECTING
         self.detail = ""  # why, in the words of the computer
         self.info: dict[str, Any] = {}
+        self.channels: list[Load] = []  # how busy they were when the bridge listened
 
         self._transport: asyncio.Transport | None = None
         self._link = UsbLink(1)
@@ -291,6 +293,8 @@ class UsbBridge(asyncio.Protocol):
                 answer = self._answers.get(int.from_bytes(body[:2], "little"))
                 if answer and not answer.done():
                     answer.set_result(body[2:].decode(errors="replace"))
+            case FromBridge.CHANNELS:
+                self.channels = parse_loads(body)
             case FromBridge.QUIET:
                 self._is_quiet = True
             case FromBridge.READY:
