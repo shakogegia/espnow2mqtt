@@ -29,7 +29,7 @@ The bridge has its own copy of the login and the address of your MQTT broker. Th
 - **Its expiry time is over.** A device that sleeps becomes unavailable if it has an expiry time and is silent for longer. Check its battery, and set the time to at least two or three times the report interval.
 - **Home Assistant restarted.** Values without an expiry time come back at once. A sensor with an expiry time can stay unavailable until its next report.
 - **The Wi-Fi channel changed.** Devices search for the bridge again by themselves. Set a fixed 2.4 GHz channel in the router so that this stays rare.
-- **The signal is weak.** See **Signal strength** and **Packet loss** on the device's page. A [relay](range.md) between the device and the bridge can help.
+- **The signal is weak.** See **Signal strength** and **Packet loss** on the device's page. Some [small boards](boards.md#small-boards) have less range than others. A [relay](range.md) between the device and the bridge can help.
 - **Its relay is off.** If **Connected through** on the device's page shows another device, check that one.
 
 ## A device paired but has no values

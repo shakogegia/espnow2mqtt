@@ -14,6 +14,10 @@ namespace {
 // The bridge answers in a few ms, but its main loop can be busy for longer.
 constexpr uint32_t kKnownChannelWaitsMs[] = {50, 60, 80, 100};
 static_assert(std::size(kKnownChannelWaitsMs) == kKnownChannelSends);
+// Then the same with the other power, before the search. Some boards, such as small ones
+// with an ESP32-C3, distort their own signal at full power, and nobody understands it.
+constexpr size_t kOtherPowerEnds = 2 * kKnownChannelSends;
+constexpr uint8_t kLowPowerWins = 3;  // so many show that a board needs low power
 constexpr uint32_t kSearchWaitMs = 40;
 constexpr size_t kSearchSends = 2;  // per channel
 constexpr size_t kSearchRounds = 2;
@@ -124,6 +128,7 @@ Result<DeviceSession> DeviceSession::wake(const DeviceConfig& config, DeviceRtc&
   session->failed_searches_ = saved.failed_searches;
   session->searches_to_skip_ = saved.searches_to_skip;
   session->relayed_ = saved.relayed != 0;
+  session->low_power_wins_ = saved.low_power_wins;
   return std::move(*session);
 }
 
@@ -141,6 +146,7 @@ DeviceRtc DeviceSession::sleep() {
   rtc.failed_searches = failed_searches_;
   rtc.searches_to_skip = searches_to_skip_;
   rtc.relayed = relayed_;
+  rtc.low_power_wins = low_power_wins_;
   rtc.check = check_of(rtc);
   return rtc;
 }
@@ -429,20 +435,48 @@ void DeviceSession::begin(PacketType type, ByteView payload, uint64_t now, Devic
 }
 
 std::optional<DeviceSession::Attempt> DeviceSession::attempt(size_t sends) const {
-  if (sends < std::size(kKnownChannelWaitsMs)) {
-    return Attempt{flash_.channel, kKnownChannelWaitsMs[sends]};
+  const bool usual = prefers_low_power();
+  if (sends < kKnownChannelSends) {
+    return Attempt{flash_.channel, kKnownChannelWaitsMs[sends], usual};
   }
-  const size_t searched = (sends - std::size(kKnownChannelWaitsMs)) / kSearchSends;
-  if (searches_to_skip_ > 0 || searched >= kSearchRounds * std::size(kChannels)) {
-    return std::nullopt;
+  if (searches_to_skip_ > 0) return std::nullopt;
+  sends -= kKnownChannelSends;
+  if (config_.can_lower_power) {
+    if (sends < kKnownChannelSends) {
+      return Attempt{flash_.channel, kKnownChannelWaitsMs[sends], !usual};
+    }
+    sends -= kKnownChannelSends;
   }
-  return Attempt{kChannels[searched % std::size(kChannels)], kSearchWaitMs};
+  const size_t searched = sends / kSearchSends;
+  const size_t round = searched / std::size(kChannels);
+  if (round >= kSearchRounds) return std::nullopt;
+  // The first search is for a bridge that moved to another channel. After that, it may be
+  // the power too.
+  const bool other = config_.can_lower_power && failed_searches_ > 0 && round % 2 == 1;
+  return Attempt{kChannels[searched % std::size(kChannels)], kSearchWaitMs, usual != other};
+}
+
+bool DeviceSession::prefers_low_power() const {
+  return config_.can_lower_power && low_power_wins_ >= kLowPowerWins;
+}
+
+// Call it when the bridge has answered. Low power costs range, so it has to win several
+// times: when it is heard on the same channel, right after full power was not. Any quick
+// answer at full power counts against it.
+void DeviceSession::compare_powers() {
+  const size_t sends = request_->sends;
+  if (radio_low_) {
+    const bool won = sends > kKnownChannelSends && sends <= kOtherPowerEnds;
+    if (won && !prefers_low_power()) ++low_power_wins_;
+  } else if (low_power_wins_ > 0 && (prefers_low_power() || sends <= kKnownChannelSends / 2)) {
+    --low_power_wins_;
+  }
 }
 
 void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   const std::optional<Attempt> next = attempt(request_->sends);
   if (!next || now - request_->first_sent >= kRequestLifetimeMs) return give_up(now, out);
-  tune(next->channel, out);
+  tune(next->channel, next->low_power, out);
   // A relay can only pick up broadcasts, so they go first if the device needs one.
   const bool broadcast = request_->sends % 2 == (relayed_ ? 0 : 1);
   set_tries(request_->frame, request_->sends);
@@ -451,10 +485,11 @@ void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   ++request_->sends;
 }
 
-void DeviceSession::tune(uint8_t channel, DeviceEffects& out) {
-  if (channel == radio_channel_) return;
+void DeviceSession::tune(uint8_t channel, bool low_power, DeviceEffects& out) {
+  if (channel != radio_channel_) out.channel = channel;
+  if (low_power != radio_low_) out.low_power = low_power;
   radio_channel_ = channel;
-  out.channel = channel;
+  radio_low_ = low_power;
 }
 
 void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
@@ -557,6 +592,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   }
   failed_searches_ = 0;
   searches_to_skip_ = 0;
+  compare_powers();
 
   if (ack->resync || ack->describe_again) {
     if (++unused_answers_ > kMaxUnusedAnswers) return give_up(now, out);
@@ -758,7 +794,10 @@ void DeviceSession::seek_bridge(uint64_t now, DeviceEffects& out) {
     return;
   }
   if (now < p.next_send) return;
-  tune(kChannels[p.sends % std::size(kChannels)], out);
+  // The powers take turns, a round of all channels each
+  const bool low_power = config_.can_lower_power && p.sends / std::size(kChannels) % 2 == 1;
+  tune(kChannels[p.sends % std::size(kChannels)], low_power, out);
+  mark_low_power(p.frame, low_power);
   out.send = Frame{kBroadcast, p.frame};
   p.next_send = now + kPairReqWaitMs;
   ++p.sends;
@@ -785,6 +824,9 @@ void DeviceSession::on_pair_resp(ByteView frame) {
   // packets that a later boot of the bridge accepts as a replay.
   bridge_epoch_ = 0;
   relayed_ = false;
+  // A bridge is near, even if the last search found none. It may hear only one of the powers.
+  stalled_ = false;
+  searches_to_skip_ = 0;
   confirm_.reset();
   flash_.channel = radio_channel_;
   next_part_ = 0;

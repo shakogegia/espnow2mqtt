@@ -22,6 +22,8 @@ constexpr uint8_t kTtl = 2;
 // How often a device sends a packet on the bridge's last channel before it
 // searches the others.
 constexpr uint8_t kKnownChannelSends = 4;
+// What a device sends with when nobody hears it at full power, which is about 20 dBm.
+constexpr float kLowPowerDbm = 8.5f;
 
 using Mac = std::array<uint8_t, 6>;
 constexpr Mac kBroadcast = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -80,7 +82,8 @@ struct Header {
   uint32_t peer_epoch;  // the receiver's newest epoch that the sender knows, 0 for none
   uint16_t desc_hash;
   uint8_t ttl;
-  uint8_t tries = 0;  // how often a device sent the packet before, at most 15
+  // How often a device sent the packet before, at most 15. In a PairReq, 1 for low power.
+  uint8_t tries = 0;
 };
 
 struct Packet {
@@ -103,6 +106,8 @@ bool is_other_pair_req(ByteView frame);
 // Marks a whole frame as sent that often before. Like the ttl, it isn't signed.
 void set_tries(Bytes& frame, size_t tries);
 void set_ttl(Bytes& frame, uint8_t ttl);
+// Marks a PairReq as sent with kLowPowerDbm at most.
+inline void mark_low_power(Bytes& frame, bool low_power) { set_tries(frame, low_power ? 1 : 0); }
 
 Result<Bytes> seal(const Key& key, const Header& header, ByteView payload);
 Result<Packet> open(const Key& key, ByteView frame);

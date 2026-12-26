@@ -78,6 +78,10 @@ class DevicePort {
   virtual void stop_radio() = 0;
   virtual void set_channel(uint8_t channel) = 0;
   virtual void send(const Frame& frame) = 0;
+  // Sends with kLowPowerDbm from now on, or with full power again. start_radio() starts with
+  // full power. A chip that can't do it has nothing to change here.
+  virtual bool can_lower_power() { return false; }
+  virtual void set_low_power(bool) {}
   virtual std::optional<HeardFrame> receive() = 0;  // the oldest frame that waits, if any
 
   // A new firmware. A chip that can't update has nothing to change here.
@@ -268,6 +272,7 @@ class DeviceDriver {
   bool radio_on_ = false;
   bool talked_ = false;  // sent something since begin()
   bool pairing_ = false;
+  bool low_power_ = false;  // the log says so
   std::optional<Sleep> sleep_;
 
   std::string update_key_;  // as in Updates, empty if the device can't update
