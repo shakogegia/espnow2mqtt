@@ -9,7 +9,7 @@ You need:
 - A computer with Chrome or Edge.
 - Home Assistant with an MQTT broker, such as the Mosquitto add-on, and the MQTT integration.
 
-Not sure about your board? See [Boards](boards.md). If you want your own config, [install with ESPHome](install.md).
+Not sure about your board? See [Boards](boards.md). The bridge on this page uses your Wi-Fi. If you want to plug it into the computer that runs Home Assistant, install the [bridge for a USB cable](usb.md). If you want your own config, [install with ESPHome](install.md).
 
 ## 1. Install the bridge {#_1-install}
 
