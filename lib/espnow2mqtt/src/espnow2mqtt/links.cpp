@@ -19,6 +19,10 @@ namespace {
 constexpr std::string_view kFormat = "e2m-links-1";
 constexpr uint32_t kMaxBackAfterS = 24 * 60 * 60;
 
+constexpr float kStep = 51;  // of the brightness, a fifth of 255
+constexpr float kDarkest = 13;
+constexpr float kUsualBrightness = 128;
+
 auto parts(const ControlLink& link) {
   return std::tie(link.source, link.key_mark, link.trigger, link.when, link.target,
                   link.control, link.command);
@@ -118,7 +122,7 @@ std::optional<bool> is_met(const Entity& entity, std::string_view when, const Va
 
 LinkAction parse_action(std::string_view command) {
   const size_t plus = command.rfind('+');
-  if (plus == std::string_view::npos) return {command, std::nullopt};
+  if (plus == std::string_view::npos || plus == 0) return {command, std::nullopt};
   uint32_t seconds = 0;
   const char* end = command.data() + command.size();
   const std::from_chars_result parsed =
@@ -127,6 +131,23 @@ LinkAction parse_action(std::string_view command) {
     return {command, std::nullopt};
   }
   return {command.substr(0, plus), seconds};
+}
+
+std::string command_for(std::string_view command, const KnownState& known) {
+  const bool on = known.on.value_or(false);
+  if (command == kToggle) return on ? "OFF" : "ON";
+  const bool brighter = command == kBrighter;
+  if (!brighter && command != kDarker) return std::string(command);
+  float brightness = kStep;
+  if (known.on.value_or(true)) {
+    // To the next full step. A light can round, so one that is nearly there counts as there
+    const float steps = known.brightness.value_or(kUsualBrightness) / kStep;
+    brightness = kStep * (brighter ? std::floor(steps + 1.1f) : std::ceil(steps - 1.1f));
+  } else if (!brighter) {
+    return "";
+  }
+  return "ON,brightness=" +
+         std::to_string(static_cast<int>(std::clamp(brightness, kDarkest, 5 * kStep)));
 }
 
 std::string_view opposite(std::string_view command) {

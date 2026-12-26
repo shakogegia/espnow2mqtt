@@ -459,13 +459,9 @@ class Hub:
                 "color": bridge.led_color,
             },
             "links": [
-                {
-                    **{k: v for k, v in vars(link).items() if k != "key_mark"},
-                    "works": self._works(link, bridge.name),
-                }
+                self._link_snapshot(link, bridge.name)
                 for link in bridge.links
-                # One for an earlier key of its device never does anything again
-                if link.key_mark == self._approvals.key_mark(link.source)
+                if self._has_devices(link)
             ],
             # It can still get the name of another one, with its devices
             "can_take_over": self._has_action(mac, NAME_ACTION),
@@ -478,6 +474,16 @@ class Hub:
                 "message": pairing.message,
                 "ends_in": ends_in,
             },
+        }
+
+    def _link_snapshot(self, link: Link, bridge: str) -> dict[str, Any]:
+        mark = self._approvals.key_mark(link.source)
+        # The bridge ignores it then, until the user says that it is still the same device
+        new_key = mark is not None and mark != link.key_mark
+        return {
+            **{k: v for k, v in vars(link).items() if k != "key_mark"},
+            "new_key": new_key,
+            "works": not new_key and self._works(link, bridge),
         }
 
     def _restore_snapshot(self, bridge: Bridge) -> dict[str, Any] | None:
@@ -866,7 +872,10 @@ class Hub:
     async def async_change_links(
         self, name: str, remove: list[dict[str, str]], add: list[dict[str, str]]
     ) -> None:
-        """Change what a bridge does by itself, in one go."""
+        """Change what a bridge does by itself, in one go.
+
+        A link that is added is for the key that its device has now.
+        """
         self._need_mqtt()
         bridge = self._bridges.get(name)
         if bridge is None:
@@ -878,8 +887,11 @@ class Hub:
                 raise self._error("links_unsupported")
             return Link(key_mark=mark, **fields)
 
-        removed = [link_of(fields) for fields in remove]
-        links = [link for link in bridge.links if link not in removed]
+        links = [
+            link
+            for link in bridge.links
+            if {k: v for k, v in vars(link).items() if k != "key_mark"} not in remove
+        ]
         for link in map(link_of, add):
             if not self._works(link, name):
                 raise self._error("invalid_link")
@@ -888,6 +900,8 @@ class Hub:
                 raise self._error("links_unsupported")
             links = [other for other in links if not other.same_place(link)]
             links.append(link)
+        if add and len(links) > bridge.health["max_links"]:
+            links = [link for link in links if self._has_devices(link)]
         if add and len(links) > bridge.health["max_links"]:
             raise self._error("too_many_links", max=str(bridge.health["max_links"]))
         await self._async_publish_links(bridge, links)
@@ -899,6 +913,10 @@ class Hub:
         await mqtt.async_publish(
             self._hass, f"{DOMAIN}/{bridge.name}/links", links_text(links), 1, retain=True
         )
+
+    def _has_devices(self, link: Link) -> bool:
+        """Return if both are paired. A link waits for one that was forgotten, unseen."""
+        return link.source in self._devices and link.target in self._devices
 
     def _works(self, link: Link, bridge: str) -> bool:
         """Return if both devices have this bridge and what the link needs."""
@@ -1050,10 +1068,6 @@ class Hub:
         self._updates.pop(mac, None)
         self._settings.pop(mac, None)
         self._hass.async_create_task(self._approvals.async_forget(mac))
-        for bridge in self._bridges.values():
-            left = [link for link in bridge.links if mac not in (link.source, link.target)]
-            if len(left) != len(bridge.links) and mqtt.is_connected(self._hass):
-                self._hass.async_create_task(self._async_publish_links(bridge, left))
         self._save_later()
         if done := self._forgetting.get(mac):
             if not done.done():

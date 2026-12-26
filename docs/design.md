@@ -118,7 +118,7 @@ A button can control a light without Home Assistant. You make a *link* on the ES
 - **It doesn't fight with anybody.** If the light was on before, or something else sets it in the meantime, the bridge leaves it alone.
 - **The first value after a restart starts nothing**, because the bridge can't tell a change from the way things are. What ends by itself is an exception: it follows the sensor, so it has to be as the sensor says.
 
-Each link has one trigger and one action, and there are no conditions. Those belong in Home Assistant. Dimming for as long as you hold a button would need a new command in the devices.
+Each link has one trigger and one action, and there are no conditions. Those belong in Home Assistant. A press makes a light brighter by one step. Dimming for as long as you hold a button would need a new command in the devices, or a packet for each step, and a release that gets lost would dim on.
 
 ## ESP8266 devices
 

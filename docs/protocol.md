@@ -831,7 +831,7 @@ e2m-links-1
 | 3 | Key of the `Event`, the `BinarySensor` or the `Sensor` that starts it |
 | 4 | MAC address of the device to control |
 | 5 | Key of the entity to control |
-| 6 | A [command](#commands) without spaces, or `TOGGLE`. After `ON`, `OFF`, `OPEN` and `CLOSE`, also with more behind a comma, `+` and a number of seconds up to 86400 say that the bridge [sets it back](#end-of-a-link) |
+| 6 | A [command](#commands) without spaces, or `TOGGLE`, `BRIGHTER` or `DARKER`. After `ON`, `OFF`, `OPEN` and `CLOSE`, also with more behind a comma, `+` and a number of seconds up to 86400 say that the bridge [sets it back](#end-of-a-link) |
 | Rest of the line | What starts it, see below. It can have spaces |
 
 | Entity | What starts it |
@@ -848,9 +848,10 @@ e2m-links-1
 - The bridge follows the links of an event when it uses the report, after all [checks](#frame-checks), so once per event at most. The event also goes to Home Assistant.
 - The command goes the same way as one from MQTT. It expires after 60 seconds, or earlier if other commands for the entity do.
 - `TOGGLE` is for a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Humidifier`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on.
+- `BRIGHTER` and `DARKER` are for a `Light` with `Brightness`. The bridge sends `ON,brightness=` with the next multiple of 51 above or below what it knows, from 13 to 255. If the light is off, `BRIGHTER` turns it on with 51, and `DARKER` does nothing. If the bridge knows no brightness, it starts from 128.
 - Both devices must belong to this bridge.
 - A `Report` with a value that passes a limit of a link must be as recent as one with an event, see [freshness](#freshness).
-- A bridge with `links_version` 2 in its [health message](#health-message) does all of this. An older one knows only events and nothing with a `+`, and does nothing for the other lines.
+- A bridge with `links_version` 2 in its [health message](#health-message) does all of this. An older one knows only events, no `BRIGHTER` and `DARKER` and nothing with a `+`, and does nothing for the other lines.
 
 #### End of a link
 

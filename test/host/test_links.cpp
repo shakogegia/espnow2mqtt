@@ -413,6 +413,39 @@ TEST(light_goes_on_with_a_brightness_and_off_again) {
   CHECK(house.lamp_gets() == light(false));
 }
 
+TEST(press_makes_a_light_brighter_or_darker) {
+  SensorHouse house({{"button", "press", "light", "BRIGHTER"}, {"motion", "on", "light", "DARKER"}});
+  auto brightness = [&] {
+    const std::vector<ReportItem> items = house.lamp_gets();
+    const Attributes* all = items.empty() ? nullptr : std::get_if<Attributes>(&items[0].value);
+    return all ? all->get(Attr::Brightness).value_or(-1) : 0;
+  };
+  auto light_is = [&](bool on, float level) {
+    const Attributes state{{Attr::On, on}, {Attr::Brightness, level}};
+    house.from_lamp(house.lamp.report(Report{{{1, state}}}), house.now);
+  };
+  auto brighter = [&] {
+    house.say(3, EnumIndex{0});
+    return brightness();
+  };
+  auto darker = [&] {
+    house.motion(false);
+    house.motion(true);
+    return brightness();
+  };
+  // The bridge doesn't know the light yet
+  CHECK_EQ(brighter(), 153.0f);
+  CHECK_EQ(brighter(), 204.0f);
+  light_is(true, 203);  // it rounds
+  CHECK_EQ(brighter(), 255.0f);
+  CHECK_EQ(brighter(), 255.0f);
+  for (const float expected : {204, 153, 102, 51, 13, 13}) CHECK_EQ(darker(), expected);
+  CHECK_EQ(brighter(), 51.0f);
+  light_is(false, 200);
+  CHECK_EQ(darker(), 0.0f);
+  CHECK_EQ(brighter(), 51.0f);
+}
+
 TEST(silent_sensor_counts_as_the_end) {
   SensorHouse house({{"humidity", "above 60 57", "relay", "ON+0"}}, 600);
   house.humidity(70);
