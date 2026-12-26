@@ -44,12 +44,14 @@ async def camera(hass, mqtt_mock, hass_client):
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     out = subprocess.run([os.environ["DUMP_MESSAGES"]], check=True, capture_output=True, text=True)
-    for line in out.stdout.splitlines():
-        name, topic, payload = line.split("\t")
-        if name in ("bridge", "types", "types_reachable"):
-            async_fire_mqtt_message(hass, topic, payload)
-    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
-    await hass.async_block_till_done()
+    messages = [line.split("\t") for line in out.stdout.splitlines()]
+    messages.append(["types_reachable", "espnow2mqtt/bridge/availability", "online"])
+    for wanted in ("bridge", "types", "types_reachable"):
+        for name, topic, payload in messages:
+            if name == wanted:
+                # The image hears whether it is available only once it is there
+                async_fire_mqtt_message(hass, topic, payload)
+                await hass.async_block_till_done()
     client = await hass_client()
 
     async def camera(*payloads):
