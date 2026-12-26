@@ -215,13 +215,39 @@ class Refused(unittest.TestCase):
     def test_wifi(self):
         self.refuse(
             "wifi: {ssid: a, password: abcdefgh}\nespnow2mqtt_device: {sensors: [humidity]}",
-            "espnow2mqtt_device uses the radio itself, so remove 'wifi'",
+            "espnow2mqtt_device uses the radio itself and has no network, so remove 'wifi'",
         )
+
+    def test_a_config_for_wifi_gets_the_whole_list(self):
+        self.refuse(
+            """
+wifi: {ssid: a, password: abcdefgh}
+api:
+ota: [{platform: esphome}]
+time: {platform: homeassistant}
+binary_sensor:
+  - {platform: status, name: Online}
+  - {platform: homeassistant, id: sun, entity_id: sun.sun}
+  - {platform: homeassistant, id: moon, entity_id: sensor.moon}
+espnow2mqtt_device:
+""",
+            "so remove 'wifi', 'api', 'ota', 'binary_sensor.status', 'binary_sensor.homeassistant' "
+            "and 'time.homeassistant'",
+        )
+
+    def test_what_is_left_of_a_config_for_wifi(self):
+        # ESPHome itself only says that "api" requires "network", if it comes first
+        self.refuse("api:\nespnow2mqtt_device:", "so remove 'api'. The device reaches Home Assistant")
+
+    def test_a_cable_can_have_what_needs_a_network(self):
+        network = "ethernet: {type: W5500, clk_pin: 4, mosi_pin: 5, miso_pin: 6, cs_pin: 7}\napi:\n"
+        code, output, _ = esphome(["config"], BASE + network + "espnow2mqtt_device:")
+        self.assertEqual(code, 0, output)
 
     def test_espnow(self):
         self.refuse(
             "espnow: {channel: 1}\nespnow2mqtt_device: {sensors: [humidity]}",
-            "espnow2mqtt_device uses the radio itself, so remove 'espnow'",
+            "espnow2mqtt_device uses the radio itself and has no network, so remove 'espnow'",
         )
 
     def test_a_list_with_another_kind_of_entity(self):
@@ -415,7 +441,7 @@ interval:
     def test_wifi_on_an_esp8266(self):
         self.refuse(
             "wifi: {ssid: a, password: abcdefgh}\nespnow2mqtt_device: {sensors: [humidity]}",
-            "espnow2mqtt_device uses the radio itself, so remove 'wifi'",
+            "espnow2mqtt_device uses the radio itself and has no network, so remove 'wifi'",
             ESP8266,
         )
 
