@@ -1427,7 +1427,9 @@ class Espnow2MqttPanel extends LitElement {
               </small>`
             : this._hasUpdate(device)
               ? html`<small class="new">${this._firmwareHint(device)}</small>`
-              : nothing}
+              : device.changed_file
+                ? html`<small class="new">Update available</small>`
+                : nothing}
         </span>
         <span class="signal">
           ${this._renderSignal(device)}
@@ -2270,6 +2272,10 @@ class Espnow2MqttPanel extends LitElement {
       ${busy
         ? nothing
         : html`<p class="hint">
+            ${hasESPHome && device.changed_file
+              ? html`<b>Changed in ESPHome.</b> This device doesn't have the latest changes of
+                  ${device.changed_file} yet.`
+              : nothing}
             ${hasESPHome
               ? "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also drop a file here."
               : html`In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>, and take

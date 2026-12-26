@@ -100,10 +100,12 @@ class ESPHome:
         self._session = async_get_clientsession(hass)
         self._login = {"username": username, "password": password} if username else None
         self._headers: dict[str, str] = {}
+        self._connected = False
 
     async def async_connect(self) -> None:
         """See if ESPHome answers and has all that a build needs, and log in."""
         await self._async_ask()
+        self._connected = True
 
     async def _async_ask(self, command: str | None = None, **args: str) -> dict[str, Any]:
         """Send a command as ESPHome's page does. Without one, only log in."""
@@ -147,6 +149,16 @@ class ESPHome:
             response.raise_for_status()
             return await response.json()
 
+    async def async_devices(self) -> list[dict[str, Any]]:
+        """Return what ESPHome says about each YAML file."""
+        if not self._connected:
+            await self.async_connect()
+        try:
+            return (await self._async_get("devices"))["configured"]
+        except (ClientError, TimeoutError, ValueError, KeyError) as err:
+            self._connected = False  # the login may have ended
+            raise FirmwareError("esphome_away") from err
+
     async def async_find(self, product: str, title: str) -> tuple[str, dict[str, Any] | None]:
         """Return the YAML file for a product, and its "updates" unless ESPHome can't read it."""
 
@@ -154,11 +166,7 @@ class ESPHome:
             # Several files can have the same product
             return _product_of(device["name"]) != product, device.get("friendly_name") != title
 
-        try:
-            devices = (await self._async_get("devices"))["configured"]
-        except (ClientError, TimeoutError, ValueError, KeyError) as err:
-            raise FirmwareError("esphome_away") from err
-        for device in sorted(devices, key=rank):
+        for device in sorted(await self.async_devices(), key=rank):
             own = _product_of(device["name"])
             used = device.get("loaded_integrations")  # empty before the first build
             if used and COMPONENT not in used:
@@ -256,7 +264,8 @@ class ESPHomeBuilder:
         """Return if there is an ESPHome that can build."""
         return esphome_url(self._hass, self._options) is not None
 
-    def _get_esphome(self) -> ESPHome:
+    def get_esphome(self) -> ESPHome:
+        """Return the ESPHome that builds."""
         if (url := esphome_url(self._hass, self._options)) is None:
             raise FirmwareError("esphome_away")
         if self._esphome is None or self._esphome.url != url:
@@ -271,7 +280,7 @@ class ESPHomeBuilder:
         "check" gets the updates of the YAML, to refuse one before the build, which can take
         minutes.
         """
-        esphome = self._get_esphome()
+        esphome = self.get_esphome()
         async with self._reading:
             await esphome.async_connect()
             build.file, updates = await esphome.async_find(product, title)

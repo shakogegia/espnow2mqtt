@@ -1535,6 +1535,42 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
     expect(settings).to_have_attribute("href", "/config/integrations/integration/espnow2mqtt")
 
 
+def test_it_says_what_has_changed_in_esphome(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            data.has_esphome = true;
+            data.firmware_key = "key";
+            const panel = data.devices.find((d) => d.name === "Desk panel");
+            // Without the firmware of the test before
+            const update = { ...panel.update, latest: panel.update.installed, in_progress: false };
+            const about = { build: null, update, changed_file: "desk-panel.yaml", ...window.about };
+            Object.assign(panel, about);
+            return data;
+        }""",
+    )
+
+    def say(**about):
+        panel.evaluate("(panel, about) => { window.about = about; panel._receive(panel._data); }", about)
+
+    say()
+    row = device_row(page, "Desk panel")
+    expect(row.locator(".new")).to_have_text("Update available")
+    expect(device_row(page, "Mailbox")).not_to_contain_text("Update available")
+    say(build={"file": "", "percent": 30, "sending": False, "running": True, "error": ""})
+    expect(row.locator(".new")).to_have_text("Building its firmware: 30%")
+    say()
+
+    open_device(page, "Desk panel")
+    new = card(page, "Install new firmware")
+    expect(new).to_contain_text(
+        "Changed in ESPHome. This device doesn't have the latest changes of desk-panel.yaml yet. ESPHome builds"
+    )
+    say(changed_file=None)
+    expect(new).not_to_contain_text("Changed in ESPHome")
+    expect(new).to_contain_text("ESPHome builds the YAML of this device")
+
+
 def test_the_lines_for_a_new_device_get_the_key(page):
     panel = with_data(page, "(data) => { data.firmware_key = window.key ?? null; return data; }")
     page.get_by_role("button", name="Pair new device").click()
