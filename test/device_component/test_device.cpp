@@ -388,11 +388,14 @@ TEST(a_switch_decides_if_the_device_is_a_relay) {
     Boot boot;
     CHECK(!start(boot, false, false));
     boot.run(5000);
-    // Somebody changes both, and one of them back
-    boot.saves_battery.publish_state(true);
+    // Somebody changes both, and one of them back before the restart
     world->mqtt(PREFIX + "set/relay", "ON");
-    boot.run(100);
+    for (int i = 0; i < 3000 && !boot.relay.state; i++)
+      boot.run(1);
+    CHECK(boot.relay.state);
+    boot.saves_battery.publish_state(true);
     boot.saves_battery.publish_state(false);
+    CHECK(!App.restarts);
     boot.run(3000);
     CHECK(App.restarts);
     CHECK(boot.shut_down());
