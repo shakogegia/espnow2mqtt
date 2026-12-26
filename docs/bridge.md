@@ -26,7 +26,7 @@ Connect the bridge to a computer over USB and use [Connect to Wi-Fi](https://sha
 
 The bridge keeps an encrypted backup of its devices on the MQTT broker. If the board breaks, [a new one takes over](#replace-a-broken-bridge), and you don't have to pair the devices again.
 
-If you installed the bridge from the browser and use the ESP-NOW integration, there is nothing to set up. Home Assistant makes the key and keeps it in its own backups. The **ESP-NOW** page shows how many devices are saved, and says so if something is wrong with the backup.
+If you installed the bridge from the browser and use the ESP-NOW integration, there is nothing to set up. Home Assistant makes the key and keeps it in its own backups. The **ESP-NOW** page shows how many devices are saved, and says so if something is wrong with the backup. The bridge renews the backup each time you pair or remove a device, so it is always complete.
 
 To copy the key, in case you ever start over without a backup of Home Assistant, click the pencil on the bridge's card, and then **Show** next to **Backup key**.
 
@@ -47,12 +47,15 @@ A new board can take over with all devices, if the bridge made a [backup](#backu
 
 ### A bridge from the browser
 
-1. [Install the bridge](flash.md) on another board, and add it when Home Assistant finds it.
-2. Wait until its devices are on the **ESP-NOW** page. Home Assistant gives the new bridge the backup key, and the bridge restores them.
+1. On the **ESP-NOW** page, press **Replace** on the card of the old bridge. It shows these steps too, and what is next.
+2. [Install the bridge](flash.md) on another board, and add it when Home Assistant finds it.
+3. Wait about a minute. Home Assistant gives the new bridge the backup key, and the bridge restores its devices.
 
-If the devices don't come, look at the old bridge on the **ESP-NOW** page. If it is listed as offline with a **Replace** button, press that. This happens if you have several bridges, or if the old one was still on when the new one came. It needs a new bridge that you haven't paired anything with.
+The card then lists the devices that haven't reported yet, and says when all are back. A device that sleeps comes back when it next wakes.
 
-If you started over with a new Home Assistant, the page says that the backup was made with another key. Click **Enter the key** there and use your copy of the key before you pair any device.
+If the old bridge is still listed as offline next to the new one, its card offers to give its devices to the new one. Press **Replace** there. This happens if you have several bridges, or if the old one was still on when the new one came. It needs a new bridge that you haven't paired anything with.
+
+If you started over with a new Home Assistant, the page says that the bridge can't open the backup. Click **Enter the key** there and use your copy of the key before you pair any device.
 
 ### A bridge from your own YAML {#replace-yaml}
 

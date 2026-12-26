@@ -387,7 +387,7 @@ def test_the_user_decides_what_a_device_may_read(page):
 def test_without_the_bridge_nothing_pairs_and_a_device_only_leaves_home_assistant(page, bridge):
     bridge("offline")
     try:
-        expect(card(page, "ESP-NOW Bridge")).to_contain_text("Devices can't report")
+        expect(card(page, "ESP-NOW Bridge")).to_contain_text("may only be restarting")
         expect(page.get_by_role("button", name="Pair new device")).to_be_disabled()
         open_device(page, "Hall button")
         page.get_by_role("button", name="Forget", exact=True).click()
@@ -534,30 +534,113 @@ def test_the_backup_key(page):
     expect(dialog.get_by_role("heading", name="Use another backup key")).to_be_visible()
 
 
+LONG_AGO = "2026-01-01T00:00:00+00:00"
+
+
 @pytest.mark.parametrize(
     ("changes", "text"),
     [
         ({"backup_state": "on"}, None),
-        ({"backup_state": "none", "backup": "None yet"}, None),
-        ({"backup_state": "off", "backup": "Off"}, "This bridge doesn't have the backup key yet."),
-        ({"backup_error": "too short"}, "The bridge refused the backup key: too short."),
-        ({"backup_state": "failed", "backup": "Failed, TooLarge"}, "The backup of this bridge doesn't work."),
-        ({"backup_state": "off", "online": False}, None),
+        # The key is in its YAML
+        ({"backup_state": "on", "backup_error": "Change it there"}, None),
+        ({"backup_state": "off"}, "This bridge has no backup"),
+        ({"backup_state": "off", "since": "2126-01-01T00:00:00+00:00"}, None),  # it gets the key now
+        ({"backup_state": "off", "backup_error": "It can't write"}, "The backup doesn't work It can't write."),
+        ({"backup_state": "failed"}, "The backup doesn't work If this bridge breaks"),
+        ({"backup_state": "none", "health": {"devices": 0}}, "This bridge doesn't know your 5 devices"),
     ],
-)
-def test_the_card_mentions_the_backup_key_only_if_something_is_wrong(page, changes, text):
+)  # fmt: skip
+def test_the_card_mentions_the_backup_only_if_something_is_wrong(page, changes, text):
+    changes = {"since": LONG_AGO, **changes}
     with_data(
         page,
         f"(data) => {{ data.has_backup_key = true; Object.assign(data.bridges[0], {json.dumps(changes)}); return data; }}",
     )
     bridge_card = card(page, "ESP-NOW Bridge")
-    expect(bridge_card).to_contain_text("Online" if changes.get("online", True) else "Offline")
-    button = bridge_card.get_by_role("button", name="Backup key")
+    expect(bridge_card).to_contain_text("Online")
     if text:
-        expect(bridge_card).to_contain_text(text)
-        expect(button).to_be_visible()
+        expect(bridge_card.locator(".offer")).to_contain_text(text)
     else:
-        expect(button).to_be_hidden()
+        expect(bridge_card.locator(".offer")).to_be_hidden()
+
+
+def test_a_dead_bridge_is_replaced_step_by_step(page, bridge):
+    bridge("offline")
+    try:
+        bridge_card = card(page, "ESP-NOW Bridge")
+        # A short break is no reason to worry
+        expect(bridge_card).to_contain_text("may only be restarting")
+        panel = with_data(
+            page,
+            """(data) => {
+                if (!data.bridges[0].online) data.bridges[0].offline_since = data.bridges[0].since = panel.since;
+                return Object.assign(data, panel.more?.(data));
+            }""",
+        )
+        three_hours = "new Date(Date.now() - 3 * 3600e3).toISOString()"
+        panel.evaluate(f"(panel) => {{ panel.since = {three_hours}; panel._receive(panel._data); }}")
+        expect(bridge_card).to_contain_text("Offline for 3 h")
+        expect(bridge_card).to_contain_text("5 devices can't report until the bridge is back")
+        expect(bridge_card).to_contain_text("Check its power and Wi-Fi")
+        expect(bridge_card).to_contain_text("a new bridge gets its devices back from the backup")
+        bridge_card.get_by_role("button", name="Replace").click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("This window shows when it does")
+        panel.evaluate(
+            "(panel) => { panel._found = { new: { mac: '3485180d0e0f', name: 'ESP-NOW Bridge 0d0e0f' } }; }"
+        )
+        expect(dialog).to_contain_text("Home Assistant has found ESP-NOW Bridge 0d0e0f")
+        expect(dialog.get_by_role("link", name="Add")).to_be_visible()
+
+        # It takes the name of the old one
+        panel.evaluate(
+            """(panel) => {
+                panel._found = {};
+                panel.more = (data) => { data.bridges[0].mac = "3485180d0e0f"; data.bridges[0].backup_state = "none"; };
+            }"""
+        )
+        bridge("online")
+        expect(dialog).to_contain_text("The new bridge is connected")
+        restore = """(panel, [missing, done]) => {
+            const at = new Date().toISOString();
+            panel.more = (data) => {
+                const macs = data.devices.map((d) => d.mac).slice(0, missing);
+                Object.assign(data.bridges[0], {
+                    mac: "3485180d0e0f", restore: { at, done_at: done ? at : null, missing: macs },
+                });
+            };
+            panel._receive(panel._data);
+        }"""
+        panel.evaluate(restore, [5, False])
+        expect(dialog).to_contain_text("5 devices aren't back yet")
+        expect(dialog).to_contain_text("and 1 more")
+        expect(dialog).to_contain_text("You don't have to pair them")
+        panel.evaluate(restore, [1, False])
+        expect(dialog).to_contain_text("1 device isn't back yet")
+        panel.evaluate(restore, [0, True])
+        expect(dialog).to_contain_text("All devices are back")
+        dialog.get_by_role("button", name="Done").click()
+        expect(bridge_card).to_contain_text("All devices are back")
+    finally:
+        bridge("online")
+
+
+def test_a_bridge_that_comes_back_needs_no_replacement(page, bridge):
+    bridge("offline")
+    try:
+        with_data(
+            page,
+            f"(data) => {{ Object.assign(data.bridges[0], {{ since: '{LONG_AGO}', offline_since: null, backup_state: 'off' }}); return data; }}",
+        )
+        bridge_card = card(page, "ESP-NOW Bridge")
+        expect(bridge_card).to_contain_text("If it is broken, you need a new one")
+        bridge_card.get_by_role("button", name="Replace").click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("Pair the devices again, because this bridge has no backup")
+        bridge("online")
+        expect(dialog).to_contain_text("The bridge is back")
+    finally:
+        bridge("online")
 
 
 def test_a_device_pairs_with_the_bridge_that_the_user_chooses(page):
@@ -601,9 +684,10 @@ def test_it_says_how_pairing_ended(page, result, text):
 
 
 def test_a_bridge_that_is_gone_can_be_removed(page):
-    panel = with_data(page, add_bridge(online=False))
+    panel = with_data(page, add_bridge(online=False, since=LONG_AGO))
     garage = card(page, "Garage")
-    garage.get_by_role("button", name="Remove this bridge").click()
+    expect(garage).to_contain_text("No device uses this bridge")
+    garage.get_by_role("button", name="Remove").click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_contain_text("Remove Garage?")
     dialog.get_by_role("button", name="Remove").click()
@@ -759,11 +843,11 @@ def test_a_new_bridge_takes_the_place_of_a_dead_one(page, bridge):
     bridge("offline")
     try:
         old = card(page, "ESP-NOW Bridge")
-        expect(old.get_by_role("link", name="Replace it with a new one")).to_be_visible()
         panel = with_data(
             page,
             """(data) => {
                 const [old] = data.bridges;
+                if (!old.online) old.offline_since = "2026-01-01T00:00:00+00:00";
                 const more = { name: "bridge_0d0e0f", mac: "3485180d0e0f", title: "New bridge" };
                 data.bridges.push({ ...old, ...more, online: true, can_take_over: true, backup_state: "none" });
                 return data;
@@ -795,12 +879,12 @@ def test_a_bridge_that_misses_only_mqtt_gets_the_login_again(page, bridge, home)
         with_data(
             page, "(data) => { data.bridges[0].update_entity = 'update.bridge'; return data; }"
         )
-        expect(bridge_card).to_contain_text("Check its power and Wi-Fi")
+        expect(bridge_card).to_contain_text("may only be restarting")
         panel = with_data(
             page,
             """(data) => {
                 data.bridges[0].update_entity = "update.bridge";
-                data.bridges[0].since = "2026-01-01T00:00:00+00:00";
+                data.bridges[0].since = data.bridges[0].offline_since = "2026-01-01T00:00:00+00:00";
                 return data;
             }""",
         )
