@@ -9,6 +9,8 @@ A device on a battery sleeps almost all the time. It wakes, sends its values and
 
 If no answer comes, it sends again, and then looks for the bridge on other Wi-Fi channels.
 
+If a value still doesn't arrive, such as while Home Assistant restarts, the device wakes again after 1 minute, then after 2, 4, 8 and so on, but never later than its own time. So give a leak, door or motion sensor a time too, such as 6 hours, and not only a pin. An ESP32-C2 can't do this, because it forgets everything while it sleeps.
+
 So a battery suits sensors, contacts and buttons. A light, a blind, a lock or a siren should listen all the time, so give it mains power.
 
 ## Set it up

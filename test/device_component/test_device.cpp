@@ -38,7 +38,7 @@ struct Boot {
     this->device.add("button", &this->button);
   }
   void sleep_when_delivered() {
-    this->device.set_deep_sleep(&this->sleep);
+    this->device.set_deep_sleep(&this->sleep, 6 * 60 * 60000);
     this->device.set_sleep_when_delivered(true);
   }
 
@@ -434,6 +434,30 @@ TEST(a_device_without_an_answer_sleeps_anyway) {
   CHECK(boot.run(20000) < 20000);
   CHECK(boot.sleep.sleeps);
   boot.shut_down();
+}
+
+TEST(a_device_wakes_sooner_if_home_assistant_does_not_have_its_values) {
+  Test test;
+  pair(true);
+  // 0 if it is that of the YAML
+  const auto sleep_minutes = [](bool in_time = true) {
+    Boot boot(e2m::WakeReason::Timer);
+    boot.add_all();
+    boot.sleep_when_delivered();
+    boot.device.setup();
+    boot.contact.publish_state(true);
+    if (in_time)
+      boot.temperature.publish_state(19);
+    boot.run(20000);
+    boot.shut_down();
+    return boot.sleep.duration_ms.value_or(0) / 60000;
+  };
+  world->in_range = false;
+  CHECK_EQ(sleep_minutes(), 1u);
+  CHECK_EQ(sleep_minutes(false), 2u);  // run_duration is over before the device can try
+  world->in_range = true;
+  CHECK_EQ(sleep_minutes(), 0u);
+  CHECK_EQ(world->state("contact"), std::string("ON"));
 }
 
 TEST(pairing_keeps_a_device_awake) {

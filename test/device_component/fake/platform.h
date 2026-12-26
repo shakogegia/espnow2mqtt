@@ -375,6 +375,7 @@ class DeepSleepComponent : public Component {
   }
   void prevent_deep_sleep() { this->prevent = true; }
   void allow_deep_sleep() { this->prevent = false; }
+  void set_sleep_duration(uint32_t time_ms) { this->duration_ms = time_ms; }
   void loop() override {
     if (this->waits_)
       this->begin_sleep();
@@ -382,6 +383,7 @@ class DeepSleepComponent : public Component {
 
   bool prevent{false};
   bool sleeps{false};
+  std::optional<uint32_t> duration_ms;  // if it isn't that of the YAML
 
  protected:
   bool waits_{false};

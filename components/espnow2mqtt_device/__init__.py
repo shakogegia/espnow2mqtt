@@ -844,7 +844,9 @@ async def to_code(config: ConfigType) -> None:
     if CONF_EXPIRE_AFTER in config:
         cg.add(var.set_expire_after(config[CONF_EXPIRE_AFTER].total_seconds))
     if CONF_DEEP_SLEEP_ID in config:
-        cg.add(var.set_deep_sleep(await cg.get_variable(config[CONF_DEEP_SLEEP_ID])))
+        deep_sleep = await cg.get_variable(config[CONF_DEEP_SLEEP_ID])
+        sleep = CORE.config["deep_sleep"].get(CONF_SLEEP_DURATION)
+        cg.add(var.set_deep_sleep(deep_sleep, sleep.total_milliseconds if sleep else 0))
         cg.add(var.set_sleep_when_delivered(config[CONF_SLEEP_WHEN_DELIVERED]))
         if CORE.is_esp32:
             # Or the bootloader reads the whole firmware at every wake to check it. Any other

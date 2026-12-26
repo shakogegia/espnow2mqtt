@@ -68,6 +68,8 @@ class DevicePort {
   // a second time.
   virtual DeviceRtc take_rtc() = 0;
   virtual void keep_rtc(const DeviceRtc& rtc) = 0;
+  // False if the chip has no memory for that.
+  virtual bool has_rtc() { return true; }
 
   // A new device has DeviceFlash{}. nullopt if the flash can't be read.
   virtual std::optional<DeviceFlash> load() = 0;
@@ -223,6 +225,7 @@ class DeviceDriver {
 
   // Goes to deep sleep from loop(), once everything is delivered or given up
   // and the waiting commands are carried out. The device then starts again.
+  // If a value didn't arrive, the time is shorter, see sleep_ms().
   void sleep(const Sleep& sleep);
 
   // The parts of sleep(), for a framework that enters deep sleep by itself.
@@ -230,6 +233,10 @@ class DeviceDriver {
   // device does nothing more until the chip has slept or restarted.
   bool finish();
   void suspend();
+
+  // How long to sleep instead of ms, if a value didn't arrive. It is a minute, then 2, 4, 8 and
+  // so on until one does. A sleep without a time, 0, stays as it is. Call it before suspend().
+  uint64_t sleep_ms(uint64_t ms) const;
 
  private:
   struct Watch {

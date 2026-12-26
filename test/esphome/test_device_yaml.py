@@ -690,6 +690,7 @@ interval:
         self.has(
             'bridge->set_pairing_code("kitchen");',
             "bridge->set_expire_after(7200);",
+            "bridge->set_deep_sleep(deep_sleep_deepsleepcomponent_id, 60000);",
             "bridge->set_sleep_when_delivered(true);",
             "bridge->set_sleep_switch(relay);",
         )

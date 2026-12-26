@@ -273,7 +273,11 @@ class Espnow2MqttDevice final : public Component {
   void set_scans_tags(bool scans_tags) { this->scans_tags_ = scans_tags; }
   void set_updates(const e2m::Updates *updates) { this->updates_ = updates; }
 #ifdef USE_DEEP_SLEEP
-  void set_deep_sleep(deep_sleep::DeepSleepComponent *deep_sleep) { this->deep_sleep_ = deep_sleep; }
+  /// With the sleep_duration of the YAML, or 0 if only a pin wakes the device
+  void set_deep_sleep(deep_sleep::DeepSleepComponent *deep_sleep, uint32_t sleep_duration_ms) {
+    this->deep_sleep_ = deep_sleep;
+    this->sleep_duration_ms_ = sleep_duration_ms;
+  }
   void set_sleep_when_delivered(bool sleep) { this->sleep_when_delivered_ = sleep; }
 #ifdef USE_SWITCH
   /// The device sleeps only while it is on. A change restarts the device
@@ -416,6 +420,8 @@ class Espnow2MqttDevice final : public Component {
   /// A contact has woken the device, and its state is known. That must not wait for the readings
   bool woken_by_change_() const;
   void maybe_sleep_(uint32_t started_ms);
+  /// Shortens the sleep if a value didn't arrive, so that Home Assistant gets it soon after it is back
+  void sleep_less_();
 #endif
 
   const char *pairing_code_{""};
@@ -456,6 +462,7 @@ class Espnow2MqttDevice final : public Component {
   bool urgent_{false};
 #ifdef USE_DEEP_SLEEP
   deep_sleep::DeepSleepComponent *deep_sleep_{nullptr};
+  uint32_t sleep_duration_ms_{0};
   bool sleep_when_delivered_{false};
 #ifdef USE_SWITCH
   switch_::Switch *sleep_switch_{nullptr};

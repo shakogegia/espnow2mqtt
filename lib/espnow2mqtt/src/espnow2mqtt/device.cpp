@@ -34,6 +34,8 @@ constexpr uint32_t kBlockWaitMs = 30;
 constexpr uint32_t kBlockLostMs = 10 * 1000;
 constexpr uint32_t kFirstRetryMs = 2000;  // doubles with every failed search
 constexpr uint8_t kMaxFailedSearches = 3;
+constexpr uint32_t kFirstLateSleepMs = 60 * 1000;
+constexpr uint8_t kMaxLateSleeps = 15;  // 22 days, which still fits
 constexpr uint8_t kMaxUnusedAnswers = 5;
 
 constexpr uint32_t kRtcMark = 0xE2D1;
@@ -129,6 +131,7 @@ Result<DeviceSession> DeviceSession::wake(const DeviceConfig& config, DeviceRtc&
   session->searches_to_skip_ = saved.searches_to_skip;
   session->relayed_ = saved.relayed != 0;
   session->low_power_wins_ = saved.low_power_wins;
+  session->late_sleeps_ = saved.late_sleeps;
   return std::move(*session);
 }
 
@@ -147,8 +150,18 @@ DeviceRtc DeviceSession::sleep() {
   rtc.searches_to_skip = searches_to_skip_;
   rtc.relayed = relayed_;
   rtc.low_power_wins = low_power_wins_;
+  if (late_after_ms()) {
+    rtc.late_sleeps = std::min<uint8_t>(late_sleeps_ + 1, kMaxLateSleeps);
+  }
   rtc.check = check_of(rtc);
   return rtc;
+}
+
+std::optional<uint32_t> DeviceSession::late_after_ms() const {
+  const bool late = paired() && std::any_of(outbox_.begin(), outbox_.end(),
+                                            [this](const Outgoing& o) { return !is_event(o); });
+  if (!late) return std::nullopt;
+  return kFirstLateSleepMs << late_sleeps_;
 }
 
 bool DeviceSession::idle() const {
