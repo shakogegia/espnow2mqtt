@@ -1600,9 +1600,8 @@ def test_it_says_what_has_changed_in_esphome(page):
 
     open_device(page, "Desk panel")
     new = card(page, "Install new firmware")
-    expect(new).to_contain_text(
-        "Changed in ESPHome. This device doesn't have the latest changes of desk-panel.yaml yet. ESPHome builds"
-    )
+    expect(new).to_contain_text("Changed in ESPHome. Your latest changes aren't on this device yet.")
+    expect(new).not_to_contain_text("ESPHome builds the YAML of this device")
     say(changed_file=None)
     expect(new).not_to_contain_text("Changed in ESPHome")
     expect(new).to_contain_text("ESPHome builds the YAML of this device")

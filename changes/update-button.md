@@ -5,3 +5,4 @@
 ### Changed
 
 - The lines about a newer espnow2mqtt link to what's new in it. How to update by hand is there only for devices that need it ([#394](https://github.com/shakogegia/espnow2mqtt/issues/394)).
+- A device that you changed in ESPHome says so in fewer words, and the warning for an ESP8266 has its own line ([#394](https://github.com/shakogegia/espnow2mqtt/issues/394)).

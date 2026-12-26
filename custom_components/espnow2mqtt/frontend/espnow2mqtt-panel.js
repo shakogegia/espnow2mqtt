@@ -2299,24 +2299,25 @@ class Espnow2MqttPanel extends LitElement {
       ${busy
         ? nothing
         : html`<p class="hint">
-            ${hasESPHome && device.changed_file
-              ? html`<b>Changed in ESPHome.</b> This device doesn't have the latest changes of
-                  ${device.changed_file} yet.`
-              : nothing}
-            ${hasESPHome
-              ? "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also drop a file here."
-              : html`In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>, and take
-                  the <b>${hasNoWayBack(device) ? "Standard" : "OTA"} format</b>. Then drop the file here.
-                  For one button that does all of this, tell Home Assistant where your ESPHome is: open
-                  <a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}
-                    >the ESP-NOW integration</a
-                  >
-                  and select the gear.`}
+              ${hasESPHome && device.changed_file
+                ? html`<b>Changed in ESPHome.</b> Your latest changes aren't on this device yet.`
+                : hasESPHome
+                  ? "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also drop a file here."
+                  : html`In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>,
+                      and take the <b>${hasNoWayBack(device) ? "Standard" : "OTA"} format</b>. Then
+                      drop the file here. For one button that does all of this, tell Home Assistant
+                      where your ESPHome is: open
+                      <a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}
+                        >the ESP-NOW integration</a
+                      >
+                      and select the gear.`}
+            </p>
             ${hasNoWayBack(device)
-              ? html`<b>An ESP8266 can't go back to its old firmware.</b> If the new one doesn't
-                  work, you need a USB cable.`
-              : nothing}
-          </p>`}
+              ? html`<p class="hint">
+                  <b>An ESP8266 can't go back to its old firmware.</b> If the new one doesn't work,
+                  you need a USB cable.
+                </p>`
+              : nothing}`}
       ${build && !upload.busy ? this._renderBuild(build) : nothing}
       ${buildError ? html`<p class="error" role="alert">${buildError}.</p>` : nothing}
       ${upload.error
