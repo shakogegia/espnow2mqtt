@@ -131,12 +131,13 @@ def test_its_advice_against_packet_loss_fits_the_signal(page):
         return page.locator("espnow2mqtt-panel").evaluate(
             """(panel, device) => {
                 const known = panel._data.devices.find((d) => d.name === "Hall button");
-                return panel._problems({ ...known, loss: 50, ...device })[0].text;
+                return panel._problems({ ...known, loss: 50, lossy: true, ...device })[0].text;
             }""",
             device,
         )
 
     assert "Move it closer" in advice(rssi=-80)
+    assert advice(rssi=-85).startswith("Its signal is weak, and 50% of its packets get lost.")
     assert "Move it closer" in advice(rssi=None)
     assert "Try another channel" in advice(rssi=-50)
     assert "before 0.6.0" in advice(rssi=-50, model="ESP8266", library="")
@@ -149,6 +150,47 @@ def test_its_advice_against_packet_loss_fits_the_signal(page):
     assert either in advice(route="Plug", rssi=-50, relay_rssi=None)
     assert "Move it closer to Plug." in advice(route="Plug", rssi=-50, relay_rssi=-80)
     assert "Move Plug closer to the bridge." in advice(route="Plug", rssi=-80, relay_rssi=-50)
+
+
+def test_only_a_lasting_loss_needs_attention(page):
+    with_data(
+        page,
+        """(data) => {
+            for (const d of data.devices) {
+                if (d.name === "Hall button") Object.assign(d, { rssi: -88, loss: 45, lossy: true });
+                if (d.name === "Mailbox") Object.assign(d, { rssi: -88, loss: 45, lossy: false });
+            }
+            return data;
+        }""",
+    )
+    problems = card(page, "Needs attention").get_by_role("listitem")
+    expect(problems.filter(has_text="Hall button")).to_contain_text(
+        "Move it closer to the bridge, or put a relay in between."
+    )
+    expect(device_row(page, "Mailbox")).to_contain_text("45%")
+    expect(problems.filter(has_text="Mailbox")).to_be_hidden()
+
+
+def test_a_silent_relay_is_listed_without_the_devices_behind_it(page):
+    with_data(
+        page,
+        """(data) => {
+            for (const d of data.devices) {
+                if (d.name === "Desk panel") d.quiet = true;
+                if (d.name === "Garden sensor") {
+                    Object.assign(d, { quiet: true, route: "Desk panel", relay: "a10203040504" });
+                }
+                if (d.name === "Mailbox") Object.assign(d, { quiet: true, low_battery: true });
+            }
+            return data;
+        }""",
+    )
+    problems = card(page, "Needs attention").get_by_role("listitem")
+    expect(problems.filter(has_text="Desk panel")).to_contain_text("Check its power.")
+    expect(problems.filter(has_text="Mailbox")).to_contain_text("so it is probably empty")
+    expect(problems.filter(has_text="Garden sensor")).to_be_hidden()
+    device_row(page, "Garden sensor").click()
+    expect(page.get_by_role("alert")).to_contain_text("It connects through Desk panel")
 
 
 def test_an_open_tab_survives_an_update_of_the_integration(page):
@@ -277,7 +319,7 @@ def test_it_says_what_needs_attention(page, bridge):
     problems = card(page, "Needs attention").get_by_role("listitem")
     bridge("report")
     expect(problems).to_have_count(1)
-    expect(problems).to_contain_text("The battery is at 9%.")
+    expect(problems).to_contain_text("The battery is at 9%. Replace or charge it soon.")
     bridge("quiet")
     try:
         # Home Assistant looks for quiet devices every 10 seconds
