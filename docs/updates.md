@@ -177,7 +177,7 @@ The device and the integration need version 0.18.0 or later. The **ESP-NOW** pag
 
 **It needs free space.** The old and the new firmware must fit into the flash together. With 4 MB, as on a NodeMCU or a D1 mini, they always do. With 1 MB, as on many ESP-01 boards, each can have about 450 KB. If there is no room, the device says so and keeps its old firmware.
 
-This is new. It has worked once on a real ESP8266 so far, and nobody has tried yet what happens if the power fails. **Did it work on your board, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml).**
+This is new. It has worked several times on one real ESP8266 so far, and nobody has tried yet what happens if the power fails. **Did it work on your board, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml).**
 
 ## Keep the key on your computer {#command-line}
 
