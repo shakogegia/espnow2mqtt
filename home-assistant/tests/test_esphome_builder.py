@@ -1,16 +1,19 @@
 """New firmware that ESPHome's own app builds, for the button on the page of a device."""
 
 import asyncio
+import json
 
 from aiohttp import web
 from homeassistant.components.esphome.dashboard import async_set_dashboard_info
 import pytest
+from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 
 from custom_components.espnow2mqtt import esphome_builder
 from custom_components.espnow2mqtt.esphome_builder import percent_of
 
 # pytest finds the fixtures of the other files by their names here
 from test_integration import (  # noqa: F401
+    BRIDGE,
     MAC,
     device,
     entry,
@@ -153,6 +156,55 @@ async def test_a_build_goes_to_the_device(hass, ws, entry, esphome, broker, buil
     assert broker.installs == ["INSTALL"]
     blocks = [v for k, v in sorted(broker.kept.items()) if k.count("/") == 4]
     assert b"".join(blocks) == esphome.image
+
+
+async def test_devices_with_the_same_firmware_need_one_build(
+    hass, ws, entry, esphome, broker, mqtt_mock, public_key, send, build
+):
+    second = "a10203040507"
+    hub = entry.runtime_data
+    config = {
+        "device": {"name": "Second", "model": "ESP32-C3"},
+        "availability_topic": f"{BRIDGE}/availability",
+        "components": {"level": {"platform": "sensor", "unique_id": "second_level"}},
+    }
+    await send(topic=f"homeassistant/device/espnow2mqtt_{second}/config", payload=config)
+    status = {"title": "garden_sensor", "installed_version": "1.2.0 (build 4)"}
+    await send(topic=f"espnow2mqtt/{second}/update", payload=status)
+
+    def builds():
+        return {d["mac"]: d["build"] for d in hub.snapshot()["devices"] if d["build"]}
+
+    async def finish():
+        async with asyncio.timeout(5):
+            while any(state["running"] for state in builds().values()):
+                await asyncio.sleep(0.01)
+
+    esphome.go_on.clear()
+    for mac in (MAC, second):
+        assert (await ws("build", mac=mac))["success"]
+    async with asyncio.timeout(5):
+        while not esphome.built:
+            await asyncio.sleep(0.01)
+    esphome.go_on.set()
+
+    # The bridge offers it to the second one, too
+    async def publish(topic, payload, *args, **more):
+        await broker.publish(topic, payload, *args, **more)
+        if topic == "espnow2mqtt/firmware/garden_sensor" and payload:
+            offer = json.dumps({**status, "latest_version": "1.3.0 (build 5)"})
+            async_fire_mqtt_message(hass, f"espnow2mqtt/{second}/update", offer)
+
+    mqtt_mock.async_publish.side_effect = publish
+    await finish()
+    assert builds() == {}
+    assert esphome.built == ["garden-sensor.yaml"]
+    assert broker.installs == ["INSTALL", "INSTALL"]
+
+    # A build from before the request doesn't count
+    esphome.image = make_image(public_key, build=6)
+    assert await build() is None
+    assert len(esphome.built) == 2
 
 
 async def test_the_product_in_the_yaml_counts(entry, esphome, build, public_key):

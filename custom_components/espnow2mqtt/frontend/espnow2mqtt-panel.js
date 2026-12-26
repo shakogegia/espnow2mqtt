@@ -539,6 +539,11 @@ class Espnow2MqttPanel extends LitElement {
     );
   }
 
+  _buildHint({ running, percent }) {
+    if (!running) return "Its update failed";
+    return percent === null ? "Waiting for its new firmware" : `Building its firmware: ${percent}%`;
+  }
+
   _firmwareHint(device) {
     if (device.update.in_progress) return "Updating";
     const other = this._sameFirmware(device);
@@ -1242,10 +1247,71 @@ class Espnow2MqttPanel extends LitElement {
       older.length === 1
         ? [this._name(older[0]), "It works"]
         : [`${older.length} devices`, "They work"];
-    return html`<p class="hint version">
-      ${who} can get espnow2mqtt ${this._newest()}. ${works} without it.
-      <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">Show how</a>
-    </p>`;
+    const { ready, waiting } = this._toBuild(older);
+    return html`<div class="version">
+      <p class="hint grow">
+        ${who} can get espnow2mqtt ${this._newest()}. ${works} without it.
+        <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">Show how</a>
+      </p>
+      ${ready.length || waiting.length
+        ? html`<button
+            ?disabled=${!ready.length}
+            @click=${() => (this._dialog = { kind: "build", version: this._newest() })}
+          >
+            ${older.length === 1 ? "Update it" : "Update them"}
+          </button>`
+        : nothing}
+    </div>`;
+  }
+
+  // Which of the older devices ESPHome can build for now, which ones are not ready for that, and
+  // which ones need a cable
+  _toBuild(older) {
+    const groups = { ready: [], waiting: [], cable: [] };
+    for (const device of this._byName(older)) {
+      const takes = this._data.has_esphome && this._data.firmware_key && device.update;
+      const busy = device.build?.running || device.update?.in_progress;
+      const online = this._bridge(device.bridge)?.online;
+      groups[!takes ? "cable" : busy || !online ? "waiting" : "ready"].push(device);
+    }
+    return groups;
+  }
+
+  // Builds for all devices that have an older version of espnow2mqtt
+  _renderBuildAll(dialog) {
+    const older = this._data.devices.filter((d) => this._newerVersion(d));
+    const { ready, cable } = this._toBuild(older);
+    const names = (devices) => devices.map((d) => this._name(d)).join(", ");
+    const start = async () => {
+      const calls = ready.map(({ mac }) => this._call("build", { mac }));
+      const failed = (await Promise.allSettled(calls)).find((c) => c.status === "rejected");
+      if (failed) throw failed.reason;
+    };
+    return html`
+      <h2 id="dialog-title">Update to espnow2mqtt ${dialog.version}</h2>
+      <p>ESPHome builds new firmware for these, and the bridge sends it to them:</p>
+      <ul class="names">
+        ${ready.map((d) => html`<li>${this._name(d)}</li>`)}
+      </ul>
+      <p>
+        Each build can take several minutes. It uses the YAML as it is now, with your latest
+        changes. You can close this page.
+      </p>
+      ${cable.length
+        ? html`<p>You can update these only over USB: ${names(cable)}.</p>`
+        : nothing}
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Cancel</button>
+        <button
+          class="primary"
+          ?disabled=${dialog.busy || !ready.length}
+          @click=${() => this._run(start)}
+        >
+          Build and install
+        </button>
+      </div>
+    `;
   }
 
   // Each bridge with its devices, and under each relay the ones that it passes on
@@ -1320,9 +1386,13 @@ class Espnow2MqttPanel extends LitElement {
         html`<span class="name">
           <strong>${this._name(device)}</strong>
           <small>${about.filter(Boolean).join(" · ")}</small>
-          ${this._hasUpdate(device)
-            ? html`<small class="new">${this._firmwareHint(device)}</small>`
-            : nothing}
+          ${device.build
+            ? html`<small class=${device.build.running ? "new" : "bad"}>
+                ${this._buildHint(device.build)}
+              </small>`
+            : this._hasUpdate(device)
+              ? html`<small class="new">${this._firmwareHint(device)}</small>`
+              : nothing}
         </span>
         <span class="signal">
           ${this._renderSignal(device)}
@@ -2263,6 +2333,7 @@ class Espnow2MqttPanel extends LitElement {
       rename: () => this._renderRename(dialog),
       forget: () => this._renderForget(dialog),
       before: () => this._renderReplaceOld(dialog),
+      build: () => this._renderBuildAll(dialog),
       "remove-bridge": () => this._renderRemoveBridge(dialog),
       "backup-key": () => this._renderBackupKey(dialog),
       led: () => this._renderLed(dialog),
@@ -3942,10 +4013,18 @@ class Espnow2MqttPanel extends LitElement {
       white-space: nowrap;
     }
     .version {
-      padding-top: 12px;
-      padding-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 12px 16px;
       border-top: 1px solid var(--line);
+    }
+    .version .hint {
+      padding: 0;
       font-size: 12px;
+    }
+    .name .bad {
+      color: var(--bad);
     }
     .bars {
       display: inline-flex;
