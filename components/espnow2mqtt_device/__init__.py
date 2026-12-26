@@ -108,6 +108,7 @@ CONF_INFRARED = "infrared"
 CONF_LIGHTS = "lights"
 CONF_LOCKS = "locks"
 CONF_MESSAGES = "messages"
+CONF_OPTIONAL = "optional"
 CONF_NUMBERS = "numbers"
 CONF_ON_MESSAGE = "on_message"
 CONF_PAIRING_CODE = "pairing_code"
@@ -119,6 +120,7 @@ CONF_RELAY = "relay"
 CONF_SELECTS = "selects"
 CONF_RUNNING = "running"
 CONF_SIRENS = "sirens"
+CONF_SLEEP_SWITCH = "sleep_switch"
 CONF_SLEEP_WHEN_DELIVERED = "sleep_when_delivered"
 CONF_TARGET_HUMIDITY = "target_humidity"
 CONF_TEXTS = "texts"
@@ -133,6 +135,7 @@ LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
 
 # Limits of the library
 MAX_ENTITIES = 64  # kMaxStoredEntities. The device also counts what a light and the like can do
+MAX_OPTIONAL = 32
 MAX_PAIRING_CODE = 32
 SAFE_PAIRING_CODE = 16
 MAX_VERSION = 31  # kMaxFirmwareVersion
@@ -150,6 +153,7 @@ RESERVED_PREFIX = "e2m_"
 # What the ESP8266 keeps in ESPHome's preferences, which check their own size
 FLASH_BYTES = 36  # DeviceFlash
 RTC_BYTES = 52  # DeviceRtc
+FOUND_BYTES = 4  # which optional entities had a value
 
 espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
 Espnow2MqttDevice = espnow2mqtt_device_ns.class_("Espnow2MqttDevice", cg.Component)
@@ -189,6 +193,10 @@ ENTITY_LISTS = {
 }
 
 
+# Only these have no value until something measures it
+READING_LISTS = (CONF_SENSORS, CONF_BINARY_SENSORS, CONF_TEXT_SENSORS)
+
+
 def _key(value: Any) -> str:
     value = cv.string_strict(value)
     if not KEY_PATTERN.fullmatch(value) or value.startswith(RESERVED_PREFIX):
@@ -208,11 +216,12 @@ def _add_key(config: ConfigType) -> ConfigType:
         raise cv.Invalid(f"{err}. Give this entity another one with 'key:'") from err
 
 
-def _entity_schema(entity_class: MockObj) -> cv.Schema:
+def _entity_schema(name: str, entity_class: MockObj) -> cv.Schema:
     return cv.maybe_simple_value(
         {
             cv.Required(CONF_ID): cv.use_id(entity_class),
             cv.Optional(CONF_KEY): _key,
+            **({cv.Optional(CONF_OPTIONAL): cv.boolean} if name in READING_LISTS else {}),
         },
         _add_key,
         key=CONF_ID,
@@ -408,6 +417,8 @@ def _check_entities(config: ConfigType) -> ConfigType:
     entities = _entities(config)
     if len(entities) > MAX_ENTITIES:
         raise cv.Invalid(f"A device can have {MAX_ENTITIES} entities, not {len(entities)}")
+    if sum(entity.get(CONF_OPTIONAL, False) for _, _, entity in entities) > MAX_OPTIONAL:
+        raise cv.Invalid(f"A device can have {MAX_OPTIONAL} optional entities")
     if len(config[CONF_PRESENCE]) > 1:
         raise cv.Invalid("A device can only be in one place", path=[CONF_PRESENCE, 1])
     seen: set[str] = set()
@@ -512,7 +523,7 @@ CONFIG_SCHEMA = cv.All(
                 cv.Range(min=cv.TimePeriod(seconds=1), max=cv.TimePeriod(seconds=65535)),
             ),
             **{
-                cv.Optional(name, default=[]): cv.ensure_list(_entity_schema(entity_class))
+                cv.Optional(name, default=[]): cv.ensure_list(_entity_schema(name, entity_class))
                 for name, entity_class in ENTITY_LISTS.items()
             },
             **{
@@ -524,6 +535,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
             cv.OnlyWith(CONF_DEEP_SLEEP_ID, "deep_sleep"): cv.use_id(DeepSleepComponent),
             cv.Optional(CONF_SLEEP_WHEN_DELIVERED, default=False): cv.boolean,
+            cv.Optional(CONF_SLEEP_SWITCH): cv.use_id(switch.Switch),
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _check_entities,
@@ -613,6 +625,9 @@ def _final_validate(config: ConfigType) -> ConfigType:
             expire_after,
             sleep,
         )
+
+    if CONF_SLEEP_SWITCH in config and CONF_DEEP_SLEEP_ID not in config:
+        raise cv.Invalid("This needs the 'deep_sleep' component", path=[CONF_SLEEP_SWITCH])
 
     if config[CONF_SLEEP_WHEN_DELIVERED]:
         path = [CONF_SLEEP_WHEN_DELIVERED]
@@ -721,6 +736,8 @@ async def to_code(config: ConfigType) -> None:
     if CORE.is_esp8266:
         reserve_preferences(1, FLASH_BYTES, in_flash=True)
         reserve_preferences(1, RTC_BYTES, in_flash=False)
+        if any(entity.get(CONF_OPTIONAL) for _, _, entity in _entities(config)):
+            reserve_preferences(1, FOUND_BYTES, in_flash=True)
     else:
         request_wifi()
         require_mbedtls_curve25519()
@@ -736,6 +753,8 @@ async def to_code(config: ConfigType) -> None:
     if CONF_DEEP_SLEEP_ID in config:
         cg.add(var.set_deep_sleep(await cg.get_variable(config[CONF_DEEP_SLEEP_ID])))
         cg.add(var.set_sleep_when_delivered(config[CONF_SLEEP_WHEN_DELIVERED]))
+    if CONF_SLEEP_SWITCH in config:
+        cg.add(var.set_sleep_switch(await cg.get_variable(config[CONF_SLEEP_SWITCH])))
 
     if config[CONF_RELAY]:
         cg.add(var.set_relay(True))
@@ -758,6 +777,8 @@ async def to_code(config: ConfigType) -> None:
         config = _with_all_entities(config, CORE.config)
     for _, _, entity in _entities(config):
         cg.add(var.add(entity[CONF_KEY], await cg.get_variable(entity[CONF_ID])))
+        if entity.get(CONF_OPTIONAL):
+            cg.add(var.make_optional())
 
     for watch in config[CONF_WATCH]:
         path = watch[CONF_ENTITY_ID]

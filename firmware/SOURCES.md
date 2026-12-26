@@ -9,7 +9,7 @@ The ready-made firmware (`espnow2mqtt-*.bin`) contains code from several project
 | ESP-IDF, with FreeRTOS, lwIP, mbedTLS and others | Apache-2.0, and [others](https://docs.espressif.com/projects/esp-idf/en/stable/COPYRIGHT.html) | [espressif/esp-idf](https://github.com/espressif/esp-idf). ESPHome's `esp32` component names the version |
 | Espressif's Wi-Fi and radio libraries | Apache-2.0 | None. Espressif publishes them only in compiled form: [esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib), [esp-phy-lib](https://github.com/espressif/esp-phy-lib), [esp-coex-lib](https://github.com/espressif/esp-coex-lib) |
 
-The test device for the ESP8266 has these instead of the ones from Espressif above:
+The test device and the sensor for the ESP8266 have these instead of the ones from Espressif above:
 
 | Part | License | Source code |
 |---|---|---|

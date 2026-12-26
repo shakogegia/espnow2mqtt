@@ -75,6 +75,7 @@ The test device needs only a board: nothing to wire and nothing to fill in. It s
 
 ## What's next
 
+- [Install a sensor](sensor.md) for temperature, light or a door, also from the browser.
 - [Make your own device](devices.md), such as a sensor, a switch or a light.
 - [See what the ESP-NOW page can do](home-assistant.md) in Home Assistant.
 - [Look after the bridge](bridge.md): updates, backup and its LED.

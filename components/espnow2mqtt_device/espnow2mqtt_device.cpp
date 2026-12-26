@@ -20,6 +20,11 @@ ESPHOME_LOG_TAG(TAG, "espnow2mqtt_device");
 
 /// A command can start something that publishes its result a moment later
 static constexpr uint32_t SETTLE_MS = 50;
+/// How long a device without any known optional entity waits for the first one
+static constexpr uint32_t FIND_MS = 6000;
+/// The others of the same sensor come with it
+static constexpr uint32_t FIND_MORE_MS = 1500;
+static constexpr size_t MAX_OPTIONAL = 32;
 
 #ifdef ESPHOME_PROJECT_VERSION
 static constexpr const char *SW_VERSION = ESPHOME_PROJECT_VERSION;
@@ -125,9 +130,11 @@ static e2m::Value value_of(datetime::DateTimeEntity *datetime) {
 /// Adds what is the same for every entity that has a state.
 template<typename E> void Espnow2MqttDevice::add_stateful_(const char *key, E *entity, Entry entry) {
   entry.entity = entity;
-  entry.report = [this, entity](uint8_t id) {
+  entry.key = key;
+  entry.value = [entity] { return entity->has_state() ? value_of(entity) : e2m::Value(); };
+  entry.report = [this, value = entry.value](uint8_t id) {
     if (this->usable_())
-      this->device_->set(id, entity->has_state() ? value_of(entity) : e2m::Value());
+      this->device_->set(id, value());
   };
   entry.subscribe = [entity, report = entry.report](uint8_t id) {
     entity->add_on_state_callback([report, id](const auto &...) { report(id); });
@@ -427,7 +434,70 @@ void Espnow2MqttDevice::add_watch(const char *path, Trigger<std::string> *on_val
   this->watches_.push_back({path, on_value});
 }
 
+bool Espnow2MqttDevice::find_optional_() {
+  const uint32_t before = this->found_;
+  for (size_t i = 0; i < this->optional_.size(); ++i) {
+    // The value of a sensor that isn't there can be NaN, which is unknown, too
+    if (!(this->found_ >> i & 1) && !std::holds_alternative<e2m::Unknown>(this->optional_[i].value()))
+      this->found_ |= 1u << i;
+  }
+  return this->found_ != before;
+}
+
+void Espnow2MqttDevice::keep_found_() {
+  this->found_preference_.save(&this->found_);
+  global_preferences->sync();
+}
+
 void Espnow2MqttDevice::setup() {
+#if defined(USE_DEEP_SLEEP) && defined(USE_SWITCH)
+  if (this->sleep_switch_ != nullptr) {
+    const bool sleeps = this->sleep_switch_->state;
+    if (!sleeps) {
+      this->deep_sleep_->prevent_deep_sleep();
+      this->deep_sleep_ = nullptr;
+      this->sleep_when_delivered_ = false;
+    }
+    this->sleep_switch_->add_on_state_callback([this, sleeps](bool state) {
+      if (state != sleeps) {
+        this->restart_at_ = millis() + SETTLE_MS;
+      } else {
+        this->restart_at_.reset();
+      }
+    });
+  }
+#endif
+
+  uint32_t hash = fnv1_hash("espnow2mqtt_device optional");
+  for (const Entry &entry : this->entries_) {
+    if (entry.is_optional && this->optional_.size() < MAX_OPTIONAL) {
+      this->optional_.push_back(entry);
+      hash = fnv1_hash_extend(hash, entry.key);
+    }
+  }
+  if (!this->optional_.empty()) {
+    // Other optional entities have another hash, so a new firmware looks for all of them again
+    this->found_preference_ = global_preferences->make_preference<uint32_t>(hash, true);
+    if (!this->found_preference_.load(&this->found_))
+      this->found_ = 0;
+    if (this->found_ == 0) {
+      this->start_at_ = millis() + FIND_MS;
+      return;
+    }
+  }
+  this->start_();
+}
+
+void Espnow2MqttDevice::start_() {
+  this->start_at_.reset();
+  if (this->find_optional_())
+    this->keep_found_();
+  std::erase_if(this->entries_, [this](const Entry &entry) {
+    const auto at = std::find_if(this->optional_.begin(), this->optional_.end(),
+                                 [&](const Entry &optional) { return optional.entity == entry.entity; });
+    return at != this->optional_.end() && !(this->found_ >> (at - this->optional_.begin()) & 1);
+  });
+
   e2m::DeviceOptions options;
   const StringRef &name = App.get_friendly_name().empty() ? App.get_name() : App.get_friendly_name();
   options.name = cut(view(name));
@@ -494,6 +564,27 @@ void Espnow2MqttDevice::setup() {
 }
 
 void Espnow2MqttDevice::loop() {
+  const uint32_t started_ms = millis();
+  if (this->start_at_) {
+    if (this->find_optional_())
+      this->start_at_ = started_ms + FIND_MORE_MS;
+    if (static_cast<int32_t>(started_ms - *this->start_at_) < 0)
+      return;
+    if (this->found_ != 0)
+      this->keep_found_();
+    this->start_();
+    if (this->is_failed())
+      return;
+  } else if (this->find_optional_()) {
+    ESP_LOGI(TAG, "A new sensor, so the device restarts to tell Home Assistant about it");
+    this->keep_found_();
+    this->restart_at_ = started_ms + FIND_MORE_MS;
+  }
+  if (this->restart_at_ && static_cast<int32_t>(started_ms - *this->restart_at_) >= 0) {
+    this->restart_at_.reset();
+    App.safe_reboot();
+    return;
+  }
 #ifdef USE_DEEP_SLEEP
   if (const bool pairing = this->device_->pairing(); this->deep_sleep_ != nullptr && pairing != this->keeps_awake_) {
     this->keeps_awake_ = pairing;
@@ -560,6 +651,12 @@ void Espnow2MqttDevice::call(e2m::Call call) {
 }
 
 void Espnow2MqttDevice::pair() {
+  // Whoever pairs it again may have connected something else
+  if (!this->optional_.empty() && this->found_ != 0) {
+    const uint32_t none = 0;
+    this->found_preference_.save(&none);
+    global_preferences->sync();
+  }
   if (this->usable_())
     this->device_->pair();
 }
@@ -571,7 +668,7 @@ void Espnow2MqttDevice::tag_scanned(const std::string &tag) {
 
 void Espnow2MqttDevice::dump_config() {
   ESP_LOGCONFIG(TAG, "espnow2mqtt device:");
-  ESP_LOGCONFIG(TAG, "  Paired: %s", YESNO(this->device_->paired()));
+  ESP_LOGCONFIG(TAG, "  Paired: %s", YESNO(this->device_.has_value() && this->device_->paired()));
   ESP_LOGCONFIG(TAG, "  Relay: %s", YESNO(this->relay_));
   ESP_LOGCONFIG(TAG, "  Entities: %u", static_cast<unsigned>(this->entries_.size()));
 }

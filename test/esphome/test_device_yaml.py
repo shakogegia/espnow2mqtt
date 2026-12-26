@@ -140,6 +140,52 @@ class PastedFiles(unittest.TestCase):
                 self.assertIn(f"pin: number: {pin} ", output)
 
 
+class ReadySensor(unittest.TestCase):
+    """The firmware of docs/sensor.md."""
+
+    CHIPS = ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61")
+
+    def config(self, name: str, *options: str) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as folder:
+            run = subprocess.run(
+                [sys.executable, "-m", "esphome", "-s", "source", str(ROOT / "components"),
+                 *options, "config", str(ROOT / "firmware" / name)],
+                capture_output=True, text=True, timeout=120,
+                env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "ESPHOME_DATA_DIR": folder},
+            )
+        return run.returncode, run.stdout + run.stderr
+
+    def documented_pins(self) -> dict[str, list[int]]:
+        text = (ROOT / "docs/sensor.md").read_text()
+        table = text.split("| Chip |")[1].split("\n\n")[0]
+        pins = {}
+        for row in table.splitlines()[2:]:
+            chips, *cells = [cell.strip() for cell in row.strip("|").split("|")]
+            for chip in chips.split(", "):
+                pins[chip.lower().replace("-", "")] = [int(cell.split()[0]) for cell in cells]
+        return pins
+
+    def test_esphome_accepts_it_with_the_pins_of_the_docs(self):
+        documented = self.documented_pins()
+        self.assertEqual(set(documented), {*self.CHIPS, "esp8266"})
+        with ThreadPoolExecutor() as pool:
+            results = {
+                chip: pool.submit(self.config, "sensor-esp32.yaml", "-s", "chip", chip)
+                for chip in self.CHIPS
+            }
+            results["esp8266"] = pool.submit(self.config, "sensor-esp8266.yaml")
+        for chip, result in results.items():
+            with self.subTest(chip):
+                code, output = result.result()
+                self.assertEqual(code, 0, output)
+                self.assertNotIn("WARNING", output)
+                pins = re.search(r"^  pins:\n((?:    \w+: \d+\n)+)", output, re.M)[1]
+                used = {key: int(pin) for key, pin in re.findall(r"(\w+): (\d+)", pins)}
+                self.assertEqual(
+                    [used[key] for key in ("sda", "scl", "dht", "probe", "contact")], documented[chip]
+                )
+
+
 class BridgeBackupKey(unittest.TestCase):
     def check(self, key: str) -> tuple[int, str]:
         text = BRIDGE.replace("  # backup_key: !secret backup_key", f"  backup_key: '{key}'")
@@ -276,6 +322,18 @@ cover:
         self.refuse(
             "espnow2mqtt_device: {sleep_when_delivered: true}", "needs the 'deep_sleep' component"
         )
+
+    def test_a_switch_for_the_sleep_without_deep_sleep(self):
+        code, output, _ = esphome(["config"], BASE + "espnow2mqtt_device: {sleep_switch: relay}")
+        self.assertNotEqual(code, 0)
+        self.assertIn("This needs the 'deep_sleep' component", output)
+
+    def test_only_a_reading_can_be_optional(self):
+        code, output, _ = esphome(
+            ["config"], BASE + "espnow2mqtt_device: {switches: [{id: relay, optional: true}]}"
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("[optional] is an invalid option", output)
 
     def test_sleep_when_delivered_without_a_limit(self):
         self.refuse(
@@ -508,13 +566,14 @@ espnow2mqtt_device:
   pairing_code: kitchen
   expire_after: 2h
   sleep_when_delivered: true
+  sleep_switch: relay
   updates: {product: garden, build: 3, version: "1.10", public_key: """
             + PUBLIC_KEY
             + """}
   switches: relay
   sensors:
     - Temperature
-    - {id: humidity, key: old_name}
+    - {id: humidity, key: old_name, optional: true}
   watch:
     - {entity_id: sun.sun, on_value: [logger.log: sun]}
     - {entity_id: light.desk, attribute: brightness, on_value: [logger.log: {format: "%s", args: [x.c_str()]}]}
@@ -547,6 +606,7 @@ interval:
             'bridge->set_pairing_code("kitchen");',
             "bridge->set_expire_after(7200);",
             "bridge->set_sleep_when_delivered(true);",
+            "bridge->set_sleep_switch(relay);",
         )
 
     def test_updates(self):
@@ -572,6 +632,11 @@ interval:
         added = re.findall(r'bridge->add\("(\w+)", (\w+)\);', self.main)
         self.assertEqual(
             added, [("temperature", "Temperature"), ("old_name", "humidity"), ("relay", "relay")]
+        )
+
+    def test_an_optional_entity(self):
+        self.assertEqual(
+            re.findall(r'add\("(\w+)", \w+\);\s*bridge->make_optional\(\);', self.main), ["old_name"]
         )
 
     def test_paths(self):

@@ -47,6 +47,11 @@ jobs:
               mv manifest-test-device.json ../docs/public/firmware/test-device/manifest.json
               mv espnow2mqtt-test-device-*.bin ../docs/public/firmware/test-device/
             fi
+            if [ -e manifest-sensor.json ]; then
+              mkdir -p ../docs/public/firmware/sensor
+              mv manifest-sensor.json ../docs/public/firmware/sensor/manifest.json
+              mv espnow2mqtt-sensor-*.bin ../docs/public/firmware/sensor/
+            fi
           fi
       # Fails on dead links between the pages.
       - run: npm run build
