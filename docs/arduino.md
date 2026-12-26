@@ -66,7 +66,7 @@ device.set(light, Attributes{{Attr::On, true}, {Attr::Brightness, 128}});
 - `set()` changes only the attributes that you name. `device.attributes(light)` has all of them, with the command already in it.
 - After a command, a light, a fan or a thermostat reports its new state by itself. A cover, a valve and a lock need time, so call `set()` when they start and when they are done.
 
-New firmware comes over USB, or [through the bridge](updates.md) if you add `updates`.
+New firmware comes over USB, or [from the ESP-NOW page](updates.md) if you add `updates`.
 
 ## Wake pins
 

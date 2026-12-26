@@ -16,6 +16,7 @@ from . import panel, websocket
 from .approvals import stored_decisions, stored_keys
 from .const import DOMAIN, SIGNAL_CHANGED
 from .hub import Hub, stored_activity, stored_contacts
+from .upload import FirmwareUploadView
 
 type HubConfigEntry = ConfigEntry[Hub]
 
@@ -26,6 +27,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up what stays when the config entry reloads."""
     await panel.async_serve_files(hass)
     websocket.async_register_commands(hass)
+    hass.http.register_view(FirmwareUploadView)
     return True
 
 

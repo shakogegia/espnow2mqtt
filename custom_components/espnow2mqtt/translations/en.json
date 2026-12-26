@@ -109,6 +109,54 @@
     },
     "invalid_backup_key": {
       "message": "This is not a backup key. A backup key has 44 characters and ends with ="
+    },
+    "no_firmware": {
+      "message": "This is not a firmware for an ESP32. In ESPHome, download the OTA format"
+    },
+    "factory_firmware": {
+      "message": "This file has more than the app in it. In ESPHome, download the OTA format, and not the factory format"
+    },
+    "firmware_without_updates": {
+      "message": "This firmware could never be updated again without a cable. Add 'updates' with the public key to its YAML, build it again and try that file"
+    },
+    "invalid_firmware_key": {
+      "message": "This is not a key for firmware. It is a file such as firmware-key.pem, and its text starts with -----BEGIN PRIVATE KEY-----"
+    },
+    "no_firmware_key": {
+      "message": "Home Assistant has no key to sign the firmware. Set up updates on the page of the device first"
+    },
+    "other_firmware_key": {
+      "message": "This firmware has another public key in it than the one of Home Assistant, so it would be the last update from here. Put the public key from this page into its YAML, or give Home Assistant the key that belongs to the firmware"
+    },
+    "newer_build_published": {
+      "message": "Build {published} of {product} is on the MQTT server already, and this file is build {build}. Raise the build number, or leave it out of the YAML, and build it again"
+    },
+    "firmware_not_kept": {
+      "message": "The MQTT server didn't keep all of the firmware. It has to allow {count} retained messages of {size} bytes"
+    },
+    "firmware_not_readable": {
+      "message": "Home Assistant can't read {topic} on the MQTT server. Check what its MQTT user may read"
+    },
+    "firmware_not_offered": {
+      "message": "The firmware is on the MQTT server, but the bridge doesn't offer it. Check that its MQTT user may read espnow2mqtt/firmware/#, then try again"
+    },
+    "updates_off": {
+      "message": "This device takes firmware only over USB so far. Add 'updates' to its YAML and install it once with a cable"
+    },
+    "update_bridge_first": {
+      "message": "The bridge doesn't say yet which firmware fits this device. Install the bridge's update first"
+    },
+    "update_running": {
+      "message": "An update of this device is still running. Wait until it is done"
+    },
+    "other_product": {
+      "message": "This firmware is for {product}, and this device takes {wanted}"
+    },
+    "other_chip": {
+      "message": "This firmware is for an {chip}, and this device is an {wanted}"
+    },
+    "old_build": {
+      "message": "The device already has build {installed}, and this file is build {build}. Raise the build number, or leave it out of the YAML, and build it again"
     }
   }
 }

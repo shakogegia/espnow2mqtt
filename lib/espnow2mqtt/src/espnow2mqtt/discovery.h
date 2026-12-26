@@ -96,6 +96,7 @@ Result<Value> parse_command(const Entity& entity, std::string_view payload);
 Message call_message(const Mac& device, const Call& call);
 
 struct UpdateStatus {
+  std::string product;
   std::string installed;
   std::string latest;  // the same if there is nothing newer
   bool in_progress = false;

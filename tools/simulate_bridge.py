@@ -13,6 +13,7 @@ import argparse
 import json
 from pathlib import Path
 import random
+import struct
 import sys
 import threading
 import time
@@ -24,6 +25,8 @@ VERSION = json.loads(LIBRARY.read_text())["version"]
 BRIDGE = "espnow2mqtt/bridge"
 BRIDGE_MAC = "b10203040506"
 UPDATED_MAC = "a10203040504"  # the device that takes updates
+PRODUCT = "desk_panel"  # which firmware it takes
+FIRMWARE = "espnow2mqtt/firmware"
 RELAY_MAC = UPDATED_MAC
 FAR_MAC = "a10203040501"  # the device that needs the relay
 QUIET_MAC = "a10203040505"  # the device that can stop reporting
@@ -102,6 +105,7 @@ class Simulation:
         self.quiet = False
         self.pairing = None
         self.result = ("none", "", "")
+        self.installed, self.latest = "1.2.0 (build 4)", "1.3.0 (build 5)"
         self.started = time.time()
 
     def publish(self, topic, payload, retain=False):
@@ -130,7 +134,7 @@ class Simulation:
         self.publish_health()
         for known in self.devices.values():
             self.describe(known)
-        self.publish_update("1.2.0 (build 4)", "1.3.0 (build 5)")
+        self.publish_update()
         self.publish("espnow2mqtt/a10203040504/watch", ["light.desk", "sun.sun"], True)
         self.report()
 
@@ -149,19 +153,29 @@ class Simulation:
             "max_devices": 32, "max_links": 64,
         }, True)  # fmt: skip
 
-    def publish_update(self, installed, latest, percent=None, running=False, problem=""):
+    def publish_update(self, percent=None, running=False, problem=""):
         if UPDATED_MAC in self.devices:
             self.publish(f"espnow2mqtt/{UPDATED_MAC}/update", {
-                "installed_version": installed, "latest_version": latest,
+                "title": PRODUCT, "installed_version": self.installed, "latest_version": self.latest,
                 "in_progress": running, "update_percentage": percent, "release_summary": problem,
             }, True)  # fmt: skip
 
     def install(self):
-        old, new = "1.2.0 (build 4)", "1.3.0 (build 5)"
         for percent in (None, *range(0, 101, 5)):
-            self.publish_update(old, new, percent, running=True)
+            self.publish_update(percent, running=True)
             time.sleep(1)
-        self.publish_update(new, new)
+        self.installed = self.latest
+        self.publish_update()
+
+    def offer(self, manifest):
+        """Take a new firmware on the broker, as firmware.h describes it."""
+        if not manifest:
+            return
+        at = 15 + manifest[14]  # after the label and the product
+        version = manifest[at + 1 : at + 1 + manifest[at]].decode()
+        build = f"build {struct.unpack_from('<I', manifest, at + 1 + manifest[at])[0]}"
+        self.latest = f"{version} ({build})" if version else build
+        self.publish_update()
 
     def describe(self, known):
         ident, base = f"espnow2mqtt_{known['mac']}", f"espnow2mqtt/{known['mac']}"
@@ -310,10 +324,18 @@ def main():
 
     def on_connect(*_):
         client.subscribe([(f"{BRIDGE}/set/#", 1), ("espnow2mqtt/+/set/+", 1)])
+        client.subscribe(f"{FIRMWARE}/{PRODUCT}", 1)
         simulation.connect()
 
     client.on_connect = on_connect
-    client.on_message = lambda _c, _u, m: simulation.message(m.topic, m.payload.decode())
+
+    def on_message(_client, _data, message):
+        if message.topic.startswith(FIRMWARE):
+            simulation.offer(message.payload)
+        else:
+            simulation.message(message.topic, message.payload.decode())
+
+    client.on_message = on_message
     client.connect(args.host, args.port)
     client.loop_start()
     threading.Thread(

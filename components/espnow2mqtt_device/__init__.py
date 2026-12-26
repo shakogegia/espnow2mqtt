@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 import re
+import time
 from typing import Any
 
 from esphome import automation
@@ -390,14 +391,17 @@ def _public_key(value: Any) -> str:
     except binascii.Error:
         key = b""
     if len(key) != PUBLIC_KEY_SIZE or key[0] != 4 or base64.b64encode(key).decode() != value:
-        raise cv.Invalid("This is not a public key. Get yours with: tools/ota.py key")
+        raise cv.Invalid(
+            "This is not a public key. The device's page under ESP-NOW in Home Assistant has "
+            "yours, or: tools/ota.py key"
+        )
     return value
 
 
 UPDATES_SCHEMA = cv.Schema(
     {
-        cv.Required(CONF_PRODUCT): _product,
-        cv.Required(CONF_BUILD): cv.int_range(min=1, max=0xFFFFFFFF),
+        cv.Optional(CONF_PRODUCT): _product,  # the name of the device
+        cv.Optional(CONF_BUILD): cv.int_range(min=1, max=0xFFFFFFFF),  # the time of the build
         cv.Optional(CONF_VERSION, default=""): _version,
         cv.Required(CONF_PUBLIC_KEY): _public_key,
     }
@@ -458,6 +462,10 @@ def _opens_a_door(config: ConfigType, full_config: ConfigType) -> bool:
     return bool(config[CONF_LOCKS]) or any(entity[CONF_ID] in doors for entity in config[CONF_COVERS])
 
 
+def _product_of(updates: ConfigType) -> str:
+    return updates.get(CONF_PRODUCT) or CORE.name.replace("-", "_")
+
+
 def _final_validate(config: ConfigType) -> ConfigType:
     full_config = fv.full_config.get()
     for other in ("wifi", "espnow"):
@@ -478,6 +486,10 @@ def _final_validate(config: ConfigType) -> ConfigType:
             "'Forget device', any bridge near it can pair with it and open the door. A code "
             "changes nothing for a device that is already paired"
         )
+
+    if CONF_UPDATES in config:
+        with cv.prepend_path([CONF_UPDATES, CONF_PRODUCT]):
+            _product(_product_of(config[CONF_UPDATES]))
 
     if config[CONF_RELAY] and CONF_DEEP_SLEEP_ID in config:
         raise cv.Invalid(
@@ -510,19 +522,21 @@ def _add_updates(var: MockObj, updates: ConfigType) -> None:
         add_idf_sdkconfig_option("CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_BY_APP", True)
     else:
         add_idf_sdkconfig_option("CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE", True)
-    # tools/ota.py finds this in the binary
+    # Not in the schema, because ESPHome can keep a checked configuration for later
+    build = updates.get(CONF_BUILD) or int(time.time())
+    # Home Assistant and tools/ota.py find this in the binary
     fields = ", ".join(
         str(cg.safe_exp(value))
         for value in (
             "e2m-firmware-1",
-            updates[CONF_PRODUCT],
+            _product_of(updates),
             updates[CONF_VERSION],
             updates[CONF_PUBLIC_KEY],
         )
     )
     cg.add_global(
         cg.RawStatement(
-            f"static const e2m::Updates espnow2mqtt_updates = {{{fields}, {updates[CONF_BUILD]}u}};"
+            f"static const e2m::Updates espnow2mqtt_updates = {{{fields}, {build}u}};"
         )
     )
     cg.add(var.set_updates(cg.RawExpression("&espnow2mqtt_updates")))

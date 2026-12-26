@@ -368,6 +368,7 @@ TEST(a_sleeping_device_installs_only_when_the_user_asks) {
   CHECK(world.status_has("\"latest_version\":\"1.0.0 (build 1)\""));
   world.release(build(2));
   world.wake();
+  CHECK(world.status_has("\"title\":\"remote\""));
   CHECK(world.status_has("\"installed_version\":\"1.0.0 (build 1)\""));
   CHECK(world.status_has("\"latest_version\":\"1.1.0 (build 2)\""));
   CHECK_EQ(world.running.build, 1u);

@@ -69,7 +69,7 @@ espnow2mqtt_device:
 - The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
 - To reach a bridge that is far away, [use a relay](range.md).
-- There is no `ota`. New firmware comes over USB, or [through the bridge](updates.md) if you add `updates`.
+- There is no `ota`. New firmware comes over USB, or [from the ESP-NOW page](updates.md) if you add `updates`.
 
 ### Sirens
 
