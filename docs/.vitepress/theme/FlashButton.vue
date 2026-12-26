@@ -48,8 +48,8 @@ onMounted(async () => {
       </p>
     </template>
     <p v-else-if="state === 'unsupported'">
-      <strong>This browser can't reach USB devices.</strong> Open this page on a computer, in Chrome
-      or Edge.
+      <strong>This browser can't reach USB devices.</strong> Open this page on a computer, in the newest
+      Chrome, Edge or Firefox.
     </p>
     <p v-else-if="state === 'missing'">
       <strong>There is no ready-made firmware right now.</strong> You can

@@ -25,7 +25,7 @@ hero:
 
 ## Get started
 
-You need two boards, a computer with Chrome or Edge, and Home Assistant with an MQTT broker. The bridge has to be [an ESP32 with Wi-Fi](boards.md).
+You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant with an MQTT broker. The bridge has to be [an ESP32 with Wi-Fi](boards.md).
 
 <div class="cards steps">
 

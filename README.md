@@ -29,7 +29,7 @@ ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again
 
 ## Install
 
-You need two ESP32 boards with Wi-Fi, a computer with Chrome or Edge, and Home Assistant with an MQTT broker.
+You need two ESP32 boards with Wi-Fi, a computer with Chrome, Edge or Firefox, and Home Assistant with an MQTT broker.
 
 1. [Install the bridge from your browser](https://shakogegia.github.io/espnow2mqtt/flash). It asks for your Wi-Fi. If it doesn't, or if the Wi-Fi changes, use [Connect to Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash#_2-connect-it-to-wi-fi) on the same page.
 2. Add it to Home Assistant.

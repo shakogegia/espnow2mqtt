@@ -36,6 +36,8 @@ BOOT and FLASH are small buttons on most boards. Both are the same kind of butto
 
 Your own device needs [a button or another way to start pairing](devices.md#rules-for-both). A device that you removed with **Forget device** looks for a bridge by itself, so it needs no button.
 
+If a device has neither, connect it over USB, erase it with `esptool erase-flash` and install its firmware again. It then starts as a new device.
+
 ## A device doesn't pair
 
 **Last pairing result** on the bridge's page says what happened:

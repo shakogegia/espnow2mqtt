@@ -12,6 +12,7 @@ LIB_SRC := lib/espnow2mqtt/src
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(BUILD)/obj/lib/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
 BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o computer.o platform.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
+DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
 TEST_OBJS := $(patsubst test/host/%.cpp,$(BUILD)/obj/test/%.o,$(wildcard test/host/*.cpp))
 
 CXX := g++
@@ -39,7 +40,8 @@ ESP8266_SRC := $(wildcard test/esp8266/*.S test/esp8266/*.cpp) \
 CHIP := esp32
 
 HA_VENV := $(BUILD)/ha-venv
-# The pinned Home Assistant test package needs Python 3.14 or later.
+PAGE_VENV := $(BUILD)/page-venv
+# Home Assistant needs Python 3.14 or later.
 HA_PYTHON = $(shell command -v python3.14 || echo python3)
 
 ESPHOME_VERSION := 2026.12.2
@@ -54,7 +56,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-sim examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
+.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-sim device-sim examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -97,6 +99,10 @@ bridge-sim: $(BUILD)/bridge_sim
 	$(BUILD)/bridge_sim
 	E2M_USB=1 $(BUILD)/bridge_sim
 
+# Runs the ESPHome component of a device on this computer.
+device-sim: $(BUILD)/device_sim
+	$(BUILD)/device_sim
+
 # Arduino devices, for every chip in their platformio.ini.
 BOARDS := esp32 esp32-s2 esp32-s3 esp32-c3 esp32-c6
 examples:
@@ -138,13 +144,13 @@ test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages $(BUILD)/usb_bridge
 # The ESP-NOW page in a browser, with Home Assistant, a broker and simulate_bridge.py.
 # Needs mosquitto, and Chrome or another Chromium: make test-page E2M_BROWSER=/path/to/chromium
 export E2M_BROWSER
-test-page: $(HA_VENV)/.installed
-	PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $(HA_VENV)/bin/python -m pytest -q \
+test-page: $(PAGE_VENV)/.installed
+	PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $(PAGE_VENV)/bin/python -m pytest -q \
 		-p no:cacheprovider home-assistant/page
 
 # The pictures of the page in the docs. Run it after a change that shows in them.
-pictures: $(HA_VENV)/.installed
-	PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $(HA_VENV)/bin/python -m pytest -q \
+pictures: $(PAGE_VENV)/.installed
+	PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $(PAGE_VENV)/bin/python -m pytest -q \
 		-p no:cacheprovider home-assistant/page/take_pictures.py
 
 # The STL files of the case. They are in the repo, so that nobody needs OpenSCAD
@@ -168,13 +174,15 @@ simulate-bridge: $(HA_VENV)/.installed
 	$(HA_VENV)/bin/python tools/simulate_bridge.py $(ARGS)
 
 $(HA_VENV)/.installed: home-assistant/tests/requirements.txt
+$(PAGE_VENV)/.installed: home-assistant/page/requirements.txt
+$(HA_VENV)/.installed $(PAGE_VENV)/.installed:
 	@$(HA_PYTHON) -c 'import sys; sys.exit(sys.version_info < (3, 14))' || { \
-		echo "test-ha needs Python 3.14 or later, and $(HA_PYTHON) is not." >&2; \
-		echo "Install python3.14, or run: make test-ha HA_PYTHON=/path/to/python3.14" >&2; \
+		echo "Home Assistant needs Python 3.14 or later, and $(HA_PYTHON) is not." >&2; \
+		echo "Install python3.14, or run: make $(MAKECMDGOALS) HA_PYTHON=/path/to/python3.14" >&2; \
 		exit 1; \
 	}
-	$(HA_PYTHON) -m venv --clear $(HA_VENV)
-	$(HA_VENV)/bin/pip install --quiet -r $<
+	$(HA_PYTHON) -m venv --clear $(@D)
+	$(@D)/bin/pip install --quiet -r $<
 	touch $@
 
 clean:
@@ -225,6 +233,9 @@ $(BUILD)/bridge_sim: $(BUILD)/obj/bridge_sim/test_component.o $(BRIDGE_SIM_OBJS)
 $(BUILD)/usb_bridge: $(BUILD)/obj/bridge_sim/usb_bridge.o $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
+$(BUILD)/device_sim: $(DEVICE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
+	$(CXX) $(LDFLAGS) -o $@ $^
+
 $(BUILD)/dump_vectors $(BUILD)/dump_messages: $(BUILD)/%: $(BUILD)/obj/tools/%.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
@@ -271,8 +282,19 @@ $(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS):
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(EXTRA_CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
+$(DEVICE_SIM_OBJS): private CPPFLAGS += -DUSE_ESP32 -Itest/device_component/fake -Icomponents/espnow2mqtt_device
+$(DEVICE_SIM_OBJS): private CXXFLAGS := $(filter-out -std=c++17,$(CXXFLAGS)) -std=c++20 -Wno-unused-parameter
+
+$(BUILD)/obj/device_sim/component.o: components/espnow2mqtt_device/espnow2mqtt_device.cpp
+$(BUILD)/obj/device_sim/attributes.o: components/espnow2mqtt_device/attribute_entities.cpp
+$(BUILD)/obj/device_sim/test_device.o: test/device_component/test_device.cpp
+$(BUILD)/obj/device_sim/check.o: test/host/check.cpp
+$(DEVICE_SIM_OBJS):
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+
 $(BUILD)/obj/tools/%.o: tools/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
--include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BRIDGE_SIM_MAINS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d $(BUILD)/obj/tools/dump_messages.d
+-include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BRIDGE_SIM_MAINS:.o=.d) $(DEVICE_SIM_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d $(BUILD)/obj/tools/dump_messages.d

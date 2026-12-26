@@ -24,6 +24,8 @@ jobs:
           cache-dependency-path: docs/package-lock.json
       - run: npm ci
         working-directory: docs
+      - run: npm test
+        working-directory: docs
       # For the browser installer and for updates. Browsers can't load it from the
       # release itself.
       - name: Get the firmware of the latest release

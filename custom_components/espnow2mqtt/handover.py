@@ -31,6 +31,9 @@ ACTION = "connect_mqtt"
 NOISE_KEY = "noise_psk"
 UNREACHABLE = "Can't reach"  # how the bridge says so, in mqtt_login.cpp
 
+# What the MQTT integration calls them. The files are for certificates that something else renews.
+CERTIFICATES = ("certificate", "certificate_file", "client_cert", "client_cert_file")
+
 CONNECT_TIMEOUT = 45  # seconds, with the reconnect after ESPHome sets the key
 ANSWER_TIMEOUT = 30  # seconds. The bridge answers within 20.
 POLL = 0.5  # seconds
@@ -55,7 +58,7 @@ def _broker(hass: HomeAssistant) -> Mapping[str, Any]:
 def broker_for_bridge(hass: HomeAssistant) -> dict[str, Any]:
     """Return the server and login of the MQTT integration, as the bridge can use them."""
     data = _broker(hass)
-    if data.get("certificate") or data.get("client_cert") or data.get("transport") == "websockets":
+    if any(data.get(key) for key in CERTIFICATES) or data.get("transport") == "websockets":
         raise HandoverError("mqtt_unsupported")
     host = data[mqtt.CONF_BROKER]
     return {

@@ -2,9 +2,34 @@
 
 A device can control your home, not only report to it. A button on a battery can turn on a lamp of another brand, and a small display can show if a door is open.
 
-## Allow it {#let-devices-run-actions-and-read-states}
+## Start an automation with a button {#button}
 
-A device can ask to run an action, such as `light.toggle` on `light.desk`, or to read the state of an entity. The first time, the ESP-NOW page and a notification ask if you allow it. Nothing happens until you do.
+A button shows up in Home Assistant as an event. It has no on and off, only the last press. Use it like this:
+
+1. Open **Settings > Automations & scenes** and create an automation.
+2. Under **When**, add the trigger **Event received**. Choose the button's entity, and the kinds of press that count, such as `press`.
+3. Under **Then do**, choose what happens.
+
+In YAML:
+
+```yaml
+triggers:
+  - trigger: event.received
+    target:
+      entity_id: event.esp_now_button_button
+    options:
+      event_type: [press]
+actions:
+  - action: light.toggle
+    target:
+      entity_id: light.desk
+```
+
+This needs no permission, because Home Assistant decides what happens. If the light is an ESP-NOW device too, it also works [without Home Assistant](#without-home-assistant).
+
+## Let a device decide {#let-devices-run-actions-and-read-states}
+
+A device can also decide itself what happens. It asks to run an action, such as `light.toggle` on `light.desk`, or to read the state of an entity. The first time, the ESP-NOW page and a notification ask if you allow it. Nothing happens until you do.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-permission-dark.webp">
@@ -20,7 +45,7 @@ A device can ask to run an action, such as `light.toggle` on `light.desk`, or to
 
 Think twice about locks, alarms and garage doors. A stolen device could use them.
 
-How a device asks is in [Make a device](devices.md#esphome), and in the [Arduino examples](arduino.md#try-the-examples).
+[`state-display.yaml`](../examples/esphome/state-display.yaml) is a display that shows two states. How a device asks is in [Make a device](devices.md#esphome), and in the [Arduino examples](arduino.md#try-the-examples).
 
 ## Control a light without Home Assistant {#without-home-assistant}
 

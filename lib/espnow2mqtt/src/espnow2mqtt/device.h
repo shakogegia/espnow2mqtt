@@ -21,6 +21,7 @@ namespace e2m {
 
 constexpr size_t kMaxQueuedEvents = 16;
 constexpr uint32_t kPairingMs = 60 * 1000;
+constexpr uint32_t kHelloGapMs = 50 * 1000;  // of a listening device, at most
 
 struct DeviceConfig {
   Mac mac;
@@ -266,6 +267,7 @@ class DeviceSession {
   bool nudged_ = false;
   bool hello_was_last_ = true;
   std::optional<uint64_t> last_hello_;
+  uint32_t hello_gap_ms_ = kHelloGapMs;
   std::vector<Watched> watched_;
   uint64_t ask_at_ = 0;
   std::optional<uint64_t> unknown_after_;  // from then on, unknown is an answer

@@ -258,8 +258,16 @@ async def test_without_mqtt(hass, esphome):
     assert flow["errors"] == {"base": "mqtt_missing"}
 
 
-async def test_a_broker_with_certificates(hass, broker, esphome):
-    hass.config_entries.async_update_entry(broker, data={**broker.data, "certificate": "auto"})
+@pytest.mark.parametrize(
+    "certificate",
+    [
+        {"certificate": "auto"},
+        {"certificate_file": "/ssl/ca.crt"},
+        {"client_cert_file": "/ssl/client.crt", "client_key_file": "/ssl/client.key"},
+    ],
+)
+async def test_a_broker_with_certificates(hass, broker, esphome, certificate):
+    hass.config_entries.async_update_entry(broker, data={**broker.data, **certificate})
     await hass.async_block_till_done()
     flow = await submit(hass, await find(hass))
     assert flow["errors"] == {"base": "mqtt_unsupported"}

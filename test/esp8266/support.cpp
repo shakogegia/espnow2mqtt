@@ -152,6 +152,15 @@ float __floatunsisf(uint32_t value) {
   memcpy(&out, &bits, sizeof out);
   return out;
 }
+uint32_t __fixunssfsi(float value) {
+  uint32_t bits;
+  memcpy(&bits, &value, sizeof bits);
+  const int shift = static_cast<int>(bits >> 23 & 0xff) - 127 - 23;
+  const uint32_t digits = (bits & 0x7fffff) | 0x800000;
+  if (bits >> 31 || shift < -23) return 0;
+  if (shift > 8) return UINT32_MAX;
+  return shift < 0 ? digits >> -shift : digits << shift;
+}
 float __addsf3(float x, float y) {
   uint32_t a, b;
   memcpy(&a, &x, sizeof a);

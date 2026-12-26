@@ -526,6 +526,24 @@ TEST(a_listening_device_says_hello_at_least_every_minute) {
   CHECK(quiet < 60000);
 }
 
+TEST(a_listening_device_with_a_short_presence_says_hello_more_often) {
+  DeviceConfig with_presence = config(true);
+  Entity presence;
+  presence.id = static_cast<uint8_t>(with_presence.description.entities.size() + 1);
+  presence.kind = EntityKind::Presence;
+  presence.key = "car";
+  presence.name = "Car";
+  presence.range = Range{0, 30, 0};
+  with_presence.description.entities.push_back(presence);
+  Rig rig(*DeviceSession::boot(with_presence, paired_flash()));
+  rig.tick();
+  rig.ack();
+  uint64_t quiet = 0;
+  while (!rig.tick(100).send && quiet < 100000) quiet += 100;
+  CHECK(quiet > 8000);
+  CHECK(quiet <= 10000);
+}
+
 TEST(a_nudge_asks_for_one_hello_per_second) {
   Rig rig(true);
   rig.tick();

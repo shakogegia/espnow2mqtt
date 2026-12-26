@@ -222,7 +222,8 @@ def test_repairs_lead_to_the_device(page, bridge):
     bridge("report")
     page.goto("/config/repairs")
     # Home Assistant looks for problems every 10 seconds
-    page.get_by_text("Garden sensor has a low battery").click(timeout=20_000)
+    problem = page.get_by_role("listitem").filter(has_text="Garden sensor has a low battery")
+    problem.click(timeout=20_000)
     page.get_by_role("link", name="Learn more").click()
     expect(page.get_by_role("heading", name="Garden sensor", level=1)).to_be_visible()
 
