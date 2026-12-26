@@ -93,7 +93,8 @@ DeviceDriver::DeviceDriver(DevicePort& port, DeviceOptions options)
     : port_(port),
       pairing_code_(std::move(options.pairing_code)),
       stays_awake_(options.stays_awake),
-      relay_(options.relay) {
+      relay_(options.relay),
+      accept_update_risk_(options.accept_update_risk) {
   description_.name = std::move(options.name);
   description_.model = std::move(options.model);
   description_.sw_version = std::move(options.sw_version);
@@ -152,6 +153,11 @@ bool DeviceDriver::begin() {
   if (!description_.product.empty() || !update_key_.empty()) {
     if (!port_.can_update()) {
       log("updates: this chip can't take them");
+      return false;
+    }
+    if (!port_.keeps_old_firmware() && !accept_update_risk_) {
+      log("updates: this chip can't go back to its old firmware. If a new one doesn't work, only a "
+          "USB cable helps. To use updates anyway, set accept_update_risk");
       return false;
     }
     update_key = parse_signing_key(update_key_);

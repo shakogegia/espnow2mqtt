@@ -106,6 +106,7 @@ struct UpdateStatus {
   bool in_progress = false;
   std::optional<unsigned> percent{};  // once the device fetches it
   std::string note{};                 // for people, why the last try failed
+  bool risky = false;                 // the device can't go back to its old firmware
 };
 
 Message update_message(const Mac& device, const UpdateStatus& status);

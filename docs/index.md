@@ -43,7 +43,7 @@ hero:
 
 - **[Updates over ESP-NOW (OTA)](updates.md)**
 
-  Drop new firmware on an ESP32 device in Home Assistant, and the bridge sends it over ESP-NOW. No cable, and no Wi-Fi on the device.
+  Drop new firmware on a device in Home Assistant, and the bridge sends it over ESP-NOW. No cable, and no Wi-Fi on the device. On an ESP8266, that has [a risk](updates.md#esp8266).
 
 - **[It works in both directions](actions.md)**
 

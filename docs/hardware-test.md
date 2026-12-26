@@ -82,6 +82,8 @@ Each of these is separate, so pick what you need.
 | Turn on **Save battery** on that device | It sleeps, reports every 5 minutes, and at once when the contact changes. Turned off again, it stays awake after its next report |
 | [Send new firmware](updates.md) to an ESP32 device | It installs under **Firmware**, restarts and reports again. Please write down how long it took |
 | Take the power off in the middle of that | The device starts with the old firmware |
+| [Send new firmware](updates.md#esp8266) to an ESP8266 device, with a USB cable at hand | The same as on an ESP32. After 100%, it is away for some seconds. Please write down how long |
+| Take the power off in the middle of that download, before 100% | The device starts with the old firmware |
 | Let a button [control a light directly](direct-control.md), and stop Home Assistant | Each press still toggles the light at once |
 | Stop the MQTT server too, and wait a minute | The same. When the server is back, Home Assistant shows the right state |
 | Let a sensor turn on a light directly, and off again a minute after that ends. Restart the bridge while the light is on | The light goes off a minute after the sensor says that it is over |

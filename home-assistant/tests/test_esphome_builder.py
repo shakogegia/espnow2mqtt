@@ -43,7 +43,7 @@ class ESPHome:
         self.built = []
         self.succeeds = True
         self.needs_login = False
-        self.has_file = True
+        self.files = ["firmware.ota.bin"]
         self.go_on = asyncio.Event()
         self.go_on.set()
 
@@ -89,12 +89,13 @@ class ESPHome:
         async for message in client:
             command = message.json()
             assert command["command"] == "firmware/download_token"
-            assert command["args"]["file"] == "firmware.ota.bin"
+            file = command["args"]["file"]
+            assert file in ("firmware.ota.bin", "firmware.bin")
             assert command["args"]["configuration"] == self.built[-1]
             await client.send_json({"event": "devices_changed"})
             answer = {"message_id": command["message_id"]}
-            if self.has_file:
-                answer["result"] = {"token": "once", "filename": "firmware.ota.bin"}
+            if file in self.files:
+                answer["result"] = {"token": "once", "filename": file}
             else:
                 answer |= {"error_code": "not_found", "details": "Binary not found"}
             await client.send_json(answer)
@@ -272,9 +273,9 @@ async def test_a_failed_build_can_be_tried_again(hass, entry, esphome, build, br
 
 
 async def test_esphome_without_the_file_or_without_an_answer(esphome, build, entry):
-    esphome.has_file = False
+    esphome.files = []
     assert "didn't give the file" in await build()
-    esphome.has_file = True
+    esphome.files = ["firmware.bin"]  # as older versions for an ESP8266
     esphome.image = b"not a firmware"
     assert "not a firmware for an ESP32" in await build()
     await esphome.server.close()

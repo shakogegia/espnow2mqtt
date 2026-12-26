@@ -129,6 +129,7 @@ An ESP8266 can be a device, and it uses the same packets, keys and pairing as an
 - **Random numbers.** Pairing needs a random private key. Espressif doesn't document how good the ESP8266's random numbers are. The library takes them with the radio on, takes 16 times as many as it needs, and hashes them. That is the one place where an ESP8266 rests on less evidence than an ESP32.
 - **Stack.** A sketch has 4 KB of stack. X25519 alone needs 2.7 KB, so it runs on the second stack that the core has for BearSSL. That takes 6 KB of heap while it runs. The rest of the library uses up to 2.6 KB, when it derives the keys of a new pairing. `make test-esp8266` measures that on an emulated processor, and fails above 2.7 KB, because ESPHome, the handlers and interrupts need the rest.
 - **Flash.** There is no NVS. A sketch keeps the epoch and the key in the sector of Arduino's EEPROM library, and writes each change to a new place in it. The sector is erased about once in 90 changes. A power loss in that moment loses the pairing. ESPHome erases its settings with every change, so there it can happen at any start or command. The key and the epoch are lost together, so no nonce can repeat.
+- **Updates.** There is one place for a running firmware. A new one is written into the free flash behind it, and the bootloader copies it over the old one at the next start. So there is no way back if the new one doesn't work, or if the power fails during the copy. A bootloader of our own could change that, but it would need another first install, and a mistake in it would be worse. So updates are off, and the owner has to accept the risk: ESPHome refuses the config without `accept_risk`, and the library without `accept_update_risk`. The device checks all that it can before the copy: the signature, the SHA-256 of what it received, and then the checksum and the flash size of what it reads back from the flash.
 - **Deep sleep.** The timer wakes the chip only if GPIO16 is connected to RST. No other pin can wake it, but a contact from RST to GND can. The chip reports both as the same wake. It can sleep for about 3 hours at most.
 
 ## Security
@@ -196,7 +197,7 @@ A firmware travels over the broker and the bridge, and a device trusts neither o
 
 - **The device checks before it writes and before it starts.** First the signature over the product, the build number, the size and the SHA-256, then the SHA-256 of what it wrote. Only after that does it choose the new partition.
 - **Builds only go up.** An old signed firmware with a known hole can't come back over the air.
-- **A new firmware must prove that it can get the next one.** Until the bridge has answered it, any restart brings the old one back. A firmware without radio would otherwise need a cable, and the device may be on a roof.
+- **On an ESP32, a new firmware must prove that it can get the next one.** Until the bridge has answered it, any restart brings the old one back. A firmware without radio would otherwise need a cable, and the device may be on a roof. An [ESP8266](#esp8266-devices) can't do this, so its updates are off until the owner accepts the risk.
 - **The user starts it.** A battery device spends energy on the download, so the bridge never starts one by itself.
 - **The blocks are on the broker, not in the bridge's flash.** The bridge has no room for a second firmware next to its own. It holds two blocks of 2000 bytes in RAM.
 - **The firmware isn't encrypted.** Whoever can read the broker can read it, with everything that is compiled into it, such as the pairing code or the code of an alarm.
@@ -208,7 +209,7 @@ A firmware travels over the broker and the bridge, and a device trusts neither o
 
 The bridge never has the key. The page doesn't sign in the browser, because browsers allow that only over HTTPS, and most people open Home Assistant at home without it.
 
-The signature is ECDSA with P-256, because every ESP32's crypto library has it. An Ed25519 signature would be shorter to handle, but mbedTLS can't check one.
+The signature is ECDSA with P-256, because the crypto libraries of every ESP32 and of the ESP8266 have it. An Ed25519 signature would be shorter to handle, but mbedTLS can't check one.
 
 ### What this does not protect against
 

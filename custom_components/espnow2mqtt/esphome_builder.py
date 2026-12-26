@@ -22,6 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 MANAGER = "esphome_dashboard_manager"  # in hass.data
 COMPONENT = "espnow2mqtt_device"
 OTA_FILE = "firmware.ota.bin"
+ONLY_FILE = "firmware.bin"  # of an ESP8266, if ESPHome makes no other
 ANSWER_TIMEOUT = 30  # seconds
 FILE_TIMEOUT = 120
 LAST_LINES = 25  # of a failed build, for the log
@@ -116,7 +117,17 @@ async def _async_ask(
 
 
 async def _async_download(hass: HomeAssistant, url: str, file: str) -> bytes:
-    link = await _async_ask(hass, url, "firmware/download_token", configuration=file, file=OTA_FILE)
+    async def ask(name: str) -> dict[str, Any]:
+        return await _async_ask(
+            hass, url, "firmware/download_token", configuration=file, file=name
+        )
+
+    try:
+        link = await ask(OTA_FILE)
+    except FirmwareError as err:
+        if err.key != "no_file_from_esphome":
+            raise
+        link = await ask(ONLY_FILE)
     session = async_get_clientsession(hass)
     try:
         async with session.get(

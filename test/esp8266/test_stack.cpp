@@ -11,6 +11,7 @@
 
 #include "check.h"
 #include "espnow2mqtt/device_driver.h"
+#include "espnow2mqtt/esp8266_update.h"
 #include "espnow2mqtt/pairing.h"
 
 using namespace e2m;
@@ -23,6 +24,43 @@ constexpr size_t kMaxStack = 2700;
 
 const Mac kDeviceMac = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3};
 const Mac kBridgeMac = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
+// A new firmware as small as one can be, signed with a key that nobody kept.
+constexpr uint32_t kFirmwareSize = 4500;
+constexpr uint32_t kFirmwareCrc = 0xc50895d9;
+const Updates kUpdates = {"e2m-firmware-1", "kitchen", "1.0.0",
+                          "BOaEoh8yNKNf91/eE1vdPX08f1Fb3I1cE1eMFV0oWyocaRkVlXVZowzvflSQ"
+                          "6STCvDHmDlMqkFkL54TGq85AVQU=",
+                          1};
+const Bytes kManifest = check::hex(
+    "65326d2d6669726d776172652d31076b69746368656e05322e302e3002000000"
+    "94110000286489387965a802dcceb86a59a4d2e761da491a244ee725f07a100a"
+    "1d03870c0ec9e03ffef3ffe72d607336eaaefc27c8da6a0ce25506ebac2dd151"
+    "f1833c9903d2fa29f9cf4cde2b54cca7bb968f760090a8800b96fb119fc8c314"
+    "275a70f9");
+
+uint8_t firmware_byte(uint32_t at) {
+  if (at == 0 || at == 4096) return 0xe9;
+  if (at == 3) return 0x40;
+  if (at >= 4112 && at < 4116) return static_cast<uint8_t>(kFirmwareSize >> 8 * (at - 4112));
+  if (at >= 4116 && at < 4120) return static_cast<uint8_t>(kFirmwareCrc >> 8 * (at - 4116));
+  return static_cast<uint8_t>(at);
+}
+
+// Has room for the new firmware behind an old one of one sector.
+struct Flash final : Esp8266Flash {
+  Bytes bytes = Bytes(3 * kSector);
+  Flash() { bytes[3] = 0x40; }
+  bool read(uint32_t at, uint8_t* out, size_t size) override {
+    std::copy_n(bytes.begin() + at, size, out);
+    return true;
+  }
+  bool write(uint32_t at, const uint8_t* data, size_t size) override {
+    std::copy_n(data, size, bytes.begin() + at);
+    return true;
+  }
+  bool erase(uint32_t) override { return true; }
+};
+
 constexpr size_t kPainted = 3000;  // words
 constexpr uint32_t kPaint = 0xfeefeffe;
 
@@ -44,6 +82,9 @@ struct Port final : DevicePort {
   DeviceRtc rtc;
   std::deque<Bytes> sent;
   std::deque<Bytes> heard;
+  Flash chip;
+  Esp8266Update update{chip};
+  bool restarted = false;
 
   Mac mac() override { return kDeviceMac; }
   uint64_t now_ms() override { return now; }
@@ -66,7 +107,12 @@ struct Port final : DevicePort {
     return frame;
   }
   void deep_sleep(const Sleep&) override {}
-  void restart() override { check::fail(__FILE__, __LINE__, "restart"); }
+  bool can_update() override { return true; }
+  bool keeps_old_firmware() override { return false; }
+  std::optional<UpdateProblem> store_firmware(const FirmwarePart& part) override {
+    return update.store(part, Flash::kSector, 3 * Flash::kSector);
+  }
+  void restart() override { restarted = true; }
   void log(const char*) override {}
 };
 
@@ -89,6 +135,7 @@ struct Rig {
   uint32_t batch = 0;
   std::vector<ReportItem> commands;  // for the next Hello
   bool forget = false;
+  bool update = false;
   uint8_t sensor = 0, button = 0, light = 0;
   int obeyed = 0, states = 0, paired = 0;
 
@@ -106,6 +153,8 @@ struct Rig {
     options.sw_version = "2026.12.2";
     options.pairing_code = "kitchen";
     options.stays_awake = true;
+    options.updates = &kUpdates;
+    options.accept_update_risk = true;
     device = std::make_unique<DeviceDriver>(port, options);
     // As ESPHome's logger does it
     device->on_log([](const char* text) {
@@ -146,6 +195,16 @@ struct Rig {
       ack.resync = true;
     } else if (forget) {
       ack.forgotten = true;
+    } else if (header->type == PacketType::Fetch) {
+      const Fetch fetch = *decode_fetch(packet->payload);
+      Block block{ack, fetch.value, {}};
+      if (fetch.step == FetchStep::Manifest) block.data = kManifest;
+      if (fetch.step == FetchStep::Data) {
+        for (uint32_t at = fetch.value; at < kFirmwareSize && block.data.size() < kFirmwareChunk; ++at) {
+          block.data.push_back(firmware_byte(at));
+        }
+      }
+      if (!block.data.empty()) return answer(PacketType::Block, header->seq.epoch, encode(block));
     } else if (header->type == PacketType::Hello && !commands.empty()) {
       return answer(PacketType::Set, header->seq.epoch,
                     *encode(Set{ack, Seq{9, ++batch}, std::exchange(commands, {})}));
@@ -154,12 +213,14 @@ struct Rig {
       const std::vector<std::optional<std::string>> values(asked, "above_horizon");
       return answer(PacketType::State, header->seq.epoch, encode(State{ack, values}));
     }
+    ack.update_waiting = update;
     answer(PacketType::Ack, header->seq.epoch, encode(ack));
   }
 
   void run(const char* what, int loops = 60) {
     size_t most = 0;
     for (int i = 0; i < loops; ++i) {
+      if (port.restarted) break;
       most = std::max(most, stack_of([this] { device->loop(); }));
       port.now += 5;
       while (!port.sent.empty()) {
@@ -210,8 +271,16 @@ TEST(a_device_fits_on_the_stack_of_an_esp8266) {
   rig.run("loop() while it pairs again");
   CHECK_EQ(rig.paired, 2);
 
+  rig.update = true;
+  rig.device->set(rig.sensor, 2);
+  rig.run("loop() while it gets a new firmware", 400);
+  CHECK(rig.port.restarted);
+  rig.update = rig.port.restarted = false;
+  rig.start(WakeReason::Reset, "begin() after the update");
+
   rig.forget = true;
   rig.device->set(rig.sensor, 1);
-  rig.run("loop() when it is forgotten", 3);
+  rig.run("loop() when it is forgotten", 10);
   CHECK(!rig.device->paired());
+  CHECK(!rig.port.restarted);
 }

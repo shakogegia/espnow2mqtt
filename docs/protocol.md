@@ -627,7 +627,7 @@ The firmware is on the MQTT server. The Home Assistant integration or `tools/ota
 3. The device sends `Fetch` with `Manifest`. It refuses the manifest if the product differs, if the build is not higher than its own, or if the signature doesn't fit the public key in its firmware.
 4. It fetches the data from the start to the end, up to 200 bytes at a time, and writes it to the other app partition. The bridge holds the 2 blocks of 2000 bytes around the offset. If the data isn't there yet, the device asks again after 30 ms, and gives up with `Incomplete` after 10 seconds. Values, events and commands go first at any time.
 5. After the last byte, the device compares the SHA-256. Only then does it choose the new partition. It sends `Done` and restarts.
-6. The new firmware is on trial. It is kept once the bridge has answered it. If that takes more than 5 minutes, or if it restarts or sleeps before that, the bootloader starts the old one again.
+6. The new firmware is on trial. It is kept once the bridge has answered it. If that takes more than 5 minutes, or if it restarts or sleeps before that, the bootloader starts the old one again. An ESP8266 has [no trial](design.md#esp8266-devices): it keeps the new one in any case.
 7. The first packet with a new `epoch` tells the bridge the result. An unchanged `desc_hash` means that the old firmware runs.
 
 A device that loses the connection starts from the beginning. After 3 tries, the bridge drops the update. One download runs at a time, and it lapses 10 seconds after the last `Fetch`. A reboot of the bridge drops the update.
@@ -987,7 +987,7 @@ A device that takes updates has the component `e2m_update` on the platform `upda
 | `latest_version` | The same for the firmware on the MQTT server, if it is newer |
 | `in_progress` | `true` from the install until the device has restarted |
 | `update_percentage` | A number, or `null` before the download |
-| `release_summary` | Why the last try failed, or empty |
+| `release_summary` | Why the last try failed, or empty. While a firmware is offered to an ESP8266, a warning comes first, in an `<ha-alert>` element. Home Assistant shows it before the install |
 
 ### Bridge discovery message
 

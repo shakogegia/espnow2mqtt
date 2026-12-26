@@ -40,9 +40,10 @@ TIMEOUT_S = 20
 
 TEXTS = {
     "invalid_firmware_key": "This is not a key from tools/ota.py key",
-    "no_firmware": "This is not a firmware for an ESP32",
+    "no_firmware": "This is not a firmware for an ESP32 or an ESP8266",
     "factory_firmware": "This file is not only the app. Take firmware.bin (or firmware.ota.bin), "
     "not the factory or merged file",
+    "damaged_firmware": "This firmware is damaged. Build it again",
     "firmware_without_updates": "This firmware can't get updates. It needs 'updates:' in ESPHome, "
     "or DeviceOptions::updates in Arduino, with your public key",
     "newer_build_published": "Build {published} of {product} is already published, and this is "

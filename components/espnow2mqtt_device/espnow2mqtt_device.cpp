@@ -6,6 +6,9 @@
 #include <cmath>
 
 #include "describe.h"
+#ifdef USE_ESP8266
+#include "esphome/components/esp8266/preferences.h"
+#endif
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -59,6 +62,14 @@ class PreferencesPort final : public e2m::Esp8266Port {
     return rtc;
   }
   void keep_rtc(const e2m::DeviceRtc &rtc) override { this->rtc_.save(&rtc); }
+
+  std::optional<e2m::UpdateProblem> store_firmware(const e2m::FirmwarePart &part) override {
+    const auto problem = e2m::Esp8266Port::store_firmware(part);
+    // Until the restart, the order to install it is in RTC memory that ESPHome uses too
+    if (!problem && part.last)
+      esp8266::preferences_prevent_write(true);
+    return problem;
+  }
 
  protected:
   static constexpr uint32_t PREFERENCES_KEY = 0xE2D10001;
@@ -551,6 +562,7 @@ void Espnow2MqttDevice::start_() {
   options.pairing_code = this->pairing_code_;
   options.expire_after_s = this->expire_after_s_;
   options.updates = this->updates_;
+  options.accept_update_risk = true;  // the YAML has asked for it, on a chip where there is one
   options.relay = this->relay_;
 #ifdef USE_DEEP_SLEEP
   options.stays_awake = this->deep_sleep_ == nullptr;

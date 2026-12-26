@@ -90,7 +90,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # How the bridge says which build a device has
 BUILD = re.compile(r"(?:.* \()?build (\d+)\)?", re.DOTALL)
-CHIP = re.compile(r"ESP32(-[A-Z]\d+)?")
+CHIP = re.compile(r"ESP32(-[A-Z]\d+)?|ESP8266")
 
 FORGET_TIMEOUT = 10  # seconds
 # How long the bridge has to stay reachable with another antenna. It tries one for 60 seconds.
@@ -1533,7 +1533,8 @@ class Hub:
                 latest=_text(status.get("latest_version")) or installed,
                 in_progress=status.get("in_progress") is True,
                 percent=_integer(status.get("update_percentage")),
-                problem=_text(status.get("release_summary")),
+                # Behind the warning that an ESP8266 has
+                problem=_text(status.get("release_summary")).rpartition("</ha-alert>")[2],
                 product=_text(status.get("title")),
             )
             self._find_offer(mac)

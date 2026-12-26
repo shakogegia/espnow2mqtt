@@ -149,6 +149,7 @@ esphome-examples: $(ESPHOME_INSTALLED)
 esphome-esp8266: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../../components compile examples/esphome/esp8266.yaml
 	$(ESPHOME) -s source ../../components compile examples/esphome/esp8266-battery.yaml
+	$(ESPHOME) compile test/esphome/updates-esp8266.yaml
 	$(ESPHOME) compile test/esphome/device-types-esp8266.yaml
 
 # What the ESPHome components accept, refuse and generate. Compiles nothing.
