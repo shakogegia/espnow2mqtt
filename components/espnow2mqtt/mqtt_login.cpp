@@ -81,6 +81,7 @@ void MqttLogin::loop() {
   this->trial_.reset();
   if (!this->waiting_)
     return;
+  // Home Assistant looks for the start of this text, in handover.py
   if (result == UNREACHABLE)
     return this->finish_("Can't reach an MQTT server at " + login.host + ", port " + std::to_string(login.port));
   if (result == REFUSED + MQTT_CONNECTION_REFUSE_BAD_USERNAME ||

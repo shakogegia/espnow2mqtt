@@ -127,6 +127,60 @@ If the board was the [test device](flash.md#test-device) before, press **Forget 
 
 If no answer comes, it sends again, and then looks for the bridge on other Wi-Fi channels.
 
+### Show how full the battery is {#battery-level}
+
+The **ESP-NOW** page shows the level of every battery and warns below 15%. For that, a device needs a sensor with the device class `battery`.
+
+Many boards have no way to measure their battery. Then connect two equal resistors, such as 220 kΩ each, in a row between the battery's plus and GND, and connect the point between them to an analog pin. The pin then gets half of the voltage, which it can take. A capacitor of 100 nF between that pin and GND makes the value steadier. On an ESP32 use one of the pins 32 to 39, because the others don't work together with the radio. On an ESP32-C3 use one of 0 to 4.
+
+This is for a lithium battery of 3.7 V. Add it to your ESPHome config, and add `battery` to `sensors` of `espnow2mqtt_device`:
+
+```yaml
+sensor:
+  - platform: adc
+    id: battery
+    name: Battery
+    pin: GPIO34
+    attenuation: 12db
+    samples: 8
+    update_interval: 100ms   # for a device that sleeps
+    device_class: battery
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    filters:
+      - multiply: 2          # for two equal resistors
+      - calibrate_linear:    # from volts to percent
+          method: exact
+          datapoints:
+            - 3.30 -> 0
+            - 3.70 -> 15
+            - 3.85 -> 50
+            - 4.00 -> 80
+            - 4.20 -> 100
+      - clamp:
+          min_value: 0
+          max_value: 100
+```
+
+In Arduino, with `battery` from `device.add()`:
+
+```cpp
+const uint8_t battery = device.add({
+    .key = "battery",
+    .name = "Battery",
+    .unit = "%",
+    .device_class = "battery",
+    .state_class = "measurement",
+    .entity_category = "diagnostic",
+});
+device.begin();
+const float volts = analogReadMilliVolts(34) * 2 / 1000.0f;
+device.set(battery, constrain((volts - 3.4f) / 0.8f * 100, 0, 100));
+```
+
+A chip that can only tell if the battery is low works too: use a binary sensor with the device class `battery`.
+
 ## Good to know {#rules-for-both}
 
 - **Keys.** The key identifies an entity in Home Assistant. In ESPHome it is the entity's `id`, unless you set `key`. A new `name` keeps the entity. A new key makes a new one.

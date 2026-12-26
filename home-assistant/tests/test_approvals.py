@@ -7,7 +7,9 @@ from types import SimpleNamespace
 import pytest
 from homeassistant.components import persistent_notification
 from homeassistant.components.automation import DATA_COMPONENT
+from homeassistant.components.mqtt.const import MQTT_CONNECTION_STATE
 from homeassistant.components.persistent_notification import DOMAIN as NOTIFICATIONS
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -236,6 +238,22 @@ async def test_states_are_shared_only_after_a_person_allowed_it(hass, entry, mqt
 
     await decide(hass, entry, state, False)
     assert shared(mqtt_mock) == {}
+
+
+async def test_states_are_shared_again_when_the_broker_was_away(hass, entry, mqtt_mock):
+    hass.states.async_set("light.desk", "on")
+    await decide(hass, entry, ["state", "light.desk", ""], True)
+    mqtt_mock.async_publish.reset_mock()
+    # It may have lost what it kept
+    async_dispatcher_send(hass, MQTT_CONNECTION_STATE, True)
+    await hass.async_block_till_done()
+    assert shared(mqtt_mock) == {"light/desk/state": "on"}
+
+
+@pytest.mark.parametrize("payload", ["not json", "{}", "5", ""])
+async def test_a_list_of_states_that_makes_no_sense(hass, entry, payload):
+    await send(hass, f"{BASE}/watch", payload, True)
+    assert device(entry)["requests"] == []
 
 
 async def test_the_format_is_the_one_of_mqtt_statestream(hass, entry, mqtt_mock):

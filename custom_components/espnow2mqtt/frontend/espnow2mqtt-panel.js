@@ -132,7 +132,7 @@ const ACTIVITY = {
     () => "Its battery can be empty, or it is out of range.",
   ],
   back: ["clock-check-outline", (a) => `${a.name} reports again, after ${duration(a.seconds)}`],
-  low_battery: ["battery-alert-variant-outline", (a) => `${a.name} has a low battery, ${a.message}%`],
+  low_battery: ["battery-alert-variant-outline", (a) => `${a.name} has a low battery${a.message ? `, ${a.message}%` : ""}`],
   updated: ["package-up", (a) => `${a.name} now runs ${a.detail}`],
   update_failed: [
     "package-variant-remove",
@@ -285,9 +285,23 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _battery(device) {
-    const entity = device.entities.find((e) => e.device_class === "battery" && e.entity_id);
+    const entity = device.entities.find(
+      (e) => e.device_class === "battery" && e.platform === "sensor" && e.entity_id,
+    );
     const level = parseFloat(this.hass.states[entity?.entity_id]?.state);
     return Number.isFinite(level) ? Math.round(level) : null;
+  }
+
+  // A binary sensor only says if the battery is low
+  _isBatteryLow(device) {
+    const level = this._battery(device);
+    if (level !== null) return level < LOW_BATTERY;
+    return device.entities.some(
+      (e) =>
+        e.device_class === "battery" &&
+        e.platform === "binary_sensor" &&
+        this.hass.states[e.entity_id]?.state === "on",
+    );
   }
 
   // Without its bridge, nobody can hear a device
@@ -334,12 +348,12 @@ class Espnow2MqttPanel extends LitElement {
       ];
       problems.push({ symbol: "clock-alert-outline", tone: "warn", text: texts.filter(Boolean).join(" ") });
     }
-    const battery = this._battery(device);
-    if (battery !== null && battery < LOW_BATTERY) {
+    if (this._isBatteryLow(device)) {
+      const battery = this._battery(device);
       problems.push({
         symbol: "battery-alert-variant-outline",
         tone: "bad",
-        text: `The battery is at ${battery}%.`,
+        text: battery === null ? "The battery is low." : `The battery is at ${battery}%.`,
       });
     }
     if (device.loss >= HIGH_LOSS && !this._isQuiet(device)) {
@@ -723,7 +737,7 @@ class Espnow2MqttPanel extends LitElement {
     if (!successor) {
       return html`<p class="hint">
         Is it broken?
-        <a href="${DOCS}/troubleshooting#replace-a-broken-bridge" target="_blank" rel="noreferrer">
+        <a href="${DOCS}/bridge#replace-a-broken-bridge" target="_blank" rel="noreferrer">
           Replace it with a new one</a
         >.
       </p>`;
@@ -840,7 +854,7 @@ class Espnow2MqttPanel extends LitElement {
           <p>
             Nothing to pair yet?
             <a href="${DOCS}/flash#test-device" target="_blank" rel="noreferrer">Install the test device</a>
-            on a second ESP32 board from your browser, or
+            on a second board from your browser, or
             <a href="${DOCS}/devices" target="_blank" rel="noreferrer">make your own</a>.
           </p>`,
       );
@@ -1738,7 +1752,7 @@ class Espnow2MqttPanel extends LitElement {
       <h2 id="dialog-title">No device paired</h2>
       <p>${text}</p>
       <p>
-        <a href="${DOCS}/troubleshooting#a-device-doesn-t-pair" target="_blank" rel="noreferrer">More help</a>
+        <a href="${DOCS}/pairing#a-device-doesn-t-pair" target="_blank" rel="noreferrer">More help</a>
       </p>
       <div class="buttons">
         <button class="text" @click=${() => this._close()}>Close</button>
@@ -2008,7 +2022,7 @@ class Espnow2MqttPanel extends LitElement {
         Many boards have a small LED built in, and Home Assistant can switch it. You don't connect
         anything. Enter the number of the pin that your board uses for it, and the LED blinks three
         times. On an ESP32-C3 SuperMini it is 8.
-        <a href="${DOCS}/boards#led-of-the-bridge" target="_blank" rel="noreferrer">
+        <a href="${DOCS}/bridge#led-of-the-bridge" target="_blank" rel="noreferrer">
           Find the number for your board</a
         >
       </p>

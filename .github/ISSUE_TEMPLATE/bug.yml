@@ -27,7 +27,7 @@ body:
     attributes:
       label: Version
       description: The release or commit of espnow2mqtt, and your ESPHome or Arduino core version.
-      placeholder: v0.1.0, ESPHome 2026.12.2
+      placeholder: v0.10.0, ESPHome 2026.12.2
     validations:
       required: true
   - type: input
@@ -42,6 +42,11 @@ body:
       label: Logs
       description: From the bridge, the device, or both. Remove passwords, keys and pairing codes.
       render: text
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: If you use the ESP-NOW page, drop the file here that you get under Settings, Devices & services, ESP-NOW, with Download diagnostics in the menu of the entry. It has no addresses and no names.
   - type: textarea
     id: config
     attributes:

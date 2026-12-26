@@ -14,6 +14,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 - ESPHome uses its copy of `main` for a day, so a new install could still get old code. An ESP8266 restarted all the time again that way, with a mistake that was fixed long before. The bridge's YAML and all examples now have `refresh: 0s`. In a config that you have, add it below `source:` under `external_components`.
 - An ESPHome build with PlatformIO kept the old device library after an update, until you cleaned the build files.
+- The page about Arduino named an old version of the library for PlatformIO, so new projects got 0.6 ([#188](https://github.com/shakogegia/espnow2mqtt/issues/188)).
 
 ## [0.10.0] - 2026-12-26
 

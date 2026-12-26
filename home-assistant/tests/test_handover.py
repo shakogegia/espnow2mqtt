@@ -207,6 +207,52 @@ async def test_a_refused_login_can_be_tried_again(hass, broker, esphome):
     assert (await submit(hass, flow))["type"] is FlowResultType.CREATE_ENTRY
 
 
+NOT_HERE = (False, "Can't reach an MQTT server at 192.0.2.1, port 1883")
+
+
+@pytest.fixture
+def names(hass, monkeypatch):
+    """What the network says about a name."""
+    known = {}
+
+    async def getaddrinfo(host, port, **kwargs):
+        if host not in known:
+            raise OSError("no such name")
+        return [(None, None, None, "", (known[host], 0))]
+
+    monkeypatch.setattr(hass.loop, "getaddrinfo", getaddrinfo)
+    return known
+
+
+async def test_a_broker_with_a_short_name_on_another_computer(hass, broker, esphome, names):
+    names["core-mosquitto"] = "192.0.2.9"
+    esphome.answers = [NOT_HERE, (True, "")]
+    assert (await submit(hass, await find(hass)))["type"] is FlowResultType.CREATE_ENTRY
+    assert [data["host"] for _, data in esphome.calls] == ["", "192.0.2.9"]
+
+
+@pytest.mark.parametrize(
+    ("address", "answers", "detail"),
+    [
+        ("192.0.2.9", [NOT_HERE, (False, "Wrong password")], "Wrong password"),
+        # The inner address of an add-on says nothing to the user
+        ("192.0.2.9", [NOT_HERE, (False, "Can't reach an MQTT server at 192.0.2.9")], NOT_HERE[1]),
+        ("127.0.0.1", [NOT_HERE], NOT_HERE[1]),
+        (None, [NOT_HERE], NOT_HERE[1]),
+        ("192.0.2.9", [(False, "Wrong password")], "Wrong password"),
+    ],
+)
+async def test_what_it_says_when_the_broker_is_nowhere(
+    hass, broker, esphome, names, address, answers, detail
+):
+    if address:
+        names["core-mosquitto"] = address
+    esphome.answers = list(answers)
+    flow = await submit(hass, await find(hass))
+    assert flow["description_placeholders"]["detail"] == detail
+    assert len(esphome.calls) == len(answers)
+
+
 async def test_without_mqtt(hass, esphome):
     flow = await submit(hass, await find(hass))
     assert flow["errors"] == {"base": "mqtt_missing"}

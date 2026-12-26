@@ -3,15 +3,18 @@
 Run it with ESPHome's Python: `make test-yaml`.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 
+GITHUB = "github://shakogegia/espnow2mqtt@main"
 PUBLIC_KEY = "BCbvzr0O6eNKZpGH4Ys6kSKy9zOUW2Scyfn5Ien52tgSkCOL3pzHuzMNFQxncE3SWucFUgV0S28xv0BwdFhy0OY="
 
 BASE = f"""
@@ -93,9 +96,29 @@ class PastedFiles(unittest.TestCase):
             self.assertEqual(text.count("cg.add_library("), 1)
             self.assertIn('.replace("file://", "symlink://", 1))', text)
 
+    def test_esphome_accepts_them_all(self):
+        texts = {path.name: path.read_text() for path in self.EXAMPLES}
+        # The first device of a new user
+        install = (ROOT / "docs/install.md").read_text()
+        (first,) = re.findall(r"```yaml\n( +esphome:.*?)```", install, re.S)
+        texts["install.md"] = textwrap.dedent(first)
+        secrets = "pairing_code: 0123456789abcdef"
+
+        def generate(text: str) -> tuple[int, str, str]:
+            self.assertEqual(text.count(GITHUB), 1)
+            text = text.replace(GITHUB, str(ROOT / "components"))
+            return esphome(["compile", "--only-generate"], text, {"secrets.yaml": secrets})
+
+        with ThreadPoolExecutor() as pool:
+            results = dict(zip(texts, pool.map(generate, texts.values())))
+        for name, (code, output, generated) in results.items():
+            with self.subTest(name):
+                self.assertEqual(code, 0, output)
+                self.assertIn("espnow2mqtt_device::Espnow2MqttDevice", generated)
+
     def test_the_chip_decides_the_pin_of_the_boot_button(self):
         text = (ROOT / "examples/esphome/sensor.yaml").read_text()
-        text = text.replace("github://shakogegia/espnow2mqtt@main", str(ROOT / "components"))
+        text = text.replace(GITHUB, str(ROOT / "components"))
         for chip, pin in {"esp32": 0, "esp32c3": 9, "esp32c5": 28}.items():
             with self.subTest(chip):
                 code, output, _ = esphome(
@@ -110,7 +133,7 @@ class BridgeBackupKey(unittest.TestCase):
     def check(self, key: str) -> tuple[int, str]:
         text = BRIDGE.replace("  # backup_key: !secret backup_key", f"  backup_key: '{key}'")
         self.assertIn(key, text)
-        text = text.replace("github://shakogegia/espnow2mqtt@main", str(ROOT / "components"))
+        text = text.replace(GITHUB, str(ROOT / "components"))
         code, output, _ = esphome(["config"], text, {"secrets.yaml": SECRETS})
         return code, output
 
