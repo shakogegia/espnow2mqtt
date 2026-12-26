@@ -32,7 +32,11 @@ async def async_serve_files(hass: HomeAssistant) -> None:
 
 
 async def async_add(hass: HomeAssistant) -> None:
-    """Add the page. The integration's own card then links to it, too."""
+    """Add the page to the sidebar.
+
+    Not as the config panel of the integration, because Home Assistant would then open it in place
+    of the options.
+    """
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=DOMAIN,
@@ -41,7 +45,6 @@ async def async_add(hass: HomeAssistant) -> None:
         sidebar_icon="mdi:access-point",
         module_url=f"{hass.data[_URL]}/{SCRIPT}",
         require_admin=True,
-        config_panel_domain=DOMAIN,
     )
 
 

@@ -1483,7 +1483,7 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
     panel = with_data(
         page,
         """(data) => {
-            data.has_esphome = true;
+            data.has_esphome = window.esphome ?? true;
             data.firmware_key = "key";
             const panel = data.devices.find((d) => d.name === "Desk panel");
             // The firmware of the test before may still be on its way
@@ -1527,6 +1527,18 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
     panel.evaluate("(panel) => { window.build = null; panel._receive(panel._data); }")
     build.click()
     expect(new.get_by_role("alert")).to_have_text("The bridge is offline.")
+
+    panel.evaluate("(panel) => { window.esphome = false; panel._receive(panel._data); }")
+    expect(build).to_be_hidden()
+    settings = new.get_by_role("link", name="the ESP-NOW integration")
+    expect(settings).to_have_attribute("href", "/config/integrations/integration/espnow2mqtt")
+
+
+def test_the_options_open_from_the_integration(page):
+    page.goto(page.url.split("/espnow2mqtt")[0] + "/config/integrations/integration/espnow2mqtt")
+    page.get_by_role("button", name="Configure").click()
+    expect(page.get_by_text("Show problems under Repairs")).to_be_visible()
+    expect(page.get_by_text("Only if you run ESPHome yourself")).to_be_visible()
 
 
 def test_all_older_devices_get_firmware_from_esphome(page):

@@ -17,7 +17,7 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
     UnknownSubEntry,
 )
-from homeassistant.const import CONF_PASSWORD, CONF_PORT
+from homeassistant.const import CONF_PASSWORD, CONF_PORT, CONF_URL, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.selector import (
@@ -38,6 +38,8 @@ from .const import (
     DOMAIN,
     SUBENTRY_USB_BRIDGE,
 )
+from .esphome_builder import ESPHome, full_url
+from .firmware import FirmwareError
 from .handover import HandoverError, async_hand_over
 from .improv import async_find_wifi_bridge
 from .markdown import as_text
@@ -427,16 +429,59 @@ async def _async_wait_for(task: asyncio.Task[None]) -> None:
 
 
 class Espnow2MqttOptionsFlow(OptionsFlowWithReload):
-    """Lets people turn off the messages about problems."""
+    """Turns off the messages about problems, and says where ESPHome is."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Show the one option."""
+        """Show the options."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
-        reports = self.config_entry.options.get(CONF_REPORT_PROBLEMS, True)
+            data = {CONF_REPORT_PROBLEMS: user_input[CONF_REPORT_PROBLEMS]}
+            try:
+                data |= await self._async_check_esphome(user_input)
+            except ValueError:
+                errors[CONF_URL] = "invalid_address"
+            except FirmwareError as err:
+                in_login = err.key in ("esphome_needs_login", "esphome_login_refused")
+                errors[CONF_PASSWORD if in_login else CONF_URL] = err.key
+            else:
+                return self.async_create_entry(data=data)
+        password = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+        shown = {CONF_REPORT_PROBLEMS: True, **(user_input or self.config_entry.options)}
+        # Whoever opens this has no need to see it
+        shown.pop(CONF_PASSWORD, None)
         return self.async_show_form(
             step_id="init",
-            data_schema=probatio.Schema(
-                {probatio.Required(CONF_REPORT_PROBLEMS, default=reports): bool}
+            data_schema=self.add_suggested_values_to_schema(
+                probatio.Schema(
+                    {
+                        probatio.Required(CONF_REPORT_PROBLEMS): bool,
+                        probatio.Optional(CONF_URL): TextSelector(),
+                        probatio.Optional(CONF_USERNAME): TextSelector(),
+                        probatio.Optional(CONF_PASSWORD): password,
+                    }
+                ),
+                shown,
             ),
+            errors=errors,
+            description_placeholders={"example": "http://192.0.2.10:6052"},
         )
+
+    async def _async_check_esphome(self, user_input: dict[str, Any]) -> dict[str, str]:
+        """Return the options for an ESPHome that answered."""
+        if not (address := user_input.get(CONF_URL, "").strip()):
+            return {}
+        esphome = {CONF_URL: full_url(address)}
+        if username := user_input.get(CONF_USERNAME, "").strip():
+            esphome[CONF_USERNAME] = username
+            before = self.config_entry.options
+            password = user_input.get(CONF_PASSWORD, "")
+            # The form doesn't have the old password. Another address must not get it.
+            if not password and all(before.get(key) == value for key, value in esphome.items()):
+                password = before.get(CONF_PASSWORD, "")
+            esphome[CONF_PASSWORD] = password
+        if all(self.config_entry.options.get(key) == value for key, value in esphome.items()):
+            return esphome  # a computer that is off doesn't keep anybody from changing the rest
+        await ESPHome(
+            self.hass, esphome[CONF_URL], username, esphome.get(CONF_PASSWORD, "")
+        ).async_connect()
+        return esphome
