@@ -13,6 +13,7 @@
 #include "esphome/core/component.h"
 #include "esphome/core/helpers.h"
 
+#include "channel_scan.h"
 #include "connection.h"
 #include "espnow2mqtt.h"
 #include "espnow2mqtt/usb_link.h"
@@ -31,6 +32,7 @@ class UsbUpdater {
   /// Restarts the bridge with the new firmware
   virtual std::string finish() = 0;
   virtual void stop() = 0;
+  virtual bool is_running() const = 0;
 };
 
 /// A USB cable to a computer that has the MQTT connection, on the port of the log. Without Wi-Fi, the bridge also has to
@@ -42,6 +44,8 @@ class UsbConnection final : public Component, public Connection, public Parented
     this->name_ = name;
   }
   void set_update(UsbUpdater *updater) { this->updater_ = updater; }
+  /// Lets a new bridge take the quietest channel, instead of the one in the YAML
+  void set_choose_channel() { this->choose_channel_ = true; }
   void loop() override;
   void dump_config() override;
   /// Gets the last messages out before a restart
@@ -72,6 +76,9 @@ class UsbConnection final : public Component, public Connection, public Parented
   void send_info_();
   void answer_(uint16_t request, const std::string &error);
   std::string set_channel_(uint8_t channel);
+  void scan_();
+  void end_scan_(const std::string &error);
+  void send_channels_();
   std::string update_(e2m::UsbRequest request, e2m::Reader &fields);
   void stay_();
 
@@ -84,6 +91,9 @@ class UsbConnection final : public Component, public Connection, public Parented
   bool connected_{false};
   bool works_{true};
   uint8_t channel_{0};
+  ChannelScan channels_;
+  bool choose_channel_{false};            ///< Take the best one after the scan
+  std::optional<uint16_t> scan_request_;  ///< Gets its answer after the scan
   bool low_power_{false};
   bool is_leaving_{false};  ///< The firmware that arrives is for Wi-Fi
   std::optional<uint16_t> led_request_;  ///< Gets its answer after the LED has blinked

@@ -1,0 +1,34 @@
+substitutions:
+  name: hall-sensor
+
+packages:
+  base: !include common.yaml
+
+esphome:
+  name: ${name}
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+external_components:
+  - source: github://shakogegia/espnow2mqtt@main
+    refresh: 0s
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+
+# If a package has these, they go away for this device only
+wifi: !remove
+api: !remove
+ota: !remove
+captive_portal: !remove
+web_server: !remove
+improv_serial: !remove
+
+binary_sensor:
+  - platform: gpio
+    pin: GPIO13
+    name: Motion
+    device_class: motion

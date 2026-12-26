@@ -44,6 +44,7 @@ class FromBridge(IntEnum):
     UNSUBSCRIBE = 5
     ANSWER = 6
     QUIET = 7
+    CHANNELS = 8
 
 
 class ToBridge(IntEnum):
@@ -68,6 +69,7 @@ class Request(IntEnum):
     SET_COLOR_LED = 8
     SET_ANTENNA = 9
     LEAVE_USB = 10
+    SCAN_CHANNELS = 11
 
 
 @dataclass(frozen=True)

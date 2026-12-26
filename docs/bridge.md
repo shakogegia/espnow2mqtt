@@ -42,7 +42,13 @@ A bridge can [switch between Wi-Fi and USB](switch-connection.md) from Home Assi
 A Wi-Fi channel is a number from 1 to 13. The bridge and its devices only hear each other on the same one. You choose it only for the bridge, because each device searches for the bridge and then stays on its channel.
 
 - **A bridge on Wi-Fi** uses the channel of your router.
-- **A bridge on a USB cable** has its own, from 1 to 11. It starts on channel 1, or on your router's channel if it was on Wi-Fi before. To change it, click the pencil on the bridge's card, and then **Change** next to **Wi-Fi channel**. Channels 1, 6 and 11 don't overlap, so take one of them that your router doesn't use.
+- **A bridge on a USB cable** has its own, from 1 to 11. A new one listens for the Wi-Fi networks around it when it starts, and takes the quietest of 1, 6 and 11, which don't overlap. If it was on Wi-Fi before, it stays on your router's channel. Once it has devices, only you change its channel.
+
+To change it, click the pencil on the bridge's card, and then **Change** next to **Wi-Fi channel**. The bridge listens for a few seconds, and the page suggests a channel and says why. Your devices keep working meanwhile.
+
+The bridge hears only Wi-Fi. It can't hear Zigbee, a microwave, or a board that sends badly on one channel. So the page also looks at your devices: if they get through well, it suggests to stay, and if many of their packets get lost or they are all gone, it suggests another channel.
+
+This needs version 0.16.0 or later of the integration and the bridge.
 
 After a change, a device that is always on finds the bridge within about two minutes, and one that sleeps when it next wakes. You don't pair them again.
 

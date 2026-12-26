@@ -5,11 +5,12 @@ retained discovery message for Home Assistant's MQTT integration, which says wha
 """
 
 import asyncio
-from collections import deque
+from collections import defaultdict, deque
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 import json
+import logging
 import math
 import re
 from typing import Any
@@ -29,6 +30,7 @@ from homeassistant.util import dt as dt_util
 
 from .approvals import Approvals, Request
 from .backup import BackupKey
+from .channels import Experience, experience, suggest
 from .const import (
     CONF_REPORT_PROBLEMS,
     DISCOVERY_TOPIC,
@@ -36,6 +38,7 @@ from .const import (
     PERMIT_JOIN_SECONDS,
     SIGNAL_CHANGED,
 )
+from .esphome_builder import Build, ESPHomeBuilder, async_get_esphome
 from .firmware import FirmwareError, Updates, chip
 from .handover import (
     ACTION as LOGIN_ACTION,
@@ -61,6 +64,7 @@ from .moved_device import async_find_before, async_keep_entities
 from .pictures import Pictures
 from .problems import Problem, Problems
 from .updates import FirmwareUpdates
+from .usb_bridge import UsbBridge
 from .usb_bridges import UsbBridges, async_ask
 from .usb_switch import ACTION as CABLE_ACTION
 from .usb_update import Release, async_install, usb_update_entity
@@ -77,9 +81,12 @@ LIBRARY_KEY_PREFIX = "e2m_"
 
 ANTENNA_ACTION = "set_antenna"
 CHANNEL_ACTION = "set_channel"
+SCAN_ACTION = "scan_channels"
 LED_ACTION = "set_led"
 COLOR_LED_ACTION = "set_color_led"
 NAME_ACTION = "set_name"
+
+_LOGGER = logging.getLogger(__name__)
 
 # How the bridge says which build a device has
 BUILD = re.compile(r"(?:.* \()?build (\d+)\)?", re.DOTALL)
@@ -135,6 +142,10 @@ MIN_QUIET = 3600
 # The page shows a silent device at once. Outside of it, it has to be silent for this much longer
 REPORT_AFTER = 3600
 
+# Each packet is sent up to four times, so a device works well with less than this
+HIGH_LOSS = 30  # percent, also in the page
+LOSSY_AFTER = 1800  # seconds. Somebody can be moving the device, or the Wi-Fi is busy for a while
+
 LOW_BATTERY = 15  # percent, also in the page
 GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
 
@@ -173,7 +184,16 @@ class Contact:
     quiet: bool = False  # it should have reported since
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
     low_battery: bool = False
+    lossy_since: str | None = None  # every report since then came with a high packet loss
 
+
+    @property
+    def is_lossy(self) -> bool:
+        """Return if the packet loss has been high for long, and not just in a bad moment."""
+        if not self.lossy_since or not self.last_seen:
+            return False
+        lasted = datetime.fromisoformat(self.last_seen) - datetime.fromisoformat(self.lossy_since)
+        return lasted.total_seconds() >= LOSSY_AFTER
 
     @property
     def interval(self) -> int | None:
@@ -206,6 +226,15 @@ class Device:
     def comes_and_goes(self) -> bool:
         """Whether the bridge says if it is home. Then its silence is no problem."""
         return any(c.get("platform") == "device_tracker" for c in self.components.values())
+
+
+@dataclass(frozen=True)
+class Built:
+    """A firmware that ESPHome built, and that is on the MQTT server."""
+
+    at: float  # in the loop's time
+    updates: Updates
+    chip: str | None
 
 
 @dataclass
@@ -335,6 +364,7 @@ class Hub:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         """Start with nothing known. The retained messages fill it."""
         self._hass = hass
+        self._entry = entry
         self._bridges: dict[str, Bridge] = {}
         self._devices: dict[str, Device] = {}
         self._contacts: dict[str, Contact] = {}
@@ -346,6 +376,13 @@ class Hub:
         self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
         self._offers: dict[str, tuple[int, asyncio.Future[None]]] = {}  # the build that has to come
+        self._builds: dict[str, Build] = {}
+        self._builder = ESPHomeBuilder(hass, self._changed)
+        # The last build of each product, for its other devices
+        self._built: dict[str, Built] = {}
+        self._building: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        # By the MAC address of the bridge, those that its devices had trouble with
+        self._failed_channels: dict[str, set[int]] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._notify_timer: asyncio.TimerHandle | None = None
         self._approvals = Approvals(hass)
@@ -422,6 +459,7 @@ class Hub:
             # The page asks for the key itself only when someone wants to see it
             "has_backup_key": self.backup_key.key is not None,
             "firmware_key": self.firmware.public_key,
+            "has_esphome": async_get_esphome(self._hass) is not None,
             "usb": self.usb.snapshot(),
             "version": str(async_get_loaded_integration(self._hass, DOMAIN).version),
         }
@@ -537,12 +575,15 @@ class Hub:
             "last_seen": contact.last_seen,
             "rssi": contact.rssi,
             "loss": contact.loss,
+            "lossy": contact.is_lossy,
             "route": contact.route,
             "relay": self._relay(device),
             "relay_rssi": contact.relay_rssi,
             "quiet": contact.quiet,
+            "low_battery": contact.low_battery,
             "awake": contact.awake,
             "update": vars(update) if update else None,
+            "build": build.snapshot() if (build := self._builds.get(device.mac)) else None,
             "requests": self._approvals.requests(device.mac),
             "decisions": self._approvals.decisions(device.mac),
             "entities": [
@@ -787,8 +828,58 @@ class Hub:
 
     async def async_set_channel(self, bridge_name: str, channel: int) -> None:
         """Move a bridge without Wi-Fi to another channel. Its devices look for it and follow."""
-        values = {"channel": channel}
-        await self._async_ask_bridge(self._online_bridge(bridge_name), CHANNEL_ACTION, values)
+        bridge = self._online_bridge(bridge_name)
+        usb = self._usb(bridge)
+        old = usb.info["channel"] if usb else None
+        if usb and old != channel:
+            self._judge_channel(usb.mac, old, bridge)
+        await self._async_ask_bridge(bridge, CHANNEL_ACTION, {"channel": channel})
+        if old != channel:
+            for contact in self._contacts_of(bridge):
+                contact.loss = None  # that was on the old one
+            self._changed()
+
+    async def async_suggest_channel(self, bridge_name: str) -> dict[str, Any]:
+        """Let a bridge without Wi-Fi listen for some seconds, and return which channel is good."""
+        bridge = self._online_bridge(bridge_name)
+        await self._async_ask_bridge(bridge, SCAN_ACTION, {})
+        if (usb := self._usb(bridge)) is None:
+            raise self._error("usb_unreachable")
+        current = usb.info["channel"]
+        suggestion = suggest(
+            current,
+            usb.channels,
+            self._judge_channel(usb.mac, current, bridge),
+            has_devices=bool(self._contacts_of(bridge)),
+            failed=self._failed_channels.get(usb.mac, ()),
+        )
+        return {
+            "channel": suggestion and suggestion.channel,
+            "reason": suggestion and suggestion.reason,
+            "current": current,
+            "networks": {load.channel: load.networks for load in usb.channels},
+        }
+
+    def _judge_channel(self, mac: str, channel: int, bridge: Bridge) -> Experience:
+        """Return how the devices get along with the channel, and remember it if it is bad."""
+        devices = experience(self._contacts_of(bridge))
+        failed = self._failed_channels.setdefault(mac, set())
+        if devices is Experience.WORKS:
+            failed.discard(channel)
+        elif devices is not Experience.UNKNOWN:
+            failed.add(channel)
+        return devices
+
+    def _contacts_of(self, bridge: Bridge) -> list[Contact]:
+        return [
+            self._contacts.get(device.mac, Contact())
+            for device in self._devices.values()
+            if device.bridge == bridge.name
+        ]
+
+    def _usb(self, bridge: Bridge) -> UsbBridge | None:
+        mac, _ = self._bridge_ids.get(bridge.name, (None, None))
+        return self.usb.async_get(mac)
 
     def _has_action(self, mac: str | None, action: str) -> bool:
         return (
@@ -860,14 +951,21 @@ class Hub:
         """Sign a firmware for a device, and let the bridge send it."""
         device = self._device(mac)
         self._online_bridge(device.bridge)
+        if (build := self._builds.get(mac)) and not build.running:
+            del self._builds[mac]  # what went wrong there doesn't matter any more
         try:
-            updates = self._check_firmware(device, image)
+            updates = self.firmware.check(image)
+            self._check_firmware(device, updates, chip(image))
             await self.firmware.async_publish(image, updates)
         except FirmwareError as err:
             raise self._error(err.key, **err.placeholders) from err
+        await self._async_install_build(mac, updates.build)
+
+    async def _async_install_build(self, mac: str, build: int) -> None:
+        """Install a firmware that is on the MQTT server."""
         # The bridge reads it, too, and ignores the user before that
         offer = self._hass.loop.create_future()
-        self._offers[mac] = updates.build, offer
+        self._offers[mac] = build, offer
         self._find_offer(mac)
         try:
             async with asyncio.timeout(OFFER_TIMEOUT):
@@ -878,9 +976,54 @@ class Hub:
             self._offers.pop(mac, None)
         await self.async_install(mac)
 
-    def _check_firmware(self, device: Device, image: bytes) -> Updates:
-        """Return what a firmware says about itself, if it fits the device and is newer."""
-        updates = self.firmware.check(image)
+    @callback
+    def async_build(self, mac: str) -> None:
+        """Let ESPHome build new firmware for a device, and install it. The page shows how it goes."""
+        device = self._device(mac)
+        self._online_bridge(device.bridge)
+        now = self._takes_firmware(device)
+        if self.firmware.public_key is None:
+            raise self._error("no_firmware_key")
+        if (build := self._builds.get(mac)) and build.running:
+            raise self._error("build_running")
+        self._builds[mac] = build = Build()
+        self._changed()
+        self._entry.async_create_background_task(
+            self._hass, self._async_build(device, now.product, build), f"ESP-NOW build for {mac}"
+        )
+
+    async def _async_build(self, device: Device, product: str, build: Build) -> None:
+        def check(updates: dict[str, Any]) -> None:
+            if not updates.get("public_key"):
+                raise FirmwareError("firmware_without_updates")
+            if updates["public_key"] != self.firmware.public_key:
+                raise FirmwareError("other_firmware_key")
+
+        asked_at = self._hass.loop.time()
+        try:
+            # One build is enough for all devices of a product
+            async with self._building[product]:
+                built = self._built.get(product)
+                if built is None or built.at < asked_at:
+                    image = await self._builder.async_build(product, device.name, build, check)
+                    await self.async_update(device.mac, image)
+                    self._built[product] = Built(
+                        self._hass.loop.time(), self.firmware.check(image), chip(image)
+                    )
+                else:
+                    self._check_firmware(device, built.updates, built.chip)
+                    await self._async_install_build(device.mac, built.updates.build)
+            self._builds.pop(device.mac, None)
+        except FirmwareError as err:
+            build.error = str(self._error(err.key, **err.placeholders))
+        except HomeAssistantError as err:
+            build.error = str(err)
+        except Exception:
+            _LOGGER.exception("Building the firmware of %s failed", device.mac)
+            build.error = str(self._error("build_failed", file=build.file or product))
+        self._changed()
+
+    def _takes_firmware(self, device: Device) -> Update:
         now = self._updates.get(device.mac)
         if now is None:
             raise self._error("updates_off")
@@ -888,14 +1031,17 @@ class Hub:
             raise self._error("update_bridge_first")
         if now.in_progress:
             raise self._error("update_running")
+        return now
+
+    def _check_firmware(self, device: Device, updates: Updates, built_for: str | None) -> None:
+        """Refuse a firmware that doesn't fit the device or isn't newer."""
+        now = self._takes_firmware(device)
         if updates.product != now.product:
             raise self._error("other_product", product=updates.product, wanted=now.product)
-        built_for = chip(image)
         if built_for and CHIP.fullmatch(device.model) and built_for != device.model:
             raise self._error("other_chip", chip=built_for, wanted=device.model)
         if (installed := _build(now.installed)) >= updates.build:
             raise self._error("old_build", build=str(updates.build), installed=str(installed))
-        return updates
 
     def _find_offer(self, mac: str) -> None:
         if mac in self._offers and mac in self._updates:
@@ -1114,6 +1260,7 @@ class Hub:
         self._contacts.pop(mac, None)
         self._check_restores()
         self._updates.pop(mac, None)
+        self._builds.pop(mac, None)
         self._settings.pop(mac, None)
         self._hass.async_create_task(self._approvals.async_forget(mac))
         self._save_later()
@@ -1300,6 +1447,10 @@ class Hub:
                 diagnostics = _json_object(msg.payload)
                 contact.rssi = _integer(diagnostics.get("rssi"))
                 contact.loss = _integer(diagnostics.get("loss"))
+                if contact.loss is None or contact.loss < HIGH_LOSS:
+                    contact.lossy_since = None
+                elif contact.lossy_since is None:
+                    contact.lossy_since = contact.last_seen
                 contact.route = _text(diagnostics.get("route")) or None
                 contact.relay = _text(diagnostics.get("relay")) or None
                 contact.relay_rssi = _integer(diagnostics.get("relay_rssi"))

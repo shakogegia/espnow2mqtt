@@ -23,9 +23,11 @@ espnow:
 
 espnow2mqtt:
   connection: usb
+  choose_channel: true
 ```
 
 - The bridge uses the port of ESPHome's log, so `logger:` has to be there. If the board's USB connector goes to a serial chip, such as a CP2102 or CH340, and the chip isn't an ESP32 or ESP32-C2, add `hardware_uart: UART0` under `logger:`.
+- With `choose_channel: true`, a new bridge takes the quietest of the channels 1, 6 and 11. Without it, it starts on the one under `espnow:`. In both cases, you can [change it](bridge.md#its-wi-fi-channel) in Home Assistant.
 - Remove `ota:` if you change anything else in the config. With it, Home Assistant offers the firmware from this website as an update, which replaces your own.
 
 ## 2. Add it to Home Assistant

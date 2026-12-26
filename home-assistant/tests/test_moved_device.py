@@ -1,5 +1,6 @@
 """A device that was on Wi-Fi with ESPHome, and is on the bridge now."""
 
+import json
 from types import SimpleNamespace
 
 from homeassistant.components.sensor import SensorEntity
@@ -15,6 +16,8 @@ from pytest_homeassistant_custom_component.common import (
     mock_integration,
     mock_platform,
 )
+
+from custom_components.espnow2mqtt.diagnostics import async_get_config_entry_diagnostics
 
 # pytest finds the fixtures of the other file by their names here
 from test_integration import (  # noqa: F401
@@ -149,6 +152,13 @@ async def test_the_new_device_gets_what_the_old_one_had(hass, before, esphome, e
     await send(topic=f"{BASE}/state/temp", payload="21.5")
     assert hass.states.get("sensor.test_temp").state == "21.5"
     assert (await ws("keep_entities", mac=MAC))["error"]["translation_key"] == "nothing_before"
+
+
+async def test_diagnostics_have_no_names_of_the_old_device(hass, before, entry):
+    text = json.dumps(await async_get_config_entry_diagnostics(hass, entry))
+    for private in ("Weather", "test_temp", "WiFi Signal"):
+        assert private in json.dumps(device(entry))
+        assert private not in text
 
 
 async def test_a_name_that_somebody_has_just_chosen_stays(hass, before, entry, ws):

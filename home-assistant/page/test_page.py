@@ -103,6 +103,7 @@ def test_it_says_how_a_device_gets_a_newer_version(page):
     update = {"installed": "build 1", "latest": "build 1", "in_progress": False}
     assert "install it over ESP-NOW" in text(update=update)
     assert "from your browser" in text(sw_version="0.12.0")
+    assert text(model="ESP8266").endswith("over USB, which is the only way for an ESP8266")
     for library in ("0.99.0", "1.0.0", "", "dev"):
         assert text(library=library) is None
     assert text(update={**update, "latest": "build 2"}) is None  # that one comes first
@@ -131,21 +132,66 @@ def test_its_advice_against_packet_loss_fits_the_signal(page):
         return page.locator("espnow2mqtt-panel").evaluate(
             """(panel, device) => {
                 const known = panel._data.devices.find((d) => d.name === "Hall button");
-                return panel._problems({ ...known, loss: 50, ...device })[0].text;
+                return panel._problems({ ...known, loss: 50, lossy: true, ...device })[0].text;
             }""",
             device,
         )
 
     assert "Move it closer" in advice(rssi=-80)
+    assert advice(rssi=-85).startswith("Its signal is weak, and 50% of its packets get lost.")
     assert "Move it closer" in advice(rssi=None)
     assert "Try another channel" in advice(rssi=-50)
     assert "before 0.6.0" in advice(rssi=-50, model="ESP8266", library="")
     assert "Try another channel" in advice(rssi=-50, model="ESP8266", library="0.8.0")
     assert "Move it closer" in advice(rssi=-80, model="ESP8266")
+    assert "on the router" in advice(rssi=-50)
+    with_data(page, "(data) => { data.bridges[0].can_set_channel = true; return data; }")
+    assert "in the settings of the bridge" in advice(rssi=-50)
     either = "Move it closer to Plug, or Plug closer to the bridge."
     assert either in advice(route="Plug", rssi=-50, relay_rssi=None)
     assert "Move it closer to Plug." in advice(route="Plug", rssi=-50, relay_rssi=-80)
     assert "Move Plug closer to the bridge." in advice(route="Plug", rssi=-80, relay_rssi=-50)
+
+
+def test_only_a_lasting_loss_needs_attention(page):
+    with_data(
+        page,
+        """(data) => {
+            for (const d of data.devices) {
+                if (d.name === "Hall button") Object.assign(d, { rssi: -88, loss: 45, lossy: true });
+                if (d.name === "Mailbox") Object.assign(d, { rssi: -88, loss: 45, lossy: false });
+            }
+            return data;
+        }""",
+    )
+    problems = card(page, "Needs attention").get_by_role("listitem")
+    expect(problems.filter(has_text="Hall button")).to_contain_text(
+        "Move it closer to the bridge, or put a relay in between."
+    )
+    expect(device_row(page, "Mailbox")).to_contain_text("45%")
+    expect(problems.filter(has_text="Mailbox")).to_be_hidden()
+
+
+def test_a_silent_relay_is_listed_without_the_devices_behind_it(page):
+    with_data(
+        page,
+        """(data) => {
+            for (const d of data.devices) {
+                if (d.name === "Desk panel") d.quiet = true;
+                if (d.name === "Garden sensor") {
+                    Object.assign(d, { quiet: true, route: "Desk panel", relay: "a10203040504" });
+                }
+                if (d.name === "Mailbox") Object.assign(d, { quiet: true, low_battery: true });
+            }
+            return data;
+        }""",
+    )
+    problems = card(page, "Needs attention").get_by_role("listitem")
+    expect(problems.filter(has_text="Desk panel")).to_contain_text("Check its power.")
+    expect(problems.filter(has_text="Mailbox")).to_contain_text("so it is probably empty")
+    expect(problems.filter(has_text="Garden sensor")).to_be_hidden()
+    device_row(page, "Garden sensor").click()
+    expect(page.get_by_role("alert")).to_contain_text("It connects through Desk panel")
 
 
 def test_an_open_tab_survives_an_update_of_the_integration(page):
@@ -274,7 +320,7 @@ def test_it_says_what_needs_attention(page, bridge):
     problems = card(page, "Needs attention").get_by_role("listitem")
     bridge("report")
     expect(problems).to_have_count(1)
-    expect(problems).to_contain_text("The battery is at 9%.")
+    expect(problems).to_contain_text("The battery is at 9%. Replace or charge it soon.")
     bridge("quiet")
     try:
         # Home Assistant looks for quiet devices every 10 seconds
@@ -1159,7 +1205,83 @@ def test_the_channel_of_a_bridge_on_a_usb_cable(page):
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).to_be_hidden()
     panel = page.locator("espnow2mqtt-panel")
-    assert panel.evaluate("(panel) => panel.calls") == [["set_channel", {"bridge": "bridge", "channel": 11}]]
+    assert panel.evaluate("(panel) => panel.calls") == [
+        ["suggest_channel", {"bridge": "bridge"}],
+        ["set_channel", {"bridge": "bridge", "channel": 11}],
+    ]
+
+
+def test_it_suggests_a_channel(page):
+    panel = with_data(
+        page,
+        "(data) => { Object.assign(data.bridges[0], { port: '/dev/ttyUSB0', can_set_channel: true }); return data; }",
+    )
+    panel.evaluate(
+        """(panel) => {
+            panel._call = (type, values) => {
+                panel.calls.push([type, values]);
+                return new Promise((resolve, reject) => Object.assign(panel, { resolve, reject }));
+            };
+        }"""
+    )
+    dialog = page.get_by_role("dialog")
+    channel, advice = dialog.get_by_label("Channel"), dialog.get_by_role("status")
+
+    def open_dialog():
+        panel.evaluate("(panel) => { panel._close(); panel._openChannel('bridge', 1); }")
+        expect(advice).to_contain_text("The bridge listens")
+
+    def answer(best, reason, current=1):
+        panel.evaluate(
+            "(panel, answer) => panel.resolve(answer)",
+            {"channel": best, "reason": reason, "current": current, "networks": {"1": 9, "6": 1, "11": 4}},
+        )
+
+    open_dialog()
+    expect(channel).to_have_value("1")
+    answer(6, "quietest")
+    expect(advice).to_have_text("Channel 6 is the quietest one here.")
+    expect(channel).to_have_value("6")
+    expect(channel.locator("option")).to_have_text(
+        [
+            f"{number}{networks}"
+            for number in range(1, 12)
+            for networks in [{1: " (9 networks nearby)", 6: " (1 network nearby)", 11: " (4 networks nearby)"}.get(number, "")]
+        ]
+    )
+    dialog.get_by_role("button", name="Save").click()
+    assert panel.evaluate("(panel) => panel.calls.at(-1)") == ["set_channel", {"bridge": "bridge", "channel": 6}]
+
+    for reason, best, text in (
+        ("silent", 6, "No device reaches the bridge on channel 1. Of the others, 6 is the quietest."),
+        ("lossy", 6, "Many packets get lost on channel 1. Of the others, 6 is the quietest."),
+        ("works", 1, "Your devices get through well on channel 1, so stay on it."),
+        ("quietest", 1, "Channel 1 is the quietest one here, so stay on it."),
+        ("similar", 1, "No channel is much quieter than 1, so stay on it."),
+    ):
+        open_dialog()
+        answer(best, reason)
+        expect(advice).to_have_text(text)
+        expect(channel).to_have_value(str(best))
+
+    # Somebody has chosen one already
+    open_dialog()
+    channel.select_option("11")
+    answer(6, "quietest")
+    expect(advice).to_contain_text("Channel 6")
+    expect(channel).to_have_value("11")
+
+    # Without a suggestion, everything else works
+    open_dialog()
+    panel.evaluate("(panel) => panel.reject(new Error('The bridge is waiting for a new device to pair'))")
+    expect(advice).to_have_text("No suggestion now. The bridge is waiting for a new device to pair")
+    expect(channel).to_have_value("1")
+
+    # The answer comes after the dialog is closed
+    open_dialog()
+    dialog.get_by_role("button", name="Cancel").click()
+    answer(6, "quietest")
+    expect(dialog).to_be_hidden()
 
 
 def test_it_says_what_a_bridge_on_a_usb_cable_misses(page, bridge):
@@ -1355,6 +1477,113 @@ def test_a_firmware_from_a_file_is_signed_and_installed(page):
     expect(files).to_be_hidden()
     expect(page.get_by_text("% sent. Keep the device powered")).to_be_visible()
     # The last 20 seconds of the update are always the same, so nobody has to wait for them
+
+
+def test_a_device_gets_firmware_from_esphome_with_one_button(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            data.has_esphome = true;
+            data.firmware_key = "key";
+            const panel = data.devices.find((d) => d.name === "Desk panel");
+            // The firmware of the test before may still be on its way
+            Object.assign(panel, { build: window.build ?? null, update: { ...panel.update, in_progress: false } });
+            return data;
+        }""",
+    )
+
+    def esphome_says(**build):
+        state = {"file": "", "percent": None, "sending": False, "running": True, "error": "", **build}
+        panel.evaluate("(panel, build) => { window.build = build; panel._receive(panel._data); }", state)
+
+    open_device(page, "Desk panel")
+    new = card(page, "Install new firmware")
+    build = new.get_by_role("button", name="Build and install")
+    choose = new.get_by_role("button", name="Choose file")
+    build.click()
+    assert [call[0] for call in panel.evaluate("(panel) => panel.calls")] == ["build"]
+
+    esphome_says()
+    expect(new.get_by_role("status")).to_contain_text("Looking for the device in ESPHome")
+    expect(build).to_be_disabled()
+    expect(choose).to_be_disabled()
+    esphome_says(file="desk-panel.yaml")
+    expect(new.get_by_role("status")).to_contain_text("The first time takes several minutes")
+    esphome_says(file="desk-panel.yaml", percent=40)
+    expect(new.get_by_role("status")).to_contain_text("ESPHome builds desk-panel.yaml: 40%. You can close")
+    expect(new.get_by_role("progressbar")).to_have_js_property("value", 40)
+    esphome_says(file="desk-panel.yaml", percent=100, sending=True)
+    expect(new.get_by_role("status")).to_contain_text("handing it to the bridge")
+    esphome_says(running=False, error="ESPHome couldn't build desk-panel.yaml")
+    expect(new.get_by_role("alert")).to_have_text("ESPHome couldn't build desk-panel.yaml.")
+    expect(build).to_be_enabled()
+
+    # What Home Assistant refuses at once
+    panel.evaluate(
+        """(panel) => {
+            panel._call = async () => { throw new Error("The bridge is offline"); };
+        }"""
+    )
+    panel.evaluate("(panel) => { window.build = null; panel._receive(panel._data); }")
+    build.click()
+    expect(new.get_by_role("alert")).to_have_text("The bridge is offline.")
+
+
+def test_all_older_devices_get_firmware_from_esphome(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            data.bridges[0].health.version = "0.99.0";
+            data.has_esphome = window.esphome ?? true;
+            data.firmware_key = "key";
+            for (const device of data.devices) {
+                device.build = window.builds?.[device.name] ?? null;
+                device.library = "0.99.0";
+                device.update = null;
+            }
+            const update = { product: "x", installed: "1", latest: "1", in_progress: false };
+            for (const name of ["Desk panel", "Mailbox"]) {
+                Object.assign(data.devices.find((d) => d.name === name), { library: "0.12.0", update });
+            }
+            data.devices.find((d) => d.name === "Garden sensor").library = "0.12.0";
+            return data;
+        }""",
+    )
+
+    def say(**window):
+        panel.evaluate("(panel, w) => { Object.assign(window, w); panel._receive(panel._data); }", window)
+
+    devices = card(page, "Devices")
+    expect(devices).to_contain_text("3 devices can get espnow2mqtt 0.99.0")
+    devices.get_by_role("button", name="Update them").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("listitem")).to_have_text(["Desk panel", "Mailbox"])
+    expect(dialog).to_contain_text("You can update these only over USB: Garden sensor.")
+    dialog.get_by_role("button", name="Build and install").click()
+    expect(dialog).to_be_hidden()
+    calls = panel.evaluate("(panel) => panel.calls")
+    assert [call[0] for call in calls] == ["build", "build"]
+    assert len({call[1]["mac"] for call in calls}) == 2
+
+    build = {"file": "x.yaml", "percent": 30, "sending": False, "running": True, "error": ""}
+    say(builds={"Desk panel": build, "Mailbox": {**build, "percent": None}})
+    expect(device_row(page, "Desk panel")).to_contain_text("Building its firmware: 30%")
+    expect(device_row(page, "Mailbox")).to_contain_text("Waiting for its new firmware")
+    expect(devices.get_by_role("button", name="Update them")).to_be_disabled()
+    say(builds={"Desk panel": {**build, "running": False, "error": "No"}})
+    expect(device_row(page, "Desk panel")).to_contain_text("Its update failed")
+    expect(devices.get_by_role("button", name="Update them")).to_be_enabled()
+
+    # One that can't start leaves the dialog open
+    panel.evaluate("(panel) => { panel._call = async () => { throw new Error('No key'); }; }")
+    devices.get_by_role("button", name="Update them").click()
+    dialog.get_by_role("button", name="Build and install").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("No key")
+    dialog.get_by_role("button", name="Cancel").click()
+
+    say(esphome=False)
+    expect(devices).to_contain_text("3 devices can get espnow2mqtt 0.99.0")
+    expect(devices.get_by_role("button", name="Update them")).to_be_hidden()
 
 
 def test_a_key_from_the_command_line(page):

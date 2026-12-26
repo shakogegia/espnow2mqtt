@@ -128,6 +128,7 @@ export default defineConfig({
   transformPageData(page) {
     const next: Record<string, object> = {
       'start.md': { text: 'Set up a bridge', link: '/bridges' },
+      'convert.md': { text: 'Pair a device', link: '/pairing' },
       'esphome.md': { text: 'Pair a device', link: '/pairing' },
       'flash.md': { text: 'Connect an ESPHome device', link: '/esphome' },
       'usb.md': { text: 'Connect an ESPHome device', link: '/esphome' },
@@ -197,7 +198,11 @@ export default defineConfig({
       {
         text: 'Connect your devices',
         items: [
-          { text: 'With ESPHome', link: '/esphome' },
+          {
+            text: 'With ESPHome',
+            link: '/esphome',
+            items: [{ text: 'Convert an existing config', link: '/convert' }],
+          },
           { text: 'With Arduino', link: '/arduino' },
           { text: 'Pair a device', link: '/pairing' },
           { text: 'Run on a battery', link: '/battery' },

@@ -23,6 +23,7 @@ class Computer {
   std::string info;                         // the last one
   std::map<uint16_t, std::string> answers;  // to the requests
   size_t infos{0};
+  e2m::Bytes channels;  // how busy they are
   bool quiet{false};
 
  private:

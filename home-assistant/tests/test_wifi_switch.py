@@ -99,6 +99,8 @@ async def restarts(entry, board):  # noqa: F811
     async def restart():
         await until(lambda: usb(entry)["state"] == "switching")
         await until(lambda: entry.runtime_data.usb.async_get(MAC) is None)
+        # A real board takes longer to start than this message
+        await until(lambda: not entry.runtime_data.is_online(MAC))
         board.unplug()
         boards.append(JoiningBoard(board.port))
 
@@ -179,7 +181,7 @@ async def test_the_way_back_when_it_does_not_get_to_mqtt(hass, entry, bridge, es
     restarts[0].unplug()
     board.plug_in()
     await until(lambda: usb(entry)["state"] == "connected")
-    assert bridge()["online"]
+    await until(lambda: bridge()["online"])
 
 
 async def test_a_bridge_that_is_not_in_the_network(hass, entry, bridge, restarts, monkeypatch):  # noqa: F811
