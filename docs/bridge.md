@@ -44,9 +44,14 @@ If you want to use another board, [replace the bridge](backup.md#replace-a-broke
 
 ## Its Wi-Fi channel
 
-Devices talk to the bridge by radio, on a Wi-Fi channel. A bridge on Wi-Fi uses the channel of your router. A bridge on a USB cable has its own. It starts on channel 1, or on your router's channel if it was on Wi-Fi before. If your router uses the same one, choose another: click the pencil on the bridge's card, and then **Change** next to **Wi-Fi channel**. Channels 1, 6 and 11 don't overlap.
+A Wi-Fi channel is a number from 1 to 13. The bridge and its devices only hear each other on the same one. You choose it only for the bridge, because each device searches for the bridge and then stays on its channel.
 
-Your devices search for the bridge and find it on its new channel. You don't pair them again.
+- **A bridge on Wi-Fi** uses the channel of your router.
+- **A bridge on a USB cable** has its own, from 1 to 11. It starts on channel 1, or on your router's channel if it was on Wi-Fi before. To change it, click the pencil on the bridge's card, and then **Change** next to **Wi-Fi channel**. Channels 1, 6 and 11 don't overlap, so take one of them that your router doesn't use.
+
+After a change, a device that is always on finds the bridge within about two minutes, and one that sleeps when it next wakes. You don't pair them again.
+
+If they don't come back within a few minutes, [try another channel](troubleshooting.md#usb-channel).
 
 ## Chip temperature
 
