@@ -11,7 +11,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OUT := $(BUILD)/obj/lib
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o computer.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
 ENTITIES := $(BUILD)/entities
@@ -336,6 +336,7 @@ $(BUILD)/obj/bridge_sim/mqtt_connection.o: components/espnow2mqtt/mqtt_connectio
 $(BUILD)/obj/bridge_sim/mqtt_login.o: components/espnow2mqtt/mqtt_login.cpp
 $(BUILD)/obj/bridge_sim/usb_connection.o: components/espnow2mqtt/usb_connection.cpp
 $(BUILD)/obj/bridge_sim/usb_update.o: components/espnow2mqtt/ota/usb_update.cpp
+$(BUILD)/obj/bridge_sim/way_back.o: components/espnow2mqtt/way_back.cpp
 $(BUILD)/obj/bridge_sim/test_component.o: test/bridge_component/test_component.cpp
 $(BUILD)/obj/bridge_sim/usb_bridge.o: test/bridge_component/usb_bridge.cpp
 $(BUILD)/obj/bridge_sim/computer.o: test/bridge_component/computer.cpp

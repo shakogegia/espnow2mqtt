@@ -642,6 +642,33 @@ def test_the_led_of_the_bridge(page):
     assert calls == [(9, False), (8, False), (8, True), (8, True), (None, None)]
 
 
+def test_a_bridge_on_wifi_can_use_its_cable(page):
+    panel = page.locator("espnow2mqtt-panel")
+    shown = panel.evaluate(
+        """async (panel) => {
+            const data = panel._data;
+            const shown = [];
+            for (const values of [{ can_use_cable: false }, { can_use_cable: true, online: false },
+                                  { can_use_cable: true }]) {
+                panel._data = { ...data, bridges: data.bridges.map((b) => ({ ...b, ...values })) };
+                panel.renderRoot.querySelector(".bridge [aria-label=Edit]")?.click();
+                await panel.updateComplete;
+                const settings = [...panel.renderRoot.querySelectorAll(".setting")];
+                shown.push(settings.some((s) => s.innerText.includes("USB cable")));
+                if (!shown.at(-1)) panel._close();
+            }
+            return shown;
+        }"""
+    )
+    assert shown == [False, False, True]
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Use it").click()
+    expect(dialog).to_contain_text("Add a USB bridge")
+    panel.evaluate("(panel) => (panel._go = (path) => (panel.went = path))")
+    dialog.get_by_role("button", name="Open the settings").click()
+    assert panel.evaluate("(panel) => panel.went") == "/config/integrations/integration/espnow2mqtt"
+
+
 def test_the_antenna_of_the_bridge(page):
     panel = page.locator("espnow2mqtt-panel")
     shown = panel.evaluate(

@@ -15,6 +15,8 @@ substitutions:
   source: github://shakogegia/espnow2mqtt@main
   # Written by the release workflow, in the format of ESP Web Tools
   update_manifest: https://shakogegia.github.io/espnow2mqtt/firmware/bridge/manifest.json
+  # The firmware for a USB cable, for the same kind of USB port
+  usb_manifest: https://shakogegia.github.io/espnow2mqtt/firmware/bridge/manifest-usb.json
 
 esphome:
   name: espnow2mqtt
@@ -146,6 +148,36 @@ api:
         - api.respond:
             success: !lambda return id(bridge).antenna_error().empty();
             error_message: !lambda return id(bridge).antenna_error();
+    - action: use_usb_cable
+      description: Installs the firmware for a USB cable, which has no Wi-Fi. If Home Assistant doesn't reach the bridge over the cable within 5 minutes, it goes back to Wi-Fi.
+      then:
+        - lambda: |-
+            id(firmware_update).set_source_url("${usb_manifest}");
+            id(firmware_update).check();
+        - wait_until:
+            condition: &has_usb_firmware
+              lambda: return id(firmware_update).update_info.firmware_url.find("bridge-usb") != std::string::npos;
+            timeout: 20s
+        - if:
+            condition: *has_usb_firmware
+            then:
+              - if:
+                  condition:
+                    lambda: return id(bridge).leave_wifi();
+                  then:
+                    - api.respond:
+                        success: true
+                    - lambda: id(firmware_update).perform(true);
+                  else:
+                    - api.respond:
+                        success: false
+                        error_message: !lambda return id(bridge).leave_error();
+                    - script.execute: keep_wifi
+            else:
+              - api.respond:
+                  success: false
+                  error_message: The bridge can't download the other firmware
+              - script.execute: keep_wifi
 
 # Updates come from the releases, with a button in Home Assistant. There is no platform esphome here: with a key that
 # Home Assistant makes, it would also accept firmware from anyone on the network without a login.
@@ -153,6 +185,20 @@ http_request:
 
 ota:
   - platform: http_request
+    on_abort: &keep_wifi
+      - script.execute: keep_wifi
+    on_error: *keep_wifi
+
+# After a firmware that didn't arrive. The next one is an update for this one again.
+script:
+  - id: keep_wifi
+    then:
+      - lambda: |-
+          id(bridge).stay_on_wifi();
+          if (strcmp(id(firmware_update).get_source_url(), "${update_manifest}") != 0) {
+            id(firmware_update).set_source_url("${update_manifest}");
+            id(firmware_update).check();
+          }
 
 update:
   - platform: http_request

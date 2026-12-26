@@ -20,3 +20,5 @@ SIGNAL_CHANGED: Final = f"{DOMAIN}_changed"
 
 # A bridge on a USB cable, below the config entry
 SUBENTRY_USB_BRIDGE: Final = "usb_bridge"
+# ESPHome's entry of the bridge from its time on Wi-Fi, until the bridge works on the cable
+CONF_REPLACES: Final = "replaces"

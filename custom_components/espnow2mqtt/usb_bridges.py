@@ -16,9 +16,9 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.setup import async_setup_component
 
-from .const import DOMAIN, SUBENTRY_USB_BRIDGE
+from .const import CONF_REPLACES, DOMAIN, SUBENTRY_USB_BRIDGE
 from .handover import HandoverError
-from .usb_bridge import CONNECTING, UsbBridge
+from .usb_bridge import CONNECTED, CONNECTING, UsbBridge
 from .usb_link import Request
 
 NO_PIN = 255
@@ -140,7 +140,19 @@ class UsbBridges:
             bridge = self._bridges.get(subentry.subentry_id)
             if bridge and bridge.is_there and self.async_get_subentry(bridge.mac) is None:
                 self._async_replace(subentry, bridge.mac)
+            if bridge and bridge.state == CONNECTED and CONF_REPLACES in subentry.data:
+                self._async_leave_wifi(subentry)
         self._changed()
+
+    @callback
+    def _async_leave_wifi(self, subentry: ConfigSubentry) -> None:
+        """Remove ESPHome's entry of a bridge that works on its cable now."""
+        entries = self._hass.config_entries
+        old = entries.async_get_entry(subentry.data[CONF_REPLACES])
+        data = {CONF_PORT: subentry.data[CONF_PORT]}
+        entries.async_update_subentry(self._entry, subentry, data=data)
+        if old and (old.unique_id or "").replace(":", "") == subentry.unique_id:
+            self._hass.async_create_task(entries.async_remove(old.entry_id))
 
     @callback
     def _async_replace(self, subentry: ConfigSubentry, mac: str) -> None:

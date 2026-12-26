@@ -61,6 +61,7 @@ from .pictures import Pictures
 from .problems import Problem, Problems
 from .updates import FirmwareUpdates
 from .usb_bridges import UsbBridges, async_ask
+from .usb_switch import ACTION as CABLE_ACTION
 from .usb_update import Release, async_install, usb_update_entity
 
 MAC = re.compile(r"[0-9a-f]{12}")
@@ -485,6 +486,8 @@ class Hub:
             # Wi-Fi gives a bridge the channel of the router
             "port": usb.port if usb else None,
             "can_set_channel": usb is not None,
+            # Over Wi-Fi, if it can install the other firmware by itself
+            "can_use_cable": bridge_with_action(self._hass, mac, CABLE_ACTION) is not None,
             "pairing": {
                 "status": pairing.status,
                 "device": pairing.device,

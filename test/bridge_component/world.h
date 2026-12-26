@@ -174,6 +174,7 @@ class World {
     }
     if (!chip.new_firmware.empty())
       chip.version = chip.new_firmware.substr(9, chip.new_firmware.find(' ', 9) - 9);
+    chip.app = chip.next_app;
     chip.written = chip.flash;
     chip.peers.clear();
     chip.client_topics.clear();

@@ -51,6 +51,7 @@ class UsbConnection final : public Component, public Connection, public Parented
   void set_availability_topic(const std::string &topic) override {}  // the computer gets the name
   void start(ConnectionListener *listener) override;
   bool is_connected() const override { return this->connected_; }
+  bool is_cable() const override { return true; }
   bool has_network() const override { return this->link_.is_open(); }
   bool is_private() const override { return true; }
   void describe(e2m::BridgeHealth &health) const override;
