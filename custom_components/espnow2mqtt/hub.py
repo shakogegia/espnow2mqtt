@@ -38,7 +38,7 @@ from .const import (
     PERMIT_JOIN_SECONDS,
     SIGNAL_CHANGED,
 )
-from .esphome_builder import Build, ESPHomeBuilder, async_get_esphome
+from .esphome_builder import Build, ESPHomeBuilder
 from .firmware import FirmwareError, Updates, chip
 from .handover import (
     ACTION as LOGIN_ACTION,
@@ -377,7 +377,7 @@ class Hub:
         self._forgetting: dict[str, asyncio.Future[None]] = {}
         self._offers: dict[str, tuple[int, asyncio.Future[None]]] = {}  # the build that has to come
         self._builds: dict[str, Build] = {}
-        self._builder = ESPHomeBuilder(hass, self._changed)
+        self._builder = ESPHomeBuilder(hass, entry.options, self._changed)
         # The last build of each product, for its other devices
         self._built: dict[str, Built] = {}
         self._building: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -459,7 +459,7 @@ class Hub:
             # The page asks for the key itself only when someone wants to see it
             "has_backup_key": self.backup_key.key is not None,
             "firmware_key": self.firmware.public_key,
-            "has_esphome": async_get_esphome(self._hass) is not None,
+            "has_esphome": self._builder.has_esphome,
             "usb": self.usb.snapshot(),
             "version": str(async_get_loaded_integration(self._hass, DOMAIN).version),
         }

@@ -41,12 +41,25 @@
     "step": {
       "init": {
         "data": {
-          "report_problems": "Show problems under Repairs"
+          "report_problems": "Show problems under Repairs",
+          "url": "Address of ESPHome",
+          "username": "User name in ESPHome",
+          "password": "Password in ESPHome"
         },
         "data_description": {
-          "report_problems": "Tells you when a device stops reporting, a battery is low or the bridge is offline. The ESP-NOW page shows them in any case."
+          "report_problems": "Tells you when a device stops reporting, a battery is low or the bridge is offline. The ESP-NOW page shows them in any case.",
+          "url": "Only if you run ESPHome yourself, such as in its own container or on another computer: the address where you open it, such as `{example}`. The ESP-NOW page can then build and install firmware with one button. If ESPHome is an app in Home Assistant, leave this empty.",
+          "username": "Only if ESPHome asks for one.",
+          "password": "Leave it empty to keep the one from before."
         }
       }
+    },
+    "error": {
+      "invalid_address": "This is not an address. Copy the one where you open ESPHome in your browser",
+      "esphome_away": "Home Assistant can't reach ESPHome there. Check that it is running, and that the address isn't localhost if it runs on another computer",
+      "esphome_too_old": "This is not ESPHome, or a version that is too old. Check the address, or update ESPHome",
+      "esphome_needs_login": "ESPHome asks for a user name and a password. Enter those that you use there",
+      "esphome_login_refused": "ESPHome refused this user name and password"
     }
   },
   "config_subentries": {
@@ -260,13 +273,16 @@
       "message": "No device in ESPHome has the product {product}. If you renamed the device there, set 'product' to its old name in its YAML. If you build it somewhere else, choose its file here"
     },
     "esphome_away": {
-      "message": "ESPHome doesn't answer. Check that its app is running, then try again"
+      "message": "Home Assistant can't reach ESPHome. Check that it is running, then try again"
     },
     "esphome_too_old": {
-      "message": "Home Assistant can't get files from this version of ESPHome. Update the ESPHome app, or download the OTA format there and choose the file here"
+      "message": "Home Assistant can't get files from this version of ESPHome. Update ESPHome, or download the OTA format there and choose the file here"
     },
     "esphome_needs_login": {
-      "message": "ESPHome asks for a password, so Home Assistant can't get files from it. Download the OTA format there and choose the file here"
+      "message": "ESPHome asks for a password. Enter it in the options of the ESP-NOW integration, together with the address of ESPHome"
+    },
+    "esphome_login_refused": {
+      "message": "ESPHome refused the user name and password in the options of the ESP-NOW integration. Enter them there again"
     },
     "no_file_from_esphome": {
       "message": "ESPHome built the firmware, but didn't give the file. Download the OTA format there and choose the file here"
