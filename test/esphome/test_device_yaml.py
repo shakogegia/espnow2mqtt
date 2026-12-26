@@ -331,6 +331,78 @@ class DeviceTypes(unittest.TestCase):
         self.assertGreater(len(ids), 10)
 
 
+class AllEntities(unittest.TestCase):
+    """Without a list, everything that has a name goes to Home Assistant."""
+
+    CONFIG = BASE.replace("{name: test}", "{name: test, friendly_name: Panel}")
+    CONFIG = CONFIG.replace("long_" * 7, "rain") + """
+i2c: {sda: 4, scl: 5}
+light: {platform: binary, name: Lamp, output: out}
+output: {platform: gpio, pin: 7, id: out}
+time: {platform: ds1307, id: rtc}
+datetime: {platform: template, type: time, name: Alarm, optimistic: true}
+text_sensor:
+  - {platform: template, name: None}
+  - {platform: template, name: Secret, internal: true}
+  - {platform: template, id: secret_too}
+binary_sensor:
+  - {platform: template, name: "Tür (Küche)"}
+"""
+    CONFIG = CONFIG.replace(
+        "sensor:\n",
+        "sensor:\n  - {platform: sht3xd, temperature: {name: Bath}, humidity: {name: Air, id: wet}}\n",
+        1,
+    )
+
+    def test_without_a_list(self):
+        code, output, main = esphome(
+            ["compile", "--only-generate"],
+            self.CONFIG + "espnow2mqtt_device:\n",
+        )
+        self.assertEqual(code, 0, output)
+        keys = re.findall(r"->add\(\"(\w+)\", \w+\);", main)
+        self.assertEqual(
+            keys,
+            ["bath", "wet", "temperature", "humidity", "rain", "tur_kuche", "main", "relay", "lamp"],
+        )
+        self.assertNotIn("Home Assistant gets only", output)
+        self.assertIn("can't show this kind of entity in Home Assistant: 'Alarm'", output)
+
+    def test_with_a_list_it_names_the_others(self):
+        code, output, _ = esphome(
+            ["config"], self.CONFIG + "espnow2mqtt_device: {sensors: [humidity, wet]}"
+        )
+        self.assertEqual(code, 0, output)
+        self.assertIn("add 'Bath' to 'sensors', 'Outside' to 'sensors',", output)
+        self.assertIn("'Panel' to 'text_sensors', 'Tür (Küche)' to 'binary_sensors'", output)
+        self.assertNotIn("Secret", output.split("Configuration is valid")[-1])
+
+    def test_keys_are_short_and_different(self):
+        more = f"""
+button:
+  - {{platform: template, name: Humidity}}
+  - {{platform: template, name: {"Long " * 8}}}
+  - {{platform: template, name: "温度"}}
+espnow2mqtt_device:
+"""
+        code, output, main = esphome(["compile", "--only-generate"], BASE + more)
+        self.assertEqual(code, 0, output)
+        keys = re.findall(r"->add\(\"(\w+)\", \w+\);", main)
+        cut = "long_long_long_long_long_long_lo"
+        self.assertEqual(
+            keys,
+            ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "main"],
+        )
+
+    def test_too_many(self):
+        more = "button:\n" + "".join(
+            f"  - {{platform: template, name: Button {i}}}\n" for i in range(61)
+        )
+        code, output, _ = esphome(["config"], BASE + more + "espnow2mqtt_device:\n")
+        self.assertNotEqual(code, 0)
+        self.assertIn("A device can have 64 entities, not 65", output)
+
+
 class Sirens(unittest.TestCase):
     def check(self, siren: str) -> tuple[int, str]:
         actions = "turn_on_action: [logger.log: loud], turn_off_action: [logger.log: quiet]"
