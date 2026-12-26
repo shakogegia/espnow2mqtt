@@ -18,7 +18,7 @@
 
 A bridge that brings battery-powered ESP-NOW devices into Home Assistant, the way Zigbee2MQTT brings in Zigbee devices.
 
-ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again, so they can run on a small battery. An ESP32 bridge receives those packets and talks MQTT to Mosquitto, and Home Assistant does the rest.
+ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again, so they can run on a small battery. An ESP32 bridge, also called a gateway, receives those packets and talks MQTT to Mosquitto, and Home Assistant does the rest.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/overview-narrow-dark.svg">
