@@ -1381,3 +1381,37 @@ def test_an_esp8266_gets_no_firmware_from_the_page(page):
     open_device(page, "Mailbox")
     expect(card(page, "Values and controls")).to_be_visible()
     expect(page.get_by_role("heading", name="Updates without a cable")).to_be_hidden()
+
+
+def test_a_device_can_replace_the_one_that_it_was_on_wifi(page):
+    device_row(page, "Garden sensor").click()
+    expect(page.get_by_text("Values and controls")).to_be_visible()
+    expect(page.get_by_text("This device was on Wi-Fi before")).to_have_count(0)
+    panel = with_data(
+        page,
+        """(data) => {
+            data.devices.find((d) => d.name === "Garden sensor").before = panel.calls?.length ? null : {
+                name: "Garden",
+                kept: ["sensor.garden_temperature", "sensor.garden_humidity"],
+                gone: ["WiFi Signal", "Status"],
+                users: ["Too hot"],
+            };
+            return data;
+        }""",
+    )
+    offer = card(page, "This device was on Wi-Fi before")
+    expect(offer).to_contain_text("Home Assistant still has Garden under ESPHome")
+    offer.get_by_role("button", name="Replace the old one").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Replace the old Garden?")
+    expect(dialog).to_contain_text("2 entities get their old IDs back")
+    expect(dialog.get_by_role("listitem").first).to_have_text("sensor.garden_temperature")
+    expect(dialog).to_contain_text("they go away: WiFi Signal, Status.")
+    dialog.get_by_role("button", name="Replace").click()
+    expect(dialog.get_by_role("heading")).to_have_text("The old device is replaced")
+    expect(dialog.get_by_role("listitem")).to_have_text("Too hot")
+    ((call, values),) = panel.evaluate("(panel) => panel.calls")
+    assert call == "keep_entities" and len(values["mac"]) == 12
+    panel.evaluate("(panel) => panel._receive(panel._data)")
+    dialog.get_by_role("button", name="Done").click()
+    expect(offer).to_have_count(0)
