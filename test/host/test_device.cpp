@@ -413,6 +413,135 @@ TEST(device_remembers_the_channel_where_it_was_answered) {
   CHECK(woken.tick().channel == 11);
 }
 
+// Transmit power
+
+namespace {
+
+// A board that can lower its power, near a bridge that hears only some of the frames.
+struct PowerRig : Rig {
+  bool low = false;
+  bool hears_full = false;
+  bool hears_low = true;
+  uint8_t home = kHome;
+  uint8_t channel = 0;
+  int sent_at_full = 0;
+  int sent_at_low = 0;
+
+  static DeviceConfig with_power(bool listening) {
+    DeviceConfig c = config(listening);
+    c.can_lower_power = true;
+    return c;
+  }
+  explicit PowerRig(bool listening = false)
+      : Rig(*DeviceSession::boot(with_power(listening), paired_flash())) {}
+  explicit PowerRig(DeviceRtc rtc) : Rig(*DeviceSession::wake(with_power(false), rtc)) {}
+
+  // One packet. False if the device gave up.
+  bool report() {
+    sent_at_full = sent_at_low = 0;
+    CHECK(session.set_value(kTemperature, static_cast<float>(now)).ok());
+    tick(1);
+    while (true) {
+      if (last.channel) channel = *last.channel;
+      if (last.low_power) low = *last.low_power;
+      if (last.notice == Notice::GaveUp) return false;
+      if (last.send) {
+        ++(low ? sent_at_low : sent_at_full);
+        if (channel == home && (low ? hears_low : hears_full)) {
+          ack();
+          return true;
+        }
+      }
+      tick(1);
+    }
+  }
+};
+
+}  // namespace
+
+TEST(a_device_that_is_heard_only_at_low_power_stays_with_it) {
+  PowerRig rig;
+  for (int i = 0; i < 3; ++i) {
+    CHECK(!rig.session.prefers_low_power());
+    CHECK(rig.report());
+    CHECK_EQ(rig.sent_at_full, 4);
+    CHECK_EQ(rig.sent_at_low, 1);
+  }
+  CHECK(rig.session.prefers_low_power());
+  CHECK(rig.report());
+  CHECK_EQ(rig.sent_at_full, 0);
+
+  PowerRig woken(rig.session.sleep());
+  CHECK(woken.session.prefers_low_power());
+  CHECK(woken.report());
+  CHECK_EQ(woken.sent_at_full, 0);
+  CHECK_EQ(woken.sent_at_low, 1);
+}
+
+TEST(a_device_that_is_heard_at_full_power_keeps_its_range) {
+  PowerRig rig;
+  rig.hears_full = true;
+  CHECK(rig.report());
+  CHECK_EQ(rig.sent_at_low, 0);
+
+  // Something disturbs it twice, and then not any more
+  rig.hears_full = false;
+  CHECK(rig.report());
+  CHECK(rig.report());
+  rig.hears_full = true;
+  for (int i = 0; i < 5; ++i) {
+    CHECK(rig.report());
+    CHECK_EQ(rig.sent_at_low, 0);
+  }
+  rig.hears_full = false;
+  CHECK(rig.report());
+  CHECK(rig.report());
+  CHECK(!rig.session.prefers_low_power());
+}
+
+TEST(a_device_goes_back_to_full_power_when_low_power_does_not_reach_the_bridge) {
+  PowerRig rig;
+  for (int i = 0; i < 3; ++i) rig.report();
+  CHECK(rig.session.prefers_low_power());
+  // Somebody took it to another room
+  rig.hears_low = false;
+  rig.hears_full = true;
+  CHECK(rig.report());
+  CHECK_EQ(rig.sent_at_low, 4);
+  CHECK_EQ(rig.sent_at_full, 1);
+  CHECK(!rig.session.prefers_low_power());
+  CHECK(rig.report());
+  CHECK_EQ(rig.sent_at_low, 0);
+}
+
+TEST(a_device_searches_with_the_other_power_after_a_search_that_failed) {
+  PowerRig rig;
+  rig.home = 11;
+  const uint64_t start = rig.now;
+  CHECK(!rig.report());
+  CHECK(rig.now - start < kRequestLifetimeMs);
+  CHECK_EQ(rig.sent_at_low, 4);  // where the bridge was
+  // The device is on a battery, and skips the next search
+  CHECK(!rig.report());
+  CHECK_EQ(rig.sent_at_full, 4);
+  CHECK_EQ(rig.sent_at_low, 0);
+  CHECK(rig.report());
+  CHECK(rig.low);
+  CHECK(!rig.session.prefers_low_power());  // that proves little about the power
+  CHECK(rig.report());
+  CHECK_EQ(rig.sent_at_low, 1);
+}
+
+TEST(a_chip_that_cannot_lower_its_power_never_has_to) {
+  Rig rig;
+  REQUIRE_OK(rig.session.set_value(kDoor, true));
+  rig.tick();
+  while (rig.last.notice != Notice::GaveUp) {
+    CHECK(!rig.last.low_power.has_value());
+    rig.tick(1);
+  }
+}
+
 TEST(device_follows_a_restored_bridge_to_its_new_address) {
   const Mac kNewBridge = {0x34, 0x85, 0x18, 0x99, 0x99, 0x99};
   Rig rig;
@@ -692,6 +821,37 @@ TEST(device_pairs_and_keeps_the_key_once_the_bridge_used_it) {
   CHECK(rig.flash.bridge == kBridgeMac);
   CHECK(rig.session.paired());
   CHECK(rig.session.idle());
+}
+
+TEST(device_looks_for_a_bridge_with_both_powers_and_says_which) {
+  Rig rig(*DeviceSession::boot(PowerRig::with_power(false), DeviceFlash{}));
+  REQUIRE_OK(rig.session.start_pairing());
+  bool low = false;
+  for (int request = 0; request < 3 * 13; ++request) {
+    rig.tick(request == 0 ? 0 : 120);
+    if (rig.last.low_power) low = *rig.last.low_power;
+    REQUIRE(rig.last.send.has_value());
+    CHECK_EQ(low, request / 13 == 1);
+    const Result<Header> header = peek_header(rig.last.send->bytes);
+    REQUIRE_OK(header);
+    CHECK_EQ(header->tries, low ? 1 : 0);
+  }
+}
+
+TEST(a_device_that_lost_its_bridge_pairs_with_another_one_at_low_power) {
+  PairingRig rig(paired_flash());
+  Rig lost(*DeviceSession::boot(PowerRig::with_power(false), paired_flash()));
+  REQUIRE_OK(lost.session.set_value(kDoor, true));
+  lost.tick();
+  lost.ignore();  // so it skips the next search
+  static_cast<Rig&>(rig) = std::move(lost);
+  REQUIRE_OK(rig.session.start_pairing());
+  rig.tick();
+  rig.respond();
+  bool low = false;
+  for (int i = 0; i < 400 && !low; ++i) low = rig.tick(1).low_power.value_or(false);
+  CHECK(low);
+  CHECK_EQ(rig.sent().header.type, PacketType::Describe);
 }
 
 TEST(device_keeps_its_old_key_when_pairing_fails) {

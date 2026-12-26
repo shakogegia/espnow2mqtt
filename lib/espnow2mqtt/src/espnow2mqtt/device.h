@@ -31,6 +31,8 @@ struct DeviceConfig {
   // Whose firmware it takes. Its own is in the description. Without a key, it takes none.
   std::optional<SigningKey> update_key{};
   bool relay = false;  // pass on the frames of others. Only with listening
+  // The caller does what DeviceEffects::low_power says. Some boards can only be heard then.
+  bool can_lower_power = false;
 };
 
 // What the device keeps in flash. All zero on a new device. Store it as one
@@ -53,7 +55,7 @@ struct DeviceRtc {
   uint8_t failed_searches = 0;
   uint8_t searches_to_skip = 0;
   uint8_t relayed = 0;  // the last answer came through a relay
-  uint8_t unused = 0;
+  uint8_t low_power_wins = 0;
 };
 
 enum class Notice : uint8_t {
@@ -91,6 +93,8 @@ struct DeviceEffects {
   std::vector<StateValue> states;
   std::optional<Frame> pass_on;    // of another device, on the channel where it came
   std::optional<uint8_t> channel;  // switch the radio before sending
+  // From now on, send with low or with full power. A radio that starts has full power.
+  std::optional<bool> low_power;
   std::optional<Frame> send;
   std::optional<Notice> notice;
   std::optional<FirmwarePart> firmware;  // call update_failed() if that doesn't work
@@ -157,6 +161,9 @@ class DeviceSession {
   // True once a bridge has answered with the device's key.
   bool reached_bridge() const { return reached_bridge_; }
 
+  // True while the bridge hears the device better at low power than at full power.
+  bool prefers_low_power() const;
+
   // from is the MAC address of the radio that sent the frame.
   DeviceEffects receive(ByteView frame, const Mac& from, uint64_t now_ms);
   DeviceEffects tick(uint64_t now_ms);
@@ -179,6 +186,7 @@ class DeviceSession {
   struct Attempt {
     uint8_t channel;
     uint32_t wait_ms;
+    bool low_power;
   };
 
   struct Watched {
@@ -234,7 +242,8 @@ class DeviceSession {
   void begin(PacketType type, ByteView payload, uint64_t now, DeviceEffects& out);
   std::optional<Attempt> attempt(size_t sends) const;
   void transmit(uint64_t now, DeviceEffects& out);
-  void tune(uint8_t channel, DeviceEffects& out);
+  void tune(uint8_t channel, bool low_power, DeviceEffects& out);
+  void compare_powers();
   void be_forgotten(DeviceEffects& out);
   void stop_update();
   void give_up(uint64_t now, DeviceEffects& out);
@@ -267,6 +276,8 @@ class DeviceSession {
   uint32_t bridge_epoch_ = 0;
   bool relayed_ = false;       // the last answer came through a relay
   uint8_t radio_channel_ = 0;  // 0 until the first tune()
+  bool radio_low_ = false;
+  uint8_t low_power_wins_ = 0;  // packets that needed low power, see compare_powers()
   std::optional<Request> request_;
   uint8_t unused_answers_ = 0;  // in a row, each asked to send again
 

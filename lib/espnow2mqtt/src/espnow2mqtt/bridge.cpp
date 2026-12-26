@@ -954,7 +954,10 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
   const auto known = devices_.find(mac);
 
   std::optional<Error> refusal;
-  if (radio.rssi < kMinPairingRssi) refusal = Error::TooFarAway;
+  const bool low_power = packet.header.tries > 0;
+  if (radio.rssi < (low_power ? kMinPairingRssiLowPower : kMinPairingRssi)) {
+    refusal = Error::TooFarAway;
+  }
   if (known == devices_.end()) {
     if (device_count() >= kMaxDevices) refusal = Error::TooManyDevices;
   } else if (known->second.has_its_key && !known->second.elsewhere) {

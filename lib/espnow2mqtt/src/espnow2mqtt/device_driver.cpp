@@ -76,7 +76,8 @@ const char* describe(Notice notice) {
       return "paired";
     case Notice::PairingFailed:
       return "pairing failed: no bridge answered. Turn on \"Pair new devices\" in Home Assistant and "
-             "hold the device within a meter of the bridge";
+             "hold the device within a meter of the bridge. \"Last pairing result\" says "
+             "if it refused this device";
     case Notice::WrongPairingCode:
       return "pairing failed: type this device's code into \"Pairing code\" in Home Assistant first";
     case Notice::Forgotten:
@@ -177,6 +178,7 @@ bool DeviceDriver::begin() {
   DeviceConfig config{port_.mac(), description_, pairing_code_, stays_awake_};
   config.update_key = update_key;
   config.relay = relay_;
+  config.can_lower_power = port_.can_lower_power();
   DeviceRtc rtc = port_.take_rtc();
   if (!woke) rtc = DeviceRtc{};
   {
@@ -184,6 +186,7 @@ bool DeviceDriver::begin() {
         new Result<DeviceSession>(DeviceSession::wake(config, rtc)));
     if (session->ok()) {
       session_.emplace(std::move(**session));
+      low_power_ = session_->prefers_low_power();
       return true;
     }
     if (session->error() != Error::NoSavedState) {
@@ -363,9 +366,16 @@ void DeviceDriver::carry_out(const DeviceEffects& effects) {
   if (!session_) return;
   if (effects.pass_on) port_.send(*effects.pass_on);
   if (effects.channel) port_.set_channel(*effects.channel);
+  if (effects.low_power) port_.set_low_power(*effects.low_power);
   if (effects.send) {
     port_.send(*effects.send);
     talked_ = true;
+  }
+  if (session_->prefers_low_power() != low_power_) {
+    low_power_ = !low_power_;
+    log(low_power_ ? "the bridge hears this board only at low power, so it uses that. The range is "
+                     "shorter"
+                   : "back to full power");
   }
   if (effects.notice) heed(*effects.notice);
   if (effects.firmware) store(*effects.firmware);
