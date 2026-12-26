@@ -166,6 +166,21 @@ def test_it_says_what_needs_attention(page, bridge):
     expect(activity).not_to_contain_text("Hall button: Button, press")
 
 
+def test_it_says_when_home_assistant_finds_no_devices(page, home):
+    alert = page.get_by_role("alert").filter(has_text="Devices get no entities")
+    expect(alert).to_be_hidden()
+    home.set_options("mqtt", {"discovery": False})
+    try:
+        expect(alert).to_be_visible()
+        alert.get_by_role("link", name="the MQTT integration").click()
+        expect(page).to_have_url(re.compile("/config/integrations/integration/mqtt$"))
+    finally:
+        home.set_options("mqtt", {"discovery": True})
+    page.goto("/espnow2mqtt")
+    expect(device_row(page, "Mailbox")).to_be_visible()
+    expect(alert).to_be_hidden()
+
+
 def test_a_battery_that_only_says_if_it_is_low(page, bridge):
     problems = card(page, "Needs attention").get_by_role("listitem")
     bridge("more")

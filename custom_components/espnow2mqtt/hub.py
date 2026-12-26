@@ -15,6 +15,7 @@ from typing import Any
 
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_DISCOVERY
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
@@ -88,6 +89,15 @@ QUIET_AWAKE_AFTER = 10 * 60  # one that never sleeps talks to the bridge every m
 QUIET_CHECK = timedelta(seconds=10)
 # After Home Assistant or a bridge was away, a device gets this time to report again
 MAX_GRACE = 24 * 3600
+
+# A device that wakes by a timer reports at the same distance again and again. After some of
+# those, it counts as silent when it misses a few reports, which is a lot sooner than a week
+KEPT_GAPS = 10
+GAPS_ALIKE = 5  # of those, so that a door that opens in between doesn't matter
+MIN_GAP = 60  # seconds. What comes sooner belongs to the same report, or somebody pressed a button
+MISSED_REPORTS = 3
+MIN_QUIET = 3600
+
 # The page shows a silent device at once. Outside of it, it has to be silent for this much longer
 REPORT_AFTER = 3600
 
@@ -124,7 +134,17 @@ class Contact:
     relay: str | None = None  # its MAC address, if the bridge says it
     awake: bool = False  # it never sleeps
     quiet: bool = False  # it should have reported since
+    gaps: list[int] = field(default_factory=list)  # seconds between its last reports
     low_battery: bool = False
+
+
+    @property
+    def interval(self) -> int | None:
+        """The seconds between its reports, if it has a timer for them."""
+        for gap in sorted(self.gaps, reverse=True):
+            if sum(abs(other - gap) <= gap / 10 for other in self.gaps) >= GAPS_ALIKE:
+                return gap
+        return None
 
 
 @dataclass
@@ -307,6 +327,7 @@ class Hub:
         """Return everything that the page shows, ready for JSON."""
         return {
             "mqtt_connected": mqtt.is_connected(self._hass),
+            "finds_devices": self._finds_devices(),
             "bridges": [
                 self._bridge_snapshot(b)
                 for b in sorted(self._bridges.values(), key=lambda b: b.name)
@@ -316,6 +337,13 @@ class Hub:
             # The page asks for the key itself only when someone wants to see it
             "has_backup_key": self.backup_key.key is not None,
         }
+
+    def _finds_devices(self) -> bool:
+        """Return if Home Assistant makes entities from what the bridge says."""
+        entries = self._hass.config_entries.async_entries(mqtt.DOMAIN)
+        options = entries[0].options if entries else {}
+        prefix = options.get(mqtt.CONF_DISCOVERY_PREFIX, mqtt.DEFAULT_PREFIX)
+        return options.get(CONF_DISCOVERY, True) and DISCOVERY_TOPIC.startswith(f"{prefix}/")
 
     @callback
     def is_online(self, mac: str) -> bool:
@@ -382,6 +410,7 @@ class Hub:
             "library": device.library,
             "device_id": self._registry_id(f"{DOMAIN}_{device.mac}"),
             "expire_after": device.expire_after,
+            "interval": contact.interval,
             "last_seen": contact.last_seen,
             "rssi": contact.rssi,
             "loss": contact.loss,
@@ -485,7 +514,14 @@ class Hub:
     def _quiet_after(self, device: Device, relays: set[str | None]) -> int:
         # An older bridge doesn't say who is awake, but a relay always is
         awake = self._contacts[device.mac].awake or device.mac in relays
-        return device.expire_after or (QUIET_AWAKE_AFTER if awake else QUIET_AFTER)
+        if device.expire_after or awake:
+            return device.expire_after or QUIET_AWAKE_AFTER
+        contact = self._contacts[device.mac]
+        if (interval := contact.interval) is None:
+            return QUIET_AFTER
+        # The longest one, in case its user has just given it more time to sleep
+        after = max(interval * MISSED_REPORTS, max(contact.gaps) * 3 // 2, MIN_QUIET)
+        return min(after, QUIET_AFTER)
 
     @callback
     def _find_problems(self, now: datetime) -> None:
@@ -526,6 +562,8 @@ class Hub:
             for mac, title in [self._bridge_ids.get(bridge.name, ("", ""))]
             if not bridge.online and (now - bridge.since).total_seconds() > REPORT_AFTER
         ]
+        if not self._finds_devices():
+            found.append(Problem("no_discovery", mqtt.DOMAIN))
         relays = self._relays()
         silent = set()
         for mac, device in self._devices.items():
@@ -918,9 +956,12 @@ class Hub:
             return
         contact = self._contacts.setdefault(mac, Contact())
         now = dt_util.utcnow()
-        if contact.quiet and contact.last_seen:
-            silence = now - datetime.fromisoformat(contact.last_seen)
-            self._log("back", device=mac, seconds=round(silence.total_seconds()))
+        if contact.last_seen:
+            silence = round((now - datetime.fromisoformat(contact.last_seen)).total_seconds())
+            if silence >= MIN_GAP:
+                contact.gaps = [*contact.gaps, silence][-KEPT_GAPS:]
+            if contact.quiet:
+                self._log("back", device=mac, seconds=silence)
         contact.quiet = False
         contact.last_seen = now.isoformat()
         match rest:

@@ -341,7 +341,9 @@ class Espnow2MqttPanel extends LitElement {
       const behind = this._data.devices.filter((d) => d.relay === device.mac).length;
       const texts = [
         `No report for ${silence}.`,
-        device.expire_after && `It should report at least every ${duration(device.expire_after)}.`,
+        device.expire_after
+          ? `It should report at least every ${duration(device.expire_after)}.`
+          : device.interval && !device.awake && `Before that, it reported every ${duration(device.interval)}.`,
         behind
           ? `${count(behind, "device")} connected through it. Check its power.`
           : "Check its power or battery, and if it is still in range.",
@@ -501,8 +503,19 @@ class Espnow2MqttPanel extends LitElement {
       ${data.mqtt_connected
         ? nothing
         : this._renderAlert("bad", "Home Assistant is not connected to the MQTT broker. This page shows what it knew last.")}
+      ${data.finds_devices ? nothing : this._renderNoDiscovery()}
       ${device ? this._renderDevice(device) : this._renderOverview(data)}
     `;
+  }
+
+  _renderNoDiscovery() {
+    const path = "/config/integrations/integration/mqtt";
+    return this._renderAlert(
+      "bad",
+      html`Devices get no entities, because Home Assistant doesn't look for them. In the options of
+        <a href=${path} @click=${(event) => this._link(event, path)}>the MQTT integration</a>, turn on
+        discovery and set the discovery prefix to homeassistant.`,
+    );
   }
 
   _renderNotice(symbol, title, text, action = nothing) {

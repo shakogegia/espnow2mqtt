@@ -6,9 +6,23 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+### Added
+
+- An ESPHome device doesn't need lists any more: with only `espnow2mqtt_device:`, everything that has a name [shows up in Home Assistant](https://shakogegia.github.io/espnow2mqtt/devices#esphome). If you use lists, ESPHome names the entities that are missing from them ([#202](https://github.com/shakogegia/espnow2mqtt/issues/202)).
+- The docs say how a device can [show how full its battery is](https://shakogegia.github.io/espnow2mqtt/devices#battery-level) ([#197](https://github.com/shakogegia/espnow2mqtt/issues/197)).
+- The **ESP-NOW** page and **Repairs** say so if the options of the MQTT integration keep Home Assistant from finding devices ([#206](https://github.com/shakogegia/espnow2mqtt/issues/206)).
+
+### Changed
+
+- A battery device that wakes at regular times, such as a leak sensor, counts as silent after three missed reports, and no longer only after a week. A button still gets a week ([#205](https://github.com/shakogegia/espnow2mqtt/issues/205)).
+
 ### Fixed
 
 - The page about Arduino named an old version of the library for PlatformIO, so new projects got 0.6 ([#188](https://github.com/shakogegia/espnow2mqtt/issues/188)).
+- A door contact or a text sensor on a device that is always on no longer becomes unavailable when it stays the same for longer than `expire_after`. The device repeats its state. Install this version on the device to get this ([#190](https://github.com/shakogegia/espnow2mqtt/issues/190)).
+- A new bridge can connect to an MQTT broker on another computer if Home Assistant knows it by a short name, such as `nas` ([#195](https://github.com/shakogegia/espnow2mqtt/issues/195)).
+- The page also warns about a low battery if a device has a binary sensor for it. A warning goes away if new firmware no longer has a battery sensor ([#197](https://github.com/shakogegia/espnow2mqtt/issues/197)).
+- The file from **Download diagnostics** still had some addresses and names in it, such as those in the activity list. They are now removed ([#189](https://github.com/shakogegia/espnow2mqtt/issues/189)).
 
 ## [0.10.0] - 2026-12-26
 
