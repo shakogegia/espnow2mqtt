@@ -163,7 +163,7 @@ api:
             then:
               - if:
                   condition:
-                    lambda: return id(bridge).leave_wifi();
+                    lambda: return id(bridge).prepare_switch();
                   then:
                     - api.respond:
                         success: true
@@ -171,7 +171,7 @@ api:
                   else:
                     - api.respond:
                         success: false
-                        error_message: !lambda return id(bridge).leave_error();
+                        error_message: !lambda return id(bridge).switch_error();
                     - script.execute: keep_wifi
             else:
               - api.respond:
@@ -194,7 +194,7 @@ script:
   - id: keep_wifi
     then:
       - lambda: |-
-          id(bridge).stay_on_wifi();
+          id(bridge).cancel_switch();
           if (strcmp(id(firmware_update).get_source_url(), "${update_manifest}") != 0) {
             id(firmware_update).set_source_url("${update_manifest}");
             id(firmware_update).check();

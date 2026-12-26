@@ -107,8 +107,12 @@ const USB_PROBLEMS = {
   broken: "The bridge can't start. Unplug it and plug it in again.",
   no_broker: "The bridge is there, but Home Assistant can't connect it to your MQTT broker.",
   connected: "The bridge is there. It should be online in a moment.",
+  switching:
+    "The bridge changes to Wi-Fi, which takes a few minutes. Leave it plugged in. If it can't get online, it uses its cable again.",
 };
 const SETTINGS = "/config/integrations/integration/espnow2mqtt";
+// Home Assistant's own dialogs for a bridge on a USB cable
+const USB_STEPS = "config/config_entries/subentries/flow";
 // Boards that switch between a built-in antenna and a socket. The pin is high for the socket, and
 // the pins in low turn on the switch itself.
 const ANTENNA_BOARDS = [
@@ -2198,6 +2202,7 @@ class Espnow2MqttPanel extends LitElement {
       led: () => this._renderLed(dialog),
       antenna: () => this._renderAntenna(dialog),
       cable: () => this._renderCable(dialog),
+      wifi: () => this._renderWifi(dialog),
       channel: () => this._renderChannel(dialog),
       "take-over": () => this._renderTakeOver(dialog),
       replace: () => this._renderReplace(dialog),
@@ -2515,6 +2520,7 @@ class Espnow2MqttPanel extends LitElement {
       ${this._renderAntennaSetting(this._bridge(dialog.bridge))}
       ${this._renderChannelSetting(this._bridge(dialog.bridge))}
       ${this._renderCableSetting(this._bridge(dialog.bridge))}
+      ${this._renderWifiSetting(this._bridge(dialog.bridge))}
       ${dialog.bridge && this._data.has_backup_key ? this._renderBackupSetting() : nothing}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
@@ -2924,6 +2930,100 @@ class Espnow2MqttPanel extends LitElement {
         Use it
       </button>
     </p>`;
+  }
+
+  _renderWifiSetting(bridge) {
+    if (!bridge?.online || !this._usb(bridge)?.can_use_wifi) return nothing;
+    return html`<p class="setting">
+      <span>
+        Wi-Fi
+        <span class="secondary">Works anywhere in your home, without the cable to Home Assistant</span>
+      </span>
+      <button
+        type="button"
+        class="text"
+        @click=${() => (this._dialog = { kind: "wifi", bridge: bridge.name })}
+      >
+        Use it
+      </button>
+    </p>`;
+  }
+
+  // The same steps as in Home Assistant's settings. The password goes no other way, because
+  // Home Assistant can write what this page sends otherwise into its log.
+  async _useWifi(usb, ssid, password) {
+    const send = async (method, path, data) => {
+      try {
+        return await this.hass.callApi(method, USB_STEPS + path, data);
+      } catch (error) {
+        throw new Error(error.body?.message ?? "Home Assistant doesn't answer. Look at the bridge again later.");
+      }
+    };
+    const { flow_id: flow } = await send("POST", "", {
+      handler: [usb.entry_id, "usb_bridge"],
+      subentry_id: usb.id,
+    });
+    await send("POST", `/${flow}`, { next_step_id: "wifi" });
+    let step = await send("POST", `/${flow}`, { ssid, password });
+    while (step.type.startsWith("progress")) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      step = await send("GET", `/${flow}`);
+    }
+    if (step.type === "abort") return { phase: "done" };
+    await send("DELETE", `/${flow}`);
+    const localize = await this.hass.loadBackendTranslation("config_subentries", "espnow2mqtt");
+    const key = `component.espnow2mqtt.config_subentries.usb_bridge.error.${step.errors.base}`;
+    return { error: localize(key, step.description_placeholders) || "Something went wrong." };
+  }
+
+  _renderWifi(dialog) {
+    const bridge = this._bridge(dialog.bridge);
+    if (dialog.phase === "done") {
+      return html`
+        <h2 id="dialog-title">${this._bridgeName(bridge)} uses Wi-Fi</h2>
+        <p>You can unplug it from the computer now and put it anywhere in your home.</p>
+        <p class="hint">
+          It uses the channel of your router now. Your devices search for it, which can take a few
+          minutes. A device that sleeps comes back when it wakes up.
+        </p>
+        <div class="buttons">
+          <button class="primary" @click=${() => this._close()}>Done</button>
+        </div>
+      `;
+    }
+    const start = (event) => {
+      event.preventDefault();
+      const [ssid, password] = ["#ssid", "#password"].map((id) => this.renderRoot.querySelector(id).value);
+      this._run(() => this._useWifi(this._usb(bridge), ssid, password));
+    };
+    return html`<form @submit=${start}>
+      <h2 id="dialog-title">Use Wi-Fi instead of the USB cable</h2>
+      <label class="field">
+        <span>Name of the Wi-Fi</span>
+        <input id="ssid" required maxlength="32" autocomplete="off" ?disabled=${dialog.busy} autofocus />
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input id="password" type="password" maxlength="64" autocomplete="off" ?disabled=${dialog.busy} />
+      </label>
+      <p class="hint">
+        It needs 2.4 GHz. Only the bridge keeps the password. Its devices, its name and its backup stay.
+      </p>
+      ${dialog.busy
+        ? html`<progress aria-label="Progress"></progress>
+            <p class="hint" role="status">
+              The bridge gets its other firmware and connects to your Wi-Fi, which takes a few minutes.
+              Leave it plugged in. You can close this.
+            </p>`
+        : nothing}
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._close()}>
+          ${dialog.busy ? "Close" : "Cancel"}
+        </button>
+        <button class="primary" ?disabled=${dialog.busy}>Use Wi-Fi</button>
+      </div>
+    </form>`;
   }
 
   _renderCable(dialog) {

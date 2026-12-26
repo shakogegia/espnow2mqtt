@@ -73,6 +73,7 @@ class UsbConnection final : public Component, public Connection, public Parented
   void answer_(uint16_t request, const std::string &error);
   std::string set_channel_(uint8_t channel);
   std::string update_(e2m::UsbRequest request, e2m::Reader &fields);
+  void stay_();
 
   Espnow2MqttComponent *bridge_{nullptr};
   BridgeName *name_{nullptr};
@@ -84,6 +85,7 @@ class UsbConnection final : public Component, public Connection, public Parented
   bool works_{true};
   uint8_t channel_{0};
   bool low_power_{false};
+  bool is_leaving_{false};  ///< The firmware that arrives is for Wi-Fi
   std::optional<uint16_t> led_request_;  ///< Gets its answer after the LED has blinked
   e2m::Bytes unwritten_;                 ///< The rest of a frame
   uint32_t write_at_{0};

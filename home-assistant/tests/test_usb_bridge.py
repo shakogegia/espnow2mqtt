@@ -209,6 +209,8 @@ async def choose(hass, entry, port, **context):
     form = await flows.async_init(
         (entry.entry_id, "usb_bridge"), context={"source": SOURCE_USER, **context}
     )
+    if form["type"] is FlowResultType.MENU:
+        form = await flows.async_configure(form["flow_id"], {"next_step_id": "port"})
     assert form["type"] is FlowResultType.FORM
     return await flows.async_configure(form["flow_id"], {"port": str(port)})
 
@@ -238,6 +240,7 @@ async def test_a_new_bridge_comes_online(hass, entry, board, bridge):
     assert dict(subentry.data) == {"port": str(board.port)}
     assert usb(entry) == {
         "id": subentry.subentry_id,
+        "entry_id": entry.entry_id,
         "mac": MAC,
         "title": "USB bridge 0d0e0f",
         "port": str(board.port),
@@ -245,6 +248,7 @@ async def test_a_new_bridge_comes_online(hass, entry, board, bridge):
         "detail": "",
         "chip": "ESP32-C3",
         "version": "1.2.3",
+        "can_use_wifi": True,
     }
     assert bridge()["mac"] == MAC
     assert bridge()["port"] == str(board.port)

@@ -674,6 +674,59 @@ def test_a_bridge_on_wifi_can_use_its_cable(page):
     assert panel.evaluate("(panel) => panel.went") == "/config/integrations/integration/espnow2mqtt"
 
 
+def test_a_bridge_on_its_cable_can_use_wifi(page):
+    with_data(
+        page,
+        """(data) => {
+            const { mac } = data.bridges[0];
+            data.usb = [{ id: "sub", entry_id: "entry", mac, state: "connected", can_use_wifi: true }];
+            return data;
+        }""",
+    )
+    panel = page.locator("espnow2mqtt-panel")
+    panel.evaluate(
+        """(panel) => {
+            const steps = [
+                { flow_id: "7", type: "menu" }, { type: "form" }, { type: "progress" },
+                { type: "form", errors: { base: "no_mqtt" }, description_placeholders: { detail: "It says no" } }, {},
+                { flow_id: "8", type: "menu" }, { type: "form" }, { type: "progress_done" },
+                { type: "abort", reason: "uses_wifi" },
+            ];
+            panel.asked = [];
+            const callApi = async (...call) => {
+                panel.asked.push(call);
+                return steps.shift();
+            };
+            const own = panel.hass;
+            const quiet = () => Object.defineProperty(panel, "hass", {
+                configurable: true, get: () => ({ ...own, callApi }), set: () => {},
+            });
+            quiet();
+        }"""
+    )
+    card(page, "ESP-NOW Bridge").get_by_role("button", name="Edit").click()
+    dialog = page.get_by_role("dialog")
+    dialog.locator(".setting").filter(has_text="Works anywhere").get_by_role("button").click()
+    dialog.get_by_label("Name of the Wi-Fi").fill("Attic")
+    dialog.get_by_label("Password").fill("correct horse")
+    dialog.get_by_role("button", name="Use Wi-Fi").click()
+    expect(dialog.get_by_role("status")).to_contain_text("Leave it plugged in")
+    expect(dialog.get_by_role("alert")).to_contain_text("can't connect to MQTT: It says no.")
+    dialog.get_by_role("button", name="Use Wi-Fi").click()
+    expect(dialog).to_contain_text("unplug it")
+    asked = panel.evaluate("(panel) => panel.asked")
+    path = "config/config_entries/subentries/flow"
+    assert asked[:5] == [
+        ["POST", path, {"handler": ["entry", "usb_bridge"], "subentry_id": "sub"}],
+        ["POST", f"{path}/7", {"next_step_id": "wifi"}],
+        ["POST", f"{path}/7", {"ssid": "Attic", "password": "correct horse"}],
+        ["GET", f"{path}/7", None],
+        ["DELETE", f"{path}/7", None],
+    ]
+    assert len(asked) == 9
+    assert "correct horse" not in panel.evaluate("(panel) => JSON.stringify(panel._dialog)")
+
+
 def test_the_antenna_of_the_bridge(page):
     panel = page.locator("espnow2mqtt-panel")
     shown = panel.evaluate(

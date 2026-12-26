@@ -15,21 +15,36 @@ from homeassistant.config_entries import (
     ConfigSubentryFlow,
     OptionsFlowWithReload,
     SubentryFlowResult,
+    UnknownSubEntry,
 )
-from homeassistant.const import CONF_PORT
+from homeassistant.const import CONF_PASSWORD, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import format_mac
-from homeassistant.helpers.selector import SerialPortSelector
+from homeassistant.helpers.selector import (
+    SerialPortSelector,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 import probatio
 
-from .const import CONF_REPLACES, CONF_REPORT_PROBLEMS, DOCS, DOMAIN, SUBENTRY_USB_BRIDGE
+from .const import (
+    CONF_REPLACES,
+    CONF_REPORT_PROBLEMS,
+    CONF_SSID,
+    DOCS,
+    DOMAIN,
+    SUBENTRY_USB_BRIDGE,
+)
 from .handover import HandoverError, async_hand_over
+from .improv import async_find_wifi_bridge
 from .markdown import as_text
 from .usb_bridge import async_find_bridge
 from .usb_bridges import async_prepare_ports, usb_bridge_title
-from .usb_switch import async_find_wifi_bridge, async_switch, bridge_to_switch
+from .usb_switch import async_switch, bridge_to_switch
+from .wifi_switch import Wifi, async_use_wifi
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -193,7 +208,7 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class UsbBridgeFlow(ConfigSubentryFlow):
-    """Adds a bridge on a USB cable, or moves it to another port."""
+    """Adds a bridge on a USB cable, moves it to another port, or lets it use Wi-Fi instead."""
 
     def __init__(self) -> None:
         """Start without a bridge on Wi-Fi."""
@@ -201,6 +216,9 @@ class UsbBridgeFlow(ConfigSubentryFlow):
         self._wifi: ConfigEntry | None = None
         self._task: asyncio.Task[str] | None = None
         self._error: HandoverError | None = None
+        self._network = ""
+        self._title = ""
+        self._leaving: asyncio.Task[None] | None = None
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Ask for the port."""
@@ -209,14 +227,18 @@ class UsbBridgeFlow(ConfigSubentryFlow):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
+        """Ask what should change."""
+        return self.async_show_menu(step_id="reconfigure", menu_options=["port", "wifi"])
+
+    async def async_step_port(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Ask for another port."""
-        return await self._async_step("reconfigure", user_input)
+        return await self._async_step("port", user_input)
 
     async def _async_step(
         self, step: str, user_input: dict[str, Any] | None
     ) -> SubentryFlowResult:
         entry = self._get_entry()
-        moved = self._get_reconfigure_subentry() if step == "reconfigure" else None
+        moved = self._get_reconfigure_subentry() if step == "port" else None
         if not await async_prepare_ports(self.hass):
             return self.async_abort(reason="no_ports")
         error = None
@@ -296,6 +318,89 @@ class UsbBridgeFlow(ConfigSubentryFlow):
         """Add the bridge. Its old entry goes when it is online."""
         return self._async_finish(self._get_entry(), None, self._port, self._task.result())
 
+    async def async_step_wifi(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Ask for the Wi-Fi that the bridge should use instead of its cable."""
+        error, self._error = self._error, None
+        try:
+            subentry = self._get_reconfigure_subentry()
+        except UnknownSubEntry:
+            return await self.async_step_joined()  # with an earlier try
+        self._title = as_text(subentry.title)
+        if user_input is not None:
+            self._network = user_input[CONF_SSID]
+            wifi = Wifi(self._network, user_input.get(CONF_PASSWORD, ""))
+            if wifi.is_valid:
+                self._leaving = self._async_leave(subentry, wifi)
+                return await self.async_step_joining()
+            error = HandoverError("invalid_wifi")
+        password = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+        return self.async_show_form(
+            step_id="wifi",
+            data_schema=self.add_suggested_values_to_schema(
+                probatio.Schema(
+                    {
+                        probatio.Required(CONF_SSID): TextSelector(),
+                        probatio.Optional(CONF_PASSWORD): password,
+                    }
+                ),
+                # Not the password, which nobody should see again
+                {CONF_SSID: self._network},
+            ),
+            errors={"base": error.key} if error else None,
+            description_placeholders={
+                "name": self._title,
+                "detail": as_text(error.detail) if error else "",
+            },
+        )
+
+    async def async_step_joining(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Wait until the bridge is on MQTT over Wi-Fi, which takes a few minutes."""
+        if not self._leaving.done():
+            return self.async_show_progress(
+                step_id="joining",
+                progress_action="joining",
+                description_placeholders={"name": self._title},
+                progress_task=self._leaving,
+            )
+        try:
+            self._leaving.result()
+        except HandoverError as err:
+            self._error = err
+            return self.async_show_progress_done(next_step_id="wifi")
+        except Exception:
+            _LOGGER.exception("Can't switch the bridge to Wi-Fi")
+            self._error = HandoverError("unknown")
+            return self.async_show_progress_done(next_step_id="wifi")
+        return self.async_show_progress_done(next_step_id="joined")
+
+    async def async_step_joined(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Say that it worked. The bridge has no subentry any more."""
+        return self.async_abort(reason="uses_wifi")
+
+    @callback
+    def _async_leave(self, subentry: ConfigSubentry, wifi: Wifi) -> asyncio.Task[None]:
+        entry = self._get_entry()
+        hub = entry.runtime_data
+        # It goes on when somebody closes the dialog, or the bridge would be in between
+        switch = entry.async_create_background_task(
+            self.hass,
+            async_use_wifi(
+                self.hass,
+                hub.usb,
+                subentry,
+                wifi,
+                lambda: hub.is_online(subentry.unique_id),
+                lambda percent: self.async_update_progress(percent / 100),
+            ),
+            "espnow2mqtt switch to Wi-Fi",
+            eager_start=False,
+        )
+        return self.hass.async_create_task(_async_wait_for(switch), eager_start=False)
+
     @callback
     def _async_finish(
         self, entry: ConfigEntry, moved: ConfigSubentry | None, port: str, mac: str
@@ -314,6 +419,11 @@ class UsbBridgeFlow(ConfigSubentryFlow):
                 entry, moved, unique_id=mac, data_updates=data, reason="moved"
             )
         return self.async_create_entry(title=usb_bridge_title(mac), data=data, unique_id=mac)
+
+
+async def _async_wait_for(task: asyncio.Task[None]) -> None:
+    """Wait for a task without cancelling it."""
+    await asyncio.shield(task)
 
 
 class Espnow2MqttOptionsFlow(OptionsFlowWithReload):

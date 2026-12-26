@@ -136,10 +136,10 @@ bool Espnow2MqttComponent::switch_antenna_(const std::vector<int32_t> &low, cons
   return this->antenna_error_.empty();
 }
 
-bool Espnow2MqttComponent::leave_wifi() {
-  this->leave_error_ =
+bool Espnow2MqttComponent::prepare_switch() {
+  this->switch_error_ =
       this->is_failed() ? "The bridge can't use its flash or its radio. Its log says why" : this->way_back_.leave();
-  return this->leave_error_.empty();
+  return this->switch_error_.empty();
 }
 
 void Espnow2MqttComponent::setup() {

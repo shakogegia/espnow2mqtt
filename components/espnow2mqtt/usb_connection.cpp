@@ -161,6 +161,7 @@ void UsbConnection::handle_(const e2m::UsbLink::Event &event) {
       this->led_request_.reset();
       if (this->updater_ != nullptr)
         this->updater_->stop();
+      this->stay_();
       this->disconnect_();
       break;
     case e2m::UsbLink::Event::Kind::Message:
@@ -239,6 +240,14 @@ void UsbConnection::handle_request_(e2m::Reader &fields) {
     case e2m::UsbRequest::SetChannel:
       this->answer_(request, this->set_channel_(fields.u8()));
       break;
+    case e2m::UsbRequest::LeaveUsb:
+      if (this->updater_ == nullptr) {
+        this->answer_(request, TOO_OLD);
+        break;
+      }
+      this->is_leaving_ = this->bridge_->prepare_switch();
+      this->answer_(request, this->bridge_->switch_error());
+      break;
     case e2m::UsbRequest::StartUpdate:
     case e2m::UsbRequest::WriteUpdate:
     case e2m::UsbRequest::FinishUpdate:
@@ -250,11 +259,24 @@ void UsbConnection::handle_request_(e2m::Reader &fields) {
 }
 
 std::string UsbConnection::update_(e2m::UsbRequest request, e2m::Reader &fields) {
-  if (request == e2m::UsbRequest::FinishUpdate)
-    return this->updater_->finish();
-  const uint32_t number = fields.u32();
-  return request == e2m::UsbRequest::StartUpdate ? this->updater_->start(number, text(fields.rest()))
-                                                 : this->updater_->write(number, fields.rest());
+  std::string error;
+  if (request == e2m::UsbRequest::FinishUpdate) {
+    error = this->updater_->finish();
+    if (error.empty())
+      this->is_leaving_ = false;  // it has left, and the way back has to outlive the end of the session
+  } else {
+    const uint32_t number = fields.u32();
+    error = request == e2m::UsbRequest::StartUpdate ? this->updater_->start(number, text(fields.rest()))
+                                                    : this->updater_->write(number, fields.rest());
+  }
+  if (!error.empty())
+    this->stay_();
+  return error;
+}
+
+void UsbConnection::stay_() {
+  if (std::exchange(this->is_leaving_, false))
+    this->bridge_->cancel_switch();
 }
 
 std::string UsbConnection::set_channel_(uint8_t channel) {

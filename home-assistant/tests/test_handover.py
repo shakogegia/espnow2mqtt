@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_ZEROCONF, ConfigFlow
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -94,7 +95,7 @@ def esphome(hass, monkeypatch):
 
     class Flow(ConfigFlow):
         async def async_step_zeroconf(self, info):
-            await self.async_set_unique_id(MAC)
+            await self.async_set_unique_id(format_mac(info.properties["mac"]))
             self._abort_if_unique_id_configured()
             self.wants_key = "api_encryption" in info.properties
             return self.async_show_form(step_id="discovery_confirm")
