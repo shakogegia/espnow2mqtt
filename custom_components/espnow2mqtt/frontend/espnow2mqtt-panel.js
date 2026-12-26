@@ -890,7 +890,8 @@ class Espnow2MqttPanel extends LitElement {
         ${this._renderConnections(devices, bridges)}
       </section>`;
     }
-    const query = this._query.trim().toLowerCase();
+    // The field goes away with the eighth device, and what was in it must not hide the others
+    const query = devices.length >= SEARCH_FROM ? this._query.trim().toLowerCase() : "";
     const found = devices.filter((d) =>
       [this._name(d), d.model, d.mac, this._area(d) ?? ""].some((t) =>
         t.toLowerCase().includes(query),
