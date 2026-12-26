@@ -119,7 +119,7 @@ struct DeviceOptions {
   std::string name{};
   std::string model{};
   std::string sw_version{};
-  std::string pairing_code{};   // the user types the same one into Home Assistant; may be empty
+  std::string pairing_code{};   // such as 6 random digits, which the user enters to pair it; may be empty
   // Then its values become unavailable; 0 for never. A device that stays_awake repeats
   // the last value of a BinarySensor and a TextSensor before that, but not of a Sensor.
   uint16_t expire_after_s = 0;

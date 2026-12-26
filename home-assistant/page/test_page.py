@@ -405,6 +405,9 @@ def test_repairs_lead_to_the_device(page, bridge):
         ("TooManyDevices", "Forget a device that you no longer use."),
         ("AlreadyPaired", "If it lost its key, forget it first."),
         ("BadVersion", "different versions of espnow2mqtt. Update both."),
+        ("HasNoCode", "Start again without one."),
+        ("TooOldForCode", "update the device first"),
+        ("TooManyTries", "Check the code of the device"),
         ("PairingBusy", "The bridge refused the device: PairingBusy."),
     ],
 )
@@ -413,6 +416,19 @@ def test_it_says_why_a_device_can_not_pair(page, bridge, reason, text):
     bridge(f"refuse {reason}")
     expect(dialog.get_by_role("alert")).to_contain_text(text)
     # The bridge still looks for a device
+    expect(dialog).to_contain_text("Looking for a device")
+    dialog.get_by_role("button", name="Stop").click()
+    expect(dialog).to_be_hidden()
+
+
+def test_it_asks_for_the_code_of_a_device_that_has_one(page, bridge):
+    dialog = start_pairing(page)
+    bridge("refuse NeedsCode")
+    expect(dialog.get_by_role("alert")).to_contain_text("This device has a pairing code.")
+    dialog.get_by_label("Pairing code").fill("204816")
+    dialog.get_by_role("button", name="Use this code").click()
+    # The bridge has the code now, and the device asks again
+    expect(dialog.get_by_role("alert")).to_have_count(0)
     expect(dialog).to_contain_text("Looking for a device")
     dialog.get_by_role("button", name="Stop").click()
     expect(dialog).to_be_hidden()

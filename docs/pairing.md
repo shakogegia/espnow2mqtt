@@ -13,6 +13,22 @@ Pairing gives a device its own key and tells it which bridge is its own. You do 
 
 The device appears in Home Assistant within a few seconds. The **ESP-NOW** page then asks for its name, which helps if you have more devices with the same firmware. After that you can put it where you need it.
 
+## Use a pairing code {#code}
+
+Without a code, a new device takes the first bridge that answers, and that could be a stranger's. With a code, it pairs only with a bridge that has the same one. Give one to every device that opens a door or belongs to an alarm.
+
+1. Make up 6 random digits, not something like `123456`, and add them to the device's config:
+
+   ```yaml
+   espnow2mqtt_device:
+     pairing_code: "******"   # your 6 digits, in quotes
+   ```
+
+2. [Install it](esphome.md#_2-install-it).
+3. Pair the device as above. The page asks for the code when the device needs it. You can also enter it before you start, under **The device has a pairing code**.
+
+Nobody can find the code by listening, and an attacker near you gets only 10 tries while pairing is on. This needs version 0.19.0 or later on the bridge and on the device. With an older one, use at least 16 random characters. An older device with a shorter code can't pair with a newer bridge until you update it, but it stays paired if it already is.
+
 ## Pair a device again
 
 A paired device keeps the key of its bridge and talks to that bridge only. It doesn't look for another one by itself, or anyone nearby could take it over. So you have to tell the device to pair again if:
@@ -49,7 +65,11 @@ If a device has neither, connect it over USB, erase it with `esptool erase-flash
 | `Refused …: the bridge is full` | The bridge holds 32 devices. Press **Forget device** on one that you don't use |
 | `Refused …: it is already paired` | The bridge has a device with this address. If it is yours and lost its key, press **Forget device** on its page, then pair it again |
 | `Refused …: it has another version` | Update the bridge and flash the device again, both with the same version of espnow2mqtt |
-| `Device … did not finish` | Try again. If the device has a pairing code, check that it is the same on the bridge's page |
+| `Refused …: it has a pairing code` | [Enter the code](#code) of the device, then try again |
+| `Refused …: it has no pairing code, start again without one` | Start pairing again and leave the code empty |
+| `Refused …: … too old for one below 16 characters` | Start again without a code if the device has none. Otherwise install its firmware again, so that it gets the newest espnow2mqtt |
+| `Refused …: too many tries with a wrong code` | Check the code of the device, then start again. If it was right, somebody else near you may have tried |
+| `Device … did not finish` | If the device has a pairing code, check that you entered the same one. Then try again, and take the device's power off and on. After wrong codes it waits before it looks again |
 | `Paired, but can't show its entities` | The message ends with the reason. Correct the device's config and flash it again |
 | `The bridge lost its keys` | [Pair every device again](#pair-a-device-again), unless the bridge restores them from its backup |
 

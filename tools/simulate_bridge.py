@@ -109,6 +109,7 @@ class Simulation:
         self.devices = {d["mac"]: d for d in devices}
         self.quiet = False
         self.pairing = None
+        self.code = ""
         self.result = ("none", "", "")
         self.installed = self.latest = "1.2.0 (build 4)"
         self.started = time.time()
@@ -146,7 +147,7 @@ class Simulation:
     def publish_state(self):
         result, mac, error = self.result
         self.publish(f"{BRIDGE}/state", {
-            "permit_join": "ON" if self.pairing else "OFF", "pairing_code": "",
+            "permit_join": "ON" if self.pairing else "OFF", "pairing_code": "set" if self.code else "",
             "last_pairing": result, "pairing_result": result, "pairing_device": mac,
             "pairing_error": error, "backup": f"{len(self.devices)} devices", "backup_state": "on",
         }, True)  # fmt: skip
@@ -256,6 +257,10 @@ class Simulation:
                 self.pairing = time.time()
             else:
                 self.pairing, self.result = None, ("cancelled", "", "")
+            self.publish_state()
+            return
+        if topic == f"{BRIDGE}/set/pairing_code":
+            self.code = payload
             self.publish_state()
             return
         _, mac, _, key = topic.split("/")

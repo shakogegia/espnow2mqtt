@@ -781,6 +781,11 @@ class Hub:
         bridge = self._online_bridge(bridge_name)
         await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/pairing_code", code, 1)
         await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/permit_join", "ON", 1)
+        if bridge.pairing.status == "open":
+            # With the code that a device turned out to need. The two minutes start again
+            ends_at = self._hass.loop.time() + PERMIT_JOIN_SECONDS
+            bridge.pairing = Pairing("open", ends_at=ends_at)
+            self._changed()
 
     async def async_stop_pairing(self, bridge_name: str) -> None:
         """Stop pairing."""
@@ -1397,7 +1402,9 @@ class Hub:
                 ends_at = None if msg.retain else self._hass.loop.time() + PERMIT_JOIN_SECONDS
                 bridge.pairing = Pairing("open", ends_at=ends_at)
             elif result == "refused":
-                before.device, before.message = device, error
+                # The bridge has the code now, and the device asks again
+                solved = error == "NeedsCode" and bridge.has_code
+                before.device, before.message = device, None if solved else error
             return
 
         # What a bridge that was here first has to say is history

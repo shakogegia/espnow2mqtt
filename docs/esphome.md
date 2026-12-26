@@ -153,7 +153,7 @@ To choose what Home Assistant sees, list the entities by their `id`. Then the ot
 
 ```yaml
 espnow2mqtt_device:
-  pairing_code: !secret pairing_code   # optional, 16 random characters or more
+  pairing_code: !secret pairing_code   # optional, such as 6 random digits
   expire_after: 30min                  # optional
   sensors: [temperature]
   switches: [relay]
@@ -167,6 +167,7 @@ espnow2mqtt_device:
 
 - A device can have 64 entities, and each thing that a light, a cover, a fan, a siren, a robot, a humidifier, a water heater or a thermostat can do counts as one more.
 - A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, the away mode and the two targets of a water heater, and everything after the first 63 bytes of a text.
+- With a `pairing_code`, the device pairs only with a bridge that has the same code. [Use a pairing code](pairing.md#code) says how.
 - The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
 - `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts.

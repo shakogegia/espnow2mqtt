@@ -11,6 +11,7 @@ from esphome.components.esp32 import (
     get_esp32_variant,
     include_builtin_idf_component,
     require_mbedtls_curve25519,
+    require_mbedtls_sha512,
 )
 from esphome.components.esp32.const import VARIANT_ESP32, VARIANT_ESP32C2, VARIANT_ESP32C61
 from esphome.components.espnow import (
@@ -226,9 +227,10 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 async def to_code(config: ConfigType) -> None:
     # PlatformIO copies a file:// library once, and would keep the old code after an update
     cg.add_library("espnow2mqtt", None, LIBRARY.as_uri().replace("file://", "symlink://", 1))
-    # Packets use AES-CCM, and pairing X25519
+    # Packets use AES-CCM, and pairing X25519, with a code also SHA-512
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_CCM_C", True)
     require_mbedtls_curve25519()
+    require_mbedtls_sha512()
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECDH_C", True)
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED", True)
 

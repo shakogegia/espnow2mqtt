@@ -34,8 +34,8 @@ In a packet from the bridge, `origin` is the bridge's MAC address, and `epoch` a
 
 | Kind | Layout | Payload size | Used by |
 |---|---|---|---|
-| Sealed | header (25) \| ciphertext (n) \| tag (8) | 0 to 217 bytes | Every type except `PairReq` and `PairResp` |
-| Plain | header (25) \| payload (n) | 0 to 225 bytes | `PairReq` and `PairResp` |
+| Sealed | header (25) \| ciphertext (n) \| tag (8) | 0 to 217 bytes | Every type except the four for pairing |
+| Plain | header (25) \| payload (n) | 0 to 225 bytes | `PairReq`, `PairResp`, `CodePairReq` and `CodePairResp` |
 
 The ciphertext is as long as the payload.
 
@@ -177,7 +177,7 @@ Step 3 uses the usual power. If the last search failed too, the second round use
 A relay is a paired device that also passes on frames of others. For each frame that arrives and that its own key doesn't open, it makes these checks, in this order. It drops the frame if one is true.
 
 1. `ttl` is 0, or `origin` is the relay itself.
-2. The type is `PairReq` or `PairResp`.
+2. The type is one of the four for pairing.
 3. The frame is an answer, another radio than the bridge sent it, and the relay is *direct*. A relay is direct if the last answer to one of its own packets came from the bridge's own radio.
 4. It passed on a frame with the same `tag` and the same `tries` less than 50 ms ago.
 
@@ -208,6 +208,8 @@ A relay changes nothing about the checks of the bridge and the device. Both igno
 | 10 | `Fetch` | device to bridge | sealed | [Fetch](#fetch) |
 | 11 | `Block` | bridge to device | sealed | [Block](#block) |
 | 12 | `Picture` | device to bridge | sealed | [Picture](#picture) |
+| 13 | `CodePairReq` | device to bridge | plain | [CodePairReq](#codepairreq) |
+| 14 | `CodePairResp` | bridge to device | plain | [CodePairResp](#codepairresp) |
 
 A payload must end exactly where its last field ends. Decoding fails with `Truncated` or `TrailingBytes` otherwise.
 
@@ -634,11 +636,13 @@ A device that loses the connection starts from the beginning. After 3 tries, the
 
 ## Pairing
 
-Pairing gives a device and the bridge a shared key. Both make a new X25519 key pair for it.
+Pairing gives a device and the bridge a shared key. Both make a new X25519 key pair for it. A device without a pairing code uses `PairReq` and `PairResp`. One with a code uses `CodePairReq` and `CodePairResp`, which came with version 0.19.0, and `PairReq` for older bridges.
 
 ### PairReq
 
-The payload is the device's public key, 32 bytes. `peer_epoch` is 0. The device broadcasts the same packet every 120 ms, each time on the next channel, for at most 60 seconds. If it can lower its [transmit power](#transmit-power), every second round of all channels goes out at low power. `tries` is 1 in those frames, and 0 at full power.
+The payload is the device's public key, 32 bytes. `peer_epoch` says what the device knows about codes: 0 if it is older than 0.19.0, 1 if it has no code, and 2 if it has one and sends `CodePairReq` too. Older bridges ignore it. The device broadcasts the same packet every 120 ms, each time on the next channel, for at most 60 seconds. If it can lower its [transmit power](#transmit-power), every second round of all channels goes out at low power. `tries` is 1 in those frames, and 0 at full power.
+
+A device with a code sends `CodePairReq` on all channels in the same way, at each power, and then `PairReq`, and so on in turn.
 
 ### PairResp
 
@@ -660,11 +664,66 @@ confirm = the first 8 bytes of HMAC-SHA256(shared, message) with label "confirm"
 
 `code` is the pairing code, 0 to 32 bytes. An all-zero X25519 result fails, because it means that the other public key was not a real one.
 
+### CodePairReq
+
+| Field | Size | Value |
+|---|---|---|
+| `session` | 16 | Random bytes, new for each `device_key` |
+| `device_key` | 32 | The device's public key, made with the code |
+
+`peer_epoch` is 0.
+
+### CodePairResp
+
+| Field | Size | Value |
+|---|---|---|
+| `device_key` | 32 | The public key from the `CodePairReq`, so that the device can match it |
+| `bridge_key` | 32 | The bridge's public key, made with the code |
+| `confirm` | 16 | Shows that the bridge has the same code |
+
+### Key derivation with a code
+
+This is CPACE-X25519-SHA512 of [draft-irtf-cfrg-cpace-21](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/21/), with the device as the initiator. `calculate_generator`, `lv_cat` and the ISK are as the draft defines them.
+
+| Input of the draft | Value |
+|---|---|
+| `PRS` | The pairing code, 1 to 32 bytes |
+| `CI` | `"espnow2mqtt pair v2"`, then the device's MAC address |
+| `sid` | `session` |
+| `ADa` | empty |
+| `ADb` | The bridge's MAC address, which is the `origin` of the `CodePairResp` |
+
+```
+g          = calculate_generator(SHA-512, PRS, CI, sid)
+public key = X25519(own private key, g)
+shared     = X25519(own private key, other public key)
+ISK        = SHA-512(lv_cat("CPace255_ISK", sid, shared) | lv_cat(device_key, ADa) | lv_cat(bridge_key, ADb))
+key        = the first 16 bytes of HMAC-SHA256(ISK, "espnow2mqtt pair v2key")
+confirm    = the first 16 bytes of HMAC-SHA256(SHA-512("CPaceMac" | sid | ISK), lv_cat(bridge_key, ADb))
+```
+
+An all-zero X25519 result fails here too. The device sends no confirmation of its own, because its first `Describe` is sealed with the key.
+
+### Which request the bridge answers
+
+| Request | No code is set | A short code is set | A code of 16 bytes or more is set |
+|---|---|---|---|
+| `CodePairReq` | refused with `NeedsCode` | answered | answered |
+| `PairReq` with `peer_epoch` 0 | answered | refused with `TooOldForCode` | answered |
+| `PairReq` with `peer_epoch` 1 | answered | refused with `HasNoCode` | refused with `HasNoCode` |
+| `PairReq` with `peer_epoch` 2 | refused with `NeedsCode` | ignored | ignored |
+
+The bridge sends nothing to a device that it refuses. It must not answer a `PairReq` when the code is short, whatever the request says, because `confirm` in a `PairResp` lets anybody try codes offline.
+
+Each answer to a new `CodePairReq` lets the other side try one code. While **Pair new devices** is on, the bridge gives 10 of them. At the next one it refuses with `TooManyTries` and turns **Pair new devices** off. The same answer to a resent request doesn't count.
+
+A device with a code makes new keys after each answer with a wrong `confirm`, and ends its search at the third. A device on mains power without a key then waits for 30 seconds before it looks again, and twice as long each time, up to an hour. The user's button or a restart starts over.
+
 ### Steps
 
 1. Home Assistant sets the pairing code, if the device has one, and turns **Pair new devices** on. It turns itself off after 120 seconds.
-2. The bridge accepts a `PairReq` only while **Pair new devices** is on, only from near devices, and only for up to 32 of them. Near means -60 dBm or stronger, or -75 dBm if `tries` says that the frame was sent at low power. A near device sounds weaker on the channels next to the bridge's, so the bridge shows `TooFarAway` only after 4 seconds without a stronger `PairReq` from it. It refuses the MAC address of a device that it has with `AlreadyPaired`, unless that device belongs to another bridge now, or has sent nothing but `Describe` since its pairing in this boot. If a `PairReq` this strong has another `version`, the bridge shows `BadVersion` as the reason and sends no answer. The first four bytes of a frame have the same meaning in every version.
-3. The bridge derives the key and keeps it as a candidate. It answers a resent `PairReq` with the same `PairResp`. For 5 seconds, no other device can replace the candidate.
+2. The bridge accepts a `PairReq` or a `CodePairReq` only while **Pair new devices** is on, only from near devices, and only for up to 32 of them. Near means -60 dBm or stronger, or -75 dBm if `tries` says that the frame was sent at low power. A near device sounds weaker on the channels next to the bridge's, so the bridge shows `TooFarAway` only after 4 seconds without a stronger `PairReq` from it. It refuses the MAC address of a device that it has with `AlreadyPaired`, unless that device belongs to another bridge now, or has sent nothing but `Describe` since its pairing in this boot. If a `PairReq` this strong has another `version`, the bridge shows `BadVersion` as the reason and sends no answer. The first four bytes of a frame have the same meaning in every version.
+3. The bridge derives the key and keeps it as a candidate. It answers a resent request with the same answer. For 5 seconds, no other device can replace the candidate.
 4. The device checks `device_key` and `confirm`. It then sends `Describe` packets with the new key and `peer_epoch` 0.
 5. The bridge answers `resync`, because it can't know yet if the device is there now.
 6. The first `Describe` with the right `peer_epoch` proves the new key. The bridge saves it, forgets the old key and the commands of that MAC address, and turns **Pair new devices** off.
@@ -1021,7 +1080,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 |---|---|
 | `pairing_result` | `none`, `paired`, `refused`, `timeout`, or `cancelled` if someone turned pairing off first. A refusal stays when pairing ends without a device |
 | `pairing_device` | MAC address of the device in 12 hex digits, or empty |
-| `pairing_error` | Name of the error, such as `TooFarAway`, `TooManyDevices`, `AlreadyPaired` or `BadVersion`, or empty. Next to `paired`, it says why the entities can't be shown |
+| `pairing_error` | Name of the error, such as `TooFarAway`, `TooManyDevices`, `AlreadyPaired`, `BadVersion`, `NeedsCode` or `TooManyTries`, or empty. Next to `paired`, it says why the entities can't be shown |
 
 `pairing_code` is `set` or empty. The bridge never publishes or logs the code. The text entity needs this state topic, because Home Assistant would otherwise show and record the text that you typed. The bridge forgets the code when **Pair new devices** turns off.
 

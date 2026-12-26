@@ -98,6 +98,11 @@ const REFUSALS = {
   TooManyDevices: "The bridge is full. Forget a device that you no longer use.",
   AlreadyPaired: "The bridge has this device already. If it lost its key, forget it first.",
   BadVersion: "The device and the bridge have different versions of espnow2mqtt. Update both.",
+  NeedsCode: "The device has a pairing code. Start again and enter it.",
+  HasNoCode: "The device has no pairing code. Start again without one.",
+  TooOldForCode:
+    "The device has no pairing code, or its version of espnow2mqtt is too old for one with less than 16 characters. Start again without a code, or update the device first.",
+  TooManyTries: "There were too many tries with a wrong pairing code. Check the code of the device, then start again.",
 };
 
 // Why a bridge on a USB cable isn't online
@@ -2702,12 +2707,15 @@ class Espnow2MqttPanel extends LitElement {
       <p class="center">
         Power the device now, close to the bridge. If it was paired before, start pairing on it.
       </p>
-      ${bridge.pairing.message
-        ? html`<p class="error" role="alert">${this._refusal(bridge, bridge.pairing.message)}</p>`
-        : nothing}
+      ${bridge.pairing.message === "NeedsCode"
+        ? this._renderCodeNeeded()
+        : bridge.pairing.message
+          ? html`<p class="error" role="alert">${this._refusal(bridge, bridge.pairing.message)}</p>`
+          : nothing}
       ${this._renderDialogError(this._dialog)}
       <div class="buttons">
         <button
+          type="button"
           class="text"
           @click=${() =>
             this._run(async () => {
@@ -2722,6 +2730,19 @@ class Espnow2MqttPanel extends LitElement {
     `;
   }
 
+  _renderCodeNeeded() {
+    return html`<form @submit=${(event) => this._startPairing(event)}>
+      <p role="alert">This device has a pairing code. Enter it to go on.</p>
+      <label class="field">
+        <span>Pairing code</span>
+        <input id="code" type="password" maxlength="32" autocomplete="off" required />
+      </label>
+      <div class="buttons">
+        <button class="primary" ?disabled=${this._dialog.busy}>Use this code</button>
+      </div>
+    </form>`;
+  }
+
   _refusal(bridge, reason) {
     return refusal(reason, Boolean(this._bridgeUpdate(bridge)));
   }
@@ -2732,7 +2753,7 @@ class Espnow2MqttPanel extends LitElement {
       return this._renderPairingProblem(
         {
           timeout: mac
-            ? `The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here, then try again.`
+            ? `The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here. Then try again, and take the device's power off and on.`
             : "No device asked to pair within 2 minutes. Check that it has power and is close to the bridge. If it was paired before, it doesn't look for a bridge by itself, so start pairing on it, for example with its BOOT button.",
           refused: this._refusal(bridge, message),
         }[status] ?? "Pairing was stopped.",

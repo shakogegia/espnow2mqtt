@@ -314,7 +314,7 @@ alarm_control_panel:
             self.assertEqual("has an alarm" in output, warns, output)
 
     def test_a_short_pairing_code_only_warns(self):
-        for size, warns in ((15, True), (16, False)):
+        for size, warns in ((5, True), (6, False)):
             code, output, _ = esphome(
                 ["config"], BASE + f"espnow2mqtt_device: {{pairing_code: {'x' * size}}}"
             )
