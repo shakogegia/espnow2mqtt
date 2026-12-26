@@ -63,14 +63,15 @@ There are far more boards than we can try ourselves. If yours has one of the chi
 
 To try a board, install the [bridge](flash.md) or the [test device](test-device.md) on it from the browser. That needs no config.
 
-These boards have been used so far, with the project running on them:
+### Boards that we have tried {#tried}
 
-| Board | Used as |
-|---|---|
-| ESP32-C3 SuperMini | Bridge on Wi-Fi, device on mains power |
-| Board with an ESP8266 | Device on mains power |
+| Board | As a bridge | As a device |
+|---|---|---|
+| ESP32-C3 SuperMini | Over Wi-Fi and over USB | Values, a button, an LED, and updates over ESP-NOW |
+| ESP32-S3, LilyGO T7-S3 | Not yet | A relay, with two LEDs and its battery level |
+| A board with an ESP8266 | Not possible | Values, a button, an LED, updates over ESP-NOW, and a relay |
 
-For the other chips in the first table, we compile the firmware, but have no report from a board yet. **Did yours work, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml)**, and we add it here.
+[What we tested on them](hardware-test.md) has the details. The firmware for the other chips in the first table is built and checked automatically, but we haven't tried it on a board yet. **Did yours work, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml)**, and we add it here.
 
 ## Choose the chip in a config {#chip}
 
