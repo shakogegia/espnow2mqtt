@@ -45,7 +45,7 @@ A device can also decide itself what happens. It asks to run an action, such as 
 
 Think twice about locks, alarms and garage doors. A stolen device could use them.
 
-[`state-display.yaml`](../examples/esphome/state-display.yaml) is a display that shows two states. How a device asks is in [Make a device](devices.md#esphome), and in the [Arduino examples](arduino.md#try-the-examples).
+[`state-display.yaml`](../examples/esphome/state-display.yaml) is a display that shows two states. How a device asks is in [Make a device](esphome.md#your-own-config), and in the [Arduino examples](arduino.md#try-the-examples).
 
 ## Control a light without Home Assistant {#without-home-assistant}
 

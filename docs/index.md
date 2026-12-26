@@ -13,7 +13,7 @@ hero:
       link: /flash
     - theme: alt
       text: What you can connect
-      link: /devices#what-a-device-can-be
+      link: /examples
 ---
 
 <picture>
@@ -66,7 +66,7 @@ Almost anything that you can wire to a board. If ESPHome or an Arduino library s
 
 </div>
 
-For temperature, light and doors, there is a [ready sensor](sensor.md) to install from the browser. One device can also be several of these at once. [Make a device](devices.md) has examples for ESPHome and Arduino.
+For temperature, light and doors, there is a [ready sensor](sensor.md) to install from the browser. One device can also be several of these at once. [Examples](examples.md) has the configs to copy, for ESPHome and Arduino.
 
 ## In Home Assistant
 
@@ -95,7 +95,7 @@ _The picture shows a simulated bridge and made-up devices._
 
   Packets are encrypted, and replayed ones are refused.
 
-- **[Updates without a cable](updates.md)**
+- **[Updates over the air (OTA)](updates.md)**
 
   An ESP32 device can get new firmware through the bridge.
 

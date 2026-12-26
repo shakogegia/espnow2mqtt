@@ -117,8 +117,8 @@ export default defineConfig({
     outline: [2, 3],
     nav: [
       { text: 'Get started', link: '/flash' },
-      { text: 'Devices', link: '/devices' },
-      { text: 'Home Assistant', link: '/home-assistant' },
+      { text: 'Make a device', link: '/devices' },
+      { text: 'Examples', link: '/examples' },
       {
         text: 'Help',
         items: [
@@ -133,36 +133,56 @@ export default defineConfig({
         text: 'Get started',
         items: [
           { text: 'Home', link: '/' },
-          { text: 'Install from the browser', link: '/flash' },
-          { text: 'Bridge on a USB cable', link: '/usb' },
-          { text: 'Install with ESPHome', link: '/install' },
           { text: 'Boards', link: '/boards' },
+        ],
+      },
+      {
+        text: 'Bridge',
+        items: [
+          { text: 'Install from the browser', link: '/flash' },
+          { text: 'Install with ESPHome', link: '/install' },
+          { text: 'Connect it over USB', link: '/usb' },
+          { text: 'Look after the bridge', link: '/bridge' },
           { text: 'Print a case', link: '/enclosure' },
         ],
       },
       {
-        text: 'Devices',
+        text: 'Make a device',
         items: [
-          { text: 'Install a sensor', link: '/sensor' },
-          { text: 'Make a device', link: '/devices' },
-          { text: 'Make one with Arduino', link: '/arduino' },
-          { text: 'Pair a device', link: '/pairing' },
-          { text: 'Extend the range', link: '/range' },
-          { text: 'Update a device', link: '/updates' },
+          { text: 'Choose a way', link: '/devices' },
+          { text: 'From the browser', link: '/sensor' },
+          { text: 'With ESPHome', link: '/esphome' },
+          { text: 'With Arduino', link: '/arduino' },
+          { text: 'Examples', link: '/examples' },
+          { text: 'Device types', link: '/types' },
         ],
       },
       {
-        text: 'Use it',
+        text: 'Use your devices',
         items: [
-          { text: 'Home Assistant', link: '/home-assistant' },
+          { text: 'Pair a device', link: '/pairing' },
+          { text: 'Run on a battery', link: '/battery' },
+          { text: 'Update over the air (OTA)', link: '/updates' },
+          { text: 'Extend the range', link: '/range' },
+        ],
+      },
+      {
+        text: 'Home Assistant',
+        items: [
+          { text: 'The ESP-NOW page', link: '/home-assistant' },
           { text: 'Actions and states', link: '/actions' },
-          { text: 'Look after the bridge', link: '/bridge' },
+        ],
+      },
+      {
+        text: 'Help',
+        items: [
           { text: 'Troubleshooting', link: '/troubleshooting' },
           { text: 'What’s new', link: '/changelog' },
         ],
       },
       {
         text: 'Advanced',
+        collapsed: true,
         items: [
           { text: 'How it works', link: '/design' },
           { text: 'Protocol reference', link: '/protocol' },

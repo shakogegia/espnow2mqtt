@@ -47,7 +47,7 @@ The bridge can also [plug into the computer that runs Home Assistant](https://sh
 _The page in Home Assistant, with a simulated bridge and made-up devices._
 
 - **New devices appear in Home Assistant by themselves.** A device describes its own entities once, when it pairs. The bridge turns that description into MQTT discovery messages. You never reflash the bridge to add a device.
-- **Many kinds of devices work.** Sensors, motion and door contacts, remotes, relays, lights, blinds, valves, locks, fans and thermostats, each as what it is in Home Assistant. There is [an example for most of them](docs/devices.md#what-a-device-can-be).
+- **Many kinds of devices work.** Sensors, motion and door contacts, remotes, relays, lights, blinds, valves, locks, fans and thermostats, each as what it is in Home Assistant. There is [an example for most of them](docs/examples.md).
 - **Devices report values and events.** Values are readings such as temperature, a counter, or battery level. Events are button presses. Both work with devices that deep-sleep between sends.
 - **Devices can run any Home Assistant action by name**, such as `light.turn_on` on `light.living_room`. Home Assistant asks you first, and runs it only if you allowed it for that device.
 - **Devices can read Home Assistant states.** The bridge caches the entity states that devices ask for, and answers from the cache when a device wakes.
@@ -67,27 +67,31 @@ The bridge firmware uses ESPHome for Wi-Fi, over-the-air updates, logging, and t
 
 Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.github.io/espnow2mqtt/), or here:
 
-**Get started**
+**Bridge**
 
 - [Install from the browser](https://shakogegia.github.io/espnow2mqtt/flash) goes from an empty board to a bridge and a first device.
-- [Install with ESPHome](docs/install.md) does the same with your own config.
-- [Boards](docs/boards.md) says which boards work.
-- [Print a case](docs/enclosure.md) has a case for the bridge, for five common boards or your own.
-
-**Devices**
-
-- [Install a sensor](https://shakogegia.github.io/espnow2mqtt/sensor) from the browser, for temperature, light or a door.
-- [Make a device](docs/devices.md) lists what a device can be, with examples for ESPHome.
-- [Make a device with Arduino](docs/arduino.md) covers the library and its examples.
-- [Pair a device](docs/pairing.md) also says what to do if it doesn't work.
-- [Extend the range](docs/range.md) with a relay or another bridge.
-- [Update a device](docs/updates.md) installs new firmware without a cable, from a file that you drop on the ESP-NOW page.
-
-**Use it**
-
-- [Home Assistant](docs/home-assistant.md) covers the ESP-NOW page.
-- [Actions and states](docs/actions.md) is about devices that control your home.
+- [Install with ESPHome](docs/install.md) builds the bridge from your own config.
+- [Connect it over USB](https://shakogegia.github.io/espnow2mqtt/usb) to the Home Assistant computer, without Wi-Fi.
 - [Look after the bridge](docs/bridge.md) covers its updates, its backup, a new board and the LED.
+- [Boards](docs/boards.md) says which boards work, and [Print a case](docs/enclosure.md) has a case.
+
+**Make a device**
+
+- [Choose a way](docs/devices.md) compares the three: [from the browser](https://shakogegia.github.io/espnow2mqtt/sensor), [with ESPHome](docs/esphome.md) and [with Arduino](docs/arduino.md).
+- [Examples](docs/examples.md) has complete devices, sorted by what you want to build.
+- [Device types](docs/types.md) lists everything that a device can be.
+
+**Use your devices**
+
+- [Pair a device](docs/pairing.md) also says what to do if it doesn't work.
+- [Run on a battery](docs/battery.md) says how to make it last.
+- [Update over the air (OTA)](docs/updates.md) installs new firmware without a cable.
+- [Extend the range](docs/range.md) with a relay or another bridge.
+
+**Home Assistant and help**
+
+- [The ESP-NOW page](docs/home-assistant.md) in Home Assistant.
+- [Actions and states](docs/actions.md) is about devices that control your home.
 - [Troubleshooting](docs/troubleshooting.md) explains the messages and what to try.
 
 **Advanced**

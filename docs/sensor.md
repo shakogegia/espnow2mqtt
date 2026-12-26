@@ -1,4 +1,4 @@
-# Install a sensor
+# Make a device from the browser
 
 With this ready-made firmware, a board becomes a sensor for temperature, humidity, pressure, light, or a door. You install it from the browser. It finds out by itself what you have connected, and Home Assistant shows only that.
 
@@ -71,6 +71,6 @@ You need this only if the new version brings something that you want. An older s
 
 ## Change something else {#change}
 
-This firmware has fixed pins and times. For other parts, another interval, or a device that also switches something, [make your own](devices.md). If you install that on the same board, press **Forget device** on its page first.
+This firmware has fixed pins and times. For other parts, another interval, or a device that also switches something, make your own [with ESPHome](esphome.md) or [with Arduino](arduino.md). If you install that on the same board, press **Forget device** on its page first.
 
 To pair the sensor again with another bridge, or if it should forget a part that you took off, hold **BOOT** for 3 seconds. After a minute at most, it restarts and looks at what is connected. With **Save battery** on, press **RESET** and hold **BOOT** right after it.

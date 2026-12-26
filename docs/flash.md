@@ -1,4 +1,4 @@
-# Install from your browser
+# Install the bridge from your browser
 
 The bridge, or gateway, is an ESP32 that connects your devices to Home Assistant. You install it from this page, without other software. After that you try it with a second board.
 
@@ -76,7 +76,7 @@ The test device needs only a board: nothing to wire and nothing to fill in. It s
 ## What's next
 
 - [Install a sensor](sensor.md) for temperature, light or a door, also from the browser.
-- [Make your own device](devices.md), such as a sensor, a switch or a light.
+- [Make your own device](devices.md), or start from one of the [examples](examples.md).
 - [See what the ESP-NOW page can do](home-assistant.md) in Home Assistant.
 - [Look after the bridge](bridge.md): updates, backup and its LED.
 - [Print a case](enclosure.md) for it.

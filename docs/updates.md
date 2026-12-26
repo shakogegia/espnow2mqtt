@@ -1,6 +1,6 @@
-# Update a device
+# Update a device over the air (OTA)
 
-You can always install new firmware on a device over USB. This page is about updates without a cable.
+You can always install new firmware on a device over USB. With OTA updates, you need no cable.
 
 A device can get new firmware over ESP-NOW, through the bridge. You build it in ESPHome, drop the file on the device in Home Assistant, and the device installs it. Each firmware is signed with your key, and a device takes only what that key signed.
 
