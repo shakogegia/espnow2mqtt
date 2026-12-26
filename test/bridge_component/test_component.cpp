@@ -59,7 +59,7 @@ TEST(pairs_with_a_code_from_home_assistant_and_survives_a_restart) {
   CHECK(is_useful(world, node));
 
   world.start();
-  CHECK(world.run_until([&] { return chip.client_topics.count(node.topic("set/relay")) > 0; }, 1000));
+  CHECK(world.run_until([&] { return listens_to(chip.client_topics, node.topic("set/relay")); }, 1000));
   world.run(3500);
   CHECK(is_useful(world, node));
   CHECK(count_notices(node, Notice::Paired) == 1);
@@ -354,8 +354,8 @@ TEST(forget_removes_the_device_everywhere) {
   auto is_gone = [&] {
     return chip.retained.count(node.discovery()) == 0 && !keeps_values() && chip.flash.count(node.record()) == 0 &&
            chip.retained.count(node.topic("watch")) == 0 &&
-           chip.client_topics.count(node.topic("set/relay")) == 0 &&
-           chip.client_topics.count(node.topic("set/e2m_forget")) == 0;
+           !listens_to(chip.client_topics, node.topic("set/relay")) &&
+           !listens_to(chip.client_topics, node.topic("set/e2m_forget"));
   };
   CHECK(is_gone());
   CHECK(!node.session->paired());
@@ -965,12 +965,12 @@ TEST(a_restored_device_that_never_returns_can_be_forgotten) {
   REQUIRE(world.pair(node));
   world.replace_board();
   world.loses_answer = [](const Node &) { return true; };
-  CHECK(world.run_until([&] { return chip.client_topics.count(node.topic("set/e2m_forget")) > 0; }, 7000));
+  CHECK(world.run_until([&] { return listens_to(chip.client_topics, node.topic("set/e2m_forget")); }, 7000));
   world.from_home(node.topic("set/e2m_forget"), "PRESS");
   world.run(200);
   CHECK(chip.retained.count(node.discovery()) == 0);
   CHECK(chip.flash.count(node.record()) == 0);
-  CHECK(chip.client_topics.count(node.topic("set/e2m_forget")) == 0);
+  CHECK(!listens_to(chip.client_topics, node.topic("set/e2m_forget")));
 }
 
 // More than one bridge
@@ -1149,7 +1149,7 @@ TEST(a_stalled_broker_repeats_no_event_and_loses_none_in_silence) {
   }
 }
 
-TEST(more_controls_than_the_ram_can_hold_are_left_out) {
+TEST(a_full_bridge_listens_to_all_controls_with_few_topics) {
   World world;
   Description large;
   large.name = "n";
@@ -1162,15 +1162,16 @@ TEST(more_controls_than_the_ram_can_hold_are_left_out) {
     large.entities.push_back(e);
   }
   const Bytes encoded = *encode(large);
-  for (uint8_t i = 0; i < 8; i++) {
+  for (uint8_t i = 0; i < kMaxDevices; i++) {
     Bytes record(16, i);
     record.insert(record.end(), encoded.begin(), encoded.end());
     chip.flash["e2m_devices/" + mac_text({2, 0, 0, 0, 1, i})] = record;
   }
   world.start();
-  world.run(10000);
-  CHECK_EQ(chip.client_topics.size(), 352u);
-  CHECK(count_log("352 topics are the limit") > 0);
+  world.run(60000);
+  CHECK(chip.client_topics.size() < 4 * kMaxDevices);
+  for (uint8_t i = 0; i < kMaxDevices; i++)
+    CHECK(listens_to(chip.client_topics, "espnow2mqtt/" + mac_text({2, 0, 0, 0, 1, i}) + "/set/k63"));
   CHECK(chip.client_topics.count(PERMIT_JOIN) == 1);
 }
 

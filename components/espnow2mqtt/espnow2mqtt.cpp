@@ -48,8 +48,6 @@ static constexpr uint32_t MESSAGE_LIFETIME_MS = 30 * 1000;
 // Above either limit, no frame and no command gets in
 static constexpr size_t MAX_QUEUED = 32;
 static constexpr size_t MAX_QUEUED_BYTES = 8 * 1024;
-// Each takes about 150 bytes of RAM, here and in ESPHome's MQTT client
-static constexpr size_t MAX_TOPICS = 352;
 
 static constexpr uint32_t HEALTH_INTERVAL_MS = 60 * 1000;
 
@@ -461,6 +459,12 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
     this->erase_device_(mac);
   for (const auto &topic : effects.unsubscribe)
     this->unsubscribe_(topic);
+  // ESPHome doesn't tell which messages are retained. A retained command would run again and again: allow pairing at
+  // every connect, or forget a device whenever it has paired. While we listen, clearing one would arrive as a command.
+  for (const auto &topic : effects.clear) {
+    if (!this->listens_to_(topic.substr(0, topic.rfind('/') + 1) + "+"))
+      this->connection_->publish(topic, "", true);
+  }
   for (const auto &topic : effects.subscribe)
     this->subscribe_(topic);
   for (auto &message : effects.publish)
@@ -475,17 +479,16 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
     App.wake_loop_threadsafe();
 }
 
+bool Espnow2MqttComponent::listens_to_(const std::string &topic) const {
+  return std::find(this->topics_.begin(), this->topics_.end(), topic) != this->topics_.end();
+}
+
 void Espnow2MqttComponent::subscribe_(const std::string &topic) {
   // ESPHome keeps the topics over a lost connection and subscribes to them again
-  if (std::find(this->topics_.begin(), this->topics_.end(), topic) != this->topics_.end())
+  if (this->listens_to_(topic))
     return;
-  if (this->topics_.size() >= MAX_TOPICS) {
-    ESP_LOGW(TAG, "Can't listen to %s, %zu topics are the limit", topic.c_str(), MAX_TOPICS);
-    return;
-  }
-  // ESPHome doesn't tell which messages are retained. A retained command would run again and again: allow pairing at
-  // every connect, or forget a device whenever it has paired.
-  if (is_command(topic))
+  // The library names the commands of the devices, which come with one subscription for each device
+  if (is_command(topic) && !topic.ends_with('+'))
     this->connection_->publish(topic, "", true);
   this->connection_->subscribe(topic);
   this->topics_.push_back(topic);

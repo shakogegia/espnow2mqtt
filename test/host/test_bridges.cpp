@@ -7,6 +7,7 @@
 
 #include "bridge_rig.h"
 #include "espnow2mqtt/backup.h"
+#include "topics.h"
 
 using namespace e2m;
 using namespace rig;
@@ -75,7 +76,7 @@ struct Broker {
     log.push_back(p);
     if (p.retain) p.payload.empty() ? void(retained.erase(p.topic)) : void(retained[p.topic] = p.payload);
     for (Board& board : boards) {
-      if (board.connected && board.subscribed.count(p.topic)) {
+      if (board.connected && listens_to(board.subscribed, p.topic)) {
         board.inbox.emplace_back(p.topic, p.payload);
       }
     }
@@ -89,7 +90,9 @@ struct Broker {
     for (const std::string& topic : effects.unsubscribe) board.subscribed.erase(topic);
     for (const std::string& topic : effects.subscribe) {
       board.subscribed.insert(topic);
-      if (retained.count(topic)) board.inbox.emplace_back(topic, retained[topic]);
+      each_retained(retained, topic, [&](const auto& found, const auto& payload) {
+        board.inbox.emplace_back(found, payload);
+      });
     }
     for (const Publish& p : effects.publish) publish(p);
     if (effects.rename) {
@@ -321,8 +324,8 @@ TEST(a_device_moves_to_the_bridge_that_paired_it_last) {
   CHECK_EQ(broker.owner_of(device), mac_text(kHigh));
   CHECK(broker.shown_by(device, new_home));
   CHECK_EQ(old_home.bridge->device_count(), 0u);
-  CHECK(old_home.subscribed.count("espnow2mqtt/246f28a1b2c3/set/e2m_forget") == 0);
-  CHECK(new_home.subscribed.count("espnow2mqtt/246f28a1b2c3/set/e2m_forget") == 1);
+  CHECK(!listens_to(old_home.subscribed, "espnow2mqtt/246f28a1b2c3/set/e2m_forget"));
+  CHECK(listens_to(new_home.subscribed, "espnow2mqtt/246f28a1b2c3/set/e2m_forget"));
 
   // A restart of the old home changes nothing in Home Assistant
   broker.cut(old_home);
