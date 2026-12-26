@@ -25,6 +25,7 @@
 
 #define ESPHOME_LOG_TAG(name, text) [[maybe_unused]] static constexpr const char *name = text
 #define ESP_LOGW(tag, ...) esphome::log(__VA_ARGS__)
+#define ESP_LOGI(tag, ...) esphome::log(__VA_ARGS__)
 #define ESP_LOGCONFIG(tag, ...) esphome::log(__VA_ARGS__)
 #define LOG_STR(text) text
 #define YESNO(value) ((value) ? "YES" : "NO")
@@ -96,9 +97,46 @@ class Application {
  public:
   const StringRef &get_name() const { return this->name; }
   const StringRef &get_friendly_name() const { return this->friendly_name; }
+  void safe_reboot() { this->restarts = true; }
   StringRef name{"node"}, friendly_name{"Node"};
+  bool restarts{false};
 };
 inline Application App;
+
+/// The chip keeps them while it is off
+inline std::map<uint32_t, uint32_t> saved_preferences;
+
+class ESPPreferenceObject {
+ public:
+  ESPPreferenceObject() = default;
+  explicit ESPPreferenceObject(uint32_t key) : key_(key) {}
+  bool save(const uint32_t *value) {
+    saved_preferences[this->key_] = *value;
+    return true;
+  }
+  bool load(uint32_t *value) {
+    const auto at = saved_preferences.find(this->key_);
+    if (at == saved_preferences.end())
+      return false;
+    *value = at->second;
+    return true;
+  }
+
+ protected:
+  uint32_t key_{0};
+};
+struct Preferences {
+  template<typename T> ESPPreferenceObject make_preference(uint32_t key, bool) { return ESPPreferenceObject(key); }
+  bool sync() { return true; }
+};
+inline Preferences *global_preferences = new Preferences;
+
+inline uint32_t fnv1_hash_extend(uint32_t hash, const char *text) {
+  for (; *text; ++text)
+    hash = (hash * 16777619) ^ static_cast<uint8_t>(*text);
+  return hash;
+}
+inline uint32_t fnv1_hash(const char *text) { return fnv1_hash_extend(2166136261, text); }
 
 class HighFrequencyLoopRequester {
  public:

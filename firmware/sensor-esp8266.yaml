@@ -1,0 +1,14 @@
+# The ready sensor of the browser installer, for ESP8266 boards. It is always on, because an
+# ESP8266 needs a wire between two pins to wake from deep sleep, and a contact can't wake it.
+
+packages:
+  sensor: !include sensor.yaml
+
+substitutions:
+  version: dev
+  # D1 and D2 are the usual pins for I2C on these boards. D5, D6 and D7 are next to each other
+  pins: {contact: 13, sda: 4, scl: 5, probe: 14, dht: 12, boot: 0}
+
+esp8266:
+  # The smallest one with 1 MB of flash, so that one build fits all boards.
+  board: esp01_1m

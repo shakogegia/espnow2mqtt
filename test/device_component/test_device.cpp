@@ -116,6 +116,7 @@ struct Boot {
     world->radio = false;
     world->to_device.clear();
     logged.clear();
+    App.restarts = false;
     this->button.types = {"press", "hold"};
   }
 
@@ -134,7 +135,7 @@ struct Boot {
   /// Returns how long it took until the device wants to sleep, or all of the time
   uint32_t run(uint32_t limit_ms) {
     const uint64_t since = world->now;
-    while (world->now - since < limit_ms && !this->sleep.sleeps) {
+    while (world->now - since < limit_ms && !this->sleep.sleeps && !App.restarts) {
       world->keep(world->bridge->tick(world->now));
       this->device.loop();
       this->sleep.loop();
@@ -260,6 +261,128 @@ TEST(a_sleeping_device_measures_before_it_starts_the_radio) {
   CHECK(world->states("temperature") == Strings{"19"});
   CHECK(world->states("contact") == Strings{"ON"});
   CHECK(boot.shut_down());
+}
+
+TEST(home_assistant_gets_an_optional_entity_after_its_first_value) {
+  Test test;
+  saved_preferences.clear();
+  const auto start = [](Boot &boot) {
+    boot.device.add("temperature", &boot.temperature);
+    boot.device.make_optional();
+    boot.device.add("contact", &boot.contact);
+    boot.device.make_optional();
+    boot.device.add("relay", &boot.relay);
+    boot.device.setup();
+  };
+  const auto is_known = [](const std::string &key) {
+    const std::string topic = "homeassistant/device/espnow2mqtt_246f28a1b2c3/config";
+    const Strings all = world->on(topic);
+    return !all.empty() && all.back().find("state/" + key) != std::string::npos;
+  };
+
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  {
+    Boot boot;
+    start(boot);
+    boot.run(1000);
+    CHECK(!world->radio);  // so that it pairs with the right entities
+    boot.temperature.publish_state(NAN);
+    boot.relay.publish_state(false);
+    boot.run(1000);
+    CHECK(!world->radio);
+    boot.temperature.publish_state(21);
+    boot.run(5000);
+    CHECK(is_known("temperature"));
+    CHECK(is_known("relay"));
+    CHECK(!is_known("contact"));
+    CHECK_EQ(world->state("temperature"), std::string("21"));
+    CHECK_EQ(world->state("relay"), std::string("OFF"));
+    world->mqtt(PREFIX + "set/relay", "ON");  // the ids fit, though one entity is missing
+    boot.run(3000);
+    CHECK(boot.relay.state);
+
+    boot.contact.publish_state(true);
+    CHECK(boot.run(5000) < 2000);
+    CHECK(App.restarts);
+    boot.shut_down();
+  }
+  {
+    Boot boot;
+    start(boot);
+    boot.run(3000);
+    CHECK(is_known("temperature"));  // also without a value, once it had one
+    CHECK(is_known("contact"));
+    boot.contact.publish_state(false);
+    boot.run(3000);
+    CHECK_EQ(world->state("contact"), std::string("OFF"));
+    CHECK(!App.restarts);
+    boot.device.pair();
+    boot.shut_down();
+  }
+  // After that, it looks at what is connected now
+  Boot boot;
+  start(boot);
+  boot.run(1000);
+  CHECK(!world->radio);
+}
+
+TEST(a_device_without_any_optional_entity_starts_anyway) {
+  Test test;
+  saved_preferences.clear();
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  Boot boot;
+  boot.device.add("temperature", &boot.temperature);
+  boot.device.make_optional();
+  boot.device.add("relay", &boot.relay);
+  boot.device.setup();
+  boot.device.dump_config();
+  boot.relay.publish_state(true);
+  boot.run(12000);
+  CHECK_EQ(world->state("relay"), std::string("ON"));
+}
+
+TEST(a_switch_decides_if_the_device_sleeps) {
+  Test test;
+  const auto start = [](Boot &boot, bool on) {
+    boot.device.add("temperature", &boot.temperature);
+    boot.device.add("relay", &boot.relay);
+    boot.sleep_when_delivered();
+    boot.device.set_sleep_switch(&boot.relay);
+    boot.relay.publish_state(on);  // ESPHome restores it before
+    boot.device.setup();
+  };
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  {
+    Boot boot;
+    start(boot, false);
+    boot.temperature.publish_state(20);
+    CHECK_EQ(boot.run(20000), 20000u);
+    CHECK(boot.sleep.prevent);
+    world->mqtt(PREFIX + "set/relay", "ON");
+    boot.run(3000);
+    CHECK(App.restarts);
+    CHECK(boot.shut_down());
+    CHECK_EQ(world->state("relay"), std::string("ON"));
+  }
+  {
+    Boot boot;
+    start(boot, true);
+    boot.temperature.publish_state(21);
+    boot.run(20000);
+    CHECK(boot.sleep.sleeps);
+    CHECK(!App.restarts);
+    boot.shut_down();
+  }
+  // The command waits until it wakes
+  world->mqtt(PREFIX + "set/relay", "OFF");
+  Boot boot(e2m::WakeReason::Timer);
+  start(boot, true);
+  boot.temperature.publish_state(22);
+  boot.run(20000);
+  CHECK(App.restarts);
+  CHECK(!boot.sleep.sleeps);
+  CHECK(boot.shut_down());
+  CHECK_EQ(world->state("relay"), std::string("OFF"));
 }
 
 TEST(a_press_from_before_the_start_does_not_wait_for_the_readings) {

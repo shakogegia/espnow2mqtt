@@ -39,7 +39,7 @@ DEVICE_ONLY = {"esp8266"}
 
 @dataclass(frozen=True)
 class Build:
-    product: str  # bridge, bridge-usb or test-device
+    product: str  # bridge, bridge-usb, test-device or sensor
     chip: str
     config: str  # in the repo
     esphome_name: str
@@ -67,17 +67,24 @@ def bridge(product: str, config: str, esphome_name: str) -> list[Build]:
 BRIDGE = bridge("bridge", "bridge-installer", "espnow2mqtt")
 # Without Wi-Fi. It talks to Home Assistant over the cable.
 USB_BRIDGE = bridge("bridge-usb", "bridge-usb", "espnow2mqtt-usb")
-# The page doesn't talk to this one after the installation, so one build per chip is enough.
-TEST_DEVICE = [
-    Build(
-        "test-device",
-        chip,
-        f"firmware/test-device-{'esp8266' if chip == 'esp8266' else 'esp32'}.yaml",
-        "espnow-test-device",
-    )
-    for chip in CHIPS
-]
-BUILDS = {build.name: build for build in BRIDGE + USB_BRIDGE + TEST_DEVICE}
+
+
+def device(product: str, esphome_name: str) -> list[Build]:
+    # The page doesn't talk to a device after the installation, so one build per chip is enough.
+    return [
+        Build(
+            product,
+            chip,
+            f"firmware/{product}-{'esp8266' if chip == 'esp8266' else 'esp32'}.yaml",
+            esphome_name,
+        )
+        for chip in CHIPS
+    ]
+
+
+TEST_DEVICE = device("test-device", "espnow-test-device")
+SENSOR = device("sensor", "espnow-sensor")
+BUILDS = {build.name: build for build in BRIDGE + USB_BRIDGE + TEST_DEVICE + SENSOR}
 
 
 def compile_build(build: Build, out: Path) -> None:
@@ -142,6 +149,8 @@ def write_manifests(folder: Path) -> None:
     write_manifest(folder, "manifest-usb-uart.json", "ESP-NOW USB bridge",
                    [b for b in USB_BRIDGE if b.serial == "uart"])
     write_manifest(folder, "manifest-test-device.json", "ESP-NOW test device", TEST_DEVICE,
+                   new_install_prompt_erase=True, new_install_improv_wait_time=0)
+    write_manifest(folder, "manifest-sensor.json", "ESP-NOW sensor", SENSOR,
                    new_install_prompt_erase=True, new_install_improv_wait_time=0)
 
 

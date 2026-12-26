@@ -27,7 +27,7 @@ This is how:
 
    | Device | What to press |
    |---|---|
-   | ESP32 on mains power, and the test device | Hold **BOOT** for 3 seconds, then let go |
+   | ESP32 on mains power, the test device and the ready sensor | Hold **BOOT** for 3 seconds, then let go |
    | ESP8266 on mains power | Hold **FLASH** for 3 seconds, then let go |
    | ESP32 on a battery | Press reset and let go. Then hold **BOOT** right away for 2 seconds |
    | ESP8266 on a battery | Turn the power off and on. Then hold **FLASH** right away for 2 seconds |

@@ -143,6 +143,7 @@ export default defineConfig({
       {
         text: 'Devices',
         items: [
+          { text: 'Install a sensor', link: '/sensor' },
           { text: 'Make a device', link: '/devices' },
           { text: 'Make one with Arduino', link: '/arduino' },
           { text: 'Pair a device', link: '/pairing' },

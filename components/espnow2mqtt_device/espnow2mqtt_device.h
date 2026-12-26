@@ -15,6 +15,7 @@
 #include "esphome/core/component.h"
 #include "esphome/core/entity_base.h"
 #include "esphome/core/helpers.h"
+#include "esphome/core/preferences.h"
 #include "espnow2mqtt/esp_device.h"
 
 #ifdef USE_ALARM_CONTROL_PANEL
@@ -227,6 +228,10 @@ class Espnow2MqttDevice final : public Component {
 #ifdef USE_DEEP_SLEEP
   void set_deep_sleep(deep_sleep::DeepSleepComponent *deep_sleep) { this->deep_sleep_ = deep_sleep; }
   void set_sleep_when_delivered(bool sleep) { this->sleep_when_delivered_ = sleep; }
+#ifdef USE_SWITCH
+  /// The device sleeps only while it is on. A change restarts the device
+  void set_sleep_switch(switch_::Switch *sleep_switch) { this->sleep_switch_ = sleep_switch; }
+#endif
 #endif
 
 #ifdef USE_SENSOR
@@ -295,6 +300,8 @@ class Espnow2MqttDevice final : public Component {
 #ifdef USE_ALARM_CONTROL_PANEL
   void add(const char *key, alarm_control_panel::AlarmControlPanel *alarm);
 #endif
+  /// The entity of the last add() stays out of Home Assistant until it has had a value
+  void make_optional() { this->entries_.back().is_optional = true; }
   void add(const char *key, Notifier *notifier);
   void add(const char *key, Presence *presence);
   void add(const char *key, Siren *siren);
@@ -325,10 +332,13 @@ class Espnow2MqttDevice final : public Component {
     /// Reports the state from before setup(), and every later one
     std::function<void(uint8_t id)> subscribe;
     std::function<void(const e2m::Value &)> obey;
+    std::function<e2m::Value()> value;  // the current state
     /// Reports the current state again
     std::function<void(uint8_t id)> report;
     /// Every wake is there to measure it
     bool is_reading;
+    bool is_optional;
+    const char *key;  // of an optional one
   };
   struct Watch {
     const char *path;
@@ -338,6 +348,11 @@ class Espnow2MqttDevice final : public Component {
   template<typename E> void add_stateful_(const char *key, E *entity, Entry entry);
   /// For an entity with several values. `values` gets all of them
   template<typename E> void add_with_attributes_(E *entity, Entry entry, std::function<e2m::Attributes()> values);
+  /// Tells the bridge about the entities, and connects to it
+  void start_();
+  /// Remembers which optional entities have had a value. True if there are new ones
+  bool find_optional_();
+  void keep_found_();
   bool usable_() { return this->device_.has_value() && !this->is_failed(); }
 #ifdef USE_DEEP_SLEEP
   bool still_reading_() const;
@@ -351,6 +366,11 @@ class Espnow2MqttDevice final : public Component {
   bool scans_tags_{false};
   uint8_t tag_scanner_{0};
   std::vector<Entry> entries_;
+  std::vector<Entry> optional_;  // all of them, in the order of the configuration
+  uint32_t found_{0};            // a bit for each of them
+  ESPPreferenceObject found_preference_;
+  std::optional<uint32_t> start_at_;    // it waits for the first values
+  std::optional<uint32_t> restart_at_;  // to tell the bridge about other entities, or to sleep
   std::vector<Watch> watches_;
 #ifdef USE_ESPNOW2MQTT_TIME
   BridgeTime *time_{nullptr};
@@ -363,6 +383,9 @@ class Espnow2MqttDevice final : public Component {
 #ifdef USE_DEEP_SLEEP
   deep_sleep::DeepSleepComponent *deep_sleep_{nullptr};
   bool sleep_when_delivered_{false};
+#ifdef USE_SWITCH
+  switch_::Switch *sleep_switch_{nullptr};
+#endif
   bool keeps_awake_{false};
   bool asked_to_sleep_{false};
   std::optional<uint32_t> done_since_;

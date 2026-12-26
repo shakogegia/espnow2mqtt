@@ -1,0 +1,69 @@
+# The ready sensor of the browser installer, for the chip that tools/firmware.py names.
+
+packages:
+  sensor: !include sensor.yaml
+
+substitutions:
+  version: dev
+  chip: esp32
+  # Pins that are free on the common boards of each chip. docs/sensor.md has the same table, and
+  # test/esphome/test_device_yaml.py compares them. The contact wakes the chip, which only some pins can.
+  all_pins:
+    esp32: {contact: 4, sda: 21, scl: 22, probe: 18, dht: 19, boot: 0}
+    esp32s2: {contact: 4, sda: 5, scl: 6, probe: 7, dht: 8, boot: 0}
+    esp32s3: {contact: 4, sda: 5, scl: 6, probe: 7, dht: 8, boot: 0}
+    esp32c2: {contact: 4, sda: 6, scl: 7, probe: 5, dht: 10, boot: 9}
+    esp32c3: {contact: 4, sda: 6, scl: 7, probe: 5, dht: 10, boot: 9}
+    esp32c5: {contact: 1, sda: 23, scl: 24, probe: 9, dht: 10, boot: 28}
+    esp32c6: {contact: 2, sda: 22, scl: 23, probe: 21, dht: 20, boot: 9}
+    esp32c61: {contact: 2, sda: 23, scl: 22, probe: 24, dht: 25, boot: 9}
+  pins: ${ all_pins[chip] }
+
+esp32:
+  variant: ${chip}
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      # Or the chip pulls the wake pin down while the contact is closed, and
+      # never sees it open.
+      CONFIG_ESP_SLEEP_GPIO_ENABLE_INTERNAL_RESISTORS: n
+
+espnow2mqtt_device:
+  sleep_when_delivered: true
+  sleep_switch: save_battery
+  switches: [save_battery]
+
+deep_sleep:
+  run_duration: 15s  # at most, if a sensor fails or the bridge is away
+  sleep_duration: 5min
+  wakeup_pin:
+    number: ${pins.contact}
+    allow_other_uses: true
+  wakeup_pin_mode: INVERT_WAKEUP
+
+binary_sensor:
+  - id: !extend contact_pin
+    pin:
+      allow_other_uses: true
+  - id: !extend boot_button
+    pin:
+      ignore_strapping_warning: true
+    # A device that sleeps stays awake while it is held, so that it can pair again
+    trigger_on_initial_state: true
+    on_press:
+      - deep_sleep.prevent
+    on_release:
+      - if:
+          condition:
+            switch.is_on: save_battery
+          then:
+            - deep_sleep.allow
+
+switch:
+  - platform: template
+    id: save_battery
+    name: Save battery
+    icon: mdi:battery-heart-variant
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF

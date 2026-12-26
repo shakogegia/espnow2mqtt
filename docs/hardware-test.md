@@ -51,6 +51,8 @@ Each of these is separate, so pick what you need.
 
 | Do this | Expected |
 |---|---|
+| [Install the ready sensor](sensor.md) with a sensor on SDA and SCL, and then connect a contact, too | Home Assistant first shows only what the sensor measures. **Contact** follows after it was closed once |
+| Turn on **Save battery** on that device | It sleeps, reports every 5 minutes, and at once when the contact changes. Turned off again, it stays awake after its next report |
 | [Send new firmware](updates.md) to an ESP32 device | It installs under **Firmware**, restarts and reports again. Please write down how long it took |
 | Take the power off in the middle of that | The device starts with the old firmware |
 | Let a button [control a light directly](actions.md#without-home-assistant), and stop Home Assistant | Each press still toggles the light at once |

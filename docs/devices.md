@@ -8,6 +8,8 @@ You build a device from an ESP32 with Wi-Fi or an [ESP8266](#esp8266), and whate
    - [Arduino](arduino.md) if you write your own code, or if a battery has to last long. It starts faster than ESPHome.
 3. **[Pair it](pairing.md)** with the bridge.
 
+Do you only need a temperature, a humidity or a door contact? [Install a sensor](sensor.md) from the browser, without a config.
+
 Whatever you give the device shows up in Home Assistant by itself. This is a panel with a switch, a number, a list and a button:
 
 <picture>
@@ -77,6 +79,8 @@ espnow2mqtt_device:
 - A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, the away mode and the two targets of a water heater, and everything after the first 63 bytes of a text.
 - The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
+- `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts.
+- An entity in `sensors`, `binary_sensors` or `text_sensors` with `optional: true`, such as `- {id: pressure, optional: true}`, reaches Home Assistant only after its first value. So one firmware fits boards with different sensors. The device remembers what it has found until you pair it again.
 - To reach a bridge that is far away, [use a relay](range.md).
 - There is no `ota`. New firmware comes over USB, or [from the ESP-NOW page](updates.md) if you add `updates`.
 
@@ -260,7 +264,7 @@ Read about [its limits](boards.md#esp8266) first, above all for a battery.
 
 In Arduino, use `Esp8266Device`, or `EspDevice` for a sketch that runs on both chips. A sketch can't use the EEPROM library at the same time.
 
-If the board was the [test device](flash.md#test-device) before, press **Forget device** on its page before you install your own firmware. Most boards then keep their key in another place, so the new firmware doesn't find it, and the bridge refuses to pair a device that it still has.
+If the board was the [test device](flash.md#test-device) or the [ready sensor](sensor.md) before, press **Forget device** on its page before you install your own firmware. Most boards then keep their key in another place, so the new firmware doesn't find it, and the bridge refuses to pair a device that it still has.
 
 ## How a battery device works
 

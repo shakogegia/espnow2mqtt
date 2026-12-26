@@ -33,7 +33,7 @@ You need two ESP32 boards with Wi-Fi, a computer with Chrome, Edge or Firefox, a
 
 1. [Install the bridge from your browser](https://shakogegia.github.io/espnow2mqtt/flash). It asks for your Wi-Fi. If it doesn't, or if the Wi-Fi changes, use [Connect to Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash#_2-connect-it-to-wi-fi) on the same page.
 2. Add it to Home Assistant.
-3. Install the test device on the second board from the same page, and pair it.
+3. Install the test device on the second board from the same page, and pair it. With a sensor connected, you can install the [ready sensor](https://shakogegia.github.io/espnow2mqtt/sensor) instead.
 
 The bridge can also [plug into the computer that runs Home Assistant](https://shakogegia.github.io/espnow2mqtt/usb), without Wi-Fi. If you use ESPHome, you can also [build the bridge there](docs/install.md), or from the command line.
 
@@ -76,6 +76,7 @@ Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.
 
 **Devices**
 
+- [Install a sensor](https://shakogegia.github.io/espnow2mqtt/sensor) from the browser, for temperature, light or a door.
 - [Make a device](docs/devices.md) lists what a device can be, with examples for ESPHome.
 - [Make a device with Arduino](docs/arduino.md) covers the library and its examples.
 - [Pair a device](docs/pairing.md) also says what to do if it doesn't work.
