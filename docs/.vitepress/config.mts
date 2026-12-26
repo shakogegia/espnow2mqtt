@@ -163,6 +163,8 @@ export default defineConfig({
             ],
           },
           { text: 'Look after the bridge', link: '/bridge' },
+          { text: 'Back up and replace it', link: '/backup' },
+          { text: 'Its LED', link: '/led' },
         ],
       },
       {
@@ -188,7 +190,8 @@ export default defineConfig({
       {
         text: 'Extend the range',
         items: [
-          { text: 'Relays', link: '/range' },
+          { text: 'Choose a way', link: '/range' },
+          { text: 'Use a relay', link: '/relay' },
           { text: 'Add another bridge', link: '/another-bridge' },
         ],
       },
@@ -196,7 +199,15 @@ export default defineConfig({
         text: 'Home Assistant',
         items: [
           { text: 'The ESP-NOW page', link: '/home-assistant' },
-          { text: 'Actions and states', link: '/actions' },
+        ],
+      },
+      {
+        text: 'Control things',
+        items: [
+          { text: 'Choose a way', link: '/actions' },
+          { text: 'Start an automation', link: '/button-automation' },
+          { text: 'Without Home Assistant', link: '/direct-control' },
+          { text: 'Let a device decide', link: '/device-actions' },
         ],
       },
       {

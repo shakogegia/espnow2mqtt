@@ -6,6 +6,11 @@ The bridge, or gateway, is an ESP32 that connects your devices to Home Assistant
 
 ## 1. How it connects to Home Assistant {#connection}
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/sketches/connection-dark.svg">
+  <img width="560" src="./images/sketches/connection-light.svg" alt="Over Wi-Fi, the bridge reaches Home Assistant through the router. Over USB, a cable goes from the bridge to the Home Assistant computer. In both cases, the devices talk to the bridge over ESP-NOW.">
+</picture>
+
 | | Over Wi-Fi | Over USB |
 |---|---|---|
 | Where it can be | Anywhere with Wi-Fi and power, such as in the middle of your devices | At the computer that runs Home Assistant |
@@ -37,5 +42,5 @@ You can [change the connection later](usb.md#change-a-bridge-from-wi-fi-to-usb-o
 ## When it runs
 
 - [Try the test device](test-device.md), or [make your own](devices.md).
-- [Look after the bridge](bridge.md): updates, backup and its LED.
+- [Look after the bridge](bridge.md): updates, its [backup](backup.md) and its [LED](led.md).
 - [Print a case](enclosure.md) for it.

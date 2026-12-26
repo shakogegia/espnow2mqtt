@@ -1,103 +1,12 @@
-# Actions and states
+# Control things with a device
 
-A device can control your home, not only report to it. A button on a battery can turn on a lamp of another brand, and a small display can show if a door is open.
+A device can control your home, not only report to it. A button on a battery can turn on a lamp of another brand, and a small display can show if a door is open. There are three ways:
 
-## Start an automation with a button {#button}
+| | [An automation](button-automation.md) | [Direct control](direct-control.md) | [The device decides](device-actions.md) |
+|---|---|---|---|
+| What happens | Home Assistant does something when you press a button | The bridge switches a light when you press a button | The device runs an action, or reads a state |
+| Good for | Almost everything | Lights that must work while Home Assistant is off | Displays, and devices with rules of their own |
+| It can control | Everything in Home Assistant | Your other ESP-NOW devices | What you allow |
+| You set it up | In Home Assistant's automations | On the ESP-NOW page | In the device's config, and you allow it once |
 
-A button shows up in Home Assistant as an event. It has no on and off, only the last press. Use it like this:
-
-1. Open **Settings > Automations & scenes** and create an automation.
-2. Under **When**, add the trigger **Event received**. Choose the button's entity, and the kinds of press that count, such as `press`.
-3. Under **Then do**, choose what happens.
-
-In YAML:
-
-```yaml
-triggers:
-  - trigger: event.received
-    target:
-      entity_id: event.esp_now_button_button
-    options:
-      event_type: [press]
-actions:
-  - action: light.toggle
-    target:
-      entity_id: light.desk
-```
-
-This needs no permission, because Home Assistant decides what happens. If the light is an ESP-NOW device too, it also works [without Home Assistant](#without-home-assistant).
-
-## Let a device decide {#let-devices-run-actions-and-read-states}
-
-A device can also decide itself what happens. It asks to run an action, such as `light.toggle` on `light.desk`, or to read the state of an entity. The first time, the ESP-NOW page and a notification ask if you allow it. Nothing happens until you do.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./images/page-permission-dark.webp">
-  <img width="420" src="./images/page-permission-light.webp" alt="The page asks if the desk panel may read light.desk and sun.sun, with a button to allow each and one to refuse it.">
-</picture>
-
-- For an action, your answer counts only for that device, that action and that entity. You can change it on the device's page.
-- A state that you share goes to the MQTT server. From then on, your other paired devices can read it too if they ask for it.
-- If something else pairs under the address of a device, its answers are gone, and Home Assistant asks again.
-- An action that you allow runs the next time the device asks for it.
-- For an action without an entity, such as `script.good_night`, the device chooses the details. Allow only actions that can do no harm with any details. Details that name entities, devices or areas are refused.
-- **Forget device** removes the answers too.
-
-Think twice about locks, alarms and garage doors. A stolen device could use them.
-
-[`state-display.yaml`](../examples/esphome/state-display.yaml) is a display that shows two states. How a device asks is in [Make a device](esphome.md#your-own-config), and in the [Arduino examples](arduino.md#try-the-examples).
-
-## Control a light without Home Assistant {#without-home-assistant}
-
-A press of a button normally goes through the bridge and the MQTT server to Home Assistant, which then tells the light what to do. If both are ESP-NOW devices, the bridge can do that by itself. Then the button also works while Home Assistant restarts, and while the MQTT server is off.
-
-1. Open the button's device on the **ESP-NOW** page.
-2. Under **Direct control**, select **Add**.
-3. Choose the press, what it controls, and what happens.
-
-It can toggle a light, a switch, a fan, a humidifier or a siren or turn it on or off, and open, close or stop a blind.
-
-- If an automation already does the same, turn it off. Otherwise both act, and a light that toggles twice stays as it was.
-- Both devices have to be paired with the same bridge, and only the bridge needs the update for this. It runs up to 64 of these.
-- What you control should be always on. A device that sleeps does it only if it wakes up within a minute.
-- Locks, valves, and covers that are a door, a garage door or a gate can't be controlled this way, and neither can settings.
-- If something else pairs under the address of the button, it gets nothing of this. If you pair the button again yourself, add it again.
-- After a restart, the bridge doesn't know if a light is on, so the first press turns it on.
-- The bridge still needs its Wi-Fi. If the router is off, nothing works.
-
-Home Assistant still gets every press, so you can use the same button in automations for other things.
-
-## Actions and states without the integration {#without-the-integration}
-
-You can run actions and share states with a blueprint and some YAML.
-
-### Run actions with the blueprint
-
-1. [Import the blueprint](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fshakogegia%2Fespnow2mqtt%2Fblob%2Fmain%2Fhome-assistant%2Fblueprints%2Fautomation%2Fespnow2mqtt%2Fdevice_actions.yaml) into Home Assistant.
-2. Create one automation from the blueprint for each device.
-3. Enter the device's MAC address as 12 lowercase hex digits, such as `246f28a1b2c3`. **Last pairing result** on the bridge's page shows it in this form after you pair the device.
-4. List the allowed actions and pick the allowed entities.
-5. For an action without an entity, such as `script.good_night`, use the second list, **Allowed actions without an entity**. The device chooses the data for it, so list only actions that can do no harm with any data. Data that names entities, devices or areas is refused.
-
-If you also have the integration, the automation decides for that device, and the ESP-NOW page doesn't ask.
-
-If you imported the blueprint before this list existed, import it again.
-
-The automation refuses everything that isn't listed. Leave out locks, alarms and garage doors. A stolen device could use them.
-
-### Share states with mqtt_statestream
-
-Devices read states that Home Assistant's `mqtt_statestream` integration publishes. Add this to `configuration.yaml` and restart Home Assistant. List only the entities that devices need.
-
-```yaml
-mqtt_statestream:
-  base_topic: statestream
-  publish_attributes: true
-  include:
-    entities:
-      - light.desk
-```
-
-- The base topic must be `statestream`.
-- `publish_attributes` is only needed for paths such as `light.desk#brightness`.
-- Home Assistant publishes an entity when its state changes, not when it starts. A device gets no value for an entity that hasn't changed since you added this.
+**Not sure? Take [an automation](button-automation.md).** Direct control is for lights that have to work at any time.

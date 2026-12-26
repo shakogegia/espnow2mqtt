@@ -945,7 +945,7 @@ class Espnow2MqttPanel extends LitElement {
       );
     }
     if (!this._data.has_backup_key) return nothing;
-    const guide = html`<a class="button" href="${DOCS}/bridge#backup-of-the-bridge" target="_blank" rel="noreferrer"
+    const guide = html`<a class="button" href="${DOCS}/backup#backup-of-the-bridge" target="_blank" rel="noreferrer"
       >Show how</a
     >`;
     if (state === "failed" || (error && state !== "on")) {
@@ -2515,7 +2515,7 @@ class Espnow2MqttPanel extends LitElement {
         Many boards have a small LED built in, and Home Assistant can switch it. You don't connect
         anything. Enter the number of the pin that your board uses for it, and the LED blinks three
         times. On an ESP32-C3 SuperMini it is 8.
-        <a href="${DOCS}/bridge#led-of-the-bridge" target="_blank" rel="noreferrer">
+        <a href="${DOCS}/led" target="_blank" rel="noreferrer">
           Find the number for your board</a
         >
       </p>

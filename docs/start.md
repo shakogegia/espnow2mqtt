@@ -2,6 +2,11 @@
 
 Your sensors, buttons and lamps talk to a small board, the **bridge**, by radio. The bridge passes everything on to Home Assistant. This page goes from nothing to a first device that works.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/sketches/overview-dark.svg">
+  <img width="560" src="./images/sketches/overview-light.svg" alt="Sensors, buttons and lamps talk to the bridge over ESP-NOW. The bridge talks MQTT to a broker, which often runs on the same computer as Home Assistant.">
+</picture>
+
 ## What you need
 
 - **Home Assistant**, 2026.10 or later.

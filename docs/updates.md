@@ -4,6 +4,11 @@ You can always install new firmware on a device over USB. With OTA updates, you 
 
 You build it in ESPHome, drop the file on the device in Home Assistant, and the device installs it. Each firmware is signed with your key, and a device takes only what that key signed.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/sketches/update-dark.svg">
+  <img width="560" src="./images/sketches/update-light.svg" alt="ESPHome builds a file. The ESP-NOW page in Home Assistant signs it, and the bridge sends it to the device over ESP-NOW.">
+</picture>
+
 It needs an ESP32 with this feature on it, so one last firmware goes over USB. An ESP8266 can't take updates this way, because [a failed update could leave it dead](https://github.com/shakogegia/espnow2mqtt/issues/180).
 
 ## Set it up once

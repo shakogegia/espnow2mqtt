@@ -37,7 +37,7 @@ Install the other firmware on the same board, and **don't choose to erase it**. 
 - **From Wi-Fi to USB:** connect it as in [step 2](#_2-connect-it-to-home-assistant). Then delete the old bridge under **Settings > Devices & services > ESPHome**.
 - **From USB to Wi-Fi:** delete it under **Settings > Devices & services > ESP-NOW**. Then follow the steps to [connect it to Wi-Fi](flash.md#_2-connect-it-to-wi-fi).
 
-If you want to use another board, [replace the bridge](bridge.md#replace-a-broken-bridge). A bridge on a cable can take over from one on Wi-Fi, and the other way around.
+If you want to use another board, [replace the bridge](backup.md#replace-a-broken-bridge). A bridge on a cable can take over from one on Wi-Fi, and the other way around.
 
 ## Updates
 

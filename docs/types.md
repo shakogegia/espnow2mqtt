@@ -9,7 +9,7 @@ This is what a device can be, how it appears in Home Assistant, and the name of 
 | Motion sensor | Binary sensor | `binary_sensors` |
 | Door or window contact | Binary sensor | `binary_sensors` |
 | Water leak sensor | Binary sensor | `binary_sensors` |
-| Button or remote control | Event, to [start an automation](actions.md#button) | `events` |
+| Button or remote control | Event, to [start an automation](button-automation.md) | `events` |
 | Tag reader for NFC and RFID cards | On the **Tags** page of Home Assistant | [an action](#tags) |
 | Relay, plug | Switch | `switches` |
 | Light, LED strip | Light with brightness, color, white, effects and transitions | `lights` |
@@ -31,7 +31,7 @@ This is what a device can be, how it appears in Home Assistant, and the name of 
 | Display or speaker for messages | Notify, which the action `notify.send_message` writes to | [`messages`](#messages) |
 | Tag for keys, a bag or a car | Device tracker, home or away | [`presence`](#presence) |
 | Any text that the device reports | Sensor | `text_sensors` |
-| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](actions.md#let-devices-run-actions-and-read-states) | `watch` |
+| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](device-actions.md) | `watch` |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
@@ -83,7 +83,7 @@ espnow2mqtt_device:
 - If a piece gets lost for good, Home Assistant keeps the last picture. The device doesn't keep a picture for later, so while the bridge or MQTT is away, it is lost.
 - After a restart of Home Assistant, the image is unknown until the next picture.
 - To ask for a picture from Home Assistant, add a button that runs the action. The [example](../examples/esphome/camera.yaml) has one, and switches on a lamp for the picture.
-- A [relay](range.md) needs the same version as the device, or a newer one.
+- A [relay](relay.md) needs the same version as the device, or a newer one.
 
 In Arduino, add an entity of the kind `EntityKind::Picture`, and send the JPEG file with `send_picture`. It stays in memory until it has left. With the `esp32-camera` library:
 
@@ -209,7 +209,7 @@ espnow2mqtt_device:
 - The device is home from the first packet that the bridge gets, and away when the bridge has heard nothing from it for `away_after`. A device on a battery should wake at least two or three times in that time, because a packet can get lost.
 - To see it as a person, open **Settings**, **People** in Home Assistant and choose the device under the person.
 - While the bridge or Home Assistant is off, nobody leaves. A bridge that starts again listens for the whole time before it says that somebody is away.
-- A device that reaches the bridge through a [relay](range.md) is home, too.
+- A device that reaches the bridge through a [relay](relay.md) is home, too.
 - A device can have one of these, along with any other entities.
 
 In Arduino, add an entity of the kind `EntityKind::Presence`, with the seconds as the `max` of its `range`.
@@ -282,7 +282,7 @@ espnow2mqtt_device:
 - The actions `espnow2mqtt_device.siren_on` and `espnow2mqtt_device.siren_off` turn it on and off on the device, such as at the end of a tune.
 - `icon` and `key` work as for other entities.
 
-A button can also [ring it without Home Assistant](actions.md#without-home-assistant).
+A button can also [ring it without Home Assistant](direct-control.md).
 
 ## Tags
 

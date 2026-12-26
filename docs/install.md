@@ -42,7 +42,7 @@ Home Assistant may also offer the same board as a new ESPHome device. Select **I
 
 - [Make a first device with ESPHome](esphome.md#first-device).
 - [Add the ESP-NOW page](home-assistant.md) to Home Assistant, to pair devices there and let them run actions.
-- [Back up the bridge's keys](bridge.md#back-up-the-bridge-s-keys), so that a new board can take over.
+- [Back up the bridge's keys](backup.md#back-up-the-bridge-s-keys), so that a new board can take over.
 
 ## From the command line
 

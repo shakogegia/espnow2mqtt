@@ -6,20 +6,20 @@ Three problems have their own pages:
 
 - [A device doesn't pair](pairing.md#a-device-doesn-t-pair)
 - [A device has to pair again](pairing.md#pair-a-device-again), for example after you erased the bridge
-- [The bridge is broken](bridge.md#replace-a-broken-bridge), and you want to use another board
+- [The bridge is broken](backup.md#replace-a-broken-bridge), and you want to use another board
 
 ## The bridge doesn't appear in Home Assistant
 
 - If you installed it from the browser, connect it over USB and use [Connect to Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash#_2-connect-it-to-wi-fi). If that fails, it says what to try and shows the log.
 - If you built it with ESPHome, check in its log that Wi-Fi and MQTT connect. If they don't, check the values in ESPHome's secrets.
 - Check that Home Assistant's MQTT integration uses the same broker.
-- If the bridge worked before and you have set up its LED, [the LED says](bridge.md#what-it-shows-by-itself) if Wi-Fi or MQTT is missing.
+- If the bridge worked before and you have set up its LED, [the LED says](led.md#what-it-shows-by-itself) if Wi-Fi or MQTT is missing.
 - If it is on a USB cable, see [what its card says](usb.md#if-it-doesn-t-work).
 - `Setup failed` in the log means that the bridge can't use its flash or its radio.
 
 ## The bridge is offline after a change of the MQTT login or address {#mqtt-login}
 
-The bridge has its own copy of the login and the address of your MQTT broker. The address changes, for example, when you [move Home Assistant to another computer](bridge.md#move-home-assistant). On the **ESP-NOW** page, its card says that it can't connect to MQTT. Press **Connect** there, and it gets both from Home Assistant. A bridge from your own YAML has them in ESPHome's secrets.
+The bridge has its own copy of the login and the address of your MQTT broker. The address changes, for example, when you [move Home Assistant to another computer](backup.md#move-home-assistant). On the **ESP-NOW** page, its card says that it can't connect to MQTT. Press **Connect** there, and it gets both from Home Assistant. A bridge from your own YAML has them in ESPHome's secrets.
 
 ## A device was there and is now unavailable
 
@@ -29,7 +29,7 @@ The bridge has its own copy of the login and the address of your MQTT broker. Th
 - **Its expiry time is over.** A device that sleeps becomes unavailable if it has an expiry time and is silent for longer. Check its battery, and set the time to at least two or three times the report interval.
 - **Home Assistant restarted.** Values without an expiry time come back at once. A sensor with an expiry time can stay unavailable until its next report.
 - **The Wi-Fi channel changed.** Devices search for the bridge again by themselves. Set a fixed 2.4 GHz channel in the router so that this stays rare.
-- **The signal is weak.** See **Signal strength** and **Packet loss** on the device's page. Some [small boards](boards.md#small-boards) have less range than others. A [relay](range.md) between the device and the bridge can help.
+- **The signal is weak.** See **Signal strength** and **Packet loss** on the device's page. Some [small boards](boards.md#small-boards) have less range than others. A [relay](relay.md) between the device and the bridge can help.
 - **Its relay is off.** If **Connected through** on the device's page shows another device, check that one.
 
 ## A device paired but has no values
@@ -50,7 +50,7 @@ Settings, which are entities with the category `config`, wait for as long as it 
 
 With the integration, look on the ESP-NOW page. It says if the device waits for your permission, or why the action failed. If the device has an automation from the blueprint, the automation decides instead.
 
-With the [blueprint](actions.md#run-actions-with-the-blueprint):
+With the [blueprint](device-actions.md#run-actions-with-the-blueprint):
 
 - Create one automation for each device.
 - Enter the MAC address as 12 lowercase hex digits, without colons.

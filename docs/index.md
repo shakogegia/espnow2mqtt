@@ -35,7 +35,7 @@ hero:
 
   A device tells the bridge what it has, and Home Assistant shows it. You write no MQTT topics and never flash the bridge again for a new device.
 
-- **[Relays extend the range](range.md)**
+- **[Relays extend the range](relay.md)**
 
   A device that is too far away goes through another one on mains power, and finds it by itself. It is a bit like a mesh.
 
@@ -47,7 +47,7 @@ hero:
 
   You control devices, and a sleeping one gets the command when it wakes. A button can run the actions that you allow, or switch a light without Home Assistant.
 
-- **[Keys and a backup](bridge.md#backup-of-the-bridge)**
+- **[Keys and a backup](backup.md#backup-of-the-bridge)**
 
   Every device has its own key, and all packets are encrypted. If the bridge breaks, a new board takes over your devices from the backup.
 
@@ -115,7 +115,7 @@ _The pictures show a simulated bridge and made-up devices._
 
 It also shows how each device reaches the bridge. Here, the garden sensor is too far away and goes through the desk panel.
 
-There is nothing to choose. [Relays](range.md) are found by themselves.
+There is nothing to choose. [Relays](relay.md) are found by themselves.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-connections-dark.webp">
