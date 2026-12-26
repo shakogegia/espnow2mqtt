@@ -48,7 +48,7 @@ const visiblePassword: Plugin = {
 
 export default defineConfig({
   title: 'espnow2mqtt',
-  description: 'Battery-powered ESP32 devices in Home Assistant, over ESP-NOW and MQTT',
+  description: 'ESP-NOW to MQTT bridge (gateway) for Home Assistant, for battery-powered ESP32 and ESP8266 devices',
   lang: 'en',
   base: '/espnow2mqtt/',
   cleanUrls: true,
@@ -60,7 +60,7 @@ export default defineConfig({
       'meta',
       {
         property: 'og:description',
-        content: 'Battery-powered ESP32 devices in Home Assistant, over ESP-NOW and MQTT',
+        content: 'ESP-NOW to MQTT bridge (gateway) for Home Assistant, for battery-powered ESP32 and ESP8266 devices',
       },
     ],
   ],
