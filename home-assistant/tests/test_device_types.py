@@ -5,7 +5,12 @@ import os
 import subprocess
 
 import pytest
-from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
+from homeassistant.helpers import device_registry as dr
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import (
+    async_capture_events,
+    async_fire_mqtt_message,
+)
 
 DUMP = os.environ["DUMP_MESSAGES"]
 
@@ -119,6 +124,15 @@ async def test_unknown_states_show_as_unknown(device):
     for entity in STATES:
         if entity != "text.types_note":
             assert device.state(entity) == "unknown", entity
+
+
+async def test_a_tag_scanner(hass, device):
+    assert await async_setup_component(hass, "tag", {})
+    scans = async_capture_events(hass, "tag_scanned")
+    await device.send("types_scan")
+    [reader] = [d for d in dr.async_get(hass).devices if d.name == "Types"]
+    assert [scan.data for scan in scans] == [
+        {"tag_id": '04-A2-"B3"', "name": None, "device_id": reader.id}]
 
 
 async def test_a_light(device):

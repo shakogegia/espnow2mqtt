@@ -44,6 +44,11 @@ def test_it_shows_the_bridge_and_its_devices(page, bridge):
     facts = card(page, "ESP32-S3").locator(".facts div")
     expect(facts.filter(has_text="Firmware")).to_contain_text("1.2.0")
     expect(facts.filter(has_text="espnow2mqtt")).to_contain_text(re.compile(r"\d+\.\d+\.\d+$"))
+    # All in one row, up to the end of the card
+    boxes = [fact.bounding_box() for fact in facts.all()]
+    assert len({box["y"] for box in boxes}) == 1
+    end = card(page, "ESP32-S3").bounding_box()
+    assert boxes[-1]["x"] + boxes[-1]["width"] > end["x"] + end["width"] - 24
     page.get_by_role("button", name="Back").click()
     expect(device_row(page, "Desk panel")).to_be_visible()
 
@@ -86,6 +91,21 @@ def test_an_open_tab_survives_an_update_of_the_integration(page):
         }"""
     )
     assert "Bridge connected" in text
+
+
+def test_a_tag_scanner_leads_to_the_tags(page):
+    open_device(page, "Desk panel")
+    page.locator("espnow2mqtt-panel").evaluate(
+        """(panel) => {
+            const scanner = { key: "reader", name: "Reader", platform: "tag", commands: [], event_types: [] };
+            const devices = panel._data.devices.map((d) => ({ ...d, entities: [...d.entities, scanner] }));
+            const read = { time: new Date().toISOString(), type: "tag", detail: "Reader" };
+            panel._data = { ...panel._data, devices, activity: [{ ...read, mac: "a10203040504" }] };
+        }"""
+    )
+    expect(card(page, "Recent activity")).to_contain_text("Desk panel: Reader read a tag")
+    card(page, "Values and controls").get_by_role("button", name="Reader").click()
+    page.wait_for_url("**/config/tags")
 
 
 def test_without_devices_it_offers_to_pair_one(page):

@@ -30,7 +30,13 @@ enum class EntityKind : uint8_t {
   Fan = 13,
   Climate = 14,
   Text = 15,
+  Tag = 16,  // a scanner of tags. It has no state
 };
+
+// What happens on such an entity is reported once and never again.
+inline bool happens_once(EntityKind kind) {
+  return kind == EntityKind::Event || kind == EntityKind::Tag;
+}
 
 struct Range {
   float min = 0;

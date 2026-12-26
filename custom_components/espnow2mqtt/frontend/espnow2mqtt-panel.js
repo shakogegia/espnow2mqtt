@@ -143,6 +143,7 @@ const ACTIVITY = {
   refused: ["link-variant-off", (a) => refusal(a.message)],
   forgotten: ["delete-outline", (a) => `${a.name} was forgotten`],
   event: ["gesture-tap-button", (a) => `${a.name}: ${a.detail}, ${a.message}`],
+  tag: ["nfc-variant", (a) => `${a.name}: ${a.detail} read a tag`],
   control: ["toggle-switch-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
   sensor: ["eye-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
   call: [
@@ -1410,6 +1411,16 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _renderEntity(entity) {
+    // It has no state, because Home Assistant has a page for all tags
+    if (entity.platform === "tag") {
+      return html`<li>
+        <button class="row entity" @click=${() => this._go("/config/tags")}>
+          ${icon("nfc-variant")}
+          <span class="grow">${entity.name}</span>
+          <span class="value">Tags</span>
+        </button>
+      </li>`;
+    }
     const state = this.hass.states[entity.entity_id];
     let text = "Disabled";
     if (state) {
@@ -2388,10 +2399,14 @@ class Espnow2MqttPanel extends LitElement {
       font-variant-numeric: tabular-nums;
     }
     .facts {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-      gap: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px 24px;
       padding: 12px 16px 20px;
+    }
+    /* Each as wide as its text, and an equal share of what is left */
+    .facts div {
+      flex: 1 1 auto;
     }
     dt {
       color: var(--secondary-text-color);
@@ -2970,6 +2985,7 @@ class Espnow2MqttPanel extends LitElement {
         display: inline;
       }
       .facts {
+        display: grid;
         grid-template-columns: 1fr 1fr;
       }
       .icons {

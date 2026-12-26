@@ -354,8 +354,11 @@ This is not a field of its own, because older bridges refuse a description with 
 | 13 | `Fan` | `range`, if it has `Speed`. Only `max` counts |
 | 14 | `Climate` | The attribute `Mode`, and `range` for the target temperatures |
 | 15 | `Text` | |
+| 16 | `Tag` | |
 
-The kinds from 9 on came after version 0.3.1. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
+The kinds 9 to 15 came after version 0.3.1, and 16 came after 0.9.0. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
+
+A `Tag` is a scanner for tags. Like an `Event`, it has no state, and each scan is reported once.
 
 The `range` of a `Text` is its length in bytes, 0 to 63. The `unit` `°F` makes a `Climate` use Fahrenheit. Without it, its temperatures are in Celsius.
 
@@ -447,7 +450,7 @@ Each item is `entity_id` `u8`, then `tag` `u8`, then the value.
 | 1 | `Bool` | `u8`, 0 or 1 | Off or on |
 | 2 | `I32` | `i32` | Integer |
 | 3 | `F32` | `f32` | Number |
-| 4 | `Str` | `str` | Text |
+| 4 | `Str` | `str` | Text. For a `Tag`, the id of the tag, which can't be empty |
 | 5 | `Enum` | `u8` | Index into the entity's options. Used for `Select` state and `Event` event types |
 | 6 | `Attributes` | `u8` count, then for each its `attr` `u8` and its value `f32` | The [attributes](#attributes) of the kinds 9 to 14, which take only this tag and `Unknown` |
 
@@ -755,6 +758,7 @@ Each entity kind maps to one platform.
 | `BinarySensor` | `binary_sensor` | state topic | no | | yes |
 | `Event` | `event` | event topic of the entity | no | `event_types` from `options` | no |
 | `TextSensor` | `sensor` | state topic | no | | yes |
+| `Tag` | `tag` | none. `topic` is the event topic | no | `value_template` | no |
 | `Number` | `number` | state topic | yes | `min`, `max`, `step` from `range` | no |
 | `Switch` | `switch` | state topic | yes | | no |
 | `Select` | `select` | state topic | yes | `options` from `options` | no |
@@ -917,7 +921,7 @@ The removal message works only while Home Assistant is connected to the broker. 
 
 ### State and event messages
 
-One report becomes one state message per item that has a state, and one event message per `Event` item. The state messages come first.
+One report becomes one state message per item that has a state, and one event message per `Event` or `Tag` item. The state messages come first.
 
 A state message goes to `espnow2mqtt/<mac>/state/<key>`. Its payload is the value as plain text. Each entity has its own topic because a report rarely has every value. With one JSON object for all of them, Home Assistant blanks the text sensors that a report leaves out and logs a warning for every missing value.
 
@@ -935,9 +939,9 @@ An attribute that is unknown is missing from the object, and `Unknown` makes it 
 
 After **Forget device**, or when a new description drops an entity, changes its kind or gives it an `expire_after`, the bridge publishes an empty retained message on the state topic. That removes the old value from the broker. Home Assistant ignores it.
 
-An event message goes to `espnow2mqtt/<mac>/event/<key>` for each `Event` item with an `Enum` tag. Its payload is `{"event_type":"<option>"}`. An `Event` item with the `Unknown` tag sends nothing.
+An event message goes to `espnow2mqtt/<mac>/event/<key>` for each `Event` item with an `Enum` tag. Its payload is `{"event_type":"<option>"}`. For a `Tag` item with a `Str` tag, it is `{"tag":"<id>"}`. An item of either kind with the `Unknown` tag sends nothing.
 
-Items for `Button` entities are ignored. Mapping fails with `UnknownEntity` when an item's `entity_id` is not in the description. It fails with `BadValue` when an `Enum` index is outside the options, or when an `Event` item has a tag other than `Enum` or `Unknown`.
+Items for `Button` entities are ignored. Mapping fails with `UnknownEntity` when an item's `entity_id` is not in the description. It fails with `BadValue` when an `Enum` index is outside the options, when an `Event` item has a tag other than `Enum` or `Unknown`, or when a `Tag` item has one other than `Str` or `Unknown`.
 
 Example for a report with a temperature of 21.5, motion on, and the `double` event of a button:
 

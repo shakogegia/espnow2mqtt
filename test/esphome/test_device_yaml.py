@@ -361,6 +361,7 @@ interval:
             rgb_color: [255, 0, 0]
             force: true
             brightness: !lambda return id(humidity).state;
+      - espnow2mqtt_device.tag_scanned: 04-A2-B3
 """,
         )
         if code != 0:
@@ -393,6 +394,9 @@ interval:
 
     def test_paths(self):
         self.has('bridge->add_watch("sun.sun", ', 'bridge->add_watch("light.desk#brightness", ')
+
+    def test_a_scanned_tag_makes_a_scanner(self):
+        self.has("bridge->set_scans_tags(true);", "->set_tag(")
 
     def test_data_keeps_its_types(self):
         self.has(

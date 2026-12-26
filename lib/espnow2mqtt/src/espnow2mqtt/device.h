@@ -129,6 +129,8 @@ class DeviceSession {
   Result<void> set_value(uint8_t entity_id, Value value);
   // The option is an index into the entity's options. Events never merge.
   Result<void> add_event(uint8_t entity_id, uint8_t option);
+  // The same for a Tag, with the id of the tag.
+  Result<void> add_scan(uint8_t entity_id, std::string tag);
   Result<void> add_call(Call call);
 
   // Asks for Home Assistant states. They arrive in DeviceEffects::states. A
@@ -234,6 +236,7 @@ class DeviceSession {
   void on_pair_resp(ByteView frame);
   void seek_bridge(uint64_t now, DeviceEffects& out);
 
+  Result<void> add_moment(ReportItem item);
   bool is_event(const Outgoing& item) const;
   Result<void> queue_event(Outgoing item);
   bool save_epoch(DeviceEffects& out);
