@@ -10,7 +10,7 @@ import probatio
 
 from .approvals import valid_request
 from .backup import valid_key
-from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED
+from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED, WATCHERS
 from .firmware import FirmwareError
 from .hub import Hub
 
@@ -83,9 +83,21 @@ def ws_subscribe(
         connection.send_message(websocket_api.event_message(msg["id"], data))
 
     # Not from the hub, because the page stays open while the config entry reloads
-    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_CHANGED, send)
+    disconnect = async_dispatcher_connect(hass, SIGNAL_CHANGED, send)
+    watchers = hass.data.setdefault(WATCHERS, set())
+    watcher = object()
+    watchers.add(watcher)
+
+    @callback
+    def stop() -> None:
+        disconnect()
+        watchers.discard(watcher)
+
+    connection.subscriptions[msg["id"]] = stop
     connection.send_result(msg["id"])
     send()
+    for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+        entry.runtime_data.async_look_at_esphome()
 
 
 @websocket_api.require_admin

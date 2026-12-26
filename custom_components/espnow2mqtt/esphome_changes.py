@@ -1,0 +1,91 @@
+"""Finds out which devices don't have the latest changes of their YAML in ESPHome.
+
+ESPHome knows if a file has changed since its last build. It never sees what the bridge installs,
+so whether a device has that build is up to us: both have its number.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from .esphome_builder import COMPONENT, ESPHome, ESPHomeBuilder
+from .firmware import FirmwareError, find_updates
+
+LOGIN_ERRORS = ("esphome_needs_login", "esphome_login_refused")
+
+
+@dataclass
+class _File:
+    """A YAML file with its last build."""
+
+    state: tuple[bool, str]  # what ESPHome says, which changes with each edit and each build
+    title: str
+    seen: int  # the newest build on a device when this was read
+    product: str = ""
+    public_key: str = ""
+    build: int = 0
+
+    @property
+    def is_edited(self) -> bool:
+        return self.state[0]
+
+
+class ESPHomeChanges:
+    """Compares the devices with ESPHome, for as long as somebody looks at the page."""
+
+    def __init__(self, builder: ESPHomeBuilder) -> None:
+        """Start without knowing a file."""
+        self._builder = builder
+        self._files: dict[str, _File] = {}
+        self._stopped = False
+
+    async def async_check(self, installed: Mapping[str, int]) -> None:
+        """Ask ESPHome again. "installed" has the newest build on the devices of each product."""
+        if self._stopped or not self._builder.has_esphome:
+            return
+        try:
+            esphome = self._builder.get_esphome()
+            files = {}
+            for device in await esphome.async_devices():
+                # Older versions of ESPHome don't say it
+                edited = device.get("has_pending_changes")
+                if edited is None or COMPONENT not in (device.get("loaded_integrations") or ()):
+                    continue
+                name = device["configuration"]
+                state = bool(edited), str(device.get("expected_config_hash"))
+                file = self._files.get(name)
+                newest = installed.get(file.product, 0) if file else 0
+                if file is None or file.state != state or newest > max(file.build, file.seen):
+                    file = _File(state, device.get("friendly_name") or "", newest)
+                    await self._async_read(esphome, name, file)
+                files[name] = file
+            self._files = files
+        except FirmwareError as err:
+            # The next try would fail as well, and ESPHome locks out who tries too often
+            self._stopped = err.key in LOGIN_ERRORS
+
+    async def _async_read(self, esphome: ESPHome, name: str, file: _File) -> None:
+        try:
+            updates = find_updates(await esphome.async_download(name))
+        except FirmwareError as err:
+            if err.key == "esphome_away" or err.key in LOGIN_ERRORS:
+                raise
+            return  # it was cleaned, or takes no updates
+        file.product = updates.product
+        file.public_key = updates.public_key
+        file.build = updates.build
+
+    def changed_file(self, product: str, public_key: str, build: int, title: str) -> str | None:
+        """Return the YAML file that has more than this build of a device, or None."""
+        files = {
+            name: file
+            for name, file in self._files.items()
+            if file.product == product and file.public_key == public_key
+        }
+        for name, file in files.items():
+            if file.build == build:
+                return name if file.is_edited else None
+        # Several files can have the same product
+        for name, file in sorted(files.items(), key=lambda item: item[1].title != title):
+            return name if file.build > build else None
+        return None

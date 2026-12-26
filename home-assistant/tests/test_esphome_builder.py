@@ -13,6 +13,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 
 from custom_components.espnow2mqtt import esphome_builder
+from custom_components.espnow2mqtt.const import WATCHERS
 from custom_components.espnow2mqtt.diagnostics import async_get_config_entry_diagnostics
 from custom_components.espnow2mqtt.esphome_builder import percent_of
 
@@ -24,6 +25,7 @@ from test_integration import (  # noqa: F401
     entry,
     expected_lingering_timers,
     fast,
+    later,
     messages,
     ready,
     send,
@@ -41,6 +43,8 @@ class ESPHome:
         self.image = image
         self.devices = {}  # the YAML file to its config, or None if ESPHome can't read it
         self.built = []
+        self.asked = 0  # for the list of devices
+        self.downloads = 0
         self.succeeds = True
         self.password = None
         self.logins = 0
@@ -59,6 +63,8 @@ class ESPHome:
                 "configuration": f"{name}.yaml",
                 "current_version": "2026.12.2",
                 "loaded_integrations": list(uses),
+                "has_pending_changes": False,
+                "expected_config_hash": "11111111",
             },
         }
 
@@ -77,6 +83,7 @@ class ESPHome:
 
     async def list(self, request):
         self.check(request)
+        self.asked += 1
         devices = [device["device"] for device in self.devices.values()]
         return web.json_response({"configured": devices, "importable": []})
 
@@ -123,7 +130,7 @@ class ESPHome:
             assert command["command"] == "firmware/download_token"
             file = command["args"]["file"]
             assert file in ("firmware.ota.bin", "firmware.bin")
-            assert command["args"]["configuration"] == self.built[-1]
+            assert command["args"]["configuration"] in self.devices
             await client.send_json({"event": "devices_changed"})
             answer = {"message_id": command["message_id"]}
             if file in self.files:
@@ -135,6 +142,7 @@ class ESPHome:
 
     async def download(self, request):
         assert request.query["token"] == "once"
+        self.downloads += 1
         return web.Response(body=self.image)
 
 
@@ -332,6 +340,112 @@ async def test_a_device_that_takes_no_firmware_starts_no_build(ws, entry, esphom
 
 async def test_without_esphome(ws, entry, broker, public_key):
     assert not entry.runtime_data.snapshot()["has_esphome"]
+
+
+@pytest.fixture
+def changed_file(hass, entry, later):
+    async def answered():
+        while entry.runtime_data._asks_esphome:
+            await asyncio.sleep(0)  # the clock stands still
+
+    async def changed_file():
+        """Return what the page shows after the next look at ESPHome."""
+        await answered()
+        await later(seconds=31)
+        await answered()
+        return entry.runtime_data.snapshot()["devices"][0]["changed_file"]
+
+    return changed_file
+
+
+async def test_the_page_says_what_has_changed_in_esphome(
+    hass, entry, esphome, broker, public_key, changed_file
+):
+    yaml = esphome.devices["garden-sensor.yaml"]["device"]
+    esphome.image = make_image(public_key, build=4)  # as on the device
+    asked = esphome.asked
+    assert await changed_file() is None
+    assert esphome.asked == asked  # nobody has the page open
+
+    hass.data[WATCHERS] = {"somebody"}
+    assert await changed_file() is None
+    assert await changed_file() is None
+    assert esphome.asked >= asked + 2
+    assert esphome.downloads == 1
+
+    # An edit, and then a build that nobody installs
+    yaml["has_pending_changes"] = True
+    assert await changed_file() == "garden-sensor.yaml"
+    assert "garden-sensor" not in str(await async_get_config_entry_diagnostics(hass, entry))
+    yaml.update(has_pending_changes=False, expected_config_hash="22222222")
+    esphome.image = make_image(public_key, build=5)
+    assert await changed_file() == "garden-sensor.yaml"
+    broker.say("1.3.0 (build 5)", "1.3.0 (build 5)")
+    assert await changed_file() is None
+
+    # The next build is on the device before ESPHome's state says anything new
+    esphome.image = make_image(public_key, build=6)
+    broker.say("1.3.0 (build 6)", "1.3.0 (build 6)")
+    assert await changed_file() is None
+    yaml["has_pending_changes"] = True
+    assert await changed_file() == "garden-sensor.yaml"
+
+    # A build from another computer
+    yaml["has_pending_changes"] = False
+    broker.say("1.3.0 (build 9)", "1.3.0 (build 9)")
+    assert await changed_file() is None
+    downloads = esphome.downloads
+    assert await changed_file() is None
+    assert esphome.downloads == downloads
+
+
+async def test_changes_with_the_same_product_or_another_key(
+    hass, entry, esphome, broker, public_key, changed_file
+):
+    title = entry.runtime_data.snapshot()["devices"][0]["name"]
+    esphome.image = make_image(public_key, build=5)
+    esphome.add("a-window", title="Window")
+    esphome.add("b-window", title=title)
+    del esphome.devices["garden-sensor.yaml"]
+    hass.data[WATCHERS] = {"somebody"}
+    assert await changed_file() == "b-window.yaml"
+    esphome.image = make_image("another", build=6)
+    for yaml in esphome.devices.values():
+        yaml["device"]["expected_config_hash"] = "22222222"
+    assert await changed_file() is None
+
+
+async def test_an_open_page_asks_esphome_at_once(hass, ws, esphome, broker, public_key):
+    asked = esphome.asked
+    assert (await ws("subscribe"))["success"]
+    while esphome.asked == asked:
+        await asyncio.sleep(0.01)
+    assert len(hass.data[WATCHERS]) == 1
+    await ws.client.close()
+    await hass.async_block_till_done()
+    assert not hass.data[WATCHERS]
+
+
+async def test_an_older_esphome_or_no_file_shows_no_changes(hass, esphome, broker, changed_file):
+    hass.data[WATCHERS] = {"somebody"}
+    yaml = esphome.devices["garden-sensor.yaml"]["device"]
+    esphome.files = []
+    yaml["has_pending_changes"] = True
+    assert await changed_file() is None
+    esphome.files = ["firmware.ota.bin"]
+    del yaml["has_pending_changes"]
+    assert await changed_file() is None
+    assert esphome.downloads == 0
+
+
+async def test_a_wrong_password_is_tried_once(hass, esphome, broker, changed_file):
+    esphome.password = "secret"
+    hass.data[WATCHERS] = {"somebody"}
+    assert await changed_file() is None
+    esphome.password = None
+    asked = esphome.asked
+    assert await changed_file() is None
+    assert esphome.asked == asked
 
 
 @pytest.fixture

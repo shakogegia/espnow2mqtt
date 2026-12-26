@@ -37,8 +37,10 @@ from .const import (
     DOMAIN,
     PERMIT_JOIN_SECONDS,
     SIGNAL_CHANGED,
+    WATCHERS,
 )
 from .esphome_builder import Build, ESPHomeBuilder
+from .esphome_changes import ESPHomeChanges
 from .firmware import FirmwareError, Updates, chip
 from .handover import (
     ACTION as LOGIN_ACTION,
@@ -128,6 +130,7 @@ MOMENTS = ("motion", "moving", "sound", "vibration")
 QUIET_AFTER = 7 * 24 * 3600  # it can be a button that nobody presses
 QUIET_AWAKE_AFTER = 5 * 60  # one that never sleeps talks every minute. The bridge has the same
 QUIET_CHECK = timedelta(seconds=10)
+ESPHOME_CHECK = timedelta(seconds=30)  # while somebody looks at the page
 # After Home Assistant or a bridge was away, a device gets this time to report again
 MAX_GRACE = 24 * 3600
 
@@ -378,6 +381,8 @@ class Hub:
         self._offers: dict[str, tuple[int, asyncio.Future[None]]] = {}  # the build that has to come
         self._builds: dict[str, Build] = {}
         self._builder = ESPHomeBuilder(hass, entry.options, self._changed)
+        self._esphome_changes = ESPHomeChanges(self._builder)
+        self._asks_esphome = False
         # The last build of each product, for its other devices
         self._built: dict[str, Built] = {}
         self._building: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -422,6 +427,7 @@ class Hub:
             hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
             hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),
             async_track_time_interval(hass, self._find_problems, QUIET_CHECK),
+            async_track_time_interval(hass, self.async_look_at_esphome, ESPHOME_CHECK),
         ]
         self.backup_key.async_start()
         await self.usb.async_start()
@@ -584,6 +590,7 @@ class Hub:
             "awake": contact.awake,
             "update": vars(update) if update else None,
             "build": build.snapshot() if (build := self._builds.get(device.mac)) else None,
+            "changed_file": update and self._changed_file(device, update),
             "requests": self._approvals.requests(device.mac),
             "decisions": self._approvals.decisions(device.mac),
             "entities": [
@@ -1022,6 +1029,37 @@ class Hub:
             _LOGGER.exception("Building the firmware of %s failed", device.mac)
             build.error = str(self._error("build_failed", file=build.file or product))
         self._changed()
+
+    @callback
+    def async_look_at_esphome(self, now: datetime | None = None) -> None:
+        """See what has changed in ESPHome, if somebody has the page open."""
+        if not self._hass.data.get(WATCHERS) or self._asks_esphome:
+            return
+        self._asks_esphome = True
+        self._entry.async_create_background_task(
+            self._hass, self._async_ask_esphome(), "ESP-NOW changes in ESPHome"
+        )
+
+    async def _async_ask_esphome(self) -> None:
+        installed: dict[str, int] = {}
+        for update in self._updates.values():
+            if update.product:
+                build = _build(update.installed)
+                installed[update.product] = max(build, installed.get(update.product, 0))
+        try:
+            if installed and self.firmware.public_key:
+                await self._esphome_changes.async_check(installed)
+                self._changed()
+        finally:
+            self._asks_esphome = False
+
+    def _changed_file(self, device: Device, update: Update) -> str | None:
+        """Return the YAML file that has changes which the device doesn't have yet."""
+        key = self.firmware.public_key
+        build = _build(update.installed)
+        if not (key and build and update.product):
+            return None
+        return self._esphome_changes.changed_file(update.product, key, build, device.name)
 
     def _takes_firmware(self, device: Device) -> Update:
         now = self._updates.get(device.mac)
