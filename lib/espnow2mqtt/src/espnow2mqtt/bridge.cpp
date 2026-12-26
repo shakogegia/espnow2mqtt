@@ -389,8 +389,9 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   }
   if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
     device.diagnostics_at = now;
-    publish(diagnostics_message(mac, radio.rssi, device.loss.percent(), route(mac, radio.source),
-                                device.listening),
+    std::optional<unsigned> loss;
+    if (device.loss.has_enough()) loss = device.loss.percent();
+    publish(diagnostics_message(mac, radio.rssi, loss, route(mac, radio.source), device.listening),
             false, out);
   }
 }

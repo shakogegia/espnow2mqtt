@@ -64,6 +64,7 @@ class LossMeter {
     }
     last_ = seq;
     last_tries_ = tries;
+    if (arrived_ < kEnough) ++arrived_;
     missing = std::min(missing, kWindow);
     lost_ += missing;
     sent_ += missing + 1;
@@ -78,11 +79,16 @@ class LossMeter {
 
   unsigned percent() const { return sent_ == 0 ? 0 : 100 * lost_ / sent_; }
 
+  // Before, a single packet that got lost would look like a bad connection.
+  bool has_enough() const { return arrived_ == kEnough; }
+
  private:
+  static constexpr uint8_t kEnough = 20;
   static constexpr uint32_t kWindow = 200;
 
   std::optional<Seq> last_;
   uint8_t last_tries_ = 0;
+  uint8_t arrived_ = 0;  // up to kEnough
   uint32_t lost_ = 0;
   uint32_t sent_ = 0;
 };
