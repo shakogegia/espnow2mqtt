@@ -214,6 +214,70 @@ async def test_last_seen_survives_a_restart(hass, entry, ready, send):
     assert device(entry)["rssi"] == -61
 
 
+async def test_since_when_a_bridge_is_offline(hass, entry, ready, send, freezer):
+    async def available(payload, *, retain=False):
+        await send(topic=f"{BRIDGE}/availability", payload=payload, retain=retain)
+
+    assert bridge(entry)["offline_since"] is None
+    freezer.move_to("2026-12-25T08:00:00Z")
+    await available("offline")
+    gone = bridge(entry)["offline_since"]
+    assert gone == "2026-12-25T08:00:00+00:00"
+    freezer.move_to("2026-12-25T09:00:00Z")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await available("offline", retain=True)
+    assert bridge(entry)["offline_since"] == gone
+    await available("online")
+    assert bridge(entry)["offline_since"] is None
+    # It goes while Home Assistant is off
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await available("offline", retain=True)
+    assert bridge(entry)["offline_since"] is None
+
+
+async def test_the_devices_come_back_after_a_replacement(hass, entry, ready, send):
+    second = "a10203040507"
+
+    def log():
+        return [a["type"] for a in entry.runtime_data.snapshot()["activity"]]
+
+    async def backup(state, result="none", *, retain=False):
+        payload = {"backup_state": state, "pairing_result": result}
+        await send(topic=f"{BRIDGE}/state", payload=payload, retain=retain)
+
+    config = {
+        "device": {"name": "Second"},
+        "availability_topic": f"{BRIDGE}/availability",
+        "components": {"level": {"platform": "sensor", "unique_id": "second_level"}},
+    }
+    await send(topic=f"homeassistant/device/espnow2mqtt_{second}/config", payload=config, retain=True)
+    await send("diagnostics")
+    await backup("on", retain=True)
+    assert bridge(entry)["restore"] is None
+
+    # A new bridge says "none" until it has a device from a pairing or from the backup
+    await backup("none")
+    await backup("on", "paired")
+    assert bridge(entry)["restore"] is None
+    await backup("none")
+    await backup("on")
+    assert sorted(bridge(entry)["restore"]["missing"]) == [MAC, second]
+    await send("diagnostics")
+    assert bridge(entry)["restore"]["missing"] == [second]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await send("device", retain=True)
+    await send(topic=f"homeassistant/device/espnow2mqtt_{second}/config", payload=config, retain=True)
+    await backup("on", retain=True)
+    assert bridge(entry)["restore"]["missing"] == [second]
+    assert "all_back" not in log()
+    await send(topic=f"espnow2mqtt/{second}/state/level", payload="5")
+    assert bridge(entry)["restore"]["missing"] == []
+    assert bridge(entry)["restore"]["done_at"]
+    assert log()[-2:] == ["restored", "all_back"]
+    await send("diagnostics")
+    assert log().count("all_back") == 1
+
+
 async def test_going_back_from_a_newer_version(hass, entry, ready, send, hass_storage):
     await send("diagnostics")
     await entry.runtime_data.async_save()
