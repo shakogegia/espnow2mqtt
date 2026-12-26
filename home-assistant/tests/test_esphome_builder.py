@@ -1,9 +1,13 @@
 """New firmware that ESPHome's own app builds, for the button on the page of a device."""
 
 import asyncio
+from importlib import import_module
+from pathlib import Path
+import sys
+from types import ModuleType
 
 from aiohttp import web
-from homeassistant.components.esphome.dashboard import async_set_dashboard_info
+from homeassistant import components
 import pytest
 
 from custom_components.espnow2mqtt import esphome_builder
@@ -98,7 +102,24 @@ class ESPHome:
 
 
 @pytest.fixture
-async def esphome(hass, public_key, broker, aiohttp_server, socket_enabled):
+def dashboard(monkeypatch):
+    """The part of ESPHome's integration that knows its app.
+
+    The whole integration needs the packages of the voice assistant, too.
+    """
+    name = "homeassistant.components.esphome"
+    package = ModuleType(name)
+    package.__path__ = [str(Path(components.__file__).parent / "esphome")]
+    for part in ("", ".const", ".coordinator", ".dashboard"):
+        monkeypatch.delitem(sys.modules, name + part, raising=False)
+    monkeypatch.setitem(sys.modules, name, package)
+    yield import_module(f"{name}.dashboard")
+    for part in (".const", ".coordinator", ".dashboard"):
+        sys.modules.pop(name + part, None)
+
+
+@pytest.fixture
+async def esphome(hass, dashboard, public_key, broker, aiohttp_server, socket_enabled):
     esphome = ESPHome(make_image(public_key))
     app = web.Application()
     app.router.add_get("/devices", esphome.list)
@@ -110,7 +131,7 @@ async def esphome(hass, public_key, broker, aiohttp_server, socket_enabled):
     esphome.server = server
     esphome.add("kitchen", uses=("esp32", "wifi"))
     esphome.add("garden-sensor", {"public_key": public_key})
-    await async_set_dashboard_info(hass, "esphome", str(server.host), server.port)
+    await dashboard.async_set_dashboard_info(hass, "esphome", str(server.host), server.port)
     return esphome
 
 
