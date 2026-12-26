@@ -702,9 +702,24 @@ bool Espnow2MqttDevice::teardown() {
 }
 
 void Espnow2MqttDevice::on_powerdown() {
-  if (this->usable_())
-    this->device_->suspend();
+  if (!this->usable_())
+    return;
+#ifdef USE_DEEP_SLEEP
+  if (this->deep_sleep_ != nullptr)
+    this->sleep_less_();
+#endif
+  this->device_->suspend();
 }
+
+#ifdef USE_DEEP_SLEEP
+void Espnow2MqttDevice::sleep_less_() {
+  const uint32_t ms = this->device_->sleep_ms(this->sleep_duration_ms_);
+  if (ms == this->sleep_duration_ms_)
+    return;
+  ESP_LOGW(TAG, "Not everything arrived, so the device wakes again in %u min", static_cast<unsigned>(ms / 60000));
+  this->deep_sleep_->set_sleep_duration(ms);
+}
+#endif
 
 void Espnow2MqttDevice::call(e2m::Call call) {
   if (!this->device_.has_value()) {

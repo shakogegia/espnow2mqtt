@@ -56,6 +56,8 @@ struct DeviceRtc {
   uint8_t searches_to_skip = 0;
   uint8_t relayed = 0;  // the last answer came through a relay
   uint8_t low_power_wins = 0;
+  uint8_t late_sleeps = 0;  // in a row, each with values that didn't arrive
+  uint8_t unused[3] = {};
 };
 
 enum class Notice : uint8_t {
@@ -119,6 +121,10 @@ class DeviceSession {
   // Ends the session. Keep the result in RTC memory and go to sleep. What is
   // still queued is lost, so wait for idle().
   DeviceRtc sleep();
+
+  // With values that didn't arrive, a device should sleep no longer than this. It is a minute
+  // at first, and twice as long after each sleep that they led to.
+  std::optional<uint32_t> late_after_ms() const;
 
   // Nothing to do until the next input. A device that isn't listening can
   // sleep. Also true after GaveUp.
@@ -301,6 +307,7 @@ class DeviceSession {
   bool stalled_ = false;  // gave up, and nothing new to do since
   uint64_t resume_at_ = 0;
   uint8_t failed_searches_ = 0;
+  uint8_t late_sleeps_ = 0;
   uint8_t searches_to_skip_ = 0;
 
   std::optional<Pairing> pairing_;

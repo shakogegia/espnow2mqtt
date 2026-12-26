@@ -92,6 +92,7 @@ struct Chip final : DevicePort {
   int saves = 0;
   int failing_save = kNever;
   bool readable = true;
+  bool keeps_rtc = true;
   int radio_starts = 0;
   bool distorts = false;  // nobody understands what it sends at full power
   int distorted = 0;
@@ -119,6 +120,7 @@ struct Chip final : DevicePort {
   PinLevels wake_pins() override { return woken_by; }
   DeviceRtc take_rtc() override { return std::exchange(memory, DeviceRtc{}); }
   void keep_rtc(const DeviceRtc& rtc) override { memory = rtc; }
+  bool has_rtc() override { return keeps_rtc; }
   void log(const char*) override {}
 
   std::optional<DeviceFlash> load() override {
@@ -551,6 +553,50 @@ TEST(driver_sleeps_soon_when_the_bridge_is_gone) {
   node.driver->set(node.temperature, 2);
   node.driver->sleep({60000, {}});
   CHECK(node.run() < 500);  // no second search right away
+}
+
+TEST(driver_wakes_sooner_if_a_value_did_not_arrive) {
+  Air air;
+  Node node(air);
+  node.pair();
+  const uint64_t minute = 60000, day = 24 * 60 * minute;
+  const auto wake = [&](uint64_t ms) {
+    node.start(WakeReason::Timer);
+    node.driver->set(node.temperature, static_cast<float>(air.now % 100));
+    node.driver->sleep({ms, {WakePin{4, Pull::Up}}});
+    node.run();
+    const Sleep asleep = node.chip.asleep.value_or(Sleep{});
+    CHECK_EQ(asleep.pins.size(), size_t{1});
+    return asleep.ms / minute;
+  };
+  CHECK_EQ(wake(day), day / minute);
+  air.answers = false;
+  for (const uint64_t expected : {1, 2, 4, 8, 16}) CHECK_EQ(wake(day), expected);
+  CHECK_EQ(wake(20 * minute), uint64_t{20});  // never longer than it wants
+  CHECK_EQ(wake(0), uint64_t{0});             // only a pin wakes it
+  for (int i = 0; i < 20; ++i) wake(60 * day);
+  CHECK_EQ(wake(60 * day), uint64_t{1} << 15);
+
+  air.answers = true;
+  CHECK_EQ(wake(day), day / minute);
+  air.answers = false;
+  CHECK_EQ(wake(day), uint64_t{1});
+
+  node.chip.keeps_rtc = false;  // it can't count
+  CHECK_EQ(wake(day), day / minute);
+}
+
+TEST(driver_does_not_wake_sooner_for_an_event_that_is_over) {
+  Air air;
+  Node node(air);
+  node.pair();
+  air.answers = false;
+  node.start(WakeReason::Pin);
+  node.driver->call({"script.step", "", "{}"});
+  node.driver->sleep({6 * 60 * 60000, {}});
+  node.run();
+  REQUIRE(node.chip.asleep.has_value());
+  CHECK_EQ(node.chip.asleep->ms, uint64_t{6 * 60 * 60000});
 }
 
 TEST(driver_picks_up_commands_without_anything_to_report) {

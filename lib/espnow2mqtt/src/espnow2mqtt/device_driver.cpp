@@ -227,7 +227,8 @@ void DeviceDriver::loop() {
   repeat_values();
   carry_out(session_->tick(port_.now_ms()));
   if (sleep_ && session_ && finish()) {
-    const Sleep sleep = *sleep_;
+    Sleep sleep = *sleep_;
+    sleep.ms = sleep_ms(sleep.ms);
     suspend();
     port_.deep_sleep(sleep);
   }
@@ -345,6 +346,14 @@ bool DeviceDriver::finish() {
   session_->poll();
   talked_ = true;
   return false;
+}
+
+// While Home Assistant or the bridge restarts, a device that sleeps for hours could otherwise
+// leave an open door or a leak unknown for as long.
+uint64_t DeviceDriver::sleep_ms(uint64_t ms) const {
+  if (!session_ || !port_.has_rtc()) return ms;  // it would wake every minute forever
+  const std::optional<uint32_t> late = session_->late_after_ms();
+  return late ? std::min<uint64_t>(ms, *late) : ms;
 }
 
 void DeviceDriver::suspend() {

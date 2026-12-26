@@ -160,6 +160,8 @@ It sends the first frame to the bridge's MAC address and the second one as a bro
 
 After a failed search, a device that sleeps skips steps 2 and 3 for its next 1, 3 or 7 requests, so that a missing bridge doesn't empty the battery. A listening device tries again by itself after 4, 8 and then every 16 seconds.
 
+A device that goes to sleep with values that no bridge has accepted wakes again after a minute at most. The time doubles with each such sleep in a row. It never gets longer than the device wanted, and a sleep without a time stays without one. The bridge knows nothing of this.
+
 ### Transmit power
 
 Some boards distort their own signal at full power, and nobody understands it. A device on an ESP32 has two powers for that: full power, which is about 20 dBm, and low power, which is 8.5 dBm. Low power costs range, so the device uses it only after it was needed several times:
@@ -684,7 +686,7 @@ A device that listens hears this at once, because the bridge nudges it. If the b
 | Flash | Key, bridge MAC | Committed when pairing succeeds. The MAC also when a bridge with the same key answers from another one, after a [restore](#backup-message) |
 | Flash | Id of the last batch | Committed before its commands are applied |
 | Flash | Wi-Fi channel | When the bridge answered on another one |
-| RTC memory | `counter`, bridge epoch, search backoff, wins of low power, and a copy of the above | Written before deep sleep, cleared on wake |
+| RTC memory | `counter`, bridge epoch, search backoff, wins of low power, sleeps with late values, and a copy of the above | Written before deep sleep, cleared on wake |
 
 If a commit fails, the device must not send or apply anything. It restarts.
 

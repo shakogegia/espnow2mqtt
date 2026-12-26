@@ -179,6 +179,17 @@ struct World {
     keep(bridge->on_mqtt_message(topic, payload, now));
   }
 
+  void disconnect() {
+    bridge->on_mqtt_disconnected();
+    subscribed.clear();
+    to_bridge.clear();
+  }
+
+  void connect() {
+    keep(bridge->on_mqtt_connected(now));
+    mqtt(bridge->id().topic(kClaimPart), claim_text({kBridgeMac}));
+  }
+
   void publish(const std::string& topic, const std::string& payload) {
     payload.empty() ? void(retained.erase(topic)) : void(retained[topic] = payload);
     if (subscribed.count(topic)) to_bridge.emplace_back(topic, payload);
@@ -654,15 +665,49 @@ TEST(an_update_continues_after_the_broker_was_away) {
   const size_t before = world.chip.other.size();
   CHECK(before > 0);
 
-  world.bridge->on_mqtt_disconnected();
-  world.subscribed.clear();
-  world.to_bridge.clear();
+  world.disconnect();
   world.settle(3000);
   CHECK(world.chip.other.size() < big.size);
-  world.keep(world.bridge->on_mqtt_connected(world.now));
-  world.mqtt(world.bridge->id().topic(kClaimPart), claim_text({kBridgeMac}));
+  world.connect();
   world.settle(120000);
   CHECK_EQ(world.running.build, 2u);
+}
+
+TEST(a_new_firmware_stays_if_the_broker_is_away_at_its_first_start) {
+  for (const bool awake : {false, true}) {
+    World world;
+    world.stays_awake = awake;
+    world.release(build(2));
+    world.start();
+    world.settle(3000);
+    world.mqtt(kInstall, "INSTALL");
+    if (!awake) {
+      while (!world.to_bridge.empty()) world.deliver();
+      world.now += 60000;
+      world.start(WakeReason::Timer);
+      world.driver->set(world.sensor, 2);
+    }
+    for (int i = 0; i < 10000 && !world.chip.restarting; ++i) {
+      if (!awake) world.driver->sleep({60000, {}});
+      world.step();
+    }
+    REQUIRE(world.chip.restarting && world.chip.other_first);
+
+    world.disconnect();
+    if (awake) {
+      world.settle(8 * 60 * 1000);
+    } else {
+      world.settle();
+      for (int i = 0; i < 3; ++i) world.wake();
+    }
+    CHECK_EQ(world.running.build, 2u);
+    CHECK(!world.chip.on_trial);
+
+    world.connect();
+    awake ? world.settle(60000) : (world.wake(), world.wake());
+    CHECK(world.status_has("\"installed_version\":\"1.1.0 (build 2)\""));
+    CHECK(world.status_has("\"in_progress\":false"));
+  }
 }
 
 TEST(a_device_without_room_says_so) {

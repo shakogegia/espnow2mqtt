@@ -59,8 +59,10 @@ constexpr uint64_t kSleepWithoutPinMs = 60000;
 // The ESP32-C2 has no such memory, so there it is always lost.
 #if CONFIG_SOC_RTC_FAST_MEM_SUPPORTED || CONFIG_SOC_RTC_SLOW_MEM_SUPPORTED
 #define E2M_KEPT RTC_DATA_ATTR
+constexpr bool kHasRtcMemory = true;
 #else
 #define E2M_KEPT
+constexpr bool kHasRtcMemory = false;
 #endif
 E2M_KEPT DeviceRtc rtc_state;
 E2M_KEPT PinLevels waited_for;
@@ -144,6 +146,7 @@ class Esp32Port final : public DevicePort {
 
   DeviceRtc take_rtc() override { return std::exchange(rtc_state, DeviceRtc{}); }
   void keep_rtc(const DeviceRtc& rtc) override { rtc_state = rtc; }
+  bool has_rtc() override { return kHasRtcMemory; }
 
   std::optional<DeviceFlash> load() override {
     if (!open_flash()) return std::nullopt;
