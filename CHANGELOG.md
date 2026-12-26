@@ -6,6 +6,24 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-26
+
+A device that lost its power or its connection now shows as unavailable in Home Assistant. There is a ready sensor to install from the browser, and the bridge can use the color LED that many boards have.
+
+Update the Home Assistant integration first, and then the bridge. Paired devices keep working and don't have to be paired again. A battery device with a contact needs this version only to report it faster.
+
+### Added
+
+- The bridge can use the [color LED](https://shakogegia.github.io/espnow2mqtt/bridge#led-of-the-bridge) that many boards with an ESP32-S3, an ESP32-C6 or an ESP32-C5 have. So these boards also blink when Wi-Fi or MQTT is missing, or when a new device can pair ([#238](https://github.com/shakogegia/espnow2mqtt/issues/238)).
+- There is a [ready sensor](https://shakogegia.github.io/espnow2mqtt/sensor) to install from the browser. Connect a sensor for temperature, humidity, pressure or light, or a door contact. The firmware finds out by itself what is there, and Home Assistant shows only that. For a battery, turn on **Save battery** in Home Assistant ([#242](https://github.com/shakogegia/espnow2mqtt/issues/242)).
+- Your own ESPHome devices can do the same: `optional: true` hides an entity until it has a value, and `sleep_switch` lets a switch decide if the device sleeps.
+- A device that lost its power or its connection becomes unavailable in Home Assistant, with its lights, switches and other controls. A device that is always on does so after 5 minutes of silence, and one that sleeps after its expiry time. **Last seen**, the signal and **Forget device** stay. If your bridge has a name of its own, update the integration before the bridge ([#235](https://github.com/shakogegia/espnow2mqtt/issues/235)).
+
+### Fixed
+
+- A contact that wakes an ESPHome device with `sleep_when_delivered` reaches Home Assistant at once. It waited for the slowest sensor of the device before, and for the whole `run_duration` if one didn't answer.
+- The **ESP-NOW** page offers updates for a bridge that went from a USB cable to Wi-Fi, also while its old entry is still there.
+
 ## [0.11.0] - 2026-12-26
 
 The bridge can plug into the computer that runs Home Assistant instead of using Wi-Fi. The **ESP-NOW** page installs new firmware on a device. And devices can be humidifiers, water heaters, alarm panels, infrared remotes, sirens and more.
@@ -360,7 +378,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.3...v0.9.0
