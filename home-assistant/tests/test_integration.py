@@ -6,9 +6,11 @@ import subprocess
 from datetime import timedelta
 
 import pytest
+from homeassistant.components.mqtt.const import MQTT_CONNECTION_STATE
 from homeassistant.config_entries import SOURCE_MQTT, SOURCE_USER, ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -145,6 +147,16 @@ async def test_the_page_goes_and_comes_with_the_entry(hass, entry):
     assert await hass.config_entries.async_setup(entry.entry_id)
     assert entry.state is ConfigEntryState.LOADED
     assert DOMAIN in hass.data["frontend_panels"]
+
+
+async def test_nothing_stays_after_it_is_removed(hass, entry, ready, send, hass_storage):
+    await send("diagnostics")
+    await entry.runtime_data.async_decide(MAC, ("action", "light.toggle", "light.desk"), True)
+    await entry.runtime_data.async_save()
+    assert any(key.startswith(DOMAIN) for key in hass_storage)
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not any(key.startswith(DOMAIN) for key in hass_storage)
 
 
 async def test_home_assistant_serves_the_page(hass, entry, hass_client):
@@ -427,6 +439,15 @@ async def test_a_low_battery_is_reported_once(entry, ready, send):
     assert [(a["type"], a["message"]) for a in log] == [("low_battery", "14"), ("low_battery", "9")]
 
 
+async def test_a_battery_that_only_says_if_it_is_low(entry, ready, send):
+    low = config("Test", platform="binary_sensor", device_class="battery")
+    await send(topic=CONFIG, payload=low)
+    for payload in ("OFF", "ON", "None", "ON", "ON", "OFF", "ON"):
+        await send(topic=f"{BASE}/state/value", payload=payload)
+    log = [a for a in entry.runtime_data.snapshot()["activity"] if a["type"] == "low_battery"]
+    assert [a.get("message") for a in log] == [None, None]
+
+
 # The same problems outside of the page
 
 
@@ -481,6 +502,25 @@ async def test_repairs_show_an_offline_bridge_and_not_its_devices(ready, send, l
     assert repairs() == set()  # the device gets time to report
 
 
+async def test_a_broker_that_was_away_gives_devices_time_to_report(
+    hass, mqtt_mock, entry, ready, send, later, repairs
+):
+    await send("diagnostics")
+    mqtt_mock.connected = False
+    async_dispatcher_send(hass, MQTT_CONNECTION_STATE, False)
+    await later(hours=3)
+    assert not entry.runtime_data.snapshot()["mqtt_connected"]
+    assert (activity(entry), repairs()) == ([], set())
+
+    mqtt_mock.connected = True
+    async_dispatcher_send(hass, MQTT_CONNECTION_STATE, True)
+    await later(minutes=30)
+    assert device(entry)["quiet"]
+    assert repairs() == set()
+    await later(minutes=40)
+    assert repairs() == {("silent", "Test")}
+
+
 async def test_repairs_show_a_low_battery_until_they_are_turned_off(
     hass, entry, ready, send, later, repairs
 ):
@@ -493,6 +533,17 @@ async def test_repairs_show_a_low_battery_until_they_are_turned_off(
     await hass.config_entries.options.async_configure(form["flow_id"], {"report_problems": False})
     await hass.async_block_till_done()
     await send(topic=CONFIG, payload=config("Test", device_class="battery"), retain=True)
+    await later(seconds=10)
+    assert repairs() == set()
+
+
+async def test_repairs_drop_a_battery_that_new_firmware_leaves_out(ready, send, later, repairs):
+    await send(topic=CONFIG, payload=config("Test", device_class="battery"))
+    await send(topic=f"{BASE}/state/value", payload="9")
+    await send(topic=CONFIG, payload=config("Test", device_class="battery"))
+    await later(seconds=10)
+    assert repairs() == {("low_battery", "Test")}
+    await send(topic=CONFIG, payload=config("Test"))
     await later(seconds=10)
     assert repairs() == set()
 
