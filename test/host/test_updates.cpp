@@ -594,6 +594,76 @@ TEST(forgetting_a_device_ends_its_update) {
   CHECK_EQ(world.running.build, 2u);
 }
 
+TEST(a_newer_release_replaces_the_one_that_is_on_its_way) {
+  World world;
+  world.stays_awake = true;
+  world.start();
+  world.settle(5000);
+  Firmware big = build(2);
+  big.size = 120000;
+  world.release(big);
+  world.settle(1000);
+  world.mqtt(kInstall, "INSTALL");
+  world.settle(400);
+  CHECK(!world.chip.other.empty());
+  world.release(build(3, "1.2.0"));
+  world.settle(120000);
+  CHECK_EQ(world.running.build, 3u);
+  CHECK(!world.chip.on_trial);
+  // Nothing of the first one is left to wait for
+  for (const std::string& topic : world.subscribed) {
+    if (const auto firmware = parse_firmware_topic(topic)) CHECK(!firmware->build);
+  }
+}
+
+TEST(a_release_that_is_taken_back_ends_the_update) {
+  World world;
+  world.stays_awake = true;
+  world.start();
+  world.settle(5000);
+  Firmware big = build(2);
+  big.size = 120000;
+  world.release(big);
+  world.settle(1000);
+  world.mqtt(kInstall, "INSTALL");
+  world.settle(400);
+  CHECK(world.status_has("\"in_progress\":true"));
+  world.publish(manifest_topic("remote"), "");
+  world.settle(60000);
+  CHECK_EQ(world.running.build, 1u);
+  CHECK(world.status_has("\"in_progress\":false"));
+
+  world.publish(manifest_topic("remote"), "not a manifest");
+  world.settle(5000);
+  CHECK(world.status_has("\"in_progress\":false"));
+  CHECK_EQ(world.running.build, 1u);
+}
+
+TEST(an_update_continues_after_the_broker_was_away) {
+  World world;
+  world.stays_awake = true;
+  world.start();
+  world.settle(5000);
+  Firmware big = build(2);
+  big.size = 120000;
+  world.release(big);
+  world.settle(1000);
+  world.mqtt(kInstall, "INSTALL");
+  world.settle(400);
+  const size_t before = world.chip.other.size();
+  CHECK(before > 0);
+
+  world.bridge->on_mqtt_disconnected();
+  world.subscribed.clear();
+  world.to_bridge.clear();
+  world.settle(3000);
+  CHECK(world.chip.other.size() < big.size);
+  world.keep(world.bridge->on_mqtt_connected(world.now));
+  world.mqtt(world.bridge->id().topic(kClaimPart), claim_text({kBridgeMac}));
+  world.settle(120000);
+  CHECK_EQ(world.running.build, 2u);
+}
+
 TEST(a_device_without_room_says_so) {
   World world;
   world.chip.broken = UpdateProblem::NoRoom;
