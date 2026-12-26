@@ -123,17 +123,28 @@ const COMMANDS = {
   OPEN: ["Open", "opens", "close again", "closed again"],
   CLOSE: ["Close", "closes", "open again", "open again"],
   STOP: ["Stop", "stops"],
+  BRIGHTER: ["Make brighter", "makes brighter:"],
+  DARKER: ["Make darker", "makes darker:"],
 };
+const DIMMING = ["BRIGHTER", "DARKER"];
 const LINK_DELAYS = [30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
 const PRESENCE = ["motion", "occupancy", "presence", "moving"];
 
 const linkDelay = (seconds) => (seconds < 60 ? `${seconds} seconds` : duration(seconds));
 
-// "ON+300" is off again after 300 seconds
+// "ON,brightness=51+300" is on with a fifth of its brightness, and off again after 300 seconds
 const splitCommand = (text) => {
-  const [, command, seconds] = /^(.+?)(?:\+(\d+))?$/.exec(text) ?? [, text];
-  return { command, seconds: seconds === undefined ? null : Number(seconds) };
+  const [, command, level, seconds] = /^(.+?)(?:,brightness=(\d+))?(?:\+(\d+))?$/.exec(text) ?? [, text];
+  return {
+    command,
+    percent: level === undefined ? undefined : Math.round(level / 2.55),
+    seconds: seconds === undefined ? null : Number(seconds),
+  };
 };
+const joinCommand = ({ command, percent, seconds }) =>
+  command +
+  (percent === undefined ? "" : `,brightness=${Math.max(1, Math.round(percent * 2.55))}`) +
+  (seconds === null ? "" : `+${seconds}`);
 
 // "above 60 57" starts above 60 and is over below 57
 const splitLimits = (when) => {
@@ -1298,9 +1309,9 @@ class Espnow2MqttPanel extends LitElement {
     });
   }
 
-  async _removeLink(bridge, link) {
+  async _changeLinksNow(bridge, remove, add) {
     try {
-      await this._changeLinks(bridge, [link], []);
+      await this._changeLinks(bridge, remove, add);
     } catch (error) {
       this._fire("hass-notification", { message: error.message });
     }
@@ -1353,7 +1364,7 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _renderLinkRow(device, bridge, link) {
-    const { command, seconds } = splitCommand(link.command);
+    const { command, percent, seconds } = splitCommand(link.command);
     const [, does, , again] = COMMANDS[command] ?? [, command];
     const source = this._data.devices.find((d) => d.mac === link.source);
     const entity = source?.entities.find((e) => e.key === link.trigger);
@@ -1369,34 +1380,39 @@ class Espnow2MqttPanel extends LitElement {
       end = ` ${again} ${limits.side === "above" ? "below" : "above"} ${limits.end}${unit}`;
       if (seconds) end += `, ${linkDelay(seconds)} later`;
     }
+    const problem = link.new_key
+      ? `${source ? this._name(source) : "The device"} was paired again. Is it still the same device?`
+      : "This doesn't work any more. One of the two devices has changed.";
     return html`<li class="link">
       ${icon(link.works ? "link-variant" : "link-variant-off")}
       <span class="grow">
         <b>${this._entityName(link.source, link.trigger)}</b>, ${when}, ${does}
-        <b>${this._entityName(link.target, link.control)}</b>${seconds === null ? nothing : `, and${end}`}
-        ${link.works
-          ? nothing
-          : html`<br /><small>This doesn't work any more. One of the two devices has changed.</small>`}
+        <b>${this._entityName(link.target, link.control)}</b>${percent === undefined ? nothing : ` at ${percent}%`}${seconds === null ? nothing : `, and${end}`}
+        ${link.works ? nothing : html`<br /><small>${problem}</small>`}
       </span>
       <span class="answers">
+        ${link.new_key
+          ? html`<button class="text" @click=${() => this._changeLinksNow(bridge, [link], [link])}>
+              Use again
+            </button>`
+          : nothing}
         ${link.works
           ? this._renderIconButton("pencil", "Change", () => {
               this._dialog = this._linkDialog(device, link);
             })
           : nothing}
-        ${this._renderIconButton("close", "Remove", () => this._removeLink(bridge, link))}
+        ${this._renderIconButton("close", "Remove", () => this._changeLinksNow(bridge, [link], []))}
       </span>
     </li>`;
   }
 
   // The dialog with what a link has
   _linkDialog(device, link) {
-    const { command, seconds } = splitCommand(link.command);
     const source = this._data.devices.find((d) => d.mac === link.source);
     const dialog = {
-      kind: "link", mac: device.mac, link, command, seconds,
+      kind: "link", mac: device.mac, link, ...splitCommand(link.command),
       from: `${link.source} ${link.trigger} ${link.when}`,
-      to: `${link.target} ${link.control}`,
+      to: [`${link.target} ${link.control}`],
     };
     if (source?.entities.find((e) => e.key === link.trigger)?.trigger !== "value") return dialog;
     const { side, begin, end } = splitLimits(link.when);
@@ -1418,13 +1434,27 @@ class Espnow2MqttPanel extends LitElement {
     const idOf = (t) => `${t.device.mac} ${t.key} ${t.when}`;
     const trigger = triggers.find((t) => idOf(t) === dialog.from) ?? triggers[0];
     const controls = trigger.device === device ? theirs : own;
-    const control = controls.find((c) => `${c.device.mac} ${c.key}` === dialog.to) ?? controls[0];
-    // Toggling is for a button. What follows a sensor has to know what it does
-    const commands = control.commands.filter((c) => c !== "TOGGLE" || trigger.kind === "event");
+    // One or more, which all do the same
+    const placeOf = (c) => `${c.device.mac} ${c.key}`;
+    const chosen = (dialog.to ?? [])
+      .map((place) => controls.find((c) => placeOf(c) === place))
+      .filter(Boolean);
+    if (!chosen.length) chosen.push(controls[0]);
+    // Toggling and dimming are for a button. What follows a sensor has to know what it does
+    const version = this._bridge(device.bridge)?.health.links_version ?? 1;
+    const isOffered = (c) =>
+      (trigger.kind === "event" || !["TOGGLE", ...DIMMING].includes(c)) &&
+      (version >= 2 || !DIMMING.includes(c));
+    const commands = chosen[0].commands.filter(
+      (c) => isOffered(c) && chosen.every((other) => other.commands.includes(c)),
+    );
     const command = commands.includes(dialog.command) ? dialog.command : commands[0];
+    const canDim = command === "ON" && chosen.every((c) => c.commands.includes(DIMMING[0]));
+    const percent = canDim ? dialog.percent : undefined;
+    // What else can do the same
+    const more = controls.filter((c) => !chosen.includes(c) && c.commands.includes(command));
 
-    const canEnd =
-      COMMANDS[command]?.[2] && this._bridge(device.bridge)?.health.links_version >= 2;
+    const canEnd = COMMANDS[command]?.[2] && version >= 2;
     let seconds = dialog.seconds;
     if (seconds === undefined) {
       if (trigger.kind === "value") seconds = 0;
@@ -1442,9 +1472,14 @@ class Espnow2MqttPanel extends LitElement {
       <span>${label}</span>
       <select
         ?disabled=${dialog.busy}
-        @change=${(e) => change(pick(options[e.target.selectedIndex]))}
+        @change=${(e) => {
+          const picked = options[e.target.selectedIndex];
+          // Back to what Lit knows, so that it sees every change
+          e.target.selectedIndex = options.indexOf(chosen);
+          change(pick(picked));
+        }}
       >
-        ${options.map((o) => html`<option ?selected=${o === chosen}>${text(o)}</option>`)}
+        ${options.map((o) => html`<option .selected=${o === chosen}>${text(o)}</option>`)}
       </select>
     </label>`;
     const ask = (label, value, limits, pick) => html`<label class="field">
@@ -1452,7 +1487,8 @@ class Espnow2MqttPanel extends LitElement {
       <input
         type="number"
         step="any"
-        required
+        ?required=${!limits.optional}
+        placeholder=${limits.optional ?? nothing}
         min=${limits.min ?? nothing}
         max=${limits.max ?? nothing}
         .value=${value === undefined ? "" : String(value)}
@@ -1482,15 +1518,15 @@ class Espnow2MqttPanel extends LitElement {
     const save = (submit) => {
       submit.preventDefault();
       this._run(async () => {
-        const link = {
+        const links = chosen.map((control) => ({
           source: trigger.device.mac,
           trigger: trigger.key,
           when: trigger.kind === "value" ? `${trigger.when} ${begin} ${end}` : trigger.when,
           target: control.device.mac,
           control: control.key,
-          command: seconds === null ? command : `${command}+${seconds}`,
-        };
-        await this._changeLinks(this._bridge(device.bridge), dialog.link ? [dialog.link] : [], [link]);
+          command: joinCommand({ command, percent, seconds }),
+        }));
+        await this._changeLinks(this._bridge(device.bridge), dialog.link ? [dialog.link] : [], links);
         return undefined;
       });
     };
@@ -1508,12 +1544,37 @@ class Espnow2MqttPanel extends LitElement {
             end: undefined,
           }))
         : nothing}
-      ${choose("Control this", controls, control, named, (c) => ({
-        to: `${c.device.mac} ${c.key}`,
-      }))}
+      ${chosen.map((control, i) => {
+        const places = chosen.map(placeOf);
+        // One alone can also be something that does other things
+        const all =
+          chosen.length > 1 ? controls.filter((c) => c === control || more.includes(c)) : controls;
+        return choose(
+          i ? "And this" : "Control this",
+          i ? [null, ...all] : all,
+          control,
+          (c) => (c ? named(c) : "Nothing else"),
+          (c) => ({ to: places.flatMap((place, at) => (at === i ? (c ? [placeOf(c)] : []) : [place])) }),
+        );
+      })}
+      ${more.length
+        ? html`<button
+            type="button"
+            class="text"
+            ?disabled=${dialog.busy}
+            @click=${() => change({ to: [...chosen, more[0]].map(placeOf), command })}
+          >
+            Control one more
+          </button>`
+        : nothing}
       ${choose("Do this", commands, command, (c) => COMMANDS[c]?.[0] ?? c, (c) => ({
         command: c,
       }))}
+      ${canDim
+        ? ask("Brightness (%)", percent, { min: 1, max: 100, optional: "As it was" }, (n) => ({
+            percent: n,
+          }))
+        : nothing}
       ${canEnd ? choose("And then", ends, seconds, endText, (s) => ({ seconds: s })) : nothing}
       ${trigger.kind === "value" && seconds !== null
         ? ask(
@@ -1523,12 +1584,13 @@ class Espnow2MqttPanel extends LitElement {
             (n) => ({ end: n }),
           )
         : nothing}
-      ${control.device.awake
-        ? nothing
-        : html`<p class="hint">
-            ${this._name(control.device)} seems to sleep. It does this only if it wakes up within a
-            minute.
-          </p>`}
+      ${chosen
+        .filter((c) => !c.device.awake)
+        .map(
+          (c) => html`<p class="hint">
+            ${this._name(c.device)} seems to sleep. It does this only if it wakes up within a minute.
+          </p>`,
+        )}
       <p class="hint">
         The bridge does this by itself. If an automation already does the same, turn it off, or both
         will act.

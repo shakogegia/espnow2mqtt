@@ -253,7 +253,7 @@ class Bridge {
     std::optional<std::vector<std::string>> told;
     uint32_t told_epoch = 0;  // of the device
     std::optional<Nudge> nudge;
-    std::map<uint8_t, bool> on;  // what can be toggled, by entity id, if the bridge knows it
+    std::map<uint8_t, KnownState> known;  // by entity id, only what can be toggled
     LossMeter loss;
     std::optional<uint64_t> diagnostics_at;
     bool to_announce = true;     // on this MQTT connection
@@ -379,8 +379,8 @@ class Bridge {
   Result<void> control(const ControlLink& link, std::string_view command,
                        std::optional<uint64_t> latest, uint64_t now, Effects& out);
   bool changes_a_link(const Device& device, const Packet& packet) const;
-  std::optional<bool> is_on(const ControlLink& link) const;
-  static void note_on(Device& device, const Entity& entity, const Value& value);
+  KnownState known_state(const ControlLink& link) const;
+  static void note_state(Device& device, const Entity& entity, const Value& value);
   bool is_linked(const Mac& mac) const;
   bool works_offline(const Device& device, const Packet& packet) const;
 

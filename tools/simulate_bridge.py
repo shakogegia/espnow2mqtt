@@ -5,7 +5,8 @@
 It answers "Pair new devices", "Forget" and updates as the firmware does. Type "refuse", "offline",
 "online", "pair", "report" or "press" and Enter to make that happen. "refuse BadVersion" gives
 another reason. After "quiet", the bedroom climate stops reporting, and after "talk" it goes on.
-"more" adds four lamps, and "fewer" removes them.
+"more" adds four lamps, and "fewer" removes them. "renew" gives the button a new key, as if it had
+paired again.
 Needs paho-mqtt.
 """
 
@@ -92,6 +93,10 @@ LAMPS = [
 LAMPS[0]["entities"].append(
     entity("binary_sensor", "battery", "Battery", "ON", device_class="battery")
 )
+LAMPS[1]["entities"].append(
+    entity("light", "dimmer", "Dimmer", schema="template", command_on_template="ON",
+           command_off_template="OFF", brightness_template="{{ value_json.get('brightness', '') }}")
+)  # fmt: skip
 NEW_DEVICE = device("a10203040506", "Window contact", "ESP32-C3", -55, 0, [
     entity("binary_sensor", "contact", "Contact", "OFF", device_class="window"),
     battery("100"),
@@ -190,7 +195,7 @@ class Simulation:
                 fields["value_template"] = "{{ value_json['tag'] }}"
             elif e["platform"] != "button":
                 fields["state_topic"] = f"{base}/state/{e['key']}"
-            if e["platform"] in ("switch", "number", "select", "button"):
+            if e["platform"] in ("switch", "number", "select", "button", "light"):
                 fields["command_topic"] = f"{base}/set/{e['key']}"
             if known["expire_after"] and "sensor" in e["platform"]:
                 fields["expire_after"] = known["expire_after"]
@@ -308,6 +313,8 @@ class Simulation:
         elif line == "fewer":
             for lamp in LAMPS:
                 self.forget(lamp["mac"])
+        elif line == "renew":
+            self.publish("espnow2mqtt/a10203040502/owner", f"{BRIDGE_MAC} 5 a1020304050200ff", True)
         elif line == "report":
             self.report()
         elif line == "press":

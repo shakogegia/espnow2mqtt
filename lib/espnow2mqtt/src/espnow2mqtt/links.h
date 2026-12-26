@@ -23,7 +23,7 @@ struct ControlLink {
   std::string when;        // an event type, "on", "off", "above 60 57" or "below 18 19"
   Mac target{};
   std::string control;  // the key of the entity
-  // As in MQTT, or kToggle. ON+300 is OFF again 300 seconds after the end of what started it.
+  // As in MQTT, or one of the words above. ON+300 is OFF again 300 seconds after the end of what started it.
   std::string command;
 };
 
@@ -33,6 +33,8 @@ constexpr size_t kMaxLinks = 64;
 // Version 1 starts only with events, and never sets anything back.
 constexpr int kLinksVersion = 2;
 inline constexpr char kToggle[] = "TOGGLE";
+inline constexpr char kBrighter[] = "BRIGHTER";
+inline constexpr char kDarker[] = "DARKER";
 
 // A line for the format, then one per link. It is the retained message on a topic of the
 // bridge, and the copy in its flash.
@@ -51,6 +53,15 @@ struct LinkAction {
   std::optional<uint32_t> back_after_s;
 };
 LinkAction parse_action(std::string_view command);
+// What the bridge knows of a control since it started, from reports and commands.
+struct KnownState {
+  std::optional<bool> on;
+  std::optional<float> brightness;  // also of a light that is off
+};
+// The command for the device, with which the words above depend on how it is. Empty if there
+// is nothing to do.
+std::string command_for(std::string_view command, const KnownState& known);
+
 // OFF for ON and for ON,brightness=20. Empty if nothing undoes the command.
 std::string_view opposite(std::string_view command);
 

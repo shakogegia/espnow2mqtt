@@ -519,7 +519,7 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
 
   drop_recent(mac);
   device.commands.keep_same_controls(previous, *description);
-  device.on.clear();
+  device.known.clear();
   restart_links(mac, now);
   device.stored = Stored{std::move(encoded), packet.header.desc_hash};
   out.save.push_back(DeviceRecord{mac, SavedDevice{device.key, device.stored->encoded}});
@@ -695,7 +695,7 @@ Result<void> Bridge::set_control(const Mac& mac, Device& device, const Descripti
   std::optional<uint64_t> deadline =
       command_deadline(description, entity, device.listening, now);
   if (latest) deadline = std::min(deadline.value_or(*latest), *latest);
-  note_on(device, entity, *value);
+  note_state(device, entity, *value);
   if (const Part* whole = std::get_if<Part>(&*value)) {
     if (Result<void> pushed = push_parts(device, entity, *whole, deadline); !pushed) return pushed;
   } else {

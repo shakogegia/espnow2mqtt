@@ -119,31 +119,35 @@ void Bridge::save_open_links(Effects& out) const {
 // What happens
 
 // The value can be a report or a command that the device is going to follow.
-void Bridge::note_on(Device& device, const Entity& entity, const Value& value) {
+void Bridge::note_state(Device& device, const Entity& entity, const Value& value) {
   if (!can_toggle(entity.kind)) return;
+  KnownState& known = device.known[entity.id];
   if (const bool* on = std::get_if<bool>(&value)) {
-    device.on[entity.id] = *on;
+    known.on = *on;
   } else if (const Attributes* all = std::get_if<Attributes>(&value)) {
-    if (const std::optional<float> on = all->get(Attr::On)) device.on[entity.id] = *on > 0;
+    if (const std::optional<float> on = all->get(Attr::On)) known.on = *on > 0;
+    if (const auto brightness = all->get(Attr::Brightness)) known.brightness = brightness;
   }
 }
 
-std::optional<bool> Bridge::is_on(const ControlLink& link) const {
+KnownState Bridge::known_state(const ControlLink& link) const {
   const auto target = devices_.find(link.target);
-  if (target == devices_.end() || !target->second.stored) return std::nullopt;
+  if (target == devices_.end() || !target->second.stored) return {};
   const Description description = target->second.stored->decode();
   const Entity* entity = find_entity(description, link.control);
-  if (!entity) return std::nullopt;
-  const auto on = target->second.on.find(entity->id);
-  return on == target->second.on.end() ? std::nullopt : std::optional<bool>(on->second);
+  if (!entity) return {};
+  const auto known = target->second.known.find(entity->id);
+  return known == target->second.known.end() ? KnownState{} : known->second;
 }
 
 void Bridge::follow_links(const Mac& mac, Device& device, const Description& description,
                           const Report& report, uint64_t now, Effects& out) {
   for (const ReportItem& item : report.items) {
     const Entity& entity = *find_entity(description, item.entity_id);
-    device.on.erase(entity.id);
-    note_on(device, entity, item.value);
+    if (const auto known = device.known.find(entity.id); known != device.known.end()) {
+      known->second.on.reset();
+    }
+    note_state(device, entity, item.value);
     for (RunningLink& running : links_) {
       if (!is_from(running.link, mac, device, entity)) continue;
       if (is_event(running.link, entity, item.value)) {
@@ -178,16 +182,15 @@ void Bridge::begin(RunningLink& running, uint64_t now, Effects& out) {
   const LinkAction action = parse_action(link.command);
   // Without one, nothing sets it back
   const std::string_view back = action.back_after_s ? opposite(action.command) : "";
-  const std::optional<bool> on = is_on(link);
-  std::string_view command = action.command;
-  if (command == kToggle && on) command = *on ? "OFF" : "ON";
-  if (command == kToggle) command = "ON";
+  const KnownState known = known_state(link);
+  const std::string command = command_for(action.command, known);
+  if (command.empty()) return;
   const Result<void> done = action.back_after_s && back.empty()
                                 ? Result<void>(Error::BadValue)
                                 : control(link, command, now + kLinkLifetimeMs, now, out);
   if (!done) return tell_failure(link, done.error(), out);
   // What was on already stays on, unless that was a link too
-  const bool was_so = on && *on != (back == "ON") && !is_open(link.target, link.control, back);
+  const bool was_so = known.on && *known.on != (back == "ON") && !is_open(link.target, link.control, back);
   close_links(link.target, link.control, back, out);
   running.back_at.reset();
   if (running.open || back.empty() || was_so) return;

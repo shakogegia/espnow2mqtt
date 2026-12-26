@@ -22,6 +22,8 @@ MAX_SECONDS = 24 * 60 * 60
 
 DOORS = ("door", "garage", "gate")
 CAN_END = ("ON", "OFF", "OPEN", "CLOSE")
+CAN_DIM = ("BRIGHTER", "DARKER")
+BRIGHTNESS = re.compile(r"ON,brightness=([0-9]{1,3})")
 
 
 @dataclass(frozen=True)
@@ -38,7 +40,7 @@ class Link:
 
     def same_place(self, other: "Link") -> bool:
         """Return if both are for the same trigger and control, whatever they do to it."""
-        return replace(self, command="") == replace(other, command="")
+        return replace(self, key_mark="", command="") == replace(other, key_mark="", command="")
 
 
 def parse_links(text: str) -> list[Link]:
@@ -63,6 +65,8 @@ def commands_for(component: dict[str, Any]) -> list[str]:
     if component.get("entity_category") == "config":
         return []
     match component.get("platform"):
+        case "light" if "brightness_template" in component:
+            return ["TOGGLE", "ON", "OFF", *CAN_DIM]
         case "light" | "switch" | "fan" | "siren" | "humidifier":
             return ["TOGGLE", "ON", "OFF"]
         case "cover" if component.get("device_class") not in DOORS:
@@ -75,11 +79,18 @@ def commands_for(component: dict[str, Any]) -> list[str]:
 def can_do(component: dict[str, Any], command: str) -> bool:
     """Return if a link can do this to an entity, and undo it if it has to."""
     action = ACTION.fullmatch(command)
-    if not action or action["command"] not in commands_for(component):
+    if not action:
         return False
-    if action["seconds"] is None:
-        return True
-    return action["command"] in CAN_END and int(action["seconds"]) <= MAX_SECONDS
+    plain, known = action["command"], commands_for(component)
+    if brightness := BRIGHTNESS.fullmatch(plain):
+        if "BRIGHTER" not in known or not 1 <= int(brightness[1]) <= 255:
+            return False
+        plain = "ON"
+    if plain not in known:
+        return False
+    return action["seconds"] is None or (
+        plain in CAN_END and int(action["seconds"]) <= MAX_SECONDS
+    )
 
 
 def event_types(component: dict[str, Any]) -> list[str]:
@@ -120,4 +131,5 @@ def can_start(component: dict[str, Any], when: str) -> bool:
 
 def needs_version(link: Link, trigger: dict[str, Any]) -> int:
     """Return the links_version that a bridge needs for a link."""
-    return 1 if trigger_kind(trigger) == "event" and "+" not in link.command else 2
+    is_old = trigger_kind(trigger) == "event" and "+" not in link.command
+    return 1 if is_old and link.command not in CAN_DIM else 2

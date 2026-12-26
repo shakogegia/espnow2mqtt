@@ -8,7 +8,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_mqtt_message
 
 from custom_components.espnow2mqtt.const import DOMAIN
-from custom_components.espnow2mqtt.links import FORMAT, commands_for
+from custom_components.espnow2mqtt.links import CAN_DIM, FORMAT, commands_for
 
 BUTTON, LAMP = "a10203040506", "a20203040506"
 MARK, OTHER_MARK = "0123456789abcdef", "fedcba9876543210"
@@ -75,6 +75,7 @@ async def entry(hass, enable_custom_integrations, mqtt_mock, hass_storage):
         "Lamp",
         {
             "light": {"platform": "light"},
+            "dimmer": {"platform": "light", "brightness_template": "x"},
             "relay": {"platform": "switch"},
             "blind": {"platform": "cover", "payload_stop": None},
             "garage": {"platform": "cover", "device_class": "garage"},
@@ -161,6 +162,12 @@ async def test_a_link_reaches_the_bridge(entry, add, remove, mqtt_mock):
         ("ON", {"trigger": "status", "when": "above 60 57"}),
         ("ON", {"trigger": "rssi", "when": "above -60 -65"}),
         ("TOGGLE+60", {}),
+        ("BRIGHTER", {}),
+        ("ON,brightness=20", {}),
+        ("ON,brightness=0", {"control": "dimmer"}),
+        ("ON,brightness=256", {"control": "dimmer"}),
+        ("OFF,brightness=20", {"control": "dimmer"}),
+        ("DARKER+60", {"control": "dimmer"}),
         ("ON+", {}),
         ("ON+90000", {}),
     ],
@@ -184,6 +191,8 @@ async def test_the_limits_of_the_bridge(hass, add):
     ("command", "fields"),
     [
         ("ON+300", {}),
+        ("BRIGHTER", {"control": "dimmer"}),
+        ("ON,brightness=255+60", {"control": "dimmer"}),
         ("ON+0", {"trigger": "motion", "when": "on"}),
         ("TOGGLE", {"trigger": "motion", "when": "off"}),
         ("OPEN+0", {"trigger": "humidity", "when": "above 60.5 57", "control": "blind"}),
@@ -233,20 +242,37 @@ async def test_both_devices_need_the_same_bridge(hass, entry, add, remove):
     assert shown(entry) == []
 
 
-async def test_a_new_key_ends_the_links_of_a_button(hass, entry, add, mqtt_mock):
+async def test_a_new_key_ends_the_links_of_a_button(hass, entry, add, change_links, mqtt_mock):
     assert await add("ON") is None
+    assert not shown(entry)[0]["new_key"]
     await own(hass, BUTTON, OTHER_MARK)
-    assert shown(entry) == []
-    assert await add("ON") is None
-    assert f"{BUTTON} {OTHER_MARK} " in last_list(mqtt_mock)
+    assert [(k["new_key"], k["works"]) for k in shown(entry)] == [(True, False)]
+    # Somebody says that it is still the same button
+    link = {**LINK, "command": "ON"}
+    assert await change_links(remove=[link], add=[link]) is None
+    assert last_list(mqtt_mock) == f"{FORMAT}\n{BUTTON} {OTHER_MARK} button {LAMP} light ON long press"
+    assert [(k["new_key"], k["works"]) for k in shown(entry)] == [(False, True)]
 
 
 @pytest.mark.parametrize("gone", [BUTTON, LAMP])
-async def test_a_forgotten_device_takes_its_links_along(hass, entry, add, mqtt_mock, gone):
+async def test_links_wait_for_a_forgotten_device(hass, entry, add, mqtt_mock, gone):
     assert await add("ON") is None
+    mqtt_mock.async_publish.reset_mock()
     await send(hass, f"homeassistant/device/espnow2mqtt_{gone}/config", "")
-    assert last_list(mqtt_mock) == FORMAT
     assert shown(entry) == []
+    assert not [c for c in mqtt_mock.async_publish.call_args_list if c.args[0] == f"{BRIDGE}/links"]
+    await describe(hass, gone, "Again", {"light": {"platform": "light"}})
+    assert len(shown(entry)) == 1
+
+
+async def test_links_of_forgotten_devices_make_room(hass, entry, add, mqtt_mock):
+    gone = f"a30203040506 {MARK} button {LAMP} light ON press"
+    await send(hass, f"{BRIDGE}/links", f"{FORMAT}\n{gone}")
+    assert await add("ON") is None
+    assert gone in last_list(mqtt_mock)
+    assert await add("ON", control="relay") is None  # the bridge has room for two
+    assert gone not in last_list(mqtt_mock)
+    assert len(shown(entry)) == 2
 
 
 async def test_the_broker_has_the_list(hass, entry):
@@ -267,4 +293,5 @@ def test_the_page_offers_what_the_bridge_accepts():
     assert sorted(offered) == sorted(dump("linkable").split())
     for key, known in offered.items():
         for command in known:
-            assert command == "TOGGLE" or dump(key, command), f"the bridge refuses {key} {command}"
+            depends = command in ("TOGGLE", *CAN_DIM)
+            assert depends or dump(key, command), f"the bridge refuses {key} {command}"

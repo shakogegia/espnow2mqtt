@@ -414,6 +414,53 @@ def test_a_sensor_controls_a_switch_without_home_assistant(page):
     expect(row).to_have_count(0)
 
 
+def test_a_press_controls_several_lights(page, bridge):
+    bridge("more")
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    links.get_by_role("button", name="Add").click()
+    dialog = page.get_by_role("dialog")
+    first = dialog.get_by_label("Control this")
+    first.select_option("Lamp 1: Dimmer")
+    dialog.get_by_label("Do this").select_option("Make brighter")
+    # Nothing else can do that
+    expect(dialog.get_by_role("button", name="Control one more")).to_be_hidden()
+    dialog.get_by_label("Do this").select_option("Turn on")
+    dialog.get_by_label("Brightness (%)").fill("20")
+    dialog.get_by_role("button", name="Control one more").click()
+    # A switch has no brightness
+    expect(dialog.get_by_label("Brightness (%)")).to_be_hidden()
+    second = dialog.get_by_label("And this")
+    second.select_option("Lamp 2: Power")
+    dialog.get_by_role("button", name="Control one more").click()
+    expect(second).to_have_count(2)
+    second.first.select_option("Nothing else")
+    expect(second).to_have_count(1)
+    expect(second).not_to_have_value("Nothing else")
+    second.select_option("Lamp 3: Power")
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    rows = links.get_by_role("listitem")
+    expect(rows).to_have_count(2)
+    expect(rows.nth(0)).to_have_text(re.compile(r"press, turns on\s+Lamp 1: Dimmer"))
+    expect(rows.nth(1)).to_have_text(re.compile(r"press, turns on\s+Lamp 3: Power"))
+
+    rows.nth(0).get_by_role("button", name="Change").click()
+    dialog.get_by_label("Brightness (%)").fill("20")
+    dialog.get_by_role("button", name="Save").click()
+    dimmed = rows.filter(has_text="Dimmer")
+    expect(dimmed).to_have_text(re.compile(r"Lamp 1: Dimmer at 20%"))
+
+    # The bridge ignores them for a new key, until somebody says that it is the same button
+    bridge("renew")
+    expect(dimmed).to_contain_text("Hall button was paired again. Is it still the same device?")
+    dimmed.get_by_role("button", name="Use again").click()
+    expect(dimmed).not_to_contain_text("paired again")
+    expect(rows.filter(has_text="paired again")).to_have_count(1)
+    bridge("fewer")
+    expect(rows).to_have_count(0)
+
+
 def test_the_user_decides_what_a_device_may_read(page):
     open_device(page, "Desk panel")
     requests = card(page, "Waiting for your permission").get_by_role("listitem")

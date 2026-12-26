@@ -60,11 +60,14 @@ A button or a sensor can control a light, a fan or a blind directly. A press of 
 |---|---|---|
 | A button is pressed | Toggle the light | |
 | A button is pressed | Turn the light on | Turn it off after 5 minutes |
+| A button is held | Make the light brighter | |
 | A motion sensor detects something | Turn the light on | Turn it off 5 minutes after the motion ends |
 | The humidity goes above 60 % | Turn the fan on | Turn it off when the humidity is below 57 % |
 | The light level goes above 20000 lx | Close the blind | Open it when the level is below 15000 lx |
 
-It can toggle a light, a switch, a fan, a humidifier or a siren or turn it on or off, and open, close or stop a blind. For more than one light, add one entry for each. For anything with conditions, such as only at night, make an automation.
+It can toggle a light, a switch, a fan, a humidifier or a siren or turn it on or off, and open, close or stop a blind. A light with a brightness can turn on at the one that you choose, and a press can make it brighter or darker by a fifth.
+
+For more than one light, select **Control one more**. Each gets an entry of its own. For anything with conditions, such as only at night, make an automation.
 
 ### How it ends
 
@@ -82,7 +85,7 @@ A measurement starts something once, when it passes the limit. It has to pass th
 - Both devices have to be paired with the same bridge. It runs up to 64 of these. Only the bridge needs an update for this, not the devices.
 - What you control should be always on. A device that sleeps does it only if it wakes up within a minute.
 - Locks, valves, and covers that are a door, a garage door or a gate can't be controlled this way, and neither can settings.
-- If something else pairs under the address of the button, it gets nothing of this. If you pair the button again yourself, add it again.
+- If something else pairs under the address of the button, it gets nothing of this. If you forget the button and pair it again, the page asks if it is still the same device. Select **Use again**, and everything is as before.
 - If you [replace the bridge](bridge.md#replace-a-broken-bridge), the new one goes on with all of this.
 - After a restart, the bridge doesn't know if a light is on, so the first press turns it on. The first value of a sensor starts only what also ends by itself.
 - The bridge still needs its Wi-Fi. If the router is off, nothing works.
