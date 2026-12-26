@@ -6,6 +6,20 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-26
+
+**Build and install** now also works if ESPHome runs in its own container or on another computer. [Tell Home Assistant its address](https://shakogegia.github.io/espnow2mqtt/updates#esphome-address) once.
+
+Update the Home Assistant integration for this. The firmware of the bridge and of your devices has nothing new in this version.
+
+### Added
+
+- **Build and install** and **Update them** also work with an ESPHome in its own container or on another computer. Enter its address in the options of the integration, with a user name and password if it asks for them ([#366](https://github.com/shakogegia/espnow2mqtt/issues/366)).
+
+### Fixed
+
+- The gear of the integration under **Settings > Devices & services > ESP-NOW** opens its options, where you can turn off **Show problems under Repairs**. It opened the ESP-NOW page instead ([#367](https://github.com/shakogegia/espnow2mqtt/issues/367)).
+
 ## [0.16.0] - 2026-12-26
 
 Keep your devices up to date without files: one button builds the firmware in ESPHome and sends it over ESP-NOW. This needs the ESPHome app in Home Assistant. If ESPHome runs somewhere else, you can still drop the file on the page. A device that was on Wi-Fi with ESPHome can keep its entities and history when it moves to the bridge.
@@ -497,7 +511,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.13.0...v0.14.0
