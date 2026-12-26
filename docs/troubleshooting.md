@@ -17,13 +17,16 @@ Three problems have their own pages:
 - If it is on a USB cable, see [what its card says](usb.md#if-it-doesn-t-work).
 - `Setup failed` in the log means that the bridge can't use its flash or its radio.
 
-## The bridge is offline after a change of the MQTT password
+## The bridge is offline after a change of the MQTT login or address {#mqtt-login}
 
-The bridge has its own copy of the login. On the **ESP-NOW** page, its card says that it can't connect to MQTT. Press **Connect** there, and it gets the new login from Home Assistant. A bridge from your own YAML has the login in ESPHome's secrets.
+The bridge has its own copy of the login and the address of your MQTT broker. The address changes, for example, when you [move Home Assistant to another computer](bridge.md#move-home-assistant). On the **ESP-NOW** page, its card says that it can't connect to MQTT. Press **Connect** there, and it gets both from Home Assistant. A bridge from your own YAML has them in ESPHome's secrets.
 
 ## A device was there and is now unavailable
 
-- **Sensors expire.** If the device sets an expiry time, its sensors become unavailable when reports stop. Check its battery, and set the time to at least two or three times the report interval.
+**Last seen** on the device's page says when the bridge heard it for the last time.
+
+- **It has no power.** A device that is always on becomes unavailable when the bridge has heard nothing from it for 5 minutes.
+- **Its expiry time is over.** A device that sleeps becomes unavailable if it has an expiry time and is silent for longer. Check its battery, and set the time to at least two or three times the report interval.
 - **Home Assistant restarted.** Values without an expiry time come back at once. A sensor with an expiry time can stay unavailable until its next report.
 - **The Wi-Fi channel changed.** Devices search for the bridge again by themselves. Set a fixed 2.4 GHz channel in the router so that this stays rare.
 - **The signal is weak.** See **Signal strength** and **Packet loss** on the device's page. A [relay](range.md) between the device and the bridge can help.

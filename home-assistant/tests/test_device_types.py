@@ -85,6 +85,7 @@ async def device(hass, mqtt_mock, messages, caplog):
     await device.send("bridge")
     await device.send("types")
     async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
+    await device.send("types_reachable")
     await device.send("types_state")
     return device
 

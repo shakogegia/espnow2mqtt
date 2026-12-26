@@ -665,6 +665,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/state/<key>` | bridge to Home Assistant | when the entity has no `expire_after` | [State message](#state-and-event-messages) |
 | `espnow2mqtt/<mac>/event/<key>` | bridge to Home Assistant | no | [Event message](#state-and-event-messages) |
 | `espnow2mqtt/<mac>/call` | bridge to Home Assistant | no | [Call message](#call-message) |
+| `espnow2mqtt/<mac>/reachable` | bridge to Home Assistant, and to itself after a restart | yes | [Whether the device is there](#reachable-devices). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
@@ -696,7 +697,7 @@ The bridge subscribes to exact topics only.
 
 `<name>` is `bridge` by default. It has 1 to 32 of the characters `a-z`, `0-9` and `_`. It can't be `firmware` or 12 hex digits, because those have topics on the same level.
 
-After every connect, a bridge subscribes to the owner topics of its devices and then to its claim topic. It publishes `<mac> ask` there, with its own MAC address, and again every 500 ms until it hears its own claim, for at most 3 seconds. The broker sends the retained owners first, so the bridge knows them when the claim comes back. Until then it treats every frame as it does without MQTT.
+After every connect, a bridge subscribes to the owner topics and the [reachable](#reachable-devices) topics of its devices, and then to its claim topic. It publishes `<mac> ask` there, with its own MAC address, and again every 500 ms until it hears its own claim, for at most 3 seconds. The broker sends the retained owners first, so the bridge knows them when the claim comes back. Until then it treats every frame as it does without MQTT.
 
 A bridge that hears the claim of another one with its name either answers `<mac> answer` or gives up the name:
 
@@ -809,6 +810,20 @@ While MQTT is disconnected, the bridge ignores every device that is in no link. 
 
 An event that arrives then is not published later, and neither is a value that expires and came with it more than 30 seconds before the connect.
 
+### Reachable devices
+
+The payload of `espnow2mqtt/<mac>/reachable` is one of these:
+
+| Payload | Meaning |
+|---|---|
+| `online` | The device sleeps, or the bridge doesn't know yet |
+| `awake` | Its last `Hello` had `listening`, so it is always on |
+| `offline` | The device is gone |
+
+The bridge publishes it, always retained, before the first discovery message of the device, and then when it changes. It publishes `offline` when it has heard nothing from the device for 5 minutes if that is `awake`, and otherwise for `expire_after_s`, or never if that is 0. The time starts again at every connect to the broker. The next packet of the device ends it, and the new payload goes out before the values of that packet.
+
+After a connect, the bridge reads what the broker retained. A device that was `awake` still counts as always on, and one that was `offline` stays so until the bridge hears it. The bridge unsubscribes from these topics when it has its name.
+
 ### Discovery payload
 
 The discovery payload uses Home Assistant's device-based discovery, available from Home Assistant 2024.11. It uses full key names, not abbreviations. Strings are JSON-escaped as RFC 8259 requires.
@@ -817,7 +832,8 @@ The discovery payload uses Home Assistant's device-based discovery, available fr
 |---|---|
 | `device` | `identifiers` (a list with the device id), `name`, `model`, `sw_version`, and `via_device` (the bridge id) |
 | `origin` | `name` is `espnow2mqtt`, `sw_version` is the library version |
-| `availability_topic` | `espnow2mqtt/<name>/availability` |
+| `availability` | A list with the topics `espnow2mqtt/<name>/availability` and `espnow2mqtt/<mac>/reachable`. The second has a `value_template` that makes everything but `offline` to `online` |
+| `availability_mode` | `all` |
 | `components` | One component per entity, keyed by the entity's `key` |
 
 Each entity kind maps to one platform.
@@ -843,11 +859,11 @@ Each entity kind maps to one platform.
 | `Date`, `Time`, `DateTime` | `date`, `time`, `datetime` | state topic | yes | | no |
 | `AlarmPanel` | `alarm_control_panel` | state topic | yes | `supported_features`, `code`, `code_arm_required`, `code_trigger_required`, `command_template` | no |
 | `Notify` | `notify` | none | yes | | no |
-| `Presence` | `device_tracker` | state topic | no | `source_type` is `router`, `availability_topic` and `availability_template` | no |
+| `Presence` | `device_tracker` | state topic | no | `source_type` is `router`, and its own `availability` | no |
 | `Climate` | `climate` | none, because each attribute has its own key | none, for the same reason | The same, and `modes`, `min_temp`, `max_temp`, `temp_step`, `temperature_unit` | no |
 | `WaterHeater` | `water_heater` | none, for the same reason | none, for the same reason | The same, and `modes`, `min_temp`, `max_temp`, `temperature_unit` | no |
 
-The `code` of an `AlarmPanel` is `REMOTE_CODE` or `REMOTE_CODE_TEXT`, so Home Assistant asks for a code and passes it on. A `Presence` has its own state topic as its `availability_topic`, and any message there makes it available. So it keeps its state while the bridge is off, and nobody seems to leave.
+The `code` of an `AlarmPanel` is `REMOTE_CODE` or `REMOTE_CODE_TEXT`, so Home Assistant asks for a code and passes it on. A `Presence` has only its own state topic in its `availability`, and any message there makes it available. So it keeps its state while the bridge is off, and nobody seems to leave.
 
 An entity with attributes has one state topic and one command topic, although Home Assistant could use one for each attribute. All of its topic keys name these two, and the templates pick the value out or write the command.
 
@@ -860,6 +876,7 @@ Every component has these keys, in this order, when they apply.
 | `unique_id` | `espnow2mqtt_<mac>_<key>` | Always |
 | `state_topic` | From the kind table | When the kind table names one |
 | `event_types` | Entity `options` | `Event` |
+| `availability` | Only the topic of the bridge, or the state topic of a `Presence` | `Event` and `Presence` |
 | `command_topic` | `espnow2mqtt/<mac>/set/<key>` | When the kind table says yes |
 | `options` | Entity `options` | `Select` |
 | `min`, `max`, `step` | Entity `range` | `Number` |

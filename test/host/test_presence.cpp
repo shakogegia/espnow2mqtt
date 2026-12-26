@@ -108,8 +108,8 @@ TEST(only_the_bridge_says_who_is_home) {
 TEST(the_presence_stays_while_the_bridge_is_off) {
   const std::string payload = discovery_payload(kClose.source, {kBridge}, keys());
   CHECK(payload.find(R"("platform":"device_tracker","name":"Keys","unique_id":"espnow2mqtt_246f28a1b2c3_keys",)"
-                     R"("state_topic":")" + kWhere + R"(","source_type":"router","availability_topic":")" +
-                     kWhere + R"(","availability_template":"online"})") != std::string::npos);
+                     R"("state_topic":")" + kWhere + R"(","source_type":"router","availability":[{"topic":")" +
+                     kWhere + R"(","value_template":"online"}]})") != std::string::npos);
 }
 
 TEST(a_presence_needs_a_time_that_makes_sense) {

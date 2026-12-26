@@ -165,6 +165,10 @@ void print(const char* name, const std::vector<Message>& messages) {
   for (const Message& m : messages) print(name, m);
 }
 
+void print(const char* name, const Mac& device, Reachable reachable) {
+  print(name, {reachable_topic(device), reachable_text(reachable)});
+}
+
 void print_report(const char* name, const Report& report) {
   Result<std::vector<Message>> messages = report_messages(kDevice, every_kind(), report);
   if (messages) print(name, *messages);
@@ -230,11 +234,16 @@ int main(int argc, char** argv) {
   print("bridge_led", bridge_discovery(kBridge, true));
   print("bridge_led_on", bridge_state_message(kBridge, BridgeStatus{false, false, {}, "Off", "off", BridgeLed{true}}));
   print("bridge_state", bridge_state_message(kBridge, BridgeStatus{true, true, {"Hall \"node\""}}));
+  print("awake", kDevice, Reachable::Awake);
+  print("gone", kDevice, Reachable::Gone);
+  // The broker retains the second one. The tests have no broker, so it comes last.
   print("device", device_discovery(kDevice, kBridge, all));
+  print("device", kDevice, Reachable::Unknown);
   print("changed", device_discovery(kDevice, kBridge, changed, &all));
   print("removals", state_removals(kDevice, all));
   print("diagnostics", diagnostics_message(kDevice, -61, 3, {"Hall \"plug\"", kRelay}, true));
   print("types", device_discovery(kTypes, kBridge, types()));
+  print("types_reachable", kTypes, Reachable::Unknown);
   print_types("types_state", types_state());
   Report unknown;
   for (const Entity& e : types().entities) {
@@ -247,6 +256,7 @@ int main(int argc, char** argv) {
   updating.product = "test";
   updating.build = 4;
   print("updating", device_discovery(kDevice, kBridge, updating));
+  print("updating", kDevice, Reachable::Unknown);
   const std::string now = "1.2.0 (build 4)";
   print("update_none", update_message(kDevice, UpdateStatus{"garden_sensor", now, now}));
   print("update_ready", update_message(kDevice, UpdateStatus{"garden_sensor", now, "1.2.0 (build 5)"}));

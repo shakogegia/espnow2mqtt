@@ -543,7 +543,8 @@ class World {
       const std::string base = "espnow2mqtt/" + mac_text(node.config.mac) + "/";
       if (p.topic.rfind(base, 0) != 0) continue;
       const bool call = p.topic == base + "call";
-      if (!call && p.topic != base + "owner" && broker_.count(discovery_topic(node.config.mac)) == 0) {
+      if (!call && p.topic != base + "owner" && p.topic != base + "reachable" &&
+          broker_.count(discovery_topic(node.config.mac)) == 0) {
         violated("%s came before the discovery message", p.topic.c_str());
       }
       if (call) {
@@ -1136,6 +1137,10 @@ class World {
           broker_[base + "level"] != level_text(node)) {
         violated("Home Assistant would restart with old values of device %02x", node.config.mac[5]);
       }
+      const std::string& reachable = broker_[reachable_topic(node.config.mac)];
+      if (reachable != "online" && reachable != "awake") {
+        violated("Home Assistant shows device %02x as %s", node.config.mac[5], reachable.c_str());
+      }
       for (int n = 0; n < node.events; ++n) {
         const int times = node.published[n];
         if (node.unsure.count(n) > 0) {
@@ -1169,6 +1174,11 @@ class World {
     if (sent != expected) {
       violated("%llu frames in a quiet heartbeat instead of %llu",
                static_cast<unsigned long long>(sent), static_cast<unsigned long long>(expected));
+    }
+    for (const Node& node : nodes_) {
+      if (node.config.listening && broker_[reachable_topic(node.config.mac)] != "awake") {
+        violated("the bridge doesn't know that device %02x is always on", node.config.mac[5]);
+      }
     }
   }
 

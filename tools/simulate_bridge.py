@@ -198,6 +198,7 @@ class Simulation:
         components["e2m_forget"] = {
             "platform": "button", "name": "Forget", "unique_id": f"{ident}_e2m_forget",
             "command_topic": f"{base}/set/e2m_forget", "entity_category": "config",
+            "availability": [{"topic": f"{BRIDGE}/availability"}],
         }  # fmt: skip
         if known["mac"] == UPDATED_MAC:
             components["e2m_update"] = {
@@ -205,6 +206,7 @@ class Simulation:
                 "state_topic": f"{base}/update", "command_topic": f"{base}/set/e2m_update",
                 "payload_install": "INSTALL", "device_class": "firmware",
             }  # fmt: skip
+        self.publish(f"{base}/reachable", "online", True)
         self.publish(f"{base}/owner", f"{BRIDGE_MAC} 5 {known['mac']}0000", True)
         self.publish(f"homeassistant/device/{ident}/config", {
             "device": {
@@ -213,7 +215,14 @@ class Simulation:
                 "via_device": f"espnow2mqtt_bridge_{BRIDGE_MAC}",
             },
             "origin": {"name": "espnow2mqtt"},
-            "availability_topic": f"{BRIDGE}/availability",
+            "availability": [
+                {"topic": f"{BRIDGE}/availability"},
+                {
+                    "topic": f"{base}/reachable",
+                    "value_template": "{{ 'offline' if value == 'offline' else 'online' }}",
+                },
+            ],
+            "availability_mode": "all",
             "components": components,
         }, True)  # fmt: skip
 
