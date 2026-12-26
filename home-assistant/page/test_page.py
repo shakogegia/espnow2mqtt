@@ -317,6 +317,43 @@ def test_it_says_why_the_signal_at_a_relay_is_missing(page):
     assert why({"model": "ESP8266"}).startswith("Desk panel is an ESP8266")
 
 
+def test_it_says_what_a_device_is_connected_through(page):
+    change = """(data) => {
+        const garage = window.garage ? [{ ...data.bridges[0], name: "garage", mac: "3485180d0e0f", title: "Garage" }] : [];
+        data.bridges = [data.bridges[0], ...garage];
+        Object.assign(data.devices.find((d) => d.name === "Mailbox"), window.way);
+        return data;
+    }"""
+    panel = with_data(page, change)
+    open_device(page, "Mailbox")
+    facts = page.locator(".facts div")
+    way = facts.filter(has_text="Connected through").locator("dd")
+    own_bridge = facts.filter(has=page.get_by_text("Bridge", exact=True)).filter(has_not_text="through")
+
+    def say(garage, **about):
+        panel.evaluate(
+            "(panel, [garage, way]) => { Object.assign(window, { garage, way }); panel._receive(panel._data); }",
+            [garage, about],
+        )
+
+    direct = {"route": "Bridge", "relay": None}
+    relayed = {"route": "Desk panel", "relay": "a10203040504"}
+    say(False, **direct)
+    expect(way).to_have_text("Bridge")
+    say(False, **relayed)
+    expect(way).to_have_text("Desk panel")
+    expect(own_bridge).to_have_count(0)
+    say(False, route=None, relay=None)
+    expect(way).to_have_text("Unknown")
+    # With several bridges, it says which one
+    say(True, **direct)
+    expect(way).to_have_text("ESP-NOW Bridge")
+    expect(own_bridge).to_have_count(0)
+    say(True, **relayed)
+    expect(way).to_have_text("Desk panel")
+    expect(own_bridge.locator("dd")).to_have_text("ESP-NOW Bridge")
+
+
 def test_it_says_what_needs_attention(page, bridge):
     problems = card(page, "Needs attention").get_by_role("listitem")
     bridge("report")
