@@ -724,8 +724,20 @@ async def test_only_administrators_get_in(hass, entry, hass_ws_client, hass_read
         assert (await client.receive_json())["error"]["code"] == "unauthorized"
 
 
-async def test_diagnostics_have_no_addresses_and_names(hass, entry, ready):
+async def test_diagnostics_have_no_addresses_and_names(hass, entry, ready, send):
+    new = "aabbccddeeff"
+    await send(topic=f"{BRIDGE}/state", payload=state("ON"))
+    await send(topic=f"{BRIDGE}/state", payload=state("OFF", "paired", MAC))
+    await send(topic=f"{BRIDGE}/state", payload=state("ON"))
+    await send(topic=f"{BRIDGE}/state", payload=state("OFF", "refused", new, "TooFarAway"))
+    await send(topic=f"{BASE}/event/button", payload={"event_type": "hold"})
+    await send(topic=f"{BRIDGE}/availability", payload="offline")
+
+    shown = json.dumps(entry.runtime_data.snapshot())
     text = json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry))
-    assert MAC not in text
-    assert "Test" not in text
+    for private in (MAC, new, "Test", '"bridge"', "ESP-NOW Bridge"):
+        assert private in shown
+    text = text.replace('"bridge": "**REDACTED**"', "")
+    for private in (MAC, new, "Test", '"bridge"', "ESP-NOW Bridge"):
+        assert private not in text
     assert "ESP32-C3" in text
