@@ -26,15 +26,15 @@ MQTT is how the bridge and Home Assistant talk to each other. The messages go th
 
 If Home Assistant runs in a container, it has no apps. Run a broker such as [Mosquitto](https://mosquitto.org/download/) yourself, and enter its address and login instead.
 
-## 2. Install the ESP-NOW integration
+## 2. Install the bridge
 
-It finds the bridge for you and adds the **ESP-NOW** page, where you pair devices. [Install it](home-assistant.md#install-the-integration) from the Marketplace or with HACS, and restart Home Assistant if it asks.
-
-## 3. Install the bridge
-
-For most homes, a bridge on Wi-Fi is right: **[install it from your browser](flash.md)**. You connect the board, press a button and enter your Wi-Fi. Home Assistant then finds it by itself.
+For most homes, a bridge on Wi-Fi is right: **[install it from your browser](flash.md)**. You connect the board, press a button and enter your Wi-Fi.
 
 Instead of Wi-Fi, it can use a USB cable to the computer that runs Home Assistant. And instead of the browser, you can install either one with ESPHome. [Set up a bridge](bridges.md) helps you choose.
+
+## 3. Add it to Home Assistant
+
+[Install the ESP-NOW integration](integration.md) from the Marketplace or with HACS. It finds the bridge and adds the **ESP-NOW** page, where you pair devices.
 
 ## 4. Try a first device
 

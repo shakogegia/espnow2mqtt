@@ -55,17 +55,17 @@ hero:
 
 ## How to start
 
-You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant. [Getting started](start.md) goes through it in order. There is also [a case to print](enclosure.md) for the bridge.
+You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant with [MQTT](start.md#mqtt). [Getting started](start.md) goes through it in order. There is also [a case to print](enclosure.md) for the bridge.
 
 <div class="cards steps">
 
-1. **[Prepare Home Assistant](start.md#mqtt)**
+1. **[Install the bridge](bridges.md)**
 
-   Add MQTT and the ESP-NOW integration, if you don't have them yet.
+   Connect the board and press a button on the page. It asks for your Wi-Fi.
 
-2. **[Install the bridge](bridges.md)**
+2. **[Add it to Home Assistant](integration.md)**
 
-   Connect the board and press a button on the page. Home Assistant finds it by itself.
+   Home Assistant finds the bridge by itself after you install the integration.
 
 3. **[Try a device](test-device.md)**
 

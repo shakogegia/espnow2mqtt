@@ -77,7 +77,7 @@ espnow2mqtt_device:
   cameras: [picture]
 ```
 
-- You need the [integration](home-assistant.md) of this project in Home Assistant. It puts the pieces of a picture together. Without it, the image stays unknown.
+- You need the [integration](integration.md) of this project in Home Assistant. It puts the pieces of a picture together. Without it, the image stays unknown.
 - A picture has at most 64 KB. One with 640x480 has about 20 to 60 KB. If yours is too large, the log of the device says so.
 - One of 20 KB is about 100 packets, and one of 60 KB is about 300. Other values and commands of the device go first.
 - If a piece gets lost for good, Home Assistant keeps the last picture. The device doesn't keep a picture for later, so while the bridge or MQTT is away, it is lost.
@@ -119,7 +119,7 @@ datetime:
 
 - The device asks for the time about once a minute, and each time that it wakes. In between, and while the bridge is away, its clock goes on by itself. After a power loss it has no time until the bridge answers.
 - ESPHome takes the time zone from the computer that builds the firmware. For another one, set `timezone`.
-- The bridge gets the time from the [integration](home-assistant.md). Without it, let an automation publish `{{ now().timestamp() | int }}` to `espnow2mqtt/bridge/set/time` every minute, with the name of your bridge.
+- The bridge gets the time from the [integration](integration.md). Without it, let an automation publish `{{ now().timestamp() | int }}` to `espnow2mqtt/bridge/set/time` every minute, with the name of your bridge.
 - In Arduino, `device.watch("bridge.time", …)` gives the seconds since 1970 in UTC. The kinds are `EntityKind::Date`, `EntityKind::Time` and `EntityKind::DateTime`, and their values are texts such as `2026-12-25`, `07:30:00` and, in UTC, `2026-12-25T07:30:00Z`.
 
 ## Humidifiers

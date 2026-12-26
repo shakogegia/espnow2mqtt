@@ -16,9 +16,9 @@ You need:
 3. Set `chip`, under `substitutions:` at the top, to the chip of your board, in lowercase and without the dash. An ESP32-S3 is `esp32s3`, and a plain ESP32 is `esp32`.
 4. Connect the board over USB and choose **Install**.
 
-## 2. Connect it to Home Assistant
+## 2. Add it to Home Assistant {#_2-connect-it-to-home-assistant}
 
-1. [Install the ESP-NOW integration](home-assistant.md#install-the-integration), and add **ESP-NOW** under **Settings > Devices & services** if it isn't there yet.
+1. [Install the ESP-NOW integration](integration.md#install-the-integration), and add **ESP-NOW** under **Settings > Devices & services** if it isn't there yet.
 2. Close ESPHome's log, and plug the bridge into the computer that runs Home Assistant.
 3. Under **Settings > Devices & services**, open **ESP-NOW** and select **Connect a USB bridge**. Select its port.
 

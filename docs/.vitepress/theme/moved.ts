@@ -44,6 +44,8 @@ const MOVED: Record<string, string> = {
   'flash#test-device': 'test-device',
   'flash#updates': 'bridge#updates',
   'home-assistant#backup-of-the-bridge': 'backup#backup-of-the-bridge',
+  'home-assistant#install-the-integration': 'integration#install-the-integration',
+  'home-assistant#mqtt-or-esphome': 'integration#mqtt-or-esphome',
   'home-assistant#let-devices-run-actions-and-read-states': 'device-actions',
   'home-assistant#run-actions-with-the-blueprint': 'device-actions#run-actions-with-the-blueprint',
   'home-assistant#share-states-with-mqtt-statestream': 'device-actions#share-states-with-mqtt-statestream',

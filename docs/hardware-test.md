@@ -34,7 +34,7 @@ If the log says `Setup failed`, the bridge can't use its flash or its radio.
 | Restart the bridge | The device reports again within a few seconds |
 | Change the Wi-Fi channel in the router | The device finds the bridge again. Then set the channel to a fixed one |
 
-To test actions and watched states, set up the [integration or the blueprint](home-assistant.md) first. The example calls `light.toggle` on `light.desk` and watches `sun.sun`, so change those names to entities that you have.
+To test actions and watched states, set up the [integration](integration.md) or [the blueprint](device-actions.md#run-actions-with-the-blueprint) first. The example calls `light.toggle` on `light.desk` and watches `sun.sun`, so change those names to entities that you have.
 
 ## 4. Try deep sleep
 

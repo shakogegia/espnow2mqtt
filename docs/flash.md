@@ -31,10 +31,10 @@ If the connection fails, the page says what to try and shows the board's log.
 
 ## 3. Add it to Home Assistant
 
-1. [Install the ESP-NOW integration](home-assistant.md#install-the-integration) and restart Home Assistant if it asks.
+1. [Install the ESP-NOW integration](integration.md#install-the-integration) and restart Home Assistant if it asks.
 2. Open **Settings > Devices & services**. The bridge is listed as discovered under **ESP-NOW**. Add it. It gets the login for your MQTT broker from Home Assistant.
 
-Home Assistant may list the same bridge under **ESPHome** too. Don't ignore it there. Adding it under **ESP-NOW** also adds it to ESPHome, which brings the bridge its updates and backup key. Your devices themselves always come [through MQTT](home-assistant.md#mqtt-or-esphome).
+Home Assistant may list the same bridge under **ESPHome** too. Don't ignore it there. Adding it under **ESP-NOW** also adds it to ESPHome, which brings the bridge its updates and backup key. Your devices themselves always come [through MQTT](integration.md#mqtt-or-esphome).
 
 **ESP-NOW** is now in the sidebar, and shows the bridge as online.
 

@@ -1,6 +1,6 @@
-# Home Assistant
+# The ESP-NOW page
 
-Your devices appear in Home Assistant through its MQTT integration. This project also has its own integration, which adds an **ESP-NOW** page to the sidebar. There you can:
+Your devices appear in Home Assistant through its MQTT integration. This project's own integration adds an **ESP-NOW** page to the sidebar. If you don't have it yet, [install it](integration.md). On the page you can:
 
 - pair, rename and forget devices, and rename bridges
 - see the signal, packet loss, battery and last contact of each device
@@ -19,33 +19,6 @@ It also shows the pictures of a [camera](types.md#cameras), which MQTT alone can
 </picture>
 
 _The pictures show a simulated bridge and made-up devices._
-
-## Install the integration
-
-You need Home Assistant 2026.10 or later, and the MQTT integration connected to the same broker as the bridge.
-
-**Home Assistant 2026.11 or later**
-
-1. Open **Settings > Marketplace** and select **Add from link** in the upper right corner.
-2. Enter `shakogegia/espnow2mqtt` and select **Add**. If you haven't connected a GitHub account yet, the Marketplace asks for one.
-3. Open **ESP-NOW (espnow2mqtt)** in the list and select **Install**. Restart Home Assistant if it asks.
-
-**With HACS**
-
-1. In HACS, open the menu with the three dots and select **Custom repositories**.
-2. Enter `shakogegia/espnow2mqtt`, choose the type **Integration** and add it.
-3. Download **ESP-NOW (espnow2mqtt)** and restart Home Assistant.
-
-Then open **Settings > Devices & services**. If the bridge runs, **ESP-NOW** is listed as discovered. Add it. If it isn't listed, select **Add integration** and search for ESP-NOW.
-
-### MQTT or ESPHome?
-
-The bridge always needs MQTT. All your devices reach Home Assistant through it. The ESPHome integration can't replace it, because it shows only the bridge and not your devices.
-
-The bridge can still be listed as discovered under **ESPHome**. What to do there depends on how you installed it:
-
-- **From the browser:** leave it. Adding **ESP-NOW** adds it for you, and updates and backups need it.
-- **Built in ESPHome:** select **Ignore**. ESPHome already updates this bridge, and its settings are in your YAML.
 
 ## What needs attention
 

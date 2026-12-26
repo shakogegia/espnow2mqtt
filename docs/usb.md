@@ -14,9 +14,9 @@ Do this on a computer with Chrome, Edge, or Firefox 151 or later. The [same boar
 
 It works like [the bridge for Wi-Fi](flash.md#_1-install), but it doesn't ask for a network.
 
-## 2. Connect it to Home Assistant
+## 2. Add it to Home Assistant {#_2-connect-it-to-home-assistant}
 
-1. [Install the ESP-NOW integration](home-assistant.md#install-the-integration), and add **ESP-NOW** under **Settings > Devices & services** if it isn't there yet.
+1. [Install the ESP-NOW integration](integration.md#install-the-integration), and add **ESP-NOW** under **Settings > Devices & services** if it isn't there yet.
 2. Plug the bridge into the computer that runs Home Assistant.
 3. Under **Settings > Devices & services**, open **ESP-NOW** and select **Connect a USB bridge**. Select its port.
 

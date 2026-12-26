@@ -168,6 +168,13 @@ export default defineConfig({
         ],
       },
       {
+        text: 'Home Assistant',
+        items: [
+          { text: 'Add the bridge', link: '/integration' },
+          { text: 'The ESP-NOW page', link: '/home-assistant' },
+        ],
+      },
+      {
         text: 'Make a device',
         items: [
           { text: 'Try a test device', link: '/test-device' },
@@ -193,12 +200,6 @@ export default defineConfig({
           { text: 'Choose a way', link: '/range' },
           { text: 'Use a relay', link: '/relay' },
           { text: 'Add another bridge', link: '/another-bridge' },
-        ],
-      },
-      {
-        text: 'Home Assistant',
-        items: [
-          { text: 'The ESP-NOW page', link: '/home-assistant' },
         ],
       },
       {

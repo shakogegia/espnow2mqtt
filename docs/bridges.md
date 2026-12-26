@@ -41,6 +41,7 @@ You can [change the connection later](usb.md#change-a-bridge-from-wi-fi-to-usb-o
 
 ## When it runs
 
+- [Add it to Home Assistant](integration.md), if you haven't done that yet.
 - [Try the test device](test-device.md), or [make your own](devices.md).
 - [Look after the bridge](bridge.md): updates, its [backup](backup.md) and its [LED](led.md).
 - [Print a case](enclosure.md) for it.

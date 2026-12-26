@@ -32,17 +32,18 @@ If something doesn't work, please [report it](https://github.com/shakogegia/espn
 
 5. Connect the board over USB and choose **Install**. Later updates go over Wi-Fi.
 
-## 2. Check it in Home Assistant
+## 2. Add it to Home Assistant
 
-Home Assistant now shows a device named **ESP-NOW Bridge** under the MQTT integration. If it doesn't, see [Troubleshooting](troubleshooting.md).
+1. [Install the ESP-NOW integration](integration.md#install-the-integration) and restart Home Assistant if it asks.
+2. Open **Settings > Devices & services**. The bridge is listed as discovered under **ESP-NOW**. Add it.
+3. If the same board is also listed under **ESPHome**, select **Ignore** there. Your devices come through MQTT, and ESPHome would show only the bridge itself.
 
-Home Assistant may also offer the same board as a new ESPHome device. Select **Ignore**. Your devices come through MQTT, and ESPHome would show only the bridge itself.
+**ESP-NOW** is now in the sidebar, and shows the bridge as online. The bridge is also a device under the MQTT integration, named **ESP-NOW Bridge**. If it isn't there, see [Troubleshooting](troubleshooting.md).
 
-## Next steps
+## What's next
 
-- [Make a first device with ESPHome](esphome.md#first-device).
-- [Add the ESP-NOW page](home-assistant.md) to Home Assistant, to pair devices there and let them run actions.
-- [Back up the bridge's keys](backup.md#back-up-the-bridge-s-keys), so that a new board can take over.
+1. [Try a test device](test-device.md), or [make a first device with ESPHome](esphome.md#first-device).
+2. [Back up the bridge's keys](backup.md#back-up-the-bridge-s-keys), so that a new board can take over.
 
 ## From the command line
 
