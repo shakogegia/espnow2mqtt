@@ -133,7 +133,7 @@ bool Bridge::works_offline(const Device& device, const Packet& packet) const {
   const Description description = device.stored->decode();
   for (const ReportItem& item : report->items) {
     const Entity* entity = find_entity(description, item.entity_id);
-    if (!entity) return false;
+    if (!entity || std::holds_alternative<Part>(item.value)) return false;
     if (std::any_of(links_.begin(), links_.end(), [&](const ControlLink& link) {
           return starts(link, header.origin, device, *entity, item);
         })) {

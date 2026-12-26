@@ -123,9 +123,41 @@ inline bool operator==(const Attributes& a, const Attributes& b) {
   return true;
 }
 
+// A piece of what is too long for one packet. All pieces of it travel in their order, and
+// a value with a count of 1 is the whole of it, however long that is.
+struct Part {
+  uint8_t index = 0;
+  uint8_t count = 1;
+  Bytes data;
+};
+
+inline bool operator==(const Part& a, const Part& b) {
+  return a.index == b.index && a.count == b.count && a.data == b.data;
+}
+
+constexpr size_t kPartSize = 198;  // so that each one fits a Report and a Set
+constexpr size_t kMaxParts = 10;
+constexpr size_t kMaxContent = kMaxParts * kPartSize;
+
+// The content must have 1 to kMaxContent bytes.
+Result<std::vector<Part>> split(ByteView content);
+
+// Puts the content back together. A part that is missing makes the rest useless.
+class PartAssembler {
+ public:
+  // The whole, once its last part is there.
+  std::optional<Part> add(uint8_t entity_id, const Part& part);
+
+ private:
+  Bytes content_;
+  uint8_t entity_id_ = 0;
+  uint8_t next_ = 0;
+};
+
 // The alternative's index is its wire tag: Unknown 0, Bool 1, I32 2, F32 3,
-// Str 4, Enum 5, Attributes 6.
-using Value = std::variant<Unknown, bool, int32_t, float, std::string, EnumIndex, Attributes>;
+// Str 4, Enum 5, Attributes 6, Part 7.
+using Value =
+    std::variant<Unknown, bool, int32_t, float, std::string, EnumIndex, Attributes, Part>;
 
 struct ReportItem {
   uint8_t entity_id = 0;

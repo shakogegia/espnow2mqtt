@@ -14,6 +14,7 @@ Report every_tag() {
       {4, 21.5f},
       {5, std::string("ok")},
       {6, EnumIndex{3}},
+      {7, Part{1, 2, {0xAB, 0xCD}}},
   }};
 }
 
@@ -22,13 +23,14 @@ Report every_tag() {
 TEST(report_encodes_every_tag_to_the_spec_layout) {
   Result<Bytes> encoded = encode(every_tag());
   REQUIRE_OK(encoded);
-  CHECK_EQ(*encoded, check::hex("06"
+  CHECK_EQ(*encoded, check::hex("07"
                                 "01 00"
                                 "02 01 01"
                                 "03 02 FEFFFFFF"
                                 "04 03 0000AC41"
                                 "05 04 02 6F6B"
-                                "06 05 03"));
+                                "06 05 03"
+                                "07 07 01 02 02 ABCD"));
 }
 
 TEST(report_round_trips_every_tag) {
@@ -53,7 +55,7 @@ TEST(report_item_size_matches_its_encoding) {
 }
 
 TEST(report_decode_rejects_unknown_tags_and_bad_bools) {
-  CHECK_ERROR(decode_report(check::hex("01 01 07")), Error::UnknownTag);
+  CHECK_ERROR(decode_report(check::hex("01 01 08")), Error::UnknownTag);
   CHECK_ERROR(decode_report(check::hex("01 01 01 02")), Error::BadValue);
 }
 
@@ -77,4 +79,36 @@ TEST(report_must_fit_one_sealed_payload) {
 
   report.items.push_back({27, std::string("value")});
   CHECK_ERROR(encode(report), Error::TooLarge);
+}
+
+TEST(a_long_content_travels_in_parts) {
+  Bytes content(2 * kPartSize + 1);
+  for (size_t i = 0; i < content.size(); ++i) content[i] = static_cast<uint8_t>(i * 7);
+  const Result<std::vector<Part>> parts = split(content);
+  REQUIRE_OK(parts);
+  REQUIRE(parts->size() == 3);
+  PartAssembler assembler;
+  // What came before is of no use, and a second part 0 starts again
+  CHECK(!assembler.add(4, (*parts)[1]));
+  CHECK(!assembler.add(4, (*parts)[2]));
+  CHECK(!assembler.add(4, (*parts)[0]));
+  CHECK(!assembler.add(4, (*parts)[0]));
+  CHECK(!assembler.add(4, (*parts)[1]));
+  const std::optional<Part> whole = assembler.add(4, (*parts)[2]);
+  REQUIRE(whole.has_value());
+  CHECK(*whole == (Part{0, 1, content}));
+  // Not without the one in the middle, nor with that of another entity
+  assembler.add(4, (*parts)[0]);
+  CHECK(!assembler.add(4, (*parts)[2]));
+  assembler.add(4, (*parts)[0]);
+  CHECK(!assembler.add(5, (*parts)[1]));
+  CHECK(!assembler.add(4, (*parts)[2]));
+}
+
+TEST(a_content_has_a_limit) {
+  CHECK_EQ(split(Bytes(kPartSize))->size(), 1u);
+  CHECK_EQ(split(Bytes(kPartSize + 1))->size(), 2u);
+  CHECK_EQ(split(Bytes(kMaxContent))->size(), kMaxParts);
+  CHECK_ERROR(split(Bytes(kMaxContent + 1)), Error::TooLarge);
+  CHECK_ERROR(split(Bytes()), Error::BadValue);
 }

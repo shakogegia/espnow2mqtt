@@ -37,11 +37,20 @@ enum class EntityKind : uint8_t {
   Time = 20,
   DateTime = 21,
   WaterHeater = 22,  // has several values, too
+  // They have no state. A signal is a Part or several.
+  InfraredEmitter = 23,
+  InfraredReceiver = 24,
 };
 
 // What happens on such an entity is reported once and never again.
 inline bool happens_once(EntityKind kind) {
-  return kind == EntityKind::Event || kind == EntityKind::Tag;
+  return kind == EntityKind::Event || kind == EntityKind::Tag ||
+         kind == EntityKind::InfraredReceiver;
+}
+
+// What goes to it or comes from it can be too long for one packet. No later one replaces it.
+inline bool comes_in_parts(EntityKind kind) {
+  return kind == EntityKind::InfraredEmitter || kind == EntityKind::InfraredReceiver;
 }
 
 struct Range {

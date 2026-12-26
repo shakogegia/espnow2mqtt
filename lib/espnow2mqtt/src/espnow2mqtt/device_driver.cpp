@@ -18,7 +18,7 @@ constexpr uint32_t kTrialMs = 5 * 60 * 1000;
 bool is_control(EntityKind kind) {
   return kind == EntityKind::Number || kind == EntityKind::Switch || kind == EntityKind::Select ||
          kind == EntityKind::Button || kind == EntityKind::Text || is_date_or_time(kind) ||
-         has_attributes(kind);
+         kind == EntityKind::InfraredEmitter || has_attributes(kind);
 }
 
 // Whether an entity normally reports only when its value changes. A Sensor reports each
@@ -42,6 +42,8 @@ bool fits(EntityKind kind, const Value& value) {
     case EntityKind::Time:
     case EntityKind::DateTime:
       return std::holds_alternative<std::string>(value);
+    case EntityKind::InfraredEmitter:
+      return signal_of(value).has_value();
     default:
       return has_attributes(kind) && std::holds_alternative<Attributes>(value);
   }
@@ -278,6 +280,12 @@ bool DeviceDriver::scan(uint8_t scanner, std::string_view tag) {
   return accepted("scan", session_->add_scan(scanner, std::string(tag)));
 }
 
+bool DeviceDriver::hear(uint8_t receiver, const Signal& signal) {
+  if (!session_) return accepted("hear", Error::NotStarted);
+  const Result<Bytes> content = encode(signal);
+  return accepted("hear", content ? session_->add_content(receiver, *content) : content.error());
+}
+
 bool DeviceDriver::call(const Call& call) {
   if (!session_) return accepted("call", Error::NotStarted);
   return accepted("call", session_->add_call(call));
@@ -360,7 +368,7 @@ void DeviceDriver::obey(const ReportItem& command) {
       if (!find_rule(entity->kind, item.attr)->in_state) state.remove(item.attr);
     }
     if (!moves(entity->kind)) queue_value(command.entity_id, std::move(state));
-  } else if (entity->kind != EntityKind::Button) {
+  } else if (entity->kind != EntityKind::Button && !comes_in_parts(entity->kind)) {
     queue_value(command.entity_id, command.value);
   }
   const CommandHandler& on_command = on_command_[command.entity_id - 1];

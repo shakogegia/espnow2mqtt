@@ -261,6 +261,49 @@ void Espnow2MqttDevice::add(const char *key, datetime::DateTimeEntity *datetime)
 }
 #endif
 
+#ifdef USE_ESPNOW2MQTT_INFRARED
+e2m::Entity Infrared::describe(const char *key) const {
+  e2m::Entity described;
+  described.kind =
+      this->transmitter_ != nullptr ? e2m::EntityKind::InfraredEmitter : e2m::EntityKind::InfraredReceiver;
+  described.key = key;
+  described.name = this->name_;
+  described.icon = unless_empty(this->icon_);
+  return described;
+}
+
+void Infrared::send(const e2m::Signal &signal) {
+  auto call = this->transmitter_->transmit();
+  call.get_data()->set_carrier_frequency(signal.frequency);
+  call.get_data()->set_data(signal.timings);
+  call.perform();
+}
+
+bool Infrared::on_receive(remote_base::RemoteReceiveData data) {
+  if (this->callback_) {
+    const auto timings = data.get_raw_data();
+    this->callback_({0, {timings.begin(), timings.end()}});
+  }
+  return false;  // others can use it, too
+}
+
+void Espnow2MqttDevice::add(const char *key, Infrared *infrared) {
+  Entry entry{};
+  entry.describe = [key, infrared] { return infrared->describe(key); };
+  entry.subscribe = [this, infrared](uint8_t id) {
+    infrared->add_on_signal_callback([this, id](const e2m::Signal &signal) {
+      if (this->usable_() && this->device_->hear(id, signal))
+        this->urgent_ = true;
+    });
+  };
+  entry.obey = [infrared](const e2m::Value &value) {
+    if (const auto signal = e2m::signal_of(value))
+      infrared->send(*signal);
+  };
+  this->entries_.push_back(std::move(entry));
+}
+#endif
+
 #ifdef USE_EVENT
 void Espnow2MqttDevice::add(const char *key, event::Event *event) {
   Entry entry{};

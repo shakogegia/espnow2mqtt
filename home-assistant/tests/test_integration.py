@@ -270,6 +270,14 @@ async def test_activity_survives_a_restart(hass, entry, ready, send):
     assert entry.runtime_data.snapshot()["activity"] == before
 
 
+async def test_what_an_infrared_receiver_hears_is_no_activity(entry, ready, send):
+    await described(send, eye={"platform": "infrared", "schema": "receiver", "state_topic": f"{BASE}/event/eye"})
+    await send(topic=f"{BASE}/event/eye", payload={"timings": [9000, -4500, 560]})
+    snapshot = entry.runtime_data.snapshot()
+    assert snapshot["activity"] == []
+    assert snapshot["devices"][0]["last_seen"]
+
+
 async def test_a_tag_shows_in_the_activity_without_its_id(entry, ready, send):
     await described(send, reader={"platform": "tag", "topic": f"{BASE}/event/reader"})
     await send(topic=f"{BASE}/event/reader", payload={"tag": "04-A2-B3"})

@@ -94,6 +94,11 @@ class Reader {
     return p ? std::string(reinterpret_cast<const char*>(p), size) : std::string();
   }
 
+  ByteView bytes(size_t size) {
+    const uint8_t* p = take(size);
+    return p ? ByteView(p, size) : ByteView();
+  }
+
   ByteView rest() {
     ByteView out = failed() ? ByteView() : in_.skip(pos_);
     pos_ = in_.size();

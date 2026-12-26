@@ -39,13 +39,14 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 | Water heater, boiler | Water heater with modes, target temperature and the current one | `water_heaters` | [`water-heater.yaml`](../examples/esphome/water-heater.yaml) |
 | Setting, text to show, action | Number, select, text, button | `numbers`, `selects`, `texts`, `buttons` | [`sensor.yaml`](../examples/esphome/sensor.yaml) |
 | Alarm clock, timer | Date, time, or both | [`datetimes`](#dates-and-times) | [`timer.yaml`](../examples/esphome/timer.yaml) |
+| Infrared remote for a television, an air conditioner or a fan | Infrared, which Home Assistant's integrations for these brands use | [`infrared`](#infrared) | [`infrared.yaml`](../examples/esphome/infrared.yaml) |
 | Any text that the device reports | Sensor | `text_sensors` | |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
-Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates and times need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
+Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates, times and infrared need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
 
-A light, a blind, a lock or a siren should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
+A light, a blind, a lock, a siren or an infrared remote should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
 
 ## ESPHome
 
@@ -118,6 +119,28 @@ espnow2mqtt_device:
 - Your config decides when it runs, so it still works while Home Assistant is away. The [example](../examples/esphome/humidifier.yaml) shows how.
 - `device_class: dehumidifier` makes it a dehumidifier.
 - `icon` and `key` work as for other entities. Leave out the `name` of the parts that shouldn't also show up on their own.
+
+### Infrared
+
+An infrared LED or an infrared receiver is a `remote_transmitter` or a `remote_receiver` in ESPHome. Name it here, and Home Assistant can use it:
+
+```yaml
+espnow2mqtt_device:
+  infrared:
+    - id: remote_control
+      name: Infrared
+      transmitter: infrared_led
+    - id: remote_sensor
+      name: Infrared receiver
+      receiver: infrared_receiver
+```
+
+- You need no codes. Add the integration for your brand in Home Assistant, such as **LG Infrared**, and choose this device in it. Home Assistant [lists them all](https://www.home-assistant.io/integrations/infrared/).
+- Signals go out one after the other, in the order in which Home Assistant sent them. One that can't go out within a minute is dropped.
+- The device itself can still use both, such as with `on_nec`.
+- `icon` and `key` work as for other entities.
+
+In Arduino, add an entity of the kind `EntityKind::InfraredEmitter`. Its handler gets what to send with `signal_of(value)`: a frequency, and times in microseconds that are negative while the light is off. For an `EntityKind::InfraredReceiver`, call `device.hear(receiver, signal)`.
 
 ### Sirens
 

@@ -1061,7 +1061,7 @@ class Hub:
                 detail = _text(component.get("name")) or key
                 if component.get("platform") == "tag":
                     self._log("tag", device=mac, detail=detail)  # without its id, which can be a key
-                else:
+                elif component.get("platform") == "event":  # an infrared receiver hears too much
                     event_type = _text(_json_object(msg.payload).get("event_type"))
                     self._log("event", device=mac, detail=detail, message=event_type)
             case ["call"]:

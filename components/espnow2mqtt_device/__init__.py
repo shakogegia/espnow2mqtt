@@ -22,6 +22,7 @@ from esphome.components import (
     light,
     lock,
     number,
+    remote_base,
     select,
     sensor,
     switch,
@@ -94,12 +95,14 @@ CONF_DATETIMES = "datetimes"
 CONF_EVENTS = "events"
 CONF_FANS = "fans"
 CONF_HUMIDIFIERS = "humidifiers"
+CONF_INFRARED = "infrared"
 CONF_LIGHTS = "lights"
 CONF_LOCKS = "locks"
 CONF_NUMBERS = "numbers"
 CONF_PAIRING_CODE = "pairing_code"
 CONF_PRODUCT = "product"
 CONF_PUBLIC_KEY = "public_key"
+CONF_RECEIVER = "receiver"
 CONF_RELAY = "relay"
 CONF_SELECTS = "selects"
 CONF_RUNNING = "running"
@@ -108,6 +111,7 @@ CONF_SLEEP_WHEN_DELIVERED = "sleep_when_delivered"
 CONF_TARGET_HUMIDITY = "target_humidity"
 CONF_TEXTS = "texts"
 CONF_TONES = "tones"
+CONF_TRANSMITTER = "transmitter"
 CONF_UPDATES = "updates"
 CONF_VALVES = "valves"
 CONF_WATER_HEATERS = "water_heaters"
@@ -138,6 +142,7 @@ RTC_BYTES = 52  # DeviceRtc
 espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
 Espnow2MqttDevice = espnow2mqtt_device_ns.class_("Espnow2MqttDevice", cg.Component)
 Humidifier = espnow2mqtt_device_ns.class_("Humidifier")
+Infrared = espnow2mqtt_device_ns.class_("Infrared", remote_base.RemoteReceiverListener)
 Siren = espnow2mqtt_device_ns.class_("Siren", cg.Component)
 SirenOnTrigger = automation.Trigger.template(cg.std_string, cg.float_)
 StateTrigger = automation.Trigger.template(cg.std_string)
@@ -259,10 +264,22 @@ HUMIDIFIER_SCHEMA = _own_entity_schema(
     },
 )
 
+INFRARED_SCHEMA = cv.All(
+    _own_entity_schema(
+        Infrared,
+        {
+            cv.Optional(CONF_TRANSMITTER): cv.use_id(remote_base.RemoteTransmitterBase),
+            cv.Optional(CONF_RECEIVER): cv.use_id(remote_base.RemoteReceiverBase),
+        },
+    ),
+    cv.has_exactly_one_key(CONF_TRANSMITTER, CONF_RECEIVER),
+)
+
 # After the others, so that these keep their numbers here, too
 OWN_ENTITY_LISTS = {
     CONF_HUMIDIFIERS: HUMIDIFIER_SCHEMA,
     CONF_SIRENS: SIREN_SCHEMA,
+    CONF_INFRARED: INFRARED_SCHEMA,
 }
 
 
@@ -601,6 +618,15 @@ async def _add_humidifier(config: ConfigType) -> None:
     cg.add_define("USE_ESPNOW2MQTT_HUMIDIFIER")
 
 
+async def _add_infrared(config: ConfigType) -> None:
+    var = cg.new_Pvariable(config[CONF_ID], config[CONF_NAME], config[CONF_ICON])
+    if CONF_TRANSMITTER in config:
+        cg.add(var.set_transmitter(await cg.get_variable(config[CONF_TRANSMITTER])))
+    else:
+        remote_base.add_listener(await cg.get_variable(config[CONF_RECEIVER]), var)
+    cg.add_define("USE_ESPNOW2MQTT_INFRARED")
+
+
 async def to_code(config: ConfigType) -> None:
     # PlatformIO copies a file:// library once, and would keep the old code after an update
     cg.add_library("espnow2mqtt", None, LIBRARY.as_uri().replace("file://", "symlink://", 1))
@@ -633,6 +659,8 @@ async def to_code(config: ConfigType) -> None:
         await _add_humidifier(humidifier)
     for siren in config[CONF_SIRENS]:
         await _add_siren(siren)
+    for infrared in config[CONF_INFRARED]:
+        await _add_infrared(infrared)
 
     if _is_automatic(config):
         config = _with_all_entities(config, CORE.config)
