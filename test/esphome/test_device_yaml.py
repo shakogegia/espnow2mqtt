@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -365,6 +366,18 @@ interval:
             f'"{PUBLIC_KEY}", 3u}};',
             "bridge->set_updates(&espnow2mqtt_updates);",
         )
+
+    def test_updates_with_only_the_key(self):
+        text = BASE.replace("name: test}", "name: garden-sensor-2}")
+        config = f"espnow2mqtt_device: {{updates: {{public_key: {PUBLIC_KEY!r}}}}}"
+        before = int(time.time())
+        code, output, main = esphome(["compile", "--only-generate"], text + config)
+        self.assertEqual(code, 0, output)
+        product, version, build = re.search(
+            r'espnow2mqtt_updates = {"e2m-firmware-1", "(.*?)", "(.*?)", ".*?", (\d+)u};', main
+        ).groups()
+        self.assertEqual((product, version), ("garden_sensor_2", ""))
+        self.assertTrue(before <= int(build) <= time.time())
 
     def test_keys_come_from_ids(self):
         added = re.findall(r'bridge->add\("(\w+)", (\w+)\);', self.main)

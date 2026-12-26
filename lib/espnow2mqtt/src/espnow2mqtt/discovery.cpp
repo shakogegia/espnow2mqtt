@@ -896,6 +896,7 @@ std::string update_topic(const Mac& device) { return "espnow2mqtt/" + mac_text(d
 Message update_message(const Mac& device, const UpdateStatus& status) {
   return {update_topic(device),
           JsonObject()
+              .string("title", status.product)
               .string("installed_version", status.installed)
               .string("latest_version", status.latest)
               .raw("in_progress", status.in_progress ? "true" : "false")

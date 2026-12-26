@@ -506,7 +506,7 @@ The bridge answers with a plain `Ack` if it has no firmware for this device now.
 
 ## Firmware updates
 
-The firmware is on the MQTT server. `tools/ota.py` puts it there, the bridge passes it on, and the device checks it.
+The firmware is on the MQTT server. The Home Assistant integration or `tools/ota.py` puts it there, the bridge passes it on, and the device checks it.
 
 ### Manifest
 
@@ -795,6 +795,7 @@ A device that takes updates has the component `e2m_update` on the platform `upda
 
 | Key | Value |
 |---|---|
+| `title` | The `product` of the device. An older bridge leaves it out |
 | `installed_version` | `<version> (build <build>)`, or `build <build>` without a version |
 | `latest_version` | The same for the firmware on the MQTT server, if it is newer |
 | `in_progress` | `true` from the install until the device has restarted |

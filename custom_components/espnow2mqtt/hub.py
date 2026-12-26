@@ -33,6 +33,7 @@ from .const import (
     PERMIT_JOIN_SECONDS,
     SIGNAL_CHANGED,
 )
+from .firmware import FirmwareError, Updates, chip
 from .handover import (
     ACTION as LOGIN_ACTION,
     HandoverError,
@@ -43,6 +44,7 @@ from .handover import (
 )
 from .links import Link, commands_for, event_types, links_text, parse_links
 from .problems import Problem, Problems
+from .updates import FirmwareUpdates
 
 MAC = re.compile(r"[0-9a-f]{12}")
 DEVICE_ID = re.compile(rf"{DOMAIN}_({MAC.pattern})")
@@ -57,7 +59,12 @@ LIBRARY_KEY_PREFIX = "e2m_"
 LED_ACTION = "set_led"
 NAME_ACTION = "set_name"
 
+# How the bridge says which build a device has
+BUILD = re.compile(r"(?:.* \()?build (\d+)\)?", re.DOTALL)
+CHIP = re.compile(r"ESP32(-[A-Z]\d+)?")
+
 FORGET_TIMEOUT = 10  # seconds
+OFFER_TIMEOUT = 10  # seconds
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
 SAVE_DELAY = 5 * 60  # seconds
 MAX_ACTIVITY = 100
@@ -154,6 +161,7 @@ class Update:
     in_progress: bool
     percent: int | None  # none until the download starts
     problem: str  # why the last try failed
+    product: str  # which firmware fits, or empty if the bridge is too old to say it
 
 
 @dataclass
@@ -228,6 +236,12 @@ def _setting(component: dict[str, Any], payload: str) -> str | None:
     return state if state in SETTLED else None
 
 
+def _build(text: str) -> int:
+    """Return the build number in a version as the bridge writes it, or 0."""
+    found = BUILD.fullmatch(text)
+    return int(found[1]) if found else 0
+
+
 def _integer(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
@@ -248,12 +262,14 @@ class Hub:
         self._changes: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
+        self._offers: dict[str, tuple[int, asyncio.Future[None]]] = {}  # the build that has to come
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._notify_timer: asyncio.TimerHandle | None = None
         self._approvals = Approvals(hass)
         self._problems = Problems(hass)
         self._reports_problems = entry.options.get(CONF_REPORT_PROBLEMS, True)
         self.backup_key = BackupKey(hass, entry, self._changed)
+        self.firmware = FirmwareUpdates(hass, entry, self._changed)
         self._store = stored_contacts(hass)
         self._activity_store = stored_activity(hass)
         self._save_waits = False
@@ -314,6 +330,7 @@ class Hub:
             "activity": self._all_activity(),
             # The page asks for the key itself only when someone wants to see it
             "has_backup_key": self.backup_key.key is not None,
+            "firmware_key": self.firmware.public_key,
         }
 
     @callback
@@ -623,6 +640,53 @@ class Hub:
         await mqtt.async_publish(
             self._hass, f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}update", "INSTALL", 1
         )
+
+    async def async_update(self, mac: str, image: bytes) -> None:
+        """Sign a firmware for a device, and let the bridge send it."""
+        device = self._device(mac)
+        self._online_bridge(device.bridge)
+        try:
+            updates = self._check_firmware(device, image)
+            await self.firmware.async_publish(image, updates)
+        except FirmwareError as err:
+            raise self._error(err.key, **err.placeholders) from err
+        # The bridge reads it, too, and ignores the user before that
+        offer = self._hass.loop.create_future()
+        self._offers[mac] = updates.build, offer
+        self._find_offer(mac)
+        try:
+            async with asyncio.timeout(OFFER_TIMEOUT):
+                await offer
+        except TimeoutError as err:
+            raise self._error("firmware_not_offered") from err
+        finally:
+            self._offers.pop(mac, None)
+        await self.async_install(mac)
+
+    def _check_firmware(self, device: Device, image: bytes) -> Updates:
+        """Return what a firmware says about itself, if it fits the device and is newer."""
+        updates = self.firmware.check(image)
+        now = self._updates.get(device.mac)
+        if now is None:
+            raise self._error("updates_off")
+        if not now.product:
+            raise self._error("update_bridge_first")
+        if now.in_progress:
+            raise self._error("update_running")
+        if updates.product != now.product:
+            raise self._error("other_product", product=updates.product, wanted=now.product)
+        built_for = chip(image)
+        if built_for and CHIP.fullmatch(device.model) and built_for != device.model:
+            raise self._error("other_chip", chip=built_for, wanted=device.model)
+        if (installed := _build(now.installed)) >= updates.build:
+            raise self._error("old_build", build=str(updates.build), installed=str(installed))
+        return updates
+
+    def _find_offer(self, mac: str) -> None:
+        if mac in self._offers and mac in self._updates:
+            build, offer = self._offers[mac]
+            if _build(self._updates[mac].latest) == build and not offer.done():
+                offer.set_result(None)
 
     async def async_decide(self, mac: str, request: Request, allowed: bool | None) -> None:
         """Answer what a device asked for."""
@@ -992,7 +1056,9 @@ class Hub:
                 in_progress=status.get("in_progress") is True,
                 percent=_integer(status.get("update_percentage")),
                 problem=_text(status.get("release_summary")),
+                product=_text(status.get("title")),
             )
+            self._find_offer(mac)
             if before and not retained:
                 if before.installed != installed:
                     self._log("updated", device=mac, detail=installed)

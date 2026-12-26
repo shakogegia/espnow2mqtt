@@ -2,13 +2,69 @@
 
 You can always install new firmware on a device over USB. This page is about updates without a cable.
 
-A device can get new firmware over ESP-NOW, through the bridge. You sign each firmware with your own key, and a device takes only what that key signed. Then it appears in Home Assistant as an update of the device.
+A device can get new firmware over ESP-NOW, through the bridge. You build it in ESPHome, drop the file on the device in Home Assistant, and the device installs it. Each firmware is signed with your key, and a device takes only what that key signed.
 
-It needs a device with this feature on it, so the first firmware goes over USB. The bridge needs nothing extra. An ESP8266 can't take updates this way.
+It needs an ESP32 with this feature on it, so one last firmware goes over USB. An ESP8266 can't take updates this way, because [a failed update could leave it dead](https://github.com/shakogegia/espnow2mqtt/issues/180).
 
 ## Set it up once
 
-You need the [repo](https://github.com/shakogegia/espnow2mqtt) and [uv](https://docs.astral.sh/uv/), which gets the Python packages of the tool.
+1. In Home Assistant, open the **ESP-NOW** page and select a device. Under **Updates without a cable**, select **Set up**.
+2. Select **Make a key**. Home Assistant keeps this key and signs with it. If you don't want that, [keep the key on your computer](#command-line).
+3. Select **Copy lines**, and add them to the device's YAML:
+
+   ```yaml
+   espnow2mqtt_device:
+     updates:
+       public_key: "BNX6tjpP…"
+   ```
+
+4. Install it over USB, for the last time.
+
+All your devices can have the same key. For the next one, only steps 3 and 4 are left.
+
+The public key isn't secret. The private one is in Home Assistant's backups. Without it, you can only update over USB, so select **Save key** if you have no backups.
+
+## Install new firmware
+
+1. In ESPHome, select **Install** and **Download firmware binary**, and take the **OTA format**. The factory format doesn't work here.
+2. On the **ESP-NOW** page, open the device and drop the file on **Install new firmware**.
+
+Home Assistant checks that the file has your key and fits this device, signs it, and tells the bridge to send it. If something doesn't fit, the page says what.
+
+A device on mains power starts at once. A device on a battery starts when it next wakes, and stays awake until it is done. The bridge updates one device at a time, and the others wait. How long a download takes depends on the signal.
+
+If other devices take the same firmware, they show an update after that. The page can install all of them.
+
+## More settings
+
+```yaml
+espnow2mqtt_device:
+  updates:
+    public_key: "BNX6tjpP…"
+    product: garden_sensor
+    version: "1.0.0"
+    build: 1
+```
+
+- `product` says which devices take the same firmware. A device takes only firmware of its own product. Without it, it is the name of the device in ESPHome, so each device has its own. Set it if the same firmware runs on several devices, which must have the same chip. Set it to the old name, too, before you rename a device in ESPHome.
+- `version` is a text for you. Home Assistant shows it.
+- `build` must be higher for each new firmware. Without it, it is the time of the build, so you don't have to think about it. A device that has once got a time takes no small numbers any more, except over USB.
+
+### Arduino {#arduino}
+
+Give the device a product, a version, your public key and a build:
+
+```cpp
+static const e2m::Updates updates = {"e2m-firmware-1", "garden_sensor", "1.0.0", "BNX6tjpP…", 1};
+
+e2m::Esp32Device device({.name = "Garden", .updates = &updates});
+```
+
+The first text always stays the same. It is how Home Assistant finds the rest in the firmware. Raise the build, the last number, for each new firmware. PlatformIO writes the file to `.pio/build/<board>/firmware.bin`, and you can drop it on the page, too.
+
+## Keep the key on your computer {#command-line}
+
+Then Home Assistant can't sign, and nobody who controls it can put their own firmware on a device. You need the [repo](https://github.com/shakogegia/espnow2mqtt) and [uv](https://docs.astral.sh/uv/), which gets the Python packages of the tool.
 
 1. Make your key:
 
@@ -16,62 +72,34 @@ You need the [repo](https://github.com/shakogegia/espnow2mqtt) and [uv](https://
    uv run tools/ota.py key
    ```
 
-   It writes `firmware-key.pem` and prints the public key. **Keep a copy of the file in a safe place.** Without it you can only update over USB, and whoever has it can put any firmware on your devices.
+   It writes `firmware-key.pem` and prints the public key for the YAML. **Keep a copy of the file in a safe place.** Without it you can only update over USB, and whoever has it can put any firmware on your devices.
 
-2. Add the public key to the device.
-
-   In ESPHome:
-
-   ```yaml
-   espnow2mqtt_device:
-     updates:
-       product: garden_sensor   # the same for all devices that take this firmware
-       build: 1                 # raise it for each new firmware
-       version: "1.0.0"         # optional, for you
-       public_key: "BNX6tjpP…"
-   ```
-
-   In Arduino:
-
-   ```cpp
-   static const e2m::Updates updates = {"e2m-firmware-1", "garden_sensor", "1.0.0", "BNX6tjpP…", 1};
-
-   e2m::Esp32Device device({.name = "Garden", .updates = &updates});
-   ```
-
-   The first text always stays the same. It is how the tool finds the rest in the firmware.
-
-3. Flash the device over USB.
-
-Give each kind of device its own product. Two devices can share one only if the same firmware works on both, so they need the same chip.
-
-## Publish a new firmware
-
-1. Raise `build` and compile, but don't flash.
-2. Send the app to your MQTT server:
+2. Add the public key to the device as above, and flash it over USB.
+3. Send each new firmware to your MQTT server:
 
    ```sh
-   uv run tools/ota.py publish firmware.bin --host 192.0.2.10 --user mqtt_user
+   uv run tools/ota.py publish firmware.ota.bin --host 192.0.2.10 --user mqtt_user
    ```
 
-   ESPHome calls the file `firmware.bin` or `firmware.ota.bin`, and the ESPHome dashboard offers it as the **OTA format**. PlatformIO puts it in `.pio/build/<board>/firmware.bin`. The factory format doesn't work here.
-
-3. In Home Assistant, open the device and install the update under **Firmware**.
-
-A device on mains power starts at once. A device on a battery starts when it next wakes, and stays awake until it is done. The bridge updates one device at a time, and the others wait. If several devices have an update, the **ESP-NOW** page can install all of them. How long a download takes depends on the signal.
+4. Open the device on the **ESP-NOW** page and select **Install**.
 
 `uv run tools/ota.py remove garden_sensor --host …` takes the firmware back from the server.
+
+If you want to install from the page later, select **Set up** and **I have a key**, and choose `firmware-key.pem`. The devices don't need USB again for that.
 
 ## If something goes wrong
 
 - **A lost connection or an empty battery** changes nothing. The old firmware stays until the new one is complete and checked. The device tries up to three times.
 - **A firmware that can't reach the bridge** is taken back. After its first start, it has 5 minutes to get an answer from the bridge. If it doesn't, or if it crashes or sleeps before that, the old firmware starts again.
-- **A firmware that reaches the bridge but does something else wrong** stays. Publish a fixed one with a higher build. A device never goes back to a lower build over the air.
+- **A firmware that reaches the bridge but does something else wrong** stays. Install a fixed one with a higher build. A device never goes back to a lower build over the air.
 
 The reason of a failure is in the update's details in Home Assistant, and in the bridge's log.
 
 ## What to know about security
 
+- **If Home Assistant has the key, whoever controls it can install any firmware on your devices.** This also goes for somebody with one of its backups, and for other integrations and apps that can read its files. Only administrators can use the key on the page. Somebody who has only the MQTT password or the bridge still can't sign.
+- If somebody else got the key, make or choose a new one, and install firmware with it over USB. A device keeps the key that is in its firmware.
+- If you delete the **ESP-NOW** integration from Home Assistant, the key is gone, too. Save it before.
 - **Everybody who can read your MQTT server can read the firmware.** Don't put passwords into it. If your devices use a pairing code, it is in there too, so give the MQTT users only the topics that they need.
 - Somebody who can write to the MQTT server can delete a firmware, or offer an older one that you signed. A device takes that one only if it is newer than its own.
 - The signature protects updates over the air. Somebody who holds the device can still flash it over USB.

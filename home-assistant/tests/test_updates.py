@@ -1,0 +1,213 @@
+"""Firmware that somebody drops on the page of a device."""
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+import json
+import pytest
+from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
+
+from custom_components.espnow2mqtt import firmware, hub as hub_module, updates as updates_module
+
+# pytest finds the fixtures of the other file by their names here
+from test_integration import (  # noqa: F401
+    BASE,
+    BRIDGE,
+    MAC,
+    device,
+    entry,
+    expected_lingering_timers,
+    fast,
+    messages,
+    ready,
+    send,
+    ws,
+)
+
+URL = f"/api/espnow2mqtt/firmware/{MAC}"
+OTHER_KEY = firmware.make_key().decode()
+
+
+def make_image(public_key, product="garden_sensor", build=5, chip=5, size=4321):
+    facts = firmware.UPDATES.pack(
+        firmware.LABEL, product.encode(), b"1.3.0", public_key.encode(), build
+    )
+    head = bytes([0xE9]) + bytes(11) + bytes([chip]) + bytes(19) + firmware.APP_MAGIC
+    return (head + bytes(300) + facts).ljust(size, b"\x5a")
+
+
+class Broker:
+    """Keeps messages as an MQTT server does, and has a bridge that reads the manifest."""
+
+    def __init__(self, hass):
+        self.hass = hass
+        self.kept = {}
+        self.installs = []
+        self.loses = ""  # the end of a topic
+        self.bridge_reads = True
+
+    async def publish(self, topic, payload, *_, **__):
+        if topic.endswith("/end"):
+            for kept, content in self.kept.items():
+                async_fire_mqtt_message(self.hass, kept, content, retain=True)
+            async_fire_mqtt_message(self.hass, topic, payload)
+        elif topic.startswith(firmware.TOPIC):
+            self.kept.pop(topic, None)
+            if payload and not (self.loses and topic.endswith(self.loses)):
+                self.kept[topic] = payload
+            if topic.count("/") == 2 and payload and self.bridge_reads:
+                build, _ = firmware.read_manifest(payload)
+                self.say(latest=f"1.3.0 (build {build})")
+        elif topic.endswith("/set/e2m_update"):
+            self.installs.append(payload)
+
+    def say(self, installed="1.2.0 (build 4)", latest="1.2.0 (build 4)", **more):
+        status = {"title": "garden_sensor", "installed_version": installed,
+                  "latest_version": latest, "in_progress": False, **more}  # fmt: skip
+        async_fire_mqtt_message(self.hass, f"{BASE}/update", json.dumps(status))
+
+
+@pytest.fixture
+async def broker(hass, ws, mqtt_mock, monkeypatch):
+    monkeypatch.setattr(updates_module, "READ_TIMEOUT", 3)
+    monkeypatch.setattr(hub_module, "OFFER_TIMEOUT", 0.1)
+    broker = Broker(hass)
+    mqtt_mock.async_publish.side_effect = broker.publish
+    broker.say()
+    await hass.async_block_till_done()
+    return broker
+
+
+@pytest.fixture
+async def public_key(ws, entry):
+    assert (await ws("create_firmware_key"))["success"]
+    return entry.runtime_data.snapshot()["firmware_key"]
+
+
+@pytest.fixture
+async def upload(hass, hass_client, broker):
+    client = await hass_client()
+
+    async def upload(image):
+        response = await client.post(URL, data=image)
+        return response.status, (await response.json()).get("code")
+
+    return upload
+
+
+# The key
+
+
+async def test_the_key_is_made_once_and_stays(hass, ws, entry):
+    assert entry.runtime_data.snapshot()["firmware_key"] is None
+    assert (await ws("firmware_key"))["result"] == {"key": None}
+    assert (await ws("create_firmware_key"))["success"]
+    public = entry.runtime_data.snapshot()["firmware_key"]
+    private = (await ws("firmware_key"))["result"]["key"]
+    assert firmware.public_text(firmware.load_key(private.encode())) == public
+
+    assert (await ws("create_firmware_key"))["success"]
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.runtime_data.snapshot()["firmware_key"] == public
+
+
+async def test_a_key_of_the_command_line_can_move_in(ws, entry):
+    assert (await ws("set_firmware_key", key=f"\n{OTHER_KEY}  "))["success"]
+    public = firmware.public_text(firmware.load_key(OTHER_KEY.encode()))
+    assert entry.runtime_data.snapshot()["firmware_key"] == public
+    for wrong in ("", "hello", public, OTHER_KEY[:80]):
+        error = (await ws("set_firmware_key", key=wrong))["error"]
+        assert error["translation_key"] == "invalid_firmware_key"
+    assert entry.runtime_data.snapshot()["firmware_key"] == public
+
+
+# The firmware
+
+
+async def test_a_firmware_is_signed_and_installed(upload, broker, public_key):
+    old = {f"{firmware.TOPIC}/garden_sensor/4/{i}": b"old" for i in range(3)}
+    broker.kept = {**old, f"{firmware.TOPIC}/garden_two": b"another product"}
+    # More pieces than go out at once
+    image = make_image(public_key, size=firmware.BLOCK * 60 + 1)
+    assert await upload(image) == (200, None)
+    assert broker.installs == ["INSTALL"]
+
+    base = f"{firmware.TOPIC}/garden_sensor"
+    manifest = broker.kept.pop(base)
+    assert broker.kept.pop(f"{firmware.TOPIC}/garden_two")
+    assert b"".join(broker.kept[f"{base}/5/{i}"] for i in range(61)) == image
+    assert len(broker.kept) == 61
+
+    signed, signature = manifest[:-64], manifest[-64:]
+    point = firmware.base64.b64decode(public_key)
+    key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
+    der = encode_dss_signature(*(int.from_bytes(signature[i : i + 32], "big") for i in (0, 32)))
+    key.verify(der, signed, ec.ECDSA(hashes.SHA256()))
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        ({"product": "other"}, "other_product"),
+        ({"build": 4}, "old_build"),
+        ({"chip": 0}, "other_chip"),
+        ({"public_key": firmware.public_text(firmware.load_key(OTHER_KEY.encode()))},
+         "other_firmware_key"),
+    ],
+)  # fmt: skip
+async def test_what_does_not_fit_goes_nowhere(upload, broker, public_key, change, error):
+    assert await upload(make_image(**{"public_key": public_key, **change})) == (400, error)
+    assert broker.kept == {}
+    assert broker.installs == []
+
+
+async def test_files_that_are_no_firmware(upload, broker, public_key):
+    image = make_image(public_key)
+    assert await upload(b"") == (400, "no_firmware")
+    assert await upload(b"esphome:\n  name: test" * 9) == (400, "no_firmware")
+    assert await upload(bytes([0xE9]) + bytes(4000) + image) == (400, "factory_firmware")
+    assert await upload(image[:300]) == (400, "firmware_without_updates")
+    assert broker.kept == {}
+
+
+async def test_without_a_key(upload, broker):
+    public = firmware.public_text(firmware.load_key(OTHER_KEY.encode()))
+    assert await upload(make_image(public)) == (400, "no_firmware_key")
+
+
+async def test_the_state_of_the_device_and_the_bridge(hass, upload, broker, public_key, send):
+    image = make_image(public_key)
+    broker.say(title="")
+    assert await upload(image) == (400, "update_bridge_first")
+    broker.say(in_progress=True)
+    assert await upload(image) == (400, "update_running")
+    await send(topic=f"{BASE}/update")
+    assert await upload(image) == (400, "updates_off")
+    broker.say()
+    await send(topic=f"{BRIDGE}/availability", payload="offline")
+    assert await upload(image) == (400, "bridge_offline")
+    assert broker.kept == {}
+
+
+async def test_a_newer_build_on_the_server_stays(upload, broker, public_key):
+    broker.bridge_reads = False
+    assert await upload(make_image(public_key, build=6)) == (400, "firmware_not_offered")
+    before = dict(broker.kept)
+    assert await upload(make_image(public_key, build=5)) == (400, "newer_build_published")
+    assert broker.kept == before
+    assert broker.installs == []
+    # The same file again is another try
+    broker.bridge_reads = True
+    assert await upload(make_image(public_key, build=6)) == (200, None)
+    assert broker.installs == ["INSTALL"]
+
+
+async def test_a_server_that_forgets_is_noticed(upload, broker, public_key):
+    broker.loses = "/5/1"
+    assert await upload(make_image(public_key)) == (400, "firmware_not_kept")
+    assert broker.installs == []
+
+
+async def test_only_administrators_upload(hass, hass_client, hass_read_only_access_token, broker):
+    client = await hass_client(hass_read_only_access_token)
+    assert (await client.post(URL, data=b"x")).status == 401

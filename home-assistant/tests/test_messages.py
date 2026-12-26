@@ -123,6 +123,7 @@ async def test_a_firmware_shows_as_an_update(hass, send, messages, mqtt_mock):
     async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
     await send("update_none")
     assert update().state == "off"
+    assert update().attributes["title"] == "garden_sensor"
     for topic, payload in messages["update_ready"]:
         async_fire_mqtt_message(hass, topic, payload)
         await hass.async_block_till_done()

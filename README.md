@@ -80,7 +80,7 @@ Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.
 - [Make a device with Arduino](docs/arduino.md) covers the library and its examples.
 - [Pair a device](docs/pairing.md) also says what to do if it doesn't work.
 - [Extend the range](docs/range.md) with a relay or another bridge.
-- [Update a device](docs/updates.md) sends new firmware through the bridge.
+- [Update a device](docs/updates.md) installs new firmware without a cable, from a file that you drop on the ESP-NOW page.
 
 **Use it**
 

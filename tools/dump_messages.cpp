@@ -203,11 +203,11 @@ int main(int argc, char** argv) {
   updating.build = 4;
   print("updating", device_discovery(kDevice, kBridge, updating));
   const std::string now = "1.2.0 (build 4)";
-  print("update_none", update_message(kDevice, UpdateStatus{now, now}));
-  print("update_ready", update_message(kDevice, UpdateStatus{now, "1.2.0 (build 5)"}));
-  print("update_ready", update_message(kDevice, UpdateStatus{"build 9", "build 10"}));
-  print("update_runs", update_message(kDevice, UpdateStatus{now, "1.3.0 (build 5)", true, 40}));
-  print("update_failed", update_message(kDevice, UpdateStatus{now, "1.3.0 (build 5)", false, {}, "No room"}));
+  print("update_none", update_message(kDevice, UpdateStatus{"garden_sensor", now, now}));
+  print("update_ready", update_message(kDevice, UpdateStatus{"garden_sensor", now, "1.2.0 (build 5)"}));
+  print("update_ready", update_message(kDevice, UpdateStatus{"garden_sensor", "build 9", "build 10"}));
+  print("update_runs", update_message(kDevice, UpdateStatus{"garden_sensor", now, "1.3.0 (build 5)", true, 40}));
+  print("update_failed", update_message(kDevice, UpdateStatus{"garden_sensor", now, "1.3.0 (build 5)", false, {}, "No room"}));
   print_report("full", Report{{{1, 21.5f},
                                {2, true},
                                {3, EnumIndex{1}},

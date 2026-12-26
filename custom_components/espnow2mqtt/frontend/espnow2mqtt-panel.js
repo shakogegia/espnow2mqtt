@@ -171,6 +171,8 @@ class Espnow2MqttPanel extends LitElement {
     _now: { state: true },
     _found: { state: true },
     _bridgesUpdating: { state: true },
+    _upload: { state: true },
+    _dragging: { state: true },
   };
 
   constructor() {
@@ -352,11 +354,16 @@ class Espnow2MqttPanel extends LitElement {
       problems.push({
         symbol: "package-variant-remove",
         tone: "warn",
-        text: `The update to ${device.update.latest} failed. ${device.update.problem}.`,
+        text: `The update to ${this._version(device.update.latest)} failed. ${device.update.problem}.`,
         update: true,
       });
     }
     return problems;
+  }
+
+  // ESPHome numbers a build by its time if the YAML has no number, and a date is easier to read
+  _version(text) {
+    return text.replace(/build (\d{10})\b/, (_, time) => `build from ${this._when(time * 1000)}`);
   }
 
   _hasUpdate({ update }) {
@@ -1284,12 +1291,13 @@ class Espnow2MqttPanel extends LitElement {
       battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
       (device.update || device.sw_version) && [
         "Firmware",
-        device.update?.installed ?? device.sw_version,
+        device.update ? this._version(device.update.installed) : device.sw_version,
       ],
       ["espnow2mqtt", device.library || "Unknown"],
       ["Address", macWithColons(device.mac)],
       this._data.bridges.length > 1 && bridge && ["Bridge", this._bridgeName(bridge)],
     ].filter(Boolean);
+    const takesFiles = Boolean(device.update && this._data.firmware_key);
     const activity = this._data.activity.filter((a) => a.mac === device.mac);
     let tone = "good";
     if (this._isQuiet(device)) tone = "warn";
@@ -1334,6 +1342,7 @@ class Espnow2MqttPanel extends LitElement {
           )}
         </dl>
       </section>
+      ${takesFiles ? this._renderFirmware(device, bridge) : nothing}
       <section class="card values">
         <div class="heading"><h2>Values and controls</h2></div>
         ${device.entities.length
@@ -1342,7 +1351,8 @@ class Espnow2MqttPanel extends LitElement {
             </ul>`
           : html`<p class="hint">This device has no values.</p>`}
       </section>
-      ${this._renderLinks(device, bridge)} ${this._renderDecisions(device)}
+      ${this._renderLinks(device, bridge)}
+      ${takesFiles ? nothing : this._renderFirmwareSetup(device)} ${this._renderDecisions(device)}
       ${this._renderActivity(activity)}
     `;
   }
@@ -1389,14 +1399,14 @@ class Espnow2MqttPanel extends LitElement {
       if (percent !== null) text = `${percent}% sent. Keep the device powered and near the bridge.`;
       if (percent === 100) text = "The device has it and restarts with it.";
       return html`<section class="card">
-        <div class="heading"><h2>Installing ${latest}</h2></div>
+        <div class="heading"><h2>Installing ${this._version(latest)}</h2></div>
         <progress max="100" .value=${percent ?? 0} aria-label="Progress"></progress>
         <p class="hint" role="status">${text}</p>
       </section>`;
     }
     return html`<section class="card">
       <div class="heading">
-        <h2 class="grow">New firmware: ${latest}</h2>
+        <h2 class="grow">New firmware: ${this._version(latest)}</h2>
         <button class="primary" ?disabled=${!bridge?.online} @click=${() => this._install([device])}>
           ${problem ? "Try again" : "Install"}
         </button>
@@ -1407,6 +1417,96 @@ class Espnow2MqttPanel extends LitElement {
           : "The bridge sends it to the device, which then restarts."}
       </p>
     </section>`;
+  }
+
+  _openFirmwareKey(device) {
+    this._dialog = { kind: "firmware-key", mac: device.mac };
+  }
+
+  // An ESP8266 can't take firmware without a cable
+  _renderFirmwareSetup(device) {
+    if (device.model.includes("ESP8266")) return nothing;
+    return html`<section class="card">
+      <div class="heading">
+        <h2 class="grow">Updates without a cable</h2>
+        <button @click=${() => this._openFirmwareKey(device)}>Set up</button>
+      </div>
+      <p class="hint">
+        ${device.update
+          ? "Home Assistant needs the key of this device to send it new firmware from this page."
+          : "Send new firmware to this device from here. That needs one last install over USB."}
+      </p>
+    </section>`;
+  }
+
+  // Firmware from a file
+  _renderFirmware(device, bridge) {
+    if (device.update.in_progress) return nothing;
+    const upload = this._upload?.mac === device.mac ? this._upload : {};
+    const choose = () => this.renderRoot.querySelector("#firmware").click();
+    // Files over the card count for the card, whatever is under the pointer
+    const over = (event) => {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      this._dragging = Boolean(bridge?.online) && !upload.busy;
+      event.dataTransfer.dropEffect = this._dragging ? "copy" : "none";
+    };
+    const drop = (event) => {
+      event.preventDefault();
+      if (this._dragging) this._sendFirmware(device, event.dataTransfer.files[0]);
+      this._dragging = false;
+    };
+    return html`<section
+      class="card firmware ${this._dragging ? "dragging" : ""}"
+      @dragenter=${over}
+      @dragover=${over}
+      @dragleave=${(event) =>
+        event.currentTarget.contains(event.relatedTarget) || (this._dragging = false)}
+      @drop=${drop}
+    >
+      <div class="heading">
+        <h2 class="grow">Install new firmware</h2>
+        <button class="text" @click=${() => this._openFirmwareKey(device)}>Key</button>
+        <button ?disabled=${!bridge?.online || upload.busy} @click=${choose}>Choose file</button>
+      </div>
+      <input
+        id="firmware"
+        type="file"
+        accept=".bin"
+        aria-label="Firmware file"
+        hidden
+        @change=${(event) => {
+          this._sendFirmware(device, event.target.files[0]);
+          event.target.value = "";
+        }}
+      />
+      ${upload.busy
+        ? html`<progress aria-label="Progress"></progress>
+            <p class="hint" role="status">Checking ${upload.file} and handing it to the bridge.</p>`
+        : html`<p class="hint">
+            In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>, and take the
+            <b>OTA format</b>. Then drop the file here.
+          </p>`}
+      ${upload.error
+        ? html`<p class="error" role="alert"><b>${upload.file}:</b> ${upload.error}.</p>`
+        : nothing}
+    </section>`;
+  }
+
+  async _sendFirmware({ mac }, file) {
+    if (!file) return;
+    const upload = { mac, file: file.name };
+    this._upload = { ...upload, busy: true };
+    let error;
+    try {
+      const url = `/api/${DOMAIN}/firmware/${mac}`;
+      const response = await this.hass.fetchWithAuth(url, { method: "POST", body: file });
+      if (response.status === 413) error = "The file is too big for a device";
+      else if (!response.ok) error = (await response.json()).message;
+    } catch {
+      error = "Home Assistant didn't answer. Try again";
+    }
+    this._upload = error && { ...upload, error };
   }
 
   _renderEntity(entity) {
@@ -1496,6 +1596,7 @@ class Espnow2MqttPanel extends LitElement {
       name: device ? this._name(device) : entry.name,
       bridge: bridge ? this._bridgeName(bridge) : "Bridge",
       state: this._stateThen(device, entry),
+      detail: entry.type.startsWith("update") ? this._version(entry.detail) : entry.detail,
       since: entry.since && this._when(entry.since),
     };
     const more = advice?.(named);
@@ -1534,6 +1635,7 @@ class Espnow2MqttPanel extends LitElement {
       "take-over": () => this._renderTakeOver(dialog),
       connect: () => this._renderConnect(dialog),
       link: () => this._renderAddLink(dialog),
+      "firmware-key": () => this._renderFirmwareKey(dialog),
     }[dialog.kind]();
     return html`<dialog
       aria-labelledby="dialog-title"
@@ -2101,6 +2203,123 @@ class Espnow2MqttPanel extends LitElement {
     `;
   }
 
+  _renderFirmwareKey(dialog) {
+    const key = this._data.firmware_key;
+    const enter = () => (this._dialog = { ...dialog, phase: "enter", error: undefined });
+    const cancel = html`<button type="button" class="text" @click=${() => this._close()}>Cancel</button>`;
+    if (dialog.phase === "enter") {
+      const save = (event) => {
+        event.preventDefault();
+        const text = this.renderRoot.querySelector("#key").value;
+        this._run(async () => {
+          await this._call("set_firmware_key", { key: text });
+          return { phase: undefined };
+        });
+      };
+      const read = async (event) => {
+        this.renderRoot.querySelector("#key").value = await event.target.files[0].text();
+      };
+      return html`<form @submit=${save}>
+        <h2 id="dialog-title">Use a key that you have</h2>
+        <p>
+          This is the file <code>firmware-key.pem</code>, from the command line tool or from another
+          Home Assistant.
+          ${key
+            ? "It replaces the present key. Devices with the present key then take no firmware from here."
+            : nothing}
+        </p>
+        <label class="field">
+          <span>Choose the file</span>
+          <input type="file" accept=".pem" @change=${read} />
+        </label>
+        <label class="field">
+          <span>Or paste its text</span>
+          <textarea id="key" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" required></textarea>
+        </label>
+        ${this._renderDialogError(dialog)}
+        <div class="buttons">
+          ${cancel}
+          <button class="primary" ?disabled=${dialog.busy}>Use this key</button>
+        </div>
+      </form>`;
+    }
+    if (!key) {
+      const create = () =>
+        this._run(async () => {
+          await this._call("create_firmware_key");
+          return {};
+        });
+      return html`
+        <h2 id="dialog-title">Updates without a cable</h2>
+        <p>
+          A device takes only firmware that is signed with your key, so nobody else can put
+          something on it. Home Assistant can make this key and sign for you.
+        </p>
+        <p>
+          Everybody who controls this Home Assistant, or has one of its backups, can then install
+          firmware on these devices. If you don't want that,
+          <a href="${DOCS}/updates#command-line" target="_blank" rel="noreferrer">keep the key on your computer</a>.
+        </p>
+        ${this._renderDialogError(dialog)}
+        <div class="buttons">
+          ${cancel}
+          <button class="text" @click=${enter}>I have a key</button>
+          <button class="primary" ?disabled=${dialog.busy} @click=${create}>Make a key</button>
+        </div>
+      `;
+    }
+    const lines = `espnow2mqtt_device:\n  updates:\n    public_key: "${key}"`;
+    const copy = () =>
+      this._run(async () => {
+        const text = this.renderRoot.querySelector("#lines");
+        text.focus();
+        text.select();
+        // Browsers only allow it over HTTPS. Without it, the text is ready to be copied by hand
+        await navigator.clipboard?.writeText(lines);
+        return { copied: Boolean(navigator.clipboard) };
+      });
+    const save = () =>
+      this._run(async () => {
+        const { key: text } = await this._call("firmware_key");
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([text], { type: "application/x-pem-file" }));
+        link.download = "firmware-key.pem";
+        link.click();
+        URL.revokeObjectURL(link.href);
+        return {};
+      });
+    const device = this._dialogDevice(dialog);
+    return html`
+      <h2 id="dialog-title">${device?.update ? "Key for firmware" : "Set up the device"}</h2>
+      ${device?.update
+        ? html`<p>A device takes firmware from this page if it has these lines in its YAML.</p>`
+        : html`<ol class="steps">
+            <li>Add <code>updates</code> with this key to <code>espnow2mqtt_device</code> in its YAML.</li>
+            <li>Install it over USB, for the last time.</li>
+            <li>From then on, drop new firmware on this page.</li>
+          </ol>`}
+      <label class="field">
+        <span>For the YAML</span>
+        <textarea id="lines" rows="4" readonly wrap="off" .value=${lines}></textarea>
+      </label>
+      <p class="hint">
+        For Arduino, see
+        <a href="${DOCS}/updates#arduino" target="_blank" rel="noreferrer">the docs</a>. Home
+        Assistant's backups have the private key in them. Without it, a device takes firmware only
+        over USB, so save it if you have no backups. Keep it secret, like a password.
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${enter}>Change key</button>
+        <button class="text" ?disabled=${dialog.busy} @click=${save}>Save key</button>
+        <button class="text" @click=${() => this._close()}>Close</button>
+        <button class="primary" autofocus ?disabled=${dialog.busy} @click=${copy}>
+          ${dialog.copied ? "Copied" : "Copy lines"}
+        </button>
+      </div>
+    `;
+  }
+
   _renderGone() {
     return html`
       <h2 id="dialog-title">Done</h2>
@@ -2285,6 +2504,21 @@ class Espnow2MqttPanel extends LitElement {
       height: 6px;
       margin: 0 16px 12px;
       accent-color: var(--primary-color);
+    }
+    .firmware {
+      outline: 2px dashed transparent;
+      outline-offset: -6px;
+    }
+    .firmware.dragging {
+      outline-color: var(--primary-color);
+      background: color-mix(in srgb, var(--primary-color) 10%, var(--card-background-color, #fff));
+    }
+    .firmware .hint b {
+      font-weight: 500;
+    }
+    .firmware .error {
+      margin: 0 16px 16px;
+      overflow-wrap: anywhere;
     }
     .notice {
       display: flex;
@@ -2826,6 +3060,7 @@ class Espnow2MqttPanel extends LitElement {
       font-size: 12px;
     }
     .field input,
+    .field textarea,
     .field select {
       width: 100%;
       height: 48px;
@@ -2836,6 +3071,24 @@ class Espnow2MqttPanel extends LitElement {
       color: inherit;
       font: inherit;
       font-size: 16px;
+    }
+    .field input[type="file"] {
+      padding: 10px 12px;
+      font-size: 14px;
+    }
+    .field textarea {
+      display: block;
+      height: auto;
+      padding: 12px;
+      resize: vertical;
+      font-size: 13px;
+    }
+    .field textarea,
+    .sheet code {
+      font-family: var(--ha-font-family-code, monospace);
+    }
+    .sheet a {
+      color: var(--primary-color);
     }
     .setting {
       display: flex;

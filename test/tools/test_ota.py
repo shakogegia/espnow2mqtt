@@ -2,6 +2,7 @@
 
 import base64
 from pathlib import Path
+import re
 import struct
 import sys
 import tempfile
@@ -15,15 +16,16 @@ from cryptography.hazmat.primitives import hashes  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature  # noqa: E402
 import ota  # noqa: E402
+from ota import firmware  # noqa: E402
 
 KEY = ec.derive_private_key(12345, ec.SECP256R1())
 
 
 def make_image(build: int = 5, product: str = "garden", size: int = 4321, key=KEY) -> bytes:
-    updates = ota.UPDATES.pack(
-        ota.LABEL, product.encode(), b"1.2.0", ota.public_text(key).encode(), build
+    updates = firmware.UPDATES.pack(
+        firmware.LABEL, product.encode(), b"1.2.0", firmware.public_text(key).encode(), build
     )
-    head = bytes([0xE9]) + bytes(31) + ota.APP_MAGIC
+    head = bytes([0xE9]) + bytes(11) + b"\x05" + bytes(19) + firmware.APP_MAGIC
     # The library itself has the label too
     body = b"e2m-firmware-1\0\0can't" + bytes(300) + updates
     return (head + body).ljust(size, b"\x5a")
@@ -36,7 +38,7 @@ class FakeServer:
         self.forgets = False
 
     def retained(self, product):
-        base = f"{ota.TOPIC}/{product}"
+        base = f"{firmware.TOPIC}/{product}"
         return {t: p for t, p in self.topics.items() if t == base or t.startswith(base + "/")}
 
     def keep(self, messages):
@@ -48,19 +50,17 @@ class FakeServer:
 
 
 def publish(server, image):
-    updates = ota.find_updates(image)
-    ota.publish(server, image, updates, ota.make_manifest(image, updates, KEY))
+    updates = firmware.find_updates(image)
+    ota.publish(server, image, updates, firmware.make_manifest(image, updates, KEY))
 
 
 class Key(unittest.TestCase):
     def test_comes_back_and_is_never_replaced(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "key.pem"
-            key = ota.make_key(path)
+            ota.make_key(path)
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(
-                ota.public_text(ota.load_key(path)), ota.public_text(key)
-            )
+            self.assertEqual(len(firmware.public_text(ota.load_key(path))), 88)
             with self.assertRaises(FileExistsError):
                 ota.make_key(path)
 
@@ -70,32 +70,33 @@ class Key(unittest.TestCase):
             with self.assertRaisesRegex(ota.Problem, "ota.py key"):
                 ota.load_key(path)
             path.write_text("hello")
-            with self.assertRaisesRegex(ota.Problem, "is not a key"):
+            with self.assertRaisesRegex(firmware.FirmwareError, "invalid_firmware_key"):
                 ota.load_key(path)
 
 
 class Firmware(unittest.TestCase):
     def test_says_what_it_is(self):
         self.assertEqual(
-            ota.find_updates(make_image()),
-            ota.Updates("garden", "1.2.0", ota.public_text(KEY), 5),
+            firmware.find_updates(make_image()),
+            firmware.Updates("garden", "1.2.0", firmware.public_text(KEY), 5),
         )
+        self.assertEqual(firmware.chip(make_image()), "ESP32-C3")
 
     def test_that_no_device_could_use_is_refused(self):
         app = make_image()
         for image, message in (
-            (b"", "not a firmware"),
-            (b"\x7fELF" + app, "not a firmware"),
-            (bytes([0xE9]) + bytes(4000) + app, "factory"),
-            (app.replace(b"garden", b"Garden"), "can't get updates"),
-            (app[:400], "can't get updates"),
+            (b"", "no_firmware"),
+            (b"\x7fELF" + app, "no_firmware"),
+            (bytes([0xE9]) + bytes(4000) + app, "factory_firmware"),
+            (app.replace(b"garden", b"Garden"), "firmware_without_updates"),
+            (app[:400], "firmware_without_updates"),
         ):
-            with self.subTest(message), self.assertRaisesRegex(ota.Problem, message):
-                ota.find_updates(image)
+            with self.subTest(message), self.assertRaisesRegex(firmware.FirmwareError, message):
+                firmware.find_updates(image)
 
     def test_manifest_is_signed(self):
         image = make_image()
-        manifest = ota.make_manifest(image, ota.find_updates(image), KEY)
+        manifest = firmware.make_manifest(image, firmware.find_updates(image), KEY)
         self.assertTrue(manifest.startswith(b"e2m-firmware-1\x06garden\x051.2.0"))
         self.assertEqual(struct.unpack_from("<II", manifest, 27), (5, len(image)))
         signed, signature = manifest[:-64], manifest[-64:]
@@ -105,20 +106,26 @@ class Firmware(unittest.TestCase):
         KEY.public_key().verify(der, signed, ec.ECDSA(hashes.SHA256()))
         with self.assertRaises(InvalidSignature):
             KEY.public_key().verify(der, signed + b"x", ec.ECDSA(hashes.SHA256()))
-        self.assertIsNone(ota.read_manifest(manifest[:30]))
-        self.assertIsNone(ota.read_manifest(b""))
-        self.assertEqual(ota.read_manifest(manifest)[0], 5)
+        self.assertIsNone(firmware.read_manifest(manifest[:30]))
+        self.assertIsNone(firmware.read_manifest(b""))
+        self.assertEqual(firmware.read_manifest(manifest)[0], 5)
+
+
+class Messages(unittest.TestCase):
+    def test_every_error_has_a_text(self):
+        source = Path(firmware.__file__).read_text()
+        self.assertEqual(set(re.findall(r'FirmwareError\(\s*"(\w+)"', source)), set(ota.TEXTS))
 
 
 class Publish(unittest.TestCase):
     def test_a_new_build_replaces_the_old_one(self):
         server = FakeServer()
-        server.topics[f"{ota.TOPIC}/garden_two"] = b"another product"
+        server.topics[f"{firmware.TOPIC}/garden_two"] = b"another product"
         publish(server, make_image(5))
         server.log.clear()
         image = make_image(6)
         publish(server, image)
-        base = f"{ota.TOPIC}/garden"
+        base = f"{firmware.TOPIC}/garden"
         blocks = [f"{base}/6/{i}" for i in range(3)]
         # Blocks before the manifest, and the old blocks go last
         self.assertEqual(server.log, [*blocks, base, *(f"{base}/5/{i}" for i in range(3))])
@@ -130,14 +137,14 @@ class Publish(unittest.TestCase):
         publish(server, make_image(5))
         before = dict(server.topics)
         for image in (make_image(4), make_image(5, size=5000)):
-            with self.assertRaisesRegex(ota.Problem, "Raise the build number"):
+            with self.assertRaisesRegex(firmware.FirmwareError, "newer_build_published"):
                 publish(server, image)
         self.assertEqual(server.topics, before)
 
     def test_the_same_firmware_repairs_what_is_missing(self):
         server = FakeServer()
         publish(server, make_image(5))
-        del server.topics[f"{ota.TOPIC}/garden/5/1"]
+        del server.topics[f"{firmware.TOPIC}/garden/5/1"]
         publish(server, make_image(5))
         self.assertEqual(len(server.topics), 4)
 

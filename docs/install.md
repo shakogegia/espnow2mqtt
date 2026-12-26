@@ -71,7 +71,7 @@ Home Assistant may also offer the same board as a new ESPHome device. Select **I
 
 **My sensor** appears in Home Assistant with its temperature. If it doesn't, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
 
-ESPHome shows this device as offline. That is normal, because it has no Wi-Fi. You update it over USB, or [through the bridge](updates.md) once you set that up.
+ESPHome shows this device as offline. That is normal, because it has no Wi-Fi. You update it over USB, or [from the ESP-NOW page](updates.md) once you set that up.
 
 ## Next steps
 

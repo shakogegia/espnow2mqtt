@@ -11,6 +11,7 @@ import probatio
 from .approvals import valid_request
 from .backup import valid_key
 from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED
+from .firmware import FirmwareError
 from .hub import Hub
 
 
@@ -29,6 +30,9 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_remove_bridge,
         ws_backup_key,
         ws_set_backup_key,
+        ws_create_firmware_key,
+        ws_set_firmware_key,
+        ws_firmware_key,
         ws_set_led,
         ws_take_over,
         ws_connect_bridge,
@@ -36,7 +40,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, command)
 
 
-def _hub(hass: HomeAssistant) -> Hub:
+def get_hub(hass: HomeAssistant) -> Hub:
+    """Return the running hub."""
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
     if not entries:
         raise HomeAssistantError("ESP-NOW is not set up")
@@ -85,7 +90,7 @@ async def ws_pair(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Let one device pair during the next two minutes."""
-    await _hub(hass).async_pair(msg["bridge"], msg["code"])
+    await get_hub(hass).async_pair(msg["bridge"], msg["code"])
     connection.send_result(msg["id"])
 
 
@@ -98,7 +103,7 @@ async def ws_stop_pairing(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Stop pairing before the time is up."""
-    await _hub(hass).async_stop_pairing(msg["bridge"])
+    await get_hub(hass).async_stop_pairing(msg["bridge"])
     connection.send_result(msg["id"])
 
 
@@ -111,7 +116,7 @@ async def ws_forget(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Make the bridge delete a device. "confirmed" is false if it didn't say so in time."""
-    confirmed = await _hub(hass).async_forget(msg["mac"])
+    confirmed = await get_hub(hass).async_forget(msg["mac"])
     connection.send_result(msg["id"], {"confirmed": confirmed})
 
 
@@ -124,7 +129,7 @@ async def ws_install(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Install the newest firmware on a device."""
-    await _hub(hass).async_install(msg["mac"])
+    await get_hub(hass).async_install(msg["mac"])
     connection.send_result(msg["id"])
 
 
@@ -143,7 +148,7 @@ async def ws_decide(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Allow or refuse what a device asked for."""
-    await _hub(hass).async_decide(msg["mac"], msg["request"], msg["allowed"])
+    await get_hub(hass).async_decide(msg["mac"], msg["request"], msg["allowed"])
     connection.send_result(msg["id"])
 
 
@@ -166,7 +171,7 @@ async def ws_set_link(
 ) -> None:
     """Let an event of a device set a control of another one, without Home Assistant."""
     where = {key: msg[key] for key in ("event", "event_type", "target", "control")}
-    await _hub(hass).async_set_link(msg["mac"], where, msg["command"])
+    await get_hub(hass).async_set_link(msg["mac"], where, msg["command"])
     connection.send_result(msg["id"])
 
 
@@ -179,7 +184,7 @@ async def ws_remove_device(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Remove a device from Home Assistant without the bridge."""
-    await _hub(hass).async_remove_device(msg["mac"])
+    await get_hub(hass).async_remove_device(msg["mac"])
     connection.send_result(msg["id"])
 
 
@@ -192,7 +197,7 @@ async def ws_remove_bridge(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Remove a bridge that is gone from Home Assistant without the bridge."""
-    await _hub(hass).async_remove_bridge(msg["name"])
+    await get_hub(hass).async_remove_bridge(msg["name"])
     connection.send_result(msg["id"])
 
 
@@ -203,7 +208,7 @@ def ws_backup_key(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Return the backup key, for a copy outside Home Assistant."""
-    connection.send_result(msg["id"], {"key": _hub(hass).backup_key.key})
+    connection.send_result(msg["id"], {"key": get_hub(hass).backup_key.key})
 
 
 @websocket_api.require_admin
@@ -222,8 +227,45 @@ def ws_set_backup_key(
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="invalid_backup_key"
         ) from err
-    _hub(hass).backup_key.async_set(key)
+    get_hub(hass).backup_key.async_set(key)
     connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/create_firmware_key"})
+@callback
+def ws_create_firmware_key(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Make the key that signs firmware for the devices, if there is none."""
+    get_hub(hass).firmware.async_create_key()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/set_firmware_key", probatio.Required("key"): str}
+)
+@callback
+def ws_set_firmware_key(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Sign with a key that the devices know already."""
+    try:
+        get_hub(hass).firmware.async_set_key(msg["key"])
+    except FirmwareError as err:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key=err.key) from err
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/firmware_key"})
+@callback
+def ws_firmware_key(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return the private key, for a copy outside Home Assistant."""
+    connection.send_result(msg["id"], {"key": get_hub(hass).firmware.private_key})
 
 
 @websocket_api.require_admin
@@ -241,7 +283,7 @@ async def ws_set_led(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Set the pin of the LED on the bridge's board."""
-    await _hub(hass).async_set_led(msg["bridge"], msg["pin"], msg["inverted"])
+    await get_hub(hass).async_set_led(msg["bridge"], msg["pin"], msg["inverted"])
     connection.send_result(msg["id"])
 
 
@@ -258,7 +300,7 @@ async def ws_take_over(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Let a new bridge take the place of one that is gone."""
-    await _hub(hass).async_take_over(msg["bridge"], msg["old"])
+    await get_hub(hass).async_take_over(msg["bridge"], msg["old"])
     connection.send_result(msg["id"])
 
 
@@ -271,5 +313,5 @@ async def ws_connect_bridge(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Give a bridge that is not on MQTT the login of Home Assistant."""
-    await _hub(hass).async_connect_bridge(msg["bridge"])
+    await get_hub(hass).async_connect_bridge(msg["bridge"])
     connection.send_result(msg["id"])

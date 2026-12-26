@@ -188,7 +188,7 @@ The owner message has a mark that differs for each key. It is a part of an HMAC 
 
 ### Firmware updates
 
-A firmware travels over the broker and the bridge, and a device trusts neither of them. The owner signs each firmware on their computer, and the public key is in the firmware that already runs. So a stolen broker password or a hacked bridge can't put its own firmware on a device. [Update a device](updates.md) shows the steps, and the [protocol reference](protocol.md#firmware-updates) the packets.
+A firmware travels over the broker and the bridge, and a device trusts neither of them. The owner signs each firmware, and the public key is in the firmware that already runs. So a stolen broker password or a hacked bridge can't put its own firmware on a device. [Update a device](updates.md) shows the steps, and the [protocol reference](protocol.md#firmware-updates) the packets.
 
 - **The device checks before it writes and before it starts.** First the signature over the product, the build number, the size and the SHA-256, then the SHA-256 of what it wrote. Only after that does it choose the new partition.
 - **Builds only go up.** An old signed firmware with a known hole can't come back over the air.
@@ -196,6 +196,13 @@ A firmware travels over the broker and the bridge, and a device trusts neither o
 - **The user starts it.** A battery device spends energy on the download, so the bridge never starts one by itself.
 - **The blocks are on the broker, not in the bridge's flash.** The bridge has no room for a second firmware next to its own. It holds two blocks of 2000 bytes in RAM.
 - **The firmware isn't encrypted.** Whoever can read the broker can read it.
+
+**Who signs.** The owner chooses between two places for the private key:
+
+- **Home Assistant** makes the key when the owner asks for it, keeps it in its own storage, and signs a file that an administrator drops on the page. This is the easy way. It means that whoever controls Home Assistant, or has a backup of it, can put firmware on the devices. They could already control every device before, but not change its code.
+- **The owner's computer**, with `tools/ota.py`. Then a hacked Home Assistant can only offer firmware that the owner signed.
+
+The bridge never has the key. The page doesn't sign in the browser, because browsers allow that only over HTTPS, and most people open Home Assistant at home without it.
 
 The signature is ECDSA with P-256, because every ESP32's crypto library has it. An Ed25519 signature would be shorter to handle, but mbedTLS can't check one.
 
@@ -247,7 +254,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/event/<key>` | bridge to HA | no | `{"event_type": …}` |
 | `espnow2mqtt/<mac>/set/<key>` | HA to bridge | no | New value for a control. Queued for the device |
 | `espnow2mqtt/<mac>/update` | bridge to HA | yes | Which firmware the device has, which one is offered, and the progress |
-| `espnow2mqtt/firmware/<product>/…` | `tools/ota.py` to bridge | yes | The signed firmware, in blocks of 2000 bytes |
+| `espnow2mqtt/firmware/<product>/…` | HA or `tools/ota.py` to bridge | yes | The signed firmware, in blocks of 2000 bytes |
 | `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The integration or the blueprint runs it |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength, packet loss and the relay. Its arrival sets "last seen" |
 | `espnow2mqtt/<name>/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |
