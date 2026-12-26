@@ -210,3 +210,15 @@ def make_blocks(image: bytes, updates: Updates) -> dict[str, bytes]:
     """Return the topics and the pieces of a firmware."""
     base = f"{TOPIC}/{updates.product}/{updates.build}"
     return {f"{base}/{at // BLOCK}": image[at : at + BLOCK] for at in range(0, len(image), BLOCK)}
+
+
+def useless_topics(
+    before: dict[str, bytes], base: str, manifest: bytes, blocks: dict[str, bytes]
+) -> list[str]:
+    """Return the topics to delete if the server didn't keep all blocks of a firmware.
+
+    An older firmware stays as it was. The same one from an earlier try is broken too.
+    """
+    signature = 64
+    again = before.get(base, b"")[:-signature] == manifest[:-signature]
+    return [topic for topic in (base, *blocks) if again or topic not in before]
