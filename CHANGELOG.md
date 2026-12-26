@@ -6,6 +6,33 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-26
+
+Direct control works reliably while Home Assistant is down, also with a bridge on a USB cable. You can choose the external antenna of a board on the **ESP-NOW** page, and see how well a relay hears the devices behind it.
+
+Update the Home Assistant integration first, then the bridge, and then your relays if you have any. Other devices need no update and don't have to be paired again.
+
+### Added
+
+- Choose the external antenna on the **ESP-NOW** page, for [boards with a built-in antenna and a socket](https://shakogegia.github.io/espnow2mqtt/boards#antenna-pin), such as the Seeed Studio XIAO ESP32-C6. If Home Assistant can't reach the bridge with it, the bridge goes back to the antenna before ([#320](https://github.com/shakogegia/espnow2mqtt/issues/320)).
+- The **ESP-NOW** page says when a newer version of espnow2mqtt is out than the one in a device, and [how to get it](https://shakogegia.github.io/espnow2mqtt/updates#new-version) ([#298](https://github.com/shakogegia/espnow2mqtt/issues/298)).
+- The **ESP-NOW** page shows how well a [relay](https://shakogegia.github.io/espnow2mqtt/relay) hears each device behind it. The bridge and the relay need this version, and the devices behind the relay don't ([#301](https://github.com/shakogegia/espnow2mqtt/issues/301)).
+- The pages of the bridge and of each device in Home Assistant have the link **Visit**, which opens them on the **ESP-NOW** page ([#314](https://github.com/shakogegia/espnow2mqtt/issues/314)).
+
+### Changed
+
+- Under **Settings > Devices & services > ESP-NOW**, the button **Add hub** is now **Add a Wi-Fi bridge** and says how to do it. Before, it only said that ESP-NOW is already set up. **Connect a USB bridge** next to it is now **Add a USB bridge** ([#309](https://github.com/shakogegia/espnow2mqtt/issues/309)).
+- After you install new firmware on one of [several identical devices](https://shakogegia.github.io/espnow2mqtt/updates#identical), the others no longer say **Update available**. They say whose new firmware they can take too ([#298](https://github.com/shakogegia/espnow2mqtt/issues/298)).
+- The bridge tells the packet loss of a device only after 20 of its packets have arrived. Before, one lost packet looked like a bad connection for a while after each restart of the bridge ([#300](https://github.com/shakogegia/espnow2mqtt/issues/300)).
+- A bridge that changes from Wi-Fi to USB stays on the Wi-Fi channel that it used last, so its devices don't have to search for it. Update the bridge over Wi-Fi before you change it ([#312](https://github.com/shakogegia/espnow2mqtt/issues/312)).
+
+### Fixed
+
+- [Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) works reliably while Home Assistant or the MQTT broker is away. Before, most presses did nothing if one of the devices also measures something. With a bridge on a USB cable, that happened during every restart of Home Assistant ([#325](https://github.com/shakogegia/espnow2mqtt/issues/325)).
+- Devices and relays stay on the bridge's channel while Home Assistant or the MQTT broker is away. Before, most of them searched all channels for the bridge again and again ([#325](https://github.com/shakogegia/espnow2mqtt/issues/325)).
+- If another board takes the place of a USB bridge on a port with the same name, such as in Docker, Home Assistant now offers it updates too ([#323](https://github.com/shakogegia/espnow2mqtt/issues/323)).
+- A bridge whose board needed low transmit power on Wi-Fi uses it on a USB cable too. Before, its devices might not hear its answers there ([#315](https://github.com/shakogegia/espnow2mqtt/issues/315)).
+
 ## [0.13.0] - 2026-12-26
 
 Small boards with a weak radio, such as many with an ESP32-C3, are easier to pair. Sensors can control lights without Home Assistant, and what they turn on can turn off again by itself. The bridge answers devices faster. This version also has security fixes, so we recommend it for everyone.
@@ -426,7 +453,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.10.0...v0.11.0
