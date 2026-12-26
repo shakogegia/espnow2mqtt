@@ -13,7 +13,8 @@ namespace {
 
 // A device on a battery must not try all day.
 constexpr uint8_t kMaxTries = 3;
-constexpr uint32_t kBlocksAhead = 2;
+// A device needs about 50 ms for one, and the broker can take longer for the next.
+constexpr uint32_t kBlocksAhead = 3;
 
 std::string version_text(const std::string& version, uint32_t build) {
   // Two builds of one version must differ, or Home Assistant shows no update.
@@ -109,7 +110,7 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
       if (product == products_.end() || !product->second) return {};
       end_download(out);
       const Manifest& manifest = *product->second;
-      download_ = Download{mac, manifest.product, manifest.build, manifest.size, now};
+      download_ = Download{mac, manifest.product, manifest.build, manifest.size, now, now};
       want_blocks(0, out);
       break;
     }
@@ -127,6 +128,10 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
       break;
     }
     case FetchStep::Done:
+      if (download_) {
+        out.news.push_back("Sent " + mac_text(mac) + " its new firmware in " +
+                           std::to_string((now - download_->started_at + 500) / 1000) + " s");
+      }
       end_download(out);
       device.update = {};
       device.update.percent = 100;
@@ -143,30 +148,34 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
   return {};
 }
 
-std::optional<Block> Bridge::block_for(const Packet& packet) const {
+std::vector<Block> Bridge::blocks_for(const Packet& packet) const {
   const Result<Fetch> fetch = decode_fetch(packet.payload);
-  if (!fetch || !download_ || download_->device != packet.header.origin) return std::nullopt;
+  if (!fetch || !download_ || download_->device != packet.header.origin) return {};
   if (fetch->step == FetchStep::Manifest) {
     auto product = products_.find(download_->product);
-    if (product == products_.end() || !product->second) return std::nullopt;
+    if (product == products_.end() || !product->second) return {};
     Result<Bytes> manifest = encode(*product->second);
-    if (!manifest) return std::nullopt;
-    return Block{{}, 0, std::move(*manifest)};
+    if (!manifest) return {};
+    return {Block{{}, kMaxChunksPerFetch, std::move(*manifest)}};
   }
-  if (fetch->step != FetchStep::Data || fetch->build != download_->build) return std::nullopt;
-  const uint32_t offset = fetch->value;
-  Block block{{}, offset, {}};
-  auto found = download_->blocks.find(offset / kFirmwareBlock);
-  if (found == download_->blocks.end()) return block;
-  const ByteView data = ByteView(found->second).skip(offset % kFirmwareBlock).first(kFirmwareChunk);
-  block.data.assign(data.begin(), data.end());
-  return block;
+  if (fetch->step != FetchStep::Data || fetch->build != download_->build) return {};
+  const uint32_t start = fetch->value;
+  auto found = download_->blocks.find(start / kFirmwareBlock);
+  if (found == download_->blocks.end() || found->second.empty()) return {Block{{}, start, {}}};
+  const ByteView rest = ByteView(found->second).skip(start % kFirmwareBlock);
+  std::vector<Block> blocks;
+  for (uint32_t i = 0; i < std::min(fetch->chunks, kMaxChunksPerFetch); ++i) {
+    const ByteView data = rest.skip(i * kFirmwareChunk).first(kFirmwareChunk);
+    if (data.size() == 0) break;
+    blocks.push_back({{}, start + i * kFirmwareChunk, Bytes(data.begin(), data.end())});
+  }
+  return blocks;
 }
 
 // The broker
 
-// The device reads from start to end, so the next block is on its way before it
-// is needed.
+// The device reads from start to end, so the next blocks are on their way before they
+// are needed.
 void Bridge::want_blocks(uint32_t first, Effects& out) {
   std::map<uint32_t, Bytes>& blocks = download_->blocks;
   auto topic = [&](uint32_t index) {

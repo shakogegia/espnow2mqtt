@@ -238,6 +238,7 @@ class Bridge {
     std::string product;
     uint32_t build;
     uint32_t size;
+    uint64_t started_at;
     uint64_t used_at;
     std::map<uint32_t, Bytes> blocks{};
   };
@@ -414,8 +415,8 @@ class Bridge {
   Result<void> install(const Mac& mac, Device& device, uint64_t now, Effects& out);
   Result<void> use_fetch(Device& device, const Packet& packet, uint64_t now, Effects& out);
   bool may_fetch(const Mac& mac, const Device& device) const;
-  // What answers a Fetch besides the ack, nullopt if there is nothing to fetch.
-  std::optional<Block> block_for(const Packet& packet) const;
+  // What answers a Fetch, without the ack. Empty if there is nothing to fetch.
+  std::vector<Block> blocks_for(const Packet& packet) const;
   void want_blocks(uint32_t first, Effects& out);
   void on_firmware(const FirmwareTopic& topic, std::string_view payload, Effects& out);
   void on_new_manifest(const std::string& product, Effects& out);

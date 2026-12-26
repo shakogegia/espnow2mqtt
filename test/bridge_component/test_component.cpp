@@ -1,6 +1,8 @@
 // Tests of the ESPHome component in a simulated world. E2M_TRACE=1 prints the component's log. With E2M_USB=1, the bridge
 // has a USB cable instead of Wi-Fi.
 
+#include "../host/signer.h"
+#include "espnow2mqtt/firmware.h"
 #include "world.h"
 
 namespace {
@@ -2525,4 +2527,43 @@ TEST(devices_get_their_answers_at_once) {
   time_to_answer(5);  // the first event after a while takes another exchange
   CHECK(time_to_answer(1) < 16);
   CHECK(time_to_answer(5) < 16);
+}
+
+TEST(the_frames_of_an_update_follow_each_other_without_a_pause) {
+  const Signer owner;
+  World world;
+  Node &node = world.node(0);
+  node.config.description.product = "node";
+  node.config.description.build = 1;
+  node.config.update_key = owner.public_key();
+  node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+  REQUIRE(world.pair(node));
+
+  const Bytes image(100000, 0x5a);
+  Manifest manifest;
+  manifest.product = "node";
+  manifest.version = "2.0.0";
+  manifest.build = 2;
+  manifest.size = image.size();
+  Sha256 hash;
+  hash.add(image);
+  manifest.sha256 = *hash.finish();
+  const Bytes unsigned_manifest = *encode(manifest);
+  manifest.signature =
+      owner.sign(ByteView(unsigned_manifest).first(unsigned_manifest.size() - manifest.signature.size()));
+  const auto put = [&](const std::string &topic, ByteView data) {
+    world.from_home(topic, std::string(data.begin(), data.end()), true);
+  };
+  for (uint32_t i = 0; i * kFirmwareBlock < image.size(); i++)
+    put(block_topic("node", 2, i), ByteView(image).skip(i * kFirmwareBlock).first(kFirmwareBlock));
+  put(manifest_topic("node"), *encode(manifest));
+  world.run(3000);
+
+  world.from_home(node.topic("set/e2m_update"), "INSTALL");
+  const uint64_t start = chip.now;
+  CHECK(world.run_until([&] { return node.updated; }, 60000));
+  // 500 frames in 100 answers. With a pause between any two, it would take 1000 ms. The blocks come slower over a cable.
+  if (!OVER_USB)
+    CHECK(chip.now - start < 800);
+  CHECK(node.firmware == image);
 }

@@ -290,7 +290,7 @@ The answer to a [`Fetch`](#fetch) for the manifest or for data.
 | Field | Type | Value |
 |---|---|---|
 | prefix | | As in [Ack](#ack) |
-| `offset` | `u32` | Where the data belongs in the firmware. 0 for the manifest |
+| `offset` | `u32` | Where the data belongs in the firmware. With the manifest, the highest `chunks` that a [`Fetch`](#fetch) can have. Older bridges say 0 there |
 | `data` | bytes | The rest of the payload, at most 200 bytes. Empty if the bridge doesn't have it yet |
 
 ## Payloads from the device
@@ -577,11 +577,12 @@ A device sends this after it saw `update_waiting`. See [Firmware updates](#firmw
 | `step` | `u8` | What the device wants or tells |
 | `build` | `u32` | The build number of the firmware, or 0 before the device knows it |
 | `value` | `u32` | Depends on `step` |
+| `chunks` | `u8` | How many `Block` packets the device wants, only with `Data`. Left out if it is 1 |
 
 | `step` | Name | `value` | Answer |
 |---|---|---|---|
 | 0 | `Manifest` | 0 | `Block` with the manifest |
-| 1 | `Data` | The offset of the next byte that the device needs | `Block` |
+| 1 | `Data` | The offset of the next byte that the device needs | Up to `chunks` packets of `Block` |
 | 2 | `Done` | 0 | `Ack`. The device restarts into the new firmware |
 | 3 | `Failed` | The reason, as `e2m::UpdateProblem` | `Ack` |
 
@@ -625,12 +626,21 @@ The firmware is on the MQTT server. The Home Assistant integration or `tools/ota
 1. The bridge subscribes to the manifest of each `product` that its devices named. If its `build` is higher than the device's, Home Assistant shows an update.
 2. The user installs it. The bridge sets `update_waiting` in its answers and nudges the device.
 3. The device sends `Fetch` with `Manifest`. It refuses the manifest if the product differs, if the build is not higher than its own, or if the signature doesn't fit the public key in its firmware.
-4. It fetches the data from the start to the end, up to 200 bytes at a time, and writes it to the other app partition. The bridge holds the 2 blocks of 2000 bytes around the offset. If the data isn't there yet, the device asks again after 30 ms, and gives up with `Incomplete` after 10 seconds. Values, events and commands go first at any time.
+4. It fetches the data from the start to the end and writes it to the other app partition. Each `Fetch` asks for up to 5 [chunks](#several-chunks) of 200 bytes. The bridge holds 3 blocks of 2000 bytes, from the offset on. If the data isn't there yet, the device asks again after 30 ms, and gives up with `Incomplete` after 10 seconds. Values, events and commands go first at any time.
 5. After the last byte, the device compares the SHA-256. Only then does it choose the new partition. It sends `Done` and restarts.
 6. The new firmware is on trial. It is kept once the bridge has answered it. If that takes more than 5 minutes, or if it restarts or sleeps before that, the bootloader starts the old one again. An ESP8266 has [no trial](design.md#esp8266-devices): it keeps the new one in any case.
 7. The first packet with a new `epoch` tells the bridge the result. An unchanged `desc_hash` means that the old firmware runs.
 
 A device that loses the connection starts from the beginning. After 3 tries, the bridge drops the update. One download runs at a time, and it lapses 10 seconds after the last `Fetch`. A reboot of the bridge drops the update.
+
+### Several chunks
+
+Most of the time of a download goes into waiting for the next answer, so one `Fetch` can get several `Block` packets. All have the same `in_reply_to`, and the `offset` rises by 200 from one to the next. They end early at the end of a block of 2000 bytes or of the firmware.
+
+- The device takes them only in order. If one is missing, or if the next one doesn't come within 30 ms, it asks again from the first byte that it doesn't have.
+- After that, it asks for half as many, and at least for 1. After 4 full answers in a row, it asks for 1 more. So a download also gets through where only single packets do.
+- An older bridge refuses a `Fetch` with `chunks`, and has 0 as the `offset` of the manifest. The device then always asks for 1, and leaves `chunks` out. An older device does so with every bridge.
+- A relay needs nothing for this. It passes on each packet by itself.
 
 ## Pairing
 

@@ -166,6 +166,23 @@ TEST(call_encodes_to_the_spec_layout) {
   CHECK_ERROR(decode_call(check::text("\x03" "a.b")), Error::Truncated);
 }
 
+// Older bridges refuse a longer one, and older devices send only this
+TEST(a_fetch_of_one_chunk_has_no_number_of_chunks) {
+  const Bytes one = check::hex("01 04030201 C8000000");
+  CHECK_EQ(encode(Fetch{FetchStep::Data, 0x01020304, 200}), one);
+  Result<Fetch> decoded = decode_fetch(one);
+  REQUIRE_OK(decoded);
+  CHECK(decoded->step == FetchStep::Data && decoded->build == 0x01020304 && decoded->value == 200);
+  CHECK_EQ(int{decoded->chunks}, 1);
+
+  const Bytes five = check::hex("01 04030201 C8000000 05");
+  CHECK_EQ(encode(Fetch{FetchStep::Data, 0x01020304, 200, 5}), five);
+  decoded = decode_fetch(five);
+  REQUIRE_OK(decoded);
+  CHECK_EQ(int{decoded->chunks}, 5);
+  CHECK_ERROR(decode_fetch(check::hex("01 04030201 C8000000 00")), Error::BadValue);
+}
+
 TEST(a_piece_of_a_picture_encodes_to_the_spec_layout) {
   const Piece piece{3, 0x01020304, 70, 66, check::text("JPEG")};
   Result<Bytes> encoded = encode(piece);
