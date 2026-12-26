@@ -34,6 +34,7 @@ struct World {
   e2m::DeviceRtc rtc;
   e2m::WakeReason reason = e2m::WakeReason::Reset;
   bool radio = false;
+  uint32_t radio_start_ms = 0;
   uint8_t channel = 0;
 
   World() {
@@ -81,7 +82,10 @@ struct Port final : e2m::DevicePort {
     world->flash = flash;
     return true;
   }
-  bool start_radio(bool) override { return world->radio = true; }
+  bool start_radio(bool) override {
+    world->now += world->radio_start_ms;
+    return world->radio = true;
+  }
   void stop_radio() override { world->radio = false; }
   void set_channel(uint8_t channel) override { world->channel = channel; }
   void send(const e2m::Frame &frame) override {
