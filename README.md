@@ -35,7 +35,7 @@ You need an ESP32 with Wi-Fi for the bridge, a second ESP32 or an ESP8266 for a 
 2. [Install the bridge from your browser](https://shakogegia.github.io/espnow2mqtt/flash). It asks for your Wi-Fi. If the Wi-Fi changes later, use [Connect to Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash#_2-connect-it-to-wi-fi) on the same page.
 3. [Install the test device](https://shakogegia.github.io/espnow2mqtt/test-device) on the second board, and pair it. With a sensor connected, you can install the [ready sensor](https://shakogegia.github.io/espnow2mqtt/sensor) instead.
 
-The bridge can also [plug into the computer that runs Home Assistant](https://shakogegia.github.io/espnow2mqtt/usb), or you can [build it in ESPHome](docs/install.md). [Set up a bridge](docs/bridges.md) compares the ways.
+Instead of Wi-Fi, the bridge can use [a USB cable](https://shakogegia.github.io/espnow2mqtt/usb) to the computer that runs Home Assistant. You can install either one from the browser or [with ESPHome](docs/install.md). [Set up a bridge](docs/bridges.md) helps you choose.
 
 ## What it does
 
@@ -74,7 +74,7 @@ Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.
 
 **Bridge**
 
-- [Set up a bridge](docs/bridges.md) compares the ways: [on Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash), [on a USB cable](https://shakogegia.github.io/espnow2mqtt/usb) and [with ESPHome](docs/install.md).
+- [Set up a bridge](docs/bridges.md) helps you choose how it connects, [over Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash) or [over USB](https://shakogegia.github.io/espnow2mqtt/usb), and how you install it, from the browser or [with ESPHome](docs/install.md).
 - [Look after the bridge](docs/bridge.md) covers its updates, its backup, a new board and the LED.
 - [Print a case](docs/enclosure.md) for it.
 

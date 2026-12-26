@@ -1,14 +1,7 @@
-import { readFileSync } from 'node:fs'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitepress'
 
 const REPO = 'https://github.com/shakogegia/espnow2mqtt'
-
-// The newest release in the changelog. A release changes that file, and the site is built again.
-const VERSION = /^## \[?v?(\d+\.\d+\.\d+)/m.exec(
-  readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8'),
-)?.[1]
-if (!VERSION) throw new Error('CHANGELOG.md has no release')
 
 // The installer only says "Your ESP8266 board is not supported". An ESP8266 can be a device, so the bridge's
 // installer says that instead. The text is in the library's code, and nothing on the page can change it.
@@ -130,9 +123,9 @@ export default defineConfig({
     outline: [2, 3],
     nav: [
       { text: 'Get started', link: '/start' },
+      { text: 'Bridge', link: '/bridges' },
       { text: 'Make a device', link: '/devices' },
-      { text: 'Examples', link: '/examples' },
-      { text: `What’s new<span class="version"> in ${VERSION}</span>`, link: '/changelog' },
+      { text: 'What’s new', link: '/changelog' },
       {
         text: 'Help',
         items: [
@@ -154,9 +147,9 @@ export default defineConfig({
         text: 'Bridge',
         items: [
           { text: 'Set up a bridge', link: '/bridges' },
-          { text: 'On Wi-Fi', link: '/flash' },
-          { text: 'On a USB cable', link: '/usb' },
-          { text: 'With ESPHome', link: '/install' },
+          { text: 'Connect over Wi-Fi', link: '/flash' },
+          { text: 'Connect over USB', link: '/usb' },
+          { text: 'Install with ESPHome', link: '/install' },
           { text: 'Look after the bridge', link: '/bridge' },
         ],
       },

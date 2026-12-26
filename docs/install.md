@@ -1,6 +1,6 @@
-# Install the bridge with ESPHome
+# Install a bridge with ESPHome
 
-Here you build the bridge in ESPHome. Use this page if you want your own config, or have no computer with Chrome, Edge or Firefox. It's easier to [install from your browser](flash.md). [Set up a bridge](bridges.md) compares the ways.
+Here you build the bridge in ESPHome, for a connection [over Wi-Fi](#wi-fi) or [over USB](#usb). Use this page if you want your own config, or have no computer with Chrome, Edge or Firefox. Otherwise it's easier to install from the browser, which works for both, too. [Set up a bridge](bridges.md) compares them.
 
 You need:
 
@@ -11,7 +11,7 @@ You need:
 
 If something doesn't work, please [report it](https://github.com/shakogegia/espnow2mqtt/issues).
 
-## Flash the bridge
+## A bridge on Wi-Fi {#wi-fi}
 
 1. In ESPHome, create a new device. Skip the installation, open its config and copy the `key` under `api` somewhere. You need it in step 4.
 2. Replace the whole config with [`bridge.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/main/firmware/bridge.yaml). GitHub has a copy button at the top right of the file.
@@ -35,6 +35,30 @@ If something doesn't work, please [report it](https://github.com/shakogegia/espn
 Home Assistant now shows a device named **ESP-NOW Bridge** under the MQTT integration. If it doesn't, see [Troubleshooting](troubleshooting.md).
 
 Home Assistant may also offer the same board as a new ESPHome device. Select **Ignore**. Your devices come through MQTT, and ESPHome would show only the bridge itself.
+
+## A bridge on a USB cable {#usb}
+
+1. In ESPHome, create a new device, skip the installation and open its config.
+2. Replace the whole config with [`bridge-usb.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/main/firmware/bridge-usb.yaml). It needs no secrets.
+3. Set `chip`, under `substitutions:` at the top, to the chip of your board, such as `esp32s3`.
+4. Connect the board over USB and choose **Install**.
+5. [Connect it to Home Assistant](usb.md#_2-connect-it-to-home-assistant). From here on, it is the same as a bridge from the browser.
+
+In a config of your own, `connection: usb` is the important line:
+
+```yaml
+logger:
+
+espnow:
+  channel: 1
+
+espnow2mqtt:
+  connection: usb
+```
+
+- The bridge uses the port of ESPHome's log, so `logger:` has to be there. If the board's USB connector goes to a serial chip, such as a CP2102 or CH340, and the chip isn't an ESP32 or ESP32-C2, add `hardware_uart: UART0` under `logger:`.
+- Remove `ota:` if you change anything else in the config. With it, Home Assistant offers the firmware from this website as an update, which replaces your own.
+- To update it, install it again from ESPHome. While you do that, disable ESP-NOW under **Settings > Devices & services**, or plug the bridge into another computer. Otherwise both use the port.
 
 ## Next steps
 

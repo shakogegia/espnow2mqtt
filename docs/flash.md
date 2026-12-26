@@ -1,6 +1,6 @@
-# Install a bridge on Wi-Fi
+# Connect a bridge over Wi-Fi
 
-You install the bridge from this page, without other software, and it joins your Wi-Fi. To compare this with a USB cable or ESPHome, see [Set up a bridge](bridges.md).
+This bridge joins your Wi-Fi and reaches Home Assistant over it. You install it from this page, without other software. You can also [install it with ESPHome](install.md#wi-fi), or connect it [over USB](usb.md) instead. [Set up a bridge](bridges.md) compares them.
 
 You need:
 

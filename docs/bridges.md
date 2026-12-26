@@ -1,25 +1,36 @@
 # Set up a bridge
 
-The bridge, or gateway, is an ESP32 that connects your devices to Home Assistant. You need one. It works the same whichever way you choose here, and you can change it later.
+The bridge, or gateway, is an ESP32 that connects your devices to Home Assistant. You need one. There are two things to choose, and each connection works with each way to install it.
 
-| | [On Wi-Fi](flash.md) | [On a USB cable](usb.md) | [With ESPHome](install.md) |
-|---|---|---|---|
-| Good for | Most homes | A bridge right at the Home Assistant computer | Your own config |
-| You install it | From the browser | From the browser | In ESPHome |
-| Where it can be | Anywhere with Wi-Fi and power | At the computer that runs Home Assistant | Either |
-| It needs | Your 2.4 GHz network | A free USB port | ESPHome, and some YAML |
+**Not sure? Take [Wi-Fi, installed from the browser](flash.md).** That fits most homes.
 
-**Not sure? Take [Wi-Fi](flash.md).** You can put the bridge in the middle of your devices, and nothing has to be plugged into Home Assistant.
+## 1. How it connects to Home Assistant {#connection}
 
-## Wi-Fi or USB?
+| | Over Wi-Fi | Over USB |
+|---|---|---|
+| Where it can be | Anywhere with Wi-Fi and power, such as in the middle of your devices | At the computer that runs Home Assistant |
+| It needs | Your 2.4 GHz network | A free USB port on that computer |
+| If the router is off | Devices can't reach Home Assistant | Nothing changes, if your MQTT broker runs on the same computer |
+| If the router changes its channel | Devices have to search for the bridge | Nothing changes, the bridge has a channel of its own |
 
-Your devices never join your Wi-Fi, in both cases. The difference is how the bridge itself reaches Home Assistant.
+Your devices never join your Wi-Fi, in both cases. They talk to the bridge over ESP-NOW.
 
-- **If the router is off,** a bridge on Wi-Fi can't reach Home Assistant. One on a cable still can, if your MQTT broker runs on the same computer.
-- **If the router changes its channel,** a bridge on Wi-Fi follows it, and the devices have to search for it. On a cable, the channel is the one that you choose, and it stays.
-- **If the Home Assistant computer is far from your devices,** use Wi-Fi, a longer USB cable, or a [relay](range.md).
+## 2. How you install it {#install}
 
-[Change a bridge from one to the other](usb.md#change-a-bridge-from-wi-fi-to-usb-or-back) without pairing your devices again. You can also have [more than one bridge](another-bridge.md), each in its own way.
+| | From the browser | With ESPHome |
+|---|---|---|
+| Good for | Almost everybody | Your own config, or a computer without Chrome, Edge or Firefox |
+| You need | A press on a button | ESPHome, and some YAML |
+| Updates | From Home Assistant, on the ESP-NOW page | You install it again in ESPHome |
+
+## Start here {#start}
+
+| | From the browser | With ESPHome |
+|---|---|---|
+| **Over Wi-Fi** | [Wi-Fi from the browser](flash.md) | [Wi-Fi with ESPHome](install.md#wi-fi) |
+| **Over USB** | [USB from the browser](usb.md) | [USB with ESPHome](install.md#usb) |
+
+You can [change the connection later](usb.md#change-a-bridge-from-wi-fi-to-usb-or-back), without pairing your devices again. You can also have [more than one bridge](another-bridge.md), such as one on Wi-Fi and one on a cable.
 
 ## When it runs
 
