@@ -24,17 +24,17 @@ An ESP32 starts its old firmware again if the new one doesn't work. An ESP8266 c
 
 1. In Home Assistant, open the **ESP-NOW** page and select a device. Under **Updates without a cable**, select **Set up**.
 2. Select **Make a key**. Home Assistant keeps this key and signs with it. If you don't want that, [keep the key on your computer](#command-line).
-3. Select **Copy lines**, and add them to the device's YAML:
+3. Select **Copy lines**, and add them to the device's YAML. For a sketch, see [Arduino](#arduino).
 
-   ```yaml
-   espnow2mqtt_device:
-     updates:
-       public_key: "BNX6tjpP…"
+   ```diff
+    espnow2mqtt_device:
+   +  updates:
+   +    public_key: "BNX6tjpP…"
    ```
 
 4. Install it over USB, for the last time.
 
-On an ESP8266, the lines also have [`accept_risk: true`](#esp8266).
+On an ESP8266, the lines also have [`accept_risk: true`](#esp8266). After the install over USB, press **RST** on the board once, or unplug it and plug it in again. Until then, it takes no updates.
 
 All your devices can have the same key. For the next one, only steps 3 and 4 are left. A new device can [get the key with its first firmware](esphome.md#_2-install-it), so it needs the cable only once.
 
@@ -62,6 +62,8 @@ You need [the setup](#set-it-up-once) for both ways. Leave the `name` and the `p
 2. On the **ESP-NOW** page, open the device and select **Install from ESPHome**.
 
 ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so, and ESPHome shows why when you open the device there.
+
+If the YAML has changes that the device doesn't have yet, the list of devices says **Update available**, and the page of the device says **Changed in ESPHome**. This needs version 0.19.0 of the integration. As in ESPHome, every saved edit counts, even a comment.
 
 Versions 0.16 and 0.17 of the integration call the button **Build and install**, and older ones don't have it. If ESPHome is an app in Home Assistant, it is there without a setup.
 
@@ -98,13 +100,13 @@ The page says when a newer version of espnow2mqtt is out than the one in a devic
 
 The public key is enough. These lines are optional, and help if several devices take the same firmware or you want to number your versions:
 
-```yaml
-espnow2mqtt_device:
-  updates:
-    public_key: "BNX6tjpP…"
-    product: garden_sensor
-    version: "1.0.0"
-    build: 1
+```diff
+ espnow2mqtt_device:
+   updates:
+     public_key: "BNX6tjpP…"
++    product: garden_sensor
++    version: "1.0.0"
++    build: 1
 ```
 
 - `product` says which devices take the same firmware. A device takes only firmware of its own product. Without it, it is the name of the device in ESPHome, so each device has its own. Set it if the same firmware runs on several devices, which must have the same chip. Set it to the old name, too, before you rename a device in ESPHome.
@@ -115,10 +117,13 @@ espnow2mqtt_device:
 
 Give the device a product, a version, your public key and a build:
 
-```cpp
-static const e2m::Updates updates = {"e2m-firmware-1", "garden_sensor", "1.0.0", "BNX6tjpP…", 1};
-
-e2m::Esp32Device device({.name = "Garden", .updates = &updates});
+```diff cpp
++static const e2m::Updates updates = {"e2m-firmware-1", "garden_sensor", "1.0.0", "BNX6tjpP…", 1};
++
+ e2m::Esp32Device device({
+     .name = "Garden",
++    .updates = &updates,
+ });
 ```
 
 The first text always stays the same. It is how Home Assistant finds the rest in the firmware. Raise the build, the last number, for each new firmware. PlatformIO writes the file to `.pio/build/<board>/firmware.bin`, and you can drop it on the page, too.
@@ -134,20 +139,28 @@ The first text always stays the same. It is how Home Assistant finds the rest in
 
 An ESP32 keeps its old firmware next to the new one and starts it again if something goes wrong. An ESP8266 has only one place for a firmware, so it copies the new one over the old one. So don't use this for a device that you can't reach, such as one on a roof or inside a wall.
 
-These updates are off, as on an ESP32. To turn them on, [set them up](#set-it-up-once) in the same way, with one more line that says that you know the risk. Without it, ESPHome refuses the config:
+These updates are off, as on an ESP32. To turn them on, [set them up](#set-it-up-once) in the same way, with one more line that says that you know the risk:
 
-```yaml
-espnow2mqtt_device:
-  updates:
-    public_key: "BNX6tjpP…"
-    accept_risk: true
+<!-- tabs -->
+
+```diff [ESPHome]
+ espnow2mqtt_device:
+   updates:
+     public_key: "BNX6tjpP…"
++    accept_risk: true
 ```
 
-In Arduino, it is an option of the device. Without it, `begin()` returns `false`:
-
-```cpp
-e2m::Esp8266Device device({.name = "Mailbox", .updates = &updates, .accept_update_risk = true});
+```diff cpp [Arduino]
+ e2m::Esp8266Device device({
+     .name = "Mailbox",
+     .updates = &updates,
++    .accept_update_risk = true,
+ });
 ```
+
+<!-- /tabs -->
+
+Without it, ESPHome refuses the config, and in Arduino, `begin()` returns `false`.
 
 The device and the integration need version 0.18.0 or later. The **ESP-NOW** page then warns you each time before it installs a firmware on an ESP8266. An older bridge can send the firmware too, but Home Assistant's own update dialog shows the warning only if the bridge has 0.18.0 as well.
 
@@ -156,7 +169,7 @@ The device and the integration need version 0.18.0 or later. The **ESP-NOW** pag
 - Try each new firmware first on a board that you can reach. If it works there, install it on the others.
 - Install small changes, and don't touch the pairing code, the pins or the sleep times without a cable at hand.
 - Don't take the power off until the device reports again. On a battery, charge or change it first.
-- After you flashed the board over USB, take the power off and on once. Until then, it refuses updates, because its next restart would not start the new firmware.
+- After each install over USB, press **RST** on the board once, or unplug it and plug it in again. Until then, it refuses updates, because its next restart would not start the new firmware.
 
 **What the device checks.** It copies the new firmware only when all of it has arrived, your signature fits, and nothing in it is damaged. A lost connection or an empty battery during the download changes nothing. But no check can tell if the firmware works.
 
