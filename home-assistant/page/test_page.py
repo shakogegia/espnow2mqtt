@@ -1499,7 +1499,7 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
 
     open_device(page, "Desk panel")
     new = card(page, "Install new firmware")
-    build = new.get_by_role("button", name="Build and install")
+    build = new.get_by_role("button", name="Install from ESPHome")
     choose = new.get_by_role("button", name="Choose file")
     build.click()
     assert [call[0] for call in panel.evaluate("(panel) => panel.calls")] == ["build"]
@@ -1589,7 +1589,7 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_role("listitem")).to_have_text(["Desk panel", "Mailbox"])
     expect(dialog).to_contain_text("You can update these only over USB: Garden sensor.")
-    dialog.get_by_role("button", name="Build and install").click()
+    dialog.get_by_role("button", name="Install from ESPHome").click()
     expect(dialog).to_be_hidden()
     calls = panel.evaluate("(panel) => panel.calls")
     assert [call[0] for call in calls] == ["build", "build"]
@@ -1607,7 +1607,7 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     # One that can't start leaves the dialog open
     panel.evaluate("(panel) => { panel._call = async () => { throw new Error('No key'); }; }")
     devices.get_by_role("button", name="Update them").click()
-    dialog.get_by_role("button", name="Build and install").click()
+    dialog.get_by_role("button", name="Install from ESPHome").click()
     expect(dialog.get_by_role("alert")).to_contain_text("No key")
     dialog.get_by_role("button", name="Cancel").click()
 
@@ -1688,13 +1688,13 @@ def test_every_install_on_an_esp8266_asks_first(page):
     open_device(page, "Mailbox")
     new = card(page, "Install new firmware")
     expect(new).to_contain_text("An ESP8266 can't go back to its old firmware")
-    new.get_by_role("button", name="Build and install").click()
+    new.get_by_role("button", name="Install from ESPHome").click()
     expect(dialog.get_by_role("heading")).to_have_text("Install new firmware on Mailbox?")
     expect(dialog).to_contain_text("the new firmware crashes or can't reach the bridge")
     expect(dialog).to_contain_text("the power fails while it installs the firmware")
     dialog.get_by_role("button", name="Cancel").click()
     assert calls() == []
-    new.get_by_role("button", name="Build and install").click()
+    new.get_by_role("button", name="Install from ESPHome").click()
     sure.click()
     expect(dialog).to_be_hidden()
     assert calls() == ["build"]

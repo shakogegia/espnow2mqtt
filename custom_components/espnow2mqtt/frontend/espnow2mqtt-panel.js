@@ -1343,7 +1343,7 @@ class Espnow2MqttPanel extends LitElement {
           ?disabled=${dialog.busy || !ready.length}
           @click=${() => this._run(start)}
         >
-          Build and install${risky.length ? " anyway" : ""}
+          Install from ESPHome${risky.length ? " anyway" : ""}
         </button>
       </div>
     `;
@@ -2248,7 +2248,7 @@ class Espnow2MqttPanel extends LitElement {
               ?disabled=${!bridge?.online || busy}
               @click=${() => this._askFirst([device], () => this._build(device))}
             >
-              Build and install
+              Install from ESPHome
             </button>`
           : nothing}
       </div>
