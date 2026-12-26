@@ -124,6 +124,9 @@ const char* update_problem_text(UpdateProblem problem) {
              "ESP8266 needs as much free flash as the new firmware is big";
     case UpdateProblem::FlashFailed:
       return "the device can't write or start it";
+    case UpdateProblem::NeedsReset:
+      return "after an install over USB, an ESP8266 needs one reset. Press RST on the board, or "
+             "unplug it and plug it in again. Then try again";
   }
   return "the device gave a reason that this bridge doesn't know";
 }

@@ -236,10 +236,7 @@ void Esp8266Port::deep_sleep(const Sleep& sleep) {
 std::optional<UpdateProblem> Esp8266Port::store_firmware(const FirmwarePart& part) {
   if (part.offset == 0) {
     eboot_command_clear();  // or a crash from now on would start half a firmware
-    if ((GPI >> 16 & 0xf) == kUartBoot) {
-      log("update: after an install over USB, turn the power off and on once");
-      return UpdateProblem::FlashFailed;
-    }
+    if ((GPI >> 16 & 0xf) == kUartBoot) return UpdateProblem::NeedsReset;
     if (!worked("size of the flash", ESP.checkFlashConfig())) return UpdateProblem::FlashFailed;
   }
   static WholeFlash flash;

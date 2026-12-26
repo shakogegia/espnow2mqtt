@@ -726,6 +726,17 @@ TEST(a_device_without_room_says_so) {
   CHECK(world.status_has("no room"));
 }
 
+TEST(a_chip_that_needs_a_reset_says_how) {
+  World world;
+  world.chip.broken = UpdateProblem::NeedsReset;
+  world.release(build(2));
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.wake();
+  CHECK_EQ(world.running.build, 1u);
+  CHECK(world.status_has("Press RST on the board"));
+}
+
 TEST(a_chip_that_can_not_update_says_so_at_the_start) {
   World world;
   world.chip.updatable = false;
