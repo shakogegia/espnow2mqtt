@@ -1,11 +1,12 @@
 """Tells people about lasting problems outside of the page, under Settings > Repairs."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 
 from .const import DOMAIN
+from .markdown import as_text
 
 
 @dataclass(frozen=True)
@@ -15,7 +16,7 @@ class Problem:
     key: str
     subject: str  # what has it, in a form that stays the same
     path: str = ""  # behind the address of the page
-    placeholders: dict[str, str] = field(default_factory=dict)
+    name: str = ""  # {name} in the title, and {name_in_text} in the description, which is Markdown
 
 
 class Problems:
@@ -42,6 +43,11 @@ class Problems:
                     learn_more_url=f"homeassistant://{DOMAIN}{problem.path}",
                     severity=ir.IssueSeverity.WARNING,
                     translation_key=problem.key,
-                    translation_placeholders=problem.placeholders,
+                    translation_placeholders={
+                        "name": problem.name,
+                        "name_in_text": as_text(problem.name),
+                    }
+                    if problem.name
+                    else None,
                 )
         self._shown = wanted
