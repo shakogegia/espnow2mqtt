@@ -29,7 +29,8 @@ bool read(std::string_view text, Mac& mac) {
   return true;
 }
 
-// The next word of a text with single spaces.
+}  // namespace
+
 std::string_view next_word(std::string_view& text) {
   const size_t end = std::min(text.find(' '), text.size());
   const std::string_view word = text.substr(0, end);
@@ -37,7 +38,22 @@ std::string_view next_word(std::string_view& text) {
   return word;
 }
 
-}  // namespace
+std::string mark_text(uint64_t key_mark) {
+  char text[17];
+  std::snprintf(text, sizeof text, "%08lx%08lx", static_cast<unsigned long>(key_mark >> 32),
+                static_cast<unsigned long>(key_mark & 0xFFFFFFFF));
+  return text;
+}
+
+std::optional<uint64_t> parse_mark(std::string_view text) {
+  uint64_t mark = 0;
+  return read(text, 16, mark) ? std::optional<uint64_t>(mark) : std::nullopt;
+}
+
+std::optional<Mac> parse_mac(std::string_view text) {
+  Mac mac;
+  return read(text, mac) ? std::optional<Mac>(mac) : std::nullopt;
+}
 
 bool valid_bridge_name(std::string_view name) {
   if (name.empty() || name.size() > kMaxBridgeName || name == "firmware") return false;
@@ -84,10 +100,8 @@ std::optional<Mac> parse_owner_topic(std::string_view topic) {
 }
 
 std::string owner_text(const Owner& owner) {
-  char mark[17];
-  std::snprintf(mark, sizeof mark, "%08lx%08lx", static_cast<unsigned long>(owner.key_mark >> 32),
-                static_cast<unsigned long>(owner.key_mark & 0xFFFFFFFF));
-  return mac_text(owner.bridge) + " " + std::to_string(owner.epoch) + " " + mark;
+  return mac_text(owner.bridge) + " " + std::to_string(owner.epoch) + " " +
+         mark_text(owner.key_mark);
 }
 
 std::optional<Owner> parse_owner(std::string_view text) {

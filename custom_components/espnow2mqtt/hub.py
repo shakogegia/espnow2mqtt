@@ -41,6 +41,7 @@ from .handover import (
     broker_for_bridge,
     update_of_bridge,
 )
+from .links import Link, commands_for, event_types, links_text, parse_links
 from .problems import Problem, Problems
 
 MAC = re.compile(r"[0-9a-f]{12}")
@@ -94,7 +95,7 @@ GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
 
 # Not all of espnow2mqtt/#, because new firmware for devices is there, too, and it is not text
 TOPICS = (
-    *("availability", "state", "health"),
+    *("availability", "state", "health", "links"),
     *("state/+", "event/+", "diagnostics", "call", "watch", "update", "owner"),
 )
 
@@ -107,6 +108,7 @@ HEALTH_FIELDS = (
     "free_heap",
     "devices",
     "max_devices",
+    "max_links",
 )
 
 
@@ -178,6 +180,7 @@ class Bridge:
     backup_state: str = ""  # off, none, on, unreadable or failed
     led_pin: int | None = None  # if Home Assistant has set it
     led_inverted: bool = False
+    links: list[Link] = field(default_factory=list)
 
 
 def stored_contacts(hass: HomeAssistant) -> Store[dict[str, dict[str, Any]]]:
@@ -346,6 +349,15 @@ class Hub:
                 "pin": bridge.led_pin,
                 "inverted": bridge.led_inverted,
             },
+            "links": [
+                {
+                    **{k: v for k, v in vars(link).items() if k != "key_mark"},
+                    "works": self._works(link, bridge.name),
+                }
+                for link in bridge.links
+                # One for an earlier key of its device never does anything again
+                if link.key_mark == self._approvals.key_mark(link.source)
+            ],
             # It can still get the name of another one, with its devices
             "can_take_over": bridge_with_action(self._hass, mac, NAME_ACTION) is not None,
             "pairing": {
@@ -375,6 +387,7 @@ class Hub:
             "route": contact.route,
             "relay": self._relay(device),
             "quiet": contact.quiet,
+            "awake": contact.awake,
             "update": vars(update) if update else None,
             "requests": self._approvals.requests(device.mac),
             "decisions": self._approvals.decisions(device.mac),
@@ -383,6 +396,8 @@ class Hub:
                     "key": key,
                     "name": _text(component.get("name")) or key,
                     "device_class": component.get("device_class"),
+                    "event_types": event_types(component),
+                    "commands": commands_for(component),
                     "entity_id": entities.async_get_entity_id(
                         _text(component.get("platform")),
                         mqtt.DOMAIN,
@@ -615,6 +630,41 @@ class Hub:
         await self._approvals.async_decide(self._device(mac).mac, request, allowed)
         self._changed()
 
+    async def async_set_link(self, mac: str, where: dict[str, str], command: str | None) -> None:
+        """Let an event of a device set a control. None as the command ends that."""
+        self._need_mqtt()
+        device = self._device(mac)
+        bridge = self._bridge(device.bridge)
+        mark = self._approvals.key_mark(mac)
+        if not mark or not bridge.health.get("max_links"):
+            raise self._error("links_unsupported")
+        link = Link(source=mac, key_mark=mark, command=command or "", **where)
+        links = [other for other in bridge.links if not other.same_place(link)]
+        if command:
+            if not self._works(link, bridge.name):
+                raise self._error("invalid_link")
+            if len(links) >= bridge.health["max_links"]:
+                raise self._error("too_many_links", max=str(bridge.health["max_links"]))
+            links.append(link)
+        await self._async_publish_links(bridge, links)
+
+    async def _async_publish_links(self, bridge: Bridge, links: list[Link]) -> None:
+        # At once, because the next change can come before the broker returns this one
+        bridge.links = links
+        self._changed()
+        await mqtt.async_publish(
+            self._hass, f"{DOMAIN}/{bridge.name}/links", links_text(links), 1, retain=True
+        )
+
+    def _works(self, link: Link, bridge: str) -> bool:
+        """Return if both devices have this bridge and what the link needs."""
+        source, target = self._devices.get(link.source), self._devices.get(link.target)
+        if not source or not target or source.bridge != bridge or target.bridge != bridge:
+            return False
+        return link.event_type in event_types(
+            source.components.get(link.event, {})
+        ) and link.command in commands_for(target.components.get(link.control, {}))
+
     async def async_remove_device(self, mac: str) -> None:
         """Clear the messages of a device that its bridge no longer knows."""
         device = self._device(mac)
@@ -745,6 +795,10 @@ class Hub:
         self._updates.pop(mac, None)
         self._settings.pop(mac, None)
         self._hass.async_create_task(self._approvals.async_forget(mac))
+        for bridge in self._bridges.values():
+            left = [link for link in bridge.links if mac not in (link.source, link.target)]
+            if len(left) != len(bridge.links) and mqtt.is_connected(self._hass):
+                self._hass.async_create_task(self._async_publish_links(bridge, left))
         self._save_later()
         if done := self._forgetting.get(mac):
             if not done.done():
@@ -774,6 +828,10 @@ class Hub:
             self._bridge(name).health = {
                 f: health[f] for f in HEALTH_FIELDS if isinstance(health.get(f), int | str)
             }
+        elif key == "links":
+            # An empty message is a deleted one, also of a bridge that is gone
+            if msg.payload or name in self._bridges:
+                self._bridge(name).links = parse_links(str(msg.payload))
         else:
             return
         self._changed()
@@ -972,7 +1030,7 @@ class Hub:
 
 
 def _bridge_topics(name: str) -> list[str]:
-    return [f"{DOMAIN}/{name}/{key}" for key in ("state", "health", "availability")]
+    return [f"{DOMAIN}/{name}/{key}" for key in ("state", "health", "links", "availability")]
 
 
 def _bridge_name(config: dict[str, Any]) -> str | None:

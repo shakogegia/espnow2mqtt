@@ -100,6 +100,16 @@ const CALL_RESULTS = {
   blueprint: (action) => `asked for ${action}, which its automation handles`,
 };
 
+// What a link does, on a button and in a sentence
+const COMMANDS = {
+  TOGGLE: ["Toggle", "toggles"],
+  ON: ["Turn on", "turns on"],
+  OFF: ["Turn off", "turns off"],
+  OPEN: ["Open", "opens"],
+  CLOSE: ["Close", "closes"],
+  STOP: ["Stop", "stops"],
+};
+
 const CALL_PROBLEMS = ["refused", "failed", "missing", "invalid"];
 
 const isProblem = (a) =>
@@ -1104,6 +1114,162 @@ class Espnow2MqttPanel extends LitElement {
     </section>`;
   }
 
+  // What a device controls without Home Assistant
+
+  _entityName(mac, key) {
+    const device = this._data.devices.find((d) => d.mac === mac);
+    if (!device) return macWithColons(mac);
+    const entity = device.entities.find((e) => e.key === key);
+    return `${this._name(device)}: ${entity?.name ?? key}`;
+  }
+
+  _events(device) {
+    return device.entities.flatMap((e) =>
+      (e.event_types ?? []).map((type) => ({ key: e.key, type, name: `${e.name}: ${type}` })),
+    );
+  }
+
+  _controls(device) {
+    const others = this._data.devices.filter((d) => d !== device && d.bridge === device.bridge);
+    return this._byName(others).flatMap((d) =>
+      d.entities
+        .filter((e) => e.commands?.length)
+        .map((e) => ({
+          device: d,
+          key: e.key,
+          commands: e.commands,
+          name: this._entityName(d.mac, e.key),
+        })),
+    );
+  }
+
+  _setLink(link, command) {
+    const { source: mac, event, event_type, target, control } = link;
+    return this._call("set_link", { mac, event, event_type, target, control, command });
+  }
+
+  async _removeLink(link) {
+    try {
+      await this._setLink(link, null);
+    } catch (error) {
+      this._fire("hass-notification", { message: error.message });
+    }
+  }
+
+  _renderLinks(device, bridge) {
+    const links = (bridge?.links ?? []).filter(({ source, target }) =>
+      [source, target].includes(device.mac),
+    );
+    const hasEvents = this._events(device).length > 0;
+    if (!hasEvents && !links.length) return nothing;
+    let hint = nothing;
+    if (!bridge?.health.max_links) {
+      hint = "Update the bridge to let this device control a light without Home Assistant.";
+    } else if (hasEvents && !this._controls(device).length) {
+      hint =
+        "This device could control a light, a switch, a fan or a blind without Home Assistant. No other device on its bridge has one yet.";
+    } else if (!links.length) {
+      hint = "Let this device control a light, a switch, a fan or a blind without Home Assistant.";
+    }
+    const canAdd = hasEvents && bridge?.health.max_links && this._controls(device).length > 0;
+    return html`<section class="card requests">
+      <div class="heading">
+        <h2 class="grow">Direct control</h2>
+        ${canAdd
+          ? html`<button
+              class="text"
+              @click=${() => (this._dialog = { kind: "link", mac: device.mac })}
+            >
+              Add
+            </button>`
+          : nothing}
+      </div>
+      ${links.length
+        ? html`<ul>
+            ${links.map((link) => this._renderLinkRow(link))}
+          </ul>`
+        : nothing}
+      ${hint === nothing ? nothing : html`<p class="hint">${hint}</p>`}
+    </section>`;
+  }
+
+  _renderLinkRow(link) {
+    const [, does] = COMMANDS[link.command] ?? [, link.command];
+    return html`<li class="link">
+      ${icon(link.works ? "link-variant" : "link-variant-off")}
+      <span class="grow">
+        <b>${this._entityName(link.source, link.event)}</b>, ${link.event_type}, ${does}
+        <b>${this._entityName(link.target, link.control)}</b>
+        ${link.works
+          ? nothing
+          : html`<br /><small>This doesn't work any more. One of the two devices has changed.</small>`}
+      </span>
+      <span class="answers">
+        ${this._renderIconButton("close", "Remove", () => this._removeLink(link))}
+      </span>
+    </li>`;
+  }
+
+  _renderAddLink(dialog) {
+    const device = this._dialogDevice(dialog);
+    const events = device ? this._events(device) : [];
+    const controls = device ? this._controls(device) : [];
+    if (!events.length || !controls.length) return this._renderGone();
+    const event =
+      events.find((e) => e.key === dialog.event && e.type === dialog.type) ?? events[0];
+    const control =
+      controls.find((c) => c.device.mac === dialog.target && c.key === dialog.control) ??
+      controls[0];
+    const command = control.commands.includes(dialog.command) ? dialog.command : control.commands[0];
+    const choose = (label, options, chosen, text, pick) => html`<label class="field">
+      <span>${label}</span>
+      <select
+        ?disabled=${dialog.busy}
+        @change=${(e) => (this._dialog = { ...dialog, ...pick(options[e.target.selectedIndex]) })}
+      >
+        ${options.map((o) => html`<option ?selected=${o === chosen}>${text(o)}</option>`)}
+      </select>
+    </label>`;
+    const save = (submit) => {
+      submit.preventDefault();
+      this._run(async () => {
+        const target = { target: control.device.mac, control: control.key };
+        const from = { source: device.mac, event: event.key, event_type: event.type };
+        await this._setLink({ ...from, ...target }, command);
+        return undefined;
+      });
+    };
+    return html`<form @submit=${save}>
+      <h2 id="dialog-title">Control without Home Assistant</h2>
+      ${choose("When this happens", events, event, (e) => e.name, (e) => ({
+        event: e.key,
+        type: e.type,
+      }))}
+      ${choose("Control this", controls, control, (c) => c.name, (c) => ({
+        target: c.device.mac,
+        control: c.key,
+      }))}
+      ${choose("Do this", control.commands, command, (c) => COMMANDS[c]?.[0] ?? c, (c) => ({
+        command: c,
+      }))}
+      ${control.device.awake
+        ? nothing
+        : html`<p class="hint">
+            ${this._name(control.device)} seems to sleep. It does this only if it wakes up within a
+            minute.
+          </p>`}
+      <p class="hint">
+        The bridge does this by itself. If an automation already does the same, turn it off, or both
+        will act.
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
+        <button class="primary" ?disabled=${dialog.busy}>Add</button>
+      </div>
+    </form>`;
+  }
+
   // One device
 
   _renderDevice(device) {
@@ -1176,7 +1342,7 @@ class Espnow2MqttPanel extends LitElement {
             </ul>`
           : html`<p class="hint">This device has no values.</p>`}
       </section>
-      ${this._renderDecisions(device)}
+      ${this._renderLinks(device, bridge)} ${this._renderDecisions(device)}
       ${this._renderActivity(activity)}
     `;
   }
@@ -1367,6 +1533,7 @@ class Espnow2MqttPanel extends LitElement {
       led: () => this._renderLed(dialog),
       "take-over": () => this._renderTakeOver(dialog),
       connect: () => this._renderConnect(dialog),
+      link: () => this._renderAddLink(dialog),
     }[dialog.kind]();
     return html`<dialog
       aria-labelledby="dialog-title"
@@ -2537,6 +2704,10 @@ class Espnow2MqttPanel extends LitElement {
     .requests li .grow {
       flex: 1 1 240px;
       overflow-wrap: anywhere;
+    }
+    /* Its only button is small enough to stay on the same line */
+    .requests li.link .grow {
+      flex-basis: 0;
     }
     .requests li > ha-icon,
     .requests small {

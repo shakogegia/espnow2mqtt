@@ -220,6 +220,30 @@ def test_a_device_pairs_gets_a_name_and_is_forgotten(page, bridge):
     expect(card(page, "Recent activity")).to_contain_text("Window contact was forgotten")
 
 
+def test_a_button_controls_a_switch_without_home_assistant(page):
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    expect(links).to_contain_text("Let this device control a light")
+    links.get_by_role("button", name="Add").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("When this happens").select_option("Button: hold")
+    expect(dialog.get_by_label("Control this")).to_have_value("Desk panel: LED")
+    expect(dialog.get_by_label("Do this")).to_have_value("Toggle")
+    dialog.get_by_label("Do this").select_option("Turn off")
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    row = links.get_by_role("listitem")
+    expect(row).to_have_text(re.compile(r"Hall button: Button, hold, turns off\s+Desk panel: LED"))
+
+    # The other device shows it too
+    page.get_by_role("button", name="Back").click()
+    open_device(page, "Desk panel")
+    expect(row).to_have_count(1)
+    expect(links.get_by_role("button", name="Add")).to_be_hidden()
+    links.get_by_role("button", name="Remove").click()
+    expect(links).to_be_hidden()
+
+
 def test_the_user_decides_what_a_device_may_read(page):
     open_device(page, "Desk panel")
     requests = card(page, "Waiting for your permission").get_by_role("listitem")

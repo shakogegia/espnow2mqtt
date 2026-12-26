@@ -8,6 +8,7 @@
 #include "bridge_rig.h"
 #include "check.h"
 #include "espnow2mqtt/device.h"
+#include "espnow2mqtt/links.h"
 #include "espnow2mqtt/pairing.h"
 
 using namespace rig;
@@ -247,6 +248,28 @@ TEST(fuzz_mqtt_messages) {
       if (value) CHECK(decode_state(encode(State{{}, {value}}))->values.at(0) == value);
     }
   }
+}
+
+TEST(fuzz_links) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  const std::string text = links_text(
+      {{device.mac, key_mark(device.key), "button", "single", device.mac, "relay", kToggle},
+       {device.mac, key_mark(device.key), "button", "long press", device.mac, "relay", "OFF"}});
+  Mutator mutator({check::text(text)});
+  size_t used = 0;
+  for (size_t i = rounds(20000); i > 0; --i) {
+    const Bytes bytes = mutator.next();
+    const std::string_view changed(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    if (Result<std::vector<ControlLink>> links = parse_links(changed); links) {
+      used += !links->empty();
+      // The bridge's copy and the one on the broker have to stay the same.
+      CHECK(parse_links(links_text(*links)).value() == *links);
+      mutator.keep(bytes);
+    }
+    bridge.on_mqtt_message("espnow2mqtt/bridge/links", changed, kNow);
+  }
+  CHECK(used > rounds(20000) / 50);
 }
 
 // A device whose firmware sends garbage under a valid seal.

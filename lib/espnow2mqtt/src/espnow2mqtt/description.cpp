@@ -268,6 +268,13 @@ const Entity* find_entity(const Description& description, uint8_t id) {
   return nullptr;
 }
 
+const Entity* find_entity(const Description& description, std::string_view key) {
+  for (const Entity& entity : description.entities) {
+    if (entity.key == key) return &entity;
+  }
+  return nullptr;
+}
+
 Result<void> check_item(const Description& description, const ReportItem& item) {
   const Entity* entity = find_entity(description, item.entity_id);
   if (!entity) return Error::UnknownEntity;

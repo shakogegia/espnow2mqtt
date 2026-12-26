@@ -105,7 +105,7 @@ _The picture shows a simulated bridge and made-up devices._
 
 - **[Devices can control your home](actions.md)**
 
-  They can run the Home Assistant actions that you allow, and read states.
+  They can run the Home Assistant actions that you allow, and read states. A button can control a light even [without Home Assistant](actions.md#without-home-assistant).
 
 - **[A case to print](enclosure.md)**
 

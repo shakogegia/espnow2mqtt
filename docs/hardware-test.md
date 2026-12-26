@@ -53,6 +53,8 @@ Each of these is separate, so pick what you need.
 |---|---|
 | [Send new firmware](updates.md) to an ESP32 device | It installs under **Firmware**, restarts and reports again. Please write down how long it took |
 | Take the power off in the middle of that | The device starts with the old firmware |
+| Let a button [control a light directly](actions.md#without-home-assistant), and stop Home Assistant | Each press still toggles the light at once |
+| Stop the MQTT server too, and wait a minute | The same. When the server is back, Home Assistant shows the right state |
 | [Replace the bridge](bridge.md#replace-a-broken-bridge) with another board | All devices come back without pairing |
 | [Add a second bridge](range.md#add-another-bridge) and pair a device with it | The device moves, and its entities stay the same |
 | Make a mains device a [relay](range.md), and take a paired device out of the bridge's range | **Connected through** shows the relay within a few minutes, and values and commands still arrive |

@@ -5,6 +5,11 @@
 //
 // prints the state of that entity of the device "types" after the command, as if the
 // device had carried it out, or nothing if the bridge refuses the command.
+//
+//   dump_messages linkable
+//   dump_messages links <text>
+//
+// print which of those entities a link may control, and the list of links as the bridge reads it.
 
 #include <cstdio>
 #include <string>
@@ -12,6 +17,7 @@
 
 #include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/discovery.h"
+#include "espnow2mqtt/links.h"
 
 using namespace e2m;
 
@@ -152,7 +158,23 @@ int obey(const std::string& key, const std::string& command) {
 
 }  // namespace
 
+// Which of the types a link may control
+int linkable() {
+  for (const Entity& e : types().entities) {
+    if (can_be_linked(e)) std::printf("%s\n", e.key.c_str());
+  }
+  return 0;
+}
+
+int read_links(const char* text) {
+  const Result<std::vector<ControlLink>> links = parse_links(text);
+  if (links) std::printf("%s", links_text(*links).c_str());
+  return links ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
+  if (argc == 2 && std::string(argv[1]) == "linkable") return linkable();
+  if (argc == 3 && std::string(argv[1]) == "links") return read_links(argv[2]);
   if (argc == 3) return obey(argv[1], argv[2]);
 
   const Description all = every_kind();

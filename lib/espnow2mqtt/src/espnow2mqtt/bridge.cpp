@@ -35,7 +35,6 @@ constexpr uint32_t kRefusalGapMs = 1000;
 
 // How long a dead connection can go unnoticed. ESPHome's keepalive is 15 seconds.
 constexpr uint32_t kRecentMs = 45 * 1000;
-constexpr size_t kMaxRecent = 64;
 // A value that expires counts as new when it arrives, so it must not be older.
 constexpr uint32_t kLateValueMs = 30 * 1000;
 
@@ -218,6 +217,12 @@ void Bridge::read_backup(std::string_view text, Effects& out) {
 Effects Bridge::receive(ByteView frame, const RadioInfo& radio, uint64_t now) {
   Effects out;
   if (Result<void> used = handle(frame, radio, now, out); !used) out.refused = used.error();
+  if (!connected()) {
+    // The next connect makes up for it
+    out.publish.clear();
+    out.subscribe.clear();
+    out.unsubscribe.clear();
+  }
   return out;
 }
 
@@ -233,7 +238,10 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   if (packet_info(peeked->type).direction != Direction::DeviceToBridge) {
     return Error::WrongDirection;
   }
-  if (!connected()) return Error::Offline;
+  const bool offline = !connected();
+  if (offline && (peeked->type == PacketType::PairReq || !is_linked(peeked->origin))) {
+    return Error::Offline;
+  }
   if (now - booted_ < kRequestLifetimeMs) return Error::JustBooted;
   if (peeked->type == PacketType::PairReq) {
     Result<Packet> packet = open_plain(frame);
@@ -244,7 +252,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   auto found = devices_.find(mac);
   Device* device = found == devices_.end() ? nullptr : &found->second;
   Result<Packet> packet = device ? open(device->key, frame) : Error::UnknownDevice;
-  const bool from_candidate = !packet && candidate_ && candidate_->mac == mac;
+  const bool from_candidate = !packet && !offline && candidate_ && candidate_->mac == mac;
   if (from_candidate) packet = open(candidate_->key, frame);
   if (!packet) {
     const Error reason = packet.error();
@@ -260,6 +268,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     return sent ? Error::UnknownDevice : sent;
   }
   const Header& header = packet->header;
+  if (offline && !works_offline(*device, *packet)) return Error::Offline;
 
   if (header.peer_epoch < oldest_epoch_ || header.peer_epoch > epoch_) {
     return ask_again(from_candidate ? candidate_->key : device->key, header, radio, now, out);
@@ -270,7 +279,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   }
 
   device->commands.drop_expired(now);
-  device->loss.add(header.seq, header.tries, radio.source != mac);
+  if (!offline) device->loss.add(header.seq, header.tries, radio.source != mac);
   // A device resends its last packet when the answer was lost.
   if (device->replay.last() == header.seq) {
     if (device->refused) return *device->refused;
@@ -345,6 +354,7 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
     device.listening = false;
   }
   if (header.type != PacketType::Describe) device.has_its_key = true;
+  if (!connected()) return;
   // It has only one key, so nobody has paired it since
   if (!device.owned) own_device(mac, device, out);
   if (!device.stored) return;
@@ -380,13 +390,15 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
     case PacketType::Report: {
       Result<Report> report = decode_report(packet.payload);
       if (!report) return report.error();
+      const Description description = device.stored->decode();
       Result<std::vector<Message>> messages =
-          report_messages(header.origin, device.stored->decode(), *report);
+          report_messages(header.origin, description, *report);
       if (!messages) return messages.error();
       for (Message& m : *messages) {
         if (m.is_value) remember(header.origin, m, now);
         out.publish.push_back(Publish{std::move(m.topic), std::move(m.payload), m.retain, false});
       }
+      follow_links(header.origin, device, description, *report, now, out);
       return {};
     }
     case PacketType::Hello: {
@@ -451,6 +463,7 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, Effects& out
 
   drop_recent(mac);
   device.commands.keep_same_controls(previous, *description);
+  device.on.clear();
   device.stored = Stored{std::move(encoded), packet.header.desc_hash};
   out.save.push_back(DeviceRecord{mac, SavedDevice{device.key, device.stored->encoded}});
   if (description->build >= device.update.target) device.update = {};
@@ -471,7 +484,7 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
   ack.commands_waiting = !device.commands.empty();
   ack.describe_again = needs_description(header.type) &&
                        (!device.stored || device.stored->hash != header.desc_hash);
-  ack.update_waiting = may_fetch(header.origin, device);
+  ack.update_waiting = connected() && may_fetch(header.origin, device);
   if (header.type == PacketType::Fetch) {
     if (std::optional<Block> block = block_for(packet)) {
       block->ack = ack;
@@ -553,6 +566,8 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     const bool on = payload == "ON";
     if (on != led_->on) out.led = led_->on = on;
     publish_status(out);
+  } else if (topic == own_.topic(kLinksPart)) {
+    on_links(payload, out);
   } else if (topic == own_.topic(kBackupPart)) {
     read_backup(payload, out);
   } else if (std::optional<FirmwareTopic> firmware = parse_firmware_topic(topic)) {
@@ -586,14 +601,23 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
     return payload == "INSTALL" ? install(target.device, device, now, out) : Error::BadValue;
   }
   const Description description = device.stored->decode();
-  auto entity = std::find_if(description.entities.begin(), description.entities.end(),
-                             [&](const Entity& e) { return e.key == target.key; });
-  if (entity == description.entities.end()) return Error::UnknownEntity;
-  Result<Value> value = parse_command(*entity, payload);
+  const Entity* entity = find_entity(description, target.key);
+  if (!entity) return Error::UnknownEntity;
+  return set_control(target.device, device, description, *entity, payload, std::nullopt, now, out);
+}
+
+// latest is when it must be too old at the latest.
+Result<void> Bridge::set_control(const Mac& mac, Device& device, const Description& description,
+                                 const Entity& entity, std::string_view command,
+                                 std::optional<uint64_t> latest, uint64_t now, Effects& out) {
+  Result<Value> value = parse_command(entity, command);
   if (!value) return value.error();
-  device.commands.push(entity->kind, ReportItem{entity->id, std::move(*value)},
-                       command_deadline(description, *entity, device.listening, now));
-  save_settings(target.device, device, out);
+  std::optional<uint64_t> deadline =
+      command_deadline(description, entity, device.listening, now);
+  if (latest) deadline = std::min(deadline.value_or(*latest), *latest);
+  note_on(device, entity, *value);
+  device.commands.push(entity.kind, ReportItem{entity.id, std::move(*value)}, deadline);
+  save_settings(mac, device, out);
   device.nudge.reset();
   send_nudge(device, now, out);
   return {};

@@ -607,7 +607,8 @@ TEST(bridge_claims_its_name_and_then_announces_one_device_per_tick) {
                                "homeassistant/device/espnow2mqtt_bridge_3485180d0e0f/config"});
   CHECK(claimed.subscribe == (std::vector<std::string>{"espnow2mqtt/bridge/availability",
                                                        "espnow2mqtt/bridge/set/permit_join",
-                                                       "espnow2mqtt/bridge/set/pairing_code"}));
+                                                       "espnow2mqtt/bridge/set/pairing_code",
+                                                       "espnow2mqtt/bridge/links"}));
   Effects announced = bridge.tick(kNow);
   CHECK_EQ(payload_on(announced, kHallTopic), hall_payload(kTemperature + "," + kButton));
   CHECK_EQ(announced.subscribe.size(), 1u);

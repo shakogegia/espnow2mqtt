@@ -102,6 +102,7 @@ inline constexpr std::string_view kReservedPrefix = "e2m_";
 Result<void> check_storable(ByteView encoded, const Description& description);
 
 const Entity* find_entity(const Description& description, uint8_t id);
+const Entity* find_entity(const Description& description, std::string_view key);
 
 // Whether the bridge can publish this item of a Report.
 Result<void> check_item(const Description& description, const ReportItem& item);

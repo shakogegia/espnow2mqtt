@@ -143,7 +143,7 @@ class Simulation:
         self.publish(f"{BRIDGE}/health", {
             "version": VERSION, "uptime": int(time.time() - self.started) + 273840, "boots": 4,
             "wifi_rssi": -57, "channel": 6, "free_heap": 148480, "devices": len(self.devices),
-            "max_devices": 32,
+            "max_devices": 32, "max_links": 64,
         }, True)  # fmt: skip
 
     def publish_update(self, installed, latest, percent=None, running=False, problem=""):
@@ -185,6 +185,7 @@ class Simulation:
                 "state_topic": f"{base}/update", "command_topic": f"{base}/set/e2m_update",
                 "payload_install": "INSTALL", "device_class": "firmware",
             }  # fmt: skip
+        self.publish(f"{base}/owner", f"{BRIDGE_MAC} 5 {known['mac']}0000", True)
         self.publish(f"homeassistant/device/{ident}/config", {
             "device": {
                 "identifiers": [ident], "name": known["name"], "model": known["model"],
@@ -240,6 +241,7 @@ class Simulation:
         known = self.devices.pop(mac)
         self.publish(f"homeassistant/device/espnow2mqtt_{mac}/config", "", True)
         self.publish(f"espnow2mqtt/{mac}/watch", "", True)
+        self.publish(f"espnow2mqtt/{mac}/owner", "", True)
         for e in known["entities"]:
             self.publish(f"espnow2mqtt/{mac}/state/{e['key']}", "", True)
 
