@@ -3,6 +3,7 @@
 from typing import Final
 
 DOMAIN: Final = "espnow2mqtt"
+DOCS: Final = "https://shakogegia.github.io/espnow2mqtt"
 
 # The bridge doesn't follow the discovery prefix in Home Assistant's MQTT options
 DISCOVERY_TOPIC: Final = "homeassistant/device/{}/config"

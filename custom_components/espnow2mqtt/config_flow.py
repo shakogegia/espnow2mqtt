@@ -24,7 +24,7 @@ from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 import probatio
 
-from .const import CONF_REPORT_PROBLEMS, DOMAIN, SUBENTRY_USB_BRIDGE
+from .const import CONF_REPORT_PROBLEMS, DOCS, DOMAIN, SUBENTRY_USB_BRIDGE
 from .handover import HandoverError, async_hand_over
 from .markdown import as_text
 from .usb_bridge import async_find_bridge
@@ -87,7 +87,11 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
         if not self.hass.config_entries.async_loaded_entries(mqtt.DOMAIN):
             return self.async_abort(reason="mqtt_missing")
         await self.async_set_unique_id(DOMAIN, raise_on_progress=False)
-        self._abort_if_unique_id_configured()
+        # Home Assistant has a button for this on the integration's page. Without the button
+        # (single_config_entry), it would not offer another bridge that it finds either.
+        self._abort_if_unique_id_configured(
+            error="add_wifi_bridge", description_placeholders={"guide": f"{DOCS}/flash"}
+        )
         if user_input is None:
             return self.async_show_form(step_id="user")
         return self.async_create_entry(title="ESP-NOW", data={})

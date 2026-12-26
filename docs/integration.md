@@ -25,7 +25,7 @@ You can also do this before you have a bridge.
 Open **Settings > Devices & services**.
 
 - **A bridge on Wi-Fi:** if it runs, **ESP-NOW** is listed as discovered. Add it. If it isn't listed, select **Add integration** and search for ESP-NOW.
-- **A bridge on a USB cable:** plug it into the computer that runs Home Assistant. If **ESP-NOW** isn't there yet, select **Add integration** and search for it. Then open it, select **Connect a USB bridge**, and select its port.
+- **A bridge on a USB cable:** plug it into the computer that runs Home Assistant. If **ESP-NOW** isn't there yet, select **Add integration** and search for it. Then open it, select **Add a USB bridge**, and select its port.
 
 **ESP-NOW** is now in the sidebar, and shows the bridge as online.
 

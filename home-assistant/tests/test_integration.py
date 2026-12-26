@@ -142,6 +142,11 @@ async def test_adding_it_by_hand(hass, mqtt_mock):
     done = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
     assert done["type"] is FlowResultType.CREATE_ENTRY
 
+    # The next time, it says how to add another bridge
+    flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert (flow["type"], flow["reason"]) == (FlowResultType.ABORT, "add_wifi_bridge")
+    assert flow["description_placeholders"]["guide"].endswith("/flash")
+
 
 async def test_the_page_goes_and_comes_with_the_entry(hass, entry):
     assert await hass.config_entries.async_unload(entry.entry_id)
