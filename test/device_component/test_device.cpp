@@ -168,6 +168,31 @@ TEST(a_sleeping_device_measures_before_it_starts_the_radio) {
   CHECK(boot.shut_down());
 }
 
+TEST(a_sleeping_device_turns_the_radio_off_when_all_has_arrived) {
+  Test test;
+  pair(true);
+  world->radio_start_ms = 60;
+  const auto wake = [](Boot &boot) {
+    boot.add_all();
+    boot.sleep_when_delivered();
+    boot.device.setup();
+    boot.temperature.publish_state(19);
+    boot.contact.publish_state(true);
+  };
+  {
+    Boot boot(e2m::WakeReason::Timer);
+    wake(boot);
+    CHECK(boot.run(5000) < 70);
+    CHECK(boot.shut_down());
+  }
+  // What a command does can publish something a moment later
+  world->mqtt(PREFIX + "set/relay", "ON");
+  Boot boot(e2m::WakeReason::Timer);
+  wake(boot);
+  CHECK(boot.run(5000) >= 60 + 50);
+  CHECK(boot.relay.state);
+}
+
 TEST(a_contact_that_wakes_the_device_does_not_wait_for_a_slow_sensor) {
   Test test;
   pair(true);
