@@ -21,7 +21,7 @@ Three problems have their own pages:
 
 The bridge's card on the **ESP-NOW** page says what is wrong.
 
-- **Home Assistant can't open the port.** The cable is unplugged, or another program uses the port, such as ESPHome with an open log. If you moved the bridge to another USB port, select **Change the port**. The names under `/dev/serial/by-id` stay the same for most boards.
+- **Home Assistant can't open the port.** The cable is unplugged, or another program uses the port, such as ESPHome with an open log. If you moved the bridge to another USB port, select **Change the port**. The names under `/dev/serial/by-id` stay the same for most boards. In Docker, [the container needs the port](usb.md#docker), and a restart after you unplugged the bridge.
 - **The bridge doesn't answer.** Check that the cable carries data. If the board has the firmware for Wi-Fi, install [the one for USB](usb.md).
 - **Home Assistant can't connect it to the MQTT broker.** Check that the MQTT integration works.
 
