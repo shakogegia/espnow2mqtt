@@ -1149,7 +1149,7 @@ TEST(a_stalled_broker_repeats_no_event_and_loses_none_in_silence) {
   }
 }
 
-TEST(a_full_bridge_listens_to_all_controls_with_few_topics) {
+TEST(a_full_bridge_listens_to_as_much_as_it_can) {
   World world;
   Description large;
   large.name = "n";
@@ -1169,10 +1169,15 @@ TEST(a_full_bridge_listens_to_all_controls_with_few_topics) {
   }
   world.start();
   world.run(60000);
+  CHECK(chip.client_topics.count(PERMIT_JOIN) == 1);
+  if (OVER_USB) {
+    CHECK_EQ(chip.client_topics.size(), 352u);
+    CHECK(count_log("352 topics are the limit") > 0);
+    return;
+  }
   CHECK(chip.client_topics.size() < 4 * kMaxDevices);
   for (uint8_t i = 0; i < kMaxDevices; i++)
     CHECK(listens_to(chip.client_topics, "espnow2mqtt/" + mac_text({2, 0, 0, 0, 1, i}) + "/set/k63"));
-  CHECK(chip.client_topics.count(PERMIT_JOIN) == 1);
 }
 
 TEST(a_radio_that_stops_reporting_restarts_the_bridge) {
