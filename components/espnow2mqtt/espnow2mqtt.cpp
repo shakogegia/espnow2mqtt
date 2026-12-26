@@ -32,6 +32,7 @@ static constexpr const char *NVS_KEYS = "keys_state";
 static constexpr uint32_t KEYS_NONE = 0;
 static constexpr uint32_t KEYS_RESTORING = 1;  // a part of a backup, not to be used
 static constexpr uint32_t KEYS_OWN = 2;        // they count more than any backup, also if there are none left
+static constexpr const char *NVS_CHANNEL = "channel";  // u32, also in usb_connection.cpp
 static constexpr const char *NVS_BACKUP_KEY = "backup_key";
 static constexpr const char *NVS_NAME = "name";
 static constexpr const char *NVS_LINKS = "links";
@@ -350,11 +351,21 @@ void Espnow2MqttComponent::publish_health_() {
   health.uptime_s = static_cast<uint32_t>(millis_64() / 1000);
   health.boots = this->boots_;
   this->connection_->describe(health);
+  if (health.wifi_rssi)
+    this->keep_channel_(health.channel);
   health.free_heap = esp_get_free_heap_size();
   health.devices = this->bridge_->device_count();
   health.temperature = this->temperature_.read();
   e2m::Message message = e2m::health_message(this->bridge_->id(), health);
   this->enqueue_message_({std::move(message.topic), std::move(message.payload), true, true});
+}
+
+// The devices of a bridge on Wi-Fi are on the router's channel. If it gets the firmware for a USB cable, it stays there,
+// so that they don't have to search.
+void Espnow2MqttComponent::keep_channel_(uint8_t channel) {
+  uint32_t saved = 0;
+  if (nvs_get_u32(this->settings_, NVS_CHANNEL, &saved) != ESP_OK || saved != channel)
+    this->save_setting_(NVS_CHANNEL, channel);  // without it, the devices only have to search
 }
 
 // Effects

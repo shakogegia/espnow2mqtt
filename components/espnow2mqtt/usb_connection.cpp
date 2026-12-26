@@ -18,7 +18,7 @@ namespace esphome::espnow2mqtt {
 static const char *const TAG = "espnow2mqtt.usb";
 
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
-static constexpr const char *NVS_CHANNEL = "channel";  // u32, only if Home Assistant has set it
+static constexpr const char *NVS_CHANNEL = "channel";  // u32, from Home Assistant, or from the time on Wi-Fi
 
 // Every country allows these
 static constexpr uint8_t MAX_CHANNEL = 11;

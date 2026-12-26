@@ -150,6 +150,7 @@ class Espnow2MqttComponent final : public Component,
   void send_(const e2m::Frame &frame);
   void finish_send_();
   void publish_health_();
+  void keep_channel_(uint8_t channel);
   LedSignal led_signal_();
 
   BridgeName *name_{nullptr};

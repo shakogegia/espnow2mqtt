@@ -1339,6 +1339,57 @@ TEST(the_computer_sets_up_a_bridge_without_wifi) {
   CHECK_EQ(chip.retained["espnow2mqtt/garage/availability"], std::string("online"));
 }
 
+TEST(a_bridge_that_leaves_wifi_for_a_cable_keeps_its_channel) {
+  if (OVER_USB)
+    return;
+  const auto channel_on_a_cable = [](World &world) {
+    chip.usb = true;
+    world.start();
+    world.run(8000);
+    CHECK_EQ(chip.retained["espnow2mqtt/bridge/availability"], std::string("online"));
+    return chip.channel;
+  };
+  const auto with_router_on = [](uint8_t channel) {
+    chip.usb = false;
+    chip.router_channel = channel;
+  };
+  World world;
+  world.run(1000);
+  CHECK(chip.flash.count("espnow2mqtt/channel") == 1);
+  // The router moves, and the bridge notices with its next health message
+  chip.router_channel = 11;
+  world.run(61 * 1000);
+  CHECK_EQ(channel_on_a_cable(world), 11);
+  CHECK(info_has(world, R"("channel":11)"));
+
+  // What it used last counts, not what somebody set before that
+  CHECK_EQ(ask(world, UsbRequest::SetChannel, {3}), "");
+  with_router_on(6);
+  world.start();
+  world.run(8000);
+  CHECK_EQ(channel_on_a_cable(world), 6);
+
+  // Not every country allows these
+  with_router_on(13);
+  world.start();
+  world.run(8000);
+  CHECK_EQ(channel_on_a_cable(world), 1);
+}
+
+TEST(a_bridge_on_wifi_writes_its_channel_only_when_it_changes) {
+  if (OVER_USB)
+    return;
+  World world;
+  world.run(1000);
+  int writes = 0;
+  chip.write_fails = [&](const std::string &key) {
+    writes += key == "espnow2mqtt/channel";
+    return false;
+  };
+  world.run(5 * 60 * 1000);
+  CHECK_EQ(writes, 0);
+}
+
 TEST(a_bridge_without_its_cable_answers_no_device) {
   if (!OVER_USB)
     return;

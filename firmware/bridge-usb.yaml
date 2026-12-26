@@ -39,7 +39,7 @@ ota:
     manifest: ${update_manifest}
 
 espnow:
-  # Until somebody sets another one in Home Assistant, which stays in flash
+  # For a new bridge. Flash keeps the one that somebody sets in Home Assistant, and the one from an earlier time on Wi-Fi
   channel: 1
 
 espnow2mqtt:
