@@ -37,6 +37,7 @@ from .handover import (
     ACTION as LOGIN_ACTION,
     HandoverError,
     async_call_bridge,
+    async_give_login,
     bridge_with_action,
     broker_for_bridge,
     update_of_bridge,
@@ -590,7 +591,10 @@ class Hub:
         if entry is None:
             raise self._error("bridge_unreachable")
         try:
-            await async_call_bridge(self._hass, entry, action, values)
+            if action == LOGIN_ACTION:
+                await async_give_login(self._hass, entry, values)
+            else:
+                await async_call_bridge(self._hass, entry, action, values)
         except HandoverError as err:
             if err.key == "refused":
                 raise self._error("bridge_refused", reason=err.detail) from err
