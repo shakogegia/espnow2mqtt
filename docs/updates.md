@@ -100,7 +100,7 @@ The reason of a failure is in the update's details in Home Assistant, and in the
 - **If Home Assistant has the key, whoever controls it can install any firmware on your devices.** This also goes for somebody with one of its backups, and for other integrations and apps that can read its files. Only administrators can use the key on the page. Somebody who has only the MQTT password or the bridge still can't sign.
 - If somebody else got the key, make or choose a new one, and install firmware with it over USB. A device keeps the key that is in its firmware.
 - If you delete the **ESP-NOW** integration from Home Assistant, the key is gone, too. Save it before.
-- **Everybody who can read your MQTT server can read the firmware.** Don't put passwords into it. If your devices use a pairing code, it is in there too, so give the MQTT users only the topics that they need.
+- **Everybody who can read your MQTT server can read the firmware.** Don't put passwords into it. The pairing code of a device is in there too, and the code of an alarm if you wrote it into the YAML. So give the MQTT users only the topics that they need.
 - Somebody who can write to the MQTT server can delete a firmware, or offer an older one that you signed. A device takes that one only if it is newer than its own.
 - The signature protects updates over the air. Somebody who holds the device can still flash it over USB.
 

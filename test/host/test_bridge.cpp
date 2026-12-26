@@ -452,6 +452,36 @@ TEST(a_press_that_was_held_back_does_nothing_when_it_arrives) {
   }
 }
 
+TEST(a_picture_that_was_held_back_is_no_new_one) {
+  Device device = hall_device();
+  Description camera;
+  camera.name = "Door";
+  Entity lens;
+  lens.id = 1;
+  lens.kind = EntityKind::Picture;
+  lens.key = "lens";
+  lens.name = "Lens";
+  camera.entities = {lens};
+  device.set(camera);
+  Bridge bridge = ready_bridge(device);
+  auto piece = [&](uint32_t offset) {
+    const Piece part{1, 0x12345678, 6, offset, {0xFF, 0xD8, 0xFF}};
+    return device.frame(PacketType::Picture, ByteView(*encode(part)));
+  };
+  const Effects first = exchange(bridge, device, [&] { return piece(0); }, kNow + 1000);
+  REQUIRE(!first.publish.empty());
+  CHECK_EQ(first.publish.back().topic, std::string("espnow2mqtt/246f28a1b2c3/picture/lens"));
+  // With the last piece, an attacker decides when the picture shows up
+  const Bytes last = piece(3);
+  for (uint64_t later : {kNow + 10000, kNow + 1800 * 1000}) {
+    const Effects effects = receive(bridge, last, later);
+    CHECK(effects.refused == Error::OtherEpoch);
+    CHECK(effects.publish.empty());
+  }
+  const Effects again = exchange(bridge, device, [&] { return piece(3); }, kNow + 1800 * 1000);
+  CHECK(!again.refused);
+}
+
 TEST(a_device_that_still_wants_it_seals_it_again_and_that_works) {
   Device device = hall_device();
   Bridge bridge = ready_bridge(device);

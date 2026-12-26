@@ -20,7 +20,7 @@ It works like [the bridge for Wi-Fi](flash.md#_1-install), but it doesn't ask fo
 2. Plug the bridge into the computer that runs Home Assistant.
 3. Under **Settings > Devices & services**, open **ESP-NOW** and select **Connect a USB bridge**. Select its port.
 
-The bridge is now on the **ESP-NOW** page. [Try a test device](test-device.md), or [pair your own](pairing.md). It uses the broker and the login of Home Assistant's MQTT integration, so there is no password to enter.
+The bridge is now on the **ESP-NOW** page. [Try a test device](test-device.md), or [pair your own](pairing.md). It uses the broker and the login of Home Assistant's MQTT integration, so there is no password to enter. Home Assistant lets it use only the [topics of a bridge](design.md#mqtt-topics).
 
 Does Home Assistant run in a container or in a virtual machine? Then hand the USB port over to it first. In Docker, that is `devices` in the compose file, with the name of the port under `/dev/serial/by-id`.
 

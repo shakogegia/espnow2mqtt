@@ -41,17 +41,18 @@ jobs:
           version=$(tools/version.py --to-release)
           echo "version=$version" | tee -a "$GITHUB_OUTPUT"
 
-  release:
-    name: Publish
+  # Everything that runs the code of others, such as PlatformIO, without a token that can
+  # change the repository. test/tools/test_workflows.py checks it.
+  package:
+    name: Package
     needs: check
     if: needs.check.outputs.version
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write
-      actions: write  # to download CI's firmware, and start the workflows at the end
+      contents: read
+      actions: read  # to download CI's firmware
     env:
-      GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
@@ -88,6 +89,33 @@ jobs:
           curl -fsSL -o "dist/esphome-$esphome.tar.gz" "https://github.com/esphome/esphome/archive/refs/tags/$esphome.tar.gz"
           cd dist
           sha256sum -- * > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist
+          if-no-files-found: error
+          retention-days: 5
+
+  release:
+    name: Publish
+    needs: [check, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write  # to start the workflows at the end
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
 
       - name: Publish the release
         run: |

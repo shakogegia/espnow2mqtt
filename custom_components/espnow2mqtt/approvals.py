@@ -28,6 +28,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
+from .markdown import as_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,11 +85,6 @@ def _names_target(value: Any) -> bool:
     if isinstance(value, dict):
         return any(TARGET_NAME.fullmatch(k) or _names_target(v) for k, v in value.items())
     return isinstance(value, list) and any(_names_target(v) for v in value)
-
-
-def _plain(name: str) -> str:
-    """Return a device's name so that Markdown shows it as it is, without links or images."""
-    return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", " ".join(name.split()))
 
 
 class Approvals:
@@ -200,7 +196,7 @@ class Approvals:
         if waiting == self._notified:
             return
         self._notified = waiting
-        asking = [_plain(name) for mac, name in names.items() if self.requests(mac)]
+        asking = [as_text(name) for mac, name in names.items() if self.requests(mac)]
         ident = f"{DOMAIN}_requests"
         if not asking:
             persistent_notification.async_dismiss(self._hass, ident)

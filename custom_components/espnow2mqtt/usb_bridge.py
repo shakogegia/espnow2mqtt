@@ -42,7 +42,18 @@ OTHER_VERSION = "other_version"
 BROKEN = "broken"
 NO_BROKER = "no_broker"
 
+# What a bridge uses on the broker, see docs/protocol.md
+TOPICS = ("espnow2mqtt/", "homeassistant/device/espnow2mqtt_", "statestream/")
+
 COLORS = re.compile(rb"\x1b\[[0-9;]*m")
+
+
+def _is_of_a_bridge(topic: str) -> bool:
+    """Tell if a bridge uses the topic. The rest of the broker is not for what is on a port."""
+    if topic.startswith(TOPICS) and not set(topic) & set("+#\0"):
+        return True
+    _LOGGER.warning("The bridge must not use the topic %r", topic[:100])
+    return False
 
 
 async def async_open_port(
@@ -289,9 +300,12 @@ class UsbBridge(asyncio.Protocol):
             case FromBridge.PUBLISH if len(body) >= 3:
                 size = int.from_bytes(body[1:3], "little")
                 topic = body[3 : 3 + size].decode(errors="replace")
-                self._publish(topic, body[3 + size :], retain=body[0] != 0)
+                if _is_of_a_bridge(topic):
+                    self._publish(topic, body[3 + size :], retain=body[0] != 0)
             case FromBridge.SUBSCRIBE if self._ready:
-                self._broker.async_subscribe(body.decode(errors="replace"))
+                topic = body.decode(errors="replace")
+                if _is_of_a_bridge(topic):
+                    self._broker.async_subscribe(topic)
             case FromBridge.UNSUBSCRIBE if self._ready:
                 self._broker.async_unsubscribe(body.decode(errors="replace"))
 
@@ -301,6 +315,8 @@ class UsbBridge(asyncio.Protocol):
             topic = info["availability_topic"]
         except (ValueError, KeyError):
             _LOGGER.warning("The bridge on %s says something that is no JSON", self.port)
+            return
+        if not _is_of_a_bridge(topic):
             return
         is_new = not self.info
         moved = not is_new and self.info["availability_topic"] != topic

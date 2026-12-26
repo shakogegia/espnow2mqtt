@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, field, replace
 from ipaddress import ip_address
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -150,6 +152,27 @@ async def test_one_click_connects_the_bridge(hass, broker, esphome):
     assert esphome.calls == [("connect_mqtt", login)]
     assert esphome.connects == 2  # never sent over the connection without a key
     assert len(hass.config_entries.async_entries("esphome")) == 1
+
+
+async def test_a_name_from_the_network_is_no_markdown(hass, broker, esphome):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    # Anyone in the network can say that they are a bridge
+    name = "[Bridge](https://example.com)"
+    found = replace(FOUND, properties={**FOUND.properties, "friendly_name": name})
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=found
+    )
+    assert flow["description_placeholders"]["name"] == name  # only in the title
+    texts = json.loads((Path(config_flow.__file__).parent / "translations/en.json").read_text())
+    assert "{name}" not in texts["config"]["step"]["bridge"]["description"]
+    progress = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+    plain = r"\[Bridge\]\(https\:\/\/example\.com\)"
+    assert progress["description_placeholders"] == {"name": plain}
+    done = await submit(hass, progress)
+    assert done["reason"] == "bridge_connected"
+    assert done["description_placeholders"] == {"name": plain}
 
 
 async def test_it_takes_over_the_flow_that_esphome_started(hass, broker, esphome):
