@@ -33,6 +33,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_decide,
         ws_change_links,
         ws_remove_device,
+        ws_keep_entities,
         ws_remove_bridge,
         ws_backup_key,
         ws_set_backup_key,
@@ -188,6 +189,19 @@ async def ws_remove_device(
 ) -> None:
     """Remove a device from Home Assistant without the bridge."""
     await get_hub(hass).async_remove_device(msg["mac"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/keep_entities", probatio.Required("mac"): str}
+)
+@websocket_api.async_response
+async def ws_keep_entities(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Let a device replace the one that it was in ESPHome's integration."""
+    await get_hub(hass).async_keep_entities(msg["mac"])
     connection.send_result(msg["id"])
 
 

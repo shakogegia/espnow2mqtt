@@ -57,6 +57,7 @@ from .links import (
     parse_links,
     trigger_kind,
 )
+from .moved_device import async_find_before, async_keep_entities
 from .pictures import Pictures
 from .problems import Problem, Problems
 from .updates import FirmwareUpdates
@@ -519,6 +520,8 @@ class Hub:
         entities = er.async_get(self._hass)
         contact = self._contacts.get(device.mac, Contact())
         update = self._updates.get(device.mac)
+        device_id = self._registry_id(f"{DOMAIN}_{device.mac}")
+        before = async_find_before(self._hass, device.mac, device_id)
         return {
             "mac": device.mac,
             "bridge": device.bridge,
@@ -526,7 +529,9 @@ class Hub:
             "model": device.model,
             "sw_version": device.sw_version,
             "library": device.library,
-            "device_id": self._registry_id(f"{DOMAIN}_{device.mac}"),
+            "device_id": device_id,
+            # What ESPHome's integration has of it, if it was on Wi-Fi before
+            "before": before and before.snapshot(self._hass),
             "expire_after": device.expire_after,
             "interval": contact.interval,
             "last_seen": contact.last_seen,
@@ -973,6 +978,14 @@ class Hub:
             *(topic for topic in topics if topic.startswith(prefix)),
             *(f"{DOMAIN}/{mac}/{key}" for key in ("update", "watch", "owner", "reachable")),
         )
+
+    async def async_keep_entities(self, mac: str) -> None:
+        """Let a device replace the one that it was in ESPHome's integration."""
+        self._device(mac)
+        device_id = self._registry_id(f"{DOMAIN}_{mac}")
+        if (before := async_find_before(self._hass, mac, device_id)) is None:
+            raise self._error("nothing_before")
+        await async_keep_entities(self._hass, before, device_id)
 
     async def async_remove_bridge(self, name: str) -> None:
         """Clear the messages of a bridge that is gone or has another name now."""
