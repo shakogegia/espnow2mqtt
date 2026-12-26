@@ -403,6 +403,9 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
     return;
   for (auto &frame : effects.send)
     this->queue_.push_back({std::move(frame), millis()});
+  // Or the frame waits up to 16 ms for the next loop, while a device on a battery keeps its radio on for it
+  if (!effects.send.empty())
+    App.wake_loop_threadsafe();
 }
 
 void Espnow2MqttComponent::subscribe_(const std::string &topic) {
@@ -492,6 +495,8 @@ void Espnow2MqttComponent::finish_send_() {
   if (this->peer_added_)
     this->parent_->del_peer(this->sending_to_->data());
   this->sending_to_.reset();
+  if (!this->queue_.empty())
+    App.wake_loop_threadsafe();
 }
 
 // Flash

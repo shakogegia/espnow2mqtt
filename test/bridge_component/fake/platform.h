@@ -446,6 +446,8 @@ class StringRef {
 class Application {
  public:
   [[noreturn]] void safe_reboot();
+  void wake_loop_threadsafe() { this->wake_requested = true; }
+  bool wake_requested{false};
   Component *usb_connection{nullptr};
   StringRef get_name() const { return {"espnow2mqtt", 11}; }
 };
