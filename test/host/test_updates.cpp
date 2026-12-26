@@ -167,6 +167,7 @@ struct World {
 
   void keep(Effects effects) {
     for (const std::string& topic : effects.unsubscribe) subscribed.erase(topic);
+    clear_retained(retained, subscribed, effects.clear);
     for (const std::string& topic : effects.subscribe) {
       subscribed.insert(topic);
       each_retained(retained, topic, [&](const auto& found, const auto& payload) {

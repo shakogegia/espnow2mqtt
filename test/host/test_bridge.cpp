@@ -304,12 +304,13 @@ TEST(bridge_updates_an_entity_in_place_when_the_platform_stays) {
   CHECK_EQ(payload_on(effects, kState), std::string());  // a number is no text
   // While the bridge listens, clearing the topic of the new control would be a command
   CHECK(effects.unsubscribe == std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/+"});
-  CHECK(effects.clear == std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/relay"});
+  CHECK(effects.clear == (std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/e2m_forget",
+                                                   "espnow2mqtt/246f28a1b2c3/set/relay"}));
   CHECK(effects.subscribe == std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/+"});
 
   device.set(hall_node());
   effects = describe(bridge, device);
-  CHECK(effects.unsubscribe.empty());
+  CHECK(effects.unsubscribe == std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/relay"});
   CHECK(effects.clear.empty());
   CHECK(effects.subscribe.empty());
 }

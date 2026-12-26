@@ -707,6 +707,28 @@ TEST(a_description_that_can_not_be_saved_is_asked_for_again) {
   CHECK(chip.retained[node.discovery()].find("Renamed") != std::string::npos);
 }
 
+TEST(a_changed_description_repeats_no_command_and_frees_its_topics) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  // Somebody publishes a command with the retain flag, which runs once
+  world.from_home(node.topic("set/relay"), "ON", true);
+  world.run(1000);
+  REQUIRE(node.commands.size() == 1);
+
+  node.config.description.entities.back().key = "pause";  // it was "interval"
+  node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+  CHECK(node.session->set_value(LEVEL, 7).ok());
+  world.run(10000);
+  CHECK(chip.retained[node.discovery()].find("/set/pause") != std::string::npos);
+  CHECK_EQ(node.commands.size(), 1u);
+  CHECK(chip.client_topics.count(node.topic("set/interval")) == 0);
+  CHECK(listens_to(chip.client_topics, node.topic("set/pause")));
+  world.from_home(node.topic("set/pause"), "5");
+  world.run(1000);
+  CHECK_EQ(node.commands.size(), 2u);
+}
+
 TEST(without_a_saved_epoch_the_bridge_stays_silent) {
   World world;
   Node &node = world.node();

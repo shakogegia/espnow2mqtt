@@ -388,6 +388,7 @@ class World {
     }
     if (stop > kPublish) {
       for (const std::string& topic : effects.unsubscribe) subscriptions_.erase(topic);
+      clear_retained(broker_, subscriptions_, effects.clear);
       for (const std::string& topic : effects.subscribe) {
         subscriptions_.insert(topic);
         each_retained(broker_, topic,

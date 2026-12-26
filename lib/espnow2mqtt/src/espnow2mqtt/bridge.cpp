@@ -536,10 +536,11 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   if (device.stored) previous = device.stored->decode();
   if (!device.to_announce) old_topics = command_topics(mac, previous);
   const std::vector<std::string> topics = command_topics(mac, *description);
-  std::vector<std::string> added = without(topics, old_topics);
-  if (!added.empty()) {
+  append(out.unsubscribe, without(old_topics, topics));
+  if (!without(topics, old_topics).empty()) {
     if (!device.to_announce) out.unsubscribe.push_back(command_filter(mac));
-    append(out.clear, std::move(added));
+    // All of them, because the broker repeats what is retained for the old ones, too
+    append(out.clear, topics);
     out.subscribe.push_back(command_filter(mac));
   }
   tell_heard(mac, device, out);

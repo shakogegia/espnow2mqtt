@@ -88,6 +88,7 @@ struct Broker {
     for (const DeviceRecord& record : effects.save) board.devices[record.mac] = record.saved;
     for (const Mac& mac : effects.erase) board.devices.erase(mac);
     for (const std::string& topic : effects.unsubscribe) board.subscribed.erase(topic);
+    clear_retained(retained, board.subscribed, effects.clear);
     for (const std::string& topic : effects.subscribe) {
       board.subscribed.insert(topic);
       each_retained(retained, topic, [&](const auto& found, const auto& payload) {
