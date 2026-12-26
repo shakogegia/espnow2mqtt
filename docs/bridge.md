@@ -31,7 +31,7 @@ You can also install a new version [from the browser](flash.md). If it asks, don
 
 ## Change the Wi-Fi
 
-Connect the bridge to a computer over USB and use [Connect to Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash#_2-connect-it-to-wi-fi). It keeps its devices. For a bridge from your own YAML, change ESPHome's secrets and install it again.
+Connect the bridge to a computer over USB and use [Connect to Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash#_2-connect-it-to-wi-fi). It keeps its devices. For a bridge that you built in ESPHome, change ESPHome's secrets and install it again.
 
 ## Change the connection
 
@@ -54,11 +54,11 @@ The bridge measures how warm its chip is, which helps if it sits in a closed cas
 
 The chip is always warmer than the air around it, and the value can be off by a few degrees. A bridge with the first ESP32 doesn't have the sensor, because that chip can't measure its temperature reliably. If your own YAML already has ESPHome's `internal_temperature`, the bridge leaves the measuring to that.
 
-## Change from your own YAML {#from-yaml}
+## Change from ESPHome to the ready firmware {#from-yaml}
 
-You can install this firmware on a board that runs a bridge from your own YAML. Choose to erase the board, go through [the steps](flash.md) and pair your devices again. The integration replaces the old encryption key in ESPHome's entry. Without the integration, first delete the bridge from **ESPHome** in **Settings > Devices & services**.
+You can also put the ready firmware on a board with a bridge that you built in ESPHome. Choose to erase the board, go through [the steps](flash.md) and pair your devices again. The integration replaces the old encryption key in ESPHome's entry. Without the integration, first delete the bridge from **ESPHome** in **Settings > Devices & services**.
 
-To go back, install your YAML over USB. Home Assistant then asks for the key from your secrets.
+To go back, install your own config over USB. Home Assistant then asks for the key from your secrets.
 
 ## What is in the firmware
 

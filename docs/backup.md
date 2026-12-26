@@ -4,13 +4,13 @@ The bridge saves its paired devices by itself. If the board breaks, or Home Assi
 
 ## Backup of the bridge
 
-The bridge keeps an encrypted backup of its devices on the MQTT broker. If the board breaks, [a new one takes over](#replace-a-broken-bridge), and you don't have to pair the devices again.
+The bridge keeps an encrypted backup of its devices on your MQTT broker. A new board can [take over](#replace-a-broken-bridge) with it.
 
 If you installed the bridge from the browser and use the ESP-NOW integration, there is nothing to set up. Home Assistant makes the key and keeps it in its own backups. The **ESP-NOW** page shows how many devices are saved, and says so if something is wrong with the backup. The bridge renews the backup each time you pair or remove a device, so it is always complete.
 
 To copy the key, in case you ever start over without a backup of Home Assistant, click the pencil on the bridge's card, and then **Show** next to **Backup key**.
 
-### With your own YAML {#back-up-the-bridge-s-keys}
+### If you built it in ESPHome {#back-up-the-bridge-s-keys}
 
 This backup is optional.
 
@@ -19,7 +19,7 @@ This backup is optional.
 3. At the end of the bridge's config, remove the `#` in front of `backup_key: !secret backup_key`. Keep the two spaces before it.
 4. Install the bridge again.
 
-**Backup** on the bridge's page now shows how many devices are saved, or `None yet` before you pair one. The backup is encrypted and stored on your MQTT broker.
+**Backup** on the bridge's page now shows how many devices are saved, or `None yet` before you pair one.
 
 ## Replace a broken bridge
 
@@ -37,7 +37,7 @@ If the old bridge is still listed as offline next to the new one, its card offer
 
 If you started over with a new Home Assistant, the page says that the bridge can't open the backup. Click **Enter the key** there and use your copy of the key before you pair any device.
 
-### A bridge from your own YAML {#replace-yaml}
+### A bridge built in ESPHome {#replace-yaml}
 
 Flash another board with the same config and the same secrets, with the [backup key](#back-up-the-bridge-s-keys) in them. Change `variant` if the chip is different. If the bridge has a `name`, keep it.
 
@@ -51,7 +51,7 @@ Flash another board with the same config and the same secrets, with the [backup 
 ## Move Home Assistant to another computer {#move-home-assistant}
 
 1. Restore your backup of Home Assistant on the new computer. It has the integration and the bridge's backup key in it. Include the apps too, if your MQTT broker is one of them.
-2. Open the **ESP-NOW** page. If the bridge's card says that it can't connect to MQTT, press **Connect** there. The bridge then gets the new address. In your own YAML, change the address and install the bridge again.
+2. Open the **ESP-NOW** page. If the bridge's card says that it can't connect to MQTT, press **Connect** there. The bridge then gets the new address. If you built the bridge in ESPHome, change the address in its secrets and install it again.
 3. Plug a bridge on a USB cable into the new computer.
 
 You don't have to pair the devices again. If your MQTT broker starts empty, each device shows its state after its next report.

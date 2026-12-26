@@ -18,4 +18,4 @@ espnow2mqtt:
 
 A device belongs to the bridge that paired it last. To move one, [pair it again](pairing.md#pair-a-device-again) with the other bridge. Its entities in Home Assistant stay the same.
 
-Each bridge makes its own [backup](design.md#backup) under its name. A board that replaces a dead bridge needs the same name and the same backup key. For a bridge from the browser, press **Replace** on the old bridge on the **ESP-NOW** page, before you pair anything with the new one.
+Each bridge makes its own backup. [Replace a broken bridge](backup.md#replace-a-broken-bridge) says how a new board takes over from one of them.

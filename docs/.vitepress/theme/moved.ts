@@ -7,6 +7,7 @@ const MOVED: Record<string, string> = {
   'actions#without-home-assistant': 'direct-control',
   'actions#without-the-integration': 'device-actions#without-the-integration',
   'boards#led-of-the-bridge': 'led',
+  'boards#tips': 'battery#make-the-battery-last',
   'boards#wake-pins': 'arduino#wake-pins',
   'boards#what-it-shows-by-itself': 'led#what-it-shows-by-itself',
   'bridge#a-bridge-from-the-browser': 'backup#a-bridge-from-the-browser',

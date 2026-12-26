@@ -1,6 +1,6 @@
 # LED of the bridge
 
-Many boards have a small LED built in, and Home Assistant can switch it. You don't connect anything. The bridge only needs the number of the pin that the LED is wired to, and each board uses another one:
+Many boards have a small LED built in. The bridge can use it to [show what is wrong](#what-it-shows-by-itself), and Home Assistant can switch it. You don't connect anything. The bridge only needs the number of the pin that the LED is wired to, and each board uses another one:
 
 | Board of the bridge | LED's pin | Lights up when the pin is |
 |---|---|---|
@@ -32,7 +32,7 @@ The bridge has to be [added to Home Assistant](integration.md) with the integrat
 
 The bridge refuses pins that its flash memory, USB, serial port or BOOT button need. It can't know what else is on your board, so use only the number of the LED. If a pin makes the bridge restart, it forgets that pin and starts as before.
 
-## A bridge from your own YAML {#led-yaml}
+## A bridge built in ESPHome {#led-yaml}
 
 Add `led_pin` under `espnow2mqtt`. For an ESP32-C3 SuperMini:
 

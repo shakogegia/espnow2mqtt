@@ -29,7 +29,7 @@ The bridge's log is in Home Assistant's own log, if you turn on **Enable debug l
 
 ## The bridge is offline after a change of the MQTT login or address {#mqtt-login}
 
-The bridge has its own copy of the login and the address of your MQTT broker. The address changes, for example, when you [move Home Assistant to another computer](backup.md#move-home-assistant). On the **ESP-NOW** page, its card says that it can't connect to MQTT. Press **Connect** there, and it gets both from Home Assistant. A bridge from your own YAML has them in ESPHome's secrets.
+The bridge has its own copy of the login and the address of your MQTT broker. The address changes, for example, when you [move Home Assistant to another computer](backup.md#move-home-assistant). On the **ESP-NOW** page, its card says that it can't connect to MQTT. Press **Connect** there, and it gets both from Home Assistant. A bridge that you built in ESPHome has them in ESPHome's secrets.
 
 ## A device was there and is now unavailable
 
@@ -91,13 +91,15 @@ While the chip sleeps, its USB port can disappear. Hold BOOT while you press res
 
 ## Messages in the bridge's log
 
+The bridge writes what it does into its log. These lines tell you about a problem:
+
 | Message | Meaning |
 |---|---|
 | `Lost a message for …, MQTT was away for too long` | The broker was unreachable, so the bridge dropped an old event or action instead of running it late |
 | `Lost a command on …, the queue is full` | Commands arrived faster than the bridge could take them |
 | `Can't listen to …` | The bridge reached its limit of 352 topics |
 | `Another bridge has the name …, so this one is now …` | You have more than one bridge, and this one [found a free name](another-bridge.md). Nothing to do |
-| `Another bridge on this MQTT server has the name …` | Two bridges have the same `name` in their YAML. Change one of them |
+| `Another bridge on this MQTT broker has the name …` | Two bridges have the same `name` in their YAML. Change one of them |
 | `… now belongs to another bridge` | You paired the device with another bridge |
 | `The epoch is lost, so the keys are not safe any more` | The bridge lost its stored counter and erased all keys. If it has a backup, it restores them. Otherwise pair every device again |
 

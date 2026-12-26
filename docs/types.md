@@ -49,7 +49,7 @@ espnow2mqtt_device:
 ```
 
 - The device itself watches its sensors and sounds the siren, so it also does that while Home Assistant or the bridge is off.
-- The device checks the code. Home Assistant asks for one and passes on what somebody typed, but doesn't know the right one. What they typed goes through your MQTT server as plain text, and over the air it is encrypted.
+- The device checks the code. Home Assistant asks for one and passes on what somebody typed, but doesn't know the right one. What they typed goes through your MQTT broker as plain text, and over the air it is encrypted.
 - The device drops an action that reaches it more than a minute late.
 - Give an alarm a [pairing code](pairing.md), so that nobody else can pair with it after **Forget device**.
 

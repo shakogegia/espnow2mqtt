@@ -12,12 +12,12 @@ The **ESP-NOW** page shows the signal and the packet loss of each device. Often 
 
 ## A relay or another bridge? {#relay-or-bridge}
 
+A relay is one of your normal devices that also helps others. Another bridge is a second connection to Home Assistant, with devices of its own.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/sketches/range-dark.svg">
   <img width="560" src="./images/sketches/range-light.svg" alt="With a relay, a garden sensor reaches the bridge through a plug. With another bridge, a second building has a bridge and devices of its own, and both bridges talk to Home Assistant.">
 </picture>
-
-A relay is one of your normal devices that also helps others. Another bridge is a second connection to Home Assistant, with devices of its own.
 
 | | [A relay](relay.md) | [Another bridge](another-bridge.md) |
 |---|---|---|

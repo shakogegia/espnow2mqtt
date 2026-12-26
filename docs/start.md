@@ -1,6 +1,6 @@
 # Getting started
 
-Your sensors, buttons and lamps talk to a small board, the **bridge**, by radio. The bridge passes everything on to Home Assistant. This page goes from nothing to a first device that works.
+Your sensors, buttons and lamps talk to a small board, the **bridge**, which passes everything on to Home Assistant. They use **ESP-NOW** for that, a radio link that these boards have built in and that needs no Wi-Fi. This page goes from nothing to a first device that works.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/sketches/overview-dark.svg">
@@ -38,7 +38,7 @@ Instead of Wi-Fi, it can use a USB cable to the computer that runs Home Assistan
 
 ## 4. Install a first device
 
-[Install the test device](test-device.md) on the second board, from your browser. There is nothing to wire. It has a measurement, a switch and a button to try.
+[Install the test device](test-device.md) on the second board, from your browser. There is nothing to wire. It has a measurement, a switch and a button to try. Its page goes on with pairing, which is also the next step here.
 
 ## 5. Pair it with the bridge {#pair}
 

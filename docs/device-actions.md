@@ -8,7 +8,7 @@ A device can also decide itself what happens. It asks to run an action, such as 
 </picture>
 
 - For an action, your answer counts only for that device, that action and that entity. You can change it on the device's page.
-- A state that you share goes to the MQTT server. From then on, your other paired devices can read it too if they ask for it.
+- A state that you share goes to the MQTT broker. From then on, your other paired devices can read it too if they ask for it.
 - If something else pairs under the address of a device, its answers are gone, and Home Assistant asks again.
 - An action that you allow runs the next time the device asks for it.
 - For an action without an entity, such as `script.good_night`, the device chooses the details. Allow only actions that can do no harm with any details. Details that name entities, devices or areas are refused.
@@ -20,7 +20,7 @@ Think twice about locks, alarms and garage doors. A stolen device could use them
 
 ## Actions and states without the integration {#without-the-integration}
 
-You can run actions and share states with a blueprint and some YAML.
+The rest of this page is only for you if you don't use the ESP-NOW integration. Then a blueprint, which is a ready-made automation, runs the actions, and a few lines of YAML share the states.
 
 ### Run actions with the blueprint
 
@@ -28,13 +28,13 @@ You can run actions and share states with a blueprint and some YAML.
 2. Create one automation from the blueprint for each device.
 3. Enter the device's MAC address as 12 lowercase hex digits, such as `246f28a1b2c3`. **Last pairing result** on the bridge's page shows it in this form after you pair the device.
 4. List the allowed actions and pick the allowed entities.
-5. For an action without an entity, such as `script.good_night`, use the second list, **Allowed actions without an entity**. The device chooses the data for it, so list only actions that can do no harm with any data. Data that names entities, devices or areas is refused.
+5. For an action without an entity, such as `script.good_night`, use the second list, **Allowed actions without an entity**. The device chooses the details here too, so list only actions that can do no harm.
 
 If you also have the integration, the automation decides for that device, and the ESP-NOW page doesn't ask.
 
 If you imported the blueprint before this list existed, import it again.
 
-The automation refuses everything that isn't listed. Leave out locks, alarms and garage doors. A stolen device could use them.
+The automation refuses everything that isn't listed.
 
 ### Share states with mqtt_statestream
 

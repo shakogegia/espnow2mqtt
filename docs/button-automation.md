@@ -5,8 +5,9 @@ A button shows up in Home Assistant as an event. It has no on and off, only the 
 1. Open **Settings > Automations & scenes** and create an automation.
 2. Under **When**, add the trigger **Event received**. Choose the button's entity, and the kinds of press that count, such as `press`.
 3. Under **Then do**, choose what happens.
+4. Save it, and press the button to try it.
 
-In YAML:
+This is the same as YAML, for an automation that you write yourself. Replace both entities with yours:
 
 ```yaml
 triggers:
