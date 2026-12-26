@@ -63,6 +63,12 @@ An ESP32 can sleep between two reports. Turn on **Save battery** on the device's
 
 Boards with a power LED or a USB chip use a battery up much faster, also while the chip sleeps. An ESP8266 with this firmware is always on.
 
+## Update it {#update}
+
+A new version of this firmware goes over the cable, as the first one did: connect the board and press the button under [Install the firmware](#install). If it asks, **don't choose to erase the board**. Then it stays paired and keeps its settings.
+
+You need this only if the new version brings something that you want. An older sensor goes on working with a newer bridge.
+
 ## Change something else {#change}
 
 This firmware has fixed pins and times. For other parts, another interval, or a device that also switches something, [make your own](devices.md). If you install that on the same board, press **Forget device** on its page first.
