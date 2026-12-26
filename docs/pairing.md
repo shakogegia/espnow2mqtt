@@ -45,11 +45,11 @@ If a device has neither, connect it over USB, erase it with `esptool erase-flash
 | Last pairing result | What to do |
 |---|---|
 | `No device asked to pair in time` | **Pair new devices** turns off after 2 minutes. Turn it on again, then take the device's power off and on |
-| `Refused …: too far away` | Hold the device within a meter of the bridge. A relay doesn't help here |
+| `Refused …: too far away` | Hold the device within a meter of the bridge. A relay doesn't help here. If it is that close already, its signal is weak: turn it, and keep metal away from its antenna |
 | `Refused …: the bridge is full` | The bridge holds 32 devices. Press **Forget device** on one that you don't use |
 | `Refused …: it is already paired` | The bridge has a device with this address. If it is yours and lost its key, press **Forget device** on its page, then pair it again |
 | `Refused …: it has another version` | Update the bridge and flash the device again, both with the same version of espnow2mqtt |
-| `Device … did not finish` | Check the device's pairing code and try again |
+| `Device … did not finish` | Try again. If the device has a pairing code, check that it is the same on the bridge's page |
 | `Paired, but can't show its entities` | The message ends with the reason. Correct the device's config and flash it again |
 | `The bridge lost its keys` | [Pair every device again](#pair-a-device-again), unless the bridge restores them from its backup |
 

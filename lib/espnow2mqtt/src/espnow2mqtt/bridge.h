@@ -271,6 +271,12 @@ class Bridge {
     uint64_t since;
   };
 
+  // A device whose requests to pair have all been too weak so far.
+  struct Faint {
+    Mac mac;
+    uint64_t since;
+  };
+
   Result<void> handle(ByteView frame, const RadioInfo& radio, uint64_t now, Effects& out);
   Result<void> ask_again(const Key& key, const Header& header, const RadioInfo& radio,
                          uint64_t now, Effects& out);
@@ -405,6 +411,7 @@ class Bridge {
 
   std::optional<uint64_t> permit_join_until_;
   std::optional<uint64_t> refusal_shown_at_;
+  std::optional<Faint> faint_;
   std::optional<Candidate> candidate_;
   std::string code_;
   LastPairing last_pairing_;

@@ -1616,6 +1616,10 @@ class Espnow2MqttPanel extends LitElement {
       const isTime = /^\d{4}-\d\d-\d\dT/.test(state.state);
       if (state.entity_id.startsWith("button.")) text = "Button";
       else if (isTime) text = ago(state.state, this._now);
+      else if (state.entity_id.startsWith("event.") && state.state === "unknown") {
+        const isPressed = ["button", "doorbell"].includes(state.attributes.device_class);
+        text = isPressed ? "Not pressed yet" : "Nothing yet";
+      }
       else text = this.hass.formatEntityState(state);
     }
     return html`<li>
