@@ -1,7 +1,14 @@
+import { readFileSync } from 'node:fs'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitepress'
 
 const REPO = 'https://github.com/shakogegia/espnow2mqtt'
+
+// The newest release in the changelog. A release changes that file, and the site is built again.
+const VERSION = /^## \[?v?(\d+\.\d+\.\d+)/m.exec(
+  readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8'),
+)?.[1]
+if (!VERSION) throw new Error('CHANGELOG.md has no release')
 
 // The installer only says "Your ESP8266 board is not supported". An ESP8266 can be a device, so the bridge's
 // installer says that instead. The text is in the library's code, and nothing on the page can change it.
@@ -123,15 +130,14 @@ export default defineConfig({
     outline: [2, 3],
     nav: [
       { text: 'Get started', link: '/start' },
-      { text: 'Bridge', link: '/bridges' },
       { text: 'Make a device', link: '/devices' },
       { text: 'Examples', link: '/examples' },
+      { text: `What’s new in ${VERSION}`, link: '/changelog' },
       {
         text: 'Help',
         items: [
           { text: 'Troubleshooting', link: '/troubleshooting' },
           { text: 'Report a problem', link: `${REPO}/issues/new/choose` },
-          { text: 'What’s new', link: '/changelog' },
         ],
       },
     ],
@@ -172,7 +178,13 @@ export default defineConfig({
           { text: 'Pair a device', link: '/pairing' },
           { text: 'Run on a battery', link: '/battery' },
           { text: 'Update over the air (OTA)', link: '/updates' },
-          { text: 'Extend the range', link: '/range' },
+        ],
+      },
+      {
+        text: 'Reach farther',
+        items: [
+          { text: 'Relays', link: '/range' },
+          { text: 'Add another bridge', link: '/another-bridge' },
         ],
       },
       {
@@ -188,10 +200,7 @@ export default defineConfig({
       },
       {
         text: 'Help',
-        items: [
-          { text: 'Troubleshooting', link: '/troubleshooting' },
-          { text: 'What’s new', link: '/changelog' },
-        ],
+        items: [{ text: 'Troubleshooting', link: '/troubleshooting' }],
       },
       {
         text: 'Advanced',

@@ -19,7 +19,7 @@ Your devices never join your Wi-Fi, in both cases. The difference is how the bri
 - **If the router changes its channel,** a bridge on Wi-Fi follows it, and the devices have to search for it. On a cable, the channel is the one that you choose, and it stays.
 - **If the Home Assistant computer is far from your devices,** use Wi-Fi, a longer USB cable, or a [relay](range.md).
 
-[Change a bridge from one to the other](usb.md#change-a-bridge-from-wi-fi-to-usb-or-back) without pairing your devices again. You can also have [more than one bridge](range.md#add-another-bridge), each in its own way.
+[Change a bridge from one to the other](usb.md#change-a-bridge-from-wi-fi-to-usb-or-back) without pairing your devices again. You can also have [more than one bridge](another-bridge.md), each in its own way.
 
 ## When it runs
 

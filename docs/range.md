@@ -1,56 +1,57 @@
-# Extend the range
+# Extend the range with relays
 
-If a device is too far from the bridge, you can put a relay between them or add another bridge.
-
-| | A relay | Another bridge |
-|---|---|---|
-| What it is | One of your devices, on mains power | One more ESP32 |
-| Needs Wi-Fi where it stands | No | Yes |
-| Good for | A few devices that are out of range | A place with many devices, or more than 32 in all |
-
-First look at the signal on the **ESP-NOW** page. Sometimes it is enough to move the bridge.
-
-## Use a relay
+A device that is too far from the bridge can reach it through another device. That one is a **relay**: it does its own work, such as a smart plug halfway, and also passes on what the far device sends.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/relay-dark.svg">
   <img src="./images/relay-light.svg" alt="A device that is too far for the bridge sends to a relay, and the relay passes it on to the bridge.">
 </picture>
 
-Any device on mains power can be a relay besides its own work, for example a smart plug halfway.
+Devices find a relay by themselves, and there are no routes to set up. A device uses one only when the bridge doesn't answer.
+
+First look at the signal on the **ESP-NOW** page. Sometimes it is enough to move the bridge.
+
+## Use a relay
+
+Any device that is always on mains power can be one. You turn it on with one option:
 
 | ESPHome | Arduino |
 |---|---|
 | `relay: true` under `espnow2mqtt_device` | `.stays_awake = true, .relay = true` in the options |
 
-1. Turn the option on in a device that never sleeps, and flash it.
+1. Add the option to a device that never sleeps, and flash it.
 2. Pair the relay and the far device next to the bridge. Pairing doesn't work through a relay.
 3. Put the relay where it still reaches the bridge, and the far device where it reaches the relay.
 
-There is nothing to choose: a device uses a relay only when the bridge doesn't answer, and any relay in range that is paired with the same bridge will do. **Connected through** on the device's page shows the relay's name, or `Bridge`. **Signal strength** is then that of the relay.
+**Connected through** on the far device's page now shows the relay's name instead of `Bridge`. **Signal strength** is then that of the relay. On the **ESP-NOW** page, **Connections** shows which device goes through which relay.
+
+## Is it a mesh? {#mesh}
+
+It does what most people want from a mesh, but it is simpler:
+
+| | |
+|---|---|
+| Devices find their way by themselves | Yes |
+| Commands and [updates](updates.md) work through a relay | Yes, but updates take longer |
+| If a relay is off, another one in range takes over | Yes |
+| A relay can read what it passes on | No, each device has its own key |
+| Relays in a row | Two at most |
+| Every device passes on packets | No, only the ones where you turn it on. Devices on a battery can't |
+| Devices talk to each other | No, only with the bridge |
+
+## Good to know
 
 - The far device needs no new firmware. With version 0.4.0 or later it is awake for a shorter time, because it remembers that it needs a relay.
-- Up to two relays in a row work.
 - With several bridges, a relay helps the devices of its own bridge. Pair both with the same one.
-- Commands, states and [updates](updates.md) work through a relay too, but updates take longer.
-- Without the relay, the devices behind it can't reach the bridge. [Another bridge](#add-another-bridge) is the better choice for a place with Wi-Fi and many devices.
+- A relay counts as one of the 32 devices of its bridge.
+- Without any relay in range, the devices behind it can't reach the bridge.
 
-## Add another bridge
+## A relay or another bridge? {#relay-or-bridge}
 
-[Install it](bridges.md) like the first one, on the same MQTT broker. Update the first bridge before that, because version 0.2.0 and older don't answer the new one.
+| | A relay | [Another bridge](another-bridge.md) |
+|---|---|---|
+| What it is | One of your devices, on mains power | One more ESP32 |
+| Needs Wi-Fi where it stands | No | Yes, or a USB cable to the Home Assistant computer |
+| Good for | A few devices that are out of range | A place with many devices, or more than 32 in all |
 
-The new bridge sees that the name `bridge` is taken. It calls itself `bridge_` plus the end of its MAC address, and appears in Home Assistant as **ESP-NOW Bridge bridge_…**. You can give each bridge a readable name on the [ESP-NOW page](home-assistant.md). That changes only what Home Assistant shows.
-
-If you build it from YAML, give it a name of your own:
-
-```yaml
-esphome:
-  name: garage-bridge
-
-espnow2mqtt:
-  name: garage
-```
-
-A device belongs to the bridge that paired it last. To move one, [pair it again](pairing.md#pair-a-device-again) with the other bridge. Its entities in Home Assistant stay the same.
-
-Each bridge makes its own [backup](design.md#backup) under its name. A board that replaces a dead bridge needs the same name and the same backup key. For a bridge from the browser, press **Replace** on the old bridge on the **ESP-NOW** page, before you pair anything with the new one.
+[How relays work](design.md#relays) has the details.

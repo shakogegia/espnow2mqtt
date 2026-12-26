@@ -209,7 +209,7 @@ espnow2mqtt_device:
 - The device is home from the first packet that the bridge gets, and away when the bridge has heard nothing from it for `away_after`. A device on a battery should wake at least two or three times in that time, because a packet can get lost.
 - To see it as a person, open **Settings**, **People** in Home Assistant and choose the device under the person.
 - While the bridge or Home Assistant is off, nobody leaves. A bridge that starts again listens for the whole time before it says that somebody is away.
-- A device that reaches the bridge through a [relay](range.md#use-a-relay) is home, too.
+- A device that reaches the bridge through a [relay](range.md) is home, too.
 - A device can have one of these, along with any other entities.
 
 In Arduino, add an entity of the kind `EntityKind::Presence`, with the seconds as the `max` of its `range`.

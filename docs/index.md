@@ -81,6 +81,15 @@ _The picture shows a simulated bridge and made-up devices._
 
 </div>
 
+## Reach every corner
+
+A device that is too far away can go through another one. Any device on mains power can be such a [relay](range.md), and the others find it by themselves. It is a bit like a mesh, without anything to plan.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/relay-dark.svg">
+  <img src="./images/relay-light.svg" alt="A device that is too far for the bridge sends to a relay, and the relay passes it on to the bridge.">
+</picture>
+
 ## Good to know
 
 <div class="cards">
@@ -97,9 +106,9 @@ _The picture shows a simulated bridge and made-up devices._
 
   An ESP32 device can get new firmware through the bridge.
 
-- **[More range](range.md)**
+- **[More than one bridge](another-bridge.md)**
 
-  A device on mains power can pass on the packets of devices that are too far away.
+  For another building, or for more than 32 devices.
 
 - **[Devices can control your home](actions.md)**
 
