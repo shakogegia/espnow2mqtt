@@ -115,6 +115,12 @@ Description types() {
   add(EntityKind::WaterHeater, "kettle", {{Attr::Mode, {"on"}}, {Attr::CurrentTemperature}});
   add(EntityKind::InfraredEmitter, "led");
   add(EntityKind::InfraredReceiver, "eye");
+  add(EntityKind::AlarmPanel, "house");
+  d.entities.back().options = {"arm_home", "arm_away", "trigger", "code", "code_to_arm"};
+  add(EntityKind::AlarmPanel, "shed");
+  d.entities.back().options = {"arm_away"};
+  add(EntityKind::Notify, "display");
+  add(EntityKind::Presence, "keys", {}, Range{0, 600, 0});
   return d;
 }
 
@@ -146,6 +152,8 @@ Report types_state() {
       {21, std::string("2026-12-25T07:30:00Z")},
       {22, Attributes{{Attr::Mode, 1}, {Attr::CurrentTemperature, 48.5f}, {Attr::TargetTemperature, 55}}},
       {23, Attributes{{Attr::Mode, 0}, {Attr::CurrentTemperature, 95}}},
+      {26, EnumIndex{0}},
+      {27, EnumIndex{2}},
   }};
 }
 
@@ -230,7 +238,7 @@ int main(int argc, char** argv) {
   print_types("types_state", types_state());
   Report unknown;
   for (const Entity& e : types().entities) {
-    if (e.kind != EntityKind::Text && !comes_in_parts(e.kind)) unknown.items.push_back({e.id, Unknown()});
+    if (e.kind != EntityKind::Text && e.kind != EntityKind::Presence && !comes_in_parts(e.kind)) unknown.items.push_back({e.id, Unknown()});
   }
   print_types("types_unknown", unknown);
   print_types("types_scan", Report{{{14, std::string("04-A2-\"B3\"")}}});

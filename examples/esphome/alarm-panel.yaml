@@ -1,0 +1,98 @@
+# An alarm panel with a door contact, a motion sensor and a siren. Home Assistant can arm
+# and disarm it, and it goes on guarding while Home Assistant is off.
+#
+# Armed away, it watches the door and the motion. Armed at home, it watches only the door.
+# After the door opens, you have 30 seconds to disarm it.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# pins below.
+#
+# A new device looks for a bridge until it finds one: turn on "Pair new devices" in Home
+# Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  door_pin: GPIO4  # the contact connects it to GND while the door is closed
+  motion_pin: GPIO5  # a PIR module sets it high while it sees somebody
+  siren_pin: GPIO18  # for a relay or a transistor. It must stay low while the board starts
+  alarm_code: "1234"  # choose your own
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-alarm
+  friendly_name: ESP-NOW alarm
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  alarm_control_panels: [house_alarm]
+  binary_sensors: [door, motion]
+
+alarm_control_panel:
+  - platform: template
+    id: house_alarm
+    name: Alarm
+    codes: [ "${alarm_code}" ]
+    requires_code_to_arm: false
+    restore_mode: RESTORE_DEFAULT_DISARMED  # stays armed after a power cut
+    arming_away_time: 30s
+    arming_home_time: 5s
+    pending_time: 30s
+    trigger_time: 5min
+    binary_sensors:
+      - input: door
+      - input: motion
+        bypass_armed_home: true
+    on_triggered:
+      - output.turn_on: siren
+    on_cleared:
+      - output.turn_off: siren
+
+output:
+  - platform: gpio
+    id: siren
+    pin: ${siren_pin}
+
+binary_sensor:
+  - platform: gpio
+    id: door
+    name: Door
+    device_class: door
+    pin:
+      number: ${door_pin}
+      mode: INPUT_PULLUP
+    filters:
+      - delayed_on_off: 50ms
+
+  - platform: gpio
+    id: motion
+    name: Motion
+    device_class: motion
+    pin: ${motion_pin}
+
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:

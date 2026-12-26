@@ -26,6 +26,7 @@ espnow2mqtt_device:
   texts: [message]
   datetimes: [filter_changed, wake_up, next_visit]
   water_heaters: [boiler, tank]
+  alarm_control_panels: [house_alarm]
   humidifiers:
     - id: humidifier
       name: Humidifier
@@ -62,6 +63,14 @@ espnow2mqtt_device:
     - id: remote
       name: Remote
       receiver: infrared_sensor
+  messages:
+    - id: display
+      name: Display
+      on_message: [logger.log: {format: "%s", args: [x.c_str()]}]
+  presence:
+    - id: keys
+      name: Keys
+      away_after: 15min
 
 output:
   - platform: template
@@ -201,6 +210,14 @@ climate:
     swing_off_action: [logger.log: "off"]
     swing_vertical_action: [logger.log: vertical]
     visual: {min_temperature: 16, max_temperature: 30, temperature_step: 0.5}
+
+alarm_control_panel:
+  - platform: template
+    id: house_alarm
+    name: House alarm
+    codes: ["0042"]
+    requires_code_to_arm: true
+    arming_home_time: 1s
 
 remote_transmitter:
   - {id: infrared_led, pin: GPIO4, carrier_duty_percent: 50%}

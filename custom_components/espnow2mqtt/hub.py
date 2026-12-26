@@ -84,10 +84,12 @@ CHANGE_WHILE = timedelta(hours=1)
 CONTROLS = (
     *("switch", "light", "fan", "cover", "valve", "lock", "climate"),
     *("siren", "humidifier", "water_heater", "number", "select", "text"),
-    *("date", "time", "datetime"),
+    *("date", "time", "datetime", "alarm_control_panel"),
 )
 # Not opening, closing and the like, because the end of it follows soon
 SETTLED = ("on", "off", "open", "closed", "locked", "unlocked", "jammed")
+# Not arming, pending and disarming
+ALARM_SETTLED = ("disarmed", "triggered")
 # When one of these ends, it says nothing new
 MOMENTS = ("motion", "moving", "sound", "vibration")
 
@@ -173,6 +175,11 @@ class Device:
         times = [c["expire_after"] for c in self.components.values() if c.get("expire_after")]
         return min(times, default=None)
 
+    @property
+    def comes_and_goes(self) -> bool:
+        """Whether the bridge says if it is home. Then its silence is no problem."""
+        return any(c.get("platform") == "device_tracker" for c in self.components.values())
+
 
 @dataclass
 class Update:
@@ -249,6 +256,10 @@ def _setting(component: dict[str, Any], payload: str) -> str | None:
             state = payload.lower()
         case "light" | "fan" | "cover" | "valve" | "lock" | "siren" | "humidifier":
             state = _text(_json_object(payload).get("state")).lower()
+        case "alarm_control_panel":
+            return payload if payload in ALARM_SETTLED or payload.startswith("armed_") else None
+        case "device_tracker":
+            return payload if payload in ("home", "not_home") else None
         case "climate" | "water_heater":
             return _text(_json_object(payload).get("mode")) or None
         case "datetime":
@@ -558,7 +569,7 @@ class Hub:
         for mac, device in self._devices.items():
             contact = self._contacts.get(mac)
             bridge = self._bridges.get(device.bridge)
-            if not contact or not contact.last_seen or contact.quiet:
+            if not contact or not contact.last_seen or contact.quiet or device.comes_and_goes:
                 continue
             if not bridge or not bridge.online:
                 continue
@@ -1032,6 +1043,13 @@ class Hub:
         # deleted one
         if msg.retain or not msg.payload or mac not in self._devices:
             return
+        if len(rest) == 2:
+            component = self._devices[mac].components.get(rest[1], {})
+            if component.get("platform") == "device_tracker":
+                # The bridge says that, also when it hasn't heard the device for long
+                self._on_setting(mac, rest[1], component, str(msg.payload))
+                self._changed()
+                return
         contact = self._contacts.setdefault(mac, Contact())
         now = dt_util.utcnow()
         if contact.last_seen:

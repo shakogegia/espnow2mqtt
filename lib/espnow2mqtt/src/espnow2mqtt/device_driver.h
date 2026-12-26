@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "espnow2mqtt/alarm.h"
 #include "espnow2mqtt/description.h"
 #include "espnow2mqtt/device.h"
 #include "espnow2mqtt/firmware.h"
@@ -116,13 +117,15 @@ struct DeviceOptions {
   const Updates* updates = nullptr;
 };
 
-// Any number, text, bool or EnumIndex as a Value. NaN is an unknown value.
+// Any number, text, bool, EnumIndex or AlarmState as a Value. NaN is an unknown value.
 template <class T>
 Value to_value(const T& value) {
   if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, EnumIndex> ||
                 std::is_same_v<T, Value> || std::is_same_v<T, Unknown> ||
                 std::is_same_v<T, Attributes>) {
     return value;
+  } else if constexpr (std::is_same_v<T, AlarmState>) {
+    return EnumIndex{static_cast<uint8_t>(value)};
   } else if constexpr (std::is_arithmetic_v<T>) {
     if (std::is_integral_v<T> && static_cast<double>(value) >= INT32_MIN &&
         static_cast<double>(value) <= INT32_MAX) {
@@ -155,10 +158,12 @@ class DeviceDriver {
   //
   // on_command gets the bool of a Switch, the float of a Number, the EnumIndex
   // of a Select, the text of a Text, a Date, a Time or a DateTime, or true for a Button. For an
-  // InfraredEmitter, signal_of() has what to send. For a light and the other kinds with
-  // attributes, it gets the Attributes that change. The driver then reports
-  // that value as the new state, unless on_command calls set() with another one. A
-  // cover, a valve or a lock takes time, so it reports nothing for them: call set().
+  // InfraredEmitter, signal_of() has what to send. For an AlarmPanel, it gets a text, and
+  // parse_alarm_command() has the action and the code in it: check the code. For a Notify,
+  // it gets the message, which can be longer than any other text. For a light and the
+  // other kinds with attributes, it gets the Attributes that change. The driver then reports
+  // that value as the new state, unless on_command calls set() with another one. A cover,
+  // a valve, a lock or an alarm decides itself, so it reports nothing for them: call set().
   uint8_t add(Entity entity, CommandHandler on_command = {});
 
   // Gets the state of light.desk, or the attribute of light.desk#brightness,

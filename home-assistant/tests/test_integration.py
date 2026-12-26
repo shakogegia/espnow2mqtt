@@ -333,6 +333,12 @@ async def described(send, **components):
         ({"platform": "climate"}, ['{"mode":"off"}', '{"mode":"heat"}'], ["heat"]),
         ({"platform": "number"}, ["1", "None", "1", "2.5"], ["2.5"]),
         ({"platform": "time"}, ["07:30:00", "None", "06:45:00"], ["06:45:00"]),
+        (
+            {"platform": "alarm_control_panel"},
+            ["disarmed", "arming", "armed_away", "pending", "triggered", "None", "disarmed"],
+            ["armed_away", "triggered", "disarmed"],
+        ),
+        ({"platform": "device_tracker"}, ["home", "home", "not_home"], ["not_home"]),
         # In the time zone of the tests, which is that of San Diego
         ({"platform": "datetime"}, ["2026-12-25T07:30:00Z", "2026-12-26T07:30:00Z"], ["2026-12-25 23:30:00"]),
         ({"platform": "sensor"}, ["1", "2"], []),
@@ -342,7 +348,7 @@ async def test_activity_has_what_changes(entry, ready, send, component, payloads
     await described(send, part=component)
     for payload in payloads:
         await send(topic=f"{BASE}/state/part", payload=payload)
-    kind = "sensor" if component["platform"] == "binary_sensor" else "control"
+    kind = "sensor" if component["platform"] in ("binary_sensor", "device_tracker") else "control"
     assert changes(entry) == [(kind, "Part", state, None) for state in expected]
 
 
@@ -412,6 +418,17 @@ async def test_a_quiet_device(entry, ready, send, later):
     assert not device(entry)["quiet"]
     assert activity(entry) == ["quiet", "back"]
     assert entry.runtime_data.snapshot()["activity"][-1]["seconds"] == 130
+
+
+async def test_a_device_that_left_is_not_missing(entry, ready, send, later):
+    await described(send, keys={"platform": "device_tracker", "state_topic": f"{BASE}/state/keys"})
+    await send("diagnostics")
+    seen = device(entry)["last_seen"]
+    await later(minutes=10)
+    await send(topic=f"{BASE}/state/keys", payload="not_home")
+    assert device(entry)["last_seen"] == seen  # the bridge said it, not the device
+    await later(days=30)
+    assert not device(entry)["quiet"]
 
 
 async def test_a_device_can_not_be_heard_without_its_bridge(entry, ready, send, later):

@@ -17,6 +17,9 @@
 #include "esphome/core/helpers.h"
 #include "espnow2mqtt/esp_device.h"
 
+#ifdef USE_ALARM_CONTROL_PANEL
+#include "esphome/components/alarm_control_panel/alarm_control_panel.h"
+#endif
 #ifdef USE_BINARY_SENSOR
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #endif
@@ -180,6 +183,35 @@ class Infrared final : public remote_base::RemoteReceiverListener {
 };
 #endif
 
+/// Gets the messages that Home Assistant sends to people
+class Notifier final {
+ public:
+  Notifier(const char *name, const char *icon) : name_(name), icon_(icon) {}
+  void set_trigger(Trigger<std::string> *on_message) { this->on_message_ = on_message; }
+
+  e2m::Entity describe(const char *key) const;
+  void show(const std::string &message) { this->on_message_->trigger(message); }
+
+ protected:
+  const char *name_;
+  const char *icon_;
+  Trigger<std::string> *on_message_{nullptr};
+};
+
+/// Lets the bridge say if the device is home
+class Presence final {
+ public:
+  Presence(const char *name, const char *icon, uint32_t away_after_s)
+      : name_(name), icon_(icon), away_after_s_(away_after_s) {}
+
+  e2m::Entity describe(const char *key) const;
+
+ protected:
+  const char *name_;
+  const char *icon_;
+  uint32_t away_after_s_;
+};
+
 /// Reports ESPHome entities to an espnow2mqtt bridge and carries out its commands. The protocol
 /// and the radio are in the espnow2mqtt library.
 class Espnow2MqttDevice final : public Component {
@@ -260,6 +292,11 @@ class Espnow2MqttDevice final : public Component {
 #ifdef USE_ESPNOW2MQTT_INFRARED
   void add(const char *key, Infrared *infrared);
 #endif
+#ifdef USE_ALARM_CONTROL_PANEL
+  void add(const char *key, alarm_control_panel::AlarmControlPanel *alarm);
+#endif
+  void add(const char *key, Notifier *notifier);
+  void add(const char *key, Presence *presence);
   void add(const char *key, Siren *siren);
   void add_watch(const char *path, Trigger<std::string> *on_value);
 #ifdef USE_ESPNOW2MQTT_TIME

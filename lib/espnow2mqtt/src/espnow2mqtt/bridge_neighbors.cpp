@@ -47,6 +47,10 @@ Effects Bridge::on_mqtt_connected(uint64_t now) {
   for (auto& [mac, device] : devices_) {
     device.to_announce = true;
     device.owned = false;
+    if (device.presence) {
+      device.presence->home.reset();
+      device.presence->listens_since = now;
+    }
     out.subscribe.push_back(owner_topic(mac));
   }
   out.subscribe.push_back(own_.topic(kClaimPart));

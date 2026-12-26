@@ -7,6 +7,7 @@
 #include <string_view>
 #include <tuple>
 
+#include "espnow2mqtt/alarm.h"
 #include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/date_time.h"
 #include "espnow2mqtt/firmware.h"
@@ -48,6 +49,9 @@ constexpr KindRule kKindRules[] = {
     {EntityKind::DateTime, false, false},   {EntityKind::WaterHeater, false, false},
     {EntityKind::InfraredEmitter, false, false},
     {EntityKind::InfraredReceiver, false, false},
+    {EntityKind::AlarmPanel, true, false},
+    {EntityKind::Notify, false, false},
+    {EntityKind::Presence, false, true},
 };
 
 const KindRule* find_kind(uint8_t kind) {
@@ -81,6 +85,14 @@ Result<void> check_rules(const Description& description) {
     if (entity.options.size() > 255) return Error::TooLarge;
     if (entity.decimals && (entity.kind != EntityKind::Sensor || *entity.decimals > kMaxDecimals)) {
       return Error::BadValue;
+    }
+    if (entity.kind == EntityKind::Presence &&
+        !(entity.range->max >= kMinAwayAfter && entity.range->max <= kMaxAwayAfter)) {
+      return Error::MissingRange;
+    }
+    if (entity.kind == EntityKind::AlarmPanel &&
+        !std::all_of(entity.options.begin(), entity.options.end(), is_alarm_option)) {
+      return Error::BadAttribute;
     }
     if (Result<void> checked = check_attributes(entity); !checked) return checked;
   }
@@ -281,6 +293,23 @@ const Entity* find_entity(const Description& description, std::string_view key) 
   return nullptr;
 }
 
+const Entity* find_presence(const Description& description) {
+  for (const Entity& entity : description.entities) {
+    if (entity.kind == EntityKind::Presence) return &entity;
+  }
+  return nullptr;
+}
+
+Result<void> check_alarm_command(const Entity& entity, std::string_view text) {
+  if (text.size() > kMaxString) return Error::BadString;
+  const std::optional<AlarmCommand> command = parse_alarm_command(text);
+  if (!command) return Error::BadValue;
+  if (command->action == AlarmAction::Disarm) return {};
+  std::string feature(text.substr(0, text.find(' ')));
+  for (char& c : feature) c = c == '_' ? c : static_cast<char>(c - 'A' + 'a');
+  return entity.has_option(feature) ? Result<void>() : Error::BadValue;
+}
+
 Result<void> check_item(const Description& description, const ReportItem& item) {
   const Entity* entity = find_entity(description, item.entity_id);
   if (!entity) return Error::UnknownEntity;
@@ -296,8 +325,16 @@ Result<void> check_item(const Description& description, const ReportItem& item) 
     const bool fits = part->index < part->count && part->count <= kMaxParts;
     return fits && !part->data.empty() ? Result<void>() : Error::BadPart;
   }
-  if (part) return Error::BadValue;
+  if (part || entity->kind == EntityKind::Presence) return Error::BadValue;
   const EnumIndex* choice = std::get_if<EnumIndex>(&item.value);
+  if (entity->kind == EntityKind::AlarmPanel) {
+    if (const std::string* command = std::get_if<std::string>(&item.value)) {
+      return check_alarm_command(*entity, *command);
+    }
+    const bool is_state = choice && choice->index < kAlarmStates;
+    return is_state || std::holds_alternative<Unknown>(item.value) ? Result<void>()
+                                                                   : Error::BadValue;
+  }
   if (choice && choice->index >= entity->options.size()) return Error::BadValue;
   const bool can_be_event = choice || std::holds_alternative<Unknown>(item.value);
   if (entity->kind == EntityKind::Event && !can_be_event) return Error::BadValue;

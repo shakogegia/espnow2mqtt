@@ -6,6 +6,7 @@ import subprocess
 
 import pytest
 from homeassistant.components import infrared
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 from infrared_protocols.commands.nec import NECCommand
@@ -111,6 +112,8 @@ STATES = {
     "date.types_changed": "2026-12-25",
     "time.types_alarm": "07:30:00",
     "datetime.types_next": "2026-12-25T07:30:00+00:00",
+    "alarm_control_panel.types_house": "disarmed",
+    "alarm_control_panel.types_shed": "armed_away",
 }
 
 
@@ -167,6 +170,56 @@ async def test_infrared(hass, device):
     await device.send("types_signal")
     assert [(signal.timings, signal.modulation) for signal in heard] == [([9000, -4500, 560], None)]
     assert device.attributes("infrared.types_eye", "device_class") == ("receiver",)
+
+
+async def test_alarms(device):
+    house, shed = "alarm_control_panel.types_house", "alarm_control_panel.types_shed"
+    assert device.attributes(house, "code_format", "code_arm_required", "supported_features") == ("number", True, 11)
+    assert device.attributes(shed, "code_format", "code_arm_required", "supported_features") == (None, False, 2)
+
+    async def commands(action, entity_id, **data):
+        device.mqtt.async_publish.reset_mock()
+        name = f"alarm_{action}"
+        await device.hass.services.async_call(
+            "alarm_control_panel", name, {"entity_id": entity_id, **data}, blocking=True)
+        return [published.args[1] for published in device.mqtt.async_publish.call_args_list]
+
+    assert await commands("arm_away", house, code="0042") == ["ARM_AWAY 0042"]
+    assert await commands("disarm", house, code="0042") == ["DISARM 0042"]
+    assert await commands("trigger", house) == ["TRIGGER"]
+    with pytest.raises(ServiceValidationError):
+        await commands("arm_away", house)
+    assert await commands("arm_away", shed) == ["ARM_AWAY"]
+    assert await commands("disarm", shed) == ["DISARM"]
+    # The device decides, so nothing changes until it reports
+    assert device.state(house) == "disarmed"
+    device.check_log()
+
+
+async def test_a_message(device):
+    data = {"message": "Rain at five.\nTake a coat: 5 °C", "title": "Weather"}
+    device.mqtt.async_publish.reset_mock()
+    await device.hass.services.async_call(
+        "notify", "send_message", {"entity_id": "notify.types_display", **data}, blocking=True)
+    [published] = device.mqtt.async_publish.call_args_list
+    assert published.args[:2] == ("espnow2mqtt/a20203040506/set/display", data["message"])
+    device.check_log()
+
+
+async def test_presence_survives_the_bridge(hass, device):
+    keys = "device_tracker.types_keys"
+    topic = "espnow2mqtt/a20203040506/state/keys"
+    assert device.state(keys) == "unavailable"  # until the bridge says the first word
+    for payload, state in (("home", "home"), ("not_home", "not_home"), ("home", "home")):
+        async_fire_mqtt_message(hass, topic, payload)
+        await hass.async_block_till_done()
+        assert device.state(keys) == state
+    assert device.attributes(keys, "source_type") == ("router",)
+    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "offline")
+    await hass.async_block_till_done()
+    assert device.state("light.types_lamp") == "unavailable"
+    assert device.state(keys) == "home"
+    device.check_log()
 
 
 async def test_a_light(device):

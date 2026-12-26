@@ -12,6 +12,7 @@ from typing import Any
 from esphome import automation
 import esphome.codegen as cg
 from esphome.components import (
+    alarm_control_panel,
     binary_sensor,
     button,
     climate,
@@ -64,6 +65,7 @@ from esphome.const import (
     CONF_ON_VALUE,
     CONF_RUN_DURATION,
     CONF_SENSORS,
+    CONF_SLEEP_DURATION,
     CONF_SWITCHES,
     CONF_SWITCH,
     CONF_TAG,
@@ -87,6 +89,8 @@ _LOGGER = logging.getLogger(__name__)
 DOMAIN = "espnow2mqtt_device"
 AUTO_LOAD = ["json"]
 
+CONF_ALARM_CONTROL_PANELS = "alarm_control_panels"
+CONF_AWAY_AFTER = "away_after"
 CONF_DEEP_SLEEP_ID = "deep_sleep_id"
 CONF_BUILD = "build"
 CONF_CLIMATES = "climates"
@@ -98,8 +102,11 @@ CONF_HUMIDIFIERS = "humidifiers"
 CONF_INFRARED = "infrared"
 CONF_LIGHTS = "lights"
 CONF_LOCKS = "locks"
+CONF_MESSAGES = "messages"
 CONF_NUMBERS = "numbers"
+CONF_ON_MESSAGE = "on_message"
 CONF_PAIRING_CODE = "pairing_code"
+CONF_PRESENCE = "presence"
 CONF_PRODUCT = "product"
 CONF_PUBLIC_KEY = "public_key"
 CONF_RECEIVER = "receiver"
@@ -143,6 +150,8 @@ espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
 Espnow2MqttDevice = espnow2mqtt_device_ns.class_("Espnow2MqttDevice", cg.Component)
 Humidifier = espnow2mqtt_device_ns.class_("Humidifier")
 Infrared = espnow2mqtt_device_ns.class_("Infrared", remote_base.RemoteReceiverListener)
+Notifier = espnow2mqtt_device_ns.class_("Notifier")
+Presence = espnow2mqtt_device_ns.class_("Presence")
 Siren = espnow2mqtt_device_ns.class_("Siren", cg.Component)
 SirenOnTrigger = automation.Trigger.template(cg.std_string, cg.float_)
 StateTrigger = automation.Trigger.template(cg.std_string)
@@ -171,6 +180,7 @@ ENTITY_LISTS = {
     CONF_TEXTS: text.Text,
     CONF_DATETIMES: datetime.DateTimeBase,
     CONF_WATER_HEATERS: water_heater.WaterHeater,
+    CONF_ALARM_CONTROL_PANELS: alarm_control_panel.AlarmControlPanel,
 }
 
 
@@ -275,11 +285,27 @@ INFRARED_SCHEMA = cv.All(
     cv.has_exactly_one_key(CONF_TRANSMITTER, CONF_RECEIVER),
 )
 
+MESSAGE_SCHEMA = _own_entity_schema(
+    Notifier, {cv.Required(CONF_ON_MESSAGE): _trigger(StateTrigger)}
+)
+
+PRESENCE_SCHEMA = _own_entity_schema(
+    Presence,
+    {
+        cv.Optional(CONF_AWAY_AFTER, default="10min"): cv.All(
+            cv.positive_time_period_seconds,
+            cv.Range(min=cv.TimePeriod(seconds=10), max=cv.TimePeriod(days=7)),
+        ),
+    },
+)
+
 # After the others, so that these keep their numbers here, too
 OWN_ENTITY_LISTS = {
     CONF_HUMIDIFIERS: HUMIDIFIER_SCHEMA,
     CONF_SIRENS: SIREN_SCHEMA,
     CONF_INFRARED: INFRARED_SCHEMA,
+    CONF_MESSAGES: MESSAGE_SCHEMA,
+    CONF_PRESENCE: PRESENCE_SCHEMA,
 }
 
 
@@ -377,6 +403,8 @@ def _check_entities(config: ConfigType) -> ConfigType:
     entities = _entities(config)
     if len(entities) > MAX_ENTITIES:
         raise cv.Invalid(f"A device can have {MAX_ENTITIES} entities, not {len(entities)}")
+    if len(config[CONF_PRESENCE]) > 1:
+        raise cv.Invalid("A device can only be in one place", path=[CONF_PRESENCE, 1])
     seen: set[str] = set()
     for name, index, entity in entities:
         if (key := entity[CONF_KEY]) in seen:
@@ -537,6 +565,16 @@ def _final_validate(config: ConfigType) -> ConfigType:
         with cv.prepend_path([CONF_UPDATES, CONF_PRODUCT]):
             _product(_product_of(config[CONF_UPDATES]))
 
+    for presence in config[CONF_PRESENCE]:
+        sleeps = full_config.get("deep_sleep", {}).get(CONF_SLEEP_DURATION)
+        if sleeps and sleeps.total_seconds * 2 > presence[CONF_AWAY_AFTER].total_seconds:
+            _LOGGER.warning(
+                "The device sleeps for %s, so 'away_after: %s' says that it is away as soon as one "
+                "packet gets lost. Make it at least two times as long",
+                sleeps,
+                presence[CONF_AWAY_AFTER],
+            )
+
     if config[CONF_RELAY] and CONF_DEEP_SLEEP_ID in config:
         raise cv.Invalid(
             "A relay must always be on, so it can't have 'deep_sleep'", path=[CONF_RELAY]
@@ -627,6 +665,22 @@ async def _add_infrared(config: ConfigType) -> None:
     cg.add_define("USE_ESPNOW2MQTT_INFRARED")
 
 
+async def _add_message(config: ConfigType) -> None:
+    var = cg.new_Pvariable(config[CONF_ID], config[CONF_NAME], config[CONF_ICON])
+    trigger = cg.new_Pvariable(config[CONF_ON_MESSAGE][CONF_TRIGGER_ID])
+    await automation.build_automation(trigger, [(cg.std_string, "x")], config[CONF_ON_MESSAGE])
+    cg.add(var.set_trigger(trigger))
+
+
+def _add_presence(config: ConfigType) -> None:
+    cg.new_Pvariable(
+        config[CONF_ID],
+        config[CONF_NAME],
+        config[CONF_ICON],
+        config[CONF_AWAY_AFTER].total_seconds,
+    )
+
+
 async def to_code(config: ConfigType) -> None:
     # PlatformIO copies a file:// library once, and would keep the old code after an update
     cg.add_library("espnow2mqtt", None, LIBRARY.as_uri().replace("file://", "symlink://", 1))
@@ -661,6 +715,10 @@ async def to_code(config: ConfigType) -> None:
         await _add_siren(siren)
     for infrared in config[CONF_INFRARED]:
         await _add_infrared(infrared)
+    for message in config[CONF_MESSAGES]:
+        await _add_message(message)
+    for presence in config[CONF_PRESENCE]:
+        _add_presence(presence)
 
     if _is_automatic(config):
         config = _with_all_entities(config, CORE.config)

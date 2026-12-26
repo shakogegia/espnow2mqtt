@@ -1,0 +1,61 @@
+# A tag for your keys, your bag or your car. Home Assistant shows if it is home. It runs on a
+# battery and wakes every 2 minutes for a moment.
+#
+# Longer sleep saves the battery, but then Home Assistant needs longer to notice that the
+# tag left. Keep `away_after` at two or three times the sleep, or more.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your
+# board below.
+#
+# A new device looks for a bridge for a minute: turn on "Pair new devices" in Home
+# Assistant first. Press reset to try again. To pair a device again that was
+# paired before, press reset, let go, and then press BOOT within 2 seconds.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-presence
+  friendly_name: ESP-NOW keys
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  sleep_when_delivered: true
+  presence:
+    - id: keys
+      name: Keys
+      icon: mdi:key
+      away_after: 10min
+
+deep_sleep:
+  run_duration: 5s  # at most, when it isn't home
+  sleep_duration: 2min
+
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    trigger_on_initial_state: true
+    on_press:
+      - delay: 100ms  # the device may still be starting
+      - espnow2mqtt_device.pair:

@@ -87,6 +87,8 @@ std::optional<uint64_t> command_deadline(const Description& description, const E
 // old measurement can't do much, and a sensor saves battery without another exchange.
 bool must_be_recent(const Description& description, const Packet& packet) {
   if (packet.header.type == PacketType::Call) return true;
+  // Somebody who comes home can unlock a door
+  if (packet.header.type != PacketType::Describe && find_presence(description)) return true;
   if (packet.header.type != PacketType::Report) return false;
   Result<Report> report = decode_report(packet.payload);
   return report && std::any_of(report->items.begin(), report->items.end(),
@@ -134,6 +136,7 @@ void Bridge::restore(const DeviceRecord& record, const Bytes& settings) {
   Result<Description> description = decode_description(encoded);
   if (description && check_storable(encoded, *description)) {
     device.stored = Stored{encoded, description_hash(encoded)};
+    follow_presence(device, *description, booted_);
     for (ReportItem& item : decode_settings(settings, device.stored->hash)) {
       const Entity* entity = find_entity(*description, item.entity_id);
       if (entity && is_setting(*entity)) {
@@ -362,6 +365,11 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   if (!device.stored) return;
   judge_update(mac, device, header, out);
   if (device.to_announce) announce(mac, device, now, out);
+  // A packet with another description can be an old one
+  if (device.presence && header.type != PacketType::Describe &&
+      header.desc_hash == device.stored->hash) {
+    tell_presence(mac, device, true, out);
+  }
   if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
     device.diagnostics_at = now;
     publish(diagnostics_message(mac, radio.rssi, device.loss.percent(), route(mac, radio.source),
@@ -386,7 +394,7 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
   }
   switch (header.type) {
     case PacketType::Describe:
-      return describe(device, packet, out);
+      return describe(device, packet, now, out);
     case PacketType::Fetch:
       return use_fetch(device, packet, now, out);
     case PacketType::Report: {
@@ -440,7 +448,7 @@ void Bridge::join_parts(Device& device, Report& report) {
   }
 }
 
-Result<void> Bridge::describe(Device& device, const Packet& packet, Effects& out) {
+Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now, Effects& out) {
   Result<std::optional<Bytes>> assembled =
       device.assembler.add(packet.header.desc_hash, packet.payload);
   if (!assembled) return assembled.error();
@@ -451,7 +459,8 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, Effects& out
   Result<Description> description = decode_description(encoded);
   Result<void> storable =
       description ? check_storable(encoded, *description) : Result<void>(description.error());
-  if (device.newly_paired) {
+  const bool just_paired = device.newly_paired;
+  if (just_paired) {
     device.newly_paired = false;
     const std::string name = " (" + mac_text(mac) + ")";
     if (storable) {
@@ -477,7 +486,10 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, Effects& out
               out);
   publish_all(state_removals(mac, previous, &*description), true, out);
   device.to_announce = false;
-  if (device.stored && device.stored->encoded == encoded) return {};
+  const bool same = device.stored && device.stored->encoded == encoded;
+  if (!same || just_paired) follow_presence(device, *description, now);
+  if (just_paired && device.presence) tell_presence(mac, device, true, out);
+  if (same) return {};
 
   drop_recent(mac);
   device.commands.keep_same_controls(previous, *description);
@@ -644,18 +656,29 @@ Result<void> Bridge::set_control(const Mac& mac, Device& device, const Descripti
   if (latest) deadline = std::min(deadline.value_or(*latest), *latest);
   note_on(device, entity, *value);
   if (const Part* whole = std::get_if<Part>(&*value)) {
-    Result<std::vector<Part>> parts = split(whole->data);
-    if (!parts) return parts.error();
-    if (device.commands.waiting_parts() + parts->size() > kMaxWaitingParts) return Error::QueueFull;
-    for (Part& part : *parts) {
-      device.commands.push(entity.kind, ReportItem{entity.id, std::move(part)}, deadline);
-    }
+    if (Result<void> pushed = push_parts(device, entity, *whole, deadline); !pushed) return pushed;
   } else {
     device.commands.push(entity.kind, ReportItem{entity.id, std::move(*value)}, deadline);
   }
   save_settings(mac, device, out);
   device.nudge.reset();
   send_nudge(device, now, out);
+  return {};
+}
+
+Result<void> Bridge::push_parts(Device& device, const Entity& entity, const Part& whole,
+                                std::optional<uint64_t> deadline) {
+  Result<std::vector<Part>> parts = split(whole.data);
+  if (!parts) return parts.error();
+  while (device.commands.waiting_parts() + parts->size() > kMaxWaitingParts) {
+    // The newest message counts. Of a signal, nobody knows
+    if (entity.kind != EntityKind::Notify || !device.commands.drop_oldest_content(entity.id)) {
+      return Error::QueueFull;
+    }
+  }
+  for (Part& part : *parts) {
+    device.commands.push(entity.kind, ReportItem{entity.id, std::move(part)}, deadline);
+  }
   return {};
 }
 
@@ -730,6 +753,31 @@ void Bridge::forget(const Mac& mac, uint64_t now, Effects& out) {
   publish_status(out);
 }
 
+// Presence
+
+void Bridge::follow_presence(Device& device, const Description& description, uint64_t now) {
+  device.presence.reset();
+  const Entity* entity = find_presence(description);
+  if (!entity) return;
+  const auto away_after_ms = static_cast<uint32_t>(entity->range->max * 1000);
+  device.presence = Presence{entity->key, away_after_ms, std::nullopt, now};
+}
+
+void Bridge::tell_presence(const Mac& mac, Device& device, bool home, Effects& out) {
+  if (device.elsewhere || device.presence->home == home) return;
+  device.presence->home = home;
+  publish({state_topic(mac, device.presence->key), home ? "home" : "not_home"}, true, out);
+}
+
+void Bridge::find_absent(uint64_t now, Effects& out) {
+  for (auto& [mac, device] : devices_) {
+    if (!device.presence || !device.owned || device.to_announce) continue;
+    uint64_t since = device.presence->listens_since;
+    if (device.contact) since = std::max(since, device.contact->at);
+    if (now - since >= device.presence->away_after_ms) tell_presence(mac, device, false, out);
+  }
+}
+
 void Bridge::on_mqtt_disconnected() {
   link_ = Link::Away;
   for (auto& [mac, device] : devices_) device.loss.pause();
@@ -801,6 +849,7 @@ Effects Bridge::tick(uint64_t now) {
   if (download_ && now - download_->used_at >= kDownloadLapsesMs) end_download(out);
   tick_link(now, out);
   if (!connected()) return out;
+  find_absent(now, out);
   drop_old_recent(now);
   auto next = std::find_if(devices_.begin(), devices_.end(),
                            [](const auto& entry) {
