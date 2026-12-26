@@ -9,6 +9,10 @@ const DOCS = "https://shakogegia.github.io/espnow2mqtt";
 const PERMIT_JOIN_SECONDS = 120;
 const ANSWER_MS = 8000; // how long the bridge may take to open pairing
 const RECONNECT_MS = 30000; // how long the bridge may take to be back on MQTT after a short break
+const SHORT_BREAK_MS = 60000; // how long a bridge may be offline before the page worries
+const RETURN_MS = 7 * 86400000; // how long the page waits for devices after a replacement
+const RETURNED_MS = 3600000; // how long it says that they are all back
+const MISSING_NAMES = 4;
 const RESTART_MS = 180000; // how long the bridge may take to be back after an update
 const SEARCH_FROM = 8; // devices
 const ACTIVITY_ROWS = 8;
@@ -141,6 +145,12 @@ const ACTIVITY = {
     (a) => `${a.bridge} went offline`,
     () => "No device can report without it. Check its power and Wi-Fi.",
   ],
+  restored: [
+    "backup-restore",
+    (a) => `${a.bridge} got its devices from the backup`,
+    () => "They come back by themselves.",
+  ],
+  all_back: ["check-all", (a) => `${a.bridge === "Bridge" ? "All devices" : `All devices of ${a.bridge}`} are back`],
   quiet: [
     "clock-alert-outline",
     (a) => `${a.name} stopped reporting`,
@@ -443,6 +453,12 @@ class Espnow2MqttPanel extends LitElement {
     return this._data.mqtt_connected && reachable && waited;
   }
 
+  // Nothing to worry about yet. After a restart of Home Assistant, "since" is too late
+  _isShortBreak(bridge) {
+    const since = Date.parse(bridge.offline_since ?? bridge.since);
+    return !bridge.online && !this._usb(bridge) && this._now - since < SHORT_BREAK_MS;
+  }
+
   _restartsWithUpdate(bridge) {
     return !bridge.online && Date.now() - (this._bridgesUpdating?.[bridge.name] ?? 0) < RESTART_MS;
   }
@@ -598,18 +614,17 @@ class Espnow2MqttPanel extends LitElement {
             <p class="status"><span class="dot bad"></span> Offline</p>
           </div>
         </div>
-        ${this._renderUsbProblem({ state, detail })}
+        <p class="hint">${this._usbProblem({ state, detail })}</p>
       </section>`,
     );
   }
 
-  _renderUsbProblem({ state, detail }) {
-    return html`<p class="hint">
-      ${USB_PROBLEMS[state]} ${detail ? html`<span class="detail">${detail}</span>` : nothing}
-      ${state === "no_port" || state === "no_bridge"
-        ? html`<a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}>Change the port</a>`
-        : nothing}
-    </p>`;
+  _usbProblem({ state, detail }) {
+    return html`${USB_PROBLEMS[state]}
+    ${detail ? html`<span class="detail">${detail}.</span>` : nothing}
+    ${state === "no_port" || state === "no_bridge"
+      ? html`<a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}>Change the port</a>.`
+      : nothing}`;
   }
 
   _renderOverview(data) {
@@ -696,14 +711,18 @@ class Espnow2MqttPanel extends LitElement {
       ["Backup", bridge.online && bridge.backup],
     ].filter(([, value]) => value || value === 0);
     const left = this._secondsLeft(bridge);
+    const restarts = this._restartsWithUpdate(bridge) || this._isShortBreak(bridge);
+    const tone = bridge.online ? "good" : restarts ? "idle" : "bad";
+    const since = bridge.offline_since && (this._now - Date.parse(bridge.offline_since)) / 1000;
+    const gone = since > 0 && !restarts ? duration(since) : "";
     return html`<section class="card bridge">
       <div class="heading">
-        <span class="badge ${bridge.online ? "good" : "bad"}">${icon("access-point")}</span>
+        <span class="badge ${tone}">${icon("access-point")}</span>
         <div class="grow">
           <h2>${this._bridgeName(bridge)}</h2>
           <p class="status">
-            <span class="dot ${bridge.online ? "good" : "bad"}"></span>
-            ${bridge.online ? "Online" : "Offline"}
+            <span class="dot ${tone}"></span>
+            ${bridge.online ? "Online" : `Offline${gone ? ` for ${gone}` : ""}`}
           </p>
         </div>
         ${bridge.device_id
@@ -722,6 +741,7 @@ class Espnow2MqttPanel extends LitElement {
       ${bridge.online || this._restartsWithUpdate(bridge)
         ? nothing
         : this._renderOffline(bridge, count)}
+      ${this._renderBackup(bridge, count)}
       ${bridge.pairing.status === "open"
         ? html`<button class="pairing" @click=${() => this._openPairing(bridge.name)}>
             ${icon("link-variant")}
@@ -729,46 +749,109 @@ class Espnow2MqttPanel extends LitElement {
             ${left === null ? nothing : html`<span class="time">${clock(left)}</span>`}
           </button>`
         : nothing}
-      <dl class="facts">
+      <dl class="facts ${facts.length < 4 ? "few" : ""}">
         ${facts.map(([term, value]) => html`<div><dt>${term}</dt><dd>${value}</dd></div>`)}
       </dl>
-      ${this._renderBackup(bridge)}
     </section>`;
   }
 
   _renderOffline(bridge, devices) {
-    if (!this._missesOnlyMqtt(bridge)) {
-      const usb = this._usb(bridge);
-      return html`${usb ? this._renderUsbProblem(usb) : nothing}
-        <p class="hint">
-          Devices can't report until the bridge is back.
-          ${usb ? nothing : "Check its power and Wi-Fi."}
-          ${devices
-            ? nothing
-            : html`<button
-                class="text"
-                @click=${() => (this._dialog = { kind: "remove-bridge", bridge: bridge.name })}
-              >
-                Remove this bridge
-              </button>`}
-        </p>
-        ${devices ? this._renderReplace(bridge, devices) : nothing}`;
+    if (this._isShortBreak(bridge)) {
+      return html`<p class="hint">It may only be restarting, which takes about a minute.</p>`;
     }
+    if (this._missesOnlyMqtt(bridge)) {
+      return this._renderOffer(
+        "The bridge can't connect to MQTT",
+        "It has power and Wi-Fi. If the login or the address of your MQTT broker has changed, the bridge needs the new one.",
+        html`<button
+          class="primary"
+          @click=${() => (this._dialog = { kind: "connect", bridge: bridge.name })}
+        >
+          Connect
+        </button>`,
+      );
+    }
+    const usb = this._usb(bridge);
+    const advice = usb
+      ? this._usbProblem(usb)
+      : "Check its power and Wi-Fi. It can help to unplug it for a moment.";
+    if (!devices) {
+      return this._renderOffer(
+        "No device uses this bridge",
+        advice,
+        html`<button @click=${() => (this._dialog = { kind: "remove-bridge", bridge: bridge.name })}>
+          Remove
+        </button>`,
+      );
+    }
+    const [successor] = this._successors(bridge);
+    return html`${this._renderOffer(
+      `${count(devices, "device")} can't report until the bridge is back`,
+      html`${advice}
+      ${successor
+        ? nothing
+        : this._hasBackup(bridge)
+          ? "If it is broken, a new bridge gets its devices back from the backup."
+          : "If it is broken, you need a new one."}`,
+      successor
+        ? nothing
+        : html`<button
+            @click=${() => (this._dialog = { kind: "replace", bridge: bridge.name, mac: bridge.mac })}
+          >
+            Replace
+          </button>`,
+    )}
+    ${successor
+      ? this._renderOffer(
+          "Do you want to replace this bridge?",
+          `${this._bridgeName(successor)} is new and can take over its ${count(devices, "device")}.`,
+          html`<button
+            class="primary"
+            @click=${() =>
+              (this._dialog = { kind: "take-over", old: bridge.name, bridge: successor.name })}
+          >
+            Replace
+          </button>`,
+        )
+      : nothing}`;
+  }
+
+  _renderOffer(title, text, action = nothing) {
     return html`<div class="offer">
       <p>
-        <strong>The bridge can't connect to MQTT</strong>
-        <span class="secondary">
-          It has power and Wi-Fi. If the login or the address of your MQTT broker has changed, the
-          bridge needs the new one.
-        </span>
+        <strong>${title}</strong>
+        <span class="secondary">${text}</span>
       </p>
-      <button
-        class="primary"
-        @click=${() => (this._dialog = { kind: "connect", bridge: bridge.name })}
-      >
-        Connect
-      </button>
+      ${action}
     </div>`;
+  }
+
+  _hasBackup(bridge) {
+    return bridge.backup_state === "on";
+  }
+
+  // The devices that a new bridge has from the backup of an earlier one
+  _renderReturn({ restore }) {
+    const [title, text] = this._return(restore);
+    return this._renderOffer(title, text);
+  }
+
+  _return({ missing, done_at: done }) {
+    if (done) return ["All devices are back", "The new bridge has taken over."];
+    const names = missing.map((mac) => this._data.devices.find((d) => d.mac === mac)).map((d) => this._name(d));
+    const shown = names.slice(0, MISSING_NAMES).join(", ");
+    const more = names.length - MISSING_NAMES;
+    return [
+      `${names.length === 1 ? "1 device isn't" : `${names.length} devices aren't`} back yet`,
+      `${shown}${more > 0 ? ` and ${more} more` : ""}. They find the new bridge by themselves. One that sleeps does it when it next wakes.`,
+    ];
+  }
+
+  _showsReturn({ restore }) {
+    if (!restore) return false;
+    const { at, done_at: done } = restore;
+    // After that, a device that stays away is listed as silent
+    return this._now - Date.parse(done ?? at) < (done ? RETURNED_MS : RETURN_MS);
   }
 
   _renderConnect(dialog) {
@@ -813,33 +896,6 @@ class Espnow2MqttPanel extends LitElement {
     );
   }
 
-  _renderReplace(bridge, devices) {
-    const [successor] = this._successors(bridge);
-    if (!successor) {
-      return html`<p class="hint">
-        Is it broken?
-        <a href="${DOCS}/bridge#replace-a-broken-bridge" target="_blank" rel="noreferrer">
-          Replace it with a new one</a
-        >.
-      </p>`;
-    }
-    return html`<div class="offer">
-      <p>
-        <strong>Do you want to replace this bridge?</strong>
-        <span class="secondary">
-          ${this._bridgeName(successor)} is new and can take over its ${count(devices, "device")}.
-        </span>
-      </p>
-      <button
-        class="primary"
-        @click=${() =>
-          (this._dialog = { kind: "take-over", old: bridge.name, bridge: successor.name })}
-      >
-        Replace
-      </button>
-    </div>`;
-  }
-
   _renderBridgeUpdate(bridge) {
     if (this._restartsWithUpdate(bridge)) {
       return html`<p class="hint" role="status">
@@ -864,24 +920,43 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   // Only what needs attention. The key itself is behind the pencil
-  _renderBackup(bridge) {
-    if (!this._data.has_backup_key || !bridge.online) return nothing;
-    if (bridge.backup_state === "unreadable") {
-      return html`<p class="hint">
-        There is a backup of an earlier bridge, made with another backup key. Enter that key before
-        you pair a device, and the bridge gets the earlier devices back.
-        <button class="text" @click=${() => this._openBackupKey("enter")}>Enter the key</button>
-      </p>`;
+  _renderBackup(bridge, devices) {
+    if (!bridge.online) return nothing;
+    if (this._showsReturn(bridge)) return this._renderReturn(bridge);
+    const { backup_state: state, backup_error: error } = bridge;
+    if (state === "unreadable") {
+      return this._renderOffer(
+        "This bridge can't open the backup",
+        "It found a backup of earlier devices, but that has another key. If you saved the key, enter it before you pair a device, and they all come back. Without it, pair them again.",
+        html`<button @click=${() => this._openBackupKey("enter")}>Enter the key</button>`,
+      );
     }
-    let text;
-    if (bridge.backup_error) text = `The bridge refused the backup key: ${bridge.backup_error}.`;
-    else if (bridge.backup_state === "off") text = "This bridge doesn't have the backup key yet.";
-    else if (bridge.backup_state === "failed") text = "The backup of this bridge doesn't work.";
-    else return nothing;
-    return html`<p class="hint">
-      ${text}
-      <button class="text" @click=${() => this._openBackupKey("show")}>Backup key</button>
-    </p>`;
+    // A new bridge gets the key and its devices in a moment
+    if (!devices || this._now - Date.parse(bridge.since) < SHORT_BREAK_MS) return nothing;
+    if (bridge.health.devices === 0 && ["none", "off"].includes(state)) {
+      return this._renderOffer(
+        `This bridge doesn't know your ${count(devices, "device")}`,
+        "It is new and found no backup. Pair them again, and they keep their names and their history.",
+        html`<button @click=${() => this._openPairing(bridge.name)}>Pair</button>`,
+      );
+    }
+    if (!this._data.has_backup_key) return nothing;
+    const guide = html`<a class="button" href="${DOCS}/bridge#backup-of-the-bridge" target="_blank" rel="noreferrer"
+      >Show how</a
+    >`;
+    if (state === "failed" || (error && state !== "on")) {
+      return this._renderOffer(
+        "The backup doesn't work",
+        error ? `${error}.` : "If this bridge breaks, you have to pair its devices again.",
+        guide,
+      );
+    }
+    if (state !== "off") return nothing;
+    return this._renderOffer(
+      "This bridge has no backup",
+      `If it breaks, you have to pair its ${count(devices, "device")} again.`,
+      guide,
+    );
   }
 
   _renderIconButton(symbol, text, action, style = "") {
@@ -1740,6 +1815,7 @@ class Espnow2MqttPanel extends LitElement {
       led: () => this._renderLed(dialog),
       channel: () => this._renderChannel(dialog),
       "take-over": () => this._renderTakeOver(dialog),
+      replace: () => this._renderReplace(dialog),
       connect: () => this._renderConnect(dialog),
       link: () => this._renderAddLink(dialog),
       "firmware-key": () => this._renderFirmwareKey(dialog),
@@ -2114,8 +2190,78 @@ class Espnow2MqttPanel extends LitElement {
     `;
   }
 
+  _renderReturned(restore) {
+    const [title, text] = this._return(restore);
+    return html`
+      <h2 id="dialog-title">${title}</h2>
+      <p role="status">${text} ${restore.done_at ? nothing : "You don't have to pair them."}</p>
+      <div class="buttons">
+        <button class="primary" @click=${() => this._close()}>Done</button>
+      </div>
+    `;
+  }
+
+  // It follows what happens, so it can stay open until the devices are back
+  _renderReplace(dialog) {
+    const bridge = this._bridge(dialog.bridge);
+    if (!bridge) return this._renderGone();
+    if (bridge.online && this._showsReturn(bridge)) return this._renderReturned(bridge.restore);
+    const close = html`<div class="buttons">
+      <button class="primary" @click=${() => this._close()}>Done</button>
+    </div>`;
+    if (bridge.online && bridge.mac === dialog.mac) {
+      return html`<h2 id="dialog-title">The bridge is back</h2>
+        <p>It is online again, so you don't have to replace it.</p>
+        ${close}`;
+    }
+    if (bridge.online) {
+      return html`<h2 id="dialog-title">The new bridge is connected</h2>
+        <p role="status">
+          ${this._hasBackup(bridge) || bridge.backup_state === "none"
+            ? "It takes the devices from the backup, which takes about a minute."
+            : "It looks for the backup of your devices. Its card says if something is missing."}
+        </p>
+        ${close}`;
+    }
+    const usb = this._usb(bridge) || bridge.port;
+    const found = this._newBridges();
+    const path = usb ? SETTINGS : "/config/integrations/dashboard";
+    return html`
+      <h2 id="dialog-title">Replace ${this._bridgeName(bridge)}</h2>
+      <ol class="steps">
+        <li>Unplug the old bridge, and don't use it as a bridge again.</li>
+        <li>
+          <a href="${DOCS}/flash" target="_blank" rel="noreferrer">Install the bridge</a> on another
+          ESP32. If you made the old one with your own YAML, use the same file.
+        </li>
+        <li>
+          ${usb
+            ? "Plug it into the computer with Home Assistant, and select its port."
+            : found.length
+              ? html`Home Assistant has found <strong>${found.map(({ name }) => name).join(", ")}</strong>.`
+              : "Add it when Home Assistant finds it. This window shows when it does."}
+          ${usb || found.length
+            ? html`<a href=${path} @click=${(event) => this._link(event, path)}>
+                ${usb ? "Select the port" : "Add"}
+              </a>`
+            : nothing}
+        </li>
+        <li>
+          ${this._hasBackup(bridge)
+            ? "Wait about a minute. Its devices come back by themselves, and you don't have to pair them."
+            : "Pair the devices again, because this bridge has no backup. They keep their names."}
+        </li>
+      </ol>
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Close</button>
+      </div>
+    `;
+  }
+
   _renderTakeOver(dialog) {
     if (dialog.phase === "started") {
+      const bridge = this._bridge(dialog.old);
+      if (bridge?.online && this._showsReturn(bridge)) return this._renderReturned(bridge.restore);
       return html`
         <h2 id="dialog-title">The new bridge restarts</h2>
         <p>
@@ -2212,7 +2358,7 @@ class Espnow2MqttPanel extends LitElement {
     return html`<p class="setting">
       <span>
         Backup key
-        <span class="secondary">Opens the backup of the devices</span>
+        <span class="secondary">Only needed if you lose Home Assistant and its backups</span>
       </span>
       <button type="button" class="text" @click=${() => this._openBackupKey("show")}>Show</button>
     </p>`;
@@ -2774,7 +2920,9 @@ class Espnow2MqttPanel extends LitElement {
       max-width: 44ch;
       color: var(--secondary-text-color);
     }
-    .notice p a {
+    .notice p a,
+    .hint a,
+    .offer p a {
       color: var(--primary-color);
     }
     .loading {
@@ -2868,6 +3016,12 @@ class Espnow2MqttPanel extends LitElement {
     /* Each as wide as its text, and an equal share of what is left */
     .facts div {
       flex: 1 1 auto;
+    }
+    .facts.few {
+      column-gap: 48px;
+    }
+    .facts.few div {
+      flex-grow: 0;
     }
     dt {
       color: var(--secondary-text-color);
@@ -3402,6 +3556,15 @@ class Espnow2MqttPanel extends LitElement {
     }
 
     @media (max-width: 700px) {
+      /* The button goes below the text */
+      .bridge .offer {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 12px;
+      }
+      .bridge .offer p {
+        flex: 1 1 100%;
+      }
       main {
         gap: 12px;
         padding: 12px 12px 96px;
