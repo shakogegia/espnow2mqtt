@@ -723,7 +723,7 @@ class Espnow2MqttPanel extends LitElement {
     if (!successor) {
       return html`<p class="hint">
         Is it broken?
-        <a href="${DOCS}/troubleshooting#replace-a-broken-bridge" target="_blank" rel="noreferrer">
+        <a href="${DOCS}/bridge#replace-a-broken-bridge" target="_blank" rel="noreferrer">
           Replace it with a new one</a
         >.
       </p>`;
@@ -840,7 +840,7 @@ class Espnow2MqttPanel extends LitElement {
           <p>
             Nothing to pair yet?
             <a href="${DOCS}/flash#test-device" target="_blank" rel="noreferrer">Install the test device</a>
-            on a second ESP32 board from your browser, or
+            on a second board from your browser, or
             <a href="${DOCS}/devices" target="_blank" rel="noreferrer">make your own</a>.
           </p>`,
       );
@@ -1738,7 +1738,7 @@ class Espnow2MqttPanel extends LitElement {
       <h2 id="dialog-title">No device paired</h2>
       <p>${text}</p>
       <p>
-        <a href="${DOCS}/troubleshooting#a-device-doesn-t-pair" target="_blank" rel="noreferrer">More help</a>
+        <a href="${DOCS}/pairing#a-device-doesn-t-pair" target="_blank" rel="noreferrer">More help</a>
       </p>
       <div class="buttons">
         <button class="text" @click=${() => this._close()}>Close</button>
@@ -2008,7 +2008,7 @@ class Espnow2MqttPanel extends LitElement {
         Many boards have a small LED built in, and Home Assistant can switch it. You don't connect
         anything. Enter the number of the pin that your board uses for it, and the LED blinks three
         times. On an ESP32-C3 SuperMini it is 8.
-        <a href="${DOCS}/boards#led-of-the-bridge" target="_blank" rel="noreferrer">
+        <a href="${DOCS}/bridge#led-of-the-bridge" target="_blank" rel="noreferrer">
           Find the number for your board</a
         >
       </p>
