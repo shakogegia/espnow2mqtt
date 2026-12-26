@@ -103,7 +103,9 @@ struct DeviceOptions {
   std::string model{};
   std::string sw_version{};
   std::string pairing_code{};   // the user types the same one into Home Assistant; may be empty
-  uint16_t expire_after_s = 0;  // then its values become unavailable; 0 for never
+  // Then its values become unavailable; 0 for never. A device that stays_awake repeats
+  // the last value of a BinarySensor and a TextSensor before that, but not of a Sensor.
+  uint16_t expire_after_s = 0;
   // The radio stays on, so commands and states arrive at once. For mains power.
   bool stays_awake = false;
   // Passes on the packets of devices that are too far from the bridge. Needs stays_awake.
@@ -220,6 +222,9 @@ class DeviceDriver {
 
   bool open_session(bool woke, const std::optional<SigningKey>& update_key);
   bool queue_value(uint8_t entity, Value value);
+  void keep_repeating(ReportItem item);
+  void repeat_values();
+  uint32_t repeat_every_ms() const { return description_.expire_after_s * 500u; }
   bool watch_all();
   bool start_radio();
   void carry_out(const DeviceEffects& effects);
@@ -241,6 +246,8 @@ class DeviceDriver {
   std::vector<CommandHandler> on_command_;  // in the order of the entities
   std::vector<Attributes> attributes_;      // in the same order
   std::vector<Watch> watches_;
+  std::vector<ReportItem> repeated_;  // the last values, to report them again before they expire
+  uint64_t repeat_at_ = 0;
   NoticeHandler on_notice_;
   LogHandler on_log_;
 

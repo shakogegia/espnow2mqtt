@@ -264,7 +264,7 @@ Each `Event` entity gets its own event topic, because Home Assistant's MQTT `eve
 
 Home Assistant doesn't drop an entity when a new discovery message leaves it out. When a device's new description lacks an entity, or moves it to another platform, the bridge first publishes a message that [removes the old entity](protocol.md#entity-removal).
 
-The description carries an expiry time in seconds, and the discovery config of each sensor and binary sensor sets `expire_after` from it. Those are the only MQTT platforms that accept `expire_after`. The entity becomes unavailable when reports stop.
+The description carries an expiry time in seconds, and the discovery config of each sensor and binary sensor sets `expire_after` from it. Those are the only MQTT platforms that accept `expire_after`. The entity becomes unavailable when reports stop. A door contact reports only when the door moves, so a device that is always on repeats its binary and text sensors after half of that time.
 
 The bridge retains every value that doesn't expire, so Home Assistant has it again right after a restart. That includes everything that Home Assistant can control. It doesn't retain a value that expires, because Home Assistant would count its time from the restart and show an old value as new. Home Assistant restores such a value by itself if it changed within the expiry time. Otherwise the entity is unavailable until the next report. The bridge removes the retained values when you forget a device or when a new description drops the entity.
 
