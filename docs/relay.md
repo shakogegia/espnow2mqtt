@@ -35,7 +35,7 @@ It does what most people want from a mesh, but it is simpler:
 | Commands and [updates](updates.md) work through a relay | Yes, but updates take longer |
 | If a relay is off, another one in range takes over | Yes |
 | A relay can read what it passes on | No, each device has its own key |
-| Relays in a row | Two at most |
+| Relays in a row | Two at most. To go farther, [add another bridge](another-bridge.md) |
 | Every device passes on packets | No, only the ones where you turn it on. Devices on a battery can't |
 | Devices talk to each other | No, only with the bridge |
 
