@@ -4,6 +4,9 @@
 // A link that sets something back is open from when it has set it until then. Meanwhile it
 // follows its sensor. An event is over as soon as it is there.
 
+// An ESP8266 can only be a device. Its compiler lacks what the bridge needs.
+#ifndef ESP8266
+
 #include <algorithm>
 #include <utility>
 
@@ -332,3 +335,5 @@ bool Bridge::works_offline(const Device& device, const Packet& packet) const {
 }
 
 }  // namespace e2m
+
+#endif
