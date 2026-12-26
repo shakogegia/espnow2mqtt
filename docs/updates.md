@@ -135,7 +135,7 @@ In Arduino, it is an option of the device. Without it, `begin()` returns `false`
 e2m::Esp8266Device device({.name = "Mailbox", .updates = &updates, .accept_update_risk = true});
 ```
 
-The bridge and the integration need version 0.17.0 or later. The page then warns you each time before it installs a firmware on an ESP8266.
+The bridge and the integration need version 0.18.0 or later. The page then warns you each time before it installs a firmware on an ESP8266.
 
 **To keep the risk low:**
 
