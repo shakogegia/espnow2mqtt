@@ -61,7 +61,7 @@ def device(mac, name, model, rssi, loss, entities, expire_after=0):
 
 
 DEVICES = [
-    device("a10203040501", "Garden sensor", "ESP32-C3", -49, 12, [
+    device("a10203040501", "Garden sensor", "ESP32-C3", -74, 12, [
         temperature("4.5"),
         entity("sensor", "moisture", "Soil moisture", "38", unit_of_measurement="%",
                device_class="moisture"),
@@ -242,8 +242,9 @@ class Simulation:
                     self.publish(f"{base}/state/{e['key']}", e["value"], retain)
             rssi = known["rssi"] + random.randint(-1, 1)
             route = {"route": "Bridge"}
-            if mac == FAR_MAC:
-                route = {"route": "Desk panel", "relay": RELAY_MAC}
+            if mac == FAR_MAC:  # the bridge hears the relay, and the relay hears the device
+                route = {"route": "Desk panel", "relay": RELAY_MAC, "relay_rssi": rssi}
+                rssi = self.devices[RELAY_MAC]["rssi"]
             awake = {} if any(e["key"] == "battery" for e in known["entities"]) else {"awake": True}
             self.publish(
                 f"{base}/diagnostics", {"rssi": rssi, "loss": known["loss"], **route, **awake}

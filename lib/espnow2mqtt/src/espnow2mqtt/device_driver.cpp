@@ -219,7 +219,7 @@ void DeviceDriver::loop() {
   for (size_t i = 0; session_ && radio_on_ && i < kFramesPerLoop; ++i) {
     const std::optional<HeardFrame> frame = port_.receive();
     if (!frame) break;
-    carry_out(session_->receive(frame->bytes, frame->from, port_.now_ms()));
+    carry_out(session_->receive(frame->bytes, frame->from, port_.now_ms(), frame->rssi));
   }
   judge_firmware();
   if (!session_) return;

@@ -155,6 +155,7 @@ std::vector<Bytes> device_payloads() {
           *encode(Report{{{17, Attributes{{Attr::On, 1}, {Attr::Tone, 1}, {Attr::Volume, 40}}}}}),
           *encode(Report{{{16, std::string("04-A2-B3")}}}),
           *encode(Hello{true, Seq{1, 2}, {"light.desk", "sensor.a#unit"}}),
+          *encode(Hello{true, {}, {"light.desk"}, {{{1, 2, 3, 4, 5, 6}, -61}}}),
           *encode(Piece{30, 1, 500, 200, Bytes(100, 7)}),
           *encode(Call{"light.toggle", "light.desk", "{\"a\":1}"})};
 }

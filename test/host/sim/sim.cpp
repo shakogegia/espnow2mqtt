@@ -905,7 +905,7 @@ class World {
     if (used) ++g_totals.replays_of_used;
     const bool waiting = !node.session->idle();
     const Mac from = node.knows_route ? air.from : bridge_mac_;
-    DeviceEffects effects = node.session->receive(air.bytes, from, g_now);
+    DeviceEffects effects = node.session->receive(air.bytes, from, g_now, int8_t{-70});
     const bool effect = !effects.commands.empty() || !effects.states.empty() ||
                         effects.notice == Notice::Paired || effects.firmware;
     if (used && effect) violated("a frame that a device had used had an effect again");

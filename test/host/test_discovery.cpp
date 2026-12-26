@@ -398,6 +398,9 @@ TEST(diagnostics_message_has_signal_and_loss) {
   CHECK_EQ(message.payload,
            std::string(R"({"rssi":-57,"loss":3,"route":"The \"hall\"",)"
                        R"("relay":"246f28a1b2c4","awake":true})"));
+  CHECK_EQ(diagnostics_message(kDevice, -57, 3, {"Plug", relay, -61}, false).payload,
+           std::string(R"({"rssi":-57,"loss":3,"route":"Plug","relay":"246f28a1b2c4",)"
+                       R"("relay_rssi":-61})"));
 }
 
 TEST(command_topics_cover_the_controls_and_forget) {

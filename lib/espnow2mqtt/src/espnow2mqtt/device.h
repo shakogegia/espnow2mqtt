@@ -164,8 +164,10 @@ class DeviceSession {
   // True while the bridge hears the device better at low power than at full power.
   bool prefers_low_power() const;
 
-  // from is the MAC address of the radio that sent the frame.
-  DeviceEffects receive(ByteView frame, const Mac& from, uint64_t now_ms);
+  // from is the MAC address of the radio that sent the frame, and rssi its signal in dBm,
+  // if the chip measures it.
+  DeviceEffects receive(ByteView frame, const Mac& from, uint64_t now_ms,
+                        std::optional<int8_t> rssi = std::nullopt);
   DeviceEffects tick(uint64_t now_ms);
 
  private:
@@ -275,6 +277,7 @@ class DeviceSession {
   SeqCounter seq_;
   uint32_t bridge_epoch_ = 0;
   bool relayed_ = false;       // the last answer came through a relay
+  bool wants_signals_ = false;  // what the last answer said
   uint8_t radio_channel_ = 0;  // 0 until the first tune()
   bool radio_low_ = false;
   uint8_t low_power_wins_ = 0;  // packets that needed low power, see compare_powers()

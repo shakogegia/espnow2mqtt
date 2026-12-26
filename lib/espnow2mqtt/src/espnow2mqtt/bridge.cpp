@@ -331,6 +331,7 @@ Result<void> Bridge::ask_again(const Key& key, const Header& header, const Radio
   Ack ack;
   ack.in_reply_to = header.seq.counter;
   ack.resync = true;
+  ack.wants_signals = true;
   Result<void> sent =
       send(PacketType::Ack, key, header.seq.epoch, 0, encode(ack), radio.source, out);
   return sent ? Error::OtherEpoch : sent;
@@ -391,7 +392,12 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
     device.diagnostics_at = now;
     std::optional<unsigned> loss;
     if (device.loss.has_enough()) loss = device.loss.percent();
-    publish(diagnostics_message(mac, radio.rssi, loss, route(mac, radio.source), device.listening),
+    Route way = route(mac, radio.source);
+    // With two relays in a row, the signal is from the other one
+    if (device.relay_signal && way.relay == device.relay_signal->relay) {
+      way.relay_rssi = device.relay_signal->rssi;
+    }
+    publish(diagnostics_message(mac, radio.rssi, loss, way, device.listening),
             false, out);
   }
 }
@@ -401,7 +407,7 @@ Route Bridge::route(const Mac& device, const Mac& source) const {
   const auto relay = devices_.find(source);
   const bool described = relay != devices_.end() && relay->second.stored;
   const std::string name = described ? relay->second.stored->decode().name : "";
-  return {name.empty() ? mac_text(source) : name, source};
+  return {name.empty() ? mac_text(source) : name, source, std::nullopt};
 }
 
 Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Effects& out) {
@@ -440,6 +446,10 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
       device.watched = std::move(hello->paths);
       tell_watched(header, device, out);
       if (hello->confirm) device.commands.confirm(*hello->confirm);
+      for (const HeardDevice& signal : hello->signals) {
+        const auto heard = devices_.find(signal.device);
+        if (heard != devices_.end()) heard->second.relay_signal = {header.origin, signal.rssi};
+      }
       return {};
     }
     case PacketType::Call: {
@@ -546,6 +556,7 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
   ack.describe_again = needs_description(header.type) &&
                        (!device.stored || device.stored->hash != header.desc_hash);
   ack.update_waiting = connected() && may_fetch(header.origin, device);
+  ack.wants_signals = true;
   if (header.type == PacketType::Fetch) {
     if (std::optional<Block> block = block_for(packet)) {
       block->ack = ack;

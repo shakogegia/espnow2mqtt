@@ -30,6 +30,9 @@ TEST(ack_encodes_to_the_spec_layout) {
   Ack forgotten{0x01020304};
   forgotten.forgotten = true;
   CHECK_EQ(encode(forgotten), check::hex("04030201 10"));
+  Ack wants{0x01020304};
+  wants.wants_signals = true;
+  CHECK_EQ(encode(wants), check::hex("04030201 40"));
 }
 
 TEST(ack_round_trips_and_ignores_reserved_flag_bits) {
@@ -38,7 +41,7 @@ TEST(ack_round_trips_and_ignores_reserved_flag_bits) {
   CHECK(*decoded == all_flags(42));
   check_lengths(encode(all_flags(42)), decode_ack);
 
-  Result<Ack> reserved = decode_ack(check::hex("2A000000 C1"));
+  Result<Ack> reserved = decode_ack(check::hex("2A000000 81"));
   REQUIRE_OK(reserved);
   CHECK(*reserved == (Ack{42, true, false, false, false}));
 }
@@ -113,6 +116,18 @@ TEST(hello_encodes_to_the_spec_layout) {
   CHECK(decoded->listening);
   CHECK(decoded->confirm == hello.confirm);
   CHECK(decoded->paths == hello.paths);
+  check_lengths(*encoded, decode_hello);
+}
+
+TEST(hello_has_the_signals_after_the_paths) {
+  Hello hello{true, {}, {"light.a"}, {{{1, 2, 3, 4, 5, 6}, -61}, {{6, 5, 4, 3, 2, 1}, -90}}};
+  Result<Bytes> encoded = encode(hello);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::hex("05 01 07 6c696768742e61 02 010203040506 c3 060504030201 a6"));
+  Result<Hello> decoded = decode_hello(*encoded);
+  REQUIRE_OK(decoded);
+  CHECK(decoded->paths == hello.paths);
+  CHECK(decoded->signals == hello.signals);
   check_lengths(*encoded, decode_hello);
 }
 

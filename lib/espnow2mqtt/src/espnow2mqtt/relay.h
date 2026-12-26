@@ -4,7 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
+#include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 
 namespace e2m {
@@ -18,6 +20,12 @@ class Relay {
   std::optional<Frame> pass_on(ByteView frame, const Mac& from, const Mac& own, const Mac& bridge,
                                bool direct, uint64_t now_ms);
 
+  // Notes the signal of a device that this radio hears itself, not through another relay.
+  void hear(const Header& header, const Mac& from, int8_t rssi);
+
+  // The signals that are new since they were last taken, at most max of them.
+  std::vector<HeardDevice> take_signals(size_t max);
+
  private:
   // The tag is different for every packet, and the tries for its copies.
   struct Passed {
@@ -30,6 +38,7 @@ class Relay {
 
   std::array<Passed, 16> passed_;
   size_t oldest_ = 0;
+  std::vector<HeardDevice> new_signals_;  // the one heard last at the end
 };
 
 }  // namespace e2m

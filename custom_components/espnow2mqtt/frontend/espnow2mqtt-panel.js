@@ -18,6 +18,8 @@ const SEARCH_FROM = 8; // devices
 const ACTIVITY_ROWS = 8;
 const LOW_BATTERY = 15; // percent, also in hub.py
 const HIGH_LOSS = 20; // percent
+// The first version of a bridge and of a relay that says how well the relay hears other devices
+const RELAY_SIGNAL_SINCE = "0.14.0";
 
 const icon = (name) => html`<ha-icon icon="mdi:${name}" aria-hidden="true"></ha-icon>`;
 
@@ -387,11 +389,40 @@ class Espnow2MqttPanel extends LitElement {
     return device.route && device.route !== "Bridge" ? device.route : undefined;
   }
 
-  _lossAdvice(device, via) {
-    if (via) return `Move it closer to ${via}, or ${via} closer to the bridge.`;
-    if (device.rssi === null || signal(device.rssi).tone !== "good") {
-      return "Move it closer to the bridge, or put a relay in between.";
+  // How well its next radio hears a device: the bridge, or the relay that it uses
+  _rssi(device) {
+    return this._via(device) ? (device.relay_rssi ?? null) : device.rssi;
+  }
+
+  // Why nobody knows how well a relay hears the devices behind it. what is one or all of them.
+  _whyNoSignal(device, what) {
+    const via = this._via(device);
+    const relay = this._relay(device);
+    const bridge = this._bridge(device.bridge);
+    if (relay?.model.includes("ESP8266")) {
+      return `${via} is an ESP8266, which can't measure how well it hears ${what}.`;
     }
+    const isOld = (version) => !version || isNewer(RELAY_SIGNAL_SINCE, version);
+    const old = [
+      bridge && isOld(bridge.health.version) && this._bridgeName(bridge),
+      relay && isOld(relay.library) && via,
+    ].filter(Boolean);
+    return old.length
+      ? `To see how well ${via} hears ${what}, update ${old.join(" and ")} to espnow2mqtt ${RELAY_SIGNAL_SINCE} or later.`
+      : `${via} hasn't said yet how well it hears ${what}. That can take a few reports.`;
+  }
+
+  _lossAdvice(device, via) {
+    const rssi = this._rssi(device);
+    const isGood = rssi !== null && signal(rssi).tone === "good";
+    if (via) {
+      const isRelayGood = device.rssi !== null && signal(device.rssi).tone === "good";
+      if (rssi === null || isGood === isRelayGood) {
+        return `Move it closer to ${via}, or ${via} closer to the bridge.`;
+      }
+      return isGood ? `Move ${via} closer to the bridge.` : `Move it closer to ${via}.`;
+    }
+    if (!isGood) return "Move it closer to the bridge, or put a relay in between.";
     const near = "Its signal is good, so the distance is not the cause.";
     // Only firmware that is newer than that says its version of espnow2mqtt
     return device.model.includes("ESP8266") && !device.library
@@ -1082,7 +1113,7 @@ class Espnow2MqttPanel extends LitElement {
   _sorted(devices) {
     const value = {
       name: (d) => this._name(d).toLowerCase(),
-      signal: (d) => (this._via(d) ? null : d.rssi),
+      signal: (d) => this._rssi(d),
       loss: (d) => d.loss,
       battery: (d) => this._battery(d),
       seen: (d) => d.last_seen,
@@ -1205,6 +1236,11 @@ class Espnow2MqttPanel extends LitElement {
         })}
       </ul>`;
     };
+    const reasons = new Set(
+      devices
+        .filter((d) => this._via(d) && this._rssi(d) === null)
+        .map((d) => this._whyNoSignal(d, "the devices behind it")),
+    );
     return html`<div class="tree">
         ${bridges.map((bridge) => {
           const own = devices.filter((d) => d.bridge === bridge.name);
@@ -1219,11 +1255,7 @@ class Espnow2MqttPanel extends LitElement {
             ${/* two that were each other's relay at different times */ branch(own)}`;
         })}
       </div>
-      ${devices.some((d) => this._via(d))
-        ? html`<p class="hint">
-            Only the bridge measures the signal, so there is none for a device behind a relay.
-          </p>`
-        : nothing}`;
+      ${[...reasons].map((reason) => html`<p class="hint">${reason}</p>`)}`;
   }
 
   _renderNode(device, behind) {
@@ -1243,9 +1275,7 @@ class Espnow2MqttPanel extends LitElement {
           ? html`<span class="seen warn">
               ${icon("alert-outline")}${ago(device.last_seen, this._now)}
             </span>`
-          : this._via(device)
-            ? nothing
-            : html`<span class="signal">${this._renderSignal(device)}</span>`}`,
+          : html`<span class="signal">${this._renderSignal(device)}</span>`}`,
     );
   }
 
@@ -1257,9 +1287,9 @@ class Espnow2MqttPanel extends LitElement {
       device.model,
       this._area(device),
       bridge && this._bridgeName(bridge),
+      this._via(device) && `via ${this._via(device)}`,
       newer && `espnow2mqtt ${newer} is out`,
     ];
-    const via = this._via(device);
     return html`<li>
       ${this._renderDevicePath(
         device,
@@ -1270,11 +1300,7 @@ class Espnow2MqttPanel extends LitElement {
             ? html`<small class="new">${this._firmwareHint(device)}</small>`
             : nothing}
         </span>
-        <span class="signal">
-          ${via
-            ? html`<span class="via" title="Connected through ${via}">via ${via}</span>`
-            : this._renderSignal(device)}
-        </span>
+        <span class="signal">${this._renderSignal(device)}</span>
         <span class="loss ${lossTone(device.loss)}">
           ${device.loss === null
             ? html`<span class="unknown">${device.rssi === null ? "" : "Measuring"}</span>`
@@ -1294,14 +1320,19 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _renderSignal(device) {
-    if (device.rssi === null) return html`<span class="unknown">Unknown</span>`;
-    const { bars, word, tone } = signal(device.rssi);
+    const rssi = this._rssi(device);
+    if (rssi === null) {
+      return this._via(device)
+        ? html`<span class="unknown" title=${this._whyNoSignal(device, "it")}>Not measured</span>`
+        : html`<span class="unknown">Unknown</span>`;
+    }
+    const { bars, word, tone } = signal(rssi);
     return html`<span class="bars ${tone}" role="img" aria-label=${word}>
         ${[1, 2, 3, 4].map(
           (n) => html`<i class=${n <= bars ? "on" : ""} style="height: ${n * 25}%"></i>`,
         )}
       </span>
-      <span class="dbm">${device.rssi} dBm</span>`;
+      <span class="dbm">${rssi} dBm</span>`;
   }
 
   // What devices may do
@@ -1751,13 +1782,18 @@ class Espnow2MqttPanel extends LitElement {
   _renderDevice(device) {
     const battery = this._battery(device);
     const bridge = this._bridge(device.bridge);
-    const strength = device.rssi === null ? null : signal(device.rssi);
-    // After its start, a bridge waits for enough packets before it says how many get lost
-    const missing = strength ? "Measuring" : "Unknown";
-    const loss = device.loss === null ? missing : `${device.loss}%`;
     const via = this._via(device);
+    const rssi = this._rssi(device);
+    const strength = rssi === null ? null : signal(rssi);
+    // After its start, a bridge waits for enough packets before it says how many get lost
+    const missing = device.rssi === null ? "Unknown" : "Measuring";
+    const loss = device.loss === null ? missing : `${device.loss}%`;
     const facts = [
-      [via ? `Signal of ${via}` : "Signal", strength ? `${strength.word}, ${device.rssi} dBm` : "Unknown", strength?.tone === "good" ? "" : strength?.tone],
+      [
+        via ? `Signal at ${via}` : "Signal",
+        strength ? `${strength.word}, ${rssi} dBm` : via ? "Not measured" : "Unknown",
+        strength?.tone === "good" ? "" : strength?.tone,
+      ],
       ["Packet loss", loss, lossTone(device.loss)],
       via && ["Connected through", via],
       battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
@@ -1813,6 +1849,9 @@ class Espnow2MqttPanel extends LitElement {
               html`<div><dt>${term}</dt><dd class=${tone || ""}>${value}</dd></div>`,
           )}
         </dl>
+        ${via && rssi === null
+          ? html`<p class="hint">${this._whyNoSignal(device, "this device")}</p>`
+          : nothing}
         ${this._renderNewerVersion(device)}
       </section>
       ${takesFiles ? this._renderFirmware(device, bridge) : nothing}
@@ -3455,7 +3494,6 @@ class Espnow2MqttPanel extends LitElement {
     }
     .name small,
     .activity small,
-    .via,
     .unknown {
       color: var(--secondary-text-color);
       font-size: 12px;
@@ -3475,10 +3513,6 @@ class Espnow2MqttPanel extends LitElement {
     }
     .signal {
       min-width: 0;
-    }
-    .via {
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
     .bars {
       display: inline-flex;

@@ -267,7 +267,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/picture/<key>` | bridge to HA | no | A piece of a picture |
 | `espnow2mqtt/<mac>/image/<key>` | HA to HA | no | The whole picture, from the integration |
 | `espnow2mqtt/<mac>/reachable` | bridge to HA | yes | Whether the bridge still hears the device |
-| `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength, packet loss and the relay. Its arrival sets "last seen" |
+| `espnow2mqtt/<mac>/diagnostics` | bridge to HA | no | Signal strength, packet loss, the relay and how well it hears the device. Its arrival sets "last seen" |
 | `espnow2mqtt/<name>/state` | bridge to HA | yes | Pair new devices, whether a pairing code is set, and the last pairing |
 | `espnow2mqtt/<name>/backup` | bridge to itself | yes | The encrypted [backup](#backup) of the device keys, if the bridge has a backup key |
 | `espnow2mqtt/<name>/backup_old` | bridge | yes | A backup that a new bridge couldn't read |
@@ -349,6 +349,7 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 - **For its own bridge.** With [several bridges](#more-than-one-bridge), a relay hands the packets of all devices to the bridge that it is paired with, and that one ignores devices that it doesn't know.
 - **Answers are broadcasts.** A packet from the bridge doesn't say for which device it is. Only the key tells.
 - **The bridge answers the radio that it heard.** So the answer goes back through the same relay, and nudges go through the one that brought the device's last packet.
+- **It says how well it hears the devices.** The bridge can measure only the relay. So the relay adds the signals of the devices to the `Hello` that it sends every 50 seconds anyway, and needs no extra packet.
 - **No circles.** A relay sends on the same frame at most once per 50 ms, and never one with a `ttl` of 0. It can't drop a frame for longer, because a device sends it again when an answer is lost. A relay in the bridge's range ignores the answers that other relays send on, because it gets its own.
 - **Silent when nobody needs it.** The first try of a device goes to the bridge's address, and no relay hears it. Only a device that gets no answer broadcasts. An [ESP8266](#esp8266-devices) always broadcasts, so a relay near it also passes on what the bridge already heard. The bridge ignores the copy.
 - **No threshold for the signal.** An earlier version of this design ignored frames with a weak signal. But a far device may have only a weak link, and the devices that need no relay rarely broadcast.
