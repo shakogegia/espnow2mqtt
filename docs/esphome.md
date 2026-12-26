@@ -8,7 +8,7 @@ No config yet? [Start with a new device](#first-device).
 
 ## 1. Change the config {#change}
 
-Take the config that you have. Remove what needs a network, add the lines with a plus, and keep the rest:
+Take the config that you have. Remove the lines with a minus, add those with a plus, and keep the rest:
 
 ```diff
  esphome:
