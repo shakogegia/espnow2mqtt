@@ -1,12 +1,12 @@
 # Try a test device
 
-The test device needs only a second board and a [bridge](bridges.md) that works: nothing to wire and nothing to fill in. It sends a measurement, and has a switch and a button to try.
+This is a quick way to see if your bridge works, before you connect your own devices. The test device needs only a second board and a [bridge](bridges.md) that works: nothing to wire and nothing to fill in. It sends a measurement, and has a switch and a button to try.
 
 1. Connect a second board, an ESP32 or an ESP8266, and install the test device on it.
 
    <FlashButton firmware="test-device" label="Install the test device" />
 
-2. In Home Assistant, start pairing: **Pair new device** on the **ESP-NOW** page, or **Pair new devices** on the bridge's own page.
+2. In Home Assistant, [start pairing](pairing.md): **Pair new device** on the **ESP-NOW** page, or **Pair new devices** on the bridge's own page.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">
@@ -26,6 +26,6 @@ The test device needs only a second board and a [bridge](bridges.md) that works:
 
 ## What's next
 
-- [Install the ready sensor](sensor.md) for temperature, light, motion or a door, also from the browser.
-- [Make your own device](devices.md), or start from one of the [examples](examples.md).
+- Connect your own devices, [with ESPHome](esphome.md) or [with Arduino](arduino.md).
+- See the [examples](examples.md).
 - [See what the ESP-NOW page can do](home-assistant.md) in Home Assistant.

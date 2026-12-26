@@ -39,6 +39,7 @@ const MOVED: Record<string, string> = {
   'devices#sirens': 'types#sirens',
   'devices#tags': 'types#tags',
   'devices#what-a-device-can-be': 'types',
+  'esphome#your-own-config': 'esphome#options',
   'flash#_3-add-it-to-home-assistant': 'flash#_2-add-it-to-home-assistant',
   'flash#from-yaml': 'bridge#from-yaml',
   'flash#more-than-one-bridge': 'another-bridge',

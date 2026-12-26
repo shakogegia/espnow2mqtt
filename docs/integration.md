@@ -29,7 +29,7 @@ Open **Settings > Devices & services**.
 
 **ESP-NOW** is now in the sidebar, and shows the bridge as online.
 
-**Next:** [try a test device](test-device.md), or [make your own](devices.md).
+**Next:** connect your devices, [with ESPHome](esphome.md) or [with Arduino](arduino.md), or [try the test device](test-device.md) first.
 
 ## MQTT or ESPHome?
 

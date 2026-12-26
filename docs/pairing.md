@@ -1,6 +1,6 @@
 # Pair a device
 
-Pairing gives a device its own key and tells it which bridge is its own. You do it once for each device.
+Pairing gives a device its own key and tells it which bridge is its own. You do it once for each device, after you [connected it with ESPHome](esphome.md) or [with Arduino](arduino.md).
 
 1. In Home Assistant, select **Pair new device** on the **ESP-NOW** page, or turn on **Pair new devices** on the bridge's page. You have 2 minutes.
 
@@ -27,14 +27,14 @@ This is how:
 
    | Device | What to press |
    |---|---|
-   | ESP32 on mains power, the test device and the ready sensor | Hold **BOOT** for 3 seconds, then let go |
+   | ESP32 on mains power, the test device and the ready-made sensor | Hold **BOOT** for 3 seconds, then let go |
    | ESP8266 on mains power | Hold **FLASH** for 3 seconds, then let go |
    | ESP32 on a battery | Press reset and let go. Then hold **BOOT** right away for 2 seconds |
    | ESP8266 on a battery | Turn the power off and on. Then hold **FLASH** right away for 2 seconds |
 
 BOOT and FLASH are small buttons on most boards. Both are the same kind of button, and the name depends on the board. Don't hold it while the board starts, because that starts the mode for installing firmware. If this happens, press reset.
 
-Your own device needs [a button or another way to start pairing](devices.md#rules-for-both). A device that you removed with **Forget device** looks for a bridge by itself, so it needs no button.
+Your own device needs [a button or another way to start pairing](esphome.md#pair-button). A device that you removed with **Forget device** looks for a bridge by itself, so it needs no button.
 
 If a device has neither, connect it over USB, erase it with `esptool erase-flash` and install its firmware again. It then starts as a new device.
 
