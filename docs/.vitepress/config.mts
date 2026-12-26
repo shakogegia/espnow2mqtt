@@ -1,3 +1,4 @@
+import { markDiff, withTabs } from './diff'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitepress'
 
@@ -95,17 +96,13 @@ export default defineConfig({
           .replace(/^## \[(\d+)\.(\d+)\.(\d+)\] - (.+)$/gm, '## $1.$2.$3 {#v$1-$2-$3}\n\n_$4_')
       })
 
-      // GitHub colors a ```diff block, but its plus and minus signs would end up in a copied config.
-      // VitePress has its own way to mark lines, and its copy button leaves out the removed ones.
-      md.core.ruler.push('yaml-diff', (state) => {
+      md.core.ruler.before('normalize', 'tabs', (state) => {
+        state.src = withTabs(state.src)
+      })
+
+      md.core.ruler.push('diff', (state) => {
         for (const block of state.tokens) {
-          if (block.type !== 'fence' || block.info !== 'diff') continue
-          block.info = 'yaml'
-          block.content = block.content
-            .replace(/^-\n/gm, '')
-            .replace(/^([-+ ]?)(.*)$/gm, (_, sign, line) =>
-              line && sign.trim() ? `${line} # [!code ${sign}${sign}]` : line,
-            )
+          if (block.type === 'fence') Object.assign(block, markDiff(block.info, block.content))
         }
       })
 

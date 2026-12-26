@@ -11,13 +11,32 @@ Devices find a relay by themselves, and there are no routes to set up. A device 
 
 ## Set it up
 
-Any device that is always on mains power can be one. You turn it on with one option:
+Any device that is always on mains power can be one. You turn it on with one option.
 
-| ESPHome | Arduino |
-|---|---|
-| `relay: true` under `espnow2mqtt_device` | `.stays_awake = true, .relay = true` in the options |
+1. Add the option to a device that never sleeps, and install it:
 
-1. Add the option to a device that never sleeps, and flash it.
+<!-- tabs -->
+
+```diff [ESPHome]
+ espnow2mqtt_device:
++  relay: true
+
+ switch:
+   - platform: gpio
+     name: Plug
+     pin: GPIO26
+```
+
+```diff cpp [Arduino]
+ e2m::Esp32Device device({
+     .name = "Plug",
++    .stays_awake = true,
++    .relay = true,
+ });
+```
+
+<!-- /tabs -->
+
 2. Pair the relay and the far device next to the bridge. Pairing doesn't work through a relay.
 3. Put the relay where it still reaches the bridge, and the far device where it reaches the relay.
 

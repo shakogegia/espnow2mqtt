@@ -24,12 +24,12 @@ An ESP32 starts its old firmware again if the new one doesn't work. An ESP8266 c
 
 1. In Home Assistant, open the **ESP-NOW** page and select a device. Under **Updates without a cable**, select **Set up**.
 2. Select **Make a key**. Home Assistant keeps this key and signs with it. If you don't want that, [keep the key on your computer](#command-line).
-3. Select **Copy lines**, and add them to the device's YAML:
+3. Select **Copy lines**, and add them to the device's YAML. For a sketch, see [Arduino](#arduino).
 
-   ```yaml
-   espnow2mqtt_device:
-     updates:
-       public_key: "BNX6tjpP…"
+   ```diff
+    espnow2mqtt_device:
+   +  updates:
+   +    public_key: "BNX6tjpP…"
    ```
 
 4. Install it over USB, for the last time.
@@ -100,13 +100,13 @@ The page says when a newer version of espnow2mqtt is out than the one in a devic
 
 The public key is enough. These lines are optional, and help if several devices take the same firmware or you want to number your versions:
 
-```yaml
-espnow2mqtt_device:
-  updates:
-    public_key: "BNX6tjpP…"
-    product: garden_sensor
-    version: "1.0.0"
-    build: 1
+```diff
+ espnow2mqtt_device:
+   updates:
+     public_key: "BNX6tjpP…"
++    product: garden_sensor
++    version: "1.0.0"
++    build: 1
 ```
 
 - `product` says which devices take the same firmware. A device takes only firmware of its own product. Without it, it is the name of the device in ESPHome, so each device has its own. Set it if the same firmware runs on several devices, which must have the same chip. Set it to the old name, too, before you rename a device in ESPHome.
@@ -117,10 +117,13 @@ espnow2mqtt_device:
 
 Give the device a product, a version, your public key and a build:
 
-```cpp
-static const e2m::Updates updates = {"e2m-firmware-1", "garden_sensor", "1.0.0", "BNX6tjpP…", 1};
-
-e2m::Esp32Device device({.name = "Garden", .updates = &updates});
+```diff cpp
++static const e2m::Updates updates = {"e2m-firmware-1", "garden_sensor", "1.0.0", "BNX6tjpP…", 1};
++
+ e2m::Esp32Device device({
+     .name = "Garden",
++    .updates = &updates,
+ });
 ```
 
 The first text always stays the same. It is how Home Assistant finds the rest in the firmware. Raise the build, the last number, for each new firmware. PlatformIO writes the file to `.pio/build/<board>/firmware.bin`, and you can drop it on the page, too.
@@ -136,20 +139,28 @@ The first text always stays the same. It is how Home Assistant finds the rest in
 
 An ESP32 keeps its old firmware next to the new one and starts it again if something goes wrong. An ESP8266 has only one place for a firmware, so it copies the new one over the old one. So don't use this for a device that you can't reach, such as one on a roof or inside a wall.
 
-These updates are off, as on an ESP32. To turn them on, [set them up](#set-it-up-once) in the same way, with one more line that says that you know the risk. Without it, ESPHome refuses the config:
+These updates are off, as on an ESP32. To turn them on, [set them up](#set-it-up-once) in the same way, with one more line that says that you know the risk:
 
-```yaml
-espnow2mqtt_device:
-  updates:
-    public_key: "BNX6tjpP…"
-    accept_risk: true
+<!-- tabs -->
+
+```diff [ESPHome]
+ espnow2mqtt_device:
+   updates:
+     public_key: "BNX6tjpP…"
++    accept_risk: true
 ```
 
-In Arduino, it is an option of the device. Without it, `begin()` returns `false`:
-
-```cpp
-e2m::Esp8266Device device({.name = "Mailbox", .updates = &updates, .accept_update_risk = true});
+```diff cpp [Arduino]
+ e2m::Esp8266Device device({
+     .name = "Mailbox",
+     .updates = &updates,
++    .accept_update_risk = true,
+ });
 ```
+
+<!-- /tabs -->
+
+Without it, ESPHome refuses the config, and in Arduino, `begin()` returns `false`.
 
 The device and the integration need version 0.18.0 or later. The **ESP-NOW** page then warns you each time before it installs a firmware on an ESP8266. An older bridge can send the firmware too, but Home Assistant's own update dialog shows the warning only if the bridge has 0.18.0 as well.
 
