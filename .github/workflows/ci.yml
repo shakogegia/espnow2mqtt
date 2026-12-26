@@ -22,6 +22,9 @@ jobs:
     name: Pick the jobs
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read  # to find the last run that passed
     outputs:
       tests: ${{ steps.jobs.outputs.tests }}
       firmware: ${{ steps.jobs.outputs.firmware }}
@@ -33,15 +36,19 @@ jobs:
       - run: python3 test/tools/test_changelog.py
       - run: python3 test/tools/test_firmware.py
       # A new version needs every job to pass on main. To try one before, or to run every
-      # job for a branch, start this workflow by hand.
+      # job for a branch, start this workflow by hand. Other commits on main run the jobs for
+      # what changed since the last one that passed, so a cancelled run leaves nothing out.
       - id: jobs
         env:
-          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             tools/ci_jobs.py --release | tee -a "$GITHUB_OUTPUT"
           elif [ "$GITHUB_REF" = refs/heads/main ]; then
-            tools/ci_jobs.py --main "$BEFORE" | tee -a "$GITHUB_OUTPUT"
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha')
+            echo "Last commit that passed: $passed"
+            tools/ci_jobs.py --main "$passed" | tee -a "$GITHUB_OUTPUT"
           else
             tools/ci_jobs.py --since origin/main | tee -a "$GITHUB_OUTPUT"
           fi
