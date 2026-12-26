@@ -15,19 +15,35 @@ What counts is the chip on the board, not its name or brand. The bridge needs an
 
 Any ESP32 with Wi-Fi works. What makes the difference is the antenna, because all your devices have to reach the bridge. It helps with both ESP-NOW and Wi-Fi, which use the same radio.
 
-| | Antenna | As a bridge | Example |
+| | Antenna | As a bridge | For example |
 |---|---|---|---|
-| 1 | External, on a socket | Reaches farthest | ESP32-S3-DevKitC-1U, with a 2.4 GHz antenna that fits it |
-| 2 | Printed on the board, full size | Good for most homes | ESP32-S3-DevKitC-1, and most boards of normal size |
-| 3 | A tiny one on a very small board | Works, but reaches less far, and [some send badly at full power](#small-boards). Better for a device | ESP32-C3 SuperMini |
+| 1 | External, on a socket | Reaches farthest | An ESP32-S3 or ESP32 development board with a socket, or a [Seeed XIAO ESP32-C6](#antenna-pin) with an antenna |
+| 2 | Full size, printed on the board | Good for most homes | Most development boards of normal size, with an ESP32, an ESP32-S3 or an ESP32-C6 |
+| 3 | A tiny one on a very small board | Works, but reaches less far, and [some send badly at full power](#small-boards). Better for a device | An ESP32-C3 SuperMini |
 
-**If you buy one, take an ESP32-S3-DevKitC-1**, or the 1U for more range. You can install both from the browser, and there is [a case](enclosure.md) for the DevKitC-1.
+An external antenna has to be made for 2.4 GHz and fit the socket.
 
 If you have a small board already and all your devices have a good signal on the **ESP-NOW** page, keep it. You can [move to another board](backup.md#replace-a-broken-bridge) later without pairing your devices again.
 
-**For a bridge on a USB cable**, both USB connectors of an ESP32-S3-DevKitC-1 work. Use the same one that you installed the firmware over. An extension cable helps too: it takes the bridge away from the computer and its USB 3 ports, which disturb the radio.
+**For a bridge on a USB cable**, an extension cable helps too. It takes the bridge away from the computer and its USB 3 ports, which disturb the radio.
 
-Some boards have a built-in antenna and a socket, such as the Seeed XIAO ESP32-C6. They use the socket only after the firmware [switches a pin](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/). The firmware from the browser [doesn't do that yet](https://github.com/shakogegia/espnow2mqtt/issues/320), but you can add it to your own config in ESPHome.
+### Boards with a built-in antenna and a socket {#antenna-pin}
+
+Some boards use the socket only after the firmware switches a pin. The firmware from the browser [doesn't do that yet](https://github.com/shakogegia/espnow2mqtt/issues/320), so [build the bridge in ESPHome](bridges.md) for such a board. For a Seeed XIAO ESP32-C6, add this to its config, with the pins from [Seeed's documentation](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/):
+
+```yaml
+switch:
+  - platform: gpio
+    id: antenna_control      # low lets GPIO14 choose
+    pin: GPIO3
+    restore_mode: ALWAYS_OFF
+  - platform: gpio
+    id: external_antenna     # high is the socket
+    pin: GPIO14
+    restore_mode: ALWAYS_ON
+```
+
+Connect the antenna first.
 
 ## If your board isn't listed {#other-boards}
 
