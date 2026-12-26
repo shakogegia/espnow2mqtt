@@ -636,11 +636,11 @@ A device that loses the connection starts from the beginning. After 3 tries, the
 
 ## Pairing
 
-Pairing gives a device and the bridge a shared key. Both make a new X25519 key pair for it. A device without a pairing code uses `PairReq` and `PairResp`. One with a code uses `CodePairReq` and `CodePairResp`, which came with version 0.19.0, and `PairReq` for older bridges.
+Pairing gives a device and the bridge a shared key. Both make a new X25519 key pair for it. A device without a pairing code uses `PairReq` and `PairResp`. One with a code uses `CodePairReq` and `CodePairResp`, which came with version 0.20.0, and `PairReq` for older bridges.
 
 ### PairReq
 
-The payload is the device's public key, 32 bytes. `peer_epoch` says what the device knows about codes: 0 if it is older than 0.19.0, 1 if it has no code, and 2 if it has one and sends `CodePairReq` too. Older bridges ignore it. The device broadcasts the same packet every 120 ms, each time on the next channel, for at most 60 seconds. If it can lower its [transmit power](#transmit-power), every second round of all channels goes out at low power. `tries` is 1 in those frames, and 0 at full power.
+The payload is the device's public key, 32 bytes. `peer_epoch` says what the device knows about codes: 0 if it is older than 0.20.0, 1 if it has no code, and 2 if it has one and sends `CodePairReq` too. Older bridges ignore it. The device broadcasts the same packet every 120 ms, each time on the next channel, for at most 60 seconds. If it can lower its [transmit power](#transmit-power), every second round of all channels goes out at low power. `tries` is 1 in those frames, and 0 at full power.
 
 A device with a code sends `CodePairReq` on all channels in the same way, at each power, and then `PairReq`, and so on in turn.
 

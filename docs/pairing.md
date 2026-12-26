@@ -17,17 +17,28 @@ The device appears in Home Assistant within a few seconds. The **ESP-NOW** page 
 
 Without a code, a new device takes the first bridge that answers, and that could be a stranger's. With a code, it pairs only with a bridge that has the same one. Give one to every device that opens a door or belongs to an alarm.
 
-1. Make up 6 random digits, not something like `123456`, and add them to the device's config:
+1. Make up 6 random digits, not something like `123456`, and add them to the device:
 
-   ```yaml
-   espnow2mqtt_device:
-     pairing_code: "******"   # your 6 digits, in quotes
-   ```
+<!-- tabs -->
 
-2. [Install it](esphome.md#_2-install-it).
+```diff [ESPHome]
+ espnow2mqtt_device:
++  pairing_code: "******"   # your 6 digits, in quotes
+```
+
+```diff cpp [Arduino]
+ e2m::Esp32Device device({
+     .name = "Front door",
++    .pairing_code = "******",  // your 6 digits
+ });
+```
+
+<!-- /tabs -->
+
+2. Install its firmware again.
 3. Pair the device as above. The page asks for the code when the device needs it. You can also enter it before you start, under **The device has a pairing code**.
 
-Nobody can find the code by listening, and an attacker near you gets only 10 tries while pairing is on. This needs version 0.19.0 or later on the bridge and on the device. With an older one, use at least 16 random characters. An older device with a shorter code can't pair with a newer bridge until you update it, but it stays paired if it already is.
+Nobody can find the code by listening, and an attacker near you gets only 10 tries while pairing is on. This needs version 0.20.0 or later on the bridge and on the device. With an older one, use at least 16 random characters. An older device with a shorter code can't pair with a newer bridge until you update it, but it stays paired if it already is.
 
 ## Pair a device again
 

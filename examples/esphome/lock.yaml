@@ -3,7 +3,7 @@
 #
 # A device that opens a door needs a pairing code, or any bridge near it could pair with
 # it while it is new. Make up 6 random digits or more, and add them to ESPHome's secrets
-# in quotes, as pairing_code. A bridge older than 0.19.0 needs 16 characters for the same.
+# in quotes, as pairing_code. A bridge older than 0.20.0 needs 16 characters for the same.
 #
 # Then you can paste this file into ESPHome as it is. Set the chip of your board and the
 # pins below.
