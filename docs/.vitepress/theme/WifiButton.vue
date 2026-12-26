@@ -262,7 +262,7 @@ async function copyLog() {
     </p>
 
     <template v-else-if="state === 'connected'">
-      <p><strong>The bridge is on your Wi-Fi.</strong> You can go on with step 3.</p>
+      <p><strong>The bridge is on your Wi-Fi.</strong> You can go on with step 2.</p>
     </template>
 
     <template v-else-if="state === 'failed'">

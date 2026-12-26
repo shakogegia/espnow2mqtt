@@ -248,3 +248,10 @@
     padding: 0 7px;
   }
 }
+
+/* The installer's windows are at the end of the page. Their backdrop has to cover the header and the menu too. */
+ewt-install-dialog,
+ewt-no-port-picked-dialog {
+  position: relative;
+  z-index: 1000;
+}
