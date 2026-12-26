@@ -511,8 +511,11 @@ def test_the_backup_key(page):
         page, "(data) => { data.has_backup_key = true; data.bridges[0].backup_state = 'unreadable'; return data; }"
     )
     panel.evaluate("(panel) => { delete panel._call; }")
-    page.get_by_role("button", name="Enter the key").click()
+    page.get_by_role("button", name="Pair new device").click()
     dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("only if you enter it before you pair a device")
+    expect(dialog.get_by_role("button", name="Pair anyway")).to_be_visible()
+    dialog.get_by_role("button", name="Enter the key").click()
     key = dialog.get_by_label("Backup key")
     key.fill("hello")
     dialog.get_by_role("button", name="Use this key").click()
@@ -854,6 +857,17 @@ def test_a_new_bridge_takes_the_place_of_a_dead_one(page, bridge):
             }""",
         )
         expect(old).to_contain_text(re.compile(r"New bridge is new and can take over its \d devices"))
+        # It can't any more once it has a device
+        page.get_by_role("button", name="Pair new device").click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("Does this bridge replace ESP-NOW Bridge?")
+        dialog.get_by_role("button", name="Pair anyway").click()
+        expect(dialog.get_by_role("button", name="Start pairing")).to_be_visible()
+        dialog.get_by_role("button", name="Cancel").click()
+        page.get_by_role("button", name="Pair new device").click()
+        dialog.get_by_role("button", name="Replace").click()
+        expect(dialog).to_contain_text("New bridge gets its devices")
+        dialog.get_by_role("button", name="Cancel").click()
         old.get_by_role("button", name="Replace").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_contain_text("The old bridge must stay off")
@@ -862,6 +876,22 @@ def test_a_new_bridge_takes_the_place_of_a_dead_one(page, bridge):
         assert panel.evaluate("(panel) => panel.calls") == [
             ["take_over", {"bridge": "bridge_0d0e0f", "old": "bridge"}]
         ]
+        dialog.get_by_role("button", name="Done").click()
+        # With a device, the new one can't take over
+        panel = with_data(
+            page,
+            """(data) => {
+                const [old] = data.bridges;
+                if (!old.online) old.offline_since = "2026-01-01T00:00:00+00:00";
+                const more = { name: "bridge_0d0e0f", mac: "3485180d0e0f", title: "New bridge" };
+                data.bridges.push({ ...old, ...more, online: true, can_take_over: true });
+                data.devices[0].bridge = "bridge_0d0e0f";
+                return data;
+            }""",
+        )
+        old.get_by_role("button", name="Replace").click()
+        expect(dialog).to_contain_text("Remove that device here first")
+        panel.evaluate("(panel) => { panel._dialog = { kind: 'take-over', old: 'bridge', phase: 'started' }; }")
         # The old name is online again, now with the new board
         bridge("online")
         expect(dialog).to_contain_text("You don't have to pair them")
