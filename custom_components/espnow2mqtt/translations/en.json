@@ -1,6 +1,9 @@
 {
   "config": {
     "flow_title": "{name}",
+    "initiate_flow": {
+      "user": "Add a Wi-Fi bridge"
+    },
     "step": {
       "user": {
         "description": "Adds an ESP-NOW page to the sidebar, where you pair devices and see how well they reach the bridge."
@@ -29,6 +32,7 @@
       "mqtt_missing": "Add the MQTT integration first. It can install a broker for you. Then add ESP-NOW again.",
       "no_bridge": "The message that Home Assistant found is not from a running bridge.",
       "already_configured": "ESP-NOW is already set up. Its page is in the sidebar.",
+      "add_wifi_bridge": "ESP-NOW is already set up, and its page is in the sidebar. You only need this for another bridge:\n\n1. [Install the bridge from your browser]({guide}) on an ESP32, and connect it to your Wi-Fi.\n2. Home Assistant finds it. Under **Settings > Devices & services**, select **Add** on it.\n\nFor a bridge on a USB cable, close this and select **Connect a USB bridge**.",
       "already_in_progress": "Home Assistant already offers to set up this bridge.",
       "bridge_connected": "{name} is connected. It is on the ESP-NOW page now."
     }
