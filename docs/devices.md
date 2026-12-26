@@ -10,7 +10,7 @@ There are three ways to make one:
 | You need | Chrome, Edge or Firefox, to install it from the browser | ESPHome | PlatformIO or the Arduino IDE |
 | You write | Nothing | A YAML config | C++ |
 
-Not sure? Take the ready-made sensor if your part is [in its list](sensor.md#connect), and with ESPHome if it isn't. [Examples](examples.md) has configs that you can copy, sorted by what you want to build.
+Not sure? Take the ready-made sensor if your part is [in its list](sensor.md#connect), and ESPHome if it isn't. [Examples](examples.md) has configs that you can copy, sorted by what you want to build.
 
 Then [pair the device](pairing.md) with the bridge. You do that once.
 
