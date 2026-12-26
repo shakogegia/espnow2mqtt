@@ -6,8 +6,8 @@ You need:
 
 - Two ESP32 boards. Any ESP32 with Wi-Fi will do, and they don't have to be the same. See [Boards](boards.md).
 - A USB cable that carries data.
-- Home Assistant with an MQTT broker, such as the Mosquitto add-on, and the MQTT integration.
-- ESPHome 2026.12 or later, for example as the Home Assistant add-on.
+- Home Assistant with the MQTT integration. If you don't have it yet, [add it first](flash.md#mqtt).
+- ESPHome 2026.12 or later, for example as the Home Assistant app.
 
 If something doesn't work, please [report it](https://github.com/shakogegia/espnow2mqtt/issues).
 
@@ -28,7 +28,7 @@ If something doesn't work, please [report it](https://github.com/shakogegia/espn
    mqtt_password: "your MQTT password"
    ```
 
-   `mqtt_broker` is the IP address of your broker. With the Mosquitto add-on, that is the address of Home Assistant, and any Home Assistant user can log in.
+   `mqtt_broker` is the IP address of your broker. With the Mosquitto app, that is the address of Home Assistant, and any Home Assistant user can log in.
 
 5. Connect the board over USB and choose **Install**. Later updates go over Wi-Fi.
 
@@ -58,11 +58,9 @@ Home Assistant may also offer the same board as a new ESPHome device. Select **I
    logger:
 
    espnow2mqtt_device:
-     sensors: [chip_temperature]
 
    sensor:
      - platform: internal_temperature
-       id: chip_temperature
        name: Chip temperature
    ```
 
@@ -70,9 +68,11 @@ Home Assistant may also offer the same board as a new ESPHome device. Select **I
 3. On the bridge's page in Home Assistant, turn on **Pair new devices**. It stays on for 2 minutes.
 4. Hold the device within about a meter of the bridge.
 
-**My sensor** appears in Home Assistant with its temperature. If it doesn't, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
+**My sensor** appears in Home Assistant with its temperature. Everything that you add with a `name` shows up there too. If it doesn't, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
 
 ESPHome shows this device as offline. That is normal, because it has no Wi-Fi. You update it over USB, or [from the ESP-NOW page](updates.md) once you set that up.
+
+This device is the shortest one possible, so it has no way to [pair again](pairing.md#pair-a-device-again), for example with another bridge. The [examples](devices.md#what-a-device-can-be) use the BOOT button of the board for that. Start from one of them for a device that you want to keep.
 
 ## Next steps
 

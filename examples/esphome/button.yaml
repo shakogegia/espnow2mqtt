@@ -1,5 +1,6 @@
 # A button on a battery, for example for a light or a doorbell. A press wakes the
 # device. It fires an event in Home Assistant, and sleeps again when you let go.
+# docs/actions.md says how an automation uses it.
 #
 # Connect the button between the pin below and GND. You can paste this file into
 # ESPHome as it is. Set the chip of your board and the pin.

@@ -22,10 +22,11 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 | Device | In Home Assistant | ESPHome list | Example |
 |---|---|---|---|
 | Temperature, humidity and any other measurement | Sensor | `sensors` | [`climate-sensor.yaml`](../examples/esphome/climate-sensor.yaml) on a battery, [`sensor.yaml`](../examples/esphome/sensor.yaml) |
+| Soil moisture sensor for a plant | Sensor | `sensors` | [`soil-moisture.yaml`](../examples/esphome/soil-moisture.yaml), on a battery |
 | Motion sensor | Binary sensor | `binary_sensors` | [`motion.yaml`](../examples/esphome/motion.yaml), on a battery |
 | Door or window contact | Binary sensor | `binary_sensors` | [`battery.yaml`](../examples/esphome/battery.yaml), on a battery |
 | Water leak sensor | Binary sensor | `binary_sensors` | [`leak.yaml`](../examples/esphome/leak.yaml), on a battery |
-| Button or remote control | Event | `events` | [`button.yaml`](../examples/esphome/button.yaml) on a battery, and [`remote`](../examples/remote/src/main.cpp) in Arduino, with four buttons |
+| Button or remote control | Event, to [start an automation](actions.md#button) | `events` | [`button.yaml`](../examples/esphome/button.yaml) on a battery, and [`remote`](../examples/remote/src/main.cpp) in Arduino, with four buttons |
 | Tag reader for NFC and RFID cards | On the **Tags** page of Home Assistant | [an action](#tags) | [`tag-reader.yaml`](../examples/esphome/tag-reader.yaml) |
 | Relay, plug | Switch | `switches` | [`sensor.yaml`](../examples/esphome/sensor.yaml) |
 | Light, LED strip | Light with brightness, color, white, effects and transitions | `lights` | [`light.yaml`](../examples/esphome/light.yaml) |
@@ -44,6 +45,7 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 | Display or speaker for messages | Notify, which the action `notify.send_message` writes to | [`messages`](#messages) | [`message-display.yaml`](../examples/esphome/message-display.yaml) |
 | Tag for keys, a bag or a car | Device tracker, home or away | [`presence`](#presence) | [`presence.yaml`](../examples/esphome/presence.yaml), on a battery |
 | Any text that the device reports | Sensor | `text_sensors` | |
+| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](actions.md#let-devices-run-actions-and-read-states) | `watch` | [`state-display.yaml`](../examples/esphome/state-display.yaml) |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 

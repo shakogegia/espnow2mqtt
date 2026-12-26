@@ -30,7 +30,7 @@ If you installed the bridge from the browser and use the ESP-NOW integration, th
 
 This backup is optional.
 
-1. Make a key of 32 random bytes with `openssl rand -base64 32`, for example in Home Assistant's Terminal add-on. The bridge refuses a password.
+1. Make a key of 32 random bytes with `openssl rand -base64 32`, for example in Home Assistant's Terminal app. The bridge refuses a password.
 2. Add it to ESPHome's **Secrets** as `backup_key: "the key"`, and keep a copy outside Home Assistant.
 3. At the end of the bridge's config, remove the `#` in front of `backup_key: !secret backup_key`. Keep the two spaces before it.
 4. Install the bridge again.

@@ -419,13 +419,16 @@ class World {
         commands_[*message.command].last = message.number;
         ++g_totals.commands;
       }
+      std::optional<Mac> forgotten;
       if (!effects.erase.empty()) {
         ++g_totals.forgets;
-        drop_commands(effects.erase[0]);
-        pair_again(effects.erase[0]);
+        forgotten = effects.erase[0];
+        drop_commands(*forgotten);
       }
       g_totals.nudges += effects.send.size();
       carry_out(std::move(effects));
+      // After a crash the bridge may still know it, and then nothing has changed for the device.
+      if (forgotten && bridge_flash_.count(*forgotten) == 0) pair_again(*forgotten);
       return;
     }
     if (g_now % 10 == 0) carry_out(bridge_->tick(g_now));
@@ -741,7 +744,8 @@ class World {
 
   void step_device(Node& node) {
     if (!node.session) {
-      if (g_now >= node.wake_at && !quiet_) start_session(node);
+      // An always-on device may just have restarted with a new firmware.
+      if (g_now >= node.wake_at && (!quiet_ || node.config.listening)) start_session(node);
       return;
     }
     if (g_now < node.busy_until) return;
@@ -1149,7 +1153,13 @@ class World {
     quiet_ = true;
     // The first heartbeat may still find out that the bridge rebooted.
     run_quietly(60000);
-    const uint64_t frames = g_totals.frames;
+    // The count starts between two heartbeats, not in the middle of one.
+    uint64_t frames = g_totals.frames;
+    for (int seconds = 0; seconds < 60; ++seconds) {
+      run_quietly(1000);
+      if (g_totals.frames == frames) break;
+      frames = g_totals.frames;
+    }
     run_quietly(kHeartbeatMs);
     uint64_t expected = 0;  // there and back over every hop
     for (const Node& node : nodes_) {

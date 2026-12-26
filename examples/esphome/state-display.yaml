@@ -1,0 +1,99 @@
+# A small OLED display that shows two things from Home Assistant: the temperature outside
+# and a door. It is on mains power, so a change shows up at once.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board, the pins,
+# and the names of your own entities below. The first time, the ESP-NOW page in Home
+# Assistant asks if the display may read them. Nothing shows up until you allow it.
+#
+# A new device looks for a bridge until it finds one: turn on "Pair new devices" in Home
+# Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  temperature: sensor.outdoor_temperature
+  door: binary_sensor.front_door
+  sda_pin: GPIO4
+  scl_pin: GPIO5
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-state-display
+  friendly_name: ESP-NOW state display
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  watch:
+    - entity_id: ${temperature}
+      on_value:
+        - lambda: id(temperature) = x;
+        - component.update: oled
+    - entity_id: ${door}
+      on_value:
+        - lambda: id(door) = x;
+        - component.update: oled
+
+# What Home Assistant says, always as text. An entity that is gone is "unavailable".
+globals:
+  - id: temperature
+    type: std::string
+  - id: door
+    type: std::string
+
+i2c:
+  sda: ${sda_pin}
+  scl: ${scl_pin}
+  frequency: 400kHz
+
+font:
+  - file: gfonts://Roboto
+    id: large
+    size: 32
+    glyphs: "0123456789.-°?"
+  - file: gfonts://Roboto
+    id: small
+    size: 14
+
+display:
+  - platform: ssd1306_i2c
+    id: oled
+    model: SSD1306 128x64
+    address: 0x3C
+    update_interval: never  # only when there is something new
+    lambda: |-
+      auto degrees = parse_number<float>(id(temperature));
+      if (degrees.has_value()) {
+        it.printf(64, 0, id(large), TextAlign::TOP_CENTER, "%.1f°", *degrees);
+      } else {
+        it.print(64, 0, id(large), TextAlign::TOP_CENTER, "?");
+      }
+      const char *state = id(door) == "on" ? "open" : id(door) == "off" ? "closed" : "?";
+      it.printf(64, 64, id(small), TextAlign::BOTTOM_CENTER, "Door: %s", state);
+
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:

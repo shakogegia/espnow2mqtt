@@ -7,7 +7,8 @@ import subprocess
 import pytest
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import async_fire_mqtt_message, async_mock_service
 
 BEFORE = {
     "sensor.test_temp": "21.5",
@@ -84,6 +85,31 @@ async def test_a_report_sets_the_states_and_fires_the_event(hass, send):
     await send("full")
     assert states(hass, BEFORE) == BEFORE
     assert hass.states.get("event.test_button").attributes["event_type"] == "hold"
+
+
+async def test_a_button_starts_an_automation_once_for_each_press(hass, send):
+    # As in docs/actions.md
+    presses = async_mock_service(hass, "light", "toggle")
+    trigger = {
+        "trigger": "event.received",
+        "target": {"entity_id": "event.test_button"},
+        "options": {"event_type": ["hold"]},
+    }
+    action = {"action": "light.toggle", "target": {"entity_id": "light.desk"}}
+    assert await async_setup_component(
+        hass, "automation", {"automation": {"triggers": [trigger], "actions": [action]}}
+    )
+    await hass.async_block_till_done()
+
+    await send("full")
+    assert len(presses) == 1
+    for state in ("offline", "online"):
+        async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", state)
+        await hass.async_block_till_done()
+    assert hass.states.get("event.test_button").state not in ("unknown", "unavailable")
+    assert len(presses) == 1
+    await send("full")
+    assert len(presses) == 2
 
 
 async def test_a_partial_report_leaves_the_other_entities_alone(hass, send):

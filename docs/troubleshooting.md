@@ -32,7 +32,7 @@ The bridge has its own copy of the login. On the **ESP-NOW** page, its card says
 
 - **Home Assistant can't find it.** Open the options of the MQTT integration. Discovery must be on, with the prefix `homeassistant`. The **ESP-NOW** page says if it isn't.
 - **It has no entities.** In ESPHome, every sensor and switch needs a `name` or an entry in the lists of `espnow2mqtt_device:`. ESPHome names the ones that are missing when it checks the config.
-- **It hasn't measured yet.** The first value comes after the sensor's `update_interval`, which is a minute for most.
+- **The sensor doesn't work.** Most measure for the first time a few seconds after the start. If a value stays **Unknown**, the log of the device over USB often says why, such as a wrong pin or address.
 
 ## A command arrives late or never
 

@@ -1,0 +1,94 @@
+# The moisture of the soil of a plant, on a battery, with a capacitive sensor that has an
+# analog output, such as the "capacitive soil moisture sensor v1.2". It measures every
+# hour and sleeps in between. The sensor gets its power from a pin, so it uses none
+# while the device sleeps.
+#
+# Connect the sensor's VCC to the power pin below, its AOUT to the analog pin, and GND to
+# GND. You can paste this file into ESPHome as it is. Set the chip of your board.
+#
+# Each sensor is a little different. Look in the log for its voltage in the air and in a
+# glass of water, and put both under calibrate_linear.
+#
+# A new device looks for a bridge for a minute: turn on "Pair new devices" in Home
+# Assistant first. Press reset to try again. To pair a device again that was
+# paired before, press reset, let go, and then press BOOT within 2 seconds.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  # Not every pin can measure or give power: see docs/boards.md
+  analog_pin: ${ 'GPIO34' if board.variant == 'esp32' else 'GPIO4' }
+  power_pin: ${ 'GPIO25' if board.variant == 'esp32' else 'GPIO5' }
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-soil
+  friendly_name: ESP-NOW soil
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  sleep_when_delivered: true
+  expire_after: 3h
+  sensors: [moisture]
+
+deep_sleep:
+  run_duration: 20s  # at most, if the bridge is away
+  sleep_duration: 1h
+
+switch:
+  - platform: gpio
+    id: power
+    pin: ${power_pin}
+    restore_mode: ALWAYS_ON
+
+sensor:
+  - platform: adc
+    id: moisture
+    name: Soil moisture
+    pin: ${analog_pin}
+    attenuation: 12db
+    samples: 8
+    update_interval: 100ms
+    device_class: moisture
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    filters:
+      - skip_initial: 5  # until the sensor's voltage is steady
+      - lambda: |-
+          ESP_LOGI("soil", "The sensor gives %.2f V", x);
+          return x;
+      - calibrate_linear:
+          method: exact
+          datapoints:
+            - 1.20 -> 100  # in water
+            - 2.80 -> 0  # in the air
+      - clamp:
+          min_value: 0
+          max_value: 100
+
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    trigger_on_initial_state: true
+    on_press:
+      - delay: 100ms  # the device may still be starting
+      - espnow2mqtt_device.pair:

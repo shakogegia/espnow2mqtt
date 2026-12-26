@@ -1,0 +1,431 @@
+// Runs the ESPHome component of a device on a simulated chip, against the library's real bridge.
+
+#include <cstdarg>
+#include <deque>
+#include <memory>
+
+#include "../host/check.h"
+#include "espnow2mqtt/bridge.h"
+#include "espnow2mqtt_device.h"
+
+using namespace esphome;
+using espnow2mqtt_device::Espnow2MqttDevice;
+
+namespace {
+
+constexpr e2m::Mac DEVICE_MAC = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3};
+constexpr e2m::Mac BRIDGE_MAC = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
+constexpr uint8_t CHANNEL = 1;
+const std::string PREFIX = "espnow2mqtt/246f28a1b2c3/";
+
+using Strings = std::vector<std::string>;
+
+/// The bridge, and what a chip keeps while it is off
+struct World {
+  uint64_t now = 100000;
+  uint64_t started_at = 0;
+  std::optional<e2m::Bridge> bridge;
+  std::vector<e2m::Publish> published;
+  std::deque<e2m::Bytes> to_device;
+  bool in_range = true;
+
+  e2m::DeviceFlash flash;
+  e2m::DeviceRtc rtc;
+  e2m::WakeReason reason = e2m::WakeReason::Reset;
+  bool radio = false;
+  uint8_t channel = 0;
+
+  World() {
+    this->bridge.emplace(BRIDGE_MAC, 1, this->now);
+    this->keep(this->bridge->on_mqtt_connected(this->now));
+    this->mqtt(this->bridge->id().topic(e2m::kClaimPart), e2m::claim_text({BRIDGE_MAC}));
+    this->now += e2m::kRequestLifetimeMs;
+    this->keep(this->bridge->tick(this->now));
+  }
+
+  void keep(e2m::Effects effects) {
+    for (e2m::Publish &p : effects.publish)
+      this->published.push_back(std::move(p));
+    for (e2m::Frame &frame : effects.send)
+      this->to_device.push_back(std::move(frame.bytes));
+  }
+  void mqtt(const std::string &topic, const std::string &payload) {
+    this->keep(this->bridge->on_mqtt_message(topic, payload, this->now));
+  }
+  Strings on(const std::string &topic) const {
+    Strings payloads;
+    for (const e2m::Publish &p : this->published) {
+      if (p.topic == topic)
+        payloads.push_back(p.payload);
+    }
+    return payloads;
+  }
+  Strings states(const std::string &key) const { return this->on(PREFIX + "state/" + key); }
+  std::string state(const std::string &key) const {
+    const Strings all = this->states(key);
+    return all.empty() ? "(none)" : all.back();
+  }
+};
+
+World *world;
+
+struct Port final : e2m::DevicePort {
+  e2m::Mac mac() override { return DEVICE_MAC; }
+  uint64_t now_ms() override { return world->now; }
+  e2m::WakeReason wake_reason() override { return world->reason; }
+  e2m::DeviceRtc take_rtc() override { return std::exchange(world->rtc, e2m::DeviceRtc{}); }
+  void keep_rtc(const e2m::DeviceRtc &rtc) override { world->rtc = rtc; }
+  std::optional<e2m::DeviceFlash> load() override { return world->flash; }
+  bool save(const e2m::DeviceFlash &flash) override {
+    world->flash = flash;
+    return true;
+  }
+  bool start_radio(bool) override { return world->radio = true; }
+  void stop_radio() override { world->radio = false; }
+  void set_channel(uint8_t channel) override { world->channel = channel; }
+  void send(const e2m::Frame &frame) override {
+    CHECK(world->radio);
+    if (world->in_range && world->channel == CHANNEL)
+      world->keep(world->bridge->receive(frame.bytes, e2m::RadioInfo{DEVICE_MAC, -40}, world->now));
+  }
+  std::optional<e2m::HeardFrame> receive() override {
+    if (world->to_device.empty())
+      return std::nullopt;
+    e2m::HeardFrame frame{BRIDGE_MAC, std::move(world->to_device.front())};
+    world->to_device.pop_front();
+    return frame;
+  }
+  void deep_sleep(const e2m::Sleep &) override { CHECK(false); }  // ESPHome's component does it
+  void restart() override { CHECK(false); }
+  void log(const char *) override {}
+};
+
+/// One start of the chip, with the YAML's entities
+struct Boot {
+  sensor::Sensor temperature;
+  binary_sensor::BinarySensor contact;
+  switch_::Switch relay;
+  number::Number level;
+  event::Event button;
+  deep_sleep::DeepSleepComponent sleep;
+  Espnow2MqttDevice device;
+
+  explicit Boot(e2m::WakeReason reason = e2m::WakeReason::Reset) {
+    world->started_at = world->now;
+    world->reason = reason;
+    world->radio = false;
+    world->to_device.clear();
+    logged.clear();
+    this->button.types = {"press", "hold"};
+  }
+
+  void add_all() {
+    this->device.add("temperature", &this->temperature);
+    this->device.add("contact", &this->contact);
+    this->device.add("relay", &this->relay);
+    this->device.add("level", &this->level);
+    this->device.add("button", &this->button);
+  }
+  void sleep_when_delivered() {
+    this->device.set_deep_sleep(&this->sleep);
+    this->device.set_sleep_when_delivered(true);
+  }
+
+  /// Returns how long it took until the device wants to sleep, or all of the time
+  uint32_t run(uint32_t limit_ms) {
+    const uint64_t since = world->now;
+    while (world->now - since < limit_ms && !this->sleep.sleeps) {
+      world->keep(world->bridge->tick(world->now));
+      this->device.loop();
+      this->sleep.loop();
+      ++world->now;
+    }
+    return static_cast<uint32_t>(world->now - since);
+  }
+  /// What ESPHome does before deep sleep. False if it ran out of time
+  bool shut_down() {
+    bool done = false;
+    for (int i = 0; i < 5000 && !(done = this->device.teardown()); ++i)
+      ++world->now;
+    this->device.on_powerdown();
+    CHECK(!world->radio);
+    return done;
+  }
+};
+
+/// Pairs a device that is always on, or one that sleeps
+void pair(bool sleeps) {
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  Boot boot;
+  boot.add_all();
+  if (sleeps)
+    boot.sleep_when_delivered();
+  boot.device.setup();
+  boot.temperature.publish_state(20);
+  boot.contact.publish_state(false);
+  boot.run(sleeps ? 60000 : 5000);
+  CHECK_EQ(world->states("temperature").size(), size_t{1});
+  CHECK_EQ(boot.sleep.sleeps, sleeps);
+  boot.shut_down();
+  world->published.clear();
+}
+
+struct Test {
+  World here;
+  Test() { world = &this->here; }
+  ~Test() { world = nullptr; }
+};
+
+}  // namespace
+
+e2m::DevicePort &e2m::esp32_port() {
+  static Port port;
+  return port;
+}
+
+uint32_t esphome::millis() { return static_cast<uint32_t>(world->now - world->started_at); }
+
+void esphome::log(const char *format, ...) {
+  char line[256];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(line, sizeof line, format, args);
+  va_end(args);
+  logged.emplace_back(line);
+}
+
+TEST(states_from_before_and_after_the_start_arrive) {
+  Test test;
+  pair(false);
+  Boot boot;
+  boot.add_all();
+  boot.contact.publish_state(true);  // before setup(), as from a restored state
+  boot.temperature.publish_state(21.4567f);
+  boot.device.setup();
+  boot.run(2000);
+  CHECK(world->states("contact") == Strings{"ON"});
+  CHECK(world->states("temperature") == Strings{"21.5"});  // as accurate as the YAML says
+  boot.temperature.publish_state(22);
+  boot.run(2000);
+  CHECK_EQ(world->state("temperature"), std::string("22"));
+  boot.temperature.publish_state(NAN);
+  boot.run(2000);
+  CHECK_EQ(world->states("temperature").size(), size_t{3});  // unknown is a state, too
+  CHECK(!boot.sleep.sleeps);
+}
+
+TEST(a_command_reports_what_the_entity_made_of_it) {
+  Test test;
+  pair(false);
+  Boot boot;
+  boot.add_all();
+  boot.relay.publish_state(false);
+  boot.level.publish_state(30);
+  boot.level.traits.max = 50;
+  boot.device.setup();
+  boot.run(2000);
+  world->published.clear();
+
+  world->mqtt(PREFIX + "set/relay", "ON");
+  boot.run(2000);
+  CHECK(boot.relay.state);
+  CHECK_EQ(world->state("relay"), std::string("ON"));
+
+  boot.relay.write_state = [](bool) {};  // for example an interlock
+  world->mqtt(PREFIX + "set/relay", "OFF");
+  boot.run(2000);
+  CHECK(boot.relay.state);
+  CHECK_EQ(world->state("relay"), std::string("ON"));
+
+  world->mqtt(PREFIX + "set/level", "40");
+  boot.run(2000);
+  CHECK_EQ(world->state("level"), std::string("40"));
+}
+
+TEST(a_sleeping_device_measures_before_it_starts_the_radio) {
+  Test test;
+  pair(true);
+  Boot boot(e2m::WakeReason::Timer);
+  boot.add_all();
+  boot.sleep_when_delivered();
+  boot.device.setup();
+  boot.contact.publish_state(true);
+  boot.run(1000);
+  CHECK(!world->radio);
+  CHECK(!boot.sleep.sleeps);
+
+  boot.temperature.publish_state(19);
+  CHECK(boot.run(5000) < 300);
+  CHECK(boot.sleep.sleeps);
+  CHECK(world->states("temperature") == Strings{"19"});
+  CHECK(world->states("contact") == Strings{"ON"});
+  CHECK(boot.shut_down());
+}
+
+TEST(a_press_from_before_the_start_does_not_wait_for_the_readings) {
+  Test test;
+  pair(true);
+  Boot boot(e2m::WakeReason::Pin);
+  boot.add_all();
+  boot.sleep_when_delivered();
+  boot.button.trigger("press");  // from deep_sleep's on_wake, which runs before setup()
+  boot.device.setup();
+  boot.run(500);
+  CHECK(world->on(PREFIX + "event/button") == Strings{"{\"event_type\":\"press\"}"});
+  CHECK(!boot.sleep.sleeps);  // it still has to measure
+}
+
+TEST(a_button_alone_sends_its_press_and_sleeps) {
+  Test test;
+  const auto start = [](Boot &boot) {
+    boot.device.add("button", &boot.button);
+    boot.sleep_when_delivered();
+    boot.device.setup();
+  };
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  Boot first;
+  start(first);
+  first.run(60000);
+  CHECK(first.sleep.sleeps);
+  CHECK(first.shut_down());
+  CHECK(world->on(PREFIX + "event/button").empty());
+
+  Boot pressed(e2m::WakeReason::Pin);
+  pressed.button.trigger("press");
+  start(pressed);
+  CHECK(pressed.run(5000) < 300);
+  CHECK(pressed.sleep.sleeps);
+  CHECK(pressed.shut_down());
+  CHECK_EQ(world->on(PREFIX + "event/button").size(), size_t{1});
+}
+
+TEST(a_broken_sensor_does_not_hold_back_the_others) {
+  Test test;
+  pair(true);
+  Boot boot(e2m::WakeReason::Timer);
+  boot.add_all();
+  boot.sleep_when_delivered();
+  boot.device.setup();
+  boot.contact.publish_state(true);
+  boot.run(20000);
+  CHECK(!boot.sleep.sleeps);
+  boot.sleep.begin_sleep();  // run_duration is over
+  CHECK(boot.shut_down());
+  CHECK(world->states("contact") == Strings{"ON"});
+  CHECK(world->states("temperature").empty());
+}
+
+TEST(a_device_without_an_answer_sleeps_anyway) {
+  Test test;
+  pair(true);
+  world->in_range = false;
+  Boot boot(e2m::WakeReason::Timer);
+  boot.add_all();
+  boot.sleep_when_delivered();
+  boot.device.setup();
+  boot.temperature.publish_state(19);
+  boot.contact.publish_state(true);
+  CHECK(boot.run(20000) < 20000);
+  CHECK(boot.sleep.sleeps);
+  boot.shut_down();
+}
+
+TEST(pairing_keeps_a_device_awake) {
+  Test test;
+  Boot boot;
+  boot.add_all();
+  boot.sleep_when_delivered();
+  boot.device.setup();
+  boot.run(1000);
+  CHECK(boot.sleep.prevent);
+  boot.sleep.begin_sleep();  // run_duration is over, but it still looks for a bridge
+  boot.run(10000);
+  CHECK(!boot.sleep.sleeps);
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  boot.run(10000);
+  CHECK(!boot.sleep.prevent);
+  CHECK(boot.sleep.sleeps);
+  boot.temperature.publish_state(18);
+  boot.contact.publish_state(false);
+  CHECK(boot.shut_down());
+  CHECK(world->states("temperature") == Strings{"18"});
+}
+
+TEST(an_action_from_before_the_start_still_runs) {
+  Test test;
+  pair(false);
+  Boot boot;
+  boot.add_all();
+  espnow2mqtt_device::CallAction<> action;
+  action.set_parent(&boot.device);
+  action.set_action("light.toggle");
+  action.set_entity_id("light.desk");
+  action.play();
+  boot.device.setup();
+  boot.run(2000);
+  const Strings calls = world->on(PREFIX + "call");
+  REQUIRE(calls.size() == 1);
+  CHECK(calls[0].find("light.toggle") != std::string::npos);
+  CHECK(calls[0].find("light.desk") != std::string::npos);
+}
+
+TEST(a_siren_sounds_as_long_as_it_should) {
+  Test test;
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  Boot boot;
+  espnow2mqtt_device::Siren siren("Siren", "");
+  siren.add_tone("alarm");
+  siren.add_tone("chime");
+  siren.set_has_volume(true);
+  Trigger<std::string, float> turn_on;
+  Trigger<> turn_off;
+  Strings heard;
+  turn_on.on_trigger = [&](const std::string &tone, float volume) {
+    heard.push_back(tone + " " + std::to_string(std::lround(volume * 100)));
+  };
+  turn_off.on_trigger = [&] { heard.push_back("off"); };
+  siren.set_triggers(&turn_on, &turn_off);
+  boot.device.add("siren", &siren);
+  boot.device.setup();
+  const auto run = [&](int ms) {
+    for (; ms > 0; --ms) {
+      boot.run(1);
+      siren.run_timeouts();
+    }
+  };
+  run(5000);
+  CHECK_EQ(world->state("siren"), std::string(R"({"state":"OFF","tone":"alarm","volume":100})"));
+
+  world->mqtt(PREFIX + "set/siren", "ON,volume=50,duration=3,tone=chime");
+  run(2000);
+  CHECK(heard == Strings{"chime 50"});
+  CHECK(world->state("siren").find(R"("state":"ON")") != std::string::npos);
+  run(2000);
+  CHECK((heard == Strings{"chime 50", "off"}));
+  CHECK(world->state("siren").find(R"("state":"OFF")") != std::string::npos);
+
+  // A new command without a duration ends the old one
+  world->mqtt(PREFIX + "set/siren", "ON,duration=3");
+  run(1000);
+  world->mqtt(PREFIX + "set/siren", "ON,tone=alarm");
+  run(5000);
+  CHECK((heard == Strings{"chime 50", "off", "chime 50", "alarm 50"}));
+}
+
+TEST(a_device_that_can_not_start_says_why_and_does_nothing) {
+  Test test;
+  Boot boot;
+  boot.device.add("Not a key", &boot.temperature);
+  boot.device.setup();
+  CHECK(boot.device.is_failed());
+  bool names_it = false;
+  for (const std::string &line : logged)
+    names_it = names_it || line.find("'Not a key'") != std::string::npos;
+  CHECK(names_it);
+  // ESPHome still calls these for a failed component
+  boot.temperature.publish_state(1);
+  boot.device.pair();
+  CHECK(boot.device.teardown());
+  boot.device.on_powerdown();
+  boot.device.dump_config();
+}

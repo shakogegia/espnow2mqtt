@@ -1,0 +1,7 @@
+# The newest Home Assistant, because that is what new users have. The other tests
+# use the oldest one that the integration supports.
+homeassistant==2026.12.3
+home-assistant-frontend==20261125.7
+paho-mqtt==2.1.0
+playwright==1.66.1
+pytest

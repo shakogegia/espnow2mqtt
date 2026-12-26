@@ -6,8 +6,8 @@ You need:
 
 - An ESP32 board with Wi-Fi: an ESP32, S2, S3, C2, C3, C5, C6 or C61. An ESP8266, such as a NodeMCU or a D1 mini, can't be the bridge, but it can be a [device](#test-device).
 - A USB cable that carries data. Many charging cables don't.
-- A computer with Chrome or Edge.
-- Home Assistant with an MQTT broker, such as the Mosquitto add-on, and the MQTT integration.
+- A computer with Chrome, Edge, or Firefox 151 or later.
+- Home Assistant with the MQTT integration. If you don't have it yet, [add it first](#mqtt).
 
 Not sure about your board? See [Boards](boards.md). If you want your own config, [install with ESPHome](install.md).
 
@@ -64,7 +64,7 @@ The test device needs only a board: nothing to wire and nothing to fill in. It s
 
 3. Hold the board within about a meter of the bridge.
 
-**ESP-NOW test device** appears in Home Assistant. Press **BOOT** on the board, or **FLASH** on a NodeMCU, and its **Button** event fires. If it doesn't appear, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
+**ESP-NOW test device** appears in Home Assistant. Press **BOOT** on the board, or **FLASH** on a NodeMCU, and its **Button** event fires. An [automation can start from it](actions.md#button). If it doesn't appear, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
 
 ::: details What it does on each chip
 - **ESP32:** it sends the chip's temperature, and the switch only shows up in the log.
@@ -79,6 +79,15 @@ The test device needs only a board: nothing to wire and nothing to fill in. It s
 - [See what the ESP-NOW page can do](home-assistant.md) in Home Assistant.
 - [Look after the bridge](bridge.md): updates, backup and its LED.
 - [Print a case](enclosure.md) for it.
+
+## If you don't have MQTT yet {#mqtt}
+
+MQTT is how the bridge and Home Assistant talk to each other. The messages go through a small server, the broker, which Home Assistant can install for you.
+
+1. Open **Settings > Devices & services**, select **Add integration** and search for MQTT.
+2. Choose **Use the official Mosquitto Mqtt Broker app**. Home Assistant installs it and makes its own login.
+
+If Home Assistant runs in a container, it has no apps. Run a broker such as [Mosquitto](https://mosquitto.org/download/) yourself, and enter its address and login instead.
 
 ## What is in the firmware
 

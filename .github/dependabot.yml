@@ -14,3 +14,11 @@ updates:
     groups:
       docs:
         patterns: ["*"]
+  # The page's tests use the newest Home Assistant
+  - package-ecosystem: pip
+    directory: /home-assistant/page
+    schedule:
+      interval: monthly
+    groups:
+      home-assistant:
+        patterns: ["*"]
