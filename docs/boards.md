@@ -33,13 +33,17 @@ One bridge holds up to 32 devices, with up to 64 entities each. It caches up to 
 
 ## Pins
 
-| | BOOT button | Pins that can wake the chip from deep sleep |
-|---|---|---|
-| ESP32 | 0 | 0, 2, 4, 12 to 15, 25 to 27, 32 to 39 |
-| ESP32-S2, ESP32-S3 | 0 | 0 to 21 |
-| ESP32-C3 | 9 | 0 to 5 |
-| ESP32-C6 | 9 | 0 to 7 |
-| ESP32-S31 | 61 | 0 to 7 |
+| | BOOT button | Pins that can wake the chip from deep sleep | Pins for analog sensors |
+|---|---|---|---|
+| ESP32 | 0 | 0, 2, 4, 12 to 15, 25 to 27, 32 to 39 | 32 to 39 |
+| ESP32-S2, ESP32-S3 | 0 | 0 to 21 | 1 to 10 |
+| ESP32-C2, ESP32-C3 | 9 | 0 to 5 | 0 to 4 |
+| ESP32-C5 | 28 | 0 to 7 | 1 to 6 |
+| ESP32-C6 | 9 | 0 to 7 | 0 to 6 |
+| ESP32-C61 | 9 | 0 to 6 | 1, 3 to 5 |
+| ESP32-S31 | 61 | 0 to 7 | 42 to 49 |
+
+On some chips, more pins can measure, but not while the radio is on. ESPHome names such a pin in a warning.
 
 The examples find the BOOT button of your chip by themselves. The battery examples wake on GPIO 4, which works on all of these chips. [Wake pins](arduino.md#wake-pins) explains how to use several.
 

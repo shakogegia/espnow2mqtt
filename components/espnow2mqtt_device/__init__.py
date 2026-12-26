@@ -32,10 +32,12 @@ from esphome.components import (
     valve,
     water_heater,
 )
+from esphome.components.adc import ESP32_VARIANT_ADC2_PIN_TO_CHANNEL
 from esphome.components.const import CONF_BUTTONS
 from esphome.components.deep_sleep import DeepSleepComponent
 from esphome.components.esp32 import (
     add_idf_sdkconfig_option,
+    get_esp32_variant,
     idf_version,
     only_on_variant,
     request_wifi,
@@ -62,7 +64,10 @@ from esphome.const import (
     CONF_KEY,
     CONF_MODE,
     CONF_NAME,
+    CONF_NUMBER,
     CONF_ON_VALUE,
+    CONF_PIN,
+    CONF_PLATFORM,
     CONF_RUN_DURATION,
     CONF_SENSORS,
     CONF_SLEEP_DURATION,
@@ -536,6 +541,23 @@ def _opens_a_door(config: ConfigType, full_config: ConfigType) -> bool:
     return bool(config[CONF_LOCKS]) or any(entity[CONF_ID] in doors for entity in config[CONF_COVERS])
 
 
+def _warn_about_analog_pins(config: ConfigType, full_config: ConfigType) -> None:
+    """Name the pins that some chips can't measure while the radio is on."""
+    # With this option, the radio starts after the readings
+    if config[CONF_SLEEP_WHEN_DELIVERED] or not CORE.is_esp32:
+        return
+    shared = ESP32_VARIANT_ADC2_PIN_TO_CHANNEL.get(get_esp32_variant(), {})
+    for sensor in full_config.get("sensor", []):
+        pin = sensor.get(CONF_PIN) if sensor.get(CONF_PLATFORM) == "adc" else None
+        if isinstance(pin, dict) and pin.get(CONF_NUMBER) in shared:
+            _LOGGER.warning(
+                "The 'adc' sensor on GPIO%s can fail, because this chip measures that pin with "
+                "a part that the radio needs. See 'Pins' on "
+                "https://shakogegia.github.io/espnow2mqtt/boards#pins for the pins that work",
+                pin[CONF_NUMBER],
+            )
+
+
 def _product_of(updates: ConfigType) -> str:
     return updates.get(CONF_PRODUCT) or CORE.name.replace("-", "_")
 
@@ -561,6 +583,8 @@ def _final_validate(config: ConfigType) -> ConfigType:
             "changes nothing for a device that is already paired"
         )
 
+    _warn_about_analog_pins(config, full_config)
+
     if CONF_UPDATES in config:
         with cv.prepend_path([CONF_UPDATES, CONF_PRODUCT]):
             _product(_product_of(config[CONF_UPDATES]))
@@ -578,6 +602,16 @@ def _final_validate(config: ConfigType) -> ConfigType:
     if config[CONF_RELAY] and CONF_DEEP_SLEEP_ID in config:
         raise cv.Invalid(
             "A relay must always be on, so it can't have 'deep_sleep'", path=[CONF_RELAY]
+        )
+
+    sleep = full_config.get("deep_sleep", {}).get(CONF_SLEEP_DURATION)
+    expire_after = config.get(CONF_EXPIRE_AFTER)
+    if sleep and expire_after and expire_after.total_seconds < 2 * sleep.total_seconds:
+        _LOGGER.warning(
+            "'expire_after' is %s and the device sleeps for %s. One late or lost report then makes "
+            "its sensors unavailable. Set 'expire_after' to at least two or three times the sleep",
+            expire_after,
+            sleep,
         )
 
     if config[CONF_SLEEP_WHEN_DELIVERED]:

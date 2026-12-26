@@ -28,6 +28,12 @@ The bridge has its own copy of the login. On the **ESP-NOW** page, its card says
 - **The signal is weak.** See **Signal strength** and **Packet loss** on the device's page. A [relay](range.md) between the device and the bridge can help.
 - **Its relay is off.** If **Connected through** on the device's page shows another device, check that one.
 
+## A device paired but has no values
+
+- **Home Assistant can't find it.** Open the options of the MQTT integration. Discovery must be on, with the prefix `homeassistant`. The **ESP-NOW** page says if it isn't.
+- **It has no entities.** In ESPHome, every sensor and switch needs a `name` or an entry in the lists of `espnow2mqtt_device:`. ESPHome names the ones that are missing when it checks the config.
+- **It hasn't measured yet.** The first value comes after the sensor's `update_interval`, which is a minute for most.
+
 ## A command arrives late or never
 
 - **The device sleeps.** It gets its commands when it next wakes.
@@ -81,4 +87,4 @@ While the chip sleeps, its USB port can disappear. Hold BOOT while you press res
 | `… now belongs to another bridge` | You paired the device with another bridge |
 | `The epoch is lost, so the keys are not safe any more` | The bridge lost its stored counter and erased all keys. If it has a backup, it restores them. Otherwise pair every device again |
 
-If none of this helps, [open an issue](https://github.com/shakogegia/espnow2mqtt/issues) with the bridge's log. Remove your Wi-Fi name and addresses from it first.
+If none of this helps, [open an issue](https://github.com/shakogegia/espnow2mqtt/issues) with the bridge's log. Remove your Wi-Fi name and addresses from it first. With the integration, add the file from **Download diagnostics**, in the menu of **ESP-NOW** under **Settings > Devices & services**.

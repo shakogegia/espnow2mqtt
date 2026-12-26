@@ -298,6 +298,36 @@ TEST(driver_pairs_a_new_device_by_itself_and_continues_after_deep_sleep) {
   CHECK(!node.driver->woke_on(4, true));
 }
 
+TEST(driver_says_that_values_expire_before_the_next_report) {
+  const auto lines_about_sleep = [](uint16_t expire_after_s, uint64_t ms) {
+    Air air;
+    Node node(air);
+    node.expire_after_s = expire_after_s;
+    node.start();
+    int lines = 0;
+    node.driver->on_log([&](const char* text) {
+      if (std::string(text).find("expire_after_s") != std::string::npos) ++lines;
+    });
+    for (int i = 0; i < 3; ++i) node.driver->sleep({ms, {}});
+    return lines;
+  };
+  CHECK_EQ(lines_about_sleep(60, 60000), 1);
+  CHECK_EQ(lines_about_sleep(60, 0), 1);  // only a pin wakes it
+  CHECK_EQ(lines_about_sleep(120, 60000), 0);
+  CHECK_EQ(lines_about_sleep(0, 60000), 0);
+}
+
+TEST(driver_says_that_an_entity_comes_too_late) {
+  Air air;
+  Node node(air);
+  node.start();
+  std::string line;
+  node.driver->on_log([&](const char* text) { line = text; });
+  const uint8_t late = node.driver->add(Node::entity(EntityKind::Sensor, "late"));
+  CHECK(line.find("before begin()") != std::string::npos);
+  CHECK(!node.driver->set(late, 1));
+}
+
 TEST(driver_sends_nothing_and_restarts_when_the_flash_fails) {
   Air air;
   Node node(air);

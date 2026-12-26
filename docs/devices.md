@@ -25,7 +25,7 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 | Motion sensor | Binary sensor | `binary_sensors` | [`motion.yaml`](../examples/esphome/motion.yaml), on a battery |
 | Door or window contact | Binary sensor | `binary_sensors` | [`battery.yaml`](../examples/esphome/battery.yaml), on a battery |
 | Water leak sensor | Binary sensor | `binary_sensors` | [`leak.yaml`](../examples/esphome/leak.yaml), on a battery |
-| Button or remote control | Event | `events` | [`sensor.yaml`](../examples/esphome/sensor.yaml), and [`remote`](../examples/remote/src/main.cpp) in Arduino, on a battery |
+| Button or remote control | Event | `events` | [`button.yaml`](../examples/esphome/button.yaml) on a battery, and [`remote`](../examples/remote/src/main.cpp) in Arduino, with four buttons |
 | Tag reader for NFC and RFID cards | On the **Tags** page of Home Assistant | [an action](#tags) | [`tag-reader.yaml`](../examples/esphome/tag-reader.yaml) |
 | Relay, plug | Switch | `switches` | [`sensor.yaml`](../examples/esphome/sensor.yaml) |
 | Light, LED strip | Light with brightness, color, white, effects and transitions | `lights` | [`light.yaml`](../examples/esphome/light.yaml) |
@@ -273,7 +273,7 @@ If no answer comes, it sends again, and then looks for the bridge on other Wi-Fi
 
 The **ESP-NOW** page shows the level of every battery and warns below 15%. For that, a device needs a sensor with the device class `battery`.
 
-Many boards have no way to measure their battery. Then connect two equal resistors, such as 220 kΩ each, in a row between the battery's plus and GND, and connect the point between them to an analog pin. The pin then gets half of the voltage, which it can take. A capacitor of 100 nF between that pin and GND makes the value steadier. On an ESP32 use one of the pins 32 to 39, because the others don't work together with the radio. On an ESP32-C3 use one of 0 to 4.
+Many boards have no way to measure their battery. Then connect two equal resistors, such as 220 kΩ each, in a row between the battery's plus and GND, and connect the point between them to an analog pin. The pin then gets half of the voltage, which it can take. A capacitor of 100 nF between that pin and GND makes the value steadier. On an ESP32 use one of the pins 32 to 39, because the others don't work together with the radio. [Pins](boards.md#pins) has them for the other chips.
 
 This is for a lithium battery of 3.7 V. Add it to your ESPHome config, and add `battery` to `sensors` of `espnow2mqtt_device`:
 

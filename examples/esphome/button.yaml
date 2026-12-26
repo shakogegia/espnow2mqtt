@@ -1,0 +1,70 @@
+# A button on a battery, for example for a light or a doorbell. A press wakes the
+# device. It fires an event in Home Assistant, and sleeps again when you let go.
+#
+# Connect the button between the pin below and GND. You can paste this file into
+# ESPHome as it is. Set the chip of your board and the pin.
+#
+# A new device looks for a bridge for a minute: turn on "Pair new devices" in Home
+# Assistant first. Press reset to try again. To pair a device again that was
+# paired before, press reset, let go, and then press BOOT within 2 seconds.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  pin: GPIO4  # not every pin can wake the chip: see docs/boards.md
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-button
+  friendly_name: ESP-NOW button
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  sleep_when_delivered: true
+  events: [button]
+
+deep_sleep:
+  run_duration: 20s  # at most, if the bridge is away
+  wakeup_pin:
+    number: ${pin}
+    inverted: true
+    mode: INPUT_PULLUP
+  wakeup_pin_mode: KEEP_AWAKE  # until you let go
+  on_wake:  # not after a reset, or a new battery would look like a press
+    - event.trigger:
+        id: button
+        event_type: press
+
+event:
+  - platform: template
+    id: button
+    name: Button
+    device_class: button
+    event_types: [press]
+
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    trigger_on_initial_state: true
+    on_press:
+      - delay: 100ms  # the device may still be starting
+      - espnow2mqtt_device.pair:

@@ -107,6 +107,7 @@ DeviceDriver::DeviceDriver(DevicePort& port, DeviceOptions options)
 }
 
 uint8_t DeviceDriver::add(Entity entity, CommandHandler on_command) {
+  if (session_) log("add: call it before begin(), or the bridge never hears of the entity");
   entity.id = static_cast<uint8_t>(description_.entities.size() + 1);
   description_.entities.push_back(std::move(entity));
   on_command_.push_back(std::move(on_command));
@@ -309,6 +310,12 @@ void DeviceDriver::sleep(const Sleep& sleep) {
   if (stays_awake_) {
     log("sleep: a device with stays_awake never sleeps");
     return;
+  }
+  // Once, because a sketch can call this from loop()
+  const uint64_t expires_after_ms = description_.expire_after_s * uint64_t{1000};
+  if (!sleep_ && expires_after_ms != 0 && (sleep.ms == 0 || sleep.ms * 2 > expires_after_ms)) {
+    log("sleep: expire_after_s is less than twice this long, so values become unavailable when "
+        "one report is late or lost");
   }
   sleep_ = sleep;
 }
