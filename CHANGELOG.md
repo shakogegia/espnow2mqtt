@@ -6,6 +6,12 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
+The bridge can plug into the computer that runs Home Assistant instead of using Wi-Fi. The **ESP-NOW** page installs new firmware on a device. And devices can be humidifiers, water heaters, alarm panels, infrared remotes, sirens and more.
+
+Update the bridge and the Home Assistant integration. Paired devices keep working and don't have to be paired again. Update the bridge before you build one of the new kinds of devices, because an older bridge can't show them.
+
 ### Added
 
 - A device can be a [siren](https://shakogegia.github.io/espnow2mqtt/devices#sirens) or a chime, with tones, a volume and a duration. A button can ring it without Home Assistant, as a doorbell ([#150](https://github.com/shakogegia/espnow2mqtt/issues/150)).
@@ -13,6 +19,20 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - The docs say how a device can [show how full its battery is](https://shakogegia.github.io/espnow2mqtt/devices#battery-level) ([#197](https://github.com/shakogegia/espnow2mqtt/issues/197)).
 - The **ESP-NOW** page and **Repairs** say so if the options of the MQTT integration keep Home Assistant from finding devices ([#206](https://github.com/shakogegia/espnow2mqtt/issues/206)).
 - After pairing, the **ESP-NOW** page asks for the name of the device. This helps if you have more devices with the same firmware ([#208](https://github.com/shakogegia/espnow2mqtt/issues/208)).
+- A device can be a [humidifier](https://shakogegia.github.io/espnow2mqtt/devices#humidifiers) or a dehumidifier, with a target humidity and modes. Thermostats can have a target humidity too ([#151](https://github.com/shakogegia/espnow2mqtt/issues/151)).
+- A device can be a water heater, with modes such as eco, the target temperature and the temperature of the water ([#153](https://github.com/shakogegia/espnow2mqtt/issues/153)).
+- A device can have a [date, a time or both](https://shakogegia.github.io/espnow2mqtt/devices#dates-and-times) that you set in Home Assistant, such as the time when a pump starts ([#152](https://github.com/shakogegia/espnow2mqtt/issues/152)).
+- A device can be an [infrared remote](https://shakogegia.github.io/espnow2mqtt/devices#infrared) for a television, an air conditioner or a fan. Home Assistant's integrations for these brands use it, so you need no codes. It can also hear the buttons of an old remote ([#148](https://github.com/shakogegia/espnow2mqtt/issues/148)).
+- A device can be an [alarm panel](https://shakogegia.github.io/espnow2mqtt/devices#alarm-panels). It guards on its own while Home Assistant is off, and only the device knows the code ([#154](https://github.com/shakogegia/espnow2mqtt/issues/154)).
+- A device can show or say [messages](https://shakogegia.github.io/espnow2mqtt/devices#messages) that an automation sends to it, such as on a display ([#155](https://github.com/shakogegia/espnow2mqtt/issues/155)).
+- A tag on your keys or in your car can say if it is [home or away](https://shakogegia.github.io/espnow2mqtt/devices#presence) ([#156](https://github.com/shakogegia/espnow2mqtt/issues/156)).
+- The bridge [tells devices the time](https://shakogegia.github.io/espnow2mqtt/devices#dates-and-times), so a clock or a timer needs no clock chip. The bridge gets it from the Home Assistant integration.
+- The **ESP-NOW** page [installs new firmware on a device](https://shakogegia.github.io/espnow2mqtt/updates) from a file that you drop on it. Home Assistant can make and keep the key that signs it, so you need no command line. It needs an ESP32 with `updates` in its firmware. A device that already takes updates needs no USB for this: give Home Assistant the key that you have. The bridge needs this version ([#181](https://github.com/shakogegia/espnow2mqtt/issues/181)).
+- In ESPHome, `updates` needs only the `public_key`. The product is then the name of the device, and the build is the time.
+- The bridge can now plug into the computer that runs Home Assistant, instead of using Wi-Fi. [Install it from the browser](https://shakogegia.github.io/espnow2mqtt/usb), and select **Connect a USB bridge** in the ESP-NOW integration. You choose the Wi-Fi channel that its devices use, and Home Assistant sends it its updates over the cable. A bridge can change from Wi-Fi to USB and back, and keeps its devices ([#184](https://github.com/shakogegia/espnow2mqtt/issues/184)).
+- ESPHome warns, and an Arduino device says in its log, if values expire before a sleeping device reports again. Set `expire_after` to at least two or three times the sleep ([#212](https://github.com/shakogegia/espnow2mqtt/issues/212)).
+- An example for a [button on a battery](https://github.com/shakogegia/espnow2mqtt/blob/main/examples/esphome/button.yaml) in ESPHome ([#217](https://github.com/shakogegia/espnow2mqtt/issues/217)).
+- ESPHome warns about an analog sensor on a pin that the chip can't measure while its radio is on. The page about boards [lists the pins that work](https://shakogegia.github.io/espnow2mqtt/boards#pins) ([#217](https://github.com/shakogegia/espnow2mqtt/issues/217)).
 
 ### Changed
 
@@ -26,6 +46,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 - The page also warns about a low battery if a device has a binary sensor for it. A warning goes away if new firmware no longer has a battery sensor ([#197](https://github.com/shakogegia/espnow2mqtt/issues/197)).
 - The file from **Download diagnostics** still had some addresses and names in it, such as those in the activity list. They are now removed ([#189](https://github.com/shakogegia/espnow2mqtt/issues/189)).
 - The first device on the [page about Arduino](https://shakogegia.github.io/espnow2mqtt/arduino) didn't compile in the Arduino IDE. It now does, it shows in the serial monitor how the pairing goes, and it can pair again. It is also in the IDE's menu, under the library's examples ([#210](https://github.com/shakogegia/espnow2mqtt/issues/210)).
+- ESPHome uses its copy of `main` for a day, so a new install could still get old code. An ESP8266 restarted all the time again that way, with a mistake that was fixed long before. The bridge's YAML and all examples now have `refresh: 0s`. In a config that you have, add it below `source:` under `external_components`.
+- An ESPHome build with PlatformIO kept the old device library after an update, until you cleaned the build files.
+- A search on the **ESP-NOW** page no longer hides devices after you forgot one and the search field is gone ([#219](https://github.com/shakogegia/espnow2mqtt/issues/219)).
+- `tools/ota.py` can check and remove a firmware of more than 2 MB on Mosquitto. Mosquitto holds back only 1000 messages for one reader, and dropped the rest.
 
 ## [0.10.0] - 2026-12-26
 
@@ -330,7 +354,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.3...v0.9.0
 [0.8.3]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.2...v0.8.3
