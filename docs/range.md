@@ -9,7 +9,18 @@ A device that is too far from the bridge can reach it through another device. Th
 
 Devices find a relay by themselves, and there are no routes to set up. A device uses one only when the bridge doesn't answer.
 
-First look at the signal on the **ESP-NOW** page. Sometimes it is enough to move the bridge.
+## A relay or another bridge? {#relay-or-bridge}
+
+They are different things. A relay is one of your normal devices that also helps others. [Another bridge](another-bridge.md) is a second connection to Home Assistant, with devices of its own.
+
+| | A relay | Another bridge |
+|---|---|---|
+| Take it if | A few devices are out of range, such as in the garden | A place with Wi-Fi has many devices, such as a second building, or you have more than 32 |
+| It needs | Mains power, no Wi-Fi | Wi-Fi, or a USB cable to the Home Assistant computer |
+| Devices belong to | The bridge that you have | The new bridge |
+| Room for more devices | No, it counts as one of the 32 | 32 more |
+
+**Not sure? Take a relay.** But first look at the signal on the **ESP-NOW** page, because sometimes it is enough to move the bridge.
 
 ## Use a relay
 
@@ -43,15 +54,6 @@ It does what most people want from a mesh, but it is simpler:
 
 - The far device needs no new firmware. With version 0.4.0 or later it is awake for a shorter time, because it remembers that it needs a relay.
 - With several bridges, a relay helps the devices of its own bridge. Pair both with the same one.
-- A relay counts as one of the 32 devices of its bridge.
 - Without any relay in range, the devices behind it can't reach the bridge.
-
-## A relay or another bridge? {#relay-or-bridge}
-
-| | A relay | [Another bridge](another-bridge.md) |
-|---|---|---|
-| What it is | One of your devices, on mains power | One more ESP32 |
-| Needs Wi-Fi where it stands | No | Yes, or a USB cable to the Home Assistant computer |
-| Good for | A few devices that are out of range | A place with many devices, or more than 32 in all |
 
 [How relays work](design.md#relays) has the details.

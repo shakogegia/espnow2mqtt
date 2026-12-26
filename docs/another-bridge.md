@@ -1,6 +1,6 @@
 # Add another bridge
 
-A second bridge is for a place with Wi-Fi and many devices, such as another building, or if you have more than 32 devices. For a few devices that are out of range, [a relay](range.md) is easier.
+Another bridge is a second connection to Home Assistant, with up to 32 devices of its own. It is for a place with Wi-Fi and many devices, such as a second building. If only a few devices are out of range, [a relay](range.md#relay-or-bridge) is easier.
 
 [Install it](bridges.md) like the first one, on the same MQTT broker. Update the first bridge before that, because version 0.2.0 and older don't answer the new one.
 

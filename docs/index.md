@@ -23,6 +23,36 @@ hero:
   <img src="./images/overview-light.svg" alt="Sensors send readings to the bridge over ESP-NOW, and the bridge passes them on to Home Assistant over MQTT. A lamp that you switch in Home Assistant gets its command the other way.">
 </picture>
 
+## What makes it useful
+
+<div class="cards">
+
+- **[No Wi-Fi on your devices](battery.md)**
+
+  They talk only to the bridge. One on a battery wakes, sends and sleeps again, and doesn't wait for a router.
+
+- **[Nothing to set up for each device](types.md)**
+
+  A device tells the bridge what it has, and Home Assistant shows it. You write no MQTT topics and never flash the bridge again for a new device.
+
+- **[Relays extend the range](range.md)**
+
+  A device that is too far away goes through another one on mains power, and finds it by itself. It is a bit like a mesh.
+
+- **[Updates over the air (OTA)](updates.md)**
+
+  Drop new firmware on an ESP32 device in Home Assistant, and the bridge sends it by radio.
+
+- **[It works in both directions](actions.md)**
+
+  You control devices, and a sleeping one gets the command when it wakes. A button can run the actions that you allow, or switch a light without Home Assistant.
+
+- **[Keys and a backup](bridge.md#backup-of-the-bridge)**
+
+  Every device has its own key, and all packets are encrypted. If the bridge breaks, a new board takes over your devices from the backup.
+
+</div>
+
 ## How to start
 
 You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant. [Getting started](start.md) goes through it in order. There is also [a case to print](enclosure.md) for the bridge.
@@ -70,9 +100,9 @@ For temperature, light and doors, there is a [ready sensor](sensor.md) to instal
 
 <div class="beside">
 
-A device tells the bridge what it has, and it shows up in Home Assistant by itself. [The ESP-NOW page](home-assistant.md) shows the signal and battery of each device, and pairs new ones.
+[The ESP-NOW page](home-assistant.md) is the place for the bridge and its devices. It pairs new ones, shows the signal and battery of each one, and says what needs attention, such as an empty battery.
 
-_The picture shows a simulated bridge and made-up devices._
+_The pictures show a simulated bridge and made-up devices._
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-dark.webp">
@@ -81,40 +111,16 @@ _The picture shows a simulated bridge and made-up devices._
 
 </div>
 
-## Long range, and no cable for updates
+<div class="beside">
+
+It also shows how each device reaches the bridge. Here, the garden sensor is too far away and goes through the desk panel.
+
+There is nothing to choose. [Relays](range.md) are found by themselves.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./images/relay-dark.svg">
-  <img src="./images/relay-light.svg" alt="A device that is too far for the bridge sends to a relay, and the relay passes it on to the bridge.">
+  <source media="(prefers-color-scheme: dark)" srcset="./images/page-connections-dark.webp">
+  <img width="560" src="./images/page-connections-light.webp" alt="The connections: four devices reach the bridge directly, and the garden sensor reaches it through the desk panel.">
 </picture>
-
-<div class="cards">
-
-- **[Relays extend the range](range.md)**
-
-  A device that is too far away goes through another one on mains power, and finds it by itself. It is a bit like a mesh, without anything to plan.
-
-- **[Updates over the air (OTA)](updates.md)**
-
-  Drop new firmware on a device in Home Assistant, and the bridge sends it by radio. This works with ESP32 devices.
-
-</div>
-
-## Good to know
-
-<div class="cards">
-
-- **[Commands wait for sleeping devices](design.md#delivery)**
-
-  The bridge keeps a command until the device wakes.
-
-- **[Every device has its own key](design.md#security)**
-
-  Packets are encrypted, and replayed ones are refused.
-
-- **[Devices can control your home](actions.md)**
-
-  They can run the Home Assistant actions that you allow, and read states. A button can control a light even [without Home Assistant](actions.md#without-home-assistant).
 
 </div>
 

@@ -177,6 +177,9 @@
     column-gap: 40px;
     align-content: center;
   }
+  .vp-doc .beside + .beside {
+    margin-top: 40px;
+  }
   .vp-doc .beside p {
     grid-column: 1;
     margin: 0;
