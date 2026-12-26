@@ -58,10 +58,20 @@ It does what most people want from a mesh, but it is simpler:
 | Every device passes on packets | No, only the ones where you turn it on. Devices on a battery can't |
 | Devices talk to each other | No, only with the bridge |
 
+## When a device uses the relay {#when}
+
+**A device uses the bridge directly whenever the bridge answers it,** even if the signal is weak and a relay is closer. It goes through the relay only when no answer comes. So a device at the edge of the bridge's range can change between the two.
+
+A weak signal alone is no problem. Look at the packet loss on the **ESP-NOW** page: if it is low, leave the device where it is. If it is high, move the device a little. Closer to the bridge, it gets a better signal. Farther away, where the bridge doesn't reach it any more, it stays with the relay.
+
+**If the relay is off,** it depends on where the device is:
+
+- **In range of the bridge or of another relay,** it uses that by itself, also if the relay went off while the device slept.
+- **Out of range of both,** it tries again later. Its values arrive when the relay is back. An event, such as a press of a button, is lost, because a late one could switch something when nobody expects it.
+
 ## Good to know
 
 - The far device needs no new firmware. With version 0.4.0 or later it is awake for a shorter time, because it remembers that it needs a relay.
 - With several bridges, a relay helps the devices of its own bridge. Pair both with the same one.
-- Without any relay in range, the devices behind it can't reach the bridge.
 
 [How relays work](design.md#relays) has the details.
