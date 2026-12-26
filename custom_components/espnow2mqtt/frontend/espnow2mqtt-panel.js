@@ -2631,7 +2631,7 @@ class Espnow2MqttPanel extends LitElement {
         </li>
         <li>
           ${usb
-            ? "Plug it into the computer with Home Assistant, and select its port."
+            ? "Plug it into the computer with Home Assistant, and select its port. If the port has the same name as before, there is nothing to select."
             : found.length
               ? html`Home Assistant has found <strong>${found.map(({ name }) => name).join(", ")}</strong>.`
               : "Add it when Home Assistant finds it. This window shows when it does."}

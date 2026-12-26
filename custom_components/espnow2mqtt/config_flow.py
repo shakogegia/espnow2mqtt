@@ -28,7 +28,7 @@ from .const import CONF_REPORT_PROBLEMS, DOCS, DOMAIN, SUBENTRY_USB_BRIDGE
 from .handover import HandoverError, async_hand_over
 from .markdown import as_text
 from .usb_bridge import async_find_bridge
-from .usb_bridges import async_prepare_ports
+from .usb_bridges import async_prepare_ports, usb_bridge_title
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -250,7 +250,7 @@ class UsbBridgeFlow(ConfigSubentryFlow):
                 entry, moved, unique_id=mac, data_updates={CONF_PORT: port}, reason="moved"
             )
         return self.async_create_entry(
-            title=f"USB bridge {mac[-6:]}", data={CONF_PORT: port}, unique_id=mac
+            title=usb_bridge_title(mac), data={CONF_PORT: port}, unique_id=mac
         )
 
 
