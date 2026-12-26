@@ -104,7 +104,7 @@ Description every_kind() {
   Description d;
   d.name = "Fuzz \"node\"";
   d.model = "M";
-  for (uint8_t kind = 1; kind <= 29; ++kind) {
+  for (uint8_t kind = 1; kind <= 30; ++kind) {
     d.entities.push_back(make_entity(kind, static_cast<EntityKind>(kind),
                                      "k" + std::to_string(kind), "K"));
     Entity& e = d.entities.back();
@@ -155,6 +155,7 @@ std::vector<Bytes> device_payloads() {
           *encode(Report{{{17, Attributes{{Attr::On, 1}, {Attr::Tone, 1}, {Attr::Volume, 40}}}}}),
           *encode(Report{{{16, std::string("04-A2-B3")}}}),
           *encode(Hello{true, Seq{1, 2}, {"light.desk", "sensor.a#unit"}}),
+          *encode(Piece{30, 1, 500, 200, Bytes(100, 7)}),
           *encode(Call{"light.toggle", "light.desk", "{\"a\":1}"})};
 }
 
@@ -184,6 +185,7 @@ bool looks_like_json(const std::string& s) {
 TEST(fuzz_report) { fuzz("report", device_payloads(), decode_report); }
 TEST(fuzz_hello) { fuzz("hello", device_payloads(), decode_hello); }
 TEST(fuzz_call) { fuzz("call", device_payloads(), decode_call); }
+TEST(fuzz_piece) { fuzz("piece", device_payloads(), decode_piece); }
 TEST(fuzz_ack) { fuzz("ack", bridge_payloads(), decode_ack); }
 TEST(fuzz_state) { fuzz("state", bridge_payloads(), decode_state); }
 TEST(fuzz_set) { fuzz("set", bridge_payloads(), decode_set); }
@@ -297,7 +299,7 @@ TEST(fuzz_bridge_with_sealed_payloads) {
   corpus.insert(corpus.end(), parts.begin(), parts.end());
   Mutator mutator(std::move(corpus));
   const PacketType types[] = {PacketType::Report, PacketType::Hello, PacketType::Call,
-                              PacketType::Describe};
+                              PacketType::Describe, PacketType::Picture};
   size_t used = 0;
   uint64_t now = kNow;
   for (size_t i = rounds(5000); i > 0; --i) {
@@ -305,10 +307,11 @@ TEST(fuzz_bridge_with_sealed_payloads) {
     if (payload.size() > kMaxSealedPayload) payload.resize(kMaxSealedPayload);
     now += 10;
     Effects effects =
-        receive(bridge, device.frame(types[mutator.below(4)], ByteView(payload)), now);
+        receive(bridge, device.frame(types[mutator.below(std::size(types))], ByteView(payload)), now);
     used += !effects.refused;
     for (const Publish& p : effects.publish) {
       if (p.payload.empty() || p.topic == bridge.id().topic(kPermitJoinPart)) continue;
+      if (p.topic.find("/picture/") != std::string::npos) continue;
       if (!looks_like_json(p.payload)) {
         check::fail(__FILE__, __LINE__, p.topic + " got " + p.payload);
         return;

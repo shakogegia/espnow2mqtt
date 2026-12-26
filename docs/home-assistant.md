@@ -11,6 +11,8 @@ Your devices appear in Home Assistant through its MQTT integration. This project
 - get a switch for the [LED that is built into the bridge's board](bridge.md#led-of-the-bridge)
 - install new firmware on the bridge, and [on a device from a file](updates.md)
 
+It also shows the pictures of a [camera](devices.md#cameras), which MQTT alone can't do.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-dark.webp">
   <img width="480" src="./images/page-light.webp" alt="The ESP-NOW page in Home Assistant. It shows a device with a low battery, the bridge, and five devices with their signal, packet loss and battery.">

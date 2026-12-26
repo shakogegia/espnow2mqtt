@@ -151,6 +151,32 @@ TEST(call_encodes_to_the_spec_layout) {
   CHECK_ERROR(decode_call(check::text("\x03" "a.b")), Error::Truncated);
 }
 
+TEST(a_piece_of_a_picture_encodes_to_the_spec_layout) {
+  const Piece piece{3, 0x01020304, 70, 66, check::text("JPEG")};
+  Result<Bytes> encoded = encode(piece);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::hex("03 04030201 46000000 42000000 4A504547"));
+  Result<Piece> decoded = decode_piece(*encoded);
+  REQUIRE_OK(decoded);
+  CHECK(decoded->entity_id == 3 && decoded->crc == piece.crc && decoded->size == 70 && decoded->offset == 66);
+  CHECK_EQ(decoded->data, piece.data);
+  CHECK(encode(Piece{3, 0, kMaxPicture, 0, Bytes(kPictureChunk)}).ok());
+}
+
+TEST(a_piece_must_be_inside_of_its_picture) {
+  auto refusal = [](uint32_t size, uint32_t offset, size_t length) {
+    return decode_piece(*encode(Piece{1, 0, size, offset, Bytes(length)}));
+  };
+  CHECK(refusal(kMaxPicture, kMaxPicture - 1, 1).ok());
+  CHECK_ERROR(refusal(kMaxPicture + 1, 0, 1), Error::TooLarge);
+  CHECK_ERROR(refusal(10, 10, 1), Error::BadPart);
+  CHECK_ERROR(refusal(10, 9, 2), Error::BadPart);
+  CHECK_ERROR(refusal(10, UINT32_MAX, 2), Error::BadPart);
+  CHECK_ERROR(refusal(10, 5, 0), Error::BadPart);
+  CHECK_ERROR(refusal(0, 0, 0), Error::BadPart);
+  CHECK_ERROR(decode_piece(check::hex("03 04030201 46000000 420000")), Error::Truncated);
+}
+
 TEST(call_refuses_bad_names_and_too_much_data) {
   CHECK_ERROR(encode(Call{"turn_on", "", ""}), Error::BadAction);
   CHECK_ERROR(encode(Call{"light.turn_on\"", "", ""}), Error::BadAction);

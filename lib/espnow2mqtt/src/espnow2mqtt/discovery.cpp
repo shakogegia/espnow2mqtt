@@ -66,6 +66,7 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::Presence,     "device_tracker", Feed::State, false, false,  false, false},
     {EntityKind::Vacuum,       "vacuum",        Feed::State, true,   false,  false, false},
     {EntityKind::LawnMower,    "lawn_mower",    Feed::Other, true,   false,  false, false},
+    {EntityKind::Picture,      "image",         Feed::None,  false,  false,  false, false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -472,6 +473,10 @@ std::string component(const Mac& device, const BridgeId& bridge, const Descripti
         .string("command_template", "{{ ([modulation or 0] + timings) | join(',') }}");
   }
   if (entity.kind == EntityKind::AlarmPanel) add_alarm(c, entity);
+  if (entity.kind == EntityKind::Picture) {
+    // The integration puts the pieces of a picture together and publishes the whole one there
+    c.string("image_topic", image_topic(device, entity.key)).string("content_type", "image/jpeg");
+  }
   if (entity.kind == EntityKind::Presence) {
     // Nobody leaves because the bridge is off, so it doesn't use the topics of the others
     c.string("source_type", "router")
@@ -765,6 +770,10 @@ std::string state_topic(const Mac& device, std::string_view key) {
 
 std::string event_topic(const Mac& device, std::string_view key) {
   return "espnow2mqtt/" + mac_text(device) + "/event/" + std::string(key);
+}
+
+std::string image_topic(const Mac& device, std::string_view key) {
+  return "espnow2mqtt/" + mac_text(device) + "/image/" + std::string(key);
 }
 
 std::string command_topic(const Mac& device, std::string_view key) {
@@ -1130,6 +1139,21 @@ Message call_message(const Mac& device, const Call& call) {
                                                            .string("entity_id", call.entity_id)
                                                            .string("data", call.data)
                                                            .str()};
+}
+
+Result<Message> picture_message(const Mac& device, const Description& description, const Piece& piece) {
+  const Entity* entity = find_entity(description, piece.entity_id);
+  if (!entity) return Error::UnknownEntity;
+  if (entity->kind != EntityKind::Picture) return Error::BadValue;
+  Writer w(kMaxSealedPayload);
+  w.u32(piece.crc);
+  w.u32(piece.size);
+  w.u32(piece.offset);
+  w.bytes(piece.data);
+  Result<Bytes> payload = std::move(w).finish();
+  if (!payload) return payload.error();
+  return Message{"espnow2mqtt/" + mac_text(device) + "/picture/" + entity->key,
+                 std::string(payload->begin(), payload->end())};
 }
 
 std::string update_topic(const Mac& device) { return "espnow2mqtt/" + mac_text(device) + "/update"; }

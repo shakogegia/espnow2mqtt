@@ -28,6 +28,7 @@ std::string discovery_topic(const Mac& device);
 std::string bridge_discovery_topic(const Mac& bridge);
 std::string state_topic(const Mac& device, std::string_view key);
 std::string event_topic(const Mac& device, std::string_view key);
+std::string image_topic(const Mac& device, std::string_view key);
 std::string command_topic(const Mac& device, std::string_view key);
 
 struct CommandTarget {
@@ -94,6 +95,9 @@ Result<Value> parse_command(const Entity& entity, std::string_view payload);
 // data becomes a JSON string, not JSON, so a device can't change the message
 // around it. Home Assistant parses it.
 Message call_message(const Mac& device, const Call& call);
+
+// The packet of a device without the entity id, for the integration.
+Result<Message> picture_message(const Mac& device, const Description& description, const Piece& piece);
 
 struct UpdateStatus {
   std::string product;

@@ -398,6 +398,50 @@ void Espnow2MqttDevice::add(const char *key, Infrared *infrared) {
 }
 #endif
 
+#ifdef USE_CAMERA
+void Espnow2MqttDevice::add(const char *key, camera::Camera *camera) {
+  this->photographers_.push_back(std::make_unique<Photographer>(this, camera));
+  Photographer *photographer = this->photographers_.back().get();
+  Entry entry{};
+  entry.entity = camera;
+  entry.describe = [key, camera] { return describe(e2m::EntityKind::Picture, key, camera); };
+  entry.subscribe = [photographer](uint8_t id) {
+    photographer->id = id;
+    photographer->camera->add_listener(photographer);
+  };
+  this->entries_.push_back(std::move(entry));
+}
+
+void Espnow2MqttDevice::send_picture(camera::Camera *camera) {
+  for (const auto &photographer : this->photographers_) {
+    if (photographer->camera != camera)
+      continue;
+    if (camera->is_failed()) {
+      ESP_LOGW(TAG, "The camera doesn't work, so there is no picture");
+      return;
+    }
+    photographer->wanted = true;
+    camera->request_image(camera::API_REQUESTER);
+  }
+}
+
+void Espnow2MqttDevice::Photographer::on_camera_image(const std::shared_ptr<camera::CameraImage> &image) {
+  if (!this->wanted || !image->was_requested_by(camera::API_REQUESTER) || !this->device->usable_())
+    return;
+  this->wanted = false;
+  const size_t size = image->get_data_length();
+  if (size > e2m::kMaxPicture) {
+    ESP_LOGW(TAG, "The picture has %u KB, but only %u fit. Set a lower 'resolution' or a higher 'jpeg_quality'",
+             static_cast<unsigned>(size / 1024), static_cast<unsigned>(e2m::kMaxPicture / 1024));
+    return;
+  }
+  // The camera waits with its next picture until this one has left
+  const std::shared_ptr<const uint8_t> data(image, image->get_data_buffer());
+  if (this->device->device_->send_picture(this->id, data, size))
+    ESP_LOGD(TAG, "Sending a picture of %u bytes", static_cast<unsigned>(size));
+}
+#endif
+
 #ifdef USE_EVENT
 void Espnow2MqttDevice::add(const char *key, event::Event *event) {
   Entry entry{};
@@ -617,6 +661,11 @@ void Espnow2MqttDevice::loop() {
 
 #ifdef USE_DEEP_SLEEP
 bool Espnow2MqttDevice::still_reading_() const {
+#ifdef USE_CAMERA
+  if (std::any_of(this->photographers_.begin(), this->photographers_.end(),
+                  [](const auto &photographer) { return photographer->wanted; }))
+    return true;
+#endif
   return std::any_of(this->entries_.begin(), this->entries_.end(),
                      [](const Entry &entry) { return entry.is_reading && !entry.entity->has_state(); });
 }

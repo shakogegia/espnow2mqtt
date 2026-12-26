@@ -121,7 +121,7 @@ std::vector<ReportItem> decode_settings(ByteView encoded, uint16_t desc_hash) {
 
 // Entity ids in these packets mean what the device's description says.
 bool needs_description(PacketType type) {
-  return type == PacketType::Report || type == PacketType::Hello;
+  return type == PacketType::Report || type == PacketType::Hello || type == PacketType::Picture;
 }
 
 }  // namespace
@@ -434,6 +434,14 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
       Result<Call> call = decode_call(packet.payload);
       if (!call) return call.error();
       publish(call_message(header.origin, *call), false, out);
+      return {};
+    }
+    case PacketType::Picture: {
+      Result<Piece> piece = decode_piece(packet.payload);
+      if (!piece) return piece.error();
+      Result<Message> message = picture_message(header.origin, device.stored->decode(), *piece);
+      if (!message) return message.error();
+      publish(std::move(*message), false, out);
       return {};
     }
     default:

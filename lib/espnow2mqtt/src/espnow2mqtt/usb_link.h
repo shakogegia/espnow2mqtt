@@ -80,8 +80,6 @@ struct UsbMessage {
   Bytes body;
 };
 
-uint32_t crc32(ByteView bytes);
-
 // The bytes for the cable, with the zeros around them. content is without the CRC.
 Bytes usb_frame(ByteView content);
 

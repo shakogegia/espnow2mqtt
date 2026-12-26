@@ -292,6 +292,11 @@ bool DeviceDriver::hear(uint8_t receiver, const Signal& signal) {
   return accepted("hear", content ? session_->add_content(receiver, *content) : content.error());
 }
 
+bool DeviceDriver::send_picture(uint8_t camera, std::shared_ptr<const uint8_t> data, size_t size) {
+  if (!session_) return accepted("send_picture", Error::NotStarted);
+  return accepted("send_picture", session_->send_picture(camera, std::move(data), size));
+}
+
 bool DeviceDriver::call(const Call& call) {
   if (!session_) return accepted("call", Error::NotStarted);
   return accepted("call", session_->add_call(call));

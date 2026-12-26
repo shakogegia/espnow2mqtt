@@ -18,6 +18,7 @@ from esphome.components import (
     climate,
     cover,
     datetime,
+    esp32_camera,
     event,
     fan,
     light,
@@ -100,6 +101,8 @@ CONF_ALARM_CONTROL_PANELS = "alarm_control_panels"
 CONF_AWAY_AFTER = "away_after"
 CONF_DEEP_SLEEP_ID = "deep_sleep_id"
 CONF_BUILD = "build"
+CONF_CAMERA = "camera"
+CONF_CAMERAS = "cameras"
 CONF_CLEAN_SPOT_ACTION = "clean_spot_action"
 CONF_CLIMATES = "climates"
 CONF_COVERS = "covers"
@@ -180,6 +183,7 @@ CallAction = espnow2mqtt_device_ns.class_("CallAction", automation.Action)
 PairAction = espnow2mqtt_device_ns.class_("PairAction", automation.Action)
 LawnMower = espnow2mqtt_device_ns.class_("LawnMower")
 LawnMowerStateAction = espnow2mqtt_device_ns.class_("LawnMowerStateAction", automation.Action)
+SendPictureAction = espnow2mqtt_device_ns.class_("SendPictureAction", automation.Action)
 SirenOffAction = espnow2mqtt_device_ns.class_("SirenOffAction", automation.Action)
 SirenOnAction = espnow2mqtt_device_ns.class_("SirenOnAction", automation.Action)
 TagScannedAction = espnow2mqtt_device_ns.class_("TagScannedAction", automation.Action)
@@ -206,6 +210,7 @@ ENTITY_LISTS = {
     CONF_DATETIMES: datetime.DateTimeBase,
     CONF_WATER_HEATERS: water_heater.WaterHeater,
     CONF_ALARM_CONTROL_PANELS: alarm_control_panel.AlarmControlPanel,
+    CONF_CAMERAS: esp32_camera.ESP32Camera,
 }
 
 
@@ -861,6 +866,9 @@ async def to_code(config: ConfigType) -> None:
 
     if _is_automatic(config):
         config = _with_all_entities(config, CORE.config)
+    if config[CONF_CAMERAS]:
+        # Without it, the camera hands out the frame that it took right after the last picture
+        cg.add_define("USE_ESP32_CAMERA_CAPTURE")
     for _, _, entity in _entities(config):
         cg.add(var.add(entity[CONF_KEY], await cg.get_variable(entity[CONF_ID])))
         if entity.get(CONF_OPTIONAL):
@@ -965,6 +973,27 @@ async def tag_scanned_to_code(
     await cg.register_parented(var, config[CONF_ID])
     cg.add((await cg.get_variable(config[CONF_ID])).set_scans_tags(True))
     cg.add(var.set_tag(await cg.templatable(config[CONF_TAG], args, cg.std_string)))
+    return var
+
+
+@automation.register_action(
+    "espnow2mqtt_device.send_picture",
+    SendPictureAction,
+    cv.maybe_simple_value(
+        {
+            cv.GenerateID(): cv.use_id(Espnow2MqttDevice),
+            cv.Required(CONF_CAMERA): cv.use_id(esp32_camera.ESP32Camera),
+        },
+        key=CONF_CAMERA,
+    ),
+    synchronous=True,
+)
+async def send_picture_to_code(
+    config: ConfigType, action_id: ID, template_arg: cg.TemplateArguments, args: TemplateArgsType
+) -> MockObj:
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    cg.add(var.set_camera(await cg.get_variable(config[CONF_CAMERA])))
     return var
 
 

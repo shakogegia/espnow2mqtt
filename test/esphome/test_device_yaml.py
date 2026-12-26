@@ -553,6 +553,40 @@ class Sirens(unittest.TestCase):
         self.assertIn("can't be a tone", output)
 
 
+class Cameras(unittest.TestCase):
+    CAMERA = """
+psram:
+esp32_camera:
+  id: cam
+  name: Meter
+  external_clock: {pin: 0}
+  i2c_pins: {sda: 26, scl: 27}
+  data_pins: [5, 18, 19, 21, 36, 39, 34, 35]
+  vsync_pin: 25
+  href_pin: 23
+  pixel_clock_pin: 22
+"""
+    CONFIG = BASE.replace("variant: esp32c3", "variant: esp32") + CAMERA
+
+    def test_with_and_without_a_list(self):
+        send = "interval: {interval: 1h, then: {espnow2mqtt_device.send_picture: cam}}\n"
+        for device, key in (("", "cam"), (" {cameras: {id: cam, key: water}}", "water")):
+            with self.subTest(key):
+                code, output, main = esphome(
+                    ["compile", "--only-generate"],
+                    self.CONFIG + send + f"espnow2mqtt_device:{device}\n",
+                )
+                self.assertEqual(code, 0, output)
+                self.assertIn(f'->add("{key}", cam);', main)
+                self.assertIn("->set_camera(cam);", main)
+
+    def test_only_a_camera_sends_pictures(self):
+        send = "interval: {interval: 1h, then: {espnow2mqtt_device.send_picture: relay}}\n"
+        code, output, _ = esphome(["config"], self.CONFIG + send + "espnow2mqtt_device:\n")
+        self.assertNotEqual(code, 0)
+        self.assertIn("relay", output)
+
+
 class Robots(unittest.TestCase):
     def refuse(self, robots: str, reason: str) -> None:
         code, output, _ = esphome(["config"], BASE + f"espnow2mqtt_device: {{{robots}}}")

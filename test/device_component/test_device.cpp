@@ -593,6 +593,59 @@ TEST(the_id_of_a_tag_arrives) {
   CHECK(world->on(PREFIX + "event/tag_scanner") == Strings{"{\"tag\":\"04-A1-B2-C3\"}"});
 }
 
+TEST(a_camera_sends_only_the_pictures_that_somebody_asked_for) {
+  Test test;
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  Boot boot;
+  camera::Camera camera;
+  boot.device.add("camera", &camera);
+  boot.device.setup();
+  boot.run(5000);
+  const auto pieces = [] { return world->on(PREFIX + "picture/camera").size(); };
+  const std::string picture(5000, 'x');
+  CHECK(camera.take(picture));  // it does that by itself
+  boot.run(1000);
+  CHECK_EQ(pieces(), size_t{0});
+
+  boot.device.send_picture(&camera);
+  CHECK(camera.asked());
+  CHECK(camera.take(picture));
+  boot.run(3);
+  CHECK(!camera.take(picture));  // not while the last one is on its way
+  boot.run(1000);
+  CHECK_EQ(pieces(), size_t{25});
+  CHECK(camera.take(picture));
+  boot.run(1000);
+  CHECK_EQ(pieces(), size_t{25});
+
+  boot.device.send_picture(&camera);
+  CHECK(camera.take(std::string(e2m::kMaxPicture + 1, 'x')));
+  CHECK(logged.back().find("only 64 fit") != std::string::npos);
+  boot.run(1000);
+  CHECK_EQ(pieces(), size_t{25});
+}
+
+TEST(a_camera_on_a_battery_sleeps_after_its_picture) {
+  Test test;
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  for (int start = 0; start < 2; ++start) {  // the first one pairs
+    world->published.clear();
+    Boot boot;
+    camera::Camera camera;
+    boot.device.add("camera", &camera);
+    boot.sleep_when_delivered();
+    boot.device.setup();
+    boot.device.send_picture(&camera);
+    boot.run(3000);
+    CHECK(!boot.sleep.sleeps);  // the sensor needs a moment
+    CHECK(camera.take(std::string(5000, 'x')));
+    boot.run(10000);
+    CHECK(boot.sleep.sleeps);
+    CHECK_EQ(world->on(PREFIX + "picture/camera").size(), size_t{25});
+    boot.shut_down();
+  }
+}
+
 TEST(a_device_with_presence_is_home_until_its_time_is_over) {
   Test test;
   world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");

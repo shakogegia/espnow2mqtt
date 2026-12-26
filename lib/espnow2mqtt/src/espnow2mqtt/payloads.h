@@ -90,6 +90,21 @@ struct Fetch {
 Bytes encode(const Fetch& fetch);
 Result<Fetch> decode_fetch(ByteView payload);
 
+// The next piece of a picture. The bridge passes it on and doesn't keep it.
+struct Piece {
+  uint8_t entity_id = 0;
+  uint32_t crc = 0;     // CRC-32 of the whole picture
+  uint32_t size = 0;    // of the whole picture
+  uint32_t offset = 0;  // of this piece
+  Bytes data;
+};
+
+constexpr uint32_t kMaxPicture = 64 * 1024;
+constexpr size_t kPictureChunk = 200;
+
+Result<Bytes> encode(const Piece& piece);
+Result<Piece> decode_piece(ByteView payload);
+
 // An Ack instead of it means that there is nothing to fetch now.
 struct Block {
   Ack ack;
