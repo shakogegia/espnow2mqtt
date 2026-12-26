@@ -138,6 +138,8 @@ class Bridge {
 
   // If a new device can pair now.
   bool is_pairing() const { return permit_join_until_.has_value(); }
+  // If a device gets its firmware now.
+  bool is_updating() const { return download_.has_value(); }
 
   // Call it after the constructor if the keys of the paired devices are gone, so
   // that Home Assistant shows it.
@@ -151,6 +153,10 @@ class Bridge {
 
   // For Home Assistant, which knows what the pins of the board do.
   Effects set_antenna(const BridgeAntenna& antenna);
+
+  // Call it when the radio is on another channel for good. What got lost on the old one says
+  // nothing about this one.
+  void changed_channel();
 
   // Call it after the constructor if the health messages have the chip's temperature.
   void has_temperature() { has_temperature_ = true; }

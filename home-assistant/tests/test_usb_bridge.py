@@ -315,6 +315,40 @@ async def test_what_the_page_sets(hass, entry, board, bridge, hass_ws_client, mo
     assert not (await ask("connect_bridge"))["success"]
 
 
+async def test_it_suggests_a_channel(hass, entry, bridge, hass_ws_client):
+    page = await hass_ws_client(hass)
+
+    async def ask(kind, **values):
+        await page.send_json_auto_id({"type": f"{DOMAIN}/{kind}", "bridge": "bridge", **values})
+        return await page.receive_json()
+
+    networks = {"1": 1, "6": 1, "11": 1}
+    answer = await ask("suggest_channel")
+    assert answer["result"] == {
+        "channel": 6, "reason": "quietest", "current": 1, "networks": networks,
+    }  # fmt: skip
+
+    # What a device experiences counts more
+    hub = entry.runtime_data
+    hub._devices["020000000001"] = hub_module.Device(
+        "020000000001", "bridge", "Plug", "ESP32-C3", "", "", {}
+    )
+    contact = hub._contacts["020000000001"] = hub_module.Contact(rssi=-50, loss=40)
+    assert (await ask("set_channel", channel=6))["success"]
+    assert contact.loss is None  # that was on channel 1
+    contact.loss = 50
+    answer = await ask("suggest_channel")
+    assert (answer["result"]["channel"], answer["result"]["reason"]) == (11, "lossy")
+    contact.loss = 0
+    answer = await ask("suggest_channel")
+    assert (answer["result"]["channel"], answer["result"]["reason"]) == (6, "works")
+
+    assert (await ask("pair", code=""))["success"]
+    await until(lambda: bridge()["pairing"]["status"] == "open")
+    answer = await ask("suggest_channel")
+    assert "new device to pair" in answer["error"]["message"]
+
+
 @pytest.fixture
 async def update(hass, bridge):
     """Return the entity for the bridge's firmware, with an update."""

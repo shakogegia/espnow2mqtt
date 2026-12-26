@@ -30,6 +30,7 @@ from homeassistant.util import dt as dt_util
 
 from .approvals import Approvals, Request
 from .backup import BackupKey
+from .channels import Experience, experience, suggest
 from .const import (
     CONF_REPORT_PROBLEMS,
     DISCOVERY_TOPIC,
@@ -63,6 +64,7 @@ from .moved_device import async_find_before, async_keep_entities
 from .pictures import Pictures
 from .problems import Problem, Problems
 from .updates import FirmwareUpdates
+from .usb_bridge import UsbBridge
 from .usb_bridges import UsbBridges, async_ask
 from .usb_switch import ACTION as CABLE_ACTION
 from .usb_update import Release, async_install, usb_update_entity
@@ -79,6 +81,7 @@ LIBRARY_KEY_PREFIX = "e2m_"
 
 ANTENNA_ACTION = "set_antenna"
 CHANNEL_ACTION = "set_channel"
+SCAN_ACTION = "scan_channels"
 LED_ACTION = "set_led"
 COLOR_LED_ACTION = "set_color_led"
 NAME_ACTION = "set_name"
@@ -365,6 +368,8 @@ class Hub:
         # The last build of each product, for its other devices
         self._built: dict[str, Built] = {}
         self._building: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        # By the MAC address of the bridge, those that its devices had trouble with
+        self._failed_channels: dict[str, set[int]] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._notify_timer: asyncio.TimerHandle | None = None
         self._approvals = Approvals(hass)
@@ -808,8 +813,58 @@ class Hub:
 
     async def async_set_channel(self, bridge_name: str, channel: int) -> None:
         """Move a bridge without Wi-Fi to another channel. Its devices look for it and follow."""
-        values = {"channel": channel}
-        await self._async_ask_bridge(self._online_bridge(bridge_name), CHANNEL_ACTION, values)
+        bridge = self._online_bridge(bridge_name)
+        usb = self._usb(bridge)
+        old = usb.info["channel"] if usb else None
+        if usb and old != channel:
+            self._judge_channel(usb.mac, old, bridge)
+        await self._async_ask_bridge(bridge, CHANNEL_ACTION, {"channel": channel})
+        if old != channel:
+            for contact in self._contacts_of(bridge):
+                contact.loss = None  # that was on the old one
+            self._changed()
+
+    async def async_suggest_channel(self, bridge_name: str) -> dict[str, Any]:
+        """Let a bridge without Wi-Fi listen for some seconds, and return which channel is good."""
+        bridge = self._online_bridge(bridge_name)
+        await self._async_ask_bridge(bridge, SCAN_ACTION, {})
+        if (usb := self._usb(bridge)) is None:
+            raise self._error("usb_unreachable")
+        current = usb.info["channel"]
+        suggestion = suggest(
+            current,
+            usb.channels,
+            self._judge_channel(usb.mac, current, bridge),
+            has_devices=bool(self._contacts_of(bridge)),
+            failed=self._failed_channels.get(usb.mac, ()),
+        )
+        return {
+            "channel": suggestion and suggestion.channel,
+            "reason": suggestion and suggestion.reason,
+            "current": current,
+            "networks": {load.channel: load.networks for load in usb.channels},
+        }
+
+    def _judge_channel(self, mac: str, channel: int, bridge: Bridge) -> Experience:
+        """Return how the devices get along with the channel, and remember it if it is bad."""
+        devices = experience(self._contacts_of(bridge))
+        failed = self._failed_channels.setdefault(mac, set())
+        if devices is Experience.WORKS:
+            failed.discard(channel)
+        elif devices is not Experience.UNKNOWN:
+            failed.add(channel)
+        return devices
+
+    def _contacts_of(self, bridge: Bridge) -> list[Contact]:
+        return [
+            self._contacts.get(device.mac, Contact())
+            for device in self._devices.values()
+            if device.bridge == bridge.name
+        ]
+
+    def _usb(self, bridge: Bridge) -> UsbBridge | None:
+        mac, _ = self._bridge_ids.get(bridge.name, (None, None))
+        return self.usb.async_get(mac)
 
     def _has_action(self, mac: str | None, action: str) -> bool:
         return (

@@ -47,6 +47,7 @@ WITHOUT_RMT = (VARIANT_ESP32C2, VARIANT_ESP32C61)
 
 CONF_ANTENNA_ID = "antenna_id"
 CONF_BACKUP_KEY = "backup_key"
+CONF_CHOOSE_CHANNEL = "choose_channel"
 CONF_COLOR_LED_PIN = "color_led_pin"
 CONF_CONNECTION = "connection"
 CONF_ESPNOW_ID = "espnow_id"
@@ -135,6 +136,7 @@ CONFIG_SCHEMA = cv.All(
                 pins.internal_gpio_output_pin_schema, _color_led_pin
             ),
             cv.Optional(CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT, default=False): cv.boolean,
+            cv.Optional(CONF_CHOOSE_CHANNEL, default=False): cv.boolean,
         }
     ).extend(cv.COMPONENT_SCHEMA),
     cv.only_on_esp32,
@@ -176,6 +178,11 @@ def _validate_wifi(config: ConfigType, full_config: ConfigType) -> None:
     for component in (CONF_WIFI, CONF_MQTT):
         if component not in full_config:
             raise cv.Invalid(f"espnow2mqtt needs '{component}:', unless it has '{CONF_CONNECTION}: {USB}'")
+    if config[CONF_CHOOSE_CHANNEL]:
+        raise cv.Invalid(
+            f"'{CONF_CHOOSE_CHANNEL}' is for a bridge with '{CONF_CONNECTION}: {USB}'. "
+            "On Wi-Fi, the bridge uses the channel of the router."
+        )
 
     for key, reason in (
         (
@@ -253,6 +260,8 @@ async def to_code(config: ConfigType) -> None:
         await cg.register_component(connection, {})
         await cg.register_parented(connection, config[CONF_ESPNOW_ID])
         cg.add(connection.set_bridge(var, name))
+        if config[CONF_CHOOSE_CHANNEL]:
+            cg.add(connection.set_choose_channel())
     if CONF_BACKUP_KEY in config:
         cg.add(var.set_config_backup_key(config[CONF_BACKUP_KEY]))
     if CONF_LED_PIN in config:

@@ -25,6 +25,7 @@ class UsbUpdate final : public ota::OTAComponent, public UsbUpdater {
   std::string write(uint32_t offset, e2m::ByteView data) override;
   std::string finish() override;
   void stop() override;
+  bool is_running() const override { return this->backend_ != nullptr; }
 
  private:
   std::string fail_(ota::OTAResponseTypes error);

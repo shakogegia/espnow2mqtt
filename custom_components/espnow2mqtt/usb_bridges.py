@@ -48,6 +48,7 @@ ACTIONS: dict[str, tuple[Request, Callable[[dict[str, Any]], bytes]]] = {
         lambda values: bytes([len(values["low"]), *values["low"], *values["high"]]),
     ),
     "set_channel": (Request.SET_CHANNEL, lambda values: bytes([values["channel"]])),
+    "scan_channels": (Request.SCAN_CHANNELS, lambda _: b""),
 }
 
 
