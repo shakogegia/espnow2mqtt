@@ -1,6 +1,6 @@
 # Make a device with Arduino
 
-The Arduino library starts faster than ESPHome, so it suits batteries and your own code. It also works in ESP-IDF projects. [Make a device](devices.md) lists what a device can be.
+The Arduino library starts faster than ESPHome, so it suits batteries and your own code. It also works in ESP-IDF projects. [Device types](types.md) lists what a device can be.
 
 ## Get the library
 
@@ -64,6 +64,8 @@ The serial monitor, at 115200 baud, shows how the pairing goes. If it stays empt
 
 ## Try the examples
 
+[Examples](examples.md) has the ones for ESPHome too.
+
 | Example | What it is |
 |---|---|
 | [`mains`](../examples/mains/src/main.cpp) | A device that is always on, with a sensor, a button and a switch |
@@ -89,7 +91,7 @@ device.set(light, Attributes{{Attr::On, true}, {Attr::Brightness, 128}});
 - `set()` changes only the attributes that you name. `device.attributes(light)` has all of them, with the command already in it.
 - After a command, a light, a fan or a thermostat reports its new state by itself. A cover, a valve, a lock and a robot need time, so call `set()` when they start and when they are done.
 
-New firmware comes over USB, or [from the ESP-NOW page](updates.md) if you add `updates`.
+New firmware comes over USB, or [over the air](updates.md) if you add `updates`.
 
 ## Wake pins
 

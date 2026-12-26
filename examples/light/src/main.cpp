@@ -1,5 +1,5 @@
 // A dimmable light on mains power, such as an LED strip behind a MOSFET. Covers, locks,
-// fans and thermostats work the same way, with other attributes: see docs/devices.md.
+// fans and thermostats work the same way, with other attributes: see docs/arduino.md.
 //
 // A new device looks for a bridge until it finds one: turn on "Pair new devices" in
 // Home Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.

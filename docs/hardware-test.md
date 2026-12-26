@@ -58,7 +58,7 @@ Each of these is separate, so pick what you need.
 | Let a button [control a light directly](actions.md#without-home-assistant), and stop Home Assistant | Each press still toggles the light at once |
 | Stop the MQTT server too, and wait a minute | The same. When the server is back, Home Assistant shows the right state |
 | [Replace the bridge](bridge.md#replace-a-broken-bridge) with another board | All devices come back without pairing |
-| [Add a second bridge](range.md#add-another-bridge) and pair a device with it | The device moves, and its entities stay the same |
+| [Add a second bridge](another-bridge.md) and pair a device with it | The device moves, and its entities stay the same |
 | Make a mains device a [relay](range.md), and take a paired device out of the bridge's range | **Connected through** shows the relay within a few minutes, and values and commands still arrive |
 | Unplug that relay | The device can't be reached. It comes back when the relay does |
 | Flash `examples/remote` and press each button | The device wakes and the right event fires |

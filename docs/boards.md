@@ -1,6 +1,6 @@
-# Boards
+# Supported boards
 
-The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#esp8266).
+What counts is the chip on the board, not its name or brand. The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#esp8266). The list isn't complete: [other boards](#other-boards) with these chips are likely to work too.
 
 | Chip | Bridge | Device in ESPHome | Device in Arduino |
 |---|---|---|---|
@@ -11,11 +11,28 @@ The bridge needs an ESP32 with Wi-Fi. A device can be an ESP32 or an [ESP8266](#
 | ESP32-S31 | Only with ESPHome | Yes, but not the battery example | No example |
 | ESP8266 | No | Yes | Yes |
 
+## If your board isn't listed {#other-boards}
+
+There are far more boards than we can try ourselves. If yours has one of the chips above, it will probably work. The chip's name is printed on its metal cover, and the [installer](flash.md) also finds it out.
+
+To try a board, install the [bridge](flash.md) or the [test device](test-device.md) on it from the browser. That needs no config.
+
+These boards have been used so far, with the project running on them:
+
+| Board | Used as |
+|---|---|
+| ESP32-C3 SuperMini | Bridge on Wi-Fi, device on mains power |
+| Board with an ESP8266 | Device on mains power |
+
+For the other chips in the first table, we compile the firmware, but have no report from a board yet. **Did yours work, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml)**, and we add it here.
+
+## Choose the chip in a config {#chip}
+
 In ESPHome, set your chip with `variant`, under `esp32:` in the config. With the Arduino examples, name it with `-e`, such as `-e esp32-s3`.
 
 ## ESP8266
 
-Boards such as the NodeMCU, the D1 mini and the ESP-01 can be devices, with the same encryption and pairing as an ESP32. [Make a device](devices.md#esp8266) lists the examples.
+Boards such as the NodeMCU, the D1 mini and the ESP-01 can be devices, with the same encryption and pairing as an ESP32. [Make a device](examples.md#esp8266) lists the examples.
 
 - **Deep sleep needs a wire** from D0 (GPIO16) to RST. Connect it after you flash the board, then take the power off and on. Take the wire off again before you flash the next time. An ESP-01 doesn't bring out GPIO16, so use it on mains power.
 - **It sleeps for about 3 hours at most.**
@@ -37,7 +54,7 @@ Less power means less range. Our board arrived at the bridge with -71 dBm from o
 
 ## Limits of one bridge
 
-One bridge holds up to 32 devices, with up to 64 entities each. It caches up to 64 Home Assistant states for them. For more devices, or for places that one bridge can't reach, [add another bridge](range.md#add-another-bridge). A [relay](range.md) also extends the range, but it counts as one of the 32.
+One bridge holds up to 32 devices, with up to 64 entities each. It caches up to 64 Home Assistant states for them. For more devices, or for places that one bridge can't reach, [add another bridge](another-bridge.md). A [relay](range.md) also extends the range, but it counts as one of the 32.
 
 ## Pins
 

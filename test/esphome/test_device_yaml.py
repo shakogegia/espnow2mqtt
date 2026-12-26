@@ -90,7 +90,7 @@ class PastedFiles(unittest.TestCase):
 
     def test_an_update_of_main_is_used_at_once(self):
         # By default, ESPHome uses its copy of main for a day, also if that has a bug that is fixed
-        files = [*self.EXAMPLES, ROOT / "firmware/bridge.yaml", ROOT / "docs/install.md"]
+        files = [*self.EXAMPLES, ROOT / "firmware/bridge.yaml", ROOT / "docs/esphome.md"]
         for path in files:
             with self.subTest(path.name):
                 sources = re.findall(
@@ -110,9 +110,9 @@ class PastedFiles(unittest.TestCase):
     def test_esphome_accepts_them_all(self):
         texts = {path.name: path.read_text() for path in self.EXAMPLES}
         # The first device of a new user
-        install = (ROOT / "docs/install.md").read_text()
-        (first,) = re.findall(r"```yaml\n( +esphome:.*?)```", install, re.S)
-        texts["install.md"] = textwrap.dedent(first)
+        page = (ROOT / "docs/esphome.md").read_text()
+        (first,) = re.findall(r"```yaml\n( +esphome:.*?)```", page, re.S)
+        texts["esphome.md"] = textwrap.dedent(first)
         secrets = "pairing_code: 0123456789abcdef"
 
         def generate(text: str) -> tuple[int, str, str]:

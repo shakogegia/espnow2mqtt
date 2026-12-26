@@ -33,7 +33,7 @@ The length is without the USB port and without an antenna that sticks out. Many 
 
 ![The lid, the board and the base](images/case-parts.webp)
 
-1. [Install the bridge](flash.md) first. The lid covers the BOOT button.
+1. [Install the bridge](bridges.md) first. The lid covers the BOOT button.
 2. Hold the board at an angle and slide the end with the antenna below the two lips.
 3. Lower the end with the USB port until the board lies flat.
 4. Press the lid on until it clicks.

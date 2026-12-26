@@ -6,14 +6,14 @@ pageClass: home
 hero:
   name: espnow2mqtt
   text: ESP-NOW to MQTT bridge for Home Assistant
-  tagline: A bridge, also called a gateway, for sensors, switches and lights on an ESP32 or ESP8266. They don't join your Wi-Fi, so they can run on a battery.
+  tagline: A bridge, also called a gateway, for sensors, switches and lights on an ESP32 or ESP8266. They don't join your Wi-Fi, so they can run on a battery. Relays extend the range, and an ESP32 device updates over the air.
   actions:
     - theme: brand
       text: Get started
-      link: /flash
+      link: /start
     - theme: alt
       text: What you can connect
-      link: /devices#what-a-device-can-be
+      link: /examples
 ---
 
 <picture>
@@ -23,27 +23,55 @@ hero:
   <img src="./images/overview-light.svg" alt="Sensors send readings to the bridge over ESP-NOW, and the bridge passes them on to Home Assistant over MQTT. A lamp that you switch in Home Assistant gets its command the other way.">
 </picture>
 
-## Get started
+## What makes it useful
 
-You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant with an MQTT broker. The bridge has to be [an ESP32 with Wi-Fi](boards.md).
+<div class="cards">
 
-<div class="cards steps">
+- **[No Wi-Fi on your devices](battery.md)**
 
-1. **[Install the bridge](flash.md)**
+  They talk only to the bridge. One on a battery wakes, sends and sleeps again, and doesn't wait for a router.
 
-   Connect the board over USB and press a button on the page. It asks for your Wi-Fi.
+- **[Nothing to set up for each device](types.md)**
 
-2. **[Add it to Home Assistant](flash.md#_3-add-it-to-home-assistant)**
+  A device tells the bridge what it has, and Home Assistant shows it. You write no MQTT topics and never flash the bridge again for a new device.
 
-   Home Assistant finds the bridge by itself after you install the integration.
+- **[Relays extend the range](range.md)**
 
-3. **[Pair a device](flash.md#test-device)**
+  A device that is too far away goes through another one on mains power, and finds it by itself. It is a bit like a mesh.
 
-   Try it with the test device on a second board. There is nothing to wire.
+- **[Updates over the air (OTA)](updates.md)**
+
+  Drop new firmware on an ESP32 device in Home Assistant, and the bridge sends it by radio.
+
+- **[It works in both directions](actions.md)**
+
+  You control devices, and a sleeping one gets the command when it wakes. A button can run the actions that you allow, or switch a light without Home Assistant.
+
+- **[Keys and a backup](bridge.md#backup-of-the-bridge)**
+
+  Every device has its own key, and all packets are encrypted. If the bridge breaks, a new board takes over your devices from the backup.
 
 </div>
 
-The bridge can also [plug into your Home Assistant computer](usb.md), without Wi-Fi. Do you use ESPHome? You can also [build the bridge there](install.md).
+## How to start
+
+You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant. [Getting started](start.md) goes through it in order. There is also [a case to print](enclosure.md) for the bridge.
+
+<div class="cards steps">
+
+1. **[Prepare Home Assistant](start.md#mqtt)**
+
+   Add MQTT and the ESP-NOW integration, if you don't have them yet.
+
+2. **[Install the bridge](bridges.md)**
+
+   Connect the board and press a button on the page. Home Assistant finds it by itself.
+
+3. **[Try a device](test-device.md)**
+
+   Put the test device on a second board and pair it. There is nothing to wire.
+
+</div>
 
 ## What you can connect
 
@@ -66,15 +94,15 @@ Almost anything that you can wire to a board. If ESPHome or an Arduino library s
 
 </div>
 
-For temperature, light and doors, there is a [ready sensor](sensor.md) to install from the browser. One device can also be several of these at once. [Make a device](devices.md) has examples for ESPHome and Arduino.
+For temperature, light and doors, there is a [ready sensor](sensor.md) to install from the browser. One device can also be several of these at once. [Examples](examples.md) has the configs to copy, for ESPHome and Arduino.
 
 ## In Home Assistant
 
 <div class="beside">
 
-A device tells the bridge what it has, and it shows up in Home Assistant by itself. [The ESP-NOW page](home-assistant.md) shows the signal and battery of each device, and pairs new ones.
+[The ESP-NOW page](home-assistant.md) is the place for the bridge and its devices. It pairs new ones, shows the signal and battery of each one, and says what needs attention, such as an empty battery.
 
-_The picture shows a simulated bridge and made-up devices._
+_The pictures show a simulated bridge and made-up devices._
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-dark.webp">
@@ -83,33 +111,16 @@ _The picture shows a simulated bridge and made-up devices._
 
 </div>
 
-## Good to know
+<div class="beside">
 
-<div class="cards">
+It also shows how each device reaches the bridge. Here, the garden sensor is too far away and goes through the desk panel.
 
-- **[Commands wait for sleeping devices](design.md#delivery)**
+There is nothing to choose. [Relays](range.md) are found by themselves.
 
-  The bridge keeps a command until the device wakes.
-
-- **[Every device has its own key](design.md#security)**
-
-  Packets are encrypted, and replayed ones are refused.
-
-- **[Updates without a cable](updates.md)**
-
-  An ESP32 device can get new firmware through the bridge.
-
-- **[More range](range.md)**
-
-  A device on mains power can pass on the packets of devices that are too far away.
-
-- **[Devices can control your home](actions.md)**
-
-  They can run the Home Assistant actions that you allow, and read states. A button can control a light even [without Home Assistant](actions.md#without-home-assistant).
-
-- **[A case to print](enclosure.md)**
-
-  For the bridge, in sizes for several boards.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/page-connections-dark.webp">
+  <img width="560" src="./images/page-connections-light.webp" alt="The connections: four devices reach the bridge directly, and the garden sensor reaches it through the desk panel.">
+</picture>
 
 </div>
 

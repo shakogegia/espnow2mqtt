@@ -1,0 +1,301 @@
+# Device types
+
+This is what a device can be, how it appears in Home Assistant, and the name of its list under `espnow2mqtt_device` in [ESPHome](esphome.md#your-own-config). To start from a complete config, see [Examples](examples.md).
+
+| Device | In Home Assistant | In ESPHome |
+|---|---|---|
+| Temperature, humidity and any other measurement | Sensor | `sensors` |
+| Soil moisture sensor for a plant | Sensor | `sensors` |
+| Motion sensor | Binary sensor | `binary_sensors` |
+| Door or window contact | Binary sensor | `binary_sensors` |
+| Water leak sensor | Binary sensor | `binary_sensors` |
+| Button or remote control | Event, to [start an automation](actions.md#button) | `events` |
+| Tag reader for NFC and RFID cards | On the **Tags** page of Home Assistant | [an action](#tags) |
+| Relay, plug | Switch | `switches` |
+| Light, LED strip | Light with brightness, color, white, effects and transitions | `lights` |
+| Blind, curtain, garage door | Cover with position and tilt | `covers` |
+| Water or gas valve | Valve with position | `valves` |
+| Siren, buzzer, chime | Siren with tones, volume and duration | [`sirens`](#sirens) |
+| Humidifier, dehumidifier | Humidifier with a target humidity and modes | [`humidifiers`](#humidifiers) |
+| Door lock, electric strike | Lock | `locks` |
+| Robot vacuum | Vacuum with its state and fan speeds | [`vacuums`](#robots) |
+| Robot lawn mower | Lawn mower with its state | [`lawn_mowers`](#robots) |
+| Camera for single pictures, such as of a water meter | Image, the last picture with its time | [`cameras`](#cameras) |
+| Fan | Fan with speed, oscillation, direction and presets | `fans` |
+| Thermostat, air conditioner | Climate with modes, target temperatures, target humidity, fan, swing and presets | `climates` |
+| Water heater, boiler | Water heater with modes, target temperature and the current one | `water_heaters` |
+| Setting, text to show, action | Number, select, text, button | `numbers`, `selects`, `texts`, `buttons` |
+| Alarm clock, timer | Date, time, or both | [`datetimes`](#dates-and-times) |
+| Infrared remote for a television, an air conditioner or a fan | Infrared, which Home Assistant's integrations for these brands use | [`infrared`](#infrared) |
+| Alarm system | Alarm panel with a keypad for the code | [`alarm_control_panels`](#alarm-panels) |
+| Display or speaker for messages | Notify, which the action `notify.send_message` writes to | [`messages`](#messages) |
+| Tag for keys, a bag or a car | Device tracker, home or away | [`presence`](#presence) |
+| Any text that the device reports | Sensor | `text_sensors` |
+| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](actions.md#let-devices-run-actions-and-read-states) | `watch` |
+
+Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
+
+Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates, times, infrared, alarm panels, messages, presence, robots and cameras need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
+
+A light, a blind, a lock, a siren, a robot, an alarm panel or an infrared remote should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
+
+## Alarm panels
+
+An alarm panel is an `alarm_control_panel` in ESPHome, such as the one of the platform `template`:
+
+```yaml
+espnow2mqtt_device:
+  alarm_control_panels: [house_alarm]
+```
+
+- The device itself watches its sensors and sounds the siren, so it also does that while Home Assistant or the bridge is off.
+- The device checks the code. Home Assistant asks for one and passes on what somebody typed, but doesn't know the right one. What they typed goes through your MQTT server as plain text, and over the air it is encrypted.
+- The device drops an action that reaches it more than a minute late.
+- Give an alarm a [pairing code](pairing.md), so that nobody else can pair with it after **Forget device**.
+
+In Arduino, add an entity of the kind `EntityKind::AlarmPanel`. Its `options` say what it can do, such as `arm_home`, `arm_away`, `trigger` and `code`. Its handler gets the action and the code with `parse_alarm_command(text)`, and must check the code. Report the state with `device.set(alarm, AlarmState::ArmedAway)`.
+
+## Cameras
+
+An `esp32_camera` can send single pictures, but no video. Give it a name, and say when it sends one:
+
+```yaml
+esp32_camera:
+  id: picture
+  name: Picture
+  resolution: 640x480
+  jpeg_quality: 15        # a higher number makes a smaller picture
+  idle_framerate: 0 fps   # no pictures that nobody asked for
+  # and the pins of your board
+
+interval:
+  - interval: 1h
+    then:
+      - espnow2mqtt_device.send_picture: picture
+
+espnow2mqtt_device:
+  cameras: [picture]
+```
+
+- You need the [integration](home-assistant.md) of this project in Home Assistant. It puts the pieces of a picture together. Without it, the image stays unknown.
+- A picture has at most 64 KB. One with 640x480 has about 20 to 60 KB. If yours is too large, the log of the device says so.
+- One of 20 KB is about 100 packets, and one of 60 KB is about 300. Other values and commands of the device go first.
+- If a piece gets lost for good, Home Assistant keeps the last picture. The device doesn't keep a picture for later, so while the bridge or MQTT is away, it is lost.
+- After a restart of Home Assistant, the image is unknown until the next picture.
+- To ask for a picture from Home Assistant, add a button that runs the action. The [example](../examples/esphome/camera.yaml) has one, and switches on a lamp for the picture.
+- A [relay](range.md) needs the same version as the device, or a newer one.
+
+In Arduino, add an entity of the kind `EntityKind::Picture`, and send the JPEG file with `send_picture`. It stays in memory until it has left. With the `esp32-camera` library:
+
+```cpp
+camera = device.add({.kind = EntityKind::Picture, .key = "picture", .name = "Picture"});
+
+camera_fb_t* fb = esp_camera_fb_get();
+if (fb) {
+  std::shared_ptr<const uint8_t> jpeg(fb->buf, [fb](const uint8_t*) { esp_camera_fb_return(fb); });
+  device.send_picture(camera, jpeg, fb->len);
+}
+```
+
+## Dates and times
+
+`datetimes` takes ESPHome's [`datetime`](https://esphome.io/components/datetime/) entities, which are a date, a time, or both. A device can also get the time from the bridge, so `on_time` works without Wi-Fi and without a clock chip:
+
+```yaml
+time:
+  - platform: espnow2mqtt_device
+
+espnow2mqtt_device:
+  datetimes: [start]
+
+datetime:
+  - platform: template
+    id: start
+    name: Start
+    type: time
+    optimistic: true
+    on_time: [switch.turn_on: pump]
+```
+
+- The device asks for the time about once a minute, and each time that it wakes. In between, and while the bridge is away, its clock goes on by itself. After a power loss it has no time until the bridge answers.
+- ESPHome takes the time zone from the computer that builds the firmware. For another one, set `timezone`.
+- The bridge gets the time from the [integration](home-assistant.md). Without it, let an automation publish `{{ now().timestamp() | int }}` to `espnow2mqtt/bridge/set/time` every minute, with the name of your bridge.
+- In Arduino, `device.watch("bridge.time", …)` gives the seconds since 1970 in UTC. The kinds are `EntityKind::Date`, `EntityKind::Time` and `EntityKind::DateTime`, and their values are texts such as `2026-12-25`, `07:30:00` and, in UTC, `2026-12-25T07:30:00Z`.
+
+## Humidifiers
+
+ESPHome has no humidifiers, so you name the entities that make one:
+
+```yaml
+espnow2mqtt_device:
+  humidifiers:
+    - id: humidifier
+      name: Humidifier
+      switch: active           # turns it on and off
+      target_humidity: wanted  # a number
+      humidity: humidity       # a sensor. Optional, like the two below
+      mode: fan_level          # a select
+      running: relay_on        # a binary sensor: whether it works right now
+```
+
+- Your config decides when it runs, so it still works while Home Assistant is away. The [example](../examples/esphome/humidifier.yaml) shows how.
+- `device_class: dehumidifier` makes it a dehumidifier.
+- `icon` and `key` work as for other entities. Leave out the `name` of the parts that shouldn't also show up on their own.
+
+## Infrared
+
+An infrared LED or an infrared receiver is a `remote_transmitter` or a `remote_receiver` in ESPHome. Name it here, and Home Assistant can use it:
+
+```yaml
+espnow2mqtt_device:
+  infrared:
+    - id: remote_control
+      name: Infrared
+      transmitter: infrared_led
+    - id: remote_sensor
+      name: Infrared receiver
+      receiver: infrared_receiver
+```
+
+- You need no codes. Add the integration for your brand in Home Assistant, such as **LG Infrared**, and choose this device in it. Home Assistant [lists them all](https://www.home-assistant.io/integrations/infrared/).
+- Signals go out one after the other, in the order in which Home Assistant sent them. One that can't go out within a minute is dropped.
+- The device itself can still use both, such as with `on_nec`.
+- `icon` and `key` work as for other entities.
+
+In Arduino, add an entity of the kind `EntityKind::InfraredEmitter`. Its handler gets what to send with `signal_of(value)`: a frequency, and times in microseconds that are negative while the light is off. For an `EntityKind::InfraredReceiver`, call `device.hear(receiver, signal)`.
+
+## Messages
+
+A device can get messages for people, to show them on a display or to say them:
+
+```yaml
+espnow2mqtt_device:
+  messages:
+    - id: messages
+      name: Messages
+      on_message:
+        - logger.log: {format: "%s", args: [x.c_str()]}
+```
+
+An automation sends one with the action `notify.send_message`:
+
+```yaml
+action: notify.send_message
+target: {entity_id: notify.hall_messages}
+data: {message: The washing machine is done}
+```
+
+- The device gets the message as `x`. Up to 20 short messages wait for it, in the order in which Home Assistant sent them. After that, a new one replaces the oldest.
+- A message can have 1980 bytes, which is about as many letters. The rest of a longer one is left out, and so is the `title`.
+- A battery device gets its messages when it next wakes, unless they waited for longer than an hour or its expiry time.
+- `icon` and `key` work as for other entities.
+
+A `texts` entity is better for a text that stays, because Home Assistant shows what is in it.
+
+In Arduino, add an entity of the kind `EntityKind::Notify`. Its handler gets the text.
+
+## Presence
+
+The bridge can say if a device is near it. Put the device on your keys or in your car, and Home Assistant shows it as home or away:
+
+```yaml
+espnow2mqtt_device:
+  presence:
+    - id: keys
+      name: Keys
+      away_after: 10min   # from 10s to 7 days
+```
+
+- The device is home from the first packet that the bridge gets, and away when the bridge has heard nothing from it for `away_after`. A device on a battery should wake at least two or three times in that time, because a packet can get lost.
+- To see it as a person, open **Settings**, **People** in Home Assistant and choose the device under the person.
+- While the bridge or Home Assistant is off, nobody leaves. A bridge that starts again listens for the whole time before it says that somebody is away.
+- A device that reaches the bridge through a [relay](range.md) is home, too.
+- A device can have one of these, along with any other entities.
+
+In Arduino, add an entity of the kind `EntityKind::Presence`, with the seconds as the `max` of its `range`.
+
+## Robots
+
+ESPHome has no robot vacuums and lawn mowers, so you say how one does its tasks, and what it does now:
+
+```yaml
+espnow2mqtt_device:
+  vacuums:
+    - id: robot
+      name: Robot
+      start_action: [button.press: clean]
+      pause_action: [button.press: pause]
+      dock_action: [button.press: home]
+  lawn_mowers:
+    - id: mower
+      name: Mower
+      start_action: [button.press: mow]
+      dock_action: [button.press: go_home]
+
+binary_sensor:
+  - platform: gpio
+    pin: GPIO4
+    id: on_the_dock
+    trigger_on_initial_state: true
+    on_press:
+      - espnow2mqtt_device.vacuum_state: {id: robot, state: docked}
+    on_release:
+      - espnow2mqtt_device.vacuum_state: {id: robot, state: cleaning}
+```
+
+- The actions for both are `start_action`, `pause_action`, `stop_action` and `dock_action`. A vacuum also has `clean_spot_action` and `locate_action`. One is enough, and Home Assistant offers only those that you give.
+- Home Assistant shows what the robot does, not what somebody asked for. So use the actions `espnow2mqtt_device.vacuum_state` and `espnow2mqtt_device.lawn_mower_state` when that changes. The state is `cleaning` or `mowing`, `docked`, `paused`, `idle`, `returning` or `error`. In a lambda, use `id(robot).set_state("docked");`.
+- `fan_speeds: [Quiet, Turbo]` lets Home Assistant choose how strong the vacuum sucks. The `fan_speed_action` gets the speed as `x`. If the robot changes it by itself, use `espnow2mqtt_device.vacuum_state` with a `fan_speed`.
+- A new task stops the action of the last one, also if that still waits in a `delay`.
+- A command that reaches the robot more than a minute late is dropped, so no blade starts when nobody expects it. Keep all of the mower's own safety, such as its stop button.
+- There are no maps and no rooms.
+- `icon` and `key` work as for other entities.
+
+In Arduino, add an entity of the kind `EntityKind::Vacuum` or `EntityKind::LawnMower`, and list what it can do in the options of its attribute `Attr::Task`. A command has the index of one of them:
+
+```cpp
+mower = device.add({.kind = EntityKind::LawnMower, .key = "mower", .name = "Mower",
+                    .attributes = {{Attr::Task, {"start", "dock"}}}},
+                   [](const Value& value) {
+                     const auto task = std::get<Attributes>(value).get(Attr::Task);
+                     if (task == 0) start_mowing();
+                     if (task == 1) drive_home();
+                   });
+device.set(mower, Attributes{{Attr::Action, RobotState::Docked}});  // when it is on its dock
+```
+
+## Sirens
+
+ESPHome has no sirens, so you say what one does when it goes on and off. This one switches a relay:
+
+```yaml
+espnow2mqtt_device:
+  sirens:
+    - id: siren
+      name: Siren
+      turn_on_action: [switch.turn_on: relay]
+      turn_off_action: [switch.turn_off: relay]
+```
+
+- Home Assistant can turn it on for a number of seconds. The device itself then turns it off.
+- `tones: [Doorbell, Alarm]` lets Home Assistant choose one of them, and `volume: true` lets it set the volume. The `turn_on_action` gets them as `tone` and as `volume` from 0 to 1.
+- The actions `espnow2mqtt_device.siren_on` and `espnow2mqtt_device.siren_off` turn it on and off on the device, such as at the end of a tune.
+- `icon` and `key` work as for other entities.
+
+A button can also [ring it without Home Assistant](actions.md#without-home-assistant).
+
+## Tags
+
+A reader such as the PN532, the RC522 or the RDM6300 has `on_tag` in ESPHome. Give it the action `espnow2mqtt_device.tag_scanned`:
+
+```yaml
+pn532_i2c:
+  on_tag:
+    - espnow2mqtt_device.tag_scanned: !lambda return x;
+```
+
+Home Assistant lists each tag that it has seen under **Settings**, **Tags**. There you can give a tag a name, and an automation can start from it. A tag has no entity, because it has no state.
+
+In Arduino, add an entity of the kind `EntityKind::Tag`, and call `device.scan(reader, id)` for each tag.
+
+Many cards and stickers can be copied, so think twice before you let one open a door.
