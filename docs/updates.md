@@ -42,11 +42,21 @@ The public key isn't secret. The private one is in Home Assistant's backups. Wit
 
 ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so, and ESPHome shows why when you open the device there.
 
-The button needs version 0.16.0 of the integration, and ESPHome as an app in Home Assistant.
+The button needs version 0.16.0 of the integration. If ESPHome is an app in Home Assistant, it is there without a setup.
+
+### ESPHome in its own container or on another computer {#esphome-address}
+
+Tell Home Assistant once where your ESPHome is:
+
+1. Open **Settings > Devices & services > ESP-NOW** and select the gear.
+2. Under **Address of ESPHome**, enter the address where you open it in your browser, such as `http://192.0.2.10:6052`. An address with `localhost` works only if both run on the same computer and the container of Home Assistant uses the network of its host.
+3. If ESPHome asks for a user name and a password, enter them, too. Home Assistant keeps them in its settings, so they are also in its backups.
+
+Home Assistant checks that ESPHome answers, and the page then has the button. This needs version 0.17.0 of the integration and a current version of ESPHome, which has to run while you build.
 
 ### From a file {#file}
 
-If ESPHome runs somewhere else, or you use Arduino, drop the file on the page:
+If you use Arduino, or build the firmware somewhere else, drop the file on the page:
 
 1. In ESPHome, select **Install** and **Download firmware binary**, and take the **OTA format**. The factory format doesn't work here. For an ESP8266, take the **Standard format**.
 2. On the **ESP-NOW** page, open the device and drop the file on **Install new firmware**.
