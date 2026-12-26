@@ -2,7 +2,8 @@
 // doubles, delays and reorders frames, while an attacker replays recorded
 // frames and holds others back until later, every node crashes at any point and the applications block their
 // loop. In half of the runs, some devices are out of the bridge's range and reach it
-// through one or two others. Checks after every step that
+// through one or two others. Some boards are heard only or mostly at low power. Checks
+// after every step that
 //
 //   - no nonce seals two different contents under one key,
 //   - every event reaches MQTT once if its device got the answer, and never twice,
@@ -102,6 +103,7 @@ struct Totals {
   uint64_t events = 0, events_acked = 0, events_unsure = 0, events_unsure_seen = 0;
   uint64_t commands = 0, applied = 0, gave_up = 0, states = 0, nudges = 0;
   uint64_t passed_on = 0, far_answered = 0;
+  uint64_t low_power = 0, distorted = 0;
   uint64_t releases = 0, updates = 0, update_starts = 0;
   uint64_t held = 0, refused_late = 0, refused_paired = 0;
 };
@@ -175,6 +177,8 @@ struct Node {
   DeviceRtc rtc;
   std::optional<DeviceSession> session;
   uint8_t channel = 0;
+  bool low_power = false;
+  double lost_at_full_power = 0;  // on a board that distorts its own signal
   uint64_t wake_at = 0;
   uint64_t next_input = 0;
   uint64_t busy_until = 0;  // the application does something else
@@ -241,6 +245,10 @@ class World {
       describe(node);
       node.wake_at = random_.below(500);
       node.config.relay = node.config.listening;
+      node.config.can_lower_power = random_.chance(0.7);
+      if (node.config.can_lower_power && random_.chance(0.4)) {
+        node.lost_at_full_power = random_.chance(0.7) ? 1 : 0.8;
+      }
     }
     if (random_.chance(0.5)) spread_out();
     for (int i = 0; i < 6; ++i) set_home_state(i);
@@ -667,6 +675,7 @@ class World {
     }
     node.session.emplace(std::move(*session));
     node.channel = 0;
+    node.low_power = false;
     node.next_input = g_now;
     if (node.wants_pairing) (void)node.session->start_pairing();
     trace("device %02x starts, epoch %u", node.config.mac[5], node.flash.epoch);
@@ -790,10 +799,11 @@ class World {
     if (stop > kSend) {
       if (effects.pass_on) {
         ++g_totals.passed_on;
-        transmit(node.config.mac, node.channel, *effects.pass_on);
+        transmit(node, *effects.pass_on);
       }
       if (effects.channel) node.channel = *effects.channel;
-      if (effects.send) transmit(node.config.mac, node.channel, *effects.send);
+      if (effects.low_power) node.low_power = *effects.low_power;
+      if (effects.send) transmit(node, *effects.send);
       if (effects.notice) notice(node, *effects.notice);
       if (effects.firmware) store(node, *effects.firmware);
       if (effects.restart) return cold_boot(node, 100);
@@ -905,6 +915,15 @@ class World {
   }
 
   // Radio
+
+  void transmit(const Node& node, const Frame& frame) {
+    if (node.low_power) ++g_totals.low_power;
+    if (!node.low_power && random_.chance(node.lost_at_full_power)) {
+      ++g_totals.distorted;
+      return;
+    }
+    transmit(node.config.mac, node.channel, frame);
+  }
 
   void transmit(const Mac& from, uint8_t channel, const Frame& frame) {
     ++g_totals.frames;
@@ -1039,7 +1058,10 @@ class World {
     trace("the losses stop");
     calm_ = true;
     settings_ = Settings{0, 0, 0, 0, 0, 0, 0, 0, 3};
-    for (Node& node : nodes_) node.busy_until = 0;
+    for (Node& node : nodes_) {
+      node.busy_until = 0;
+      if (node.lost_at_full_power > 0) node.lost_at_full_power = 1;  // no more chance
+    }
     silenced_until_.clear();
   }
 
@@ -1158,6 +1180,13 @@ class World {
     quiet_ = true;
     // The first heartbeat may still find out that the bridge rebooted.
     run_quietly(60000);
+    // A few more prove which power a device needs.
+    const auto unsure = [](const Node& n) {
+      return n.config.listening && n.lost_at_full_power > 0 && !n.session->prefers_low_power();
+    };
+    for (int i = 0; i < 3 && std::any_of(nodes_.begin(), nodes_.end(), unsure); ++i) {
+      run_quietly(kHeartbeatMs);
+    }
     // The count starts between two heartbeats, not in the middle of one.
     uint64_t frames = g_totals.frames;
     for (int seconds = 0; seconds < 60; ++seconds) {
@@ -1273,6 +1302,7 @@ int main(int argc, char** argv) {
               "  events: %llu, %llu answered, %llu unsure of which %llu arrived. commands: %llu, "
               "%llu applied. %llu states, %llu nudges, %llu seals\n"
               "  relays: %llu frames passed on, %llu events of far devices answered\n"
+              "  power: %llu frames at low power, %llu distorted at full power\n"
               "  firmware: %llu releases, %llu downloads started, %llu installed\n"
               "  held back: %llu packets, %llu refused because they were late. refused to pair: "
               "%llu\n",
@@ -1290,7 +1320,8 @@ int main(int argc, char** argv) {
               (unsigned long long)t.commands, (unsigned long long)t.applied,
               (unsigned long long)t.states, (unsigned long long)t.nudges,
               (unsigned long long)t.seals, (unsigned long long)t.passed_on,
-              (unsigned long long)t.far_answered, (unsigned long long)t.releases,
+              (unsigned long long)t.far_answered, (unsigned long long)t.low_power,
+              (unsigned long long)t.distorted, (unsigned long long)t.releases,
               (unsigned long long)t.update_starts, (unsigned long long)t.updates,
               (unsigned long long)t.held, (unsigned long long)t.refused_late,
               (unsigned long long)t.refused_paired);

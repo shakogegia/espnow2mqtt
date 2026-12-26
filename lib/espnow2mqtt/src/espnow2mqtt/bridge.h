@@ -25,7 +25,10 @@
 namespace e2m {
 
 constexpr uint32_t kPermitJoinMs = 120 * 1000;
-constexpr int kMinPairingRssi = -60;  // dBm
+// In dBm. Only near devices can pair. One that sends with low power arrives 11.5 dB weaker, and
+// the boards that need it have poor antennas: some reach -71 from a meter away.
+constexpr int kMinPairingRssi = -60;
+constexpr int kMinPairingRssiLowPower = -75;
 
 // The bridge raises its epoch while it runs. It reserves so many at a time, because
 // each reservation is a write to flash.

@@ -2,8 +2,8 @@
 # nothing to fill in. The browser installer offers it ready-made.
 #
 # It looks for a bridge until it finds one: turn on "Pair new devices" in Home
-# Assistant. Then press BOOT, and Home Assistant shows it. To pair it with
-# another bridge, hold BOOT for 3 seconds.
+# Assistant. Then turn on its LED there, or press BOOT briefly, and Home Assistant
+# shows it. To pair it with another bridge, hold BOOT for 3 seconds.
 
 esp32: &board
   # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
@@ -16,6 +16,9 @@ substitutions:
   version: dev
   board: *board  # so that the BOOT button gets the pin that it has on this chip
   boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  # The LED of common boards. A color LED ignores this, and then only the log shows the command.
+  led_pin: ${ dict(esp32='GPIO2', esp32s2='GPIO15', esp32s3='GPIO21', esp32c5='GPIO27', esp32c6='GPIO15').get(board.variant, 'GPIO8') }
+  led_inverted: ${ board.variant in ['esp32s3', 'esp32c3', 'esp32c6'] }  # it lights up when the pin is low
   # Where ESPHome gets the code. `make esphome-examples` uses the local copy.
   source: github://shakogegia/espnow2mqtt@main
 
@@ -36,7 +39,7 @@ external_components:
 espnow2mqtt_device:
   expire_after: 5min
   sensors: [chip_temperature, uptime_s]
-  switches: [test_switch]
+  switches: [led]
   events: [boot_button]
 
 sensor:
@@ -50,11 +53,13 @@ sensor:
     update_interval: 60s
 
 switch:
-  # Switches nothing. The log shows that the command arrived.
-  - platform: template
-    id: test_switch
-    name: Test switch
-    optimistic: true
+  - platform: gpio
+    id: led
+    name: LED
+    pin:
+      number: ${led_pin}
+      inverted: ${led_inverted}
+      ignore_strapping_warning: ${ board.variant not in ['esp32s2', 'esp32s3'] }
 
 event:
   - platform: template

@@ -94,7 +94,7 @@ A reboot of the bridge is the hard case. The new boot doesn't know what the old 
 
 A command also expires, so that an old press doesn't open a valve days later. It lives as long as the device's values do, or for 1 hour if they don't expire. A command for a lock, a garage door, a gate or a robot lives for only a minute. Entities with the entity category `config` are settings and never expire, unless they are a button or something that moves. The bridge keeps them in flash until the device confirms them, so they also survive a restart of the bridge. If the bridge restarts just before a confirm arrives, the device gets the same setting again, which changes nothing. A device that sleeps for longer than an hour needs an expiry time to get its other commands.
 
-**Everything stops.** A device that gets no answer searches all channels for about 2.4 seconds and gives up. A device on a battery can then sleep. After a failed search it searches less often.
+**Everything stops.** A device that gets no answer searches all channels for less than 3 seconds and gives up. A device on a battery can then sleep. After a failed search it searches less often.
 
 ### Commands and states without a wait
 
@@ -146,7 +146,7 @@ ESP-NOW's own encryption can't be used. It doesn't work for broadcasts, it allow
 2. You turn on the bridge's **Pair new devices** switch. Pairing stays allowed for 2 minutes.
 3. You hold the new device near the bridge and start its pairing mode.
 4. The device broadcasts `PairReq` with an X25519 public key.
-5. The bridge accepts the request only while pairing is allowed and only if the signal is strong. That means the device has to be close.
+5. The bridge accepts the request only while pairing is allowed and only if the signal is strong. That means the device has to be close. A device that sends [with low power](protocol.md#transmit-power) says so, and may arrive weaker.
 6. The bridge answers with its own public key. Both sides derive the device key from the shared secret, both public keys, both MAC addresses, and the code.
 7. The device sends `Describe`, encrypted with the new key. Its entities appear in Home Assistant, and **Pair new devices** turns off.
 

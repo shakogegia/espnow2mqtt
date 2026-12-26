@@ -64,10 +64,10 @@ The test device needs only a board: nothing to wire and nothing to fill in. It s
 
 3. Hold the board within about a meter of the bridge.
 
-**ESP-NOW test device** appears in Home Assistant. Press **BOOT** on the board, or **FLASH** on a NodeMCU, and its **Button** event fires. An [automation can start from it](actions.md#button). If it doesn't appear, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
+**ESP-NOW test device** appears in Home Assistant. Turn on its **LED** switch, and the LED on the board follows. Press **BOOT** on the board briefly, or **FLASH** on a NodeMCU, and its **Button** event fires. An [automation can start from it](actions.md#button). If it doesn't appear, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
 
 ::: details What it does on each chip
-- **ESP32:** it sends the chip's temperature, and the switch only shows up in the log.
+- **ESP32:** it sends the chip's temperature. The switch works with the LED of most ESP32 and ESP32-C3 boards. Other boards wire their LED in another way or have a color LED, which stays dark. The log shows each command.
 - **ESP8266:** it sends the supply voltage, and the switch turns on the blue LED. Leave the A0 pin unconnected, because the voltage is measured there.
 - **D1 mini and ESP-01:** they have no button. Connect GPIO0 (**D3** on the D1 mini) to GND for a moment instead.
 - The oldest ESP-01 boards have less than 1 MB of flash, which is too little.

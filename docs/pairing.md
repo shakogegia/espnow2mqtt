@@ -45,7 +45,7 @@ If a device has neither, connect it over USB, erase it with `esptool erase-flash
 | Last pairing result | What to do |
 |---|---|
 | `No device asked to pair in time` | **Pair new devices** turns off after 2 minutes. Turn it on again, then take the device's power off and on |
-| `Refused …: too far away` | Hold the device within a meter of the bridge. A relay doesn't help here. If it is that close already, its signal is weak: turn it, and keep metal away from its antenna |
+| `Refused …: too far away` | Hold the device within a meter of the bridge. A relay doesn't help here. If it is that close already, its signal is weak: turn it, and keep metal away from its antenna. A bridge no newer than 0.12.0 also refuses [some small boards](boards.md#small-boards) that are close enough, so update it |
 | `Refused …: the bridge is full` | The bridge holds 32 devices. Press **Forget device** on one that you don't use |
 | `Refused …: it is already paired` | The bridge has a device with this address. If it is yours and lost its key, press **Forget device** on its page, then pair it again |
 | `Refused …: it has another version` | Update the bridge and flash the device again, both with the same version of espnow2mqtt |
@@ -58,4 +58,6 @@ If nothing happens at all:
 - A device that was paired with another bridge doesn't look for a new one by itself. [Pair it again](#pair-a-device-again) with its button.
 - After **Forget device**, a device on a battery looks for a bridge only when its power comes on, or on an ESP32 also after a reset. If the bridge restarted before the device sent something, the device doesn't know that it was forgotten. Start pairing on the device then too.
 - A device on a battery looks for a bridge for only a minute. Turn on **Pair new devices** first, then take its power off and on. On an ESP32 you can also press reset, but a sleeping ESP8266 takes that for a normal wake.
+- Some small boards [distort their own signal](boards.md#small-boards), so the bridge never hears them. Firmware up to version 0.12.0 has no answer to that, so install a newer one on the device.
+- Opening the log over USB restarts some boards. That does no harm: a new device then starts to look again.
 - If the device has a pairing code, type the same code into **Pairing code** on the bridge's page.

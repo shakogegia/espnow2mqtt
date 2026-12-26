@@ -22,6 +22,14 @@ Boards such as the NodeMCU, the D1 mini and the ESP-01 can be devices, with the 
 - **No pin wakes it.** A button or contact from RST to GND does.
 - **Pairing a sleeping device again** needs the power off and on. A reset looks like a normal wake to it.
 
+## Small boards with a weak signal {#small-boards}
+
+Some small boards distort their own signal when they send at full power. Then they hear the bridge, but the bridge doesn't hear them. We saw this on an ESP32-C3 SuperMini, and other people report it for the same kind of board. Not every one of them has the problem.
+
+You don't have to set anything. A device on an ESP32 notices this by itself and sends with less power, and its log says so. A board with a good radio stays at full power. The bridge does the same with its Wi-Fi.
+
+Less power means less range. Our board arrived at the bridge with -71 dBm from only a meter away, which is enough for all packets and for updates. If the device is unreliable at its place, put a [relay](range.md) between them, or take a board with a better antenna.
+
 ## What doesn't work
 
 - **ESP32 chips without Wi-Fi**, such as the ESP32-H2 and ESP32-P4. ESP-NOW uses the Wi-Fi radio.

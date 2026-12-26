@@ -150,12 +150,23 @@ A device has one request in the air at a time. The bridge answers each packet th
 ESP-NOW works on one Wi-Fi channel at a time, and the bridge uses the channel of its router. A device does this for each request.
 
 1. It sends the frame four times on the channel where the bridge last answered. It waits 50, 60, 80 and 100 ms for the answer.
-2. It then tries every channel in the order 1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13. It sends the frame twice per channel and waits 40 ms each time. It goes through the list twice.
-3. It gives up. This is about 2.4 seconds after the first try.
+2. A chip that can lower its [transmit power](#transmit-power) does the same again with the other power.
+3. It then tries every channel in the order 1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13. It sends the frame twice per channel and waits 40 ms each time. It goes through the list twice.
+4. It gives up. This is about 2.7 seconds after the first try, or 2.4 seconds without step 2.
 
 It sends the first frame to the bridge's MAC address and the second one as a broadcast, and so on in turn. If its last answer came through a [relay](#relays), it begins with the broadcast instead. Relays can hear only broadcasts. An ESP8266 sends every frame as a broadcast.
 
-After a failed search, a device that sleeps skips step 2 for its next 1, 3 or 7 requests, so that a missing bridge doesn't empty the battery. A listening device tries again by itself after 4, 8 and then every 16 seconds.
+After a failed search, a device that sleeps skips steps 2 and 3 for its next 1, 3 or 7 requests, so that a missing bridge doesn't empty the battery. A listening device tries again by itself after 4, 8 and then every 16 seconds.
+
+### Transmit power
+
+Some boards distort their own signal at full power, and nobody understands it. A device on an ESP32 has two powers for that: full power, which is about 20 dBm, and low power, which is 8.5 dBm. Low power costs range, so the device uses it only after it was needed several times:
+
+- It counts how often low power won. That is when the bridge answers in step 2 of the search, at low power, after four frames at full power had no answer.
+- The bridge's answer to one of the first two frames at full power takes one win away.
+- With 3 wins, low power becomes the usual one, and full power the other one. An answer at full power then takes one win away, and full power is the usual one again.
+
+Step 3 uses the usual power. If the last search failed too, the second round uses the other power. The count survives deep sleep, but not a reset.
 
 ## Relays
 
@@ -618,7 +629,7 @@ Pairing gives a device and the bridge a shared key. Both make a new X25519 key p
 
 ### PairReq
 
-The payload is the device's public key, 32 bytes. `peer_epoch` is 0. The device broadcasts the same packet every 120 ms, each time on the next channel, for at most 60 seconds.
+The payload is the device's public key, 32 bytes. `peer_epoch` is 0. The device broadcasts the same packet every 120 ms, each time on the next channel, for at most 60 seconds. If it can lower its [transmit power](#transmit-power), every second round of all channels goes out at low power. `tries` is 1 in those frames, and 0 at full power.
 
 ### PairResp
 
@@ -643,7 +654,7 @@ confirm = the first 8 bytes of HMAC-SHA256(shared, message) with label "confirm"
 ### Steps
 
 1. Home Assistant sets the pairing code, if the device has one, and turns **Pair new devices** on. It turns itself off after 120 seconds.
-2. The bridge accepts a `PairReq` only while **Pair new devices** is on, only at -60 dBm or stronger, and only for up to 32 devices. A near device sounds weaker on the channels next to the bridge's, so the bridge shows `TooFarAway` only after 4 seconds without a stronger `PairReq` from it. It refuses the MAC address of a device that it has with `AlreadyPaired`, unless that device belongs to another bridge now, or has sent nothing but `Describe` since its pairing in this boot. If a `PairReq` this strong has another `version`, the bridge shows `BadVersion` as the reason and sends no answer. The first four bytes of a frame have the same meaning in every version.
+2. The bridge accepts a `PairReq` only while **Pair new devices** is on, only from near devices, and only for up to 32 of them. Near means -60 dBm or stronger, or -75 dBm if `tries` says that the frame was sent at low power. A near device sounds weaker on the channels next to the bridge's, so the bridge shows `TooFarAway` only after 4 seconds without a stronger `PairReq` from it. It refuses the MAC address of a device that it has with `AlreadyPaired`, unless that device belongs to another bridge now, or has sent nothing but `Describe` since its pairing in this boot. If a `PairReq` this strong has another `version`, the bridge shows `BadVersion` as the reason and sends no answer. The first four bytes of a frame have the same meaning in every version.
 3. The bridge derives the key and keeps it as a candidate. It answers a resent `PairReq` with the same `PairResp`. For 5 seconds, no other device can replace the candidate.
 4. The device checks `device_key` and `confirm`. It then sends `Describe` packets with the new key and `peer_epoch` 0.
 5. The bridge answers `resync`, because it can't know yet if the device is there now.
@@ -666,7 +677,7 @@ A device that listens hears this at once, because the bridge nudges it. If the b
 | Flash | Key, bridge MAC | Committed when pairing succeeds. The MAC also when a bridge with the same key answers from another one, after a [restore](#backup-message) |
 | Flash | Id of the last batch | Committed before its commands are applied |
 | Flash | Wi-Fi channel | When the bridge answered on another one |
-| RTC memory | `counter`, bridge epoch, search backoff, and a copy of the above | Written before deep sleep, cleared on wake |
+| RTC memory | `counter`, bridge epoch, search backoff, wins of low power, and a copy of the above | Written before deep sleep, cleared on wake |
 
 If a commit fails, the device must not send or apply anything. It restarts.
 
