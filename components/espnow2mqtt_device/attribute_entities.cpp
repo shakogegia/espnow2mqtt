@@ -1,4 +1,4 @@
-// The entities that have several values: lights, covers, valves, locks, fans and thermostats
+// The entities that have several values: lights, covers, valves, locks, fans, thermostats and sirens
 
 #include "espnow2mqtt_device.h"
 
@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <type_traits>
 
 #include "describe.h"
 
@@ -35,7 +36,8 @@ static constexpr float NOTHING = NAN;
 
 template<typename E>
 void Espnow2MqttDevice::add_with_attributes_(E *entity, Entry entry, std::function<Attributes()> values) {
-  entry.entity = entity;
+  if constexpr (std::is_convertible_v<E *, EntityBase *>)
+    entry.entity = entity;
   entry.report = [this, values = std::move(values)](uint8_t id) {
     if (this->usable_())
       this->device_->set(id, values());
@@ -552,6 +554,53 @@ void Espnow2MqttDevice::add(const char *key, climate::Climate *climate) {
   this->add_with_attributes_(climate, std::move(entry), [climate] { return values_of(climate); });
 }
 #endif
+
+e2m::Entity Siren::describe(const char *key) const {
+  e2m::Entity described;
+  described.kind = e2m::EntityKind::Siren;
+  described.key = key;
+  described.name = this->name_;
+  described.icon = unless_empty(this->icon_);
+  if (!this->tones_.empty())
+    described.attributes.push_back({Attr::Tone, this->tones_});
+  if (this->has_volume_)
+    described.attributes.push_back({Attr::Volume});
+  described.attributes.push_back({Attr::Duration});
+  return described;
+}
+
+Attributes Siren::values() const {
+  Attributes values{{Attr::On, this->on_}};
+  if (!this->tones_.empty())
+    values.set(Attr::Tone, this->tone_);
+  if (this->has_volume_)
+    values.set(Attr::Volume, this->volume_);
+  return values;
+}
+
+void Siren::obey(const Attributes &wanted) {
+  this->tone_ = static_cast<uint8_t>(wanted.get(Attr::Tone).value_or(this->tone_));
+  this->volume_ = wanted.get(Attr::Volume).value_or(this->volume_);
+  this->on_ = wanted.get(Attr::On).value_or(this->on_) > 0;
+  this->cancel_timeout("off");
+  this->on_trigger_->stop_action();  // it can be a tune that goes on
+  if (this->on_) {
+    if (const auto seconds = wanted.get(Attr::Duration); seconds && *seconds > 0)
+      this->set_timeout("off", static_cast<uint32_t>(*seconds * 1000.0f), [this] { this->turn_off(); });
+    this->on_trigger_->trigger(this->tones_.empty() ? std::string() : this->tones_[this->tone_], this->volume_ / 100.0f);
+  } else {
+    this->off_trigger_->trigger();
+  }
+  for (const auto &callback : this->callbacks_)
+    callback();
+}
+
+void Espnow2MqttDevice::add(const char *key, Siren *siren) {
+  Entry entry{};
+  entry.describe = [key, siren] { return siren->describe(key); };
+  entry.obey = [siren](const e2m::Value &value) { siren->obey(std::get<Attributes>(value)); };
+  this->add_with_attributes_(siren, std::move(entry), [siren] { return siren->values(); });
+}
 
 }  // namespace esphome::espnow2mqtt_device
 

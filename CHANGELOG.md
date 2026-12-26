@@ -8,6 +8,7 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ### Fixed
 
+- The page about Arduino named an old version of the library for PlatformIO, so new projects got 0.6 ([#188](https://github.com/shakogegia/espnow2mqtt/issues/188)).
 - The file from **Download diagnostics** still had some addresses and names in it, such as those in the activity list. They are now removed ([#189](https://github.com/shakogegia/espnow2mqtt/issues/189)).
 
 ## [0.10.0] - 2026-12-26
@@ -19,6 +20,7 @@ Update the bridge and the Home Assistant integration. The devices that you have 
 ### Added
 
 - A device can be a [tag reader](https://shakogegia.github.io/espnow2mqtt/devices#tags) for NFC and RFID cards. The tags show up under **Tags** in Home Assistant, where an automation can start from them ([#149](https://github.com/shakogegia/espnow2mqtt/issues/149)).
+- A device can be a [siren](https://shakogegia.github.io/espnow2mqtt/devices#sirens) or a chime, with tones, a volume and a duration. A button can ring it without Home Assistant, as a doorbell ([#150](https://github.com/shakogegia/espnow2mqtt/issues/150)).
 - A button can [control a light without Home Assistant](https://shakogegia.github.io/espnow2mqtt/actions#without-home-assistant), so it still works while Home Assistant restarts or the MQTT server is off. Set it up under **Direct control** on the button's page. It works for lights, switches, fans and blinds that use the same bridge as the button ([#93](https://github.com/shakogegia/espnow2mqtt/issues/93)).
 
 ### Changed

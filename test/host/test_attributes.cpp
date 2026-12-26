@@ -1,4 +1,4 @@
-// Lights, covers, valves, locks, fans and thermostats: entities with several values.
+// Lights, covers, valves, locks, fans, thermostats and sirens: entities with several values.
 
 #include <cmath>
 
@@ -48,6 +48,10 @@ Entity thermostat() {
               {{Attr::Mode, {"off", "heat"}}, {Attr::Action}, {Attr::CurrentTemperature},
                {Attr::TargetTemperature}, {Attr::Preset, {"eco"}}},
               Range{5, 30, 0.5f});
+}
+
+Entity siren() {
+  return make(EntityKind::Siren, {{Attr::Tone, {"Fire", "Doorbell, short"}}, {Attr::Volume}, {Attr::Duration}});
 }
 
 Description with(Entity entity) {
@@ -125,6 +129,7 @@ TEST(descriptions_refuse_what_home_assistant_would) {
                      Range{5, NAN, 1})) == Error::MissingRange);
   CHECK(refusal(make(EntityKind::Text, {}, Range{0, 64, 0})) == Error::MissingRange);
   CHECK(refusal(make(EntityKind::Sensor, {{Attr::Brightness}})) == Error::BadAttribute);
+  CHECK(refusal(make(EntityKind::Siren, {{Attr::Tone, {"1"}}})) == Error::BadAttribute);
   Entity misplaced = make(EntityKind::Light);
   misplaced.options = {"Rainbow"};
   CHECK(refusal(misplaced) == Error::BadAttribute);
@@ -145,6 +150,11 @@ TEST(states_become_one_json_object) {
   CHECK_EQ(state(thermostat(), Attributes{{Attr::Mode, 1}, {Attr::Action, ClimateAction::Heating},
                                           {Attr::CurrentTemperature, 19.4f}, {Attr::TargetTemperature, 21}}),
            std::string(R"({"mode":"heat","action":"heating","current_temperature":19.4,"temperature":21})"));
+}
+
+TEST(a_state_of_a_siren_has_what_it_does_now) {
+  CHECK_EQ(state(siren(), Attributes{{Attr::On, 1}, {Attr::Volume, 40}, {Attr::Tone, 0}}),
+           std::string(R"({"state":"ON","volume":40,"tone":"Fire"})"));
 }
 
 TEST(values_must_fit_the_entity) {
@@ -181,6 +191,9 @@ TEST(commands_become_attributes) {
   CHECK(gives(thermostat(), "mode=heat", {{Attr::Mode, 1}}));
   CHECK(gives(thermostat(), "temperature=21.5", {{Attr::TargetTemperature, 21.5f}}));
   CHECK(gives(thermostat(), "preset=none", {{Attr::Preset, kNoOption}}));
+  CHECK(gives(siren(), "ON,volume=40,duration=5,tone=Doorbell, short",
+              {{Attr::On, 1}, {Attr::Volume, 40}, {Attr::Duration, 5}, {Attr::Tone, 1}}));
+  CHECK(gives(make(EntityKind::Siren), "OFF", {{Attr::On, 0}}));
   CHECK(gives(make(EntityKind::Lock), "UNLOCK", {{Attr::Lock, LockState::Unlocked}}));
   CHECK(gives(make(EntityKind::Lock, {{Attr::Latch}}), "OPEN", {{Attr::Latch, 1}}));
 
@@ -193,6 +206,10 @@ TEST(commands_become_attributes) {
                            "action=heating", "current_temperature=20", "ON"}) {
     CHECK_ERROR(parse_command(thermostat(), text), Error::BadValue);
   }
+  for (const char* text : {"volume=101", "duration=-1", "duration=86401", "tone=Water"}) {
+    CHECK_ERROR(parse_command(siren(), text), Error::BadValue);
+  }
+  CHECK_ERROR(parse_command(make(EntityKind::Siren), "ON,volume=5"), Error::BadValue);
   CHECK_ERROR(parse_command(fan(), "speed=5"), Error::BadValue);
   CHECK_ERROR(parse_command(cover(), "motion=opening"), Error::BadValue);
   CHECK_ERROR(parse_command(make(EntityKind::Lock), "OPEN"), Error::BadValue);

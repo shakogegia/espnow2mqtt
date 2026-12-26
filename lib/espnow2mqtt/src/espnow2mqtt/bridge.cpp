@@ -65,16 +65,16 @@ std::vector<std::string> without(std::vector<std::string> topics,
 }
 
 // It is still wanted when the device wakes, however late that is, and nothing
-// moves or opens because of it.
+// moves, opens or sounds because of it.
 bool is_setting(const Entity& entity) {
-  return entity.kind != EntityKind::Button && !moves(entity.kind) &&
+  return entity.kind != EntityKind::Button && !moves(entity.kind) && !acts_now_or_never(entity) &&
          entity.entity_category == "config";
 }
 
 // When a command is too old to act. A setting has no such time.
 std::optional<uint64_t> command_deadline(const Description& description, const Entity& entity,
                                          bool listening, uint64_t now) {
-  if (opens_a_door(entity)) return now + kPromptCommandLifetimeMs;
+  if (acts_now_or_never(entity)) return now + kPromptCommandLifetimeMs;
   if (is_setting(entity)) return std::nullopt;
   const uint64_t expiry = uint64_t{description.expire_after_s} * 1000;
   const uint64_t lifetime = expiry > 0 ? expiry : kCommandLifetimeMs;

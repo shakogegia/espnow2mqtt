@@ -17,7 +17,8 @@ Description lamp_description() {
                 make_entity(4, EntityKind::Cover, "garage", "Garage"),
                 make_entity(5, EntityKind::Lock, "door", "Door"),
                 make_entity(6, EntityKind::Switch, "night_mode", "Night mode"),
-                make_entity(7, EntityKind::Valve, "tap", "Tap")};
+                make_entity(7, EntityKind::Valve, "tap", "Tap"),
+                make_entity(8, EntityKind::Siren, "chime", "Chime")};
   d.entities[0].attributes = {{Attr::Brightness}};
   d.entities[2].attributes = {{Attr::Motion}};
   d.entities[3].device_class = "garage";
@@ -144,6 +145,10 @@ TEST(link_sets_switches_and_covers) {
   relay.press();
   CHECK(relay.obey() == (std::vector<ReportItem>{{2, true}}));
 
+  House chime("chime");
+  chime.press();
+  CHECK(chime.obey() == (std::vector<ReportItem>{{8, Attributes{{Attr::On, 1}}}}));
+
   House blind("blind", "OPEN");
   blind.press();
   CHECK(blind.obey() == (std::vector<ReportItem>{{3, Attributes{{Attr::Position, 100}}}}));
@@ -220,14 +225,14 @@ TEST(only_what_loses_nothing_is_answered_without_mqtt) {
   House house;
   Description with_sensor = lamp_description();
   with_sensor.expire_after_s = 300;
-  with_sensor.entities.push_back(make_entity(8, EntityKind::Sensor, "power", "Power"));
+  with_sensor.entities.push_back(make_entity(9, EntityKind::Sensor, "power", "Power"));
   house.lamp.set(with_sensor);
   for (const Bytes& frame : house.lamp.describe()) house.from_lamp(frame);
   house.bridge.on_mqtt_disconnected();
 
   // The event without a link is for Home Assistant
   CHECK(receive(house.bridge, house.event(1)).refused == Error::Offline);
-  CHECK(house.from_lamp(house.lamp.report(Report{{{8, 5.0f}}})).refused == Error::Offline);
+  CHECK(house.from_lamp(house.lamp.report(Report{{{9, 5.0f}}})).refused == Error::Offline);
   const Call call{"light.turn_on", "light.desk", {}};
   CHECK(receive(house.bridge, house.button.frame(PacketType::Call, call)).refused ==
         Error::Offline);

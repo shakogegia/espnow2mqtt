@@ -42,6 +42,7 @@ constexpr KindRule kKindRules[] = {
     {EntityKind::Valve, false, false},      {EntityKind::Lock, false, false},
     {EntityKind::Fan, false, false},        {EntityKind::Climate, false, false},
     {EntityKind::Text, false, false},       {EntityKind::Tag, false, false},
+    {EntityKind::Siren, false, false},
 };
 
 const KindRule* find_kind(uint8_t kind) {
