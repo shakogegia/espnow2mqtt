@@ -25,10 +25,12 @@ Your devices never join your Wi-Fi, in both cases. They talk to the bridge over 
 
 ## Start here {#start}
 
+Each page has all the steps for that combination.
+
 | | From the browser | With ESPHome |
 |---|---|---|
-| **Over Wi-Fi** | [Wi-Fi from the browser](flash.md) | [Wi-Fi with ESPHome](install.md#wi-fi) |
-| **Over USB** | [USB from the browser](usb.md) | [USB with ESPHome](install.md#usb) |
+| **Over Wi-Fi** | [Wi-Fi from the browser](flash.md) | [Wi-Fi with ESPHome](install.md) |
+| **Over USB** | [USB from the browser](usb.md) | [USB with ESPHome](usb-esphome.md) |
 
 You can [change the connection later](usb.md#change-a-bridge-from-wi-fi-to-usb-or-back), without pairing your devices again. You can also have [more than one bridge](another-bridge.md), such as one on Wi-Fi and one on a cable.
 

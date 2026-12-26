@@ -113,6 +113,7 @@ export default defineConfig({
       'flash.md': { text: 'Try a test device', link: '/test-device' },
       'usb.md': { text: 'Try a test device', link: '/test-device' },
       'install.md': { text: 'Try a test device', link: '/test-device' },
+      'usb-esphome.md': { text: 'Try a test device', link: '/test-device' },
     }
     page.frontmatter.next ??= next[page.relativePath]
   },
@@ -147,9 +148,20 @@ export default defineConfig({
         text: 'Bridge',
         items: [
           { text: 'Set up a bridge', link: '/bridges' },
-          { text: 'Connect over Wi-Fi', link: '/flash' },
-          { text: 'Connect over USB', link: '/usb' },
-          { text: 'Install with ESPHome', link: '/install' },
+          {
+            text: 'Over Wi-Fi',
+            items: [
+              { text: 'From the browser', link: '/flash' },
+              { text: 'With ESPHome', link: '/install' },
+            ],
+          },
+          {
+            text: 'Over USB',
+            items: [
+              { text: 'From the browser', link: '/usb' },
+              { text: 'With ESPHome', link: '/usb-esphome' },
+            ],
+          },
           { text: 'Look after the bridge', link: '/bridge' },
         ],
       },
@@ -174,7 +186,7 @@ export default defineConfig({
         ],
       },
       {
-        text: 'Reach farther',
+        text: 'Extend the range',
         items: [
           { text: 'Relays', link: '/range' },
           { text: 'Add another bridge', link: '/another-bridge' },

@@ -1,8 +1,8 @@
-# Connect a bridge over USB
+# A bridge over USB, from the browser
 
 This bridge plugs into the computer that runs Home Assistant. It uses no Wi-Fi: its messages go over the cable, and Home Assistant hands them to your MQTT broker. Your devices, the **ESP-NOW** page and everything else work in the same way.
 
-You install it from this page, without other software. You can also [install it with ESPHome](install.md#usb) and continue with [step 2](#_2-connect-it-to-home-assistant). [Set up a bridge](bridges.md) compares USB with Wi-Fi.
+You install it from this page, without other software. You can also [install it with ESPHome](usb-esphome.md). [Set up a bridge](bridges.md) compares USB with Wi-Fi.
 
 You need Home Assistant with the [MQTT integration](start.md#mqtt), and version 0.11.0 or later of the bridge and of the ESP-NOW integration.
 
@@ -41,7 +41,7 @@ If you want to use another board, [replace the bridge](bridge.md#replace-a-broke
 
 ## Updates
 
-This is about a bridge from the browser. One with [your own YAML](install.md#usb) is updated in ESPHome.
+This is about a bridge from the browser. One that you [built in ESPHome](usb-esphome.md#updates) is updated there.
 
 Home Assistant offers new versions on the **ESP-NOW** page. It downloads them from this website and sends them over the cable, which takes a few minutes. The bridge works during that time, and then restarts.
 
