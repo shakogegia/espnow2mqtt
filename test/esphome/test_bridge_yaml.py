@@ -8,6 +8,7 @@ import unittest
 
 from test_device_yaml import BRIDGE, ROOT, SECRETS, esphome
 
+USB = (ROOT / "firmware" / "bridge-usb.yaml").read_text()
 INSTALLER = (ROOT / "firmware" / "bridge-installer.yaml").read_text()
 
 
@@ -34,6 +35,38 @@ class Installer(unittest.TestCase):
         code, output = self.config(re.sub(r"(?m)^  encryption:\n", "", INSTALLER))
         self.assertNotEqual(code, 0)
         self.assertIn("needs 'encryption:' under 'api'", output)
+
+
+class Usb(unittest.TestCase):
+    def config(self, text: str) -> tuple[int, str]:
+        code, output, _ = esphome(["-s", "source", str(ROOT / "components"), "config"], text)
+        return code, output
+
+    def refuses(self, text: str, why: str) -> None:
+        code, output = self.config(text)
+        self.assertNotEqual(code, 0)
+        self.assertIn(why, output)
+
+    def test_every_chip_with_wifi(self):
+        uart = USB.replace("logger:\n", "logger:\n  hardware_uart: UART0\n")
+        for chip in ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61", "esp32s31"):
+            for text in (USB, uart):
+                with self.subTest(chip=chip, uart=text is uart):
+                    code, output = self.config(text.replace("chip: esp32\n", f"chip: {chip}\n"))
+                    self.assertEqual(code, 0, output)
+
+    def test_it_has_no_secrets(self):
+        self.assertNotIn("!secret", USB)
+
+    def test_the_cable_replaces_the_network(self):
+        self.refuses(USB + "\nwifi:\n  ap:\n", "works without 'wifi:'")
+
+    def test_the_port_must_be_there(self):
+        self.refuses(USB.replace("logger:\n", "logger:\n  baud_rate: 0\n"), "with a baud rate above 0")
+        self.refuses(USB.replace("logger:\n", ""), "with a baud rate above 0")
+
+    def test_a_bridge_on_wifi_still_needs_both(self):
+        self.refuses(USB.replace("  connection: usb\n", ""), "needs 'wifi:', unless it has 'connection: usb'")
 
 
 class Name(unittest.TestCase):

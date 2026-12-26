@@ -94,6 +94,14 @@ struct Chip {
   std::set<std::string> client_topics;
   size_t double_subscriptions = 0;  // ESPHome calls back once for each
 
+  // The USB cable, for a bridge that has one instead of Wi-Fi
+  bool usb = false;
+  bool cable = true;
+  bool computer_reads = true;
+  std::deque<uint8_t> usb_to_bridge, usb_to_computer;
+  std::function<void()> millisecond;  // everything else, while the bridge waits
+  uint8_t channel = 1;
+
   // Of the server at BROKER_HOST. Empty takes any login.
   std::string broker_user, broker_password;
   std::vector<std::string> trials;  // the hosts that the bridge tried a login on
@@ -109,6 +117,10 @@ struct Chip {
   }
 };
 extern Chip chip;
+
+// What the broker does. The first one returns false if it can't be reached.
+bool broker_publish(const Chip::Message &message);
+void broker_subscribe(const std::string &topic);
 
 // nvs.h
 
@@ -242,6 +254,9 @@ void run_mqtt_clients();
 // esphome/core
 
 #define USE_API_NOISE
+#define USE_ESPNOW2MQTT_USB
+#define ESPHOME_PROJECT_VERSION "1.2.3"
+#define ESPHOME_VARIANT "ESP32-C3"
 void write_log(char level, const char *format, ...) __attribute__((format(printf, 2, 3)));
 #define ESP_LOGE(tag, ...) write_log('E', __VA_ARGS__)
 #define ESP_LOGW(tag, ...) write_log('W', __VA_ARGS__)
@@ -255,6 +270,13 @@ namespace esphome {
 
 inline uint32_t millis() { return static_cast<uint32_t>(chip.now); }
 inline uint64_t millis_64() { return chip.now; }
+inline void delay(uint32_t ms) {
+  for (; ms > 0; ms--) {
+    chip.now++;
+    if (chip.millisecond)
+      chip.millisecond();
+  }
+}
 inline uint32_t random_uint32() { return static_cast<uint32_t>(chip.now * 2654435761u); }
 
 constexpr size_t MAC_ADDRESS_PRETTY_BUFFER_SIZE = 18;
@@ -280,6 +302,7 @@ class Component {
   virtual void setup() {}
   virtual void loop() {}
   virtual void dump_config() {}
+  virtual void on_safe_shutdown() {}
   virtual float get_setup_priority() const { return 0; }
   void mark_failed() { this->failed_ = true; }
   bool is_failed() const { return this->failed_; }
@@ -342,6 +365,12 @@ class InternalGPIOPin final : public GPIOPin {
   gpio::Flags flags_{gpio::FLAG_NONE};
 };
 
+class HighFrequencyLoopRequester {
+ public:
+  void set(bool active) { this->active = active; }
+  bool active{false};
+};
+
 class StringRef {
  public:
   StringRef(const char *s, size_t n) : base_(s), len_(n) {}
@@ -359,6 +388,7 @@ class StringRef {
 class Application {
  public:
   [[noreturn]] void safe_reboot();
+  Component *usb_connection{nullptr};
   StringRef get_name() const { return {"espnow2mqtt", 11}; }
 };
 extern Application App;
@@ -374,6 +404,18 @@ struct APIServer {
 extern APIServer *global_api_server;
 
 }  // namespace api
+
+namespace logger {
+
+class Logger {
+ public:
+  size_t console_write(const uint8_t *data, size_t size);
+  bool console_read(uint8_t &byte);
+  uint32_t get_baud_rate() const { return 115200; }
+};
+extern Logger *global_logger;
+
+}  // namespace logger
 
 namespace mqtt {
 
@@ -469,6 +511,9 @@ inline const char *espnow_error_to_str(esp_err_t err) { return esp_err_to_name(e
 class ESPNowComponent {
  public:
   using send_callback_t = std::function<void(esp_err_t)>;
+
+  void set_channel_from_action(uint8_t channel) { chip.channel = channel; }
+  uint8_t get_wifi_channel() { return chip.channel; }
 
   void register_unknown_peer_handler(ESPNowUnknownPeerHandler *handler) { this->unknown_peer_ = handler; }
   void register_receive_handler(ESPNowReceivedPacketHandler *handler) { this->receive_ = handler; }

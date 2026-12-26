@@ -969,18 +969,30 @@ Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status)
 }
 
 Message health_message(const BridgeId& bridge, const BridgeHealth& health) {
-  return {bridge.topic(kHealthPart), JsonObject()
-                                         .string("version", kLibraryVersion)
-                                         .string("mac", mac_text(bridge.mac))
-                                         .raw("uptime", std::to_string(health.uptime_s))
-                                         .raw("boots", std::to_string(health.boots))
-                                         .raw("wifi_rssi", std::to_string(health.wifi_rssi))
-                                         .raw("channel", std::to_string(health.channel))
-                                         .raw("free_heap", std::to_string(health.free_heap))
-                                         .raw("devices", std::to_string(health.devices))
-                                         .raw("max_devices", std::to_string(kMaxDevices))
-                                         .raw("max_links", std::to_string(kMaxLinks))
-                                         .str()};
+  JsonObject json;
+  json.string("version", kLibraryVersion)
+      .string("mac", mac_text(bridge.mac))
+      .raw("uptime", std::to_string(health.uptime_s))
+      .raw("boots", std::to_string(health.boots));
+  if (health.wifi_rssi) json.raw("wifi_rssi", std::to_string(*health.wifi_rssi));
+  json.raw("channel", std::to_string(health.channel))
+      .raw("free_heap", std::to_string(health.free_heap))
+      .raw("devices", std::to_string(health.devices))
+      .raw("max_devices", std::to_string(kMaxDevices))
+      .raw("max_links", std::to_string(kMaxLinks));
+  return {bridge.topic(kHealthPart), json.str()};
+}
+
+std::string usb_info(const BridgeId& bridge, const UsbInfo& info) {
+  return JsonObject()
+      .string("mac", mac_text(bridge.mac))
+      .string("name", bridge.name)
+      .string("availability_topic", bridge.topic(kAvailabilityPart))
+      .string("version", info.version.empty() ? kLibraryVersion : info.version)
+      .string("chip", info.chip)
+      .raw("channel", std::to_string(info.channel))
+      .raw("works", info.works ? "true" : "false")
+      .str();
 }
 
 }  // namespace e2m

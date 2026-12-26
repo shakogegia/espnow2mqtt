@@ -16,7 +16,7 @@
 extern "C" {
 
 int qemu_write(const char* text, int size);
-int main();
+int main(int argc, char** argv);
 
 extern void (*__ctors[])();
 extern void (*__ctors_end[])();
@@ -33,7 +33,7 @@ int atexit(void (*)()) { return 0; }
 
 int run() {
   for (auto constructor = __ctors; constructor != __ctors_end; ++constructor) (*constructor)();
-  const int result = main();
+  const int result = main(0, nullptr);
   std::fflush(stdout);
   return result;
 }

@@ -19,12 +19,41 @@ namespace e2m {
 //   Opened  version u8, session u32             the answer
 //   Data    session u32, position u32, bytes    a piece of the stream
 //   Ack     session u32, position u32, again u8 what the receiver wants next
-//   Close   session u32                         the end, or the answer to an unknown session
+//   Close   session u32                         the end, or the answer to an unknown session.
+//                                               With 0, the bridge has just started.
+//
+// The bridge says nothing else until a computer has opened a session.
 //
 // The stream in each direction is a row of messages: size u32, type u8, body. The size
 // counts the type and the body.
 
 constexpr uint8_t kUsbVersion = 1;
+
+// What the messages are for. Topics and payloads are as in MQTT, and u16 is a size or a number.
+
+enum class UsbToComputer : uint8_t {
+  Info = 1,     // JSON about the bridge, once at the start of a session
+  Ready,        // count u8 of the Connected that it answers. What came before was for an earlier connection.
+  Publish,      // retain u8, topic size u16, topic, payload
+  Subscribe,    // topic
+  Unsubscribe,  // topic
+  Answer,       // request u16, and why it failed, in words for the user. Empty if it worked.
+  Quiet,        // the availability topic belongs to another bridge, so don't say "offline" at the end
+};
+
+enum class UsbToBridge : uint8_t {
+  Connected = 1,  // count u8: the MQTT connection works, and it is a new one
+  Disconnected,
+  Message,        // topic size u16, topic, payload
+  Request,        // request u16, a UsbRequest u8, and what that needs
+};
+
+enum class UsbRequest : uint8_t {
+  SetBackupKey = 1,  // the key as base64
+  SetName,           // the name
+  SetLed,            // pin u8, 255 for none, inverted u8
+  SetChannel,        // channel u8
+};
 
 enum class UsbFrameType : uint8_t { Open = 1, Opened, Data, Ack, Close };
 
@@ -106,13 +135,15 @@ class UsbLink {
     UsbMessage message{};
   };
 
+  UsbLink();
+
   std::vector<Event> receive(ByteView bytes, uint64_t now_ms);
   // Call it often. It ends a session when the computer is silent.
   std::vector<Event> tick(uint64_t now_ms);
 
   bool is_open() const { return stream_.has_value(); }
   // Drops the message if there is no session.
-  void send(uint8_t type, ByteView body);
+  void send(UsbToComputer type, ByteView body);
   size_t waiting() const { return stream_ ? stream_->waiting() : 0; }
   // Says goodbye. What still waits is lost.
   void close();

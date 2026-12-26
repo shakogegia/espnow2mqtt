@@ -10,7 +10,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(BUILD)/obj/lib/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o led.o mqtt_connection.o mqtt_login.o test_component.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o led.o mqtt_connection.o mqtt_login.o usb_connection.o test_component.o computer.o platform.o check.o)
 TEST_OBJS := $(patsubst test/host/%.cpp,$(BUILD)/obj/test/%.o,$(wildcard test/host/*.cpp))
 
 CXX := g++
@@ -53,7 +53,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-sim examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
+.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-sim examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -87,9 +87,14 @@ esphome: $(ESPHOME_INSTALLED)
 installer: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../components -s chip $(CHIP) compile firmware/bridge-installer.yaml
 
-# Runs the bridge's ESPHome component on this computer.
+# The bridge for a USB cable instead of Wi-Fi, without secrets.
+bridge-usb: $(ESPHOME_INSTALLED)
+	$(ESPHOME) -s source ../components -s chip $(CHIP) compile firmware/bridge-usb.yaml
+
+# Runs the bridge's ESPHome component on this computer, once with Wi-Fi and once with a USB cable.
 bridge-sim: $(BUILD)/bridge_sim
 	$(BUILD)/bridge_sim
+	E2M_USB=1 $(BUILD)/bridge_sim
 
 # Arduino devices, for every chip in their platformio.ini.
 BOARDS := esp32 esp32-s2 esp32-s3 esp32-c3 esp32-c6
@@ -246,7 +251,9 @@ $(BUILD)/obj/bridge_sim/component.o: components/espnow2mqtt/espnow2mqtt.cpp
 $(BUILD)/obj/bridge_sim/led.o: components/espnow2mqtt/led.cpp
 $(BUILD)/obj/bridge_sim/mqtt_connection.o: components/espnow2mqtt/mqtt_connection.cpp
 $(BUILD)/obj/bridge_sim/mqtt_login.o: components/espnow2mqtt/mqtt_login.cpp
+$(BUILD)/obj/bridge_sim/usb_connection.o: components/espnow2mqtt/usb_connection.cpp
 $(BUILD)/obj/bridge_sim/test_component.o: test/bridge_component/test_component.cpp
+$(BUILD)/obj/bridge_sim/computer.o: test/bridge_component/computer.cpp
 $(BUILD)/obj/bridge_sim/platform.o: test/bridge_component/fake/platform.cpp
 $(BUILD)/obj/bridge_sim/check.o: test/host/check.cpp
 $(BRIDGE_SIM_OBJS):

@@ -1,6 +1,6 @@
 #include "mqtt_login.h"
 
-#ifdef USE_ESP32
+#if defined(USE_ESP32) && defined(USE_MQTT)
 
 #include <utility>
 #include <vector>
@@ -253,4 +253,4 @@ bool MqttLogin::save_(const Login &login) {
 
 }  // namespace esphome::espnow2mqtt
 
-#endif  // USE_ESP32
+#endif  // USE_ESP32 && USE_MQTT

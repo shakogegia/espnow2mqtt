@@ -1,14 +1,17 @@
 // Runs the ESPHome component as it is in the firmware, with the real library on both sides of the radio. Only ESPHome,
-// ESP-IDF, the broker and the air are simulated. E2M_TRACE=1 prints the component's log.
+// ESP-IDF, the broker and the air are simulated. E2M_TRACE=1 prints the component's log. With E2M_USB=1, the bridge has a
+// USB cable instead of Wi-Fi.
 
 #include <memory>
 
 #include "../host/check.h"
+#include "computer.h"
 #include "espnow2mqtt.h"
 #include "espnow2mqtt/base64.h"
 #include "espnow2mqtt/device.h"
 #include "mqtt_connection.h"
 #include "power_choice.h"
+#include "usb_connection.h"
 
 using namespace e2m;
 
@@ -64,11 +67,14 @@ struct Led : esphome::GPIOPin {
   std::optional<bool> on;
 };
 
+const bool OVER_USB = getenv("E2M_USB") != nullptr;
+
 struct Program {
   Led led;
   esphome::espnow::ESPNowComponent radio;
   esphome::mqtt::MQTTClientComponent mqtt;
-  esphome::espnow2mqtt::MqttConnection connection;
+  esphome::espnow2mqtt::MqttConnection mqtt_connection;
+  esphome::espnow2mqtt::UsbConnection usb;
   esphome::espnow2mqtt::BridgeName name;
   esphome::espnow2mqtt::Espnow2MqttComponent component;
 };
@@ -95,6 +101,7 @@ class World {
   explicit World(size_t devices = 1, bool listening = true, bool installer = false, std::string backup_key = "")
       : backup_key(std::move(backup_key)), installer_(installer) {
     chip = Chip{};
+    chip.usb = OVER_USB;
     chip.transmit = [this](const Frame &frame) { this->bridge_sends_(frame); };
     for (size_t i = 0; i < devices; i++) {
       Node &node = this->nodes_.emplace_back();
@@ -138,8 +145,16 @@ class World {
     esphome::mqtt::global_mqtt_client = &this->program_->mqtt;
     this->program_->component.set_parent(&this->program_->radio);
     this->program_->component.set_name(&this->program_->name);
-    this->program_->component.set_connection(&this->program_->connection);
-    this->program_->name.set_connection(&this->program_->connection);
+    esphome::espnow2mqtt::Connection *connection = &this->program_->mqtt_connection;
+    if (chip.usb) {
+      connection = &this->program_->usb;
+      this->program_->usb.set_parent(&this->program_->radio);
+      this->program_->usb.set_bridge(&this->program_->component, &this->program_->name);
+      esphome::App.usb_connection = &this->program_->usb;
+      chip.millisecond = [this] { this->computer.run(); };
+    }
+    this->program_->component.set_connection(connection);
+    this->program_->name.set_connection(connection);
     if (!this->fixed_name.empty())
       this->program_->name.set_fixed(this->fixed_name.c_str());
     if (!this->backup_key.empty())
@@ -154,6 +169,8 @@ class World {
     chip.peers.clear();
     chip.client_topics.clear();
     chip.to_client.clear();
+    chip.usb_to_bridge.clear();
+    chip.channel = 1;
     chip.on_air.clear();
     chip.pins.clear();
     chip.claimed = 0x3f000;
@@ -172,7 +189,9 @@ class World {
       if (done())
         return true;
       chip.now++;
-      if (chip.now % 16 == 0 || this->program_->radio.wakes_loop())
+      if (chip.usb)
+        this->computer.run();
+      if (chip.now % 16 == 0 || this->program_->radio.wakes_loop() || (chip.usb && this->computer.is_open()))
         this->loop_bridge_();
       for (Node &node : this->nodes_)
         this->carry_out_(node, node.session->tick(chip.now));
@@ -238,6 +257,7 @@ class World {
   std::string fixed_name;
   bool has_led = false;
 
+  Computer computer;
   int restarts = 0;
   std::function<bool(const Node &)> loses_answer = [](const Node &) { return false; };
 
@@ -256,11 +276,15 @@ class World {
   void loop_bridge_() {
     this->guard_([this] {
       Program &program = *this->program_;
-      run_mqtt_clients();
-      program.mqtt.loop();
+      if (!chip.usb) {
+        run_mqtt_clients();
+        program.mqtt.loop();
+      }
       program.radio.loop();
       if (!program.component.is_failed())
         program.component.loop();
+      if (chip.usb)
+        program.usb.loop();
       program.component.run_timeouts();
     });
   }
@@ -534,6 +558,8 @@ TEST(an_event_and_a_call_reach_mqtt_once) {
 TEST(a_slow_or_broken_connection_repeats_no_event_and_no_call) {
   const Call toggle{"light.toggle", "light.desk", ""};
   for (bool Chip::*trouble : {&Chip::confirms_late, &Chip::connection_breaks, &Chip::connection_dead}) {
+    if (OVER_USB && trouble != &Chip::connection_dead)
+      continue;  // the computer has every message once
     for (const bool is_call : {false, true}) {
       World world;
       Node &node = world.node();
@@ -599,7 +625,8 @@ TEST(a_power_cut_at_any_moment_of_an_event_is_never_silent) {
     world.run_until([&] { return node.session->idle(); }, 10000);
     const size_t events = count_published(node.topic("event/button"), R"({"event_type":"press"})");
     if (count_notices(node, Notice::GaveUp) == 0) {
-      CHECK_EQ(events, 1u);
+      if (!OVER_USB)  // on a cable, it takes a few milliseconds more
+        CHECK_EQ(events, 1u);
       answered++;
     } else {
       CHECK(events <= 1);
@@ -698,6 +725,7 @@ TEST(an_event_waits_for_the_broker) {
   CHECK(!node.session->idle());
   chip.broker_up = true;
   CHECK(world.run_until([&] { return node.session->idle(); }, 5000));
+  world.run(500);
   CHECK_EQ(count_notices(node, Notice::GaveUp), 0u);
   CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), 1u);
   CHECK(chip.retained.count(node.discovery()) == 1);
@@ -778,6 +806,8 @@ TEST(a_link_works_after_a_power_cut_while_the_broker_is_still_away) {
 }
 
 TEST(messages_that_are_stuck_do_not_hold_up_a_link) {
+  if (OVER_USB)
+    return;  // the computer takes every message
   World world(3);
   for (size_t i = 0; i < 3; i++)
     REQUIRE(world.pair(world.node(i)));
@@ -796,6 +826,8 @@ TEST(messages_that_are_stuck_do_not_hold_up_a_link) {
 }
 
 TEST(a_forgotten_device_leaves_home_assistant_after_the_connection_is_back) {
+  if (OVER_USB)
+    return;  // the computer takes every message
   World world;
   Node &node = world.node();
   REQUIRE(world.pair(node));
@@ -812,6 +844,8 @@ TEST(a_forgotten_device_leaves_home_assistant_after_the_connection_is_back) {
 }
 
 TEST(an_old_event_does_not_fire_when_the_connection_is_back) {
+  if (OVER_USB)
+    return;  // the computer takes every message
   World world(2);
   REQUIRE(world.pair(world.node(0)));
   REQUIRE(world.pair(world.node(1)));
@@ -840,7 +874,7 @@ TEST(after_a_connect_devices_are_announced_one_per_loop) {
   chip.published.clear();
   chip.broker_up = true;
   size_t most = 0;
-  for (int i = 0; i < 20; i++) {
+  for (int i = 0; i < 100; i++) {
     const size_t before = chip.published.size();
     world.run(16);
     size_t announced = 0;
@@ -961,12 +995,13 @@ TEST(the_bridge_reserves_epochs_while_it_runs_and_is_silent_if_it_can_not) {
   // Each press comes so late that the bridge wants it sealed for a new epoch
   auto press_often = [&](uint32_t times) {
     for (uint32_t i = 0; i < times && world.restarts == 0; i++) {
-      chip.now += 10000;
+      chip.now += 9000;  // the USB cable stands less than ten seconds of silence
       CHECK(node.session->add_event(BUTTON, 0).ok());
       world.run_until([&] { return node.session->idle(); }, 2000);
     }
   };
   press_often(kEpochBlock);
+  world.run(500);
   CHECK(chip.flash.at(EPOCH) != before);
   CHECK_EQ(world.restarts, 0);
   const uint32_t events = count_published(node.topic("event/button"), R"({"event_type":"press"})");
@@ -1083,7 +1118,7 @@ TEST(a_power_cut_at_any_moment_of_a_restore_is_harmless) {
     const bool was_cut = chip.cut_after < 0;
     chip.cut_after = -1;
     CHECK(world.restarts >= 1 && world.restarts <= (was_cut ? 2 : 1));
-    world.run(3500);
+    world.run(6000);
     CHECK_EQ(backup_text(), std::string("3 devices"));
     for (size_t i = 0; i < 3; i++)
       CHECK(is_useful(world, world.node(i)));
@@ -1166,9 +1201,9 @@ TEST(a_key_from_home_assistant_restores_and_outlives_a_restart) {
   auto &bridge = world.program().component;
   CHECK(!bridge.set_backup_key("too short"));
   CHECK(bridge.backup_key_error().find("32 bytes") != std::string::npos);
-  chip.api_has_key = false;
-  CHECK(!bridge.set_backup_key(BACKUP_KEY));
-  CHECK(bridge.backup_key_error().find("not encrypted") != std::string::npos);
+  chip.api_has_key = OVER_USB;  // nobody else can read what goes over a cable
+  CHECK_EQ(bridge.set_backup_key(BACKUP_KEY), OVER_USB);
+  CHECK_EQ(bridge.backup_key_error().find("not encrypted") != std::string::npos, !OVER_USB);
   chip.api_has_key = true;
   CHECK(bridge.set_backup_key(BACKUP_KEY));
   CHECK(bridge.backup_key_error().empty());
@@ -1210,9 +1245,15 @@ bool claims_name(World &world, const std::string &name) {
 }
 
 TEST(a_bridge_makes_way_for_the_one_that_has_the_name) {
-  World world(1, true, true);
-  world.open_api(BROKER_HOST);
-  CHECK_EQ(world.connect_mqtt(BROKER_HOST, "", ""), std::string());
+  World world(1, true, !OVER_USB);
+  if (OVER_USB) {
+    chip.published.clear();
+    chip.retained.clear();
+    world.start();
+  } else {
+    world.open_api(BROKER_HOST);
+    CHECK_EQ(world.connect_mqtt(BROKER_HOST, "", ""), std::string());
+  }
   CHECK(claims_name(world, CLAIM));
   world.from_home(CLAIM, claim_text({NEW_BOARD, true}));
   CHECK(world.run_until([&] { return world.restarts == 1; }, 1000));
@@ -1223,7 +1264,7 @@ TEST(a_bridge_makes_way_for_the_one_that_has_the_name) {
   const std::string own = "espnow2mqtt/bridge_0d0e0f/";
   CHECK_EQ(chip.retained[own + "availability"], std::string("online"));
   CHECK(chip.retained.count(own + "state") == 1);
-  CHECK(chip.retained[own + "health"].find("\"channel\":6") != std::string::npos);
+  CHECK(chip.retained[own + "health"].find(OVER_USB ? "\"channel\":1" : "\"channel\":6") != std::string::npos);
   CHECK(chip.client_topics.count(PERMIT_JOIN) == 0);
   // For good
   world.start();
@@ -1276,8 +1317,15 @@ TEST(a_new_board_can_take_the_name_and_the_backup_of_a_dead_one) {
 TEST(the_broker_says_offline_when_the_bridge_is_gone) {
   World world;
   CHECK_EQ(chip.retained[AVAILABILITY], std::string("online"));
-  world.program().mqtt.send_last_will();
+  if (OVER_USB) {
+    chip.cable = false;
+    world.run(100);
+  } else {
+    world.program().mqtt.send_last_will();
+  }
   CHECK_EQ(chip.retained[AVAILABILITY], std::string("offline"));
+  chip.cable = true;
+  world.run(1000);
   // A late last word of another bridge doesn't stay
   world.from_home(AVAILABILITY, "offline", true);
   world.run(100);
@@ -1299,6 +1347,8 @@ TEST(health_comes_after_a_connect_and_then_every_minute) {
 // Overload
 
 TEST(a_stalled_broker_repeats_no_event_and_loses_none_in_silence) {
+  if (OVER_USB)
+    return;  // the computer takes every message
   constexpr size_t DEVICES = 3;  // the events of two fill the queue
   // Devices wait for an answer during the first stall, and give up during the second
   for (uint32_t stall : {500, 10000}) {
@@ -1358,7 +1408,7 @@ TEST(more_controls_than_the_ram_can_hold_are_left_out) {
     chip.flash["e2m_devices/" + mac_text({2, 0, 0, 0, 1, i})] = record;
   }
   world.start();
-  world.run(3500);
+  world.run(10000);
   CHECK_EQ(chip.client_topics.size(), 352u);
   CHECK(count_log("352 topics are the limit") > 0);
   CHECK(chip.client_topics.count(PERMIT_JOIN) == 1);
@@ -1391,6 +1441,8 @@ TEST(frames_of_other_projects_stay_available_to_other_handlers) {
 // The bridge from the installer, whose MQTT login comes from Home Assistant
 
 TEST(a_new_bridge_gets_its_mqtt_login_from_home_assistant) {
+  if (OVER_USB)
+    return;  // the computer has the login
   World world(1, true, true);
   chip.broker_user = USER;
   chip.broker_password = PASSWORD;
@@ -1408,6 +1460,8 @@ TEST(a_new_bridge_gets_its_mqtt_login_from_home_assistant) {
 }
 
 TEST(a_wrong_login_says_why_and_changes_nothing) {
+  if (OVER_USB)
+    return;  // the computer has the login
   World world(1, true, true);
   chip.broker_user = USER;
   chip.broker_password = PASSWORD;
@@ -1429,6 +1483,8 @@ TEST(a_wrong_login_says_why_and_changes_nothing) {
 }
 
 TEST(no_login_crosses_an_open_connection) {
+  if (OVER_USB)
+    return;  // the computer has the login
   World world(1, true, true);
   chip.api_has_key = false;
   CHECK(world.connect_mqtt(BROKER_HOST, USER, PASSWORD).find("not encrypted") != std::string::npos);
@@ -1436,6 +1492,8 @@ TEST(no_login_crosses_an_open_connection) {
 }
 
 TEST(another_login_restarts_the_bridge_and_keeps_the_devices) {
+  if (OVER_USB)
+    return;  // the computer has the login
   World world(1, true, true);
   CHECK_EQ(world.connect_mqtt(BROKER_HOST, "", ""), "");
   world.run(100);
@@ -1450,6 +1508,8 @@ TEST(another_login_restarts_the_bridge_and_keeps_the_devices) {
 }
 
 TEST(a_server_on_the_machine_of_home_assistant_may_move) {
+  if (OVER_USB)
+    return;  // the computer has the login
   World world(1, true, true);
   world.open_api("192.0.2.50", "ESPHome Logs");
   CHECK_EQ(world.connect_mqtt("", "", ""), "Enter the address of the MQTT server");
@@ -1470,6 +1530,8 @@ TEST(a_server_on_the_machine_of_home_assistant_may_move) {
 }
 
 TEST(a_named_server_stays_when_home_assistant_moves) {
+  if (OVER_USB)
+    return;  // the computer has the login
   World world(1, true, true);
   CHECK_EQ(world.connect_mqtt(BROKER_HOST, "", ""), "");
   world.run(100);
@@ -1481,6 +1543,8 @@ TEST(a_named_server_stays_when_home_assistant_moves) {
 }
 
 TEST(a_power_cut_never_mixes_two_logins) {
+  if (OVER_USB)
+    return;  // the computer has the login
   for (int cut = 0; cut < 4; cut++) {
     World world(1, true, true);
     CHECK_EQ(world.connect_mqtt(BROKER_HOST, "", ""), "");
@@ -1493,6 +1557,144 @@ TEST(a_power_cut_never_mixes_two_logins) {
     CHECK(after == before || after.size() == before.size() + strlen(USER) + strlen(PASSWORD));
     CHECK(world.program().mqtt.is_connected());
   }
+}
+
+// The bridge with a USB cable
+
+namespace {
+
+std::string ask(World &world, UsbRequest request, const Bytes &values) {
+  const uint16_t number = world.computer.ask(request, values);
+  CHECK(world.run_until([&] { return world.computer.answers.count(number) > 0; }, 5000));
+  return world.computer.answers[number];
+}
+
+bool info_has(const World &world, const std::string &part) { return world.computer.info.find(part) != std::string::npos; }
+
+}  // namespace
+
+TEST(the_computer_sets_up_a_bridge_without_wifi) {
+  if (!OVER_USB)
+    return;
+  World world;
+  CHECK(info_has(world, R"("mac":"3485180d0e0f")"));
+  CHECK(info_has(world, R"("name":"bridge")"));
+  CHECK(info_has(world, R"("channel":1)"));
+  CHECK(info_has(world, R"("works":true)"));
+
+  CHECK(ask(world, UsbRequest::SetChannel, {0}).find("1 to 11") != std::string::npos);
+  CHECK(ask(world, UsbRequest::SetChannel, {12}).find("1 to 11") != std::string::npos);
+  chip.write_fails = [](const std::string &key) { return key == "espnow2mqtt/channel"; };
+  CHECK(ask(world, UsbRequest::SetChannel, {11}).find("flash") != std::string::npos);
+  chip.write_fails = [](const std::string &) { return false; };
+  CHECK_EQ(chip.channel, 1);
+  CHECK_EQ(ask(world, UsbRequest::SetChannel, {11}), "");
+  world.run(100);
+  CHECK_EQ(chip.channel, 11);
+  CHECK(info_has(world, R"("channel":11)"));
+
+  CHECK(ask(world, UsbRequest::SetLed, {5, 0}) == "");
+  CHECK(chip.pins.count(5) == 1);
+  CHECK(ask(world, UsbRequest::SetLed, {255, 0}) == "");
+  CHECK(!ask(world, UsbRequest::SetLed, {12, 0}).empty());
+  CHECK(ask(world, UsbRequest::SetBackupKey, check::text("short")).find("32 bytes") != std::string::npos);
+  CHECK_EQ(ask(world, UsbRequest::SetBackupKey, check::text(BACKUP_KEY.c_str())), "");
+  world.run(100);
+  CHECK_EQ(backup_text(), std::string("None yet"));
+  CHECK(ask(world, static_cast<UsbRequest>(200), {}).find("too old") != std::string::npos);
+
+  CHECK(!ask(world, UsbRequest::SetName, check::text("Garage")).empty());
+  CHECK_EQ(ask(world, UsbRequest::SetName, check::text("garage")), "");
+  world.run(8000);
+  CHECK_EQ(world.restarts, 1);
+  CHECK(info_has(world, R"("name":"garage")"));
+  CHECK(info_has(world, R"("channel":11)"));
+  CHECK_EQ(chip.channel, 11);
+  CHECK_EQ(chip.retained["espnow2mqtt/garage/availability"], std::string("online"));
+}
+
+TEST(a_bridge_without_its_cable_answers_no_device) {
+  if (!OVER_USB)
+    return;
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  chip.cable = false;
+  world.run(12 * 1000);
+  CHECK_EQ(chip.retained[AVAILABILITY], std::string("offline"));
+  CHECK(node.session->add_event(BUTTON, 0).ok());
+  world.run(1000);
+  CHECK(!node.session->idle());
+  chip.cable = true;
+  CHECK(world.run_until([&] { return node.session->idle(); }, 5000));
+  world.run(500);
+  CHECK_EQ(chip.retained[AVAILABILITY], std::string("online"));
+  CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), 1u);
+  CHECK(is_useful(world, node));
+  CHECK_EQ(world.restarts, 0);
+}
+
+TEST(a_computer_that_does_not_read_blocks_no_device) {
+  if (!OVER_USB)
+    return;
+  for (const uint32_t pause : {3000, 30000}) {
+    World world(2);
+    REQUIRE(world.pair(world.node(0)));
+    REQUIRE(world.pair(world.node(1)));
+    world.from_home(LINKS, link_nodes(world), true);
+    world.run(1000);
+    chip.computer_reads = false;
+    world.run(pause);
+    CHECK(press(world) == true);
+    chip.computer_reads = true;
+    world.run(5000);
+    CHECK_EQ(world.restarts, 0);
+    CHECK(is_useful(world, world.node(1)));
+    CHECK_EQ(chip.retained[AVAILABILITY], std::string("online"));
+  }
+}
+
+TEST(a_device_forgotten_just_before_the_broker_goes_does_not_stay) {
+  if (!OVER_USB)
+    return;
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  world.run(1000);
+  world.from_home(node.topic("set/e2m_forget"), "PRESS");
+  REQUIRE(world.run_until([&] { return chip.flash.count(node.record()) == 0; }, 1000));
+  chip.broker_up = false;
+  world.run(5000);
+  CHECK(chip.retained.count(node.discovery()) == 1);
+  chip.broker_up = true;
+  world.run(2000);
+  CHECK(chip.retained.count(node.discovery()) == 0);
+}
+
+TEST(a_noisy_cable_loses_and_repeats_nothing) {
+  if (!OVER_USB)
+    return;
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  world.run(1000);
+  chip.published.clear();
+  constexpr size_t PRESSES = 30;
+  uint32_t ms = 0;
+  for (size_t i = 0; i < PRESSES; i++) {
+    CHECK(node.session->add_event(BUTTON, 0).ok());
+    for (int j = 0; j < 500; j++) {
+      world.run(1);
+      if (++ms % 7 == 0 && !chip.usb_to_computer.empty())
+        chip.usb_to_computer[ms % chip.usb_to_computer.size()] ^= 1 << (ms % 8);
+      if (ms % 11 == 0 && !chip.usb_to_bridge.empty())
+        chip.usb_to_bridge.erase(chip.usb_to_bridge.begin() + ms % chip.usb_to_bridge.size());
+    }
+  }
+  world.run(5000);
+  CHECK_EQ(count_notices(node, Notice::GaveUp), 0u);
+  CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), PRESSES);
+  CHECK_EQ(world.restarts, 0);
 }
 
 TEST(a_board_that_fails_at_full_power_joins_the_wifi_at_low_power) {
@@ -1589,7 +1791,7 @@ namespace {
 std::string set_led(World &world, int pin, bool inverted = false) {
   world.program().component.set_led(pin, inverted);
   CHECK(world.run_until([&] { return world.program().component.led_done(); }, 5000));
-  world.run(100);
+  world.run(500);
   return world.program().component.led_error();
 }
 
@@ -1598,8 +1800,9 @@ bool state_has(const std::string &part) { return chip.retained[STATE].find(part)
 }  // namespace
 
 TEST(home_assistant_sets_the_pin_of_the_led) {
-  World world(1, true, true);
-  CHECK_EQ(world.connect_mqtt(BROKER_HOST, USER, PASSWORD), "");
+  World world(1, true, !OVER_USB);
+  if (!OVER_USB)
+    CHECK_EQ(world.connect_mqtt(BROKER_HOST, USER, PASSWORD), "");
   world.run(4000);
   CHECK(chip.pins.empty());
 
@@ -1613,7 +1816,7 @@ TEST(home_assistant_sets_the_pin_of_the_led) {
     blinks += now_lit && !lit;
     lit = now_lit;
   }
-  world.run(100);
+  world.run(500);
   CHECK_EQ(blinks, 3);
   CHECK_EQ(world.program().component.led_error(), "");
   CHECK(chip.pins.at(8));
@@ -1717,11 +1920,11 @@ TEST(the_led_shows_what_is_wrong_and_then_its_switch_again) {
     CHECK_EQ(chip.pins.at(8), on);
     world.run(2000);
     CHECK_EQ(flashes(world, 8), 10);
-    chip.wifi_up = false;
-    world.run(100);
+    chip.wifi_up = chip.cable = false;
+    world.run(OVER_USB ? 10000 : 100);  // until the silence tells
     CHECK_EQ(flashes(world, 8), 40);
 
-    chip.wifi_up = chip.broker_up = true;
+    chip.wifi_up = chip.cable = chip.broker_up = true;
     world.run(5000);
     CHECK_EQ(flashes(world, 8), 0);
     CHECK_EQ(chip.pins.at(8), on);

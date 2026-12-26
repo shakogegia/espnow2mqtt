@@ -226,6 +226,40 @@ void run_mqtt_clients() {
   }
 }
 
+bool broker_publish(const Chip::Message &message) {
+  const auto &[topic, payload, qos, retain] = message;
+  if (!chip.broker_up || chip.publish_fails)
+    return false;
+  if (std::exchange(chip.connection_breaks, false)) {
+    chip.broker_up = false;
+    if (qos > 0)
+      chip.outbox.insert(chip.outbox.end(), 2, message);
+    return qos > 0;
+  }
+  if (chip.connection_dead) {
+    if (qos > 0)
+      chip.outbox.push_back(message);
+    return true;
+  }
+  chip.published.push_back(message);
+  if (qos > 0 && chip.confirms_late)
+    chip.published.push_back(message);
+  if (retain && payload.empty()) {
+    chip.retained.erase(topic);
+  } else if (retain) {
+    chip.retained[topic] = payload;
+  }
+  if (chip.client_topics.count(topic) > 0)
+    chip.to_client.push_back({topic, payload, qos, false});
+  return true;
+}
+
+void broker_subscribe(const std::string &topic) {
+  chip.client_topics.insert(topic);
+  if (auto found = chip.retained.find(topic); found != chip.retained.end())
+    chip.to_client.push_back({topic, found->second, 0, true});
+}
+
 void write_log(char level, const char *format, ...) {
   char line[512];
   va_list args;
@@ -243,7 +277,11 @@ namespace esphome {
 Application App;
 
 void Application::safe_reboot() {
-  mqtt::global_mqtt_client->on_shutdown();
+  if (chip.usb) {
+    this->usb_connection->on_safe_shutdown();
+  } else {
+    mqtt::global_mqtt_client->on_shutdown();
+  }
   throw Restart{"safe_reboot"};
 }
 
@@ -272,19 +310,34 @@ APIServer *global_api_server = &server;
 
 }  // namespace api
 
+namespace logger {
+
+static Logger port;
+Logger *global_logger = &port;
+
+size_t Logger::console_write(const uint8_t *data, size_t size) {
+  if (!chip.cable || !chip.computer_reads) {
+    chip.now += 20;
+    return 0;
+  }
+  chip.effect();
+  chip.usb_to_computer.insert(chip.usb_to_computer.end(), data, data + size);
+  return size;
+}
+
+bool Logger::console_read(uint8_t &byte) {
+  if (chip.usb_to_bridge.empty())
+    return false;
+  byte = chip.usb_to_bridge.front();
+  chip.usb_to_bridge.pop_front();
+  return true;
+}
+
+}  // namespace logger
+
 namespace mqtt {
 
 MQTTClientComponent *global_mqtt_client = nullptr;
-
-namespace {
-
-void send_subscribe(const std::string &topic) {
-  chip.client_topics.insert(topic);
-  if (auto found = chip.retained.find(topic); found != chip.retained.end())
-    chip.to_client.push_back({topic, found->second, 0, true});
-}
-
-}  // namespace
 
 void MQTTClientComponent::subscribe(const std::string &topic, std::function<void(StringRef, StringRef)> callback,
                                     uint8_t) {
@@ -293,7 +346,7 @@ void MQTTClientComponent::subscribe(const std::string &topic, std::function<void
                                              [&](const Subscription &s) { return s.topic == topic; });
   this->subscriptions_.push_back({topic, std::move(callback)});
   if (this->connected_)
-    send_subscribe(topic);
+    broker_subscribe(topic);
 }
 
 void MQTTClientComponent::unsubscribe(const std::string &topic) {
@@ -303,31 +356,11 @@ void MQTTClientComponent::unsubscribe(const std::string &topic) {
 }
 
 bool MQTTClientComponent::publish(const std::string &topic, const std::string &payload, uint8_t qos, bool retain) {
-  if (!this->connected_ || !chip.broker_up || chip.publish_fails)
+  if (!this->connected_)
     return false;
-  chip.effect();
-  if (std::exchange(chip.connection_breaks, false)) {
-    chip.broker_up = false;
-    if (qos > 0)
-      chip.outbox.insert(chip.outbox.end(), 2, {topic, payload, qos, retain});
-    return qos > 0;
-  }
-  if (chip.connection_dead) {
-    if (qos > 0)
-      chip.outbox.push_back({topic, payload, qos, retain});
-    return true;
-  }
-  chip.published.push_back({topic, payload, qos, retain});
-  if (qos > 0 && chip.confirms_late)
-    chip.published.push_back({topic, payload, qos, retain});
-  if (retain && payload.empty()) {
-    chip.retained.erase(topic);
-  } else if (retain) {
-    chip.retained[topic] = payload;
-  }
-  if (chip.client_topics.count(topic) > 0)
-    chip.to_client.push_back({topic, payload, qos, false});
-  return true;
+  if (chip.broker_up && !chip.publish_fails)
+    chip.effect();
+  return broker_publish({topic, payload, qos, retain});
 }
 
 void MQTTClientComponent::send_last_will() {
@@ -347,7 +380,7 @@ void MQTTClientComponent::loop() {
       return;
     }
     for (const Subscription &subscription : this->subscriptions_)
-      send_subscribe(subscription.topic);
+      broker_subscribe(subscription.topic);
     for (const Chip::Message &message : std::exchange(chip.outbox, {}))
       this->publish(message.topic, message.payload, message.qos, message.retain);
     this->on_connect_(false);

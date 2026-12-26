@@ -12,6 +12,7 @@ from esphome.components.espnow import (
     DOMAIN as ESPNOW_DOMAIN,
     ESPNowComponent,
 )
+from esphome.components.logger import request_console, serial_hardware_uart
 from esphome.components.mqtt import CONF_IDF_SEND_ASYNC, CONF_PERSIST_SUBSCRIPTIONS
 import esphome.config_validation as cv
 from esphome.const import (
@@ -29,13 +30,15 @@ from esphome.core import CORE
 import esphome.final_validate as fv
 from esphome.types import ConfigType
 
-DEPENDENCIES = ["espnow", "mqtt", "wifi"]
+DEPENDENCIES = ["espnow"]
 
 CONF_BACKUP_KEY = "backup_key"
-CONF_CONNECTION_ID = "connection_id"
+CONF_CONNECTION = "connection"
 CONF_ESPNOW_ID = "espnow_id"
 CONF_LED_PIN = "led_pin"
+CONF_MQTT_CONNECTION_ID = "mqtt_connection_id"
 CONF_NAME_ID = "name_id"
+CONF_USB_CONNECTION_ID = "usb_connection_id"
 CONF_WIFI_POWER_ID = "wifi_power_id"
 CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT = "mqtt_login_from_home_assistant"
 
@@ -44,6 +47,12 @@ LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
 # Matches kMaxFrame in the library
 MAX_FRAME_SIZE = 250
 
+# Matches kUsbReceiveBuffer in the library
+USB_RECEIVE_BUFFER = 3072
+
+WIFI = "wifi"
+USB = "usb"
+
 BACKUP_KEY_SIZE = 32
 MAX_NAME = 32
 
@@ -51,6 +60,7 @@ espnow2mqtt_ns = cg.esphome_ns.namespace("espnow2mqtt")
 Espnow2MqttComponent = espnow2mqtt_ns.class_("Espnow2MqttComponent", cg.Component)
 Connection = espnow2mqtt_ns.class_("Connection")
 MqttConnection = espnow2mqtt_ns.class_("MqttConnection", Connection)
+UsbConnection = espnow2mqtt_ns.class_("UsbConnection", Connection, cg.Component)
 BridgeName = espnow2mqtt_ns.class_("BridgeName", cg.Component)
 WifiPower = espnow2mqtt_ns.class_("WifiPower", cg.Component)
 
@@ -88,9 +98,11 @@ CONFIG_SCHEMA = cv.All(
         {
             cv.GenerateID(): cv.declare_id(Espnow2MqttComponent),
             cv.GenerateID(CONF_ESPNOW_ID): cv.use_id(ESPNowComponent),
-            cv.GenerateID(CONF_CONNECTION_ID): cv.declare_id(MqttConnection),
+            cv.GenerateID(CONF_MQTT_CONNECTION_ID): cv.declare_id(MqttConnection),
+            cv.GenerateID(CONF_USB_CONNECTION_ID): cv.declare_id(UsbConnection),
             cv.GenerateID(CONF_NAME_ID): cv.declare_id(BridgeName),
             cv.GenerateID(CONF_WIFI_POWER_ID): cv.declare_id(WifiPower),
+            cv.Optional(CONF_CONNECTION, default=WIFI): cv.one_of(WIFI, USB, lower=True),
             cv.Optional(CONF_NAME): _name,
             cv.Optional(CONF_BACKUP_KEY): cv.sensitive(_backup_key),
             cv.Optional(CONF_LED_PIN): pins.gpio_output_pin_schema,
@@ -103,6 +115,39 @@ CONFIG_SCHEMA = cv.All(
 
 def _final_validate(config: ConfigType) -> ConfigType:
     full_config = fv.full_config.get()
+    if config[CONF_CONNECTION] == USB:
+        _validate_usb(config, full_config)
+    else:
+        _validate_wifi(config, full_config)
+
+    size = full_config[ESPNOW_DOMAIN][CONF_MAX_PAYLOAD_SIZE]
+    if size < MAX_FRAME_SIZE:
+        raise cv.Invalid(
+            f"espnow2mqtt needs 'max_payload_size: {MAX_FRAME_SIZE}' or more under 'espnow', "
+            f"but it is {size}. Longer frames would get lost."
+        )
+    return config
+
+
+def _validate_usb(config: ConfigType, full_config: ConfigType) -> None:
+    for component in (CONF_WIFI, CONF_MQTT):
+        if component in full_config:
+            raise cv.Invalid(
+                f"A bridge with '{CONF_CONNECTION}: {USB}' works without '{component}:', so remove that. "
+                "The computer at the other end of the cable has the MQTT connection."
+            )
+    if config[CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT]:
+        raise cv.Invalid(f"'{CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT}' is for a bridge on Wi-Fi")
+    if serial_hardware_uart() is None:
+        raise cv.Invalid(
+            f"'{CONF_CONNECTION}: {USB}' uses the port of the log, so it needs 'logger:' with a baud rate above 0"
+        )
+
+
+def _validate_wifi(config: ConfigType, full_config: ConfigType) -> None:
+    for component in (CONF_WIFI, CONF_MQTT):
+        if component not in full_config:
+            raise cv.Invalid(f"espnow2mqtt needs '{component}:', unless it has '{CONF_CONNECTION}: {USB}'")
 
     for key, reason in (
         (
@@ -133,19 +178,11 @@ def _final_validate(config: ConfigType) -> ConfigType:
                 "or the password would cross the network in the clear."
             )
 
-    size = full_config[ESPNOW_DOMAIN][CONF_MAX_PAYLOAD_SIZE]
-    if size < MAX_FRAME_SIZE:
-        raise cv.Invalid(
-            f"espnow2mqtt needs 'max_payload_size: {MAX_FRAME_SIZE}' or more under 'espnow', "
-            f"but it is {size}. Longer frames would get lost."
-        )
-
     if (mode := full_config[CONF_WIFI][CONF_POWER_SAVE_MODE]) != "NONE":
         raise cv.Invalid(
             f"espnow2mqtt needs 'power_save_mode: none' under 'wifi', but it is {str(mode).lower()}. "
             "Wi-Fi power save turns the radio off between beacons, which drops ESP-NOW packets."
         )
-    return config
 
 
 FINAL_VALIDATE_SCHEMA = _final_validate
@@ -160,7 +197,8 @@ async def to_code(config: ConfigType) -> None:
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECDH_C", True)
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED", True)
 
-    connection = cg.new_Pvariable(config[CONF_CONNECTION_ID])
+    is_usb = config[CONF_CONNECTION] == USB
+    connection = cg.new_Pvariable(config[CONF_USB_CONNECTION_ID if is_usb else CONF_MQTT_CONNECTION_ID])
 
     name = cg.new_Pvariable(config[CONF_NAME_ID])
     cg.add(name.set_connection(connection))
@@ -169,7 +207,7 @@ async def to_code(config: ConfigType) -> None:
         cg.add(name.set_fixed(config[CONF_NAME]))
 
     # An output_power in the YAML is final
-    if CORE.config[CONF_WIFI].get(CONF_OUTPUT_POWER) is None:
+    if not is_usb and CORE.config[CONF_WIFI].get(CONF_OUTPUT_POWER) is None:
         await cg.register_component(cg.new_Pvariable(config[CONF_WIFI_POWER_ID]), {})
 
     var = cg.new_Pvariable(config[CONF_ID])
@@ -177,6 +215,12 @@ async def to_code(config: ConfigType) -> None:
     cg.add(var.set_connection(connection))
     await cg.register_component(var, config)
     await cg.register_parented(var, config[CONF_ESPNOW_ID])
+    if is_usb:
+        cg.add_define("USE_ESPNOW2MQTT_USB")
+        request_console(USB_RECEIVE_BUFFER)
+        await cg.register_component(connection, {})
+        await cg.register_parented(connection, config[CONF_ESPNOW_ID])
+        cg.add(connection.set_bridge(var, name))
     if CONF_BACKUP_KEY in config:
         cg.add(var.set_config_backup_key(config[CONF_BACKUP_KEY]))
     if CONF_LED_PIN in config:
