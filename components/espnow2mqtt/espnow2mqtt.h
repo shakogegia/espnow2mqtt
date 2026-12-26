@@ -133,7 +133,7 @@ class Espnow2MqttComponent final : public Component,
   esp_err_t save_setting_(const char *name, uint32_t value);
   bool save_name_(const std::string &name);
   void load_links_();
-  void save_links_(const std::string &links);
+  void save_links_(const char *key, const std::string &links);
   void load_backup_key_();
   bool restore_(const e2m::Backup &backup);
 

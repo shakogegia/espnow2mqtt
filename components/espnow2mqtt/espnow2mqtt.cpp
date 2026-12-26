@@ -18,7 +18,7 @@ namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt";
 
-// NVS layout: "epoch", "boots", "keys_state", "led" and "led_pin" are u32, "backup_key" and "links" are blobs and "name" is a string. In the other namespace, each
+// NVS layout: "epoch", "boots", "keys_state", "led" and "led_pin" are u32, "backup_key", "links" and "open_links" are blobs and "name" is a string. In the other namespace, each
 // device has a blob under its MAC address: the key, then the encoded description. 32 devices with 2 KB each need 2144 entries, or 76 KB with the page that NVS keeps free.
 // ESPHome's partition has 448 KB. In a third namespace, a device has a small blob while settings wait for it.
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
@@ -35,6 +35,7 @@ static constexpr uint32_t KEYS_OWN = 2;        // they count more than any backu
 static constexpr const char *NVS_BACKUP_KEY = "backup_key";
 static constexpr const char *NVS_NAME = "name";
 static constexpr const char *NVS_LINKS = "links";
+static constexpr const char *NVS_OPEN_LINKS = "open_links";
 static constexpr size_t NVS_ENTRY_SIZE = 32;
 // Left for the next epochs and for ESPHome, because a bridge that can't save its epoch is dead
 static constexpr size_t NVS_SPARE_ENTRIES = 64;
@@ -383,7 +384,9 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
   if (effects.led)
     this->led_.turn(*effects.led);
   if (effects.links)
-    this->save_links_(*effects.links);
+    this->save_links_(NVS_LINKS, *effects.links);
+  if (effects.open_links)
+    this->save_links_(NVS_OPEN_LINKS, *effects.open_links);
   if (effects.rename && this->save_name_(*effects.rename)) {
     this->connection_->leave_quietly();
     App.safe_reboot();
@@ -678,22 +681,24 @@ void Espnow2MqttComponent::save_settings_(const e2m::SettingsRecord &record) {
 }
 
 void Espnow2MqttComponent::load_links_() {
-  size_t size = 0;
-  if (nvs_get_blob(this->settings_, NVS_LINKS, nullptr, &size) != ESP_OK)
-    return;
-  std::string links(size, '\0');
-  if (nvs_get_blob(this->settings_, NVS_LINKS, links.data(), &size) == ESP_OK)
-    this->bridge_->restore_links(links);
+  auto load = [this](const char *key) -> std::string {
+    size_t size = 0;
+    if (nvs_get_blob(this->settings_, key, nullptr, &size) != ESP_OK)
+      return "";
+    std::string text(size, '\0');
+    return nvs_get_blob(this->settings_, key, text.data(), &size) == ESP_OK ? text : "";
+  };
+  this->bridge_->restore_links(load(NVS_LINKS), load(NVS_OPEN_LINKS));
 }
 
-void Espnow2MqttComponent::save_links_(const std::string &links) {
+void Espnow2MqttComponent::save_links_(const char *key, const std::string &links) {
   esp_err_t err = this->check_room_(links.size());
   if (err == ESP_OK)
-    err = nvs_set_blob(this->settings_, NVS_LINKS, links.data(), links.size());
+    err = nvs_set_blob(this->settings_, key, links.data(), links.size());
   // Without the new list, an old one must not come back while MQTT is away
   if (err != ESP_OK) {
-    ESP_LOGW(TAG, "Can't save the links, after a restart they work only with MQTT: %s", esp_err_to_name(err));
-    nvs_erase_key(this->settings_, NVS_LINKS);
+    ESP_LOGW(TAG, "Can't save the links, a restart forgets them until MQTT is back: %s", esp_err_to_name(err));
+    nvs_erase_key(this->settings_, key);
   }
   nvs_commit(this->settings_);
 }

@@ -1,3 +1,6 @@
+#include <array>
+#include <cmath>
+
 #include "bridge_rig.h"
 #include "espnow2mqtt/links.h"
 
@@ -186,6 +189,386 @@ TEST(command_of_a_link_expires_soon_even_if_the_target_sleeps) {
   CHECK_EQ(late->header.type, PacketType::Ack);
 }
 
+// Sensors, and what ends by itself
+
+namespace {
+
+constexpr uint64_t kMinute = 60 * 1000;
+
+// The button is a motion sensor here, which also measures the humidity. It never listens.
+struct SensorHouse : House {
+  uint64_t now = kNow;
+
+  explicit SensorHouse(std::initializer_list<std::array<const char*, 4>> links,
+                       uint32_t expire_after_s = 0) {
+    Description d;
+    d.name = "Hall";
+    d.expire_after_s = expire_after_s;
+    d.entities = {make_entity(1, EntityKind::BinarySensor, "motion", "Motion"),
+                  make_entity(2, EntityKind::Sensor, "humidity", "Humidity"),
+                  make_entity(3, EntityKind::Event, "button", "Button")};
+    d.entities[2].options = {"press"};
+    button.set(d);
+    describe(bridge, button);
+    std::vector<ControlLink> list;
+    for (const auto& [trigger, when, control, command] : links) {
+      list.push_back({button.mac, key_mark(button.key), trigger, when, lamp.mac, control, command});
+    }
+    saved = links_text(list);
+    bridge.on_mqtt_message(kLinksTopic, saved, now);
+  }
+
+  // The lamp follows the bridge's epoch, as after every answer.
+  void lamp_says_hello() {
+    Effects effects = from_lamp(lamp.hello(kListening), now);
+    if (effects.refused != Error::OtherEpoch) return;
+    lamp.peer_epoch = opened(lamp, effects)->header.seq.epoch;
+    from_lamp(lamp.hello(kListening), now);
+  }
+
+  // Time passes, and the lamp is there all the time.
+  void wait(uint64_t ms) {
+    for (const uint64_t until = now + ms; now < until;) {
+      now = std::min(until, now + 10 * 1000);
+      note(bridge.tick(now));
+      lamp_says_hello();
+    }
+  }
+
+  Effects say(uint8_t entity, const Value& value) {
+    Effects effects = exchange(
+        bridge, button, [&] { return button.report(Report{{{entity, value}}}); }, now);
+    CHECK(!effects.refused);
+    note(effects);
+    return effects;
+  }
+  Effects motion(bool on) { return say(1, on); }
+  Effects humidity(float percent) { return say(2, percent); }
+
+  void note(const Effects& effects) {
+    if (effects.open_links) open = *effects.open_links;
+  }
+
+  std::vector<ReportItem> lamp_gets() { return obey(now); }
+
+  // With what is in flash.
+  void restart() {
+    Bridge fresh(kBridge, bridge_epoch += kEpochBlock, now);
+    for (const Device* d : {&button, &lamp}) fresh.restore({d->mac, {d->key, d->description}});
+    fresh.restore_links(saved, open);
+    bridge = std::move(fresh);
+    now += 5000;
+    connect(bridge, now + 5000);
+    now += 5000;
+  }
+
+  std::string saved;
+  std::string open;
+  uint32_t bridge_epoch = kBridgeEpoch;
+};
+
+}  // namespace
+
+TEST(binary_sensor_starts_a_link_when_it_changes) {
+  SensorHouse house({{"motion", "on", "light", "TOGGLE"}, {"motion", "off", "relay", "OFF"}});
+  // The first value only says how things are
+  house.motion(true);
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, false}}));
+  house.motion(false);
+  CHECK(house.lamp_gets().empty());
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  house.motion(true);
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(measurement_starts_a_link_once_beyond_its_limit) {
+  SensorHouse house({{"humidity", "above 60 57", "relay", "ON"},
+                     {"humidity", "below 30.5 31", "light", "OFF"}});
+  const std::vector<ReportItem> relay_on = {{2, true}};
+  house.humidity(58);  // between the limits, so it isn't above yet
+  house.humidity(60);
+  CHECK(house.lamp_gets().empty());
+  house.humidity(60.5f);
+  CHECK(house.lamp_gets() == relay_on);
+  house.humidity(58);
+  house.humidity(63);
+  CHECK(house.lamp_gets().empty());
+  house.humidity(56.9f);
+  house.say(2, int32_t{61});
+  CHECK(house.lamp_gets() == relay_on);
+  house.humidity(30.4f);
+  CHECK(house.lamp_gets() == light(false));
+  house.humidity(NAN);
+  house.say(2, Unknown{});
+  house.humidity(30);
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(light_goes_off_again_some_time_after_the_motion) {
+  SensorHouse house({{"motion", "on", "light", "ON+300"}});
+  house.motion(false);
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  house.wait(20 * kMinute);
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  house.wait(4 * kMinute);
+  // Somebody is still there
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  house.motion(false);
+  house.wait(4 * kMinute);
+  CHECK(house.lamp_gets().empty());
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+  house.wait(10 * kMinute);
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(press_turns_a_light_on_for_some_time) {
+  SensorHouse house({{"button", "press", "light", "ON+60"}});
+  house.say(3, EnumIndex{0});
+  CHECK(house.lamp_gets() == light(true));
+  house.wait(kMinute / 2);
+  house.say(3, EnumIndex{0});
+  CHECK(house.lamp_gets() == light(true));
+  house.wait(kMinute / 2);
+  CHECK(house.lamp_gets().empty());
+  house.wait(kMinute / 2);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(fan_follows_the_humidity) {
+  SensorHouse house({{"humidity", "above 60 57", "relay", "ON+0"},
+                     {"humidity", "above 60 57", "blind", "OPEN+0"}});
+  // Also the first value, because it follows the sensor
+  house.humidity(70);
+  CHECK(house.lamp_gets() ==
+        (std::vector<ReportItem>{{2, true}, {3, Attributes{{Attr::Position, 100}}}}));
+  house.humidity(58);
+  house.wait(1000);
+  CHECK(house.lamp_gets().empty());
+  house.humidity(56);
+  house.wait(1000);
+  CHECK(house.lamp_gets() ==
+        (std::vector<ReportItem>{{2, false}, {3, Attributes{{Attr::Position, 0}}}}));
+}
+
+TEST(what_was_on_already_stays_on) {
+  SensorHouse house({{"motion", "on", "light", "ON+0"}});
+  house.light_is(true, house.now);
+  house.motion(true);
+  house.lamp_gets();
+  house.motion(false);
+  house.wait(kMinute);
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(light_that_somebody_else_sets_is_not_set_back) {
+  const std::string kSet = "espnow2mqtt/246f28ffffff/set/light";
+  SensorHouse house({{"motion", "on", "light", "ON+60"}, {"button", "press", "light", "ON"}});
+  for (const bool by_button : {false, true}) {
+    house.light_is(false, house.now);
+    house.motion(true);
+    CHECK(house.lamp_gets() == light(true));
+    if (by_button) {
+      house.say(3, EnumIndex{0});
+    } else {
+      const Effects set = house.bridge.on_mqtt_message(kSet, "ON", house.now);
+      CHECK(!set.refused);
+      house.note(set);
+    }
+    CHECK(house.lamp_gets() == light(true));
+    CHECK_EQ(house.open, links_text({}));
+    house.motion(false);
+    house.wait(2 * kMinute);
+    CHECK(house.lamp_gets().empty());
+  }
+}
+
+TEST(light_of_two_links_goes_off_after_the_last_one) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}, {"button", "press", "light", "ON+300"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  house.light_is(true, house.now);
+  house.say(3, EnumIndex{0});
+  house.lamp_gets();
+  house.motion(false);
+  house.wait(2 * kMinute);
+  CHECK(house.lamp_gets().empty());
+  house.wait(3 * kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(light_goes_on_with_a_brightness_and_off_again) {
+  SensorHouse house({{"motion", "on", "light", "ON,brightness=51+60"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() ==
+        (std::vector<ReportItem>{{1, Attributes{{Attr::On, 1}, {Attr::Brightness, 51}}}}));
+  house.motion(false);
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(press_makes_a_light_brighter_or_darker) {
+  SensorHouse house({{"button", "press", "light", "BRIGHTER"}, {"motion", "on", "light", "DARKER"}});
+  auto brightness = [&] {
+    const std::vector<ReportItem> items = house.lamp_gets();
+    const Attributes* all = items.empty() ? nullptr : std::get_if<Attributes>(&items[0].value);
+    return all ? all->get(Attr::Brightness).value_or(-1) : 0;
+  };
+  auto light_is = [&](bool on, float level) {
+    const Attributes state{{Attr::On, on}, {Attr::Brightness, level}};
+    house.from_lamp(house.lamp.report(Report{{{1, state}}}), house.now);
+  };
+  auto brighter = [&] {
+    house.say(3, EnumIndex{0});
+    return brightness();
+  };
+  auto darker = [&] {
+    house.motion(false);
+    house.motion(true);
+    return brightness();
+  };
+  // The bridge doesn't know the light yet
+  CHECK_EQ(brighter(), 153.0f);
+  CHECK_EQ(brighter(), 204.0f);
+  light_is(true, 203);  // it rounds
+  CHECK_EQ(brighter(), 255.0f);
+  CHECK_EQ(brighter(), 255.0f);
+  for (const float expected : {204, 153, 102, 51, 13, 13}) CHECK_EQ(darker(), expected);
+  CHECK_EQ(brighter(), 51.0f);
+  light_is(false, 200);
+  CHECK_EQ(darker(), 0.0f);
+  CHECK_EQ(brighter(), 51.0f);
+}
+
+TEST(silent_sensor_counts_as_the_end) {
+  SensorHouse house({{"humidity", "above 60 57", "relay", "ON+0"}}, 600);
+  house.humidity(70);
+  CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, true}}));
+  house.wait(9 * kMinute);
+  CHECK(house.lamp_gets().empty());
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, false}}));
+  // It is back, and nothing has changed for it
+  house.humidity(70);
+  CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, true}}));
+  // Its sensor is broken
+  house.say(2, Unknown{});
+  house.wait(1000);
+  CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, false}}));
+}
+
+TEST(sensor_that_is_gone_counts_as_the_end) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  house.bridge.on_mqtt_message("espnow2mqtt/246f28a1b2c3/set/e2m_forget", "PRESS", house.now);
+  house.wait(1000);
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(sensor_with_another_firmware_starts_again) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  Description d;
+  d.name = "Hall";
+  d.entities = {make_entity(1, EntityKind::Sensor, "light_level", "Light")};
+  house.button.set(d);
+  describe(house.bridge, house.button, house.now);
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(restart_does_not_leave_a_light_on) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}, {"button", "press", "relay", "ON+60"}});
+  house.motion(true);
+  house.say(3, EnumIndex{0});
+  CHECK(house.lamp_gets() == (std::vector<ReportItem>{{1, light(true)[0].value}, {2, true}}));
+  house.applied.reset();
+  house.restart();
+  house.wait(50 * 1000);
+  CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, false}}));
+  // The motion goes on until the sensor says something else
+  house.wait(10 * kMinute);
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+  // Nothing is left for the next restart
+  CHECK_EQ(house.open, links_text({}));
+}
+
+TEST(change_of_the_list_keeps_what_is_on) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  std::vector<ControlLink> links = parse_links(house.saved).value();
+  links.push_back(house.to("relay", "ON"));
+  house.link(links);
+  house.motion(false);
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+  // One that is gone does nothing any more
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  house.note(house.link({}));
+  CHECK_EQ(house.open, links_text({}));
+  house.motion(false);
+  house.wait(2 * kMinute);
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(old_measurement_starts_nothing) {
+  SensorHouse house({{"humidity", "above 60 57", "relay", "ON+0"}});
+  house.humidity(40);
+  const Bytes held_back = house.button.report(Report{{{2, 70.0f}}});
+  const Bytes same_side = house.button.report(Report{{{2, 41.0f}}});
+  house.now += kMinute;
+  CHECK(receive(house.bridge, held_back, house.now).refused == Error::OtherEpoch);
+  CHECK(house.lamp_gets().empty());
+  // This one changes nothing, so the sensor needs no second try
+  CHECK(!receive(house.bridge, same_side, house.now).refused);
+}
+
+TEST(sensor_works_while_mqtt_is_away) {
+  SensorHouse house({{"humidity", "above 60 57", "relay", "ON+60"}}, 600);
+  house.humidity(40);
+  house.bridge.on_mqtt_disconnected();
+  house.humidity(70);
+  CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, true}}));
+  // Home Assistant would never hear of this press
+  const Report press{{{2, 70.0f}, {3, EnumIndex{0}}}};
+  CHECK(exchange(house.bridge, house.button, [&] { return house.button.report(press); }, house.now)
+            .refused == Error::Offline);
+  house.humidity(50);
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, false}}));
+}
+
+TEST(only_what_has_an_opposite_ends_by_itself) {
+  for (const char* command : {"TOGGLE+60", "STOP+60", "ON+", "ON+x", "ON+-1", "ON+86401", "+60"}) {
+    SensorHouse house({{"button", "press", "light", command}});
+    CHECK_EQ(house.say(3, EnumIndex{0}).news.size(), size_t{1});
+    CHECK(house.lamp_gets().empty());
+  }
+}
+
+TEST(limits_that_make_no_sense_start_nothing) {
+  for (const char* when : {"above 60", "above", "above 60 61", "below 60 59", "over 60 57", "on",
+                           "above x 5", "above 60 57 3", "above nan nan", "above inf 1"}) {
+    SensorHouse house({{"humidity", when, "relay", "ON"}});
+    for (const float percent : {0.0f, 1000.0f, 0.0f}) house.humidity(percent);
+    CHECK(house.lamp_gets().empty());
+  }
+}
+
 // Without MQTT
 
 TEST(link_works_while_mqtt_is_away) {
@@ -264,7 +647,7 @@ TEST(packet_that_was_refused_without_mqtt_is_used_after_the_connect) {
 TEST(links_text_reads_back) {
   House house;
   ControlLink second = house.to("blind", "STOP");
-  second.event_type = "long press";
+  second.when = "long press";
   const std::vector<ControlLink> links = {house.to("light", kToggle), second};
   Result<std::vector<ControlLink>> read = parse_links(links_text(links));
   REQUIRE_OK(read);
@@ -319,6 +702,21 @@ TEST(bridge_publishes_its_copy_if_the_broker_lost_the_list) {
   Effects settled = house.bridge.tick(kNow + 3000);
   CHECK_EQ(payload_on(settled, kLinksTopic), links_text({house.to("light", kToggle)}));
   CHECK(!settled.links);
+}
+
+TEST(bridge_that_replaces_another_one_goes_on_with_its_links) {
+  House house;
+  Bridge other(BridgeId({0x34, 0x85, 0x18, 0, 0, 1}, "bridge"), kBridgeEpoch, kBooted);
+  for (const Device* d : {&house.button, &house.lamp}) {
+    other.restore({d->mac, {d->key, d->description}});  // from the backup
+  }
+  start(other, kNow - 5000);
+  other.on_mqtt_message(kLinksTopic, links_text({house.to("light", "ON")}), kNow - 5000);
+  other.tick(kNow);
+  house.bridge = std::move(other);
+  house.press();
+  house.from_lamp(house.lamp.hello(kListening));
+  CHECK(house.obey() == light(true));
 }
 
 TEST(list_of_a_newer_version_stays_on_the_broker) {

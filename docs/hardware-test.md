@@ -64,6 +64,7 @@ Each of these is separate, so pick what you need.
 | Take the power off in the middle of that | The device starts with the old firmware |
 | Let a button [control a light directly](direct-control.md), and stop Home Assistant | Each press still toggles the light at once |
 | Stop the MQTT server too, and wait a minute | The same. When the server is back, Home Assistant shows the right state |
+| Let a sensor turn on a light directly, and off again a minute after that ends. Restart the bridge while the light is on | The light goes off a minute after the sensor says that it is over |
 | [Replace the bridge](backup.md#replace-a-broken-bridge) with another board | All devices come back without pairing |
 | [Add a second bridge](another-bridge.md) and pair a device with it | The device moves, and its entities stay the same |
 | Make a mains device a [relay](relay.md), and take a paired device out of the bridge's range | **Connected through** shows the relay within a few minutes, and values and commands still arrive |

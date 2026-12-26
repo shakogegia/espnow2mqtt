@@ -7,7 +7,7 @@ Your devices appear in Home Assistant through its MQTT integration. This project
 - see [what needs attention](#what-needs-attention), and which device connects through which relay
 - look up [what happened](#recent-activity)
 - [allow a device to run an action or read a state](device-actions.md)
-- let a button [control a light without Home Assistant](direct-control.md)
+- let a button or a sensor [control a light without Home Assistant](direct-control.md)
 - get a switch for the [LED that is built into the bridge's board](led.md)
 - install new firmware on the bridge, and [on a device from a file](updates.md)
 

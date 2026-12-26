@@ -4,7 +4,7 @@ A device can control your home, not only report to it. A button on a battery can
 
 | | [An automation](button-automation.md) | [Direct control](direct-control.md) | [The device decides](device-actions.md) |
 |---|---|---|---|
-| What happens | Home Assistant does something when you press a button | The bridge switches a light when you press a button | The device runs an action, or reads a state |
+| What happens | Home Assistant does something when you press a button | The bridge switches a light when you press a button, or when a sensor notices something | The device runs an action, or reads a state |
 | Good for | Almost everything | Lights that must work while Home Assistant is off | Displays, and devices with rules of their own |
 | It can control | Everything in Home Assistant | Your other ESP-NOW devices | What you allow |
 | You set it up | In Home Assistant's automations | On the ESP-NOW page | In the device's config, and you allow it once |
