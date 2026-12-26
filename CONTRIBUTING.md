@@ -14,7 +14,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 
 1. Fork the repo and make a branch. Name it after the change, such as `feature/rename-bridges` or `fix/lost-commands`.
 2. Make the change, with a test for it.
-3. Run the checks below that cover it. GitHub Actions runs the ones that your change can affect, and all of them on `main`. `tools/ci_jobs.py` has the list.
+3. Run the checks below that cover it. GitHub Actions runs the ones that your change can affect, and all of them for a new version. `tools/ci_jobs.py` has the list.
 4. If users will notice the change, add a file in `changes/`, as [its README](changes/README.md) says. Leave `CHANGELOG.md` alone.
 5. Open a pull request.
 

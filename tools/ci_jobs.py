@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Picks the CI jobs that a change can affect.
 
-  tools/ci_jobs.py                 all jobs, which main and releases need
+  tools/ci_jobs.py                 all jobs
   tools/ci_jobs.py --release       the same with all firmware, as for a new version
   tools/ci_jobs.py --since <ref>   the ones for what changed since the branch left <ref>
+  tools/ci_jobs.py --main <ref>    the same for every chip, or all jobs if HEAD is a new version
 
 Prints lines for GITHUB_OUTPUT with the matrices of ci.yml. On a branch, one chip
 stands for all of them. To add a build, add it to FIRMWARE. A branch that changes
@@ -89,37 +90,46 @@ def matches(files: list[str], patterns: tuple[str, ...]) -> bool:
     return any(fnmatch(file, pattern) for file in files for pattern in patterns)
 
 
-def pick(jobs: list[Job], files: list[str] | None) -> list[dict[str, str]]:
+def pick(jobs: list[Job], files: list[str] | None, main: bool) -> list[dict[str, str]]:
     if files is not None and not matches(files, EVERY_CHIP):
         jobs = [
             job for job in jobs
-            if not job.only_main and matches(files, job.paths + EVERY_JOB)
+            if (main or not job.only_main) and matches(files, job.paths + EVERY_JOB)
         ]
     return [{"target": job.target, "tools": job.tools} for job in jobs]
 
 
-def pick_installer(files: list[str] | None, release: bool) -> list[str]:
+def pick_installer(files: list[str] | None, main: bool, release: bool) -> list[str]:
     if files is None:
         return list(BUILDS) if release or to_release() else INSTALLER_MAIN
     if matches(files, EVERY_CHIP):
         return INSTALLER_MAIN
-    return INSTALLER_BRANCH if matches(files, INSTALLER_PATHS + EVERY_JOB) else []
+    if not matches(files, INSTALLER_PATHS + EVERY_JOB):
+        return []
+    return INSTALLER_MAIN if main else INSTALLER_BRANCH
+
+
+def changed_since(ref: str) -> list[str]:
+    return subprocess.run(
+        ["git", "diff", "--name-only", "--no-renames", f"{ref}...HEAD"],
+        check=True, capture_output=True, text=True,
+    ).stdout.splitlines()
 
 
 def main() -> None:
+    on_main = "--main" in sys.argv
     match sys.argv[1:]:
         case [] | ["--release"]:
             files = None
         case ["--since", ref]:
-            files = subprocess.run(
-                ["git", "diff", "--name-only", "--no-renames", f"{ref}...HEAD"],
-                check=True, capture_output=True, text=True,
-            ).stdout.splitlines()
+            files = changed_since(ref)
+        case ["--main", ref]:
+            files = None if to_release() else changed_since(ref)
         case _:
             sys.exit(__doc__)
-    print(f"tests={json.dumps(pick(TESTS, files))}")
-    print(f"firmware={json.dumps(pick(FIRMWARE, files))}")
-    print(f"installer={json.dumps(pick_installer(files, "--release" in sys.argv))}")
+    print(f"tests={json.dumps(pick(TESTS, files, on_main))}")
+    print(f"firmware={json.dumps(pick(FIRMWARE, files, on_main))}")
+    print(f"installer={json.dumps(pick_installer(files, on_main, "--release" in sys.argv))}")
 
 
 if __name__ == "__main__":
