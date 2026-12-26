@@ -1,6 +1,6 @@
 name: Release
 
-# Runs after CI on main. It publishes the version in library.json, once, when the
+# Runs after CI on main. It publishes the version that the commit sets, when the
 # changelog has a dated section for it, with the firmware that CI built.
 # CONTRIBUTING.md says how to make a release.
 on:
@@ -34,6 +34,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.COMMIT }}
+          fetch-depth: 2  # to see if the commit sets the version
           persist-credentials: false
       - id: version
         run: |
