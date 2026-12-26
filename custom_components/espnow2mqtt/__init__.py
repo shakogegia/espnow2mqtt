@@ -19,6 +19,7 @@ from .approvals import stored_decisions, stored_keys
 from .const import DOMAIN, SIGNAL_CHANGED
 from .hub import Hub, stored_activity, stored_contacts
 from .upload import FirmwareUploadView
+from .visit import async_add_links
 
 PLATFORMS = [Platform.UPDATE]
 
@@ -45,6 +46,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
     entry.runtime_data = hub
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await panel.async_add(hass)
+    entry.async_on_unload(async_add_links(hass))
     # The entry counts as loaded only after this function
     entry.async_on_state_change(lambda: async_dispatcher_send(hass, SIGNAL_CHANGED))
     return True

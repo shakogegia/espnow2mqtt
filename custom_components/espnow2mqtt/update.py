@@ -21,6 +21,7 @@ from .const import SIGNAL_CHANGED
 from .handover import HandoverError
 from .usb_bridge import UsbBridge
 from .usb_update import Release, async_find_release
+from .visit import PAGE
 
 if TYPE_CHECKING:
     from . import HubConfigEntry
@@ -80,6 +81,7 @@ class BridgeUpdate(UpdateEntity):
             name=title,
             manufacturer="espnow2mqtt",
             model=bridge.info["chip"],
+            configuration_url=PAGE,
         )
         self._follow()
 
