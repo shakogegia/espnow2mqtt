@@ -153,7 +153,7 @@ class DeviceDriver {
   // Call it before begin(). Returns the entity's id for set(), fire() and scan().
   //
   // on_command gets the bool of a Switch, the float of a Number, the EnumIndex
-  // of a Select, the text of a Text, or true for a Button. For a light and the other
+  // of a Select, the text of a Text, a Date, a Time or a DateTime, or true for a Button. For a light and the other
   // kinds with attributes, it gets the Attributes that change. The driver then reports
   // that value as the new state, unless on_command calls set() with another one. A
   // cover, a valve or a lock takes time, so it reports nothing for them: call set().

@@ -104,7 +104,7 @@ Description every_kind() {
   Description d;
   d.name = "Fuzz \"node\"";
   d.model = "M";
-  for (uint8_t kind = 1; kind <= 18; ++kind) {
+  for (uint8_t kind = 1; kind <= 21; ++kind) {
     d.entities.push_back(make_entity(kind, static_cast<EntityKind>(kind),
                                      "k" + std::to_string(kind), "K"));
     Entity& e = d.entities.back();

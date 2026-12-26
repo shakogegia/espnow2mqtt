@@ -105,6 +105,9 @@ Description types() {
       Range{35, 75, 1});
   add(EntityKind::Humidifier, "dryer", {{Attr::TargetHumidity}}, Range{30, 100, 1});
   d.entities.back().device_class = "dehumidifier";
+  add(EntityKind::Date, "changed");
+  add(EntityKind::Time, "alarm");
+  add(EntityKind::DateTime, "next");
   return d;
 }
 
@@ -131,6 +134,9 @@ Report types_state() {
       {17, Attributes{{Attr::On, 1}, {Attr::TargetHumidity, 50}, {Attr::CurrentHumidity, 43.5f}, {Attr::Mode, 1},
                       {Attr::Action, HumidifierAction::Humidifying}}},
       {18, Attributes{{Attr::On, 0}, {Attr::TargetHumidity, 60}}},
+      {19, std::string("2026-12-25")},
+      {20, std::string("07:30:00")},
+      {21, std::string("2026-12-25T07:30:00Z")},
   }};
 }
 

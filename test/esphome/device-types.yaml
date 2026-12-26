@@ -24,6 +24,7 @@ espnow2mqtt_device:
   fans: [ventilator]
   climates: [heating, air_conditioner]
   texts: [message]
+  datetimes: [filter_changed, wake_up, next_visit]
   humidifiers:
     - id: humidifier
       name: Humidifier
@@ -191,6 +192,16 @@ climate:
     swing_off_action: [logger.log: "off"]
     swing_vertical_action: [logger.log: vertical]
     visual: {min_temperature: 16, max_temperature: 30, temperature_step: 0.5}
+
+time:
+  - platform: espnow2mqtt_device
+    id: bridge_time
+    on_time_sync: [logger.log: synced]
+
+datetime:
+  - {platform: template, id: filter_changed, name: Filter changed, type: date, optimistic: true}
+  - {platform: template, id: wake_up, name: Wake up, type: time, optimistic: true}
+  - {platform: template, id: next_visit, name: Next visit, type: datetime, optimistic: true}
 
 text:
   - platform: template

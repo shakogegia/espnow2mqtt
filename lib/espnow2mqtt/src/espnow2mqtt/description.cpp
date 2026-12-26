@@ -8,6 +8,7 @@
 #include <tuple>
 
 #include "espnow2mqtt/attributes.h"
+#include "espnow2mqtt/date_time.h"
 #include "espnow2mqtt/firmware.h"
 
 namespace e2m {
@@ -43,6 +44,8 @@ constexpr KindRule kKindRules[] = {
     {EntityKind::Fan, false, false},        {EntityKind::Climate, false, false},
     {EntityKind::Text, false, false},       {EntityKind::Tag, false, false},
     {EntityKind::Siren, false, false},      {EntityKind::Humidifier, false, false},
+    {EntityKind::Date, false, false},       {EntityKind::Time, false, false},
+    {EntityKind::DateTime, false, false},
 };
 
 const KindRule* find_kind(uint8_t kind) {
@@ -293,6 +296,10 @@ Result<void> check_item(const Description& description, const ReportItem& item) 
   if (text && text->size() > kMaxString) return Error::BadString;
   const bool can_be_tag = text ? !text->empty() : std::holds_alternative<Unknown>(item.value);
   if (entity->kind == EntityKind::Tag && !can_be_tag) return Error::BadValue;
+  if (is_date_or_time(entity->kind)) {
+    if (std::holds_alternative<Unknown>(item.value)) return {};
+    if (!text || date_time_text(entity->kind, *text) != *text) return Error::BadValue;
+  }
   return {};
 }
 

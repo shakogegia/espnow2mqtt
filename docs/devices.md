@@ -37,11 +37,12 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 | Fan | Fan with speed, oscillation, direction and presets | `fans` | [`fan.yaml`](../examples/esphome/fan.yaml) |
 | Thermostat, air conditioner | Climate with modes, target temperatures, target humidity, fan, swing and presets | `climates` | [`thermostat.yaml`](../examples/esphome/thermostat.yaml) |
 | Setting, text to show, action | Number, select, text, button | `numbers`, `selects`, `texts`, `buttons` | [`sensor.yaml`](../examples/esphome/sensor.yaml) |
+| Alarm clock, timer | Date, time, or both | [`datetimes`](#dates-and-times) | [`timer.yaml`](../examples/esphome/timer.yaml) |
 | Any text that the device reports | Sensor | `text_sensors` | |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
-Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens and humidifiers need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
+Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, dates and times need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
 
 A light, a blind, a lock or a siren should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
 
@@ -71,6 +72,31 @@ espnow2mqtt_device:
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
 - To reach a bridge that is far away, [use a relay](range.md).
 - There is no `ota`. New firmware comes over USB, or [from the ESP-NOW page](updates.md) if you add `updates`.
+
+### Dates and times
+
+`datetimes` takes ESPHome's [`datetime`](https://esphome.io/components/datetime/) entities, which are a date, a time, or both. A device can also get the time from the bridge, so `on_time` works without Wi-Fi and without a clock chip:
+
+```yaml
+time:
+  - platform: espnow2mqtt_device
+
+espnow2mqtt_device:
+  datetimes: [start]
+
+datetime:
+  - platform: template
+    id: start
+    name: Start
+    type: time
+    optimistic: true
+    on_time: [switch.turn_on: pump]
+```
+
+- The device asks for the time about once a minute, and each time that it wakes. In between, and while the bridge is away, its clock goes on by itself. After a power loss it has no time until the bridge answers.
+- ESPHome takes the time zone from the computer that builds the firmware. For another one, set `timezone`.
+- The bridge gets the time from the [integration](home-assistant.md). Without it, let an automation publish `{{ now().timestamp() | int }}` to `espnow2mqtt/bridge/set/time` every minute, with the name of your bridge.
+- In Arduino, `device.watch("bridge.time", …)` gives the seconds since 1970 in UTC. The kinds are `EntityKind::Date`, `EntityKind::Time` and `EntityKind::DateTime`, and their values are texts such as `2026-12-25`, `07:30:00` and, in UTC, `2026-12-25T07:30:00Z`.
 
 ### Humidifiers
 

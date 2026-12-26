@@ -6,6 +6,7 @@
 
 #include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/base64.h"
+#include "espnow2mqtt/date_time.h"
 
 namespace e2m {
 namespace {
@@ -16,7 +17,8 @@ constexpr uint32_t kTrialMs = 5 * 60 * 1000;
 
 bool is_control(EntityKind kind) {
   return kind == EntityKind::Number || kind == EntityKind::Switch || kind == EntityKind::Select ||
-         kind == EntityKind::Button || kind == EntityKind::Text || has_attributes(kind);
+         kind == EntityKind::Button || kind == EntityKind::Text || is_date_or_time(kind) ||
+         has_attributes(kind);
 }
 
 // Whether an entity normally reports only when its value changes. A Sensor reports each
@@ -36,6 +38,9 @@ bool fits(EntityKind kind, const Value& value) {
     case EntityKind::Select:
       return std::holds_alternative<EnumIndex>(value);
     case EntityKind::Text:
+    case EntityKind::Date:
+    case EntityKind::Time:
+    case EntityKind::DateTime:
       return std::holds_alternative<std::string>(value);
     default:
       return has_attributes(kind) && std::holds_alternative<Attributes>(value);

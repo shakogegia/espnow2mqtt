@@ -11,6 +11,8 @@
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 #include "esphome/core/progmem.h"
+#include "espnow2mqtt/date_time.h"
+#include "espnow2mqtt/state_cache.h"
 
 namespace esphome::espnow2mqtt_device {
 
@@ -99,6 +101,27 @@ static e2m::Value value_of(select::Select *select) {
 }
 #endif
 
+#ifdef USE_DATETIME_DATE
+static e2m::Value value_of(datetime::DateEntity *date) {
+  char text[24];
+  snprintf(text, sizeof text, "%04u-%02u-%02u", date->year, date->month, date->day);
+  return std::string(text);
+}
+#endif
+#ifdef USE_DATETIME_TIME
+static e2m::Value value_of(datetime::TimeEntity *time) {
+  char text[24];
+  snprintf(text, sizeof text, "%02u:%02u:%02u", time->hour, time->minute, time->second);
+  return std::string(text);
+}
+#endif
+#ifdef USE_DATETIME_DATETIME
+/// ESPHome has it in the time zone of the device
+static e2m::Value value_of(datetime::DateTimeEntity *datetime) {
+  return e2m::moment_text(datetime->state_as_esptime().timestamp);
+}
+#endif
+
 /// Adds what is the same for every entity that has a state.
 template<typename E> void Espnow2MqttDevice::add_stateful_(const char *key, E *entity, Entry entry) {
   entry.entity = entity;
@@ -107,7 +130,7 @@ template<typename E> void Espnow2MqttDevice::add_stateful_(const char *key, E *e
       this->device_->set(id, entity->has_state() ? value_of(entity) : e2m::Value());
   };
   entry.subscribe = [entity, report = entry.report](uint8_t id) {
-    entity->add_on_state_callback([report, id](const auto &) { report(id); });
+    entity->add_on_state_callback([report, id](const auto &...) { report(id); });
     if (entity->has_state())
       report(id);
   };
@@ -208,6 +231,36 @@ void Espnow2MqttDevice::add(const char *key, text::Text *text) {
 }
 #endif
 
+#ifdef USE_DATETIME_DATE
+void Espnow2MqttDevice::add(const char *key, datetime::DateEntity *date) {
+  Entry entry{};
+  entry.describe = [key, date] { return describe(e2m::EntityKind::Date, key, date); };
+  entry.obey = [date](const e2m::Value &value) { date->make_call().set_date(std::get<std::string>(value)).perform(); };
+  this->add_stateful_(key, date, std::move(entry));
+}
+#endif
+
+#ifdef USE_DATETIME_TIME
+void Espnow2MqttDevice::add(const char *key, datetime::TimeEntity *time) {
+  Entry entry{};
+  entry.describe = [key, time] { return describe(e2m::EntityKind::Time, key, time); };
+  entry.obey = [time](const e2m::Value &value) { time->make_call().set_time(std::get<std::string>(value)).perform(); };
+  this->add_stateful_(key, time, std::move(entry));
+}
+#endif
+
+#ifdef USE_DATETIME_DATETIME
+void Espnow2MqttDevice::add(const char *key, datetime::DateTimeEntity *datetime) {
+  Entry entry{};
+  entry.describe = [key, datetime] { return describe(e2m::EntityKind::DateTime, key, datetime); };
+  entry.obey = [datetime](const e2m::Value &value) {
+    if (const auto seconds = e2m::parse_moment(std::get<std::string>(value)))
+      datetime->make_call().set_datetime(static_cast<time_t>(*seconds)).perform();
+  };
+  this->add_stateful_(key, datetime, std::move(entry));
+}
+#endif
+
 #ifdef USE_EVENT
 void Espnow2MqttDevice::add(const char *key, event::Event *event) {
   Entry entry{};
@@ -289,6 +342,12 @@ void Espnow2MqttDevice::setup() {
       watch.on_value->trigger(state.value_or("unknown"));
     });
   }
+#ifdef USE_ESPNOW2MQTT_TIME
+  this->device_->watch(e2m::kTimePath, [this](const std::optional<std::string> &epoch) {
+    if (const auto seconds = parse_number<uint32_t>(epoch.value_or("")))
+      this->time_->set_epoch_time(*seconds);
+  });
+#endif
   if (!this->device_->begin()) {
     this->mark_failed(LOG_STR("Can't start, see the log above"));
     return;

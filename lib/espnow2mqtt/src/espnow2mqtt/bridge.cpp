@@ -4,6 +4,7 @@
 #ifndef ESP8266
 
 #include <algorithm>
+#include <charconv>
 #include <iterator>
 #include <utility>
 
@@ -283,7 +284,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   // A device resends its last packet when the answer was lost.
   if (device->replay.last() == header.seq) {
     if (device->refused) return *device->refused;
-    return answer(*device, *packet, radio.source, out);
+    return answer(*device, *packet, radio.source, now, out);
   }
   if (device->replay.last() && header.seq < *device->replay.last()) return Error::Replayed;
   const bool described = device->stored && device->stored->hash == header.desc_hash;
@@ -301,7 +302,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     device->refused = used.error();
     return used;
   }
-  return answer(*device, *packet, radio.source, out);
+  return answer(*device, *packet, radio.source, now, out);
 }
 
 // The bridge did not use the packet. The device seals its content again, and with that
@@ -472,7 +473,8 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, Effects& out
   return {};
 }
 
-Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to, Effects& out) {
+Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to, uint64_t now,
+                            Effects& out) {
   const Header& header = packet.header;
   const uint16_t desc_hash = device.stored ? device.stored->hash : 0;
   auto reply = [&](PacketType type, ByteView payload) {
@@ -507,7 +509,13 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
   }
   Result<Hello> hello = decode_hello(packet.payload);
   if (!hello || hello->paths.empty()) return reply(PacketType::Ack, encode(ack));
-  StateCache::Answer states = states_.ask(hello->paths);
+  std::vector<std::string>& paths = hello->paths;
+  const auto clock = std::find(paths.begin(), paths.end(), kTimePath);
+  const size_t place = static_cast<size_t>(clock - paths.begin());
+  const bool wants_time = clock != paths.end();
+  if (wants_time) paths.erase(clock);
+  StateCache::Answer states = states_.ask(paths);
+  if (wants_time) states.values.insert(states.values.begin() + place, time_at(now));
   append(out.subscribe, std::move(states.subscribe));
   append(out.unsubscribe, std::move(states.unsubscribe));
   return reply(PacketType::State, encode(State{ack, std::move(states.values)}));
@@ -566,6 +574,8 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     const bool on = payload == "ON";
     if (on != led_->on) out.led = led_->on = on;
     publish_status(out);
+  } else if (topic == own_.topic(kTimePart)) {
+    if (Result<void> used = on_time(payload, now); !used) out.refused = used.error();
   } else if (topic == own_.topic(kLinksPart)) {
     on_links(payload, out);
   } else if (topic == own_.topic(kBackupPart)) {
@@ -631,6 +641,24 @@ void Bridge::save_settings(const Mac& mac, Device& device, Effects& out) {
   out.settings.push_back(SettingsRecord{mac, std::move(settings)});
 }
 
+Result<void> Bridge::on_time(std::string_view payload, uint64_t now) {
+  constexpr int64_t kYear2020 = 1577836800;
+  constexpr int64_t kYear2100 = 4102444800;
+  int64_t seconds = 0;
+  const char* end = payload.data() + payload.size();
+  const std::from_chars_result parsed = std::from_chars(payload.data(), end, seconds);
+  if (parsed.ec != std::errc() || parsed.ptr != end || seconds < kYear2020 || seconds >= kYear2100) {
+    return Error::BadValue;
+  }
+  epoch_ms_ = seconds * 1000 - static_cast<int64_t>(now);
+  return {};
+}
+
+std::optional<std::string> Bridge::time_at(uint64_t now) const {
+  if (!epoch_ms_) return std::nullopt;
+  return std::to_string((*epoch_ms_ + static_cast<int64_t>(now)) / 1000);
+}
+
 // A listening device names all of its paths in every Hello. One that sleeps names
 // those that it still has no answer for, so they add up until it boots again.
 void Bridge::tell_watched(const Header& header, Device& device, Effects& out) {
@@ -639,6 +667,9 @@ void Bridge::tell_watched(const Header& header, Device& device, Effects& out) {
   if (!device.listening && device.told && device.told_epoch == header.seq.epoch) {
     paths.insert(paths.end(), device.told->begin(), device.told->end());
   }
+  // The bridge has it, so Home Assistant has nothing to share
+  paths.erase(std::remove(paths.begin(), paths.end(), kTimePath), paths.end());
+  if (paths.empty() && !device.told) return;
   std::sort(paths.begin(), paths.end());
   paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
   if (paths.size() > kMaxTold) paths.resize(kMaxTold);

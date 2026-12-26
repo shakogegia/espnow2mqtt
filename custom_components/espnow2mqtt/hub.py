@@ -84,6 +84,7 @@ CHANGE_WHILE = timedelta(hours=1)
 CONTROLS = (
     *("switch", "light", "fan", "cover", "valve", "lock", "climate"),
     *("siren", "humidifier", "number", "select", "text"),
+    *("date", "time", "datetime"),
 )
 # Not opening, closing and the like, because the end of it follows soon
 SETTLED = ("on", "off", "open", "closed", "locked", "unlocked", "jammed")
@@ -250,7 +251,10 @@ def _setting(component: dict[str, Any], payload: str) -> str | None:
             state = _text(_json_object(payload).get("state")).lower()
         case "climate":
             return _text(_json_object(payload).get("mode")) or None
-        case "number" | "select" | "text":
+        case "datetime":
+            moment = dt_util.parse_datetime(payload)
+            return f"{dt_util.as_local(moment):%Y-%m-%d %H:%M:%S}" if moment else None
+        case "number" | "select" | "text" | "date" | "time":
             return payload if payload != "None" else None
         case _:
             return None
@@ -940,6 +944,8 @@ class Hub:
             self._bridge(name).health = {
                 f: health[f] for f in HEALTH_FIELDS if isinstance(health.get(f), int | str)
             }
+            if not msg.retain:
+                self._send_time(name)
         elif key == "links":
             # An empty message is a deleted one, also of a bridge that is gone
             if msg.payload or name in self._bridges:
@@ -947,6 +953,14 @@ class Hub:
         else:
             return
         self._changed()
+
+    def _send_time(self, name: str) -> None:
+        """Set the bridge's clock, for devices that show the time or start something at one."""
+        self._hass.async_create_task(
+            mqtt.async_publish(
+                self._hass, f"{DOMAIN}/{name}/set/time", str(round(dt_util.utcnow().timestamp()))
+            )
+        )
 
     def _bridge(self, name: str) -> Bridge:
         return self._bridges.setdefault(name, Bridge(name))

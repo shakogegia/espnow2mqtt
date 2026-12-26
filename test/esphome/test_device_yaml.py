@@ -361,6 +361,8 @@ light: {platform: binary, name: Lamp, output: out}
 output: {platform: gpio, pin: 7, id: out}
 time: {platform: ds1307, id: rtc}
 datetime: {platform: template, type: time, name: Alarm, optimistic: true}
+remote_transmitter: {id: led, pin: 6, carrier_duty_percent: 50%}
+infrared: {platform: ir_rf_proxy, name: Remote control, remote_transmitter_id: led}
 text_sensor:
   - {platform: template, name: None}
   - {platform: template, name: Secret, internal: true}
@@ -383,10 +385,13 @@ binary_sensor:
         keys = re.findall(r"->add\(\"(\w+)\", \w+\);", main)
         self.assertEqual(
             keys,
-            ["bath", "wet", "temperature", "humidity", "rain", "tur_kuche", "main", "relay", "lamp"],
+            [
+                *("bath", "wet", "temperature", "humidity", "rain", "tur_kuche", "main", "relay"),
+                *("lamp", "alarm"),
+            ],
         )
         self.assertNotIn("Home Assistant gets only", output)
-        self.assertIn("can't show this kind of entity in Home Assistant: 'Alarm'", output)
+        self.assertIn("can't show this kind of entity in Home Assistant: 'Remote control'", output)
 
     def test_with_a_list_it_names_the_others(self):
         code, output, _ = esphome(

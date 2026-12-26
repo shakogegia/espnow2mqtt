@@ -9,6 +9,10 @@
 
 namespace e2m {
 
+// A device that asks for this gets the time, in seconds since 1970. The bridge answers it
+// by itself, so the time isn't as old as the last message of Home Assistant.
+inline constexpr char kTimePath[] = "bridge.time";
+
 // The latest Home Assistant states that devices asked for. mqtt_statestream
 // publishes them, retained, under the base topic "statestream".
 class StateCache {

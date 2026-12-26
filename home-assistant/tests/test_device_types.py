@@ -104,6 +104,9 @@ STATES = {
     "siren.types_buzzer": "off",
     "humidifier.types_mist": "on",
     "humidifier.types_dryer": "off",
+    "date.types_changed": "2026-12-25",
+    "time.types_alarm": "07:30:00",
+    "datetime.types_next": "2026-12-25T07:30:00+00:00",
 }
 
 
@@ -259,6 +262,15 @@ async def test_humidifiers(device):
     assert device.state(mist) == "off"
     assert await device.call("humidifier.turn_on", "humidifier.types_dryer") == ["ON"]
     assert device.state("humidifier.types_dryer") == "on"
+
+
+async def test_dates_and_times(device):
+    assert await device.call("date.set_value", "date.types_changed", date="2027-02-28") == ["2027-02-28"]
+    assert device.state("date.types_changed") == "2027-02-28"
+    assert await device.call("time.set_value", "time.types_alarm", time="06:45") == ["06:45:00"]
+    assert device.state("time.types_alarm") == "06:45:00"
+    await device.call("datetime.set_value", "datetime.types_next", datetime="2027-01-01T00:15:00+05:30")
+    assert device.state("datetime.types_next") == "2026-12-31T18:45:00+00:00"
 
 
 async def test_a_text(device):

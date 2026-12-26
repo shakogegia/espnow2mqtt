@@ -384,6 +384,33 @@ TEST(state_is_unknown_until_home_assistant_publishes_it) {
   }
 }
 
+TEST(the_bridge_tells_the_time_by_itself) {
+  Lamp lamp;
+  const std::string topic = "espnow2mqtt/bridge/set/time";
+  const Hello ask = {true, std::nullopt, {"light.desk", "bridge.time", "sun.sun"}};
+  using Values = std::vector<std::optional<std::string>>;
+  Effects first = lamp.say(ask);
+  CHECK(first.subscribe ==
+        (std::vector<std::string>{"statestream/light/desk/state", "statestream/sun/sun/state"}));
+  CHECK(lamp.values_in(first) == (Values{std::nullopt, std::nullopt, std::nullopt}));
+  // Home Assistant isn't asked for it
+  REQUIRE(first.publish.size() == 1);
+  CHECK_EQ(first.publish[0].payload, std::string(R"(["light.desk","sun.sun"])"));
+
+  CHECK(!lamp.bridge.on_mqtt_message(topic, "1798183800", kNow - 61500).refused);
+  lamp.bridge.on_mqtt_message("statestream/sun/sun/state", "up", kNow);
+  CHECK(lamp.values_in(lamp.say(ask)) == (Values{std::nullopt, "1798183861", "up"}));
+
+  for (const char* bad : {"", "soon", "1798183800.5", "5", "-1798183800", "4102444800"}) {
+    CHECK(lamp.bridge.on_mqtt_message(topic, bad, kNow).refused == Error::BadValue);
+  }
+}
+
+TEST(a_device_that_only_wants_the_time_watches_nothing) {
+  Lamp lamp;
+  CHECK(lamp.say({true, std::nullopt, {"bridge.time"}}).publish.empty());
+}
+
 TEST(commands_go_out_before_states) {
   Lamp lamp;
   lamp.command("relay", "ON");

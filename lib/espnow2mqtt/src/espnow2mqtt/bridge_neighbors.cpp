@@ -108,6 +108,7 @@ void Bridge::start_work(uint64_t now, Effects& out) {
     out.subscribe.push_back(own_.topic(kPairingCodePart));
     if (led_) out.subscribe.push_back(own_.topic(kLedPart));
   }
+  out.subscribe.push_back(own_.topic(kTimePart));
   out.subscribe.push_back(own_.topic(kLinksPart));
   append(out.subscribe, states_.topics());
   append(out.subscribe, firmware_topics());

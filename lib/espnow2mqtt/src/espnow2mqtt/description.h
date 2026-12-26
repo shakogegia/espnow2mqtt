@@ -33,6 +33,9 @@ enum class EntityKind : uint8_t {
   Tag = 16,  // a scanner of tags. It has no state
   Siren = 17,       // has several values, too
   Humidifier = 18,  // so does this. Also a dehumidifier
+  Date = 19,
+  Time = 20,
+  DateTime = 21,
 };
 
 // What happens on such an entity is reported once and never again.

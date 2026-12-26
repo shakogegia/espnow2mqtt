@@ -55,6 +55,7 @@ BLUEPRINT = "device_actions.yaml"
 STATESTREAM = "mqtt_statestream"
 
 MAX_WAITING_ACTIONS = 8  # per device, so that a broken one can't fill the page
+BRIDGE_TIME = "bridge.time"  # a bridge that is too old to tell it asks for it here
 MAX_WATCHED = 32  # per device, as on the bridge
 
 
@@ -276,7 +277,7 @@ class Approvals:
         wanted = []
         for path in paths[:MAX_WATCHED] if isinstance(paths, list) else ():
             found = PATH.fullmatch(path) if isinstance(path, str) else None
-            if found:
+            if found and path != BRIDGE_TIME:
                 wanted.append((STATE, found[1], found[2] or ""))
         self._watched[mac] = wanted
 
