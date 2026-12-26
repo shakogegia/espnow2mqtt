@@ -83,7 +83,7 @@ CHANGE_WHILE = timedelta(hours=1)
 # Entities with a state that people care about, unlike a reading
 CONTROLS = (
     *("switch", "light", "fan", "cover", "valve", "lock", "climate"),
-    *("siren", "number", "select", "text"),
+    *("siren", "humidifier", "number", "select", "text"),
 )
 # Not opening, closing and the like, because the end of it follows soon
 SETTLED = ("on", "off", "open", "closed", "locked", "unlocked", "jammed")
@@ -246,7 +246,7 @@ def _setting(component: dict[str, Any], payload: str) -> str | None:
     match component.get("platform"):
         case "binary_sensor" | "switch":
             state = payload.lower()
-        case "light" | "fan" | "cover" | "valve" | "lock" | "siren":
+        case "light" | "fan" | "cover" | "valve" | "lock" | "siren" | "humidifier":
             state = _text(_json_object(payload).get("state")).lower()
         case "climate":
             return _text(_json_object(payload).get("mode")) or None

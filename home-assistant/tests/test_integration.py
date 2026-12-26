@@ -311,6 +311,7 @@ async def described(send, **components):
         ),
         ({"platform": "lock"}, ['{"state":"LOCKED"}', '{"state":"UNLOCKED"}'], ["unlocked"]),
         ({"platform": "siren"}, ['{"state":"OFF"}', '{"state":"ON","volume":4}'], ["on"]),
+        ({"platform": "humidifier"}, ['{"state":"OFF"}', '{"state":"ON","humidity":50}'], ["on"]),
         ({"platform": "climate"}, ['{"mode":"off"}', '{"mode":"heat"}'], ["heat"]),
         ({"platform": "number"}, ["1", "None", "1", "2.5"], ["2.5"]),
         ({"platform": "sensor"}, ["1", "2"], []),

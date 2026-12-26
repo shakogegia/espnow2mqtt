@@ -57,7 +57,7 @@ def commands_for(component: dict[str, Any]) -> list[str]:
     if component.get("entity_category") == "config":
         return []
     match component.get("platform"):
-        case "light" | "switch" | "fan" | "siren":
+        case "light" | "switch" | "fan" | "siren" | "humidifier":
             return ["TOGGLE", "ON", "OFF"]
         case "cover" if component.get("device_class") not in DOORS:
             # Null says that it can't stop

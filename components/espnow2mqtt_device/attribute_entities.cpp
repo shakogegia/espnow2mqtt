@@ -1,4 +1,4 @@
-// The entities that have several values: lights, covers, valves, locks, fans, thermostats and sirens
+// The entities that have several values: lights, covers, valves, locks, fans, thermostats, humidifiers and sirens
 
 #include "espnow2mqtt_device.h"
 
@@ -21,6 +21,11 @@ static constexpr float NOTHING = NAN;
 
 [[maybe_unused]] static float percent(float fraction) { return std::round(clamp(fraction, 0.0f, 1.0f) * 100.0f); }
 
+/// Of a value in percent, which can also be unknown
+[[maybe_unused]] static float whole_percent(float value) {
+  return std::isfinite(value) ? std::round(clamp(value, 0.0f, 100.0f)) : NOTHING;
+}
+
 [[maybe_unused]] static float index_of(const std::vector<std::string> &options, std::string_view option) {
   const auto found = std::find(options.begin(), options.end(), option);
   return found == options.end() ? e2m::kNoOption : static_cast<float>(found - options.begin());
@@ -31,7 +36,7 @@ static constexpr float NOTHING = NAN;
   return index && *index >= 0 && *index < options.size() ? options[static_cast<size_t>(*index)] : std::string();
 }
 
-/// None and none mean that there is no preset, so they can't be the name of one
+/// None and none mean that there is no preset and no mode, so they can't be the name of one
 [[maybe_unused]] static bool is_none(std::string_view option) { return option == "none" || option == "None"; }
 
 template<typename E>
@@ -469,6 +474,8 @@ static Attributes values_of(climate::Climate *climate) {
     values.set(Attr::CurrentTemperature, tenths(climate->current_temperature));
   if (traits.has_feature_flags(climate::CLIMATE_SUPPORTS_CURRENT_HUMIDITY))
     values.set(Attr::CurrentHumidity, std::round(climate->current_humidity));
+  if (traits.has_feature_flags(climate::CLIMATE_SUPPORTS_TARGET_HUMIDITY))
+    values.set(Attr::TargetHumidity, whole_percent(climate->target_humidity));
   if (has_two_targets(traits)) {
     values.set(Attr::TargetLow, climate->target_temperature_low);
     values.set(Attr::TargetHigh, climate->target_temperature_high);
@@ -505,6 +512,8 @@ void Espnow2MqttDevice::add(const char *key, climate::Climate *climate) {
       attributes.push_back({Attr::CurrentTemperature});
     if (traits.has_feature_flags(climate::CLIMATE_SUPPORTS_CURRENT_HUMIDITY))
       attributes.push_back({Attr::CurrentHumidity});
+    if (traits.has_feature_flags(climate::CLIMATE_SUPPORTS_TARGET_HUMIDITY))
+      attributes.push_back({Attr::TargetHumidity});
     if (has_two_targets(traits)) {
       attributes.push_back({Attr::TargetLow});
       attributes.push_back({Attr::TargetHigh});
@@ -536,6 +545,11 @@ void Espnow2MqttDevice::add(const char *key, climate::Climate *climate) {
       call.set_target_temperature_low(*low);
     if (const auto high = wanted.get(Attr::TargetHigh))
       call.set_target_temperature_high(*high);
+    if (const auto humidity = wanted.get(Attr::TargetHumidity)) {
+      // Home Assistant offers 30 to 99 percent, whatever this one can do
+      call.set_target_humidity(
+          clamp(*humidity, traits.get_visual_min_humidity(), traits.get_visual_max_humidity()));
+    }
     if (const std::string mode = chosen(fan_modes_of(traits), wanted.get(Attr::FanMode)); !mode.empty())
       call.set_fan_mode(mode);
     if (const std::string mode =
@@ -552,6 +566,110 @@ void Espnow2MqttDevice::add(const char *key, climate::Climate *climate) {
     call.perform();
   };
   this->add_with_attributes_(climate, std::move(entry), [climate] { return values_of(climate); });
+}
+#endif
+
+#ifdef USE_ESPNOW2MQTT_HUMIDIFIER
+#ifdef USE_SELECT
+static std::vector<std::string> modes_of(select::Select *select) {
+  std::vector<std::string> modes;
+  for (const char *mode : select->traits.get_options()) {
+    if (!is_none(mode))
+      modes.push_back(cut(mode));
+  }
+  return modes;
+}
+#endif
+
+void Humidifier::add_on_state_callback(const std::function<void()> &callback) {
+  auto changed = [callback](auto &&...) { callback(); };
+  this->on_->add_on_state_callback(changed);
+  this->target_->add_on_state_callback(changed);
+#ifdef USE_SENSOR
+  if (this->humidity_ != nullptr)
+    this->humidity_->add_on_state_callback(changed);
+#endif
+#ifdef USE_SELECT
+  if (this->mode_ != nullptr)
+    this->mode_->add_on_state_callback(changed);
+#endif
+#ifdef USE_BINARY_SENSOR
+  if (this->running_ != nullptr)
+    this->running_->add_on_state_callback(changed);
+#endif
+}
+
+e2m::Entity Humidifier::describe(const char *key) const {
+  e2m::Entity described;
+  described.kind = e2m::EntityKind::Humidifier;
+  described.key = key;
+  described.name = this->name_;
+  described.icon = unless_empty(this->icon_);
+  if (this->dries_)
+    described.device_class = "dehumidifier";
+  described.attributes.push_back({Attr::TargetHumidity});
+  const float min = clamp(this->target_->traits.get_min_value(), 0.0f, 100.0f);
+  const float max = clamp(this->target_->traits.get_max_value(), 0.0f, 100.0f);
+  described.range = min < max ? e2m::Range{min, max, 1} : e2m::Range{0, 100, 1};
+#ifdef USE_SENSOR
+  if (this->humidity_ != nullptr)
+    described.attributes.push_back({Attr::CurrentHumidity});
+#endif
+#ifdef USE_SELECT
+  if (this->mode_ != nullptr) {
+    if (auto modes = modes_of(this->mode_); !modes.empty())
+      described.attributes.push_back({Attr::Mode, std::move(modes)});
+  }
+#endif
+#ifdef USE_BINARY_SENSOR
+  if (this->running_ != nullptr)
+    described.attributes.push_back({Attr::Action});
+#endif
+  return described;
+}
+
+Attributes Humidifier::values() const {
+  Attributes values{{Attr::On, this->on_->state},
+                    {Attr::TargetHumidity, this->target_->has_state() ? whole_percent(this->target_->state) : NOTHING}};
+#ifdef USE_SENSOR
+  if (this->humidity_ != nullptr)
+    values.set(Attr::CurrentHumidity, whole_percent(this->humidity_->state));
+#endif
+#ifdef USE_SELECT
+  if (this->mode_ != nullptr)
+    values.set(Attr::Mode, index_of(modes_of(this->mode_), cut(view(this->mode_->current_option()))));
+#endif
+#ifdef USE_BINARY_SENSOR
+  if (this->running_ != nullptr) {
+    e2m::HumidifierAction action = e2m::HumidifierAction::Off;
+    if (this->on_->state)
+      action = e2m::HumidifierAction::Idle;
+    if (this->running_->state)
+      action = this->dries_ ? e2m::HumidifierAction::Drying : e2m::HumidifierAction::Humidifying;
+    values.set(Attr::Action, action);
+  }
+#endif
+  return values;
+}
+
+void Humidifier::obey(const Attributes &wanted) {
+  if (const auto target = wanted.get(Attr::TargetHumidity))
+    this->target_->make_call().set_value(*target).perform();
+#ifdef USE_SELECT
+  if (this->mode_ != nullptr) {
+    if (const std::string mode = chosen(modes_of(this->mode_), wanted.get(Attr::Mode)); !mode.empty())
+      this->mode_->make_call().set_option(mode).perform();
+  }
+#endif
+  if (const auto on = wanted.get(Attr::On))
+    this->on_->control(*on > 0);
+}
+
+void Espnow2MqttDevice::add(const char *key, Humidifier *humidifier) {
+  Entry entry{};
+  entry.describe = [key, humidifier] { return humidifier->describe(key); };
+  entry.obey = [humidifier](const e2m::Value &value) { humidifier->obey(std::get<Attributes>(value)); };
+  this->add_with_attributes_(humidifier, std::move(entry), [humidifier] { return humidifier->values(); });
 }
 #endif
 
