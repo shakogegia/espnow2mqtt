@@ -69,7 +69,7 @@ To try a board, install the [bridge](flash.md) or the [test device](test-device.
 |---|---|---|
 | ESP32-C3 SuperMini | Over Wi-Fi and over USB | Values, a button, an LED, and updates over ESP-NOW |
 | ESP32-S3, LilyGO T7-S3 | Not yet | A relay, with two LEDs and its battery level |
-| ESP8266 board from AZ-Delivery | Not possible | Values, a button, an LED, updates over ESP-NOW, and a relay |
+| ESP8266, NodeMCU from AZ-Delivery | Not possible | Values, a button, an LED, updates over ESP-NOW, and a relay |
 
 [What we tested on them](hardware-test.md) has the details. The firmware for the other chips in the first table is built and checked automatically, but we haven't tried it on a board yet. **Did yours work, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml)**, and we add it here.
 
