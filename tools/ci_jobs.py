@@ -2,6 +2,7 @@
 """Picks the CI jobs that a change can affect.
 
   tools/ci_jobs.py                 all jobs, which main and releases need
+  tools/ci_jobs.py --release       the same with all firmware, as for a new version
   tools/ci_jobs.py --since <ref>   the ones for what changed since the branch left <ref>
 
 Prints lines for GITHUB_OUTPUT with the matrices of ci.yml. On a branch, one chip
@@ -95,9 +96,9 @@ def pick(jobs: list[Job], files: list[str] | None) -> list[dict[str, str]]:
     return [{"target": job.target, "tools": job.tools} for job in jobs]
 
 
-def pick_installer(files: list[str] | None) -> list[str]:
+def pick_installer(files: list[str] | None, release: bool) -> list[str]:
     if files is None:
-        return list(BUILDS) if to_release() else INSTALLER_MAIN
+        return list(BUILDS) if release or to_release() else INSTALLER_MAIN
     if matches(files, EVERY_CHIP):
         return INSTALLER_MAIN
     return INSTALLER_BRANCH if matches(files, INSTALLER_PATHS + EVERY_JOB) else []
@@ -105,7 +106,7 @@ def pick_installer(files: list[str] | None) -> list[str]:
 
 def main() -> None:
     match sys.argv[1:]:
-        case []:
+        case [] | ["--release"]:
             files = None
         case ["--since", ref]:
             files = subprocess.run(
@@ -116,7 +117,7 @@ def main() -> None:
             sys.exit(__doc__)
     print(f"tests={json.dumps(pick(TESTS, files))}")
     print(f"firmware={json.dumps(pick(FIRMWARE, files))}")
-    print(f"installer={json.dumps(pick_installer(files))}")
+    print(f"installer={json.dumps(pick_installer(files, "--release" in sys.argv))}")
 
 
 if __name__ == "__main__":

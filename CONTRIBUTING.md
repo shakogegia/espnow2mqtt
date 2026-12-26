@@ -43,6 +43,8 @@ A change to the packet format breaks devices that people already use, so it need
 
 ## Make a release
 
+If there is new firmware since the last release, first run the CI workflow by hand on `main`. It builds everything that a release has, and publishes nothing.
+
 1. Run `tools/version.py 0.2.0` with the new version.
 2. Run `tools/changelog.py 0.2.0`. It moves the files in `changes/` to `CHANGELOG.md`. Start the new section there with what the version brings and what people have to update.
 3. Merge that to `main`.
