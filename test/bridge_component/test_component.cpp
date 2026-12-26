@@ -1799,6 +1799,7 @@ TEST(an_update_over_the_cable) {
   CHECK_EQ(write(0, firmware.substr(0, 4096)), "");
   CHECK(node.session->add_event(BUTTON, 0).ok());
   CHECK_EQ(write(4096, firmware.substr(4096)), "");
+  world.run(100);
   CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), 1u);
   CHECK_EQ(ask(UsbRequest::FinishUpdate, {}), "");
   CHECK(world.run_until([&] { return world.restarts == 1; }, 2000));
@@ -1807,4 +1808,30 @@ TEST(an_update_over_the_cable) {
   CHECK(world.computer.info.find("\"version\":\"1.3.0\"") != std::string::npos);
   CHECK_EQ(chip.retained[AVAILABILITY], "online");
   CHECK(node.session->paired());
+}
+
+TEST(devices_get_their_answers_at_once) {
+  // The loop runs every 16 ms by itself, and a device on a battery keeps its radio on until the answer
+  World world(5);
+  for (size_t i = 0; i < 5; i++)
+    REQUIRE(world.pair(world.node(i)));
+  world.run(3000);
+  const auto time_to_answer = [&](size_t devices) {
+    for (size_t i = 0; i < devices; i++)
+      CHECK(world.node(i).session->add_event(BUTTON, 0).ok());
+    const uint64_t start = chip.now;
+    CHECK(world.run_until(
+        [&] {
+          for (size_t i = 0; i < devices; i++) {
+            if (!world.node(i).session->idle())
+              return false;
+          }
+          return true;
+        },
+        1000));
+    return chip.now - start;
+  };
+  time_to_answer(5);  // the first event after a while takes another exchange
+  CHECK(time_to_answer(1) < 16);
+  CHECK(time_to_answer(5) < 16);
 }
