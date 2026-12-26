@@ -66,6 +66,7 @@ enum class UpdateProblem : uint8_t {
   WrongContent,
   NoRoom,
   FlashFailed,
+  NeedsReset,
 };
 
 const char* update_problem_text(UpdateProblem problem);

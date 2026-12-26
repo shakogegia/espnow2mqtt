@@ -34,7 +34,7 @@ An ESP32 starts its old firmware again if the new one doesn't work. An ESP8266 c
 
 4. Install it over USB, for the last time.
 
-On an ESP8266, the lines also have [`accept_risk: true`](#esp8266).
+On an ESP8266, the lines also have [`accept_risk: true`](#esp8266). After the install over USB, press **RST** on the board once, or unplug it and plug it in again. Until then, it takes no updates.
 
 All your devices can have the same key. For the next one, only steps 3 and 4 are left. A new device can [get the key with its first firmware](esphome.md#_2-install-it), so it needs the cable only once.
 
@@ -156,7 +156,7 @@ The device and the integration need version 0.18.0 or later. The **ESP-NOW** pag
 - Try each new firmware first on a board that you can reach. If it works there, install it on the others.
 - Install small changes, and don't touch the pairing code, the pins or the sleep times without a cable at hand.
 - Don't take the power off until the device reports again. On a battery, charge or change it first.
-- After you flashed the board over USB, take the power off and on once. Until then, it refuses updates, because its next restart would not start the new firmware.
+- After each install over USB, press **RST** on the board once, or unplug it and plug it in again. Until then, it refuses updates, because its next restart would not start the new firmware.
 
 **What the device checks.** It copies the new firmware only when all of it has arrived, your signature fits, and nothing in it is damaged. A lost connection or an empty battery during the download changes nothing. But no check can tell if the firmware works.
 
