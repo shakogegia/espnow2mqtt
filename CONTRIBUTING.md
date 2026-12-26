@@ -47,7 +47,7 @@ A change to the packet format breaks devices that people already use, so it need
 2. In `CHANGELOG.md`, rename **Unreleased** to `## [0.2.0] - 2027-01-31`, with today's date, add an empty **Unreleased** above it, and update the links at the end.
 3. Merge that to `main`.
 
-When CI has passed on `main`, the release workflow creates the tag and the GitHub release, and updates the website and the PlatformIO registry. The registry needs the secret `PLATFORMIO_AUTH_TOKEN`, which is what `pio account token` prints. The workflow does nothing while the version already has a tag or has no dated section in the changelog.
+When CI has passed on `main`, the release workflow creates the tag and the GitHub release, and updates the website and the PlatformIO registry. The registry needs the secret `PLATFORMIO_AUTH_TOKEN`, which is what `pio account token` prints. Only the commit that sets the version is released, and only if the changelog has a dated section for it. If CI fails on that commit and running it again doesn't help, fix the problem and release the next version.
 
 ## License
 

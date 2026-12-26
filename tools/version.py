@@ -5,8 +5,9 @@
   tools/version.py 0.2.0          sets it everywhere
   tools/version.py --notes        prints the changelog of this version, or fails
                                   if the changelog has no dated section for it
-  tools/version.py --to-release   prints it if it is ready for a release: it has that
-                                  section, and no tag on GitHub yet
+  tools/version.py --to-release   prints it if this commit releases it: the commit sets
+                                  it, the changelog has that section, and there is no
+                                  tag on GitHub yet
 """
 
 import json
@@ -79,7 +80,13 @@ def notes(version: str) -> str:
 
 def to_release() -> str | None:
     version = check()
-    if find_notes(version) is None:
+    # Commits that follow on main have the same version. They would build the same
+    # firmware again, and could overtake the release.
+    before = subprocess.run(
+        ["git", "show", "HEAD^:lib/espnow2mqtt/library.json"],
+        cwd=ROOT, check=True, capture_output=True, text=True,
+    ).stdout
+    if json.loads(before)["version"] == version or find_notes(version) is None:
         return None
     # git exits with 2 if there is no such tag, and with another code if it can't tell.
     result = subprocess.run(
