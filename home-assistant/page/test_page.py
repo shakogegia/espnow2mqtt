@@ -247,6 +247,34 @@ def test_it_says_why_a_device_can_not_pair(page, bridge, reason, text):
     expect(dialog).to_be_hidden()
 
 
+def test_many_devices_can_be_searched(page):
+    """The simulated bridge has only a few, so the page gets copies of one."""
+    expect(device_row(page, "Mailbox")).to_be_visible()
+    page.locator("espnow2mqtt-panel").evaluate(
+        """(panel) => {
+          panel._receive = () => {};
+          const [device] = panel._data.devices;
+          const plants = Array.from({ length: 8 }, (_, i) => (
+            { ...device, mac: `00000000000${i}`, name: `Plant ${i}`, device_id: null }
+          ));
+          panel._data = { ...panel._data, devices: [...panel._data.devices, ...plants] };
+        }"""
+    )
+    search = page.get_by_label("Search devices")
+    search.fill("plant 3")
+    expect(device_row(page, "Plant 3")).to_be_visible()
+    expect(device_row(page, "Mailbox")).to_have_count(0)
+    search.fill("nothing")
+    expect(page.get_by_text("No device matches")).to_be_visible()
+
+    # With fewer devices there is no field to empty, so all of them are back
+    page.locator("espnow2mqtt-panel").evaluate(
+        "(panel) => (panel._data = { ...panel._data, devices: panel._data.devices.slice(0, 3) })"
+    )
+    expect(search).to_have_count(0)
+    expect(page.get_by_text("No device matches")).to_have_count(0)
+
+
 def test_a_device_gets_a_name_right_after_pairing(page, bridge):
     dialog = start_pairing(page)
     bridge("pair")
