@@ -15,7 +15,7 @@
 namespace esphome::espnow2mqtt {
 
 /// What the LED shows instead of its switch. Someone who looks at the board may see nothing else of the bridge.
-enum class LedSignal : uint8_t { NONE, PAIRING, NO_MQTT, NO_WIFI };
+enum class LedSignal : uint8_t { NONE, PAIRING, NO_MQTT, NO_NETWORK };
 
 /// An LED on the board that Home Assistant can switch. Its pin is in the YAML, or Home Assistant sets it, for firmware
 /// that doesn't know its board.

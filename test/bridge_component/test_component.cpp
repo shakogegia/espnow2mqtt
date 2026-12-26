@@ -7,6 +7,7 @@
 #include "espnow2mqtt.h"
 #include "espnow2mqtt/base64.h"
 #include "espnow2mqtt/device.h"
+#include "mqtt_connection.h"
 #include "power_choice.h"
 
 using namespace e2m;
@@ -67,6 +68,7 @@ struct Program {
   Led led;
   esphome::espnow::ESPNowComponent radio;
   esphome::mqtt::MQTTClientComponent mqtt;
+  esphome::espnow2mqtt::MqttConnection connection;
   esphome::espnow2mqtt::BridgeName name;
   esphome::espnow2mqtt::Espnow2MqttComponent component;
 };
@@ -136,6 +138,8 @@ class World {
     esphome::mqtt::global_mqtt_client = &this->program_->mqtt;
     this->program_->component.set_parent(&this->program_->radio);
     this->program_->component.set_name(&this->program_->name);
+    this->program_->component.set_connection(&this->program_->connection);
+    this->program_->name.set_connection(&this->program_->connection);
     if (!this->fixed_name.empty())
       this->program_->name.set_fixed(this->fixed_name.c_str());
     if (!this->backup_key.empty())
