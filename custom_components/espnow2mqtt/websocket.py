@@ -277,6 +277,8 @@ def ws_firmware_key(
         # Null for no LED
         probatio.Required("pin"): probatio.Any(None, probatio.All(int, probatio.Range(0, 99))),
         probatio.Optional("inverted", default=False): bool,
+        # For an LED that takes its color as data
+        probatio.Optional("color", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -284,7 +286,9 @@ async def ws_set_led(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Set the pin of the LED on the bridge's board."""
-    await get_hub(hass).async_set_led(msg["bridge"], msg["pin"], msg["inverted"])
+    await get_hub(hass).async_set_led(
+        msg["bridge"], msg["pin"], inverted=msg["inverted"], color=msg["color"]
+    )
     connection.send_result(msg["id"])
 
 

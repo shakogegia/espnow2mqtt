@@ -921,7 +921,7 @@ The bridge publishes a discovery message for itself before those of the devices.
 | `pairing_code` | `text`, mode `password` | Pairing code | Takes the code of the next device |
 | `last_pairing` | `sensor` | Last pairing result | What happened last, in words |
 | `backup` | `sensor` | Backup | How many devices the backup holds, or why there is none |
-| `led` | `switch` | LED | Switches the LED on the board, if the bridge knows its pin, from `led_pin` in its YAML or from Home Assistant. Otherwise the component has only its `platform`, which removes an earlier switch from Home Assistant |
+| `led` | `switch` | LED | Switches the LED on the board, if the bridge knows its pin, from `led_pin` or `color_led_pin` in its YAML or from Home Assistant. Otherwise the component has only its `platform`, which removes an earlier switch from Home Assistant |
 
 The unique id of each is `espnow2mqtt_bridge_<mac>_<key>`. The `connectivity` sensor has no `availability_topic`. With one, it would become unavailable when the bridge goes offline and never show that it is off. The others have one each.
 
@@ -941,7 +941,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 `led` is `ON` or `OFF`, and only there if the bridge has an LED to switch. The bridge keeps it in flash.
 
-`led_pin` and `led_inverted`, such as `8` and `true`, are only there if Home Assistant has set the pin, through the action `set_led` of the bridge's ESPHome API. The bridge saves the pin only after the LED has blinked, so a pin that stops the bridge is gone after the restart.
+`led_pin` and `led_inverted`, such as `8` and `true`, are only there if Home Assistant has set the pin, through the action `set_led` of the bridge's ESPHome API. The bridge saves the pin only after the LED has blinked, so a pin that stops the bridge is gone after the restart. `led_color` is `true`, and only there, for an LED that takes its color as data. The action for it is `set_color_led`.
 
 `backup` is also text for people: `Off` without a backup key, `None yet` on a new bridge, the number of devices, or why the bridge can't use the backup that it found. Programs use `backup_state`:
 

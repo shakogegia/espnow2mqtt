@@ -434,6 +434,35 @@ def test_the_led_of_the_bridge(page):
     assert calls == [(9, False), (8, False), (8, True), (8, True), (None, None)]
 
 
+def test_a_color_led_of_the_bridge(page):
+    panel = page.locator("espnow2mqtt-panel")
+    panel.evaluate(
+        """(panel) => {
+            panel.calls = [];
+            panel._call = async (type, values) => void panel.calls.push([type, values]);
+            panel._openLed({
+                name: "bridge",
+                led: { can_set: true, can_set_color: true, pin: null, inverted: false, color: false },
+            });
+        }"""
+    )
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Pin (").fill("8")
+    dialog.get_by_role("button", name="Blink and save").click()
+    dialog.get_by_role("button", name="It didn't blink").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("or it has a color LED")
+
+    dialog.get_by_label("Pin (").fill("8")
+    dialog.get_by_label("It is a color LED").check()
+    dialog.get_by_role("button", name="Blink and save").click()
+    expect(dialog).to_contain_text("Is the LED off now?")
+    expect(dialog.get_by_role("button", name="No, it's on")).to_be_hidden()
+    dialog.get_by_role("button", name="Yes, it's off").click()
+    expect(dialog).to_be_hidden()
+    calls = [(v["pin"], v.get("color")) for _, v in panel.evaluate("(panel) => panel.calls")]
+    assert calls == [(8, False), (None, None), (8, True)]
+
+
 def with_data(page: Page, change: str):
     """Change what the page gets from Home Assistant, for what the simulated bridge doesn't have."""
     panel = page.locator("espnow2mqtt-panel")

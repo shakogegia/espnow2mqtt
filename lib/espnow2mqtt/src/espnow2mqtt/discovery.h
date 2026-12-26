@@ -130,6 +130,7 @@ struct BridgeLed {
   bool on = false;
   std::optional<uint8_t> pin{};  // if Home Assistant has set it, and not the bridge's YAML
   bool inverted = false;
+  bool color = false;  // it takes its color as data
 };
 
 struct BridgeStatus {

@@ -32,6 +32,7 @@ ACTIONS: dict[str, tuple[Request, Callable[[dict[str, Any]], bytes]]] = {
             "<B?", NO_PIN if values["pin"] < 0 else values["pin"], values["inverted"]
         ),
     ),
+    "set_color_led": (Request.SET_COLOR_LED, lambda values: bytes([values["pin"]])),
     "set_channel": (Request.SET_CHANNEL, lambda values: bytes([values["channel"]])),
 }
 

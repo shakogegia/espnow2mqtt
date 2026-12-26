@@ -1128,6 +1128,7 @@ Message bridge_state_message(const BridgeId& bridge, const BridgeStatus& status)
     if (status.led->pin) {
       json.raw("led_pin", std::to_string(*status.led->pin))
           .raw("led_inverted", status.led->inverted ? "true" : "false");
+      if (status.led->color) json.raw("led_color", "true");
     }
   }
   return {bridge.topic(kStatePart), json.str()};

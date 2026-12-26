@@ -216,6 +216,10 @@ void UsbConnection::handle_request_(e2m::Reader &fields) {
       this->led_request_ = request;
       break;
     }
+    case e2m::UsbRequest::SetColorLed:
+      this->bridge_->set_color_led(fields.u8());
+      this->led_request_ = request;
+      break;
     case e2m::UsbRequest::SetChannel:
       this->answer_(request, this->set_channel_(fields.u8()));
       break;
