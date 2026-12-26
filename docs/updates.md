@@ -2,7 +2,7 @@
 
 You can always install new firmware on a device over USB. With OTA updates, you need no cable, and the device needs no Wi-Fi either: the new firmware comes over ESP-NOW, through the bridge.
 
-You build it in ESPHome, drop the file on the device in Home Assistant, and the device installs it. Each firmware is signed with your key, and a device takes only what that key signed.
+You change the YAML in ESPHome and select one button in Home Assistant, and the device installs it. Each firmware is signed with your key, and a device takes only what that key signed.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/sketches/update-dark.svg">
@@ -31,8 +31,21 @@ The public key isn't secret. The private one is in Home Assistant's backups. Wit
 
 ## Install new firmware
 
-1. In ESPHome, select **Install** and **Download firmware binary**, and take the **OTA format**. The factory format doesn't work here. Leave the device's `name` and `public_key` in the YAML as they are, or it refuses the firmware.
+1. Change the device's YAML in ESPHome and save it. Leave its `name` and `public_key` as they are, or the device refuses the firmware.
+2. On the **ESP-NOW** page, open the device and select **Build and install**.
+
+ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so, and ESPHome shows why when you open the device there.
+
+The button needs version 0.16.0 of the integration, and ESPHome as an app in Home Assistant.
+
+### From a file {#file}
+
+If ESPHome runs somewhere else, or you use Arduino, drop the file on the page:
+
+1. In ESPHome, select **Install** and **Download firmware binary**, and take the **OTA format**. The factory format doesn't work here.
 2. On the **ESP-NOW** page, open the device and drop the file on **Install new firmware**.
+
+### What happens then
 
 Home Assistant checks that the file has your key and fits this device, signs it, and tells the bridge to send it. If something doesn't fit, the page says what.
 
@@ -40,13 +53,13 @@ A device on mains power starts at once. A device on a battery starts when it nex
 
 ### Several identical devices {#identical}
 
-Say you have five identical window sensors, all with the same firmware. You drop the new file on one of them and see that it works. The page then offers to install it on the other four, so you don't drop it five times. For this, the five need the same [`product`](#more-settings).
+Say you have five identical window sensors, all with the same firmware. You install the new firmware on one of them and see that it works. The page then offers to install it on the other four, too. For this, the five need the same [`product`](#more-settings).
 
 ## Get a new version of espnow2mqtt {#new-version}
 
 The page says when a newer version of espnow2mqtt is out than the one in a device, such as **3 devices can get espnow2mqtt 0.14.0** below the list. An older device goes on working with a newer bridge, so you need it only if the [changelog](changelog.md) has something that you want.
 
-- **ESPHome:** the examples always take the newest code, so install the device again, as above or over USB. If your YAML has a version such as `@v0.12.0` instead of `@main`, change it first.
+- **ESPHome:** the examples always take the newest code, so select **Build and install** again, or install it over USB. If your YAML has a version such as `@v0.12.0` instead of `@main`, change it first.
 - **PlatformIO:** set `lib_deps` to the version [in this guide](arduino.md#get-the-library), and build again.
 - **Arduino IDE:** add the ZIP file of [the latest release](https://github.com/shakogegia/espnow2mqtt/releases/latest) as [the first time](arduino.md#get-the-library), and build again.
 - **The ready-made [sensor](sensor.md#update) or [test device](test-device.md):** connect the board over USB and install it from your browser again. Don't choose to erase the board, and it stays paired.

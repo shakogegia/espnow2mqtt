@@ -65,8 +65,6 @@ Connect the board over USB and choose **Install** in ESPHome. The first time nee
 
 ESPHome then shows the device as offline. That is normal, because it has no Wi-Fi.
 
-If Home Assistant had this device over Wi-Fi before, delete the old one under **Settings > Devices & services > ESPHome**. The device comes back through the bridge as a new one, so check the automations and dashboards that use it.
-
 ## 3. Pair it
 
 1. In Home Assistant, select **Pair new device** on the **ESP-NOW** page. You have 2 minutes.
@@ -80,6 +78,18 @@ You do this once for each device. The device appears in Home Assistant with ever
 </picture>
 
 [Pair a device](pairing.md) has more about it, also for when [it doesn't work](pairing.md#a-device-doesn-t-pair).
+
+## 4. Replace the old device {#replace}
+
+If Home Assistant had this device over Wi-Fi before, it now has it twice. Open the device on the **ESP-NOW** page and select **Replace the old one**. The device then takes over from the one under ESPHome:
+
+- Its entities get their old entity IDs, names and settings back, so your automations, dashboards and history go on as before. An entity needs the same `name` in the config for that.
+- The device gets its old name, area and labels.
+- The old device under ESPHome goes away.
+
+An automation can also use the device itself and not one of its entities. The page names those before you confirm. Open them afterwards and choose the device again.
+
+This needs version 0.16.0 of the integration.
 
 ## Add a button to pair it again {#pair-button}
 
