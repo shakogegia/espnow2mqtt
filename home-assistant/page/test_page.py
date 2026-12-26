@@ -103,6 +103,7 @@ def test_it_says_how_a_device_gets_a_newer_version(page):
     update = {"installed": "build 1", "latest": "build 1", "in_progress": False}
     assert "install it over ESP-NOW" in text(update=update)
     assert "from your browser" in text(sw_version="0.12.0")
+    assert text(model="ESP8266").endswith("over USB, which is the only way for an ESP8266")
     for library in ("0.99.0", "1.0.0", "", "dev"):
         assert text(library=library) is None
     assert text(update={**update, "latest": "build 2"}) is None  # that one comes first
@@ -1526,6 +1527,63 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
     panel.evaluate("(panel) => { window.build = null; panel._receive(panel._data); }")
     build.click()
     expect(new.get_by_role("alert")).to_have_text("The bridge is offline.")
+
+
+def test_all_older_devices_get_firmware_from_esphome(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            data.bridges[0].health.version = "0.99.0";
+            data.has_esphome = window.esphome ?? true;
+            data.firmware_key = "key";
+            for (const device of data.devices) {
+                device.build = window.builds?.[device.name] ?? null;
+                device.library = "0.99.0";
+                device.update = null;
+            }
+            const update = { product: "x", installed: "1", latest: "1", in_progress: false };
+            for (const name of ["Desk panel", "Mailbox"]) {
+                Object.assign(data.devices.find((d) => d.name === name), { library: "0.12.0", update });
+            }
+            data.devices.find((d) => d.name === "Garden sensor").library = "0.12.0";
+            return data;
+        }""",
+    )
+
+    def say(**window):
+        panel.evaluate("(panel, w) => { Object.assign(window, w); panel._receive(panel._data); }", window)
+
+    devices = card(page, "Devices")
+    expect(devices).to_contain_text("3 devices can get espnow2mqtt 0.99.0")
+    devices.get_by_role("button", name="Update them").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("listitem")).to_have_text(["Desk panel", "Mailbox"])
+    expect(dialog).to_contain_text("You can update these only over USB: Garden sensor.")
+    dialog.get_by_role("button", name="Build and install").click()
+    expect(dialog).to_be_hidden()
+    calls = panel.evaluate("(panel) => panel.calls")
+    assert [call[0] for call in calls] == ["build", "build"]
+    assert len({call[1]["mac"] for call in calls}) == 2
+
+    build = {"file": "x.yaml", "percent": 30, "sending": False, "running": True, "error": ""}
+    say(builds={"Desk panel": build, "Mailbox": {**build, "percent": None}})
+    expect(device_row(page, "Desk panel")).to_contain_text("Building its firmware: 30%")
+    expect(device_row(page, "Mailbox")).to_contain_text("Waiting for its new firmware")
+    expect(devices.get_by_role("button", name="Update them")).to_be_disabled()
+    say(builds={"Desk panel": {**build, "running": False, "error": "No"}})
+    expect(device_row(page, "Desk panel")).to_contain_text("Its update failed")
+    expect(devices.get_by_role("button", name="Update them")).to_be_enabled()
+
+    # One that can't start leaves the dialog open
+    panel.evaluate("(panel) => { panel._call = async () => { throw new Error('No key'); }; }")
+    devices.get_by_role("button", name="Update them").click()
+    dialog.get_by_role("button", name="Build and install").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("No key")
+    dialog.get_by_role("button", name="Cancel").click()
+
+    say(esphome=False)
+    expect(devices).to_contain_text("3 devices can get espnow2mqtt 0.99.0")
+    expect(devices.get_by_role("button", name="Update them")).to_be_hidden()
 
 
 def test_a_key_from_the_command_line(page):

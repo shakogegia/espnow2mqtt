@@ -5,7 +5,7 @@ retained discovery message for Home Assistant's MQTT integration, which says wha
 """
 
 import asyncio
-from collections import deque
+from collections import defaultdict, deque
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
@@ -38,7 +38,7 @@ from .const import (
     PERMIT_JOIN_SECONDS,
     SIGNAL_CHANGED,
 )
-from .esphome_builder import Build, async_build, async_get_esphome
+from .esphome_builder import Build, ESPHomeBuilder, async_get_esphome
 from .firmware import FirmwareError, Updates, chip
 from .handover import (
     ACTION as LOGIN_ACTION,
@@ -228,6 +228,15 @@ class Device:
         return any(c.get("platform") == "device_tracker" for c in self.components.values())
 
 
+@dataclass(frozen=True)
+class Built:
+    """A firmware that ESPHome built, and that is on the MQTT server."""
+
+    at: float  # in the loop's time
+    updates: Updates
+    chip: str | None
+
+
 @dataclass
 class Update:
     """The firmware of a device that takes updates through the bridge."""
@@ -368,6 +377,10 @@ class Hub:
         self._forgetting: dict[str, asyncio.Future[None]] = {}
         self._offers: dict[str, tuple[int, asyncio.Future[None]]] = {}  # the build that has to come
         self._builds: dict[str, Build] = {}
+        self._builder = ESPHomeBuilder(hass, self._changed)
+        # The last build of each product, for its other devices
+        self._built: dict[str, Built] = {}
+        self._building: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         # By the MAC address of the bridge, those that its devices had trouble with
         self._failed_channels: dict[str, set[int]] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
@@ -941,13 +954,18 @@ class Hub:
         if (build := self._builds.get(mac)) and not build.running:
             del self._builds[mac]  # what went wrong there doesn't matter any more
         try:
-            updates = self._check_firmware(device, image)
+            updates = self.firmware.check(image)
+            self._check_firmware(device, updates, chip(image))
             await self.firmware.async_publish(image, updates)
         except FirmwareError as err:
             raise self._error(err.key, **err.placeholders) from err
+        await self._async_install_build(mac, updates.build)
+
+    async def _async_install_build(self, mac: str, build: int) -> None:
+        """Install a firmware that is on the MQTT server."""
         # The bridge reads it, too, and ignores the user before that
         offer = self._hass.loop.create_future()
-        self._offers[mac] = updates.build, offer
+        self._offers[mac] = build, offer
         self._find_offer(mac)
         try:
             async with asyncio.timeout(OFFER_TIMEOUT):
@@ -981,9 +999,20 @@ class Hub:
             if updates["public_key"] != self.firmware.public_key:
                 raise FirmwareError("other_firmware_key")
 
+        asked_at = self._hass.loop.time()
         try:
-            image = await async_build(self._hass, product, device.name, build, self._changed, check)
-            await self.async_update(device.mac, image)
+            # One build is enough for all devices of a product
+            async with self._building[product]:
+                built = self._built.get(product)
+                if built is None or built.at < asked_at:
+                    image = await self._builder.async_build(product, device.name, build, check)
+                    await self.async_update(device.mac, image)
+                    self._built[product] = Built(
+                        self._hass.loop.time(), self.firmware.check(image), chip(image)
+                    )
+                else:
+                    self._check_firmware(device, built.updates, built.chip)
+                    await self._async_install_build(device.mac, built.updates.build)
             self._builds.pop(device.mac, None)
         except FirmwareError as err:
             build.error = str(self._error(err.key, **err.placeholders))
@@ -1004,18 +1033,15 @@ class Hub:
             raise self._error("update_running")
         return now
 
-    def _check_firmware(self, device: Device, image: bytes) -> Updates:
-        """Return what a firmware says about itself, if it fits the device and is newer."""
-        updates = self.firmware.check(image)
+    def _check_firmware(self, device: Device, updates: Updates, built_for: str | None) -> None:
+        """Refuse a firmware that doesn't fit the device or isn't newer."""
         now = self._takes_firmware(device)
         if updates.product != now.product:
             raise self._error("other_product", product=updates.product, wanted=now.product)
-        built_for = chip(image)
         if built_for and CHIP.fullmatch(device.model) and built_for != device.model:
             raise self._error("other_chip", chip=built_for, wanted=device.model)
         if (installed := _build(now.installed)) >= updates.build:
             raise self._error("old_build", build=str(updates.build), installed=str(installed))
-        return updates
 
     def _find_offer(self, mac: str) -> None:
         if mac in self._offers and mac in self._updates:
