@@ -223,7 +223,11 @@ const ACTIVITY = {
   ],
   back: ["clock-check-outline", (a) => `${a.name} reports again, after ${duration(a.seconds)}`],
   low_battery: ["battery-alert-variant-outline", (a) => `${a.name} has a low battery${a.message ? `, ${a.message}%` : ""}`],
-  updated: ["package-up", (a) => `${a.name} now runs ${a.detail}`],
+  updated: [
+    "package-up",
+    (a) => `${a.name} now runs ${a.detail}`,
+    (a) => a.seconds && `The download took ${clock(a.seconds)} minutes.`,
+  ],
   update_failed: [
     "package-variant-remove",
     (a) => `${a.name} could not update to ${a.detail}`,
