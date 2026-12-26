@@ -286,6 +286,9 @@ int main(int argc, char** argv) {
   print("update_ready", update_message(kDevice, UpdateStatus{"garden_sensor", "build 9", "build 10"}));
   print("update_runs", update_message(kDevice, UpdateStatus{"garden_sensor", now, "1.3.0 (build 5)", true, 40}));
   print("update_failed", update_message(kDevice, UpdateStatus{"garden_sensor", now, "1.3.0 (build 5)", false, {}, "No room"}));
+  UpdateStatus risky{"garden_sensor", now, "1.3.0 (build 5)", false, {}, "No room"};
+  risky.risky = true;
+  print("update_risky", update_message(kDevice, risky));
   print_report("full", Report{{{1, 21.5f},
                                {2, true},
                                {3, EnumIndex{1}},

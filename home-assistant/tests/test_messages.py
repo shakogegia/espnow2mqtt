@@ -214,6 +214,10 @@ async def test_a_firmware_shows_as_an_update(hass, send, messages, mqtt_mock):
     await send("update_failed")
     assert update().attributes["in_progress"] is False
     assert update().attributes["release_summary"] == "No room"
+    await send("update_risky")
+    summary = update().attributes["release_summary"]
+    assert "can't go back to its old firmware" in summary
+    assert summary.endswith("</ha-alert>No room")
 
     # The next firmware takes no updates
     await send("changed")

@@ -8,6 +8,7 @@
 #include <bearssl/bearssl.h>
 
 #include <algorithm>
+#include <memory>
 
 #include "espnow2mqtt/random.h"
 
@@ -19,6 +20,14 @@ uint32_t e2m_x25519(uint8_t* point, const uint8_t* scalar) {
 }
 uint32_t thunk_e2m_x25519(uint8_t* point, const uint8_t* scalar);
 make_stack_thunk(e2m_x25519)
+
+// ECDSA with P-256, also with 16-bit multiplications.
+uint32_t e2m_ecdsa_verify(const uint8_t* hash, const br_ec_public_key* key, const uint8_t* signature) {
+  return br_ecdsa_i15_vrfy_raw(&br_ec_p256_m15, hash, br_sha256_SIZE, key, signature, 64);
+}
+uint32_t thunk_e2m_ecdsa_verify(const uint8_t* hash, const br_ec_public_key* key,
+                                const uint8_t* signature);
+make_stack_thunk(e2m_ecdsa_verify)
 }
 
 namespace e2m {
@@ -127,16 +136,37 @@ Result<Digest> hmac_sha256(ByteView key, ByteView message) {
   return out;
 }
 
-// Only for updates, which an ESP8266 can't take.
-Result<void> verify(const SigningKey&, ByteView, const Signature&) { return Error::CryptoFailed; }
+// It needs the second stack, as X25519 does.
+Result<void> verify(const SigningKey& key, ByteView message, const Signature& signature) {
+  br_sha256_context hash;
+  br_sha256_init(&hash);
+  br_sha256_update(&hash, message.data(), message.size());
+  Digest digest;
+  br_sha256_out(&hash, digest.data());
+  SigningKey point = key;  // BearSSL's struct lacks const
+  const br_ec_public_key public_key{BR_EC_secp256r1, point.data(), point.size()};
+  stack_thunk_add_ref();
+  const bool ok = thunk_e2m_ecdsa_verify(digest.data(), &public_key, signature.data());
+  stack_thunk_del_ref();
+  if (!ok) return Error::AuthFailed;
+  return {};
+}
 
-struct Sha256::State {};
-Sha256::Sha256() = default;
+struct Sha256::State {
+  br_sha256_context context;
+};
+Sha256::Sha256() : state_(std::make_unique<State>()) { br_sha256_init(&state_->context); }
 Sha256::~Sha256() = default;
 Sha256::Sha256(Sha256&&) noexcept = default;
 Sha256& Sha256::operator=(Sha256&&) noexcept = default;
-void Sha256::add(ByteView) {}
-Result<Digest> Sha256::finish() { return Error::CryptoFailed; }
+void Sha256::add(ByteView data) {
+  br_sha256_update(&state_->context, data.data(), data.size());
+}
+Result<Digest> Sha256::finish() {
+  Digest out;
+  br_sha256_out(&state_->context, out.data());
+  return out;
+}
 
 }  // namespace e2m
 

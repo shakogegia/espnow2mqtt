@@ -89,6 +89,9 @@ class DevicePort {
 
   // A new firmware. A chip that can't update has nothing to change here.
   virtual bool can_update() { return false; }
+  // Whether the old firmware is still there while the new one is on trial. Without it, a
+  // firmware that doesn't work can only be repaired over USB.
+  virtual bool keeps_old_firmware() { return true; }
   // store_firmware() gets it piece by piece, from offset 0 again after a failure.
   // With the last piece, it makes the chip start it after restart().
   virtual std::optional<UpdateProblem> store_firmware(const FirmwarePart&) {
@@ -122,6 +125,9 @@ struct DeviceOptions {
   // Lets the device get new firmware through the bridge. A constant that lives as
   // long as the program. Its version replaces sw_version.
   const Updates* updates = nullptr;
+  // An ESP8266 takes updates only with this. It copies the new firmware over the old one, so
+  // it needs a USB cable if the new one doesn't work, or if the power fails during the copy.
+  bool accept_update_risk = false;
 };
 
 // Any number, text, bool, EnumIndex or AlarmState as a Value. NaN is an unknown value.
@@ -284,6 +290,7 @@ class DeviceDriver {
   std::optional<Sleep> sleep_;
 
   std::string update_key_;  // as in Updates, empty if the device can't update
+  bool accept_update_risk_;
   std::optional<uint64_t> trial_ends_;  // of a new firmware
 };
 

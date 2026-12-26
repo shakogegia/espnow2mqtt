@@ -84,6 +84,7 @@ Boards such as the NodeMCU, the D1 mini and the ESP-01 can be devices, with the 
 - **It sleeps for about 3 hours at most.**
 - **No pin wakes it.** A button or contact from RST to GND does.
 - **Pairing a sleeping device again** needs the power off and on. A reset looks like a normal wake to it.
+- **Updates over ESP-NOW are risky.** It can't go back to its old firmware, so a bad update leaves it dead until you connect it over USB. They are off, and you can [turn them on](updates.md#esp8266).
 
 ## Small boards with a weak signal {#small-boards}
 

@@ -96,6 +96,7 @@ _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "espnow2mqtt_device"
 
+CONF_ACCEPT_RISK = "accept_risk"
 CONF_ALARM_CONTROL_PANELS = "alarm_control_panels"
 CONF_AWAY_AFTER = "away_after"
 CONF_DEEP_SLEEP_ID = "deep_sleep_id"
@@ -616,8 +617,25 @@ UPDATES_SCHEMA = cv.Schema(
         cv.Optional(CONF_BUILD): cv.int_range(min=1, max=0xFFFFFFFF),  # the time of the build
         cv.Optional(CONF_VERSION, default=""): _version,
         cv.Required(CONF_PUBLIC_KEY): _public_key,
+        cv.Optional(CONF_ACCEPT_RISK, default=False): cv.boolean,
     }
 )
+
+RISK = (
+    "An ESP8266 can't go back to its old firmware. If the new one doesn't work, or the power fails "
+    "while it is installed, the device stays dead until you connect it to a computer over USB"
+)
+
+
+def _accept_risk(updates: ConfigType) -> ConfigType:
+    """Refuse updates on a chip without a way back, until the user has read what can happen."""
+    if CORE.is_esp8266 and not updates[CONF_ACCEPT_RISK]:
+        raise cv.Invalid(
+            f"{RISK}. To use updates over ESP-NOW anyway, add '{CONF_ACCEPT_RISK}: true' below "
+            f"'{CONF_UPDATES}'. More on https://shakogegia.github.io/espnow2mqtt/updates#esp8266"
+        )
+    return updates
+
 
 WATCH_SCHEMA = cv.Schema(
     {
@@ -654,7 +672,7 @@ CONFIG_SCHEMA = cv.All(
                 for name, schema in OWN_ENTITY_LISTS.items()
             },
             cv.Optional(CONF_RELAY, default=False): cv.boolean,
-            cv.Optional(CONF_UPDATES): cv.All(cv.only_on_esp32, UPDATES_SCHEMA),
+            cv.Optional(CONF_UPDATES): cv.All(UPDATES_SCHEMA, _accept_risk),
             cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
             cv.OnlyWith(CONF_DEEP_SLEEP_ID, "deep_sleep"): cv.use_id(DeepSleepComponent),
             cv.Optional(CONF_SLEEP_WHEN_DELIVERED, default=False): cv.boolean,
@@ -721,6 +739,12 @@ def _final_validate(config: ConfigType) -> ConfigType:
     if CONF_UPDATES in config:
         with cv.prepend_path([CONF_UPDATES, CONF_PRODUCT]):
             _product(_product_of(config[CONF_UPDATES]))
+        if CORE.is_esp8266:
+            _LOGGER.warning(
+                "%s. Try each new firmware on a device within reach first%s",
+                RISK,
+                ", and don't update with a weak battery" if CONF_DEEP_SLEEP_ID in config else "",
+            )
 
     for presence in config[CONF_PRESENCE]:
         sleeps = full_config.get("deep_sleep", {}).get(CONF_SLEEP_DURATION)
@@ -766,7 +790,7 @@ def _final_validate(config: ConfigType) -> ConfigType:
 FINAL_VALIDATE_SCHEMA = _final_validate
 
 
-def _add_updates(var: MockObj, updates: ConfigType) -> None:
+def _add_rollback() -> None:
     require_mbedtls_ecp()  # to check the signature
     # ESPHome keeps every firmware that starts, but this one first has to reach the bridge.
     # The names are the same as with ESPHome's own enable_ota_rollback, which is only for 'ota'
@@ -776,6 +800,11 @@ def _add_updates(var: MockObj, updates: ConfigType) -> None:
         add_idf_sdkconfig_option("CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_BY_APP", True)
     else:
         add_idf_sdkconfig_option("CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE", True)
+
+
+def _add_updates(var: MockObj, updates: ConfigType) -> None:
+    if CORE.is_esp32:
+        _add_rollback()
     # Not in the schema, because ESPHome can keep a checked configuration for later
     build = updates.get(CONF_BUILD) or int(time.time())
     # Home Assistant and tools/ota.py find this in the binary
