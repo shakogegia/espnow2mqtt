@@ -2,12 +2,7 @@
 
 This bridge joins your Wi-Fi and reaches Home Assistant over it. You build it in ESPHome, with your own config. [Set up a bridge](bridges.md) compares this with USB and the browser.
 
-You need:
-
-- An ESP32 with Wi-Fi. See [Supported boards](boards.md).
-- A USB cable that carries data. Many charging cables don't.
-- ESPHome 2026.12 or later, for example as the Home Assistant app.
-- Home Assistant with the [MQTT integration](start.md#mqtt).
+You need [what every setup needs](start.md#what-you-need), with MQTT in Home Assistant, and ESPHome 2026.12 or later.
 
 ## 1. Install the bridge {#flash-the-bridge}
 

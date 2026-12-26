@@ -10,10 +10,13 @@ Your sensors, buttons and lamps talk to a small board, the **bridge**, which pas
 ## What you need
 
 - **Home Assistant**, 2026.10 or later.
+- **An MQTT broker**, which passes the messages between the bridge and Home Assistant. If you have none, [step 1](#mqtt) installs it.
 - **A board for the bridge:** an ESP32 with Wi-Fi, such as an ESP32, S3, C3 or C6. See [Supported boards](boards.md).
 - **A second board for a device:** another ESP32, or an ESP8266 such as a NodeMCU or a D1 mini.
 - **A USB cable that carries data.** Many charging cables don't.
-- **A computer with Chrome, Edge, or Firefox 151 or later.** Without one, [install with ESPHome](install.md).
+- **A computer with Chrome, Edge, or Firefox 151 or later**, to install the firmware from the browser.
+
+Only if you want to build the firmware yourself, or have none of these browsers, you need **ESPHome** 2026.12 or later, for example as the Home Assistant app.
 
 You don't need a sensor, wires or any programming to try it.
 

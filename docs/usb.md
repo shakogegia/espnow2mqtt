@@ -2,12 +2,7 @@
 
 This bridge plugs into the computer that runs Home Assistant, and uses no Wi-Fi. You install it from this page, without other software. [Set up a bridge](bridges.md) compares this with Wi-Fi and ESPHome.
 
-You need:
-
-- An ESP32 with Wi-Fi. See [Supported boards](boards.md).
-- A USB cable that carries data. Many charging cables don't.
-- A computer with Chrome, Edge, or Firefox 151 or later.
-- Home Assistant with the [MQTT integration](start.md#mqtt).
+You need [what every setup needs](start.md#what-you-need), with MQTT in Home Assistant, and a computer with Chrome, Edge, or Firefox 151 or later.
 
 ## 1. Install the bridge
 
