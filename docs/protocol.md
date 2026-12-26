@@ -75,7 +75,7 @@ The bridge then makes these checks, in this order. A frame that fails one of the
 | Check | Error | Answer |
 |---|---|---|
 | `type` is a bridge-to-device type | `WrongDirection` | none |
-| MQTT is disconnected | `Offline` | none |
+| MQTT is disconnected, except for [devices in a link](#without-mqtt) | `Offline` | none |
 | The bridge booted less than 3 seconds ago | `JustBooted` | none |
 | `origin` is not a device that the bridge knows | `UnknownDevice` | none |
 | The tag does not verify | `AuthFailed` | none |
@@ -624,6 +624,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<name>/set/pairing_code` | Home Assistant to bridge | no | The pairing code, at most 32 bytes |
 | `espnow2mqtt/<name>/set/led` | Home Assistant to bridge | no | `ON` or `OFF`, only if the bridge has an LED to switch |
 | `espnow2mqtt/<name>/health` | bridge to Home Assistant | yes | [Health message](#health-message) |
+| `espnow2mqtt/<name>/links` | Home Assistant to bridge, and back if the broker lost it | yes | [Links](#links) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | [Claim](#bridge-names) |
 | `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | [Owner](#owner-of-a-device), also for Home Assistant's integration, which ends all permissions when the key changes. Empty after **Forget device** |
 | `statestream/<domain>/<object>/state` | Home Assistant to bridge | yes | The state of an entity, from `mqtt_statestream` |
@@ -639,7 +640,7 @@ The bridge subscribes to exact topics only.
 
 `<name>` is `bridge` by default. It has 1 to 32 of the characters `a-z`, `0-9` and `_`. It can't be `firmware` or 12 hex digits, because those have topics on the same level.
 
-After every connect, a bridge subscribes to the owner topics of its devices and then to its claim topic. It publishes `<mac> ask` there, with its own MAC address, and again every 500 ms until it hears its own claim, for at most 3 seconds. The broker sends the retained owners first, so the bridge knows them when the claim comes back. Until then it drops every frame, as it does without MQTT.
+After every connect, a bridge subscribes to the owner topics of its devices and then to its claim topic. It publishes `<mac> ask` there, with its own MAC address, and again every 500 ms until it hears its own claim, for at most 3 seconds. The broker sends the retained owners first, so the bridge knows them when the claim comes back. Until then it treats every frame as it does without MQTT.
 
 A bridge that hears the claim of another one with its name either answers `<mac> answer` or gives up the name:
 
@@ -650,7 +651,7 @@ A bridge that hears the claim of another one with its name either answers `<mac>
 
 A bridge that gives up takes the name `bridge_` plus the last 6 digits of its MAC address, saves it and restarts without the shutdown message. If its name comes from the YAML, it keeps the name, leaves the pairing topics, the state and the backup to the other one, and logs that.
 
-A bridge publishes its state and its backup, and looks for a backup, only 3 seconds after its claim came back. If its availability topic says `offline` while it is connected, it publishes `online` again.
+A bridge publishes its state and its backup, looks for a backup, and takes over new [links](#links), only 3 seconds after its claim came back. If its availability topic says `offline` while it is connected, it publishes `online` again.
 
 ### Owner of a device
 
@@ -697,6 +698,43 @@ A new command for the same entity adds to the one that waits, and wins where bot
 - `STOP` removes a position and a tilt, and the other way round.
 - A color removes a color temperature, a speed removes a preset, and the other way round.
 - A lock does only the newest command.
+
+### Links
+
+A link lets an event of one device set a control of another one. The bridge does that by itself. It keeps the links of the last message in flash. The message is text, with `e2m-links-1` in the first line and one link in each other line:
+
+```
+e2m-links-1
+246f28a1b2c3 9f86d081884c7d65 button 246f28ffffff light TOGGLE single
+```
+
+| Word | Value |
+|---|---|
+| 1 | MAC address of the device with the event |
+| 2 | The mark of its key, as in the [owner message](#owner-of-a-device). With another key, the device starts nothing |
+| 3 | Key of the `Event` entity |
+| 4 | MAC address of the device to control |
+| 5 | Key of the entity to control |
+| 6 | A [command](#commands) without spaces, or `TOGGLE` |
+| Rest of the line | The event type, which can have spaces |
+
+- The bridge skips a line that it can't read, a line that is there twice, and everything after 64 links. It ignores a message with another first line.
+- The first line alone removes all links, and so does an empty message while the bridge is connected. If the broker has no message 3 seconds after a connect, the bridge publishes the links that it has.
+- Only a `Light`, a `Switch`, a `Fan` and a `Cover` can be controlled, but no `Cover` with the `device_class` `door`, `garage` or `gate`, and nothing with the `entity_category` `config`.
+- The bridge follows the links of an event when it uses the report, after all [checks](#frame-checks), so once per event at most. The event also goes to Home Assistant.
+- The command goes the same way as one from MQTT. It expires after 60 seconds, or earlier if other commands for the entity do.
+- `TOGGLE` is for a `Light`, a `Switch` and a `Fan`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on.
+- Both devices must belong to this bridge.
+
+#### Without MQTT
+
+While MQTT is disconnected, the bridge ignores every device that is in no link. From a device that is in one, it uses these packets, if the `desc_hash` is that of the stored description:
+
+- `Hello`
+- `Report` with an event that starts a link
+- `Report` in which every item is a value that never expires. The bridge publishes the newest ones after the next connect, for at most 64 entities.
+
+An event that arrives then is not published later, and neither is a value that expires and came with it more than 30 seconds before the connect.
 
 ### Discovery payload
 
@@ -814,9 +852,9 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 ### Health message
 
-The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32}`.
+The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64}`.
 
-`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired.
+`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links).
 
 ### Backup message
 

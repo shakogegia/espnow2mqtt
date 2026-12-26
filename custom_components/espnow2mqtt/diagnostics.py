@@ -10,7 +10,7 @@ from . import HubConfigEntry
 # Radio addresses and what people call their rooms and devices
 TO_REDACT = {
     *("mac", "name", "device_id", "entity_id", "message", "detail", "requests", "decisions"),
-    *("route", "relay", "key"),
+    *("route", "relay", "key", "links"),
 }
 
 

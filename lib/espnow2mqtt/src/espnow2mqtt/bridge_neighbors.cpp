@@ -41,6 +41,7 @@ size_t Bridge::device_count() const {
 Effects Bridge::on_mqtt_connected(uint64_t now) {
   Effects out;
   link_ = Link::Asking;
+  heard_links_.reset();
   asked_first_ = now;
   // The echo of the claim comes after the retained messages of the topics before it
   for (auto& [mac, device] : devices_) {
@@ -88,6 +89,7 @@ void Bridge::give_up_name(Effects& out) {
   // Its devices still work, but only the other bridge can pair new ones.
   const bool works = link_ != Link::Asking;
   link_ = Link::Taken;
+  take_links(out);
   if (!works) return start_work(asked_last_, out);
   permit_join_until_.reset();
   candidate_.reset();
@@ -106,6 +108,7 @@ void Bridge::start_work(uint64_t now, Effects& out) {
     out.subscribe.push_back(own_.topic(kPairingCodePart));
     if (led_) out.subscribe.push_back(own_.topic(kLedPart));
   }
+  out.subscribe.push_back(own_.topic(kLinksPart));
   append(out.subscribe, states_.topics());
   append(out.subscribe, firmware_topics());
   retain(bridge_discovery(own_, led_.has_value()), out);
@@ -114,6 +117,7 @@ void Bridge::start_work(uint64_t now, Effects& out) {
 void Bridge::settle(Effects& out) {
   link_ = Link::Settled;
   start_backup(out);
+  settle_links(out);
   publish_status(out);
 }
 

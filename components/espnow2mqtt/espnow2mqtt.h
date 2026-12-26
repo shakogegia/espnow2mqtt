@@ -117,6 +117,8 @@ class Espnow2MqttComponent final : public Component,
   void save_settings_(const e2m::SettingsRecord &record);
   esp_err_t save_setting_(const char *name, uint32_t value);
   bool save_name_(const std::string &name);
+  void load_links_();
+  void save_links_(const std::string &links);
   void load_backup_key_();
   bool restore_(const e2m::Backup &backup);
 
@@ -148,6 +150,7 @@ class Espnow2MqttComponent final : public Component,
   std::vector<Outgoing> queue_;
   std::vector<Ignored> ignored_;
   size_t queued_bytes_{0};              ///< Of the messages in queue_
+  bool mqtt_away_{true};
   std::optional<e2m::Mac> sending_to_;  ///< The one frame that is in the air
   uint32_t sending_since_{0};
   bool peer_added_{false};

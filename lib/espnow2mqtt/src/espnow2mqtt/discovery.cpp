@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "espnow2mqtt/attributes.h"
+#include "espnow2mqtt/links.h"
 #include "espnow2mqtt/pairing.h"
 
 namespace e2m {
@@ -945,6 +946,7 @@ Message health_message(const BridgeId& bridge, const BridgeHealth& health) {
                                          .raw("free_heap", std::to_string(health.free_heap))
                                          .raw("devices", std::to_string(health.devices))
                                          .raw("max_devices", std::to_string(kMaxDevices))
+                                         .raw("max_links", std::to_string(kMaxLinks))
                                          .str()};
 }
 

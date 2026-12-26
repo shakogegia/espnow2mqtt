@@ -14,6 +14,7 @@
 #include "espnow2mqtt/discovery.h"
 #include "espnow2mqtt/error.h"
 #include "espnow2mqtt/firmware.h"
+#include "espnow2mqtt/links.h"
 #include "espnow2mqtt/ownership.h"
 #include "espnow2mqtt/pairing.h"
 #include "espnow2mqtt/payloads.h"
@@ -89,6 +90,7 @@ struct Effects {
   // availability topic, which belongs to the other bridge.
   std::optional<std::string> rename;
   std::optional<bool> led;  // turn the LED on or off, and keep that for the next boot
+  std::optional<std::string> links;  // keep them for restore_links() at the next boot
   std::optional<Error> refused;  // why the input was not used, for the log
   std::vector<std::string> news;  // for the log
 };
@@ -119,6 +121,9 @@ class Bridge {
   // settings is what the last SettingsRecord of the device had.
   void restore(const DeviceRecord& record, const Bytes& settings = {});
 
+  // The last Effects::links, so that links work before MQTT does.
+  void restore_links(std::string_view text);
+
   // Keeps an encrypted backup of the keys on the broker. Without a call there is
   // none. may_restore: this bridge has never had a device, so it takes over the
   // devices of the backup that it finds. It makes no backup of its own until it
@@ -143,8 +148,8 @@ class Bridge {
   bool has_name() const { return link_ == Link::Settled; }
   size_t device_count() const;  // without those that have moved to another bridge
 
-  // Drops every frame while MQTT is away. No answer makes the device send it
-  // again, so nothing is confirmed that can't be published.
+  // While MQTT is away, it drops every frame except for some of the devices in a link. No
+  // answer makes the device send it again, so nothing is confirmed that can't be published.
   Effects receive(ByteView frame, const RadioInfo& radio, uint64_t now_ms);
 
   // A message on one of the topics that the bridge subscribed to.
@@ -161,6 +166,8 @@ class Bridge {
   Effects tick(uint64_t now_ms);
 
  private:
+  static constexpr size_t kMaxRecent = 64;
+
   enum class Link : uint8_t {
     Away,
     Asking,    // sent the claim, and waits for its echo
@@ -227,6 +234,7 @@ class Bridge {
     std::optional<std::vector<std::string>> told;
     uint32_t told_epoch = 0;  // of the device
     std::optional<Nudge> nudge;
+    std::map<uint8_t, bool> on;  // what can be toggled, by entity id, if the bridge knows it
     LossMeter loss;
     std::optional<uint64_t> diagnostics_at;
     bool to_announce = true;     // on this MQTT connection
@@ -270,6 +278,9 @@ class Bridge {
 
   Result<void> command(const CommandTarget& target, std::string_view payload, uint64_t now,
                        Effects& out);
+  Result<void> set_control(const Mac& mac, Device& device, const Description& description,
+                           const Entity& entity, std::string_view command,
+                           std::optional<uint64_t> latest, uint64_t now, Effects& out);
   void save_settings(const Mac& mac, Device& device, Effects& out);
   void forget(const Mac& mac, uint64_t now, Effects& out);
   void tell_watched(const Header& header, Device& device, Effects& out);
@@ -296,6 +307,19 @@ class Bridge {
   void start_backup(Effects& out);
   void publish_backup(Effects& out);
   void read_backup(std::string_view text, Effects& out);
+
+  // Links, in bridge_links.cpp
+  void on_links(std::string_view text, Effects& out);
+  void take_links(Effects& out);
+  void settle_links(Effects& out);
+  bool starts(const ControlLink& link, const Mac& mac, const Device& device, const Entity& entity,
+              const ReportItem& item) const;
+  void follow_links(const Mac& mac, Device& device, const Description& description,
+                    const Report& report, uint64_t now, Effects& out);
+  Result<void> follow(const ControlLink& link, uint64_t now, Effects& out);
+  static void note_on(Device& device, const Entity& entity, const Value& value);
+  bool is_linked(const Mac& mac) const;
+  bool works_offline(const Device& device, const Packet& packet) const;
 
   // Updates, in bridge_updates.cpp
   Result<void> install(const Mac& mac, Device& device, uint64_t now, Effects& out);
@@ -344,6 +368,9 @@ class Bridge {
   std::map<Mac, Key> forgotten_;
   StateCache states_;
   std::vector<Recent> recent_;  // oldest first, one per topic
+  std::vector<ControlLink> links_;
+  // From the broker on this connection, until it is sure that they are for this bridge
+  std::optional<std::vector<ControlLink>> heard_links_;
 
   // The products of the devices, with the newest firmware on the broker.
   std::map<std::string, std::optional<Manifest>> products_;

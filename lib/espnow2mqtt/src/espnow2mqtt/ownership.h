@@ -44,6 +44,7 @@ inline constexpr char kPairingCodePart[] = "set/pairing_code";
 inline constexpr char kLedPart[] = "set/led";
 inline constexpr char kBackupPart[] = "backup";  // encrypted
 inline constexpr char kOldBackupPart[] = "backup_old";
+inline constexpr char kLinksPart[] = "links";
 inline constexpr char kClaimPart[] = "claim";
 
 // A bridge says this on its claim topic after a connect, so that two with one name
@@ -68,6 +69,14 @@ std::optional<Mac> parse_owner_topic(std::string_view topic);
 std::string owner_text(const Owner& owner);
 std::optional<Owner> parse_owner(std::string_view text);
 uint64_t key_mark(const Key& key);
+
+// Marks and MAC addresses in messages, as hex digits.
+std::string mark_text(uint64_t key_mark);
+std::optional<uint64_t> parse_mark(std::string_view text);
+std::optional<Mac> parse_mac(std::string_view text);
+
+// Takes the next word off a text with single spaces.
+std::string_view next_word(std::string_view& text);
 
 // On the owner topic, not retained: a bridge that lost the device may have
 // overwritten its messages, so the owner sends them again.

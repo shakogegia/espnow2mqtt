@@ -24,6 +24,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_forget,
         ws_install,
         ws_decide,
+        ws_set_link,
         ws_remove_device,
         ws_remove_bridge,
         ws_backup_key,
@@ -143,6 +144,29 @@ async def ws_decide(
 ) -> None:
     """Allow or refuse what a device asked for."""
     await _hub(hass).async_decide(msg["mac"], msg["request"], msg["allowed"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_link",
+        probatio.Required("mac"): str,
+        probatio.Required("event"): str,
+        probatio.Required("event_type"): str,
+        probatio.Required("target"): str,
+        probatio.Required("control"): str,
+        # Null removes the link
+        probatio.Required("command"): probatio.Any(str, None),
+    }
+)
+@websocket_api.async_response
+async def ws_set_link(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Let an event of a device set a control of another one, without Home Assistant."""
+    where = {key: msg[key] for key in ("event", "event_type", "target", "control")}
+    await _hub(hass).async_set_link(msg["mac"], where, msg["command"])
     connection.send_result(msg["id"])
 
 

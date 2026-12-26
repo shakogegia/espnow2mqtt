@@ -20,7 +20,7 @@ namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt";
 
-// NVS layout: "epoch", "boots", "keys_state", "led" and "led_pin" are u32, "backup_key" is a blob and "name" a string. In the other namespace, each
+// NVS layout: "epoch", "boots", "keys_state", "led" and "led_pin" are u32, "backup_key" and "links" are blobs and "name" is a string. In the other namespace, each
 // device has a blob under its MAC address: the key, then the encoded description. 32 devices with 2 KB each need 2144 entries, or 76 KB with the page that NVS keeps free.
 // ESPHome's partition has 448 KB. In a third namespace, a device has a small blob while settings wait for it.
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
@@ -36,6 +36,7 @@ static constexpr uint32_t KEYS_RESTORING = 1;  // a part of a backup, not to be 
 static constexpr uint32_t KEYS_OWN = 2;        // they count more than any backup, also if there are none left
 static constexpr const char *NVS_BACKUP_KEY = "backup_key";
 static constexpr const char *NVS_NAME = "name";
+static constexpr const char *NVS_LINKS = "links";
 static constexpr size_t NVS_ENTRY_SIZE = 32;
 // Left for the next epochs and for ESPHome, because a bridge that can't save its epoch is dead
 static constexpr size_t NVS_SPARE_ENTRIES = 64;
@@ -155,6 +156,7 @@ void Espnow2MqttComponent::setup() {
     }
   }
 
+  this->load_links_();
   this->load_backup_key_();
   if (this->backup_key_)
     this->bridge_->enable_backup(*this->backup_key_, this->keys_ != KEYS_OWN);
@@ -329,14 +331,20 @@ void Espnow2MqttComponent::handle_message_(StringRef topic, StringRef payload) {
   this->carry_out_(std::move(effects));
 }
 
-void Espnow2MqttComponent::on_mqtt_connect_() { this->carry_out_(this->bridge_->on_mqtt_connected(millis_64())); }
+void Espnow2MqttComponent::on_mqtt_connect_() {
+  this->mqtt_away_ = false;
+  this->carry_out_(this->bridge_->on_mqtt_connected(millis_64()));
+}
 
 void Espnow2MqttComponent::on_mqtt_disconnect_() {
   this->bridge_->on_mqtt_disconnected();
   this->health_at_.reset();
+  // An answer whose messages are stuck must not go out. The later ones have none.
+  std::erase_if(this->queue_, [](const Outgoing &waiting) { return std::holds_alternative<e2m::Frame>(waiting.item); });
+  this->mqtt_away_ = true;
   // ESPHome would subscribe again before subscribe_() can clear a retained message, and the claim topic must come after
   // the topics of the devices
-  for (const char *part : {e2m::kPermitJoinPart, e2m::kPairingCodePart, e2m::kLedPart, e2m::kClaimPart})
+  for (const char *part : {e2m::kPermitJoinPart, e2m::kPairingCodePart, e2m::kLedPart, e2m::kLinksPart, e2m::kClaimPart})
     this->unsubscribe_(this->bridge_->id().topic(part));
 }
 
@@ -382,6 +390,8 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
     ESP_LOGI(TAG, "%s", news.c_str());
   if (effects.led)
     this->led_.turn(*effects.led);
+  if (effects.links)
+    this->save_links_(*effects.links);
   if (effects.rename && this->save_name_(*effects.rename)) {
     mqtt::global_mqtt_client->disable_shutdown_message();
     App.safe_reboot();
@@ -451,8 +461,7 @@ void Espnow2MqttComponent::enqueue_message_(e2m::Publish message) {
 }
 
 void Espnow2MqttComponent::drain_queue_() {
-  auto next = this->queue_.begin();
-  for (; next != this->queue_.end(); ++next) {
+  for (auto next = this->queue_.begin(); next != this->queue_.end();) {
     const uint32_t age = millis() - next->since;
     if (const auto *message = std::get_if<e2m::Publish>(&next->item)) {
       // Only QoS 0. With QoS 1, ESP-IDF's client sends a message again if the confirmation takes longer than a second,
@@ -460,6 +469,9 @@ void Espnow2MqttComponent::drain_queue_() {
       // failed. So events would come twice, and old values would replace new ones.
       if (!message->ordered && !message->retain && age >= MESSAGE_LIFETIME_MS) {
         ESP_LOGW(TAG, "Lost a message for %s, MQTT was away for too long", message->topic.c_str());
+      } else if (this->mqtt_away_) {
+        ++next;  // the frames behind it don't depend on it
+        continue;
       } else if (!mqtt::global_mqtt_client->publish(message->topic, message->payload, 0, message->retain)) {
         break;
       }
@@ -469,8 +481,8 @@ void Espnow2MqttComponent::drain_queue_() {
         break;
       this->send_(std::get<e2m::Frame>(next->item));
     }
+    next = this->queue_.erase(next);
   }
-  this->queue_.erase(this->queue_.begin(), next);
 }
 
 // Only from loop(): a peer added in handle_frame_() would make espnow deliver the frame a second time. One frame at a
@@ -667,6 +679,27 @@ void Espnow2MqttComponent::save_settings_(const e2m::SettingsRecord &record) {
     err = nvs_commit(this->waiting_);
   if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND)
     ESP_LOGE(TAG, "Can't erase the old settings for %s: %s", name.c_str(), esp_err_to_name(err));
+}
+
+void Espnow2MqttComponent::load_links_() {
+  size_t size = 0;
+  if (nvs_get_blob(this->settings_, NVS_LINKS, nullptr, &size) != ESP_OK)
+    return;
+  std::string links(size, '\0');
+  if (nvs_get_blob(this->settings_, NVS_LINKS, links.data(), &size) == ESP_OK)
+    this->bridge_->restore_links(links);
+}
+
+void Espnow2MqttComponent::save_links_(const std::string &links) {
+  esp_err_t err = this->check_room_(links.size());
+  if (err == ESP_OK)
+    err = nvs_set_blob(this->settings_, NVS_LINKS, links.data(), links.size());
+  // Without the new list, an old one must not come back while MQTT is away
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Can't save the links, after a restart they work only with MQTT: %s", esp_err_to_name(err));
+    nvs_erase_key(this->settings_, NVS_LINKS);
+  }
+  nvs_commit(this->settings_);
 }
 
 // Backup

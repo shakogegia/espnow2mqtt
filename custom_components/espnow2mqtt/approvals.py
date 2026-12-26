@@ -137,6 +137,10 @@ class Approvals:
         """Return the answers, and if each one was yes."""
         return sorted(self._decisions.get(mac, {}).items())
 
+    def key_mark(self, mac: str) -> str | None:
+        """Return the mark of the key that a device has now, if a bridge has said it."""
+        return self._keys.get(mac)
+
     # What a person decides
 
     async def async_decide(self, mac: str, request: Request, allowed: bool | None) -> None:

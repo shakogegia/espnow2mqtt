@@ -24,7 +24,7 @@ const std::string PREFIX = "espnow2mqtt/bridge/";
 const std::string STATE = PREFIX + kStatePart, PERMIT_JOIN = PREFIX + kPermitJoinPart,
                   PAIRING_CODE = PREFIX + kPairingCodePart, BACKUP = PREFIX + kBackupPart,
                   OLD_BACKUP = PREFIX + kOldBackupPart, AVAILABILITY = PREFIX + kAvailabilityPart,
-                  CLAIM = PREFIX + kClaimPart, LED = PREFIX + kLedPart;
+                  CLAIM = PREFIX + kClaimPart, LED = PREFIX + kLedPart, LINKS = PREFIX + kLinksPart;
 
 Description describe(const std::string &name) {
   Description d;
@@ -698,6 +698,97 @@ TEST(an_event_waits_for_the_broker) {
   CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), 1u);
   CHECK(chip.retained.count(node.discovery()) == 1);
   CHECK(is_useful(world, node));
+}
+
+// The button of the first node toggles the relay of the second one
+std::string link_nodes(World &world) {
+  const Node &from = world.node(0), &to = world.node(1);
+  return links_text(
+      {{from.config.mac, key_mark(from.flash.key), "button", "press", to.config.mac, "relay", kToggle}});
+}
+
+// Presses the button. If the relay turns within a second, the device reports it.
+std::optional<bool> press(World &world) {
+  Node &relay = world.node(1);
+  relay.commands.clear();
+  CHECK(world.node(0).session->add_event(BUTTON, 0).ok());
+  if (!world.run_until([&] { return !relay.commands.empty(); }, 1000))
+    return std::nullopt;
+  CHECK(relay.commands[0].entity_id == RELAY);
+  CHECK(relay.session->set_value(RELAY, relay.commands[0].value).ok());
+  world.run(1000);
+  CHECK_EQ(relay.commands.size(), 1u);
+  return std::get<bool>(relay.commands[0].value);
+}
+
+TEST(a_link_works_with_and_without_the_broker) {
+  World world(2);
+  REQUIRE(world.pair(world.node(0)));
+  REQUIRE(world.pair(world.node(1)));
+  world.from_home(LINKS, link_nodes(world), true);
+  world.run(1000);
+  CHECK(press(world) == true);
+  const std::string event = world.node(0).topic("event/button");
+  CHECK_EQ(count_published(event, R"({"event_type":"press"})"), 1u);
+
+  chip.broker_up = false;
+  world.run(60 * 1000);
+  CHECK(press(world) == false);
+  CHECK(press(world) == true);
+  CHECK_EQ(count_notices(world.node(0), Notice::GaveUp), 0u);
+  CHECK_EQ(count_notices(world.node(1), Notice::GaveUp), 0u);
+  CHECK_EQ(chip.retained[world.node(1).topic("state/relay")], "ON");  // from before
+  CHECK(press(world) == false);
+
+  chip.broker_up = true;
+  world.run(10 * 1000);
+  CHECK_EQ(chip.retained[world.node(1).topic("state/relay")], "OFF");
+  CHECK_EQ(count_published(event, R"({"event_type":"press"})"), 1u);
+  CHECK(is_useful(world, world.node(0)));
+}
+
+TEST(a_link_works_after_a_power_cut_while_the_broker_is_still_away) {
+  World world(2);
+  REQUIRE(world.pair(world.node(0)));
+  REQUIRE(world.pair(world.node(1)));
+  world.from_home(LINKS, link_nodes(world), true);
+  world.run(1000);
+  chip.broker_up = false;
+  world.start();
+  world.run(60 * 1000);  // until the next Hello of the relay
+  CHECK(press(world) == true);
+  CHECK(press(world) == false);
+
+  // The broker comes back without its database
+  chip.retained.clear();
+  chip.broker_up = true;
+  world.run(10 * 1000);
+  CHECK_EQ(chip.retained[LINKS], link_nodes(world));
+
+  // Somebody removed the link while the bridge was off
+  chip.retained[LINKS] = links_text({});
+  world.start();
+  world.run(60 * 1000);
+  CHECK(!press(world));
+  CHECK_EQ(chip.retained[LINKS], links_text({}));
+}
+
+TEST(messages_that_are_stuck_do_not_hold_up_a_link) {
+  World world(3);
+  for (size_t i = 0; i < 3; i++)
+    REQUIRE(world.pair(world.node(i)));
+  world.from_home(LINKS, link_nodes(world), true);
+  world.run(1000);
+  chip.publish_fails = true;
+  world.from_home(world.node(2).topic("set/e2m_forget"), "PRESS");
+  world.run(100);
+  chip.broker_up = false;
+  world.run(20 * 1000);
+  CHECK(press(world) == true);
+  chip.publish_fails = false;
+  chip.broker_up = true;
+  world.run(10 * 1000);
+  CHECK(chip.retained.count(world.node(2).discovery()) == 0);
 }
 
 TEST(a_forgotten_device_leaves_home_assistant_after_the_connection_is_back) {
