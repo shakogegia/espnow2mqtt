@@ -486,6 +486,23 @@ class Espnow2MqttPanel extends LitElement {
     </p>`;
   }
 
+  // A device that already has the firmware that this one is offered, because both take the same
+  _sameFirmware({ mac, update }) {
+    return this._byName(this._data.devices).find(
+      (d) =>
+        d.mac !== mac &&
+        update.product &&
+        d.update?.product === update.product &&
+        d.update.installed === update.latest,
+    );
+  }
+
+  _firmwareHint(device) {
+    if (device.update.in_progress) return "Updating";
+    const other = this._sameFirmware(device);
+    return other ? `Can take the new firmware of ${this._name(other)}` : "Firmware to install";
+  }
+
   _canInstall(device) {
     return (
       this._hasUpdate(device) &&
@@ -1250,9 +1267,7 @@ class Espnow2MqttPanel extends LitElement {
           <strong>${this._name(device)}</strong>
           <small>${about.filter(Boolean).join(" · ")}</small>
           ${this._hasUpdate(device)
-            ? html`<small class="new">
-                ${device.update.in_progress ? "Updating" : "New firmware ready"}
-              </small>`
+            ? html`<small class="new">${this._firmwareHint(device)}</small>`
             : nothing}
         </span>
         <span class="signal">
@@ -1261,7 +1276,9 @@ class Espnow2MqttPanel extends LitElement {
             : this._renderSignal(device)}
         </span>
         <span class="loss ${lossTone(device.loss)}">
-          ${device.loss === null ? "" : html`${device.loss}%<span class="unit"> lost</span>`}
+          ${device.loss === null
+            ? html`<span class="unknown">${device.rssi === null ? "" : "Measuring"}</span>`
+            : html`${device.loss}%<span class="unit"> lost</span>`}
         </span>
         <span class="battery ${battery !== null && battery < LOW_BATTERY ? "bad" : ""}">
           ${battery === null ? "" : html`${icon(batteryIcon(battery))}${battery}%`}
@@ -1735,10 +1752,13 @@ class Espnow2MqttPanel extends LitElement {
     const battery = this._battery(device);
     const bridge = this._bridge(device.bridge);
     const strength = device.rssi === null ? null : signal(device.rssi);
+    // After its start, a bridge waits for enough packets before it says how many get lost
+    const missing = strength ? "Measuring" : "Unknown";
+    const loss = device.loss === null ? missing : `${device.loss}%`;
     const via = this._via(device);
     const facts = [
       [via ? `Signal of ${via}` : "Signal", strength ? `${strength.word}, ${device.rssi} dBm` : "Unknown", strength?.tone === "good" ? "" : strength?.tone],
-      ["Packet loss", device.loss === null ? "Unknown" : `${device.loss}%`, lossTone(device.loss)],
+      ["Packet loss", loss, lossTone(device.loss)],
       via && ["Connected through", via],
       battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
       (device.update || device.sw_version) && [
@@ -1822,9 +1842,15 @@ class Espnow2MqttPanel extends LitElement {
   _renderUpdates(devices) {
     const found = this._byName(devices.filter((d) => this._canInstall(d)));
     if (found.length < 2) return nothing;
+    const other = this._sameFirmware(found[0]);
+    const isSame = other && found.every((d) => this._sameFirmware(d) === other);
     return html`<section class="card">
       <div class="heading">
-        <h2 class="grow">New firmware for ${found.length} devices</h2>
+        <h2 class="grow">
+          ${isSame
+            ? `Same firmware as ${this._name(other)}: install it on ${found.length} more?`
+            : `Firmware to install on ${found.length} devices`}
+        </h2>
         <button class="primary" @click=${() => this._install(found)}>Install all</button>
       </div>
       <p class="hint">
@@ -1857,18 +1883,24 @@ class Espnow2MqttPanel extends LitElement {
         <p class="hint" role="status">${text}</p>
       </section>`;
     }
+    const other = this._sameFirmware(device);
+    let text = "It is signed for this device. The bridge sends it, and the device then restarts.";
+    if (other) {
+      text = `${this._name(other)} already has the new version, ${this._version(latest)}. The bridge sends it to this device too, which then restarts.`;
+    }
+    if (problem) text = `The last try failed. ${problem}.`;
     return html`<section class="card">
       <div class="heading">
-        <h2 class="grow">New firmware: ${this._version(latest)}</h2>
+        <h2 class="grow">
+          ${other
+            ? `Same firmware as ${this._name(other)}: install it here too?`
+            : `Firmware to install: ${this._version(latest)}`}
+        </h2>
         <button class="primary" ?disabled=${!bridge?.online} @click=${() => this._install([device])}>
           ${problem ? "Try again" : "Install"}
         </button>
       </div>
-      <p class="hint">
-        ${problem
-          ? `The last try failed. ${problem}.`
-          : "This is the file that you added for this device. The bridge sends it, and the device then restarts."}
-      </p>
+      <p class="hint">${text}</p>
     </section>`;
   }
 

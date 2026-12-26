@@ -110,7 +110,7 @@ class Simulation:
         self.quiet = False
         self.pairing = None
         self.result = ("none", "", "")
-        self.installed, self.latest = "1.2.0 (build 4)", "1.3.0 (build 5)"
+        self.installed = self.latest = "1.2.0 (build 4)"
         self.started = time.time()
 
     def publish(self, topic, payload, retain=False):
