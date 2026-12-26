@@ -277,6 +277,13 @@ void Espnow2MqttDevice::setup() {
     }
     this->device_->add(entry.describe(), std::move(obey));
   }
+  if (this->scans_tags_) {
+    e2m::Entity scanner;
+    scanner.kind = e2m::EntityKind::Tag;
+    scanner.key = "tag_scanner";
+    scanner.name = "Tag scanner";
+    this->tag_scanner_ = this->device_->add(std::move(scanner));
+  }
   for (const Watch &watch : this->watches_) {
     this->device_->watch(watch.path, [&watch](const std::optional<std::string> &state) {
       watch.on_value->trigger(state.value_or("unknown"));
@@ -367,6 +374,11 @@ void Espnow2MqttDevice::call(e2m::Call call) {
 void Espnow2MqttDevice::pair() {
   if (this->usable_())
     this->device_->pair();
+}
+
+void Espnow2MqttDevice::tag_scanned(const std::string &tag) {
+  if (this->usable_() && this->device_->scan(this->tag_scanner_, tag))
+    this->urgent_ = true;
 }
 
 void Espnow2MqttDevice::dump_config() {

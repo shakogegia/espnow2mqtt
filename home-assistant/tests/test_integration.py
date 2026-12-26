@@ -249,6 +249,14 @@ async def test_activity_survives_a_restart(hass, entry, ready, send):
     assert entry.runtime_data.snapshot()["activity"] == before
 
 
+async def test_a_tag_shows_in_the_activity_without_its_id(entry, ready, send):
+    await described(send, reader={"platform": "tag", "topic": f"{BASE}/event/reader"})
+    await send(topic=f"{BASE}/event/reader", payload={"tag": "04-A2-B3"})
+    snapshot = entry.runtime_data.snapshot()
+    assert [(a["type"], a["detail"]) for a in snapshot["activity"]] == [("tag", "Reader")]
+    assert "04-A2-B3" not in str(snapshot)
+
+
 async def test_a_busy_button_leaves_the_rest_of_the_activity(entry, ready, send):
     await send(topic=f"{BRIDGE}/availability", payload="offline")
     for _ in range(hub_module.MAX_ACTIVITY + 5):

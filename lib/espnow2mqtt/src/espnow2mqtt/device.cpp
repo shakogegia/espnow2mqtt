@@ -155,7 +155,7 @@ Result<void> DeviceSession::set_value(uint8_t entity_id, Value value) {
   ReportItem item{entity_id, std::move(value)};
   if (Result<void> checked = check_item(config_.description, item); !checked) return checked;
   const EntityKind kind = find_entity(config_.description, entity_id)->kind;
-  if (kind == EntityKind::Event || kind == EntityKind::Button) return Error::BadValue;
+  if (happens_once(kind) || kind == EntityKind::Button) return Error::BadValue;
   stalled_ = false;
   const size_t in_flight = request_ ? request_->items : 0;
   for (size_t i = in_flight; i < outbox_.size(); ++i) {
@@ -170,7 +170,14 @@ Result<void> DeviceSession::set_value(uint8_t entity_id, Value value) {
 }
 
 Result<void> DeviceSession::add_event(uint8_t entity_id, uint8_t option) {
-  ReportItem item{entity_id, EnumIndex{option}};
+  return add_moment({entity_id, EnumIndex{option}});
+}
+
+Result<void> DeviceSession::add_scan(uint8_t entity_id, std::string tag) {
+  return add_moment({entity_id, std::move(tag)});
+}
+
+Result<void> DeviceSession::add_moment(ReportItem item) {
   if (Result<void> checked = check_item(config_.description, item); !checked) return checked;
   if (!is_event(item)) return Error::BadValue;
   return queue_event(std::move(item));
@@ -470,7 +477,7 @@ void DeviceSession::release() {
 bool DeviceSession::is_event(const Outgoing& queued) const {
   const ReportItem* item = std::get_if<ReportItem>(&queued);
   if (!item) return true;
-  return find_entity(config_.description, item->entity_id)->kind == EntityKind::Event;
+  return happens_once(find_entity(config_.description, item->entity_id)->kind);
 }
 
 // Answers

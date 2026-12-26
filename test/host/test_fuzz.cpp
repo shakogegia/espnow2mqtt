@@ -104,7 +104,7 @@ Description every_kind() {
   Description d;
   d.name = "Fuzz \"node\"";
   d.model = "M";
-  for (uint8_t kind = 1; kind <= 15; ++kind) {
+  for (uint8_t kind = 1; kind <= 16; ++kind) {
     d.entities.push_back(make_entity(kind, static_cast<EntityKind>(kind),
                                      "k" + std::to_string(kind), "K"));
     Entity& e = d.entities.back();
@@ -139,6 +139,7 @@ std::vector<Bytes> device_payloads() {
   return {*encode(Report{{{1, 21.5f}, {2, EnumIndex{1}}}}),
           *encode(Report{{{9, Attributes{{Attr::On, 1}, {Attr::Color, 0xFF8000}, {Attr::Effect, 1}}},
                          {14, Attributes{{Attr::Mode, 1}, {Attr::TargetTemperature, 21.5f}}}}}),
+          *encode(Report{{{16, std::string("04-A2-B3")}}}),
           *encode(Hello{true, Seq{1, 2}, {"light.desk", "sensor.a#unit"}}),
           *encode(Call{"light.toggle", "light.desk", "{\"a\":1}"})};
 }
