@@ -1,0 +1,82 @@
+# Run a device on a battery
+
+A device on a battery sleeps almost all the time. It wakes, sends its values and sleeps again, so it needs no Wi-Fi and little power.
+
+1. A timer or a pin wakes it.
+2. It sends its new values. The bridge answers and passes them on to Home Assistant.
+3. If a command is waiting, the device gets it now.
+4. It sleeps again.
+
+If no answer comes, it sends again, and then looks for the bridge on other Wi-Fi channels.
+
+So a battery suits sensors, contacts and buttons. A light, a blind, a lock or a siren should listen all the time, so give it mains power.
+
+## Set it up
+
+| | How |
+|---|---|
+| [The ready sensor](sensor.md#battery) | Turn on **Save battery** on its page in Home Assistant |
+| [ESPHome](esphome.md#your-own-config) | `deep_sleep`, and `sleep_when_delivered: true` under `espnow2mqtt_device`. The [examples](examples.md) with a battery have both |
+| [Arduino](arduino.md#wake-pins) | `device.sleep()`, with a time, pins that wake it, or both |
+
+## Make the battery last
+
+- Sleep for as long as you can. A plant needs one value in an hour, not one in a minute.
+- Pick a board with a low current in deep sleep. Power LEDs and voltage regulators on development boards can use more than the sleeping chip.
+- Set a fixed 2.4 GHz channel in your router. If the channel changes, devices search for the bridge, and that costs battery.
+- Use Arduino if the device wakes often, because it starts faster than ESPHome.
+- An ESP8266 has [limits](boards.md#esp8266): it needs a wire to wake up, and it sleeps for about 3 hours at most.
+
+## Show how full the battery is {#battery-level}
+
+The **ESP-NOW** page shows the level of every battery and warns below 15%. For that, a device needs a sensor with the device class `battery`.
+
+Many boards have no way to measure their battery. Then connect two equal resistors, such as 220 kΩ each, in a row between the battery's plus and GND, and connect the point between them to an analog pin. The pin then gets half of the voltage, which it can take. A capacitor of 100 nF between that pin and GND makes the value steadier. On an ESP32 use one of the pins 32 to 39, because the others don't work together with the radio. [Pins](boards.md#pins) has them for the other chips.
+
+This is for a lithium battery of 3.7 V. Add it to your ESPHome config, and add `battery` to `sensors` of `espnow2mqtt_device`:
+
+```yaml
+sensor:
+  - platform: adc
+    id: battery
+    name: Battery
+    pin: GPIO34
+    attenuation: 12db
+    samples: 8
+    update_interval: 100ms   # for a device that sleeps
+    device_class: battery
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    filters:
+      - multiply: 2          # for two equal resistors
+      - calibrate_linear:    # from volts to percent
+          method: exact
+          datapoints:
+            - 3.30 -> 0
+            - 3.70 -> 15
+            - 3.85 -> 50
+            - 4.00 -> 80
+            - 4.20 -> 100
+      - clamp:
+          min_value: 0
+          max_value: 100
+```
+
+In Arduino, with `battery` from `device.add()`:
+
+```cpp
+const uint8_t battery = device.add({
+    .key = "battery",
+    .name = "Battery",
+    .unit = "%",
+    .device_class = "battery",
+    .state_class = "measurement",
+    .entity_category = "diagnostic",
+});
+device.begin();
+const float volts = analogReadMilliVolts(34) * 2 / 1000.0f;
+device.set(battery, constrain((volts - 3.4f) / 0.8f * 100, 0, 100));
+```
+
+A chip that can only tell if the battery is low works too: use a binary sensor with the device class `battery`.

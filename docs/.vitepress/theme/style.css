@@ -177,6 +177,9 @@
     column-gap: 40px;
     align-content: center;
   }
+  .vp-doc .beside + .beside {
+    margin-top: 40px;
+  }
   .vp-doc .beside p {
     grid-column: 1;
     margin: 0;
@@ -233,4 +236,17 @@
 }
 .flash-button.quiet:hover {
   background: var(--vp-c-default-3);
+}
+
+/* The header has less room on a tablet. Examples is in the menu on the left, too. */
+@media (max-width: 1099px) {
+  .VPNavBarMenu .version {
+    display: none;
+  }
+}
+@media (max-width: 899px) {
+  .VPNavBarMenu .VPNavBarMenuLink[href$='/examples'],
+  .VPNavBarSearch .DocSearch-Button-Keys {
+    display: none;
+  }
 }

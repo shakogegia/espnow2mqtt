@@ -86,7 +86,7 @@ While the chip sleeps, its USB port can disappear. Hold BOOT while you press res
 | `Lost a message for …, MQTT was away for too long` | The broker was unreachable, so the bridge dropped an old event or action instead of running it late |
 | `Lost a command on …, the queue is full` | Commands arrived faster than the bridge could take them |
 | `Can't listen to …` | The bridge reached its limit of 352 topics |
-| `Another bridge has the name …, so this one is now …` | You have more than one bridge, and this one [found a free name](range.md#add-another-bridge). Nothing to do |
+| `Another bridge has the name …, so this one is now …` | You have more than one bridge, and this one [found a free name](another-bridge.md). Nothing to do |
 | `Another bridge on this MQTT server has the name …` | Two bridges have the same `name` in their YAML. Change one of them |
 | `… now belongs to another bridge` | You paired the device with another bridge |
 | `The epoch is lost, so the keys are not safe any more` | The bridge lost its stored counter and erased all keys. If it has a backup, it restores them. Otherwise pair every device again |

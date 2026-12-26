@@ -1,7 +1,14 @@
+import { readFileSync } from 'node:fs'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitepress'
 
 const REPO = 'https://github.com/shakogegia/espnow2mqtt'
+
+// The newest release in the changelog. A release changes that file, and the site is built again.
+const VERSION = /^## \[?v?(\d+\.\d+\.\d+)/m.exec(
+  readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8'),
+)?.[1]
+if (!VERSION) throw new Error('CHANGELOG.md has no release')
 
 // The installer only says "Your ESP8266 board is not supported". An ESP8266 can be a device, so the bridge's
 // installer says that instead. The text is in the library's code, and nothing on the page can change it.
@@ -13,7 +20,7 @@ const esp8266Message: Plugin = {
     if (!code.includes(message)) this.error('ESP Web Tools has another message for boards without a build')
     const better =
       "An ESP8266 can't be the bridge, because the bridge needs an ESP32. It can be a device: use " +
-      '"Install the test device" further down on this page.'
+      '"Try a test device" in the menu of this website.'
     return code.replace(
       message,
       () =>
@@ -106,9 +113,15 @@ export default defineConfig({
     },
   },
 
-  // Who installed from the browser doesn't need the page about ESPHome next.
+  // "Next page" follows the steps, not the order of the menu: after the bridge comes a device, not another bridge.
   transformPageData(page) {
-    if (page.relativePath === 'flash.md') page.frontmatter.next ??= { text: 'Make a device', link: '/devices' }
+    const next: Record<string, object> = {
+      'start.md': { text: 'Set up a bridge', link: '/bridges' },
+      'flash.md': { text: 'Try a test device', link: '/test-device' },
+      'usb.md': { text: 'Try a test device', link: '/test-device' },
+      'install.md': { text: 'Try a test device', link: '/test-device' },
+    }
+    page.frontmatter.next ??= next[page.relativePath]
   },
 
   themeConfig: {
@@ -116,15 +129,15 @@ export default defineConfig({
     search: { provider: 'local' },
     outline: [2, 3],
     nav: [
-      { text: 'Get started', link: '/flash' },
-      { text: 'Devices', link: '/devices' },
-      { text: 'Home Assistant', link: '/home-assistant' },
+      { text: 'Get started', link: '/start' },
+      { text: 'Make a device', link: '/devices' },
+      { text: 'Examples', link: '/examples' },
+      { text: `What’s new<span class="version"> in ${VERSION}</span>`, link: '/changelog' },
       {
         text: 'Help',
         items: [
           { text: 'Troubleshooting', link: '/troubleshooting' },
           { text: 'Report a problem', link: `${REPO}/issues/new/choose` },
-          { text: 'What’s new', link: '/changelog' },
         ],
       },
     ],
@@ -133,36 +146,65 @@ export default defineConfig({
         text: 'Get started',
         items: [
           { text: 'Home', link: '/' },
-          { text: 'Install from the browser', link: '/flash' },
-          { text: 'Bridge on a USB cable', link: '/usb' },
-          { text: 'Install with ESPHome', link: '/install' },
-          { text: 'Boards', link: '/boards' },
-          { text: 'Print a case', link: '/enclosure' },
+          { text: 'Getting started', link: '/start' },
+          { text: 'Supported boards', link: '/boards' },
         ],
       },
       {
-        text: 'Devices',
+        text: 'Bridge',
         items: [
-          { text: 'Install a sensor', link: '/sensor' },
-          { text: 'Make a device', link: '/devices' },
-          { text: 'Make one with Arduino', link: '/arduino' },
-          { text: 'Pair a device', link: '/pairing' },
-          { text: 'Extend the range', link: '/range' },
-          { text: 'Update a device', link: '/updates' },
-        ],
-      },
-      {
-        text: 'Use it',
-        items: [
-          { text: 'Home Assistant', link: '/home-assistant' },
-          { text: 'Actions and states', link: '/actions' },
+          { text: 'Set up a bridge', link: '/bridges' },
+          { text: 'On Wi-Fi', link: '/flash' },
+          { text: 'On a USB cable', link: '/usb' },
+          { text: 'With ESPHome', link: '/install' },
           { text: 'Look after the bridge', link: '/bridge' },
-          { text: 'Troubleshooting', link: '/troubleshooting' },
-          { text: 'What’s new', link: '/changelog' },
         ],
+      },
+      {
+        text: 'Make a device',
+        items: [
+          { text: 'Try a test device', link: '/test-device' },
+          { text: 'Choose a way', link: '/devices' },
+          { text: 'From the browser', link: '/sensor' },
+          { text: 'With ESPHome', link: '/esphome' },
+          { text: 'With Arduino', link: '/arduino' },
+          { text: 'Examples', link: '/examples' },
+          { text: 'Device types', link: '/types' },
+        ],
+      },
+      {
+        text: 'Use your devices',
+        items: [
+          { text: 'Pair a device', link: '/pairing' },
+          { text: 'Run on a battery', link: '/battery' },
+          { text: 'Update over the air (OTA)', link: '/updates' },
+        ],
+      },
+      {
+        text: 'Reach farther',
+        items: [
+          { text: 'Relays', link: '/range' },
+          { text: 'Add another bridge', link: '/another-bridge' },
+        ],
+      },
+      {
+        text: 'Home Assistant',
+        items: [
+          { text: 'The ESP-NOW page', link: '/home-assistant' },
+          { text: 'Actions and states', link: '/actions' },
+        ],
+      },
+      {
+        text: '3D printing',
+        items: [{ text: 'Case for the bridge', link: '/enclosure' }],
+      },
+      {
+        text: 'Help',
+        items: [{ text: 'Troubleshooting', link: '/troubleshooting' }],
       },
       {
         text: 'Advanced',
+        collapsed: true,
         items: [
           { text: 'How it works', link: '/design' },
           { text: 'Protocol reference', link: '/protocol' },
