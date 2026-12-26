@@ -1,4 +1,5 @@
-// Lights, covers, valves, locks, fans, thermostats, sirens and humidifiers: entities with several values.
+// Lights, covers, valves, locks, fans, thermostats, sirens, humidifiers and water heaters:
+// entities with several values.
 
 #include <cmath>
 
@@ -60,6 +61,12 @@ Entity humidifier() {
               Range{35, 75, 1});
 }
 
+Entity boiler() {
+  return make(EntityKind::WaterHeater,
+              {{Attr::On}, {Attr::Mode, {"off", "eco", "gas"}}, {Attr::CurrentTemperature}, {Attr::TargetTemperature}},
+              Range{35, 65, 1});
+}
+
 Description with(Entity entity) {
   Description d;
   d.name = "Node";
@@ -103,7 +110,7 @@ TEST(attributes_encode_to_the_spec_layout) {
 }
 
 TEST(descriptions_with_attributes_round_trip) {
-  for (const Entity& e : {light(), cover(), fan(), thermostat(), siren(), humidifier(), make(EntityKind::Lock),
+  for (const Entity& e : {light(), cover(), fan(), thermostat(), siren(), humidifier(), boiler(), make(EntityKind::Lock),
                           make(EntityKind::Valve, {{Attr::Motion}}),
                           make(EntityKind::Text, {}, Range{1, 20, 0})}) {
     Result<Bytes> encoded = encode(with(e));
@@ -142,6 +149,10 @@ TEST(descriptions_refuse_what_home_assistant_would) {
         Error::MissingRange);
   CHECK(refusal(make(EntityKind::Humidifier, {{Attr::TargetHumidity}, {Attr::Mode, {"None"}}},
                      Range{30, 80, 1})) == Error::BadAttribute);
+  CHECK(refusal(make(EntityKind::WaterHeater)) == Error::MissingOptions);
+  CHECK(refusal(make(EntityKind::WaterHeater, {{Attr::Mode, {"heat"}}})) == Error::BadAttribute);
+  CHECK(refusal(make(EntityKind::WaterHeater, {{Attr::Mode, {"on"}}, {Attr::TargetTemperature}})) ==
+        Error::MissingRange);
   Entity misplaced = make(EntityKind::Light);
   misplaced.options = {"Rainbow"};
   CHECK(refusal(misplaced) == Error::BadAttribute);
@@ -173,6 +184,21 @@ TEST(a_state_of_a_humidifier_has_what_it_does_now) {
   CHECK_EQ(state(humidifier(), Attributes{{Attr::On, 1}, {Attr::TargetHumidity, 50}, {Attr::CurrentHumidity, 43.5f},
                                           {Attr::Mode, 0}, {Attr::Action, HumidifierAction::Drying}}),
            std::string(R"({"state":"ON","humidity":50,"current_humidity":43.5,"mode":"Quiet, slow","action":"drying"})"));
+}
+
+TEST(a_state_of_a_water_heater_has_what_it_does_now) {
+  CHECK_EQ(state(boiler(), Attributes{{Attr::Mode, 1}, {Attr::CurrentTemperature, 48.5f}, {Attr::TargetTemperature, 55}}),
+           std::string(R"({"mode":"eco","current_temperature":48.5,"temperature":55})"));
+}
+
+TEST(a_water_heater_goes_on_in_one_mode) {
+  Attributes waiting{{Attr::TargetTemperature, 50}, {Attr::Mode, 1}};
+  update_command(EntityKind::WaterHeater, waiting, {{Attr::On, 1}});
+  CHECK(waiting == (Attributes{{Attr::TargetTemperature, 50}, {Attr::On, 1}}));
+  update_command(EntityKind::WaterHeater, waiting, {{Attr::Mode, 2}});
+  CHECK(waiting == (Attributes{{Attr::TargetTemperature, 50}, {Attr::Mode, 2}}));
+  update_command(EntityKind::WaterHeater, waiting, {{Attr::On, 0}});
+  CHECK(waiting == (Attributes{{Attr::On, 0}}));
 }
 
 TEST(values_must_fit_the_entity) {
@@ -235,6 +261,11 @@ TEST(commands_become_attributes) {
     CHECK_ERROR(parse_command(humidifier(), text), Error::BadValue);
   }
   CHECK_ERROR(parse_command(thermostat(), "humidity=50"), Error::BadValue);
+  CHECK(gives(boiler(), "OFF", {{Attr::On, 0}}));
+  CHECK(gives(boiler(), "mode=gas", {{Attr::Mode, 2}}));
+  CHECK_ERROR(parse_command(boiler(), "mode=electric"), Error::BadValue);
+  CHECK_ERROR(parse_command(boiler(), "temperature=70"), Error::BadValue);
+  CHECK_ERROR(parse_command(make(EntityKind::WaterHeater, {{Attr::Mode, {"on"}}}), "ON"), Error::BadValue);
   CHECK_ERROR(parse_command(fan(), "speed=5"), Error::BadValue);
   CHECK_ERROR(parse_command(cover(), "motion=opening"), Error::BadValue);
   CHECK_ERROR(parse_command(make(EntityKind::Lock), "OPEN"), Error::BadValue);

@@ -1,4 +1,5 @@
-// The entities that have several values: lights, covers, valves, locks, fans, thermostats, humidifiers and sirens
+// The entities that have several values: lights, covers, valves, locks, fans, thermostats, water heaters, humidifiers and
+// sirens
 
 #include "espnow2mqtt_device.h"
 
@@ -399,6 +400,11 @@ void Espnow2MqttDevice::add(const char *key, fan::Fan *fan) {
 }
 #endif
 
+#if defined(USE_CLIMATE) || defined(USE_WATER_HEATER)
+/// More decimals would only be noise
+[[maybe_unused]] static float tenths(float value) { return std::round(value * 10.0f) / 10.0f; }
+#endif
+
 #ifdef USE_CLIMATE
 // Home Assistant's names, in the order of ESPHome's numbers. ESPHome finds them by name too
 static constexpr const char *CLIMATE_MODES[] = {"off", "heat_cool", "cool", "heat", "fan_only", "dry", "auto"};
@@ -440,9 +446,6 @@ static bool has_two_targets(const climate::ClimateTraits &traits) {
   return traits.has_feature_flags(climate::CLIMATE_SUPPORTS_TWO_POINT_TARGET_TEMPERATURE |
                                   climate::CLIMATE_REQUIRES_TWO_POINT_TARGET_TEMPERATURE);
 }
-
-/// More decimals would only be noise
-static float tenths(float value) { return std::round(value * 10.0f) / 10.0f; }
 
 static e2m::ClimateAction action_of(climate::ClimateAction action) {
   switch (action) {
@@ -566,6 +569,105 @@ void Espnow2MqttDevice::add(const char *key, climate::Climate *climate) {
     call.perform();
   };
   this->add_with_attributes_(climate, std::move(entry), [climate] { return values_of(climate); });
+}
+#endif
+
+#ifdef USE_WATER_HEATER
+// Home Assistant's names, in the order of ESPHome's numbers. "on" is for a heater without modes
+static constexpr const char *WATER_MODES[] = {"off", "eco", "electric", "performance", "high_demand", "heat_pump",
+                                              "gas", "on"};
+static constexpr size_t WATER_ON = 7;
+
+static bool can_switch(const water_heater::WaterHeaterTraits &traits) {
+  return traits.has_feature_flags(water_heater::WATER_HEATER_SUPPORTS_ON_OFF);
+}
+
+/// Home Assistant knows it as off only by its mode, so one that can go off gets that mode
+static std::vector<std::string> modes_of(const water_heater::WaterHeaterTraits &traits) {
+  std::vector<std::string> modes;
+  if (can_switch(traits) && !traits.supports_mode(water_heater::WATER_HEATER_MODE_OFF))
+    modes.emplace_back(WATER_MODES[water_heater::WATER_HEATER_MODE_OFF]);
+  for (const water_heater::WaterHeaterMode mode : traits.get_supported_modes())
+    modes.emplace_back(WATER_MODES[mode]);
+  if (traits.get_supported_modes().empty())
+    modes.emplace_back(WATER_MODES[WATER_ON]);
+  return modes;
+}
+
+static bool has_target(const water_heater::WaterHeaterTraits &traits) {
+  return traits.has_feature_flags(water_heater::WATER_HEATER_SUPPORTS_TARGET_TEMPERATURE) &&
+         !traits.get_supports_two_point_target_temperature() &&
+         traits.get_max_temperature() > traits.get_min_temperature();
+}
+
+static Attributes values_of(water_heater::WaterHeater *heater) {
+  const water_heater::WaterHeaterTraits traits = heater->get_traits();
+  size_t mode = traits.get_supported_modes().empty() ? WATER_ON : heater->get_mode();
+  if (can_switch(traits) && !heater->is_on())
+    mode = water_heater::WATER_HEATER_MODE_OFF;
+  Attributes values{{Attr::Mode, index_of(modes_of(traits), WATER_MODES[mode])}};
+  if (traits.get_supports_current_temperature())
+    values.set(Attr::CurrentTemperature, tenths(heater->get_current_temperature()));
+  if (has_target(traits))
+    values.set(Attr::TargetTemperature, heater->get_target_temperature());
+  return values;
+}
+
+void Espnow2MqttDevice::add(const char *key, water_heater::WaterHeater *heater) {
+  Entry entry{};
+  entry.entity = heater;
+  entry.describe = [key, heater] {
+    e2m::Entity described = describe(e2m::EntityKind::WaterHeater, key, heater);
+    const water_heater::WaterHeaterTraits traits = heater->get_traits();
+    described.attributes.push_back({Attr::Mode, modes_of(traits)});
+    if (can_switch(traits))
+      described.attributes.push_back({Attr::On});
+    if (traits.get_supports_current_temperature())
+      described.attributes.push_back({Attr::CurrentTemperature});
+    if (has_target(traits)) {
+      described.attributes.push_back({Attr::TargetTemperature});
+      const float step = traits.get_target_temperature_step();
+      described.range =
+          e2m::Range{traits.get_min_temperature(), traits.get_max_temperature(), step > 0 ? step : 1.0f};
+    }
+    if (traits.get_temperature_unit() == TemperatureUnit::FAHRENHEIT)
+      described.unit = "°F";
+    return described;
+  };
+  entry.obey = [heater](const e2m::Value &value) {
+    const Attributes &wanted = std::get<Attributes>(value);
+    const water_heater::WaterHeaterTraits traits = heater->get_traits();
+    water_heater::WaterHeaterCall call = heater->make_call();
+    if (const auto on = wanted.get(Attr::On))
+      call.set_on(*on > 0);
+    if (const std::string mode = chosen(modes_of(traits), wanted.get(Attr::Mode)); !mode.empty()) {
+      const bool off = mode == WATER_MODES[water_heater::WATER_HEATER_MODE_OFF];
+      if (can_switch(traits))
+        call.set_on(!off);
+      const bool has_mode = off ? traits.supports_mode(water_heater::WATER_HEATER_MODE_OFF) : mode != WATER_MODES[WATER_ON];
+      if (has_mode)
+        call.set_mode(mode);
+    }
+    if (const auto target = wanted.get(Attr::TargetTemperature))
+      call.set_target_temperature(*target);
+    call.perform();
+  };
+  entry.report = [this, heater](uint8_t id) {
+    if (this->usable_() && heater->has_state())
+      this->device_->set(id, values_of(heater));
+  };
+  // It calls nobody when it changes, unlike the others
+  entry.subscribe = [this, heater, report = entry.report](uint8_t id) {
+    report(id);
+    this->set_interval(250, [heater, report, id, last = e2m::Attributes()]() mutable {
+      Attributes now = heater->has_state() ? values_of(heater) : Attributes();
+      if (now == last)
+        return;
+      last = std::move(now);
+      report(id);
+    });
+  };
+  this->entries_.push_back(std::move(entry));
 }
 #endif
 

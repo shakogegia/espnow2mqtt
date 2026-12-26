@@ -366,20 +366,22 @@ This is not a field of its own, because older bridges refuse a description with 
 | 19 | `Date` | |
 | 20 | `Time` | |
 | 21 | `DateTime` | |
+| 22 | `WaterHeater` | The attribute `Mode`, and `range` if it has a target temperature |
 
 The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, and those from 17 on came after it. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
 
 A `Tag` is a scanner for tags. Like an `Event`, it has no state, and each scan is reported once.
 
-The `range` of a `Text` is its length in bytes, 0 to 63. The `unit` `°F` makes a `Climate` use Fahrenheit. Without it, its temperatures are in Celsius.
+The `range` of a `Text` is its length in bytes, 0 to 63. The `unit` `°F` makes a `Climate` or a `WaterHeater` use Fahrenheit. Without it, its temperatures are in Celsius.
 
 ### Attributes
 
-The kinds 9 to 14, 17 and 18 have several values at once, such as the brightness and the color of a light. Each is a number. The description lists those that the entity has, except for the ones marked with *, which it always has.
+The kinds 9 to 14, 17, 18 and 22 have several values at once, such as the brightness and the color of a light. Each is a number. The description lists those that the entity has, except for the ones marked with *, which it always has.
 
 | Value | Attribute | Kinds | Number | Name in MQTT | In commands |
 |---|---|---|---|---|---|
 | 1 | `On` * | `Light`, `Fan`, `Siren`, `Humidifier` | 0 or 1 | `state` | yes |
+| 1 | `On` | `WaterHeater` | 0 or 1. Listed if it can go on and off. Never in a report, because the `Mode` says it | `power` | only there |
 | 2 | `Brightness` | `Light` | 0 to 255 | `brightness` | yes |
 | 3 | `ColorTemp` | `Light` | Mireds, 0 to 1000 | `color_temp` | yes |
 | 4 | `Color` | `Light` | `0xRRGGBB` | `color` | yes |
@@ -394,11 +396,11 @@ The kinds 9 to 14, 17 and 18 have several values at once, such as the brightness
 | 13 | `Oscillating` | `Fan` | 0 or 1 | `oscillating` | yes |
 | 14 | `Direction` | `Fan` | 0 forward, 1 reverse | `direction` | yes |
 | 15 | `Preset` | `Fan`, `Climate` | Index into its options, or -1 for none | `preset` | yes |
-| 16 | `Mode` | `Climate`, `Humidifier` | Index into its options | `mode` | yes |
+| 16 | `Mode` | `Climate`, `Humidifier`, `WaterHeater` | Index into its options | `mode` | yes |
 | 17 | `Action` | `Climate` | 0 off, 1 idle, 2 heating, 3 cooling, 4 drying, 5 fan, 6 preheating, 7 defrosting | `action` | no |
 | 17 | `Action` | `Humidifier` | 0 off, 1 idle, 2 humidifying, 3 drying | `action` | no |
-| 18 | `CurrentTemperature` | `Climate` | | `current_temperature` | no |
-| 19 | `TargetTemperature` | `Climate` | | `temperature` | yes |
+| 18 | `CurrentTemperature` | `Climate`, `WaterHeater` | | `current_temperature` | no |
+| 19 | `TargetTemperature` | `Climate`, `WaterHeater` | | `temperature` | yes |
 | 20 | `TargetLow` | `Climate` | | `temperature_low` | yes |
 | 21 | `TargetHigh` | `Climate` | | `temperature_high` | yes |
 | 22 | `FanMode` | `Climate` | Index into its options | `fan_mode` | yes |
@@ -410,6 +412,7 @@ The kinds 9 to 14, 17 and 18 have several values at once, such as the brightness
 | 28 | `TargetHumidity` | `Climate`, `Humidifier` | Percent, a whole number | `humidity` | yes |
 
 - The options of the `Mode` of a `Climate` are some of `off`, `auto`, `heat`, `cool`, `heat_cool`, `dry` and `fan_only`. The other options are free text, but `none` and `None` can't be a `Preset` or a `Mode`.
+- The options of the `Mode` of a `WaterHeater` are some of `off`, `eco`, `electric`, `gas`, `heat_pump`, `high_demand` and `performance`, or `on` if it has no modes.
 - A `Climate` with `TargetHumidity` has no range for it. Home Assistant offers 30 to 99, and the device uses the nearest value that it can.
 - A `Cover` or a `Valve` without `Position` still reports 0 or 100, and takes 0 and 100 as a command. It lists `Motion` if it can stop.
 
@@ -426,7 +429,7 @@ A description comes from a device, so the bridge treats it as untrusted. Decodin
 | `key` does not match `[a-z0-9_]{1,32}` | `BadKey` |
 | Two entities have the same `id` | `DuplicateId` |
 | Two entities have the same `key` | `DuplicateKey` |
-| An `Event` or `Select` entity has no options, a `Climate` entity has no `Mode`, or an attribute that needs options has none | `MissingOptions` |
+| An `Event` or `Select` entity has no options, a `Climate` or `WaterHeater` entity has no `Mode`, or an attribute that needs options has none | `MissingOptions` |
 | A `Number` entity has no `range`, or the range of an entity with attributes or of a `Text` is missing or makes no sense | `MissingRange` |
 | An entity has an attribute twice or one that its kind doesn't have, or an option that it can't have, or a `Humidifier` has no `TargetHumidity` | `BadAttribute` |
 | More than 255 entities or options (encoding only) | `TooLarge` |
@@ -469,7 +472,7 @@ Each item is `entity_id` `u8`, then `tag` `u8`, then the value.
 | 3 | `F32` | `f32` | Number |
 | 4 | `Str` | `str` | Text. For a `Tag`, the id of the tag, which can't be empty. For a `Date`, a `Time` and a `DateTime`, see below |
 | 5 | `Enum` | `u8` | Index into the entity's options. Used for `Select` state and `Event` event types |
-| 6 | `Attributes` | `u8` count, then for each its `attr` `u8` and its value `f32` | The [attributes](#attributes) of the kinds 9 to 14, 17 and 18, which take only this tag and `Unknown` |
+| 6 | `Attributes` | `u8` count, then for each its `attr` `u8` and its value `f32` | The [attributes](#attributes) of the kinds 9 to 14, 17, 18 and 22, which take only this tag and `Unknown` |
 
 - In a report, `Attributes` are the whole state of the entity: what is missing is unknown. In a [`Set`](#set), they are only what changes.
 - A `Date` is a text such as `2026-12-25`, from 1970 on. A `Time` is `07:30:00`. A `DateTime` is `2026-12-25T07:30:00Z`, always in UTC. They take only `Str` and `Unknown`, and any other text fails with `BadValue`.
@@ -699,7 +702,7 @@ A bridge that loses a device after it announced it publishes `announce` on the o
 | `Date` | A date such as `2026-12-25` | `Str` |
 | `Time` | A time such as `07:30:00` or `07:30`. Parts of a second are dropped | `Str` |
 | `DateTime` | Both, with a time zone, such as `2026-12-25T08:30:00+01:00`. The bridge changes it to UTC | `Str` |
-| `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate`, `Siren`, `Humidifier` | See [below](#commands-with-attributes) | `Attributes` |
+| `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate`, `Siren`, `Humidifier`, `WaterHeater` | See [below](#commands-with-attributes) | `Attributes` |
 
 The bridge refuses any other text with `BadValue`. It logs that and queues nothing.
 
@@ -710,6 +713,7 @@ Such a command is a list of words and of `name=value` pairs with commas between 
 | Kind | Words |
 |---|---|
 | `Light`, `Fan`, `Siren`, `Humidifier` | `ON`, `OFF` |
+| `WaterHeater` | `ON` and `OFF` if it lists `On` |
 | `Cover`, `Valve` | `OPEN`, `CLOSE`, and `STOP` if it lists `Motion` |
 | `Lock` | `LOCK`, `UNLOCK`, and `OPEN` if it lists `Latch` |
 
@@ -722,6 +726,7 @@ A new command for the same entity adds to the one that waits, and wins where bot
 - Turning off removes everything that waited before.
 - `STOP` removes a position and a tilt, and the other way round.
 - A color removes a color temperature, a speed removes a preset, and the other way round.
+- `ON` for a water heater removes a mode, and the other way round.
 - A lock does only the newest command.
 
 ### Links
@@ -792,6 +797,7 @@ Each entity kind maps to one platform.
 | `Humidifier` | `humidifier` | state topic | yes | `min_humidity`, `max_humidity`, `modes`, and one topic key and one template key per attribute | no |
 | `Date`, `Time`, `DateTime` | `date`, `time`, `datetime` | state topic | yes | | no |
 | `Climate` | `climate` | none, because each attribute has its own key | none, for the same reason | The same, and `modes`, `min_temp`, `max_temp`, `temp_step`, `temperature_unit` | no |
+| `WaterHeater` | `water_heater` | none, for the same reason | none, for the same reason | The same, and `modes`, `min_temp`, `max_temp`, `temperature_unit` | no |
 
 An entity with attributes has one state topic and one command topic, although Home Assistant could use one for each attribute. All of its topic keys name these two, and the templates pick the value out or write the command.
 

@@ -83,7 +83,7 @@ CHANGE_WHILE = timedelta(hours=1)
 # Entities with a state that people care about, unlike a reading
 CONTROLS = (
     *("switch", "light", "fan", "cover", "valve", "lock", "climate"),
-    *("siren", "humidifier", "number", "select", "text"),
+    *("siren", "humidifier", "water_heater", "number", "select", "text"),
     *("date", "time", "datetime"),
 )
 # Not opening, closing and the like, because the end of it follows soon
@@ -249,7 +249,7 @@ def _setting(component: dict[str, Any], payload: str) -> str | None:
             state = payload.lower()
         case "light" | "fan" | "cover" | "valve" | "lock" | "siren" | "humidifier":
             state = _text(_json_object(payload).get("state")).lower()
-        case "climate":
+        case "climate" | "water_heater":
             return _text(_json_object(payload).get("mode")) or None
         case "datetime":
             moment = dt_util.parse_datetime(payload)

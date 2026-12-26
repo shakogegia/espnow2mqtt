@@ -36,13 +36,14 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 | Door lock, electric strike | Lock | `locks` | [`lock.yaml`](../examples/esphome/lock.yaml) |
 | Fan | Fan with speed, oscillation, direction and presets | `fans` | [`fan.yaml`](../examples/esphome/fan.yaml) |
 | Thermostat, air conditioner | Climate with modes, target temperatures, target humidity, fan, swing and presets | `climates` | [`thermostat.yaml`](../examples/esphome/thermostat.yaml) |
+| Water heater, boiler | Water heater with modes, target temperature and the current one | `water_heaters` | [`water-heater.yaml`](../examples/esphome/water-heater.yaml) |
 | Setting, text to show, action | Number, select, text, button | `numbers`, `selects`, `texts`, `buttons` | [`sensor.yaml`](../examples/esphome/sensor.yaml) |
 | Alarm clock, timer | Date, time, or both | [`datetimes`](#dates-and-times) | [`timer.yaml`](../examples/esphome/timer.yaml) |
 | Any text that the device reports | Sensor | `text_sensors` | |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
-Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, dates and times need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
+Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates and times need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
 
 A light, a blind, a lock or a siren should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
 
@@ -66,8 +67,8 @@ espnow2mqtt_device:
         - logger.log: "The light has changed"
 ```
 
-- The table above has all the lists. A device can have 64 entities, and each thing that a light, a cover, a fan, a siren, a humidifier or a thermostat can do counts as one more.
-- A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, and everything after the first 63 bytes of a text.
+- The table above has all the lists. A device can have 64 entities, and each thing that a light, a cover, a fan, a siren, a humidifier, a water heater or a thermostat can do counts as one more.
+- A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, the away mode and the two targets of a water heater, and everything after the first 63 bytes of a text.
 - The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
 - To reach a bridge that is far away, [use a relay](range.md).

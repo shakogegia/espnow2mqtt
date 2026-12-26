@@ -1,0 +1,106 @@
+# A water heater: a DS18B20 measures the tank, and a relay turns the heating on. It keeps
+# working when the bridge or Home Assistant is away.
+#
+# Keep the thermostat and the safety valve of the tank. This only decides when it heats.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# pins below.
+#
+# A new device looks for a bridge until it finds one: turn on "Pair new devices" in
+# Home Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  relay_pin: GPIO4  # must stay low while the board starts. Not every pin does
+  sensor_pin: GPIO18  # with a resistor of 4.7 kΩ to 3.3 V
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-water-heater
+  friendly_name: ESP-NOW water heater
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  water_heaters: [boiler]
+  binary_sensors: [heating]
+
+one_wire:
+  - platform: gpio
+    pin: ${sensor_pin}
+
+sensor:
+  - platform: dallas_temp
+    id: water
+    update_interval: 30s
+
+switch:
+  - platform: gpio
+    id: relay
+    pin: ${relay_pin}
+    restore_mode: ALWAYS_OFF
+
+water_heater:
+  - platform: template
+    id: boiler
+    name: Boiler
+    supported_modes: ["OFF", ECO, PERFORMANCE]
+    visual:
+      min_temperature: 40
+      max_temperature: 65
+      target_temperature_step: 1
+    restore_mode: RESTORE
+    current_temperature: return id(water).state;
+    # Only until you set one
+    target_temperature: |-
+      if (std::isnan(id(boiler).get_target_temperature()))
+        return 55.0f;
+      return {};
+
+# "Eco" waits until the water is 10 degrees too cold, and "Performance" only 3.
+interval:
+  - interval: 10s
+    then:
+      - lambda: |-
+          const float now = id(water).state;
+          const float target = id(boiler).get_target_temperature();
+          const auto mode = id(boiler).get_mode();
+          const float margin = mode == water_heater::WATER_HEATER_MODE_ECO ? 10 : 3;
+          if (mode == water_heater::WATER_HEATER_MODE_OFF || std::isnan(now) || now >= target) {
+            id(relay).turn_off();
+          } else if (now < target - margin) {
+            id(relay).turn_on();
+          }
+
+binary_sensor:
+  - platform: template
+    id: heating
+    name: Heating
+    device_class: heat
+    lambda: return id(relay).state;
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:

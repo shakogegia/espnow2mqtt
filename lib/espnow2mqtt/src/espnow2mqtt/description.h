@@ -36,6 +36,7 @@ enum class EntityKind : uint8_t {
   Date = 19,
   Time = 20,
   DateTime = 21,
+  WaterHeater = 22,  // has several values, too
 };
 
 // What happens on such an entity is reported once and never again.
@@ -70,7 +71,7 @@ struct Entity {
   std::optional<uint8_t> decimals{};
   std::vector<std::string> options{};
   // Of a Number, a color temperature in mireds, a fan's speeds (only max counts), the
-  // target temperatures of a thermostat, or the length of a Text.
+  // target temperatures of a thermostat or a water heater, or the length of a Text.
   std::optional<Range> range{};
   std::vector<AttrSpec> attributes{};
 };

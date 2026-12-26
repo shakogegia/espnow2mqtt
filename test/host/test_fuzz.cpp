@@ -104,7 +104,7 @@ Description every_kind() {
   Description d;
   d.name = "Fuzz \"node\"";
   d.model = "M";
-  for (uint8_t kind = 1; kind <= 21; ++kind) {
+  for (uint8_t kind = 1; kind <= 22; ++kind) {
     d.entities.push_back(make_entity(kind, static_cast<EntityKind>(kind),
                                      "k" + std::to_string(kind), "K"));
     Entity& e = d.entities.back();
@@ -120,6 +120,10 @@ Description every_kind() {
       e.attributes = {{Attr::Speed}, {Attr::Preset, {"a", "b\"c"}}};
     }
     if (e.kind == EntityKind::Siren) e.attributes = {{Attr::Tone, {"a", "b\"c"}}, {Attr::Volume}, {Attr::Duration}};
+    if (e.kind == EntityKind::WaterHeater) {
+      e.range = Range{30, 70, 1};
+      e.attributes = {{Attr::On}, {Attr::Mode, {"off", "eco"}}, {Attr::TargetTemperature}};
+    }
     if (e.kind == EntityKind::Humidifier) {
       e.range = Range{30, 80, 1};
       e.attributes = {{Attr::TargetHumidity}, {Attr::CurrentHumidity}, {Attr::Mode, {"a", "b\"c"}}, {Attr::Action}};

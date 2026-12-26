@@ -104,6 +104,8 @@ STATES = {
     "siren.types_buzzer": "off",
     "humidifier.types_mist": "on",
     "humidifier.types_dryer": "off",
+    "water_heater.types_boiler": "eco",
+    "water_heater.types_kettle": "on",
     "date.types_changed": "2026-12-25",
     "time.types_alarm": "07:30:00",
     "datetime.types_next": "2026-12-25T07:30:00+00:00",
@@ -262,6 +264,20 @@ async def test_humidifiers(device):
     assert device.state(mist) == "off"
     assert await device.call("humidifier.turn_on", "humidifier.types_dryer") == ["ON"]
     assert device.state("humidifier.types_dryer") == "on"
+
+
+async def test_water_heaters(device):
+    boiler = "water_heater.types_boiler"
+    assert device.attributes(boiler, "current_temperature", "temperature", "min_temp", "max_temp", "operation_list") == (
+        48.5, 55, 35, 65, ["off", "eco", "gas"])
+    assert await device.call("water_heater.set_temperature", boiler, temperature=50) == ["temperature=50.0"]
+    assert device.attributes(boiler, "temperature") == (50,)
+    assert await device.call("water_heater.set_operation_mode", boiler, operation_mode="gas") == ["mode=gas"]
+    assert device.state(boiler) == "gas"
+    assert await device.call("water_heater.turn_off", boiler) == ["OFF"]
+    assert device.state(boiler) == "off"
+    assert await device.call("water_heater.turn_on", boiler) == ["ON"]
+    assert device.state(boiler) == "eco"
 
 
 async def test_dates_and_times(device):
