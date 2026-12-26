@@ -103,6 +103,11 @@ Result<SharedSecret> shared_secret(const PrivateKey& own, const PublicKey& peer)
   psa_status_t status = psa_raw_key_agreement(PSA_ALG_ECDH, imported.id(), peer.data(),
                                               peer.size(), out.data(), out.size(), &written);
   if (status != PSA_SUCCESS || written != out.size()) return Error::CryptoFailed;
+  // A public key of low order makes the secret zero. Then anybody knows it, also without the
+  // pairing code. mbedTLS refuses it already, but this must not depend on its version.
+  uint8_t any = 0;
+  for (const uint8_t byte : out) any |= byte;
+  if (any == 0) return Error::CryptoFailed;
   return out;
 }
 
