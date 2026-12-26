@@ -429,8 +429,14 @@ class Espnow2MqttPanel extends LitElement {
     }
   }
 
+  // How Home Assistant reaches the bridge, if it is on a USB cable
+  _usb(bridge) {
+    return this._data.usb?.find(({ mac }) => mac === bridge.mac);
+  }
+
   // Its entity in ESPHome's integration needs no MQTT
   _missesOnlyMqtt(bridge) {
+    if (this._usb(bridge)) return false;
     const state = this.hass.states[bridge.update_entity]?.state;
     const reachable = state !== undefined && state !== "unavailable";
     const waited = this._now - Date.parse(bridge.since) > RECONNECT_MS;
@@ -732,7 +738,7 @@ class Espnow2MqttPanel extends LitElement {
 
   _renderOffline(bridge, devices) {
     if (!this._missesOnlyMqtt(bridge)) {
-      const usb = this._data.usb?.find((b) => b.mac === bridge.mac);
+      const usb = this._usb(bridge);
       return html`${usb ? this._renderUsbProblem(usb) : nothing}
         <p class="hint">
           Devices can't report until the bridge is back.

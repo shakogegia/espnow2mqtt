@@ -1624,3 +1624,75 @@ TEST(the_led_shows_what_is_wrong_and_then_its_switch_again) {
   world.run(20000);
   CHECK(chip.pins.empty());
 }
+
+TEST(an_update_over_the_cable) {
+  if (!OVER_USB)
+    return;
+  World world;
+  CHECK(world.computer.info.find(std::string("\"manifest\":\"") + MANIFEST + "\"") != std::string::npos);
+  Node &node = world.node();
+  CHECK(world.pair(node));
+
+  const auto ask = [&](UsbRequest request, const Bytes &values) {
+    const uint16_t number = world.computer.ask(request, values);
+    CHECK(world.run_until([&] { return world.computer.answers.count(number) > 0; }, 5000));
+    return world.computer.answers[number];
+  };
+  const auto start = [&](uint32_t size, const std::string &md5) {
+    Writer values(4 + md5.size());
+    values.u32(size);
+    values.bytes(check::text(md5));
+    return ask(UsbRequest::StartUpdate, *std::move(values).finish());
+  };
+  const auto write = [&](uint32_t offset, const std::string &data) {
+    Writer values(4 + data.size());
+    values.u32(offset);
+    values.bytes(check::text(data));
+    return ask(UsbRequest::WriteUpdate, *std::move(values).finish());
+  };
+
+  const std::string firmware = "firmware 1.3.0 " + std::string(4985, 'x');
+  const std::string md5 = "12205a15f682aea5a35423932b763fbe", other_md5(32, '0');
+  CHECK_EQ(start(1000000, md5), "The firmware is too big for the bridge");
+  CHECK_EQ(start(5000, "short"), "The bridge can't install the update");
+  CHECK_EQ(write(0, "firmware"), "The bridge can't install the update");
+  CHECK_EQ(start(5000, md5), "");
+  CHECK_EQ(write(0, "a picture"), "This is no firmware for this chip");
+
+  // Not all of it, a part that is missing, and more than all
+  CHECK_EQ(start(5000, md5), "");
+  CHECK_EQ(ask(UsbRequest::FinishUpdate, {}), "The bridge can't install the update");
+  CHECK_EQ(start(5000, md5), "");
+  CHECK_EQ(write(4096, firmware.substr(4096)), "The bridge can't install the update");
+  CHECK_EQ(start(100, md5), "");
+  CHECK_EQ(write(0, firmware.substr(0, 4096)), "The bridge can't install the update");
+
+  CHECK_EQ(start(5000, other_md5), "");
+  CHECK_EQ(write(0, firmware.substr(0, 4096)), "");
+  CHECK_EQ(write(4096, firmware.substr(4096)), "");
+  CHECK_EQ(ask(UsbRequest::FinishUpdate, {}), "The firmware arrived damaged");
+  world.run(1000);
+  CHECK_EQ(world.restarts, 0);
+
+  // Without the computer, it can't go on
+  CHECK_EQ(start(5000, md5), "");
+  CHECK_EQ(write(0, firmware.substr(0, 4096)), "");
+  world.computer.hang_up();
+  CHECK(world.run_until([&] { return world.computer.is_open(); }, 20000));
+  world.run(1000);
+  CHECK_EQ(write(4096, firmware.substr(4096)), "The bridge can't install the update");
+
+  // The devices keep working during the update
+  CHECK_EQ(start(5000, md5), "");
+  CHECK_EQ(write(0, firmware.substr(0, 4096)), "");
+  CHECK(node.session->add_event(BUTTON, 0).ok());
+  CHECK_EQ(write(4096, firmware.substr(4096)), "");
+  CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), 1u);
+  CHECK_EQ(ask(UsbRequest::FinishUpdate, {}), "");
+  CHECK(world.run_until([&] { return world.restarts == 1; }, 2000));
+  CHECK_EQ(chip.new_firmware, firmware);
+  world.run(5000);
+  CHECK(world.computer.info.find("\"version\":\"1.3.0\"") != std::string::npos);
+  CHECK_EQ(chip.retained[AVAILABILITY], "online");
+  CHECK(node.session->paired());
+}

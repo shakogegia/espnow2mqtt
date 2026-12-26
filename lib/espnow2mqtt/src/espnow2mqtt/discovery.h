@@ -158,6 +158,7 @@ struct UsbInfo {
   std::string chip;
   int channel = 0;
   bool works = true;    // if not, its log says why
+  std::string manifest; // where its updates are, if the computer can install them
 };
 
 std::string usb_info(const BridgeId& bridge, const UsbInfo& info);

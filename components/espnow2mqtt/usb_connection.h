@@ -19,6 +19,20 @@
 
 namespace esphome::espnow2mqtt {
 
+/// Writes a new firmware. In ota/, for a bridge that gets its updates from the computer. Each function returns an error, or
+/// nothing.
+class UsbUpdater {
+ public:
+  /// Where the computer finds new versions
+  virtual const char *manifest() const = 0;
+  /// The size in bytes, and the MD5 as 32 hex digits
+  virtual std::string start(uint32_t size, const std::string &md5) = 0;
+  virtual std::string write(uint32_t offset, e2m::ByteView data) = 0;
+  /// Restarts the bridge with the new firmware
+  virtual std::string finish() = 0;
+  virtual void stop() = 0;
+};
+
 /// A USB cable to a computer that has the MQTT connection, on the port of the log. Without Wi-Fi, the bridge also has to
 /// choose the channel itself.
 class UsbConnection final : public Component, public Connection, public Parented<espnow::ESPNowComponent> {
@@ -27,6 +41,7 @@ class UsbConnection final : public Component, public Connection, public Parented
     this->bridge_ = bridge;
     this->name_ = name;
   }
+  void set_update(UsbUpdater *updater) { this->updater_ = updater; }
   void loop() override;
   void dump_config() override;
   /// Gets the last messages out before a restart
@@ -56,9 +71,11 @@ class UsbConnection final : public Component, public Connection, public Parented
   void send_info_();
   void answer_(uint16_t request, const std::string &error);
   std::string set_channel_(uint8_t channel);
+  std::string update_(e2m::UsbRequest request, e2m::Reader &fields);
 
   Espnow2MqttComponent *bridge_{nullptr};
   BridgeName *name_{nullptr};
+  UsbUpdater *updater_{nullptr};
   ConnectionListener *listener_{nullptr};
   e2m::UsbLink link_;
   std::vector<std::string> topics_;

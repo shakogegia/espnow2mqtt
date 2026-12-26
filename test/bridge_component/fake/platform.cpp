@@ -3,6 +3,8 @@
 #include <cstdarg>
 #include <cstdlib>
 
+#include <mbedtls/md5.h>
+
 Chip chip;
 
 namespace {
@@ -273,6 +275,25 @@ void write_log(char level, const char *format, ...) {
 }
 
 namespace esphome {
+
+namespace ota {
+
+OTAResponseTypes OTABackend::write(uint8_t *data, size_t size) {
+  this->written_.append(reinterpret_cast<const char *>(data), size);
+  return this->written_.starts_with("firmware ") ? OTA_RESPONSE_OK : OTA_RESPONSE_ERROR_MAGIC;
+}
+
+OTAResponseTypes OTABackend::end() {
+  uint8_t digest[16];
+  mbedtls_md5(reinterpret_cast<const uint8_t *>(this->written_.data()), this->written_.size(), digest);
+  uint8_t expected[16];
+  if (!parse_hex(this->md5_.c_str(), expected, sizeof expected) || memcmp(digest, expected, sizeof digest) != 0)
+    return OTA_RESPONSE_ERROR_MD5_MISMATCH;
+  chip.new_firmware = this->written_;
+  return OTA_RESPONSE_OK;
+}
+
+}  // namespace ota
 
 Application App;
 
