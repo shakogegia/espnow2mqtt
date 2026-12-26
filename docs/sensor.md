@@ -67,9 +67,11 @@ Boards with a power LED or a USB chip use a battery up much faster, also while t
 
 ## Update it {#update}
 
-A new version of this firmware goes over the cable, as the first one did: connect the board and press the button under [Install the firmware](#install). If it asks, **don't choose to erase the board**. Then it stays paired and keeps its settings.
+On an ESP32, Home Assistant offers a new version on the sensor's page and under **Settings**, a few hours after it is out. Select **Install**. The bridge sends it to the sensor, which takes about two minutes and needs no cable. With **Save battery** on, it starts when the sensor next wakes.
 
-You need this only if the new version brings something that you want. An older sensor goes on working with a newer bridge.
+You need it only if the new version brings something that you want. An older sensor goes on working with a newer bridge.
+
+An ESP8266, and a sensor that was installed before version 0.15.0, needs the cable: connect the board and press the button under [Install the firmware](#install). If it asks, **don't choose to erase the board**. Then it stays paired and keeps its settings.
 
 ## Change something else {#change}
 

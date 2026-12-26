@@ -100,6 +100,18 @@ def test_it_says_how_a_device_gets_a_newer_version(page):
     update = {"installed": "build 1", "latest": "build 1", "in_progress": False}
     assert "install it over ESP-NOW" in text(update=update)
     assert "from your browser" in text(sw_version="0.12.0")
+    page.locator("espnow2mqtt-panel").evaluate(
+        """(panel) => {
+            const update = { installed: "1", latest: "1", in_progress: false, problem: "", ready: true };
+            Object.assign(panel._data.devices.find((d) => d.name === "Garden sensor"), { update });
+            panel._data.firmware_key = "key";
+            panel._data = { ...panel._data };
+        }"""
+    )
+    expect(page.get_by_text("espnow2mqtt 0.99.0 is out")).to_contain_text("offers it here")
+    # It takes no file, and there is nothing to set up
+    expect(page.get_by_role("button", name="Choose file")).to_have_count(0)
+    expect(page.get_by_text("Updates without a cable")).to_have_count(0)
     for library in ("0.99.0", "1.0.0", "", "dev"):
         assert text(library=library) is None
     assert text(update={**update, "latest": "build 2"}) is None  # that one comes first

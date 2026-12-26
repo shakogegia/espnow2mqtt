@@ -72,8 +72,12 @@ class FirmwareUpdates:
         return updates
 
     async def async_publish(self, image: bytes, updates: Updates) -> None:
-        """Put a firmware on the MQTT server, instead of an earlier one of the product."""
+        """Sign a firmware and put it on the MQTT server."""
         manifest = firmware.make_manifest(image, updates, self._key)
+        await self.async_publish_signed(manifest, image, updates)
+
+    async def async_publish_signed(self, manifest: bytes, image: bytes, updates: Updates) -> None:
+        """Put a firmware on the MQTT server, instead of an earlier one of the product."""
         blocks = firmware.make_blocks(image, updates)
         base = f"{firmware.TOPIC}/{updates.product}"
         async with self._lock:

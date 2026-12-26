@@ -96,9 +96,38 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  # On its own, because its key is what the ready sensors trust
+  sign:
+    name: Sign the firmware of the ready sensor
+    needs: [check, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install cryptography
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+      - run: tools/sign_release.py dist
+        env:
+          FIRMWARE_KEY: ${{ secrets.FIRMWARE_KEY }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed
+          path: dist/manifest-sensor-signed.json
+          if-no-files-found: error
+          retention-days: 5
+
   release:
     name: Publish
-    needs: [check, package]
+    needs: [check, package, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -116,9 +145,14 @@ jobs:
         with:
           name: release
           path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed
+          path: dist
 
       - name: Publish the release
         run: |
+          (cd dist && sha256sum manifest-sensor-signed.json >> SHA256SUMS)
           tools/version.py --notes > /tmp/notes.md
           cat >> /tmp/notes.md <<END
 

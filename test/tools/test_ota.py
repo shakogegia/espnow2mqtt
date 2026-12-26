@@ -12,10 +12,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 from cryptography.exceptions import InvalidSignature  # noqa: E402
-from cryptography.hazmat.primitives import hashes  # noqa: E402
+from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature  # noqa: E402
+from firmware import SENSOR  # noqa: E402
 import ota  # noqa: E402
+import sign_release  # noqa: E402
 from ota import firmware  # noqa: E402
 
 KEY = ec.derive_private_key(12345, ec.SECP256R1())
@@ -153,6 +155,40 @@ class Publish(unittest.TestCase):
         server.forgets = True
         with self.assertRaisesRegex(ota.Problem, "didn't keep everything"):
             publish(server, make_image(5))
+
+
+class Release(unittest.TestCase):
+    """The ready sensor of a release."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        for build in SENSOR:
+            if build.chip != "esp8266":
+                product = f"espnow2mqtt_sensor_{build.chip}"
+                (self.folder / build.file("ota")).write_bytes(make_image(15000, product))
+
+    def pem(self, key) -> bytes:
+        return key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+
+    def test_every_chip_gets_its_own_signature(self):
+        signed = sign_release.sign(self.folder, self.pem(KEY))
+        self.assertEqual(len(signed), 8)
+        for chip, text in signed.items():
+            manifest = base64.b64decode(text)
+            self.assertIn(f"espnow2mqtt_sensor_{chip}".encode(), manifest)
+            self.assertEqual(firmware.read_manifest(manifest)[0], 15000)
+
+    def test_another_key_stops_the_release(self):
+        with self.assertRaisesRegex(SystemExit, "trusts another key"):
+            sign_release.sign(self.folder, firmware.make_key())
+        with self.assertRaises(firmware.FirmwareError):
+            sign_release.sign(self.folder, b"")
 
 
 if __name__ == "__main__":

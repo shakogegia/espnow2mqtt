@@ -206,6 +206,8 @@ A firmware travels over the broker and the bridge, and a device trusts neither o
 - **Home Assistant** makes the key when the owner asks for it, keeps it in its own storage, and signs a file that an administrator drops on the page. This is the easy way. It means that whoever controls Home Assistant, or has a backup of it, can put firmware on the devices. They could already control every device before, but not change its code.
 - **The owner's computer**, with `tools/ota.py`. Then a hacked Home Assistant can only offer firmware that the owner signed.
 
+The [ready sensor](sensor.md) is the same file for everybody, so it trusts a key of this project instead. The release workflow signs its firmware in a job of its own. Home Assistant downloads the file and the signature from this website over HTTPS, and only passes them on. The user still starts each update.
+
 The bridge never has the key. The page doesn't sign in the browser, because browsers allow that only over HTTPS, and most people open Home Assistant at home without it.
 
 The signature is ECDSA with P-256, because every ESP32's crypto library has it. An Ed25519 signature would be shorter to handle, but mbedTLS can't check one.

@@ -87,14 +87,20 @@ def device(product: str, esphome_name: str) -> list[Build]:
 
 TEST_DEVICE = device("test-device", "espnow-test-device")
 SENSOR = device("sensor", "espnow-sensor")
+# From tools/sign_release.py: what a sensor wants to see before it takes a firmware
+SIGNED = "manifest-sensor-signed.json"
 BUILDS = {build.name: build for build in BRIDGE + USB_BRIDGE + TEST_DEVICE + SENSOR}
 
 
 def compile_build(build: Build, out: Path) -> None:
     config = ROOT / build.config
     data = Path(os.environ.get("ESPHOME_DATA_DIR", ROOT / "build/esphome")).resolve()
+    version = check()
+    major, minor, patch = map(int, version.split("."))
     substitutions = {
-        "version": check(),
+        "version": version,
+        # A device takes only a higher one over ESP-NOW
+        "build": str(major * 1_000_000 + minor * 1000 + patch),
         "chip": build.chip,
         # From the folder of the config
         "source": os.path.relpath(ROOT / "components", config.parent),
@@ -174,6 +180,9 @@ def write_site(out: Path, releases: list[Path]) -> None:
             folder = out / product
             folder.mkdir(parents=True, exist_ok=True)
             manifest = json.loads((newest / source).read_text())
+            signed = {}
+            if product == "sensor" and (newest / SIGNED).is_file():
+                signed = json.loads((newest / SIGNED).read_text())
             for build in manifest["builds"]:
                 for part in build["parts"]:
                     shutil.copy(newest / part["path"], folder)
@@ -181,6 +190,11 @@ def write_site(out: Path, releases: list[Path]) -> None:
                 # they have to stay true after the next release.
                 if product == "bridge":
                     build["ota"]["path"] = f"{newest.name}/{build['ota']['path']}"
+                # Home Assistant puts this one on the MQTT server for the sensors
+                chip = next(chip for chip, family in CHIPS.items() if family == build["chipFamily"])
+                if chip in signed:
+                    build["ota"]["signed"] = signed[chip]
+                    shutil.copy(newest / build["ota"]["path"], folder)
             (folder / name).write_text(json.dumps(manifest, indent=2) + "\n")
     for release in releases:
         folder = out / "bridge" / release.name

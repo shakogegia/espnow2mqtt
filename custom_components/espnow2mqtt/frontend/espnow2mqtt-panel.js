@@ -512,6 +512,12 @@ class Espnow2MqttPanel extends LitElement {
   _renderNewerVersion(device) {
     const newest = this._newerVersion(device);
     if (!newest) return nothing;
+    if (device.update?.ready) {
+      return html`<p class="hint">
+        espnow2mqtt ${newest} is out. This device works without it. Home Assistant looks for its new
+        firmware a few times a day, and offers it here.
+      </p>`;
+    }
     let how = "build its firmware again and install it over USB";
     if (device.sw_version === device.library) how = "install it from your browser again, over USB";
     else if (device.update) {
@@ -1811,7 +1817,9 @@ class Espnow2MqttPanel extends LitElement {
       ["Address", macWithColons(device.mac)],
       this._data.bridges.length > 1 && bridge && ["Bridge", this._bridgeName(bridge)],
     ].filter(Boolean);
-    const takesFiles = Boolean(device.update && this._data.firmware_key);
+    // The ready sensor takes only what this project signed
+    const isReady = Boolean(device.update?.ready);
+    const takesFiles = Boolean(device.update && this._data.firmware_key) && !isReady;
     const activity = this._data.activity.filter((a) => a.mac === device.mac);
     let tone = "good";
     if (this._isQuiet(device)) tone = "warn";
@@ -1870,7 +1878,8 @@ class Espnow2MqttPanel extends LitElement {
           : html`<p class="hint">This device has no values.</p>`}
       </section>
       ${this._renderLinks(device, bridge)}
-      ${takesFiles ? nothing : this._renderFirmwareSetup(device)} ${this._renderDecisions(device)}
+      ${takesFiles || isReady ? nothing : this._renderFirmwareSetup(device)}
+      ${this._renderDecisions(device)}
       ${this._renderActivity(activity)}
     `;
   }

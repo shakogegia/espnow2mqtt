@@ -5,6 +5,7 @@ packages:
 
 substitutions:
   version: dev
+  build: "1"
   chip: esp32
   # Pins that are free on the common boards of each chip. docs/sensor.md has the same table, and
   # test/esphome/test_device_yaml.py compares them. The contact wakes the chip, which only some pins can.
@@ -32,6 +33,13 @@ espnow2mqtt_device:
   sleep_when_delivered: true
   sleep_switch: save_battery
   switches: [save_battery]
+  # New versions come over ESP-NOW. Each release is signed with the key that belongs to this one,
+  # see tools/sign_release.py
+  updates:
+    product: espnow2mqtt_sensor_${chip}
+    version: ${version}
+    build: ${build}
+    public_key: BJC2HIi49cNGD1d03gbuIriPNuZm6E2/PLWxjJkU1K5znSrigz+SMmmusc2yfWg6Arz83dWaWJjqXTMY5hutL4A=
 
 deep_sleep:
   run_duration: 15s  # at most, if a sensor fails or the bridge is away

@@ -35,7 +35,7 @@ BRIDGE = (LIBRARY, "components/espnow2mqtt/*", "firmware/*.yaml")
 
 TESTS = [
     Job("test", "", (LIBRARY, "test/host/*", "tools/*.cpp", "tools/check_vectors.py", "tools/ota.py",
-                    "custom_components/espnow2mqtt/firmware.py", "test/tools/*")),
+                    "tools/sign_release.py", "custom_components/espnow2mqtt/firmware.py", "test/tools/*")),
     Job("bridge-sim", "", (LIBRARY, "components/espnow2mqtt/*", "test/*")),
     Job("device-sim", "", (LIBRARY, "components/espnow2mqtt_device/*", "test/device_component/*",
                           "test/host/check.*")),

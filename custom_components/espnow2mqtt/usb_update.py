@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import hashlib
 import struct
+from typing import Any
 from urllib.parse import urljoin
 
 import aiohttp
@@ -45,6 +46,17 @@ def usb_update_entity(hass: HomeAssistant, mac: str | None) -> str | None:
 
 async def async_find_release(hass: HomeAssistant, manifest: str, chip: str) -> Release:
     """Return what a manifest of ESP Web Tools has for a chip. Raises HandoverError."""
+    version, url, ota = await async_find_build(hass, manifest, chip)
+    try:
+        return Release(version, url, ota["md5"], ota.get("release_url"))
+    except KeyError as err:
+        raise HandoverError("update_failed", f"There is no manifest at {manifest}") from err
+
+
+async def async_find_build(
+    hass: HomeAssistant, manifest: str, chip: str
+) -> tuple[str, str, dict[str, Any]]:
+    """Return the version, the address of the firmware and the rest of what a manifest says."""
     text = await _async_download(hass, manifest, MANIFEST_TIMEOUT)
     try:
         data = json_loads_object(text)
@@ -53,11 +65,14 @@ async def async_find_release(hass: HomeAssistant, manifest: str, chip: str) -> R
         if build is None:
             raise HandoverError("update_failed", f"There is no firmware for {chip}")
         ota = build["ota"]
-        return Release(
-            str(data["version"]), urljoin(manifest, ota["path"]), ota["md5"], ota.get("release_url")
-        )
+        return str(data["version"]), urljoin(manifest, ota["path"]), ota
     except (KeyError, TypeError, ValueError) as err:
         raise HandoverError("update_failed", f"There is no manifest at {manifest}") from err
+
+
+async def async_download_firmware(hass: HomeAssistant, url: str) -> bytes:
+    """Return a firmware from the website. Raises HandoverError."""
+    return await _async_download(hass, url, DOWNLOAD_TIMEOUT)
 
 
 async def _async_download(hass: HomeAssistant, url: str, timeout: int) -> bytes:
@@ -88,7 +103,7 @@ async def async_install(
     progress: Callable[[float], None],
 ) -> None:
     """Download the firmware, send it to the bridge, and wait for the restart. Raises HandoverError."""
-    firmware = await _async_download(hass, release.url, DOWNLOAD_TIMEOUT)
+    firmware = await async_download_firmware(hass, release.url)
     if hashlib.md5(firmware, usedforsecurity=False).hexdigest() != release.md5:
         raise HandoverError("update_failed", "The download is damaged")
 

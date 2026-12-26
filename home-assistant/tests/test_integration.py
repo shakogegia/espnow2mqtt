@@ -964,6 +964,7 @@ async def test_firmware_updates(entry, ws, send, messages, mqtt_mock):
         "percent": None,
         "problem": "No room",
         "product": "garden_sensor",
+        "ready": False,
     }
     assert (await ws("install", mac=MAC))["success"]
     assert published(mqtt_mock)[-1] == (f"{BASE}/set/e2m_update", "INSTALL")

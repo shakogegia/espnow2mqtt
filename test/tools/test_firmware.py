@@ -58,6 +58,19 @@ class SiteTest(unittest.TestCase):
             for build in manifest["builds"]:
                 self.assertTrue((site / product / build["parts"][0]["path"]).is_file())
 
+    def test_a_signed_firmware_for_the_sensors(self):
+        release = self.release("v1.0.0")
+        self.assertNotIn("signed", (self.site(release) / "sensor/manifest.json").read_text())
+        release = self.release("v1.1.0")
+        (release / firmware.SIGNED).write_text(json.dumps({"esp32c3": "abc"}))
+        site = self.site(release)
+        builds = json.loads((site / "sensor/manifest.json").read_text())["builds"]
+        signed = {b["chipFamily"]: b["ota"] for b in builds if "signed" in b["ota"]}
+        self.assertEqual(list(signed), ["ESP32-C3"])
+        self.assertEqual(signed["ESP32-C3"]["signed"], "abc")
+        file = site / "sensor" / signed["ESP32-C3"]["path"]
+        self.assertEqual(file.read_text(), "v1.1.0 sensor-esp32c3 ota")
+
     def test_a_release_from_before_the_usb_bridge(self):
         old = self.release("v0.1.0")
         for file in [*old.glob("*usb*"), *old.glob("*sensor*")]:

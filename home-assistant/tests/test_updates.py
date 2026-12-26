@@ -1,13 +1,24 @@
 """Firmware that somebody drops on the page of a device."""
 
+from datetime import timedelta
+
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 import json
 import pytest
-from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    async_fire_mqtt_message,
+    async_fire_time_changed,
+)
 
-from custom_components.espnow2mqtt import firmware, hub as hub_module, updates as updates_module
+from custom_components.espnow2mqtt import (
+    firmware,
+    hub as hub_module,
+    ready_firmware,
+    updates as updates_module,
+)
 
 # pytest finds the fixtures of the other file by their names here
 from test_integration import (  # noqa: F401
@@ -57,7 +68,7 @@ class Broker:
                 self.kept[topic] = payload
             if topic.count("/") == 2 and payload and self.bridge_reads:
                 build, _ = firmware.read_manifest(payload)
-                self.say(latest=f"1.3.0 (build {build})")
+                self.say(latest=f"1.3.0 (build {build})", title=topic.rpartition("/")[2])
         elif topic.endswith("/set/e2m_update"):
             self.installs.append(payload)
 
@@ -211,3 +222,94 @@ async def test_a_server_that_forgets_is_noticed(upload, broker, public_key):
 async def test_only_administrators_upload(hass, hass_client, hass_read_only_access_token, broker):
     client = await hass_client(hass_read_only_access_token)
     assert (await client.post(URL, data=b"x")).status == 401
+
+
+# The ready sensor, which people install from the website
+
+READY = "espnow2mqtt_sensor_esp32c3"
+RELEASE_KEY = firmware.load_key(OTHER_KEY.encode())
+
+
+@pytest.fixture
+def release(aioclient_mock):
+    """Put a release on the website."""
+
+    def release(build=15000, product=READY, damaged=False, signed=True):
+        image = make_image(firmware.public_text(RELEASE_KEY), product=product, build=build)
+        manifest = firmware.make_manifest(image, firmware.find_updates(image), RELEASE_KEY)
+        ota = {"path": "sensor.ota.bin", "md5": "", "signed": firmware.base64.b64encode(manifest).decode()}
+        if not signed:
+            del ota["signed"]
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(
+            ready_firmware.MANIFEST,
+            json={"version": "0.15.0", "builds": [{"chipFamily": "ESP32-C3", "ota": ota}]},
+        )
+        url = ready_firmware.MANIFEST.replace("manifest.json", "sensor.ota.bin")
+        aioclient_mock.get(url, content=image + b"x" * damaged)
+        return manifest, image
+
+    return release
+
+
+def say_ready(broker, build=14000, latest=None, **more):
+    broker.say(f"0.14.0 (build {build})", f"0.14.0 (build {latest or build})", title=READY, **more)
+
+
+async def look(hass):
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=ready_firmware.SOON + 1))
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_a_new_version_for_the_ready_sensor(hass, entry, broker, release, aioclient_mock):
+    manifest, image = release()
+    say_ready(broker)
+    await look(hass)
+    base = f"{firmware.TOPIC}/{READY}"
+    assert broker.kept.pop(base) == manifest
+    assert b"".join(broker.kept[f"{base}/15000/{i}"] for i in range(3)) == image
+    assert not broker.installs  # that is up to the user
+    assert entry.runtime_data.snapshot()["devices"][0]["update"]["ready"]
+
+    # With this version on offer, it only looks at what the website has
+    say_ready(broker, latest=15000)
+    aioclient_mock.mock_calls.clear()
+    await entry.runtime_data.ready_firmware.async_check()
+    assert len(aioclient_mock.mock_calls) == 1
+
+
+async def test_other_devices_ask_the_website_for_nothing(hass, broker, release, aioclient_mock):
+    release()
+    await look(hass)
+    assert not aioclient_mock.mock_calls
+
+
+@pytest.mark.parametrize(
+    "change", [{"damaged": True}, {"build": 14000}, {"signed": False}, {"product": "garden_sensor"}]
+)
+async def test_the_ready_sensor_gets_nothing_else(hass, broker, release, change):
+    release(**change)
+    say_ready(broker)
+    await look(hass)
+    assert broker.kept == {}
+
+
+async def test_no_new_version_in_the_middle_of_an_update(hass, entry, broker, release):
+    release()
+    say_ready(broker, in_progress=True)
+    await look(hass)
+    assert broker.kept == {}
+    say_ready(broker)
+    await hass.async_block_till_done()
+    await entry.runtime_data.ready_firmware.async_check()
+    assert broker.kept
+
+
+async def test_no_internet(hass, entry, broker, release, aioclient_mock):
+    aioclient_mock.get(ready_firmware.MANIFEST, exc=TimeoutError)
+    say_ready(broker)
+    await look(hass)
+    assert broker.kept == {}
+    release()
+    await entry.runtime_data.ready_firmware.async_check()
+    assert broker.kept

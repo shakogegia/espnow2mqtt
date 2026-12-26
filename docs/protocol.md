@@ -717,8 +717,8 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
 | `espnow2mqtt/<mac>/update` | bridge to Home Assistant | yes | [Update message](#update-message), if the device takes updates |
-| `espnow2mqtt/firmware/<product>` | `tools/ota.py` to bridge | yes | [Manifest](#manifest) |
-| `espnow2mqtt/firmware/<product>/<build>/<index>` | `tools/ota.py` to bridge | yes | Bytes `index` × 2000 and up of the firmware, 2000 bytes or the rest |
+| `espnow2mqtt/firmware/<product>` | Home Assistant or `tools/ota.py` to bridge | yes | [Manifest](#manifest) |
+| `espnow2mqtt/firmware/<product>/<build>/<index>` | Home Assistant or `tools/ota.py` to bridge | yes | Bytes `index` × 2000 and up of the firmware, 2000 bytes or the rest |
 | `espnow2mqtt/<name>/availability` | bridge to Home Assistant | yes | `online` or `offline` |
 | `espnow2mqtt/<name>/state` | bridge to Home Assistant | yes | [Bridge state message](#bridge-state-message) |
 | `espnow2mqtt/<name>/backup` | bridge to itself | yes | [Backup message](#backup-message) |

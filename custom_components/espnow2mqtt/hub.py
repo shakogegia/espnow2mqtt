@@ -59,6 +59,7 @@ from .links import (
 )
 from .pictures import Pictures
 from .problems import Problem, Problems
+from .ready_firmware import ReadyFirmware, is_ready
 from .updates import FirmwareUpdates
 from .usb_bridges import UsbBridges, async_ask
 from .usb_update import Release, async_install, usb_update_entity
@@ -350,6 +351,11 @@ class Hub:
         self._problems = Problems(hass)
         self._reports_problems = entry.options.get(CONF_REPORT_PROBLEMS, True)
         self.firmware = FirmwareUpdates(hass, entry, self._changed)
+        self.ready_firmware = ReadyFirmware(
+            hass,
+            self.firmware,
+            lambda: [(u.product, _build(u.latest), u.in_progress) for u in self._updates.values()],
+        )
         self.usb = UsbBridges(hass, entry, self._changed, lambda: self.backup_key.async_send())
         self.backup_key = BackupKey(hass, entry, self.usb, self._changed)
         self._store = stored_contacts(hass)
@@ -385,6 +391,7 @@ class Hub:
             async_track_time_interval(hass, self._find_problems, QUIET_CHECK),
         ]
         self.backup_key.async_start()
+        self.ready_firmware.async_start()
         await self.usb.async_start()
 
     async def async_stop(self) -> None:
@@ -396,6 +403,7 @@ class Hub:
         self._approvals.async_stop()
         self._problems.async_show([])
         self.backup_key.async_stop()
+        self.ready_firmware.async_stop()
         await self.usb.async_stop()
 
     async def async_save(self) -> None:
@@ -534,7 +542,7 @@ class Hub:
             "relay_rssi": contact.relay_rssi,
             "quiet": contact.quiet,
             "awake": contact.awake,
-            "update": vars(update) if update else None,
+            "update": {**vars(update), "ready": is_ready(update.product)} if update else None,
             "requests": self._approvals.requests(device.mac),
             "decisions": self._approvals.decisions(device.mac),
             "entities": [
@@ -1370,6 +1378,7 @@ class Hub:
                 product=_text(status.get("title")),
             )
             self._find_offer(mac)
+            self.ready_firmware.async_seen(update.product)
             if before and not retained:
                 if before.installed != installed:
                     self._log("updated", device=mac, detail=installed)
