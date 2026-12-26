@@ -732,6 +732,100 @@ TEST(driver_sends_and_hears_signals) {
   CHECK_EQ(heard[1], std::string(R"({"timings":[500,-600,700]})"));
 }
 
+TEST(driver_of_an_alarm_checks_the_code_and_says_the_state) {
+  Air air;
+  Chip chip(air);
+  DeviceOptions options;
+  options.name = "Node";
+  options.stays_awake = true;
+  DeviceDriver driver(chip, options);
+  Entity alarm = Node::entity(EntityKind::AlarmPanel, "alarm");
+  alarm.options = {"arm_away", "code"};
+  uint8_t id = 0;
+  id = driver.add(alarm, [&](const Value& value) {
+    const std::optional<AlarmCommand> command = parse_alarm_command(std::get<std::string>(value));
+    REQUIRE(command.has_value());
+    if (command->action == AlarmAction::ArmAway) driver.set(id, AlarmState::ArmedAway);
+    if (command->action == AlarmAction::Disarm && command->code == "0042") {
+      driver.set(id, AlarmState::Disarmed);
+    }
+  });
+  Strings shown;
+  driver.add(Node::entity(EntityKind::Notify, "display"),
+             [&](const Value& value) { shown.push_back(std::get<std::string>(value)); });
+  auto run = [&](int ms) {
+    for (int i = 0; i < ms; ++i) {
+      driver.loop();
+      ++air.now;
+      air.keep(air.bridge->tick(air.now));
+    }
+  };
+  air.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  driver.begin();
+  while (!driver.paired()) run(5);
+  driver.set(id, AlarmState::Disarmed);
+  run(1500);
+  air.mqtt(kPrefix + "set/alarm", "ARM_AWAY");
+  run(1500);
+  CHECK_EQ(air.state("alarm"), std::string("armed_away"));
+  air.mqtt(kPrefix + "set/alarm", "DISARM 42");
+  run(1500);
+  CHECK_EQ(air.state("alarm"), std::string("armed_away"));
+  air.mqtt(kPrefix + "set/alarm", "DISARM 0042");
+  run(1500);
+  CHECK_EQ(air.state("alarm"), std::string("disarmed"));
+
+  const std::string story(700, 's');
+  air.mqtt(kPrefix + "set/display", "Hi");
+  air.mqtt(kPrefix + "set/display", story);
+  run(2000);
+  CHECK(shown == (Strings{"Hi", story}));
+}
+
+TEST(driver_that_is_only_there_says_so_after_each_sleep) {
+  Air air;
+  Chip chip(air);
+  DeviceOptions options;
+  options.name = "Node";
+  auto start = [&](WakeReason reason) {
+    chip.reason = reason;
+    chip.asleep.reset();
+    auto driver = std::make_unique<DeviceDriver>(chip, options);
+    Entity keys = Node::entity(EntityKind::Presence, "keys");
+    keys.range = Range{0, 60, 0};
+    driver->add(keys);
+    driver->begin();
+    return driver;
+  };
+  auto run = [&](DeviceDriver& driver) {
+    while (!chip.asleep) {
+      driver.loop();
+      ++air.now;
+      air.keep(air.bridge->tick(air.now));
+    }
+  };
+  auto wait = [&](int ms) {
+    for (int i = 0; i < ms; i += 100) {
+      air.now += 100;
+      air.keep(air.bridge->tick(air.now));
+    }
+  };
+  air.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  auto driver = start(WakeReason::Reset);
+  driver->sleep({30000, {}});
+  run(*driver);
+  CHECK_EQ(air.state("keys"), std::string("home"));
+  for (int i = 0; i < 3; ++i) {
+    wait(30000);
+    driver = start(WakeReason::Timer);
+    driver->sleep({30000, {}});
+    run(*driver);
+    CHECK(air.on(kPrefix + "state/keys") == Strings{"home"});
+  }
+  wait(61000);
+  CHECK_EQ(air.state("keys"), std::string("not_home"));
+}
+
 TEST(driver_refuses_what_it_cannot_send) {
   Air air;
   Node node(air);

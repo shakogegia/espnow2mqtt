@@ -40,13 +40,16 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 | Setting, text to show, action | Number, select, text, button | `numbers`, `selects`, `texts`, `buttons` | [`sensor.yaml`](../examples/esphome/sensor.yaml) |
 | Alarm clock, timer | Date, time, or both | [`datetimes`](#dates-and-times) | [`timer.yaml`](../examples/esphome/timer.yaml) |
 | Infrared remote for a television, an air conditioner or a fan | Infrared, which Home Assistant's integrations for these brands use | [`infrared`](#infrared) | [`infrared.yaml`](../examples/esphome/infrared.yaml) |
+| Alarm system | Alarm panel with a keypad for the code | [`alarm_control_panels`](#alarm-panels) | [`alarm-panel.yaml`](../examples/esphome/alarm-panel.yaml) |
+| Display or speaker for messages | Notify, which the action `notify.send_message` writes to | [`messages`](#messages) | [`message-display.yaml`](../examples/esphome/message-display.yaml) |
+| Tag for keys, a bag or a car | Device tracker, home or away | [`presence`](#presence) | [`presence.yaml`](../examples/esphome/presence.yaml), on a battery |
 | Any text that the device reports | Sensor | `text_sensors` | |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
-Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates, times and infrared need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
+Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates, times, infrared, alarm panels, messages and presence need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
 
-A light, a blind, a lock, a siren or an infrared remote should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
+A light, a blind, a lock, a siren, an alarm panel or an infrared remote should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
 
 ## ESPHome
 
@@ -74,6 +77,22 @@ espnow2mqtt_device:
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
 - To reach a bridge that is far away, [use a relay](range.md).
 - There is no `ota`. New firmware comes over USB, or [from the ESP-NOW page](updates.md) if you add `updates`.
+
+### Alarm panels
+
+An alarm panel is an `alarm_control_panel` in ESPHome, such as the one of the platform `template`:
+
+```yaml
+espnow2mqtt_device:
+  alarm_control_panels: [house_alarm]
+```
+
+- The device itself watches its sensors and sounds the siren, so it also does that while Home Assistant or the bridge is off.
+- The device checks the code. Home Assistant asks for one and passes on what somebody typed, but doesn't know the right one. What they typed goes through your MQTT server as plain text, and over the air it is encrypted.
+- The device drops an action that reaches it more than a minute late.
+- Give an alarm a [pairing code](pairing.md), so that nobody else can pair with it after **Forget device**.
+
+In Arduino, add an entity of the kind `EntityKind::AlarmPanel`. Its `options` say what it can do, such as `arm_home`, `arm_away`, `trigger` and `code`. Its handler gets the action and the code with `parse_alarm_command(text)`, and must check the code. Report the state with `device.set(alarm, AlarmState::ArmedAway)`.
 
 ### Dates and times
 
@@ -141,6 +160,56 @@ espnow2mqtt_device:
 - `icon` and `key` work as for other entities.
 
 In Arduino, add an entity of the kind `EntityKind::InfraredEmitter`. Its handler gets what to send with `signal_of(value)`: a frequency, and times in microseconds that are negative while the light is off. For an `EntityKind::InfraredReceiver`, call `device.hear(receiver, signal)`.
+
+### Messages
+
+A device can get messages for people, to show them on a display or to say them:
+
+```yaml
+espnow2mqtt_device:
+  messages:
+    - id: messages
+      name: Messages
+      on_message:
+        - logger.log: {format: "%s", args: [x.c_str()]}
+```
+
+An automation sends one with the action `notify.send_message`:
+
+```yaml
+action: notify.send_message
+target: {entity_id: notify.hall_messages}
+data: {message: The washing machine is done}
+```
+
+- The device gets the message as `x`. Up to 20 short messages wait for it, in the order in which Home Assistant sent them. After that, a new one replaces the oldest.
+- A message can have 1980 bytes, which is about as many letters. The rest of a longer one is left out, and so is the `title`.
+- A battery device gets its messages when it next wakes, unless they waited for longer than an hour or its expiry time.
+- `icon` and `key` work as for other entities.
+
+A `texts` entity is better for a text that stays, because Home Assistant shows what is in it.
+
+In Arduino, add an entity of the kind `EntityKind::Notify`. Its handler gets the text.
+
+### Presence
+
+The bridge can say if a device is near it. Put the device on your keys or in your car, and Home Assistant shows it as home or away:
+
+```yaml
+espnow2mqtt_device:
+  presence:
+    - id: keys
+      name: Keys
+      away_after: 10min   # from 10s to 7 days
+```
+
+- The device is home from the first packet that the bridge gets, and away when the bridge has heard nothing from it for `away_after`. A device on a battery should wake at least two or three times in that time, because a packet can get lost.
+- To see it as a person, open **Settings**, **People** in Home Assistant and choose the device under the person.
+- While the bridge or Home Assistant is off, nobody leaves. A bridge that starts again listens for the whole time before it says that somebody is away.
+- A device that reaches the bridge through a [relay](range.md#use-a-relay) is home, too.
+- A device can have one of these, along with any other entities.
+
+In Arduino, add an entity of the kind `EntityKind::Presence`, with the seconds as the `max` of its `range`.
 
 ### Sirens
 
@@ -258,6 +327,6 @@ A chip that can only tell if the battery is low works too: use a binary sensor w
 
 - **Keys.** The key identifies an entity in Home Assistant. In ESPHome it is the entity's `id`, unless you set `key`. An entity without an `id` gets a key from its name, so a new name makes a new entity. With an `id`, a new `name` keeps the entity. A new key makes a new one.
 - **Pairing.** A new device looks for a bridge by itself. Also give every device a way to [pair again](pairing.md#pair-a-device-again), such as a button that calls `espnow2mqtt_device.pair` in ESPHome or `device.pair()` in Arduino. The examples use the BOOT or FLASH button.
-- **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes. A command that waits longer than the expiry time, or 1 hour without one, is dropped. For a lock, a garage door, a gate or a siren, and for every device that is always on, it is dropped after a minute. Settings, which are entities with the category `config`, wait for as long as it takes.
+- **Commands.** After a command, the device reports the state that the entity really has. A sleeping device gets its commands when it next wakes. A command that waits longer than the expiry time, or 1 hour without one, is dropped. For a lock, a garage door, a gate, a siren or an alarm panel, and for every device that is always on, it is dropped after a minute. Settings, which are entities with the category `config`, wait for as long as it takes.
 - **Power loss.** A power loss can drop an event or a command, but never repeats one.
 - **Expiry.** With an expiry time, sensors become unavailable when reports stop. Set it to at least two or three times the report interval. A device that is always on repeats the state of a binary sensor and a text sensor by itself, because those often stay the same for days. It doesn't repeat a number, so a broken sensor still shows up.

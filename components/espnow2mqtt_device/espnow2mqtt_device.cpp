@@ -261,15 +261,101 @@ void Espnow2MqttDevice::add(const char *key, datetime::DateTimeEntity *datetime)
 }
 #endif
 
+#ifdef USE_ALARM_CONTROL_PANEL
+void Espnow2MqttDevice::add(const char *key, alarm_control_panel::AlarmControlPanel *alarm) {
+  using namespace alarm_control_panel;
+  static_assert(ACP_STATE_TRIGGERED == static_cast<int>(e2m::AlarmState::Triggered));
+  Entry entry{};
+  entry.entity = alarm;
+  entry.describe = [key, alarm] {
+    e2m::Entity described = describe(e2m::EntityKind::AlarmPanel, key, alarm);
+    const uint32_t features = alarm->get_supported_features();
+    auto add_if = [&](bool can, std::string_view option) {
+      if (can)
+        described.options.emplace_back(option);
+    };
+    add_if(features & ACP_FEAT_ARM_HOME, "arm_home");
+    add_if(features & ACP_FEAT_ARM_AWAY, "arm_away");
+    add_if(features & ACP_FEAT_ARM_NIGHT, "arm_night");
+    add_if(features & ACP_FEAT_ARM_VACATION, "arm_vacation");
+    add_if(features & ACP_FEAT_ARM_CUSTOM_BYPASS, "arm_custom_bypass");
+    add_if(features & ACP_FEAT_TRIGGER, "trigger");
+    add_if(alarm->get_requires_code(), e2m::kAlarmCode);
+    add_if(alarm->get_requires_code_to_arm(), e2m::kAlarmCodeToArm);
+    return described;
+  };
+  entry.report = [this, alarm](uint8_t id) {
+    if (this->usable_())
+      this->device_->set(id, static_cast<e2m::AlarmState>(alarm->get_state()));
+  };
+  entry.subscribe = [alarm, report = entry.report](uint8_t id) {
+    alarm->add_on_state_callback([report, id](const auto &...) { report(id); });
+    report(id);
+  };
+  entry.obey = [alarm](const e2m::Value &value) {
+    const auto command = e2m::parse_alarm_command(std::get<std::string>(value));
+    if (!command)
+      return;
+    const char *code = command->code.empty() ? nullptr : command->code.c_str();
+    switch (command->action) {
+      case e2m::AlarmAction::Disarm:
+        return alarm->disarm(code);
+      case e2m::AlarmAction::ArmHome:
+        return alarm->arm_home(code);
+      case e2m::AlarmAction::ArmAway:
+        return alarm->arm_away(code);
+      case e2m::AlarmAction::ArmNight:
+        return alarm->arm_night(code);
+      case e2m::AlarmAction::ArmVacation:
+        return alarm->arm_vacation(code);
+      case e2m::AlarmAction::ArmCustomBypass:
+        return alarm->arm_custom_bypass(code);
+      case e2m::AlarmAction::Trigger:
+        return alarm->make_call().triggered().perform();
+    }
+  };
+  this->entries_.push_back(std::move(entry));
+}
+#endif
+
+/// For what ESPHome has no entity of
+static e2m::Entity describe_own(e2m::EntityKind kind, const char *key, const char *name, const char *icon) {
+  e2m::Entity described;
+  described.kind = kind;
+  described.key = key;
+  described.name = name;
+  described.icon = unless_empty(icon);
+  return described;
+}
+
+e2m::Entity Notifier::describe(const char *key) const {
+  return describe_own(e2m::EntityKind::Notify, key, this->name_, this->icon_);
+}
+
+void Espnow2MqttDevice::add(const char *key, Notifier *notifier) {
+  Entry entry{};
+  entry.describe = [key, notifier] { return notifier->describe(key); };
+  entry.obey = [notifier](const e2m::Value &value) { notifier->show(std::get<std::string>(value)); };
+  this->entries_.push_back(std::move(entry));
+}
+
+e2m::Entity Presence::describe(const char *key) const {
+  e2m::Entity described = describe_own(e2m::EntityKind::Presence, key, this->name_, this->icon_);
+  described.range = e2m::Range{0, static_cast<float>(this->away_after_s_), 0};
+  return described;
+}
+
+void Espnow2MqttDevice::add(const char *key, Presence *presence) {
+  Entry entry{};
+  entry.describe = [key, presence] { return presence->describe(key); };
+  this->entries_.push_back(std::move(entry));
+}
+
 #ifdef USE_ESPNOW2MQTT_INFRARED
 e2m::Entity Infrared::describe(const char *key) const {
-  e2m::Entity described;
-  described.kind =
-      this->transmitter_ != nullptr ? e2m::EntityKind::InfraredEmitter : e2m::EntityKind::InfraredReceiver;
-  described.key = key;
-  described.name = this->name_;
-  described.icon = unless_empty(this->icon_);
-  return described;
+  const bool sends = this->transmitter_ != nullptr;
+  return describe_own(sends ? e2m::EntityKind::InfraredEmitter : e2m::EntityKind::InfraredReceiver, key, this->name_,
+                      this->icon_);
 }
 
 void Infrared::send(const e2m::Signal &signal) {

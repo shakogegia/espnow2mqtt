@@ -215,6 +215,15 @@ class Bridge {
     std::map<uint32_t, Bytes> blocks{};
   };
 
+  // Whether a device is home. It is until it has been silent for some time, in which the
+  // bridge could hear it.
+  struct Presence {
+    std::string key;
+    uint32_t away_after_ms = 0;
+    std::optional<bool> home;  // what Home Assistant knows from this connection
+    uint64_t listens_since = 0;
+  };
+
   struct Device {
     Key key;
     uint64_t key_mark = 0;
@@ -242,6 +251,7 @@ class Bridge {
     bool newly_paired = false;  // until it has described itself
     bool has_its_key = true;    // it sent more than its description, so it saw an answer
     Update update;
+    std::optional<Presence> presence;
   };
 
   // A value that may have gone into a connection that was dead already.
@@ -272,8 +282,13 @@ class Bridge {
               uint64_t now, Effects& out);
   Route route(const Mac& device, const Mac& source) const;
   Result<void> use(Device& device, const Packet& packet, uint64_t now, Effects& out);
+  void follow_presence(Device& device, const Description& description, uint64_t now);
+  void tell_presence(const Mac& mac, Device& device, bool home, Effects& out);
+  void find_absent(uint64_t now, Effects& out);
+  Result<void> push_parts(Device& device, const Entity& entity, const Part& whole,
+                          std::optional<uint64_t> deadline);
   void join_parts(Device& device, Report& report);
-  Result<void> describe(Device& device, const Packet& packet, Effects& out);
+  Result<void> describe(Device& device, const Packet& packet, uint64_t now, Effects& out);
   Result<void> answer(Device& device, const Packet& packet, const Mac& to, uint64_t now,
                       Effects& out);
   Result<void> send(PacketType type, const Key& key, uint32_t device_epoch, uint16_t desc_hash,

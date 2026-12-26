@@ -50,6 +50,19 @@ class CommandQueue {
            (batch_ ? std::count_if(batch_->commands.begin(), batch_->commands.end(), is_part) : 0);
   }
 
+  // Drops the content for this entity that waits for longest, unless it has begun to leave.
+  bool drop_oldest_content(uint8_t entity_id) {
+    auto starts = [&](const Command& c) {
+      const Part* part = std::get_if<Part>(&c.item.value);
+      return part && c.item.entity_id == entity_id && part->index == 0;
+    };
+    const auto first = std::find_if(pending_.begin(), pending_.end(), starts);
+    if (first == pending_.end()) return false;
+    const auto count = std::get<Part>(first->item.value).count;
+    pending_.erase(first, first + count);  // its parts came in one go
+    return true;
+  }
+
   bool empty() const { return !batch_ && pending_.empty(); }
   bool needs_batch() const { return !batch_ && !pending_.empty(); }
   bool has_more() const { return !pending_.empty(); }

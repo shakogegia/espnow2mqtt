@@ -4,6 +4,7 @@ Run it with ESPHome's Python: `make test-yaml`.
 """
 
 from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -16,6 +17,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 
 GITHUB = "github://shakogegia/espnow2mqtt@main"
+
+NETWORK = ("HTTPS_PROXY", "NO_PROXY", "REQUESTS_CA_BUNDLE", "SSL_CERT_FILE")
+
 PUBLIC_KEY = "BCbvzr0O6eNKZpGH4Ys6kSKy9zOUW2Scyfn5Ien52tgSkCOL3pzHuzMNFQxncE3SWucFUgV0S28xv0BwdFhy0OY="
 
 BASE = f"""
@@ -53,7 +57,13 @@ def esphome(
             capture_output=True,
             text=True,
             timeout=120,
-            env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "ESPHOME_DATA_DIR": folder},
+            env={
+                "PATH": "/usr/bin:/bin",
+                "HOME": str(Path.home()),
+                "ESPHOME_DATA_DIR": folder,
+                # To download a font
+                **{name: os.environ[name] for name in NETWORK if name in os.environ},
+            },
         )
         generated = "\n".join(p.read_text() for p in Path(folder).rglob("src/main.cpp"))
         # A long message is wrapped
@@ -249,6 +259,23 @@ cover:
             "deep_sleep: {sleep_duration: 1min}\nespnow2mqtt_device: {sleep_when_delivered: true}",
             "needs a 'run_duration'",
         )
+
+    def test_a_device_is_in_one_place(self):
+        self.refuse(
+            "espnow2mqtt_device: {presence: [{id: keys, name: Keys}, {id: bag, name: Bag}]}",
+            "only be in one place",
+        )
+
+    def test_a_sleep_that_is_too_long_for_the_presence_warns(self):
+        for away_after, warns in (("119s", True), ("2min", False)):
+            code, output, _ = esphome(
+                ["config"],
+                BASE
+                + "deep_sleep: {sleep_duration: 1min}\n"
+                + f"espnow2mqtt_device: {{presence: [{{id: keys, name: Keys, away_after: {away_after}}}]}}",
+            )
+            self.assertEqual(code, 0, output)
+            self.assertEqual("as soon as one packet gets lost" in output, warns, output)
 
     def test_a_relay_that_sleeps(self):
         self.refuse(

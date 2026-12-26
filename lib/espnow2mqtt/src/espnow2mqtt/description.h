@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -37,9 +38,12 @@ enum class EntityKind : uint8_t {
   Time = 20,
   DateTime = 21,
   WaterHeater = 22,  // has several values, too
-  // They have no state. A signal is a Part or several.
+  // They have no state. A signal is a Part or several, and so is a message.
   InfraredEmitter = 23,
   InfraredReceiver = 24,
+  AlarmPanel = 25,  // its options are in alarm.h
+  Notify = 26,      // gets messages for people
+  Presence = 27,    // the bridge says if the device is home
 };
 
 // What happens on such an entity is reported once and never again.
@@ -50,7 +54,8 @@ inline bool happens_once(EntityKind kind) {
 
 // What goes to it or comes from it can be too long for one packet. No later one replaces it.
 inline bool comes_in_parts(EntityKind kind) {
-  return kind == EntityKind::InfraredEmitter || kind == EntityKind::InfraredReceiver;
+  return kind == EntityKind::InfraredEmitter || kind == EntityKind::InfraredReceiver ||
+         kind == EntityKind::Notify;
 }
 
 struct Range {
@@ -80,9 +85,14 @@ struct Entity {
   std::optional<uint8_t> decimals{};
   std::vector<std::string> options{};
   // Of a Number, a color temperature in mireds, a fan's speeds (only max counts), the
-  // target temperatures of a thermostat or a water heater, or the length of a Text.
+  // target temperatures of a thermostat or a water heater, or the length of a Text. The max
+  // of a Presence is for how many seconds the device can be silent and still be home.
   std::optional<Range> range{};
   std::vector<AttrSpec> attributes{};
+
+  bool has_option(std::string_view option) const {
+    return std::find(options.begin(), options.end(), option) != options.end();
+  }
 };
 
 struct Description {
@@ -122,10 +132,17 @@ inline constexpr std::string_view kReservedPrefix = "e2m_";
 
 Result<void> check_storable(ByteView encoded, const Description& description);
 
+constexpr float kMinAwayAfter = 10;                // seconds
+constexpr float kMaxAwayAfter = 7 * 24 * 60 * 60;
+
+const Entity* find_presence(const Description& description);
 const Entity* find_entity(const Description& description, uint8_t id);
 const Entity* find_entity(const Description& description, std::string_view key);
 
-// Whether the bridge can publish this item of a Report.
+// Whether the alarm can do that. It says nothing about the code.
+Result<void> check_alarm_command(const Entity& entity, std::string_view text);
+
+// Whether this item of a Report or a Set fits the entity.
 Result<void> check_item(const Description& description, const ReportItem& item);
 
 // CRC-16/CCITT-FALSE of the encoded description. Goes in every header.

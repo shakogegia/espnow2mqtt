@@ -86,14 +86,13 @@ std::optional<std::string> text_of(std::string_view json) {
   return out;
 }
 
-std::string cut(std::string_view text) {
-  if (text.size() <= kMaxString) return std::string(text);
-  size_t size = kMaxString;
-  while (size > 0 && (static_cast<uint8_t>(text[size]) & 0xC0) == 0x80) --size;
-  return std::string(text.substr(0, size));
-}
-
 }  // namespace
+
+std::string_view cut(std::string_view text, size_t size) {
+  if (text.size() <= size) return text;
+  while (size > 0 && (static_cast<uint8_t>(text[size]) & 0xC0) == 0x80) --size;
+  return text.substr(0, size);
+}
 
 StateCache::Answer StateCache::ask(const std::vector<std::string>& paths) {
   Answer answer;
@@ -129,7 +128,7 @@ std::optional<std::string> StateCache::update(std::string_view topic, std::strin
   if (!payload.empty()) {
     const bool attribute = found->path.find(kAttributeMark) != std::string::npos;
     std::optional<std::string> text = attribute ? text_of(payload) : std::nullopt;
-    value = cut(text ? *text : payload);
+    value = std::string(cut(text ? *text : payload, kMaxString));
   }
   if (value == found->value) return std::nullopt;
   found->value = std::move(value);

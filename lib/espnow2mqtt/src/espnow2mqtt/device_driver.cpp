@@ -18,7 +18,9 @@ constexpr uint32_t kTrialMs = 5 * 60 * 1000;
 bool is_control(EntityKind kind) {
   return kind == EntityKind::Number || kind == EntityKind::Switch || kind == EntityKind::Select ||
          kind == EntityKind::Button || kind == EntityKind::Text || is_date_or_time(kind) ||
-         kind == EntityKind::InfraredEmitter || has_attributes(kind);
+         kind == EntityKind::InfraredEmitter || kind == EntityKind::AlarmPanel ||
+         // It controls nothing, but the bridge has to hear of the device now and then
+         kind == EntityKind::Notify || kind == EntityKind::Presence || has_attributes(kind);
 }
 
 // Whether an entity normally reports only when its value changes. A Sensor reports each
@@ -41,7 +43,10 @@ bool fits(EntityKind kind, const Value& value) {
     case EntityKind::Date:
     case EntityKind::Time:
     case EntityKind::DateTime:
+    case EntityKind::AlarmPanel:
       return std::holds_alternative<std::string>(value);
+    case EntityKind::Notify:
+      return std::holds_alternative<Part>(value);
     case EntityKind::InfraredEmitter:
       return signal_of(value).has_value();
     default:
@@ -368,11 +373,18 @@ void DeviceDriver::obey(const ReportItem& command) {
       if (!find_rule(entity->kind, item.attr)->in_state) state.remove(item.attr);
     }
     if (!moves(entity->kind)) queue_value(command.entity_id, std::move(state));
-  } else if (entity->kind != EntityKind::Button && !comes_in_parts(entity->kind)) {
+  } else if (entity->kind != EntityKind::Button && entity->kind != EntityKind::AlarmPanel &&
+             !comes_in_parts(entity->kind)) {
     queue_value(command.entity_id, command.value);
   }
   const CommandHandler& on_command = on_command_[command.entity_id - 1];
-  if (on_command) on_command(command.value);
+  if (!on_command) return;
+  if (entity->kind == EntityKind::Notify) {
+    const Bytes& text = std::get<Part>(command.value).data;
+    on_command(std::string(text.begin(), text.end()));
+  } else {
+    on_command(command.value);
+  }
 }
 
 void DeviceDriver::hand_out(const StateValue& state) {

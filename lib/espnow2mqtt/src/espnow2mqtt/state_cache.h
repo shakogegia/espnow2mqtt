@@ -13,6 +13,9 @@ namespace e2m {
 // by itself, so the time isn't as old as the last message of Home Assistant.
 inline constexpr char kTimePath[] = "bridge.time";
 
+// As many whole characters from the start of a UTF-8 text as have room in size bytes.
+std::string_view cut(std::string_view text, size_t size);
+
 // The latest Home Assistant states that devices asked for. mqtt_statestream
 // publishes them, retained, under the base topic "statestream".
 class StateCache {

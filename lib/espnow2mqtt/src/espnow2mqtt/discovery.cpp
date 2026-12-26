@@ -10,11 +10,13 @@
 #include <iterator>
 #include <utility>
 
+#include "espnow2mqtt/alarm.h"
 #include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/date_time.h"
 #include "espnow2mqtt/infrared.h"
 #include "espnow2mqtt/links.h"
 #include "espnow2mqtt/pairing.h"
+#include "espnow2mqtt/state_cache.h"
 
 namespace e2m {
 namespace {
@@ -59,6 +61,9 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::WaterHeater,  "water_heater",  Feed::Other, true,   false,  false, false},
     {EntityKind::InfraredEmitter,  "infrared",  Feed::None,  true,   false,  false, false},
     {EntityKind::InfraredReceiver, "infrared",  Feed::Event, false,  false,  false, false},
+    {EntityKind::AlarmPanel, "alarm_control_panel", Feed::State, true, false, false, false},
+    {EntityKind::Notify,       "notify",        Feed::None,  true,   false,  false, false},
+    {EntityKind::Presence,     "device_tracker", Feed::State, false, false,  false, false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -381,6 +386,22 @@ void add_attributes(JsonObject& c, const Mac& device, const Entity& entity) {
   }
 }
 
+// Home Assistant asks for a code and doesn't know the right one. If it did, everyone who
+// can read the discovery message would know it, too.
+void add_alarm(JsonObject& c, const Entity& entity) {
+  std::vector<std::string> features;
+  for (const std::string& option : entity.options) {
+    if (is_alarm_feature(option)) features.push_back(option);
+  }
+  c.raw("supported_features", string_array(features));
+  const bool text = entity.has_option(kAlarmCodeText);
+  const bool code = text || entity.has_option(kAlarmCode);
+  if (code) c.string("code", text ? "REMOTE_CODE_TEXT" : "REMOTE_CODE");
+  c.raw("code_arm_required", code && entity.has_option(kAlarmCodeToArm) ? "true" : "false")
+      .raw("code_trigger_required", "false")
+      .string("command_template", "{{ action }}{% if code %} {{ code }}{% endif %}");
+}
+
 std::string component(const Mac& device, const Description& description, const Entity& entity) {
   const Platform& p = platform(entity.kind);
   JsonObject c;
@@ -411,6 +432,13 @@ std::string component(const Mac& device, const Description& description, const E
     // Not as JSON, which is longer. The timings contain the repeats
     c.string("schema", "emitter")
         .string("command_template", "{{ ([modulation or 0] + timings) | join(',') }}");
+  }
+  if (entity.kind == EntityKind::AlarmPanel) add_alarm(c, entity);
+  if (entity.kind == EntityKind::Presence) {
+    // Nobody leaves because the bridge is off, so it doesn't use the topic of the others
+    c.string("source_type", "router")
+        .string("availability_topic", state_topic(device, entity.key))
+        .string("availability_template", "online");
   }
   if (p.options) c.raw("options", string_array(entity.options));
   if (entity.kind == EntityKind::Text) {
@@ -615,6 +643,9 @@ std::string state_text(const Entity& entity, const Value& value) {
   if (const bool* b = std::get_if<bool>(&value)) return *b ? "ON" : "OFF";
   if (const int32_t* i = std::get_if<int32_t>(&value)) return std::to_string(*i);
   if (const std::string* s = std::get_if<std::string>(&value)) return *s;
+  if (const EnumIndex* e = std::get_if<EnumIndex>(&value); e && entity.kind == EntityKind::AlarmPanel) {
+    return std::string(alarm_state_name(static_cast<AlarmState>(e->index)));
+  }
   if (const EnumIndex* e = std::get_if<EnumIndex>(&value)) return entity.options[e->index];
   if (const float* f = std::get_if<float>(&value); f && std::isfinite(*f)) return number(*f);
   return "None";  // unknown, for every platform of Home Assistant that has a state
@@ -791,6 +822,9 @@ Result<std::vector<Message>> report_messages(const Mac& device, const Descriptio
       if (!signal) return Error::BadValue;
       events.push_back({event_topic(device, entity.key), signal_text(*signal)});
       continue;
+    }
+    if (entity.kind == EntityKind::AlarmPanel && std::holds_alternative<std::string>(item.value)) {
+      return Error::BadValue;  // a command, maybe with a code in it
     }
     std::string text = state_text(entity, item.value);
     if (feed == Feed::State || feed == Feed::Other) {
@@ -993,6 +1027,15 @@ Result<Value> parse_command(const Entity& entity, std::string_view payload) {
     return text ? Result<Value>(Value(std::move(*text))) : Error::BadValue;
   }
   if (entity.kind == EntityKind::InfraredEmitter) return parse_signal(payload);
+  if (entity.kind == EntityKind::Notify) {
+    if (payload.empty()) return Error::BadValue;
+    payload = cut(payload, kMaxContent);  // the start of a long message is better than nothing
+    return Value(Part{0, 1, Bytes(payload.begin(), payload.end())});
+  }
+  if (entity.kind == EntityKind::AlarmPanel) {
+    if (Result<void> checked = check_alarm_command(entity, payload); !checked) return checked.error();
+    return Value(std::string(payload));
+  }
   if (entity.kind == EntityKind::Button && payload == "PRESS") return Value(true);
   if (entity.kind == EntityKind::Switch && payload == "ON") return Value(true);
   if (entity.kind == EntityKind::Switch && payload == "OFF") return Value(false);
