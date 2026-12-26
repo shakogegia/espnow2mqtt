@@ -126,6 +126,10 @@ There is nothing to choose. [Relays](relay.md) are found by themselves.
 
 </div>
 
+## The story behind it
+
+Why build another bridge? [Connecting ESP32 Devices to Home Assistant with ESP-NOW](https://gegia.dev/espnow2mqtt) is an article by the author about how the project came together.
+
 ## License and warranty
 
 espnow2mqtt is free and comes as it is, without any warranty, so you use it at your own risk. The [license](../LICENSE) has the exact terms. Don't rely on it alone where a failure could hurt someone or cause damage, such as with locks, heating or relays that switch mains power.
