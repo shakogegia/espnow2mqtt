@@ -481,6 +481,33 @@ void ESPNowComponent::loop() {
 }  // namespace espnow
 }  // namespace esphome
 
+// driver/temperature_sensor.h
+
+esp_err_t temperature_sensor_install(const temperature_sensor_config_t *, temperature_sensor_handle_t *sensor) {
+  if (chip.temperature_fails)
+    return ESP_ERR_INVALID_STATE;
+  static FakeTemperatureSensor only;
+  only = {};
+  *sensor = &only;
+  return ESP_OK;
+}
+
+esp_err_t temperature_sensor_uninstall(temperature_sensor_handle_t sensor) { return ESP_OK; }
+
+esp_err_t temperature_sensor_enable(temperature_sensor_handle_t sensor) {
+  sensor->enabled = true;
+  return ESP_OK;
+}
+
+esp_err_t temperature_sensor_get_celsius(temperature_sensor_handle_t sensor, float *celsius) {
+  if (!sensor->enabled)
+    return ESP_ERR_INVALID_STATE;
+  if (!chip.temperature)
+    return ESP_FAIL;
+  *celsius = *chip.temperature;
+  return ESP_OK;
+}
+
 // driver/rmt_tx.h
 
 esp_err_t rmt_new_tx_channel(const rmt_tx_channel_config_t *config, rmt_channel_handle_t *channel) {

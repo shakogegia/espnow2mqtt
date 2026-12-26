@@ -62,6 +62,9 @@ struct Chip {
   bool rmt_fails{false};
   uint64_t claimed{0x3f000};    // the flash's pins, and every output since the start
 
+  std::optional<float> temperature{41.6f};  // none if the sensor can't be read
+  bool temperature_fails{false};  // already at the start
+
   // The radio
   struct Received {
     e2m::Mac from, to;
@@ -221,6 +224,22 @@ esp_err_t rmt_del_encoder(rmt_encoder_handle_t encoder);
 esp_err_t rmt_transmit(rmt_channel_handle_t channel, rmt_encoder_handle_t encoder, const void *data, size_t size,
                        const rmt_transmit_config_t *config);
 inline esp_err_t rmt_tx_wait_all_done(rmt_channel_handle_t channel, int timeout_ms) { return ESP_OK; }
+
+// driver/temperature_sensor.h
+
+struct temperature_sensor_config_t {
+  int range_min;
+  int range_max;
+};
+#define TEMPERATURE_SENSOR_CONFIG_DEFAULT(min, max) {min, max}
+struct FakeTemperatureSensor {
+  bool enabled;
+};
+using temperature_sensor_handle_t = FakeTemperatureSensor *;
+esp_err_t temperature_sensor_install(const temperature_sensor_config_t *config, temperature_sensor_handle_t *sensor);
+esp_err_t temperature_sensor_uninstall(temperature_sensor_handle_t sensor);
+esp_err_t temperature_sensor_enable(temperature_sensor_handle_t sensor);
+esp_err_t temperature_sensor_get_celsius(temperature_sensor_handle_t sensor, float *celsius);
 
 // esp_system.h, esp_wifi.h and esp_now.h
 

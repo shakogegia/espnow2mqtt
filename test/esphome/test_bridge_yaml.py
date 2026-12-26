@@ -103,36 +103,53 @@ class Name(unittest.TestCase):
             self.assertNotIn("birth_message", text)
 
 
-class Led(unittest.TestCase):
-    def generate(self, text: str, chip: str) -> tuple[str, str]:
-        code, output, generated = esphome(
-            ["-s", "source", str(ROOT / "components"), "compile", "--only-generate"],
-            text.replace("variant: esp32\n", f"variant: {chip}\n"),
-            {"secrets.yaml": SECRETS},
-        )
-        self.assertEqual(code, 0, output)
-        return output, generated
+def generate(test: unittest.TestCase, text: str, chip: str) -> tuple[str, str]:
+    code, output, generated = esphome(
+        ["-s", "source", str(ROOT / "components"), "compile", "--only-generate"],
+        text.replace("variant: esp32\n", f"variant: {chip}\n").replace("chip: esp32\n", f"chip: {chip}\n"),
+        {"secrets.yaml": SECRETS},
+    )
+    test.assertEqual(code, 0, output)
+    return output, generated
 
+
+class Temperature(unittest.TestCase):
+    DEFINE = "USE_ESPNOW2MQTT_TEMPERATURE"
+
+    def test_every_chip_but_the_first(self):
+        for text in (BRIDGE, USB):
+            with self.subTest(usb=text is USB):
+                self.assertIn(self.DEFINE, generate(self, text, "esp32c3")[1])
+                self.assertNotIn(self.DEFINE, generate(self, text, "esp32")[1])
+
+    def test_it_leaves_the_sensor_to_the_yaml(self):
+        for platform, is_there in (("internal_temperature", False), ("uptime", True)):
+            text = BRIDGE + f"\nsensor:\n  - platform: {platform}\n    name: Mine\n"
+            with self.subTest(platform=platform):
+                self.assertEqual(self.DEFINE in generate(self, text, "esp32s3")[1], is_there)
+
+
+class Led(unittest.TestCase):
     def test_the_lines_in_the_bridge_config(self):
         lines = re.search(r"(?m)^  # led_pin:\n(?:  #   .*\n)+", BRIDGE)[0]
         text = BRIDGE.replace(lines, lines.replace("  # ", "  "))
-        output, generated = self.generate(text, "esp32c3")
+        output, generated = generate(self, text, "esp32c3")
         self.assertIn("set_led_pin(", generated)
         self.assertIn("set_pin(::GPIO_NUM_8)", generated)
         self.assertIn("set_inverted(true)", generated)
         self.assertNotIn("strapping", output)
 
     def test_only_a_number(self):
-        _, generated = self.generate(BRIDGE.rstrip() + "\n  led_pin: GPIO4\n", "esp32")
+        _, generated = generate(self, BRIDGE.rstrip() + "\n  led_pin: GPIO4\n", "esp32")
         self.assertIn("set_pin(::GPIO_NUM_4)", generated)
 
     def test_none_by_default(self):
-        _, generated = self.generate(BRIDGE, "esp32")
+        _, generated = generate(self, BRIDGE, "esp32")
         self.assertNotIn("set_led_pin(", generated)
         self.assertNotIn("set_color_led_pin(", generated)
 
     def test_a_color_led(self):
-        _, generated = self.generate(BRIDGE.rstrip() + "\n  color_led_pin: GPIO48\n", "esp32s3")
+        _, generated = generate(self, BRIDGE.rstrip() + "\n  color_led_pin: GPIO48\n", "esp32s3")
         self.assertIn("set_color_led_pin(48)", generated)
         self.assertNotIn("set_led_pin(", generated)
 

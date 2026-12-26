@@ -12,7 +12,7 @@ from esphome.components.esp32 import (
     include_builtin_idf_component,
     require_mbedtls_curve25519,
 )
-from esphome.components.esp32.const import VARIANT_ESP32C2, VARIANT_ESP32C61
+from esphome.components.esp32.const import VARIANT_ESP32, VARIANT_ESP32C2, VARIANT_ESP32C61
 from esphome.components.espnow import (
     CONF_MAX_PAYLOAD_SIZE,
     DOMAIN as ESPNOW_DOMAIN,
@@ -31,7 +31,9 @@ from esphome.const import (
     CONF_NAME,
     CONF_NUMBER,
     CONF_OUTPUT_POWER,
+    CONF_PLATFORM,
     CONF_POWER_SAVE_MODE,
+    CONF_SENSOR,
     CONF_WIFI,
 )
 from esphome.core import CORE
@@ -251,5 +253,9 @@ async def to_code(config: ConfigType) -> None:
     if CONF_COLOR_LED_PIN in config:
         cg.add(var.set_color_led_pin(config[CONF_COLOR_LED_PIN][CONF_NUMBER]))
     include_builtin_idf_component("esp_driver_rmt")
+    # The first ESP32 has no driver for its sensor. On the others, only one component can use it.
+    has_own = any(sensor.get(CONF_PLATFORM) == "internal_temperature" for sensor in CORE.config.get(CONF_SENSOR, []))
+    if get_esp32_variant() != VARIANT_ESP32 and not has_own:
+        cg.add_define("USE_ESPNOW2MQTT_TEMPERATURE")
     if config[CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT]:
         cg.add(var.set_mqtt_login_from_home_assistant())

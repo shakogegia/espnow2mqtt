@@ -247,6 +247,7 @@ async def test_a_new_bridge_comes_online(hass, entry, board, bridge):
     assert bridge()["mac"] == MAC
     assert bridge()["port"] == str(board.port)
     assert bridge()["health"]["channel"] == 1
+    await until(lambda: bridge()["health"].get("temperature") == 42)
     assert "wifi_rssi" not in bridge()["health"]
     # It got the key for its backup without a question
     await until(lambda: bridge()["backup_state"] == "none")
