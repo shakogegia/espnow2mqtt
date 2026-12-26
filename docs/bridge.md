@@ -53,7 +53,7 @@ A new board can take over with all devices, if the bridge made a [backup](#backu
 
 The card then lists the devices that haven't reported yet, and says when all are back. A device that sleeps comes back when it next wakes.
 
-If the old bridge is still listed as offline next to the new one, its card offers to give its devices to the new one. Press **Replace** there. This happens if you have several bridges, or if the old one was still on when the new one came. It needs a new bridge that you haven't paired anything with.
+If the old bridge is still listed as offline next to the new one, its card offers to give its devices to the new one. Press **Replace** there. This happens if you have several bridges, or if the old one was still on when the new one came. It needs a new bridge that you haven't paired anything with, so the page asks before the first pairing.
 
 If you started over with a new Home Assistant, the page says that the bridge can't open the backup. Click **Enter the key** there and use your copy of the key before you pair any device.
 
