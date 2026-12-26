@@ -184,6 +184,9 @@ async def test_the_page_finds_the_update_of_the_bridge(hass, entry):
         "update", "esphome", f"{MAC_TEXT}-update-firmware", config_entry=bridge.entry
     )
     assert update_entity() == own.entity_id
+    # It was on a USB cable before, and that entity never works again
+    entities.async_get_or_create("update", DOMAIN, MAC, config_entry=entry)
+    assert update_entity() == own.entity_id
 
 
 # A new bridge that takes the place of a dead one
