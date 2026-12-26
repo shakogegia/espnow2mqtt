@@ -715,6 +715,9 @@ async def test_only_administrators_get_in(hass, entry, hass_ws_client, hass_read
         {"type": f"{DOMAIN}/remove_device", "mac": MAC},
         {"type": f"{DOMAIN}/remove_bridge", "name": "bridge"},
         {"type": f"{DOMAIN}/set_led", "bridge": "bridge", "pin": 8},
+        {"type": f"{DOMAIN}/firmware_key"},
+        {"type": f"{DOMAIN}/create_firmware_key"},
+        {"type": f"{DOMAIN}/set_firmware_key", "key": "key"},
         {
             "type": f"{DOMAIN}/set_link", "mac": MAC, "event": "button", "event_type": "press",
             "target": MAC, "control": "relay", "command": "ON",
