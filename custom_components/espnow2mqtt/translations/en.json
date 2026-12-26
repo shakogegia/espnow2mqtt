@@ -250,6 +250,27 @@
     "other_chip": {
       "message": "This firmware is for an {chip}, and this device is an {wanted}"
     },
+    "build_running": {
+      "message": "ESPHome is still building the firmware of this device. Wait until it is done"
+    },
+    "build_failed": {
+      "message": "ESPHome couldn't build {file}. Open it there to see why. The end of its output is also in Home Assistant's log"
+    },
+    "not_in_esphome": {
+      "message": "No device in ESPHome has the product {product}. If you renamed the device there, set 'product' to its old name in its YAML. If you build it somewhere else, choose its file here"
+    },
+    "esphome_away": {
+      "message": "ESPHome doesn't answer. Check that its app is running, then try again"
+    },
+    "esphome_too_old": {
+      "message": "Home Assistant can't get files from this version of ESPHome. Update the ESPHome app, or download the OTA format there and choose the file here"
+    },
+    "esphome_needs_login": {
+      "message": "ESPHome asks for a password, so Home Assistant can't get files from it. Download the OTA format there and choose the file here"
+    },
+    "no_file_from_esphome": {
+      "message": "ESPHome built the firmware, but didn't give the file. Download the OTA format there and choose the file here"
+    },
     "old_build": {
       "message": "The device already has build {installed}, and this file is build {build}. Raise the build number, or leave it out of the YAML, and build it again"
     }

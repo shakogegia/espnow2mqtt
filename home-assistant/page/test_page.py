@@ -1357,6 +1357,56 @@ def test_a_firmware_from_a_file_is_signed_and_installed(page):
     # The last 20 seconds of the update are always the same, so nobody has to wait for them
 
 
+def test_a_device_gets_firmware_from_esphome_with_one_button(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            data.has_esphome = true;
+            data.firmware_key = "key";
+            const panel = data.devices.find((d) => d.name === "Desk panel");
+            // The firmware of the test before may still be on its way
+            Object.assign(panel, { build: window.build ?? null, update: { ...panel.update, in_progress: false } });
+            return data;
+        }""",
+    )
+
+    def esphome_says(**build):
+        state = {"file": "", "percent": None, "sending": False, "running": True, "error": "", **build}
+        panel.evaluate("(panel, build) => { window.build = build; panel._receive(panel._data); }", state)
+
+    open_device(page, "Desk panel")
+    new = card(page, "Install new firmware")
+    build = new.get_by_role("button", name="Build and install")
+    choose = new.get_by_role("button", name="Choose file")
+    build.click()
+    assert [call[0] for call in panel.evaluate("(panel) => panel.calls")] == ["build"]
+
+    esphome_says()
+    expect(new.get_by_role("status")).to_contain_text("Looking for the device in ESPHome")
+    expect(build).to_be_disabled()
+    expect(choose).to_be_disabled()
+    esphome_says(file="desk-panel.yaml")
+    expect(new.get_by_role("status")).to_contain_text("The first time takes several minutes")
+    esphome_says(file="desk-panel.yaml", percent=40)
+    expect(new.get_by_role("status")).to_contain_text("ESPHome builds desk-panel.yaml: 40%. You can close")
+    expect(new.get_by_role("progressbar")).to_have_js_property("value", 40)
+    esphome_says(file="desk-panel.yaml", percent=100, sending=True)
+    expect(new.get_by_role("status")).to_contain_text("handing it to the bridge")
+    esphome_says(running=False, error="ESPHome couldn't build desk-panel.yaml")
+    expect(new.get_by_role("alert")).to_have_text("ESPHome couldn't build desk-panel.yaml.")
+    expect(build).to_be_enabled()
+
+    # What Home Assistant refuses at once
+    panel.evaluate(
+        """(panel) => {
+            panel._call = async () => { throw new Error("The bridge is offline"); };
+        }"""
+    )
+    panel.evaluate("(panel) => { window.build = null; panel._receive(panel._data); }")
+    build.click()
+    expect(new.get_by_role("alert")).to_have_text("The bridge is offline.")
+
+
 def test_a_key_from_the_command_line(page):
     pem = firmware.make_key()
     open_device(page, "Mailbox")

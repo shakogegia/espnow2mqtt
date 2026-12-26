@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 import json
+import logging
 import math
 import re
 from typing import Any
@@ -36,6 +37,7 @@ from .const import (
     PERMIT_JOIN_SECONDS,
     SIGNAL_CHANGED,
 )
+from .esphome_builder import Build, async_build, async_get_esphome
 from .firmware import FirmwareError, Updates, chip
 from .handover import (
     ACTION as LOGIN_ACTION,
@@ -80,6 +82,8 @@ CHANNEL_ACTION = "set_channel"
 LED_ACTION = "set_led"
 COLOR_LED_ACTION = "set_color_led"
 NAME_ACTION = "set_name"
+
+_LOGGER = logging.getLogger(__name__)
 
 # How the bridge says which build a device has
 BUILD = re.compile(r"(?:.* \()?build (\d+)\)?", re.DOTALL)
@@ -335,6 +339,7 @@ class Hub:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         """Start with nothing known. The retained messages fill it."""
         self._hass = hass
+        self._entry = entry
         self._bridges: dict[str, Bridge] = {}
         self._devices: dict[str, Device] = {}
         self._contacts: dict[str, Contact] = {}
@@ -346,6 +351,7 @@ class Hub:
         self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
         self._offers: dict[str, tuple[int, asyncio.Future[None]]] = {}  # the build that has to come
+        self._builds: dict[str, Build] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._notify_timer: asyncio.TimerHandle | None = None
         self._approvals = Approvals(hass)
@@ -422,6 +428,7 @@ class Hub:
             # The page asks for the key itself only when someone wants to see it
             "has_backup_key": self.backup_key.key is not None,
             "firmware_key": self.firmware.public_key,
+            "has_esphome": async_get_esphome(self._hass) is not None,
             "usb": self.usb.snapshot(),
             "version": str(async_get_loaded_integration(self._hass, DOMAIN).version),
         }
@@ -543,6 +550,7 @@ class Hub:
             "quiet": contact.quiet,
             "awake": contact.awake,
             "update": vars(update) if update else None,
+            "build": build.snapshot() if (build := self._builds.get(device.mac)) else None,
             "requests": self._approvals.requests(device.mac),
             "decisions": self._approvals.decisions(device.mac),
             "entities": [
@@ -860,6 +868,8 @@ class Hub:
         """Sign a firmware for a device, and let the bridge send it."""
         device = self._device(mac)
         self._online_bridge(device.bridge)
+        if (build := self._builds.get(mac)) and not build.running:
+            del self._builds[mac]  # what went wrong there doesn't matter any more
         try:
             updates = self._check_firmware(device, image)
             await self.firmware.async_publish(image, updates)
@@ -878,9 +888,43 @@ class Hub:
             self._offers.pop(mac, None)
         await self.async_install(mac)
 
-    def _check_firmware(self, device: Device, image: bytes) -> Updates:
-        """Return what a firmware says about itself, if it fits the device and is newer."""
-        updates = self.firmware.check(image)
+    @callback
+    def async_build(self, mac: str) -> None:
+        """Let ESPHome build new firmware for a device, and install it. The page shows how it goes."""
+        device = self._device(mac)
+        self._online_bridge(device.bridge)
+        now = self._takes_firmware(device)
+        if self.firmware.public_key is None:
+            raise self._error("no_firmware_key")
+        if (build := self._builds.get(mac)) and build.running:
+            raise self._error("build_running")
+        self._builds[mac] = build = Build()
+        self._changed()
+        self._entry.async_create_background_task(
+            self._hass, self._async_build(device, now.product, build), f"ESP-NOW build for {mac}"
+        )
+
+    async def _async_build(self, device: Device, product: str, build: Build) -> None:
+        def check(updates: dict[str, Any]) -> None:
+            if not updates.get("public_key"):
+                raise FirmwareError("firmware_without_updates")
+            if updates["public_key"] != self.firmware.public_key:
+                raise FirmwareError("other_firmware_key")
+
+        try:
+            image = await async_build(self._hass, product, device.name, build, self._changed, check)
+            await self.async_update(device.mac, image)
+            self._builds.pop(device.mac, None)
+        except FirmwareError as err:
+            build.error = str(self._error(err.key, **err.placeholders))
+        except HomeAssistantError as err:
+            build.error = str(err)
+        except Exception:
+            _LOGGER.exception("Building the firmware of %s failed", device.mac)
+            build.error = str(self._error("build_failed", file=build.file or product))
+        self._changed()
+
+    def _takes_firmware(self, device: Device) -> Update:
         now = self._updates.get(device.mac)
         if now is None:
             raise self._error("updates_off")
@@ -888,6 +932,12 @@ class Hub:
             raise self._error("update_bridge_first")
         if now.in_progress:
             raise self._error("update_running")
+        return now
+
+    def _check_firmware(self, device: Device, image: bytes) -> Updates:
+        """Return what a firmware says about itself, if it fits the device and is newer."""
+        updates = self.firmware.check(image)
+        now = self._takes_firmware(device)
         if updates.product != now.product:
             raise self._error("other_product", product=updates.product, wanted=now.product)
         built_for = chip(image)
@@ -1114,6 +1164,7 @@ class Hub:
         self._contacts.pop(mac, None)
         self._check_restores()
         self._updates.pop(mac, None)
+        self._builds.pop(mac, None)
         self._settings.pop(mac, None)
         self._hass.async_create_task(self._approvals.async_forget(mac))
         self._save_later()

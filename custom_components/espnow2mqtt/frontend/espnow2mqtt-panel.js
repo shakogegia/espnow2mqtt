@@ -250,6 +250,7 @@ class Espnow2MqttPanel extends LitElement {
     _found: { state: true },
     _bridgesUpdating: { state: true },
     _upload: { state: true },
+    _buildError: { state: true },
     _dragging: { state: true },
   };
 
@@ -2011,16 +2012,45 @@ class Espnow2MqttPanel extends LitElement {
     </section>`;
   }
 
-  // Firmware from a file
+  async _build({ mac }) {
+    this._upload = undefined;
+    this._buildError = undefined;
+    try {
+      await this._call("build", { mac });
+    } catch (err) {
+      this._buildError = { mac, error: err.message };
+    }
+  }
+
+  // While ESPHome builds, or after that went wrong
+  _renderBuild({ file, percent, sending, running, error }) {
+    if (!running) return html`<p class="error" role="alert">${error}.</p>`;
+    let text = "Looking for the device in ESPHome.";
+    if (file) text = `ESPHome builds ${file}. The first time takes several minutes.`;
+    if (percent !== null) text = `ESPHome builds ${file}: ${percent}%.`;
+    if (sending) text = `Checking the firmware from ${file} and handing it to the bridge.`;
+    return html`<progress
+        max="100"
+        value=${percent === null || sending ? nothing : percent}
+        aria-label="Progress"
+      ></progress>
+      <p class="hint" role="status">${text} You can close this page.</p>`;
+  }
+
+  // Firmware from ESPHome or from a file
   _renderFirmware(device, bridge) {
     if (device.update.in_progress) return nothing;
     const upload = this._upload?.mac === device.mac ? this._upload : {};
+    const { build } = device;
+    const buildError = this._buildError?.mac === device.mac && this._buildError.error;
+    const busy = upload.busy || Boolean(build?.running);
+    const hasESPHome = this._data.has_esphome;
     const choose = () => this.renderRoot.querySelector("#firmware").click();
     // Files over the card count for the card, whatever is under the pointer
     const over = (event) => {
       if (!event.dataTransfer.types.includes("Files")) return;
       event.preventDefault();
-      this._dragging = Boolean(bridge?.online) && !upload.busy;
+      this._dragging = Boolean(bridge?.online) && !busy;
       event.dataTransfer.dropEffect = this._dragging ? "copy" : "none";
     };
     const drop = (event) => {
@@ -2039,7 +2069,16 @@ class Espnow2MqttPanel extends LitElement {
       <div class="heading">
         <h2 class="grow">Install new firmware</h2>
         <button class="text" @click=${() => this._openFirmwareKey(device)}>Key</button>
-        <button ?disabled=${!bridge?.online || upload.busy} @click=${choose}>Choose file</button>
+        <button ?disabled=${!bridge?.online || busy} @click=${choose}>Choose file</button>
+        ${hasESPHome
+          ? html`<button
+              class="primary"
+              ?disabled=${!bridge?.online || busy}
+              @click=${() => this._build(device)}
+            >
+              Build and install
+            </button>`
+          : nothing}
       </div>
       <input
         id="firmware"
@@ -2055,10 +2094,17 @@ class Espnow2MqttPanel extends LitElement {
       ${upload.busy
         ? html`<progress aria-label="Progress"></progress>
             <p class="hint" role="status">Checking ${upload.file} and handing it to the bridge.</p>`
+        : nothing}
+      ${busy
+        ? nothing
         : html`<p class="hint">
-            In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>, and take the
-            <b>OTA format</b>. Then drop the file here.
+            ${hasESPHome
+              ? "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also drop a file here."
+              : html`In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>, and take
+                  the <b>OTA format</b>. Then drop the file here.`}
           </p>`}
+      ${build && !upload.busy ? this._renderBuild(build) : nothing}
+      ${buildError ? html`<p class="error" role="alert">${buildError}.</p>` : nothing}
       ${upload.error
         ? html`<p class="error" role="alert"><b>${upload.file}:</b> ${upload.error}.</p>`
         : nothing}
@@ -2069,6 +2115,7 @@ class Espnow2MqttPanel extends LitElement {
     if (!file) return;
     const upload = { mac, file: file.name };
     this._upload = { ...upload, busy: true };
+    this._buildError = undefined;
     let error;
     try {
       const url = `/api/${DOMAIN}/firmware/${mac}`;
@@ -4362,9 +4409,13 @@ class Espnow2MqttPanel extends LitElement {
       .columns {
         display: none;
       }
-      .devices .heading {
+      .devices .heading,
+      .firmware .heading {
         flex-wrap: wrap;
         gap: 8px;
+      }
+      .firmware h2 {
+        flex-basis: 100%;
       }
       /* Search and sorting get a line of their own */
       .devices .heading:has(.search)::before {
