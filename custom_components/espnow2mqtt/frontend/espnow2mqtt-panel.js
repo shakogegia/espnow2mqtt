@@ -1733,31 +1733,61 @@ class Espnow2MqttPanel extends LitElement {
       );
     }
     const device = this._data.devices.find((d) => d.mac === mac);
-    return html`
+    if (!device) {
+      return html`
+        <div class="success">${icon("check-circle")}</div>
+        <h2 id="dialog-title" class="center">Paired</h2>
+        <p class="center">
+          The device is telling the bridge what it can do. This takes a few seconds.
+        </p>
+        <div class="buttons">
+          <button class="text" @click=${() => this._openPairing(bridge.name)}>Pair another</button>
+          <button class="primary" @click=${() => this._close()}>Done</button>
+        </div>
+      `;
+    }
+    // Two devices with the same firmware have the same name, so this is the time to tell them apart
+    const saveThen = (next) => {
+      const name = this.renderRoot.querySelector("#name")?.value.trim();
+      const closed = this._closed;
+      this._run(async () => {
+        if (name !== undefined && name !== this._name(device)) {
+          await this._saveName(device.device_id, name, device.name);
+        }
+        if (this._closed === closed) next();
+        return this._dialog;
+      });
+    };
+    const show = (event) => {
+      event.preventDefault();
+      saveThen(() => {
+        this._close();
+        this._go(`${HOME}/device/${mac}`);
+      });
+    };
+    return html`<form @submit=${show}>
       <div class="success">${icon("check-circle")}</div>
-      <h2 id="dialog-title" class="center">
-        ${device ? `${this._name(device)} is paired` : "Paired"}
-      </h2>
-      <p class="center">
-        ${device
-          ? "Its values are now in Home Assistant."
-          : "The device is telling the bridge what it can do. This takes a few seconds."}
-      </p>
+      <h2 id="dialog-title" class="center">${this._name(device)} is paired</h2>
+      <p class="center">Its values are now in Home Assistant.</p>
+      ${device.device_id
+        ? html`<label class="field">
+            <span>Name</span>
+            <input id="name" .defaultValue=${this._name(device)} placeholder=${device.name} />
+          </label>`
+        : nothing}
+      ${this._renderDialogError(this._dialog)}
       <div class="buttons">
-        <button class="text" @click=${() => this._openPairing(bridge.name)}>Pair another</button>
-        ${device
-          ? html`<button
-              class="primary"
-              @click=${() => {
-                this._close();
-                this._go(`${HOME}/device/${mac}`);
-              }}
-            >
-              Show device
-            </button>`
-          : html`<button class="primary" @click=${() => this._close()}>Done</button>`}
+        <button
+          type="button"
+          class="text"
+          ?disabled=${this._dialog.busy}
+          @click=${() => saveThen(() => this._openPairing(bridge.name))}
+        >
+          Pair another
+        </button>
+        <button class="primary" ?disabled=${this._dialog.busy}>Show device</button>
       </div>
-    `;
+    </form>`;
   }
 
   _renderPairingProblem(text) {
@@ -1786,16 +1816,21 @@ class Espnow2MqttPanel extends LitElement {
     this._dialog = { kind: "rename", id, name, ownName, bridge };
   }
 
+  // Without a name, or with its own one, the device keeps the name from its firmware
+  _saveName(id, name, ownName) {
+    return this.hass.callWS({
+      type: "config/device_registry/update",
+      device_id: id,
+      name_by_user: name && name !== ownName ? name : null,
+    });
+  }
+
   _renderRename(dialog) {
     const save = (event) => {
       event.preventDefault();
       const name = this.renderRoot.querySelector("#name").value.trim();
       this._run(async () => {
-        await this.hass.callWS({
-          type: "config/device_registry/update",
-          device_id: dialog.id,
-          name_by_user: name && name !== dialog.ownName ? name : null,
-        });
+        await this._saveName(dialog.id, name, dialog.ownName);
         return undefined;
       });
     };
