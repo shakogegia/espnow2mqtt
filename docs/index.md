@@ -6,7 +6,7 @@ pageClass: home
 hero:
   name: espnow2mqtt
   text: ESP-NOW to MQTT bridge for Home Assistant
-  tagline: A bridge, also called a gateway, for sensors, switches and lights on an ESP32 or ESP8266. They don't join your Wi-Fi, so they can run on a battery. Relays extend the range, and an ESP32 device updates over the air.
+  tagline: A bridge, also called a gateway, for sensors, switches and lights on an ESP32 or ESP8266. They don't join your Wi-Fi, so they can run on a battery. Relays extend the range, and ESP32 devices even get their updates over ESP-NOW.
   actions:
     - theme: brand
       text: Get started
@@ -39,9 +39,9 @@ hero:
 
   A device that is too far away goes through another one on mains power, and finds it by itself. It is a bit like a mesh.
 
-- **[Updates over the air (OTA)](updates.md)**
+- **[Updates over ESP-NOW (OTA)](updates.md)**
 
-  Drop new firmware on an ESP32 device in Home Assistant, and the bridge sends it by radio.
+  Drop new firmware on an ESP32 device in Home Assistant, and the bridge sends it over ESP-NOW. No cable, and no Wi-Fi on the device.
 
 - **[It works in both directions](actions.md)**
 
