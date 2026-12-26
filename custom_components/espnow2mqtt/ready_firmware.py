@@ -87,20 +87,21 @@ class ReadyFirmware:
         """Put the newest version on the MQTT server, for each kind of sensor that has an older one."""
         async with self._lock:
             oldest: dict[str, int] = {}
-            busy = set()
-            for product, build, installs in self._builds():
+            for product, build, _ in self._builds():
                 if is_ready(product):
                     oldest[product] = min(build, oldest.get(product, build))
-                    if installs:
-                        busy.add(product)
             for product, build in oldest.items():
-                if product in busy:
-                    continue  # the bridge still needs the version that is there
+                if self._installs(product):
+                    continue
                 try:
                     await self._async_offer(product, build)
                 except (FirmwareError, HomeAssistantError) as err:
                     # Home Assistant may have no internet, and then it tries again later
                     _LOGGER.info("Can't get an update for %s: %s", product, err)
+
+    def _installs(self, product: str) -> bool:
+        """Return if the bridge still needs the version that is there."""
+        return any(installs for found, _, installs in self._builds() if found == product)
 
     async def _async_offer(self, product: str, known: int) -> None:
         family = _FAMILIES.get(product.removeprefix(PREFIX), "")
@@ -116,5 +117,7 @@ class ReadyFirmware:
         updates = firmware.find_updates(image)
         if hashlib.sha256(image).digest() != digest or updates.product != product:
             raise FirmwareError("other_product", product=updates.product, wanted=product)
+        if self._installs(product):
+            return  # somebody started an update during the download
         await self._updates.async_publish_signed(manifest, image, updates)
         _LOGGER.info("Offers version %s to the sensors with %s", updates.version, family)

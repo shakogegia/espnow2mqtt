@@ -305,6 +305,29 @@ async def test_no_new_version_in_the_middle_of_an_update(hass, entry, broker, re
     assert broker.kept
 
 
+async def test_an_update_that_starts_during_the_download_goes_on(
+    hass, entry, broker, release, monkeypatch
+):
+    release()
+    say_ready(broker)
+    download = ready_firmware.async_download_firmware
+
+    async def slow_download(*args):
+        image = await download(*args)
+        say_ready(broker, in_progress=True)
+        await hass.async_block_till_done()
+        return image
+
+    monkeypatch.setattr(ready_firmware, "async_download_firmware", slow_download)
+    await entry.runtime_data.ready_firmware.async_check()
+    assert broker.kept == {}
+    monkeypatch.undo()
+    say_ready(broker)
+    await hass.async_block_till_done()
+    await entry.runtime_data.ready_firmware.async_check()
+    assert broker.kept
+
+
 async def test_no_internet(hass, entry, broker, release, aioclient_mock):
     aioclient_mock.get(ready_firmware.MANIFEST, exc=TimeoutError)
     say_ready(broker)
