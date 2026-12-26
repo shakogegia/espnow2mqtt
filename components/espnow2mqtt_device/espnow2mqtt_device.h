@@ -123,6 +123,50 @@ class Siren final : public Component {
   float volume_{100};  // in percent
 };
 
+/// ESPHome has no robots. The actions of this one say how it does its tasks, and the device says what it does now
+class Robot {
+ public:
+  Robot(e2m::EntityKind kind, const char *name, const char *icon) : kind_(kind), name_(name), icon_(icon) {}
+  void add_task(const char *task, Trigger<> *trigger) {
+    this->tasks_.emplace_back(task);
+    this->task_triggers_.push_back(trigger);
+  }
+  void add_on_state_callback(std::function<void()> &&callback) { this->callbacks_.push_back(std::move(callback)); }
+
+  e2m::Entity describe(const char *key) const;
+  const e2m::Attributes &values() const { return this->values_; }
+  void obey(const e2m::Attributes &wanted);
+  /// cleaning or mowing, docked, paused, idle, returning or error
+  void set_state(const std::string &state);
+
+ protected:
+  void set_(e2m::Attr attr, float value);
+
+  e2m::EntityKind kind_;
+  const char *name_;
+  const char *icon_;
+  std::vector<std::string> tasks_;
+  std::vector<Trigger<> *> task_triggers_;
+  std::vector<std::string> fan_speeds_;
+  Trigger<std::string> *fan_speed_trigger_{nullptr};
+  std::vector<std::function<void()>> callbacks_;
+  e2m::Attributes values_;
+};
+
+class Vacuum final : public Robot {
+ public:
+  Vacuum(const char *name, const char *icon) : Robot(e2m::EntityKind::Vacuum, name, icon) {}
+  void add_fan_speed(const char *speed) { this->fan_speeds_.emplace_back(speed); }
+  void set_fan_speed_trigger(Trigger<std::string> *trigger) { this->fan_speed_trigger_ = trigger; }
+  /// One of its speeds
+  void set_fan_speed(const std::string &speed);
+};
+
+class LawnMower final : public Robot {
+ public:
+  LawnMower(const char *name, const char *icon) : Robot(e2m::EntityKind::LawnMower, name, icon) {}
+};
+
 #ifdef USE_ESPNOW2MQTT_HUMIDIFIER
 /// ESPHome has no humidifiers. This one shows some of its other entities as one
 class Humidifier final {
@@ -304,6 +348,7 @@ class Espnow2MqttDevice final : public Component {
   void make_optional() { this->entries_.back().is_optional = true; }
   void add(const char *key, Notifier *notifier);
   void add(const char *key, Presence *presence);
+  void add(const char *key, Robot *robot);
   void add(const char *key, Siren *siren);
   void add_watch(const char *path, Trigger<std::string> *on_value);
 #ifdef USE_ESPNOW2MQTT_TIME
@@ -440,6 +485,26 @@ template<typename... Ts> class SirenOnAction : public Action<Ts...>, public Pare
 template<typename... Ts> class SirenOffAction : public Action<Ts...>, public Parented<Siren> {
  public:
   void play(const Ts &...x) override { this->parent_->turn_off(); }
+};
+
+template<typename... Ts> class VacuumStateAction : public Action<Ts...>, public Parented<Vacuum> {
+ public:
+  TEMPLATABLE_VALUE(std::string, state)
+  TEMPLATABLE_VALUE(std::string, fan_speed)
+
+  void play(const Ts &...x) override {
+    if (this->state_.has_value())
+      this->parent_->set_state(this->state_.value(x...));
+    if (this->fan_speed_.has_value())
+      this->parent_->set_fan_speed(this->fan_speed_.value(x...));
+  }
+};
+
+template<typename... Ts> class LawnMowerStateAction : public Action<Ts...>, public Parented<LawnMower> {
+ public:
+  TEMPLATABLE_VALUE(std::string, state)
+
+  void play(const Ts &...x) override { this->parent_->set_state(this->state_.value(x...)); }
 };
 
 template<typename... Ts> class TagScannedAction : public Action<Ts...>, public Parented<Espnow2MqttDevice> {

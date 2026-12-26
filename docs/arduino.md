@@ -76,7 +76,7 @@ The Arduino IDE has them in its menu. With PlatformIO, they use the library in t
 
 ## Lights, covers and thermostats
 
-A light, a cover, a valve, a lock, a fan or a thermostat has several values. List what yours can do as `attributes`, and set them together. [The protocol](protocol.md#attributes) has all of them.
+A light, a cover, a valve, a lock, a fan, a robot or a thermostat has several values. List what yours can do as `attributes`, and set them together. [The protocol](protocol.md#attributes) has all of them.
 
 ```cpp
 light = device.add({.kind = EntityKind::Light, .key = "light", .name = "Light",
@@ -87,7 +87,7 @@ device.set(light, Attributes{{Attr::On, true}, {Attr::Brightness, 128}});
 ```
 
 - `set()` changes only the attributes that you name. `device.attributes(light)` has all of them, with the command already in it.
-- After a command, a light, a fan or a thermostat reports its new state by itself. A cover, a valve and a lock need time, so call `set()` when they start and when they are done.
+- After a command, a light, a fan or a thermostat reports its new state by itself. A cover, a valve, a lock and a robot need time, so call `set()` when they start and when they are done.
 
 New firmware comes over USB, or [from the ESP-NOW page](updates.md) if you add `updates`.
 

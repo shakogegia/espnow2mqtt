@@ -893,7 +893,7 @@ TEST(any_number_or_text_becomes_a_value) {
 
 // Lights, covers and other entities with attributes
 
-TEST(driver_reports_a_light_after_a_command_but_leaves_a_cover_to_its_motor) {
+TEST(driver_reports_a_light_after_a_command_but_leaves_a_cover_or_a_robot_to_its_motor) {
   Air air;
   Chip chip(air);
   DeviceOptions options;
@@ -914,6 +914,10 @@ TEST(driver_reports_a_light_after_a_command_but_leaves_a_cover_to_its_motor) {
   const uint8_t cover = driver.add(blind, [&](const Value& value) {
     moved.push_back(std::get<Attributes>(value));
   });
+  Entity robot = Node::entity(EntityKind::Vacuum, "robot");
+  robot.attributes = {{Attr::Task, {"start", "dock"}}, {Attr::FanMode, {"quiet"}}};
+  std::vector<Attributes> told;
+  const uint8_t vacuum = driver.add(robot, [&](const Value& value) { told.push_back(std::get<Attributes>(value)); });
   auto run = [&] {
     for (int i = 0; i < 2000; ++i) {
       driver.loop();
@@ -924,6 +928,7 @@ TEST(driver_reports_a_light_after_a_command_but_leaves_a_cover_to_its_motor) {
 
   air.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
   driver.begin();
+  driver.set(vacuum, Attributes{{Attr::Action, RobotState::Docked}, {Attr::FanMode, 0}});
   driver.set(light, Attributes{{Attr::On, false}, {Attr::Brightness, 200}, {Attr::Color, 0xFF0000}});
   driver.set(cover, Attributes{{Attr::Position, 100}, {Attr::Motion, Motion::Stopped}});
   run();
@@ -932,7 +937,10 @@ TEST(driver_reports_a_light_after_a_command_but_leaves_a_cover_to_its_motor) {
 
   air.mqtt(kPrefix + "set/lamp", "ON,color_temp=300,transition=2");
   air.mqtt(kPrefix + "set/blind", "position=20");
+  air.mqtt(kPrefix + "set/robot", "START");
   run();
+  CHECK(told == std::vector<Attributes>{{{Attr::Task, 0}}});
+  CHECK_EQ(air.state("robot"), std::string(R"({"state":"docked","fan_speed":"quiet"})"));
   CHECK(lit == (std::vector<Attributes>{{{Attr::On, 1}, {Attr::ColorTemp, 300}, {Attr::Transition, 2}}}));
   CHECK(moved == std::vector<Attributes>{{{Attr::Position, 20}}});
   CHECK_EQ(air.state("lamp"), std::string(R"({"state":"ON","brightness":200,"color_temp":300})"));

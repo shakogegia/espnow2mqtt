@@ -71,6 +71,28 @@ espnow2mqtt_device:
     - id: keys
       name: Keys
       away_after: 15min
+  vacuums:
+    - id: robot
+      name: Robot
+      icon: mdi:robot-vacuum
+      start_action:
+        - delay: 1s
+        - espnow2mqtt_device.vacuum_state: {id: robot, state: cleaning}
+      pause_action: [espnow2mqtt_device.vacuum_state: {id: robot, state: paused}]
+      stop_action: [espnow2mqtt_device.vacuum_state: {id: robot, state: idle}]
+      dock_action: [espnow2mqtt_device.vacuum_state: {id: robot, state: returning}]
+      clean_spot_action: [logger.log: spot]
+      locate_action: [logger.log: beep]
+      fan_speeds: [Quiet, "Turbo, loud"]
+      fan_speed_action:
+        - logger.log: {format: "%s", args: [x.c_str()]}
+        - espnow2mqtt_device.vacuum_state: {id: robot, state: !lambda "return \"docked\";", fan_speed: Quiet}
+  lawn_mowers:
+    - id: mower
+      name: Mower
+      start_action: [espnow2mqtt_device.lawn_mower_state: {id: mower, state: mowing}]
+      dock_action:
+        - lambda: id(mower).set_state("returning");
 
 output:
   - platform: template

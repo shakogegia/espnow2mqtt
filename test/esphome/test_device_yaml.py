@@ -553,6 +553,45 @@ class Sirens(unittest.TestCase):
         self.assertIn("can't be a tone", output)
 
 
+class Robots(unittest.TestCase):
+    def refuse(self, robots: str, reason: str) -> None:
+        code, output, _ = esphome(["config"], BASE + f"espnow2mqtt_device: {{{robots}}}")
+        self.assertNotEqual(code, 0)
+        self.assertIn(reason, output)
+
+    def test_one_task_is_enough(self):
+        action = "start_action: [logger.log: go]"
+        code, output, _ = esphome(
+            ["config"],
+            BASE
+            + "espnow2mqtt_device: "
+            + f"{{vacuums: {{id: v, name: V, {action}}}, lawn_mowers: {{id: m, name: M, {action}}}}}",
+        )
+        self.assertEqual(code, 0, output)
+
+    def test_a_robot_must_do_something(self):
+        self.refuse("vacuums: {id: v, name: V}", "at least one of")
+        self.refuse("lawn_mowers: {id: m, name: M}", "at least one of")
+
+    def test_a_lawn_mower_does_not_clean(self):
+        self.refuse(
+            "lawn_mowers: {id: m, name: M, clean_spot_action: [logger.log: go]}", "clean_spot_action"
+        )
+        self.refuse(
+            "lawn_mowers: {id: m, name: M, start_action: "
+            "[espnow2mqtt_device.lawn_mower_state: {id: m, state: cleaning}]}",
+            "Unknown value 'cleaning'",
+        )
+
+    def test_a_fan_speed_is_no_command(self):
+        speeds = "start_action: [logger.log: go], fan_speed_action: [logger.log: fast]"
+        self.refuse(
+            f"vacuums: {{id: v, name: V, {speeds}, fan_speeds: [Quiet, DOCK]}}",
+            "'DOCK' can't be a fan speed",
+        )
+        self.refuse(f"vacuums: {{id: v, name: V, {speeds}}}", "fan_speeds")
+
+
 class Generated(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -40,7 +40,7 @@ enum class Attr : uint8_t {
   Direction = 14,   // 0 forward, 1 reverse
   Preset = 15,      // an index into its options, or kNoOption
   Mode = 16,        // an index into its options
-  Action = 17,      // a ClimateAction
+  Action = 17,      // a ClimateAction, a HumidifierAction or a RobotState
   CurrentTemperature = 18,
   TargetTemperature = 19,
   TargetLow = 20,
@@ -52,6 +52,7 @@ enum class Attr : uint8_t {
   Volume = 26,      // in percent
   Duration = 27,    // in seconds, after which it is off again. Only in commands
   TargetHumidity = 28,  // in percent
+  Task = 29,        // an index into its options, which are what a robot can do. Only in commands
 };
 
 constexpr float kNoOption = -1;
@@ -62,6 +63,8 @@ enum class ClimateAction : uint8_t {
   Off, Idle, Heating, Cooling, Drying, Fan, Preheating, Defrosting
 };
 enum class HumidifierAction : uint8_t { Off, Idle, Humidifying, Drying };
+// Of a Vacuum or a LawnMower. Working is cleaning or mowing.
+enum class RobotState : uint8_t { Working, Docked, Paused, Idle, Returning, Error };
 
 // The values of such an entity, each at most once. Every one of them is a number.
 class Attributes {

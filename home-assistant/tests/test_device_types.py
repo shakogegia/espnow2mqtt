@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 from homeassistant.components import infrared
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceNotSupported, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 from infrared_protocols.commands.nec import NECCommand
@@ -115,6 +115,10 @@ STATES = {
     "datetime.types_next": "2026-12-25T07:30:00+00:00",
     "alarm_control_panel.types_house": "disarmed",
     "alarm_control_panel.types_shed": "armed_away",
+    "vacuum.types_robot": "docked",
+    "vacuum.types_sweeper": "error",
+    "lawn_mower.types_mower": "mowing",
+    "lawn_mower.types_goat": "returning",
 }
 
 
@@ -326,6 +330,55 @@ async def test_sirens(device):
     assert device.state(siren) == "on"
     assert await device.call("siren.turn_on", "siren.types_buzzer") == ["ON"]
     assert device.attributes("siren.types_buzzer", "supported_features", "available_tones") == (3, None)
+
+
+async def test_vacuums(device):
+    robot = "vacuum.types_robot"
+    assert device.attributes(robot, "fan_speed", "fan_speed_list") == ("quiet", ["quiet", "Turbo, loud"])
+    for action, command, state in (
+        ("start", "START", "cleaning"),
+        ("pause", "PAUSE", "paused"),
+        ("stop", "STOP", "idle"),
+        ("return_to_base", "DOCK", "returning"),
+        ("locate", "LOCATE", "docked"),
+        ("clean_spot", "CLEAN_SPOT", "cleaning"),
+    ):
+        assert await device.call(f"vacuum.{action}", robot) == [command]
+        assert device.state(robot) == state
+    assert await device.call("vacuum.set_fan_speed", robot, fan_speed="Turbo, loud") == ["Turbo, loud"]
+    assert device.attributes(robot, "fan_speed") == ("Turbo, loud",)
+
+
+async def test_a_vacuum_offers_only_what_it_can(device):
+    sweeper = "vacuum.types_sweeper"
+    with pytest.raises(ServiceNotSupported):
+        await device.call("vacuum.return_to_base", sweeper)
+    assert await device.call("vacuum.start", sweeper) == ["START"]
+    assert device.state(sweeper) == "cleaning"
+
+
+async def test_lawn_mowers(device):
+    mower = "lawn_mower.types_mower"
+    assert await device.call("lawn_mower.pause", mower) == ["PAUSE"]
+    assert device.state(mower) == "paused"
+    assert await device.call("lawn_mower.dock", mower) == ["DOCK"]
+    assert device.state(mower) == "returning"
+    assert await device.call("lawn_mower.start_mowing", mower) == ["START"]
+    assert device.state(mower) == "mowing"
+    goat = "lawn_mower.types_goat"
+    with pytest.raises(ServiceNotSupported):
+        await device.call("lawn_mower.dock", goat)
+    assert await device.call("lawn_mower.start_mowing", goat) == ["START"]
+
+
+async def test_a_robot_that_knows_nothing_has_no_state(hass, device):
+    for entity, state in (("vacuum.types_robot", '{"state":null,"fan_speed":null}'), ("lawn_mower.types_mower", "{}")):
+        key = entity.removeprefix("vacuum.types_").removeprefix("lawn_mower.types_")
+        async_fire_mqtt_message(hass, f"espnow2mqtt/a20203040506/state/{key}", state)
+        await hass.async_block_till_done()
+        assert device.state(entity) == "unknown"
+    assert device.attributes("vacuum.types_robot", "fan_speed") == (None,)
+    device.check_log()
 
 
 async def test_humidifiers(device):

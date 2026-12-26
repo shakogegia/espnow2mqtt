@@ -1,4 +1,4 @@
-// Lights, covers, valves, locks, fans, thermostats, sirens, humidifiers and water heaters:
+// Lights, covers, valves, locks, fans, thermostats, sirens, humidifiers, water heaters and robots:
 // entities with several values.
 
 #include <cmath>
@@ -67,6 +67,13 @@ Entity boiler() {
               Range{35, 65, 1});
 }
 
+Entity vacuum() {
+  return make(EntityKind::Vacuum, {{Attr::Task, {"start", "pause", "stop", "dock", "clean_spot", "locate"}},
+                                   {Attr::FanMode, {"quiet", "Turbo, loud"}}});
+}
+
+Entity mower() { return make(EntityKind::LawnMower, {{Attr::Task, {"dock", "start"}}}); }
+
 Description with(Entity entity) {
   Description d;
   d.name = "Node";
@@ -110,7 +117,8 @@ TEST(attributes_encode_to_the_spec_layout) {
 }
 
 TEST(descriptions_with_attributes_round_trip) {
-  for (const Entity& e : {light(), cover(), fan(), thermostat(), siren(), humidifier(), boiler(), make(EntityKind::Lock),
+  for (const Entity& e : {light(), cover(), fan(), thermostat(), siren(), humidifier(), boiler(), vacuum(), mower(),
+                          make(EntityKind::Lock),
                           make(EntityKind::Valve, {{Attr::Motion}}),
                           make(EntityKind::Text, {}, Range{1, 20, 0})}) {
     Result<Bytes> encoded = encode(with(e));
@@ -153,6 +161,15 @@ TEST(descriptions_refuse_what_home_assistant_would) {
   CHECK(refusal(make(EntityKind::WaterHeater, {{Attr::Mode, {"heat"}}})) == Error::BadAttribute);
   CHECK(refusal(make(EntityKind::WaterHeater, {{Attr::Mode, {"on"}}, {Attr::TargetTemperature}})) ==
         Error::MissingRange);
+  CHECK(refusal(make(EntityKind::Vacuum)) == Error::MissingOptions);
+  CHECK(refusal(make(EntityKind::LawnMower, {{Attr::Task}})) == Error::MissingOptions);
+  CHECK(refusal(make(EntityKind::Vacuum, {{Attr::Task, {"mop"}}})) == Error::BadAttribute);
+  CHECK(refusal(make(EntityKind::LawnMower, {{Attr::Task, {"start", "locate"}}})) == Error::BadAttribute);
+  CHECK(refusal(make(EntityKind::LawnMower, {{Attr::Task, {"start"}}, {Attr::FanMode, {"low"}}})) ==
+        Error::BadAttribute);
+  // Its command would be the one that starts the robot
+  CHECK(refusal(make(EntityKind::Vacuum, {{Attr::Task, {"pause"}}, {Attr::FanMode, {"START"}}})) ==
+        Error::BadAttribute);
   Entity misplaced = make(EntityKind::Light);
   misplaced.options = {"Rainbow"};
   CHECK(refusal(misplaced) == Error::BadAttribute);
@@ -191,6 +208,17 @@ TEST(a_state_of_a_water_heater_has_what_it_does_now) {
            std::string(R"({"mode":"eco","current_temperature":48.5,"temperature":55})"));
 }
 
+TEST(a_state_of_a_robot_has_what_it_does_now) {
+  CHECK_EQ(state(vacuum(), Attributes{{Attr::Action, RobotState::Working}, {Attr::FanMode, 1}}),
+           std::string(R"({"state":"cleaning","fan_speed":"Turbo, loud"})"));
+  // Home Assistant would keep the last value of what is missing
+  CHECK_EQ(state(vacuum(), Unknown()), std::string(R"({"state":null,"fan_speed":null})"));
+  CHECK_EQ(state(mower(), Attributes{{Attr::Action, RobotState::Working}}), std::string(R"({"state":"mowing"})"));
+  CHECK_EQ(state(mower(), Attributes{{Attr::Action, RobotState::Error}}), std::string(R"({"state":"error"})"));
+  CHECK_EQ(state(mower(), Unknown()), std::string("{}"));
+  CHECK_EQ(state(mower(), Attributes{{Attr::Task, 0}}), std::string("{}"));  // that is only a command
+}
+
 TEST(a_water_heater_goes_on_in_one_mode) {
   Attributes waiting{{Attr::TargetTemperature, 50}, {Attr::Mode, 1}};
   update_command(EntityKind::WaterHeater, waiting, {{Attr::On, 1}});
@@ -215,6 +243,8 @@ TEST(values_must_fit_the_entity) {
   CHECK(bad(light(), Attributes{{Attr::Speed, 1}}));
   CHECK(bad(light(), Attributes{{static_cast<Attr>(99), 1}}));
   CHECK(bad(make(EntityKind::Lock), Attributes{{Attr::Lock, 7}}));
+  CHECK(bad(mower(), Attributes{{Attr::Action, 6}}));
+  CHECK(bad(vacuum(), Attributes{{Attr::FanMode, 2}}));
   CHECK(bad(make(EntityKind::Switch), Attributes{{Attr::On, 1}}));
 }
 
@@ -266,6 +296,17 @@ TEST(commands_become_attributes) {
   CHECK_ERROR(parse_command(boiler(), "mode=electric"), Error::BadValue);
   CHECK_ERROR(parse_command(boiler(), "temperature=70"), Error::BadValue);
   CHECK_ERROR(parse_command(make(EntityKind::WaterHeater, {{Attr::Mode, {"on"}}}), "ON"), Error::BadValue);
+  CHECK(gives(vacuum(), "START", {{Attr::Task, 0}}));
+  CHECK(gives(vacuum(), "CLEAN_SPOT", {{Attr::Task, 4}}));
+  CHECK(gives(vacuum(), "Turbo, loud", {{Attr::FanMode, 1}}));
+  CHECK(gives(mower(), "START", {{Attr::Task, 1}}));
+  CHECK(gives(mower(), "DOCK", {{Attr::Task, 0}}));
+  for (const char* text : {"", "start", "CLEAN-SPOT", "MOP", "Quiet", "state=cleaning", "START,quiet"}) {
+    CHECK_ERROR(parse_command(vacuum(), text), Error::BadValue);
+  }
+  for (const char* text : {"PAUSE", "LOCATE", "state=mowing", ""}) {
+    CHECK_ERROR(parse_command(mower(), text), Error::BadValue);
+  }
   CHECK_ERROR(parse_command(fan(), "speed=5"), Error::BadValue);
   CHECK_ERROR(parse_command(cover(), "motion=opening"), Error::BadValue);
   CHECK_ERROR(parse_command(make(EntityKind::Lock), "OPEN"), Error::BadValue);
@@ -296,6 +337,7 @@ TEST(waiting_commands_add_up) {
   CHECK(after(cover(), {"position=30", "tilt=10"}) == (Attributes{{Attr::Position, 30}, {Attr::Tilt, 10}}));
   CHECK(after(cover(), {"OPEN", "STOP"}) == (Attributes{{Attr::Motion, 0}}));
   CHECK(after(cover(), {"STOP", "CLOSE"}) == (Attributes{{Attr::Position, 0}}));
+  CHECK(after(vacuum(), {"START", "quiet", "DOCK"}) == (Attributes{{Attr::Task, 3}, {Attr::FanMode, 0}}));
   CHECK(after(make(EntityKind::Lock, {{Attr::Latch}}), {"OPEN", "LOCK"}) ==
         (Attributes{{Attr::Lock, LockState::Locked}}));
 }

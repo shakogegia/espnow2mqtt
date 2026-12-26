@@ -1,0 +1,4 @@
+### Added
+
+- Robot vacuums, with their state, their fan speeds and the commands to start, pause, stop, dock, clean a spot and make a sound. ESPHome gets them as [`vacuums`](https://github.com/shakogegia/espnow2mqtt/blob/main/docs/devices.md#robots), and there is [an example for a Roomba](https://github.com/shakogegia/espnow2mqtt/blob/main/examples/esphome/vacuum.yaml) ([#157](https://github.com/shakogegia/espnow2mqtt/issues/157)).
+- Robot lawn mowers, with their state and the commands to start, pause, stop and dock. ESPHome gets them as [`lawn_mowers`](https://github.com/shakogegia/espnow2mqtt/blob/main/docs/devices.md#robots), and there is [an example for a mower with buttons](https://github.com/shakogegia/espnow2mqtt/blob/main/examples/esphome/lawn-mower.yaml). Update the bridge before you install such a device ([#158](https://github.com/shakogegia/espnow2mqtt/issues/158)).

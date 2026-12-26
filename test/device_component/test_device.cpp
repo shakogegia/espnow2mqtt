@@ -588,6 +588,63 @@ TEST(a_siren_sounds_as_long_as_it_should) {
   CHECK((heard == Strings{"chime 50", "off", "chime 50", "alarm 50"}));
 }
 
+TEST(a_robot_does_its_tasks_and_says_what_it_does) {
+  Test test;
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  Boot boot;
+  espnow2mqtt_device::Vacuum vacuum("Robot", "");
+  Trigger<> start, dock, locate;
+  Trigger<std::string> speed;
+  Strings heard;
+  start.on_trigger = [&] { heard.push_back("start"); vacuum.set_state("cleaning"); };
+  dock.on_trigger = [&] { heard.push_back("dock"); };
+  locate.on_trigger = [&] { heard.push_back("locate"); };
+  speed.on_trigger = [&](const std::string &name) { heard.push_back(name); };
+  vacuum.add_task("start", &start);
+  vacuum.add_task("dock", &dock);
+  vacuum.add_task("locate", &locate);
+  vacuum.add_fan_speed("Quiet");
+  vacuum.add_fan_speed("Turbo");
+  vacuum.set_fan_speed_trigger(&speed);
+  boot.device.add("robot", &vacuum);
+  espnow2mqtt_device::LawnMower mower("Mower", "");
+  Trigger<> mow;
+  mow.on_trigger = [&] { heard.push_back("mow"); };
+  mower.add_task("start", &mow);
+  boot.device.add("mower", &mower);
+  boot.device.setup();
+  boot.run(5000);
+  CHECK_EQ(world->state("robot"), std::string(R"({"state":null,"fan_speed":null})"));
+
+  world->mqtt(PREFIX + "set/robot", "START");
+  boot.run(2000);
+  world->mqtt(PREFIX + "set/robot", "Turbo");
+  world->mqtt(PREFIX + "set/robot", "CLEAN_SPOT");  // it can't
+  boot.run(2000);
+  CHECK_EQ(world->state("robot"), std::string(R"({"state":"cleaning","fan_speed":"Turbo"})"));
+  world->mqtt(PREFIX + "set/robot", "LOCATE");
+  boot.run(2000);
+  world->mqtt(PREFIX + "set/robot", "DOCK");
+  boot.run(2000);
+  CHECK((heard == Strings{"start", "Turbo", "locate", "dock"}));
+  // Only the robot knows if it returns
+  CHECK_EQ(world->state("robot"), std::string(R"({"state":"cleaning","fan_speed":"Turbo"})"));
+  vacuum.set_state("mowing");  // it can't
+  vacuum.set_fan_speed("Loud");
+  vacuum.set_state("docked");
+  vacuum.set_fan_speed("Quiet");
+  boot.run(2000);
+  CHECK_EQ(world->state("robot"), std::string(R"({"state":"docked","fan_speed":"Quiet"})"));
+
+  heard.clear();
+  world->mqtt(PREFIX + "set/mower", "START");
+  boot.run(2000);
+  CHECK(heard == Strings{"mow"});
+  mower.set_state("mowing");
+  boot.run(2000);
+  CHECK_EQ(world->state("mower"), std::string(R"({"state":"mowing"})"));
+}
+
 TEST(automations_get_states_and_messages_of_home_assistant) {
   Test test;
   world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");

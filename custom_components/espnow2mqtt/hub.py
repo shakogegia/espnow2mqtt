@@ -89,12 +89,14 @@ CHANGE_WHILE = timedelta(hours=1)
 CONTROLS = (
     *("switch", "light", "fan", "cover", "valve", "lock", "climate"),
     *("siren", "humidifier", "water_heater", "number", "select", "text"),
-    *("date", "time", "datetime", "alarm_control_panel"),
+    *("date", "time", "datetime", "alarm_control_panel", "vacuum", "lawn_mower"),
 )
 # Not opening, closing and the like, because the end of it follows soon
 SETTLED = ("on", "off", "open", "closed", "locked", "unlocked", "jammed")
 # Not arming, pending and disarming
 ALARM_SETTLED = ("disarmed", "triggered")
+# Not returning
+ROBOT_SETTLED = ("cleaning", "mowing", "docked", "paused", "idle", "error")
 # When one of these ends, it says nothing new
 MOMENTS = ("motion", "moving", "sound", "vibration")
 
@@ -264,6 +266,9 @@ def _setting(component: dict[str, Any], payload: str) -> str | None:
             state = _text(_json_object(payload).get("state")).lower()
         case "alarm_control_panel":
             return payload if payload in ALARM_SETTLED or payload.startswith("armed_") else None
+        case "vacuum" | "lawn_mower":
+            state = _text(_json_object(payload).get("state"))
+            return state if state in ROBOT_SETTLED else None
         case "device_tracker":
             return payload if payload in ("home", "not_home") else None
         case "climate" | "water_heater":
