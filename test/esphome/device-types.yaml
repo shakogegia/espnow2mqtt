@@ -24,6 +24,20 @@ espnow2mqtt_device:
   fans: [ventilator]
   climates: [heating, air_conditioner]
   texts: [message]
+  humidifiers:
+    - id: humidifier
+      name: Humidifier
+      icon: mdi:air-humidifier
+      switch: humidifier_on
+      target_humidity: wanted_humidity
+      humidity: room_humidity
+      mode: humidifier_mode
+      running: humidifier_runs
+    - id: dryer
+      name: Dryer
+      device_class: dehumidifier
+      switch: humidifier_on
+      target_humidity: wanted_humidity
   sirens:
     - id: siren
       name: Siren
@@ -121,6 +135,27 @@ sensor:
     id: room_temperature
     name: Room
     lambda: return 19.5;
+  - platform: template
+    id: room_humidity
+    name: Humidity
+    lambda: return 48.2;
+
+switch:
+  - {platform: template, id: humidifier_on, optimistic: true}
+
+number:
+  - platform: template
+    id: wanted_humidity
+    min_value: 30
+    max_value: 80
+    step: 1
+    optimistic: true
+
+select:
+  - {platform: template, id: humidifier_mode, options: [Normal, Quiet], optimistic: true}
+
+binary_sensor:
+  - {platform: template, id: humidifier_runs, lambda: return true;}
 
 climate:
   - platform: thermostat
@@ -145,6 +180,9 @@ climate:
     min_cooling_run_time: 60s
     min_fan_mode_switching_time: 15s
     min_idle_time: 30s
+    humidity_sensor: room_humidity
+    humidity_control_dehumidify_action: [logger.log: dry]
+    humidity_control_off_action: [logger.log: "off"]
     heat_action: [logger.log: heat]
     cool_action: [logger.log: cool]
     idle_action: [logger.log: idle]

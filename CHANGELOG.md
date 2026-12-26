@@ -6,6 +6,13 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+Update the bridge and the Home Assistant integration. The devices that you have don't need this version, and nothing has to be paired again. Update the bridge before you build one of the new kinds of devices, because an older bridge can't show them.
+
+### Added
+
+- A device can be a [siren](https://shakogegia.github.io/espnow2mqtt/devices#sirens) or a chime, with tones, a volume and a duration. A button can ring it without Home Assistant, as a doorbell ([#150](https://github.com/shakogegia/espnow2mqtt/issues/150)).
+- A device can be a [humidifier](https://shakogegia.github.io/espnow2mqtt/devices#humidifiers) or a dehumidifier, with a target humidity and modes. Thermostats can have a target humidity too ([#151](https://github.com/shakogegia/espnow2mqtt/issues/151)).
+
 ## [0.10.0] - 2026-12-26
 
 A button can control a light without Home Assistant, and a device can read NFC and RFID tags.
@@ -15,7 +22,6 @@ Update the bridge and the Home Assistant integration. The devices that you have 
 ### Added
 
 - A device can be a [tag reader](https://shakogegia.github.io/espnow2mqtt/devices#tags) for NFC and RFID cards. The tags show up under **Tags** in Home Assistant, where an automation can start from them ([#149](https://github.com/shakogegia/espnow2mqtt/issues/149)).
-- A device can be a [siren](https://shakogegia.github.io/espnow2mqtt/devices#sirens) or a chime, with tones, a volume and a duration. A button can ring it without Home Assistant, as a doorbell ([#150](https://github.com/shakogegia/espnow2mqtt/issues/150)).
 - A button can [control a light without Home Assistant](https://shakogegia.github.io/espnow2mqtt/actions#without-home-assistant), so it still works while Home Assistant restarts or the MQTT server is off. Set it up under **Direct control** on the button's page. It works for lights, switches, fans and blinds that use the same bridge as the button ([#93](https://github.com/shakogegia/espnow2mqtt/issues/93)).
 
 ### Changed

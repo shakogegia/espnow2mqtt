@@ -47,14 +47,17 @@ from esphome.const import (
     CONF_DEVICE_CLASS,
     CONF_ENTITY_ID,
     CONF_EXPIRE_AFTER,
+    CONF_HUMIDITY,
     CONF_ICON,
     CONF_ID,
     CONF_KEY,
+    CONF_MODE,
     CONF_NAME,
     CONF_ON_VALUE,
     CONF_RUN_DURATION,
     CONF_SENSORS,
     CONF_SWITCHES,
+    CONF_SWITCH,
     CONF_TAG,
     CONF_TEXT_SENSORS,
     CONF_TRIGGER_ID,
@@ -80,6 +83,7 @@ CONF_CLIMATES = "climates"
 CONF_COVERS = "covers"
 CONF_EVENTS = "events"
 CONF_FANS = "fans"
+CONF_HUMIDIFIERS = "humidifiers"
 CONF_LIGHTS = "lights"
 CONF_LOCKS = "locks"
 CONF_NUMBERS = "numbers"
@@ -88,8 +92,10 @@ CONF_PRODUCT = "product"
 CONF_PUBLIC_KEY = "public_key"
 CONF_RELAY = "relay"
 CONF_SELECTS = "selects"
+CONF_RUNNING = "running"
 CONF_SIRENS = "sirens"
 CONF_SLEEP_WHEN_DELIVERED = "sleep_when_delivered"
+CONF_TARGET_HUMIDITY = "target_humidity"
 CONF_TEXTS = "texts"
 CONF_TONES = "tones"
 CONF_UPDATES = "updates"
@@ -119,6 +125,7 @@ RTC_BYTES = 52  # DeviceRtc
 
 espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
 Espnow2MqttDevice = espnow2mqtt_device_ns.class_("Espnow2MqttDevice", cg.Component)
+Humidifier = espnow2mqtt_device_ns.class_("Humidifier")
 Siren = espnow2mqtt_device_ns.class_("Siren", cg.Component)
 SirenOnTrigger = automation.Trigger.template(cg.std_string, cg.float_)
 StateTrigger = automation.Trigger.template(cg.std_string)
@@ -224,8 +231,23 @@ SIREN_SCHEMA = _own_entity_schema(
     },
 )
 
+HUMIDIFIER_SCHEMA = _own_entity_schema(
+    Humidifier,
+    {
+        cv.Optional(CONF_DEVICE_CLASS, default="humidifier"): cv.one_of(
+            "humidifier", "dehumidifier", lower=True
+        ),
+        cv.Required(CONF_SWITCH): cv.use_id(switch.Switch),
+        cv.Required(CONF_TARGET_HUMIDITY): cv.use_id(number.Number),
+        cv.Optional(CONF_HUMIDITY): cv.use_id(sensor.Sensor),
+        cv.Optional(CONF_MODE): cv.use_id(select.Select),
+        cv.Optional(CONF_RUNNING): cv.use_id(binary_sensor.BinarySensor),
+    },
+)
+
 # After the others, so that these keep their numbers here, too
 OWN_ENTITY_LISTS = {
+    CONF_HUMIDIFIERS: HUMIDIFIER_SCHEMA,
     CONF_SIRENS: SIREN_SCHEMA,
 }
 
@@ -451,6 +473,21 @@ async def _add_siren(config: ConfigType) -> None:
     cg.add(var.set_triggers(turn_on, turn_off))
 
 
+async def _add_humidifier(config: ConfigType) -> None:
+    var = cg.new_Pvariable(
+        config[CONF_ID],
+        config[CONF_NAME],
+        config[CONF_ICON],
+        config[CONF_DEVICE_CLASS] == "dehumidifier",
+        await cg.get_variable(config[CONF_SWITCH]),
+        await cg.get_variable(config[CONF_TARGET_HUMIDITY]),
+    )
+    for part in (CONF_HUMIDITY, CONF_MODE, CONF_RUNNING):
+        if part in config:
+            cg.add(getattr(var, f"set_{part}")(await cg.get_variable(config[part])))
+    cg.add_define("USE_ESPNOW2MQTT_HUMIDIFIER")
+
+
 async def to_code(config: ConfigType) -> None:
     cg.add_library("espnow2mqtt", None, LIBRARY.as_uri())
     if CORE.is_esp8266:
@@ -478,6 +515,8 @@ async def to_code(config: ConfigType) -> None:
     if CONF_UPDATES in config:
         _add_updates(var, config[CONF_UPDATES])
 
+    for humidifier in config[CONF_HUMIDIFIERS]:
+        await _add_humidifier(humidifier)
     for siren in config[CONF_SIRENS]:
         await _add_siren(siren)
 

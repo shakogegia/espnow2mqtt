@@ -356,8 +356,9 @@ This is not a field of its own, because older bridges refuse a description with 
 | 15 | `Text` | |
 | 16 | `Tag` | |
 | 17 | `Siren` | |
+| 18 | `Humidifier` | The attribute `TargetHumidity`, and `range` for it within 0 to 100. The `device_class` `dehumidifier` makes it one |
 
-The kinds 9 to 15 came after version 0.3.1, and those from 16 on came after 0.9.0. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
+The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, and those from 17 on came after it. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
 
 A `Tag` is a scanner for tags. Like an `Event`, it has no state, and each scan is reported once.
 
@@ -365,11 +366,11 @@ The `range` of a `Text` is its length in bytes, 0 to 63. The `unit` `°F` makes 
 
 ### Attributes
 
-The kinds 9 to 14 and 17 have several values at once, such as the brightness and the color of a light. Each is a number. The description lists those that the entity has, except for the ones marked with *, which it always has.
+The kinds 9 to 14, 17 and 18 have several values at once, such as the brightness and the color of a light. Each is a number. The description lists those that the entity has, except for the ones marked with *, which it always has.
 
 | Value | Attribute | Kinds | Number | Name in MQTT | In commands |
 |---|---|---|---|---|---|
-| 1 | `On` * | `Light`, `Fan`, `Siren` | 0 or 1 | `state` | yes |
+| 1 | `On` * | `Light`, `Fan`, `Siren`, `Humidifier` | 0 or 1 | `state` | yes |
 | 2 | `Brightness` | `Light` | 0 to 255 | `brightness` | yes |
 | 3 | `ColorTemp` | `Light` | Mireds, 0 to 1000 | `color_temp` | yes |
 | 4 | `Color` | `Light` | `0xRRGGBB` | `color` | yes |
@@ -384,20 +385,23 @@ The kinds 9 to 14 and 17 have several values at once, such as the brightness and
 | 13 | `Oscillating` | `Fan` | 0 or 1 | `oscillating` | yes |
 | 14 | `Direction` | `Fan` | 0 forward, 1 reverse | `direction` | yes |
 | 15 | `Preset` | `Fan`, `Climate` | Index into its options, or -1 for none | `preset` | yes |
-| 16 | `Mode` | `Climate` | Index into its options | `mode` | yes |
+| 16 | `Mode` | `Climate`, `Humidifier` | Index into its options | `mode` | yes |
 | 17 | `Action` | `Climate` | 0 off, 1 idle, 2 heating, 3 cooling, 4 drying, 5 fan, 6 preheating, 7 defrosting | `action` | no |
+| 17 | `Action` | `Humidifier` | 0 off, 1 idle, 2 humidifying, 3 drying | `action` | no |
 | 18 | `CurrentTemperature` | `Climate` | | `current_temperature` | no |
 | 19 | `TargetTemperature` | `Climate` | | `temperature` | yes |
 | 20 | `TargetLow` | `Climate` | | `temperature_low` | yes |
 | 21 | `TargetHigh` | `Climate` | | `temperature_high` | yes |
 | 22 | `FanMode` | `Climate` | Index into its options | `fan_mode` | yes |
 | 23 | `SwingMode` | `Climate` | Index into its options | `swing_mode` | yes |
-| 24 | `CurrentHumidity` | `Climate` | Percent | `current_humidity` | no |
+| 24 | `CurrentHumidity` | `Climate`, `Humidifier` | Percent | `current_humidity` | no |
 | 25 | `Tone` | `Siren` | Index into its options, which can't be whole numbers | `tone` | yes |
 | 26 | `Volume` | `Siren` | 0 to 100 | `volume` | yes |
 | 27 | `Duration` | `Siren` | Seconds, 0 to 86400. The device turns itself off after them. Never in a report | `duration` | only there |
+| 28 | `TargetHumidity` | `Climate`, `Humidifier` | Percent, a whole number | `humidity` | yes |
 
-- The options of `Mode` are some of `off`, `auto`, `heat`, `cool`, `heat_cool`, `dry` and `fan_only`. The other options are free text, but `none` and `None` can't be a `Preset`.
+- The options of the `Mode` of a `Climate` are some of `off`, `auto`, `heat`, `cool`, `heat_cool`, `dry` and `fan_only`. The other options are free text, but `none` and `None` can't be a `Preset` or a `Mode`.
+- A `Climate` with `TargetHumidity` has no range for it. Home Assistant offers 30 to 99, and the device uses the nearest value that it can.
 - A `Cover` or a `Valve` without `Position` still reports 0 or 100, and takes 0 and 100 as a command. It lists `Motion` if it can stop.
 
 ### Description validation
@@ -415,7 +419,7 @@ A description comes from a device, so the bridge treats it as untrusted. Decodin
 | Two entities have the same `key` | `DuplicateKey` |
 | An `Event` or `Select` entity has no options, a `Climate` entity has no `Mode`, or an attribute that needs options has none | `MissingOptions` |
 | A `Number` entity has no `range`, or the range of an entity with attributes or of a `Text` is missing or makes no sense | `MissingRange` |
-| An entity has an attribute twice or one that its kind doesn't have, or an option that it can't have | `BadAttribute` |
+| An entity has an attribute twice or one that its kind doesn't have, or an option that it can't have, or a `Humidifier` has no `TargetHumidity` | `BadAttribute` |
 | More than 255 entities or options (encoding only) | `TooLarge` |
 
 The bridge and the device library check two more rules before they use a description.
@@ -456,7 +460,7 @@ Each item is `entity_id` `u8`, then `tag` `u8`, then the value.
 | 3 | `F32` | `f32` | Number |
 | 4 | `Str` | `str` | Text. For a `Tag`, the id of the tag, which can't be empty |
 | 5 | `Enum` | `u8` | Index into the entity's options. Used for `Select` state and `Event` event types |
-| 6 | `Attributes` | `u8` count, then for each its `attr` `u8` and its value `f32` | The [attributes](#attributes) of the kinds 9 to 14 and 17, which take only this tag and `Unknown` |
+| 6 | `Attributes` | `u8` count, then for each its `attr` `u8` and its value `f32` | The [attributes](#attributes) of the kinds 9 to 14, 17 and 18, which take only this tag and `Unknown` |
 
 - In a report, `Attributes` are the whole state of the entity: what is missing is unknown. In a [`Set`](#set), they are only what changes.
 - A report fits one sealed payload of 217 bytes. Encoding a larger report fails with `TooLarge`.
@@ -681,7 +685,7 @@ A bridge that loses a device after it announced it publishes `announce` on the o
 | `Select` | One of the options | `Enum` |
 | `Button` | `PRESS` | `Bool`, always 1 |
 | `Text` | Any text of at most 63 bytes | `Str` |
-| `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate`, `Siren` | See [below](#commands-with-attributes) | `Attributes` |
+| `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate`, `Siren`, `Humidifier` | See [below](#commands-with-attributes) | `Attributes` |
 
 The bridge refuses any other text with `BadValue`. It logs that and queues nothing.
 
@@ -691,7 +695,7 @@ Such a command is a list of words and of `name=value` pairs with commas between 
 
 | Kind | Words |
 |---|---|
-| `Light`, `Fan`, `Siren` | `ON`, `OFF` |
+| `Light`, `Fan`, `Siren`, `Humidifier` | `ON`, `OFF` |
 | `Cover`, `Valve` | `OPEN`, `CLOSE`, and `STOP` if it lists `Motion` |
 | `Lock` | `LOCK`, `UNLOCK`, and `OPEN` if it lists `Latch` |
 
@@ -727,10 +731,10 @@ e2m-links-1
 
 - The bridge skips a line that it can't read, a line that is there twice, and everything after 64 links. It ignores a message with another first line.
 - The first line alone removes all links, and so does an empty message while the bridge is connected. If the broker has no message 3 seconds after a connect, the bridge publishes the links that it has.
-- Only a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Cover` can be controlled, but no `Cover` with the `device_class` `door`, `garage` or `gate`, and nothing with the `entity_category` `config`.
+- Only a `Light`, a `Switch`, a `Fan`, a `Siren`, a `Humidifier` and a `Cover` can be controlled, but no `Cover` with the `device_class` `door`, `garage` or `gate`, and nothing with the `entity_category` `config`.
 - The bridge follows the links of an event when it uses the report, after all [checks](#frame-checks), so once per event at most. The event also goes to Home Assistant.
 - The command goes the same way as one from MQTT. It expires after 60 seconds, or earlier if other commands for the entity do.
-- `TOGGLE` is for a `Light`, a `Switch` and a `Fan`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on.
+- `TOGGLE` is for a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Humidifier`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on.
 - Both devices must belong to this bridge.
 
 #### Without MQTT
@@ -771,6 +775,7 @@ Each entity kind maps to one platform.
 | `Light` | `light` | state topic | yes | `schema` is `template` | no |
 | `Cover`, `Valve`, `Lock`, `Fan` | `cover`, `valve`, `lock`, `fan` | state topic | yes | One topic key and one template key per attribute | no |
 | `Siren` | `siren` | state topic | yes | `available_tones`, `support_volume_set`, `support_duration`, and the templates | no |
+| `Humidifier` | `humidifier` | state topic | yes | `min_humidity`, `max_humidity`, `modes`, and one topic key and one template key per attribute | no |
 | `Climate` | `climate` | none, because each attribute has its own key | none, for the same reason | The same, and `modes`, `min_temp`, `max_temp`, `temp_step`, `temperature_unit` | no |
 
 An entity with attributes has one state topic and one command topic, although Home Assistant could use one for each attribute. All of its topic keys name these two, and the templates pick the value out or write the command.

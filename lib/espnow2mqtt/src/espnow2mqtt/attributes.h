@@ -34,7 +34,7 @@ struct AttrRule {
 const AttrRule* find_rule(EntityKind kind, Attr attr);
 const AttrRule* find_rule(EntityKind kind, std::string_view name);
 
-// Lights, covers, valves, locks, fans, thermostats and sirens.
+// Lights, covers, valves, locks, fans, thermostats, sirens and humidifiers.
 bool has_attributes(EntityKind kind);
 
 // Whether it takes time to do what it is told, so that a command isn't its new state.

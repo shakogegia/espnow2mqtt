@@ -51,6 +51,7 @@ enum class Attr : uint8_t {
   Tone = 25,        // an index into its options
   Volume = 26,      // in percent
   Duration = 27,    // in seconds, after which it is off again. Only in commands
+  TargetHumidity = 28,  // in percent
 };
 
 constexpr float kNoOption = -1;
@@ -60,6 +61,7 @@ enum class LockState : uint8_t { Locked, Unlocked, Locking, Unlocking, Jammed, O
 enum class ClimateAction : uint8_t {
   Off, Idle, Heating, Cooling, Drying, Fan, Preheating, Defrosting
 };
+enum class HumidifierAction : uint8_t { Off, Idle, Humidifying, Drying };
 
 // The values of such an entity, each at most once. Every one of them is a number.
 class Attributes {

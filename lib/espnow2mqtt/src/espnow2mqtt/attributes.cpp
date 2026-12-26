@@ -13,7 +13,8 @@ constexpr const char* kLockStates[] = {"LOCKED", "UNLOCKED", "LOCKING", "UNLOCKI
 constexpr const char* kDirections[] = {"forward", "reverse"};
 constexpr const char* kActions[] = {"off",    "idle", "heating",   "cooling",
                                     "drying", "fan",  "preheating", "defrosting"};
-// The only ones that Home Assistant knows.
+constexpr const char* kHumidifierActions[] = {"off", "idle", "humidifying", "drying"};
+// The only ones that Home Assistant knows for a thermostat.
 constexpr std::string_view kModes[] = {"off", "auto", "heat", "cool", "heat_cool", "dry", "fan_only"};
 
 constexpr uint32_t kMaxColor = 0xFFFFFF;
@@ -63,11 +64,19 @@ constexpr AttrRule kRules[] = {
     {EntityKind::Climate, Attr::FanMode, "fan_mode", AttrType::Option, true, true},
     {EntityKind::Climate, Attr::SwingMode, "swing_mode", AttrType::Option, true, true},
     {EntityKind::Climate, Attr::Preset, "preset", AttrType::Option, true, true},
+    {EntityKind::Climate, Attr::TargetHumidity, "humidity", AttrType::Integer, true, true, 100},
 
     {EntityKind::Siren, Attr::On, "state", AttrType::Flag, true, true},
     {EntityKind::Siren, Attr::Tone, "tone", AttrType::Option, true, true},
     {EntityKind::Siren, Attr::Volume, "volume", AttrType::Integer, true, true, 100},
     {EntityKind::Siren, Attr::Duration, "duration", AttrType::Integer, false, true, kMaxDuration},
+
+    {EntityKind::Humidifier, Attr::On, "state", AttrType::Flag, true, true},
+    {EntityKind::Humidifier, Attr::TargetHumidity, "humidity", AttrType::Integer, true, true, 100},
+    {EntityKind::Humidifier, Attr::CurrentHumidity, "current_humidity", AttrType::Decimal, true,
+     false},
+    {EntityKind::Humidifier, Attr::Mode, "mode", AttrType::Option, true, true},
+    named(EntityKind::Humidifier, Attr::Action, "action", kHumidifierActions, false),
 };
 
 bool needs_range(Attr attr) {
@@ -88,20 +97,22 @@ bool range_fits(const Entity& entity) {
       return range.max >= 2 && range.max <= kMaxSpeed && range.max == std::floor(range.max);
     case EntityKind::Text:
       return range.min >= 0 && range.max >= range.min && range.max <= kMaxString;
+    case EntityKind::Humidifier:
+      return range.min >= 0 && range.max > range.min && range.max <= 100 && range.step > 0;
     default:
       return range.max > range.min && range.step > 0;
   }
 }
 
-bool option_fits(Attr attr, std::string_view option) {
+bool option_fits(EntityKind kind, Attr attr, std::string_view option) {
   if (option.empty()) return false;
-  if (attr == Attr::Mode) {
+  if (kind == EntityKind::Climate && attr == Attr::Mode) {
     return std::find(std::begin(kModes), std::end(kModes), option) != std::end(kModes);
   }
   // Home Assistant takes it for the number, and then doesn't find the tone.
   if (attr == Attr::Tone && option.find_first_not_of("0123456789") == option.npos) return false;
-  // It means that there is no preset, and Home Assistant refuses it as one.
-  return attr != Attr::Preset || (option != "none" && option != "None");
+  // It means that there is none, and Home Assistant refuses it as the name of one.
+  return (attr != Attr::Preset && attr != Attr::Mode) || (option != "none" && option != "None");
 }
 
 bool value_fits(const Entity& entity, const AttrRule& rule, float value) {
@@ -157,7 +168,8 @@ const AttrRule* find_rule(EntityKind kind, std::string_view name) {
 }
 
 bool has_attributes(EntityKind kind) {
-  return (kind >= EntityKind::Light && kind <= EntityKind::Climate) || kind == EntityKind::Siren;
+  return (kind >= EntityKind::Light && kind <= EntityKind::Climate) ||
+         kind == EntityKind::Siren || kind == EntityKind::Humidifier;
 }
 
 bool moves(EntityKind kind) {
@@ -186,7 +198,7 @@ Result<void> check_attributes(const Entity& entity) {
       if (spec.options.empty()) return Error::MissingOptions;
       if (spec.options.size() > 255) return Error::TooLarge;
       for (const std::string& option : spec.options) {
-        if (!option_fits(spec.attr, option)) return Error::BadAttribute;
+        if (!option_fits(entity.kind, spec.attr, option)) return Error::BadAttribute;
       }
     } else if (!spec.options.empty()) {
       return Error::BadAttribute;
@@ -195,6 +207,10 @@ Result<void> check_attributes(const Entity& entity) {
   }
   const bool has_mode = find_spec(entity, Attr::Mode) != nullptr;
   if (entity.kind == EntityKind::Climate && !has_mode) return Error::MissingOptions;
+  // Home Assistant has no humidifier without a target
+  const bool has_target = find_spec(entity, Attr::TargetHumidity) != nullptr;
+  if (entity.kind == EntityKind::Humidifier && !has_target) return Error::BadAttribute;
+  if (entity.kind == EntityKind::Humidifier && !range_fits(entity)) return Error::MissingRange;
   return {};
 }
 

@@ -32,15 +32,16 @@ A device can be almost anything that you can wire to a board and that ESPHome or
 | Blind, curtain, garage door | Cover with position and tilt | `covers` | [`cover.yaml`](../examples/esphome/cover.yaml) |
 | Water or gas valve | Valve with position | `valves` | |
 | Siren, buzzer, chime | Siren with tones, volume and duration | [`sirens`](#sirens) | [`siren.yaml`](../examples/esphome/siren.yaml) |
+| Humidifier, dehumidifier | Humidifier with a target humidity and modes | [`humidifiers`](#humidifiers) | [`humidifier.yaml`](../examples/esphome/humidifier.yaml) |
 | Door lock, electric strike | Lock | `locks` | [`lock.yaml`](../examples/esphome/lock.yaml) |
 | Fan | Fan with speed, oscillation, direction and presets | `fans` | [`fan.yaml`](../examples/esphome/fan.yaml) |
-| Thermostat, air conditioner | Climate with modes, target temperatures, fan, swing and presets | `climates` | [`thermostat.yaml`](../examples/esphome/thermostat.yaml) |
+| Thermostat, air conditioner | Climate with modes, target temperatures, target humidity, fan, swing and presets | `climates` | [`thermostat.yaml`](../examples/esphome/thermostat.yaml) |
 | Setting, text to show, action | Number, select, text, button | `numbers`, `selects`, `texts`, `buttons` | [`sensor.yaml`](../examples/esphome/sensor.yaml) |
 | Any text that the device reports | Sensor | `text_sensors` | |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
-Lights, covers, valves, locks, fans, thermostats, texts, tag readers and sirens need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
+Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens and humidifiers need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
 
 A light, a blind, a lock or a siren should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
 
@@ -62,12 +63,32 @@ espnow2mqtt_device:
         - logger.log: "The light has changed"
 ```
 
-- The table above has all the lists. A device can have 64 entities, and each thing that a light, a cover, a fan, a siren or a thermostat can do counts as one more.
-- A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, the target humidity of a thermostat, and everything after the first 63 bytes of a text.
+- The table above has all the lists. A device can have 64 entities, and each thing that a light, a cover, a fan, a siren, a humidifier or a thermostat can do counts as one more.
+- A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, and everything after the first 63 bytes of a text.
 - The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
 - To reach a bridge that is far away, [use a relay](range.md).
 - There is no `ota`. New firmware comes over USB, or [through the bridge](updates.md) if you add `updates`.
+
+### Humidifiers
+
+ESPHome has no humidifiers, so you name the entities that make one:
+
+```yaml
+espnow2mqtt_device:
+  humidifiers:
+    - id: humidifier
+      name: Humidifier
+      switch: active           # turns it on and off
+      target_humidity: wanted  # a number
+      humidity: humidity       # a sensor. Optional, like the two below
+      mode: fan_level          # a select
+      running: relay_on        # a binary sensor: whether it works right now
+```
+
+- Your config decides when it runs, so it still works while Home Assistant is away. The [example](../examples/esphome/humidifier.yaml) shows how.
+- `device_class: dehumidifier` makes it a dehumidifier.
+- `icon` and `key` work as for other entities. Leave out the `name` of the parts that shouldn't also show up on their own.
 
 ### Sirens
 
