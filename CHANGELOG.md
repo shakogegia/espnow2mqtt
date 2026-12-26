@@ -6,6 +6,10 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-26
+
+A button can control a light without Home Assistant, and a device can read NFC and RFID tags.
+
 Update the bridge and the Home Assistant integration. The devices that you have don't need this version, and nothing has to be paired again. Update the bridge before you build one of the new kinds of devices, because an older bridge can't show them.
 
 ### Added
@@ -311,7 +315,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.3...v0.9.0
 [0.8.3]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.8.1...v0.8.2
