@@ -163,6 +163,9 @@
     "unknown_device": {
       "message": "There is no paired device with the address {mac}"
     },
+    "nothing_before": {
+      "message": "ESPHome has no old device for this one any more, or it is connected again"
+    },
     "mqtt_disconnected": {
       "message": "Home Assistant is not connected to the MQTT broker"
     },

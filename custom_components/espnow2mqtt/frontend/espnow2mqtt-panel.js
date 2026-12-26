@@ -1847,7 +1847,8 @@ class Espnow2MqttPanel extends LitElement {
       ${this._problems(device)
         .filter(({ update }) => !update) // the card for the update says it
         .map(({ tone, text, symbol }) => this._renderAlert(tone, text, symbol))}
-      ${this._renderRequests([device])} ${this._renderUpdate(device, bridge)}
+      ${this._renderRequests([device])} ${this._renderBefore(device)}
+      ${this._renderUpdate(device, bridge)}
       <section class="card device">
         <div class="heading">
           <span class="badge ${tone}">${icon("chip")}</span>
@@ -1897,6 +1898,23 @@ class Espnow2MqttPanel extends LitElement {
       ${takesFiles ? nothing : this._renderFirmwareSetup(device)} ${this._renderDecisions(device)}
       ${this._renderActivity(activity)}
     `;
+  }
+
+  // A device that ESPHome's integration had over Wi-Fi is in Home Assistant twice
+  _renderBefore({ mac, before }) {
+    if (!before) return nothing;
+    return html`<section class="card">
+      <div class="heading">
+        <h2 class="grow">This device was on Wi-Fi before</h2>
+        <button class="primary" @click=${() => (this._dialog = { kind: "before", mac })}>
+          Replace the old one
+        </button>
+      </div>
+      <p class="hint">
+        Home Assistant still has ${before.name} under ESPHome. This device can take over its entity
+        IDs and its history, so your automations and dashboards work again.
+      </p>
+    </section>`;
   }
 
   async _install(devices) {
@@ -2197,6 +2215,7 @@ class Espnow2MqttPanel extends LitElement {
       pair: () => this._renderPairing(dialog),
       rename: () => this._renderRename(dialog),
       forget: () => this._renderForget(dialog),
+      before: () => this._renderReplaceOld(dialog),
       "remove-bridge": () => this._renderRemoveBridge(dialog),
       "backup-key": () => this._renderBackupKey(dialog),
       led: () => this._renderLed(dialog),
@@ -2450,6 +2469,11 @@ class Espnow2MqttPanel extends LitElement {
             <input id="name" .defaultValue=${this._name(device)} placeholder=${device.name} />
           </label>`
         : nothing}
+      ${device.before
+        ? html`<p class="hint">
+            It was on Wi-Fi with ESPHome before. Its page lets it keep its entity IDs and history.
+          </p>`
+        : nothing}
       ${this._renderDialogError(this._dialog)}
       <div class="buttons">
         <button
@@ -2528,6 +2552,65 @@ class Espnow2MqttPanel extends LitElement {
         <button class="primary" ?disabled=${dialog.busy}>Save</button>
       </div>
     </form>`;
+  }
+
+  _renderReplaceOld(dialog) {
+    const before = dialog.done ?? this._dialogDevice(dialog)?.before;
+    if (!before) return this._renderGone();
+    const { name, kept, gone, users } = before;
+    if (dialog.done) {
+      return html`
+        <h2 id="dialog-title">The old device is replaced</h2>
+        <p>
+          These use the device itself and not its entities. Open them and choose the device again:
+        </p>
+        <ul class="names">
+          ${users.map((user) => html`<li>${user}</li>`)}
+        </ul>
+        <div class="buttons">
+          <button class="primary" @click=${() => this._close()}>Done</button>
+        </div>
+      `;
+    }
+    return html`
+      <h2 id="dialog-title">Replace the old ${name}?</h2>
+      ${kept.length
+        ? html`<p>
+            ${kept.length === 1
+              ? "One entity gets its old ID back, with its history and settings:"
+              : `${kept.length} entities get their old IDs back, with their history and settings:`}
+          </p>
+          <ul class="names">
+            ${kept.map((id) => html`<li>${id}</li>`)}
+          </ul>`
+        : html`<p>None of its entities has the same name as before, so they all stay as they are.</p>`}
+      <p>The device also gets its old name, area and labels.</p>
+      ${gone.length
+        ? html`<p>This device doesn't have these, so they go away: ${gone.join(", ")}.</p>`
+        : nothing}
+      ${users.length
+        ? html`<p>
+            These use the device itself and not its entities. Choose the device in them again
+            afterwards: ${users.join(", ")}.
+          </p>`
+        : nothing}
+      <p>The old device leaves Home Assistant's ESPHome integration. You can't undo this.</p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Cancel</button>
+        <button
+          class="primary"
+          ?disabled=${dialog.busy}
+          @click=${() =>
+            this._run(async () => {
+              await this._call("keep_entities", { mac: dialog.mac });
+              return users.length ? { done: before } : undefined;
+            })}
+        >
+          ${dialog.busy ? "Replacing" : "Replace"}
+        </button>
+      </div>
+    `;
   }
 
   _renderForget(dialog) {
@@ -4180,6 +4263,14 @@ class Espnow2MqttPanel extends LitElement {
     }
     .sheet a {
       color: var(--primary-color);
+    }
+    .names {
+      padding-left: 20px;
+      list-style: disc;
+      overflow-wrap: anywhere;
+    }
+    .names li {
+      border: none;
     }
     .setting {
       display: flex;
