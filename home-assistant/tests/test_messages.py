@@ -45,7 +45,12 @@ async def send(hass, mqtt_mock, messages, caplog):
             await hass.async_block_till_done()
         problems = [
             text
-            for text in (r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING)
+            # asyncio complains about a slow computer, with the path of this folder
+            for text in (
+                r.getMessage()
+                for r in caplog.records
+                if r.levelno >= logging.WARNING and r.name != "asyncio"
+            )
             if any(ours in text for ours in ("espnow2mqtt", "Template", "sensor.test", "Invalid"))
         ]
         assert not problems
@@ -249,3 +254,27 @@ async def test_the_led_of_the_bridge_is_a_switch_and_goes_with_its_pin(hass, sen
     assert hass.states.get(led) is None
     assert er.async_get(hass).async_get(led) is None
     assert hass.states.get("switch.esp_now_bridge_pair_new_devices")
+
+
+async def test_the_chip_temperature_is_disabled_at_first(hass, send):
+    sensor = "sensor.esp_now_bridge_chip_temperature"
+    await send("bridge_temperature")
+    entry = er.async_get(hass).async_get(sensor)
+    assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert entry.entity_category == "diagnostic"
+    assert hass.states.get(sensor) is None
+    await send("bridge")
+    assert er.async_get(hass).async_get(sensor) is None
+
+
+async def test_the_chip_temperature_that_somebody_enabled(hass, send):
+    unique_id = "espnow2mqtt_bridge_b10203040506_temperature"
+    sensor = er.async_get(hass).async_get_or_create("sensor", "mqtt", unique_id).entity_id
+    await send("bridge_temperature")
+    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
+    await send("bridge_health")
+    assert hass.states.get(sensor).state == "42"
+    assert hass.states.get(sensor).attributes["unit_of_measurement"] == "°C"
+    # The bridge can't read it, or the message is from before an update
+    await send("bridge_health_cold")
+    assert hass.states.get(sensor).state == "unknown"

@@ -33,14 +33,16 @@ jobs:
       - run: python3 test/tools/test_changelog.py
       - run: python3 test/tools/test_firmware.py
       - run: python3 test/tools/test_workflows.py
-      # A release needs every job to pass on main. To try one before, or to run every
+      # A new version needs every job to pass on main. To try one before, or to run every
       # job for a branch, start this workflow by hand.
       - id: jobs
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             tools/ci_jobs.py --release | tee -a "$GITHUB_OUTPUT"
           elif [ "$GITHUB_REF" = refs/heads/main ]; then
-            tools/ci_jobs.py | tee -a "$GITHUB_OUTPUT"
+            tools/ci_jobs.py --main "$BEFORE" | tee -a "$GITHUB_OUTPUT"
           else
             tools/ci_jobs.py --since origin/main | tee -a "$GITHUB_OUTPUT"
           fi

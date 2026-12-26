@@ -4,6 +4,7 @@
 
 #if defined(ESP_PLATFORM) && SOC_WIFI_SUPPORTED
 
+#include <bootloader_common.h>
 #include <driver/gpio.h>
 #include <driver/rtc_io.h>
 #include <esp_attr.h>
@@ -257,8 +258,14 @@ class Esp32Port final : public DevicePort {
 
   bool firmware_on_trial() override {
     esp_ota_img_states_t state;
-    return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
-           state == ESP_OTA_IMG_PENDING_VERIFY;
+    const bool on_trial =
+        esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+        state == ESP_OTA_IMG_PENDING_VERIFY;
+#if CONFIG_BOOTLOADER_RESERVE_RTC_MEM
+    // After a deep sleep, the bootloader would start this one again instead of the old one
+    if (on_trial) bootloader_common_reset_rtc_retain_mem();
+#endif
+    return on_trial;
   }
 
   void keep_firmware() override {

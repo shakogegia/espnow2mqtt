@@ -415,7 +415,7 @@ class Espnow2MqttDevice final : public Component {
   bool still_reading_() const;
   /// A contact has woken the device, and its state is known. That must not wait for the readings
   bool woken_by_change_() const;
-  void maybe_sleep_();
+  void maybe_sleep_(uint32_t started_ms);
 #endif
 
   const char *pairing_code_{""};
@@ -462,8 +462,10 @@ class Espnow2MqttDevice final : public Component {
 #endif
   bool keeps_awake_{false};
   bool asked_to_sleep_{false};
-  std::optional<uint32_t> done_since_;
+  bool sending_{false};
 #endif
+  /// When it last had something new to send, or got a command or a state
+  std::optional<uint32_t> changed_at_;
 };
 
 template<typename... Ts> class CallAction : public Action<Ts...>, public Parented<Espnow2MqttDevice> {

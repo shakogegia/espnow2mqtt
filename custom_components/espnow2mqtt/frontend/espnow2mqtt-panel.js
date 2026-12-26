@@ -696,7 +696,7 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _renderBridge(bridge) {
-    const count = this._data.devices.filter((d) => d.bridge === bridge.name).length;
+    const count = this._deviceCount(bridge);
     // The rest is only true while the bridge is there to say it
     const health = bridge.online ? bridge.health : { version: bridge.health.version };
     const wifi = number(health.wifi_rssi);
@@ -888,11 +888,15 @@ class Espnow2MqttPanel extends LitElement {
     `;
   }
 
+  _deviceCount({ name }) {
+    return this._data.devices.filter((d) => d.bridge === name).length;
+  }
+
   // The bridges that can get the devices of one that is gone
   _successors(bridge) {
     if (bridge.backup_state !== "on") return [];
     return this._data.bridges.filter(
-      (b) => b.online && b.can_take_over && !this._data.devices.some((d) => d.bridge === b.name),
+      (b) => b.online && b.can_take_over && !this._deviceCount(b),
     );
   }
 
@@ -1882,6 +1886,8 @@ class Espnow2MqttPanel extends LitElement {
     if (!bridge) return this._renderPairingProblem("The bridge is gone.");
     if (dialog.phase === "open") return this._renderPairingOpen(bridge);
     if (dialog.phase === "result") return this._renderPairingResult(bridge);
+    const warning = dialog.sure ? undefined : this._renderPairingWarning(bridge);
+    if (warning) return warning;
     const online = this._data.bridges.filter((b) => b.online);
     const waiting = dialog.busy || dialog.phase === "waiting";
     return html`<form @submit=${(event) => this._startPairing(event)}>
@@ -1899,7 +1905,7 @@ class Espnow2MqttPanel extends LitElement {
             <span>Bridge</span>
             <select
               ?disabled=${waiting}
-              @change=${(e) => (this._dialog = { ...dialog, bridge: e.target.value })}
+              @change=${(e) => (this._dialog = { ...dialog, bridge: e.target.value, sure: false })}
             >
               ${online.map(
                 (b) =>
@@ -1925,6 +1931,41 @@ class Espnow2MqttPanel extends LitElement {
         </button>
       </div>
     </form>`;
+  }
+
+  // A bridge takes the devices of an earlier one only before its first pairing
+  _renderPairingWarning(bridge) {
+    if (bridge.backup_state === "unreadable") {
+      return this._renderPairingChoice(
+        "Do you have the backup key?",
+        "This bridge found a backup of earlier devices that it can't open. With the key, they all come back, but only if you enter it before you pair a device.",
+        "Enter the key",
+        () => this._openBackupKey("enter"),
+      );
+    }
+    const old = this._data.bridges.find(
+      (b) => !b.online && this._deviceCount(b) && this._successors(b).includes(bridge),
+    );
+    if (!old) return undefined;
+    return this._renderPairingChoice(
+      `Does this bridge replace ${this._bridgeName(old)}?`,
+      `That one is offline. ${this._bridgeName(bridge)} can take over its ${count(this._deviceCount(old), "device")}, but only before you pair a device with it.`,
+      "Replace",
+      () => (this._dialog = { kind: "take-over", old: old.name, bridge: bridge.name }),
+    );
+  }
+
+  _renderPairingChoice(title, text, action, act) {
+    return html`
+      <h2 id="dialog-title">${title}</h2>
+      <p>${text}</p>
+      <div class="buttons">
+        <button class="text" @click=${() => (this._dialog = { ...this._dialog, sure: true })}>
+          Pair anyway
+        </button>
+        <button class="primary" @click=${act}>${action}</button>
+      </div>
+    `;
   }
 
   _renderPairingOpen(bridge) {
@@ -2226,6 +2267,7 @@ class Espnow2MqttPanel extends LitElement {
     const usb = this._usb(bridge) || bridge.port;
     const found = this._newBridges();
     const path = usb ? SETTINGS : "/config/integrations/dashboard";
+    const others = this._data.bridges.some((b) => b.online && b.can_take_over);
     return html`
       <h2 id="dialog-title">Replace ${this._bridgeName(bridge)}</h2>
       <ol class="steps">
@@ -2252,6 +2294,12 @@ class Espnow2MqttPanel extends LitElement {
             : "Pair the devices again, because this bridge has no backup. They keep their names."}
         </li>
       </ol>
+      ${others && this._hasBackup(bridge)
+        ? html`<p class="hint">
+            Did you already pair a device with the new bridge? Remove that device here first. The new
+            bridge can then get the others, and you pair the removed one again.
+          </p>`
+        : nothing}
       <div class="buttons">
         <button class="text" @click=${() => this._close()}>Close</button>
       </div>

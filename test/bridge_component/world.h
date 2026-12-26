@@ -198,7 +198,8 @@ class World {
       chip.now++;
       if (chip.usb)
         this->other_end();
-      if (chip.now % 16 == 0 || this->program_->radio.wakes_loop() || (chip.usb && this->computer.is_open()))
+      if (chip.now % 16 == 0 || esphome::App.wake_requested || this->program_->radio.wakes_loop() ||
+          (chip.usb && this->computer.is_open()))
         this->loop_bridge_();
       for (Node &node : this->nodes_)
         this->carry_out_(node, node.session->tick(chip.now));
@@ -290,11 +291,13 @@ class World {
         run_mqtt_clients();
         program.mqtt.loop();
       }
-      program.radio.loop();
+      esphome::App.wake_requested = false;
       if (!program.component.is_failed())
         program.component.loop();
       if (chip.usb)
         program.usb.loop();
+      // espnow turns its loop off when it has nothing to do, and ESPHome puts one that starts again last
+      program.radio.loop();
       program.component.run_timeouts();
       program.usb_update.run_timeouts();
     });

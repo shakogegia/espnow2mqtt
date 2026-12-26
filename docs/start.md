@@ -27,9 +27,9 @@ It finds the bridge for you and adds the **ESP-NOW** page, where you pair device
 
 ## 3. Install the bridge
 
-Most people put the bridge on Wi-Fi: **[install it from your browser](flash.md)**. You connect the board, press a button and enter your Wi-Fi. Home Assistant then finds it by itself.
+For most homes, a bridge on Wi-Fi is right: **[install it from your browser](flash.md)**. You connect the board, press a button and enter your Wi-Fi. Home Assistant then finds it by itself.
 
-It can also plug into the computer that runs Home Assistant, or you can build it in ESPHome. [Set up a bridge](bridges.md) compares the ways.
+Instead of Wi-Fi, it can use a USB cable to the computer that runs Home Assistant. And instead of the browser, you can install either one with ESPHome. [Set up a bridge](bridges.md) helps you choose.
 
 ## 4. Try a first device
 
