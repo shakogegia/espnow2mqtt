@@ -13,12 +13,12 @@ What counts is the chip on the board, not its name or brand. The bridge needs an
 
 ## Which board for the bridge? {#bridge-board}
 
-Any ESP32 with Wi-Fi works, so start with one that you have. If you buy one, look at its antenna, because all your devices have to reach the bridge:
+**If you buy one, take an ESP32-S3-DevKitC-1.** It has a full-size antenna, which matters most for the bridge, because all your devices have to reach it. You can install it from the browser, and there is [a case](enclosure.md) for it.
 
-- **Good:** a board with a larger antenna printed on it, as most boards of full size have, or one with a socket for an external antenna. Such a board often uses the external one only after a change on the board or in the config, so read its description.
-- **Less good:** a very small board with a tiny antenna chip. It works, but it reaches less far, and [some send badly at full power](#small-boards). Use it for a device that is close to the bridge.
+- **For more range**, take the **ESP32-S3-DevKitC-1U**. It has a socket for an external antenna, and needs a 2.4 GHz antenna that fits it.
+- **For a bridge on a USB cable**, both of the board's USB connectors work. Use the same one that you installed the firmware over.
 
-If your bridge is a small board and all your devices have a good signal on the **ESP-NOW** page, keep it. You can [move to another board](backup.md#replace-a-broken-bridge) later without pairing your devices again.
+**Any other ESP32 with Wi-Fi that you have works too.** Only a very small board with a tiny antenna isn't ideal: it reaches less far, and [some send badly at full power](#small-boards). It fits better as a device. If your bridge is one and all your devices have a good signal on the **ESP-NOW** page, keep it. You can [move to another board](backup.md#replace-a-broken-bridge) later without pairing your devices again.
 
 ## If your board isn't listed {#other-boards}
 

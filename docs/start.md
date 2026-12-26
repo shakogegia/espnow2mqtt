@@ -11,7 +11,7 @@ Your sensors, buttons and lamps talk to a small board, the **bridge**, which pas
 
 - **Home Assistant**, 2026.10 or later.
 - **An MQTT broker**, which passes the messages between the bridge and Home Assistant. If you have none, [step 1](#mqtt) installs it.
-- **A board for the bridge:** an ESP32 with Wi-Fi, such as an ESP32, S3, C3 or C6. If you can choose, take one with [a good antenna](boards.md#bridge-board), and use a very small board for the device. See also [Supported boards](boards.md).
+- **A board for the bridge:** an ESP32 with Wi-Fi, such as an ESP32, S3, C3 or C6. If you buy one, [take an ESP32-S3-DevKitC-1](boards.md#bridge-board). See also [Supported boards](boards.md).
 - **A second board for a device:** another ESP32, or an ESP8266 such as a NodeMCU or a D1 mini.
 - **A USB cable that carries data.** Many charging cables don't.
 - **A computer with Chrome, Edge, or Firefox 151 or later**, to install the firmware from the browser.
