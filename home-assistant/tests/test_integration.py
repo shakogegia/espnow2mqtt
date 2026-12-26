@@ -214,6 +214,11 @@ async def test_last_seen_survives_a_restart(hass, entry, ready, send):
     assert device(entry)["rssi"] == -61
 
 
+async def test_the_page_knows_the_version_of_the_integration(hass, entry, ready):
+    manifest = Path(__file__).parents[2] / "custom_components/espnow2mqtt/manifest.json"
+    assert entry.runtime_data.snapshot()["version"] == json.loads(manifest.read_text())["version"]
+
+
 async def test_since_when_a_bridge_is_offline(hass, entry, ready, send, freezer):
     async def available(payload, *, retain=False):
         await send(topic=f"{BRIDGE}/availability", payload=payload, retain=retain)

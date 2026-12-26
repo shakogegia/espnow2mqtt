@@ -70,6 +70,59 @@ def test_it_says_when_a_switch_changes(page, bridge, home):
         expect(activity.first).to_contain_text(f"Desk panel: LED, {state}")
 
 
+def test_it_says_how_a_device_gets_a_newer_version(page):
+    # The other devices have the newest one
+    expect(device_row(page, "Garden sensor")).not_to_contain_text("is out")
+    with_data(
+        page,
+        """(data) => {
+            // One build of 0.99.0 is on a bridge already, and a bridge from YAML has ESPHome's version
+            data.bridges[0].health.version = "0.99.0";
+            const old = { update: null, library: "0.12.0", sw_version: "1.0.0" };
+            Object.assign(data.devices.find((d) => d.name === "Garden sensor"), old);
+            return data;
+        }""",
+    )
+    expect(device_row(page, "Garden sensor")).to_contain_text("espnow2mqtt 0.99.0 is out")
+    device_row(page, "Garden sensor").click()
+    expect(page.get_by_text("espnow2mqtt 0.99.0 is out")).to_contain_text("again and install it over USB")
+
+    def text(**device):
+        return page.locator("espnow2mqtt-panel").evaluate(
+            """(panel, device) => {
+                const known = panel._data.devices.find((d) => d.name === "Garden sensor");
+                const hint = panel._renderNewerVersion({ ...known, ...device });
+                return hint.values?.[1];
+            }""",
+            device,
+        )
+
+    update = {"installed": "build 1", "latest": "build 1", "in_progress": False}
+    assert "install it over ESP-NOW" in text(update=update)
+    assert "from your browser" in text(sw_version="0.12.0")
+    for library in ("0.99.0", "1.0.0", "", "dev"):
+        assert text(library=library) is None
+    assert text(update={**update, "latest": "build 2"}) is None  # that one comes first
+
+
+def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page):
+    with_data(
+        page,
+        """(data) => {
+            for (const d of data.devices) {
+                if (d.name === "Mailbox") d.loss = null;
+                if (d.name === "Hall button") d.loss = d.rssi = null;
+            }
+            return data;
+        }""",
+    )
+    rows = card(page, "Devices").get_by_role("listitem")
+    expect(rows.filter(has_text="Mailbox")).to_contain_text("Measuring")
+    expect(rows.filter(has_text="Hall button")).not_to_contain_text("Measuring")
+    page.get_by_role("link", name="Mailbox").first.click()
+    expect(page.locator("dl")).to_contain_text("Measuring")
+
+
 def test_its_advice_against_packet_loss_fits_the_signal(page):
     def advice(**device):
         return page.locator("espnow2mqtt-panel").evaluate(
@@ -864,28 +917,35 @@ def test_a_newer_device_leads_to_the_update_of_the_bridge(page, bridge, home):
     assert "Install the bridge's update" in text
 
 
-def test_it_updates_several_devices_at_once(page):
-    title = "New firmware for 2 devices"
-    expect(page.get_by_role("heading", name="New firmware")).to_be_hidden()
+def test_identical_devices_can_take_the_firmware_of_the_first_one(page):
+    expect(card(page, "Devices")).not_to_contain_text("firmware")
     panel = with_data(
         page,
         """(data) => {
-            for (const d of data.devices) {
-                if (["Mailbox", "Hall button"].includes(d.name)) {
-                    d.update = { installed: "1", latest: "2", in_progress: false, percent: null, problem: "" };
-                } else d.update = null;
-            }
+            const update = { product: "window", latest: "2", in_progress: false, percent: null, problem: "" };
+            for (const d of data.devices) d.update = null;
+            const named = (name) => data.devices.find((d) => d.name === name);
+            named("Garden sensor").update = { ...update, installed: "2" };
+            for (const name of ["Mailbox", "Hall button"]) named(name).update = { ...update, installed: "1" };
             return data;
         }""",
     )
-    updates = card(page, title)
+    updates = card(page, "Same firmware as Garden sensor: install it on 2 more?")
     expect(updates).to_contain_text("Hall button, Mailbox.")
+    rows = card(page, "Devices").get_by_role("listitem")
+    hint = "Can take the new firmware of Garden sensor"
+    expect(rows.filter(has_text=hint)).to_have_count(2)
     updates.get_by_role("button", name="Install all").click()
     calls = panel.evaluate("(panel) => panel.calls")
     names = panel.evaluate(
         "(panel) => panel.calls.map(([, { mac }]) => panel._data.devices.find((d) => d.mac === mac).name)"
     )
     assert ([kind for kind, _ in calls], names) == (["install"] * 2, ["Hall button", "Mailbox"])
+
+    page.get_by_role("link", name="Mailbox").first.click()
+    offer = card(page, "Same firmware as Garden sensor: install it here too?")
+    expect(offer).to_contain_text("Garden sensor already has the new version, 2.")
+    expect(offer.get_by_role("button", name="Install")).to_be_visible()
 
 
 def test_the_channel_of_a_bridge_on_a_usb_cable(page):
