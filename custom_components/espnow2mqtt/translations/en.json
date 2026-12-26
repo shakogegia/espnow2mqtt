@@ -88,7 +88,7 @@
     },
     "bridge_offline": {
       "title": "{name} is offline",
-      "description": "The ESP-NOW bridge {name} has been offline for more than an hour. None of its devices can report or be controlled until it is back.\n\nCheck its power, and its Wi-Fi or USB cable. This message goes away by itself when the bridge is back."
+      "description": "The ESP-NOW bridge {name} has been offline for more than an hour. None of its devices can report or be controlled until it is back.\n\nCheck its power, and its Wi-Fi or USB cable. If it is broken, the ESP-NOW page helps you to replace it. This message goes away by itself when the bridge is back."
     },
     "silent": {
       "title": "{name} stopped reporting",
