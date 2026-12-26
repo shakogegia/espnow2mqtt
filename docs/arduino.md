@@ -105,6 +105,8 @@ This builds an example, flashes it and shows its log. For another chip, replace 
 A light, a cover, a valve, a lock, a fan, a robot or a thermostat has several values. List what yours can do as `attributes`, and set them together. [The protocol](protocol.md#attributes) has all of them.
 
 ```cpp
+using namespace e2m;  // at the top, after the #include lines
+
 light = device.add({.kind = EntityKind::Light, .key = "light", .name = "Light",
                     .attributes = {{Attr::Brightness}}},
                    [](const Value&) { show(device.attributes(light)); });

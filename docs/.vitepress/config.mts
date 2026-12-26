@@ -181,6 +181,7 @@ export default defineConfig({
               { text: 'With ESPHome', link: '/usb-esphome' },
             ],
           },
+          { text: 'Switch between Wi-Fi and USB', link: '/switch-connection' },
           { text: 'Look after the bridge', link: '/bridge' },
           { text: 'Back up and replace it', link: '/backup' },
           { text: 'Its LED', link: '/led' },
