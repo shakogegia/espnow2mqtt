@@ -13,6 +13,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 
 from custom_components.espnow2mqtt import esphome_builder
+from custom_components.espnow2mqtt.diagnostics import async_get_config_entry_diagnostics
 from custom_components.espnow2mqtt.esphome_builder import percent_of
 
 # pytest finds the fixtures of the other files by their names here
@@ -256,12 +257,15 @@ async def test_what_would_fail_later_fails_before_the_build(esphome, build, publ
     assert esphome.built == []
 
 
-async def test_a_failed_build_can_be_tried_again(esphome, build, broker, caplog):
+async def test_a_failed_build_can_be_tried_again(hass, entry, esphome, build, broker, caplog):
     esphome.succeeds = False
     esphome.devices["garden-sensor.yaml"]["config"] = None
     assert "couldn't build garden-sensor.yaml" in await build()
     assert "\nPlatform not found: 'sensor.nothing'" in caplog.text
     assert broker.installs == []
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    assert diagnostics["devices"][0]["build"]["running"] is False
+    assert "garden-sensor" not in str(diagnostics)
     esphome.succeeds = True
     assert await build() is None
     assert broker.installs == ["INSTALL"]
