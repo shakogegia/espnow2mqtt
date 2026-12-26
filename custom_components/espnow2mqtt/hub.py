@@ -409,8 +409,7 @@ class Hub:
             "has_code": bridge.has_code,
             # It reports its health once a minute, but a new channel at once
             "health": {**bridge.health, "channel": usb.info["channel"]} if usb else bridge.health,
-            "update_entity": usb_update_entity(self._hass, mac)
-            or update_of_bridge(self._hass, mac),
+            "update_entity": self._update_entity(mac, on_usb=usb is not None),
             "backup": bridge.backup,
             "backup_state": bridge.backup_state,
             "backup_error": self.backup_key.error(mac),
@@ -854,6 +853,11 @@ class Hub:
     async def _clear(self, *topics: str) -> None:
         for topic in topics:
             await mqtt.async_publish(self._hass, topic, "", 1, retain=True)
+
+    def _update_entity(self, mac: str | None, *, on_usb: bool) -> str | None:
+        """Return the entity for the bridge's firmware. A bridge that moved can have both."""
+        usb, wifi = usb_update_entity(self._hass, mac), update_of_bridge(self._hass, mac)
+        return usb or wifi if on_usb else wifi or usb
 
     def _device(self, mac: str) -> Device:
         if mac not in self._devices:
