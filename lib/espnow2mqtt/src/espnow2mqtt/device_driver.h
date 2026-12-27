@@ -222,6 +222,9 @@ class DeviceDriver {
   void pair();
 
   bool paired() const { return session_ && session_->paired(); }
+  // If the bridge answered the last packet. A device that stays_awake asks it at least once a
+  // minute. Without Home Assistant or MQTT, the bridge still answers.
+  bool connected() const { return session_ && session_->connected(); }
   bool pairing() const { return session_ && pairing_; }
   bool idle() const { return !session_ || session_->idle(); }
   WakeReason wake_reason() const { return port_.wake_reason(); }

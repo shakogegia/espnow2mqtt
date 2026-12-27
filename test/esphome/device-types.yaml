@@ -17,6 +17,7 @@ interval:
       - espnow2mqtt_device.tag_scanned: 04-A2-B3
 
 espnow2mqtt_device:
+  id: bridge
   lights: [plain, dimmable, color, white_and_color]
   covers: [blind, gate]
   valves: [garden_valve]
@@ -93,6 +94,9 @@ espnow2mqtt_device:
       start_action: [espnow2mqtt_device.lawn_mower_state: {id: mower, state: mowing}]
       dock_action:
         - lambda: id(mower).set_state("returning");
+  on_connect:
+    - if: {condition: espnow2mqtt_device.connected, then: [logger.log: the bridge answers]}
+  on_disconnect: [logger.log: "no bridge", lambda: 'if (!id(bridge).is_connected()) ESP_LOGI("a", "alone");']
 
 output:
   - platform: template
