@@ -535,6 +535,9 @@ class Hub:
 
     def _bridge_snapshot(self, bridge: Bridge) -> dict[str, Any]:
         pairing = bridge.pairing
+        # The broker keeps what a bridge said last, also if its power failed while pairing was open
+        ended = pairing.status == "open" and not bridge.online
+        status = "cancelled" if ended else pairing.status
         ends_in = None
         if pairing.status == "open" and pairing.ends_at is not None:
             ends_in = max(0, round(pairing.ends_at - self._hass.loop.time()))
@@ -582,7 +585,7 @@ class Hub:
             # Over Wi-Fi, if it can install the other firmware by itself
             "can_use_cable": bridge_with_action(self._hass, mac, CABLE_ACTION) is not None,
             "pairing": {
-                "status": pairing.status,
+                "status": status,
                 "device": pairing.device,
                 "message": pairing.message,
                 "ends_in": ends_in,
