@@ -171,11 +171,16 @@ async def test_an_unknown_value_shows_as_unknown(hass, send):
     assert states(hass, BEFORE) == dict.fromkeys(BEFORE, "unknown")
 
 
-async def test_a_changed_description_removes_and_moves_entities(hass, send):
+async def test_a_changed_description_removes_and_moves_entities(hass, send, messages):
     await send("full")
-    await send("changed")
+    # Both messages come at once. Home Assistant is still busy with a new date when it gets the
+    # second one, and would then skip the entities after it
+    for topic, payload in messages["changed"]:
+        async_fire_mqtt_message(hass, topic, payload)
+    await hass.async_block_till_done()
     assert hass.states.get("sensor.test_temp") is None
     assert hass.states.get("binary_sensor.test_door") is None
+    assert hass.states.get("date.test_since") is not None
     assert hass.states.get("sensor.test_door") is not None
     assert hass.states.get("switch.test_relay").state == "on"
 

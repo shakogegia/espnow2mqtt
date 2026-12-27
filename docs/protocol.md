@@ -782,14 +782,14 @@ An all-zero X25519 result fails here too. The device sends no confirmation of it
 
 ### Which request the bridge answers
 
-| Request | No code is set | A short code is set | A code of 16 bytes or more is set |
-|---|---|---|---|
-| `CodePairReq` | refused with `NeedsCode` | answered | answered |
-| `PairReq` with `peer_epoch` 0 | answered | refused with `TooOldForCode` | answered |
-| `PairReq` with `peer_epoch` 1 | answered | refused with `HasNoCode` | refused with `HasNoCode` |
-| `PairReq` with `peer_epoch` 2 | refused with `NeedsCode` | ignored | ignored |
+| Request | No code is set | A code is set |
+|---|---|---|
+| `CodePairReq` | refused with `NeedsCode` | answered |
+| `PairReq` with `peer_epoch` 0 | answered | refused with `TooOldForCode` |
+| `PairReq` with `peer_epoch` 1 | answered | refused with `HasNoCode` |
+| `PairReq` with `peer_epoch` 2 | refused with `NeedsCode` | ignored |
 
-The bridge sends nothing to a device that it refuses. It must not answer a `PairReq` when the code is short, whatever the request says, because `confirm` in a `PairResp` lets anybody try codes offline.
+The bridge sends nothing to a device that it refuses. It must not answer a `PairReq` while a code is set, whatever the request says, because `confirm` in a `PairResp` lets anybody try codes offline. Earlier versions answered if the code had 16 bytes or more, but a long code can be as easy to guess as a short one.
 
 Each answer to a new `CodePairReq` lets the other side try one code. While **Pair new devices** is on, the bridge gives 10 of them. At the next one it refuses with `TooManyTries` and turns **Pair new devices** off. The same answer to a resent request doesn't count.
 
@@ -900,9 +900,11 @@ A bridge publishes its state and its backup, looks for a backup, and takes over 
 
 A bridge publishes it with the first packet that it accepts from a device after a connect, unless the topic already has its own. When it sees the message of another bridge for one of its devices:
 
-- **Another mark:** the device was paired there. The bridge stops announcing it and unsubscribes from its commands, but keeps the key. If a packet arrives that this key opens, the bridge publishes itself as the owner and announces the device again. It also announces the device again when its own message arrives after the other one. That happens right after a pairing, because the broker first sends the owner that it had.
+- **Another mark:** the device was paired there. The bridge stops announcing it and unsubscribes from its commands, but keeps the key. If a packet arrives that this key opens, the bridge publishes itself as the owner and announces the device again. It also announces the device again when its own message arrives after the other one. That happens right after a pairing, because the broker first sends the owner that it had. If the message goes away, the other bridge forgot the device, and this one erases its key.
 - **The same mark and a higher epoch than its own** (or the same epoch and a lower MAC address): the other bridge has restored a backup. This one deletes the key.
 - **The same mark otherwise:** this bridge publishes itself as the owner.
+
+A bridge that becomes the owner while the topic has no message, or another bridge's, sends the discovery message again, because another bridge could have sent one.
 
 A bridge that loses a device after it announced it publishes `announce` on the owner topic, not retained. The owner then sends the discovery message again, because the two may have crossed.
 
@@ -1094,16 +1096,16 @@ Every component has these keys, in this order, when they apply.
 | Key | Value | Present |
 |---|---|---|
 | `platform` | From the kind table | Always |
-| `name` | Entity `name` | Always |
+| `name` | Entity `name`, or `null` if it is empty or the name of the device | Always |
 | `unique_id` | `espnow2mqtt_<mac>_<key>` | Always |
 | `state_topic` | From the kind table | When the kind table names one |
 | `event_types` | Entity `options` | `Event` |
 | `availability` | Only the topic of the bridge, or the state topic of a `Presence` | `Event` and `Presence` |
 | `command_topic` | `espnow2mqtt/<mac>/set/<key>` | When the kind table says yes |
 | `options` | Entity `options` | `Select` |
-| `min`, `max`, `step` | Entity `range` | `Number` |
+| `min`, `max`, `step` | Entity `range`, with a `step` of at least 0.001 | `Number` |
 | `unit_of_measurement` | Entity `unit` | When present |
-| `device_class` | Entity `device_class` | When present |
+| `device_class` | Entity `device_class` | When present. A `Sensor` with a `unit` that Home Assistant doesn't take for this class goes without it |
 | `state_class` | Entity `state_class` | When present |
 | `entity_category` | Entity `entity_category` | When present |
 | `icon` | Entity `icon` | When present |
@@ -1111,7 +1113,7 @@ Every component has these keys, in this order, when they apply.
 | `expire_after` | `expire_after_s` | When the kind table says yes and `expire_after_s` is above 0 |
 
 - Only the `sensor` and `binary_sensor` platforms accept `expire_after`.
-- The optional entity fields pass through unchanged. Home Assistant drops keys that a platform does not support.
+- All other optional entity fields pass through unchanged. Home Assistant drops keys that a platform does not support.
 
 ### Update message
 

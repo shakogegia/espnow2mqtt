@@ -123,7 +123,7 @@ TEST(discovery_payload_maps_every_kind) {
   std::string expected =
       R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node","model":"HN-1",)"
       R"("sw_version":"1.2.0","via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-      R"("origin":{"name":"espnow2mqtt","sw_version":"0.30.0"},)"
+      R"("origin":{"name":"espnow2mqtt","sw_version":"0.31.0"},)"
       R"("availability":[{"topic":"espnow2mqtt/bridge/availability"},{"topic":)"
       R"("espnow2mqtt/246f28a1b2c3/reachable","value_template":)"
       R"("{{ 'offline' if value == 'offline' else 'online' }}"}],"availability_mode":"all",)"
@@ -168,6 +168,63 @@ TEST(discovery_payload_maps_every_kind) {
   CHECK_EQ(discovery_payload(kDevice, kBridge, every_kind()), expected);
 }
 
+TEST(home_assistant_takes_a_sensor_with_the_wrong_unit) {
+  Description d;
+  d.entities.resize(1);
+  Entity& sensor = d.entities[0];
+  sensor.kind = EntityKind::Sensor;
+  sensor.key = "it";
+  struct {
+    const char *device_class, *unit;
+    bool fits;
+  } const cases[] = {
+      {"temperature", "°C", true},
+      {"temperature", "C", false},
+      {"temperature", "", false},
+      {"gas", "ppb", false},  // ESPHome's sfa30 has it
+      {"pm25", "\u00B5g/m³", true},  // the micro sign
+      {"pm25", "\u03BCg/m³", true},  // the Greek letter
+      {"reactive_power", "VAr", true},
+      {"reactive_power", "va", false},
+      {"aqi", "index", false},
+      {"monetary", "EUR", true},
+  };
+  for (const auto& [device_class, unit, fits] : cases) {
+    sensor.device_class = device_class;
+    sensor.unit = unit;
+    const std::string payload = discovery_payload(kDevice, kBridge, d);
+    CHECK(payload.find("\"unit_of_measurement\":\"" + *sensor.unit) != std::string::npos);
+    CHECK_EQ(payload.find("\"device_class\":\"" + *sensor.device_class) != std::string::npos, fits);
+  }
+  sensor.unit.reset();
+  sensor.device_class = "aqi";
+  CHECK(discovery_payload(kDevice, kBridge, d).find("\"device_class\":\"aqi") != std::string::npos);
+}
+
+TEST(home_assistant_takes_a_number_with_a_tiny_step) {
+  Description d;
+  d.entities.resize(1);
+  d.entities[0].kind = EntityKind::Number;
+  d.entities[0].key = "it";
+  d.entities[0].range = Range{0, 2, 0.0001f};
+  CHECK(discovery_payload(kDevice, kBridge, d).find("\"step\":0.001") != std::string::npos);
+}
+
+TEST(an_entity_can_have_the_name_of_its_device) {
+  Description d;
+  d.name = "Lamp";
+  d.entities.resize(1);
+  d.entities[0].kind = EntityKind::Switch;
+  d.entities[0].key = "it";
+  for (const char* name : {"Lamp", ""}) {
+    d.entities[0].name = name;
+    CHECK(discovery_payload(kDevice, kBridge, d).find("\"platform\":\"switch\",\"name\":null,") !=
+          std::string::npos);
+  }
+  d.entities[0].name = "Lamp light";
+  CHECK(discovery_payload(kDevice, kBridge, d).find("\"name\":\"Lamp light\"") != std::string::npos);
+}
+
 TEST(discovery_payload_omits_expire_after_when_zero) {
   Description d = every_kind();
   d.expire_after_s = 0;
@@ -209,7 +266,7 @@ TEST(the_largest_discovery_message_is_built_in_one_buffer) {
   REQUIRE(first.size() == 1 && changed.size() == 2);
   CHECK(first[0].payload.size() > 14000);
   CHECK(alone < 28000);
-  CHECK(with_removal < 58000);
+  CHECK(with_removal < 35000);
 }
 
 TEST(json_strings_escape_quotes_backslashes_and_control_characters) {
@@ -304,8 +361,8 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
            std::string(
                R"({"device":{"identifiers":["espnow2mqtt_bridge_3485180d0e0f"],)"
                R"("connections":[["mac","34:85:18:0d:0e:0f"]],)"
-               R"("name":"ESP-NOW Bridge","model":"espnow2mqtt","sw_version":"0.30.0"},)"
-               R"("origin":{"name":"espnow2mqtt","sw_version":"0.30.0"},)"
+               R"("name":"ESP-NOW Bridge","model":"espnow2mqtt","sw_version":"0.31.0"},)"
+               R"("origin":{"name":"espnow2mqtt","sw_version":"0.31.0"},)"
                R"("components":{"connectivity":{"platform":"binary_sensor",)"
                R"("name":"Connection",)"
                R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_connectivity",)"

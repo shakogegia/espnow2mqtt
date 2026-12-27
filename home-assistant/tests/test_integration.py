@@ -203,6 +203,8 @@ async def test_nothing_stays_after_it_is_removed(hass, entry, ready, send, hass_
     await send("diagnostics")
     await entry.runtime_data.async_decide(MAC, ("action", "light.toggle", "light.desk"), True)
     await entry.runtime_data.async_save()
+    # Direct control that is turned off is only here
+    await hub_module.stored_paused_links(hass).async_save({"bridge": "e2m-links-1\n"})
     assert any(key.startswith(DOMAIN) for key in hass_storage)
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
@@ -230,6 +232,11 @@ async def test_the_page_shows_the_bridge_and_its_device(entry, ready, send):
     assert len(entities) == 8  # without Forget and the diagnostics
     await send(topic=f"{BRIDGE}/health", payload={"uptime": 5, "backup": "secret"})
     assert bridge(entry)["health"] == {"uptime": 5}
+
+
+async def test_an_entity_with_the_name_of_its_device(entry, ready, send):
+    await described(send, main={"platform": "switch", "name": None})
+    assert [e["name"] for e in device(entry)["entities"]] == ["Test"]
 
 
 async def test_a_wrong_message_does_not_break_the_page(entry, ready, send, messages):
@@ -871,6 +878,19 @@ async def test_repairs_drop_a_battery_that_new_firmware_leaves_out(ready, send, 
     await send(topic=CONFIG, payload=config("Test"))
     await later(seconds=10)
     assert repairs() == set()
+
+
+async def test_a_message_that_only_removes_entities_leaves_the_rest(entry, ready, send, later, repairs):
+    full = config("Test", device_class="battery")
+    await send(topic=CONFIG, payload=full)
+    await send(topic=f"{BASE}/state/value", payload="9")
+    known = device(entry)
+    removal = json.loads(full) if isinstance(full, str) else dict(full)
+    removal["components"] = {"old": {"platform": "switch"}}
+    await send(topic=CONFIG, payload=removal)
+    assert device(entry) == known
+    await later(seconds=10)
+    assert repairs() == {("low_battery", "Test")}
 
 
 async def test_a_second_bridge(entry, ready, send):

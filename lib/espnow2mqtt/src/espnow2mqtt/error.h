@@ -136,8 +136,7 @@ inline const char* error_text(Error error) {
     case Error::HasNoCode:
       return "it has no pairing code, start again without one";
     case Error::TooOldForCode:
-      return "it has no pairing code, or its espnow2mqtt is too old for one below 16 characters, "
-             "so update it first";
+      return "it has no pairing code, or its espnow2mqtt is too old for one, so update it first";
     case Error::TooManyTries:
       return "too many tries with a wrong code, start again";
     case Error::TooFarAway:
