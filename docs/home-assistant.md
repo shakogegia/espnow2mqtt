@@ -36,7 +36,7 @@ A device isn't listed as silent while its bridge is offline, because then nobody
 
 **Settings > Repairs** shows the lasting problems too, so you notice them without opening the page: a device that has been silent for an hour longer than in the table, a low battery, and a bridge that has been offline for an hour. If a relay is silent, it shows only the relay and not the devices behind it. Each message goes away by itself when the problem is solved. To turn this off, open **Settings > Devices & services > ESP-NOW**, select the settings of the integration and turn off **Show problems under Repairs**.
 
-If a device uses a [relay](relay.md), or you have several bridges, **Connections** above the devices shows who connects through whom. Bridges older than 0.6.0 show less here, so [update yours](bridge.md#updates).
+If a device uses a [relay](relay.md), or you have several bridges, **Connections** above the devices sorts them by the way of their latest packet: straight to the bridge, or through which relay. Bridges older than 0.6.0 show less here, so [update yours](bridge.md#updates).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-connections-dark.webp">

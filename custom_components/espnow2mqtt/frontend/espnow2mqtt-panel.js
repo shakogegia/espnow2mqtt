@@ -1588,62 +1588,51 @@ class Espnow2MqttPanel extends LitElement {
     `;
   }
 
-  // Each bridge with its devices, and under each relay the ones that it passes on
+  // Under each bridge, the devices by the way of their latest packet. A relay's own packets can
+  // take another way than the ones that it passes on, so it stands for itself and for that way.
   _renderConnections(devices, bridges) {
-    const shown = new Set();
-    const branch = (found) => {
-      const fresh = this._byName(found).filter((d) => !shown.has(d.mac));
-      if (!fresh.length) return nothing;
-      for (const { mac } of fresh) shown.add(mac);
-      return html`<ul>
-        ${fresh.map((device) => {
-          const behind = devices.filter((d) => d.relay === device.mac && d.bridge === device.bridge);
-          return html`<li>${this._renderNode(device, behind.length)}${branch(behind)}</li>`;
-        })}
-      </ul>`;
-    };
     const reasons = new Set(
       devices
         .filter((d) => this._via(d) && this._rssi(d) === null)
         .map((d) => this._whyNoSignal(d, "the devices behind it")),
     );
+    const nodes = (found) => found.map((d) => html`<li>${this._renderNode(d)}</li>`);
     return html`<div class="tree">
         ${bridges.map((bridge) => {
-          const own = devices.filter((d) => d.bridge === bridge.name);
-          const macs = new Set(own.map((d) => d.mac));
-          const direct = own.filter((d) => !macs.has(d.relay));
+          const own = this._byName(devices.filter((d) => d.bridge === bridge.name));
+          const ways = new Map();
+          for (const device of own) {
+            const way = this._viaText(device) ?? "";
+            ways.set(way, [...(ways.get(way) ?? []), device]);
+          }
+          const direct = ways.get("") ?? [];
+          ways.delete("");
           return html`<div class="root">
               <span class="tint ${bridge.online ? "good" : "bad"}">${icon("access-point")}</span>
               <strong class="grow">${this._bridgeName(bridge)}</strong>
               ${bridge.online ? nothing : html`<small>Offline</small>`}
             </div>
-            ${branch(direct)}
-            ${/* two that were each other's relay at different times */ branch(own)}`;
+            <ul>
+              ${nodes(direct)}
+              ${[...ways].map(
+                ([way, behind]) => html`<li>
+                  <span class="row way">Through ${way}</span>
+                  <ul>
+                    ${nodes(behind)}
+                  </ul>
+                </li>`,
+              )}
+            </ul>`;
         })}
       </div>
       ${[...reasons].map((reason) => html`<p class="hint">${reason}</p>`)}`;
   }
 
-  _renderNode(device, behind) {
-    const about = [
-      behind && `Relay for ${count(behind, "device")}`,
-      // Its relay isn't in the tree
-      !this._relay(device) && this._via(device) && `Through ${this._viaText(device)}`,
-      // It is under the last one
-      this._relay(device) &&
-        device.relays > 1 &&
-        (this._firstRelay(device)
-          ? `Through ${this._viaText(device)}`
-          : `Through ${device.relays} relays`),
-    ].filter(Boolean);
-    const quiet = this._isQuiet(device);
+  _renderNode(device) {
     return this._renderDevicePath(
       device,
-      html`<span class="grow name">
-          <strong>${this._name(device)}</strong>
-          ${about.length ? html`<small>${about.join(" · ")}</small>` : nothing}
-        </span>
-        ${quiet
+      html`<span class="grow name"><strong>${this._name(device)}</strong></span>
+        ${this._isQuiet(device)
           ? html`<span class="seen warn">
               ${icon("alert-outline")}${ago(device.last_seen, this._now)}
             </span>`
@@ -5045,6 +5034,9 @@ class Espnow2MqttPanel extends LitElement {
       min-height: 52px;
       padding-left: 24px;
       font-variant-numeric: tabular-nums;
+    }
+    .tree .way {
+      color: var(--secondary-text-color);
     }
     .search {
       display: flex;
