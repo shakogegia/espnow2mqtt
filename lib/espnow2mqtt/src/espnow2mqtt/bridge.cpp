@@ -95,23 +95,6 @@ bool is_setting(const Entity& entity) {
          entity.entity_category == "config";
 }
 
-// An old press of a button would still open something, and an old state could too. An
-// old measurement can't do much, and a sensor saves battery without another exchange.
-bool must_be_recent(const Description& description, const Packet& packet) {
-  if (packet.header.type == PacketType::Call) return true;
-  // The last piece makes a picture appear, and nobody sees that it is an old one
-  if (packet.header.type == PacketType::Picture) return true;
-  // Somebody who comes home can unlock a door
-  if (packet.header.type != PacketType::Describe && find_presence(description)) return true;
-  if (packet.header.type != PacketType::Report) return false;
-  Result<Report> report = decode_report(packet.payload);
-  return report && std::any_of(report->items.begin(), report->items.end(),
-                               [&](const ReportItem& item) {
-                                 const Entity* entity = find_entity(description, item.entity_id);
-                                 return entity && entity->kind != EntityKind::Sensor;
-                               });
-}
-
 // The hash of the description that the entity ids belong to, then the items.
 Bytes encode_settings(uint16_t desc_hash, const std::vector<ReportItem>& items) {
   if (items.empty()) return {};
@@ -140,6 +123,41 @@ bool needs_description(PacketType type) {
 Description Bridge::Stored::decode() const {
   Result<Description> description = decode_description(encoded);
   return description ? std::move(*description) : Description{};
+}
+
+Bridge::Incoming::Incoming(const Packet& packet, const Device* device)
+    : packet_(&packet),
+      stored_(device && device->stored && device->stored->hash == packet.header.desc_hash
+                  ? &*device->stored
+                  : nullptr) {}
+
+const Description& Bridge::Incoming::description() {
+  if (!description_) description_ = stored_ ? stored_->decode() : Description{};
+  return *description_;
+}
+
+Result<Report>& Bridge::Incoming::report() {
+  if (!report_) report_ = decode_report(packet_->payload);
+  return *report_;
+}
+
+// An old press of a button would still open something, and an old state could too. An
+// old measurement can't do much, and a sensor saves battery without another exchange.
+bool Bridge::must_be_recent(Incoming& incoming) {
+  const PacketType type = incoming.header().type;
+  if (type == PacketType::Call) return true;
+  // The last piece makes a picture appear, and nobody sees that it is an old one
+  if (type == PacketType::Picture) return true;
+  // Somebody who comes home can unlock a door
+  if (type != PacketType::Describe && find_presence(incoming.description())) return true;
+  if (type != PacketType::Report) return false;
+  const Result<Report>& report = incoming.report();
+  return report && std::any_of(report->items.begin(), report->items.end(),
+                               [&](const ReportItem& item) {
+                                 const Entity* entity =
+                                     find_entity(incoming.description(), item.entity_id);
+                                 return entity && entity->kind != EntityKind::Sensor;
+                               });
 }
 
 void Bridge::restore(const DeviceRecord& record, const Bytes& settings) {
@@ -290,9 +308,10 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     return sent ? Error::UnknownDevice : sent;
   }
   const Header& header = packet->header;
-  if (offline && !works_offline(*device, *packet)) {
+  Incoming incoming(*packet, device);
+  if (offline && !works_offline(*device, incoming)) {
     // The bridge may have used an earlier copy, whose message is stuck
-    if (device->replay.last() == header.seq || !can_wait(*device, *packet)) return Error::Offline;
+    if (device->replay.last() == header.seq || !can_wait(*device, incoming)) return Error::Offline;
     return put_off(device->key, header, radio, out);
   }
 
@@ -302,6 +321,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   if (from_candidate) {
     if (header.type != PacketType::Describe) return Error::Unsupported;
     device = &admit(mac, out);
+    incoming = Incoming(*packet, device);  // nothing has read the old device's description
   }
 
   const std::optional<Seq> last = device->replay.last();
@@ -318,17 +338,16 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     const std::optional<Mac> path = path_of_copy(*device, header, radio, now);
     return path ? answer(*device, *packet, *path, now, out) : Result<void>();
   }
-  const bool described = device->stored && device->stored->hash == header.desc_hash;
   if (!is_recent(header.peer_epoch, now) &&
       (device->elsewhere ||  // else it would take the device back from the other bridge
-       must_be_recent(described ? device->stored->decode() : Description{}, *packet) ||
-       (described && changes_a_link(*device, *packet)))) {
+       must_be_recent(incoming) ||
+       (incoming.is_described() && changes_a_link(*device, incoming)))) {
     return ask_again(device->key, header, radio, now, out);
   }
   if (!device->replay.accept(header.seq)) return Error::Replayed;
   accept(mac, *device, header, radio, now, out);
   device->refused.reset();
-  Result<void> used = use(*device, *packet, now, out);
+  Result<void> used = use(*device, incoming, now, out);
   save_settings(mac, *device, out);
   if (!used) {
     device->refused = used.error();
@@ -444,10 +463,10 @@ Route Bridge::route(const Header& header, const Mac& source) const {
   return {name.empty() ? mac_text(source) : name, source, std::nullopt, std::nullopt, relays};
 }
 
-Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Effects& out) {
+Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effects& out) {
+  const Packet& packet = incoming.packet();
   const Header& header = packet.header;
-  if (needs_description(header.type) &&
-      (!device.stored || device.stored->hash != header.desc_hash)) {
+  if (needs_description(header.type) && !incoming.is_described()) {
     return {};  // answer() asks for the description
   }
   switch (header.type) {
@@ -456,10 +475,10 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
     case PacketType::Fetch:
       return use_fetch(device, packet, now, out);
     case PacketType::Report: {
-      Result<Report> report = decode_report(packet.payload);
+      Result<Report>& report = incoming.report();
       if (!report) return report.error();
       join_parts(device, *report);
-      const Description description = device.stored->decode();
+      const Description& description = incoming.description();
       Result<std::vector<Message>> messages =
           report_messages(header.origin, description, *report);
       if (!messages) return messages.error();
@@ -503,7 +522,7 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
     case PacketType::Picture: {
       Result<Piece> piece = decode_piece(packet.payload);
       if (!piece) return piece.error();
-      Result<Message> message = picture_message(header.origin, device.stored->decode(), *piece);
+      Result<Message> message = picture_message(header.origin, incoming.description(), *piece);
       if (!message) return message.error();
       publish(std::move(*message), false, out);
       return {};

@@ -1205,8 +1205,10 @@ TEST(a_stalled_broker_repeats_no_event_and_loses_none_in_silence) {
   }
 }
 
-TEST(a_full_bridge_listens_to_as_much_as_it_can) {
-  World world;
+namespace {
+
+// 32 devices with 64 switches each
+void fill_bridge() {
   Description large;
   large.name = "n";
   for (uint8_t id = 0; id < kMaxStoredEntities; id++) {
@@ -1223,17 +1225,58 @@ TEST(a_full_bridge_listens_to_as_much_as_it_can) {
     record.insert(record.end(), encoded.begin(), encoded.end());
     chip.flash["e2m_devices/" + mac_text({2, 0, 0, 0, 1, i})] = record;
   }
+}
+
+}  // namespace
+
+TEST(a_full_bridge_listens_to_all_controls) {
+  World world;
+  fill_bridge();
+  // None of these may run, and each has to go before the bridge listens
+  for (uint8_t id = 0; id < kMaxStoredEntities; id++)
+    chip.retained["espnow2mqtt/" + mac_text({2, 0, 0, 0, 1, 0}) + "/set/k" + std::to_string(id)] = "ON";
   world.start();
   world.run(60000);
   CHECK(chip.client_topics.count(PERMIT_JOIN) == 1);
-  if (OVER_USB) {
-    CHECK_EQ(chip.client_topics.size(), 352u);
-    CHECK(count_log("352 topics are the limit") > 0);
-    return;
-  }
   CHECK(chip.client_topics.size() < 4 * kMaxDevices);
+  for (const auto &[topic, payload] : chip.retained)
+    CHECK(topic.find("/set/k") == std::string::npos);
   for (uint8_t i = 0; i < kMaxDevices; i++)
     CHECK(listens_to(chip.client_topics, "espnow2mqtt/" + mac_text({2, 0, 0, 0, 1, i}) + "/set/k63"));
+}
+
+TEST(a_bridge_on_a_cable_listens_to_as_much_as_it_can_with_an_older_integration) {
+  if (!OVER_USB)
+    return;
+  World world;
+  world.computer.takes_filters = false;
+  fill_bridge();
+  world.start();
+  world.run(60000);
+  CHECK(chip.client_topics.count(PERMIT_JOIN) == 1);
+  CHECK_EQ(chip.client_topics.size(), 352u);
+  CHECK(count_log("352 topics are the limit") > 0);
+}
+
+TEST(a_bridge_on_a_cable_follows_an_update_of_the_integration_and_back) {
+  if (!OVER_USB)
+    return;
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  const std::string all = node.topic("set/+"), one = node.topic("set/relay");
+  for (const bool takes_filters : {false, true, false, true}) {
+    world.computer.hang_up();
+    chip.client_topics.clear();
+    world.computer.takes_filters = takes_filters;
+    chip.retained[one] = "ON";
+    node.commands.clear();
+    world.run(30000);
+    CHECK_EQ(chip.client_topics.count(all), takes_filters ? 1u : 0u);
+    CHECK_EQ(chip.client_topics.count(one), takes_filters ? 0u : 1u);
+    CHECK(node.commands.empty());
+    CHECK(is_useful(world, node));
+  }
 }
 
 TEST(a_radio_that_stops_reporting_restarts_the_bridge) {

@@ -23,6 +23,12 @@ The bridge looks for a new version when it starts and every 6 hours. To look now
 
 **Built in ESPHome**, the bridge is updated there: install it again. If it is on a USB cable, disable ESP-NOW under **Settings > Devices & services** while you do that, or plug the bridge into another computer. Otherwise both use the port.
 
+### Your devices keep working {#devices-keep-working}
+
+An update of the bridge or of the integration never makes you update your devices. A paired device with firmware from version 0.6.0 or later keeps working with every newer bridge, however old its firmware is. The only exception is a security fix that can't be made in another way. Then the changelog says so at the top, and the ESP-NOW page names the devices that need new firmware.
+
+This is about devices that are paired. To pair a device with very old firmware again, it can need newer firmware first.
+
 ::: warning Don't erase the board
 You can also install a new version [from the browser](flash.md). If it asks, don't choose to erase the board. That deletes the paired devices, and only a [backup](backup.md#backup-of-the-bridge) brings them back.
 :::

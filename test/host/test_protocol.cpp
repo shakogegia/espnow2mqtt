@@ -98,6 +98,17 @@ TEST(seal_then_open_round_trips_header_and_payload) {
   CHECK_EQ(packet->payload, payload);
 }
 
+// A frame is made for every packet, on a chip with little memory.
+TEST(a_frame_takes_no_more_memory_than_its_bytes) {
+  const Bytes payload = check::text("21.5");
+  Result<Bytes> sealed = seal(kKey, header(PacketType::Report), payload);
+  REQUIRE_OK(sealed);
+  CHECK_EQ(sealed->capacity(), sealed->size());
+  Result<Bytes> plain = frame_plain(header(PacketType::PairReq), payload);
+  REQUIRE_OK(plain);
+  CHECK_EQ(plain->capacity(), plain->size());
+}
+
 TEST(seal_then_open_round_trips_an_empty_payload) {
   Bytes frame = sealed_report(Bytes());
   CHECK_EQ(frame.size(), kHeaderSize + kTagSize);
