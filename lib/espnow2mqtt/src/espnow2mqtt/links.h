@@ -31,8 +31,8 @@ bool operator==(const ControlLink& a, const ControlLink& b);
 
 constexpr size_t kMaxLinks = 64;
 // Version 1 starts only with events, and never sets anything back. Version 2 has no NEXT, and
-// no TOGGLE that sets something back.
-constexpr int kLinksVersion = 3;
+// no TOGGLE that sets something back. Version 3 doesn't say what a link did, and can't try one.
+constexpr int kLinksVersion = 4;
 inline constexpr char kToggle[] = "TOGGLE";
 // Of a cover: open, stop, close and stop, one after the other
 inline constexpr char kNext[] = "NEXT";
@@ -45,6 +45,9 @@ std::string links_text(const std::vector<ControlLink>& links);
 // BadVersion if this is no list of links. Skips a line that it can't read, one that is
 // there twice, which would toggle twice, and what goes beyond kMaxLinks.
 Result<std::vector<ControlLink>> parse_links(std::string_view text);
+// One line of that text.
+std::string link_line(const ControlLink& link);
+std::optional<ControlLink> parse_link(std::string_view line);
 
 // Whether this value is what the link waits for. nullopt if it doesn't say, because it is
 // no value or between the two limits: "above 60 57" begins above 60 and ends below 57.

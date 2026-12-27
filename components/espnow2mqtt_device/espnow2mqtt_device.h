@@ -97,6 +97,13 @@
 
 namespace esphome::espnow2mqtt_device {
 
+/// Something that follows a state of Home Assistant, such as a sensor of the platform espnow2mqtt_device
+class StateListener {
+ public:
+  /// Nothing if Home Assistant has no such state, or doesn't share it
+  virtual void on_state(const std::optional<std::string> &state) = 0;
+};
+
 /// ESPHome has no sirens. The actions of this one say how it makes its noise.
 class Siren final : public Component {
  public:
@@ -422,6 +429,7 @@ class Espnow2MqttDevice final : public Component {
   void add(const char *key, Robot *robot);
   void add(const char *key, Siren *siren);
   void add_watch(const char *path, Trigger<std::string> *on_value);
+  void add_watch(const char *path, StateListener *listener);
   void set_on_connect(Trigger<> *trigger) { this->on_connect_ = trigger; }
   void set_on_disconnect(Trigger<> *trigger) { this->on_disconnect_ = trigger; }
 #ifdef USE_ESPNOW2MQTT_TIME
@@ -468,7 +476,8 @@ class Espnow2MqttDevice final : public Component {
   };
   struct Watch {
     const char *path;
-    Trigger<std::string> *on_value;
+    Trigger<std::string> *on_value;  // of an automation, or
+    StateListener *listener;         // an entity
   };
 
   template<typename E> void add_stateful_(const char *key, E *entity, Entry entry);

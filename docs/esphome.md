@@ -55,7 +55,7 @@ Everything that has a `name` shows up in Home Assistant, with its unit and icon.
 | `captive_portal`, `mqtt`, `web_server`, `http_request`, `improv_serial`, `bluetooth_proxy` | Remove it, because it needs a network |
 | `safe_mode`, also as a button or a switch | Remove it, because it waits for an update over Wi-Fi |
 | The sensors `wifi_signal` and `wifi_info`, and the binary sensor `status` | Remove them. The [ESP-NOW page](home-assistant.md) shows the signal, and if the device is there |
-| `platform: homeassistant` under `sensor`, `text_sensor` or `binary_sensor` | [Read the state](#options) with `watch` |
+| `platform: homeassistant` under `sensor`, `text_sensor` or `binary_sensor` | Change it to `platform: espnow2mqtt_device`, which [reads the state](device-actions.md#read-a-state) through the bridge |
 | `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options) |
 | `actions` under `api` | Move them to the [`actions`](types.md#actions) of `espnow2mqtt_device`, and give them their values over MQTT |
 | `api.connected` or `wifi.connected` in a condition | Ask [if the bridge answers](#connected) with `espnow2mqtt_device.connected` |
@@ -165,7 +165,7 @@ In an automation, the condition `espnow2mqtt_device.connected` asks for the same
 
 - A device that is always on asks the bridge at least once a minute, so it takes up to about a minute to notice.
 - After each start, and so after each deep sleep, the device is not connected until the first answer.
-- The bridge also answers while Home Assistant or the MQTT broker is away. To notice that too, [read a state](#options) with `watch`, such as one that an automation changes every few minutes.
+- The bridge also answers while Home Assistant or the MQTT broker is away. To notice that too, [read a state](device-actions.md#read-a-state), such as one that an automation changes every few minutes.
 - ESPHome's [`status_led`](https://esphome.io/components/status_led/) blinks while a device that is always on can't reach the bridge, or isn't paired yet.
 
 ## Start with a new device {#first-device}
@@ -239,6 +239,7 @@ espnow2mqtt_device:
 - A device can have 64 entities, and each thing that a light, a cover, a fan, a siren, a robot, a humidifier, a water heater or a thermostat can do counts as one more. The names, units and icons of all of them together can have 4,096 bytes, which is enough for about 64 sensors. A bridge with a version before 0.33.0 takes only half of that, or about 35 sensors, so [update the bridge](bridge.md#updates) before you install such a device.
 - A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, the away mode and the two targets of a water heater, and everything after the first 63 bytes of a text.
 - With a `pairing_code`, the device pairs only with a bridge that has the same code. [Use a pairing code](pairing.md#code) says how.
+- `watch` gives a state of Home Assistant to an automation. A sensor can also [have that state](device-actions.md#read-a-state).
 - The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
 - `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts. `relay_switch` does the same for a [relay](relay.md#set-it-up).

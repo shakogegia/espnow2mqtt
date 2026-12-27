@@ -2,9 +2,12 @@
 // lose power at any call, its flash can fail, and its RTC memory can go bad.
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <map>
 #include <memory>
+#include <random>
 #include <string>
 #include <utility>
 
@@ -1438,4 +1441,162 @@ TEST(only_a_camera_sends_pictures) {
   CHECK(!door.driver->send_picture(door.camera, data, kMaxPicture + 1));
   CHECK(!door.driver->send_picture(door.camera, nullptr, 100));
   CHECK(!door.driver->set(door.camera, 1));
+}
+
+// Makes up the life of a device: its flash, its radio and its power fail at any moment, its RTC
+// memory goes bad, and the bridge is away or restarts. Once all of that works again, the device
+// has to work too, without help. E2M_LIVES=20000 tries more of them, and E2M_FIRST_LIFE=123
+// E2M_LIVES=1 only number 123, and says what happens in it.
+namespace {
+
+uint32_t setting(const char* name, uint32_t normal) {
+  const char* value = std::getenv(name);
+  return value ? static_cast<uint32_t>(std::strtoul(value, nullptr, 10)) : normal;
+}
+
+class Life {
+ public:
+  Life(uint32_t number, bool traced) : random_(number), traced_(traced), node_(air_) {
+    node_.stays_awake = number % 3 == 0;
+    node_.chip.keeps_rtc = number % 5 != 0;
+    node_.chip.distorts = number % 7 == 0;
+    node_.has_controls = number % 4 != 0;
+    if (number % 2 == 0) node_.expire_after_s = 300;
+  }
+
+  void live() {
+    air_.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+    start(WakeReason::Reset);
+    go_on(20000);
+    CHECK(node_.driver->paired() || node_.chip.asleep);
+    for (uint32_t steps = 20 + below(80); steps > 0; --steps) {
+      if (below(3) == 0) trouble();
+      if (below(3) == 0) use();
+      go_on(below(4) == 0 ? below(100000) : below(500));
+    }
+    say("calm");
+    air_.answers = node_.chip.readable = node_.chip.radio_works = true;
+    node_.chip.failing_save = kNever;
+    node_.chip.power_lost_at = kNever;
+    // One that sleeps waits up to an hour if its flash or its radio failed again and again
+    go_on(node_.stays_awake ? 3 * 60 * 1000 : 65 * 60 * 1000);
+    check();
+  }
+
+ private:
+  uint32_t below(uint32_t n) { return static_cast<uint32_t>(random_() % n); }
+
+  void say(const std::string& what) {
+    if (traced_) std::printf("%9llu %s\n", static_cast<unsigned long long>(air_.now), what.c_str());
+  }
+
+  void trouble() {
+    switch (below(9)) {
+      case 0: air_.answers = !air_.answers; return say(air_.answers ? "bridge near" : "bridge far");
+      case 1: node_.chip.readable = !node_.chip.readable; return say("flash readable or not");
+      case 2: node_.chip.radio_works = !node_.chip.radio_works; return say("radio works or not");
+      case 3: node_.chip.failing_save = node_.chip.saves; return say("next save fails");
+      case 4: node_.chip.power_lost_at = node_.chip.calls + static_cast<int>(below(12)); return say("power fails soon");
+      case 5: cut_ = true; return say("reset");
+      case 6: air_.start_bridge(); return say("bridge restarts");
+      case 7: air_.answers = true; return say("bridge near");
+      case 8: {
+        auto* bytes = reinterpret_cast<uint8_t*>(&node_.chip.memory);
+        bytes[below(sizeof node_.chip.memory)] ^= static_cast<uint8_t>(1u << below(8));
+        return say("RTC memory changes");
+      }
+    }
+  }
+
+  void use() {
+    if (node_.has_controls && below(2) == 0) {
+      say("command");
+      air_.mqtt(kPrefix + "set/relay", below(2) ? "ON" : "OFF");
+    } else if (!node_.running()) {
+      wakes_ = true;  // somebody opens the door
+    } else {
+      report();
+    }
+  }
+
+  void report() {
+    say("value " + std::to_string(value_ + 1));
+    if (node_.driver->set(node_.temperature, ++value_)) return;
+    CHECK(!node_.running());
+  }
+
+  void start(WakeReason why) {
+    say(why == WakeReason::Reset ? "starts" : "wakes");
+    node_.start(why);
+    if (!node_.running()) return;
+    report();
+    if (below(4) == 0 && node_.driver->fire(node_.button, "press")) ++events_;
+    if (!node_.stays_awake) node_.driver->sleep({30000 + below(60000), {}});
+  }
+
+  void go_on(uint32_t ms) {
+    for (const uint64_t end = air_.now + ms; air_.now < end;) {
+      if (cut_ || !node_.chip.powered || node_.chip.restarting) {
+        air_.now += 200;
+        cut_ = false;
+        start(WakeReason::Reset);
+      } else if (node_.chip.asleep) {
+        // Asleep for as long as it wants, and the bridge goes on
+        const uint64_t ms_left = node_.chip.asleep->ms;
+        CHECK(ms_left > 0);
+        const uint64_t until = air_.now + (wakes_ ? 10 : ms_left);
+        while (air_.now < until) {
+          air_.now = std::min(air_.now + 500, until);
+          air_.keep(air_.bridge->tick(air_.now));
+        }
+        start(wakes_ ? WakeReason::Pin : WakeReason::Timer);
+        wakes_ = false;
+      } else {
+        const bool busy = !node_.driver->idle() || !node_.stays_awake;
+        air_.now += busy ? 1 : 5;
+        air_.keep(air_.bridge->tick(air_.now));
+        node_.driver->loop();
+      }
+    }
+  }
+
+  void check() {
+    CHECK(node_.chip.flash.paired != 0);
+    // Values never go back
+    float last = 0;
+    for (const std::string& value : air_.on(kPrefix + "state/temperature")) {
+      const float now = std::strtof(value.c_str(), nullptr);
+      CHECK(now >= last);
+      last = now;
+    }
+    CHECK(static_cast<int>(last) + 2 >= value_);
+    CHECK(air_.on(kPrefix + "event/button").size() <= events_);
+    if (!node_.has_controls) return;
+    node_.relay_commands.clear();
+    say("last command");
+    air_.mqtt(kPrefix + "set/relay", "ON");
+    go_on(200 * 1000);
+    CHECK_EQ(node_.relay_commands.size(), size_t{1});
+  }
+
+  std::mt19937 random_;
+  bool traced_;
+  Air air_;
+  Node node_;
+  int value_ = 0;
+  size_t events_ = 0;
+  bool cut_ = false, wakes_ = false;
+};
+
+}  // namespace
+
+TEST(driver_works_after_random_lives) {
+  const uint32_t first = setting("E2M_FIRST_LIFE", 0), lives = setting("E2M_LIVES", 40);
+  for (uint32_t number = first; number < first + lives; ++number) {
+    const int before = check::failures();
+    Life(number, lives == 1).live();
+    if (check::failures() == before) continue;
+    std::printf("  random life %u\n", static_cast<unsigned>(number));
+    if (check::failures() > 10) return;
+  }
 }
