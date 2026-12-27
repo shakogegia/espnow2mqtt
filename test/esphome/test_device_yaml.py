@@ -101,6 +101,27 @@ class PastedFiles(unittest.TestCase):
                 indent, line = sources[0]
                 self.assertRegex(line, rf"^{indent}  refresh: 0s( +#.*)?$")
 
+    def test_an_older_esphome_says_that_it_is_too_old(self):
+        old = (
+            "import runpy, esphome.const; esphome.const.__version__ = '2026.11.3'; "
+            "runpy.run_module('esphome', run_name='__main__')"
+        )
+        for name, path in (("device", "examples/esphome/light.yaml"), ("bridge", "firmware/bridge.yaml")):
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                text = (ROOT / path).read_text().replace(GITHUB, str(ROOT / "components"))
+                (Path(folder) / "test.yaml").write_text(text)
+                (Path(folder) / "secrets.yaml").write_text(SECRETS)
+                run = subprocess.run(
+                    [sys.executable, "-c", old, "config", f"{folder}/test.yaml"],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertNotEqual(run.returncode, 0)
+                output = run.stdout + run.stderr
+                self.assertIn("needs ESPHome 2026.12 or later, and this is 2026.11.3.", output)
+                self.assertNotIn("Traceback", output)
+
     def test_the_library_is_no_copy(self):
         # PlatformIO copies a file:// library once, and doesn't look at the original again
         for component in ("espnow2mqtt", "espnow2mqtt_device"):

@@ -9,6 +9,15 @@ import re
 import time
 from typing import Any
 
+from esphome.const import __version__ as ESPHOME_VERSION
+from esphome.core import EsphomeError
+
+# Before the imports that an older one doesn't have, or it would only name the first of them
+if tuple(int(part) for part in ESPHOME_VERSION.split(".")[:2]) < (2026, 12):
+    raise EsphomeError(
+        f"espnow2mqtt needs ESPHome 2026.12 or later, and this is {ESPHOME_VERSION}. Update ESPHome first."
+    )
+
 from esphome import automation
 import esphome.codegen as cg
 from esphome.components import (
