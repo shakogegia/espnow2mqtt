@@ -6,6 +6,24 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-27
+
+This version makes the bridge more reliable when something else is off: [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) goes on while the MQTT server is away, and devices report all their states again once an hour.
+
+Update the Home Assistant integration first, then the bridge, then your relays, and then your other devices. The fixes for direct control need only the new bridge. What you don't update keeps working.
+
+### Added
+
+- A device that is always on reports all its states again once an hour. If your MQTT broker loses them, such as a Mosquitto without `persistence true` when it restarts, a lamp no longer stays unknown in Home Assistant until somebody switches it. The devices need the new version for this, the bridge doesn't ([#521](https://github.com/shakogegia/espnow2mqtt/issues/521)).
+
+### Fixed
+
+- [Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) by a sensor also works without Home Assistant in a home with many values ([#517](https://github.com/shakogegia/espnow2mqtt/issues/517)).
+- A bridge with [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) no longer restarts every 15 minutes while the MQTT server is off. That interrupted direct control for a moment, and Home Assistant never heard of what had changed meanwhile ([#519](https://github.com/shakogegia/espnow2mqtt/issues/519)).
+- A device behind a [relay](https://shakogegia.github.io/espnow2mqtt/relay) no longer loses the bridge for about 2 seconds when the relay itself gets no answer for a moment ([#503](https://github.com/shakogegia/espnow2mqtt/issues/503)).
+- If you turn off a light, a pump or a fan that [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) turned on, and it is out of reach at that moment, the bridge turns it off as soon as it is back. Before, it stayed on ([#509](https://github.com/shakogegia/espnow2mqtt/issues/509)).
+- A USB bridge answers again at once after its computer was off for more than 24 days. Before, somebody had to unplug it ([#512](https://github.com/shakogegia/espnow2mqtt/issues/512)).
+
 ## [0.27.0] - 2026-12-27
 
 Updates through [a relay](https://shakogegia.github.io/espnow2mqtt/relay) take much less time. [Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) turns a light or a pump off again even if it was out of reach at that moment or the bridge restarted.
@@ -745,7 +763,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.24.0...v0.25.0
