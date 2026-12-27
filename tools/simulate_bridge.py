@@ -6,7 +6,8 @@ It answers "Pair new devices", "Forget" and updates as the firmware does. Type "
 "online", "pair", "report" or "press" and Enter to make that happen. "refuse BadVersion" gives
 another reason. After "quiet", the bedroom climate stops reporting, and after "talk" it goes on.
 "more" adds four lamps, with a blind, a fan and a color light among them, and "fewer" removes
-them. "renew" gives the button a new key, as if it had paired again.
+them. "renew" gives the button a new key, as if it had paired again. It answers a try of direct
+control with "ran", or with what you type after "answer", such as "answer waits".
 Needs paho-mqtt.
 """
 
@@ -134,6 +135,7 @@ class Simulation:
         self.pairing = None
         self.code = ""
         self.result = ("none", "", "")
+        self.answer = "ran"  # to a try of direct control
         self.installed = self.latest = "1.2.0 (build 4)"
         self.started = time.time()
 
@@ -179,7 +181,7 @@ class Simulation:
         self.publish(f"{BRIDGE}/health", {
             "version": VERSION, "uptime": int(time.time() - self.started) + 273840, "boots": 4,
             "wifi_rssi": -57, "channel": 6, "free_heap": 148480, "devices": len(self.devices),
-            "max_devices": 32, "max_links": 64, "links_version": 2, "temperature": 42,
+            "max_devices": 32, "max_links": 64, "links_version": 4, "temperature": 42,
         }, True)  # fmt: skip
 
     def publish_update(self, percent=None, running=False, problem=""):
@@ -286,12 +288,21 @@ class Simulation:
             self.code = payload
             self.publish_state()
             return
+        if topic == f"{BRIDGE}/set/try_link":
+            target = payload.split(" ")[3:4]
+            known = bool(target) and target[0] in self.devices
+            result = self.answer if known else "UnknownDevice"
+            self.publish(f"{BRIDGE}/link_result", f"{result} {payload}")
+            return
         _, mac, _, key = topic.split("/")
         known = self.devices.get(mac)
         if not known:
             return
         if key == "e2m_update":
             threading.Thread(target=self.install, daemon=True).start()
+        if key == "e2m_place":
+            self.find_place(mac)
+            return
         if key == "e2m_forget":
             self.forget(mac)
             return
@@ -299,6 +310,17 @@ class Simulation:
             if e["key"] == key and e["value"] is not None:
                 e["value"] = payload
         self.report(mac)
+
+    def find_place(self, mac):
+        """Answers once instead of again and again, a little better each time."""
+        known = self.devices[mac]
+        looks = known["looks"] = known.get("looks", 0) + 1
+        heard = {"rssi": min(known["rssi"] + 4 * looks, -40), "loss": 0, "route": "Bridge"}
+        asleep = any(e["key"] == "battery" for e in known["entities"])
+        asked = 0 if asleep else min(looks, 10)
+        for diagnostics in (None, heard):
+            place = {"diagnostics": diagnostics, "asked": asked, "answers": asked}
+            self.publish(f"espnow2mqtt/{mac}/place", place)
 
     def forget(self, mac):
         known = self.devices.pop(mac)
@@ -342,6 +364,8 @@ class Simulation:
         elif line == "fewer":
             for lamp in LAMPS:
                 self.forget(lamp["mac"])
+        elif line.startswith("answer "):
+            self.answer = line.removeprefix("answer ")
         elif line == "renew":
             self.publish("espnow2mqtt/a10203040502/owner", f"{BRIDGE_MAC} 5 a1020304050200ff", True)
         elif line == "report":

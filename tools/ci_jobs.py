@@ -52,6 +52,10 @@ TESTS = [
                              "test/device_component/world.h", "test/host/check.*"),
         together="host", venv="esphome"),
     Job("test-versions", "", (LIBRARY, "test/versions/*", "test/host/check.*"), together="host"),
+    # It compiles ESPHome's own preferences for the ESP8266.
+    Job("test-esp8266-flash", "", (LIBRARY, "components/espnow2mqtt_device/preferences_port.h",
+                                  "test/esp8266_flash/*", "test/host/check.*"),
+        together="host", venv="esphome"),
     # It also tries the config of each guide.
     Job("test-yaml", "", ("components/*", "firmware/*.yaml", "examples/esphome/*", "test/esphome/*",
                          "docs/esphome.md", "docs/sensor.md", "docs/test/configs/*",

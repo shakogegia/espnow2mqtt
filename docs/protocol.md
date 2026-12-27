@@ -321,7 +321,7 @@ A device sends its [encoded description](#description-encoding) in one or more `
 
 - Every `Describe` packet of one description carries that description's `desc_hash` in its header.
 - Every chunk except the last holds 215 bytes. A description can be at most 255 × 215 = 54825 bytes.
-- The bridge accepts at most 2048 bytes and 64 entities, so that one device can't fill its memory. Each [attribute](#attributes) counts as one more entity. It refuses a larger description with `TooLarge`. It refuses at the first part when `part_count` is above 10, and otherwise at the part that takes the total over 2048 bytes.
+- The bridge accepts at most 4096 bytes and 64 entities, so that one device can't fill its memory. Each [attribute](#attributes) counts as one more entity. It refuses a larger description with `TooLarge`. It refuses at the first part when `part_count` is above 20, and otherwise at the part that takes the total over 4096 bytes. Before 0.33.0, it accepted at most 2048 bytes, in 10 parts.
 - The receiver accepts parts in any order and ignores a part it already has.
 - The receiver starts over when `desc_hash` or `part_count` changes.
 - When every part is in, the receiver joins the chunks in `part` order. It rejects the result with `HashMismatch` if its description hash differs from `desc_hash`.
@@ -498,7 +498,7 @@ The bridge and the device library check two more rules before they use a descrip
 
 | Rule | Error |
 |---|---|
-| Longer than 2048 bytes, or more than 64 entities and attributes | `TooLarge` |
+| Longer than 4096 bytes, or more than 64 entities and attributes | `TooLarge` |
 | A `key` starts with `e2m_`. The library uses those for its [own entities](#entities-that-the-bridge-adds) | `ReservedKey` |
 
 ### Description hash
@@ -869,6 +869,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/reachable` | bridge to Home Assistant, and to itself after a restart | yes | [Whether the device is there](#reachable-devices). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
+| `espnow2mqtt/<mac>/place` | bridge to Home Assistant's integration | no | [Place message](#place-message), while somebody looks for a good place |
 | `espnow2mqtt/<mac>/may_read` | Home Assistant's integration to bridge | yes | [Who may read a state](#who-may-read-a-state). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
 | `espnow2mqtt/<mac>/update` | bridge to Home Assistant | yes | [Update message](#update-message), if the device takes updates |
@@ -885,6 +886,8 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<name>/set/time` | Home Assistant to bridge | no | The time in seconds since 1970, in UTC, for devices that ask for `bridge.time` |
 | `espnow2mqtt/<name>/health` | bridge to Home Assistant | yes | [Health message](#health-message) |
 | `espnow2mqtt/<name>/links` | Home Assistant to bridge, and back if the broker lost it | yes | [Links](#links) |
+| `espnow2mqtt/<name>/set/try_link` | Home Assistant to bridge | no | A line of the links, which the bridge [runs now](#result-of-a-link) |
+| `espnow2mqtt/<name>/link_result` | bridge to Home Assistant | no | [What a link did](#result-of-a-link) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | [Claim](#bridge-names) |
 | `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | [Owner](#owner-of-a-device), also for Home Assistant's integration, which ends all permissions when the key changes. Empty after **Forget device** |
 | `statestream/<domain>/<object>/state` | Home Assistant to bridge | yes | The state of an entity, from `mqtt_statestream` |
@@ -998,7 +1001,7 @@ e2m-links-1
 | 3 | Key of the `Event`, the `BinarySensor` or the `Sensor` that starts it |
 | 4 | MAC address of the device to control |
 | 5 | Key of the entity to control |
-| 6 | A [command](#commands) without spaces, or `TOGGLE`, `BRIGHTER` or `DARKER`. After `ON`, `OFF`, `OPEN` and `CLOSE`, also with more behind a comma, `+` and a number of seconds up to 86400 say that the bridge [sets it back](#end-of-a-link) |
+| 6 | A [command](#commands) without spaces, or `TOGGLE`, `BRIGHTER`, `DARKER` or `NEXT`. After `ON`, `OFF`, `OPEN`, `CLOSE` and `TOGGLE`, also with more behind a comma, `+` and a number of seconds up to 86400 say that the bridge [sets it back](#end-of-a-link) |
 | Rest of the line | What starts it, see below. It can have spaces |
 
 | Entity | What starts it |
@@ -1016,9 +1019,10 @@ e2m-links-1
 - The command goes the same way as one from MQTT. It expires after 60 seconds, or earlier if other commands for the entity do.
 - `TOGGLE` is for a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Humidifier`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on.
 - `BRIGHTER` and `DARKER` are for a `Light` with `Brightness`. The bridge sends `ON,brightness=` with the next multiple of 51 above or below what it knows, from 13 to 255. If the light is off, `BRIGHTER` turns it on with 51, and `DARKER` does nothing. If the bridge knows no brightness, it starts from 128.
+- `NEXT` is for a `Cover`. It sends `STOP` to one that moves, by its last report. Otherwise it sends `CLOSE` to one that is open or that opened last, and `OPEN` to any other. A cover that stopped on its way goes back to where it came from. A cover that never reports `Motion` opens and closes in turn. After a start, the bridge takes `open`, `opening`, `closed` and `closing` from the state of the cover at the broker, until the cover reports.
 - Both devices must belong to this bridge.
 - A `Report` with a value that passes a limit of a link must be as recent as one with an event, see [freshness](#freshness).
-- A bridge with `links_version` 2 in its [health message](#health-message) does all of this. An older one knows only events, no `BRIGHTER` and `DARKER` and nothing with a `+`, and does nothing for the other lines.
+- A bridge with `links_version` 4 in its [health message](#health-message) does all of this. One with 3 doesn't say [what a link did](#result-of-a-link), and can't run one for Home Assistant. One with 2 also knows no `NEXT` and no `TOGGLE` with a `+`. An older one knows only events, no `BRIGHTER` and `DARKER` and nothing with a `+`. A bridge does nothing for a line that it doesn't know.
 
 #### End of a link
 
@@ -1030,9 +1034,32 @@ A link with `+` in its command is open from when it has set the control until it
 
 If the link starts again before they are over, they start again at the next end. Then the bridge sends `OFF` after `ON`, `ON` after `OFF`, `CLOSE` after `OPEN` and `OPEN` after `CLOSE`.
 
+A `TOGGLE` with `+` that turns the control on sends `OFF` after the seconds. One that turns it off closes the link, and nothing sets it back. So a press turns a light on for some time, and a press in that time turns it off at once.
+
 - A link does not open if the control was as it wants it already, except because of another open link.
 - A command from MQTT or from another link for the control closes the link, and nothing sets it back. A link that sets it back to the same is an exception: the last one that ends does it.
 - The bridge keeps the open links in flash. After a start, the seconds of an event start again, and a sensor has to say that it is over.
+
+#### Result of a link
+
+Each time a link has something to do, the bridge says what came of it on `espnow2mqtt/<name>/link_result`: a word, a space and the line of the link as it is in the list. Home Assistant can't see otherwise what the bridge does by itself.
+
+```text
+ran 246f28a1b2c3 9f86d081884c7d65 button 246f28ffffff light TOGGLE single
+```
+
+| Word | What happened |
+|---|---|
+| `ran` | The bridge has the command for the device, which listens |
+| `waits` | The same, but the device sleeps or has been silent for as long as it takes to be [gone](#reachable-devices). It gets the command only if it asks before the command expires |
+| `back` | The bridge has the command that sets the control back, at the [end of the link](#end-of-a-link) |
+| `nothing` | There was nothing to do, such as `DARKER` for a light that is off |
+| `UnknownDevice`, `UnknownEntity`, `Unsupported`, `BadValue`, `QueueFull` | Why the bridge could not do it: the device is not paired with it, the device has no such entity, a link may not control the entity, the command doesn't fit the entity, or too much waits for the device |
+| `unknown` | The answer to a line on `set/try_link` that is not in the list. The rest is that line as it came |
+
+The message is not retained, and the bridge sends none while MQTT is disconnected or before it [has its name](#bridge-names). Any other word is the name of an error, so a word that a reader doesn't know means that the link did nothing.
+
+A line on `espnow2mqtt/<name>/set/try_link` makes the bridge run that link as if its event had come or its sensor had passed its limit. So the user sees what a link does without a walk to the button. The link must be in the list, with the same key mark and command. All rules of a link hold: a control that is as wanted already stays so, and a link with `+` sets it back after its seconds. They start at once, unless the last value of the sensor says that its condition holds. Then they start when the sensor says that it is over.
 
 #### Without MQTT
 
@@ -1223,7 +1250,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 ### Health message
 
-The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"links_version":2,"temperature":42}`.
+The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"links_version":4,"temperature":42}`.
 
 `uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
 
@@ -1268,6 +1295,14 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 `"awake":true` is there if the device said `listening` in its last [Hello](#hello). Such a device talks to the bridge at least every 60 seconds, so somebody who doesn't hear from it for longer knows that it is gone. After a restart of the bridge, it is missing until the device's next `Hello`.
 
 `"awake_ms":420,"wakes_every_s":600` is there for a device that sleeps, if it said type 4 in the extras of a [Hello](#hello). It was awake for 420 ms each time on average, and woke every 600 seconds. Both are about the wakes since it said so before. `wakes_every_s` is missing until the bridge has heard it twice. The bridge sends the message right after such a `Hello`, also within the 60 seconds.
+
+### Place message
+
+While somebody looks for a good place for a device, the bridge publishes `{"diagnostics":{"rssi":-58,"loss":3,"route":"Bridge","awake":true},"asked":10,"answers":9}` to `espnow2mqtt/<mac>/place` after each packet of the device. `diagnostics` is a [diagnostics message](#diagnostics-message).
+
+`ON` on `espnow2mqtt/<mac>/set/e2m_place` starts that. It ends 20 seconds after the last `ON`, so Home Assistant's integration sends one every 5 seconds. The bridge also answers each `ON` with such a message, in which `diagnostics` is `null`. An older bridge doesn't answer.
+
+The bridge sends a [nudge](#ack) to a device that said `listening` every 1.25 seconds in that time, without the usual repetition. `asked` says how many of the last nudges count, at most 10, and `answers` how many of them a `Hello` followed. If the last packet came through a relay, the relay gets a nudge too, because its `Hello` says how well it hears the device. A device that sleeps gets no nudge, and then `asked` is 0.
 
 ### Call message
 

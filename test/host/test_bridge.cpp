@@ -40,7 +40,7 @@ std::string hall_only(const std::string& components) {
   return R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node",)"
          R"("model":"HN-1","sw_version":"1.2.0",)"
          R"("via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-         R"("origin":{"name":"espnow2mqtt","sw_version":"0.31.0"},)"
+         R"("origin":{"name":"espnow2mqtt","sw_version":"0.32.0"},)"
          R"("availability":[{"topic":"espnow2mqtt/bridge/availability"},{"topic":)"
          R"("espnow2mqtt/246f28a1b2c3/reachable","value_template":)"
          R"("{{ 'offline' if value == 'offline' else 'online' }}"}],"availability_mode":"all",)"
@@ -275,17 +275,17 @@ TEST(bridge_keeps_the_old_description_when_a_new_one_is_invalid) {
 TEST(bridge_limits_what_a_description_can_hold) {
   Device device = hall_device();
   Bridge bridge = bridge_with({device});
-  device.set(description_of_size(2048));
-  REQUIRE(device.description.size() == 2048);
+  device.set(description_of_size(4096));
+  REQUIRE(device.description.size() == 4096);
   CHECK_EQ(describe(bridge, device).save.size(), 1u);
 
-  device.set(description_of_size(2049));
-  REQUIRE(device.description.size() == 2049);
+  device.set(description_of_size(4097));
+  REQUIRE(device.description.size() == 4097);
   CHECK(describe(bridge, device).refused == Error::TooLarge);
 
-  device.set(description_of_size(2300));
+  device.set(description_of_size(4400));
   std::vector<Bytes> parts = device.describe();
-  REQUIRE(parts.size() == 11);
+  REQUIRE(parts.size() == 21);
   CHECK(receive(bridge, parts[0]).refused == Error::TooLarge);
 
   Description reserved = hall_node();
@@ -696,6 +696,7 @@ TEST(bridge_claims_its_name_and_then_announces_one_device_per_tick) {
   CHECK(claimed.subscribe == (std::vector<std::string>{"espnow2mqtt/bridge/availability",
                                                        "espnow2mqtt/bridge/set/permit_join",
                                                        "espnow2mqtt/bridge/set/pairing_code",
+                                                       "espnow2mqtt/bridge/set/try_link",
                                                        "espnow2mqtt/bridge/set/time",
                                                        "espnow2mqtt/bridge/links"}));
   Effects announced = bridge.tick(kNow);
