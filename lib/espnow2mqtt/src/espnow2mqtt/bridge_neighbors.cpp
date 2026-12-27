@@ -74,6 +74,10 @@ void Bridge::on_claim(std::string_view text, uint64_t now, Effects& out) {
   if (!claim || link_ == Link::Away || link_ == Link::Taken) return;
   if (claim->bridge == own_.mac) {
     if (link_ == Link::Asking) start_work(now, out);
+    // Only now all retained messages are through, so the broker no longer has these lists
+    for (const auto& [mac, device] : devices_) {
+      if (device.old_may_read) on_may_read(mac, "", now, out);
+    }
     return;
   }
   // Whoever has the name keeps it. If both have it or neither, the lower address gets it.
@@ -110,10 +114,7 @@ void Bridge::give_up_name(Effects& out) {
 }
 
 void Bridge::start_work(uint64_t now, Effects& out) {
-  for (const auto& [mac, device] : devices_) {
-    out.unsubscribe.push_back(reachable_topic(mac));
-    if (device.old_may_read) on_may_read(mac, "", now, out);  // the broker no longer has one
-  }
+  for (const auto& entry : devices_) out.unsubscribe.push_back(reachable_topic(entry.first));
   out.subscribe.push_back(own_.topic(kAvailabilityPart));
   if (link_ != Link::Taken) {
     link_ = Link::Settling;

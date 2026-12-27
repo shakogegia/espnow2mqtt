@@ -489,6 +489,11 @@ TEST(a_device_gets_only_the_states_that_it_may_read) {
   lamp.bridge.on_mqtt_message(kClaimTopic, claim_text({lamp.bridge.id().mac}), kNow);
   CHECK(values() == (Values{std::nullopt, time, std::nullopt, "off"}));
 
+  // The bridge starts without the echo of its claim, which may still be behind the lists
+  lamp.bridge.on_mqtt_connected(kNow);
+  lamp.bridge.tick(kNow + 3000);
+  CHECK(values() == (Values{std::nullopt, time, std::nullopt, "off"}));
+
   // The broker no longer has one, such as without the integration
   CHECK(lamp.is_nudge(start(lamp.bridge, kNow)));
   CHECK(values() == (Values{"off", time, "down", "off"}));
