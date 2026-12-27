@@ -188,6 +188,7 @@ class Espnow2MqttComponent final : public Component,
   void on_sent_(bool confirmed);
   void finish_send_();
   void publish_health_();
+  bool has_low_power_() const;
   void keep_channel_(uint8_t channel);
   LedSignal led_signal_();
   bool switch_antenna_(const std::vector<int32_t> &low, const std::vector<int32_t> &high);

@@ -156,6 +156,8 @@ async def test_what_can_not_be_allowed(hass, entry, toggles, payload):
         {"entity_id": "lock.front"},
         {"door_entity_ids": ["lock.front"]},
         {"entities": {"lock.front": "unlocked"}},
+        {"add_entities": ["lock.front"]},
+        {"steps": [{"door_targets": ["lock.front"]}]},
         {"steps": [{"target": {"area_id": "hall"}}]},
     ],
 )

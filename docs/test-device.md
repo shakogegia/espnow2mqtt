@@ -15,7 +15,7 @@ This is a quick way to see if your bridge works, before you connect your own dev
 
 3. Hold the board within about a meter of the bridge.
 
-**ESP-NOW test device** appears in Home Assistant. Turn on its **LED** switch, and the LED on the board follows. Press **BOOT** on the board briefly, or **FLASH** on a NodeMCU, and its **Button** event fires. An [automation can start from it](button-automation.md). If it doesn't appear, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
+**ESP-NOW test device** appears in Home Assistant. Turn on its **LED** switch, and the LED on the board follows. Press **BOOT** on the board briefly, or **FLASH** on a NodeMCU, and its **Button** event fires. An [automation can start from it](button-automation.md). With **Identify** in Home Assistant, the LED blinks for 5 seconds, which helps if you have several boards. If it doesn't appear, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
 
 ::: details What it does on each chip
 - **ESP32:** it sends the chip's temperature. The switch works with the LED of most ESP32 and ESP32-C3 boards. Other boards wire their LED in another way or have a color LED, which stays dark. The log shows each command.

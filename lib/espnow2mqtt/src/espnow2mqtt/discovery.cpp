@@ -1241,7 +1241,10 @@ Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned>
     json.raw("relays", std::to_string(route.relays));
     if (route.first_relay) json.string("first_relay", mac_text(*route.first_relay));
   }
-  if (route.relay_rssi) json.raw("relay_rssi", std::to_string(*route.relay_rssi));
+  if (route.relay_rssi) {
+    // Up to 0.28.1, relay_rssi was from the last one of two relays
+    json.raw(route.relays == 2 ? "first_relay_rssi" : "relay_rssi", std::to_string(*route.relay_rssi));
+  }
   if (awake) json.raw("awake", "true");
   return {diagnostics_topic(device), json.str()};
 }
@@ -1293,6 +1296,7 @@ Message health_message(const BridgeId& bridge, const BridgeHealth& health) {
       .raw("max_links", std::to_string(kMaxLinks))
       .raw("links_version", std::to_string(kLinksVersion));
   if (health.temperature) json.raw("temperature", std::to_string(*health.temperature));
+  if (health.low_power) json.raw("low_power", "true");
   return {bridge.topic(kHealthPart), json.str()};
 }
 

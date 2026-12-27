@@ -324,20 +324,20 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     incoming = Incoming(*packet, device);  // nothing has read the old device's description
   }
 
-  if (const std::optional<Seq> last = device->replay.last();
-      last && header.seq.epoch > last->epoch) {
-    device->commands.device_restarted();
-  }
+  const std::optional<Seq> last = device->replay.last();
+  // An old packet, which anyone can send again, says nothing about the device as it is now:
+  // not that its radio is in range, and not how many of its packets get lost.
+  if (last && header.seq < *last) return Error::Replayed;
+  if (last && header.seq.epoch > last->epoch) device->commands.device_restarted();
   device->commands.drop_expired(now);
   if (radio.source == mac) device->heard_at = now;
   if (!offline) device->loss.add(header.seq, header.tries, radio.source != mac);
   // A device resends its last packet when the answer was lost.
-  if (device->replay.last() == header.seq) {
+  if (last == header.seq) {
     if (device->refused) return *device->refused;
     const std::optional<Mac> path = path_of_copy(*device, header, radio, now);
     return path ? answer(*device, *packet, *path, now, out) : Result<void>();
   }
-  if (device->replay.last() && header.seq < *device->replay.last()) return Error::Replayed;
   if (!is_recent(header.peer_epoch, now) &&
       (device->elsewhere ||  // else it would take the device back from the other bridge
        must_be_recent(incoming) ||
@@ -440,13 +440,14 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
     std::optional<unsigned> loss;
     if (device.loss.has_enough()) loss = device.loss.percent();
     Route way = route(header, radio.source);
-    // With two relays in a row, the signal is from the other one
-    if (device.relay_signal && way.relay == device.relay_signal->relay) {
-      way.relay_rssi = device.relay_signal->rssi;
-    }
     if (const std::optional<TwoRelays>& two = device.two_relays;
         two && way.relays == 2 && way.relay == two->last && now - two->at <= kFirstRelayLapsesMs) {
       way.first_relay = two->first;
+    }
+    // The last of two relays can hear the device too, but the packet didn't come that way
+    const std::optional<Mac>& hears_it = way.relays == 2 ? way.first_relay : way.relay;
+    for (const RelaySignal& signal : device.relay_signals) {
+      if (hears_it == signal.relay) way.relay_rssi = signal.rssi;
     }
     publish(diagnostics_message(mac, radio.rssi, loss, way, device.listening),
             false, out);
@@ -503,7 +504,10 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       if (hello->confirm) device.commands.confirm(*hello->confirm);
       for (const HeardDevice& signal : hello->signals) {
         const auto heard = devices_.find(signal.device);
-        if (heard != devices_.end()) heard->second.relay_signal = {header.origin, signal.rssi};
+        if (heard == devices_.end()) continue;
+        auto& [newest, other] = heard->second.relay_signals;
+        if (newest.relay != header.origin) other = newest;
+        newest = {header.origin, signal.rssi};
       }
       for (const FirstRelay& first : hello->first_relays) {
         const auto far = devices_.find(first.device);
@@ -683,7 +687,9 @@ Result<void> Bridge::send(PacketType type, const Key& key, uint32_t device_epoch
 
 Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload, uint64_t now) {
   Effects out;
-  if (topic == own_.topic(kClaimPart)) {
+  // Compared with the parts, so that no message costs a new string for each of them
+  const std::string_view own = own_.part_of(topic);
+  if (own == kClaimPart) {
     on_claim(payload, now, out);
   } else if (std::optional<Mac> owned = parse_owner_topic(topic)) {
     on_owner(*owned, payload, out);
@@ -697,12 +703,12 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
         device->second.listened_at = now;
       }
     }
-  } else if (topic == own_.topic(kAvailabilityPart)) {
+  } else if (own == kAvailabilityPart) {
     // The last word of another bridge that had this name for a moment
     if (payload == "offline" && connected()) {
       publish({std::string(topic), "online"}, true, out);
     }
-  } else if (topic == own_.topic(kPermitJoinPart)) {
+  } else if (own == kPermitJoinPart) {
     if (payload == "ON") {
       open_pairing(now, out);
     } else if (payload == "OFF") {
@@ -713,7 +719,7 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     } else {
       out.refused = Error::BadValue;
     }
-  } else if (topic == own_.topic(kPairingCodePart)) {
+  } else if (own == kPairingCodePart) {
     if (payload.size() > kMaxPairingCode) {
       out.refused = Error::TooLarge;
       return out;
@@ -721,7 +727,7 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     code_ = payload;
     candidate_.reset();  // its key came from the old code
     publish_status(out);
-  } else if (led_ && topic == own_.topic(kLedPart)) {
+  } else if (led_ && own == kLedPart) {
     if (payload != "ON" && payload != "OFF") {
       out.refused = Error::BadValue;
       return out;
@@ -729,11 +735,11 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     const bool on = payload == "ON";
     if (on != led_->on) out.led = led_->on = on;
     publish_status(out);
-  } else if (topic == own_.topic(kTimePart)) {
+  } else if (own == kTimePart) {
     if (Result<void> used = on_time(payload, now); !used) out.refused = used.error();
-  } else if (topic == own_.topic(kLinksPart)) {
+  } else if (own == kLinksPart) {
     on_links(payload, out);
-  } else if (topic == own_.topic(kBackupPart)) {
+  } else if (own == kBackupPart) {
     read_backup(payload, out);
   } else if (std::optional<FirmwareTopic> firmware = parse_firmware_topic(topic)) {
     on_firmware(*firmware, payload, out);

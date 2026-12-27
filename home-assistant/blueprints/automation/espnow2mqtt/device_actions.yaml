@@ -74,7 +74,7 @@ conditions:
     value_template: >-
       {{ entity != '' or
          not (data | to_json) | regex_search(
-           '"([^"]*_)?(entity|device|area|floor|label)_ids?":|"(entities|targets?)":') }}
+           '"([^"]*_)?((entity|device|area|floor|label)_ids?|entities|targets?)":') }}
 
 actions:
   - if: "{{ entity != '' }}"

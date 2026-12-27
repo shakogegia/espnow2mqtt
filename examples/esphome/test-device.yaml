@@ -20,7 +20,7 @@ substitutions:
   led_pin: ${ dict(esp32='GPIO2', esp32s2='GPIO15', esp32s3='GPIO21', esp32c5='GPIO27', esp32c6='GPIO15').get(board.variant, 'GPIO8') }
   led_inverted: ${ board.variant in ['esp32s3', 'esp32c3', 'esp32c6'] }  # it lights up when the pin is low
   # Where ESPHome gets the code. `make esphome-examples` uses the local copy.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-test-device
@@ -40,6 +40,7 @@ espnow2mqtt_device:
   expire_after: 5min
   sensors: [chip_temperature, uptime_s]
   switches: [led]
+  buttons: [identify]
   events: [boot_button]
 
 sensor:
@@ -52,14 +53,40 @@ sensor:
     name: Uptime
     update_interval: 60s
 
-switch:
+output:
   - platform: gpio
-    id: led
-    name: LED
+    id: led_output
     pin:
       number: ${led_pin}
       inverted: ${led_inverted}
       ignore_strapping_warning: ${ board.variant not in ['esp32s2', 'esp32s3'] }
+
+switch:
+  - platform: output
+    id: led
+    name: LED
+    output: led_output
+
+# The LED blinks for 5 seconds, so that you see which of your boards this is
+button:
+  - platform: template
+    id: identify
+    name: Identify
+    device_class: identify
+    entity_category: config
+    on_press:
+      - repeat:
+          count: 10
+          then:
+            - output.turn_on: led_output
+            - delay: 250ms
+            - output.turn_off: led_output
+            - delay: 250ms
+      - if:
+          condition:
+            switch.is_on: led
+          then:
+            - output.turn_on: led_output
 
 event:
   - platform: template

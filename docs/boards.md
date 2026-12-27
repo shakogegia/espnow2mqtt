@@ -91,7 +91,7 @@ Boards such as the NodeMCU, the D1 mini and the ESP-01 can be devices, with the 
 
 Some small boards distort their own signal when they send at full power. Then they hear the bridge, but the bridge doesn't hear them. We saw this on an ESP32-C3 SuperMini, and other people report it for the same kind of board. Not every one of them has the problem.
 
-You don't have to set anything. A device on an ESP32 notices this by itself and sends with less power, and its log says so. A board with a good radio stays at full power. The bridge does the same, on Wi-Fi and on a USB cable.
+You don't have to set anything. A device on an ESP32 notices this by itself and sends with less power, and its log says so. A board with a good radio stays at full power. The bridge does the same, on Wi-Fi and on a USB cable. Its details on the **ESP-NOW** page then say **Transmit power: Low**.
 
 Less power means less range. Our board arrived at the bridge with -71 dBm from only a meter away, which is enough for all packets and for updates. If the device is unreliable at its place, put a [relay](relay.md) between them, or take a board with a better antenna.
 
