@@ -135,6 +135,7 @@ A device has one request in the air at a time. The bridge answers each packet th
 - When the pair equals the last accepted one, the bridge treats the packet as resent. It publishes nothing, computes the answer again, and sends it with a new `counter`.
 - If the payload was invalid, the bridge doesn't answer, and it doesn't answer the resent packet either.
 - A device sends the same content with a new sequence number only after an answer with `resync` or `describe_again`. Those say that the bridge did not use it. At the sixth such answer in a row, the device gives up.
+- A listening device waits 250 ms after an answer to a `Report` before it sends another one that has only values of `Sensor` and `TextSensor` entities. The newest value of each goes out then. Anything else goes out at once, and takes the waiting values along. A sleeping device never waits. The bridge doesn't check this.
 - A device stops resending a packet 3 seconds after it first sent it, and ignores answers that come later. A bridge stays silent for the first 3 seconds after its boot. So a rebooted bridge never answers `resync` to a packet that it may have used before the reboot.
 
 ### What a lost packet means

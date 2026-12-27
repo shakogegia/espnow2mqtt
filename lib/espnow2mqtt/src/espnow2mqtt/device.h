@@ -261,6 +261,7 @@ class DeviceSession {
   void start_describe(uint64_t now, DeviceEffects& out);
   void start_outbox(uint64_t now, DeviceEffects& out);
   void start_hello(uint64_t now, DeviceEffects& out);
+  bool only_measurements() const;
   bool wants_hello(uint64_t now) const;
   void start_picture(uint64_t now, DeviceEffects& out);
   void start_fetch(uint64_t now, DeviceEffects& out);
@@ -317,6 +318,8 @@ class DeviceSession {
   uint8_t unused_answers_ = 0;  // in a row, each asked to send again
 
   std::vector<Outgoing> outbox_;
+  std::optional<uint64_t> reported_at_;
+  bool resting_ = false;  // has only measurements, and the last report was a moment ago
   std::optional<Picture> picture_;
   std::optional<size_t> next_part_;  // of the description
   std::optional<Seq> confirm_;
