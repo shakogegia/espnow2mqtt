@@ -52,6 +52,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_take_over,
         ws_connect_bridge,
         ws_check_for_update,
+        ws_set_battery,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -102,7 +103,7 @@ def ws_subscribe(
     connection.send_result(msg["id"])
     send()
     for entry in hass.config_entries.async_loaded_entries(DOMAIN):
-        entry.runtime_data.async_look_at_esphome()
+        entry.runtime_data.installs.async_look_at_esphome()
 
 
 @websocket_api.require_admin
@@ -157,7 +158,7 @@ async def ws_install(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Install the newest firmware on a device."""
-    await get_hub(hass).async_install(msg["mac"])
+    await get_hub(hass).installs.async_install(msg["mac"])
     connection.send_result(msg["id"])
 
 
@@ -175,7 +176,7 @@ async def ws_build(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Start a build in ESPHome. It installs the firmware, also if the page is closed by then."""
-    get_hub(hass).async_build(msg["mac"], msg.get("version"))
+    get_hub(hass).installs.async_build(msg["mac"], msg.get("version"))
     connection.send_result(msg["id"])
 
 
@@ -336,7 +337,7 @@ async def ws_create_in_esphome(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Make the config of a new device in ESPHome."""
-    file = await get_hub(hass).async_create_in_esphome(
+    file = await get_hub(hass).installs.async_create_in_esphome(
         msg["name"].strip(), msg["chip"], msg["example"]
     )
     connection.send_result(msg["id"], {"file": file})
@@ -498,3 +499,21 @@ async def ws_check_for_update(
     connection.send_result(
         msg["id"], await get_hub(hass).async_check_for_update(msg["bridge"])
     )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_battery",
+        probatio.Required("mac"): str,
+        probatio.Required("capacity"): probatio.All(int, probatio.Range(1, 1_000_000)),
+        probatio.Required("sleep_current"): probatio.All(int, probatio.Range(1, 1_000_000)),
+    }
+)
+@callback
+def ws_set_battery(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Remember the capacity of a device's battery in mAh, and its current in deep sleep in µA."""
+    get_hub(hass).set_battery(msg["mac"], msg["capacity"], msg["sleep_current"])
+    connection.send_result(msg["id"])

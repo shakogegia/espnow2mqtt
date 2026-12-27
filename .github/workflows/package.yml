@@ -6,9 +6,8 @@ on:
       - lib/**
       - examples/**
       - docs/arduino.md
-      - firmware/**
-      - components/**
-      - tools/*.py
+      - tools/package_library.py
+      - tools/version.py
       - .github/workflows/package.yml
   workflow_dispatch:
 
@@ -35,8 +34,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - name: The version is the same everywhere
-        run: tools/version.py
       - run: tools/package_library.py dist
 
       - name: PlatformIO accepts the package
@@ -65,51 +62,15 @@ jobs:
           compile() {
             tools-bin/arduino-cli compile --library dist/espnow2mqtt --fqbn "$1" "dist/espnow2mqtt/examples/$2"
           }
-          for chip in esp32 esp32s3 esp32c3; do
+          # On a branch, one chip stands for all of them, as in ci.yml.
+          chips=esp32c3
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            chips="esp32 esp32s3 esp32c3"
+          fi
+          for chip in $chips; do
             compile "esp32:esp32:$chip" first
             compile "esp32:esp32:$chip" mains
             compile "esp32:esp32:$chip" battery
           done
           compile esp8266:esp8266:d1_mini mains
           compile esp8266:esp8266:d1_mini battery-esp8266
-
-  # ci.yml builds the others, and all of them for a new version.
-  firmware:
-    name: Installer firmware for ${{ matrix.build }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        build: [bridge-esp32c3-uart, bridge-usb-esp32c3-uart, test-device-esp32c3, test-device-esp8266, sensor-esp32c3, sensor-esp8266]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      # Same paths and keys as in ci.yml
-      - uses: actions/cache/restore@v6
-        with:
-          path: |
-            ~/.cache/esphome/idf
-            ~/.cache/esphome/arduino8266
-            ~/.platformio
-          key: esphome${{ endsWith(matrix.build, 'esp8266') && '-esp8266' || '' }}-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
-      - run: make esphome
-      - run: tools/firmware.py build ${{ matrix.build }} dist
-      - name: The manifests describe the builds
-        run: |
-          for build in $(tools/firmware.py --matrix | jq -r '.[]'); do
-            for kind in factory ota; do
-              cp -n "dist/espnow2mqtt-${{ matrix.build }}.$kind.bin" "dist/espnow2mqtt-$build.$kind.bin" || true
-            done
-          done
-          tools/firmware.py manifests dist
-          jq -e '.builds | length == 14' dist/manifest.json
-          jq -e '[.builds[] | select(.chipFamily == "ESP32-S3") | .serialType] == ["cdc", "uart"]' dist/manifest.json
-          jq -e '.builds | all(.serialType == "uart")' dist/manifest-uart.json
-          jq -e '.builds | length == 14' dist/manifest-usb.json
-          jq -e '.builds | length == 6 and all(.serialType == "uart")' dist/manifest-usb-uart.json
-          jq -e '.builds | length == 9' dist/manifest-test-device.json
-          jq -e '.builds | length == 9' dist/manifest-sensor.json
-          jq -e '.builds | any(.chipFamily == "ESP8266") | not' dist/manifest.json

@@ -40,7 +40,7 @@ std::string hall_only(const std::string& components) {
   return R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node",)"
          R"("model":"HN-1","sw_version":"1.2.0",)"
          R"("via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-         R"("origin":{"name":"espnow2mqtt","sw_version":"0.31.0"},)"
+         R"("origin":{"name":"espnow2mqtt","sw_version":"0.32.0"},)"
          R"("availability":[{"topic":"espnow2mqtt/bridge/availability"},{"topic":)"
          R"("espnow2mqtt/246f28a1b2c3/reachable","value_template":)"
          R"("{{ 'offline' if value == 'offline' else 'online' }}"}],"availability_mode":"all",)"
@@ -685,8 +685,9 @@ TEST(bridge_claims_its_name_and_then_announces_one_device_per_tick) {
   Effects connected = bridge.on_mqtt_connected(kNow);
   CHECK(topics(connected) == std::vector<std::string>{kClaimTopic});
   CHECK(connected.subscribe ==
-        (std::vector<std::string>{owner_topic(device.mac), reachable_topic(device.mac),
-                                  owner_topic(silent.mac), reachable_topic(silent.mac),
+        (std::vector<std::string>{owner_topic(device.mac), may_read_topic(device.mac),
+                                  reachable_topic(device.mac), owner_topic(silent.mac),
+                                  may_read_topic(silent.mac), reachable_topic(silent.mac),
                                   kClaimTopic}));
   CHECK(bridge.tick(kNow).publish.empty());
   Effects claimed = bridge.on_mqtt_message(kClaimTopic, connected.publish[0].payload, kNow);
