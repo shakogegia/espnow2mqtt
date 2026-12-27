@@ -448,7 +448,11 @@ void Espnow2MqttDevice::add(const char *key, button::Button *button) {
 #endif
 
 void Espnow2MqttDevice::add_watch(const char *path, Trigger<std::string> *on_value) {
-  this->watches_.push_back({path, on_value});
+  this->watches_.push_back({path, on_value, nullptr});
+}
+
+void Espnow2MqttDevice::add_watch(const char *path, StateListener *listener) {
+  this->watches_.push_back({path, nullptr, listener});
 }
 
 bool Espnow2MqttDevice::find_optional_() {
@@ -571,7 +575,11 @@ void Espnow2MqttDevice::start_() {
   }
   for (const Watch &watch : this->watches_) {
     this->device_->watch(watch.path, [this, &watch](const std::optional<std::string> &state) {
-      watch.on_value->trigger(state.value_or("unknown"));
+      if (watch.listener != nullptr) {
+        watch.listener->on_state(state);
+      } else {
+        watch.on_value->trigger(state.value_or("unknown"));
+      }
       this->changed_at_ = millis();
     });
   }

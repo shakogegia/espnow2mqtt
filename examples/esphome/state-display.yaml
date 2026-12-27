@@ -37,22 +37,14 @@ external_components:
     components: [espnow2mqtt_device]
 
 espnow2mqtt_device:
-  watch:
-    - entity_id: ${temperature}
-      on_value:
-        - lambda: id(temperature) = x;
-        - component.update: oled
-    - entity_id: ${door}
-      on_value:
-        - lambda: id(door) = x;
-        - component.update: oled
 
-# What Home Assistant says, always as text. An entity that is gone is "unavailable".
-globals:
-  - id: temperature
-    type: std::string
-  - id: door
-    type: std::string
+# What Home Assistant says. The bridge tells the display when it changes.
+sensor:
+  - platform: espnow2mqtt_device
+    id: temperature
+    entity_id: ${temperature}
+    on_value:
+      - component.update: oled
 
 i2c:
   sda: ${sda_pin}
@@ -75,16 +67,22 @@ display:
     address: 0x3C
     update_interval: never  # only when there is something new
     lambda: |-
-      auto degrees = parse_number<float>(id(temperature));
-      if (degrees.has_value()) {
-        it.printf(64, 0, id(large), TextAlign::TOP_CENTER, "%.1f°", *degrees);
-      } else {
+      // An entity that is gone or unavailable has no number, and is neither open nor closed
+      if (std::isnan(id(temperature).state)) {
         it.print(64, 0, id(large), TextAlign::TOP_CENTER, "?");
+      } else {
+        it.printf(64, 0, id(large), TextAlign::TOP_CENTER, "%.1f°", id(temperature).state);
       }
-      const char *state = id(door) == "on" ? "open" : id(door) == "off" ? "closed" : "?";
+      const char *state = !id(door).has_state() ? "?" : id(door).state ? "open" : "closed";
       it.printf(64, 64, id(small), TextAlign::BOTTOM_CENTER, "Door: %s", state);
 
 binary_sensor:
+  - platform: espnow2mqtt_device
+    id: door
+    entity_id: ${door}
+    on_state_change:
+      - component.update: oled
+
   - platform: gpio
     id: boot
     pin:
