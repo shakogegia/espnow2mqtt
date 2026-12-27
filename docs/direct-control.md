@@ -51,7 +51,7 @@ A measurement starts something once, when it passes the limit. It has to pass th
 - Locks, valves, and covers that are a door, a garage door or a gate can't be controlled this way, and neither can settings.
 - If something else pairs under the address of the button, it gets nothing of this. If you forget the button and pair it again, the page asks if it is still the same device. Select **Use again**, and everything is as before.
 - If you [replace the bridge](backup.md#replace-a-broken-bridge), the new one goes on with all of this.
-- After a restart, the bridge doesn't know if a light is on, so the first press turns it on. The first value of a sensor starts only what also ends by itself.
+- After a restart, the bridge reads from the MQTT broker if a light is on. If it can't, because the broker is off or the values of the light expire, the first press turns it on. The first value of a sensor starts only what also ends by itself.
 - A bridge on Wi-Fi still needs the router. If that is off, nothing works.
 
 Home Assistant still gets every press, so you can use the same button in automations for other things.
