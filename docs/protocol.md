@@ -321,7 +321,7 @@ A device sends its [encoded description](#description-encoding) in one or more `
 
 - Every `Describe` packet of one description carries that description's `desc_hash` in its header.
 - Every chunk except the last holds 215 bytes. A description can be at most 255 × 215 = 54825 bytes.
-- The bridge accepts at most 4096 bytes and 64 entities, so that one device can't fill its memory. Each [attribute](#attributes) counts as one more entity. It refuses a larger description with `TooLarge`. It refuses at the first part when `part_count` is above 20, and otherwise at the part that takes the total over 4096 bytes. Before 0.32.0, it accepted at most 2048 bytes, in 10 parts.
+- The bridge accepts at most 4096 bytes and 64 entities, so that one device can't fill its memory. Each [attribute](#attributes) counts as one more entity. It refuses a larger description with `TooLarge`. It refuses at the first part when `part_count` is above 20, and otherwise at the part that takes the total over 4096 bytes. Before 0.33.0, it accepted at most 2048 bytes, in 10 parts.
 - The receiver accepts parts in any order and ignores a part it already has.
 - The receiver starts over when `desc_hash` or `part_count` changes.
 - When every part is in, the receiver joins the chunks in `part` order. It rejects the result with `HashMismatch` if its description hash differs from `desc_hash`.

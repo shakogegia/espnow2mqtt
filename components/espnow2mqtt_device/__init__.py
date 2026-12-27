@@ -174,7 +174,7 @@ LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
 # Limits of the library
 MAX_ENTITIES = 64  # kMaxStoredEntities. The device also counts what a light and the like can do
 MAX_DESCRIPTION = 4096  # kMaxStoredDescription
-OLD_MAX_DESCRIPTION = 2048  # of a bridge before 0.32.0
+OLD_MAX_DESCRIPTION = 2048  # of a bridge before 0.33.0
 MAX_OPTIONAL = 32
 MAX_PAIRING_CODE = 32
 SAFE_PAIRING_CODE = 6
@@ -850,7 +850,7 @@ def _final_validate(config: ConfigType) -> ConfigType:
         )
     if size > OLD_MAX_DESCRIPTION:
         _LOGGER.warning(
-            "This device has so many entities that it needs a bridge with version 0.32.0 or later. "
+            "This device has so many entities that it needs a bridge with version 0.33.0 or later. "
             "An older one doesn't show it in Home Assistant, so update the bridge first"
         )
 

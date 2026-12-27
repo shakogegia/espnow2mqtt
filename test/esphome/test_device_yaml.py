@@ -694,7 +694,7 @@ espnow2mqtt_device:
                 self.assertEqual(code != 0, size is not None, output)
                 self.assertEqual(f"of 47 entities take {size} bytes" in output, size is not None, output)
                 if warns is not None:
-                    self.assertEqual("needs a bridge with version 0.32.0 or later" in output, warns)
+                    self.assertEqual("needs a bridge with version 0.33.0 or later" in output, warns)
 
     def test_the_order_of_names_in_another_alphabet_does_not_matter(self):
         names = [
