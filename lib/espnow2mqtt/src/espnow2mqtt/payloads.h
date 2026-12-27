@@ -100,6 +100,7 @@ struct Fetch {
   FetchStep step = FetchStep::Manifest;
   uint32_t build = 0;  // of the firmware, 0 for Manifest
   uint32_t value = 0;
+  uint8_t chunks = 1;  // how many Blocks the device wants, only for Data
 };
 
 Bytes encode(const Fetch& fetch);
@@ -123,6 +124,8 @@ Result<Piece> decode_piece(ByteView payload);
 // An Ack instead of it means that there is nothing to fetch now.
 struct Block {
   Ack ack;
+  // Of the data in the firmware. With the manifest, how many chunks a Fetch can ask for:
+  // older bridges say 0, and don't understand a Fetch that asks for several.
   uint32_t offset = 0;
   Bytes data;  // empty if the bridge doesn't have it yet
 };

@@ -192,11 +192,15 @@ Result<Call> decode_call(ByteView payload) {
   return call;
 }
 
+// Without the number of chunks, as older bridges and devices know it
+constexpr size_t kShortFetch = 9;
+
 Bytes encode(const Fetch& fetch) {
   Writer w(kMaxSealedPayload);
   w.u8(static_cast<uint8_t>(fetch.step));
   w.u32(fetch.build);
   w.u32(fetch.value);
+  if (fetch.chunks != 1) w.u8(fetch.chunks);
   return take(std::move(w));
 }
 
@@ -204,8 +208,9 @@ Result<Fetch> decode_fetch(ByteView payload) {
   Reader r(payload);
   const uint8_t step = r.u8();
   Fetch fetch{static_cast<FetchStep>(step), r.u32(), r.u32()};
+  if (payload.size() > kShortFetch) fetch.chunks = r.u8();
   if (Result<void> status = r.finish(); !status) return status.error();
-  if (step > static_cast<uint8_t>(FetchStep::Failed)) return Error::BadValue;
+  if (step > static_cast<uint8_t>(FetchStep::Failed) || fetch.chunks == 0) return Error::BadValue;
   return fetch;
 }
 

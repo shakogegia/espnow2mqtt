@@ -209,7 +209,7 @@ A firmware travels over the broker and the bridge, and a device trusts neither o
 - **Builds only go up.** An old signed firmware with a known hole can't come back over the air.
 - **On an ESP32, a new firmware must prove that it can get the next one.** Until the bridge has answered it, any restart brings the old one back. A firmware without radio would otherwise need a cable, and the device may be on a roof. An [ESP8266](#esp8266-devices) can't do this, so its updates are off until the owner accepts the risk.
 - **The user starts it.** A battery device spends energy on the download, so the bridge never starts one by itself.
-- **The blocks are on the broker, not in the bridge's flash.** The bridge has no room for a second firmware next to its own. It holds two blocks of 2000 bytes in RAM.
+- **The blocks are on the broker, not in the bridge's flash.** The bridge has no room for a second firmware next to its own. It holds three blocks of 2000 bytes in RAM.
 - **The firmware isn't encrypted.** Whoever can read the broker can read it, with everything that is compiled into it, such as the pairing code or the code of an alarm.
 
 **Who signs.** The owner chooses between two places for the private key:
