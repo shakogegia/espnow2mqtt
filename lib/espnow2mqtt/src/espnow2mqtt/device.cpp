@@ -43,6 +43,11 @@ constexpr uint32_t kBlockWaitMs = 30;
 constexpr uint32_t kBlockLostMs = 10 * 1000;
 // They are a few ms apart. But the bridge can be busy, or its radio has to repeat one.
 constexpr uint32_t kNextChunkMs = 50;
+constexpr uint32_t kRelayedAnswerMs = 100;  // for the first one, if each goes two ways or more
+// With a weak signal, the radios repeat each one many times
+constexpr uint32_t kPacesToWait = 3;
+constexpr uint32_t kMaxChunkMs = 250;
+constexpr uint32_t kFetchesPerBroadcast = 16;
 constexpr uint8_t kWholeAnswers = 4;   // show that more chunks would get through
 constexpr uint8_t kFetchSends = 2;     // of one that asks for several chunks
 // The device gives up a faster way to send the data when it has more trouble than this. An
@@ -515,7 +520,8 @@ void DeviceSession::start_fetch(uint64_t now, DeviceEffects& out) {
     fetch = *update_->result;
   } else if (update_->manifest) {
     const uint32_t received = update_->received;
-    const uint32_t left = kFirmwareBlock - received % kFirmwareBlock;
+    uint32_t left = kFirmwareBlock - received % kFirmwareBlock;
+    if (!update_->later.empty()) left = std::min(left, update_->later.begin()->first - received);
     uint8_t ways = can_be_faster() ? update_->ways : 0;
     uint32_t chunks = std::min<uint32_t>(update_->chunks, left / kFirmwareChunk);
     // Through a relay, only for a whole block, because the bridge may have to send short ones
@@ -525,7 +531,12 @@ void DeviceSession::start_fetch(uint64_t now, DeviceEffects& out) {
                   static_cast<uint8_t>(chunks), ways};
   }
   update_->asked = fetch;
+  update_->came = 0;
+  update_->last_came = false;
   begin(PacketType::Fetch, encode(fetch), now, out);
+  if (fetch.step == FetchStep::Data && update_ && update_->first_ask == 0 && request_) {
+    update_->first_ask = request_->counter;
+  }
 }
 
 void DeviceSession::begin(PacketType type, ByteView payload, uint64_t now, DeviceEffects& out) {
@@ -608,13 +619,21 @@ void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   const std::optional<Attempt> next = attempt(request_->sends);
   if (!next || now - request_->first_sent >= kRequestLifetimeMs) return give_up(now, out);
   tune(next->channel, next->low_power, out);
-  // Not for a faster way without a relay
-  const bool faster = request_->type == PacketType::Fetch && update_ &&
-                      update_->asked.ways != 0 && !relayed_;
-  const bool broadcast = !faster && request_->sends % 2 == (starts_with_broadcast() ? 0 : 1);
+  bool broadcast = request_->sends % 2 == (starts_with_broadcast() ? 0 : 1);
+  if (request_->type == PacketType::Fetch && relayed_) {
+    broadcast = request_->sends % 4 != 3;  // the bridge can hear those too, if at all
+  } else if (request_->type == PacketType::Fetch && update_ && update_->asked.ways != 0) {
+    // Not for a faster way without a relay. But a few show the bridge which relays there are.
+    broadcast = request_->sends == 0 && request_->counter % kFetchesPerBroadcast == 0;
+  }
   set_tries(request_->frame, request_->sends);
   out.send = Frame{broadcast ? kBroadcast : link()->bridge, request_->frame};
   request_->next_send = now + next->wait_ms;
+  if (request_->type == PacketType::Fetch && update_) {
+    const uint32_t least = relayed_ ? kRelayedAnswerMs : next->wait_ms;
+    request_->next_send = now + std::max(least, wait_for_chunk());
+    update_->came_at = now;
+  }
   if (request_->sends++ > 0 && request_->type == PacketType::Fetch && update_) {
     ++update_->report.lost;
   }
@@ -728,7 +747,9 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
     }
     return;
   }
-  if (!request_ || ack->in_reply_to != request_->counter) return;
+  if (!request_ || ack->in_reply_to != request_->counter) {
+    return on_late_block(packet, ack->in_reply_to, now, out);
+  }
   if (request_->answered) {
     on_fetch_answer(packet, now, out);
     if (!request_->answered) request_.reset();
@@ -908,21 +929,19 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
       update_->answers_to_retry = kAnswersToRetry;
       continue_update();
     }
-  } else if (!block || (block->offset != update_->received && update_->asked.chunks == 1)) {
+  } else if (const uint32_t end = asked_until();
+             !block || block->offset < update_->asked.value || block->offset >= end) {
     problem = UpdateProblem::WrongContent;
-  } else if (block->offset > update_->received) {
-    on_chunks(false);  // the one before it got lost, so ask again from there
-    store_gathered(out);
-    return;
   } else {
-    // A copy can come through another relay
-    if (block->offset == update_->received) problem = on_firmware(block->data);
-    const Fetch& asked = update_->asked;
-    const uint32_t chunk = asked.ways & kLongChunks ? kLongFirmwareChunk : kFirmwareChunk;
-    const uint32_t end = std::min(asked.value + asked.chunks * chunk, update_->manifest->size);
-    request_->answered = !problem && update_->received < end;
-    request_->next_send = now + kNextChunkMs;
-    if (!request_->answered) on_chunks(true);
+    note_pace(now);
+    ++update_->came;
+    update_->last_came = block->offset + block->data.size() >= end;
+    problem = take_block(std::move(*block));
+    const bool all_came = update_->received >= end;
+    // One that got lost is the start of the next Fetch
+    request_->answered = !problem && !all_came && !update_->last_came;
+    request_->next_send = now + wait_for_chunk();
+    if (!request_->answered) on_chunks(all_came);
     if (!problem && (config_.hears_while_storing || !request_->answered)) store_gathered(out);
   }
   if (update_->waits_since) {
@@ -930,6 +949,64 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
     update_->waits_since.reset();
   }
   if (problem) update_failed(*problem);
+}
+
+uint32_t DeviceSession::asked_until() const {
+  const Fetch& asked = update_->asked;
+  const uint32_t chunk = asked.ways & kLongChunks ? kLongFirmwareChunk : kFirmwareChunk;
+  return std::min(asked.value + asked.chunks * chunk, update_->manifest->size);
+}
+
+// Puts the data in order. A Block after one that got lost waits for that one.
+std::optional<UpdateProblem> DeviceSession::take_block(Block block) {
+  std::map<uint32_t, Bytes>& later = update_->later;
+  if (block.offset > update_->received) {
+    if (block.offset - update_->received < kFirmwareBlock) {
+      later.emplace(block.offset, std::move(block.data));
+    }
+    return std::nullopt;
+  }
+  if (block.offset < update_->received) return std::nullopt;  // a copy
+  std::optional<UpdateProblem> problem = on_firmware(block.data);
+  while (!problem && !later.empty() && later.begin()->first <= update_->received) {
+    const auto next = later.begin();
+    if (next->first == update_->received) problem = on_firmware(next->second);
+    later.erase(next);
+  }
+  return problem;
+}
+
+// The answer to an earlier Fetch, which came after the device had asked again. It has data that
+// the device would else wait for once more.
+void DeviceSession::on_late_block(const Packet& packet, uint32_t in_reply_to, uint64_t now,
+                                  DeviceEffects& out) {
+  if (packet.header.type != PacketType::Block || !update_ || !update_->manifest ||
+      update_->result || update_->first_ask == 0 || in_reply_to < update_->first_ask ||
+      (request_ && request_->type != PacketType::Fetch)) {
+    return;
+  }
+  Result<Block> block = decode_block(packet.payload);
+  if (!block || block->data.empty()) return;
+  note_pace(now);
+  if (const std::optional<UpdateProblem> problem = take_block(std::move(*block))) {
+    request_.reset();
+    return update_failed(*problem);
+  }
+  if (request_ && update_->received >= asked_until()) request_.reset();
+  if (config_.hears_while_storing || !request_) store_gathered(out);
+}
+
+// The longest time between two Blocks. It soon forgets one that was slow only once. If the
+// device asked again too early, the bridge would send the same data twice, and that takes the
+// most time where the signal is worst.
+void DeviceSession::note_pace(uint64_t now) {
+  const auto gap = static_cast<uint32_t>(now - update_->came_at);
+  update_->came_at = now;
+  update_->pace_ms = std::max(gap, update_->pace_ms * 7 / 8);
+}
+
+uint32_t DeviceSession::wait_for_chunk() const {
+  return std::clamp(kPacesToWait * update_->pace_ms, kNextChunkMs, kMaxChunkMs);
 }
 
 // Not every device and relay can take so many frames in a row. With one chunk per Fetch, an
@@ -941,7 +1018,8 @@ void DeviceSession::on_chunks(bool all_came) {
   if (all_came) retry_faster();
   if (update_->asked.ways & kLongChunks) return;
   if (!all_came) {
-    update_->chunks = std::max<uint8_t>(update_->chunks / 2, 1);
+    // If only the end is missing, that were too many. A gap is only bad luck.
+    if (!update_->last_came) update_->chunks = std::clamp<uint8_t>(update_->came, 1, update_->chunks);
     update_->whole_answers = 0;
   } else if (update_->chunks < update_->max_chunks && ++update_->whole_answers >= kWholeAnswers) {
     ++update_->chunks;

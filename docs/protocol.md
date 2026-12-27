@@ -652,10 +652,11 @@ A device that loses the connection keeps what it has as long as it stays on. It 
 
 Most of the time of a download goes into waiting for the next answer, so one `Fetch` can get several `Block` packets. All have the same `in_reply_to`, and the `offset` rises by 200 from one to the next. They end early at the end of a block of 2000 bytes or of the firmware.
 
-- The device takes them only in order. If one is missing, or if the next one doesn't come within 50 ms, it asks again from the first byte that it doesn't have.
-- After that, it asks for half as many, and at least for 1. After 4 full answers in a row, it asks for 1 more. If a `Fetch` for several gets no answer after two tries, it asks for 1. So a download also gets through where only single packets do.
+- If one is missing, the device keeps the ones after it, and next asks only for the missing part. Up to version 0.28.1, it takes them only in order, and asks for all of them again.
+- If the next one doesn't come in time, the device asks again from the first byte that it doesn't have. It waits for 50 ms, or for 100 ms for the first one through a relay, or for 3 times as long as the slowest one took lately, up to 250 ms. With a weak signal, the radios repeat each packet many times, and the answer is only late. One that comes after the device has asked again still counts.
+- If the last ones don't come, it then asks for as many as came, and at least for 1. After 4 full answers in a row, it asks for 1 more. If a `Fetch` for several gets no answer after two tries, it asks for 1. So a download also gets through where only single packets do.
 - An older bridge refuses a `Fetch` with `chunks`, and has 0 as the `offset` of the manifest. The device then always asks for 1, and leaves `chunks` out. An older device does so with every bridge.
-- If the device's radio doesn't confirm the last packet of an answer, the bridge sends it again, up to twice. It doesn't do this for the others, because the device notices the gap with the next packet.
+- If the device's radio doesn't confirm the last packet of an answer, the bridge sends it again, up to twice. It doesn't do this for the others, because the device asks for those.
 - A relay needs nothing for this. It passes on each packet by itself.
 - An ESP8266 can't take packets while it writes to its flash. So it writes only when an answer is complete, and asks for more after that. An ESP32 asks first and then writes, so the bridge can work on the next answer in that time. The time that a write takes doesn't count as waiting for an answer, on any chip.
 
@@ -668,6 +669,8 @@ With relays, a packet can reach the bridge in several ways. From the moment that
 - A lost answer counts 3, and a `Fetch` that asks for later data takes back 1. A `Fetch` that asks for the same data again also counts 3, or 1 if it asks for [long or fast frames](#long-and-fast), because the device can still give those up. Above 8, the path has failed.
 - The bridge then takes the path with the fewest failures for its successes, which can be the same one again. If two are equal, it takes the one with the stronger signal at the bridge. It counts at most 64 successes, and a failure takes away three quarters of them. So a relay that has worked well stays after a bad moment, but not if it loses power.
 - If the path is a relay that can't [pass on long frames](#relays-and-updates), and a packet comes through one that can, the bridge moves there. If that one has failed before, it does so only after 16 answers got through on the slower way, then after 32 more, and then never again.
+- If only [the lowest rate](#long-and-fast) gets through on the path, the bridge once tries each other path that could be faster. That is the direct way, or a relay that passes on long frames. The path that it leaves counts as failed once.
+- It takes only a path on which it has heard the device in the last 3 seconds. Up to version 0.28.1, it could go back to the direct way although the device was out of reach.
 - The device needs to know nothing about this. It takes from the answers whether it needs a relay.
 
 ### Long and fast frames {#long-and-fast}
@@ -681,9 +684,10 @@ ESP-NOW sends at 1 Mbit/s, so a frame of 250 bytes is in the air for more than 2
 
 - Only `Block` packets with data use them. All others stay at 250 bytes and 1 Mbit/s, which reaches farthest.
 - **The bridge looks for the highest rate that gets through**: 11, 5.5 or 1 Mbit/s, all of 802.11b. It starts with the highest, and goes one down when the radio of the device doesn't confirm two frames that are fewer than 8 others apart. After 32 confirmed frames, it tries the next higher rate again, and then after twice as many each time that it fails. Versions 0.23.0 and 0.23.1 send at 12 Mbit/s, and don't look for another rate.
+- **At 1 Mbit/s, the bridge sends no long frames**, except for a `Fetch` for a single one. One takes 12 ms, and most get lost if some do. The device gets the same data in chunks of 200 bytes.
 - **The device goes back by itself if they don't get through.** An answer that doesn't come in full counts 3, and a full one takes back 1. Above 8, the device gives up the higher rate, and later in the same way the long frames.
 - **It tries them again**, because it may only have been a bad moment. That is after 16 full answers in the slower way, and then after twice as many each time that they fail. Two losses in a row are enough then to give them up.
-- Without a relay, the device sends a `Fetch` for one of these ways only to the bridge's address, and never as a broadcast.
+- Without a relay, the device sends a `Fetch` for one of these ways only to the bridge's address, but every 16th one as a broadcast. So the bridge gets to know if a relay is near, which may be a better way.
 - A device that has less than 1000 bytes left in a block of 2000 asks for chunks of 200 there.
 - A bridge refuses a `Fetch` with a bit that it doesn't know. An older one refuses `ways` as a whole, so a device never sends it without the offer.
 
@@ -692,8 +696,9 @@ ESP-NOW sends at 1 Mbit/s, so a frame of 250 bytes is in the air for more than 2
 Up to version 0.26.0, all data through a relay goes in chunks of 200 bytes at 1 Mbit/s, and the relay broadcasts it. Now:
 
 - The bridge sends `Block` packets with data to a relay at the highest rate that gets through, also if the device didn't ask for it. Between them, it doesn't matter what the device can do.
-- A relay remembers from which radio the last `Fetch` of each device came that it passed on. For 1 second, it sends the `Block` that answers it to that address instead of as a broadcast. The radio at that address confirms the frame, and the relay's radio repeats it if not.
-- A `Block` answers a `Fetch` if its `peer_epoch` is the `epoch` of the `Fetch`, the other way around too, and both have the same `desc_hash`. The relay can't check if a `Fetch` is genuine. So the address of the device itself counts more than any other, and if the `Block` fits several devices, or the `Fetch` came from several relays, the relay broadcasts it as before.
+- A relay remembers from which radio the last `Fetch` of each device came. For 1 second, it sends the `Block` that answers it to that address instead of as a broadcast. The radio at that address confirms the frame, and the relay's radio repeats it if not.
+- Two relays can hear the same device, and the one near the bridge may hear only some of its packets. If the relay near the bridge got the last `Fetch` only from the other one, but others from the device itself, it broadcasts the `Block`, so that the other one passes it on. It also does that for the next 4 answers if the device sends a `Fetch` again after an answer went to its own address. Each time that this happens, it's for twice as many, up to 64. Up to version 0.28.1, one packet from the device's own radio was enough for a whole second, and such an update could take many minutes.
+- A `Block` answers a `Fetch` if its `peer_epoch` is the `epoch` of the `Fetch`, the other way around too, and both have the same `desc_hash`. The relay can't check if a `Fetch` is genuine. So the address of the device itself counts more than any other for the same `Fetch`, and if the `Block` fits several devices, or the `Fetch` came from several relays, the relay broadcasts it as before.
 - Bit 2 in the offer with the manifest says that the bridge can use the ways through a relay too. It is never in a `Fetch`. Without it, a device asks for neither way as long as its answers come through a relay.
 - If the device asks for the higher rate, the bridge writes 2 into the upper 4 bits of the last header byte of each `Block`, where a packet of a device has `tries`. The relay then also sends at 11 Mbit/s. 1 would mean 5.5 Mbit/s, and 0 is 1 Mbit/s.
 - A relay that can pass on long frames says so in the [extras](#hello) of its `Hello`. An ESP8266 and older relays can't. Through those, and through two relays in a row, the bridge sends the same data in chunks of 200 bytes, even if the device asked for long ones. A `Fetch` for a single long one gets an empty `Block` there, because the device would take a gap or a copy in several short ones for a damaged firmware. Through a relay, a device therefore asks for long ones only at the start of a block of 2000 bytes.
