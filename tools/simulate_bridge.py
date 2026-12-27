@@ -302,6 +302,9 @@ class Simulation:
             return
         if key == "e2m_update":
             threading.Thread(target=self.install, daemon=True).start()
+        if key == "e2m_place":
+            self.find_place(mac)
+            return
         if key == "e2m_forget":
             self.forget(mac)
             return
@@ -312,6 +315,17 @@ class Simulation:
         if key == "live_log" and payload == "ON":
             for level, text in LIVE_LINES:
                 self.publish(f"espnow2mqtt/{mac}/log", {"level": level, "text": text})
+
+    def find_place(self, mac):
+        """Answers once instead of again and again, a little better each time."""
+        known = self.devices[mac]
+        looks = known["looks"] = known.get("looks", 0) + 1
+        heard = {"rssi": min(known["rssi"] + 4 * looks, -40), "loss": 0, "route": "Bridge"}
+        asleep = any(e["key"] == "battery" for e in known["entities"])
+        asked = 0 if asleep else min(looks, 10)
+        for diagnostics in (None, heard):
+            place = {"diagnostics": diagnostics, "asked": asked, "answers": asked}
+            self.publish(f"espnow2mqtt/{mac}/place", place)
 
     def forget(self, mac):
         known = self.devices.pop(mac)

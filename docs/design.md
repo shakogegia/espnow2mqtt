@@ -39,7 +39,7 @@ The 1-byte entity id keeps reports small. A device sends its full description on
 
 A CRC-16 of the encoded description goes in every packet header. If the bridge lost the description, or the device firmware changed it, the hashes differ. The bridge then doesn't use the report and asks the device to describe itself again. The device sends its description and then the report. A CRC-16 is enough here because the hash only detects change. The tag already stops forgery.
 
-The bridge decodes each description as untrusted input. It rejects bad keys, duplicate ids or keys, a `Select` or `Event` with no options, a `Number` with no range, and unknown kinds. Code after the decoder can then trust the description. The packet format allows a description of about 55 KB. The bridge refuses one over 2048 bytes or 64 entities, so that one device can't fill its memory. 32 devices fit at most.
+The bridge decodes each description as untrusted input. It rejects bad keys, duplicate ids or keys, a `Select` or `Event` with no options, a `Number` with no range, and unknown kinds. Code after the decoder can then trust the description. The packet format allows a description of about 55 KB. The bridge refuses one over 4096 bytes or 64 entities, so that one device can't fill its memory. 32 devices fit at most.
 
 ## Packets
 
@@ -246,7 +246,7 @@ The signature is ECDSA with P-256, because the crypto libraries of every ESP32 a
 - The bridge watches 64 paths. If devices ask for more, the oldest ones fall out, and each new question starts with "no value yet".
 - The bridge answers a device before the broker has confirmed the message. If MQTT stays away for more than 30 seconds after that, the bridge drops events and calls that it still holds, because an old button press must not act late.
 - An event or a call gets lost if the connection to the broker has died and the bridge hasn't noticed yet, which can take half a minute. The bridge doesn't use QoS 1 against that, because it can deliver a message twice. Values are not lost: the bridge publishes the newest ones again after it reconnects.
-- One subscription is enough for all controls of a device. Only a bridge on a USB cable with an older version of the integration needs one for each. It subscribes to at most 352 topics, and logs those that it can't subscribe to.
+- One subscription is enough for all controls of a device. Only a bridge on a USB cable with an older version of the integration needs one for each. It subscribes to at most 352 topics, with two more for each device, 64 for the paths that the devices watch and a few of its own, and logs those that it can't subscribe to.
 - Don't publish commands with the retain flag. The bridge clears retained messages on a command topic before it subscribes, but one that arrives while the bridge runs is repeated after the next reconnect to the broker.
 
 ### When the bridge's flash fails

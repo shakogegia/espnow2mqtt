@@ -84,6 +84,21 @@ uint32_t check_of(const DeviceRtc& rtc) {
          description_hash(ByteView(bytes, sizeof bytes).skip(sizeof rtc.check));
 }
 
+}  // namespace
+
+DeviceRtc failed_start(uint8_t count) {
+  DeviceRtc rtc;
+  rtc.failed_starts = count;
+  rtc.check = check_of(rtc);
+  return rtc;
+}
+
+uint8_t failed_starts(const DeviceRtc& rtc) {
+  return rtc.check == check_of(rtc) ? rtc.failed_starts : 0;
+}
+
+namespace {
+
 const Ack* ack_of(const Ack& ack) { return &ack; }
 template <class Payload>
 const Ack* ack_of(const Payload& payload) {
@@ -156,7 +171,7 @@ Result<DeviceSession> DeviceSession::boot(const DeviceConfig& config, const Devi
 Result<DeviceSession> DeviceSession::wake(const DeviceConfig& config, DeviceRtc& rtc) {
   const DeviceRtc saved = rtc;
   rtc = DeviceRtc{};
-  if (saved.check != check_of(saved)) return Error::NoSavedState;
+  if (saved.check != check_of(saved) || saved.failed_starts != 0) return Error::NoSavedState;
   Result<Bytes> description = check(config);
   if (!description) return description.error();
   const std::unique_ptr<DeviceSession> session(new DeviceSession(

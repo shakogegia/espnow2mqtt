@@ -85,10 +85,16 @@ struct DeviceRtc {
   uint8_t tell_after = 0;
   uint32_t wakes = 0;
   uint32_t awake_ms = 0;
+  uint8_t failed_starts = 0;  // see failed_start()
   uint8_t start = 0;  // a StartReason that the bridge hasn't heard yet
-  uint8_t unused = 0;
   uint16_t told_lines[kToldLines] = {};  // see DeviceSession::add_log(). 0 is none
 };
+
+// What a device that sleeps keeps while it waits after a start that failed, because its
+// flash or its radio didn't work: how many of them there were in a row, and no session.
+DeviceRtc failed_start(uint8_t count);
+// That count, or 0 for anything else.
+uint8_t failed_starts(const DeviceRtc& rtc);
 
 enum class Notice : uint8_t {
   // The bridge did not answer. Queued events and calls are dropped, and the

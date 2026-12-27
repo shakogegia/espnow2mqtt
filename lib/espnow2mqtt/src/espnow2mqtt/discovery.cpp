@@ -1334,6 +1334,15 @@ Message log_message(const Mac& device, const LogLine& line) {
   return {"espnow2mqtt/" + mac_text(device) + "/log", json.str()};
 }
 
+Message place_message(const Mac& device, const std::optional<Message>& diagnostics, size_t asked,
+                      size_t answers) {
+  JsonObject json;
+  json.raw("diagnostics", diagnostics ? diagnostics->payload : "null")
+      .raw("asked", std::to_string(asked))
+      .raw("answers", std::to_string(answers));
+  return {"espnow2mqtt/" + mac_text(device) + "/place", json.str()};
+}
+
 static std::string numbers(const std::vector<uint8_t>& list) {
   std::string json = "[";
   for (const uint8_t number : list) {

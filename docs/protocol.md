@@ -273,6 +273,14 @@ An older bridge takes it for the state of an entity, and never has a value.
 
 The bridge publishes the paths that a device asks for to `espnow2mqtt/<mac>/watch`, as a sorted JSON list such as `["light.desk#brightness","sun.sun"]`. `bridge.time` is not in it. Home Assistant can then offer to share those states. A listening device names all of its paths in each `Hello`, so the list is exact. A device that sleeps names only those that it still lacks, so the bridge adds them up until the device's `epoch` changes. The list has at most 32 paths. It is empty after **Forget device**, and for a listening device that no longer watches anything the payload is empty too.
 
+#### Who may read a state
+
+Home Assistant's integration says in `espnow2mqtt/<mac>/may_read` which paths a device may read, such as `0123456789abcdef light.desk#brightness sun.sun`. The first word is the mark of the device's key, as in its [owner message](#owner-of-a-device). Then come at most 32 paths, each after a space. The bridge has no value for any other path of this device, and sends no nudge when it changes. If the mark is not the one of the key that the device has now, the device may read nothing. `bridge.time` is always allowed.
+
+The integration publishes this for every device as soon as it knows the key, also without any path. Without a message, or with an empty one, a device may read all that is under `statestream`. So a bridge works without the integration, or with an older one. The integration makes the messages empty while Home Assistant has `mqtt_statestream`, because that shares states with all devices, and when somebody removes the integration.
+
+A list stays valid over a reconnect to the broker. If the broker hasn't sent it again when the echo of the bridge's claim arrives, it is gone. A device that has just paired may read nothing until its first list arrives, if another device of the bridge has a list.
+
 ### Set
 
 | Field | Type | Value |
@@ -313,7 +321,7 @@ A device sends its [encoded description](#description-encoding) in one or more `
 
 - Every `Describe` packet of one description carries that description's `desc_hash` in its header.
 - Every chunk except the last holds 215 bytes. A description can be at most 255 × 215 = 54825 bytes.
-- The bridge accepts at most 2048 bytes and 64 entities, so that one device can't fill its memory. Each [attribute](#attributes) counts as one more entity. It refuses a larger description with `TooLarge`. It refuses at the first part when `part_count` is above 10, and otherwise at the part that takes the total over 2048 bytes.
+- The bridge accepts at most 4096 bytes and 64 entities, so that one device can't fill its memory. Each [attribute](#attributes) counts as one more entity. It refuses a larger description with `TooLarge`. It refuses at the first part when `part_count` is above 20, and otherwise at the part that takes the total over 4096 bytes. Before 0.33.0, it accepted at most 2048 bytes, in 10 parts.
 - The receiver accepts parts in any order and ignores a part it already has.
 - The receiver starts over when `desc_hash` or `part_count` changes.
 - When every part is in, the receiver joins the chunks in `part` order. It rejects the result with `HashMismatch` if its description hash differs from `desc_hash`.
@@ -331,8 +339,9 @@ A device sends its [encoded description](#description-encoding) in one or more `
 | `expire_after_s` | `u16` | Seconds until values from this device expire. `0` means they never expire |
 | `entity_count` | `u8` | Number of entities |
 | entities | | `entity_count` entities |
-| `product` | `str` | Only if the device takes [firmware updates](#firmware-updates). Matches `[a-z0-9_]{1,32}` |
-| `build` | `u32` | Only with `product`. The build number of the firmware |
+| `product` | `str` | Only if the device takes [firmware updates](#firmware-updates), or if extras follow. Matches `[a-z0-9_]{1,32}`, or is empty in front of extras |
+| `build` | `u32` | Only with `product`. The build number of the firmware, or 0 with an empty `product` |
+| extras | | The rest of the description. For each, its type as a `u8`, the number of its bytes as a `u16`, and these bytes. See [Extras of a description](#description-extras) |
 
 Each entity has these fields.
 
@@ -358,11 +367,20 @@ Each entity has these fields.
 
 An `options` field with a count of 0 means no options. A `Sensor` has no options, so its `options` can hold one digit, such as `2`: how many decimals to show. The [discovery message](#discovery-payload) passes it on.
 
+#### Extras of a description {#description-extras}
+
+`extras` has room for the fields that later versions add. No type has a meaning yet.
+
+- The bridge skips an extra with a type below 128 that it doesn't know. The device works then, without what that field is for.
+- The bridge refuses a description with an extra from type 128 on that it doesn't know, with `Unsupported`. Those are for a field that a device can't do without.
+
+A bridge before 0.32.0 refuses every extra with `TrailingBytes`. So a device sends an extra only for something that its user has set, and never one for all devices. The guide of what the field is for says which bridge it needs.
+
 #### Firmware version
 
 The device library adds its own version to that of the firmware, such as `1.2.0 (espnow2mqtt 0.8.1)`, or only `espnow2mqtt 0.8.1` if the firmware has none. In ESPHome, the version of the firmware is that of the `project`, or else `ESPHome 2026.12.2`. If the text would be longer than 63 bytes, the library leaves its version out. The bridge passes the text on as it is, except in the [update message](#update-message), where it leaves out the library.
 
-This is not a field of its own, because older bridges refuse a description with bytes that they don't know.
+This is not a field of its own, because bridges before 0.32.0 refuse a description with bytes that they don't know.
 
 ### Entity kinds
 
@@ -464,7 +482,8 @@ A description comes from a device, so the bridge treats it as untrusted. Decodin
 | Rule | Error |
 |---|---|
 | The data ends before the last field | `Truncated` |
-| Bytes remain after the last field | `TrailingBytes` |
+| An empty `product` has a `build` that is not 0, or no extra behind it | `TrailingBytes` |
+| An extra has a type from 128 on. The bridge knows none of them yet | `Unsupported` |
 | A string is longer than 63 bytes | `BadString` |
 | `kind` is not in the entity kind table | `UnknownKind` |
 | `key` does not match `[a-z0-9_]{1,32}` | `BadKey` |
@@ -479,7 +498,7 @@ The bridge and the device library check two more rules before they use a descrip
 
 | Rule | Error |
 |---|---|
-| Longer than 2048 bytes, or more than 64 entities and attributes | `TooLarge` |
+| Longer than 4096 bytes, or more than 64 entities and attributes | `TooLarge` |
 | A `key` starts with `e2m_`. The library uses those for its [own entities](#entities-that-the-bridge-adds) | `ReservedKey` |
 
 ### Description hash
@@ -866,6 +885,8 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
 | `espnow2mqtt/<mac>/log` | bridge to Home Assistant's integration | no | [Log message](#log-message) |
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
+| `espnow2mqtt/<mac>/place` | bridge to Home Assistant's integration | no | [Place message](#place-message), while somebody looks for a good place |
+| `espnow2mqtt/<mac>/may_read` | Home Assistant's integration to bridge | yes | [Who may read a state](#who-may-read-a-state). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
 | `espnow2mqtt/<mac>/update` | bridge to Home Assistant | yes | [Update message](#update-message), if the device takes updates |
 | `espnow2mqtt/<mac>/download` | bridge to Home Assistant's integration | no | [Download message](#download-message), after a download |
@@ -1271,6 +1292,14 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 ### Log message
 
 The bridge publishes `{"level":"warning","text":"sht4x: No answer"}` to `espnow2mqtt/<mac>/log` for each line of the log that a device says in the extras of a [Hello](#hello). `level` is `error`, `warning`, `info` or `debug`. `text` has no control characters, and nothing that isn't UTF-8. The message is not retained, and no entity reads it. The integration lists errors and warnings in the activity of the ESP-NOW page. While the state of the device's switch `live_log` is `ON`, it also keeps the last 100 lines of any level for the device's page.
+
+### Place message
+
+While somebody looks for a good place for a device, the bridge publishes `{"diagnostics":{"rssi":-58,"loss":3,"route":"Bridge","awake":true},"asked":10,"answers":9}` to `espnow2mqtt/<mac>/place` after each packet of the device. `diagnostics` is a [diagnostics message](#diagnostics-message).
+
+`ON` on `espnow2mqtt/<mac>/set/e2m_place` starts that. It ends 20 seconds after the last `ON`, so Home Assistant's integration sends one every 5 seconds. The bridge also answers each `ON` with such a message, in which `diagnostics` is `null`. An older bridge doesn't answer.
+
+The bridge sends a [nudge](#ack) to a device that said `listening` every 1.25 seconds in that time, without the usual repetition. `asked` says how many of the last nudges count, at most 10, and `answers` how many of them a `Hello` followed. If the last packet came through a relay, the relay gets a nudge too, because its `Hello` says how well it hears the device. A device that sleeps gets no nudge, and then `asked` is 0.
 
 ### Call message
 

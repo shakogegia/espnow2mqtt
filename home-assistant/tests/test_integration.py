@@ -20,6 +20,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.json import json_bytes
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     MockModule,
@@ -1075,6 +1076,39 @@ async def test_the_page_hears_of_changes(hass, entry, ws, send):
         pass
 
 
+async def test_the_page_sees_live_how_well_a_device_is_heard(hass, ws, send, mqtt_mock):
+    mqtt_mock.async_publish.reset_mock()
+    ask = (f"{BASE}/set/e2m_place", "ON")
+    subscription = await ws("find_place", mac=MAC)
+    assert subscription["success"]
+    assert published(mqtt_mock) == [ask]
+
+    await send(topic=f"{BASE}/place", payload={"diagnostics": None, "asked": 0, "answers": 0})
+    event = (await ws.client.receive_json())["event"]
+    assert event == {"heard": None, "asked": 0, "answers": 0}
+    heard = {"rssi": -40, "loss": None, "route": "Plug", "relay": "246f28a1b2c4", "relay_rssi": -71}
+    await send(topic=f"{BASE}/place", payload={"diagnostics": heard, "asked": 10, "answers": 9})
+    event = (await ws.client.receive_json())["event"]
+    assert event["heard"]["relay_rssi"] == -71
+    assert event["heard"]["route"] == "Plug"
+    assert (event["asked"], event["answers"]) == (10, 9)
+
+    # The bridge needs it again and again, until the page is closed
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=6))
+    await hass.async_block_till_done()
+    assert published(mqtt_mock) == [ask, ask]
+    await ws.client.send_json_auto_id(
+        {"type": "unsubscribe_events", "subscription": subscription["id"]}
+    )
+    assert (await ws.client.receive_json())["success"]
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=20))
+    await hass.async_block_till_done()
+    assert published(mqtt_mock) == [ask, ask]
+
+    await send(topic=f"{BRIDGE}/availability", payload="offline")
+    assert (await ws("find_place", mac=MAC))["error"]["translation_key"] == "bridge_offline"
+
+
 async def test_the_pairing_code_goes_first(ws, mqtt_mock):
     mqtt_mock.async_publish.reset_mock()
     assert (await ws("pair", bridge="bridge", code="s3cret"))["success"]
@@ -1250,6 +1284,7 @@ async def test_only_administrators_get_in(hass, entry, hass_ws_client, hass_read
         {"type": f"{DOMAIN}/remove_device", "mac": MAC},
         {"type": f"{DOMAIN}/remove_bridge", "name": "bridge"},
         {"type": f"{DOMAIN}/set_led", "bridge": "bridge", "pin": 8},
+        {"type": f"{DOMAIN}/find_place", "mac": MAC},
         {"type": f"{DOMAIN}/firmware_key"},
         {"type": f"{DOMAIN}/create_firmware_key"},
         {"type": f"{DOMAIN}/set_firmware_key", "key": "key"},

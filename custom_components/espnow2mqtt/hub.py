@@ -97,6 +97,7 @@ NAME_ACTION = "set_name"
 _LOGGER = logging.getLogger(__name__)
 
 FORGET_TIMEOUT = 10  # seconds
+PLACE_AGAIN = timedelta(seconds=5)  # the bridge stops after 20 seconds without it
 # How long the bridge has to stay reachable with another antenna. It tries one for 60 seconds.
 ANTENNA_TEST = 10
 LOOK_TIMEOUT = 30  # seconds, for a bridge that looks on the website
@@ -379,6 +380,21 @@ def _setting(component: dict[str, Any], payload: str) -> str | None:
         case _:
             return None
     return state if state in SETTLED else None
+
+
+def _signal(diagnostics: Mapping[str, Any]) -> dict[str, Any]:
+    """Return how well a bridge heard a device, and on which way."""
+    relays = _integer(diagnostics.get("relays"))
+    # With two relays, older bridges say it of the last one, which the packet didn't go to first
+    heard_first = "first_relay_rssi" if (relays or 1) > 1 else "relay_rssi"
+    return {
+        "rssi": _integer(diagnostics.get("rssi")),
+        "route": _text(diagnostics.get("route")) or None,
+        "relay": _text(diagnostics.get("relay")) or None,
+        "relays": relays,
+        "first_relay": _text(diagnostics.get("first_relay")) or None,
+        "relay_rssi": _integer(diagnostics.get(heard_first)),
+    }
 
 
 def _integer(value: Any) -> int | None:
@@ -1254,6 +1270,44 @@ class Hub:
             *(f"{DOMAIN}/{mac}/{key}" for key in ("update", "watch", "owner", "reachable")),
         )
 
+    async def async_find_place(
+        self, mac: str, tell: Callable[[dict[str, Any]], None]
+    ) -> CALLBACK_TYPE:
+        """Tell how well the bridge hears a device, for each of its packets, until it is stopped.
+
+        The bridge asks a device that is always on about once a second. One that sleeps sends a
+        packet when it wakes.
+        """
+        self._online_bridge(self._device(mac).bridge)
+        ask = f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}place"
+
+        @callback
+        def on_message(msg: mqtt.ReceiveMessage) -> None:
+            place = _json_object(msg.payload)
+            heard = place.get("diagnostics")
+            tell(
+                {
+                    "heard": _signal(heard) if isinstance(heard, dict) else None,
+                    "asked": _integer(place.get("asked")) or 0,
+                    "answers": _integer(place.get("answers")) or 0,
+                }
+            )
+
+        async def go_on(_now: datetime) -> None:
+            if mqtt.is_connected(self._hass):
+                await mqtt.async_publish(self._hass, ask, "ON", 1)
+
+        unsubscribe = await mqtt.async_subscribe(self._hass, f"{DOMAIN}/{mac}/place", on_message)
+        await mqtt.async_publish(self._hass, ask, "ON", 1)
+        stop_asking = async_track_time_interval(self._hass, go_on, PLACE_AGAIN)
+
+        @callback
+        def stop() -> None:
+            stop_asking()
+            unsubscribe()
+
+        return stop
+
     async def async_keep_entities(self, mac: str) -> None:
         """Let a device replace the one that it was in ESPHome's integration."""
         self._device(mac)
@@ -1650,19 +1704,13 @@ class Hub:
         match rest:
             case ["diagnostics"]:
                 diagnostics = _json_object(msg.payload)
-                contact.rssi = _integer(diagnostics.get("rssi"))
+                for name, value in _signal(diagnostics).items():
+                    setattr(contact, name, value)
                 contact.loss = _integer(diagnostics.get("loss"))
                 if contact.loss is None or contact.loss < HIGH_LOSS:
                     contact.lossy_since = None
                 elif contact.lossy_since is None:
                     contact.lossy_since = contact.last_seen
-                contact.route = _text(diagnostics.get("route")) or None
-                contact.relay = _text(diagnostics.get("relay")) or None
-                contact.relays = _integer(diagnostics.get("relays"))
-                contact.first_relay = _text(diagnostics.get("first_relay")) or None
-                # With two relays, older bridges say it of the last one, which the packet didn't go to first
-                heard_first = "first_relay_rssi" if (contact.relays or 1) > 1 else "relay_rssi"
-                contact.relay_rssi = _integer(diagnostics.get(heard_first))
                 contact.awake = diagnostics.get("awake") is True
                 # A bridge that has just started doesn't know them until the device says them again
                 if contact.awake or "awake_ms" in diagnostics:

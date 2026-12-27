@@ -444,6 +444,61 @@ TEST(a_changed_state_nudges_only_the_devices_that_watch_it) {
   CHECK(lamp.bridge.on_mqtt_message("statestream/light/desk/state", "off", kNow).send.empty());
 }
 
+TEST(a_device_gets_only_the_states_that_it_may_read) {
+  using Values = std::vector<std::optional<std::string>>;
+  Lamp lamp;
+  const Hello ask = {true, std::nullopt, {"light.desk", "bridge.time", "sun.sun", "light.sofa"}};
+  const auto values = [&] { return lamp.values_in(lamp.say(ask)); };
+  const auto allow = [&](const std::string& text) {
+    return lamp.bridge.on_mqtt_message(may_read_topic(lamp.device.mac), text, kNow);
+  };
+  const std::string mark = mark_text(key_mark(lamp.device.key));
+  // Home Assistant hears about all of them, whatever the device may read
+  CHECK_EQ(payload_on(lamp.say(ask), "espnow2mqtt/246f28a1b2c3/watch"),
+           std::string(R"(["light.desk","light.sofa","sun.sun"])"));
+  const std::string time = "1798183800";
+  lamp.bridge.on_mqtt_message("espnow2mqtt/bridge/set/time", time, kNow);
+  lamp.bridge.on_mqtt_message("statestream/light/desk/state", "on", kNow);
+  lamp.bridge.on_mqtt_message("statestream/sun/sun/state", "up", kNow);
+  lamp.bridge.on_mqtt_message("statestream/light/sofa/state", "off", kNow);
+
+  // Without the integration, or with an older one
+  CHECK(values() == (Values{"on", time, "up", "off"}));
+
+  CHECK(allow(mark + " sun.sun").send.empty());
+  CHECK(values() == (Values{std::nullopt, time, "up", std::nullopt}));
+  CHECK(lamp.bridge.on_mqtt_message("statestream/light/desk/state", "off", kNow).send.empty());
+  CHECK(lamp.is_nudge(lamp.bridge.on_mqtt_message("statestream/sun/sun/state", "down", kNow)));
+  CHECK(values() == (Values{std::nullopt, time, "down", std::nullopt}));
+
+  // The bridge has the state already, so only this tells the device that it can have it
+  CHECK(lamp.is_nudge(allow(mark + " light.desk sun.sun")));
+  CHECK(values() == (Values{"off", time, "down", std::nullopt}));
+
+  // Nothing is allowed, or it was for the key of another device under this address
+  for (const std::string& none : {mark, std::string(16, '0') + " light.desk", std::string("light.desk")}) {
+    allow(none);
+    CHECK(values() == (Values{std::nullopt, time, std::nullopt, std::nullopt}));
+  }
+
+  // The list stays over a reconnect, because a device can ask before the broker has sent it again
+  allow(mark + " sun.sun");
+  lamp.bridge.on_mqtt_connected(kNow);
+  CHECK(values() == (Values{std::nullopt, time, "down", std::nullopt}));
+  allow(mark + " light.sofa");
+  lamp.bridge.on_mqtt_message(kClaimTopic, claim_text({lamp.bridge.id().mac}), kNow);
+  CHECK(values() == (Values{std::nullopt, time, std::nullopt, "off"}));
+
+  // The bridge starts without the echo of its claim, which may still be behind the lists
+  lamp.bridge.on_mqtt_connected(kNow);
+  lamp.bridge.tick(kNow + 3000);
+  CHECK(values() == (Values{std::nullopt, time, std::nullopt, "off"}));
+
+  // The broker no longer has one, such as without the integration
+  CHECK(lamp.is_nudge(start(lamp.bridge, kNow)));
+  CHECK(values() == (Values{"off", time, "down", "off"}));
+}
+
 TEST(state_cache_reads_attributes_as_json) {
   StateCache cache;
   cache.ask({"a.b#name", "a.b"});
@@ -486,6 +541,80 @@ TEST(state_cache_forgets_the_path_that_nobody_asked_for_longest) {
   CHECK_EQ(cache.topics().size(), 64u);
 }
 
+// A good place for a device
+
+const std::string kPlaceTopic = "espnow2mqtt/246f28a1b2c3/place";
+
+TEST(the_bridge_asks_a_device_again_and_again_while_somebody_looks_for_a_place) {
+  Lamp lamp;
+  lamp.say(kListening);
+  CHECK_EQ(payload_on(lamp.command(kPlaceKey, "ON"), kPlaceTopic),
+           std::string(R"({"diagnostics":null,"asked":0,"answers":0})"));
+
+  uint64_t now = kNow;
+  CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
+  CHECK_EQ(payload_on(lamp.say(kListening, now), kPlaceTopic),
+           std::string(R"({"diagnostics":{"rssi":-50,"loss":null,"route":"Bridge","awake":true},)"
+                       R"("asked":1,"answers":1})"));
+  // Only once each time, so an answer that gets lost counts
+  for (int i = 0; i < 2; ++i) {
+    CHECK(lamp.bridge.tick(now + 1249).send.empty());
+    now += 1250;
+    CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
+  }
+  const auto count = [&] {
+    const std::string text = payload_on(lamp.say(kListening, now), kPlaceTopic);
+    return text.substr(text.find("\"asked\""));
+  };
+  CHECK_EQ(count(), std::string(R"("asked":3,"answers":2})"));
+  CHECK_EQ(count(), std::string(R"("asked":3,"answers":2})"));  // two answers count as one
+  CHECK_EQ(payload_on(lamp.command(kPlaceKey, "ON", now), kPlaceTopic),  // it goes on
+           std::string(R"({"diagnostics":null,"asked":3,"answers":2})"));
+  for (int i = 0; i < 9; ++i) {
+    now += 1250;
+    CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
+    count();
+  }
+  CHECK_EQ(count(), std::string(R"("asked":10,"answers":10})"));  // the first two are too old
+
+  // Nobody looks any more
+  CHECK(lamp.bridge.tick(kNow + 2500 + 20000).send.empty());
+  CHECK_EQ(payload_on(lamp.say(kListening, now), kPlaceTopic), std::string("(nothing)"));
+  CHECK(lamp.command(kPlaceKey, "PRESS").refused == Error::BadValue);
+}
+
+TEST(a_device_that_sleeps_shows_its_signal_at_each_wake) {
+  Lamp lamp;
+  lamp.command(kPlaceKey, "ON");
+  CHECK(lamp.bridge.tick(kNow).send.empty());
+  for (int i = 0; i < 2; ++i) {
+    CHECK_EQ(payload_on(receive(lamp.bridge, lamp.device.report(Report{})), kPlaceTopic),
+             std::string(R"({"diagnostics":{"rssi":-50,"loss":null,"route":"Bridge"},)"
+                         R"("asked":0,"answers":0})"));
+  }
+}
+
+TEST(a_relay_says_how_well_it_hears_the_device_that_needs_a_place) {
+  Device lamp = hall_device();
+  Device relay = other_device();
+  Bridge bridge = bridge_with({lamp, relay});
+  connect(bridge);
+  for (Device* device : {&lamp, &relay}) {
+    describe(bridge, *device);
+    receive(bridge, device->hello(kListening));
+  }
+  const RadioInfo through{relay.mac, -40};
+  bridge.receive(lamp.hello(kListening), through, kNow);
+  bridge.on_mqtt_message(command_topic(lamp.mac, kPlaceKey), "ON", kNow);
+  const Effects asked = bridge.tick(kNow);
+  CHECK_EQ(asked.send.size(), 2u);
+  receive(bridge, relay.hello({true, std::nullopt, {}, {{lamp.mac, -71}}}));
+  const std::string text =
+      payload_on(bridge.receive(lamp.hello(kListening), through, kNow), kPlaceTopic);
+  CHECK(text.find(R"("rssi":-40)") != std::string::npos);
+  CHECK(text.find(R"("relay_rssi":-71)") != std::string::npos);
+}
+
 // Forget
 
 TEST(forget_deletes_the_device_and_its_entities) {
@@ -494,14 +623,16 @@ TEST(forget_deletes_the_device_and_its_entities) {
   CHECK(effects.erase == std::vector<Mac>{lamp.device.mac});
   // Its retained values go too. A button has none.
   CHECK(topics(effects) ==
-        (std::vector<std::string>{owner_topic(lamp.device.mac), kHallTopic,
+        (std::vector<std::string>{owner_topic(lamp.device.mac), may_read_topic(lamp.device.mac),
+                                  kHallTopic,
                                   reachable_topic(lamp.device.mac),
                                   "espnow2mqtt/246f28a1b2c3/state/relay",
                                   "espnow2mqtt/246f28a1b2c3/state/level",
                                   "espnow2mqtt/246f28a1b2c3/watch"}));
   for (const Publish& p : effects.publish) CHECK(p.payload.empty() && p.retain && p.ordered);
   CHECK(effects.unsubscribe == (std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/+",
-                                                         owner_topic(lamp.device.mac)}));
+                                                         owner_topic(lamp.device.mac),
+                                                         may_read_topic(lamp.device.mac)}));
 }
 
 TEST(a_forgotten_device_hears_it_and_nobody_else_does) {

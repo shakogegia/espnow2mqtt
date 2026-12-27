@@ -1731,6 +1731,28 @@ def test_it_installs_an_update_of_the_bridge(page, bridge, home):
     expect(bridge_card).not_to_contain_text("0.9.0 is")
 
 
+def test_the_page_helps_to_find_a_good_place(page):
+    open_device(page, "Desk panel")
+    page.get_by_role("button", name="Find a good place").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator(".reading")).to_have_text(re.compile(r"Excellent\s*-4\d dBm"))
+    expect(dialog).to_contain_text(re.compile(r"Last answers\s*\d of \d"))
+    expect(dialog.locator(".readings i")).to_have_count(2)
+    page.locator("espnow2mqtt-panel").evaluate(
+        "(panel) => { panel._dialog = { ...panel._dialog, heardAt: 0 }; }"
+    )
+    expect(dialog).to_contain_text("It doesn't answer now")
+    dialog.get_by_role("button", name="Done").click()
+    expect(dialog).to_be_hidden()
+    page.go_back()
+
+    open_device(page, "Garden sensor")
+    page.get_by_role("button", name="Find a good place").click()
+    expect(dialog).to_contain_text("press its button")
+    expect(dialog.locator(".reading")).to_contain_text("Good")
+    expect(dialog).not_to_contain_text("Last answers")
+
+
 def test_a_device_shows_which_one_it_is(page, home):
     open_device(page, "Hall button")
     expect(page.get_by_role("button", name="Edit")).to_be_visible()
@@ -2813,17 +2835,20 @@ def test_every_install_on_an_esp8266_asks_first(page):
 
 def test_it_says_if_an_esp8266_does_not_come_back(page):
     page.evaluate("window.updates = { latest: '2', in_progress: true, percent: 100 }")
-    panel = with_data(page, ESP8266)
+    # In what the page gets, so that it stays when Home Assistant sends something new
+    silent = f"""(data) => {{
+        const changed = ({ESP8266})(data);
+        const device = changed.devices.find((d) => d.name === "Mailbox");
+        const minutes = window.silentMinutes ?? 0;
+        device.last_seen = new Date(Date.now() - minutes * 60000).toISOString();
+        return changed;
+    }}"""
+    panel = with_data(page, silent)
     open_device(page, "Mailbox")
     running = card(page, "Installing 2")
-    text = """(panel, minutes) => {
-        const device = panel._data.devices.find((d) => d.name === "Mailbox");
-        device.last_seen = new Date(panel._now - minutes * 60000).toISOString();
-        panel.requestUpdate();
-    }"""
-    panel.evaluate(text, 0)
     expect(running).to_contain_text("Don't turn its power off")
-    panel.evaluate(text, 5)
+    page.evaluate("window.silentMinutes = 5")
+    panel.evaluate("(panel) => panel.again()")
     expect(running).to_contain_text("install firmware over USB")
 
 

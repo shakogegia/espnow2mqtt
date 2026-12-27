@@ -281,7 +281,7 @@ class DeviceDriver {
     std::optional<StateValue> last;  // what on_state got
   };
 
-  bool open_session(bool woke, const std::optional<SigningKey>& update_key);
+  bool open_session(bool& woke, const std::optional<SigningKey>& update_key);
   bool queue_value(uint8_t entity, Value value);
   void keep_repeating(ReportItem item);
   void repeat_values();
@@ -321,6 +321,7 @@ class DeviceDriver {
   void set_live_log(bool on);
   bool radio_on_ = false;
   bool talked_ = false;  // sent something since begin()
+  uint8_t failed_starts_ = 0;  // before this one, in a row
   bool pairing_ = false;
   std::optional<uint64_t> pair_at_;  // after answers with a wrong code
   uint32_t pair_wait_ms_ = kFirstPairWaitMs;

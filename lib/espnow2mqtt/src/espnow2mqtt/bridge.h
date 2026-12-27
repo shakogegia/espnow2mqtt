@@ -247,6 +247,14 @@ class Bridge {
     uint64_t next;
   };
 
+  // Somebody looks for a good place for the device, and sees how well the bridge hears it
+  struct Place {
+    uint64_t until = 0;
+    uint64_t next = 0;     // when to ask it
+    uint16_t answers = 0;  // a bit per question, the last one at the end
+    uint8_t asked = 0;     // how many of those bits count
+  };
+
   // A radio that a device's packets came from during an update: its own, or a relay
   struct Path {
     Mac radio;
@@ -327,10 +335,15 @@ class Bridge {
     bool passes_long_frames = false;  // as a relay
     std::optional<uint64_t> heard_at;  // its own radio, not through a relay
     std::vector<std::string> watched;  // the paths of the last Hello
+    // The states that it may read. nullopt if Home Assistant doesn't say it, and then it is all
+    // that is shared with any device.
+    std::optional<std::vector<std::string>> may_read;
+    bool old_may_read = false;  // it is from before this connection
     // What Home Assistant knows about them, sorted. nullopt until a Hello has paths.
     std::optional<std::vector<std::string>> told;
     uint32_t told_epoch = 0;  // of the device
     std::optional<Nudge> nudge;
+    std::optional<Place> place;
     std::map<uint8_t, KnownState> known;  // by entity id, only what can be toggled
     LossMeter loss;
     std::array<RelaySignal, 2> relay_signals{};  // of the last two that said it, the newest first
@@ -422,6 +435,12 @@ class Bridge {
               uint64_t now, Effects& out);
   // start is for the message right after a Hello that said it
   void publish_diagnostics(const Header& header, Device& device, uint64_t now, Effects& out);
+  Message diagnostics(const Header& header, const Device& device, uint64_t now,
+                      StartReason start = StartReason::None) const;
+  void find_place(const Mac& mac, Device& device, uint64_t now, Effects& out);
+  void ask_from_place(Device& device, uint64_t now, Effects& out);
+  void tell_place(const Mac& mac, const Place& place, const std::optional<Message>& heard,
+                  Effects& out);
   static void use_wakes(Device& device, const Wakes& total, uint64_t now);
   Route route(const Header& header, const Mac& source) const;
   Result<void> use(Device& device, Incoming& incoming, uint64_t now, Effects& out);
@@ -453,6 +472,8 @@ class Bridge {
                            uint64_t now, Effects& out);
   void save_settings(const Mac& mac, Device& device, Effects& out);
   void forget(const Mac& mac, uint64_t now, Effects& out);
+  static bool may_read(const Device& device, const std::string& path);
+  void on_may_read(const Mac& mac, std::string_view text, uint64_t now, Effects& out);
   void tell_watched(const Header& header, Device& device, Effects& out);
   Result<void> on_time(std::string_view payload, uint64_t now);
   std::optional<std::string> time_at(uint64_t now) const;
@@ -478,6 +499,7 @@ class Bridge {
   void save_device(const Mac& mac, const Device& device, Bytes description, Effects& out);
   void make_room(Effects& out);
   void send_nudge(Device& device, uint64_t now, Effects& out);
+  bool nudge(const Device& device, uint64_t now, Effects& out);  // false if it can't
 
   void start_backup(Effects& out);
   void publish_backup(Effects& out);
