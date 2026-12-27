@@ -17,7 +17,7 @@ DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o
 ENTITIES := $(BUILD)/entities
 ENTITIES_OBJS := $(addprefix $(BUILD)/obj/entities/,component.o attributes.o test_entities.o check.o)
 # The parts of ESPHome that test-entities runs.
-ENTITIES_PARTS := core $(addprefix components/,binary_sensor climate cover fan host light lock number select sensor switch valve water_heater)
+ENTITIES_PARTS := core $(addprefix components/,binary_sensor climate cover fan host light lock number select sensor switch text_sensor valve water_heater)
 TEST_OBJS := $(patsubst test/host/%.cpp,$(BUILD)/obj/test/%.o,$(wildcard test/host/*.cpp))
 
 CXX := g++

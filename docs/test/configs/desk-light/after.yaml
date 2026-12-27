@@ -9,10 +9,6 @@ esp32:
 logger:
 
 espnow2mqtt_device:
-  watch:
-    - entity_id: group.family
-      on_value:
-        - lambda: if (x == "on" || x == "off") id(somebody_home).publish_state(x == "on");
 
 external_components:
   # A component of my own
@@ -44,8 +40,9 @@ light:
       - pulse:
 
 binary_sensor:
-  - platform: template
+  - platform: espnow2mqtt_device
     id: somebody_home
+    entity_id: group.family
     on_release:
       - light.turn_off: desk
 

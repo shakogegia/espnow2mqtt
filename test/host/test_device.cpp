@@ -410,8 +410,9 @@ TEST(device_refuses_inputs_that_the_bridge_would_refuse) {
   CHECK_ERROR(rig.session.add_event(kDoor, 0), Error::BadValue);
   CHECK_ERROR(rig.session.add_call(Call{"light", "", ""}), Error::BadAction);
   CHECK_ERROR(rig.session.watch({"light/desk"}), Error::BadPath);
-  CHECK_ERROR(rig.session.watch(std::vector<std::string>(20, "sensor.a_long_name")),
-              Error::TooLarge);
+  std::vector<std::string> many;
+  for (char c = 'a'; c < 'a' + 20; ++c) many.push_back(std::string("sensor.a_long_name_") + c);
+  CHECK_ERROR(rig.session.watch(many), Error::TooLarge);
   for (size_t i = 0; i < kMaxQueuedEvents; ++i) CHECK(rig.session.add_event(kButton, 0).ok());
   CHECK_ERROR(rig.session.add_event(kButton, 0), Error::QueueFull);
   CHECK(rig.session.set_value(kDoor, true).ok());
@@ -811,6 +812,8 @@ TEST(a_path_that_is_watched_twice_is_answered_once) {
   rig.hear(State{Ack{rig.sent().header.seq.counter}, {"on"}});
   CHECK_EQ(rig.last.states.size(), size_t{1});
   CHECK(rig.session.idle());
+  // It also takes room only once
+  REQUIRE_OK(rig.session.watch(std::vector<std::string>(20, "sensor.a_long_name")));
 }
 
 TEST(states_that_did_not_fit_are_asked_for_at_once) {
