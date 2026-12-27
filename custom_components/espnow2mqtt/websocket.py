@@ -162,14 +162,19 @@ async def ws_install(
 
 @websocket_api.require_admin
 @websocket_api.websocket_command(
-    {probatio.Required("type"): f"{DOMAIN}/build", probatio.Required("mac"): str}
+    {
+        probatio.Required("type"): f"{DOMAIN}/build",
+        probatio.Required("mac"): str,
+        # The espnow2mqtt that the device should get. Without it, ESPHome builds what it has.
+        probatio.Optional("version"): str,
+    }
 )
 @websocket_api.async_response
 async def ws_build(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Start a build in ESPHome. It installs the firmware, also if the page is closed by then."""
-    get_hub(hass).async_build(msg["mac"])
+    get_hub(hass).async_build(msg["mac"], msg.get("version"))
     connection.send_result(msg["id"])
 
 

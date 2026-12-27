@@ -41,7 +41,7 @@ from .const import (
 )
 from .esphome_builder import Build, ESPHomeBuilder
 from .esphome_changes import ESPHomeChanges
-from .firmware import FirmwareError, Updates, chip
+from .firmware import FirmwareError, Updates, chip, versions
 from .handover import (
     ACTION as LOGIN_ACTION,
     HandoverError,
@@ -240,6 +240,8 @@ class Built:
     at: float  # in the loop's time
     updates: Updates
     chip: str | None
+    file: str
+    versions: frozenset[str]
 
 
 @dataclass
@@ -1014,8 +1016,12 @@ class Hub:
         await self.async_install(mac)
 
     @callback
-    def async_build(self, mac: str) -> None:
-        """Let ESPHome build new firmware for a device, and install it. The page shows how it goes."""
+    def async_build(self, mac: str, version: str | None = None) -> None:
+        """Let ESPHome build new firmware for a device, and install it. The page shows how it goes.
+
+        With the version of espnow2mqtt that the device should get, ESPHome gets the newest code
+        first. The same version again is not installed then, unless the YAML has changes.
+        """
         device = self._device(mac)
         self._online_bridge(device.bridge)
         now = self._takes_firmware(device)
@@ -1026,28 +1032,61 @@ class Hub:
         self._builds[mac] = build = Build()
         self._changed()
         self._entry.async_create_background_task(
-            self._hass, self._async_build(device, now.product, build), f"ESP-NOW build for {mac}"
+            self._hass,
+            self._async_build(device, now.product, build, version),
+            f"ESP-NOW build for {mac}",
         )
 
-    async def _async_build(self, device: Device, product: str, build: Build) -> None:
+    async def _async_build(
+        self, device: Device, product: str, build: Build, version: str | None
+    ) -> None:
+        asked_at = self._hass.loop.time()
+        update = self._updates[device.mac]
+        installed = ""
+
         def check(updates: dict[str, Any]) -> None:
             if not updates.get("public_key"):
                 raise FirmwareError("firmware_without_updates")
             if updates["public_key"] != self.firmware.public_key:
                 raise FirmwareError("other_firmware_key")
 
-        asked_at = self._hass.loop.time()
+        def check_versions(file: str, found: frozenset[str], updates: Updates) -> None:
+            if installed in found and version not in found:
+                # Otherwise this build counts as a change that the device doesn't have
+                self._esphome_changes.has_nothing_new(updates, _build(update.installed))
+                raise FirmwareError("same_version", file=file, version=installed)
+
         try:
+            if version:
+                # The YAML can have changes that the page doesn't show yet
+                await self._async_compare_with_esphome()
+                if not self._esphome_state(device, update)["changed_file"]:
+                    installed = device.library
             # One build is enough for all devices of a product
             async with self._building[product]:
                 built = self._built.get(product)
                 if built is None or built.at < asked_at:
-                    image = await self._builder.async_build(product, device.name, build, check)
+                    image = await self._builder.async_build(
+                        product,
+                        device.name,
+                        build,
+                        check,
+                        fetch=version is not None,
+                        installed=installed,
+                    )
+                    found = versions(image)
+                    updates = self.firmware.check(image)
+                    check_versions(build.file, found, updates)
                     await self.async_update(device.mac, image)
                     self._built[product] = Built(
-                        self._hass.loop.time(), self.firmware.check(image), chip(image)
+                        self._hass.loop.time(),
+                        updates,
+                        chip(image),
+                        build.file,
+                        found,
                     )
                 else:
+                    check_versions(built.file, built.versions, built.updates)
                     self._check_firmware(device, built.updates, built.chip)
                     await self._async_install_build(device.mac, built.updates.build)
             self._builds.pop(device.mac, None)
@@ -1081,17 +1120,20 @@ class Hub:
         )
 
     async def _async_ask_esphome(self) -> None:
+        try:
+            await self._async_compare_with_esphome()
+        finally:
+            self._asks_esphome = False
+
+    async def _async_compare_with_esphome(self) -> None:
         installed: dict[str, int] = {}
         for update in self._updates.values():
             if update.product:
                 build = _build(update.installed)
                 installed[update.product] = max(build, installed.get(update.product, 0))
-        try:
-            if installed and self.firmware.public_key:
-                await self._esphome_changes.async_check(installed)
-                self._changed()
-        finally:
-            self._asks_esphome = False
+        if installed and self.firmware.public_key:
+            await self._esphome_changes.async_check(installed)
+            self._changed()
 
     def _esphome_state(self, device: Device, update: Update | None) -> dict[str, Any]:
         """Return the YAML file of a device, and if it has changes that the device doesn't have."""

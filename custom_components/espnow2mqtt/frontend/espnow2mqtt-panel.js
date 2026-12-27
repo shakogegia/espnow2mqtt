@@ -91,6 +91,12 @@ const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
+const stopwatch = (seconds) => {
+  if (seconds < 60) return count(seconds, "second");
+  const rest = seconds % 60;
+  return `${Math.floor(seconds / 60)} min${rest ? ` ${rest} s` : ""}`;
+};
+
 const macWithColons = (mac) => mac.toUpperCase().match(/../g).join(":");
 
 const REFUSALS = {
@@ -281,7 +287,7 @@ const ACTIVITY = {
   updated: [
     "package-up",
     (a) => `${a.name} now runs ${a.detail}`,
-    (a) => a.seconds && `The download took ${clock(a.seconds)} minutes.${downloadReport(a)}`,
+    (a) => a.seconds && `The download took ${stopwatch(a.seconds)}.${downloadReport(a)}`,
   ],
   update_failed: [
     "package-variant-remove",
@@ -646,7 +652,7 @@ class Espnow2MqttPanel extends LitElement {
         </p>
         <button
           ?disabled=${!ready.length}
-          @click=${() => this._askFirst([device], () => this._build(device))}
+          @click=${() => this._askFirst([device], () => this._build(device, newest))}
         >
           Update
         </button>
@@ -1445,7 +1451,9 @@ class Espnow2MqttPanel extends LitElement {
     const names = (devices) => devices.map((d) => this._name(d)).join(", ");
     const risky = ready.filter(hasNoWayBack);
     const start = async () => {
-      const calls = ready.map(({ mac }) => this._call("build", { mac }));
+      const calls = ready.map((d) =>
+        this._call("build", { mac: d.mac, version: this._newerVersion(d) }),
+      );
       const failed = (await Promise.allSettled(calls)).find((c) => c.status === "rejected");
       if (failed) throw failed.reason;
     };
@@ -2338,11 +2346,12 @@ class Espnow2MqttPanel extends LitElement {
     </section>`;
   }
 
-  async _build({ mac }) {
+  // With a version, the device should get that one. Without, ESPHome builds the YAML as it is.
+  async _build({ mac }, version) {
     this._upload = undefined;
     this._buildError = undefined;
     try {
-      await this._call("build", { mac });
+      await this._call("build", { mac, version });
     } catch (err) {
       this._buildError = { mac, error: err.message };
     }
@@ -2386,6 +2395,8 @@ class Espnow2MqttPanel extends LitElement {
     const buildError = this._buildError?.mac === device.mac && this._buildError.error;
     const busy = upload.busy || Boolean(build?.running);
     const hasESPHome = this._data.has_esphome;
+    // One install for both. Without changes, this button is for installing the same again.
+    const version = device.changed_file ? this._newerVersion(device) : undefined;
     const choose = () => this.renderRoot.querySelector("#firmware").click();
     const send = (file) =>
       file && this._askFirst([device], () => this._sendFirmware(device, file));
@@ -2417,7 +2428,7 @@ class Espnow2MqttPanel extends LitElement {
           ? html`<button
               class=${device.changed_file ? "primary" : ""}
               ?disabled=${!bridge?.online || busy}
-              @click=${() => this._askFirst([device], () => this._build(device))}
+              @click=${() => this._askFirst([device], () => this._build(device, version))}
             >
               Install from ESPHome
             </button>`
