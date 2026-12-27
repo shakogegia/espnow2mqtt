@@ -405,12 +405,14 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   if (header.type != PacketType::Describe) device.has_its_key = true;
   if (!connected()) return;
   // It has only one key, so nobody has paired it since
+  const bool announced = !device.to_announce;
   if (!device.owned) own_device(mac, device, out);
   if (!device.stored) return;
   // A Hello says first if the device is always on
   if (header.type != PacketType::Hello) tell_heard(mac, device, out);
   judge_update(mac, device, header, out);
-  if (device.to_announce) announce(mac, device, now, out);
+  // If it was announced before, the answer to this packet goes first
+  if (device.to_announce && !announced) announce(mac, device, now, out);
   // A packet with another description can be an old one
   if (device.presence && header.type != PacketType::Describe &&
       header.desc_hash == device.stored->hash) {
