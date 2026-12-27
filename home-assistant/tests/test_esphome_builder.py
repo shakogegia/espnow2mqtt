@@ -50,6 +50,8 @@ class ESPHome:
         self.logins = 0
         self.files = ["firmware.ota.bin"]
         self.breaks = False  # in the middle of a build
+        self.created = {}  # the name of a new file to what it has in it
+        self.refuses = None  # the reason, if it takes no new device
         self.go_on = asyncio.Event()
         self.go_on.set()
 
@@ -127,6 +129,9 @@ class ESPHome:
                     self.logins += 1
                 await client.send_json(answer)
                 continue
+            if command["command"] == "devices/create":
+                await client.send_json(self.create(command))
+                continue
             assert command["command"] == "firmware/download_token"
             file = command["args"]["file"]
             assert file in ("firmware.ota.bin", "firmware.bin")
@@ -139,6 +144,16 @@ class ESPHome:
                 answer |= {"error_code": "not_found", "details": "Binary not found"}
             await client.send_json(answer)
         return client
+
+    def create(self, command):
+        name, answer = command["args"]["name"], {"message_id": command["message_id"]}
+        file = f"{name}.yaml"
+        if self.refuses or file in self.devices:
+            return answer | {"error_code": self.refuses or "already_exists", "details": "No"}
+        assert "overwrite" not in command["args"]
+        self.add(name, title=command["args"]["friendly_name"])
+        self.created[file] = command["args"]["file_content"]
+        return answer | {"result": {"configuration": file, "warning": None}}
 
     async def download(self, request):
         assert request.query["token"] == "once"
@@ -340,6 +355,44 @@ async def test_a_device_that_takes_no_firmware_starts_no_build(ws, entry, esphom
 
 async def test_without_esphome(ws, entry, broker, public_key):
     assert not entry.runtime_data.snapshot()["has_esphome"]
+    assert entry.runtime_data.snapshot()["esphome_page"] is None
+    answer = await ws("create_in_esphome", name="Porch", chip="esp32")
+    assert answer["error"]["translation_key"] == "esphome_away"
+
+
+async def test_a_new_device_in_esphome(ws, entry, esphome, public_key):
+    assert entry.runtime_data.snapshot()["esphome_page"] == "/app/esphome"
+    answer = await ws("create_in_esphome", name=' Küche: "Fenster" ', chip="esp32c3")
+    assert answer["result"] == {"file": "kuche-fenster.yaml"}
+    text = esphome.created["kuche-fenster.yaml"]
+    assert "  name: kuche-fenster\n" in text
+    assert '  friendly_name: "Küche: \\"Fenster\\""\n' in text
+    assert "  variant: esp32c3\n" in text
+    assert f'    public_key: "{public_key}"\n' in text
+    assert "number: GPIO9\n" in text
+
+    # An update of this chip has a risk, which is for its owner to decide
+    assert (await ws("create_in_esphome", name="Porch", chip="esp8266"))["success"]
+    assert "public_key" not in esphome.created["porch.yaml"]
+
+    for name, chip in (("Porch", "esp32"), ("Garden sensor", "esp32")):  # one was there before
+        answer = await ws("create_in_esphome", name=name, chip=chip)
+        assert answer["error"]["translation_key"] == "already_in_esphome"
+        assert "porch.yaml" in answer["error"]["message"] or name != "Porch"
+    assert len(esphome.created) == 2
+
+    for name in ("", "!!!", "a\nb"):
+        answer = await ws("create_in_esphome", name=name, chip="esp32")
+        assert answer["error"]["translation_key"] == "no_device_name"
+    assert not (await ws("create_in_esphome", name="Attic", chip="esp32h2"))["success"]
+    esphome.refuses = "invalid_args"
+    answer = await ws("create_in_esphome", name="Attic", chip="esp32")
+    assert answer["error"]["translation_key"] == "not_created_in_esphome"
+
+
+async def test_a_long_name_fits_esphome(ws, entry, esphome):
+    answer = await ws("create_in_esphome", name="The sensor that is behind the b arn", chip="esp32")
+    assert answer["result"] == {"file": "the-sensor-that-is-behind-the-b.yaml"}
 
 
 @pytest.fixture
@@ -487,6 +540,7 @@ async def test_an_esphome_somewhere_else(hass, entry, elsewhere, set_options):
     assert not await set_options(url=f"{elsewhere.url}/device/garden-sensor")
     assert entry.options == {"report_problems": True, "url": elsewhere.url}
     assert entry.runtime_data.snapshot()["has_esphome"]
+    assert entry.runtime_data.snapshot()["esphome_page"] == elsewhere.url
     assert await entry.runtime_data._builder.async_build(
         "garden_sensor", "Garden", esphome_builder.Build(), lambda updates: None
     )
