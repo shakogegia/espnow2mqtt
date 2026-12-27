@@ -13,7 +13,7 @@ from pathlib import PurePosixPath
 import re
 from typing import Any
 
-from aiohttp import ClientError, ClientTimeout, WSMsgType, WSServerHandshakeError
+from aiohttp import ClientError, ClientResponseError, ClientTimeout, WSMsgType, WSServerHandshakeError
 from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -187,6 +187,14 @@ class ESPHome:
             self._connected = False  # the login may have ended
             raise FirmwareError("esphome_away") from err
 
+    async def async_config(self, file: str) -> dict[str, Any] | None:
+        """Return what is in a YAML file, or None if ESPHome can't read it."""
+        try:
+            config = await self._async_get("json-config", configuration=file)
+        except (ClientError, TimeoutError, ValueError):
+            return None
+        return config if isinstance(config, dict) else None
+
     async def async_find(self, product: str, title: str) -> tuple[str, dict[str, Any] | None]:
         """Return the YAML file for a product, and what is in it unless ESPHome can't read it."""
 
@@ -200,11 +208,7 @@ class ESPHome:
             if used and COMPONENT not in used:
                 continue
             file = device["configuration"]
-            try:
-                config = await self._async_get("json-config", configuration=file)
-            except (ClientError, TimeoutError, ValueError):
-                config = None
-            if not isinstance(config, dict):
+            if (config := await self.async_config(file)) is None:
                 if own == product:
                     return file, None
                 continue
@@ -291,8 +295,10 @@ class ESPHome:
             ) as response:
                 response.raise_for_status()
                 return await response.read()
-        except (ClientError, TimeoutError) as err:
+        except ClientResponseError as err:
             raise FirmwareError("no_file_from_esphome") from err
+        except (ClientError, TimeoutError) as err:
+            raise FirmwareError("esphome_away") from err
 
 
 def _sources(config: dict[str, Any]) -> list[dict[str, Any]]:

@@ -382,18 +382,13 @@ def test_it_says_what_a_device_is_connected_through(page):
     relayed = {"route": "Desk panel", "relay": "a10203040504"}
     say(False, **direct)
     expect(way).to_have_text("Bridge")
-    changes = page.get_by_text("A recent report came through Desk panel. The next one can take another way.")
-    expect(changes).to_be_hidden()
     say(False, **relayed)
     expect(way).to_have_text("Desk panel")
-    expect(changes).to_be_visible()
     say(False, **relayed, relays=2)
     expect(way).to_have_text("Desk panel (2 relays)")
-    expect(page.get_by_text("A recent report came through another relay and then Desk panel.")).to_be_visible()
     garden = panel.evaluate("(panel) => panel._data.devices.find((d) => d.name === 'Garden sensor').mac")
     say(False, **relayed, relays=2, first_relay=garden)
     expect(way).to_have_text("Garden sensor, then Desk panel")
-    expect(page.get_by_text("A recent report came through Garden sensor and then Desk panel.")).to_be_visible()
     say(False, **relayed, relays=1, first_relay=None)
     expect(way).to_have_text("Desk panel")
     expect(own_bridge).to_have_count(0)
@@ -1754,6 +1749,7 @@ def test_it_says_what_has_changed_in_esphome(page):
         """(data) => {
             data.has_esphome = true;
             data.esphome_page = window.esphome ?? "http://192.0.2.10:6052";
+            data.esphome_problem = window.problem;
             data.firmware_key = "key";
             const panel = data.devices.find((d) => d.name === "Desk panel");
             // Without the firmware of the test before
@@ -1783,6 +1779,10 @@ def test_it_says_what_has_changed_in_esphome(page):
     expect(install).to_have_class("primary")
     say(changed_file=None, up_to_date=True)
     expect(new).to_contain_text("Up to date with ESPHome.")
+    panel.evaluate("(panel) => { window.problem = 'ESPHome asks for a password'; }")
+    say(changed_file=None, up_to_date=False)
+    expect(new).to_contain_text("Can't see what has changed in ESPHome. ESPHome asks for a password.")
+    panel.evaluate("(panel) => { window.problem = null; }")
     expect(new).not_to_contain_text("ESPHome builds")
     # Nothing to do, but it still works
     expect(install).not_to_have_class("primary")

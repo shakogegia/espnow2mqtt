@@ -2232,12 +2232,8 @@ class Espnow2MqttPanel extends LitElement {
               html`<div><dt>${term}</dt><dd class=${tone || ""}>${value}</dd></div>`,
           )}
         </dl>
-        ${via
-          ? html`<p class="hint">
-              A recent report came through
-              ${device.relays > 1 ? `${this._firstRelay(device) ?? "another relay"} and then ${via}` : via}. The next one can take another way.
-              ${rssi === null ? this._whyNoSignal(device, "this device") : nothing}
-            </p>`
+        ${via && rssi === null
+          ? html`<p class="hint">${this._whyNoSignal(device, "this device")}</p>`
           : nothing}
         ${this._renderNewerVersion(device)}
       </section>
@@ -2565,6 +2561,8 @@ class Espnow2MqttPanel extends LitElement {
                       PlatformIO, do that again and drop
                       <a href="${DOCS}/updates#arduino" target="_blank" rel="noreferrer">the file</a>
                       here. If you renamed it in ESPHome, set <b>product</b> to its old name there.`
+                : hasESPHome && this._data.esphome_problem
+                  ? html`<b>Can't see what has changed in ESPHome.</b> ${this._data.esphome_problem}.`
                 : hasESPHome
                   ? device.up_to_date && !this._newerVersion(device)
                     ? "Up to date with ESPHome."

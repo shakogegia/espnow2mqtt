@@ -46,4 +46,6 @@ You don't have to forget or pair a device for this.
 
 Change the bridge's connection in its YAML, as on the page for [Wi-Fi](install.md) or for [USB](usb-esphome.md), and install it over the cable without erasing the board. Then delete the old entry: a bridge that was on Wi-Fi under **Settings > Devices & services > ESPHome**, and one that was on a cable under **ESP-NOW** there.
 
+If you put the firmware for the cable on a bridge that was on Wi-Fi, from the browser or with your own YAML, a message under **Settings > Repairs** offers to remove the old entry from ESPHome for you.
+
 If you want to use another board instead, [replace the bridge](backup.md#replace-a-broken-bridge). A bridge on a cable can take over from one on Wi-Fi, and the other way around.
