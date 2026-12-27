@@ -20,7 +20,7 @@ external_components:
       type: local
       path: my_components
     components: [nothing]
-  - source: github://shakogegia/espnow2mqtt@main
+  - source: github://shakogegia/espnow2mqtt@stable
     refresh: 0s
     components: [espnow2mqtt_device]
 

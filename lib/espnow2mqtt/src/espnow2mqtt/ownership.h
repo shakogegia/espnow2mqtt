@@ -34,6 +34,8 @@ struct BridgeId {
 
   // espnow2mqtt/<name>/<part>
   std::string topic(std::string_view part) const;
+  // The part of such a topic. Empty for a topic that isn't the bridge's own.
+  std::string_view part_of(std::string_view topic) const;
 };
 
 inline constexpr char kAvailabilityPart[] = "availability";

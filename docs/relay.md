@@ -46,7 +46,7 @@ On the **ESP-NOW** page, **Connections** shows the way of each device's latest p
 
 A relay is a device too, and its own packets can take another way than those that it passes on. So it can be under **Through** itself. That isn't a chain.
 
-If a device needs two relays in a row, the page names both, such as "via Kitchen plug, then Hall plug". This needs version 0.21.0 on the bridge and on the last relay. If the last relay hasn't said the name of the first one yet, or is older, the page says "2 relays".
+If a device needs two relays in a row, the page names both, such as "via Kitchen plug, then Hall plug". This needs version 0.21.0 on the bridge and on the last relay. If the last relay hasn't said the name of the first one yet, or is older, the page says "2 relays". The signal is then how well the first of them hears the device.
 
 ## Is it a mesh? {#mesh}
 
