@@ -373,6 +373,13 @@ class Espnow2MqttPanel extends LitElement {
     const mac = this._macIn(this.route?.path);
     if (from !== undefined && this._macIn(from) !== mac) {
       window.scrollTo(0, mac === undefined ? (this._listAt ?? 0) : 0);
+      this._follows = undefined;
+    }
+    // The button for it can be far below on a phone
+    const progress = this._follows === mac && this.renderRoot.querySelector(".progress");
+    if (progress) {
+      progress.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      this._follows = undefined;
     }
   }
 
@@ -2112,7 +2119,7 @@ class Espnow2MqttPanel extends LitElement {
         .filter(({ update }) => !update) // the card for the update says it
         .map(({ tone, text, symbol }) => this._renderAlert(tone, text, symbol))}
       ${this._renderRequests([device])} ${this._renderBefore(device)}
-      ${this._renderUpdate(device, bridge)}
+      ${this._renderBuild(device)} ${this._renderUpdate(device, bridge)}
       <section class="card device">
         <div class="heading">
           <span class="badge ${tone}">${icon("chip")}</span>
@@ -2239,6 +2246,7 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   async _install(devices) {
+    if (devices.length === 1) this._follows = devices[0].mac;
     try {
       await Promise.all(devices.map(({ mac }) => this._call("install", { mac })));
     } catch (error) {
@@ -2294,7 +2302,7 @@ class Espnow2MqttPanel extends LitElement {
             : "The device has not come back since it got the firmware. If it stays away, install firmware over USB.";
         }
       }
-      return html`<section class="card">
+      return html`<section class="card progress">
         <div class="heading"><h2>Installing ${this._version(latest)}</h2></div>
         <progress max="100" .value=${percent ?? 0} aria-label="Progress"></progress>
         <p class="hint" role="status">${text}</p>
@@ -2357,6 +2365,7 @@ class Espnow2MqttPanel extends LitElement {
   async _build({ mac }, version) {
     this._upload = undefined;
     this._buildError = undefined;
+    this._follows = mac;
     try {
       await this._call("build", { mac, version });
     } catch (err) {
@@ -2364,19 +2373,31 @@ class Espnow2MqttPanel extends LitElement {
     }
   }
 
-  // While ESPHome builds, or after that went wrong
-  _renderBuild({ file, percent, sending, running, error }) {
-    if (!running) return html`<p class="error" role="alert">${error}.</p>`;
+  // While ESPHome builds, or after that went wrong. It is where the card for the installation
+  // comes next.
+  _renderBuild({ mac, build, update }) {
+    const refused = this._buildError?.mac === mac && this._buildError.error;
+    if (update?.in_progress || !(build || refused)) return nothing;
+    const { file, percent, sending, running, error } = build ?? {};
+    if (!running) {
+      return html`<section class="card progress">
+        <div class="heading"><h2>Nothing was installed</h2></div>
+        <p class="error" role="alert">${refused || error}.</p>
+      </section>`;
+    }
     let text = "Looking for the device in ESPHome.";
     if (file) text = `ESPHome builds ${file}. The first time takes several minutes.`;
     if (percent !== null) text = `ESPHome builds ${file}: ${percent}%.`;
     if (sending) text = `Checking the firmware from ${file} and handing it to the bridge.`;
-    return html`<progress
+    return html`<section class="card progress">
+      <div class="heading"><h2>Building new firmware</h2></div>
+      <progress
         max="100"
         value=${percent === null || sending ? nothing : percent}
         aria-label="Progress"
       ></progress>
-      <p class="hint" role="status">${text} You can close this page.</p>`;
+      <p class="hint" role="status">${text} You can close this page.</p>
+    </section>`;
   }
 
   // To the editor of a file. For an app of Home Assistant, only the app itself has an address.
@@ -2398,9 +2419,7 @@ class Espnow2MqttPanel extends LitElement {
   _renderFirmware(device, bridge) {
     if (device.update.in_progress) return nothing;
     const upload = this._upload?.mac === device.mac ? this._upload : {};
-    const { build } = device;
-    const buildError = this._buildError?.mac === device.mac && this._buildError.error;
-    const busy = upload.busy || Boolean(build?.running);
+    const busy = upload.busy || Boolean(device.build?.running);
     const hasESPHome = this._data.has_esphome;
     // One install for both. Without changes, this button is for installing the same again.
     const version = device.changed_file ? this._newerVersion(device) : undefined;
@@ -2490,8 +2509,6 @@ class Espnow2MqttPanel extends LitElement {
                   you need a USB cable.
                 </p>`
               : nothing}`}
-      ${build && !upload.busy ? this._renderBuild(build) : nothing}
-      ${buildError ? html`<p class="error" role="alert">${buildError}.</p>` : nothing}
       ${upload.error
         ? html`<p class="error" role="alert"><b>${upload.file}:</b> ${upload.error}.</p>`
         : nothing}
@@ -2512,6 +2529,7 @@ class Espnow2MqttPanel extends LitElement {
       error = "Home Assistant didn't answer. Try again";
     }
     this._upload = error && { ...upload, error };
+    if (!error) this._follows = mac;
   }
 
   _renderEntity(entity) {
@@ -4488,7 +4506,11 @@ class Espnow2MqttPanel extends LitElement {
     .firmware .hint b {
       font-weight: 500;
     }
-    .firmware .error {
+    .progress {
+      scroll-margin: calc(var(--header-height, 56px) + 12px) 0 12px;
+    }
+    .firmware .error,
+    .progress .error {
       margin: 0 16px 16px;
       overflow-wrap: anywhere;
     }
