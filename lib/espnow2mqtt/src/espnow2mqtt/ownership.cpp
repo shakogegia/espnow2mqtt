@@ -90,6 +90,15 @@ std::string BridgeId::topic(std::string_view part) const {
   return std::string(kPrefix) + name + "/" + std::string(part);
 }
 
+std::string_view BridgeId::part_of(std::string_view topic) const {
+  const size_t start = kPrefix.size() + name.size() + 1;
+  if (topic.size() <= start || topic.substr(0, kPrefix.size()) != kPrefix ||
+      topic.substr(kPrefix.size(), name.size()) != name || topic[start - 1] != '/') {
+    return {};
+  }
+  return topic.substr(start);
+}
+
 std::string claim_text(const Claim& claim) {
   return mac_text(claim.bridge) + (claim.answer ? " answer" : " ask");
 }

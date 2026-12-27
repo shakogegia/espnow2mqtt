@@ -21,6 +21,8 @@ constexpr uint8_t kOptionsBit = 1 << 5;
 constexpr uint8_t kRangeBit = 1 << 6;
 constexpr uint8_t kAttributesBit = 1 << 7;
 constexpr uint8_t kMaxDecimals = 9;
+// An id, a kind, the lengths of a key and a name, and the mask of its fields
+constexpr size_t kMinEntitySize = 5;
 
 // Bits 0 to 4 of the field-present mask, in wire order.
 using OptionalString = std::optional<std::string> Entity::*;
@@ -253,6 +255,9 @@ Result<Description> decode_description(ByteView encoded) {
   description.sw_version = r.str();
   description.expire_after_s = r.u16();
   uint8_t count = r.u8();
+  // All at once: a list that grows by itself needs up to three times the memory for a moment.
+  // No more than the bytes can hold, whatever the count says.
+  description.entities.reserve(std::min<size_t>(count, r.left() / kMinEntitySize));
   for (uint8_t i = 0; i < count && !r.failed(); ++i) {
     Result<Entity> entity = read_entity(r);
     if (!entity) return entity.error();

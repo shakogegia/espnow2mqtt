@@ -24,7 +24,7 @@ substitutions:
   rx_pin: ${ 'GPIO25' if board.variant == 'esp32' else 'GPIO4' }
   tx_pin: ${ 'GPIO26' if board.variant == 'esp32' else 'GPIO5' }
   # Where ESPHome gets the code.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-presence

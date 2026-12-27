@@ -123,6 +123,7 @@ jobs:
           path: dist
 
       - name: Publish the release
+        id: publish
         run: |
           tools/version.py --notes > /tmp/notes.md
           cat >> /tmp/notes.md <<END
@@ -160,3 +161,8 @@ jobs:
 
       - name: Update the repository for the Arduino Library Manager
         run: gh workflow run arduino.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+      # What people build in ESPHome comes from this branch
+      - name: Move the branch "stable" to this release
+        if: always() && steps.publish.outcome == 'success'
+        run: gh workflow run stable.yml --repo "$GITHUB_REPOSITORY" --ref main
