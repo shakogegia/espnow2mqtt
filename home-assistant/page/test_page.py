@@ -128,6 +128,12 @@ def test_it_says_how_a_device_gets_a_newer_version(page):
     assert text(update={**update, "latest": "build 2"}) is None  # that one comes first
 
 
+def test_it_says_that_a_bridge_sends_with_low_power(page):
+    expect(card(page, "ESP-NOW Bridge")).not_to_contain_text("Transmit power")
+    with_data(page, "(data) => { data.bridges[0].health.low_power = true; return data; }")
+    expect(card(page, "ESP-NOW Bridge")).to_contain_text("Low, so its range is shorter")
+
+
 def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page):
     with_data(
         page,
