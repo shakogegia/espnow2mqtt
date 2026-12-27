@@ -1,5 +1,10 @@
 #pragma once
 
+#include "esphome/core/defines.h"
+
+// ESPHome includes every header of a component for every chip.
+#ifdef USE_ESP8266
+
 #include <optional>
 
 #include "esphome/components/esp8266/preferences.h"
@@ -76,3 +81,5 @@ class PreferencesPort final : public e2m::Esp8266Port {
 };
 
 }  // namespace esphome::espnow2mqtt_device
+
+#endif  // USE_ESP8266
