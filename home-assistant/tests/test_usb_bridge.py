@@ -639,6 +639,16 @@ async def test_the_cable_brings_only_messages_of_a_bridge(hass, entry, bridge, m
             usb_link.FromBridge.PUBLISH, b"\0" + len(data).to_bytes(2, "little") + data + b"ON"
         )
     assert calls == [topic for topic in allowed for _ in range(2)]
+    # One subscription for all commands of a device, but no message
+    calls.clear()
+    for topic in ("espnow2mqtt/a10203040506/set/+", "espnow2mqtt/+/set/+", "espnow2mqtt/bridge/set/+",
+                  "espnow2mqtt/a10203040506/set/#", "espnow2mqtt/a10203040506/+"):
+        data = topic.encode()
+        cable._on_message(usb_link.FromBridge.SUBSCRIBE, data)
+        cable._on_message(
+            usb_link.FromBridge.PUBLISH, b"\0" + len(data).to_bytes(2, "little") + data + b"ON"
+        )
+    assert calls == ["espnow2mqtt/a10203040506/set/+"]
     # Its last will is a message, too
     info = {**cable.info, "availability_topic": "zigbee2mqtt/bridge/state"}
     cable._on_message(usb_link.FromBridge.INFO, json.dumps(info).encode())

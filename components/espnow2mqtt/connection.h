@@ -42,6 +42,8 @@ class Connection {
   /// It keeps the topic over a lost connection
   virtual void subscribe(const std::string &topic) = 0;
   virtual void unsubscribe(const std::string &topic) = 0;
+  /// If one subscription is enough for all commands of a device. It can change with a new connection.
+  virtual bool takes_filters() const { return true; }
 
   /// If the bridge also has work without the MQTT server, so a restart can't just try the connection again
   virtual void set_has_other_work(bool has_other_work) {}

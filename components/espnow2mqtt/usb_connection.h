@@ -62,6 +62,7 @@ class UsbConnection final : public Component, public Connection, public Parented
   bool publish(const std::string &topic, const std::string &payload, bool retain) override;
   void subscribe(const std::string &topic) override;
   void unsubscribe(const std::string &topic) override;
+  bool takes_filters() const override { return this->takes_filters_; }
   void give_up() override { this->works_ = false; }
   void leave_quietly() override { this->link_.send(e2m::UsbToComputer::Quiet, {}); }
 
@@ -89,6 +90,7 @@ class UsbConnection final : public Component, public Connection, public Parented
   e2m::UsbLink link_;
   std::vector<std::string> topics_;
   bool connected_{false};
+  bool takes_filters_{false};  ///< An older integration refuses them
   bool works_{true};
   uint8_t channel_{0};
   ChannelScan channels_;

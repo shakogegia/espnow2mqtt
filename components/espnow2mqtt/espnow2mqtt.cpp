@@ -57,7 +57,8 @@ static constexpr uint32_t MESSAGE_LIFETIME_MS = 30 * 1000;
 static constexpr size_t MAX_QUEUED = 32;
 static constexpr size_t MAX_QUEUED_BYTES = 8 * 1024;
 
-// Each takes about 150 bytes of RAM. Only a bridge on a cable can reach it, which needs one for each control
+// Each takes about 150 bytes of RAM. Only a bridge on a cable can reach it, and only if Home Assistant's end is too old for
+// filters
 static constexpr size_t MAX_TOPICS = 352;
 
 static constexpr uint32_t HEALTH_INTERVAL_MS = 60 * 1000;
@@ -424,6 +425,13 @@ void Espnow2MqttComponent::on_mqtt_disconnect() {
   // the topics of the devices
   for (const char *part : {e2m::kPermitJoinPart, e2m::kPairingCodePart, e2m::kLedPart, e2m::kLinksPart, e2m::kClaimPart})
     this->unsubscribe_(this->bridge_->id().topic(part));
+  // The next one may take other topics. The bridge asks for them again when it announces the devices.
+  if (this->connection_->is_cable()) {
+    for (const auto &topic : std::vector<std::string>(this->topics_)) {
+      if (is_command(topic))
+        this->unsubscribe_(topic);
+    }
+  }
 }
 
 void Espnow2MqttComponent::publish_health_() {
@@ -506,8 +514,7 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects, bool insists) {
 }
 
 void Espnow2MqttComponent::follow_topics_(const e2m::Effects &effects) {
-  // Home Assistant's end of a cable takes only exact topics, so that the bridge can't listen to more than it should
-  if (this->connection_->is_cable()) {
+  if (!this->connection_->takes_filters()) {
     for (const auto &topic : effects.unsubscribe) {
       if (!is_filter(topic)) {
         this->unsubscribe_(topic);

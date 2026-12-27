@@ -43,11 +43,14 @@ enum class UsbToComputer : uint8_t {
 };
 
 enum class UsbToBridge : uint8_t {
-  Connected = 1,  // count u8: the MQTT connection works, and it is a new one
+  Connected = 1,  // count u8, features u8: the MQTT connection works, and it is a new one
   Disconnected,
   Message,        // topic size u16, topic, payload
   Request,        // request u16, a UsbRequest u8, and what that needs
 };
+
+// Features of the computer. An older one sends none.
+constexpr uint8_t kUsbTakesFilters = 1;  // subscribes to espnow2mqtt/<mac>/set/+ too
 
 enum class UsbRequest : uint8_t {
   SetBackupKey = 1,  // the key as base64
