@@ -653,6 +653,7 @@ class MQTTClientComponent {
   void disable() { this->enabled_ = false; }
   void set_broker_address(const std::string &address) { this->host = address; }
   void set_broker_port(uint16_t port) { this->port = port; }
+  void set_reboot_timeout(uint32_t reboot_timeout) { this->reboot_timeout_ = reboot_timeout; }
   void set_username(const std::string &username) { this->username = username; }
   void set_password(const std::string &password) { this->password = password; }
 
@@ -673,6 +674,8 @@ class MQTTClientComponent {
   MQTTMessage birth_, will_, shutdown_;
   bool enabled_{true};
   bool connected_{false};
+  uint64_t last_connected_{0};
+  uint32_t reboot_timeout_{15 * 60 * 1000};
 };
 extern MQTTClientComponent *global_mqtt_client;
 

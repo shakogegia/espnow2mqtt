@@ -43,6 +43,7 @@ from esphome.const import (
     CONF_OUTPUT_POWER,
     CONF_PLATFORM,
     CONF_POWER_SAVE_MODE,
+    CONF_REBOOT_TIMEOUT,
     CONF_SENSOR,
     CONF_WIFI,
 )
@@ -245,6 +246,9 @@ async def to_code(config: ConfigType) -> None:
 
     is_usb = config[CONF_CONNECTION] == USB
     connection = cg.new_Pvariable(config[CONF_USB_CONNECTION_ID if is_usb else CONF_MQTT_CONNECTION_ID])
+
+    if not is_usb:
+        cg.add(connection.set_reboot_timeout(CORE.config[CONF_MQTT][CONF_REBOOT_TIMEOUT]))
 
     name = cg.new_Pvariable(config[CONF_NAME_ID])
     cg.add(name.set_connection(connection))

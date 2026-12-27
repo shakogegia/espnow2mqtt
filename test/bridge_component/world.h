@@ -150,6 +150,7 @@ class World {
     esphome::mqtt::global_mqtt_client = &this->program_->mqtt;
     this->program_->component.set_parent(&this->program_->radio);
     this->program_->component.set_name(&this->program_->name);
+    this->program_->mqtt_connection.set_reboot_timeout(15 * 60 * 1000);
     esphome::espnow2mqtt::Connection *connection = &this->program_->mqtt_connection;
     if (chip.usb) {
       connection = &this->program_->usb;
