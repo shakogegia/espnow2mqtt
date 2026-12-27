@@ -19,7 +19,7 @@ substitutions:
   board: *board  # so that the BOOT button gets the pin that it has on this chip
   boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
   sda_pin: GPIO4
-  scl_pin: GPIO18
+  scl_pin: GPIO5
   # Where ESPHome gets the code.
   source: github://shakogegia/espnow2mqtt@main
 

@@ -21,7 +21,7 @@ substitutions:
   boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
   # Pins that stay low while the board starts. Not every pin does
   up_pin: GPIO4
-  down_pin: GPIO18
+  down_pin: ${ 'GPIO18' if board.variant == 'esp32' else 'GPIO5' }
   # How long the blind takes from one end to the other
   up_time: 21s
   down_time: 19s

@@ -27,9 +27,9 @@ substitutions:
   boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
   start_pin: GPIO4
   stop_pin: GPIO5
-  home_pin: GPIO18
-  charger_pin: GPIO19
-  motor_pin: GPIO21
+  home_pin: ${ 'GPIO18' if board.variant == 'esp32' else 'GPIO6' }
+  charger_pin: ${ 'GPIO19' if board.variant == 'esp32' else 'GPIO7' }
+  motor_pin: ${ 'GPIO21' if board.variant == 'esp32' else 'GPIO10' }
   # Where ESPHome gets the code.
   source: github://shakogegia/espnow2mqtt@main
 

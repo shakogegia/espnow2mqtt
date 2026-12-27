@@ -52,7 +52,7 @@ remote_transmitter:
   - id: infrared_led
     pin: ${led_pin}
     carrier_duty_percent: 50%
-    non_blocking: true
+    non_blocking: true  # leave this out on an ESP32-C2 or C61
 
 remote_receiver:
   - id: infrared_receiver
