@@ -26,6 +26,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.json import JSONEncoder
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
+from homeassistant.util.json import json_loads
 
 from .const import DOMAIN
 from .markdown import as_text
@@ -216,7 +217,7 @@ class Approvals:
         action, entity_id = call.get("action"), call.get("entity_id") or ""
         try:
             request = valid_request([ACTION, action, entity_id])
-            data = json.loads(call.get("data") or "{}")
+            data = json_loads(call.get("data") or "{}")
         except (TypeError, ValueError):
             return "invalid"
         if not isinstance(data, dict) or TARGETS & data.keys():
@@ -267,7 +268,7 @@ class Approvals:
     def async_watch(self, mac: str, payload: str) -> None:
         """Take the list of states that a device wants."""
         try:
-            paths = json.loads(payload or "[]")
+            paths = json_loads(payload or "[]")
         except ValueError:
             return
         wanted = []
