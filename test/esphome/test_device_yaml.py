@@ -674,6 +674,21 @@ espnow2mqtt_device:
         self.assertEqual(len(set(found[0].values())), len(names))
         self.assertRegex(found[0]["Температура CPU"], "^cpu_[0-9a-f]{8}$")
 
+    def test_a_tag_scanner_keeps_its_key(self):
+        more = """
+text_sensor: {platform: template, name: Tag scanner}
+interval: [{interval: 1h, then: [espnow2mqtt_device.tag_scanned: 04-A2-B3]}]
+espnow2mqtt_device:
+"""
+        code, output, main = esphome(["compile", "--only-generate"], BASE + more)
+        self.assertEqual(code, 0, output)
+        self.assertIn('->add("tag_scanner_2", ', main)
+
+        more = more.replace("name: Tag scanner", "id: tag_scanner")
+        code, output, _ = esphome(["config"], BASE + more + "  text_sensors: tag_scanner\n")
+        self.assertNotEqual(code, 0)
+        self.assertIn("The tag scanner of this device has the key 'tag_scanner' already", output)
+
     def test_too_many(self):
         more = "button:\n" + "".join(
             f"  - {{platform: template, name: Button {i}}}\n" for i in range(61)
