@@ -89,6 +89,7 @@ class SameLimits(unittest.TestCase):
         "FLASH_BYTES": ("lib/espnow2mqtt/src/espnow2mqtt/device.h", r"sizeof\(DeviceFlash\) == (\d+)"),
         "RTC_BYTES": ("components/espnow2mqtt_device/espnow2mqtt_device.cpp", r"sizeof\(e2m::DeviceRtc\) == (\d+)"),
         "MAX_OPTIONAL": ("components/espnow2mqtt_device/espnow2mqtt_device.cpp", r"MAX_OPTIONAL = (\d+)"),
+        "MAX_ACTION_VALUES": ("lib/espnow2mqtt/src/espnow2mqtt/action.h", r"kMaxActionValues = (\d+)"),
     }
 
     def test_the_component_has_the_limits_of_the_code(self):
@@ -768,6 +769,84 @@ class Sirens(unittest.TestCase):
         code, output = self.check('tones: ["1"],')
         self.assertNotEqual(code, 0)
         self.assertIn("can't be a tone", output)
+
+
+class Actions(unittest.TestCase):
+    """Actions with values, as under `api:` on Wi-Fi."""
+
+    SHOW = """
+espnow2mqtt_device:
+  actions:
+    - action: show
+      variables: {line: string, seconds: int, bright: bool, Volume: float}
+      then:
+        - lambda: 'ESP_LOGI("show", "%s %d %d %f", line.c_str(), (int) seconds, (int) bright, Volume);'
+    - action: beep
+      then:
+        - logger.log: Beep
+"""
+
+    def check(self, actions: str) -> tuple[int, str]:
+        code, output, _ = esphome(["config"], f"{BASE}espnow2mqtt_device: {{actions: [{actions}]}}\n")
+        return code, output
+
+    def test_actions_with_and_without_values(self):
+        code, output, main = esphome(["compile", "--only-generate"], BASE + self.SHOW)
+        self.assertEqual(code, 0, output)
+        made = 'ActionTrigger<std::string, int32_t, bool, float>({"line", "seconds", "bright", "Volume"});'
+        self.assertIn(made, main)
+        self.assertIn("ActionTrigger<>({});", main)
+        # The entities with a name still go to Home Assistant by themselves, in front of the actions
+        keys = re.findall(r"->add\(\"(\w+)\", \w+\);", main)
+        self.assertEqual(keys, ["temperature", "humidity", "long_" * 6 + "lo", "relay", "show", "beep"])
+
+    def test_actions_are_enough_for_a_device(self):
+        chip = BASE.split("\nsensor:")[0]
+        code, output, _ = esphome(["config"], chip + self.SHOW)
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("Nothing on this device has a 'name'", output)
+
+    def test_what_an_action_can_not_have(self):
+        then = "then: [logger.log: x]"
+        for actions, said in (
+            (f"{{action: Show, {then}}}", "can't be a key"),
+            (f"{{action: show, variables: {{lines: 'string[]'}}, {then}}}", "Unknown value 'string[]'"),
+            (f"{{action: show, variables: {{class: int}}, {then}}}", "[class] is an invalid option"),
+            (f"{{action: show, variables: {{{'long_' * 12}: bool}}, {then}}}", "is too long"),
+            (f"{{action: show, {then}}}, {{action: show, {then}}}", "the name of another action already"),
+            (f"{{action: relay, {then}}}", "'relay' is the key of an entity"),
+            ("{action: show}", "'then' is a required option"),
+            (
+                f"{{action: show, variables: {{{', '.join(f'v{i}: int' for i in range(17))}}}, {then}}}",
+                "An action can have 16 variables, not 17",
+            ),
+        ):
+            with self.subTest(actions=actions):
+                relay = "switches: [relay], " if "relay" in actions else ""
+                code, output, _ = esphome(
+                    ["config"], f"{BASE}espnow2mqtt_device: {{{relay}actions: [{actions}]}}\n"
+                )
+                self.assertNotEqual(code, 0, output)
+                self.assertIn(said, output)
+
+    def test_an_automatic_key_makes_way_for_an_action(self):
+        code, output, main = esphome(
+            ["compile", "--only-generate"],
+            BASE + "espnow2mqtt_device: {actions: [{action: relay, then: [logger.log: x]}]}\n",
+        )
+        self.assertEqual(code, 0, output)
+        keys = re.findall(r"->add\(\"(\w+)\", \w+\);", main)
+        self.assertEqual(keys[-2:], ["relay_2", "relay"])
+
+    def test_actions_count_as_entities(self):
+        sensors = ", ".join(f"{{platform: template, name: S{i}}}" for i in range(60))
+        actions = ", ".join(f"{{action: a{i}, then: [logger.log: x]}}" for i in range(5))
+        chip = BASE.split("\nsensor:")[0]
+        code, output, _ = esphome(
+            ["config"], f"{chip}\nsensor: [{sensors}]\nespnow2mqtt_device: {{actions: [{actions}]}}\n"
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("A device can have 64 entities and actions, not 65", output)
 
 
 class Cameras(unittest.TestCase):
