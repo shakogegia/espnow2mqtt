@@ -52,6 +52,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_take_over,
         ws_connect_bridge,
         ws_check_for_update,
+        ws_set_battery,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -494,3 +495,21 @@ async def ws_check_for_update(
     connection.send_result(
         msg["id"], await get_hub(hass).async_check_for_update(msg["bridge"])
     )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_battery",
+        probatio.Required("mac"): str,
+        probatio.Required("capacity"): probatio.All(int, probatio.Range(1, 1_000_000)),
+        probatio.Required("sleep_current"): probatio.All(int, probatio.Range(1, 1_000_000)),
+    }
+)
+@callback
+def ws_set_battery(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Remember the capacity of a device's battery in mAh, and its current in deep sleep in µA."""
+    get_hub(hass).set_battery(msg["mac"], msg["capacity"], msg["sleep_current"])
+    connection.send_result(msg["id"])

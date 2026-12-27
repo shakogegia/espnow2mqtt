@@ -73,6 +73,34 @@ function awakeText({ awake_ms: ms, wakes_every: every }) {
   return `${seconds} every ${every < 60 ? `${every} s` : duration(every)}`;
 }
 
+// Of the chip and its radio, in mA. The data sheets say 84 for an ESP32-C3 that listens, and
+// most of the time that a device is awake, it does.
+const AWAKE_CURRENT = 100;
+// Before its program starts and counts the time, the chip needs about 300 ms at a third of that
+const START_MS = 100;
+// A lithium battery with its protection loses about this much of its capacity in a month
+const SELF_DISCHARGE = 0.04;
+const USABLE = 0.8; // the last part has a voltage that is too low
+const HOURS_PER_MONTH = 730;
+
+// How long the battery of a device lasts, and how much of it the time awake takes
+function batteryLife({ awake_ms: awake, wakes_every, interval, battery }) {
+  const every = wakes_every || interval;
+  if (!awake || !every || !battery) return null;
+  const awakeCurrent = (AWAKE_CURRENT * (awake + START_MS)) / 1000 / every;
+  const sleepCurrent = battery.sleep_current / 1000;
+  const lost = (battery.capacity * SELF_DISCHARGE) / HOURS_PER_MONTH;
+  const hours = (battery.capacity * USABLE) / (awakeCurrent + sleepCurrent + lost);
+  return { days: hours / 24, awake: awakeCurrent / (awakeCurrent + sleepCurrent) };
+}
+
+function lifeText(days) {
+  const count = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  if (days < 2) return `about ${count(Math.max(1, Math.round(days * 24)), "hour")}`;
+  if (days < 60) return `about ${count(Math.round(days), "day")}`;
+  return `about ${count(Math.round((days * 24) / HOURS_PER_MONTH), "month")}`;
+}
+
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // How a phone sorts, where the column headings don't fit. The worst comes first.
@@ -2258,10 +2286,94 @@ class Espnow2MqttPanel extends LitElement {
           : html`<p class="hint">This device has no values.</p>`}
       </section>
       ${takesFiles && !firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
-      ${this._renderLinks(device, bridge)}
+      ${this._renderBatteryLife(device)} ${this._renderLinks(device, bridge)}
       ${takesFiles ? nothing : this._renderFirmwareSetup(device)} ${this._renderDecisions(device)}
       ${this._renderActivity(activity)}
     `;
+  }
+
+  _renderBatteryLife(device) {
+    if (!device.awake_ms || !(device.wakes_every || device.interval)) return nothing;
+    const life = batteryLife(device);
+    const { capacity, sleep_current: current } = device.battery ?? {};
+    const awake = life && Math.round(life.awake * 100);
+    return html`<section class="card">
+      <div class="heading">
+        <h2 class="grow">
+          ${life ? `Its battery lasts ${lifeText(life.days)}` : "How long does its battery last?"}
+        </h2>
+        <button
+          class=${life ? "text" : "primary"}
+          @click=${() => (this._dialog = { kind: "battery", mac: device.mac })}
+        >
+          ${life ? "Change" : "Estimate"}
+        </button>
+      </div>
+      <p class="hint">
+        ${life
+          ? html`This is an estimate for a full lithium battery with ${capacity} mAh and ${current} µA
+              in deep sleep. The device uses ${awake}% of its power while it is awake, and
+              ${100 - awake}% in deep sleep.
+              ${awake >= 50
+                ? "To make it last longer, let the device sleep for longer or wake for a shorter time."
+                : "To make it last longer, use a board that needs less in deep sleep."}
+              <a href="${DOCS}/battery#make-the-battery-last" target="_blank" rel="noreferrer"
+                >More about it</a
+              >`
+          : "Say which battery the device has, to see about how many months that is."}
+      </p>
+    </section>`;
+  }
+
+  _renderBatteryDialog(dialog) {
+    const device = this._dialogDevice(dialog);
+    if (!device) return this._renderGone();
+    const save = (event) => {
+      event.preventDefault();
+      const [capacity, sleepCurrent] = ["#capacity", "#sleep-current"].map(
+        (id) => this.renderRoot.querySelector(id).valueAsNumber,
+      );
+      this._run(async () => {
+        await this._call("set_battery", { mac: device.mac, capacity, sleep_current: sleepCurrent });
+        return undefined;
+      });
+    };
+    const { capacity, sleep_current: current } = device.battery ?? {};
+    return html`<form @submit=${save}>
+      <h2 id="dialog-title">Battery of ${this._name(device)}</h2>
+      <label class="field">
+        <span>Capacity (mAh)</span>
+        <input
+          id="capacity"
+          type="number"
+          min="1"
+          max="1000000"
+          required
+          .defaultValue=${capacity ?? ""}
+          autofocus
+        />
+      </label>
+      <label class="field">
+        <span>Current in deep sleep (µA)</span>
+        <input
+          id="sleep-current"
+          type="number"
+          min="1"
+          max="1000000"
+          required
+          .defaultValue=${current ?? ""}
+        />
+      </label>
+      <p class="hint">
+        If you can't measure the current: a board that is made for a battery needs about 10 to 150 µA, and
+        one with a power LED 5000 to 10000 µA.
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
+        <button class="primary" ?disabled=${dialog.busy}>Save</button>
+      </div>
+    </form>`;
   }
 
   // A device that ESPHome's integration had over Wi-Fi is in Home Assistant twice
@@ -2763,6 +2875,7 @@ class Espnow2MqttPanel extends LitElement {
       create: () => (dialog.file ? this._renderCreated(dialog) : this._renderCreate(dialog)),
       prepare: () => this._renderPrepare(dialog),
       rename: () => this._renderRename(dialog),
+      battery: () => this._renderBatteryDialog(dialog),
       forget: () => this._renderForget(dialog),
       before: () => this._renderReplaceOld(dialog),
       "replace-device": () => this._renderReplaceDevice(dialog),

@@ -360,6 +360,38 @@ def test_it_says_how_long_a_device_is_awake(page):
         expect(fact).to_contain_text(text)
 
 
+def test_it_estimates_how_long_a_battery_lasts(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            const wakes = { awake_ms: 400, wakes_every: 600, battery: window.battery ?? null };
+            Object.assign(data.devices.find((d) => d.name === "Garden sensor"), wakes);
+            return data;
+        }""",
+    )
+    device_row(page, "Garden sensor").click()
+    page.get_by_role("button", name="Estimate").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Capacity").fill("2000")
+    dialog.get_by_label("Current in deep sleep").fill("20")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_have_count(0)
+    ((kind, sent),) = panel.evaluate("(panel) => panel.calls")
+    assert kind == "set_battery"
+    battery = {"capacity": 2000, "sleep_current": 20}
+    assert sent == {"mac": "a10203040501", **battery}
+
+    def shows(battery, life, awake):
+        panel.evaluate("(panel, b) => { window.battery = b; panel.again(); }", battery)
+        text = card(page, f"Its battery lasts {life}")
+        expect(text).to_contain_text(f"uses {awake}% of its power while it is awake")
+
+    # 0.5 s of 600 at 100 mA are 0.083 mA, deep sleep 0.02 mA, and the battery loses 0.11 mA
+    shows(battery, "about 10 months", 81)
+    shows({**battery, "sleep_current": 5000}, "about 13 days", 2)
+    shows({"capacity": 100, "sleep_current": 90000}, "about 1 hour", 0)
+
+
 def test_it_says_why_the_signal_at_a_relay_is_missing(page):
     reason = "To see how well Desk panel hears {}, update {} to espnow2mqtt 0.14.0 or later."
     change = """(data) => {

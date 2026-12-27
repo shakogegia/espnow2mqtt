@@ -41,6 +41,14 @@ A pin can wake it too, such as for a button or a door. The [examples](examples.m
 
 On the [ready-made sensor](sensor.md#battery), turn on **Save battery** on its page in Home Assistant instead.
 
+## How long the battery lasts {#battery-life}
+
+The page of the device under **ESP-NOW** shows how long it is awake, such as **0.42 s every 10 min**. The number comes after the first few wakes. Then press **Estimate** there, and enter the capacity of the battery and the current of your board in deep sleep. The page says for how many months that is enough, and if the time awake or deep sleep uses more.
+
+It is only an estimate. It counts on 100 mA while the device is awake, 80% of the battery's capacity, and 4% that a lithium battery loses by itself in a month. Sensors that need power all the time come on top, so add their current to that of the board.
+
+For the page, the bridge, the device and the integration all need a version that can do this. The [changelog](changelog.md) says which one.
+
 ## Make the battery last
 
 - Sleep for as long as you can. A plant needs one value in an hour, not one in a minute.
