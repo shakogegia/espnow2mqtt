@@ -6,6 +6,15 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-27
+
+Update the Home Assistant integration for the corrected **Connections**. Devices that are always on need the new version for the second fix. The bridge needs no update.
+
+### Fixed
+
+- **Connections** on the ESP-NOW page sorts the devices by the way of their latest packet: straight to the bridge, or through which relay. Before, it drew a chain of relays when a relay's own packets went through another one, although no packet took that way ([#527](https://github.com/shakogegia/espnow2mqtt/issues/527)).
+- A device that is always on reports all its states at once after you forget it and pair it again, and after the bridge has started again. Before, a lamp could stay unknown in Home Assistant until somebody switched it. The devices need the new version for this, the bridge doesn't ([#525](https://github.com/shakogegia/espnow2mqtt/issues/525)).
+
 ## [0.28.0] - 2026-12-27
 
 This version makes the bridge more reliable when something else is off: [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) goes on while the MQTT server is away, and devices report all their states again once an hour.
@@ -763,7 +772,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.28.1...HEAD
+[0.28.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.28.0...v0.28.1
 [0.28.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.25.0...v0.26.0
