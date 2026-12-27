@@ -45,8 +45,18 @@ These are a few examples of what you can choose:
 | A motion sensor detects something | Turn the light on | Turn it off 5 minutes after the motion ends |
 | The humidity goes above 60 % | Turn the fan on | Turn it off 10 minutes after the humidity is below 57 % |
 | The light level goes above 20000 lx | Close the blind | Open it when the level is below 15000 lx |
+| A button is pressed | Move the blind to 40% | |
+| A motion sensor detects something | Turn the light on at 20% in a warm white | Turn it off 2 minutes after the motion ends |
 
 It can toggle a light, a switch, a fan, a humidifier or a siren or turn it on or off, and open, close or stop a blind. A light with a brightness can turn on at the one that you choose, and a press can make it brighter or darker by a fifth.
+
+Some things take a value, and the dialog shows a field for it when they can:
+
+- A light turns on in a warm or cold white, or in a color. Under **Light color**, choose which, and then the color temperature in kelvin or the color.
+- A fan turns on at one of its speeds.
+- A blind moves to a position: select **Set position**. 0% is closed, and 100% is open.
+
+Without a value, a light and a fan turn on as they were the last time.
 
 For more than one light, tick all of them. They share a row, and you change them together. A light and a blind can't share one, because nothing fits both.
 
