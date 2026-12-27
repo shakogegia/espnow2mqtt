@@ -1837,6 +1837,7 @@ def test_all_older_devices_get_firmware_from_esphome(page):
             }
             const garden = data.devices.find((d) => d.name === "Garden sensor");
             garden.library = (window.cable ?? true) ? "0.12.0" : "0.99.0";
+            Object.assign(data.devices.find((d) => d.name === "Desk panel"), window.desk);
             return data;
         }""",
     )
@@ -1897,22 +1898,17 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     update.click()
     install = page.get_by_role("button", name="Install from ESPHome")
     install.click()  # the YAML as it is, unless it has changes
-    device = "panel._data.devices.find((d) => d.name === 'Desk panel')"
-    panel.evaluate(f"(panel) => {{ {device}.changed_file = 'x.yaml'; panel.requestUpdate(); }}")
+    say(desk={"changed_file": "x.yaml"})
     expect(page.get_by_text("Your latest changes aren't on this device yet")).to_be_visible()
     install.click()
-    panel.evaluate(f"(panel) => {{ {device}.changed_file = null; }}")
     calls = panel.evaluate("(panel) => panel.calls.splice(1).concat(panel.calls)")
     assert [(name, about.get("version")) for name, about in calls] == [
         ("build", None), ("build", "0.99.0"), ("build", "0.99.0"),
     ]  # fmt: skip
-    say(builds={"Desk panel": build})
+    say(builds={"Desk panel": build}, desk={})
     expect(update).to_be_disabled()
     # An ESP8266 can't go back, so the page asks first
-    say(builds={})
-    panel.evaluate(
-        "(panel) => { panel._data.devices.find((d) => d.name === 'Desk panel').model = 'ESP8266'; panel.requestUpdate(); }"
-    )
+    say(builds={}, desk={"model": "ESP8266"})
     update.click()
     expect(dialog.get_by_role("heading")).to_have_text("Install new firmware on Desk panel?")
     dialog.get_by_role("button", name="Cancel").click()
