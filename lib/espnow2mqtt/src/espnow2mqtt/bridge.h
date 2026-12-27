@@ -505,6 +505,8 @@ class Bridge {
   void ask_known_states(Effects& out);
   bool hear_known_state(std::string_view topic, std::string_view payload, Effects& out);
   static void note_state(Device& device, const Entity& entity, const Value& value);
+  static void note_cover(KnownState& known, const Value& value);
+  bool knows_enough(const ControlLink& link, const Entity& entity) const;
   bool is_linked(const Mac& mac) const;
   bool works_offline(const Device& device, Incoming& incoming) const;
   static bool can_wait(const Device& device, Incoming& incoming);

@@ -971,7 +971,7 @@ e2m-links-1
 | 3 | Key of the `Event`, the `BinarySensor` or the `Sensor` that starts it |
 | 4 | MAC address of the device to control |
 | 5 | Key of the entity to control |
-| 6 | A [command](#commands) without spaces, or `TOGGLE`, `BRIGHTER` or `DARKER`. After `ON`, `OFF`, `OPEN` and `CLOSE`, also with more behind a comma, `+` and a number of seconds up to 86400 say that the bridge [sets it back](#end-of-a-link) |
+| 6 | A [command](#commands) without spaces, or `TOGGLE`, `BRIGHTER`, `DARKER` or `NEXT`. After `ON`, `OFF`, `OPEN`, `CLOSE` and `TOGGLE`, also with more behind a comma, `+` and a number of seconds up to 86400 say that the bridge [sets it back](#end-of-a-link) |
 | Rest of the line | What starts it, see below. It can have spaces |
 
 | Entity | What starts it |
@@ -989,9 +989,10 @@ e2m-links-1
 - The command goes the same way as one from MQTT. It expires after 60 seconds, or earlier if other commands for the entity do.
 - `TOGGLE` is for a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Humidifier`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on.
 - `BRIGHTER` and `DARKER` are for a `Light` with `Brightness`. The bridge sends `ON,brightness=` with the next multiple of 51 above or below what it knows, from 13 to 255. If the light is off, `BRIGHTER` turns it on with 51, and `DARKER` does nothing. If the bridge knows no brightness, it starts from 128.
+- `NEXT` is for a `Cover`. It sends `STOP` to one that moves, by its last report. Otherwise it sends `CLOSE` to one that is open or that opened last, and `OPEN` to any other. A cover that stopped on its way goes back to where it came from. A cover that never reports `Motion` opens and closes in turn. After a start, the bridge takes `open`, `opening`, `closed` and `closing` from the state of the cover at the broker, until the cover reports.
 - Both devices must belong to this bridge.
 - A `Report` with a value that passes a limit of a link must be as recent as one with an event, see [freshness](#freshness).
-- A bridge with `links_version` 2 in its [health message](#health-message) does all of this. An older one knows only events, no `BRIGHTER` and `DARKER` and nothing with a `+`, and does nothing for the other lines.
+- A bridge with `links_version` 3 in its [health message](#health-message) does all of this. One with 2 knows no `NEXT` and no `TOGGLE` with a `+`. An older one knows only events, no `BRIGHTER` and `DARKER` and nothing with a `+`. A bridge does nothing for a line that it doesn't know.
 
 #### End of a link
 
@@ -1002,6 +1003,8 @@ A link with `+` in its command is open from when it has set the control until it
 - when the bridge has heard nothing from the device of the sensor for as long as it takes to be [gone](#reachable-devices), or when that device is no longer paired or has a new description
 
 If the link starts again before they are over, they start again at the next end. Then the bridge sends `OFF` after `ON`, `ON` after `OFF`, `CLOSE` after `OPEN` and `OPEN` after `CLOSE`.
+
+A `TOGGLE` with `+` that turns the control on sends `OFF` after the seconds. One that turns it off closes the link, and nothing sets it back. So a press turns a light on for some time, and a press in that time turns it off at once.
 
 - A link does not open if the control was as it wants it already, except because of another open link.
 - A command from MQTT or from another link for the control closes the link, and nothing sets it back. A link that sets it back to the same is an exception: the last one that ends does it.
@@ -1196,7 +1199,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 ### Health message
 
-The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"links_version":2,"temperature":42}`.
+The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"links_version":3,"temperature":42}`.
 
 `uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
 
