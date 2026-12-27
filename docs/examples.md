@@ -19,7 +19,7 @@ These two install from your browser, to try the bridge quickly:
 
 | What you connect | Power | Example |
 |---|---|---|
-| Temperature and humidity | Battery | [ESPHome](../examples/esphome/climate-sensor.yaml) |
+| Temperature and humidity | Battery | [ESPHome](../examples/esphome/climate-sensor.yaml), [Arduino](../examples/climate/src/main.cpp) |
 | The moisture of a plant's soil | Battery | [ESPHome](../examples/esphome/soil-moisture.yaml) |
 | A picture every hour, such as of a water meter | Mains | [ESPHome](../examples/esphome/camera.yaml) |
 
