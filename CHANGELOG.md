@@ -6,6 +6,25 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-27
+
+[Updates over ESP-NOW](https://shakogegia.github.io/espnow2mqtt/updates) no longer take many minutes or fail when a relay is near the device. They are faster on an ESP32, and go on where they stopped after a lost connection.
+
+Update the Home Assistant integration first, then the bridge, and then your devices. The new bridge alone already fixes the updates next to a relay. The rest helps from the second update of a device on. Relays need no update, and what you don't update keeps working.
+
+All of this has passed the automatic tests, but nobody has tried it on real boards yet.
+
+### Changed
+
+- An update goes on where it stopped if the device loses the connection, instead of from the beginning ([#488](https://github.com/shakogegia/espnow2mqtt/issues/488)). The bridge gives up only after 3 tries in a row that got no further. So updates also get through over a bad connection, only slower. This needs the new version on the device too.
+- Updates of an ESP32 take less time again ([#483](https://github.com/shakogegia/espnow2mqtt/issues/483)). A bridge on a USB cable reads the firmware from it much faster, so it no longer holds up the packets to the device. The encryption of long packets takes a fifth of the time, and a device asks for the next part before it writes the last one to its flash.
+- The bridge sends a packet of a firmware again by itself if the device's radio didn't get it. Before, the device had to notice that.
+
+### Fixed
+
+- Updates of a device with a weak signal and a relay near it took many minutes, or failed with "The device lost the connection 3 times" ([#483](https://github.com/shakogegia/espnow2mqtt/issues/483)). The bridge kept going back to the direct way. Now it begins there, moves to the relay if too much gets lost, and stays there. This needs only a new bridge.
+- A relay near an ESP8266 made its updates slower, because the bridge answered each request a second time through the relay ([#483](https://github.com/shakogegia/espnow2mqtt/issues/483)). This needs only a new bridge, too.
+
 ## [0.25.0] - 2026-12-27
 
 The bridge's card on the ESP-NOW page has a [**Check for updates**](https://shakogegia.github.io/espnow2mqtt/bridge#updates) button, and the firmware of a bridge on a USB cable no longer stays **Unknown** for hours.
@@ -705,7 +724,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.23.0...v0.23.1
