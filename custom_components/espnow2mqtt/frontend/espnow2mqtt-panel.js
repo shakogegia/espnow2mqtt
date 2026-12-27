@@ -345,11 +345,25 @@ class Espnow2MqttPanel extends LitElement {
 
   willUpdate(changed) {
     if (changed.has("hass") && this.isConnected) this._subscribe();
+    const from = changed.get("route")?.path;
+    // Before the new page is there, because a shorter one moves the window by itself
+    if (from !== undefined && this._macIn(from) === undefined) this._listAt = window.scrollY;
   }
 
-  updated() {
+  updated(changed) {
     const dialog = this.renderRoot.querySelector("dialog");
     if (dialog && !dialog.open) dialog.showModal();
+    // Home Assistant leaves the window where it was
+    const from = changed.get("route")?.path;
+    const mac = this._macIn(this.route?.path);
+    if (from !== undefined && this._macIn(from) !== mac) {
+      window.scrollTo(0, mac === undefined ? (this._listAt ?? 0) : 0);
+    }
+  }
+
+  // The device whose page has this path
+  _macIn(path) {
+    return path?.match(/^\/device\/([0-9a-f]{12})/)?.[1];
   }
 
   _subscribe() {
@@ -740,7 +754,7 @@ class Espnow2MqttPanel extends LitElement {
 
   render() {
     if (!this.hass) return nothing;
-    const mac = this.route?.path?.match(/^\/device\/([0-9a-f]{12})/)?.[1];
+    const mac = this._macIn(this.route?.path);
     const device = mac && this._data?.devices?.find((d) => d.mac === mac);
     return html`
       ${this._renderToolbar(mac, device)}
@@ -5230,6 +5244,20 @@ class Espnow2MqttPanel extends LitElement {
       }
       .icons {
         display: flex;
+      }
+    }
+    @media (max-width: 420px) {
+      /* Four icons leave no room for the text beside them */
+      .device .heading {
+        flex-wrap: wrap;
+        row-gap: 0;
+      }
+      .device .heading .grow {
+        flex-basis: 60%;
+      }
+      .device .icons {
+        flex-basis: 100%;
+        justify-content: flex-end;
       }
     }
     @media (max-width: 350px) {
