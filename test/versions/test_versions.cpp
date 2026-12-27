@@ -34,12 +34,14 @@ bool covers(std::string_view filter, std::string_view topic) {
 // One bridge, one device, and the MQTT broker between the bridge and Home Assistant.
 class Home {
  public:
-  Home(Version bridge, Version device, bool stays_awake) {
+  Home(Version bridge, Version device, bool stays_awake, const std::string& code = "") {
     start_.stays_awake = stays_awake;
+    start_.pairing_code = code;
     start_.has_tag = old_release::kKnowsTags || (bridge == New && device == New);
     world_.now = 100000;
     world_.to_bridge = [this](const Raw& frame) { use(bridge_->receive(frame, world_.now)); };
     start_bridge(bridge);
+    if (!code.empty()) publish({"espnow2mqtt/bridge/set/pairing_code", code});
     publish({"espnow2mqtt/bridge/set/permit_join", "ON"});
     start_device(device);
   }
@@ -233,6 +235,29 @@ TEST(this_device_pairs_with_an_old_bridge) {
     REQUIRE(home.saved_devices() == 1);
     home.check_round();
     home.check_round();
+  }
+}
+
+TEST(a_long_pairing_code_works_with_every_version) {
+  for (Version bridge : {Old, New}) {
+    for (Version device : {Old, New}) {
+      Home home(bridge, device, true, "0123456789abcdef");
+      REQUIRE(home.saved_devices() == 1);
+      home.check_round();
+    }
+  }
+}
+
+// A new bridge would tell an attacker enough to find the code, so the old device has to be
+// updated first. An old bridge still does that.
+TEST(a_short_pairing_code_works_unless_only_the_device_is_old) {
+  for (Version bridge : {Old, New}) {
+    for (Version device : {Old, New}) {
+      Home home(bridge, device, true, "204816");
+      const bool refused = bridge == New && device == Old;
+      CHECK_EQ(home.saved_devices(), refused ? size_t{0} : size_t{1});
+      if (!refused) home.check_round();
+    }
   }
 }
 

@@ -218,6 +218,13 @@ class Bridge {
     int8_t rssi;
   };
 
+  // The way of a packet that passed two relays, as the last one of them said.
+  struct TwoRelays {
+    Mac last;
+    Mac first;
+    uint64_t at;
+  };
+
   struct Nudge {
     uint8_t sent;
     uint64_t next;
@@ -277,6 +284,7 @@ class Bridge {
     std::map<uint8_t, KnownState> known;  // by entity id, only what can be toggled
     LossMeter loss;
     std::optional<RelaySignal> relay_signal;
+    std::optional<TwoRelays> two_relays;
     std::optional<uint64_t> diagnostics_at;
     bool to_announce = true;     // on this MQTT connection
     bool newly_paired = false;  // until it has described itself
@@ -303,7 +311,9 @@ class Bridge {
   // A device that asked to pair. It becomes a Device with its first Describe.
   struct Candidate {
     Mac mac;
-    PairResp response;
+    PacketType type;   // of the request
+    PublicKey device;  // from the request
+    Bytes response;
     Key key;
     uint64_t since;
   };
@@ -324,6 +334,9 @@ class Bridge {
   void raise_epoch(uint64_t now, Effects& out);
   void drop_old_epochs(uint64_t now, Effects& out);
   Result<void> pair(const Packet& packet, const RadioInfo& radio, uint64_t now, Effects& out);
+  std::optional<Error> refusal_for_code(const Packet& packet) const;
+  Result<Candidate> make_candidate(const Mac& mac, const CodePairReq& request, bool with_code,
+                                   uint64_t now) const;
   void refuse_pairing(const Mac& mac, Error reason, uint64_t now, Effects& out);
   Device& admit(const Mac& mac, Effects& out);
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
@@ -472,6 +485,7 @@ class Bridge {
   std::optional<Faint> faint_;
   std::optional<Candidate> candidate_;
   std::string code_;
+  uint8_t code_answers_ = 0;  // since pairing opened. Each lets the other side try one code
   LastPairing last_pairing_;
   std::optional<BridgeLed> led_;  // none without an LED
   BridgeAntenna antenna_;

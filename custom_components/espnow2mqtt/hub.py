@@ -183,6 +183,7 @@ class Contact:
     route: str | None = None  # the name of a relay, or Bridge
     relay: str | None = None  # its MAC address, if the bridge says it
     relays: int | None = None  # how many its packet passed, if the bridge says it
+    first_relay: str | None = None  # the MAC address of the other one, if there are two
     relay_rssi: int | None = None  # how well the relay hears it, if the relay says it
     awake: bool = False  # it never sleeps
     quiet: bool = False  # it should have reported since
@@ -462,7 +463,10 @@ class Hub:
 
     @callback
     def snapshot(self) -> dict[str, Any]:
-        """Return everything that the page shows, ready for JSON."""
+        """Return everything that the page shows, ready for JSON.
+
+        diagnostics.py lists what is private. Add a new address or name there.
+        """
         return {
             "mqtt_connected": mqtt.is_connected(self._hass),
             "finds_devices": self._finds_devices(),
@@ -596,6 +600,7 @@ class Hub:
             "route": contact.route,
             "relay": self._relay(device),
             "relays": contact.relays,
+            "first_relay": contact.first_relay if contact.first_relay in self._devices else None,
             "relay_rssi": contact.relay_rssi,
             "quiet": contact.quiet,
             "low_battery": contact.low_battery,
@@ -793,6 +798,11 @@ class Hub:
         bridge = self._online_bridge(bridge_name)
         await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/pairing_code", code, 1)
         await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/permit_join", "ON", 1)
+        if bridge.pairing.status == "open":
+            # With the code that a device turned out to need. The two minutes start again
+            ends_at = self._hass.loop.time() + PERMIT_JOIN_SECONDS
+            bridge.pairing = Pairing("open", ends_at=ends_at)
+            self._changed()
 
     async def async_stop_pairing(self, bridge_name: str) -> None:
         """Stop pairing."""
@@ -1423,7 +1433,9 @@ class Hub:
                 ends_at = None if msg.retain else self._hass.loop.time() + PERMIT_JOIN_SECONDS
                 bridge.pairing = Pairing("open", ends_at=ends_at)
             elif result == "refused":
-                before.device, before.message = device, error
+                # The bridge has the code now, and the device asks again
+                solved = error == "NeedsCode" and bridge.has_code
+                before.device, before.message = device, None if solved else error
             return
 
         # What a bridge that was here first has to say is history
@@ -1518,6 +1530,7 @@ class Hub:
                 contact.route = _text(diagnostics.get("route")) or None
                 contact.relay = _text(diagnostics.get("relay")) or None
                 contact.relays = _integer(diagnostics.get("relays"))
+                contact.first_relay = _text(diagnostics.get("first_relay")) or None
                 contact.relay_rssi = _integer(diagnostics.get("relay_rssi"))
                 contact.awake = diagnostics.get("awake") is True
             case ["state", key]:

@@ -212,10 +212,11 @@ struct Joiner {
   Device device = hall_device();
   KeyPair keys = *generate_key_pair();
   std::string code = "";
+  CodeSupport support = CodeSupport::Unknown;
 
   Bytes request() {
-    const Header header{PacketType::PairReq, device.mac, Seq{device.epoch, device.counter++}, 0, 0,
-                        2};
+    const Header header{PacketType::PairReq, device.mac, Seq{device.epoch, device.counter++},
+                        static_cast<uint32_t>(support), 0, 2};
     Result<Bytes> frame = frame_plain(header, keys.public_key);
     return frame ? *frame : Bytes();
   }
@@ -234,6 +235,40 @@ struct Joiner {
     Result<PairingResult> result =
         derive_pairing(*shared, {keys.public_key, response->bridge, device.mac,
                                  packet->header.origin, code});
+    if (!result) return result.error();
+    if (!same_confirm(result->confirm, response->confirm)) return Error::AuthFailed;
+    device.key = result->key;
+    return {};
+  }
+};
+
+// The same with a CodePairReq.
+struct CodeJoiner {
+  Device device = hall_device();
+  std::string code;
+  SessionId session = {5};
+  KeyPair keys = *code_key_pair(code, session, device.mac);
+
+  explicit CodeJoiner(std::string its_code) : code(std::move(its_code)) {}
+
+  Bytes request() {
+    const Header header{PacketType::CodePairReq, device.mac, Seq{device.epoch, device.counter++}, 0,
+                        0, 2};
+    return *frame_plain(header, encode(CodePairReq{session, keys.public_key}));
+  }
+
+  Result<void> accept(const Effects& effects) {
+    if (effects.refused) return *effects.refused;
+    if (effects.send.size() != 1) return Error::Truncated;
+    Result<Packet> packet = open_plain(effects.send[0].bytes);
+    if (!packet) return packet.error();
+    if (packet->header.type != PacketType::CodePairResp) return Error::UnknownType;
+    Result<CodePairResp> response = decode_code_pair_resp(packet->payload);
+    if (!response) return response.error();
+    if (response->device != keys.public_key) return Error::BadValue;
+    Result<CodePairingResult> result = derive_code_pairing(
+        *shared_secret(keys.private_key, response->bridge), CodePairReq{session, keys.public_key},
+        response->bridge, packet->header.origin);
     if (!result) return result.error();
     if (!same_confirm(result->confirm, response->confirm)) return Error::AuthFailed;
     device.key = result->key;

@@ -12,6 +12,7 @@
 #include "espnow2mqtt/description.h"
 #include "espnow2mqtt/error.h"
 #include "espnow2mqtt/firmware.h"
+#include "espnow2mqtt/pairing.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 #include "espnow2mqtt/relay.h"
@@ -212,12 +213,15 @@ class DeviceSession {
   };
 
   struct Pairing {
-    KeyPair keys;
-    Bytes frame;
+    std::optional<KeyPair> keys;       // for PairReq
+    Bytes frame;                       // the PairReq
+    std::optional<KeyPair> code_keys;  // for CodePairReq, if the device has a code
+    SessionId session{};
+    Bytes code_frame;  // the CodePairReq
     uint64_t deadline = 0;
     uint64_t next_send = 0;
     size_t sends = 0;
-    bool wrong_code = false;
+    size_t wrong_codes = 0;
     std::optional<Link> trial;  // derived, but the bridge has not used it yet
   };
 
@@ -267,7 +271,12 @@ class DeviceSession {
   void on_fetch_answer(const Packet& packet, uint64_t now, DeviceEffects& out);
   std::optional<UpdateProblem> on_manifest(ByteView encoded);
   std::optional<UpdateProblem> on_firmware(Bytes data, DeviceEffects& out);
+  Result<void> make_pairing_keys(bool with_code);
+  Result<void> make_pairing_frame(bool with_code);
   void on_pair_resp(ByteView frame);
+  void on_code_pair_resp(ByteView frame);
+  void on_wrong_code();
+  void try_key(const Link& link);
   void seek_bridge(uint64_t now, DeviceEffects& out);
 
   Result<void> add_moment(ReportItem item);
@@ -287,6 +296,7 @@ class DeviceSession {
   uint32_t bridge_epoch_ = 0;
   bool relayed_ = false;       // the last answer came through a relay
   bool wants_signals_ = false;  // what the last answer said
+  bool takes_extras_ = false;
   uint8_t radio_channel_ = 0;  // 0 until the first tune()
   bool radio_low_ = false;
   uint8_t low_power_wins_ = 0;  // packets that needed low power, see compare_powers()

@@ -590,7 +590,9 @@ async def test_a_device_can_not_be_heard_without_its_bridge(entry, ready, send, 
     assert device(entry)["quiet"]
 
 
-async def test_only_a_device_that_never_sleeps_has_to_report_often(entry, ready, send, later):
+async def test_only_a_device_that_never_sleeps_has_to_report_often(
+    hass, entry, ready, send, later
+):
     """Both have no expire_after. One is behind the other, as an older bridge says it."""
     plug, button = "a10203040511", "a10203040512"
     await send(topic=f"homeassistant/device/espnow2mqtt_{plug}/config", payload=config("Plug"))
@@ -636,13 +638,18 @@ async def test_only_a_device_that_never_sleeps_has_to_report_often(entry, ready,
     await send(topic=f"espnow2mqtt/{button}/diagnostics", payload={**named, "relay_rssi": -72})
     assert signals() == (-50, -72)
 
-    # Only a newer bridge says how many relays there are
+    # Only a newer bridge says how many relays there are, and only sometimes it knows both
     def relays():
-        return {d["mac"]: d["relays"] for d in entry.runtime_data.snapshot()["devices"]}[button]
+        devices = {d["mac"]: d for d in entry.runtime_data.snapshot()["devices"]}
+        return devices[button]["relays"], devices[button]["first_relay"]
 
-    assert relays() is None
-    await send(topic=f"espnow2mqtt/{button}/diagnostics", payload={**named, "relays": 2})
-    assert relays() == 2
+    assert relays() == (None, None)
+    for first, known in (({}, None), ({"first_relay": MAC}, MAC), ({"first_relay": "a1"}, None)):
+        two = {**named, "relays": 2, **first}
+        await send(topic=f"espnow2mqtt/{button}/diagnostics", payload=two)
+        assert relays() == (2, known)
+        text = json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry))
+        assert MAC not in text and button not in text
 
 
 async def test_a_device_that_wakes_at_regular_times_is_missed_sooner(entry, ready, send, later):
@@ -933,6 +940,22 @@ async def test_the_pairing_code_goes_first(ws, mqtt_mock):
     ]
     assert not (await ws("pair", bridge="bridge", code="ä" * 17))["success"]
     assert (await ws("pair", bridge="nope"))["error"]["translation_key"] == "unknown_bridge"
+
+
+async def test_the_code_can_come_after_the_device_asked(entry, ready, ws, send):
+    pairing = lambda: bridge(entry)["pairing"]  # noqa: E731
+    await send(topic=f"{BRIDGE}/state", payload=state("ON", ""))
+    needs_code = state("ON", "refused", MAC, "NeedsCode")
+    await send(topic=f"{BRIDGE}/state", payload=needs_code)
+    assert (pairing()["status"], pairing()["message"]) == ("open", "NeedsCode")
+
+    entry.runtime_data._bridges["bridge"].pairing.ends_at -= 100
+    assert (await ws("pair", bridge="bridge", code="204816"))["success"]
+    assert PERMIT_JOIN_SECONDS - 2 <= pairing()["ends_in"] <= PERMIT_JOIN_SECONDS
+    # The bridge still says what happened last
+    with_code = {**needs_code, "pairing_code": "set"}
+    await send(topic=f"{BRIDGE}/state", payload=with_code)
+    assert (pairing()["status"], pairing()["message"]) == ("open", None)
 
 
 async def test_nothing_goes_to_a_bridge_that_is_offline(ws, send, mqtt_mock):

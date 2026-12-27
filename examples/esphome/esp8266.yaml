@@ -26,7 +26,7 @@ external_components:
     components: [espnow2mqtt_device]
 
 espnow2mqtt_device:
-  # pairing_code: !secret pairing_code  # if the bridge has one
+  # pairing_code: !secret pairing_code  # 6 random digits, which you enter when you pair it
   expire_after: 5min
   sensors: [supply_voltage, uptime_s]
   switches: [led]

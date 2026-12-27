@@ -193,6 +193,7 @@ class Device final : public DeviceSide, private DevicePort {
     options.model = "Test";
     options.sw_version = "1.0.0";
     options.stays_awake = start.stays_awake;
+    options.pairing_code = start.pairing_code;
     return options;
   }
 

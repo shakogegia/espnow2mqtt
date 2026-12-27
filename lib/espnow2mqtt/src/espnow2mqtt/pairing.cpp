@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <string_view>
 
+#include "espnow2mqtt/cpace.h"
+
 namespace e2m {
 namespace {
 
 constexpr std::string_view kContext = "espnow2mqtt pair v1";
+constexpr std::string_view kCodeContext = "espnow2mqtt pair v2";
 
 ByteView view(std::string_view s) {
   return ByteView(reinterpret_cast<const uint8_t*>(s.data()), s.size());
@@ -66,10 +69,54 @@ Result<PairingResult> derive_pairing(const SharedSecret& shared,
   return PairingResult{Key{leading<16>(*key)}, leading<8>(*confirm)};
 }
 
-bool same_confirm(const Confirm& a, const Confirm& b) {
-  uint8_t difference = 0;
-  for (size_t i = 0; i < a.size(); ++i) difference |= a[i] ^ b[i];
-  return difference == 0;
+Bytes encode(const CodePairReq& request) {
+  Bytes out(request.session.begin(), request.session.end());
+  out.insert(out.end(), request.device.begin(), request.device.end());
+  return out;
+}
+
+Bytes encode(const CodePairResp& response) {
+  Bytes out(response.device.begin(), response.device.end());
+  out.insert(out.end(), response.bridge.begin(), response.bridge.end());
+  out.insert(out.end(), response.confirm.begin(), response.confirm.end());
+  return out;
+}
+
+Result<CodePairReq> decode_code_pair_req(ByteView payload) {
+  Reader r(payload);
+  CodePairReq request{r.array<16>(), r.array<32>()};
+  if (Result<void> status = r.finish(); !status) return status.error();
+  return request;
+}
+
+Result<CodePairResp> decode_code_pair_resp(ByteView payload) {
+  Reader r(payload);
+  CodePairResp response{r.array<32>(), r.array<32>(), r.array<16>()};
+  if (Result<void> status = r.finish(); !status) return status.error();
+  return response;
+}
+
+Result<KeyPair> code_key_pair(const std::string& code, const SessionId& session,
+                              const Mac& device) {
+  if (code.size() > kMaxPairingCode) return Error::TooLarge;
+  Bytes channel(kCodeContext.begin(), kCodeContext.end());
+  channel.insert(channel.end(), device.begin(), device.end());
+  Result<PublicKey> generator = cpace_generator(view(code), channel, session);
+  if (!generator) return generator.error();
+  return cpace_key_pair(*generator);
+}
+
+Result<CodePairingResult> derive_code_pairing(const SharedSecret& shared,
+                                              const CodePairReq& request,
+                                              const PublicKey& bridge_key, const Mac& bridge) {
+  Result<CpaceResult> result = cpace_finish(
+      shared, CpaceTranscript{request.session, request.device, {}, bridge_key, bridge});
+  if (!result) return result.error();
+  Bytes label(kCodeContext.begin(), kCodeContext.end());
+  for (const char c : std::string_view("key")) label.push_back(static_cast<uint8_t>(c));
+  Result<Digest> key = hmac_sha256(result->secret, label);
+  if (!key) return key.error();
+  return CodePairingResult{Key{leading<16>(*key)}, leading<16>(result->second_confirm)};
 }
 
 }  // namespace e2m
