@@ -1,8 +1,10 @@
 """What devices control without Home Assistant: the list that the page makes for the bridge."""
 
+import asyncio
 import json
 import os
 import subprocess
+from unittest.mock import patch
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
@@ -330,6 +332,24 @@ async def test_one_place_has_one_link_also_if_it_is_off(entry, add, change_links
     assert await change_links(add=[{**on, "control": "door"}], paused=True) == "invalid_link"
     assert await change_links(remove=[on]) is None
     assert shown(entry) == []
+
+
+async def test_two_can_be_turned_off_at_once(hass, entry, add):
+    links = [{**LINK, "control": control, "command": "ON"} for control in ("light", "dimmer")]
+    for link in links:
+        assert await add("ON", control=link["control"]) is None
+    hub = entry.runtime_data
+    save = hub._paused_store.async_save
+
+    async def slow(data):
+        await asyncio.sleep(0.01)
+        await save(data)
+
+    with patch.object(hub._paused_store, "async_save", slow):
+        await asyncio.gather(
+            *(hub.async_change_links("bridge", [link], [link], paused=True) for link in links)
+        )
+    assert {k["control"]: k["paused"] for k in shown(entry)} == {"light": True, "dimmer": True}
 
 
 async def test_nothing_is_lost_if_the_broker_fails(hass, entry, add, mqtt_mock, hass_storage):
