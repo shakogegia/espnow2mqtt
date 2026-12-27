@@ -23,6 +23,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 | `lib/` | `make -j3 test` and `make -j3 test-versions` | `g++`, `make`, `curl`, Python 3 |
 | `components/espnow2mqtt` | `make bridge-sim` and `make bridge` | The first build downloads several GB |
 | `components/espnow2mqtt_device` | `make device-sim`, `make test-entities`, `make test-yaml` and `make esphome-examples` | |
+| What an ESP8266 keeps in its flash | `make test-esp8266-flash` | The first run installs ESPHome |
 | Discovery messages or the blueprint | `make test-ha` | Python 3.14 and `mosquitto` |
 | `custom_components/` | `make test-ha` and `make test-page` | Python 3.14, `mosquitto`, and Chrome for the page |
 | How the ESP-NOW page looks | `make pictures`, for the docs | The same |
@@ -40,6 +41,7 @@ These are all the commands, for when you want to run more than the table above a
 | `make -j3 test` | Runs the library's tests and a simulation of the bridge with several devices over a bad radio and an attacker who replays packets |
 | `make bridge-sim` | Runs the bridge's ESPHome component on this computer |
 | `make test-versions` | Runs older versions of the library with this one: old bridges with new devices, and the other way around |
+| `make test-esp8266-flash` | Runs the storage code of an ESP8266 device on an emulated flash that loses its power in any write or erase: from the last release to this version, for a sketch and for ESPHome |
 | `make test-ha` | Gives the bridge's messages and the blueprint to Home Assistant's own code. Needs Python 3.14 or later |
 | `make test-yaml` | Checks what the ESPHome device component accepts and refuses |
 | `make bridge` | Builds the bridge firmware. It is for the ESP32, and `CHIP=esp32s3` picks another chip |

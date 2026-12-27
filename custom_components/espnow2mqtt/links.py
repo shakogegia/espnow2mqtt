@@ -19,10 +19,19 @@ LIMITS = re.compile(rf"(?P<side>above|below) (?P<begin>{NUMBER}) (?P<end>{NUMBER
 # With the seconds until the bridge undoes it
 ACTION = re.compile(r"(?P<command>.+?)(?:\+(?P<seconds>[0-9]{1,5}))?")
 MAX_SECONDS = 24 * 60 * 60
+# What a bridge says after a link: a word, and the line of the link
+RESULT = re.compile(r"(?P<result>[A-Za-z_]+) (?P<line>.+)")
+# The words for a link that did what it is for, or that had nothing to do. "waits" is for a
+# device that doesn't listen now, and every other word is why the bridge could not do it.
+RAN: Final = ("ran", "back", "nothing")
+# The bridge says what a link did, and runs one for the page
+RESULTS_VERSION: Final = 4
 
 DOORS = ("door", "garage", "gate")
 CAN_END = ("ON", "OFF", "OPEN", "CLOSE")
 CAN_DIM = ("BRIGHTER", "DARKER")
+# Of a cover: open, stop, close and stop, one after the other
+NEXT = "NEXT"
 # A value in a command, such as the 51 in ON,brightness=51. A color is rrggbb
 VALUE = re.compile(r"(?P<name>[a-z_]+)=(?P<value>[0-9]{1,5}|[0-9a-f]{6})")
 MAX_COLOR = 0xFFFFFF
@@ -53,13 +62,21 @@ def parse_links(text: str) -> list[Link]:
     return [Link(**found.groupdict()) for line in lines if (found := LINE.fullmatch(line))]
 
 
+def link_line(k: Link) -> str:
+    """Return the line of a link in the message."""
+    return f"{k.source} {k.key_mark} {k.trigger} {k.target} {k.control} {k.command} {k.when}"
+
+
 def links_text(links: Iterable[Link]) -> str:
     """Return the message with these links. An empty list is a message too."""
-    lines = [
-        f"{k.source} {k.key_mark} {k.trigger} {k.target} {k.control} {k.command} {k.when}"
-        for k in links
-    ]
-    return "\n".join([FORMAT, *lines])
+    return "\n".join([FORMAT, *(link_line(link) for link in links)])
+
+
+def parse_result(text: str) -> tuple[str, Link] | None:
+    """Return what a bridge says that a link did, and the link."""
+    if (found := RESULT.fullmatch(text)) and (line := LINE.fullmatch(found["line"])):
+        return found["result"], Link(**line.groupdict())
+    return None
 
 
 def commands_for(component: dict[str, Any]) -> list[str]:
@@ -74,7 +91,7 @@ def commands_for(component: dict[str, Any]) -> list[str]:
         case "cover" if component.get("device_class") not in DOORS:
             # Null says that it can't stop
             can_stop = component.get("payload_stop", "STOP") is not None
-            return ["OPEN", "CLOSE", *(["STOP"] if can_stop else [])]
+            return ["OPEN", "CLOSE", *(["STOP"] if can_stop else []), NEXT]
     return []
 
 
@@ -133,8 +150,9 @@ def can_do(component: dict[str, Any], command: str) -> bool:
         return False
     if plain not in commands_for(component):
         return False
+    # A toggle with an end turns it on for that time, or off at once
     return action["seconds"] is None or (
-        plain in CAN_END and int(action["seconds"]) <= MAX_SECONDS
+        plain in (*CAN_END, "TOGGLE") and int(action["seconds"]) <= MAX_SECONDS
     )
 
 
@@ -176,5 +194,7 @@ def can_start(component: dict[str, Any], when: str) -> bool:
 
 def needs_version(link: Link, trigger: dict[str, Any]) -> int:
     """Return the links_version that a bridge needs for a link."""
+    if link.command == NEXT or link.command.startswith("TOGGLE+"):
+        return 3
     is_old = trigger_kind(trigger) == "event" and "+" not in link.command
     return 1 if is_old and link.command not in CAN_DIM else 2
