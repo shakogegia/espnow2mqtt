@@ -585,6 +585,7 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   if (description->build >= device.update.target) device.update = {};
   follow_products(out);
   publish_update(mac, device, out);
+  ask_known_states(out);
   return {};
 }
 

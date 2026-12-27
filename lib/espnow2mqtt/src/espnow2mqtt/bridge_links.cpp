@@ -147,7 +147,7 @@ void Bridge::save_open_links(Effects& out) const {
 void Bridge::note_state(Device& device, const Entity& entity, const Value& value) {
   if (!can_toggle(entity.kind)) return;
   KnownState& known = device.known[entity.id];
-  if (known.from_broker) known = {};
+  if (std::exchange(known.from_broker, false)) known.on.reset();
   if (const bool* on = std::get_if<bool>(&value)) {
     known.on = *on;
   } else if (const Attributes* all = std::get_if<Attributes>(&value)) {
@@ -169,6 +169,14 @@ KnownState Bridge::known_state(const ControlLink& link) const {
 // A bridge that has just started doesn't know if a light is on, but the broker does.
 void Bridge::ask_known_states(Effects& out) {
   if (!connected()) return;
+  const auto unused = std::stable_partition(
+      asked_states_.begin(), asked_states_.end(), [&](const std::string& topic) {
+        return std::any_of(links_.begin(), links_.end(), [&](const RunningLink& r) {
+          return state_topic(r.link.target, r.link.control) == topic;
+        });
+      });
+  std::move(unused, asked_states_.end(), std::back_inserter(out.unsubscribe));
+  asked_states_.erase(unused, asked_states_.end());
   for (const RunningLink& running : links_) {
     const auto target = devices_.find(running.link.target);
     if (target == devices_.end() || !target->second.stored) continue;
