@@ -71,6 +71,7 @@ from .links import (
 from .moved_device import Before, async_find_before, async_find_replaced, async_keep_entities
 from .pictures import Pictures
 from .problems import Problem, Problems
+from .run_actions import RunActions
 from .updates import FirmwareUpdates
 from .usb_bridge import UsbBridge
 from .usb_bridges import UsbBridges, async_ask
@@ -458,6 +459,7 @@ class Hub:
                 for topic in TOPICS
             ],
             await Pictures(hass).async_subscribe(),
+            await RunActions(hass).async_subscribe(),
             await mqtt.async_subscribe(
                 hass, LEFTOVERS_TOPIC, self._leftovers.async_on_message, qos=1
             ),
