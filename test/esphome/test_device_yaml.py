@@ -675,6 +675,19 @@ espnow2mqtt_device:
             ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "efbd1ec2"],
         )
 
+    def test_too_much_for_the_bridge(self):
+        # As encode() counts it, without the version
+        meter = "{platform: template, name: Phase %02d power, unit_of_measurement: W, %s}"
+        kind = "device_class: power, state_class: measurement"
+        chip = BASE.split("sensor:")[0].replace("{name: test}", "{name: test, friendly_name: Panel}")
+        for count, internal, size in ((35, "", None), (36, "", 2052), (36, ", internal: true", None)):
+            with self.subTest(count=count, internal=internal):
+                sensors = [meter % (i, kind + internal * (i > 9)) for i in range(count)]
+                text = f"{chip}sensor: [{', '.join(sensors)}]\nespnow2mqtt_device:\n"
+                code, output, _ = esphome(["config"], text)
+                self.assertEqual(code != 0, size is not None, output)
+                self.assertEqual(f"of 36 entities take {size} bytes" in output, size is not None)
+
     def test_the_order_of_names_in_another_alphabet_does_not_matter(self):
         names = [
             "Температура",
@@ -698,6 +711,22 @@ espnow2mqtt_device:
         self.assertEqual(found[0], found[1])
         self.assertEqual(len(set(found[0].values())), len(names))
         self.assertRegex(found[0]["Температура CPU"], "^cpu_[0-9a-f]{8}$")
+
+    def test_sub_devices(self):
+        rooms = "{name: test, friendly_name: House, devices: [{id: bath, name: Bath, relation: child}, {id: hall, name: Hall, relation: child}]}"
+        more = """
+button:
+  - {platform: template, name: Fan, device_id: bath}
+  - {platform: template, name: Fan, device_id: hall}
+  - {platform: template, name: None, device_id: hall}
+  - {platform: template, name: Light, device_id: hall, id: mine}
+espnow2mqtt_device:
+"""
+        text = BASE.replace("{name: test}", rooms) + more
+        code, output, main = esphome(["compile", "--only-generate"], text)
+        self.assertEqual(code, 0, output)
+        keys = re.findall(r"->add\(\"(\w+)\", \w+\);", main)
+        self.assertEqual(keys[-4:], ["bath_fan", "hall_fan", "hall", "mine"])
 
     def test_a_tag_scanner_keeps_its_key(self):
         more = """
