@@ -1819,6 +1819,46 @@ def test_it_says_what_has_changed_in_esphome(page):
     expect(link).not_to_have_attribute("target", "_blank")
 
 
+def test_the_values_go_before_firmware_that_nobody_needs(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            data.has_esphome = window.esphome ?? true;
+            data.firmware_key = "key";
+            const panel = data.devices.find((d) => d.name === "Desk panel");
+            const update = { ...panel.update, latest: panel.update.installed, in_progress: false };
+            Object.assign(panel, { build: null, update, changed_file: null, ...window.about });
+            return data;
+        }""",
+    )
+    open_device(page, "Desk panel")
+    titles = page.locator("section.card h2").filter(
+        has_text=re.compile("^(Install new firmware|Values and controls)$")
+    )
+    first = ["Install new firmware", "Values and controls"]
+    last = first[::-1]
+
+    def say(**about):
+        panel.evaluate("(panel, about) => { window.about = about; panel.again(); }", about)
+
+    say(up_to_date=True)
+    expect(titles).to_have_text(last)
+    say(changed_file="desk-panel.yaml")
+    expect(titles).to_have_text(first)
+    # This has a button of its own
+    say(library="0.1.0")
+    expect(page.get_by_role("button", name="Update", exact=True)).to_be_visible()
+    expect(titles).to_have_text(last)
+    # And this needs the file here
+    say(library="0.1.0", not_in_esphome=True)
+    expect(titles).to_have_text(first)
+    panel.evaluate("() => { window.esphome = false; }")
+    say(library="0.1.0")
+    expect(titles).to_have_text(first)
+    say(changed_file="desk-panel.yaml")
+    expect(titles).to_have_text(last)
+
+
 def test_the_lines_for_a_new_device_get_the_key(page):
     panel = with_data(page, "(data) => { data.firmware_key = window.key ?? null; return data; }")
     page.get_by_role("button", name="Pair new device").click()
