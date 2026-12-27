@@ -50,7 +50,7 @@ The bridge has its own copy of the login and the address of your MQTT broker. Th
 
 ## A device starts again by itself {#restarts}
 
-The [activity](home-assistant.md#recent-activity) on the ESP-NOW page says why a device started. The device has an entity **Start** for it too, among its diagnostics, so an automation can tell you.
+The [activity](home-assistant.md#recent-activity) on the ESP-NOW page says why a device started. A device that crashes, hangs or loses its voltage three times in a row is also listed under [what needs attention](home-assistant.md#what-needs-attention). The device has an entity **Start** for it too, among its diagnostics, so an automation can tell you.
 
 - **It crashed.** Its program made a mistake. Connect the device over USB and read its log, which says where. If the device is from this project's examples, [report it](https://github.com/shakogegia/espnow2mqtt/issues/new/choose).
 - **It hung.** Its program was stuck until the chip's watchdog restarted it. Often it waits for a sensor that doesn't answer, so check the wires of the sensors.

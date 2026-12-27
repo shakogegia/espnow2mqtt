@@ -32,6 +32,7 @@ The page lists each device that has a problem, and what you can do about it:
 | Low battery | Below 15% |
 | Lost packets | 30% or more for at least half an hour. A weak signal alone is no problem, because each packet is sent up to four times |
 | Failed update | Until the update works |
+| Starts again and again | The device crashed, hung or lost its voltage three times or more, with less than an hour between two of them. An hour after the last time, it is no longer listed. [What to do](troubleshooting.md#restarts) |
 
 A device isn't listed as silent while its bridge is offline, because then nobody can hear it. If a relay is silent, the page lists only the relay and not the silent devices behind it.
 
