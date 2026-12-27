@@ -80,7 +80,7 @@ With the integration, check on the device's page that you allowed it. With `mqtt
 
 ## An update from ESPHome changes nothing
 
-ESPHome keeps a copy of the code from `@main` and uses it for a day, also if it has a mistake that is fixed by now. Add `refresh: 0s` to your config, and install again:
+ESPHome keeps a copy of the code from `@main` and uses it for a day, also if it has a mistake that is fixed by now. **Update** and **Update them** on the **ESP-NOW** page get the newest code first, from version 0.22.0 of the integration. For **Install** in ESPHome and for **Install from ESPHome**, add `refresh: 0s` to your config, and install again:
 
 ```diff
  external_components:
