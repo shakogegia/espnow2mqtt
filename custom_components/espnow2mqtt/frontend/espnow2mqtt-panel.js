@@ -17,6 +17,7 @@ const RESTART_MS = 180000; // how long the bridge may take to be back after an u
 const BACK_AFTER = 120000; // how long an ESP8266 may take to install a firmware and be back
 const SEARCH_FROM = 8; // devices
 const ACTIVITY_ROWS = 8;
+const LINK_ROWS = 6; // of direct control on the first page
 const LOW_BATTERY = 15; // percent, also in hub.py
 const HIGH_LOSS = 30; // percent, also in hub.py
 // The first version of a bridge and of a relay that says how well the relay hears other devices
@@ -206,19 +207,25 @@ const CALL_RESULTS = {
   blueprint: (action) => `asked for ${action}, which its automation handles`,
 };
 
-// What a link does, on a button and in a sentence. Then the same for the end of it
+// What a link does, on a button and in a row. Then the same for the end of it
 const COMMANDS = {
-  TOGGLE: ["Toggle", "toggles"],
-  ON: ["Turn on", "turns on", "turn off again", "off again"],
-  OFF: ["Turn off", "turns off", "turn on again", "on again"],
-  OPEN: ["Open", "opens", "close again", "closed again"],
-  CLOSE: ["Close", "closes", "open again", "open again"],
-  STOP: ["Stop", "stops"],
-  BRIGHTER: ["Make brighter", "makes brighter:"],
-  DARKER: ["Make darker", "makes darker:"],
+  TOGGLE: ["Toggle", "Toggle"],
+  ON: ["Turn on", "Turn on", "Turn off again", "Off again"],
+  OFF: ["Turn off", "Turn off", "Turn on again", "On again"],
+  OPEN: ["Open", "Open", "Close again", "Closed again"],
+  CLOSE: ["Close", "Close", "Open again", "Open again"],
+  STOP: ["Stop", "Stop"],
+  BRIGHTER: ["Brighter", "Brighten"],
+  DARKER: ["Darker", "Dim"],
 };
 const DIMMING = ["BRIGHTER", "DARKER"];
 const LINK_DELAYS = [30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
+const MAX_LINK_DELAY = 24 * 60 * 60; // seconds, also in links.py
+const LINK_UNITS = [
+  [1, "seconds"],
+  [60, "minutes"],
+  [3600, "hours"],
+];
 const PRESENCE = ["motion", "occupancy", "presence", "moving"];
 
 // Where the time of a download went. Devices with an older firmware don't say it.
@@ -259,7 +266,26 @@ const delivery = (a) => {
 
 const speed = ({ size, seconds }) => (size && seconds ? `, ${Math.round(size / 1000 / seconds)} KB/s` : "");
 
-const linkDelay = (seconds) => (seconds < 60 ? `${seconds} seconds` : duration(seconds));
+// Up to a day, and to the second: 90 is "1 min 30 s"
+const linkDelay = (seconds) => {
+  if (seconds < 60) return `${seconds} seconds`;
+  const parts = [
+    [Math.floor(seconds / 3600), "h"],
+    [Math.floor(seconds / 60) % 60, "min"],
+    [seconds % 60, "s"],
+  ];
+  return parts
+    .filter(([count]) => count)
+    .map(([count, unit]) => `${count} ${unit}`)
+    .join(" ");
+};
+
+// A time that is not in the list, in the largest unit that fits it
+const ownDelay = (seconds) => {
+  const sizes = LINK_UNITS.map(([size]) => size).reverse();
+  const unit = (seconds && sizes.find((size) => seconds % size === 0)) || 60;
+  return { own: true, unit, amount: seconds ? seconds / unit : undefined };
+};
 
 // "ON,brightness=51+300" is on with a fifth of its brightness, and off again after 300 seconds
 const splitCommand = (text) => {
@@ -355,6 +381,7 @@ class Espnow2MqttPanel extends LitElement {
     _sort: { state: true },
     _view: { state: true },
     _allActivity: { state: true },
+    _allLinks: { state: true },
     _onlyProblems: { state: true },
     _now: { state: true },
     _found: { state: true },
@@ -1003,7 +1030,8 @@ class Espnow2MqttPanel extends LitElement {
       ${this._renderRequests(data.devices)} ${this._renderProblems(data.devices)}
       ${this._renderFound()} ${this._renderStranded()}
       ${data.bridges.map((bridge) => this._renderBridge(bridge))} ${this._renderUpdates(data.devices)}
-      ${this._renderDevices(data)} ${this._renderActivity(data.activity, true)}
+      ${this._renderDevices(data)} ${data.bridges.map((bridge) => this._renderAllLinks(bridge))}
+      ${this._renderActivity(data.activity, true)}
       ${data.devices.length ? this._renderPairButton(data, "fab") : nothing}
     `;
   }
@@ -1794,11 +1822,12 @@ class Espnow2MqttPanel extends LitElement {
 
   // What a device controls without Home Assistant
 
-  _entityName(mac, key) {
+  // Of the device of this page only what it is, and of another one also its name
+  _entityName(mac, key, own) {
     const device = this._data.devices.find((d) => d.mac === mac);
     if (!device) return macWithColons(mac);
-    const entity = device.entities.find((e) => e.key === key);
-    return `${this._name(device)}: ${entity?.name ?? key}`;
+    const name = device.entities.find((e) => e.key === key)?.name ?? key;
+    return device === own ? name : `${this._name(device)}: ${name}`;
   }
 
   // What can start a link: each event, both states of a binary sensor, and a value that
@@ -1806,7 +1835,9 @@ class Espnow2MqttPanel extends LitElement {
   _triggers(device) {
     const version = this._bridge(device.bridge)?.health.links_version ?? 1;
     return device.entities.flatMap((e) => {
-      const from = { device, key: e.key, kind: e.trigger, unit: e.unit, deviceClass: e.device_class };
+      const from = {
+        device, key: e.key, kind: e.trigger, unit: e.unit, deviceClass: e.device_class, entity: e,
+      };
       if (e.trigger === "event") {
         return e.event_types.map((when) => ({ ...from, when, name: `${e.name}: ${when}` }));
       }
@@ -1832,10 +1863,28 @@ class Espnow2MqttPanel extends LitElement {
     return (of(entity?.device_class ?? "_") || of("_") || state).toLowerCase();
   }
 
+  // How a sensor is now, and when a button last did this. So you see if a limit is near.
+  _stateNow(entity, when) {
+    const state = this.hass.states[entity?.entity_id];
+    if (!state || ["unknown", "unavailable"].includes(state.state)) return "";
+    if (entity.trigger === "event") {
+      if (state.attributes.event_type !== when) return "";
+      return `Last time ${ago(state.state, this._now).toLowerCase()}`;
+    }
+    return `Now ${this.hass.formatEntityState(state).toLowerCase()}`;
+  }
+
+  _renderStateIcon(entity, other) {
+    const state = this.hass.states[entity?.entity_id];
+    return state
+      ? html`<ha-state-icon .hass=${this.hass} .stateObj=${state}></ha-state-icon>`
+      : icon(other);
+  }
+
   _controls(device) {
     return device.entities
       .filter((e) => e.commands?.length)
-      .map((e) => ({ device, key: e.key, commands: e.commands, name: e.name }));
+      .map((e) => ({ device, key: e.key, commands: e.commands, name: e.name, entity: e }));
   }
 
   _onSameBridge(device) {
@@ -1858,15 +1907,69 @@ class Espnow2MqttPanel extends LitElement {
   async _changeLinksNow(bridge, remove, add) {
     try {
       await this._changeLinks(bridge, remove, add);
+      return true;
     } catch (error) {
       this._fire("hass-notification", { message: error.message });
+      return false;
     }
   }
 
-  _renderLinks(device, bridge) {
-    const links = (bridge?.links ?? []).filter(({ source, target }) =>
-      [source, target].includes(device.mac),
+  async _removeLinks(bridge, links) {
+    if (!(await this._changeLinksNow(bridge, links, []))) return;
+    // To add one again says that its device is still the same, and only the user knows that
+    const canUndo = links.every((link) => !link.new_key);
+    this._fire("hass-notification", {
+      message: "Removed from direct control",
+      duration: 8000,
+      ...(canUndo
+        ? { action: { text: "Undo", action: () => this._changeLinksNow(bridge, [], links) } }
+        : {}),
+    });
+  }
+
+  // One row for everything that does the same after the same thing has happened
+  _linkRows(device, bridge) {
+    const rows = new Map();
+    for (const link of bridge?.links ?? []) {
+      const { source, trigger, when, command, works, new_key: newKey } = link;
+      const id = JSON.stringify([source, trigger, when, command, works, newKey]);
+      rows.set(id, [...(rows.get(id) ?? []), link]);
+    }
+    // On the page of a device, only what it starts and what it does
+    return [...rows.values()].filter(
+      (links) =>
+        !device || links.some(({ source, target }) => [source, target].includes(device.mac)),
     );
+  }
+
+  // The first page has everything that a bridge does by itself
+  _renderAllLinks(bridge) {
+    const rows = this._linkRows(undefined, bridge);
+    if (!rows.length) return nothing;
+    const of = this._data.bridges.length > 1 ? ` of ${this._bridgeName(bridge)}` : "";
+    const shown = this._allLinks ? rows : rows.slice(0, LINK_ROWS);
+    return html`<section class="card requests">
+      <div class="heading">
+        <h2 class="grow">Direct control${of}</h2>
+        ${bridge.health.max_links
+          ? html`<button @click=${() => (this._dialog = { kind: "link", bridge: bridge.name })}>
+              ${icon("plus")} Add
+            </button>`
+          : nothing}
+      </div>
+      <ul>
+        ${shown.map((links) => this._renderLinkRow(undefined, bridge, links))}
+      </ul>
+      ${rows.length > shown.length
+        ? html`<button class="text more" @click=${() => (this._allLinks = true)}>
+            Show all ${rows.length}
+          </button>`
+        : nothing}
+    </section>`;
+  }
+
+  _renderLinks(device, bridge) {
+    const rows = this._linkRows(device, bridge);
     const starts = this._triggers(device).length > 0;
     const obeys = this._controls(device).length > 0;
     const others = this._onSameBridge(device);
@@ -1876,14 +1979,14 @@ class Espnow2MqttPanel extends LitElement {
         (obeys && others.some((d) => this._triggers(d).length)));
     // Only a device with a button needs to know what is missing
     const hasEvents = device.entities.some((e) => e.trigger === "event");
-    if (!canAdd && !hasEvents && !links.length) return nothing;
+    if (!canAdd && !hasEvents && !rows.length) return nothing;
     let hint = nothing;
     if (!bridge?.health.max_links) {
       hint = "Update the bridge to let this device control a light without Home Assistant.";
     } else if (hasEvents && !canAdd) {
       hint =
         "This device could control a light, a switch, a fan or a blind without Home Assistant. No other device on its bridge has one yet.";
-    } else if (!links.length) {
+    } else if (!rows.length) {
       hint = starts
         ? "Let this device control a light, a switch, a fan or a blind without Home Assistant."
         : "Let a button or a sensor control this device without Home Assistant.";
@@ -1893,73 +1996,103 @@ class Espnow2MqttPanel extends LitElement {
         <h2 class="grow">Direct control</h2>
         ${canAdd
           ? html`<button
-              class="text"
-              @click=${() => (this._dialog = { kind: "link", mac: device.mac })}
+              @click=${() => (this._dialog = { kind: "link", mac: device.mac, bridge: bridge.name })}
             >
-              Add
+              ${icon("plus")} Add
             </button>`
           : nothing}
       </div>
-      ${links.length
+      ${rows.length
         ? html`<ul>
-            ${links.map((link) => this._renderLinkRow(device, bridge, link))}
+            ${rows.map((links) => this._renderLinkRow(device, bridge, links))}
           </ul>`
         : nothing}
-      ${hint === nothing ? nothing : html`<p class="hint">${hint}</p>`}
+      ${hint === nothing
+        ? nothing
+        : html`<p class="hint">
+            ${hint}
+            ${canAdd ? "The bridge does it, so it also works while Home Assistant restarts." : nothing}
+            <a href="${DOCS}/direct-control" target="_blank" rel="noreferrer">More about it</a>
+          </p>`}
     </section>`;
   }
 
-  _renderLinkRow(device, bridge, link) {
+  _renderLinkRow(device, bridge, links) {
+    const [link] = links;
     const { command, percent, seconds } = splitCommand(link.command);
     const [, does, , again] = COMMANDS[command] ?? [, command];
+    const find = (mac, key) =>
+      this._data.devices.find((d) => d.mac === mac)?.entities.find((e) => e.key === key);
     const source = this._data.devices.find((d) => d.mac === link.source);
-    const entity = source?.entities.find((e) => e.key === link.trigger);
+    const entity = find(link.source, link.trigger);
+    const unit = entity?.unit ? ` ${entity.unit}` : "";
     let when = link.when;
-    let end = seconds ? ` ${again} after ${linkDelay(seconds)}` : ` ${again} when that ends`;
+    let end = seconds ? `after ${linkDelay(seconds)}` : "when that ends";
     if (entity?.trigger === "state") {
       when = this._stateName(entity, link.when);
-      if (seconds) end = ` ${again} ${linkDelay(seconds)} after that ends`;
+      if (seconds) end = `${linkDelay(seconds)} after that ends`;
     } else if (entity?.trigger === "value") {
       const limits = splitLimits(link.when);
-      const unit = entity.unit ? ` ${entity.unit}` : "";
       when = `${limits.side} ${limits.begin}${unit}`;
-      end = ` ${again} ${limits.side === "above" ? "below" : "above"} ${limits.end}${unit}`;
+      end = `${limits.side === "above" ? "below" : "above"} ${limits.end}${unit}`;
       if (seconds) end += `, ${linkDelay(seconds)} later`;
     }
+    const now = link.works ? this._stateNow(entity, link.when) : "";
     const problem = link.new_key
       ? `${source ? this._name(source) : "The device"} was paired again. Is it still the same device?`
-      : "This doesn't work any more. One of the two devices has changed.";
-    return html`<li class="link">
-      ${icon(link.works ? "link-variant" : "link-variant-off")}
-      <span class="grow">
-        <b>${this._entityName(link.source, link.trigger)}</b>, ${when}, ${does}
-        <b>${this._entityName(link.target, link.control)}</b>${percent === undefined ? nothing : ` at ${percent}%`}${seconds === null ? nothing : `, and${end}`}
-        ${link.works ? nothing : html`<br /><small>${problem}</small>`}
-      </span>
+      : "This doesn't work any more. One of the devices has changed.";
+    const between = (i) => (i === 0 ? "" : i === links.length - 1 ? " and " : ", ");
+    return html`<li class=${link.new_key ? "link asks" : "link"}>
+      <div class="rule grow">
+        <span class="side">
+          ${link.works
+            ? this._renderStateIcon(entity, "gesture-tap")
+            : html`<span class="tint warn">${icon("link-variant-off")}</span>`}
+          <span>
+            <b>${this._entityName(link.source, link.trigger, device)}</b> ${when}
+            ${now ? html`<small>${now}</small>` : nothing}
+          </span>
+        </span>
+        ${icon("arrow-right")}
+        <span class="side">
+          ${this._renderStateIcon(find(link.target, link.control), "lightbulb-outline")}
+          <span>
+            ${does}
+            ${links.map(
+              (l, i) => html`${between(i)}<b>${this._entityName(l.target, l.control, device)}</b>`,
+            )}${percent === undefined ? nothing : ` at ${percent}%`}
+            ${seconds === null ? nothing : html`<small>${again} ${end}</small>`}
+          </span>
+        </span>
+        ${link.works ? nothing : html`<small class="problem">${problem}</small>`}
+      </div>
       <span class="answers">
         ${link.new_key
-          ? html`<button class="text" @click=${() => this._changeLinksNow(bridge, [link], [link])}>
+          ? html`<button class="text" @click=${() => this._changeLinksNow(bridge, links, links)}>
               Use again
             </button>`
           : nothing}
         ${link.works
           ? this._renderIconButton("pencil", "Change", () => {
-              this._dialog = this._linkDialog(device, link);
+              this._dialog = this._linkDialog(device, bridge, links);
             })
           : nothing}
-        ${this._renderIconButton("close", "Remove", () => this._changeLinksNow(bridge, [link], []))}
+        ${this._renderIconButton("close", "Remove", () => this._removeLinks(bridge, links))}
       </span>
     </li>`;
   }
 
-  // The dialog with what a link has
-  _linkDialog(device, link) {
+  // The dialog with what the links of a row have. On the first page, it is for no device
+  _linkDialog(device, bridge, links) {
+    const [link] = links;
+    const { command, percent, seconds } = splitCommand(link.command);
     const source = this._data.devices.find((d) => d.mac === link.source);
     const dialog = {
-      kind: "link", mac: device.mac, link, ...splitCommand(link.command),
+      kind: "link", mac: device?.mac, bridge: bridge.name, links, command, percent, seconds,
       from: `${link.source} ${link.trigger} ${link.when}`,
-      to: [`${link.target} ${link.control}`],
+      to: links.map((l) => `${l.target} ${l.control}`),
     };
+    if (seconds && !LINK_DELAYS.includes(seconds)) Object.assign(dialog, ownDelay(seconds));
     if (source?.entities.find((e) => e.key === link.trigger)?.trigger !== "value") return dialog;
     const { side, begin, end } = splitLimits(link.when);
     return { ...dialog, from: `${link.source} ${link.trigger} ${side}`, begin, end };
@@ -1967,49 +2100,59 @@ class Espnow2MqttPanel extends LitElement {
 
   _renderLinkDialog(dialog) {
     const device = this._dialogDevice(dialog);
-    if (!device) return this._renderGone();
-    // One of the two is this device
-    const others = this._onSameBridge(device);
-    const own = this._controls(device);
-    const theirs = others.flatMap((d) => this._controls(d));
-    const triggers = [
-      ...(theirs.length ? this._triggers(device) : []),
-      ...(own.length ? others.flatMap((d) => this._triggers(d)) : []),
-    ];
+    const bridge = this._bridge(device?.bridge ?? dialog.bridge);
+    if (!bridge || (dialog.mac && !device)) return this._renderGone();
+    // The device of the page comes first
+    const all = device
+      ? [device, ...this._onSameBridge(device)]
+      : this._byName(this._data.devices.filter((d) => d.bridge === bridge.name));
+    const controlsFor = (source) =>
+      all.filter((d) => d !== source).flatMap((d) => this._controls(d));
+    // On its page, what this device starts elsewhere, and what starts something here
+    const hasOwn = !device || this._controls(device).length > 0;
+    const triggers = all
+      .flatMap((d) => this._triggers(d))
+      .filter((t) => (t.device === device || hasOwn) && controlsFor(t.device).length);
     if (!triggers.length) return this._renderGone();
     const idOf = (t) => `${t.device.mac} ${t.key} ${t.when}`;
     const trigger = triggers.find((t) => idOf(t) === dialog.from) ?? triggers[0];
-    const controls = trigger.device === device ? theirs : own;
-    // One or more, which all do the same
+    const controls = controlsFor(trigger.device);
+    // One or more, which all do the same. Without a choice, it is the only one that fits
     const placeOf = (c) => `${c.device.mac} ${c.key}`;
-    const chosen = (dialog.to ?? [])
-      .map((place) => controls.find((c) => placeOf(c) === place))
-      .filter(Boolean);
-    if (!chosen.length) chosen.push(controls[0]);
+    const here = controls.filter((c) => c.device === device);
+    const usual = [here, controls].find((list) => list.length === 1) ?? [];
+    const chosen = dialog.to ? controls.filter((c) => dialog.to.includes(placeOf(c))) : usual;
     // Toggling and dimming are for a button. What follows a sensor has to know what it does
-    const version = this._bridge(device.bridge)?.health.links_version ?? 1;
+    const version = bridge.health.links_version ?? 1;
     const isOffered = (c) =>
       (trigger.kind === "event" || !["TOGGLE", ...DIMMING].includes(c)) &&
       (version >= 2 || !DIMMING.includes(c));
-    const commands = chosen[0].commands.filter(
-      (c) => isOffered(c) && chosen.every((other) => other.commands.includes(c)),
-    );
+    const shared = (list) =>
+      (list[0]?.commands ?? []).filter(
+        (c) => isOffered(c) && list.every((other) => other.commands.includes(c)),
+      );
+    const commands = shared(chosen);
     const command = commands.includes(dialog.command) ? dialog.command : commands[0];
+    // A light and a blind have nothing that both can do
+    const fits = (c) => chosen.includes(c) || shared([...chosen, c]).length > 0;
     const canDim = command === "ON" && chosen.every((c) => c.commands.includes(DIMMING[0]));
     const percent = canDim ? dialog.percent : undefined;
-    // What else can do the same
-    const more = controls.filter((c) => !chosen.includes(c) && c.commands.includes(command));
 
-    const canEnd = COMMANDS[command]?.[2] && version >= 2;
-    let seconds = dialog.seconds;
-    if (seconds === undefined) {
-      if (trigger.kind === "value") seconds = 0;
-      else seconds = PRESENCE.includes(trigger.deviceClass) && trigger.when === "on" ? 300 : null;
-    }
+    const canEnd = Boolean(COMMANDS[command]?.[2]) && version >= 2;
+    const isPresence = PRESENCE.includes(trigger.deviceClass) && trigger.when === "on";
+    let usualSeconds = isPresence ? 300 : null;
+    if (trigger.kind === "value") usualSeconds = 0;
+    let seconds = dialog.seconds === undefined ? usualSeconds : dialog.seconds;
     if (!canEnd || (trigger.kind === "event" && seconds === 0)) seconds = null;
+    const ends = seconds !== null;
+    // A time that is not in the list
+    const isOwn = ends && Boolean(dialog.own);
+    const unitSize = dialog.unit ?? 60;
+    if (isOwn) seconds = dialog.amount === undefined ? NaN : Math.round(dialog.amount * unitSize);
     const unit = trigger.unit ? ` (${trigger.unit})` : "";
     const begin = dialog.begin;
     const end = dialog.end ?? (begin === undefined ? undefined : usualEnd(trigger.when, begin, trigger.unit));
+    const when = trigger.kind === "value" ? `${trigger.when} ${begin} ${end}` : trigger.when;
 
     const change = (fields) => (this._dialog = { ...this._dialog, ...fields });
     const named = (item) =>
@@ -2032,7 +2175,7 @@ class Espnow2MqttPanel extends LitElement {
       <span>${label}</span>
       <input
         type="number"
-        step="any"
+        step=${limits.step ?? "any"}
         ?required=${!limits.optional}
         placeholder=${limits.optional ?? nothing}
         min=${limits.min ?? nothing}
@@ -2042,24 +2185,77 @@ class Espnow2MqttPanel extends LitElement {
         @change=${(e) => change(pick(e.target.value === "" ? undefined : Number(e.target.value)))}
       />
     </label>`;
+    const chips = (label, id, options, chosen, text, pick) => html`<div>
+      <span class="legend" id=${id}>${label}</span>
+      <div class="chips" role="group" aria-labelledby=${id}>
+        ${options.map(
+          (o) =>
+            html`<button
+              type="button"
+              aria-pressed=${o === chosen}
+              ?disabled=${dialog.busy}
+              @click=${() => change(pick(o))}
+            >
+              ${text(o)}
+            </button>`,
+        )}
+      </div>
+    </div>`;
 
-    const again = COMMANDS[command]?.[2];
-    const After = `${again?.charAt(0).toUpperCase()}${again?.slice(1)}`;
-    const delays = [...new Set([...LINK_DELAYS, ...(seconds ? [seconds] : [])])].sort((a, b) => a - b);
-    const ends = {
-      event: [null, ...delays],
-      state: [null, 0, ...delays],
-      value: [null, 0, ...(seconds ? [seconds] : [])],
-    }[trigger.kind];
-    const endText = (s) => {
-      if (s === null) return "Nothing";
-      if (trigger.kind === "event") return `${After} after ${linkDelay(s)}`;
-      if (trigger.kind === "value") {
-        const back = `${After} when it is ${trigger.when === "above" ? "low" : "high"} enough`;
-        return s ? `${back}, ${linkDelay(s)} later` : back;
-      }
-      return s ? `${After} ${linkDelay(s)} after that ends` : `${After} when that ends`;
+    // Under the name of its device, if there is more than one
+    const byDevice = all
+      .map((d) => [d, triggers.filter((t) => t.device === d)])
+      .filter(([, list]) => list.length);
+    const options = (list) =>
+      list.map((t) => html`<option value=${idOf(t)} .selected=${t === trigger}>${t.name}</option>`);
+    const pickTrigger = (e) => {
+      const from = e.target.value;
+      // Back to what Lit knows, so that it sees every change
+      e.target.value = idOf(trigger);
+      change({ from, begin: undefined, end: undefined, seconds: undefined, own: false });
     };
+    const pickControl = (control, isOn) =>
+      change({
+        to: controls.filter((c) => (c === control ? isOn : chosen.includes(c))).map(placeOf),
+        command,
+      });
+
+    const delays = trigger.kind === "event" ? LINK_DELAYS : [0, ...LINK_DELAYS];
+    const delayLabel = { event: "After", state: "After that ends", value: "After that" }[trigger.kind];
+    const delayText = (s) => {
+      if (s === "own") return "Another time";
+      return s ? linkDelay(s) : "At once";
+    };
+    const pickDelay = (s) =>
+      s === "own" ? { own: true, ...ownDelay(seconds) } : { own: false, seconds: s };
+    const again = COMMANDS[command]?.[2];
+    const startEnd = () => {
+      if (ends) return {};
+      return { seconds: trigger.kind === "event" ? 300 : (usualSeconds ?? 0), own: false };
+    };
+    const otherSide = trigger.when === "above" ? "below" : "above";
+    const now = trigger.kind === "value" ? this._stateNow(trigger.entity) : "";
+    let endHint = "";
+    if (ends && trigger.kind === "event") {
+      const stays = { ON: " What is on already stays on.", OFF: " What is off already stays off." };
+      endHint = `If it happens again, the time starts again.${stays[command] ?? ""}`;
+    } else if (ends) {
+      endHint = "If the sensor falls silent, that counts as the end.";
+    } else if (trigger.kind === "value" && end !== undefined) {
+      endHint = `It happens again only after the value was ${otherSide} ${end}${trigger.unit ? ` ${trigger.unit}` : ""} in between.`;
+    }
+    // The bridge keeps one answer to the same thing for each control
+    const edited = (dialog.links ?? []).map((l) => `${l.target} ${l.control}`);
+    const replaced = chosen.filter((c) =>
+      bridge.links.some(
+        (l) =>
+          l.source === trigger.device.mac &&
+          l.trigger === trigger.key &&
+          l.when === when &&
+          placeOf(c) === `${l.target} ${l.control}` &&
+          !(edited.includes(placeOf(c)) && dialog.from === idOf(trigger)),
+      ),
+    );
 
     const save = (submit) => {
       submit.preventDefault();
@@ -2067,69 +2263,99 @@ class Espnow2MqttPanel extends LitElement {
         const links = chosen.map((control) => ({
           source: trigger.device.mac,
           trigger: trigger.key,
-          when: trigger.kind === "value" ? `${trigger.when} ${begin} ${end}` : trigger.when,
+          when,
           target: control.device.mac,
           control: control.key,
           command: joinCommand({ command, percent, seconds }),
         }));
-        await this._changeLinks(this._bridge(device.bridge), dialog.link ? [dialog.link] : [], links);
+        await this._changeLinks(bridge, dialog.links ?? [], links);
         return undefined;
       });
     };
     return html`<form @submit=${save}>
-      <h2 id="dialog-title">Control without Home Assistant</h2>
-      ${choose("When this happens", triggers, trigger, named, (t) => ({
-        from: idOf(t),
-        begin: undefined,
-        end: undefined,
-        seconds: undefined,
-      }))}
+      <h2 id="dialog-title">Direct control</h2>
+      <label class="field">
+        <span>When this happens</span>
+        <select ?disabled=${dialog.busy} @change=${pickTrigger}>
+          ${byDevice.length === 1 && byDevice[0][0] === device
+            ? options(triggers)
+            : byDevice.map(
+                ([d, list]) => html`<optgroup label=${this._name(d)}>${options(list)}</optgroup>`,
+              )}
+        </select>
+      </label>
       ${trigger.kind === "value"
-        ? ask(`${trigger.when === "above" ? "Above" : "Below"}${unit}`, begin, {}, (n) => ({
-            begin: n,
-            end: undefined,
+        ? html`${ask(`${capital(trigger.when)}${unit}`, begin, {}, (n) => ({
+              begin: n,
+              end: undefined,
+            }))}
+            ${now ? html`<p class="hint">${now}</p>` : nothing}`
+        : nothing}
+      <div>
+        <span class="legend" id="link-controls">Control this</span>
+        <div class="picks" role="group" aria-labelledby="link-controls">
+          ${controls.map(
+            (c) =>
+              html`<label class="pick" title=${fits(c) ? "" : "It can't do the same as the others"}>
+                <input
+                  type="checkbox"
+                  .checked=${chosen.includes(c)}
+                  ?disabled=${dialog.busy || !fits(c)}
+                  @change=${(e) => pickControl(c, e.target.checked)}
+                />
+                ${this._renderStateIcon(c.entity, "lightbulb-outline")}
+                <span class="grow">${named(c)}</span>
+              </label>`,
+          )}
+        </div>
+      </div>
+      ${chosen.length
+        ? chips("Do this", "link-command", commands, command, (c) => COMMANDS[c]?.[0] ?? c, (c) => ({
+            command: c,
           }))
         : nothing}
-      ${chosen.map((control, i) => {
-        const places = chosen.map(placeOf);
-        // One alone can also be something that does other things
-        const all =
-          chosen.length > 1 ? controls.filter((c) => c === control || more.includes(c)) : controls;
-        return choose(
-          i ? "And this" : "Control this",
-          i ? [null, ...all] : all,
-          control,
-          (c) => (c ? named(c) : "Nothing else"),
-          (c) => ({ to: places.flatMap((place, at) => (at === i ? (c ? [placeOf(c)] : []) : [place])) }),
-        );
-      })}
-      ${more.length
-        ? html`<button
-            type="button"
-            class="text"
-            ?disabled=${dialog.busy}
-            @click=${() => change({ to: [...chosen, more[0]].map(placeOf), command })}
-          >
-            Control one more
-          </button>`
-        : nothing}
-      ${choose("Do this", commands, command, (c) => COMMANDS[c]?.[0] ?? c, (c) => ({
-        command: c,
-      }))}
       ${canDim
         ? ask("Brightness (%)", percent, { min: 1, max: 100, optional: "As it was" }, (n) => ({
             percent: n,
           }))
         : nothing}
-      ${canEnd ? choose("And then", ends, seconds, endText, (s) => ({ seconds: s })) : nothing}
-      ${trigger.kind === "value" && seconds !== null
+      ${canEnd
+        ? chips("And then", "link-end", [null, again], ends ? again : null, (o) => o ?? "Nothing", (o) =>
+            o ? startEnd() : { seconds: null, own: false },
+          )
+        : nothing}
+      ${ends && trigger.kind === "value"
         ? ask(
-            `${trigger.when === "above" ? "Below" : "Above"}${unit}`,
+            `${capital(otherSide)}${unit}`,
             end,
             trigger.when === "above" ? { max: begin } : { min: begin },
             (n) => ({ end: n }),
           )
         : nothing}
+      ${ends ? choose(delayLabel, [...delays, "own"], isOwn ? "own" : seconds, delayText, pickDelay) : nothing}
+      ${isOwn
+        ? html`<div class="pair">
+            ${ask(
+              "How long",
+              dialog.amount,
+              { min: 1, max: Math.floor(MAX_LINK_DELAY / unitSize), step: 1 },
+              (n) => ({ amount: n }),
+            )}
+            ${choose(
+              "Unit",
+              LINK_UNITS,
+              LINK_UNITS.find(([size]) => size === unitSize),
+              ([, name]) => capital(name),
+              ([size]) => ({ unit: size }),
+            )}
+          </div>`
+        : nothing}
+      ${endHint ? html`<p class="hint">${endHint}</p>` : nothing}
+      ${replaced.map(
+        (c) => html`<p class="hint">
+          ${named(c)} already does something else when this happens. This takes its place.
+        </p>`,
+      )}
       ${chosen
         .filter((c) => !c.device.awake)
         .map(
@@ -2144,7 +2370,9 @@ class Espnow2MqttPanel extends LitElement {
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
-        <button class="primary" ?disabled=${dialog.busy}>${dialog.link ? "Save" : "Add"}</button>
+        <button class="primary" ?disabled=${dialog.busy || !chosen.length}>
+          ${dialog.links ? "Save" : "Add"}
+        </button>
       </div>
     </form>`;
   }
@@ -5103,9 +5331,42 @@ class Espnow2MqttPanel extends LitElement {
       flex: 1 1 240px;
       overflow-wrap: anywhere;
     }
-    /* Its only button is small enough to stay on the same line */
-    .requests li.link .grow {
+    /* Its buttons are small enough to stay on the same line, unless it asks something */
+    .requests li.link:not(.asks) .grow {
       flex-basis: 0;
+    }
+    /* What starts it, an arrow, and what it does */
+    .rule {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr);
+      align-items: center;
+      gap: 4px 16px;
+    }
+    .side {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .side > ha-icon,
+    .side > ha-state-icon,
+    .side > .tint {
+      --mdc-icon-size: 24px;
+    }
+    .rule ha-icon,
+    .rule ha-state-icon {
+      color: var(--state-icon-color, var(--secondary-text-color));
+    }
+    .rule .tint ha-icon {
+      --mdc-icon-size: 24px;
+      color: inherit;
+    }
+    .rule small {
+      display: block;
+      font-size: 13px;
+    }
+    .problem {
+      grid-column: 1 / -1;
+      padding-left: 40px;
     }
     .requests li > ha-icon,
     .requests small {
@@ -5291,8 +5552,76 @@ class Espnow2MqttPanel extends LitElement {
       display: block;
       color: var(--secondary-text-color);
     }
-    .field option {
+    .field option,
+    .field optgroup {
       background: var(--card-background-color, #fff);
+    }
+    .legend {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--secondary-text-color);
+      font-size: 12px;
+    }
+    /* A list to tick, which scrolls if it is long */
+    .picks {
+      max-height: 244px;
+      overflow-y: auto;
+      border: 1px solid var(--secondary-text-color);
+      border-radius: var(--ha-border-radius-md, 8px);
+    }
+    .pick {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 44px;
+      padding: 4px 12px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .pick + .pick {
+      border-top: 1px solid var(--line);
+    }
+    .pick input {
+      width: 20px;
+      height: 20px;
+      margin: 0;
+      flex: none;
+      accent-color: var(--primary-color);
+    }
+    .pick ha-icon,
+    .pick ha-state-icon {
+      color: var(--state-icon-color, var(--secondary-text-color));
+    }
+    .pick:has(:disabled) {
+      color: var(--disabled-text-color, var(--secondary-text-color));
+      cursor: default;
+    }
+    .pick:has(:focus-visible) {
+      outline: 2px solid var(--primary-color);
+      outline-offset: -2px;
+    }
+    .pick input:focus-visible {
+      outline: none;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .chips button {
+      min-height: 36px;
+      padding: 0 14px;
+      border: 1px solid var(--secondary-text-color);
+      background: none;
+    }
+    .chips button[aria-pressed="true"] {
+      border-color: var(--primary-color);
+      background: color-mix(in srgb, var(--primary-color) 20%, transparent);
+    }
+    .pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
     }
     .error {
       padding: 12px 16px;
@@ -5352,6 +5681,14 @@ class Espnow2MqttPanel extends LitElement {
       .firmware .heading {
         flex-wrap: wrap;
         gap: 8px;
+      }
+      /* What it does goes below what starts it */
+      .rule {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+      }
+      .rule > ha-icon {
+        display: none;
       }
       .firmware h2 {
         flex-basis: 100%;
