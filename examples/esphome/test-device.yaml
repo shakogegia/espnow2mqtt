@@ -20,7 +20,7 @@ substitutions:
   led_pin: ${ dict(esp32='GPIO2', esp32s2='GPIO15', esp32s3='GPIO21', esp32c5='GPIO27', esp32c6='GPIO15').get(board.variant, 'GPIO8') }
   led_inverted: ${ board.variant in ['esp32s3', 'esp32c3', 'esp32c6'] }  # it lights up when the pin is low
   # Where ESPHome gets the code. `make esphome-examples` uses the local copy.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-test-device

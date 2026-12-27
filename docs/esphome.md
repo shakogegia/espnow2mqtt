@@ -30,7 +30,7 @@ Or do it by hand. Take the config that you have. Remove the lines with a minus, 
 -  - platform: esphome
 -
 +external_components:
-+  - source: github://shakogegia/espnow2mqtt@main
++  - source: github://shakogegia/espnow2mqtt@stable
 +    refresh: 0s
 +    components: [espnow2mqtt_device]
 +
@@ -162,7 +162,7 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://shakogegia/espnow2mqtt@main
+  - source: github://shakogegia/espnow2mqtt@stable
     refresh: 0s
     components: [espnow2mqtt_device]
 
@@ -176,6 +176,16 @@ sensor:
 ```
 
 Then [install](#_2-install-it) and [pair](#_3-pair-it) it like any other. **My sensor** appears in Home Assistant with the temperature of its chip. Add your own parts from [ESPHome's list](https://esphome.io/components/), or start from one of the [examples](examples.md).
+
+## Which code a device gets {#source}
+
+`source: github://shakogegia/espnow2mqtt@stable` takes the code of the latest release, the same one that the bridge and the integration have. With `refresh: 0s`, ESPHome looks for a newer release each time it builds.
+
+| After the `@` | The device gets |
+|---|---|
+| `stable` | The latest release. Use this |
+| `main` | The newest code, also what isn't released yet. Older configs have it, and they keep working. Change it to `stable` when you next edit the file |
+| A version, such as `v0.28.1` | That release, always. The page [can't update](updates.md#new-version) such a device |
 
 ## Options {#options}
 

@@ -31,7 +31,7 @@ substitutions:
   charger_pin: ${ 'GPIO19' if board.variant == 'esp32' else 'GPIO7' }
   motor_pin: ${ 'GPIO21' if board.variant == 'esp32' else 'GPIO10' }
   # Where ESPHome gets the code.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-lawn-mower

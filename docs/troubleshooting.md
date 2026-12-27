@@ -81,11 +81,11 @@ With the integration, check on the device's page that you allowed it. With `mqtt
 
 ## An update from ESPHome changes nothing
 
-ESPHome keeps a copy of the code from `@main` and uses it for a day, also if it has a mistake that is fixed by now. **Update** and **Update them** on the **ESP-NOW** page get the newest code first, from version 0.22.0 of the integration. For **Install** in ESPHome and for **Install from ESPHome**, add `refresh: 0s` to your config, and install again:
+ESPHome keeps its copy of this project's code for a day, so it can miss a release that came out since then. **Update** and **Update them** on the **ESP-NOW** page get the latest release first, from version 0.22.0 of the integration. For **Install** in ESPHome and for **Install from ESPHome**, add `refresh: 0s` to your config, and install again:
 
 ```diff
  external_components:
-   - source: github://shakogegia/espnow2mqtt@main
+   - source: github://shakogegia/espnow2mqtt@stable
 +    refresh: 0s
 ```
 

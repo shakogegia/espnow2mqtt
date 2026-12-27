@@ -67,7 +67,7 @@ Do you have a device in ESPHome? Replace its Wi-Fi part with these lines, and ke
 -ota:
 -  - platform: esphome
 +external_components:
-+  - source: github://shakogegia/espnow2mqtt@main
++  - source: github://shakogegia/espnow2mqtt@stable
 +    refresh: 0s
 +    components: [espnow2mqtt_device]
 +espnow2mqtt_device:
