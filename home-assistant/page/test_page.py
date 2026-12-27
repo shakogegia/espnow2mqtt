@@ -340,8 +340,11 @@ def test_it_says_what_a_device_is_connected_through(page):
     relayed = {"route": "Desk panel", "relay": "a10203040504"}
     say(False, **direct)
     expect(way).to_have_text("Bridge")
+    changes = page.get_by_text("A recent report came through Desk panel. The next one can take another way.")
+    expect(changes).to_be_hidden()
     say(False, **relayed)
     expect(way).to_have_text("Desk panel")
+    expect(changes).to_be_visible()
     expect(own_bridge).to_have_count(0)
     say(False, route=None, relay=None)
     expect(way).to_have_text("Unknown")
