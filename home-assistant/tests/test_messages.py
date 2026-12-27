@@ -294,7 +294,7 @@ async def test_the_chip_temperature_that_somebody_enabled(hass, send):
     assert hass.states.get(sensor).state == "unknown"
 
 
-async def test_settings_of_an_entity(hass, send):
+async def test_settings_of_an_entity(hass, send, mqtt_mock):
     await send("hints")
     async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
     await hass.async_block_till_done()
@@ -303,6 +303,12 @@ async def test_settings_of_an_entity(hass, send):
     assert hass.states.get("number.hints_slider").attributes["mode"] == "slider"
     rare = er.async_get(hass).async_get("sensor.hints_rare")
     assert rare.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    for flash, seconds in (("short", 2), ("long", 10)):
+        lamp = {"entity_id": "light.hints_lamp", "flash": flash}
+        await hass.services.async_call("light", "turn_on", lamp, blocking=True)
+        topic, payload = mqtt_mock.async_publish.call_args.args[:2]
+        assert topic.endswith("/set/lamp")
+        assert payload == f"ON,flash={seconds}"
     # It says what it was told to do, and still takes what the device says
     blind = "switch.hints_blind"
     assert hass.states.get(blind).attributes["assumed_state"]

@@ -159,10 +159,11 @@ struct Board {
   Espnow2MqttDevice device;
   std::function<void()> loop = [] {};
 
-  template<typename E> explicit Board(E *entity) {
+  template<typename E> explicit Board(E *entity, bool flash_lights = false) {
     world = &this->here;
     host::setup_preferences();
     new (&App) Application();  // as the code that ESPHome generates
+    this->device.set_flash_lights(flash_lights);
     this->device.add("it", entity);
     if constexpr (requires { entity->light::LightState::loop(); })
       this->loop = [entity] { entity->loop(); };
@@ -295,6 +296,33 @@ TEST(a_light_that_changes_slowly) {
   world->mqtt(PREFIX + "set/it", "ON,transition=2");
   device.run(600);
   CHECK_EQ(world->state("it"), string(R"({"state":"ON","brightness":255})"));  // where it goes, as in ESPHome's own API
+}
+
+TEST(a_light_that_flashes) {
+  Light light({ColorMode::RGB});
+  {
+    Board device(&light.state);
+    CHECK(!device.describes("flash"));
+  }
+  Light lamp({ColorMode::RGB});
+  Board device(&lamp.state, true);
+  CHECK(device.describes("flash={{ 10 if flash == 'long' else 2 }}"));
+  const string before = device.set("ON,brightness=128,color=0000ff");
+  world->mqtt(PREFIX + "set/it", "ON,brightness=255,color=ff0000,flash=2");
+  device.run(1000);
+  CHECK_EQ(lamp.shown.get_red(), 1.0f);
+  CHECK_EQ(lamp.shown.get_blue(), 0.0f);
+  device.run(2000);
+  CHECK_EQ(lamp.shown.get_red(), 0.0f);
+  CHECK_EQ(lamp.shown.get_blue(), 1.0f);
+  CHECK_EQ(device.state(), before);
+  // Off again too, if it was off
+  device.set("OFF");
+  world->mqtt(PREFIX + "set/it", "ON,flash=2");
+  device.run(1000);
+  CHECK(lamp.shown.is_on());
+  CHECK(device.state().find(R"("state":"OFF")") != string::npos);
+  CHECK(!lamp.shown.is_on());
 }
 
 TEST(a_light_that_is_only_on_or_off) {

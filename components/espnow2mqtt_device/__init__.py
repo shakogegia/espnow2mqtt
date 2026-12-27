@@ -141,6 +141,7 @@ CONF_HUMIDIFIERS = "humidifiers"
 CONF_INFRARED = "infrared"
 CONF_LAWN_MOWERS = "lawn_mowers"
 CONF_LIGHTS = "lights"
+CONF_FLASH_LIGHTS = "flash_lights"
 CONF_LOCATE_ACTION = "locate_action"
 CONF_LOCKS = "locks"
 CONF_MESSAGES = "messages"
@@ -665,6 +666,7 @@ def _description_size(config: ConfigType, full_config: ConfigType) -> int:
             entity.get(CONF_DISABLED_BY_DEFAULT)
             or str(entity.get(CONF_MODE)) in HINTS.get(name, ())
             or (name == CONF_SWITCHES and entity.get(CONF_ASSUMED_STATE))
+            or (name == CONF_LIGHTS and config[CONF_FLASH_LIGHTS])
         )
     return size + (HINTS_SIZE + 2 * hints if hints else 0)
 
@@ -793,6 +795,7 @@ CONFIG_SCHEMA = cv.All(
                 for name, schema in OWN_ENTITY_LISTS.items()
             },
             cv.Optional(CONF_RELAY, default=False): cv.boolean,
+            cv.Optional(CONF_FLASH_LIGHTS, default=False): cv.boolean,
             cv.Optional(CONF_RELAY_SWITCH): cv.use_id(switch.Switch),
             cv.Optional(CONF_UPDATES): cv.All(UPDATES_SCHEMA, _accept_risk),
             cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
@@ -1085,6 +1088,8 @@ async def to_code(config: ConfigType) -> None:
 
     if config[CONF_RELAY]:
         cg.add(var.set_relay(True))
+    if config[CONF_FLASH_LIGHTS]:
+        cg.add(var.set_flash_lights(True))
     if CONF_RELAY_SWITCH in config:
         cg.add(var.set_relay_switch(await cg.get_variable(config[CONF_RELAY_SWITCH])))
 

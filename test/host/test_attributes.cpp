@@ -274,6 +274,12 @@ TEST(commands_become_attributes) {
   CHECK(gives(make(EntityKind::Lock), "UNLOCK", {{Attr::Lock, LockState::Unlocked}}));
   CHECK(gives(make(EntityKind::Lock, {{Attr::Latch}}), "OPEN", {{Attr::Latch, 1}}));
 
+  Entity flashing = light();
+  flashing.hints = kHintFlash;
+  CHECK(gives(flashing, "ON,color=ff0000,flash=2", {{Attr::On, 1}, {Attr::Color, 0xFF0000}, {Attr::Flash, 2}}));
+  CHECK_ERROR(parse_command(flashing, "ON,flash=-1"), Error::BadValue);
+  CHECK_ERROR(parse_command(light(), "ON,flash=2"), Error::BadValue);  // an older device can't
+
   for (const char* text : {"", ",", "=", "on", "ON,", "TOGGLE", "ON,speed=1", "brightness=", "brightness=-1",
                            "brightness=256", "brightness=x", "color=fff", "color=ff80zz", "effect=", "effect=Fire",
                            "transition=-1", "color=-f8001"}) {
@@ -333,6 +339,17 @@ TEST(waiting_commands_add_up) {
   CHECK(after(light(), {"ON,brightness=9,color=ff0000", "ON,color_temp=200"}) ==
         (Attributes{{Attr::On, 1}, {Attr::Brightness, 9}, {Attr::ColorTemp, 200}}));
   CHECK(after(light(), {"ON,brightness=9", "OFF"}) == (Attributes{{Attr::On, 0}}));
+  // A light is as before after a flash, so it must not take something else with it
+  Entity flashing = light();
+  flashing.hints = kHintFlash;
+  const Attributes flash{{Attr::On, 1}, {Attr::Brightness, 9}, {Attr::Flash, 2}};
+  CHECK(after(flashing, {"ON,brightness=9,flash=2"}) == flash);
+  CHECK(after(flashing, {"ON,flash=10", "ON,brightness=9,flash=2"}) == flash);
+  CHECK(after(flashing, {"ON,color=ff0000,flash=2", "ON,brightness=9"}) ==
+        (Attributes{{Attr::On, 1}, {Attr::Brightness, 9}}));
+  CHECK(after(flashing, {"ON,brightness=9", "ON,flash=2"}) ==
+        (Attributes{{Attr::On, 1}, {Attr::Brightness, 9}}));
+  CHECK(after(flashing, {"ON,flash=2", "OFF"}) == (Attributes{{Attr::On, 0}}));
   CHECK(after(fan(), {"ON", "speed=2", "preset=auto"}) == (Attributes{{Attr::On, 1}, {Attr::Preset, 0}}));
   CHECK(after(cover(), {"position=30", "tilt=10"}) == (Attributes{{Attr::Position, 30}, {Attr::Tilt, 10}}));
   CHECK(after(cover(), {"OPEN", "STOP"}) == (Attributes{{Attr::Motion, 0}}));

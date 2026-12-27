@@ -270,6 +270,8 @@ class Espnow2MqttDevice final : public Component {
   void set_pairing_code(const char *pairing_code) { this->pairing_code_ = pairing_code; }
   void set_expire_after(uint16_t seconds) { this->expire_after_s_ = seconds; }
   void set_relay(bool relay) { this->relay_ = relay; }
+  /// Lets Home Assistant flash the lights. Older bridges refuse the device then
+  void set_flash_lights(bool flash_lights) { this->flash_lights_ = flash_lights; }
 #ifdef USE_SWITCH
   /// The device is a relay only while it is on. A change restarts the device
   void set_relay_switch(switch_::Switch *relay_switch) { this->relay_switch_ = relay_switch; }
@@ -447,6 +449,7 @@ class Espnow2MqttDevice final : public Component {
   uint16_t expire_after_s_{0};
   const e2m::Updates *updates_{nullptr};
   bool relay_{false};
+  bool flash_lights_{false};
 #ifdef USE_SWITCH
   void follow_switches_();
   /// A switch that says what the device is from its start on, and its state at the start

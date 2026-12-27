@@ -242,5 +242,6 @@ espnow2mqtt_device:
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
 - `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts. `relay_switch` does the same for a [relay](relay.md#set-it-up).
 - An entity in `sensors`, `binary_sensors` or `text_sensors` with `optional: true`, such as `- {id: pressure, optional: true}`, reaches Home Assistant only after its first value. So one firmware fits boards with different sensors. The device remembers what it has found until you pair it again.
+- `flash_lights: true` lets an automation in Home Assistant [flash a light](types.md#flash).
 - To reach a bridge that is far away, [use a relay](relay.md).
 - To let the device sleep between its reports, see [Run on a battery](battery.md).

@@ -389,6 +389,7 @@ A hint says how Home Assistant shows an entity. The [discovery message](#discove
 | 2 | Show a field to type in | `Number` |
 | 3 | Show a slider | `Number` |
 | 4 | The device can't know the state for sure | `Switch` |
+| 5 | The light obeys `Flash`. This one is more than looks: without it, the bridge refuses the command | `Light` |
 
 #### Firmware version
 
@@ -482,6 +483,7 @@ The kinds 9 to 14, 17, 18, 22, 28 and 29 have several values at once, such as th
 | 27 | `Duration` | `Siren` | Seconds, 0 to 86400. The device turns itself off after them. Never in a report | `duration` | only there |
 | 28 | `TargetHumidity` | `Climate`, `Humidifier` | Percent, a whole number | `humidity` | yes |
 | 29 | `Task` | `Vacuum`, `LawnMower` | Index into its options. Never in a report | `task` | only there |
+| 30 | `Flash` | `Light` | Seconds, 0 to 86400. The light does what the command says for so long, and then what it did before. Never listed, because older bridges refuse that: [hint 5](#description-extras) says it | `flash` | only there |
 
 - The options of the `Mode` of a `Climate` are some of `off`, `auto`, `heat`, `cool`, `heat_cool`, `dry` and `fan_only`. The other options are free text, but `none` and `None` can't be a `Preset` or a `Mode`.
 - The options of the `Mode` of a `WaterHeater` are some of `off`, `eco`, `electric`, `gas`, `heat_pump`, `high_demand` and `performance`, or `on` if it has no modes.
@@ -962,7 +964,7 @@ The bridge refuses any other text with `BadValue`. It logs that and queues nothi
 
 #### Commands with attributes
 
-Such a command is a list of words and of `name=value` pairs with commas between them, such as `ON,brightness=128,transition=1.5`. The names are those of the [attributes](#attributes), and only those that the description lists are accepted. One message is one command, so a light gets its color and its brightness together.
+Such a command is a list of words and of `name=value` pairs with commas between them, such as `ON,brightness=128,transition=1.5`. The names are those of the [attributes](#attributes), and only those that the description lists are accepted, and `flash` for a light with its hint. One message is one command, so a light gets its color and its brightness together.
 
 | Kind | Words |
 |---|---|
@@ -980,6 +982,7 @@ Such a command is a list of words and of `name=value` pairs with commas between 
 A new command for the same entity adds to the one that waits, and wins where both set the same attribute. Some contradict each other:
 
 - Turning off removes everything that waited before.
+- A `Flash` stays alone, because the light forgets everything that comes with it. If another command waits already, the flash is dropped, and a later command removes a flash that waits.
 - `STOP` removes a position and a tilt, and the other way round.
 - A color removes a color temperature, a speed removes a preset, and the other way round.
 - `ON` for a water heater removes a mode, and the other way round.
