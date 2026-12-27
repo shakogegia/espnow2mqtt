@@ -59,7 +59,7 @@ The time can be anything up to a day: select **Another time**. For anything with
 - If two motion sensors turn on the same light, it goes off after the last of them.
 - If the sensor falls silent, that counts as the end. So a fan stops if the battery of its sensor is empty.
 - If the bridge restarts in the meantime, it still turns the light off.
-- If the light is out of reach at the end, the bridge turns it off as soon as it is back, for up to a day. A light that got its power back in the meantime, such as at the switch on the wall, stays on.
+- If the light is out of reach at the end, the bridge turns it off as soon as it is back, for up to a day. That also holds if you turn it off earlier, while it is out of reach. A light that got its power back in the meantime, such as at the switch on the wall, stays on.
 
 A measurement starts something once, when it passes the limit. It has to pass the second limit before it can start it again, so a value that goes up and down a little switches nothing all the time.
 

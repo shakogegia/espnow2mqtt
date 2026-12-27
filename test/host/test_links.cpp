@@ -1,5 +1,8 @@
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <random>
 
 #include "bridge_rig.h"
 #include "espnow2mqtt/links.h"
@@ -458,6 +461,10 @@ struct SensorHouse : House {
     d.entities[2].options = {"press"};
     button.set(d);
     describe(bridge, button);
+    use(links);
+  }
+
+  void use(const std::vector<std::array<const char*, 4>>& links) {
     std::vector<ControlLink> list;
     for (const auto& [trigger, when, control, command] : links) {
       list.push_back({button.mac, key_mark(button.key), trigger, when, lamp.mac, control, command});
@@ -604,6 +611,8 @@ TEST(press_turns_a_light_on_for_some_time_or_off_at_once) {
   house.wait(kMinute / 2);
   house.say(3, EnumIndex{0});
   CHECK(house.lamp_gets() == light(false));
+  CHECK(house.lamp_gets().empty());
+  house.wait(1000);
   // Nothing is left to set back
   CHECK_EQ(house.open, links_text({}));
   house.wait(2 * kMinute);
@@ -910,6 +919,57 @@ TEST(lamp_that_somebody_turns_off_while_it_is_out_of_reach_goes_off_later) {
   }
 }
 
+// A press takes over the end of a link, so it may not get lost either.
+TEST(lamp_that_a_button_turns_off_while_it_is_out_of_reach_goes_off_later) {
+  for (const char* press : {"TOGGLE+60", "TOGGLE", "OFF"}) {
+    SensorHouse house({{"motion", "on", "light", "ON+300"}, {"button", "press", "light", press}});
+    house.motion(true);
+    CHECK(house.lamp_gets() == light(true));
+    CHECK(house.lamp_gets().empty());
+    house.light_is(true, house.now);
+    house.say(3, EnumIndex{0});
+    house.motion(false);
+    house.wait_without_lamp(20 * kMinute);
+    house.lamp_says_hello();
+    CHECK(house.lamp_gets() == light(false));
+    CHECK(house.lamp_gets().empty());
+    house.wait(1000);
+    CHECK_EQ(house.open, links_text({}));
+  }
+  // Without a link that would turn it off, a press does nothing so late
+  SensorHouse house({{"button", "press", "light", "TOGGLE"}});
+  house.light_is(true, house.now);
+  house.say(3, EnumIndex{0});
+  house.wait_without_lamp(20 * kMinute);
+  house.lamp_says_hello();
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(press_that_the_lamp_has_missed_does_not_count_for_the_next_one) {
+  SensorHouse house({{"button", "press", "light", "TOGGLE"}, {"button", "press", "blind", "NEXT"}});
+  const auto does = [&](bool on, float position) {
+    CHECK(house.lamp_gets() == (std::vector<ReportItem>{{1, Attributes{{Attr::On, on}}},
+                                                        {3, Attributes{{Attr::Position, position}}}}));
+    CHECK(house.lamp_gets().empty());
+  };
+  house.light_is(false, house.now);
+  for (const bool back_before : {true, false}) {
+    house.say(3, EnumIndex{0});
+    house.wait_without_lamp(2 * kMinute);
+    if (back_before) {
+      house.lamp_says_hello();
+      CHECK(house.lamp_gets().empty());
+    }
+    house.say(3, EnumIndex{0});
+    house.lamp_says_hello();
+    does(true, 100);
+    house.light_is(true, house.now);
+    house.say(3, EnumIndex{0});
+    does(false, 0);
+    house.light_is(false, house.now);
+  }
+}
+
 TEST(command_that_the_lamp_has_missed_does_not_undo_a_newer_one) {
   SensorHouse house({{"motion", "on", "light", "ON+60"}});
   house.motion(true);
@@ -962,6 +1022,124 @@ TEST(what_follows_a_sensor_waits_for_a_target_out_of_reach) {
   house.wait_without_lamp(30 * kMinute);
   // But nothing sounds or moves so late
   CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, true}}));
+}
+
+// Any mix of what turns the light on for some time, while the lamp gets out of reach and the bridge
+// restarts. Whatever happens, a press does what it says, and in the end the light is off.
+// E2M_EVENINGS=1000 tries more of them, and E2M_FIRST_EVENING=123 E2M_EVENINGS=1 only number 123,
+// and says what happens in it.
+namespace {
+
+uint32_t setting(const char* name, uint32_t normal) {
+  const char* value = std::getenv(name);
+  return value ? static_cast<uint32_t>(std::strtoul(value, nullptr, 10)) : normal;
+}
+
+struct Evening {
+  std::mt19937 random;
+  SensorHouse house;
+  bool light_on = false;
+  bool in_reach = true;
+  bool motion = false;
+  bool traced;
+
+  static std::vector<std::array<const char*, 4>> links_of(std::mt19937& random) {
+    constexpr const char* kPresses[] = {"TOGGLE+60", "ON+60", "TOGGLE+300", "ON,brightness=51+30", "OFF"};
+    constexpr const char* kMotions[] = {"ON+60", "ON+0", "ON,brightness=51+120"};
+    std::vector<std::array<const char*, 4>> links;
+    const unsigned which = random() % 3;
+    if (which != 0) links.push_back({"button", "press", "light", kPresses[random() % 5]});
+    if (which != 1) links.push_back({"motion", "on", "light", kMotions[random() % 3]});
+    return links;
+  }
+
+  Evening(uint32_t number, bool is_traced) : random(number), house({}), traced(is_traced) { house.use(links_of(random)); }
+
+  void trace(const char* what, bool on) const {
+    if (traced) std::printf("%7.1f s: %s %s\n", (house.now - kNow) / 1000.0, what, on ? "on" : "off");
+  }
+
+  // The lamp asks, does what it gets and says how it is, as a real one does.
+  void lamp_lives() {
+    if (!in_reach) return;
+    house.lamp_says_hello();
+    const std::vector<ReportItem> items = house.lamp_gets();
+    for (const ReportItem& item : items) {
+      light_on = std::get<Attributes>(item.value).get(Attr::On) > 0.0f;
+    }
+    if (items.empty()) return;
+    trace("the lamp gets", light_on);
+    const auto report = [&] { return house.lamp.report(Report{light(light_on)}); };
+    const Effects effects = exchange(house.bridge, house.lamp, report, house.now);
+    CHECK(!effects.refused);
+    house.note(effects);
+  }
+
+  void wait(uint64_t ms) {
+    for (const uint64_t until = house.now + ms; house.now < until;) {
+      house.now = std::min(until, house.now + 5000);
+      house.note(house.bridge.tick(house.now));
+      lamp_lives();
+    }
+  }
+
+  void act() {
+    switch (random() % 8) {
+      case 0:
+      case 1:
+      case 2: {
+        const bool before = light_on;
+        const bool sure = in_reach;
+        trace("a press while the light is", light_on);
+        house.say(3, EnumIndex{0});
+        lamp_lives();
+        const auto does = [&](const char* command) { return house.saved.find(command) != std::string::npos; };
+        if (!sure || !does("press")) break;
+        CHECK_EQ(light_on, does("TOGGLE") ? !before : !does(" OFF "));
+        break;
+      }
+      case 3:
+      case 4:
+        house.motion(motion = !motion);
+        trace("the motion is", motion);
+        break;
+      case 5:
+        in_reach = !in_reach;
+        trace("the lamp's reach is", in_reach);
+        break;
+      case 6:
+        trace("a restart while the light is", light_on);
+        house.applied.reset();
+        house.restart();
+        house.note(house.bridge.on_mqtt_message("espnow2mqtt/246f28ffffff/state/light",
+                                                light_on ? R"({"state":"ON"})" : R"({"state":"OFF"})",
+                                                house.now));
+        break;
+      default:
+        break;
+    }
+    wait(random() % 4 == 0 ? random() % (6 * kMinute) : random() % 5000);
+  }
+};
+
+}  // namespace
+
+TEST(light_of_random_evenings_does_not_stay_on) {
+  const uint32_t first = setting("E2M_FIRST_EVENING", 0), evenings = setting("E2M_EVENINGS", 100);
+  for (uint32_t number = first; number < first + evenings; ++number) {
+    const int before = check::failures();
+    Evening evening(number, evenings == 1);
+    for (int i = 0; i < 30; ++i) evening.act();
+    evening.in_reach = true;
+    if (evening.motion) evening.house.motion(false);
+    evening.wait(11 * kMinute);
+    CHECK(!evening.light_on);
+    CHECK(evening.house.open.empty() || evening.house.open == links_text({}));
+    if (check::failures() == before) continue;
+    std::printf("  random evening %u with %s\n", static_cast<unsigned>(number),
+                evening.house.saved.c_str());
+    if (check::failures() > 10) return;
+  }
 }
 
 TEST(change_of_the_list_keeps_what_is_on) {

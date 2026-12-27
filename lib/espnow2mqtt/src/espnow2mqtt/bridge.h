@@ -345,6 +345,8 @@ class Bridge {
     std::optional<Nudge> nudge;
     std::optional<Place> place;
     std::map<uint8_t, KnownState> known;  // by entity id, only what can be toggled
+    // How it was before the commands that the device may not have followed yet
+    std::map<uint8_t, KnownState> known_before;
     LossMeter loss;
     std::array<RelaySignal, 2> relay_signals{};  // of the last two that said it, the newest first
     std::optional<TwoRelays> two_relays;
@@ -523,7 +525,8 @@ class Bridge {
   bool still_sets_back(const RunningLink& running) const;
   bool is_open(const Mac& target, std::string_view control, std::string_view back) const;
   void close(RunningLink& running, Effects& out) const;
-  void end_links(const Mac& target, const Entity& entity, std::string_view back, Effects& out);
+  bool ends_links(const Mac& target, const Entity& entity, std::string_view command) const;
+  void end_links(const Mac& target, const Entity& entity, std::string_view command, Effects& out);
   static std::string_view turned_to(const Entity& entity, std::string_view command);
   static bool can_wait(const Entity& entity, std::string_view command);
   static CommandQueue::Lifetime back_lifetime(std::optional<uint64_t> usual, uint64_t now);
@@ -538,6 +541,8 @@ class Bridge {
   void ask_known_states(Effects& out);
   bool hear_known_state(std::string_view topic, std::string_view payload, Effects& out);
   static void note_state(Device& device, const Entity& entity, const Value& value);
+  static void note_command(Device& device, const Entity& entity, const Value& value);
+  static void drop_expired(Device& device, uint64_t now);
   static void note_cover(KnownState& known, const Value& value);
   bool knows_enough(const ControlLink& link, const Entity& entity) const;
   bool is_linked(const Mac& mac) const;
