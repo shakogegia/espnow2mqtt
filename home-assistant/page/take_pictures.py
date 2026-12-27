@@ -78,7 +78,7 @@ def test_pictures(page, bridge):
 
     devices = card(page, "Devices")
     devices.get_by_role("button", name="Connections").click()
-    expect(devices).to_contain_text("Relay for 1 device")
+    expect(devices).to_contain_text("Through Desk panel")
     save(page, "page-connections", around(page, devices))
     devices.get_by_role("button", name="List").click()
 

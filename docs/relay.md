@@ -42,7 +42,9 @@ Any device that is always on mains power can be one. You turn it on with one opt
 
 **Connected through** on the far device's page now shows the relay's name instead of `Bridge`. **Signal strength** is then that of the relay.
 
-On the **ESP-NOW** page, **Connections** shows which device goes through which relay, and how well the relay hears it. So you can see if the far device is in a good place. For this, the bridge and the relay need version 0.14.0 or later. The far device needs no new firmware. The number can take a few reports to appear, and an ESP8266 as the relay can't measure it.
+On the **ESP-NOW** page, **Connections** shows the way of each device's latest packet, and how well the relay hears the device. So you can see if the far device is in a good place. For this, the bridge and the relay need version 0.14.0 or later. The far device needs no new firmware. The number can take a few reports to appear, and an ESP8266 as the relay can't measure it.
+
+A relay is a device too, and its own packets can take another way than those that it passes on. So it can be under **Through** itself. That isn't a chain.
 
 If a device needs two relays in a row, the page names both, such as "via Kitchen plug, then Hall plug". This needs version 0.21.0 on the bridge and on the last relay. If the last relay hasn't said the name of the first one yet, or is older, the page says "2 relays".
 
