@@ -1,7 +1,7 @@
 name: Long simulation
 
-# The tests of a pull request run 48 seeds of the simulation. This runs thousands every week, and
-# other ones each time, because some bugs need a rare chain of events.
+# The tests of a pull request run 48 seeds of the simulation, and 60 homes with several bridges. This
+# runs thousands every week, and other ones each time, because some bugs need a rare chain of events.
 on:
   schedule:
     - cron: "11 2 * * 0"
@@ -12,6 +12,7 @@ permissions:
 
 env:
   SEEDS: 20000
+  HOMES: 5000  # in each of four parts
 
 jobs:
   simulate:
@@ -22,17 +23,24 @@ jobs:
       found: ${{ steps.run.outputs.found }}
     steps:
       - uses: actions/checkout@v7
-      - run: make -j4 build/sim
+      - run: make -j4 build/sim build/host_tests
       - id: run
         run: |
           export E2M_SIM_SEEDS=$SEEDS E2M_SIM_FIRST=$((GITHUB_RUN_NUMBER * SEEDS))
-          if make -k -j4 sim > sim.log 2>&1; then
-            cat sim.log
-          else
-            cat sim.log
+          failed=
+          make -k -j4 sim > sim.log 2>&1 || failed=1
+          for part in 0 1 2 3; do
+            E2M_HOMES=$HOMES E2M_FIRST_HOME=$(((GITHUB_RUN_NUMBER * 4 + part) * HOMES)) \
+              build/host_tests random_homes > "homes$part.log" 2>&1 &
+            parts[part]=$!
+          done
+          for part in "${parts[@]}"; do wait "$part" || failed=1; done
+          cat homes?.log >> sim.log
+          cat sim.log
+          if [ -n "$failed" ]; then
             {
               echo "found<<END_OF_LIST"
-              grep VIOLATED sim.log || echo "It ended without a result."
+              grep -E "VIOLATED|random home" sim.log || echo "It ended without a result."
               echo "END_OF_LIST"
             } >> "$GITHUB_OUTPUT"
             exit 1
@@ -62,4 +70,4 @@ jobs:
           $FOUND
           \`\`\`
 
-          \`build/sim 0 1 <seed>\` runs one seed again, and says what happens in it."
+          \`build/sim 0 1 <seed>\` runs one seed again, and says what happens in it. For a random home, that is \`E2M_FIRST_HOME=<number> E2M_HOMES=1 build/host_tests random_homes\`."

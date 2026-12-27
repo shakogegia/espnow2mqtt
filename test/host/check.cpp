@@ -22,6 +22,8 @@ void fail(const char* file, int line, const std::string& what) {
   std::printf("  %s:%d: %s\n", file, line, what.c_str());
 }
 
+int failures() { return g_failures_in_case; }
+
 e2m::Bytes hex(const char* text) {
   e2m::Bytes out;
   int nibble = -1;
