@@ -222,8 +222,8 @@ class Device:
     @property
     def expire_after(self) -> int | None:
         """The seconds after which a silent device counts as gone, if it says so."""
-        times = [c["expire_after"] for c in self.components.values() if c.get("expire_after")]
-        return min(times, default=None)
+        times = [_integer(c.get("expire_after")) for c in self.components.values()]
+        return min((time for time in times if time and time > 0), default=None)
 
     @property
     def comes_and_goes(self) -> bool:
