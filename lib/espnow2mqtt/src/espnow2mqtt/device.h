@@ -51,6 +51,12 @@ struct DeviceFlash {
   uint8_t channel = 0;  // the bridge's last one, 0 if unknown
 };
 
+// Every firmware that is out there takes a DeviceFlash of another size for a new device: the
+// ESP32 by the size of its blob, the ESP8266 by the mark of its record, and ESPHome by its
+// preference. A field more would unpair each device with its next update, and once more when
+// an update fails and the old firmware comes back. So keep what is new in a record of its own.
+static_assert(sizeof(DeviceFlash) == 36, "a paired device would have to pair again");
+
 // What the device keeps in RTC memory during deep sleep.
 struct DeviceRtc {
   uint32_t check = 0;
