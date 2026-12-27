@@ -66,7 +66,7 @@ Does the device send video, sound or other large data? Then leave it on Wi-Fi. E
 
 Connect the board over USB and choose **Install** in ESPHome. The first time needs the cable. Later, a new version can [come over ESP-NOW](updates.md).
 
-If you want that, add your key before you install, so you need the cable only once. On the **ESP-NOW** page, select **Pair new device** and **Prepare it in ESPHome**, and copy the lines with the key. This needs version 0.18.0 of the integration. An ESP8266 needs [one more line](updates.md#esp8266), and for it such an update has a risk.
+If you want that, add your key before you install, so you need the cable only once. On the **ESP-NOW** page, select **Pair new device**, **Create it in ESPHome** and **Get the lines for its YAML**, and copy the lines with the key. Without an ESPHome that Home Assistant knows, the page has **Prepare it in ESPHome** instead. An ESP8266 needs [one more line](updates.md#esp8266), and for it such an update has a risk.
 
 ESPHome then shows the device as offline. That is normal, because it has no Wi-Fi.
 
@@ -139,7 +139,15 @@ In an automation, the condition `espnow2mqtt_device.connected` asks for the same
 
 ## Start with a new device {#first-device}
 
-Without a config of your own, create a new device in ESPHome and replace its config with this. Set `variant` to [the chip of your board](boards.md), in lowercase and without the dash, such as `esp32s3`.
+The **ESP-NOW** page makes the config for you:
+
+1. Select **Pair new device** and then **Create it in ESPHome**.
+2. Enter a name and choose [the chip of your board](boards.md). Do you want to [update it without the cable](updates.md) later? Then also select **Make a key**, if the page offers it.
+3. Select **Create**. Your device is now in ESPHome, with everything for the bridge, a button to [pair it again](#pair-button) and a first sensor.
+
+This needs version 0.21.0 of the integration, and an ESPHome that Home Assistant knows: its own app, or one whose address is in the [options](updates.md#esphome-address) of the integration. It never replaces a config that is there.
+
+Or do it by hand: create a new device in ESPHome and replace its config with this. Set `variant` to [the chip of your board](boards.md), in lowercase and without the dash, such as `esp32s3`.
 
 ```yaml
 esphome:
