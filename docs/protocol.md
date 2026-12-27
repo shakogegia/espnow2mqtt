@@ -660,7 +660,7 @@ Most of the time of a download goes into waiting for the next answer, so one `Fe
 With relays, a packet can reach the bridge in several ways. From the moment that the user starts an update, the bridge sends all its answers to the device on one path: directly, or through one relay.
 
 - It begins directly if it has heard the device's own radio in the last 2 minutes, and otherwise with the radio that the first packet came from.
-- It ignores copies of a packet that come within 40 ms after it has answered the first one. A later one means that the answer got lost.
+- It ignores copies of a packet that come within 40 ms after it has answered the first one. A later one means that the answer got lost. The bridge then answers on its path again, and also on each other one that a copy of this try comes on.
 - A lost answer counts 3, and a `Fetch` that asks for later data takes back 1. A `Fetch` that asks for the same data again also counts 3, or 1 if it asks for [long or fast frames](#long-and-fast), because the device can still give those up. Above 8, the path has failed.
 - The bridge then takes the path with the fewest failures for its successes, which can be the same one again. If two are equal, it takes the one with the stronger signal at the bridge. It counts at most 64 successes, and a failure takes away three quarters of them. So a relay that has worked well stays after a bad moment, but not if it loses power.
 - The device needs to know nothing about this. It takes from the answers whether it needs a relay.

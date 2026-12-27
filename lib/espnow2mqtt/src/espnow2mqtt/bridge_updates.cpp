@@ -239,6 +239,7 @@ Mac Bridge::path_of(Device& device, const Packet& packet, const RadioInfo& radio
   }
   note_path(device, radio.source).rssi = radio.rssi;
   update.answered_at = now;
+  update.repeated = false;
   if (packet.header.type != PacketType::Fetch) return *update.path;
   const Result<Fetch> fetch = decode_fetch(packet.payload);
   if (!fetch || fetch->step != FetchStep::Data || !download_) return *update.path;
@@ -253,14 +254,21 @@ Mac Bridge::path_of(Device& device, const Packet& packet, const RadioInfo& radio
   return *update.path;
 }
 
-// Call it for each copy of the last packet. Relays send some at once, and the device later.
-bool Bridge::is_spare_copy(Device& device, const RadioInfo& radio, uint64_t now) {
+// For a copy of the last packet, or nullopt if it needs no answer. Relays send some at once.
+// The device sends one later if the answer got lost, and that gets an answer on each path that
+// it comes on, because an update ends if a packet gets lost too often.
+std::optional<Mac> Bridge::path_of_copy(Device& device, const RadioInfo& radio, uint64_t now) {
   Update& update = device.update;
-  if (update.target == 0 || !update.path) return false;
+  if (update.target == 0 || !update.path) return radio.source;
   note_path(device, radio.source).rssi = radio.rssi;
-  if (now - update.answered_at < kCopyMs) return true;
+  if (now - update.answered_at < kCopyMs) {
+    const bool is_extra = update.repeated && radio.source != *update.path;
+    return is_extra ? std::optional(radio.source) : std::nullopt;
+  }
+  update.answered_at = now;
+  update.repeated = true;
   on_trouble(device, kLostAnswerTrouble);
-  return false;
+  return update.path;
 }
 
 Bridge::Path& Bridge::note_path(Device& device, const Mac& radio) {

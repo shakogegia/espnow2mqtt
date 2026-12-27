@@ -320,8 +320,8 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   // A device resends its last packet when the answer was lost.
   if (device->replay.last() == header.seq) {
     if (device->refused) return *device->refused;
-    if (is_spare_copy(*device, radio, now)) return {};
-    return answer(*device, *packet, path_of(*device, *packet, radio, now), now, out);
+    const std::optional<Mac> path = path_of_copy(*device, radio, now);
+    return path ? answer(*device, *packet, *path, now, out) : Result<void>();
   }
   if (device->replay.last() && header.seq < *device->replay.last()) return Error::Replayed;
   const bool described = device->stored && device->stored->hash == header.desc_hash;

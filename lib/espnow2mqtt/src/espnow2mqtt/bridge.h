@@ -256,6 +256,7 @@ class Bridge {
     uint32_t trouble = 0;       // on it
     uint32_t asked_for = 0;     // where the data of the last Fetch started
     uint64_t answered_at = 0;   // the last packet
+    bool repeated = false;      // the device sent it again
   };
 
   // The one firmware that is on its way to a device. A block is empty until it
@@ -465,7 +466,7 @@ class Bridge {
   };
   Data blocks_for(const Packet& packet, uint8_t ways);
   Mac path_of(Device& device, const Packet& packet, const RadioInfo& radio, uint64_t now);
-  bool is_spare_copy(Device& device, const RadioInfo& radio, uint64_t now);
+  std::optional<Mac> path_of_copy(Device& device, const RadioInfo& radio, uint64_t now);
   static Path& note_path(Device& device, const Mac& radio);
   void on_trouble(Device& device, uint32_t trouble);
   void want_blocks(uint32_t first, Effects& out);
