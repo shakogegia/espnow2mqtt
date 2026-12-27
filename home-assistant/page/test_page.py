@@ -297,7 +297,7 @@ def test_it_says_when_there_are_two_relays(page):
     relay = devices.get_by_role("listitem").filter(has_text="Relay for 1 device")
     way = relay.get_by_role("listitem")
     expect(way).to_contain_text(re.compile(r"Garden sensor\s*Through 2 relays"))
-    panel.evaluate("(panel) => { window.named = true; panel._receive(panel._data); }")
+    panel.evaluate("(panel) => { window.named = true; panel.again(); }")
     expect(way).to_contain_text(re.compile(r"Garden sensor\s*Through Mailbox, then Desk panel"))
     devices.get_by_role("button", name="List").click()
     row = device_row(page, "Garden sensor").first
@@ -357,7 +357,7 @@ def test_it_says_what_a_device_is_connected_through(page):
 
     def say(garage, **about):
         panel.evaluate(
-            "(panel, [garage, way]) => { Object.assign(window, { garage, way }); panel._receive(panel._data); }",
+            "(panel, [garage, way]) => { Object.assign(window, { garage, way }); panel.again(); }",
             [garage, about],
         )
 
@@ -972,8 +972,13 @@ def with_data(page: Page, change: str):
         f"""(panel) => {{
             const receive = panel._receive.bind(panel);
             const change = {change};
-            panel._receive = (data) => receive(change(structuredClone(data)) ?? data);
-            panel._receive(panel._data);
+            let last = panel._data;
+            panel._receive = (data) => {{
+                last = data;
+                receive(change(structuredClone(data)) ?? data);
+            }};
+            panel.again = () => panel._receive(last);  // when the change depends on something new
+            panel.again();
             panel.calls = [];
             panel._call = async (type, values) => void panel.calls.push([type, values]);
         }}"""
@@ -1063,7 +1068,7 @@ def test_a_dead_bridge_is_replaced_step_by_step(page, bridge):
             }""",
         )
         three_hours = "new Date(Date.now() - 3 * 3600e3).toISOString()"
-        panel.evaluate(f"(panel) => {{ panel.since = {three_hours}; panel._receive(panel._data); }}")
+        panel.evaluate(f"(panel) => {{ panel.since = {three_hours}; panel.again(); }}")
         expect(bridge_card).to_contain_text("Offline for 3 h")
         expect(bridge_card).to_contain_text("5 devices can't report until the bridge is back")
         expect(bridge_card).to_contain_text("Check its power and Wi-Fi")
@@ -1094,7 +1099,7 @@ def test_a_dead_bridge_is_replaced_step_by_step(page, bridge):
                     mac: "3485180d0e0f", restore: { at, done_at: done ? at : null, missing: macs },
                 });
             };
-            panel._receive(panel._data);
+            panel.again();
         }"""
         panel.evaluate(restore, [5, False])
         expect(dialog).to_contain_text("5 devices aren't back yet")
@@ -1154,7 +1159,7 @@ def test_it_says_how_pairing_ended(page, result, text):
 
     def pairing(**state) -> None:
         state = {"until": None, "device": None, "message": "", **state}
-        panel.evaluate("(panel, state) => { panel.pairing = state; panel._receive(panel._data); }", state)
+        panel.evaluate("(panel, state) => { panel.pairing = state; panel.again(); }", state)
 
     pairing(status="idle")
     page.get_by_role("button", name="Pair new device").click()
@@ -1590,7 +1595,7 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
 
     def esphome_says(**build):
         state = {"file": "", "percent": None, "sending": False, "running": True, "error": "", **build}
-        panel.evaluate("(panel, build) => { window.build = build; panel._receive(panel._data); }", state)
+        panel.evaluate("(panel, build) => { window.build = build; panel.again(); }", state)
 
     open_device(page, "Desk panel")
     new = card(page, "Install new firmware")
@@ -1626,11 +1631,11 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
             panel._call = async () => { throw new Error("The bridge is offline"); };
         }"""
     )
-    panel.evaluate("(panel) => { window.build = null; panel._receive(panel._data); }")
+    panel.evaluate("(panel) => { window.build = null; panel.again(); }")
     build.click()
     expect(failed.get_by_role("alert")).to_have_text("The bridge is offline.")
 
-    panel.evaluate("(panel) => { window.esphome = false; panel._receive(panel._data); }")
+    panel.evaluate("(panel) => { window.esphome = false; panel.again(); }")
     expect(build).to_be_hidden()
     settings = new.get_by_role("link", name="the ESP-NOW integration")
     expect(settings).to_have_attribute("href", "/config/integrations/integration/espnow2mqtt")
@@ -1652,12 +1657,12 @@ def test_the_progress_comes_into_view_on_a_phone(page):
 
     def esphome_says(**build):
         state = {"file": "", "percent": None, "sending": False, "running": True, "error": "", **build}
-        panel.evaluate("(panel, build) => { window.build = build; panel._receive(panel._data); }", state)
+        panel.evaluate("(panel, build) => { window.build = build; panel.again(); }", state)
 
     open_device(page, "Desk panel")
     building = card(page, "Building new firmware")
     for name in ("Update", "Install from ESPHome"):
-        panel.evaluate("(panel) => { window.build = null; panel._receive(panel._data); }")
+        panel.evaluate("(panel) => { window.build = null; panel.again(); }")
         page.get_by_role("button", name=name, exact=True).click()
         esphome_says()
         expect(building).to_be_in_viewport(ratio=1)
@@ -1686,7 +1691,7 @@ def test_it_says_what_has_changed_in_esphome(page):
     )
 
     def say(**about):
-        panel.evaluate("(panel, about) => { window.about = about; panel._receive(panel._data); }", about)
+        panel.evaluate("(panel, about) => { window.about = about; panel.again(); }", about)
 
     say()
     row = device_row(page, "Desk panel")
@@ -1735,7 +1740,7 @@ def test_it_says_what_has_changed_in_esphome(page):
         "href", "http://192.0.2.10:6052/device/devices/desk%20panel.yaml"
     )
     expect(link).to_have_attribute("target", "_blank")
-    panel.evaluate("(panel) => { window.esphome = '/app/esphome'; panel._receive(panel._data); }")
+    panel.evaluate("(panel) => { window.esphome = '/app/esphome'; panel.again(); }")
     expect(link).to_have_attribute("href", "/app/esphome")
     expect(link).not_to_have_attribute("target", "_blank")
 
@@ -1751,7 +1756,7 @@ def test_the_lines_for_a_new_device_get_the_key(page):
     expect(converter).to_have_attribute("href", re.compile("/convert$"))
     dialog.get_by_role("button", name="Make a key").click()
     assert panel.evaluate("(panel) => panel.calls.at(-1)[0]") == "create_firmware_key"
-    panel.evaluate("(panel) => { window.key = 'BNX6+/='; panel._receive(panel._data); }")
+    panel.evaluate("(panel) => { window.key = 'BNX6+/='; panel.again(); }")
     expect(lines).to_have_value(re.compile('espnow2mqtt_device:\n  updates:\n    public_key: "BNX6\\+/="$'))
     expect(converter).to_have_attribute("href", re.compile("/convert#key=BNX6%2B%2F%3D$"))
     expect(dialog).to_contain_text("Later updates need no cable")
@@ -1793,7 +1798,7 @@ def test_a_new_device_starts_in_esphome(page):
     # What is typed stays
     dialog.get_by_role("button", name="Make a key").click()
     assert panel.evaluate("(panel) => panel.calls.at(-1)[0]") == "create_firmware_key"
-    panel.evaluate("(panel) => { window.key = 'BNX6'; panel._receive(panel._data); }")
+    panel.evaluate("(panel) => { window.key = 'BNX6'; panel.again(); }")
     expect(dialog.get_by_role("button", name="Make a key")).to_have_count(0)
     expect(dialog.get_by_label("Name")).to_have_value("Porch")
     create.click()
@@ -1897,7 +1902,7 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     )
 
     def say(**window):
-        panel.evaluate("(panel, w) => { Object.assign(window, w); panel._receive(panel._data); }", window)
+        panel.evaluate("(panel, w) => { Object.assign(window, w); panel.again(); }", window)
 
     devices = card(page, "Devices")
     expect(devices).to_contain_text("3 devices can get espnow2mqtt 0.99.0")
@@ -1989,7 +1994,7 @@ def test_devices_that_changed_in_esphome_get_their_firmware_from_the_list(page):
     )
 
     def say(**window):
-        panel.evaluate("(panel, w) => { Object.assign(window, w); panel._receive(panel._data); }", window)
+        panel.evaluate("(panel, w) => { Object.assign(window, w); panel.again(); }", window)
 
     devices = card(page, "Devices")
     line = devices.locator(".version")
@@ -2143,7 +2148,7 @@ def test_every_install_on_an_esp8266_asks_first(page):
         return panel.evaluate("(panel) => panel.calls.splice(0).map(([type]) => type)")
 
     def say(**window):
-        panel.evaluate("(panel, w) => { Object.assign(window, w); panel._receive(panel._data); }", window)
+        panel.evaluate("(panel, w) => { Object.assign(window, w); panel.again(); }", window)
 
     # From ESPHome
     open_device(page, "Mailbox")
@@ -2235,7 +2240,7 @@ def test_a_new_board_takes_the_place_of_a_broken_one(page):
                 }
                 if (type === "replace_device") {
                     window.gone = true;
-                    panel._receive(panel._data);
+                    panel.again();
                 }
             };
         }"""
@@ -2279,7 +2284,7 @@ def test_pairing_offers_the_place_of_one_that_went_silent(page, bridge):
     offer = dialog.get_by_role("button", name="take its place")
     expect(offer).to_have_count(0)
     page.locator("espnow2mqtt-panel").evaluate(
-        "(panel) => { window.quiet = true; panel._receive(panel._data); }"
+        "(panel) => { window.quiet = true; panel.again(); }"
     )
     offer.click()
     expect(dialog.get_by_role("heading")).to_have_text("Replace Window contact")
@@ -2343,6 +2348,6 @@ def test_a_device_can_replace_the_one_that_it_was_on_wifi(page):
     expect(dialog.get_by_role("listitem")).to_have_text("Too hot")
     ((call, values),) = panel.evaluate("(panel) => panel.calls")
     assert call == "keep_entities" and len(values["mac"]) == 12
-    panel.evaluate("(panel) => panel._receive(panel._data)")
+    panel.evaluate("(panel) => panel.again()")
     dialog.get_by_role("button", name="Done").click()
     expect(offer).to_have_count(0)

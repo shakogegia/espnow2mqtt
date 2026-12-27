@@ -1,0 +1,81 @@
+# The electricity that your home uses, from the light on the meter that blinks for each
+# part of a kilowatt hour. A module with a photodiode or a phototransistor and a digital
+# output, such as one with an LM393, goes over the light and sees it.
+#
+# The meter says how often it blinks, such as "1000 imp/kWh". Set that number below. The
+# energy can go into Home Assistant's energy dashboard. It starts at 0 after the device
+# had no power, and Home Assistant adds it up correctly.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# pin below.
+#
+# A new device looks for a bridge until it finds one: turn on "Pair new devices" in
+# Home Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  pulse_pin: ${ 'GPIO27' if board.variant == 'esp32' else 'GPIO4' }
+  pulses_per_kwh: "1000"
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-meter
+  friendly_name: ESP-NOW meter
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  sensors: [power, energy]
+
+sensor:
+  - platform: pulse_meter
+    id: power
+    name: Power
+    pin: ${pulse_pin}
+    internal_filter: 20ms  # blinks that are closer to each other are noise
+    timeout: 5min  # without a blink for this long, the power is 0
+    device_class: power
+    unit_of_measurement: W
+    accuracy_decimals: 0
+    filters:
+      # From blinks per minute
+      - lambda: return x * 60.0f * 1000.0f / ${pulses_per_kwh};
+      - throttle_average: 10s
+    total:
+      id: energy
+      name: Energy
+      device_class: energy
+      state_class: total_increasing
+      unit_of_measurement: kWh
+      accuracy_decimals: 3
+      filters:
+        - lambda: return x / ${pulses_per_kwh};
+        - heartbeat: 1min
+
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:
