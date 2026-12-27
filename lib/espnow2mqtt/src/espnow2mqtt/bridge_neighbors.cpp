@@ -54,7 +54,9 @@ Effects Bridge::on_mqtt_connected(uint64_t now) {
       device.presence->listens_since = now;
     }
     device.reachable.reset();
+    device.old_may_read = true;  // it counts until the broker had the time to send it again
     out.subscribe.push_back(owner_topic(mac));
+    out.subscribe.push_back(may_read_topic(mac));
     out.subscribe.push_back(reachable_topic(mac));
   }
   out.subscribe.push_back(own_.topic(kClaimPart));
@@ -72,6 +74,10 @@ void Bridge::on_claim(std::string_view text, uint64_t now, Effects& out) {
   if (!claim || link_ == Link::Away || link_ == Link::Taken) return;
   if (claim->bridge == own_.mac) {
     if (link_ == Link::Asking) start_work(now, out);
+    // Only now all retained messages are through, so the broker no longer has these lists
+    for (const auto& [mac, device] : devices_) {
+      if (device.old_may_read) on_may_read(mac, "", now, out);
+    }
     return;
   }
   // Whoever has the name keeps it. If both have it or neither, the lower address gets it.
@@ -214,6 +220,7 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
 // Of a device that belongs to another bridge
 void Bridge::drop_copy(const Mac& mac, Effects& out) {
   out.unsubscribe.push_back(owner_topic(mac));
+  out.unsubscribe.push_back(may_read_topic(mac));
   out.erase.push_back(mac);
   devices_.erase(mac);
   publish_backup(out);
@@ -252,6 +259,7 @@ void Bridge::make_room(Effects& out) {
                             [](const auto& entry) { return entry.second.elsewhere; });
   if (moved == devices_.end()) return;
   out.unsubscribe.push_back(owner_topic(moved->first));
+  out.unsubscribe.push_back(may_read_topic(moved->first));
   out.erase.push_back(moved->first);
   devices_.erase(moved);
 }

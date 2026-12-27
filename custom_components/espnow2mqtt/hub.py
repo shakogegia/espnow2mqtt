@@ -5,7 +5,7 @@ retained discovery message for Home Assistant's MQTT integration, which says wha
 """
 
 import asyncio
-from collections import defaultdict, deque
+from collections import deque
 from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta
@@ -39,13 +39,11 @@ from .const import (
     DEVICE_VERSION,
     DISCOVERY_TOPIC,
     DOMAIN,
+    LIBRARY_KEY_PREFIX,
     PERMIT_JOIN_SECONDS,
     SIGNAL_CHANGED,
-    WATCHERS,
 )
-from .esphome_builder import Build, ESPHomeBuilder
-from .esphome_changes import ESPHomeChanges
-from .firmware import FirmwareError, Updates, chip, versions
+from .errors import error
 from .handover import (
     ACTION as LOGIN_ACTION,
     HandoverError,
@@ -56,6 +54,7 @@ from .handover import (
     is_in_esphome,
     update_of_bridge,
 )
+from .installs import Installs
 from .leftovers import TOPIC as LEFTOVERS_TOPIC, Leftovers
 from .links import (
     Link,
@@ -88,9 +87,6 @@ BRIDGE_ID = re.compile(rf"{DOMAIN}_bridge_({MAC.pattern})")
 # How a device says its own version and that of the library in it
 VERSIONS = re.compile(r"(?:(?P<own>.*) \()?espnow2mqtt (?P<library>[^ ()]+)\)?")
 
-# The library adds these to every device, and the page shows them in its own way
-LIBRARY_KEY_PREFIX = "e2m_"
-
 ANTENNA_ACTION = "set_antenna"
 CHANNEL_ACTION = "set_channel"
 SCAN_ACTION = "scan_channels"
@@ -100,18 +96,12 @@ NAME_ACTION = "set_name"
 
 _LOGGER = logging.getLogger(__name__)
 
-# How the bridge says which build a device has
-BUILD = re.compile(r"(?:.* \()?build (\d+)\)?", re.DOTALL)
-CHIP = re.compile(r"ESP32(-[A-Z]\d+)?|ESP8266")
-
 FORGET_TIMEOUT = 10  # seconds
 PLACE_AGAIN = timedelta(seconds=5)  # the bridge stops after 20 seconds without it
 # How long the bridge has to stay reachable with another antenna. It tries one for 60 seconds.
 ANTENNA_TEST = 10
-OFFER_TIMEOUT = 10  # seconds
 LOOK_TIMEOUT = 30  # seconds, for a bridge that looks on the website
 LOOK_POLL = 0.25  # seconds
-START_TIMEOUT = 5  # seconds
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
 SAVE_DELAY = 5 * 60  # seconds
 MAX_ACTIVITY = 100
@@ -257,17 +247,6 @@ class Device:
         return any(c.get("platform") == "device_tracker" for c in self.components.values())
 
 
-@dataclass(frozen=True)
-class Built:
-    """A firmware that ESPHome built, and that is on the MQTT server."""
-
-    at: float  # in the loop's time
-    updates: Updates
-    chip: str | None
-    file: str
-    versions: frozenset[str]
-
-
 @dataclass
 class Update:
     """The firmware of a device that takes updates through the bridge."""
@@ -391,12 +370,6 @@ def _setting(component: dict[str, Any], payload: str) -> str | None:
     return state if state in SETTLED else None
 
 
-def _build(text: str) -> int:
-    """Return the build number in a version as the bridge writes it, or 0."""
-    found = BUILD.fullmatch(text)
-    return int(found[1]) if found else 0
-
-
 def _signal(diagnostics: Mapping[str, Any]) -> dict[str, Any]:
     """Return how well a bridge heard a device, and on which way."""
     relays = _integer(diagnostics.get("relays"))
@@ -451,15 +424,6 @@ class Hub:
         self._changes: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
-        # What the bridge has to say about the firmware of a device before the next step
-        self._awaited: dict[str, tuple[Callable[[Update], bool], asyncio.Future[None]]] = {}
-        self._builds: dict[str, Build] = {}
-        self._builder = ESPHomeBuilder(hass, entry.options, self._changed)
-        self._esphome_changes = ESPHomeChanges(self._builder)
-        self._asks_esphome = False
-        # The last build of each product, for its other devices
-        self._built: dict[str, Built] = {}
-        self._building: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         # By the MAC address of the bridge, those that its devices had trouble with
         self._failed_channels: dict[str, set[int]] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
@@ -469,6 +433,9 @@ class Hub:
         self._leftovers = Leftovers(hass)
         self._reports_problems = entry.options.get(CONF_REPORT_PROBLEMS, True)
         self.firmware = FirmwareUpdates(hass, entry, self._changed)
+        self.installs = Installs(
+            hass, entry, self.firmware, self._updates, self._online_device, self._changed
+        )
         self.usb = UsbBridges(hass, entry, self._changed, lambda: self.backup_key.async_send())
         self.usb_updates: dict[str, BridgeUpdate] = {}  # by the MAC address of the bridge
         self.backup_key = BackupKey(hass, entry, self.usb, self._changed)
@@ -517,7 +484,7 @@ class Hub:
                 dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_deleted, _is_deletion
             ),
             async_track_time_interval(hass, self._find_problems, QUIET_CHECK),
-            async_track_time_interval(hass, self.async_look_at_esphome, ESPHOME_CHECK),
+            async_track_time_interval(hass, self.installs.async_look_at_esphome, ESPHOME_CHECK),
         ]
         self.backup_key.async_start()
         await self.usb.async_start()
@@ -559,9 +526,7 @@ class Hub:
             # The page asks for the key itself only when someone wants to see it
             "has_backup_key": self.backup_key.key is not None,
             "firmware_key": self.firmware.public_key,
-            "has_esphome": self._builder.has_esphome,
-            "esphome_page": self._builder.page,
-            "esphome_problem": self._esphome_problem(),
+            **self.installs.snapshot(),
             "usb": self.usb.snapshot(),
             "version": str(async_get_loaded_integration(self._hass, DOMAIN).version),
             "device_version": DEVICE_VERSION,
@@ -696,8 +661,7 @@ class Hub:
             "wakes_every": contact.wakes_every,
             "battery": contact.battery,
             "update": vars(update) if update else None,
-            "build": build.snapshot() if (build := self._builds.get(device.mac)) else None,
-            **self._esphome_state(device, update),
+            **self.installs.device_snapshot(device, update),
             "requests": self._approvals.requests(device.mac),
             "decisions": self._approvals.decisions(device.mac),
             "entities": [
@@ -1143,226 +1107,6 @@ class Hub:
         topic = f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}forget"
         await mqtt.async_publish(self._hass, topic, "PRESS", 1)
 
-    async def async_install(self, mac: str) -> None:
-        """Let the bridge send the newest firmware to a device."""
-        device = self._device(mac)
-        self._online_bridge(device.bridge)
-        await mqtt.async_publish(
-            self._hass, f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}update", "INSTALL", 1
-        )
-
-    async def async_update(self, mac: str, image: bytes) -> None:
-        """Sign a firmware for a device, and let the bridge send it."""
-        device = self._device(mac)
-        self._online_bridge(device.bridge)
-        if (build := self._builds.get(mac)) and not build.running:
-            del self._builds[mac]  # what went wrong there doesn't matter any more
-        try:
-            updates = self.firmware.check(image)
-            self._check_firmware(device, updates, chip(image))
-            await self.firmware.async_publish(image, updates)
-        except FirmwareError as err:
-            raise self._error(err.key, **err.placeholders) from err
-        await self._async_install_build(mac, updates.build)
-
-    async def _async_install_build(self, mac: str, build: int) -> None:
-        """Install a firmware that is on the MQTT server."""
-        # The bridge reads it, too, and ignores the user before that
-        if not await self._async_await(mac, lambda u: _build(u.latest) == build, OFFER_TIMEOUT):
-            raise self._error("firmware_not_offered")
-        offered = self._updates.get(mac)
-        await self.async_install(mac)
-        # Until it starts, the page would ask a person to install it. A problem can be an old one.
-        await self._async_await(
-            mac, lambda u: u.in_progress or (u is not offered and bool(u.problem)), START_TIMEOUT
-        )
-
-    async def _async_await(
-        self, mac: str, is_it: Callable[[Update], bool], seconds: float
-    ) -> bool:
-        """Wait until the bridge says something about the firmware of a device. Returns if it did."""
-        said = self._hass.loop.create_future()
-        self._awaited[mac] = is_it, said
-        self._find_awaited(mac)
-        try:
-            async with asyncio.timeout(seconds):
-                await said
-        except TimeoutError:
-            return False
-        finally:
-            self._awaited.pop(mac, None)
-        return True
-
-    @callback
-    def async_build(self, mac: str, version: str | None = None) -> None:
-        """Let ESPHome build new firmware for a device, and install it. The page shows how it goes.
-
-        With the version of espnow2mqtt that the device should get, ESPHome gets the newest code
-        first. The same version again is not installed then, unless the YAML has changes.
-        """
-        device = self._device(mac)
-        self._online_bridge(device.bridge)
-        now = self._takes_firmware(device)
-        if self.firmware.public_key is None:
-            raise self._error("no_firmware_key")
-        if (build := self._builds.get(mac)) and build.running:
-            raise self._error("build_running")
-        self._builds[mac] = build = Build()
-        self._changed()
-        self._entry.async_create_background_task(
-            self._hass,
-            self._async_build(device, now.product, build, version),
-            f"ESP-NOW build for {mac}",
-        )
-
-    async def _async_build(
-        self, device: Device, product: str, build: Build, version: str | None
-    ) -> None:
-        asked_at = self._hass.loop.time()
-        update = self._updates[device.mac]
-        installed = ""
-
-        def check(updates: dict[str, Any]) -> None:
-            if not updates.get("public_key"):
-                raise FirmwareError("firmware_without_updates")
-            if updates["public_key"] != self.firmware.public_key:
-                raise FirmwareError("other_firmware_key")
-
-        def check_versions(file: str, found: frozenset[str], updates: Updates) -> None:
-            if installed in found and version not in found:
-                # Otherwise this build counts as a change that the device doesn't have
-                self._esphome_changes.has_nothing_new(updates, _build(update.installed))
-                raise FirmwareError("same_version", file=file, version=installed)
-
-        try:
-            if version:
-                # The YAML can have changes that the page doesn't show yet
-                await self._async_compare_with_esphome()
-                if not self._esphome_state(device, update)["changed_file"]:
-                    installed = device.library
-            # One build is enough for all devices of a product
-            async with self._building[product]:
-                built = self._built.get(product)
-                if built is None or built.at < asked_at:
-                    image = await self._builder.async_build(
-                        product,
-                        device.name,
-                        build,
-                        check,
-                        fetch=version is not None,
-                        installed=installed,
-                    )
-                    found = versions(image)
-                    updates = self.firmware.check(image)
-                    check_versions(build.file, found, updates)
-                    await self.async_update(device.mac, image)
-                    self._built[product] = Built(
-                        self._hass.loop.time(),
-                        updates,
-                        chip(image),
-                        build.file,
-                        found,
-                    )
-                else:
-                    check_versions(built.file, built.versions, built.updates)
-                    self._check_firmware(device, built.updates, built.chip)
-                    await self._async_install_build(device.mac, built.updates.build)
-            self._builds.pop(device.mac, None)
-        except FirmwareError as err:
-            build.error = str(self._error(err.key, **err.placeholders))
-        except HomeAssistantError as err:
-            build.error = str(err)
-        except Exception:
-            _LOGGER.exception("Building the firmware of %s failed", device.mac)
-            build.error = str(self._error("build_failed", file=build.file or product))
-        self._changed()
-
-    async def async_create_in_esphome(self, title: str, chip: str, example: str | None) -> str:
-        """Make the config of a new device in ESPHome, and return the name of its file."""
-        version = str(async_get_loaded_integration(self._hass, DOMAIN).version)
-        try:
-            return await self._builder.async_create(
-                title, chip, self.firmware.public_key, example, version
-            )
-        except FirmwareError as err:
-            raise self._error(err.key, **err.placeholders) from err
-
-    @callback
-    def async_look_at_esphome(self, now: datetime | None = None) -> None:
-        """See what has changed in ESPHome, if somebody has the page open."""
-        if not self._hass.data.get(WATCHERS) or self._asks_esphome:
-            return
-        self._asks_esphome = True
-        self._entry.async_create_background_task(
-            self._hass, self._async_ask_esphome(), "ESP-NOW changes in ESPHome"
-        )
-
-    async def _async_ask_esphome(self) -> None:
-        try:
-            await self._async_compare_with_esphome()
-        finally:
-            self._asks_esphome = False
-
-    async def _async_compare_with_esphome(self) -> None:
-        installed: dict[str, int] = {}
-        for update in self._updates.values():
-            if update.product:
-                build = _build(update.installed)
-                installed[update.product] = max(build, installed.get(update.product, 0))
-        if installed and self.firmware.public_key:
-            await self._esphome_changes.async_check(installed)
-            self._changed()
-
-    def _esphome_problem(self) -> str | None:
-        """Return why nobody knows what has changed in ESPHome."""
-        key = self._esphome_changes.problem
-        return str(self._error(key)) if key else None
-
-    def _esphome_state(self, device: Device, update: Update | None) -> dict[str, Any]:
-        """Return the YAML file of a device, and if it has changes that the device doesn't have."""
-        key = self.firmware.public_key
-        build = update and _build(update.installed)
-        if not (key and build and update.product):
-            return {
-                "esphome_file": None,
-                "changed_file": None,
-                "up_to_date": False,
-                "not_in_esphome": False,
-            }
-        changes = self._esphome_changes
-        return {
-            "esphome_file": changes.file_of(update.product, key, build, device.name),
-            "changed_file": changes.changed_file(update.product, key, build, device.name),
-            "up_to_date": changes.is_up_to_date(update.product, key, build),
-            "not_in_esphome": changes.is_missing(update.product),
-        }
-
-    def _takes_firmware(self, device: Device) -> Update:
-        now = self._updates.get(device.mac)
-        if now is None:
-            raise self._error("updates_off")
-        if not now.product:
-            raise self._error("update_bridge_first")
-        if now.in_progress:
-            raise self._error("update_running")
-        return now
-
-    def _check_firmware(self, device: Device, updates: Updates, built_for: str | None) -> None:
-        """Refuse a firmware that doesn't fit the device or isn't newer."""
-        now = self._takes_firmware(device)
-        if updates.product != now.product:
-            raise self._error("other_product", product=updates.product, wanted=now.product)
-        if built_for and CHIP.fullmatch(device.model) and built_for != device.model:
-            raise self._error("other_chip", chip=built_for, wanted=device.model)
-        if (installed := _build(now.installed)) >= updates.build:
-            raise self._error("old_build", build=str(updates.build), installed=str(installed))
-
-    def _find_awaited(self, mac: str) -> None:
-        if mac in self._awaited and mac in self._updates:
-            is_it, said = self._awaited[mac]
-            if not said.done() and is_it(self._updates[mac]):
-                said.set_result(None)
-
     async def async_decide(self, mac: str, request: Request, allowed: bool | None) -> None:
         """Answer what a device asked for."""
         self._need_mqtt()
@@ -1628,6 +1372,11 @@ class Hub:
             raise self._error("unknown_device", mac=mac)
         return self._devices[mac]
 
+    def _online_device(self, mac: str) -> Device:
+        device = self._device(mac)
+        self._online_bridge(device.bridge)
+        return device
+
     def _online_bridge(self, name: str) -> Bridge:
         self._need_mqtt()
         bridge = self._bridges.get(name)
@@ -1641,13 +1390,7 @@ class Hub:
         if not mqtt.is_connected(self._hass):
             raise self._error("mqtt_disconnected")
 
-    @staticmethod
-    def _error(key: str, **placeholders: str) -> HomeAssistantError:
-        return HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key=key,
-            translation_placeholders=placeholders,
-        )
+    _error = staticmethod(error)
 
     # What arrives
 
@@ -1747,7 +1490,7 @@ class Hub:
         self._contacts.pop(mac, None)
         self._check_restores()
         self._updates.pop(mac, None)
-        self._builds.pop(mac, None)
+        self.installs.async_forget(mac)
         self._settings.pop(mac, None)
         self._hass.async_create_task(self._approvals.async_forget(mac))
         self._save_later()
@@ -2040,7 +1783,7 @@ class Hub:
                 problem=_text(status.get("release_summary")).rpartition("</ha-alert>")[2],
                 product=_text(status.get("title")),
             )
-            self._find_awaited(mac)
+            self.installs.async_on_update(mac)
             if before and not retained:
                 self._time_download(mac, before, update)
                 if before.installed != installed:

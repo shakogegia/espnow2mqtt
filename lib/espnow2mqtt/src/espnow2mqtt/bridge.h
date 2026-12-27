@@ -335,6 +335,10 @@ class Bridge {
     bool passes_long_frames = false;  // as a relay
     std::optional<uint64_t> heard_at;  // its own radio, not through a relay
     std::vector<std::string> watched;  // the paths of the last Hello
+    // The states that it may read. nullopt if Home Assistant doesn't say it, and then it is all
+    // that is shared with any device.
+    std::optional<std::vector<std::string>> may_read;
+    bool old_may_read = false;  // it is from before this connection
     // What Home Assistant knows about them, sorted. nullopt until a Hello has paths.
     std::optional<std::vector<std::string>> told;
     uint32_t told_epoch = 0;  // of the device
@@ -464,6 +468,8 @@ class Bridge {
                            uint64_t now, Effects& out);
   void save_settings(const Mac& mac, Device& device, Effects& out);
   void forget(const Mac& mac, uint64_t now, Effects& out);
+  static bool may_read(const Device& device, const std::string& path);
+  void on_may_read(const Mac& mac, std::string_view text, uint64_t now, Effects& out);
   void tell_watched(const Header& header, Device& device, Effects& out);
   Result<void> on_time(std::string_view payload, uint64_t now);
   std::optional<std::string> time_at(uint64_t now) const;

@@ -85,6 +85,14 @@ def shared(mqtt_mock):
     return {topic: payload for topic, payload in broker.items() if payload}
 
 
+def may_read(mqtt_mock, mac=MAC):
+    """Return what the broker has for the bridge about a device, or None."""
+    topic = f"espnow2mqtt/{mac}/may_read"
+    calls = [c.args for c in mqtt_mock.async_publish.call_args_list if c.args[0] == topic]
+    assert all(retain for _, _, _, retain, *_ in calls)
+    return calls[-1][1] if calls else None
+
+
 # Actions
 
 
@@ -276,6 +284,63 @@ async def test_the_format_is_the_one_of_mqtt_statestream(hass, entry, mqtt_mock)
     await hass.async_block_till_done()
     assert len(ours) == 5
     assert shared(mqtt_mock) == ours
+
+
+async def test_the_bridge_knows_which_device_may_read_what(hass, entry, mqtt_mock):
+    other, mark, new = "a10203040507", "0123456789abcdef", "fedcba9876543210"
+    owner = f"3485180d0e0f 7 {mark}"
+    await decide(hass, entry, ["state", "sun.sun", ""], True)
+    assert may_read(mqtt_mock) is None  # no bridge has said for which key
+
+    # Also for a device that may read nothing, before it asks for the first time
+    await send(hass, f"{BASE}/owner", owner, retain=True)
+    await send(hass, f"espnow2mqtt/{other}/owner", owner, retain=True)
+    assert may_read(mqtt_mock) == f"{mark} sun.sun"
+    assert may_read(mqtt_mock, other) == mark
+
+    await decide(hass, entry, ["state", "light.desk", "brightness"], True)
+    await decide(hass, entry, ["state", "light.shelf", ""], False)
+    await decide(hass, entry, TOGGLE, True)
+    assert may_read(mqtt_mock) == f"{mark} light.desk#brightness sun.sun"
+    await decide(hass, entry, ["state", "light.desk", "brightness"], None)
+    assert may_read(mqtt_mock) == f"{mark} sun.sun"
+    assert may_read(mqtt_mock, other) == mark
+
+    # The broker may have lost it
+    mqtt_mock.async_publish.reset_mock()
+    async_dispatcher_send(hass, MQTT_CONNECTION_STATE, True)
+    await hass.async_block_till_done()
+    assert may_read(mqtt_mock) == f"{mark} sun.sun"
+
+    # Something else has paired under this address
+    await send(hass, f"{BASE}/owner", f"3485180d0e0f 7 {new}")
+    assert may_read(mqtt_mock) == new
+
+    await send(hass, CONFIG, "")
+    assert may_read(mqtt_mock) == ""
+    assert may_read(mqtt_mock, other) == mark
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert may_read(mqtt_mock, other) == ""
+
+
+async def test_what_a_device_watches_comes_first(hass, entry, mqtt_mock):
+    await send(hass, f"{BASE}/owner", "3485180d0e0f 7 0123456789abcdef", retain=True)
+    for number in range(33):
+        await decide(hass, entry, ["state", f"sensor.s{number:02}", ""], True)
+    # A list has as many as a device can watch
+    assert may_read(mqtt_mock).split()[1:] == [f"sensor.s{n:02}" for n in range(32)]
+    await send(hass, f"{BASE}/watch", ["sensor.s32"], True)
+    assert may_read(mqtt_mock).split()[1:3] == ["sensor.s32", "sensor.s00"]
+
+
+async def test_with_mqtt_statestream_every_device_reads_everything(hass, entry, mqtt_mock):
+    await send(hass, f"{BASE}/owner", "3485180d0e0f 7 0123456789abcdef", retain=True)
+    assert may_read(mqtt_mock) == "0123456789abcdef"
+    hass.config.components.add("mqtt_statestream")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert may_read(mqtt_mock) == ""
 
 
 async def test_decisions_survive_a_restart(hass, entry, mqtt_mock, toggles):
