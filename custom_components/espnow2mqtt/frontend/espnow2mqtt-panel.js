@@ -2231,12 +2231,8 @@ class Espnow2MqttPanel extends LitElement {
               html`<div><dt>${term}</dt><dd class=${tone || ""}>${value}</dd></div>`,
           )}
         </dl>
-        ${via
-          ? html`<p class="hint">
-              A recent report came through
-              ${device.relays > 1 ? `${this._firstRelay(device) ?? "another relay"} and then ${via}` : via}. The next one can take another way.
-              ${rssi === null ? this._whyNoSignal(device, "this device") : nothing}
-            </p>`
+        ${via && rssi === null
+          ? html`<p class="hint">${this._whyNoSignal(device, "this device")}</p>`
           : nothing}
         ${this._renderNewerVersion(device)}
       </section>
