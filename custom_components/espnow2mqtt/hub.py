@@ -6,13 +6,14 @@ retained discovery message for Home Assistant's MQTT integration, which says wha
 
 import asyncio
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta
+from functools import wraps
 import logging
 import math
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Concatenate
 
 from homeassistant.components import mqtt
 from homeassistant.components.update import ATTR_INSTALLED_VERSION, ATTR_LATEST_VERSION
@@ -65,6 +66,7 @@ from .links import (
     needs_version,
     parse_links,
     trigger_kind,
+    values_for,
 )
 from .moved_device import Before, async_find_before, async_find_replaced, async_keep_entities
 from .pictures import Pictures
@@ -196,6 +198,7 @@ class Contact:
     awake: bool = False  # it never sleeps
     awake_ms: int | None = None  # one that sleeps, for each time that it wakes
     wakes_every: int | None = None  # seconds
+    battery: dict[str, int] | None = None  # what its user says about it, see async_set_battery()
     quiet: bool = False  # it should have reported since
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
     low_battery: bool = False
@@ -374,6 +377,19 @@ def _integers(value: Any) -> list[int]:
     return [v for v in value if _integer(v) is not None] if isinstance(value, list) else []
 
 
+def _one_at_a_time[**P](
+    change: Callable[Concatenate[Hub, P], Coroutine[Any, Any, None]],
+) -> Callable[Concatenate[Hub, P], Coroutine[Any, Any, None]]:
+    """Let a change of the direct control wait for the one before it, which still writes its file."""
+
+    @wraps(change)
+    async def wait_and_change(self: Hub, *args: P.args, **kwargs: P.kwargs) -> None:
+        async with self._links_lock:
+            await change(self, *args, **kwargs)
+
+    return wait_and_change
+
+
 class Hub:
     """Follows every bridge on the broker."""
 
@@ -414,6 +430,7 @@ class Hub:
         self._paused: dict[str, list[Link]] = {}
         self._paused_store = stored_paused_links(hass)
         self._paused_unsaved = False
+        self._links_lock = asyncio.Lock()
         self._save_waits = False
         # From before the restart, by the name of the bridge
         self._offline: dict[str, datetime] = {}
@@ -626,6 +643,7 @@ class Hub:
             "awake": contact.awake,
             "awake_ms": contact.awake_ms,
             "wakes_every": contact.wakes_every,
+            "battery": contact.battery,
             "update": vars(update) if update else None,
             **self.installs.device_snapshot(device, update),
             "requests": self._approvals.requests(device.mac),
@@ -641,6 +659,7 @@ class Hub:
                     "event_types": event_types(component),
                     "unit": component.get("unit_of_measurement"),
                     "commands": commands_for(component),
+                    "values": values_for(component),
                     "entity_id": entities.async_get_entity_id(
                         _text(component.get("platform")),
                         mqtt.DOMAIN,
@@ -1042,6 +1061,13 @@ class Hub:
                 raise self._error("bridge_refused", reason=err.detail) from err
             raise self._error("usb_unreachable" if usb else "bridge_unreachable") from err
 
+    def set_battery(self, mac: str, capacity: int, sleep_current: int) -> None:
+        """Remember what the page needs to estimate how long a battery lasts, in mAh and µA."""
+        contact = self._contacts.setdefault(self._device(mac).mac, Contact())
+        contact.battery = {"capacity": capacity, "sleep_current": sleep_current}
+        self._save_later()
+        self._changed()
+
     async def async_forget(self, mac: str) -> bool:
         """Make the bridge delete a device. Returns if it did so in time.
 
@@ -1071,6 +1097,7 @@ class Hub:
         await self._approvals.async_decide(self._device(mac).mac, request, allowed)
         self._changed()
 
+    @_one_at_a_time
     async def async_change_links(
         self,
         name: str,
@@ -1224,11 +1251,14 @@ class Hub:
     async def async_replace_device(self, mac: str, by: str) -> None:
         """Forget a device, and give another one its entity IDs, settings and links."""
         before, device_id = self._replaced(mac, by)
+        if (old := self._contacts.get(mac)) and old.battery:
+            self._contacts.setdefault(by, Contact()).battery = old.battery
         if not await self.async_forget(mac):
             await self.async_remove_device(mac)  # its bridge doesn't know it any more
         await async_keep_entities(self._hass, before, device_id)
         await self._async_move_links(mac, by)
 
+    @_one_at_a_time
     async def _async_move_links(self, mac: str, by: str) -> None:
         name = self._device(by).bridge
         bridge = self._bridge(name)
