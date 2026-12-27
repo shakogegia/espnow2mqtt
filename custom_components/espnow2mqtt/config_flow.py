@@ -152,6 +152,7 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={
                 **self.context["title_placeholders"],
                 "detail": error.detail if error else "",
+                "tls_guide": f"{DOCS}/install#tls",
             },
         )
 
