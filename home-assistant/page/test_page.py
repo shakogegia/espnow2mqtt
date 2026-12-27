@@ -1855,6 +1855,8 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     calls = panel.evaluate("(panel) => panel.calls")
     assert [call[0] for call in calls] == ["build", "build"]
     assert len({call[1]["mac"] for call in calls}) == 2
+    # So ESPHome gets the newest code first
+    assert [call[1]["version"] for call in calls] == ["0.99.0"] * 2
 
     build = {"file": "x.yaml", "percent": 30, "sending": False, "running": True, "error": ""}
     say(builds={"Desk panel": build, "Mailbox": {**build, "percent": None}})
@@ -1893,7 +1895,17 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     expect(hint.get_by_role("link", name="What's new")).to_have_attribute("href", re.compile("/changelog$"))
     update = page.get_by_role("button", name="Update", exact=True)
     update.click()
-    assert [call[0] for call in panel.evaluate("(panel) => panel.calls")] == ["build"]
+    install = page.get_by_role("button", name="Install from ESPHome")
+    install.click()  # the YAML as it is, unless it has changes
+    device = "panel._data.devices.find((d) => d.name === 'Desk panel')"
+    panel.evaluate(f"(panel) => {{ {device}.changed_file = 'x.yaml'; panel.requestUpdate(); }}")
+    expect(page.get_by_text("Your latest changes aren't on this device yet")).to_be_visible()
+    install.click()
+    panel.evaluate(f"(panel) => {{ {device}.changed_file = null; }}")
+    calls = panel.evaluate("(panel) => panel.calls.splice(1).concat(panel.calls)")
+    assert [(name, about.get("version")) for name, about in calls] == [
+        ("build", None), ("build", "0.99.0"), ("build", "0.99.0"),
+    ]  # fmt: skip
     say(builds={"Desk panel": build})
     expect(update).to_be_disabled()
     # An ESP8266 can't go back, so the page asks first
@@ -1980,14 +1992,17 @@ def test_the_activity_says_how_long_a_download_took(page):
             const about = { type: "updated", mac, name, time: new Date().toISOString() };
             data.activity = [
                 { ...about, detail: "1.3.0", seconds: null },
-                { ...about, detail: "1.4.0", seconds: 118 },
+                { ...about, detail: "1.4.0", seconds: 120 },
+                { ...about, detail: "1.5.0", seconds: 118 },
+                { ...about, detail: "1.6.0", seconds: 41 },
             ];
             return data;
         }""",
     )
     entries = card(page, "Recent activity").get_by_role("listitem")
-    expect(entries.first).to_contain_text("Desk panel now runs 1.4.0")
-    expect(entries.first).to_contain_text("The download took 1:58 minutes.")
+    expect(entries.first).to_contain_text("Desk panel now runs 1.6.0")
+    for number, took in enumerate(["41 seconds.", "1 min 58 s.", "2 min."]):
+        expect(entries.nth(number)).to_contain_text(f"The download took {took}")
     expect(entries.last).not_to_contain_text("The download took")
 
 

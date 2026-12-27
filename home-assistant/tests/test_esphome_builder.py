@@ -50,6 +50,8 @@ class ESPHome:
         self.logins = 0
         self.files = ["firmware.ota.bin"]
         self.breaks = False  # in the middle of a build
+        self.fetched = []  # the YAML that it got to check, and for which file
+        self.new_image = None  # what it builds with the newest code
         self.created = {}  # the name of a new file to what it has in it
         self.refuses = None  # the reason, if it takes no new device
         self.go_on = asyncio.Event()
@@ -132,6 +134,9 @@ class ESPHome:
             if command["command"] == "devices/create":
                 await client.send_json(self.create(command))
                 continue
+            if command["command"] == "editor/validate_yaml":
+                await client.send_json(self.validate(command))
+                continue
             assert command["command"] == "firmware/download_token"
             file = command["args"]["file"]
             assert file in ("firmware.ota.bin", "firmware.bin")
@@ -144,6 +149,15 @@ class ESPHome:
                 answer |= {"error_code": "not_found", "details": "Binary not found"}
             await client.send_json(answer)
         return client
+
+    def validate(self, command):
+        answer = {"message_id": command["message_id"]}
+        if self.new_image is None:
+            return answer | {"error_code": "invalid_command", "details": "Unknown command"}
+        self.fetched.append((command["args"]["configuration"], command["args"]["content"]))
+        self.image = self.new_image
+        errors = [{"message": "Platform missing"}]
+        return answer | {"result": {"yaml_errors": [], "validation_errors": errors}}
 
     def create(self, command):
         name, answer = command["args"]["name"], {"message_id": command["message_id"]}
@@ -200,8 +214,8 @@ async def esphome(hass, dashboard, elsewhere):
 
 @pytest.fixture
 async def build(hass, ws, entry):
-    async def build():
-        answer = await ws("build", mac=MAC)
+    async def build(**more):
+        answer = await ws("build", mac=MAC, **more)
         assert answer["success"], answer
         async with asyncio.timeout(5):
             while (state := state_of(entry)) and state["running"]:
@@ -286,6 +300,87 @@ async def test_devices_with_the_same_firmware_need_one_build(
     esphome.image = make_image(public_key, build=6)
     assert await build() is None
     assert len(esphome.built) == 2
+
+
+@pytest.fixture
+async def old(hass, esphome, send, messages, public_key, entry):
+    """A device with espnow2mqtt 0.20.0, and an ESPHome that still has the code of that one."""
+    topic, config = messages["device"][0]
+    config = json.loads(config)
+    about = {**config["device"], "sw_version": "espnow2mqtt 0.20.0"}
+    await send(topic=topic, payload={**config, "device": about})
+    assert device(entry)["library"] == "0.20.0"
+
+    def source(ref="main", refresh="1d", **more):
+        repo = {"type": "git", "url": "https://github.com/shakogegia/espnow2mqtt.git", "ref": ref}
+        part = {"source": repo, "components": ["espnow2mqtt_device"], "refresh": refresh, **more}
+        other = {"source": {"type": "local", "path": "parts"}, "components": "all"}
+        config = esphome.devices["garden-sensor.yaml"]["config"]
+        config["external_components"] = [other, part]
+        return part
+
+    esphome.source = source
+    source()
+    esphome.image = with_versions(public_key, "0.20.0")
+    esphome.new_image = with_versions(public_key, "0.21.0")
+    return esphome
+
+
+def with_versions(public_key, *versions):
+    texts = "".join(f"\0{version}\0" for version in ("2026.12.2", *versions))
+    return make_image(public_key) + texts.encode()
+
+
+async def test_an_update_gets_the_newest_code_first(old, build, broker):
+    """ESPHome uses its copy of the code for a day, unless the YAML says "refresh: 0s"."""
+    assert await build(version="0.21.0") is None
+    file, text = old.fetched[0]
+    assert file == "garden-sensor.yaml"
+    part = {**old.source(), "refresh": "0s"}
+    assert json.loads(text)["external_components"] == [part]
+    assert broker.installs == ["INSTALL"]
+    blocks = [v for k, v in sorted(broker.kept.items()) if k.count("/") == 4]
+    assert b"".join(blocks) == old.new_image
+
+    # Not when it does that by itself, or when somebody wants the YAML as it is
+    old.source(refresh="0s")
+    assert await build(version="0.21.0") is None
+    old.source()
+    assert await build() is None
+    assert len(old.fetched) == 1
+    assert len(broker.installs) == 3
+
+
+async def test_the_same_version_again_is_not_installed(old, build, broker, caplog):
+    old.new_image = None  # an ESPHome that can't get it on request
+    error = await build(version="0.21.0")
+    assert "ESPHome built espnow2mqtt 0.20.0 again" in error
+    assert "In garden-sensor.yaml, set the source" in error
+    assert "didn't get the newest code for garden-sensor.yaml" in caplog.text
+    assert broker.installs == []
+    assert await build() is None  # on purpose
+    assert broker.installs == ["INSTALL"]
+
+
+async def test_a_config_with_a_fixed_version_is_not_built(old, build, broker):
+    old.source(ref="v0.20.0")
+    error = await build(version="0.21.0")
+    assert "garden-sensor.yaml always uses v0.20.0 of espnow2mqtt" in error
+    assert old.built == []
+    old.source(ref="v0.21.0")
+    assert await build(version="0.22.0") is None  # newer, but not the newest
+    assert old.built == ["garden-sensor.yaml"]
+
+
+async def test_changes_in_the_yaml_are_installed_with_any_version(
+    old, build, broker, entry, monkeypatch
+):
+    changes = entry.runtime_data._esphome_changes
+    monkeypatch.setattr(changes, "changed_file", lambda *_: "garden-sensor.yaml")
+    old.source(ref="v0.20.0")
+    old.new_image = old.image
+    assert await build(version="0.21.0") is None
+    assert broker.installs == ["INSTALL"]
 
 
 async def test_the_product_in_the_yaml_counts(entry, esphome, build, public_key):

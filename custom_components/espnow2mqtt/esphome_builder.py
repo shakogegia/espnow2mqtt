@@ -7,6 +7,7 @@ container, the options of this integration have the address.
 import asyncio
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+import json
 import logging
 import re
 from typing import Any
@@ -18,7 +19,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import slugify
 from yarl import URL
 
-from .firmware import FirmwareError
+from .firmware import FirmwareError, numbers
 from .starter import MAX_HOST_NAME, NO_EXAMPLES, example_yaml, starter_yaml
 
 _LOGGER = logging.getLogger(__name__)
@@ -30,12 +31,14 @@ EXAMPLE_TIMEOUT = 20  # seconds
 OTA_FILE = "firmware.ota.bin"
 ONLY_FILE = "firmware.bin"  # of an ESP8266, if ESPHome makes no other
 ANSWER_TIMEOUT = 30  # seconds
+FETCH_TIMEOUT = 120  # it may get the whole repo
 READ_TIMEOUT = ClientTimeout(total=60)  # it checks the whole YAML file
 FILE_TIMEOUT = ClientTimeout(total=120)
 HEARTBEAT = 30  # finds out during a build that ESPHome is gone
 PORT = 6052
 LAST_LINES = 25  # of a failed build, for the log
 
+RELEASE = re.compile(r"v?(\d+\.\d+\.\d+)")
 STEP = re.compile(r"\[(\d+)/(\d+)\]")
 COLOR = re.compile(r"(?:\\033|\x1b)\[[\d;]*m")
 
@@ -126,11 +129,13 @@ class ESPHome:
         await self._async_ask()
         self._connected = True
 
-    async def _async_ask(self, command: str | None = None, **args: str) -> dict[str, Any]:
+    async def _async_ask(
+        self, command: str | None = None, *, timeout: int = ANSWER_TIMEOUT, **args: str
+    ) -> dict[str, Any]:
         """Send a command as ESPHome's page does. Without one, only log in."""
         try:
             async with (
-                asyncio.timeout(ANSWER_TIMEOUT),
+                asyncio.timeout(timeout),
                 self._session.ws_connect(f"{self.url}/ws", headers=self._headers) as client,
             ):
 
@@ -181,7 +186,7 @@ class ESPHome:
             raise FirmwareError("esphome_away") from err
 
     async def async_find(self, product: str, title: str) -> tuple[str, dict[str, Any] | None]:
-        """Return the YAML file for a product, and its "updates" unless ESPHome can't read it."""
+        """Return the YAML file for a product, and what is in it unless ESPHome can't read it."""
 
         def rank(device: dict[str, Any]) -> tuple[bool, bool]:
             # Several files can have the same product
@@ -203,8 +208,30 @@ class ESPHome:
                 continue
             updates = (config.get(COMPONENT) or {}).get("updates") or {}
             if updates.get("product", own) == product and COMPONENT in config:
-                return file, updates
+                return file, config
         raise FirmwareError("not_in_esphome", product=product)
+
+    async def async_fetch(self, file: str, config: dict[str, Any]) -> None:
+        """Let ESPHome get the newest code for a YAML file, which it does only once a day.
+
+        Its copy is for all files with the same source. So checking another YAML, which says
+        "refresh: 0s", renews it. That one is only sent, and no file changes.
+        """
+        sources = [
+            {"source": part["source"], "components": [COMPONENT], "refresh": "0s"}
+            for part in _sources(config)
+            if part.get("refresh") != "0s"
+        ]
+        if not sources:
+            return
+        text = json.dumps({"esphome": {"name": "fetch"}, "external_components": sources})
+        try:
+            await self._async_ask(
+                "editor/validate_yaml", timeout=FETCH_TIMEOUT, configuration=file, content=text
+            )
+        except FirmwareError:
+            # The build shows if it matters
+            _LOGGER.warning("ESPHome didn't get the newest code for %s", file)
 
     async def async_create(self, name: str, title: str, content: str) -> str:
         """Make a YAML file for a new device, and return its name. Never replaces one."""
@@ -261,6 +288,27 @@ class ESPHome:
                 return await response.read()
         except (ClientError, TimeoutError) as err:
             raise FirmwareError("no_file_from_esphome") from err
+
+
+def _sources(config: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return where a YAML gets the component from, if that is a repo."""
+    parts = config.get("external_components")
+    return [
+        part
+        for part in (parts if isinstance(parts, list) else [])
+        if isinstance(part, dict)
+        and isinstance(source := part.get("source"), dict)
+        and source.get("type") == "git"
+        and ((names := part.get("components", "all")) == "all" or COMPONENT in names)
+    ]
+
+
+def _check_release(file: str, config: dict[str, Any], installed: str) -> None:
+    """Refuse a YAML that always takes the release that the device has, or an older one."""
+    for part in _sources(config):
+        ref = str(part["source"].get("ref"))
+        if (found := RELEASE.fullmatch(ref)) and numbers(found[1]) <= numbers(installed):
+            raise FirmwareError("fixed_version", file=file, ref=ref)
 
 
 def percent_of(line: str, most: int) -> tuple[int, int] | None:
@@ -345,20 +393,32 @@ class ESPHomeBuilder:
             raise FirmwareError("no_example") from err
 
     async def async_build(
-        self, product: str, title: str, build: Build, check: Callable[[dict[str, Any]], None]
+        self,
+        product: str,
+        title: str,
+        build: Build,
+        check: Callable[[dict[str, Any]], None],
+        *,
+        fetch: bool = False,
+        installed: str = "",
     ) -> bytes:
         """Return a new firmware for the devices of a product.
 
         "check" gets the updates of the YAML, to refuse one before the build, which can take
-        minutes.
+        minutes. "fetch" gets the newest code first. With "installed", which is the version of
+        espnow2mqtt in the device, a YAML that can't get a newer one is refused, too.
         """
         esphome = self.get_esphome()
         async with self._reading:
             await esphome.async_connect()
-            build.file, updates = await esphome.async_find(product, title)
-        self._changed()
-        if updates is not None:
-            check(updates)
+            build.file, config = await esphome.async_find(product, title)
+            self._changed()
+            if config is not None:
+                check((config.get(COMPONENT) or {}).get("updates") or {})
+                if installed:
+                    _check_release(build.file, config, installed)
+                if fetch:
+                    await esphome.async_fetch(build.file, config)
 
         lines: list[str] = []
         most = 0

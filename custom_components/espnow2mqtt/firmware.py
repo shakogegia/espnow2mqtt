@@ -22,6 +22,7 @@ LABEL: Final = b"e2m-firmware-1"
 BLOCK: Final = 2000
 UPDATES: Final = struct.Struct("<16s36s32s92sI")
 PRODUCT: Final = re.compile(r"[a-z0-9_]{1,32}")
+VERSION: Final = re.compile(rb"(?<=\0)\d+\.\d+\.\d+(?=\0)")
 
 # The first byte of an ESP image, its chip, and the word at the start of its app description
 IMAGE_MAGIC: Final = 0xE9
@@ -149,6 +150,17 @@ def find_updates(image: bytes) -> Updates:
     if len(found) != 1:
         raise FirmwareError("firmware_without_updates")
     return found.pop()
+
+
+def numbers(version: str) -> tuple[int, ...]:
+    """Return a version such as 0.21.0 in a way that sorts. Anything else is older than those."""
+    parts = version.split(".")
+    return tuple(int(part) for part in parts) if all(part.isdecimal() for part in parts) else ()
+
+
+def versions(image: bytes) -> frozenset[str]:
+    """Return every version in the firmware. That of espnow2mqtt is one of them."""
+    return frozenset(found.decode() for found in VERSION.findall(image))
 
 
 def chip(image: bytes) -> str | None:
