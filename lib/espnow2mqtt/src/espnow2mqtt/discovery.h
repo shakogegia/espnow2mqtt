@@ -119,6 +119,8 @@ struct Route {
   std::string name = "Bridge";  // of the relay, for people
   std::optional<Mac> relay{};   // none if the device reaches the bridge itself
   std::optional<int> relay_rssi{};  // how well the relay hears the device, if it said so
+  std::optional<Mac> first_relay{};  // of two, if the last one said it
+  unsigned relays = 1;              // how many the packet passed, if there is one. Not authenticated
 };
 
 // The loss is nullopt while the bridge has heard too little to say. awake says that the

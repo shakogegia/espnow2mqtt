@@ -218,6 +218,13 @@ class Bridge {
     int8_t rssi;
   };
 
+  // The way of a packet that passed two relays, as the last one of them said.
+  struct TwoRelays {
+    Mac last;
+    Mac first;
+    uint64_t at;
+  };
+
   struct Nudge {
     uint8_t sent;
     uint64_t next;
@@ -277,6 +284,7 @@ class Bridge {
     std::map<uint8_t, KnownState> known;  // by entity id, only what can be toggled
     LossMeter loss;
     std::optional<RelaySignal> relay_signal;
+    std::optional<TwoRelays> two_relays;
     std::optional<uint64_t> diagnostics_at;
     bool to_announce = true;     // on this MQTT connection
     bool newly_paired = false;  // until it has described itself
@@ -303,7 +311,9 @@ class Bridge {
   // A device that asked to pair. It becomes a Device with its first Describe.
   struct Candidate {
     Mac mac;
-    PairResp response;
+    PacketType type;   // of the request
+    PublicKey device;  // from the request
+    Bytes response;
     Key key;
     uint64_t since;
   };
@@ -324,11 +334,14 @@ class Bridge {
   void raise_epoch(uint64_t now, Effects& out);
   void drop_old_epochs(uint64_t now, Effects& out);
   Result<void> pair(const Packet& packet, const RadioInfo& radio, uint64_t now, Effects& out);
+  std::optional<Error> refusal_for_code(const Packet& packet) const;
+  Result<Candidate> make_candidate(const Mac& mac, const CodePairReq& request, bool with_code,
+                                   uint64_t now) const;
   void refuse_pairing(const Mac& mac, Error reason, uint64_t now, Effects& out);
   Device& admit(const Mac& mac, Effects& out);
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
               uint64_t now, Effects& out);
-  Route route(const Mac& device, const Mac& source) const;
+  Route route(const Header& header, const Mac& source) const;
   Result<void> use(Device& device, const Packet& packet, uint64_t now, Effects& out);
   void follow_silence(Device& device, const Description& description, uint64_t now);
   void tell_presence(const Mac& mac, Device& device, bool home, Effects& out);
@@ -414,8 +427,8 @@ class Bridge {
   Result<void> install(const Mac& mac, Device& device, uint64_t now, Effects& out);
   Result<void> use_fetch(Device& device, const Packet& packet, uint64_t now, Effects& out);
   bool may_fetch(const Mac& mac, const Device& device) const;
-  // What answers a Fetch besides the ack, nullopt if there is nothing to fetch.
-  std::optional<Block> block_for(const Packet& packet) const;
+  // What answers a Fetch, without the ack. Empty if there is nothing to fetch.
+  std::vector<Block> blocks_for(const Packet& packet) const;
   void want_blocks(uint32_t first, Effects& out);
   void on_firmware(const FirmwareTopic& topic, std::string_view payload, Effects& out);
   void on_new_manifest(const std::string& product, Effects& out);
@@ -472,6 +485,7 @@ class Bridge {
   std::optional<Faint> faint_;
   std::optional<Candidate> candidate_;
   std::string code_;
+  uint8_t code_answers_ = 0;  // since pairing opened. Each lets the other side try one code
   LastPairing last_pairing_;
   std::optional<BridgeLed> led_;  // none without an LED
   BridgeAntenna antenna_;

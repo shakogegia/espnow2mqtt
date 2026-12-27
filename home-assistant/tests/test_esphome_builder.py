@@ -541,6 +541,7 @@ async def test_an_esphome_somewhere_else(hass, entry, elsewhere, set_options):
     assert entry.options == {"report_problems": True, "url": elsewhere.url}
     assert entry.runtime_data.snapshot()["has_esphome"]
     assert entry.runtime_data.snapshot()["esphome_page"] == elsewhere.url
+    assert elsewhere.url not in str(await async_get_config_entry_diagnostics(hass, entry))
     assert await entry.runtime_data._builder.async_build(
         "garden_sensor", "Garden", esphome_builder.Build(), lambda updates: None
     )

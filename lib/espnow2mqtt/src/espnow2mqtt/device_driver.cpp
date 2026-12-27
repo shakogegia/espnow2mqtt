@@ -79,7 +79,8 @@ const char* describe(Notice notice) {
              "hold the device within a meter of the bridge. \"Last pairing result\" says "
              "if it refused this device";
     case Notice::WrongPairingCode:
-      return "pairing failed: type this device's code into \"Pairing code\" in Home Assistant first";
+      return "pairing failed: enter this device's code when you start pairing in Home Assistant, then "
+             "take the device's power off and on";
     case Notice::Forgotten:
       return "this device was forgotten in Home Assistant. To use it again, turn on \"Pair new "
              "devices\" and take its power off and on";
@@ -230,6 +231,7 @@ void DeviceDriver::loop() {
   judge_firmware();
   if (!session_) return;
   if ((stays_awake_ || !session_->idle()) && !start_radio()) return;
+  if (pair_at_ && port_.now_ms() >= *pair_at_) seek_bridge();
   repeat_values();
   carry_out(session_->tick(port_.now_ms()));
   if (sleep_ && session_ && finish()) {
@@ -319,6 +321,12 @@ bool DeviceDriver::call(const Call& call) {
 }
 
 void DeviceDriver::pair() {
+  pair_wait_ms_ = kFirstPairWaitMs;
+  seek_bridge();
+}
+
+void DeviceDriver::seek_bridge() {
+  pair_at_.reset();
   // The key needs good random numbers, and the chip has them only with the radio on.
   if (!session_ || !start_radio()) return;
   pairing_ = accepted("pair", session_->start_pairing());
@@ -448,7 +456,11 @@ void DeviceDriver::heed(Notice notice) {
   if (on_notice_) on_notice_(notice);
   const bool failed = notice == Notice::PairingFailed || notice == Notice::WrongPairingCode;
   // Like a new device: on a battery, only a reset starts the search
-  if ((failed || notice == Notice::Forgotten) && stays_awake_ && !paired()) pair();
+  if ((!failed && notice != Notice::Forgotten) || !stays_awake_ || paired()) return;
+  if (notice != Notice::WrongPairingCode || pairing_code_.empty()) return seek_bridge();
+  // Somebody could try all short codes on a device that waits for its bridge for weeks
+  pair_at_ = port_.now_ms() + pair_wait_ms_;
+  pair_wait_ms_ = std::min(2 * pair_wait_ms_, kLongestPairWaitMs);
 }
 
 // Updates

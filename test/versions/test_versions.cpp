@@ -6,13 +6,21 @@
 #include <string_view>
 
 #include "check.h"
+#include "espnow2mqtt/base64.h"
+#include "espnow2mqtt/firmware.h"
 #include "sides.h"
+#include "signer.h"
 
 namespace versions {
 namespace {
 
 enum class Version { Old, New };
 using enum Version;
+
+const Signer& owner() {
+  static const Signer signer;
+  return signer;
+}
 
 const std::string kDevice = "espnow2mqtt/246f28a1b2c3/";
 
@@ -34,12 +42,14 @@ bool covers(std::string_view filter, std::string_view topic) {
 // One bridge, one device, and the MQTT broker between the bridge and Home Assistant.
 class Home {
  public:
-  Home(Version bridge, Version device, bool stays_awake) {
+  Home(Version bridge, Version device, bool stays_awake, const std::string& code = "") {
     start_.stays_awake = stays_awake;
+    start_.pairing_code = code;
     start_.has_tag = old_release::kKnowsTags || (bridge == New && device == New);
     world_.now = 100000;
     world_.to_bridge = [this](const Raw& frame) { use(bridge_->receive(frame, world_.now)); };
     start_bridge(bridge);
+    if (!code.empty()) publish({"espnow2mqtt/bridge/set/pairing_code", code});
     publish({"espnow2mqtt/bridge/set/permit_join", "ON"});
     start_device(device);
   }
@@ -121,7 +131,51 @@ class Home {
     check_published("state/heating", "\"temperature\":22.5");
   }
 
+  // The device gets a new firmware through the bridge.
+  void check_update() {
+    start_.update_key = e2m::to_base64(owner().public_key());
+    start_device(version_);
+    Raw image(30100);
+    for (size_t i = 0; i < image.size(); ++i) image[i] = static_cast<uint8_t>(i * 7 + i / 256);
+    release(image);
+    run(1000);
+    publish({kDevice + "set/e2m_update", "INSTALL"});
+    if (device_->is_asleep()) {
+      run(100);
+      boot(true);
+      device_->report(++round_);
+    }
+    for (int i = 0; i < 20000 && !world_.updated; ++i) run(1);
+    CHECK(world_.updated);
+    CHECK(world_.firmware == image);
+    run(1000);
+    check_published("update", "\"update_percentage\":100");
+    for (const std::string& problem : world_.problems) check::fail(__FILE__, __LINE__, problem);
+  }
+
  private:
+  void release(const Raw& image) {
+    e2m::Manifest manifest;
+    manifest.product = "everything";
+    manifest.version = "2.0.0";
+    manifest.build = 2;
+    manifest.size = static_cast<uint32_t>(image.size());
+    e2m::Sha256 hash;
+    hash.add(image);
+    manifest.sha256 = *hash.finish();
+    const e2m::Bytes unsigned_ = *encode(manifest);
+    manifest.signature =
+        owner().sign(e2m::ByteView(unsigned_).first(unsigned_.size() - manifest.signature.size()));
+    const auto put = [this](const std::string& topic, e2m::ByteView data) {
+      publish({topic, std::string(data.begin(), data.end()), true});
+    };
+    for (uint32_t i = 0; i * e2m::kFirmwareBlock < image.size(); ++i) {
+      put(e2m::block_topic(manifest.product, manifest.build, i),
+          e2m::ByteView(image).skip(i * e2m::kFirmwareBlock).first(e2m::kFirmwareBlock));
+    }
+    put(e2m::manifest_topic(manifest.product), *encode(manifest));
+  }
+
   void boot(bool from_sleep) {
     device_.reset();
     world_.to_device.clear();
@@ -236,6 +290,29 @@ TEST(this_device_pairs_with_an_old_bridge) {
   }
 }
 
+TEST(a_long_pairing_code_works_with_every_version) {
+  for (Version bridge : {Old, New}) {
+    for (Version device : {Old, New}) {
+      Home home(bridge, device, true, "0123456789abcdef");
+      REQUIRE(home.saved_devices() == 1);
+      home.check_round();
+    }
+  }
+}
+
+// A new bridge would tell an attacker enough to find the code, so the old device has to be
+// updated first. An old bridge still does that.
+TEST(a_short_pairing_code_works_unless_only_the_device_is_old) {
+  for (Version bridge : {Old, New}) {
+    for (Version device : {Old, New}) {
+      Home home(bridge, device, true, "204816");
+      const bool refused = bridge == New && device == Old;
+      CHECK_EQ(home.saved_devices(), refused ? size_t{0} : size_t{1});
+      if (!refused) home.check_round();
+    }
+  }
+}
+
 TEST(an_update_of_the_bridge_and_the_way_back_keep_the_device) {
   for (bool stays_awake : {true, false}) {
     Home home(Old, Old, stays_awake);
@@ -256,6 +333,16 @@ TEST(an_update_of_the_device_and_the_way_back_keep_the_pairing) {
       home.check_round();
       home.start_device(Old);
       home.check_round();
+    }
+  }
+}
+
+// The one that asks for several chunks at a time has to get on with the one that knows only one.
+TEST(firmware_gets_through_between_an_old_and_a_new_one) {
+  for (const auto& [bridge, device] : {std::pair{Old, New}, std::pair{New, Old}}) {
+    for (bool stays_awake : {true, false}) {
+      Home home(bridge, device, stays_awake);
+      home.check_update();
     }
   }
 }

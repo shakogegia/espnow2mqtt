@@ -279,6 +279,30 @@ def test_it_shows_which_device_uses_a_relay(page, bridge):
     expect(device_row(page, "Mailbox")).to_contain_text("3% lost")
 
 
+def test_it_says_when_there_are_two_relays(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            const garden = data.devices.find((d) => d.name === "Garden sensor");
+            Object.assign(garden, { route: "Desk panel", relay: "a10203040504", relays: 2 });
+            const mailbox = data.devices.find((d) => d.name === "Mailbox");
+            garden.first_relay = window.named ? mailbox.mac : null;
+            return data;
+        }""",
+    )
+    expect(device_row(page, "Garden sensor").locator(".signal")).to_contain_text("via Desk panel (2 relays)")
+    devices = card(page, "Devices")
+    devices.get_by_role("button", name="Connections").click()
+    relay = devices.get_by_role("listitem").filter(has_text="Relay for 1 device")
+    way = relay.get_by_role("listitem")
+    expect(way).to_contain_text(re.compile(r"Garden sensor\s*Through 2 relays"))
+    panel.evaluate("(panel) => { window.named = true; panel._receive(panel._data); }")
+    expect(way).to_contain_text(re.compile(r"Garden sensor\s*Through Mailbox, then Desk panel"))
+    devices.get_by_role("button", name="List").click()
+    row = device_row(page, "Garden sensor").first
+    expect(row.locator(".signal")).to_contain_text("via Mailbox, then Desk panel")
+
+
 def test_it_says_why_the_signal_at_a_relay_is_missing(page):
     reason = "To see how well Desk panel hears {}, update {} to espnow2mqtt 0.14.0 or later."
     change = """(data) => {
@@ -345,6 +369,15 @@ def test_it_says_what_a_device_is_connected_through(page):
     say(False, **relayed)
     expect(way).to_have_text("Desk panel")
     expect(changes).to_be_visible()
+    say(False, **relayed, relays=2)
+    expect(way).to_have_text("Desk panel (2 relays)")
+    expect(page.get_by_text("A recent report came through another relay and then Desk panel.")).to_be_visible()
+    garden = panel.evaluate("(panel) => panel._data.devices.find((d) => d.name === 'Garden sensor').mac")
+    say(False, **relayed, relays=2, first_relay=garden)
+    expect(way).to_have_text("Garden sensor, then Desk panel")
+    expect(page.get_by_text("A recent report came through Garden sensor and then Desk panel.")).to_be_visible()
+    say(False, **relayed, relays=1, first_relay=None)
+    expect(way).to_have_text("Desk panel")
     expect(own_bridge).to_have_count(0)
     say(False, route=None, relay=None)
     expect(way).to_have_text("Unknown")
@@ -445,6 +478,9 @@ def test_repairs_lead_to_the_device(page, bridge):
         ("TooManyDevices", "Forget a device that you no longer use."),
         ("AlreadyPaired", "If it lost its key, forget it first."),
         ("BadVersion", "different versions of espnow2mqtt. Update both."),
+        ("HasNoCode", "Start again without one."),
+        ("TooOldForCode", "update the device first"),
+        ("TooManyTries", "Check the code of the device"),
         ("PairingBusy", "The bridge refused the device: PairingBusy."),
     ],
 )
@@ -453,6 +489,19 @@ def test_it_says_why_a_device_can_not_pair(page, bridge, reason, text):
     bridge(f"refuse {reason}")
     expect(dialog.get_by_role("alert")).to_contain_text(text)
     # The bridge still looks for a device
+    expect(dialog).to_contain_text("Looking for a device")
+    dialog.get_by_role("button", name="Stop").click()
+    expect(dialog).to_be_hidden()
+
+
+def test_it_asks_for_the_code_of_a_device_that_has_one(page, bridge):
+    dialog = start_pairing(page)
+    bridge("refuse NeedsCode")
+    expect(dialog.get_by_role("alert")).to_contain_text("This device has a pairing code.")
+    dialog.get_by_label("Pairing code").fill("204816")
+    dialog.get_by_role("button", name="Use this code").click()
+    # The bridge has the code now, and the device asks again
+    expect(dialog.get_by_role("alert")).to_have_count(0)
     expect(dialog).to_contain_text("Looking for a device")
     dialog.get_by_role("button", name="Stop").click()
     expect(dialog).to_be_hidden()
@@ -1629,10 +1678,13 @@ def test_the_lines_for_a_new_device_get_the_key(page):
     dialog.get_by_role("button", name="Prepare it in ESPHome").click()
     lines = dialog.get_by_label("For the YAML")
     expect(lines).to_have_value(re.compile(r"external_components:[^!]+\n\nespnow2mqtt_device:$"))
+    converter = dialog.get_by_role("link", name="the website does that for you")
+    expect(converter).to_have_attribute("href", re.compile("/convert$"))
     dialog.get_by_role("button", name="Make a key").click()
     assert panel.evaluate("(panel) => panel.calls.at(-1)[0]") == "create_firmware_key"
-    panel.evaluate("(panel) => { window.key = 'BNX6'; panel._receive(panel._data); }")
-    expect(lines).to_have_value(re.compile('espnow2mqtt_device:\n  updates:\n    public_key: "BNX6"$'))
+    panel.evaluate("(panel) => { window.key = 'BNX6+/='; panel._receive(panel._data); }")
+    expect(lines).to_have_value(re.compile('espnow2mqtt_device:\n  updates:\n    public_key: "BNX6\\+/="$'))
+    expect(converter).to_have_attribute("href", re.compile("/convert#key=BNX6%2B%2F%3D$"))
     expect(dialog).to_contain_text("Later updates need no cable")
     dialog.get_by_role("button", name="Copy lines").click()
     dialog.get_by_role("button", name="Back").click()

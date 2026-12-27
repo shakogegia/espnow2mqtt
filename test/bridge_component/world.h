@@ -89,6 +89,8 @@ struct Node {
   std::vector<ReportItem> commands;
   std::map<std::string, std::vector<std::optional<std::string>>> states;
   std::vector<Notice> notices;
+  Bytes firmware;         // the new one that it wrote
+  bool updated = false;
 
   std::string id() const { return mac_text(this->config.mac); }
   std::string record() const { return "e2m_devices/" + this->id(); }
@@ -339,6 +341,13 @@ class World {
       node.channel = *effects.channel;
     if (effects.send && node.channel == CHANNEL && !chip.away)
       chip.on_air.push_back({node.config.mac, effects.send->to, effects.send->bytes, node.rssi});
+    if (effects.firmware) {
+      const Bytes &data = effects.firmware->data;
+      node.firmware.insert(node.firmware.end(), data.begin(), data.end());
+      if (effects.firmware->last)
+        node.session->update_stored();
+    }
+    node.updated |= effects.restart;
     if (!effects.notice)
       return;
     node.notices.push_back(*effects.notice);

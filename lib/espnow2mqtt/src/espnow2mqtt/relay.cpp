@@ -9,7 +9,28 @@ namespace {
 // time between two broadcasts of a device, because the tries stop counting at 15.
 constexpr uint32_t kSameFrameMs = 50;
 
-constexpr size_t kMaxNewSignals = 32;
+constexpr size_t kMaxNew = 32;
+
+// Puts what is newest about a device at the end.
+template <typename T>
+void renew(std::vector<T>& list, const T& item) {
+  const auto known = std::find_if(list.begin(), list.end(),
+                                  [&](const T& other) { return other.device == item.device; });
+  if (known != list.end()) {
+    list.erase(known);
+  } else if (list.size() == kMaxNew) {
+    list.erase(list.begin());
+  }
+  list.push_back(item);
+}
+
+template <typename T>
+std::vector<T> take_first(std::vector<T>& list, size_t max) {
+  const auto end = list.begin() + std::min(max, list.size());
+  std::vector<T> taken(list.begin(), end);
+  list.erase(list.begin(), end);
+  return taken;
+}
 
 }  // namespace
 
@@ -25,6 +46,7 @@ std::optional<Frame> Relay::pass_on(ByteView frame, const Mac& from, const Mac& 
   // need the answers that others send on.
   if (!up && direct && from != bridge) return std::nullopt;
   if (passed_already(frame, header->tries, now)) return std::nullopt;
+  if (up && from != header->origin) renew(new_first_relays_, {header->origin, from});
   Bytes copy(frame.begin(), frame.end());
   // Anyone can write a high ttl, because it isn't signed.
   set_ttl(copy, static_cast<uint8_t>(std::min(header->ttl, kTtl) - 1));
@@ -39,21 +61,13 @@ void Relay::hear(const Header& header, const Mac& from, int8_t rssi) {
       info.direction != Direction::DeviceToBridge) {
     return;
   }
-  const auto known = std::find_if(new_signals_.begin(), new_signals_.end(),
-                                  [&](const HeardDevice& s) { return s.device == from; });
-  if (known != new_signals_.end()) {
-    new_signals_.erase(known);
-  } else if (new_signals_.size() == kMaxNewSignals) {
-    new_signals_.erase(new_signals_.begin());
-  }
-  new_signals_.push_back({from, rssi});
+  renew(new_signals_, {from, rssi});
 }
 
-std::vector<HeardDevice> Relay::take_signals(size_t max) {
-  const auto end = new_signals_.begin() + std::min(max, new_signals_.size());
-  std::vector<HeardDevice> taken(new_signals_.begin(), end);
-  new_signals_.erase(new_signals_.begin(), end);
-  return taken;
+std::vector<HeardDevice> Relay::take_signals(size_t max) { return take_first(new_signals_, max); }
+
+std::vector<FirstRelay> Relay::take_first_relays(size_t max) {
+  return take_first(new_first_relays_, max);
 }
 
 bool Relay::passed_already(ByteView frame, uint8_t tries, uint64_t now) {

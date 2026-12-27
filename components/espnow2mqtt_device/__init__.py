@@ -44,6 +44,7 @@ from esphome.components.esp32 import (
     request_wifi,
     require_mbedtls_curve25519,
     require_mbedtls_ecp,
+    require_mbedtls_sha512,
     require_mbedtls_tls_extras,
 )
 from esphome.components.esp8266.const import reserve_preferences
@@ -154,7 +155,7 @@ LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
 MAX_ENTITIES = 64  # kMaxStoredEntities. The device also counts what a light and the like can do
 MAX_OPTIONAL = 32
 MAX_PAIRING_CODE = 32
-SAFE_PAIRING_CODE = 16
+SAFE_PAIRING_CODE = 6
 MAX_VERSION = 31  # kMaxFirmwareVersion
 PUBLIC_KEY_SIZE = 65  # SigningKey
 MAX_STRING = 63  # kMaxString
@@ -561,8 +562,7 @@ def _pairing_code(value: Any) -> str:
         raise cv.Invalid(f"The pairing code must have 1 to {MAX_PAIRING_CODE} bytes")
     if len(value) < SAFE_PAIRING_CODE:
         _LOGGER.warning(
-            "The pairing code is short. An attacker who interferes with the pairing can find it "
-            "by trying all short codes. Use %d random characters or more",
+            "The pairing code is short, so an attacker could guess it. Use %d random digits or more",
             SAFE_PAIRING_CODE,
         )
     return value
@@ -922,6 +922,7 @@ async def to_code(config: ConfigType) -> None:
     else:
         request_wifi()
         require_mbedtls_curve25519()
+        require_mbedtls_sha512()
         require_mbedtls_tls_extras(["CONFIG_MBEDTLS_CCM_C"])
 
     var = cg.new_Pvariable(config[CONF_ID])

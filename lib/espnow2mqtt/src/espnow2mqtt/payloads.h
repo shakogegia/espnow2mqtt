@@ -22,13 +22,14 @@ struct Ack {
   bool forgotten = false;  // the bridge deleted the device, which should drop its key
   bool update_waiting = false;  // the user wants the device to fetch a firmware
   bool wants_signals = false;   // a Hello may have signals, which older bridges refuse
+  bool takes_extras = false;    // and the same for its extras, of which it skips unknown ones
 };
 
 inline bool operator==(const Ack& a, const Ack& b) {
   return a.in_reply_to == b.in_reply_to && a.commands_waiting == b.commands_waiting &&
          a.describe_again == b.describe_again && a.resync == b.resync && a.nudge == b.nudge &&
          a.forgotten == b.forgotten && a.update_waiting == b.update_waiting &&
-         a.wants_signals == b.wants_signals;
+         a.wants_signals == b.wants_signals && a.takes_extras == b.takes_extras;
 }
 
 Bytes encode(const Ack& ack);
@@ -68,11 +69,24 @@ inline bool operator==(const HeardDevice& a, const HeardDevice& b) {
 
 constexpr size_t kSignalSize = 7;  // bytes in a Hello, after one byte for their number
 
+// The relay that handed a packet of a device to this one, which passed it on to the bridge.
+struct FirstRelay {
+  Mac device{};
+  Mac relay{};
+};
+
+inline bool operator==(const FirstRelay& a, const FirstRelay& b) {
+  return a.device == b.device && a.relay == b.relay;
+}
+
+constexpr size_t kFirstRelaySize = 14;  // bytes in a Hello, as one of its extras
+
 struct Hello {
   bool listening = false;
   std::optional<Seq> confirm;       // the batch that the device has applied
   std::vector<std::string> paths;  // the Home Assistant states that it wants
   std::vector<HeardDevice> signals{};   // only if the bridge wants them
+  std::vector<FirstRelay> first_relays{};  // only if it takes extras
 };
 
 Result<Bytes> encode(const Hello& hello);
@@ -100,6 +114,7 @@ struct Fetch {
   FetchStep step = FetchStep::Manifest;
   uint32_t build = 0;  // of the firmware, 0 for Manifest
   uint32_t value = 0;
+  uint8_t chunks = 1;  // how many Blocks the device wants, only for Data
 };
 
 Bytes encode(const Fetch& fetch);
@@ -123,6 +138,8 @@ Result<Piece> decode_piece(ByteView payload);
 // An Ack instead of it means that there is nothing to fetch now.
 struct Block {
   Ack ack;
+  // Of the data in the firmware. With the manifest, how many chunks a Fetch can ask for:
+  // older bridges say 0, and don't understand a Fetch that asks for several.
   uint32_t offset = 0;
   Bytes data;  // empty if the bridge doesn't have it yet
 };

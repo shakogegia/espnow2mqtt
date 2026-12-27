@@ -132,7 +132,7 @@ std::string to_text(const Value& value) {
 class Device final : public DeviceSide, private DevicePort {
  public:
   Device(DeviceMemory& memory, DeviceWorld& world, DeviceStart start)
-      : memory_(memory), world_(world), start_(start), driver_(*this, options(start)) {
+      : memory_(memory), world_(world), start_(start), updates_(updates(start)), driver_(*this, options()) {
     add(EntityKind::Sensor, "temperature", [](Entity& e) {
       e.unit = "°C";
       e.device_class = "temperature";
@@ -187,12 +187,23 @@ class Device final : public DeviceSide, private DevicePort {
   }
 
  private:
-  static DeviceOptions options(DeviceStart start) {
+  static Updates updates(const DeviceStart& start) {
+    Updates updates{};
+    std::strcpy(updates.product, "everything");
+    std::strcpy(updates.version, "1.0.0");
+    start.update_key.copy(updates.public_key, sizeof updates.public_key - 1);
+    updates.build = 1;
+    return updates;
+  }
+
+  DeviceOptions options() const {
     DeviceOptions options;
     options.name = "Everything";
     options.model = "Test";
     options.sw_version = "1.0.0";
-    options.stays_awake = start.stays_awake;
+    options.stays_awake = start_.stays_awake;
+    options.pairing_code = start_.pairing_code;
+    if (takes_updates()) options.updates = &updates_;
     return options;
   }
 
@@ -254,12 +265,25 @@ class Device final : public DeviceSide, private DevicePort {
   }
 
   void deep_sleep(const Sleep&) override { asleep_ = true; }
-  void restart() override { world_.problems.push_back("the device restarted"); }
+  void restart() override {
+    if (!world_.updated) world_.problems.push_back("the device restarted");
+  }
   void log(const char*) override {}
+
+  bool takes_updates() const { return !start_.update_key.empty(); }
+  bool can_update() override { return takes_updates(); }
+  std::optional<UpdateProblem> store_firmware(const FirmwarePart& part) override {
+    if (part.offset == 0) world_.firmware.clear();
+    require(part.offset == world_.firmware.size(), "a piece of the firmware is missing");
+    world_.firmware.insert(world_.firmware.end(), part.data.begin(), part.data.end());
+    world_.updated = part.last;
+    return std::nullopt;
+  }
 
   DeviceMemory& memory_;
   DeviceWorld& world_;
   const DeviceStart start_;
+  const Updates updates_;
   bool asleep_ = false;
   uint8_t channel_ = 0;
   DeviceDriver driver_;

@@ -15,6 +15,7 @@ namespace e2m {
 namespace {
 
 constexpr uint32_t kDiagnosticsMs = 60 * 1000;
+constexpr uint32_t kFirstRelayLapsesMs = 2 * 60 * 1000;  // a relay says it every 50 seconds
 constexpr uint32_t kListeningLapsesMs = 3 * 60 * 1000;
 // A device that is always on says Hello at least every 50 seconds. After this long it had
 // several tries, and time to find the bridge again on another channel.
@@ -35,6 +36,8 @@ constexpr uint32_t kOldEpochMs = 60 * 60 * 1000;
 
 // A candidate has this long before another device can take its place.
 constexpr uint32_t kCandidateMs = 5000;
+// So a code of 6 digits holds against 99,999 of 100,000 attackers while pairing is open.
+constexpr uint8_t kMaxCodeAnswers = 10;
 constexpr uint32_t kRefusalGapMs = 1000;
 // A near device sounds far away on the channels next to the bridge's own. It asks on all
 // 13 within 1.6 s, so after this long the bridge has missed it twice on the right one.
@@ -55,6 +58,11 @@ void publish(Message message, bool retained, Effects& out) {
 
 void publish_all(std::vector<Message> messages, bool retained, Effects& out) {
   for (Message& message : messages) publish(std::move(message), retained, out);
+}
+
+bool says_code_support(const Packet& packet, CodeSupport support) {
+  return packet.header.type == PacketType::PairReq &&
+         packet.header.peer_epoch == static_cast<uint32_t>(support);
 }
 
 LastPairing refusal_of(const Mac& mac, Error reason) {
@@ -258,11 +266,13 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     return Error::WrongDirection;
   }
   const bool offline = !connected();
-  if (offline && (peeked->type == PacketType::PairReq || devices_.count(peeked->origin) == 0)) {
+  const bool wants_to_pair =
+      peeked->type == PacketType::PairReq || peeked->type == PacketType::CodePairReq;
+  if (offline && (wants_to_pair || devices_.count(peeked->origin) == 0)) {
     return Error::Offline;
   }
   if (now - booted_ < kRequestLifetimeMs) return Error::JustBooted;
-  if (peeked->type == PacketType::PairReq) {
+  if (wants_to_pair) {
     Result<Packet> packet = open_plain(frame);
     return packet ? pair(*packet, radio, now, out) : packet.error();
   }
@@ -352,6 +362,7 @@ Result<void> Bridge::send_resync(const Key& key, const Header& header, const Rad
   ack.in_reply_to = header.seq.counter;
   ack.resync = true;
   ack.wants_signals = true;
+  ack.takes_extras = true;
   return send(PacketType::Ack, key, header.seq.epoch, 0, encode(ack), radio.source, out);
 }
 
@@ -410,22 +421,28 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
     device.diagnostics_at = now;
     std::optional<unsigned> loss;
     if (device.loss.has_enough()) loss = device.loss.percent();
-    Route way = route(mac, radio.source);
+    Route way = route(header, radio.source);
     // With two relays in a row, the signal is from the other one
     if (device.relay_signal && way.relay == device.relay_signal->relay) {
       way.relay_rssi = device.relay_signal->rssi;
+    }
+    if (const std::optional<TwoRelays>& two = device.two_relays;
+        two && way.relays == 2 && way.relay == two->last && now - two->at <= kFirstRelayLapsesMs) {
+      way.first_relay = two->first;
     }
     publish(diagnostics_message(mac, radio.rssi, loss, way, device.listening),
             false, out);
   }
 }
 
-Route Bridge::route(const Mac& device, const Mac& source) const {
-  if (source == device) return {};
+Route Bridge::route(const Header& header, const Mac& source) const {
+  if (source == header.origin) return {};
   const auto relay = devices_.find(source);
   const bool described = relay != devices_.end() && relay->second.stored;
   const std::string name = described ? relay->second.stored->decode().name : "";
-  return {name.empty() ? mac_text(source) : name, source, std::nullopt};
+  // Each of them lowers the ttl
+  const unsigned relays = header.ttl < kTtl ? kTtl - header.ttl : 1;
+  return {name.empty() ? mac_text(source) : name, source, std::nullopt, std::nullopt, relays};
 }
 
 Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Effects& out) {
@@ -467,6 +484,12 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
       for (const HeardDevice& signal : hello->signals) {
         const auto heard = devices_.find(signal.device);
         if (heard != devices_.end()) heard->second.relay_signal = {header.origin, signal.rssi};
+      }
+      for (const FirstRelay& first : hello->first_relays) {
+        const auto far = devices_.find(first.device);
+        // No frame is authenticated for a relay, so it can name a radio that isn't one
+        if (far == devices_.end() || devices_.count(first.relay) == 0) continue;
+        far->second.two_relays = {header.origin, first.relay, now};
       }
       return {};
     }
@@ -580,11 +603,14 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
                        (!device.stored || device.stored->hash != header.desc_hash);
   ack.update_waiting = connected() && may_fetch(header.origin, device);
   ack.wants_signals = true;
+  ack.takes_extras = true;
   if (header.type == PacketType::Fetch) {
-    if (std::optional<Block> block = block_for(packet)) {
-      block->ack = ack;
-      return reply(PacketType::Block, encode(*block));
+    std::vector<Block> blocks = blocks_for(packet);
+    for (Block& block : blocks) {
+      block.ack = ack;
+      if (Result<void> sent = reply(PacketType::Block, encode(block)); !sent) return sent;
     }
+    if (!blocks.empty()) return {};
   }
   if (header.type != PacketType::Hello || ack.describe_again) {
     return reply(PacketType::Ack, encode(ack));
@@ -998,8 +1024,17 @@ void Bridge::send_nudge(Device& device, uint64_t now, Effects& out) {
 Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t now,
                           Effects& out) {
   if (!permit_join_until_) return Error::PairingClosed;
-  Result<PublicKey> device_key = decode_pair_req(packet.payload);
-  if (!device_key) return device_key.error();
+  const bool with_code = packet.header.type == PacketType::CodePairReq;
+  CodePairReq request{};
+  if (with_code) {
+    Result<CodePairReq> decoded = decode_code_pair_req(packet.payload);
+    if (!decoded) return decoded.error();
+    request = *decoded;
+  } else {
+    Result<PublicKey> device_key = decode_pair_req(packet.payload);
+    if (!device_key) return device_key.error();
+    request.device = *device_key;
+  }
   const Mac& mac = packet.header.origin;
   const auto known = devices_.find(mac);
 
@@ -1014,6 +1049,7 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
     // Anyone can use its address, and would get its name and what the user allowed it
     refusal = Error::AlreadyPaired;
   }
+  if (!refusal) refusal = refusal_for_code(packet);
   if (refusal == Error::TooFarAway) {
     if (!faint_ || (faint_->mac != mac && now - faint_->since >= kFarAwayMs)) {
       faint_ = Faint{mac, now};
@@ -1029,23 +1065,60 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
     return *refusal;
   }
 
-  const bool same =
-      candidate_ && candidate_->mac == mac && candidate_->response.device == *device_key;
+  // It asks with the code too, and this request is for bridges that don't know that one
+  if (!with_code && says_code_support(packet, CodeSupport::HasCode)) return {};
+
+  const bool same = candidate_ && candidate_->mac == mac &&
+                    candidate_->type == packet.header.type && candidate_->device == request.device;
   if (!same) {
     if (candidate_ && now - candidate_->since < kCandidateMs) return Error::PairingBusy;
+    if (with_code && code_answers_ == kMaxCodeAnswers) {
+      set_last_pairing(refusal_of(mac, Error::TooManyTries), out);
+      close_pairing(out);
+      return Error::TooManyTries;
+    }
     candidate_.reset();
-    Result<KeyPair> own = generate_key_pair();
-    if (!own) return own.error();
-    Result<SharedSecret> shared = shared_secret(own->private_key, *device_key);
-    if (!shared) return shared.error();
-    Result<PairingResult> result = derive_pairing(
-        *shared, PairingTranscript{*device_key, own->public_key, mac, own_.mac, code_});
-    if (!result) return result.error();
-    candidate_ = Candidate{mac, PairResp{*device_key, own->public_key, result->confirm},
-                           result->key, now};
+    Result<Candidate> candidate = make_candidate(mac, request, with_code, now);
+    if (!candidate) return candidate.error();
+    candidate_ = std::move(*candidate);
+    if (with_code) ++code_answers_;
   }
-  return send(PacketType::PairResp, candidate_->key, packet.header.seq.epoch, 0,
-              encode(candidate_->response), radio.source, out);
+  return send(with_code ? PacketType::CodePairResp : PacketType::PairResp, candidate_->key,
+              packet.header.seq.epoch, 0, candidate_->response, radio.source, out);
+}
+
+// If the device and the bridge can't agree on a code. An old answer to a short one would
+// let anybody who asks for it find the code, also that of a new device.
+std::optional<Error> Bridge::refusal_for_code(const Packet& packet) const {
+  const bool has_code = packet.header.type == PacketType::CodePairReq ||
+                        says_code_support(packet, CodeSupport::HasCode);
+  if (has_code) return code_.empty() ? std::optional(Error::NeedsCode) : std::nullopt;
+  if (code_.empty()) return std::nullopt;
+  if (says_code_support(packet, CodeSupport::NoCode)) return Error::HasNoCode;
+  if (code_.size() < kMinCodeForPairResp) return Error::TooOldForCode;
+  return std::nullopt;
+}
+
+Result<Bridge::Candidate> Bridge::make_candidate(const Mac& mac, const CodePairReq& request,
+                                                 bool with_code, uint64_t now) const {
+  Result<KeyPair> own = with_code ? code_key_pair(code_, request.session, mac) : generate_key_pair();
+  if (!own) return own.error();
+  const PublicKey& bridge_key = own->public_key;
+  Result<SharedSecret> shared = shared_secret(own->private_key, request.device);
+  if (!shared) return shared.error();
+  if (with_code) {
+    Result<CodePairingResult> result =
+        derive_code_pairing(*shared, request, bridge_key, own_.mac);
+    if (!result) return result.error();
+    return Candidate{mac, PacketType::CodePairReq, request.device,
+                     encode(CodePairResp{request.device, bridge_key, result->confirm}),
+                     result->key, now};
+  }
+  Result<PairingResult> result = derive_pairing(
+      *shared, PairingTranscript{request.device, bridge_key, mac, own_.mac, code_});
+  if (!result) return result.error();
+  return Candidate{mac, PacketType::PairReq, request.device,
+                   encode(PairResp{request.device, bridge_key, result->confirm}), result->key, now};
 }
 
 void Bridge::refuse_pairing(const Mac& mac, Error reason, uint64_t now, Effects& out) {
@@ -1082,6 +1155,7 @@ Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
 
 void Bridge::open_pairing(uint64_t now, Effects& out) {
   permit_join_until_ = now + kPermitJoinMs;
+  code_answers_ = 0;
   refusal_shown_at_.reset();
   faint_.reset();
   out.news.push_back("Pairing is open for 2 minutes");

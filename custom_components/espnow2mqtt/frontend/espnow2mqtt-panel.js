@@ -98,6 +98,11 @@ const REFUSALS = {
   TooManyDevices: "The bridge is full. Forget a device that you no longer use.",
   AlreadyPaired: "The bridge has this device already. If it lost its key, forget it first.",
   BadVersion: "The device and the bridge have different versions of espnow2mqtt. Update both.",
+  NeedsCode: "The device has a pairing code. Start again and enter it.",
+  HasNoCode: "The device has no pairing code. Start again without one.",
+  TooOldForCode:
+    "The device has no pairing code, or its version of espnow2mqtt is too old for one with less than 16 characters. Start again without a code, or update the device first.",
+  TooManyTries: "There were too many tries with a wrong pairing code. Check the code of the device, then start again.",
 };
 
 // Why a bridge on a USB cable isn't online
@@ -434,6 +439,21 @@ class Espnow2MqttPanel extends LitElement {
     const relay = this._relay(device);
     if (relay) return this._name(relay);
     return device.route && device.route !== "Bridge" ? device.route : undefined;
+  }
+
+  // The name of the relay before that one, if there are two and the last one said it
+  _firstRelay(device) {
+    const first =
+      device.relays > 1 && this._data.devices.find((d) => d.mac === device.first_relay);
+    return first ? this._name(first) : undefined;
+  }
+
+  // The whole way for people
+  _viaText(device) {
+    const via = this._via(device);
+    if (!via || !(device.relays > 1)) return via;
+    const first = this._firstRelay(device);
+    return first ? `${first}, then ${via}` : `${via} (${device.relays} relays)`;
   }
 
   // How well its next radio hears a device: the bridge, or the relay that it uses
@@ -1450,7 +1470,13 @@ class Espnow2MqttPanel extends LitElement {
     const about = [
       behind && `Relay for ${count(behind, "device")}`,
       // Its relay isn't in the tree
-      !this._relay(device) && this._via(device) && `Through ${this._via(device)}`,
+      !this._relay(device) && this._via(device) && `Through ${this._viaText(device)}`,
+      // It is under the last one
+      this._relay(device) &&
+        device.relays > 1 &&
+        (this._firstRelay(device)
+          ? `Through ${this._viaText(device)}`
+          : `Through ${device.relays} relays`),
     ].filter(Boolean);
     const quiet = this._isQuiet(device);
     return this._renderDevicePath(
@@ -1496,7 +1522,7 @@ class Espnow2MqttPanel extends LitElement {
           ${this._renderSignal(device)}
           ${via
             ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${via}`}
-                >via ${via}</small
+                >via ${this._viaText(device)}</small
               >`
             : nothing}
         </span>
@@ -1996,7 +2022,7 @@ class Espnow2MqttPanel extends LitElement {
         strength?.tone === "good" ? "" : strength?.tone,
       ],
       ["Packet loss", loss, lossTone(device.loss)],
-      ["Connected through", via ?? (device.route ? direct : "Unknown")],
+      ["Connected through", this._viaText(device) ?? (device.route ? direct : "Unknown")],
       battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
       (device.update || device.sw_version) && [
         "Firmware",
@@ -2053,7 +2079,8 @@ class Espnow2MqttPanel extends LitElement {
         </dl>
         ${via
           ? html`<p class="hint">
-              A recent report came through ${via}. The next one can take another way.
+              A recent report came through
+              ${device.relays > 1 ? `${this._firstRelay(device) ?? "another relay"} and then ${via}` : via}. The next one can take another way.
               ${rssi === null ? this._whyNoSignal(device, "this device") : nothing}
             </p>`
           : nothing}
@@ -2779,6 +2806,8 @@ class Espnow2MqttPanel extends LitElement {
       "espnow2mqtt_device:",
       ...(key ? ["  updates:", `    public_key: "${key}"`] : []),
     ];
+    // A browser keeps what is behind the # for itself
+    const converter = `${DOCS}/convert${key ? `#key=${encodeURIComponent(key)}` : ""}`;
     const create = () =>
       this._run(async () => {
         await this._call("create_firmware_key");
@@ -2789,8 +2818,8 @@ class Espnow2MqttPanel extends LitElement {
       <ol class="steps">
         <li>
           Add these lines to its YAML, and remove <code>wifi</code>, <code>api</code> and
-          <code>ota</code>.
-          <a href="${DOCS}/esphome" target="_blank" rel="noreferrer">Show an example</a>
+          <code>ota</code>. For a device that is on Wi-Fi so far,
+          <a href=${converter} target="_blank" rel="noreferrer">the website does that for you</a>.
         </li>
         <li>Install it over USB.${key ? " Later updates need no cable." : nothing}</li>
         <li>Come back here and pair it.</li>
@@ -2885,12 +2914,15 @@ class Espnow2MqttPanel extends LitElement {
       <p class="center">
         Power the device now, close to the bridge. If it was paired before, start pairing on it.
       </p>
-      ${bridge.pairing.message
-        ? html`<p class="error" role="alert">${this._refusal(bridge, bridge.pairing.message)}</p>`
-        : nothing}
+      ${bridge.pairing.message === "NeedsCode"
+        ? this._renderCodeNeeded()
+        : bridge.pairing.message
+          ? html`<p class="error" role="alert">${this._refusal(bridge, bridge.pairing.message)}</p>`
+          : nothing}
       ${this._renderDialogError(this._dialog)}
       <div class="buttons">
         <button
+          type="button"
           class="text"
           @click=${() =>
             this._run(async () => {
@@ -2905,6 +2937,19 @@ class Espnow2MqttPanel extends LitElement {
     `;
   }
 
+  _renderCodeNeeded() {
+    return html`<form @submit=${(event) => this._startPairing(event)}>
+      <p role="alert">This device has a pairing code. Enter it to go on.</p>
+      <label class="field">
+        <span>Pairing code</span>
+        <input id="code" type="password" maxlength="32" autocomplete="off" required />
+      </label>
+      <div class="buttons">
+        <button class="primary" ?disabled=${this._dialog.busy}>Use this code</button>
+      </div>
+    </form>`;
+  }
+
   _refusal(bridge, reason) {
     return refusal(reason, Boolean(this._bridgeUpdate(bridge)));
   }
@@ -2915,7 +2960,7 @@ class Espnow2MqttPanel extends LitElement {
       return this._renderPairingProblem(
         {
           timeout: mac
-            ? `The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here, then try again.`
+            ? `The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here. Then try again, and take the device's power off and on.`
             : "No device asked to pair within 2 minutes. Check that it has power and is close to the bridge. If it was paired before, it doesn't look for a bridge by itself, so start pairing on it, for example with its BOOT button.",
           refused: this._refusal(bridge, message),
         }[status] ?? "Pairing was stopped.",

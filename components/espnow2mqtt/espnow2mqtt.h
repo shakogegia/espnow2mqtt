@@ -201,7 +201,8 @@ class Espnow2MqttComponent final : public Component,
   std::vector<Ignored> ignored_;
   size_t queued_bytes_{0};              ///< Of the messages in queue_
   bool mqtt_away_{true};
-  std::optional<e2m::Mac> sending_to_;  ///< The one frame that is in the air
+  std::optional<e2m::Mac> sending_to_;  ///< Where the frames that espnow has go to
+  uint8_t sending_{0};                  ///< How many it has
   uint32_t sending_since_{0};
   bool is_away_{false};  ///< On another channel for a moment
   bool peer_added_{false};
