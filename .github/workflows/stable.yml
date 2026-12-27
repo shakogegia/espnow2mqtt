@@ -1,0 +1,51 @@
+name: Stable
+
+# Moves the branch "stable" to the newest release. What people build in ESPHome takes the
+# code from that branch, so a device gets a release and not what was merged a minute ago.
+# release.yml starts it after each release, and it can run again by hand: it changes
+# nothing if the branch is there already.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stable
+  cancel-in-progress: false
+
+jobs:
+  move:
+    name: Move the branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: stable
+    steps:
+      - name: Move the branch to the newest release
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          tag=$(gh api "$repo/releases/latest" --jq .tag_name)
+          commit=$(gh api "$repo/commits/$tag" --jq .sha)
+          echo "The newest release is $tag, which is $commit"
+
+          if before=$(gh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha 2> /dev/null); then
+            if [ "$before" = "$commit" ]; then
+              echo "::notice::$BRANCH is at $tag already."
+              exit 0
+            fi
+            # Not forced: GitHub refuses it unless the release comes after what the branch has
+            gh api -X PATCH "$repo/git/refs/heads/$BRANCH" -f sha="$commit" -F force=false > /dev/null
+          else
+            gh api -X POST "$repo/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$commit" > /dev/null
+          fi
+
+          after=$(gh api "$repo/git/ref/heads/$BRANCH" --jq .object.sha)
+          if [ "$after" != "$commit" ]; then
+            echo "::error::$BRANCH is at $after and not at $tag. CONTRIBUTING.md says how to move it by hand."
+            exit 1
+          fi
+          echo "::notice::$BRANCH is now at $tag."
