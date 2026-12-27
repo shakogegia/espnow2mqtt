@@ -84,6 +84,10 @@ struct Chip final : DevicePort {
   bool restarting = false;
   std::vector<std::string> logs;
 
+  uint32_t erase_ms = 0;  // for each 4 KB of a new firmware
+  bool hears_while_storing_ = true;
+  size_t heard = SIZE_MAX;  // frames that a chip with one processor has had time to take
+
   // The partitions.
   bool updatable = true;
   bool way_back = true;    // false: like an ESP8266, with room for only one firmware that runs
@@ -110,6 +114,7 @@ struct Chip final : DevicePort {
   std::optional<HeardFrame> receive() override;
   void deep_sleep(const Sleep& sleep) override { asleep = sleep; }
   void restart() override { restarting = true; }
+  void pass(uint32_t ms);
 
   bool can_update() override { return updatable; }
   bool keeps_old_firmware() override { return way_back; }
@@ -119,9 +124,11 @@ struct Chip final : DevicePort {
     CHECK_EQ(part.offset, other.size());
     other.insert(other.end(), part.data.begin(), part.data.end());
     CHECK_EQ(part.last, other.size() == part.size);
+    if (part.offset == 0 || part.offset / 4096 != other.size() / 4096) pass(erase_ms);
     if (part.last) other_first = true;
     return std::nullopt;
   }
+  bool hears_while_storing() override { return hears_while_storing_; }
   bool firmware_on_trial() override { return on_trial; }
   void keep_firmware() override { on_trial = false; }
 };
@@ -138,6 +145,7 @@ struct World {
   double loss = 0;
   bool in_range = true;
   int frames = 0;
+  std::string download;        // what the bridge said about the last one
   std::vector<Fetch> fetches;  // that the device sent
   std::function<void(std::vector<Frame>&)> change_answer = [](std::vector<Frame>&) {};
 
@@ -180,6 +188,7 @@ struct World {
       });
     }
     for (Publish& p : effects.publish) {
+      if (p.topic == "espnow2mqtt/" + mac_text(kDeviceMac) + "/download") download = p.payload;
       if (p.retain) p.payload.empty() ? void(retained.erase(p.topic)) : void(retained[p.topic] = p.payload);
     }
     change_answer(effects.send);
@@ -271,6 +280,7 @@ struct World {
   void step() {
     if (!to_bridge.empty() && now % 7 == 0) deliver();  // the broker takes a moment
     keep(bridge->tick(now));
+    chip.heard = chip.hears_while_storing_ ? SIZE_MAX : to_device.size();
     driver->loop();
     ++now;
   }
@@ -301,6 +311,7 @@ struct World {
 };
 
 uint64_t Chip::now_ms() { return world.now; }
+void Chip::pass(uint32_t ms) { world.now += ms; }
 bool Chip::start_radio(bool) { return radio = true; }
 void Chip::send(const Frame& frame) {
   CHECK(radio);
@@ -313,7 +324,8 @@ void Chip::send(const Frame& frame) {
   world.keep(world.bridge->receive(frame.bytes, RadioInfo{kDeviceMac, -40}, world.now));
 }
 std::optional<HeardFrame> Chip::receive() {
-  if (world.to_device.empty()) return std::nullopt;
+  if (world.to_device.empty() || heard == 0) return std::nullopt;
+  --heard;
   HeardFrame frame{world.bridge->id().mac, std::move(world.to_device.front())};
   world.to_device.pop_front();
   return frame;
@@ -476,6 +488,40 @@ TEST(a_device_fetches_five_chunks_at_a_time) {
     offsets.insert(fetch.value);
   }
   CHECK_EQ(offsets.size(), 101u);
+}
+
+// While a chip erases a part of its flash, it can't ask again, and some take no frames either
+TEST(a_slow_flash_does_not_count_as_lost_frames) {
+  for (const bool hears : {true, false}) {
+    World world;
+    world.chip.erase_ms = 120;
+    world.chip.hears_while_storing_ = hears;
+    Firmware big = build(2);
+    big.size = 100100;
+    world.release(big);
+    world.wake();
+    world.mqtt(kInstall, "INSTALL");
+    world.fetches.clear();
+    int answers = 0;
+    world.change_answer = [&](std::vector<Frame>& frames) { answers += frames.size() > 1; };
+    world.wake();
+    CHECK_EQ(world.running.build, 2u);
+    CHECK(world.chip.other == big.image());
+    std::set<uint32_t> offsets;
+    for (const Fetch& fetch : world.fetches) {
+      if (fetch.step == FetchStep::Data) {
+        CHECK_EQ(int{fetch.chunks}, 5);
+        offsets.insert(fetch.value);
+      }
+      if (fetch.step != FetchStep::Done) continue;
+      const DownloadReport report = unpack_report(fetch.value);
+      CHECK_EQ(report.lost, 0u);
+      CHECK_EQ(report.storing_ms, 25u * 120);
+    }
+    CHECK_EQ(offsets.size(), 101u);
+    CHECK_EQ(answers, 100);  // each of them came once
+    CHECK(world.download.find("\"storing_ms\":3000,") != std::string::npos);
+  }
 }
 
 // Such as a relay that can't keep up, or two relays that both pass the frames on

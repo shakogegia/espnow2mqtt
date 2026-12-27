@@ -99,6 +99,7 @@ class Espnow2MqttComponent final : public Component,
   void return_to_channel();
   /// Why it should not leave now, as a sentence for the user, or nothing
   std::string why_stay_on_channel() const;
+  bool is_updating() const { return this->bridge_ && this->bridge_->is_updating(); }
   /// It is on another channel for good
   void changed_channel() { this->bridge_->changed_channel(); }
   bool has_devices() { return !this->saved_devices_().empty(); }

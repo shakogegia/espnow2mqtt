@@ -192,6 +192,7 @@ bool DeviceDriver::begin() {
   config.update_key = update_key;
   config.relay = relay_;
   config.can_lower_power = port_.can_lower_power();
+  config.hears_while_storing = port_.hears_while_storing();
   DeviceRtc rtc = port_.take_rtc();
   if (!woke) rtc = DeviceRtc{};
   {
@@ -468,11 +469,12 @@ void DeviceDriver::heed(Notice notice) {
 void DeviceDriver::store(const FirmwarePart& part) {
   if (!session_) return;
   if (part.offset == 0) log("gets a new firmware from the bridge");
+  const uint64_t started = port_.now_ms();
   if (const std::optional<UpdateProblem> problem = port_.store_firmware(part)) {
     log((std::string("no update: ") + update_problem_text(*problem)).c_str());
     session_->update_failed(*problem);
-  } else if (part.last) {
-    session_->update_stored();
+  } else {
+    session_->part_stored(static_cast<uint32_t>(port_.now_ms() - started));
   }
 }
 

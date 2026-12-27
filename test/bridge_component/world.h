@@ -344,8 +344,7 @@ class World {
     if (effects.firmware) {
       const Bytes &data = effects.firmware->data;
       node.firmware.insert(node.firmware.end(), data.begin(), data.end());
-      if (effects.firmware->last)
-        node.session->update_stored();
+      node.session->part_stored();
     }
     node.updated |= effects.restart;
     if (!effects.notice)

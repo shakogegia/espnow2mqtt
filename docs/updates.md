@@ -81,7 +81,7 @@ Home Assistant checks that ESPHome answers, and the page then has the button. Th
 
 Home Assistant checks that the firmware has your key and fits this device, signs it, and tells the bridge to send it. If something doesn't fit, the page says what.
 
-A device on mains power starts at once. A device on a battery starts when it next wakes, and stays awake until it is done. The bridge updates one device at a time, and the others wait. How long a download takes depends on the signal. On an ESP32-C3 with a fair signal of -71 dBm, it took about two minutes with version 0.12. Newer versions are faster, once both the bridge and the firmware that runs on the device have them. The recent activity on the page says how long each one took.
+A device on mains power starts at once. A device on a battery starts when it next wakes, and stays awake until it is done. The bridge updates one device at a time, and the others wait. How long a download takes depends on the signal. On an ESP32-C3 with a fair signal of -71 dBm, it took about two minutes with version 0.12. Newer versions are faster, once both the bridge and the firmware that runs on the device have them. The recent activity on the page says how long each one took. It also says how much of that went into the device's flash and how often packets got lost, if the device had version 0.22 or later before the update.
 
 ### Several identical devices {#identical}
 

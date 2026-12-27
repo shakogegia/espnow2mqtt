@@ -102,6 +102,8 @@ class DevicePort {
   virtual std::optional<UpdateProblem> store_firmware(const FirmwarePart&) {
     return UpdateProblem::NoRoom;
   }
+  // Whether the radio takes frames in the meantime. If not, nobody sends any to it then.
+  virtual bool hears_while_storing() { return true; }
   // True after the first start of a new firmware. Any restart before
   // keep_firmware() then brings the old one back.
   virtual bool firmware_on_trial() { return false; }

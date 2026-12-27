@@ -273,6 +273,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/event/<key>` | bridge to HA | no | `{"event_type": …}` |
 | `espnow2mqtt/<mac>/set/<key>` | HA to bridge | no | New value for a control. Queued for the device |
 | `espnow2mqtt/<mac>/update` | bridge to HA | yes | Which firmware the device has, which one is offered, and the progress |
+| `espnow2mqtt/<mac>/download` | bridge to HA | no | Where the time of a download went |
 | `espnow2mqtt/firmware/<product>/…` | HA or `tools/ota.py` to bridge | yes | The signed firmware, in blocks of 2000 bytes |
 | `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The integration or the blueprint runs it |
 | `espnow2mqtt/<mac>/picture/<key>` | bridge to HA | no | A piece of a picture |

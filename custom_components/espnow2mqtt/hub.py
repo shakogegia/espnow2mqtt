@@ -155,7 +155,7 @@ GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
 # Not all of espnow2mqtt/#, because new firmware for devices is there, too, and it is not text
 TOPICS = (
     *("availability", "state", "health", "links"),
-    *("state/+", "event/+", "diagnostics", "call", "watch", "update", "owner"),
+    *("state/+", "event/+", "diagnostics", "call", "watch", "update", "download", "owner"),
 )
 
 HEALTH_FIELDS = (
@@ -260,6 +260,9 @@ class Download:
 
     started: datetime
     seconds: int | None = None
+    # What the device says about it: the seconds that went into its flash and into waiting for
+    # data, and how often packets got lost
+    report: dict[str, int] | None = None
 
 
 @dataclass
@@ -1594,6 +1597,14 @@ class Hub:
                 contact.first_relay = _text(diagnostics.get("first_relay")) or None
                 contact.relay_rssi = _integer(diagnostics.get("relay_rssi"))
                 contact.awake = diagnostics.get("awake") is True
+            case ["download"]:
+                if download := self._downloads.get(mac):
+                    report = _json_object(msg.payload)
+                    download.report = {
+                        "storing": round((_integer(report.get("storing_ms")) or 0) / 1000),
+                        "waiting": round((_integer(report.get("waiting_ms")) or 0) / 1000),
+                        "lost": _integer(report.get("lost")) or 0,
+                    }
             case ["state", key]:
                 component = self._devices[mac].components.get(key, {})
                 if component.get("device_class") == "battery":
@@ -1682,7 +1693,8 @@ class Hub:
                 if before.installed != installed:
                     download = self._downloads.pop(mac, None)
                     seconds = download.seconds if download else None
-                    self._log("updated", device=mac, detail=installed, seconds=seconds)
+                    report = (download and download.report) or {}
+                    self._log("updated", device=mac, detail=installed, seconds=seconds, **report)
                 elif update.problem and before.in_progress and not update.in_progress:
                     self._log(
                         "update_failed", device=mac, detail=update.latest, message=update.problem

@@ -212,6 +212,15 @@ const DIMMING = ["BRIGHTER", "DARKER"];
 const LINK_DELAYS = [30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
 const PRESENCE = ["motion", "occupancy", "presence", "moving"];
 
+// Where the time of a download went. Devices with an older firmware don't say it.
+const downloadReport = ({ storing, waiting, lost }) => {
+  if (storing === undefined) return "";
+  const waited = waiting ? `, and it waited ${waiting} s for data` : "";
+  const times = lost === 1 ? "once" : `${lost} times`;
+  const losses = lost ? `Packets got lost ${times}` : "No packets got lost";
+  return ` The device spent ${storing} s on its flash${waited}. ${losses}.`;
+};
+
 const linkDelay = (seconds) => (seconds < 60 ? `${seconds} seconds` : duration(seconds));
 
 // "ON,brightness=51+300" is on with a fifth of its brightness, and off again after 300 seconds
@@ -272,7 +281,7 @@ const ACTIVITY = {
   updated: [
     "package-up",
     (a) => `${a.name} now runs ${a.detail}`,
-    (a) => a.seconds && `The download took ${clock(a.seconds)} minutes.`,
+    (a) => a.seconds && `The download took ${clock(a.seconds)} minutes.${downloadReport(a)}`,
   ],
   update_failed: [
     "package-variant-remove",

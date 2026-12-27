@@ -187,6 +187,18 @@ TEST(call_encodes_to_the_spec_layout) {
   CHECK_ERROR(decode_call(check::text("\x03" "a.b")), Error::Truncated);
 }
 
+TEST(a_download_report_fits_into_a_fetch) {
+  DownloadReport report = unpack_report(pack({26350, 1290, 14}));
+  CHECK_EQ(report.storing_ms, 26300u);
+  CHECK_EQ(report.waiting_ms, 1200u);
+  CHECK_EQ(report.lost, 14u);
+  report = unpack_report(pack({UINT32_MAX, UINT32_MAX, UINT32_MAX}));
+  CHECK_EQ(report.storing_ms, 409500u);
+  CHECK_EQ(report.waiting_ms, 102300u);
+  CHECK_EQ(report.lost, 1023u);
+  CHECK_EQ(pack({}), 0u);
+}
+
 // Older bridges refuse a longer one, and older devices send only this
 TEST(a_fetch_of_one_chunk_has_no_number_of_chunks) {
   const Bytes one = check::hex("01 04030201 C8000000");
