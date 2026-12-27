@@ -82,7 +82,10 @@ class ESPHomeChanges:
 
     def has_nothing_new(self, updates: Updates, build: int) -> None:
         """Remember that a new build is the same as the one on a device, except for its number."""
-        self._same[updates.product, updates.public_key, build] = updates.build
+        yaml = (updates.product, updates.public_key)
+        self._same[*yaml, build] = updates.build
+        # Neither has it for the devices that an earlier build had nothing for
+        self._same.update({key: updates.build for key in self._same if key[:2] == yaml})
 
     def changed_file(self, product: str, public_key: str, build: int, title: str) -> str | None:
         """Return the YAML file that has more than this build of a device, or None."""
