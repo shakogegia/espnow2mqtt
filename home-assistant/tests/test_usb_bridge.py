@@ -31,7 +31,11 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from paho.mqtt.enums import MQTTProtocolVersion
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    MockModule,
+    mock_integration,
+)
 
 from custom_components.espnow2mqtt import (
     hub as hub_module,
@@ -521,12 +525,12 @@ async def test_the_button_that_looks_for_updates(
 async def test_the_entry_from_its_time_on_wifi(hass, entry, bridge):
     """Somebody flashed the bridge for the cable, so nothing removed it from ESPHome."""
     assert await async_setup_component(hass, "repairs", {})
+    mock_integration(hass, MockModule("esphome"))
     hub = entry.runtime_data
     issues = ir.async_get(hass)
-    address = "34:85:18:0D:0E:0F".lower()
     other = MockConfigEntry(domain="esphome", unique_id="34:85:18:99:99:99")
     other.add_to_hass(hass)
-    old = MockConfigEntry(domain="esphome", unique_id=address, title="ESP-NOW Bridge 0d0e0f")
+    old = MockConfigEntry(domain="esphome", unique_id="34:85:18:0d:0e:0f", title="ESP-NOW Bridge 0d0e0f")
     old.runtime_data = SimpleNamespace(available=True)
     old.add_to_hass(hass)
 
