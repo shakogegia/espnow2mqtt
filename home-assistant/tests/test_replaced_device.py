@@ -134,6 +134,17 @@ async def test_what_it_controls_goes_on(hass, entry, new, ws, add, mqtt_mock):
     assert last_list(mqtt_mock) == f"{FORMAT}\n{NEW} {NEW_MARK} button {other} light TOGGLE long press"
 
 
+async def test_what_is_turned_off_goes_to_the_new_device_too(hass, entry, new, ws, change_links):
+    link = {"source": BUTTON, "trigger": "button", "when": "long press", "target": LAMP}
+    link = {**link, "control": "light", "command": "ON"}
+    assert await change_links(add=[link], paused=True) is None
+    assert (await ws("replace_device", mac=BUTTON, by=NEW))["success"]
+    assert [(k["source"], k["paused"], k["works"]) for k in shown(entry)] == [(NEW, True, True)]
+    # It is for the key of the new one
+    assert await change_links(remove=[{**link, "source": NEW}], add=[{**link, "source": NEW}]) is None
+    assert [(k["paused"], k["new_key"]) for k in shown(entry)] == [(False, False)]
+
+
 async def test_a_link_that_the_new_one_cannot_have_goes(hass, entry, new, ws, add, mqtt_mock):
     assert await add("TOGGLE") is None
     other = "a40203040506"

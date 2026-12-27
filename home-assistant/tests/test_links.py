@@ -225,6 +225,58 @@ async def test_a_change_takes_the_place_of_the_old_one(entry, add, change_links,
     assert await change_links(bridge="nothing") == "unknown_bridge"
 
 
+async def test_a_link_can_be_off_for_a_while(entry, add, change_links, mqtt_mock, hass_storage):
+    assert await add("ON") is None
+    link = {**LINK, "command": "ON"}
+    # The bridge no longer has it, but the page still does
+    assert await change_links(remove=[link], add=[link], paused=True) is None
+    assert last_list(mqtt_mock) == FORMAT
+    assert [(k["command"], k["paused"], k["works"]) for k in shown(entry)] == [("ON", True, True)]
+    line = f"{BUTTON} {MARK} button {LAMP} light ON long press"
+    assert hass_storage[f"{DOMAIN}.paused_links"]["data"] == {"bridge": f"{FORMAT}\n{line}"}
+
+    # It needs no room in the bridge, which has room for two
+    assert await add("ON", control="relay") is None
+    assert await add("ON", control="dimmer") is None
+    assert [k["paused"] for k in shown(entry)] == [False, False, True]
+    assert await change_links(remove=[link], add=[link]) == "too_many_links"
+    assert [k["paused"] for k in shown(entry)] == [False, False, True]
+    assert await change_links(remove=[link, {**link, "control": "relay"}], add=[link]) is None
+    assert [(k["control"], k["paused"]) for k in shown(entry)] == [("dimmer", False), ("light", False)]
+    assert line in last_list(mqtt_mock)
+    assert hass_storage[f"{DOMAIN}.paused_links"]["data"] == {}
+
+
+async def test_one_place_has_one_link_also_if_it_is_off(entry, add, change_links, mqtt_mock):
+    on, off = {**LINK, "command": "ON"}, {**LINK, "command": "OFF"}
+    assert await change_links(add=[on], paused=True) is None
+    assert last_list(mqtt_mock) == FORMAT
+    # Another one for the same press and the same light takes its place, and the other way round
+    assert await change_links(add=[off]) is None
+    assert [(k["command"], k["paused"]) for k in shown(entry)] == [("OFF", False)]
+    assert await change_links(add=[on], paused=True) is None
+    assert [(k["command"], k["paused"]) for k in shown(entry)] == [("ON", True)]
+    assert last_list(mqtt_mock) == FORMAT
+    # What can't work is not kept either
+    assert await change_links(add=[{**on, "control": "door"}], paused=True) == "invalid_link"
+    assert await change_links(remove=[on]) is None
+    assert shown(entry) == []
+
+
+async def test_what_is_off_stays_off_after_a_restart(hass, entry, change_links, mqtt_mock):
+    assert await change_links(add=[{**LINK, "command": "ON"}], paused=True) is None
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await send(hass, f"{BRIDGE}/availability", "online")
+    for mac, mark in ((BUTTON, MARK), (LAMP, OTHER_MARK)):
+        components = {"button": {"platform": "event", "event_types": ["long press"]}}
+        await describe(hass, mac, "Again", {**components, "light": {"platform": "light"}})
+        await own(hass, mac, mark)
+    assert [(k["paused"], k["works"]) for k in shown(entry)] == [(True, True)]
+    # The key of its button can change meanwhile
+    await own(hass, BUTTON, OTHER_MARK)
+    assert [(k["paused"], k["new_key"]) for k in shown(entry)] == [(True, True)]
+
+
 async def test_the_page_knows_what_can_start_a_link(entry):
     device = next(d for d in entry.runtime_data.snapshot()["devices"] if d["mac"] == BUTTON)
     assert {e["key"]: e["trigger"] for e in device["entities"]} == {
