@@ -50,8 +50,10 @@ from .handover import (
     async_give_login,
     bridge_with_action,
     broker_for_bridge,
+    is_in_esphome,
     update_of_bridge,
 )
+from .leftovers import TOPIC as LEFTOVERS_TOPIC, Leftovers
 from .links import (
     Link,
     can_do,
@@ -419,6 +421,7 @@ class Hub:
         self._notify_timer: asyncio.TimerHandle | None = None
         self._approvals = Approvals(hass)
         self._problems = Problems(hass)
+        self._leftovers = Leftovers(hass)
         self._reports_problems = entry.options.get(CONF_REPORT_PROBLEMS, True)
         self.firmware = FirmwareUpdates(hass, entry, self._changed)
         self.usb = UsbBridges(hass, entry, self._changed, lambda: self.backup_key.async_send())
@@ -451,6 +454,9 @@ class Hub:
                 for topic in TOPICS
             ],
             await Pictures(hass).async_subscribe(),
+            await mqtt.async_subscribe(
+                hass, LEFTOVERS_TOPIC, self._leftovers.async_on_message, qos=1
+            ),
             mqtt.async_subscribe_connection_status(hass, self._on_connection),
             hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
             hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),
@@ -756,8 +762,25 @@ class Hub:
         if not mqtt.is_connected(self._hass):
             return
         self._find_quiet(now)
+        self._entry.async_create_task(
+            self._hass, self._leftovers.async_clear(self._needs_no_offer), eager_start=True
+        )
         if self._reports_problems:
             self._problems.async_show(self._lasting_problems(now))
+
+    def _needs_no_offer(self, mac: str, since: datetime) -> bool:
+        """Return if a message for ESPHome's integration about a board has no use any more."""
+        if any(mac == known for known, _ in self._bridge_ids.values()) and is_in_esphome(
+            self._hass, mac
+        ):
+            # The message would bring back an old IP address when Home Assistant restarts
+            return True
+        # Or the board has talked in another way since. Neither one has Wi-Fi as well.
+        if self.usb.async_get(mac):
+            return True
+        contact = self._contacts.get(mac)
+        seen = contact.last_seen if mac in self._devices and contact else None
+        return seen is not None and datetime.fromisoformat(seen) > since
 
     def _find_quiet(self, now: datetime) -> None:
         relays = self._relays()

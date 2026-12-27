@@ -145,6 +145,12 @@ def leftover_entry(hass: HomeAssistant, mac: str) -> ConfigEntry | None:
 
 
 @callback
+def is_in_esphome(hass: HomeAssistant, mac: str) -> bool:
+    """Return if ESPHome's integration has something with this MAC address, or ignores it."""
+    return _with_mac(hass.config_entries.async_entries(ESPHOME), mac) is not None
+
+
+@callback
 def wifi_bridge(hass: HomeAssistant, mac_end: str) -> ConfigEntry | None:
     """Return the bridge in ESPHome's integration whose MAC address ends like this."""
     return next(
