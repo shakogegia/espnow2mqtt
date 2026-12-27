@@ -23,10 +23,14 @@ bool is_control(EntityKind kind) {
          kind == EntityKind::Notify || kind == EntityKind::Presence || has_attributes(kind);
 }
 
-// Whether an entity normally reports only when its value changes. A Sensor reports each
-// time it measures, so one that stops is broken.
-bool reports_changes(EntityKind kind) {
-  return kind == EntityKind::BinarySensor || kind == EntityKind::TextSensor;
+// A broker can lose what it retained, such as at a restart without persistence. A lamp that
+// nobody switches would stay unknown in Home Assistant.
+constexpr uint32_t kRepeatMs = 60 * 60 * 1000;
+
+// Home Assistant knows an expiry time only for these.
+bool can_expire(EntityKind kind) {
+  return kind == EntityKind::Sensor || kind == EntityKind::BinarySensor ||
+         kind == EntityKind::TextSensor;
 }
 
 // Whether a command has the type that its handler reads.
@@ -174,6 +178,8 @@ bool DeviceDriver::begin() {
       port_.keep_firmware();  // it came another way
     }
   }
+  repeat_at_ = port_.now_ms() + kRepeatMs;
+  repeat_expiring_at_ = port_.now_ms() + description_.expire_after_s * 500u;
   const bool woke = port_.wake_reason() != WakeReason::Reset;
   if (!open_session(woke, update_key)) return false;
   if (!watches_.empty() && !watch_all()) {
@@ -248,8 +254,9 @@ bool DeviceDriver::queue_value(uint8_t entity, Value value) {
   if (!session_) return accepted("set", Error::NotStarted);
   const Entity* found = find_entity(description_, entity);
   if (!found || !has_attributes(found->kind)) {
-    const bool repeats = stays_awake_ && description_.expire_after_s > 0 && found &&
-                         reports_changes(found->kind);
+    // A Sensor reports each time it measures, so one that stops is broken and has to expire
+    const bool repeats = stays_awake_ && found &&
+                         !(found->kind == EntityKind::Sensor && expires(*found));
     ReportItem item{entity, repeats ? value : Value()};
     if (!accepted("set", session_->set_value(entity, std::move(value)))) return false;
     if (repeats) keep_repeating(std::move(item));
@@ -274,15 +281,31 @@ void DeviceDriver::keep_repeating(ReportItem item) {
     *same = std::move(item);
     return;
   }
-  if (repeated_.empty()) repeat_at_ = port_.now_ms() + repeat_every_ms();
   repeated_.push_back(std::move(item));
 }
 
+bool DeviceDriver::expires(const Entity& entity) const {
+  return description_.expire_after_s > 0 && can_expire(entity.kind);
+}
+
 void DeviceDriver::repeat_values() {
-  if (repeated_.empty() || port_.now_ms() < repeat_at_) return;
-  repeat_at_ = port_.now_ms() + repeat_every_ms();
+  if (!stays_awake_) return;
+  const uint64_t now = port_.now_ms();
+  // Those that expire after half of that time
+  const bool before_expiry = description_.expire_after_s > 0 && now >= repeat_expiring_at_;
+  if (before_expiry) repeat_expiring_at_ = now + description_.expire_after_s * 500u;
+  const bool others = now >= repeat_at_;
+  if (others) repeat_at_ = now + kRepeatMs;
+  if (!before_expiry && !others) return;
   for (const ReportItem& item : repeated_) {
-    accepted("set", session_->set_value(item.entity_id, item.value));
+    if (expires(*find_entity(description_, item.entity_id)) ? before_expiry : others) {
+      accepted("set", session_->set_value(item.entity_id, item.value));
+    }
+  }
+  if (!others) return;
+  for (size_t i = 0; i < attributes_.size(); ++i) {
+    if (attributes_[i].items().empty()) continue;
+    accepted("set", session_->set_value(static_cast<uint8_t>(i + 1), attributes_[i]));
   }
 }
 

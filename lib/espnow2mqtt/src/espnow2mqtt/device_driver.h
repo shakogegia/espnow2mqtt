@@ -266,7 +266,7 @@ class DeviceDriver {
   bool queue_value(uint8_t entity, Value value);
   void keep_repeating(ReportItem item);
   void repeat_values();
-  uint32_t repeat_every_ms() const { return description_.expire_after_s * 500u; }
+  bool expires(const Entity& entity) const;
   bool watch_all();
   bool start_radio();
   void carry_out(const DeviceEffects& effects);
@@ -289,8 +289,9 @@ class DeviceDriver {
   std::vector<CommandHandler> on_command_;  // in the order of the entities
   std::vector<Attributes> attributes_;      // in the same order
   std::vector<Watch> watches_;
-  std::vector<ReportItem> repeated_;  // the last values, to report them again before they expire
+  std::vector<ReportItem> repeated_;  // the last values, to report them again
   uint64_t repeat_at_ = 0;
+  uint64_t repeat_expiring_at_ = 0;
   NoticeHandler on_notice_;
   LogHandler on_log_;
 

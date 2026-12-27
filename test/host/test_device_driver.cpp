@@ -752,15 +752,34 @@ TEST(driver_on_mains_power_repeats_a_state_before_it_expires) {
   CHECK(air.on(kPrefix + "state/temperature") == Strings{"20"});
 }
 
-TEST(driver_repeats_nothing_that_does_not_expire) {
-  Air air;
-  Node node(air);
-  node.stays_awake = true;
-  node.permit_join();
-  node.start();
-  node.driver->set(node.door, true);
-  node.pass(100000);
-  CHECK(air.on(kPrefix + "state/door") == Strings{"ON"});
+TEST(driver_on_mains_power_repeats_every_state_once_an_hour) {
+  constexpr uint32_t kHour = 60 * 60 * 1000;
+  for (const uint16_t expire_after_s : {0, 65535}) {
+    Air air;
+    Node node(air);
+    node.stays_awake = true;
+    node.expire_after_s = expire_after_s;
+    node.permit_join();
+    node.start();
+    node.driver->set(node.door, true);
+    node.driver->set(node.temperature, 20);
+    node.driver->fire(node.button, "press");
+    node.pass(5000);
+    air.mqtt(kPrefix + "set/relay", "ON");
+    node.pass(kHour - 10000);
+    CHECK(air.on(kPrefix + "state/relay") == Strings{"ON"});
+
+    // The broker has started again and knows nothing
+    air.published.clear();
+    node.pass(10000);
+    CHECK(air.on(kPrefix + "state/relay") == Strings{"ON"});
+    CHECK(air.on(kPrefix + "state/button").empty());
+    // What expires has its own time
+    const bool expires = expire_after_s > 0;
+    CHECK(air.on(kPrefix + "state/door") == (expires ? Strings{} : Strings{"ON"}));
+    CHECK(air.on(kPrefix + "state/temperature") == (expires ? Strings{} : Strings{"20"}));
+    CHECK_EQ(node.relay_commands.size(), 1u);
+  }
 }
 
 TEST(driver_on_a_battery_looks_for_a_bridge_only_after_a_reset) {
@@ -1093,6 +1112,14 @@ TEST(driver_reports_a_light_after_a_command_but_leaves_a_cover_or_a_robot_to_its
   CHECK(moved == std::vector<Attributes>{{{Attr::Position, 20}}});
   CHECK_EQ(air.state("lamp"), std::string(R"({"state":"ON","brightness":200,"color_temp":300})"));
   CHECK_EQ(air.state("blind"), std::string(R"({"state":"open","position":100})"));
+
+  // Once an hour, in case the broker lost them
+  air.published.clear();
+  air.now += 60 * 60 * 1000;
+  run();
+  CHECK_EQ(air.state("lamp"), std::string(R"({"state":"ON","brightness":200,"color_temp":300})"));
+  CHECK_EQ(air.state("blind"), std::string(R"({"state":"open","position":100})"));
+  CHECK_EQ(lit.size() + moved.size() + told.size(), 3u);
 
   driver.set(cover, Attributes{{Attr::Motion, Motion::Closing}});
   driver.set(light, Unknown());
