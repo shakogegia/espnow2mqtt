@@ -2040,9 +2040,18 @@ class Espnow2MqttPanel extends LitElement {
       if (seconds) end += `, ${linkDelay(seconds)} later`;
     }
     const now = link.works ? this._stateNow(entity, link.when) : "";
-    const problem = link.new_key
-      ? `${source ? this._name(source) : "The device"} was paired again. Is it still the same device?`
-      : "This doesn't work any more. One of the devices has changed.";
+    let problem = "";
+    if (link.new_key) {
+      problem = `${source ? this._name(source) : "The device"} was paired again. Is it still the same device?`;
+    } else if (!link.works) {
+      problem = "This doesn't work any more. One of the devices has changed.";
+    } else {
+      // Then nothing starts it, or the light doesn't hear of it
+      const silent = [link.source, ...links.map((l) => l.target)]
+        .map((mac) => this._data.devices.find((d) => d.mac === mac))
+        .find((d) => d && this._isQuiet(d));
+      if (silent) problem = `${this._name(silent)} is silent, so this does nothing until it is back.`;
+    }
     const between = (i) => (i === 0 ? "" : i === links.length - 1 ? " and " : ", ");
     return html`<li class=${link.new_key ? "link asks" : "link"}>
       <div class="rule grow">
@@ -2066,7 +2075,7 @@ class Espnow2MqttPanel extends LitElement {
             ${seconds === null ? nothing : html`<small>${again} ${end}</small>`}
           </span>
         </span>
-        ${link.works ? nothing : html`<small class="problem">${problem}</small>`}
+        ${problem ? html`<small class="problem">${problem}</small>` : nothing}
       </div>
       <span class="answers">
         ${link.new_key

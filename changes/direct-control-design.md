@@ -7,5 +7,5 @@
 
 ### Changed
 
-- **Direct control** is easier to read. Each row has what starts it on the left and what it does on the right, without the name of the device whose page you are on. Lights that do the same after the same press share a row and change together. Below a sensor is its value now, and below a button when it was last pressed ([#543](https://github.com/shakogegia/espnow2mqtt/issues/543)).
+- **Direct control** is easier to read. Each row has what starts it on the left and what it does on the right, without the name of the device whose page you are on. Lights that do the same after the same press share a row and change together. Below a sensor is its value now, and below a button when it was last pressed. A row also says if its light or its sensor has fallen silent ([#543](https://github.com/shakogegia/espnow2mqtt/issues/543)).
 - The dialog for direct control lists the lights to tick, so several take no more steps than one. What to do is a row of buttons, what can start it is sorted by device, and a line says what the choice for **And then** means. The dialog also says if a light already does something else after the same press, because the new entry takes its place ([#543](https://github.com/shakogegia/espnow2mqtt/issues/543)).

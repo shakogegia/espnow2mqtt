@@ -700,7 +700,8 @@ def test_a_button_controls_a_switch_without_home_assistant(page):
     expect(row).to_have_count(0)
 
 
-def test_a_sensor_controls_a_switch_without_home_assistant(page):
+def test_a_sensor_controls_a_switch_without_home_assistant(page, bridge):
+    bridge("report")  # so that the sensors have a value
     open_device(page, "Desk panel")
     links = card(page, "Direct control")
     expect(links).to_contain_text("Let a button or a sensor control this device")
@@ -862,6 +863,23 @@ def test_the_first_page_lists_all_direct_control(page):
     expect(rows).to_have_count(1)
     rows.get_by_role("button", name="Remove").click()
     expect(links).to_be_hidden()
+
+
+def test_a_row_says_if_its_device_is_silent(page):
+    with_data(
+        page,
+        """(data) => {
+            const named = (name) => data.devices.find((d) => d.name === name);
+            const [source, target] = [named("Hall button").mac, named("Desk panel").mac];
+            const link = { source, trigger: "button", when: "press", target, control: "led" };
+            data.bridges[0].links = [{ ...link, command: "TOGGLE", works: true, new_key: false }];
+            named("Desk panel").quiet = true;
+            return data;
+        }""",
+    )
+    row = card(page, "Direct control").get_by_role("listitem")
+    expect(row).to_contain_text("Desk panel is silent, so this does nothing until it is back.")
+    expect(row.get_by_role("button", name="Change")).to_be_visible()
 
 
 def test_the_user_decides_what_a_device_may_read(page):
