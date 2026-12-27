@@ -869,6 +869,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/reachable` | bridge to Home Assistant, and to itself after a restart | yes | [Whether the device is there](#reachable-devices). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
+| `espnow2mqtt/<mac>/place` | bridge to Home Assistant's integration | no | [Place message](#place-message), while somebody looks for a good place |
 | `espnow2mqtt/<mac>/may_read` | Home Assistant's integration to bridge | yes | [Who may read a state](#who-may-read-a-state). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
 | `espnow2mqtt/<mac>/update` | bridge to Home Assistant | yes | [Update message](#update-message), if the device takes updates |
@@ -1268,6 +1269,14 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 `"awake":true` is there if the device said `listening` in its last [Hello](#hello). Such a device talks to the bridge at least every 60 seconds, so somebody who doesn't hear from it for longer knows that it is gone. After a restart of the bridge, it is missing until the device's next `Hello`.
 
 `"awake_ms":420,"wakes_every_s":600` is there for a device that sleeps, if it said type 4 in the extras of a [Hello](#hello). It was awake for 420 ms each time on average, and woke every 600 seconds. Both are about the wakes since it said so before. `wakes_every_s` is missing until the bridge has heard it twice. The bridge sends the message right after such a `Hello`, also within the 60 seconds.
+
+### Place message
+
+While somebody looks for a good place for a device, the bridge publishes `{"diagnostics":{"rssi":-58,"loss":3,"route":"Bridge","awake":true},"asked":10,"answers":9}` to `espnow2mqtt/<mac>/place` after each packet of the device. `diagnostics` is a [diagnostics message](#diagnostics-message).
+
+`ON` on `espnow2mqtt/<mac>/set/e2m_place` starts that. It ends 20 seconds after the last `ON`, so Home Assistant's integration sends one every 5 seconds. The bridge also answers each `ON` with such a message, in which `diagnostics` is `null`. An older bridge doesn't answer.
+
+The bridge sends a [nudge](#ack) to a device that said `listening` every 1.25 seconds in that time, without the usual repetition. `asked` says how many of the last nudges count, at most 10, and `answers` how many of them a `Hello` followed. If the last packet came through a relay, the relay gets a nudge too, because its `Hello` says how well it hears the device. A device that sleeps gets no nudge, and then `asked` is 0.
 
 ### Call message
 

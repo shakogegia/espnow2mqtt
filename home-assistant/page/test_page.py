@@ -1658,6 +1658,28 @@ def test_it_installs_an_update_of_the_bridge(page, bridge, home):
     expect(bridge_card).not_to_contain_text("0.9.0 is")
 
 
+def test_the_page_helps_to_find_a_good_place(page):
+    open_device(page, "Desk panel")
+    page.get_by_role("button", name="Find a good place").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator(".reading")).to_have_text(re.compile(r"Excellent\s*-4\d dBm"))
+    expect(dialog).to_contain_text(re.compile(r"Last answers\s*\d of \d"))
+    expect(dialog.locator(".readings i")).to_have_count(2)
+    page.locator("espnow2mqtt-panel").evaluate(
+        "(panel) => { panel._dialog = { ...panel._dialog, heardAt: 0 }; }"
+    )
+    expect(dialog).to_contain_text("It doesn't answer now")
+    dialog.get_by_role("button", name="Done").click()
+    expect(dialog).to_be_hidden()
+    page.go_back()
+
+    open_device(page, "Garden sensor")
+    page.get_by_role("button", name="Find a good place").click()
+    expect(dialog).to_contain_text("press its button")
+    expect(dialog.locator(".reading")).to_contain_text("Good")
+    expect(dialog).not_to_contain_text("Last answers")
+
+
 def test_a_device_shows_which_one_it_is(page, home):
     open_device(page, "Hall button")
     expect(page.get_by_role("button", name="Edit")).to_be_visible()
