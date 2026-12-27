@@ -144,6 +144,16 @@ test('a state that `watch` can’t read stays', () => {
   assert.match(convert(sensor('    entity_id: ${what}\n')).text, /- entity_id: \$\{what\}\n/)
 })
 
+test('several things that go from the end of a line in the short form', () => {
+  const line = (text: string) => convert(`${ESP}${WIFI}sensor:\n  - ${text}\n`).text.trim().split('\n').at(-1)!.slice(4)
+  assert.equal(
+    line('{platform: homeassistant, id: rain, entity_id: weather.home, attribute: humidity}'),
+    '{platform: template, id: rain}',
+  )
+  assert.equal(line('{platform: adc, pin: 3, qos: 1, retain: false, state_topic: a/b}'), '{platform: adc, pin: 3}')
+  assert.equal(line('{platform: adc, qos: 1, pin: 3, retain: false, state_topic: a/b }'), '{platform: adc, pin: 3 }')
+})
+
 test('lines from Windows', () => {
   assert.equal(convert(`${ESP}${WIFI}`.replaceAll('\n', '\r\n')).text, convert(`${ESP}${WIFI}`).text)
 })

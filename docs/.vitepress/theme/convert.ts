@@ -803,7 +803,13 @@ function apply(source: string, edits: Edit[]): string {
   let text = ''
   let at = 0
   for (const edit of needed.sort((a, b) => a.from - b.from || a.to - b.to)) {
-    if (edit.from < at) continue
+    if (edit.to <= at && edit.from < at) continue
+    if (edit.from < at) {
+      // The last ones of a {short, form} go together, and the comma in front of them too
+      text = text.replace(/,\s*$/, '')
+      at = edit.to
+      continue
+    }
     text += source.slice(at, edit.from) + edit.text
     at = edit.to
   }
