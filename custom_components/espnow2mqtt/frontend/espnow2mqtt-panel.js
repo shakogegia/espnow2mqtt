@@ -249,7 +249,7 @@ const CALL_RESULTS = {
 
 // What a link does, on a button and in a row. Then the same for the end of it
 const COMMANDS = {
-  TOGGLE: ["Toggle", "Toggle"],
+  TOGGLE: ["Toggle", "Toggle", "Turn off again", "Off again"],
   ON: ["Turn on", "Turn on", "Turn off again", "Off again"],
   OFF: ["Turn off", "Turn off", "Turn on again", "On again"],
   OPEN: ["Open", "Open", "Close again", "Closed again"],
@@ -259,7 +259,11 @@ const COMMANDS = {
   DARKER: ["Darker", "Dim"],
   // "position=40", which has no word of its own
   POSITION: ["Set position", "Move"],
+  // Of a blind: open, stop, close and stop, one with each press
+  NEXT: ["One button", "Open, stop or close"],
 };
+// The bridge needs links_version 3 for a toggle with an end, and for NEXT
+const ONE_BUTTON_VERSION = 3;
 const DIMMING = ["BRIGHTER", "DARKER"];
 const LINK_DELAYS = [30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
 const MAX_LINK_DELAY = 24 * 60 * 60; // seconds, also in links.py
@@ -2209,6 +2213,7 @@ class Espnow2MqttPanel extends LitElement {
                     style="background: ${color}"
                   ></span>`}
             ${seconds === null ? nothing : html`<small>${again} ${end}</small>`}
+            ${command === "NEXT" ? html`<small>The next one with each press</small>` : nothing}
           </span>
         </span>
         ${problem ? html`<small class="problem">${problem}</small>` : nothing}
@@ -2289,8 +2294,9 @@ class Espnow2MqttPanel extends LitElement {
     // Toggling and dimming are for a button. What follows a sensor has to know what it does
     const version = bridge.health.links_version ?? 1;
     const isOffered = (c) =>
-      (trigger.kind === "event" || !["TOGGLE", ...DIMMING].includes(c)) &&
-      (version >= 2 || !DIMMING.includes(c));
+      (trigger.kind === "event" || !["TOGGLE", "NEXT", ...DIMMING].includes(c)) &&
+      (version >= 2 || !DIMMING.includes(c)) &&
+      (version >= ONE_BUTTON_VERSION || c !== "NEXT");
     const shared = (list) =>
       (list[0]?.commands ?? []).filter(
         (c) => isOffered(c) && list.every((other) => other.commands.includes(c)),
@@ -2323,7 +2329,8 @@ class Espnow2MqttPanel extends LitElement {
     const speed = sameSpeeds ? dialog.speed : undefined;
     const position = command === "POSITION" ? dialog.position : undefined;
 
-    const canEnd = Boolean(COMMANDS[command]?.[2]) && version >= 2;
+    const canEnd =
+      Boolean(COMMANDS[command]?.[2]) && version >= (command === "TOGGLE" ? ONE_BUTTON_VERSION : 2);
     const isPresence = PRESENCE.includes(trigger.deviceClass) && trigger.when === "on";
     let usualSeconds = isPresence ? 300 : null;
     if (trigger.kind === "value") usualSeconds = 0;
@@ -2423,7 +2430,10 @@ class Espnow2MqttPanel extends LitElement {
     let endHint = "";
     if (ends && trigger.kind === "event") {
       const stays = { ON: " What is on already stays on.", OFF: " What is off already stays off." };
-      endHint = `If it happens again, the time starts again.${stays[command] ?? ""}`;
+      endHint =
+        command === "TOGGLE"
+          ? "A press turns it on for this time. A press while it is on turns it off at once."
+          : `If it happens again, the time starts again.${stays[command] ?? ""}`;
     } else if (ends) {
       endHint = "If the sensor falls silent, that counts as the end.";
     } else if (trigger.kind === "value" && end !== undefined) {
@@ -2554,6 +2564,13 @@ class Espnow2MqttPanel extends LitElement {
               position: n,
             }))}
             <p class="hint">0% is closed, and 100% is open.</p>`
+        : nothing}
+      ${command === "NEXT"
+        ? html`<p class="hint">
+            ${commands.includes("STOP")
+              ? "Each press does the next of open, stop, close and stop."
+              : "Each press opens it or closes it, in turn."}
+          </p>`
         : nothing}
       ${canEnd
         ? chips("And then", "link-end", [null, again], ends ? again : null, (o) => o ?? "Nothing", (o) =>

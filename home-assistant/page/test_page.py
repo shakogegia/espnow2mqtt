@@ -840,7 +840,9 @@ def test_a_press_controls_several_lights(page, bridge):
     # A light can do nothing that a blind does
     blind = dialog.get_by_label("Lamp 3: Blind")
     blind.check()
-    expect(do.get_by_role("button")).to_have_text(["Open", "Close", "Stop", "Set position"])
+    expect(do.get_by_role("button")).to_have_text(
+        ["Open", "Close", "Stop", "One button", "Set position"]
+    )
     expect(dimmer).to_be_disabled()
     blind.uncheck()
     dimmer.check()
@@ -1005,6 +1007,67 @@ def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
     dialog.get_by_role("button", name="Cancel").click()
     rows.get_by_role("button", name="Remove").click()
     expect(rows).to_have_count(0)
+    bridge("fewer")
+
+
+def test_one_button_runs_a_light_for_the_stairs_and_a_blind(page, bridge):
+    bridge("more")
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    do = dialog.get_by_role("group", name="Do this")
+    then = dialog.get_by_role("group", name="And then")
+    rows = links.get_by_role("listitem")
+
+    # On for a while, and off at once for whoever is through already
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Desk panel: LED").check()
+    expect(do.get_by_role("button", name="Toggle")).to_have_attribute("aria-pressed", "true")
+    then.get_by_role("button", name="Turn off again").click()
+    expect(dialog.get_by_label("After")).to_have_value("5 min")
+    expect(dialog).to_contain_text("A press while it is on turns it off at once.")
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text(
+        [re.compile(r"Toggle\s+Desk panel: LED\s+Off again after 5 min")]
+    )
+    rows.get_by_role("button", name="Change").click()
+    expect(then.get_by_role("button", name="Turn off again")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    dialog.get_by_role("button", name="Cancel").click()
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+
+    # Open, stop, close and stop
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Lamp 3: Blind").check()
+    do.get_by_role("button", name="One button").click()
+    expect(dialog).to_contain_text("Each press does the next of open, stop, close and stop.")
+    expect(then).to_be_hidden()
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text(
+        [re.compile(r"Open, stop or close\s+Lamp 3: Blind\s+The next one with each press")]
+    )
+    rows.get_by_role("button", name="Change").click()
+    expect(do.get_by_role("button", name="One button")).to_have_attribute("aria-pressed", "true")
+    dialog.get_by_role("button", name="Cancel").click()
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+
+    # A bridge with older firmware can do neither
+    with_data(page, "(data) => { data.bridges[0].health.links_version = 2; return data; }")
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Desk panel: LED").check()
+    expect(do.get_by_role("button", name="Toggle")).to_have_attribute("aria-pressed", "true")
+    expect(then).to_be_hidden()
+    do.get_by_role("button", name="Turn on").click()
+    expect(then).to_be_visible()
+    dialog.get_by_label("Desk panel: LED").uncheck()
+    dialog.get_by_label("Lamp 3: Blind").check()
+    expect(do.get_by_role("button")).to_have_text(["Open", "Close", "Stop", "Set position"])
+    dialog.get_by_role("button", name="Cancel").click()
     bridge("fewer")
 
 
