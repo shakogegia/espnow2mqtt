@@ -321,6 +321,7 @@ class Bridge {
     // The states that it may read. nullopt if Home Assistant doesn't say it, and then it is all
     // that is shared with any device.
     std::optional<std::vector<std::string>> may_read;
+    bool old_may_read = false;  // it is from before this connection
     // What Home Assistant knows about them, sorted. nullopt until a Hello has paths.
     std::optional<std::vector<std::string>> told;
     uint32_t told_epoch = 0;  // of the device

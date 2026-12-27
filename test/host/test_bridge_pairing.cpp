@@ -444,6 +444,32 @@ TEST(a_new_key_may_not_read_what_the_old_one_could) {
   reads(kNow + 5000);
 }
 
+TEST(a_new_device_waits_until_home_assistant_says_what_it_may_read) {
+  const Hello ask{false, std::nullopt, {"light.desk"}};
+  for (const bool are_told : {true, false}) {
+    Device other = other_device();
+    Bridge bridge = ready_bridge(other);
+    if (are_told) {
+      bridge.on_mqtt_message(may_read_topic(other.mac),
+                             mark_text(key_mark(other.key)) + " light.desk", kNow);
+    }
+    receive(bridge, other.hello(ask));
+    bridge.on_mqtt_message("statestream/light/desk/state", "on", kNow);
+
+    permit(bridge);
+    Joiner joiner;
+    REQUIRE_OK(joiner.accept(receive(bridge, joiner.request())));
+    describe(bridge, joiner.device, kNow);
+    const Effects told = receive(bridge, joiner.device.hello(ask));
+    REQUIRE(told.send.size() == 1);
+    const Result<Packet> packet = open(joiner.device.key, told.send[0].bytes);
+    REQUIRE_OK(packet);
+    const Result<State> state = decode_state(packet->payload);
+    REQUIRE_OK(state);
+    CHECK((state->values.at(0) == std::nullopt) == are_told);
+  }
+}
+
 TEST(one_candidate_at_a_time) {
   Joiner first;
   Joiner second;

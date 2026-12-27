@@ -481,8 +481,16 @@ TEST(a_device_gets_only_the_states_that_it_may_read) {
     CHECK(values() == (Values{std::nullopt, time, std::nullopt, std::nullopt}));
   }
 
-  // The broker sends the list again after a reconnect, if it still has it
-  start(lamp.bridge, kNow);
+  // The list stays over a reconnect, because a device can ask before the broker has sent it again
+  allow(mark + " sun.sun");
+  lamp.bridge.on_mqtt_connected(kNow);
+  CHECK(values() == (Values{std::nullopt, time, "down", std::nullopt}));
+  allow(mark + " light.sofa");
+  lamp.bridge.on_mqtt_message(kClaimTopic, claim_text({lamp.bridge.id().mac}), kNow);
+  CHECK(values() == (Values{std::nullopt, time, std::nullopt, "off"}));
+
+  // The broker no longer has one, such as without the integration
+  CHECK(lamp.is_nudge(start(lamp.bridge, kNow)));
   CHECK(values() == (Values{"off", time, "down", "off"}));
 }
 

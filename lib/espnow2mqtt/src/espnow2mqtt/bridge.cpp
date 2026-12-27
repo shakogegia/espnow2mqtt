@@ -864,6 +864,7 @@ void Bridge::on_may_read(const Mac& mac, std::string_view text, uint64_t now, Ef
   std::copy_if(device.watched.begin(), device.watched.end(), std::back_inserter(refused),
                [&device = device](const std::string& path) { return !may_read(device, path); });
   device.may_read.reset();
+  device.old_may_read = false;
   if (!text.empty()) device.may_read = parse_may_read(text, device.key_mark);
   // The bridge may have the state already, for another device
   const bool has_more = std::any_of(refused.begin(), refused.end(), [&](const std::string& path) {
@@ -1212,7 +1213,10 @@ Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
   Device& device = devices_[mac];
   renewed.stored = std::move(device.stored);
   renewed.to_announce = device.to_announce;
-  if (device.may_read) renewed.may_read.emplace();  // that was for the old key
+  // Home Assistant says it for every device or for none, and has yet to do it for the new key
+  const bool are_told = std::any_of(devices_.begin(), devices_.end(),
+                                    [](const auto& entry) { return entry.second.may_read; });
+  if (are_told) renewed.may_read.emplace();
   renewed.saved_settings = std::move(device.saved_settings);  // for handle() to remove
   device = std::move(renewed);
   out.subscribe.push_back(owner_topic(mac));

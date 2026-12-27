@@ -279,6 +279,8 @@ Home Assistant's integration says in `espnow2mqtt/<mac>/may_read` which paths a 
 
 The integration publishes this for every device as soon as it knows the key, also without any path. Without a message, or with an empty one, a device may read all that is under `statestream`. So a bridge works without the integration, or with an older one. The integration makes the messages empty while Home Assistant has `mqtt_statestream`, because that shares states with all devices, and when somebody removes the integration.
 
+A list stays valid over a reconnect to the broker. If the broker hasn't sent it again when the echo of the bridge's claim arrives, it is gone. A device that has just paired may read nothing until its first list arrives, if another device of the bridge has a list.
+
 ### Set
 
 | Field | Type | Value |

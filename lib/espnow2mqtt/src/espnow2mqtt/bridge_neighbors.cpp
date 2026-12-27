@@ -54,7 +54,7 @@ Effects Bridge::on_mqtt_connected(uint64_t now) {
       device.presence->listens_since = now;
     }
     device.reachable.reset();
-    device.may_read.reset();
+    device.old_may_read = true;  // it counts until the broker had the time to send it again
     out.subscribe.push_back(owner_topic(mac));
     out.subscribe.push_back(may_read_topic(mac));
     out.subscribe.push_back(reachable_topic(mac));
@@ -110,7 +110,10 @@ void Bridge::give_up_name(Effects& out) {
 }
 
 void Bridge::start_work(uint64_t now, Effects& out) {
-  for (const auto& entry : devices_) out.unsubscribe.push_back(reachable_topic(entry.first));
+  for (const auto& [mac, device] : devices_) {
+    out.unsubscribe.push_back(reachable_topic(mac));
+    if (device.old_may_read) on_may_read(mac, "", now, out);  // the broker no longer has one
+  }
   out.subscribe.push_back(own_.topic(kAvailabilityPart));
   if (link_ != Link::Taken) {
     link_ = Link::Settling;
