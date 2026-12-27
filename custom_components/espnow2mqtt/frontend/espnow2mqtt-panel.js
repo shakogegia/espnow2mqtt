@@ -1739,7 +1739,7 @@ class Espnow2MqttPanel extends LitElement {
         <span class="signal">
           ${this._renderSignal(device)}
           ${via
-            ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${this._nextRelay(device)}`}
+            ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${this._nextRelay(device) ?? "the first relay"}`}
                 >via ${this._viaText(device)}</small
               >`
             : nothing}
