@@ -133,7 +133,7 @@ void UsbConnection::read_() {
 }
 
 void UsbConnection::write_() {
-  if (static_cast<int32_t>(this->write_at_ - millis()) > 0)
+  if (millis_64() < this->write_at_)
     return;
   auto *port = logger::global_logger;
   while (true) {
@@ -148,12 +148,12 @@ void UsbConnection::write_() {
       // Nobody reads, or not that fast. Each try can stop the main loop for 20 ms.
       if (!this->link_.is_open())
         this->unwritten_.clear();
-      this->write_at_ = millis() + (written == 0 ? BLOCKED_MS : 0);
+      this->write_at_ = millis_64() + (written == 0 ? BLOCKED_MS : 0);
       return;
     }
     if (IS_SERIAL) {
       // Another frame would have to wait for this one, and the main loop with it
-      this->write_at_ = millis() + size * BITS_PER_BYTE * 1000 / port->get_baud_rate();
+      this->write_at_ = millis_64() + size * BITS_PER_BYTE * 1000 / port->get_baud_rate();
       return;
     }
   }
