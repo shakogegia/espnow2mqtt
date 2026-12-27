@@ -24,7 +24,7 @@ Each row then has what starts it on the left and what it does on the right. Belo
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-direct-control-dark.webp">
-  <img width="560" src="./images/page-direct-control-light.webp" alt="Direct control on the page of the desk panel: a press of the hall button toggles its LED, and the lid of the mailbox and the soil moisture turn it on for a while.">
+  <img width="560" src="./images/page-direct-control-light.webp" alt="Direct control on the page of the desk panel: a press of the hall button toggles its LED, and the lid of the mailbox and the soil moisture turn it on for a while. Each row has a switch and buttons to try it, change it and remove it. The first row says that it ran just now.">
 </picture>
 
 The pencil changes a row, and the cross removes it. If that was a mistake, select **Undo** in the message at the bottom.
