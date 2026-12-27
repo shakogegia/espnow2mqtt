@@ -6,6 +6,32 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-27
+
+[Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) can now set the speed of a fan, the position of a blind and the color of a light. The page of a device that sleeps estimates how long its battery lasts. And a state that you allow one device to read no longer goes to the others.
+
+Update the Home Assistant integration first, and then the bridge. Your devices keep working without an update. Those on a battery should get it too, because it keeps a fault of the flash or the radio from emptying the battery.
+
+After the update, the ESP-NOW page may ask you if a device may read a state that it has read until now. Allow it there if it should.
+
+The changes to the bridge and the devices have passed all automatic tests, but nobody has tried them on real boards yet.
+
+### Security
+
+- A state that you allow one device to read goes only to that device. Before, your other paired devices got it too if they asked for it. If one of them did, the ESP-NOW page asks you if it may. With `mqtt_statestream`, every device can still read all that it shares. Update the integration and the bridge for this ([#560](https://github.com/shakogegia/espnow2mqtt/issues/560)).
+
+### Added
+
+- The page of a device that sleeps estimates how long its battery lasts, and says if the time awake or deep sleep uses more of it ([#540](https://github.com/shakogegia/espnow2mqtt/issues/540)).
+- For those who build on the protocol: a description can end with extras, which is the room for the fields of later versions. The bridge skips an extra that it doesn't know, so a newer device no longer has to hide a new field in an old one ([#568](https://github.com/shakogegia/espnow2mqtt/issues/568)).
+- [Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) can turn a fan on at a speed, move a blind to a position such as half open, and turn a light on in a warm or cold white or in a color. The dialog shows a field for each of these when everything that you ticked can do it. It needs no new firmware on the bridge ([#577](https://github.com/shakogegia/espnow2mqtt/issues/577)).
+
+### Fixed
+
+- A device on a battery no longer empties it if its flash or its radio stops working. It used to start again every second for as long as it had power. Now it sleeps before each new try, for up to an hour ([#603](https://github.com/shakogegia/espnow2mqtt/issues/603)).
+- [Convert an existing config](https://shakogegia.github.io/espnow2mqtt/convert) also takes a sensor with `entity_id` and `attribute` in front of `platform` ([#641](https://github.com/shakogegia/espnow2mqtt/issues/641)). Before, it asked you to change the config by hand.
+- Two rows of direct control that you turn off right after each other both stay off ([#640](https://github.com/shakogegia/espnow2mqtt/issues/640)). Before, the first one could be on again.
+
 ## [0.31.0] - 2026-12-27
 
 A row of [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) now has a switch that turns it off for a while. The page of a device that sleeps shows how long it is awake. And several fixes bring entities to Home Assistant that were missing or had the wrong name.
@@ -870,7 +896,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.28.1...v0.29.0
