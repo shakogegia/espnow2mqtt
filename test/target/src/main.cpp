@@ -68,7 +68,7 @@ void setup() {
     }
   }
   reported = reported && session->paired();
-  DeviceRtc rtc = session->sleep();
+  DeviceRtc rtc = session->sleep(millis());
   const bool woke = DeviceSession::wake(config(), rtc).ok();
   Serial.printf("paired and reported %d, woke again %d, %lu ms\n", reported, woke,
                 millis() - started);

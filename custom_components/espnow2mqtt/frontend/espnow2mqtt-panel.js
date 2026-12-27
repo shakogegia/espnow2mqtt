@@ -69,6 +69,13 @@ function ago(iso, now) {
   return `${duration(seconds).split(" ").slice(0, 2).join(" ")} ago`;
 }
 
+// How long a device on a battery is awake, and how often
+function awakeText({ awake_ms: ms, wakes_every: every }) {
+  const seconds = `${Number((ms / 1000).toPrecision(2))} s`;
+  if (!every) return `${seconds} each time`;
+  return `${seconds} every ${every < 60 ? `${every} s` : duration(every)}`;
+}
+
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // How a phone sorts, where the column headings don't fit. The worst comes first.
@@ -110,7 +117,7 @@ const REFUSALS = {
   NeedsCode: "The device has a pairing code. Start again and enter it.",
   HasNoCode: "The device has no pairing code. Start again without one.",
   TooOldForCode:
-    "The device has no pairing code, or its version of espnow2mqtt is too old for one with less than 16 characters. Start again without a code, or update the device first.",
+    "The device has no pairing code, or its version of espnow2mqtt is from before 0.21.0 and too old for one. Start again without a code, or update the device first.",
   TooManyTries: "There were too many tries with a wrong pairing code. Check the code of the device, then start again.",
 };
 
@@ -1929,7 +1936,8 @@ class Espnow2MqttPanel extends LitElement {
     );
   }
 
-  _changeLinks(bridge, remove, add) {
+  // What is added paused stays in Home Assistant, and the bridge doesn't do it for now
+  _changeLinks(bridge, remove, add, paused = false) {
     const plain = ({ source, trigger, when, target, control, command }) => ({
       source, trigger, when, target, control, command,
     });
@@ -1937,12 +1945,13 @@ class Espnow2MqttPanel extends LitElement {
       bridge: bridge.name,
       remove: remove.map(plain),
       add: add.map(plain),
+      paused: Boolean(paused),
     });
   }
 
-  async _changeLinksNow(bridge, remove, add) {
+  async _changeLinksNow(bridge, remove, add, paused = false) {
     try {
-      await this._changeLinks(bridge, remove, add);
+      await this._changeLinks(bridge, remove, add, paused);
       return true;
     } catch (error) {
       this._fire("hass-notification", { message: error.message });
@@ -1954,12 +1963,11 @@ class Espnow2MqttPanel extends LitElement {
     if (!(await this._changeLinksNow(bridge, links, []))) return;
     // To add one again says that its device is still the same, and only the user knows that
     const canUndo = links.every((link) => !link.new_key);
+    const undo = () => this._changeLinksNow(bridge, [], links, links[0].paused);
     this._fire("hass-notification", {
       message: "Removed from direct control",
       duration: 8000,
-      ...(canUndo
-        ? { action: { text: "Undo", action: () => this._changeLinksNow(bridge, [], links) } }
-        : {}),
+      ...(canUndo ? { action: { text: "Undo", action: undo } } : {}),
     });
   }
 
@@ -1967,15 +1975,27 @@ class Espnow2MqttPanel extends LitElement {
   _linkRows(device, bridge) {
     const rows = new Map();
     for (const link of bridge?.links ?? []) {
-      const { source, trigger, when, command, works, new_key: newKey } = link;
-      const id = JSON.stringify([source, trigger, when, command, works, newKey]);
+      const { source, trigger, when, command, works, new_key: newKey, paused } = link;
+      const id = JSON.stringify([source, trigger, when, command, works, newKey, paused]);
       rows.set(id, [...(rows.get(id) ?? []), link]);
     }
+    // By device and by what happens, so that a row stays where it is when it is turned off
+    const place = ([{ source, trigger, when, command }]) => {
+      const from = this._data.devices.find((d) => d.mac === source);
+      return [from ? this._name(from) : source, trigger, when, command];
+    };
+    const inOrder = (a, b) => {
+      const [x, y] = [place(a), place(b)];
+      const at = x.findIndex((part, i) => part !== y[i]);
+      return at < 0 ? 0 : x[at].localeCompare(y[at], undefined, { numeric: true });
+    };
     // On the page of a device, only what it starts and what it does
-    return [...rows.values()].filter(
-      (links) =>
-        !device || links.some(({ source, target }) => [source, target].includes(device.mac)),
-    );
+    return [...rows.values()]
+      .filter(
+        (links) =>
+          !device || links.some(({ source, target }) => [source, target].includes(device.mac)),
+      )
+      .sort(inOrder);
   }
 
   // The first page has everything that a bridge does by itself
@@ -2078,6 +2098,8 @@ class Espnow2MqttPanel extends LitElement {
       problem = `${source ? this._name(source) : "The device"} was paired again. Is it still the same device?`;
     } else if (!link.works) {
       problem = "This doesn't work any more. One of the devices has changed.";
+    } else if (link.paused) {
+      problem = "Turned off for now";
     } else {
       // Then nothing starts it, or the light doesn't hear of it
       const silent = [link.source, ...links.map((l) => l.target)]
@@ -2086,7 +2108,12 @@ class Espnow2MqttPanel extends LitElement {
       if (silent) problem = `${this._name(silent)} is silent, so this does nothing until it is back.`;
     }
     const between = (i) => (i === 0 ? "" : i === links.length - 1 ? " and " : ", ");
-    return html`<li class=${link.new_key ? "link asks" : "link"}>
+    const turn = (event) => {
+      // Back to what Lit knows, so that it sees every change
+      event.target.checked = !link.paused;
+      this._changeLinksNow(bridge, links, links, !link.paused);
+    };
+    return html`<li class="link ${link.new_key ? "asks" : ""} ${link.paused ? "paused" : ""}">
       <div class="rule grow">
         <span class="side">
           ${link.works
@@ -2112,14 +2139,26 @@ class Espnow2MqttPanel extends LitElement {
       </div>
       <span class="answers">
         ${link.new_key
-          ? html`<button class="text" @click=${() => this._changeLinksNow(bridge, links, links)}>
+          ? html`<button
+              class="text"
+              @click=${() => this._changeLinksNow(bridge, links, links, link.paused)}
+            >
               Use again
             </button>`
           : nothing}
         ${link.works
-          ? this._renderIconButton("pencil", "Change", () => {
-              this._dialog = this._linkDialog(device, bridge, links);
-            })
+          ? html`<input
+                type="checkbox"
+                role="switch"
+                class="switch"
+                aria-label="On"
+                title=${link.paused ? "Turn on again" : "Turn off for now"}
+                .checked=${!link.paused}
+                @change=${turn}
+              />
+              ${this._renderIconButton("pencil", "Change", () => {
+                this._dialog = this._linkDialog(device, bridge, links);
+              })}`
           : nothing}
         ${this._renderIconButton("close", "Remove", () => this._removeLinks(bridge, links))}
       </span>
@@ -2133,6 +2172,7 @@ class Espnow2MqttPanel extends LitElement {
     const source = this._data.devices.find((d) => d.mac === link.source);
     const dialog = {
       kind: "link", mac: device?.mac, bridge: bridge.name, links, command, percent, seconds,
+      paused: link.paused,
       from: `${link.source} ${link.trigger} ${link.when}`,
       to: links.map((l) => `${l.target} ${l.control}`),
     };
@@ -2309,7 +2349,7 @@ class Espnow2MqttPanel extends LitElement {
           control: control.key,
           command: joinCommand({ command, percent, seconds }),
         }));
-        await this._changeLinks(bridge, dialog.links ?? [], links);
+        await this._changeLinks(bridge, dialog.links ?? [], links, dialog.paused);
         return undefined;
       });
     };
@@ -2405,8 +2445,9 @@ class Espnow2MqttPanel extends LitElement {
           </p>`,
         )}
       <p class="hint">
-        The bridge does this by itself. If an automation already does the same, turn it off, or both
-        will act.
+        ${dialog.paused
+          ? "This is turned off for now, and stays off."
+          : "The bridge does this by itself. If an automation already does the same, turn it off, or both will act."}
       </p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
@@ -2441,6 +2482,7 @@ class Espnow2MqttPanel extends LitElement {
       ["Packet loss", loss, lossTone(device.loss)],
       ["Connected through", this._viaText(device) ?? (device.route ? direct : "Unknown")],
       battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
+      device.awake_ms && ["Awake", awakeText(device)],
       (device.update || device.sw_version) && [
         "Firmware",
         device.update ? this._version(device.update.installed) : device.sw_version,
@@ -5415,6 +5457,46 @@ class Espnow2MqttPanel extends LitElement {
       grid-column: 1 / -1;
       padding-left: 40px;
     }
+    .paused .side {
+      opacity: 0.5;
+    }
+    input.switch {
+      appearance: none;
+      position: relative;
+      width: 36px;
+      height: 20px;
+      margin: 0 4px;
+      flex: none;
+      align-self: center;
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--primary-text-color) 35%, transparent);
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    input.switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+      transition: transform 0.15s;
+    }
+    input.switch:checked {
+      background: var(--primary-color);
+    }
+    input.switch:checked::after {
+      transform: translateX(16px);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      input.switch,
+      input.switch::after {
+        transition: none;
+      }
+    }
     .requests li > ha-icon,
     .requests small {
       color: var(--secondary-text-color);
@@ -5736,6 +5818,13 @@ class Espnow2MqttPanel extends LitElement {
       }
       .rule > ha-icon {
         display: none;
+      }
+      /* The text needs the whole width, so the switch and the buttons go below it */
+      .requests li.link:not(.asks) {
+        row-gap: 0;
+      }
+      .requests li.link:not(.asks) .grow {
+        flex-basis: 100%;
       }
       .firmware h2 {
         flex-basis: 100%;

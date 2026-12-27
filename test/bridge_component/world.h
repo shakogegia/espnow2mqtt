@@ -146,6 +146,7 @@ class World {
 
   void start() {
     this->program_.reset();
+    esphome::App.scheduler.clear();
     this->program_ = std::make_unique<Program>();
     esphome::mqtt::global_mqtt_client = &this->program_->mqtt;
     this->program_->component.set_parent(&this->program_->radio);
@@ -317,6 +318,7 @@ class World {
       program.radio.loop();
       program.component.run_timeouts();
       program.usb_update.run_timeouts();
+      esphome::App.scheduler.run();
     });
   }
 
