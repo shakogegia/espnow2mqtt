@@ -41,6 +41,8 @@ These are a few examples of what you can choose:
 |---|---|---|
 | A button is pressed | Toggle the light | |
 | A button is pressed | Turn the light on | Turn it off after 5 minutes |
+| A button is pressed | Toggle the light of the stairs | Turn it off again after 5 minutes |
+| A button is pressed | Open, stop or close the blind, one with each press | |
 | A button is held | Make the light brighter | |
 | A motion sensor detects something | Turn the light on | Turn it off 5 minutes after the motion ends |
 | The humidity goes above 60 % | Turn the fan on | Turn it off 10 minutes after the humidity is below 57 % |
@@ -57,6 +59,13 @@ Some things take a value, and the dialog shows a field for it when they can:
 - A blind moves to a position: select **Set position**. 0% is closed, and 100% is open.
 
 Without a value, a light and a fan turn on as they were the last time.
+
+Two things are made for a single button:
+
+- **Toggle** with **Turn off again** is for a light that should not stay on, such as on the stairs. A press turns it on for the time that you choose. A press while it is on turns it off at once, for whoever is through already.
+- **One button** runs a blind. The first press opens it, a press while it moves stops it, and the next one sends it back the other way. A blind that doesn't say that it moves opens and closes in turn.
+
+Both need the newest firmware on the bridge. The dialog doesn't offer them to a bridge that is older, so [update the bridge](bridge.md#updates) if they are missing.
 
 For more than one light, tick all of them. They share a row, and you change them together. A light and a blind can't share one, because nothing fits both.
 
