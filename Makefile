@@ -63,7 +63,7 @@ ESPHOME_INSTALLED := $(ESPHOME_VENV)/.esphome-$(ESPHOME_VERSION)
 export ESPHOME_DATA_DIR := $(CURDIR)/$(BUILD)/esphome
 
 # The simulation runs as separate targets, so that make -j spreads it out.
-# E2M_SIM_SEEDS=5000 make -j4 sim runs it for longer.
+# E2M_SIM_SEEDS=5000 make -j4 sim runs it for longer, as the workflow "Long simulation" does every week.
 SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_

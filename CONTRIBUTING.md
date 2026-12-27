@@ -36,7 +36,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 - `lib/espnow2mqtt` holds the protocol and both sides of it. It has no dependency on ESPHome, and all but the `esp32_*` files run on a computer. Most changes belong here.
 - `enclosure/` has the printable case. `make enclosure` writes the STL files from `bridge.scad`.
 - `components/` connects the library to ESPHome.
-- `test/host` has the tests and a simulation with a bad radio, power losses and an attacker.
+- `test/host` has the tests and a simulation with a bad radio, power losses and an attacker. Every week, GitHub runs that simulation for much longer.
 - [`docs/protocol.md`](docs/protocol.md) is the reference for every byte. Change it together with the code.
 
 A change to the packet format breaks devices that people already use, so it needs a good reason and a file in `changes/`.

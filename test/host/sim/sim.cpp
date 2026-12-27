@@ -19,7 +19,7 @@
 //   - nothing is left to do once the losses stop.
 //
 // Usage: sim <shard> <shards> [seed to trace]
-// E2M_SIM_SEEDS sets how many seeds all shards run together.
+// E2M_SIM_SEEDS sets how many seeds all shards run together, and E2M_SIM_FIRST where they start.
 
 #include <algorithm>
 #include <cstdarg>
@@ -1305,8 +1305,12 @@ Result<Bytes> watched_seal(const Key& key, const Nonce& nonce, ByteView aad, Byt
 int main(int argc, char** argv) {
   const uint64_t shard = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 0;
   const uint64_t shards = argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 1;
-  const char* wanted = std::getenv("E2M_SIM_SEEDS");
-  const uint64_t seeds = wanted ? std::strtoull(wanted, nullptr, 10) : 48;
+  auto setting = [](const char* name, uint64_t normal) {
+    const char* text = std::getenv(name);
+    return text ? static_cast<uint64_t>(std::strtoull(text, nullptr, 10)) : normal;
+  };
+  const uint64_t first = setting("E2M_SIM_FIRST", 0);
+  const uint64_t end = first + setting("E2M_SIM_SEEDS", 48);
   auto run = [](uint64_t seed) {
     g_seed = seed;
     g_now = 0;
@@ -1319,7 +1323,7 @@ int main(int argc, char** argv) {
     return g_failures == 0 ? 0 : 1;
   }
   uint64_t ran = 0;
-  for (uint64_t seed = shard; seed < seeds && g_failures == 0; seed += shards, ++ran) run(seed);
+  for (uint64_t seed = first + shard; seed < end && g_failures == 0; seed += shards, ++ran) run(seed);
   const Totals& t = g_totals;
   std::printf("sim %llu/%llu: %llu seeds, %llu frames, %llu lost, %llu replayed (%llu after use), "
               "%llu resyncs\n"
