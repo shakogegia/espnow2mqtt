@@ -2320,7 +2320,8 @@ class Espnow2MqttPanel extends LitElement {
       ...(command === "ON" && range("color") ? ["color"] : []),
     ];
     const tint = tints.includes(dialog.tint) ? dialog.tint : undefined;
-    const kelvins = mireds && [Math.ceil(1e6 / mireds[1] / 50) * 50, Math.floor(1e6 / mireds[0] / 50) * 50];
+    // Rounded as the values themselves, or the field could refuse what is set already
+    const kelvins = mireds && [toKelvin(mireds[1]), toKelvin(mireds[0])];
     const kelvin = tint === "white" ? dialog.kelvin : undefined;
     const color = tint === "color" ? (dialog.color ?? "#ffffff") : undefined;
     // Fans count their speeds differently, so one field is only for those that count alike
