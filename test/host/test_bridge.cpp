@@ -221,6 +221,37 @@ TEST(bridge_republishes_an_unchanged_description_without_saving_it) {
   CHECK_EQ(payload_on(again, kHallTopic), hall_payload(kTemperature + "," + kButton));
 }
 
+TEST(bridge_takes_a_description_with_fields_that_it_does_not_know) {
+  Device device = hall_device();
+  // No product, and one extra of a later version with two bytes
+  for (const uint8_t byte : check::hex("00 00000000  05 0200 abcd")) {
+    device.description.push_back(byte);
+  }
+  Bridge bridge(kBridge, kBridgeEpoch, 0);
+  bridge.restore({device.mac, {device.key, {}}});
+  connect(bridge);
+  own(bridge, device);
+
+  Effects effects = describe(bridge, device);
+  CHECK(!effects.refused);
+  REQUIRE(effects.publish.size() == 2);
+  CHECK_EQ(effects.publish[1].payload, hall_payload(kTemperature + "," + kButton));
+  // It keeps the bytes as they came, because their hash is in every packet of the device
+  REQUIRE(effects.save.size() == 1);
+  CHECK_EQ(effects.save[0].saved.description, device.description);
+  CHECK_EQ(payload_on(receive(bridge, device.report(Report{{{1, 1.0f}}})), kState),
+           std::string("1"));
+
+  // And reads them again after a restart
+  Bridge restarted(kBridge, kBridgeEpoch + 1, 0);
+  restarted.restore({device.mac, {device.key, device.description}});
+  connect(restarted);
+  own(restarted, device);
+  device.peer_epoch = kBridgeEpoch + 1;
+  CHECK_EQ(payload_on(receive(restarted, device.report(Report{{{1, 2.0f}}})), kState),
+           std::string("2"));
+}
+
 TEST(bridge_keeps_the_old_description_when_a_new_one_is_invalid) {
   Device device = hall_device();
   Bridge bridge = ready_bridge(device);

@@ -120,6 +120,14 @@ bool operator==(const Description& a, const Description& b);
 Result<Bytes> encode(const Description& description);
 Result<Description> decode_description(ByteView encoded);
 
+// A description can end with extras: for each, its type, the number of its bytes as a u16, and
+// these bytes. That is the room for the fields of later versions. A bridge skips a type that it
+// doesn't know, so the device still works without what the field is for. From this type on it
+// refuses the description instead, for a field that a device can't do without.
+// A bridge before 0.31.0 refuses every extra, so a device sends one only for what its user has
+// set, and never one for all devices.
+constexpr uint8_t kFirstNeededExtra = 128;
+
 // The version of a device's firmware with that of this library behind it, such as
 // "1.2.0 (espnow2mqtt 0.8.1)". It has no field of its own, because an older bridge
 // refuses a description with one that it doesn't know.

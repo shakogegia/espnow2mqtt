@@ -331,8 +331,9 @@ A device sends its [encoded description](#description-encoding) in one or more `
 | `expire_after_s` | `u16` | Seconds until values from this device expire. `0` means they never expire |
 | `entity_count` | `u8` | Number of entities |
 | entities | | `entity_count` entities |
-| `product` | `str` | Only if the device takes [firmware updates](#firmware-updates). Matches `[a-z0-9_]{1,32}` |
-| `build` | `u32` | Only with `product`. The build number of the firmware |
+| `product` | `str` | Only if the device takes [firmware updates](#firmware-updates), or if extras follow. Matches `[a-z0-9_]{1,32}`, or is empty in front of extras |
+| `build` | `u32` | Only with `product`. The build number of the firmware, or 0 with an empty `product` |
+| extras | | The rest of the description. For each, its type as a `u8`, the number of its bytes as a `u16`, and these bytes. See [Extras of a description](#description-extras) |
 
 Each entity has these fields.
 
@@ -358,11 +359,20 @@ Each entity has these fields.
 
 An `options` field with a count of 0 means no options. A `Sensor` has no options, so its `options` can hold one digit, such as `2`: how many decimals to show. The [discovery message](#discovery-payload) passes it on.
 
+#### Extras of a description {#description-extras}
+
+`extras` has room for the fields that later versions add. No type has a meaning yet.
+
+- The bridge skips an extra with a type below 128 that it doesn't know. The device works then, without what that field is for.
+- The bridge refuses a description with an extra from type 128 on that it doesn't know, with `Unsupported`. Those are for a field that a device can't do without.
+
+A bridge before 0.31.0 refuses every extra with `TrailingBytes`. So a device sends an extra only for something that its user has set, and never one for all devices. The guide of what the field is for says which bridge it needs.
+
 #### Firmware version
 
 The device library adds its own version to that of the firmware, such as `1.2.0 (espnow2mqtt 0.8.1)`, or only `espnow2mqtt 0.8.1` if the firmware has none. In ESPHome, the version of the firmware is that of the `project`, or else `ESPHome 2026.12.2`. If the text would be longer than 63 bytes, the library leaves its version out. The bridge passes the text on as it is, except in the [update message](#update-message), where it leaves out the library.
 
-This is not a field of its own, because older bridges refuse a description with bytes that they don't know.
+This is not a field of its own, because bridges before 0.31.0 refuse a description with bytes that they don't know.
 
 ### Entity kinds
 
@@ -464,7 +474,8 @@ A description comes from a device, so the bridge treats it as untrusted. Decodin
 | Rule | Error |
 |---|---|
 | The data ends before the last field | `Truncated` |
-| Bytes remain after the last field | `TrailingBytes` |
+| An empty `product` has a `build` that is not 0, or no extra behind it | `TrailingBytes` |
+| An extra has a type from 128 on. The bridge knows none of them yet | `Unsupported` |
 | A string is longer than 63 bytes | `BadString` |
 | `kind` is not in the entity kind table | `UnknownKind` |
 | `key` does not match `[a-z0-9_]{1,32}` | `BadKey` |
