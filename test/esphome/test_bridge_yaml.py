@@ -87,6 +87,46 @@ class Usb(unittest.TestCase):
         self.assertEqual(code, 0, output)
 
 
+class Tls(unittest.TestCase):
+    """What docs/install.md says about a broker with TLS. Only a bridge with its own YAML can have it."""
+
+    PAGE = (ROOT / "docs" / "install.md").read_text()
+
+    def has(self, options: str, **parts: bool) -> None:
+        text = BRIDGE.replace("\nmqtt:\n", "\nmqtt:\n" + options)
+        self.assertNotEqual(text, BRIDGE)
+        generated = generate(self, text, "esp32c3")[1]
+        for part, is_there in parts.items():
+            # Not assertIn, which would print all of the generated code
+            self.assertEqual(part in generated, is_there, part)
+
+    def test_the_config_of_the_guide(self):
+        found = re.search(r"\{#tls\}\n.*?```yaml\nmqtt:\n(.*?)```", self.PAGE, re.S)
+        self.assertIsNotNone(found)
+        self.has(
+            found[1],
+            USE_MQTT_TLS=True,
+            set_broker_port=True,
+            set_ca_certificate=True,
+            USE_MQTT_CERT_BUNDLE=False,
+            USE_MQTT_TLS_INSECURE=False,
+            set_skip_cert_cn_check=False,
+        )
+        self.assertIn("  port: 8883\n", found[1])
+
+    def test_a_certificate_of_a_public_authority(self):
+        self.has("  tls: true\n", USE_MQTT_TLS=True, USE_MQTT_CERT_BUNDLE=True, USE_MQTT_TLS_INSECURE=False)
+
+    def test_websockets(self):
+        for transport, tls in (("ws", False), ("wss", True)):
+            with self.subTest(transport):
+                self.has(f"  transport: {transport}\n", set_transport=True, USE_MQTT_TLS=tls)
+
+    def test_the_bridge_without_the_options_has_none_of_it(self):
+        self.assertNotIn("USE_MQTT_TLS", generate(self, BRIDGE, "esp32c3")[1])
+        self.assertIn("/install#tls\n", BRIDGE)
+
+
 class Name(unittest.TestCase):
     def config(self, name: str) -> tuple[int, str]:
         text = INSTALLER.replace("  id: bridge\n", f"  id: bridge\n  name: {name}\n")

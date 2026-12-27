@@ -47,6 +47,21 @@ class Workflows(unittest.TestCase):
                         if "secrets." in step:
                             self.assertNotIn("pip install", step)
 
+    def test_the_website_build_never_has_the_firmware(self):
+        # The build runs npm packages. If the firmware were there, one of them could change what
+        # every bridge installs as its next update.
+        docs = jobs(WORKFLOWS / "docs.yml")
+        self.assertEqual(list(docs), ["build", "firmware", "deploy"])
+        self.assertRegex(docs["build"], r"\bnpm run build\b")
+        self.assertNotRegex(docs["build"], r"firmware|release")
+        self.assertIn("tools/firmware.py site site/firmware", docs["firmware"])
+        self.assertIn("test ! -e site/firmware\n", docs["firmware"])
+        self.assertNotRegex(docs["firmware"], r"\b(npm|npx|node|pip)\b")
+        self.assertIn("    needs: firmware\n", docs["deploy"])
+        # Only the job without npm makes what gets deployed
+        self.assertNotIn("upload-pages-artifact", docs["build"])
+        self.assertIn("upload-pages-artifact", docs["firmware"])
+
 
 if __name__ == "__main__":
     unittest.main()

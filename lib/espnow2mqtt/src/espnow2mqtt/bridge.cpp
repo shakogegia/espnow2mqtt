@@ -1147,16 +1147,14 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
               packet.header.seq.epoch, 0, candidate_->response, radio.source, out);
 }
 
-// If the device and the bridge can't agree on a code. An old answer to a short one would
-// let anybody who asks for it find the code, also that of a new device.
+// If the device and the bridge can't agree on a code. An old answer would let anybody who
+// asks for it try codes at home, also the code of a new device. So there is none for a code.
 std::optional<Error> Bridge::refusal_for_code(const Packet& packet) const {
   const bool has_code = packet.header.type == PacketType::CodePairReq ||
                         says_code_support(packet, CodeSupport::HasCode);
   if (has_code) return code_.empty() ? std::optional(Error::NeedsCode) : std::nullopt;
   if (code_.empty()) return std::nullopt;
-  if (says_code_support(packet, CodeSupport::NoCode)) return Error::HasNoCode;
-  if (code_.size() < kMinCodeForPairResp) return Error::TooOldForCode;
-  return std::nullopt;
+  return says_code_support(packet, CodeSupport::NoCode) ? Error::HasNoCode : Error::TooOldForCode;
 }
 
 Result<Bridge::Candidate> Bridge::make_candidate(const Mac& mac, const CodePairReq& request,
@@ -1174,8 +1172,9 @@ Result<Bridge::Candidate> Bridge::make_candidate(const Mac& mac, const CodePairR
                      encode(CodePairResp{request.device, bridge_key, result->confirm}),
                      result->key, now};
   }
+  // A PairReq gets an answer only while no code is set
   Result<PairingResult> result = derive_pairing(
-      *shared, PairingTranscript{request.device, bridge_key, mac, own_.mac, code_});
+      *shared, PairingTranscript{request.device, bridge_key, mac, own_.mac, std::string()});
   if (!result) return result.error();
   return Candidate{mac, PacketType::PairReq, request.device,
                    encode(PairResp{request.device, bridge_key, result->confirm}), result->key, now};

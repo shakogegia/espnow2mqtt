@@ -58,14 +58,14 @@ You need [the setup](#set-it-up-once) for both ways. Leave the `name` and the `p
 
 ### Install from ESPHome {#build}
 
-1. Change the device's YAML in ESPHome and save it. The device's page has a link to it under **Install new firmware**, from version 0.22.0 of the integration.
+1. Change the device's YAML in ESPHome and save it. The device's page has a link to it under **Install new firmware**.
 2. On the **ESP-NOW** page, open the device and select **Install from ESPHome**.
 
 ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so, and ESPHome shows why when you open the device there.
 
-If the YAML has changes that the device doesn't have yet, the list of devices says **Update available**, and the page of the device says **Changed in ESPHome**. As in ESPHome, every saved edit counts, even a comment. Select **Update them** below the list to update all of these devices, one after the other. That button needs version 0.20.0 of the integration.
+If the YAML has changes that the device doesn't have yet, the list of devices says **Update available**, and the page of the device says **Changed in ESPHome**. As in ESPHome, every saved edit counts, even a comment. Select **Update them** below the list to update all of these devices, one after the other.
 
-Versions 0.16 and 0.17 of the integration call the button **Build and install**, and older ones don't have it. If ESPHome is an app in Home Assistant, it is there without a setup.
+If ESPHome is an app in Home Assistant, the button is there without a setup.
 
 #### ESPHome in its own container or on another computer {#esphome-address}
 
@@ -75,7 +75,7 @@ Tell Home Assistant once where your ESPHome is:
 2. Under **Address of ESPHome**, enter the address where you open it in your browser, such as `http://192.0.2.10:6052`. An address with `localhost` works only if both run on the same computer and the container of Home Assistant uses the network of its host.
 3. If ESPHome asks for a user name and a password, enter them, too. Home Assistant keeps them in its settings, so they are also in its backups.
 
-Home Assistant checks that ESPHome answers, and the page then has the button. This needs version 0.17.0 of the integration and a current version of ESPHome, which has to run while you build.
+Home Assistant checks that ESPHome answers, and the page then has the button. ESPHome has to run while you build, in a current version.
 
 ### What happens then
 

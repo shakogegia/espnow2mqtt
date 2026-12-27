@@ -29,7 +29,7 @@ If Home Assistant runs in a container, it has no apps. Run a broker such as [Mos
 
 ## 2. Install the bridge
 
-For most homes, a bridge on Wi-Fi is right: **[install it from your browser](flash.md)**. You connect the board, press a button and enter your Wi-Fi.
+For most homes, a bridge on Wi-Fi is right: **[install it from your browser](flash.md)**. You connect the board, press a button and enter your Wi-Fi. After that it needs only power, so it can go on any USB charger.
 
 Instead of Wi-Fi, it can use a USB cable to the computer that runs Home Assistant. And instead of the browser, you can install either one with ESPHome. [Set up a bridge](bridges.md) helps you choose.
 
@@ -67,4 +67,4 @@ A board that was paired before doesn't look for a bridge by itself. During the c
 
 Then [pair each device](pairing.md) once, as in step 5. The [examples](examples.md) show how to connect different things. For a simple sensor, there is also a [ready-made one](sensor.md) that needs no config.
 
-If something doesn't work, [Troubleshooting](troubleshooting.md) explains the messages and what to try.
+If something doesn't work, [Troubleshooting](troubleshooting.md) explains the messages and what to try. [Common questions](faq.md) has short answers, such as how far it reaches and what happens while Home Assistant is off.

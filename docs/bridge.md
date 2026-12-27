@@ -52,8 +52,6 @@ To change it, click the pencil on the bridge's card, and then **Change** next to
 
 The bridge hears only Wi-Fi. It can't hear Zigbee, a microwave, or a board that sends badly on one channel. So the page also looks at your devices: if they get through well, it suggests to stay, and if many of their packets get lost or they are all gone, it suggests another channel.
 
-This needs version 0.16.0 or later of the integration and the bridge.
-
 After a change, a device that is always on finds the bridge within about two minutes, and one that sleeps when it next wakes. You don't pair them again.
 
 If they don't come back within a few minutes, [try another channel](troubleshooting.md#usb-channel).

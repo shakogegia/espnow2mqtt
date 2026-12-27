@@ -54,6 +54,7 @@ mqtt:
   broker: !secret mqtt_broker
   username: !secret mqtt_username
   password: !secret mqtt_password
+  # For a broker with TLS: https://shakogegia.github.io/espnow2mqtt/install#tls
   # espnow2mqtt publishes its own discovery messages.
   discovery: false
   # The broker would keep the bridge's IP address, and Home Assistant would offer the board as a new

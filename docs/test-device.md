@@ -2,7 +2,7 @@
 
 This is a quick way to see if your bridge works, before you connect your own devices. The test device needs only a second board and a [bridge](bridges.md) that works: nothing to wire and nothing to fill in. It sends a measurement, and has a switch and a button to try.
 
-1. Connect a second board, an ESP32 or an ESP8266, and install the test device on it.
+1. Connect a second board, an ESP32 or an ESP8266, and install the test device on it. If the bridge is on the same computer, take care to pick the port of the second board. Unplug the second board for a moment to see which port disappears.
 
    <FlashButton firmware="test-device" label="Install the test device" />
 

@@ -25,7 +25,7 @@ hero:
 
 **ESP-NOW** is a radio link that ESP32 and ESP8266 boards have built in. They use it to talk to each other directly, without a router. **MQTT** is how the bridge passes the messages on to Home Assistant.
 
-**Is it for you?** Yes, if you build your own devices with ESP32 or ESP8266 boards, and want them on a battery or off your Wi-Fi. Each device needs this project's code, which you add in ESPHome or Arduino. So it doesn't work with ready-made products, unless you can install your own firmware on them. A device that sends a lot of data, such as video, is better on Wi-Fi.
+**Is it for you?** Yes, if you build your own devices with ESP32 or ESP8266 boards, and want them on a battery or off your Wi-Fi. Each device needs this project's code, which you add in ESPHome or Arduino. So it doesn't work with ready-made products, unless you can install your own firmware on them. A device that sends a lot of data, such as video, is better on Wi-Fi. [Common questions](faq.md) has more.
 
 ## What makes it useful
 

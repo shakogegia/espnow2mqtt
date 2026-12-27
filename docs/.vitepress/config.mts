@@ -54,6 +54,8 @@ export default defineConfig({
   base: '/espnow2mqtt/',
   cleanUrls: true,
   srcExclude: ['README.md', 'parts/**'],
+  // For search engines. The address ends with the base, because the site is not at the top of its host.
+  sitemap: { hostname: 'https://shakogegia.github.io/espnow2mqtt/' },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/espnow2mqtt/icon.svg' }],
     ['meta', { property: 'og:title', content: 'espnow2mqtt' }],
@@ -147,8 +149,9 @@ export default defineConfig({
       {
         text: 'Help',
         items: [
+          { text: 'Common questions', link: '/faq' },
           { text: 'Troubleshooting', link: '/troubleshooting' },
-          { text: 'Report a problem', link: `${REPO}/issues/new/choose` },
+          { text: 'Ask a question or report a problem', link: `${REPO}/issues/new/choose` },
         ],
       },
     ],
@@ -239,7 +242,10 @@ export default defineConfig({
       },
       {
         text: 'Help',
-        items: [{ text: 'Troubleshooting', link: '/troubleshooting' }],
+        items: [
+          { text: 'Common questions', link: '/faq' },
+          { text: 'Troubleshooting', link: '/troubleshooting' },
+        ],
       },
       {
         text: 'Advanced',

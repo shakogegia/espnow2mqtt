@@ -30,6 +30,26 @@ You need [what every setup needs](start.md#what-you-need), with MQTT in Home Ass
 
 If the same board is also listed under **ESPHome**, select **Ignore** there. Your devices come [through MQTT](integration.md#mqtt-or-esphome), and ESPHome would show only the bridge itself.
 
+## A broker with TLS {#tls}
+
+The bridge sends its MQTT login and the states of your devices without encryption, as most things in a home network do. Whoever can read the traffic between the bridge and the broker can read them too. If your broker has a port with TLS, add the port and the certificate under `mqtt:` in the config:
+
+```yaml
+mqtt:
+  port: 8883
+  certificate_authority: |
+    -----BEGIN CERTIFICATE-----
+    The certificate that signed the one of your broker
+    -----END CERTIFICATE-----
+```
+
+- **`certificate_authority`** is the certificate that signed your broker's certificate. That is the broker's own certificate if it signed itself. With a certificate from a public authority such as Let's Encrypt, write `tls: true` instead, and the bridge trusts the authorities that ESPHome brings along.
+- **`mqtt_broker`**, in your secrets, has to be a name that the certificate is for. The bridge refuses a certificate for another name, so the IP address only works if the certificate lists it.
+
+A broker that only takes WebSockets works the same way, with `transport: ws`, or `transport: wss` with TLS. [ESPHome's MQTT page](https://esphome.io/components/mqtt/) has all the options.
+
+A bridge [from the browser](flash.md) can't do either, because its ready firmware has neither TLS nor WebSockets for MQTT. If the MQTT integration of Home Assistant uses a certificate or WebSockets, build the bridge in ESPHome, as on this page.
+
 ## What's next
 
 <!--@include: ./parts/next.md-->

@@ -1,0 +1,15 @@
+name: Question
+description: You want to know if or how something works.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [common questions](https://shakogegia.github.io/espnow2mqtt/faq) may have the answer already. If something doesn't work, use the bug report.
+  - type: textarea
+    id: question
+    attributes:
+      label: What do you want to know?
+      description: Say what you want to build, such as the boards and what they should do. That helps with the answer.
+    validations:
+      required: true
