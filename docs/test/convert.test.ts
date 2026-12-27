@@ -152,14 +152,16 @@ test('a state that the bridge can’t read stays', () => {
 
 test('several things that go from the start of an item', () => {
   const item = (dash: string, more: string) =>
-    convert(`${ESP}${WIFI}sensor:\n${dash}entity_id: sensor.x\n${more}`).text.split('\nsensor:\n')[1]
+    convert(`${ESP}${WIFI}sensor:\n${dash}state_topic: a/b\n${more}`).text.split('\nsensor:\n')[1]
+  assert.equal(item('  - ', '    qos: 1\n    platform: adc\n    pin: 3\n'), '  - platform: adc\n    pin: 3\n')
+  assert.equal(item('-   ', '    qos: 1\n    pin: 3\n    platform: adc\n'), '-   pin: 3\n    platform: adc\n')
+})
+
+test('a state of Home Assistant with its name in front of the platform', () => {
+  const sensor = '  - entity_id: sensor.x\n    attribute: humidity\n    platform: homeassistant\n    id: x\n'
   assert.equal(
-    item('  - ', '    attribute: humidity\n    platform: homeassistant\n    id: x\n'),
-    '  - platform: template\n    id: x\n',
-  )
-  assert.equal(
-    item('-   ', '    attribute: humidity\n    id: x\n    platform: homeassistant\n'),
-    '-   id: x\n    platform: template\n',
+    convert(`${ESP}${WIFI}sensor:\n${sensor}`).text.split('\nsensor:\n')[1],
+    sensor.replace('homeassistant', 'espnow2mqtt_device'),
   )
 })
 
