@@ -468,6 +468,8 @@ class Bridge {
                        uint64_t now, Effects& out);
   bool changes_a_link(const Device& device, const Packet& packet) const;
   KnownState known_state(const ControlLink& link) const;
+  void ask_known_states(Effects& out);
+  bool hear_known_state(std::string_view topic, std::string_view payload, Effects& out);
   static void note_state(Device& device, const Entity& entity, const Value& value);
   bool is_linked(const Mac& mac) const;
   bool works_offline(const Device& device, const Packet& packet) const;
@@ -539,6 +541,7 @@ class Bridge {
   std::vector<Recent> recent_;  // oldest first, one per topic
   std::vector<RunningLink> links_;
   // From the broker on this connection, until it is sure that they are for this bridge
+  std::vector<std::string> asked_states_;  // topics whose first message says how a control is
   std::optional<std::vector<ControlLink>> heard_links_;
 
   // The products of the devices, with the newest firmware on the broker.

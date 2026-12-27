@@ -586,6 +586,7 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   if (description->build >= device.update.target) device.update = {};
   follow_products(out);
   publish_update(mac, device, out);
+  ask_known_states(out);
   return {};
 }
 
@@ -717,6 +718,8 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     read_backup(payload, out);
   } else if (std::optional<FirmwareTopic> firmware = parse_firmware_topic(topic)) {
     on_firmware(*firmware, payload, out);
+  } else if (hear_known_state(topic, payload, out)) {
+    // That was all
   } else if (std::optional<CommandTarget> target = parse_command_topic(topic)) {
     if (Result<void> used = command(*target, payload, now, out); !used) out.refused = used.error();
   } else if (std::optional<std::string> path = states_.update(topic, payload)) {

@@ -53,11 +53,14 @@ struct LinkAction {
   std::optional<uint32_t> back_after_s;
 };
 LinkAction parse_action(std::string_view command);
-// What the bridge knows of a control since it started, from reports and commands.
+// What the bridge knows of a control, from reports, commands and the broker.
 struct KnownState {
   std::optional<bool> on;
   std::optional<float> brightness;  // also of a light that is off
+  bool from_broker = false;         // so it can be old
 };
+// From the message on the state topic of a control that can be on or off.
+KnownState parse_known_state(std::string_view payload);
 // The command for the device, with which the words above depend on how it is. Empty if there
 // is nothing to do.
 std::string command_for(std::string_view command, const KnownState& known);
