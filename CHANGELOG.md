@@ -6,6 +6,35 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-27
+
+An ESP32 gets new firmware over ESP-NOW much faster. The ESP-NOW page asks for the area of a new device, and there are more [examples](https://shakogegia.github.io/espnow2mqtt/examples) to start from, such as an electricity meter or the level of a tank.
+
+Update the Home Assistant integration first, then the bridge, and then your devices. The first update of a device still takes as long as before, and the ones after it are faster. Relays need no update, and what you don't update keeps working.
+
+The faster updates have passed all automatic tests, but nobody has tried them on a real board yet. An ESP32 keeps its old firmware if an update fails.
+
+### Added
+
+- The Arduino example `climate` measures temperature, humidity and air pressure with a BME280, on a battery. The guide shows [a sketch before and after the change](https://shakogegia.github.io/espnow2mqtt/arduino#change) from Wi-Fi and MQTT to the bridge ([#453](https://github.com/shakogegia/espnow2mqtt/issues/453)).
+- The ESP-NOW page asks for the area of a device after pairing, next to its name. To change it later, click the pencil on the page of the device. The pencil of a bridge has the area too ([#447](https://github.com/shakogegia/espnow2mqtt/issues/447)).
+- [Examples](https://shakogegia.github.io/espnow2mqtt/examples) for an electricity meter, the level of a tank, somebody in a room who sits still, and a garage door. **Create it in ESPHome** on the ESP-NOW page offers all but the garage door, which needs a pairing code ([#449](https://github.com/shakogegia/espnow2mqtt/issues/449)).
+
+### Changed
+
+- A device that is always on sends its measurements at most 4 times per second, each time the newest ones. Before, a fast sensor such as a radar could slow down the other devices of the bridge. Buttons, contacts and switches stay as fast as they are. Install the new firmware on the device for this ([#451](https://github.com/shakogegia/espnow2mqtt/issues/451)).
+- ESPHome warns if nothing on a device has a `name`, because Home Assistant then has nothing of it to show ([#459](https://github.com/shakogegia/espnow2mqtt/issues/459)).
+- An ESP32 gets a new firmware much faster ([#380](https://github.com/shakogegia/espnow2mqtt/issues/380)). The bridge sends it in frames of 1000 bytes instead of 200 and at 12 Mbit/s instead of 1, and the device erases its flash in bigger steps. If the signal is too weak for that, the device goes back to the old way by itself. Update the bridge first, and then the device: only its next update after that is faster.
+- An ESP8266 gets the higher rate too, but no longer frames, which it can't receive.
+- If you build a bridge with your own config, add `max_payload_size: 1042` under `espnow:` for the longer frames.
+
+### Fixed
+
+- A sketch with an ESP32 platform that is too old fails with one message that says what to change. Before, it failed with hundreds of errors that didn't name the cause ([#457](https://github.com/shakogegia/espnow2mqtt/issues/457)).
+- An ESPHome that is too old says so, and which version it needs. Before, it only said `Component not found`, after an error in Python ([#455](https://github.com/shakogegia/espnow2mqtt/issues/455)).
+- The page of a device shows the progress of a build in ESPHome, and why one failed, at its top, where the installation shows up next. After **Update** or **Install from ESPHome** it moves there. On a phone this was out of sight ([#445](https://github.com/shakogegia/espnow2mqtt/issues/445)).
+- The ESP-NOW page no longer offers **Update** for a device that ESPHome doesn't have, such as one from Arduino, where it could only fail. It says how to update that device instead, and **Update them** leaves it out ([#442](https://github.com/shakogegia/espnow2mqtt/issues/442)).
+
 ## [0.22.0] - 2026-12-27
 
 **Update** on the ESP-NOW page now gets the newest espnow2mqtt. Before, it could install the same version again. A new ESPHome device can start from [an example](https://shakogegia.github.io/espnow2mqtt/examples), such as a door contact or a light, and a new board can take the place of a broken one, with its history.
@@ -626,7 +655,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.19.0...v0.20.0
