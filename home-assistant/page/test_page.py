@@ -541,6 +541,8 @@ def test_a_device_gets_a_name_right_after_pairing(page, bridge):
     bridge("pair")
     expect(dialog.get_by_label("Name")).to_have_value("Window contact")
     dialog.get_by_label("Name").fill("Attic window")
+    expect(dialog.get_by_label("Area")).to_have_value("")
+    dialog.get_by_label("Area").select_option("Bedroom")
     dialog.get_by_role("button", name="Pair another").click()
     expect(dialog.get_by_role("button", name="Start pairing")).to_be_visible()
     dialog.get_by_role("button", name="Cancel").click()
@@ -548,10 +550,13 @@ def test_a_device_gets_a_name_right_after_pairing(page, bridge):
 
     page.get_by_role("link", name="Attic window").first.click()
     expect(page.get_by_role("heading", name="Attic window", level=1)).to_be_visible()
+    expect(page.locator(".device .status")).to_contain_text("Bedroom")
 
-    # Home Assistant remembers the name of a device that is gone, so give it back first
-    page.get_by_role("button", name="Rename").click()
+    # Home Assistant remembers both for a device that is gone, so give them back first
+    page.get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_label("Area")).to_have_value("bedroom")
     dialog.get_by_label("Name").fill("")
+    dialog.get_by_label("Area").select_option("No area")
     dialog.get_by_role("button", name="Save").click()
     page.get_by_role("button", name="Forget", exact=True).click()
     expect(dialog).to_contain_text("Forget Window contact?")
@@ -567,13 +572,13 @@ def test_a_device_pairs_gets_a_name_and_is_forgotten(page, bridge):
     dialog.get_by_role("button", name="Show device").click()
     expect(page.get_by_role("heading", name="Window contact", level=1)).to_be_visible()
 
-    page.get_by_role("button", name="Rename").click()
+    page.get_by_role("button", name="Edit").click()
     dialog.get_by_label("Name").fill("Kitchen window")
     dialog.get_by_role("button", name="Save").click()
     expect(page.get_by_role("heading", name="Kitchen window", level=1)).to_be_visible()
 
     # An empty name brings back the one of the device
-    page.get_by_role("button", name="Rename").click()
+    page.get_by_role("button", name="Edit").click()
     dialog.get_by_label("Name").fill("")
     dialog.get_by_role("button", name="Save").click()
     expect(page.get_by_role("heading", name="Window contact", level=1)).to_be_visible()
