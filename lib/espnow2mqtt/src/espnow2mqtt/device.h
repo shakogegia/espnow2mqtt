@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -251,6 +252,12 @@ class DeviceSession {
     uint8_t trouble = 0;                  // with them, see on_faster_answer()
     uint16_t whole_since = 0;             // answers since the device gave up one of them
     uint16_t answers_to_retry = 0;
+    std::map<uint32_t, Bytes> later;      // by offset, after one that is missing
+    uint32_t first_ask = 0;               // counter of the first Fetch for data
+    uint8_t came = 0;                     // Blocks of this answer
+    bool last_came = false;               // of this answer
+    uint64_t came_at = 0;                 // the last Block, or when the last Fetch went out
+    uint32_t pace_ms = 0;                 // see note_pace()
     bool storing = false;                 // no Fetch until the caller has stored a part
     DownloadReport report;
     bool told = false;
@@ -291,6 +298,11 @@ class DeviceSession {
   void on_states(const std::vector<std::optional<std::string>>& values, uint64_t now,
                  DeviceEffects& out);
   void on_fetch_answer(const Packet& packet, uint64_t now, DeviceEffects& out);
+  void on_late_block(const Packet& packet, uint32_t in_reply_to, uint64_t now, DeviceEffects& out);
+  std::optional<UpdateProblem> take_block(Block block);
+  uint32_t asked_until() const;
+  void note_pace(uint64_t now);
+  uint32_t wait_for_chunk() const;
   void on_chunks(bool all_came);
   void on_faster_answer(bool all_came);
   void retry_faster();

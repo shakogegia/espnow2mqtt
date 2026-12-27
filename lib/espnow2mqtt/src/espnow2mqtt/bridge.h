@@ -245,6 +245,7 @@ class Bridge {
     Mac radio;
     int8_t rssi = -128;
     bool takes_long_frames = false;
+    bool is_slow = false;  // it got through only at the lowest rate
     uint32_t failures = 0;   // how often it had too much trouble
     uint32_t successes = 0;  // the last answers that arrived
   };
@@ -501,6 +502,7 @@ class Bridge {
   static Path& path_to(Device& device, const Mac& radio);
   void note_path(Device& device, const Header& header, const RadioInfo& radio);
   static bool takes_long_frames(const Device& device, const Mac& mac, const Mac& to);
+  void leave_slow_path(Device& device);
   static bool is_better(const Path& a, const Path& b);
   void on_trouble(Device& device, uint32_t trouble);
   void want_blocks(uint32_t first, Effects& out);

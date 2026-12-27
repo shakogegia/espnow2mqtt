@@ -191,17 +191,20 @@ Bridge::Data Bridge::blocks_for(const Packet& packet, const Mac& to) {
   uint8_t ways = ways_ & fetch->ways;
   const bool wants_long = ways & kLongChunks;
   uint32_t chunk = wants_long ? kLongFirmwareChunk : kFirmwareChunk;
+  const bool relayed = to != mac;
   const uint8_t most = wants_long ? kMaxLongChunksPerFetch : kMaxChunksPerFetch;
   uint32_t count = std::min(fetch->chunks, most);
-  if (wants_long && !takes_long_frames(devices_.at(mac), mac, to)) {
-    // The device takes the same data in short ones too, unless it asked for a single one. Then
-    // it asks again after an empty block, and not for a long one, as that came from a relay.
+  // In the air for so long, most of them get lost if some do
+  const bool too_slow = count > 1 && download_->to == to && download_->rate == Rate::Mbit1;
+  if (wants_long && (too_slow || !takes_long_frames(devices_.at(mac), mac, to))) {
+    // The device takes the same data in short ones too. But up to version 0.28.0 not if it asked
+    // for a single one. Then it asks again after an empty block, and not for a long one, as that
+    // came from a relay.
     if (count < 2) return {{Block{{}, start, {}}}};
     ways &= ~kLongChunks;
     count *= kLongFirmwareChunk / kFirmwareChunk;
     chunk = kFirmwareChunk;
   }
-  const bool relayed = to != mac;
   if (download_->to != to) start_rate(to);
   // The way to a relay can always be fast, because its radio confirms each packet
   Data out{};
@@ -252,6 +255,12 @@ Rate Bridge::sent(const Mac& to, Rate rate, uint32_t took_us, bool confirmed) {
     download.rate = static_cast<Rate>(static_cast<uint8_t>(rate) - 1);
     if (download.went_up) download.to_go_up *= 2;
     download.went_up = false;
+    const auto device = devices_.find(download.device);
+    if (download.rate == Rate::Mbit1 && device != devices_.end() &&
+        device->second.update.path == to) {
+      path_to(device->second, to).is_slow = true;
+      leave_slow_path(device->second);
+    }
   }
   download.trouble = 0;
   download.confirmed = 0;
@@ -271,6 +280,7 @@ Mac Bridge::path_of(Device& device, const Packet& packet, const RadioInfo& radio
     update.path = direct ? mac : radio.source;
   }
   note_path(device, packet.header, radio);
+  leave_slow_path(device);
   update.answered_at = now;
   update.repeated = false;
   if (packet.header.type != PacketType::Fetch) return *update.path;
@@ -296,6 +306,7 @@ std::optional<Mac> Bridge::path_of_copy(Device& device, const Header& header,
   Update& update = device.update;
   if (update.target == 0 || !update.path) return radio.source;
   note_path(device, header, radio);
+  leave_slow_path(device);
   if (now - update.answered_at < kCopyMs) {
     const bool is_extra = update.repeated && radio.source != update.answered_on;
     return is_extra ? std::optional(radio.source) : std::nullopt;
@@ -341,6 +352,22 @@ void Bridge::note_path(Device& device, const Header& header, const RadioInfo& ra
     slow.successes = 0;
   }
   update.path = radio.source;
+  update.trouble = 0;
+}
+
+// Gives each other path that can be fast one try, because this one needs the lowest rate.
+void Bridge::leave_slow_path(Device& device) {
+  Update& update = device.update;
+  Path& slow = path_to(device, *update.path);
+  if (!slow.is_slow) return;
+  const Path* best = nullptr;
+  for (const Path& path : update.paths) {
+    if (!path.takes_long_frames || path.is_slow || path.failures > 0) continue;
+    if (!best || is_better(path, *best)) best = &path;
+  }
+  if (!best) return;
+  ++slow.failures;
+  update.path = best->radio;
   update.trouble = 0;
 }
 
