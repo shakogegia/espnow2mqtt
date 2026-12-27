@@ -9,7 +9,7 @@ import pytest
 import struct
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 
-from custom_components.espnow2mqtt import firmware, hub as hub_module, updates as updates_module
+from custom_components.espnow2mqtt import firmware, installs, updates as updates_module
 
 # pytest finds the fixtures of the other file by their names here
 from test_integration import (  # noqa: F401
@@ -81,8 +81,8 @@ class Broker:
 @pytest.fixture
 async def broker(hass, ws, mqtt_mock, monkeypatch):
     monkeypatch.setattr(updates_module, "READ_TIMEOUT", 3)
-    monkeypatch.setattr(hub_module, "OFFER_TIMEOUT", 0.1)
-    monkeypatch.setattr(hub_module, "START_TIMEOUT", 0.1)
+    monkeypatch.setattr(installs, "OFFER_TIMEOUT", 0.1)
+    monkeypatch.setattr(installs, "START_TIMEOUT", 0.1)
     broker = Broker(hass)
     mqtt_mock.async_publish.side_effect = broker.publish
     broker.say()
@@ -246,7 +246,7 @@ async def test_a_newer_build_on_the_server_stays(upload, broker, public_key):
 async def test_an_upload_is_done_when_the_installation_starts(
     hass, upload, broker, public_key, monkeypatch
 ):
-    monkeypatch.setattr(hub_module, "START_TIMEOUT", 5)
+    monkeypatch.setattr(installs, "START_TIMEOUT", 5)
     # The last try failed, which says nothing about this one
     broker.say(latest="1.3.0 (build 5)", release_summary="No room")
     await hass.async_block_till_done()

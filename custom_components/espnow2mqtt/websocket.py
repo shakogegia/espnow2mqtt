@@ -103,7 +103,7 @@ def ws_subscribe(
     connection.send_result(msg["id"])
     send()
     for entry in hass.config_entries.async_loaded_entries(DOMAIN):
-        entry.runtime_data.async_look_at_esphome()
+        entry.runtime_data.installs.async_look_at_esphome()
 
 
 @websocket_api.require_admin
@@ -158,7 +158,7 @@ async def ws_install(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Install the newest firmware on a device."""
-    await get_hub(hass).async_install(msg["mac"])
+    await get_hub(hass).installs.async_install(msg["mac"])
     connection.send_result(msg["id"])
 
 
@@ -176,7 +176,7 @@ async def ws_build(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Start a build in ESPHome. It installs the firmware, also if the page is closed by then."""
-    get_hub(hass).async_build(msg["mac"], msg.get("version"))
+    get_hub(hass).installs.async_build(msg["mac"], msg.get("version"))
     connection.send_result(msg["id"])
 
 
@@ -337,7 +337,7 @@ async def ws_create_in_esphome(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Make the config of a new device in ESPHome."""
-    file = await get_hub(hass).async_create_in_esphome(
+    file = await get_hub(hass).installs.async_create_in_esphome(
         msg["name"].strip(), msg["chip"], msg["example"]
     )
     connection.send_result(msg["id"], {"file": file})
