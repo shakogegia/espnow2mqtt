@@ -19,7 +19,8 @@ ENTITIES_OBJS := $(addprefix $(BUILD)/obj/entities/,component.o attributes.o tes
 # The parts of ESPHome that test-entities runs.
 ENTITIES_PARTS := core $(addprefix components/,binary_sensor climate cover fan host light lock number select sensor switch valve water_heater)
 TEST_OBJS := $(patsubst test/host/%.cpp,$(BUILD)/obj/test/%.o,$(wildcard test/host/*.cpp))
-# What test-esp8266-flash starts from: the last release that kept the pairing of an ESP8266 in one place.
+# What test-esp8266-flash starts from: a release that kept the pairing of an ESP8266 in one place. The two
+# after it, up to 0.30.0, have the same code for that.
 FLASH_RELEASE := v0.28.1
 FLASH_RELEASED_SRC := $(BUILD)/versions/$(FLASH_RELEASE)/lib/espnow2mqtt/src
 FLASH_OUT := $(BUILD)/obj/esp8266_flash

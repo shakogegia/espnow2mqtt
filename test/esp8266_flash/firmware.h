@@ -30,7 +30,7 @@ class Firmware {
 enum class Framework { Arduino, Esphome };
 
 // Call one of them once in a start of the chip.
-std::unique_ptr<Firmware> start_released(Framework framework);  // 0.28.1
+std::unique_ptr<Firmware> start_released(Framework framework);  // FLASH_RELEASE of the Makefile
 std::unique_ptr<Firmware> start_this(Framework framework);
 
 }  // namespace chip
