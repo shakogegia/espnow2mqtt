@@ -221,10 +221,11 @@ TEST(relay_follows_no_fetch_that_can_be_a_wrong_one) {
   const auto goes_to = [&](const Bytes& wrong, const Mac& from, const Mac& first = kFar) {
     Relay relay;
     CHECK(relay.pass_on(fetch(kFar, 1), first, kPlug, kBridge, true, kNow).has_value());
-    CHECK(relay.pass_on(wrong, from, kPlug, kBridge, true, kNow + 1).has_value());
+    relay.pass_on(wrong, from, kPlug, kBridge, true, kNow + 1);
     return relay.pass_on(block, kBridge, kPlug, kBridge, true, kNow + 2)->to;
   };
-  CHECK(goes_to(fetch(kFar, 2), other) == kFar);
+  CHECK(goes_to(fetch(kFar, 1), other) == kFar);
+  CHECK(goes_to(fetch(kFar, 2), other) == kBroadcast);  // both can hear this
   CHECK(goes_to(fetch(kFar, 2), kFar) == kFar);
   // Of another home, with another epoch or description
   CHECK(goes_to(fetch(other, 2, Seq{2, 1}), other) == kFar);
@@ -235,6 +236,50 @@ TEST(relay_follows_no_fetch_that_can_be_a_wrong_one) {
   CHECK(goes_to(fetch(kFar, 2), other, kLamp) == kBroadcast);
   CHECK(goes_to(fetch(kFar, 2), kLamp, kLamp) == kLamp);
   CHECK(goes_to(fetch(kFar, 2), kFar, kLamp) == kFar);
+}
+
+// It hears the device now and then, but the device never hears it
+TEST(relay_leaves_a_device_to_another_one_that_reaches_it) {
+  const auto fetch = [](uint32_t counter, uint8_t tries) {
+    Bytes sealed = *seal(Key{{1}}, Header{PacketType::Fetch, kFar, Seq{1, counter}, 1, 0, kTtl}, Bytes{1});
+    set_tries(sealed, tries);
+    return sealed;
+  };
+  Relay relay;
+  uint64_t now = kNow;
+  uint32_t blocks = 0;
+  const auto goes_to = [&](size_t size) {
+    const Header header{PacketType::Block, kBridge, Seq{1, ++blocks}, 1, 0, kTtl};
+    const Bytes block = *seal(Key{{1}}, header, Bytes(size - kHeaderSize - kTagSize));
+    return relay.pass_on(block, kBridge, kPlug, kBridge, true, now + 5)->to;
+  };
+  const auto hear = [&](uint32_t counter, uint8_t tries, bool also_other) {
+    now += 60;
+    relay.pass_on(fetch(counter, tries), kFar, kPlug, kBridge, true, now);
+    if (also_other) relay.pass_on(fetch(counter, tries), kLamp, kPlug, kBridge, true, now + 2);
+  };
+  hear(1, 0, true);
+  CHECK(goes_to(kMaxFrame) == kFar);
+  hear(1, 1, true);  // so it got lost
+  CHECK(goes_to(kMaxFrame) == kBroadcast);
+  CHECK(goes_to(kMaxLongFrame) == kFar);  // the other one can't pass it on
+  // It tries again later, and less often each time
+  int direct = 0;
+  for (uint32_t counter = 2; counter < 202; ++counter) {
+    hear(counter, 0, true);
+    if (goes_to(kMaxFrame) != kFar) continue;
+    ++direct;
+    hear(counter, 1, true);
+    CHECK(goes_to(kMaxFrame) == kBroadcast);
+  }
+  CHECK(direct >= 2);
+  CHECK(direct <= 8);
+  // Without another relay, it's the only way
+  now += 1000;
+  hear(300, 0, false);
+  CHECK(goes_to(kMaxFrame) == kFar);
+  hear(300, 1, false);
+  CHECK(goes_to(kMaxFrame) == kFar);
 }
 
 // An ESP8266 or an older version behind it could not take it
@@ -300,7 +345,8 @@ TEST(a_far_device_works_through_one_and_two_relays) {
     line.run(200);
     const std::string topic = "espnow2mqtt/" + mac_text(kFar) + "/diagnostics";
     const std::string signal =
-        far == 2 ? R"(,"relay_rssi":-61)" : ",\"first_relay\":\"" + mac_text(kLamp) + "\"";
+        far == 2 ? R"(,"relay_rssi":-61)"
+                 : ",\"first_relay\":\"" + mac_text(kLamp) + "\",\"first_relay_rssi\":-61";
     CHECK_EQ(line.last_on(topic), R"({"rssi":-50,"loss":null,"route":"Node 1","relay":")" +
                                       mac_text(line.mac_at(1)) + R"(","relays":)" +
                                       std::to_string(far - 1) + signal + "}");
@@ -358,6 +404,19 @@ TEST(a_device_goes_back_to_the_bridge_when_its_relay_is_off) {
   CHECK(tries_of_a_report(line, 2, 2) == (std::vector<Mac>{kBroadcast, kBridge}));
   CHECK_EQ(line.value_of(2), std::string("2"));
   CHECK(tries_of_a_report(line, 2, 3) == std::vector<Mac>{kBridge});
+}
+
+TEST(the_signal_of_a_device_stays_when_two_relays_hear_it) {
+  Line line({kPlug, kLamp, kFar}, {true, true, false});
+  line.reach = 2;
+  CHECK(line.nodes[2].session->set_value(1, 1).ok());
+  line.run(130 * 1000);  // each relay has said it by now
+  for (int i = 0; i < 12; ++i) {
+    CHECK(line.nodes[2].session->set_value(1, 10 + i).ok());
+    line.run(11 * 1000);
+    const std::string way = line.last_on("espnow2mqtt/" + mac_text(kFar) + "/diagnostics");
+    CHECK(way.find(R"("relays":1,"relay_rssi":-61})") != std::string::npos);
+  }
 }
 
 TEST(the_name_of_the_first_relay_is_not_an_old_one) {

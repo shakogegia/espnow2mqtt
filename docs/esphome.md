@@ -30,7 +30,7 @@ Or do it by hand. Take the config that you have. Remove the lines with a minus, 
 -  - platform: esphome
 -
 +external_components:
-+  - source: github://shakogegia/espnow2mqtt@main
++  - source: github://shakogegia/espnow2mqtt@stable
 +    refresh: 0s
 +    components: [espnow2mqtt_device]
 +
@@ -118,6 +118,38 @@ binary_sensor:
 
 The [examples with a battery](examples.md) have one for a device that sleeps.
 
+## Let it show which one it is {#identify}
+
+With several boards that look the same, it helps if one can blink. Give it a button with the class `identify`, and an LED:
+
+```yaml
+output:
+  - platform: gpio
+    id: led
+    pin: GPIO2   # the pin of your board's LED
+
+button:
+  - platform: template
+    id: identify
+    name: Identify
+    device_class: identify
+    entity_category: config
+    on_press:
+      - repeat:
+          count: 10
+          then:
+            - output.turn_on: led
+            - delay: 250ms
+            - output.turn_off: led
+            - delay: 250ms
+```
+
+The device's page under **ESP-NOW** then has a button **Show which one it is**. The device can also do something else, such as beep.
+
+A device that sleeps blinks when it next wakes. It has to stay awake for that, so put `deep_sleep.prevent: sleeping` before the `repeat` and `deep_sleep.allow: sleeping` after it. `sleeping` is the `id` of your `deep_sleep`.
+
+Without such a button, press any button of the device: [Recent activity](home-assistant.md#recent-activity) shows which one it was.
+
 ## Notice that the bridge is gone {#connected}
 
 A device can do something by itself while the bridge doesn't answer, such as turn a heater off or show it on a display:
@@ -162,7 +194,7 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://shakogegia/espnow2mqtt@main
+  - source: github://shakogegia/espnow2mqtt@stable
     refresh: 0s
     components: [espnow2mqtt_device]
 
@@ -176,6 +208,16 @@ sensor:
 ```
 
 Then [install](#_2-install-it) and [pair](#_3-pair-it) it like any other. **My sensor** appears in Home Assistant with the temperature of its chip. Add your own parts from [ESPHome's list](https://esphome.io/components/), or start from one of the [examples](examples.md).
+
+## Which code a device gets {#source}
+
+`source: github://shakogegia/espnow2mqtt@stable` takes the code of the latest release, the same one that the bridge and the integration have. With `refresh: 0s`, ESPHome looks for a newer release each time it builds.
+
+| After the `@` | The device gets |
+|---|---|
+| `stable` | The latest release. Use this |
+| `main` | The newest code, also what isn't released yet. Older configs have it, and they keep working. Change it to `stable` when you next edit the file |
+| A version, such as `v0.28.1` | That release, always. The page [can't update](updates.md#new-version) such a device |
 
 ## Options {#options}
 
@@ -200,7 +242,7 @@ espnow2mqtt_device:
 - With a `pairing_code`, the device pairs only with a bridge that has the same code. [Use a pairing code](pairing.md#code) says how.
 - The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
-- `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts.
+- `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts. `relay_switch` does the same for a [relay](relay.md#set-it-up).
 - An entity in `sensors`, `binary_sensors` or `text_sensors` with `optional: true`, such as `- {id: pressure, optional: true}`, reaches Home Assistant only after its first value. So one firmware fits boards with different sensors. The device remembers what it has found until you pair it again.
 - To reach a bridge that is far away, [use a relay](relay.md).
 - To let the device sleep between its reports, see [Run on a battery](battery.md).

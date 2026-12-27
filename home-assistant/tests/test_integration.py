@@ -663,6 +663,11 @@ async def test_only_a_device_that_never_sleeps_has_to_report_often(
         text = json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry))
         assert MAC not in text and button not in text
 
+    # Then the signal is the one at the first relay. Older bridges only say it of the last one.
+    for payload, signal in (({"relay_rssi": -52}, None), ({"first_relay_rssi": -64}, -64)):
+        await send(topic=f"espnow2mqtt/{button}/diagnostics", payload={**two, **payload})
+        assert signals() == (-50, signal)
+
 
 async def test_a_device_that_wakes_at_regular_times_is_missed_sooner(entry, ready, send, later):
     async def report(hours):
@@ -893,6 +898,18 @@ async def test_pairing(entry, ready, send):
     await send(topic=f"{BRIDGE}/state", payload=state("OFF", "paired", MAC, "BadKey"))
     assert (pairing()["status"], pairing()["message"]) == ("paired", "BadKey")
     assert [a["type"] for a in entry.runtime_data.snapshot()["activity"]] == ["paired"]
+
+
+@pytest.mark.parametrize("last", ["availability", "state"])
+async def test_a_bridge_without_power_does_not_pair(entry, send, last):
+    # The broker keeps its last state, and has no fixed order
+    kept = {"availability": "offline", "state": state("ON")}
+    for name in sorted(kept, key=lambda name: name == last):
+        await send(topic=f"{BRIDGE}/{name}", payload=kept[name], retain=True)
+    assert bridge(entry)["pairing"]["status"] == "cancelled"
+    await send(topic=f"{BRIDGE}/availability", payload="online")
+    await send(topic=f"{BRIDGE}/state", payload=state("ON"))
+    assert bridge(entry)["pairing"]["status"] == "open"
 
 
 @pytest.mark.parametrize("result", ["timeout", "cancelled", "refused"])

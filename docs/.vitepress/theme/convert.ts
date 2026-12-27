@@ -41,7 +41,7 @@ const PARTS = networkParts as Record<string, Kind>
 
 const DEVICE = 'espnow2mqtt_device'
 const SOURCE = 'github://shakogegia/espnow2mqtt'
-const COMPONENT = [`- source: ${SOURCE}@main`, '  refresh: 0s', `  components: [${DEVICE}]`]
+const COMPONENT = [`- source: ${SOURCE}@stable`, '  refresh: 0s', `  components: [${DEVICE}]`]
 
 const CHIPS = ['esp32', 'esp8266']
 const OTHER_CHIPS = ['bk72xx', 'host', 'libretiny', 'ln882x', 'nrf52', 'rp2', 'rp2040', 'rtl87xx']
@@ -481,7 +481,7 @@ export function convert(input: string, key?: string): Result {
       const indent = ' '.repeat(dashOf(source, last))
       edits.push({ from: at, to: at, text: COMPONENT.map((line) => `\n${indent}${line}`).join('') })
     } else {
-      lost.push({ text: `Add \`{source: ${SOURCE}@main, refresh: 0s, components: [${DEVICE}]}\` to your \`external_components\`.`, link: { text: 'Change the config', page: 'esphome#change' } })
+      lost.push({ text: `Add \`{source: ${SOURCE}@stable, refresh: 0s, components: [${DEVICE}]}\` to your \`external_components\`.`, link: { text: 'Change the config', page: 'esphome#change' } })
     }
     result.changes.unshift(`\`${DEVICE}\` is new. It connects the device to the bridge.`)
   }

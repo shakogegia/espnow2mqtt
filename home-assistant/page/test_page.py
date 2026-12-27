@@ -331,6 +331,7 @@ def test_it_says_when_there_are_two_relays(page):
             Object.assign(garden, { route: "Desk panel", relay: "a10203040504", relays: 2 });
             const mailbox = data.devices.find((d) => d.name === "Mailbox");
             garden.first_relay = window.named ? mailbox.mac : null;
+            garden.relay_rssi = window.named ? -64 : null;
             return data;
         }""",
     )
@@ -341,6 +342,7 @@ def test_it_says_when_there_are_two_relays(page):
     expect(way).to_contain_text(re.compile(r"Through Desk panel \(2 relays\)\s*Garden sensor"))
     panel.evaluate("(panel) => { window.named = true; panel.again(); }")
     expect(way).to_contain_text(re.compile(r"Through Mailbox, then Desk panel\s*Garden sensor"))
+    expect(way.locator(".level")).to_have_text("-64 dBm")
     devices.get_by_role("button", name="List").click()
     row = device_row(page, "Garden sensor").first
     expect(row.locator(".signal")).to_contain_text("via Mailbox, then Desk panel")
@@ -383,6 +385,26 @@ def test_it_says_why_the_signal_at_a_relay_is_missing(page):
     assert why({"library": "0.14.0"}).startswith("Desk panel hasn't said yet")
     assert why({"model": "ESP8266"}).startswith("Desk panel is an ESP8266")
 
+    # With two relays, the first one hears it
+    panel.evaluate(
+        """(panel) => {
+            const named = (name) => panel._data.devices.find((d) => d.name === name);
+            Object.assign(named("Garden sensor"), { relays: 2, first_relay: null });
+            named("Mailbox").library = "0.14.0";
+        }"""
+    )
+    assert why({}).startswith("The bridge doesn't know yet which relay is before Desk panel.")
+    panel.evaluate(
+        """(panel) => {
+            const named = (name) => panel._data.devices.find((d) => d.name === name);
+            named("Garden sensor").first_relay = named("Mailbox").mac;
+        }"""
+    )
+    assert why({}, "0.28.1") == (
+        "To see how well Mailbox hears it, update ESP-NOW Bridge to espnow2mqtt 0.29.0 or later."
+    )
+    assert why({}, "0.29.0").startswith("Mailbox hasn't said yet")
+
 
 def test_it_says_what_a_device_is_connected_through(page):
     change = """(data) => {
@@ -414,6 +436,7 @@ def test_it_says_what_a_device_is_connected_through(page):
     garden = panel.evaluate("(panel) => panel._data.devices.find((d) => d.name === 'Garden sensor').mac")
     say(False, **relayed, relays=2, first_relay=garden)
     expect(way).to_have_text("Garden sensor, then Desk panel")
+    expect(facts.filter(has_text="Signal at Garden sensor")).to_be_visible()
     say(False, **relayed, relays=1, first_relay=None)
     expect(way).to_have_text("Desk panel")
     expect(own_bridge).to_have_count(0)
@@ -1485,6 +1508,23 @@ def test_it_installs_an_update_of_the_bridge(page, bridge, home):
     expect(bridge_card).not_to_contain_text("0.9.0 is")
 
 
+def test_a_device_shows_which_one_it_is(page, home):
+    open_device(page, "Hall button")
+    expect(page.get_by_role("button", name="Edit")).to_be_visible()
+    button = page.get_by_role("button", name="Show which one it is")
+    expect(button).to_be_hidden()  # it has nothing for that
+    page.go_back()
+
+    open_device(page, "Desk panel")
+    row = card(page, "Values and controls").get_by_role("button", name="Identify")
+    expect(row).to_be_visible()
+    button.click()
+    expect(page.get_by_text("Desk panel shows itself now").first).to_be_visible()
+    url = f"{home.url}/api/states/button.desk_panel_identify"
+    pressed = home.session.get(url, timeout=60).json()["state"]
+    assert pressed != "unknown"  # Home Assistant keeps the time of the press
+
+
 def test_the_page_looks_for_an_update_of_the_bridge(page, home):
     bridge_card = card(page, "ESP-NOW Bridge")
     button = bridge_card.get_by_role("button", name="Check for updates")
@@ -2397,6 +2437,7 @@ def test_the_activity_says_how_long_a_download_took(page):
                 { ...about, detail: "1.3.0", seconds: null },
                 { ...about, detail: "1.4.0", seconds: 120 },
                 { ...about, detail: "1.5.0", seconds: 118 },
+                { ...about, detail: "1.5.1", seconds: 389, storing: 3, waiting: 0, lost: 1023 },
                 { ...about, detail: "1.6.0", seconds: 41, storing: 26, waiting: 3, lost: 14 },
                 {
                     ...about, detail: "1.7.0", seconds: 13, storing: 2, waiting: 0, lost: 5, size: 975000,
@@ -2418,7 +2459,8 @@ def test_the_activity_says_how_long_a_download_took(page):
     expect(entries.nth(1)).to_contain_text(
         "The device spent 26 s on its flash, and it waited 3 s for data. Packets got lost 14 times."
     )
-    for number, took in enumerate(["41 seconds.", "1 min 58 s.", "2 min."], 1):
+    expect(entries.nth(2)).to_contain_text("Packets got lost more than 1000 times.")
+    for number, took in enumerate(["41 seconds.", "6 min 29 s.", "1 min 58 s.", "2 min."], 1):
         expect(entries.nth(number)).to_contain_text(f"The download took {took}")
     expect(entries.last).not_to_contain_text("The download took")
 

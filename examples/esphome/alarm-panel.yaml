@@ -25,7 +25,7 @@ substitutions:
   siren_pin: ${ 'GPIO18' if board.variant == 'esp32' else 'GPIO6' }  # for a relay or a transistor. It must stay low while the board starts
   alarm_code: "1234"  # choose your own
   # Where ESPHome gets the code.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-alarm
