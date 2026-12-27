@@ -6,6 +6,33 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-27
+
+**Update** on the ESP-NOW page now gets the newest espnow2mqtt. Before, it could install the same version again. A new ESPHome device can start from [an example](https://shakogegia.github.io/espnow2mqtt/examples), such as a door contact or a light, and a new board can take the place of a broken one, with its history.
+
+Update the Home Assistant integration first, and then the bridge. Install the new firmware on an ESP8266 that takes updates over ESP-NOW, so that it no longer slows down later updates by mistake. Other devices and relays need no update.
+
+### Added
+
+- The page of a device names its config in ESPHome and links to it. With ESPHome at its own address, the link opens the editor of that config ([#427](https://github.com/shakogegia/espnow2mqtt/issues/427)).
+- A new board can take the place of a broken one. **Replace** on the page of a device gives another paired device its entity IDs, history, name and area, and moves what it controls directly. The bridge then forgets the old one ([#428](https://github.com/shakogegia/espnow2mqtt/issues/428)).
+- **Create it in ESPHome** on the ESP-NOW page can start from an example, such as a door contact, a button or a light ([#423](https://github.com/shakogegia/espnow2mqtt/issues/423)). ESPHome then gets the whole config with your name, your chip and the key for updates, and its first lines say what to connect where.
+
+### Changed
+
+- The recent activity says where the time of a download went: how long the device's flash took, and how often packets got lost ([#439](https://github.com/shakogegia/espnow2mqtt/issues/439)).
+
+### Fixed
+
+- A device that you delete on its own page in Home Assistant stays away, because the bridge forgets it too ([#432](https://github.com/shakogegia/espnow2mqtt/issues/432)).
+- The page of a device starts at its top, and going back brings you to the same place in the list ([#434](https://github.com/shakogegia/espnow2mqtt/issues/434)).
+- On a phone, the icons on the page of a device no longer squeeze the text beside them.
+- An ESP8266 no longer takes the time that its flash needs for lost packets, which made it ask for fewer packets at a time ([#439](https://github.com/shakogegia/espnow2mqtt/issues/439)).
+- The [ESPHome examples](https://shakogegia.github.io/espnow2mqtt/examples) no longer use pins that the flash of an ESP32-C5 or the USB port of an ESP32-C3 needs ([#423](https://github.com/shakogegia/espnow2mqtt/issues/423)). An ESP32 keeps its pins, except that the second pin of a sensor is now GPIO5 instead of GPIO18.
+- The dialog that switches a bridge from Wi-Fi to its USB cable says when something unexpected went wrong, instead of waiting forever ([#425](https://github.com/shakogegia/espnow2mqtt/issues/425)).
+- **Update** and **Update them** let ESPHome get the newest code of espnow2mqtt first. ESPHome keeps its copy for a day, so an update soon after a release could install the same version again. If a config can't get a newer version, such as one with `@v0.20.0`, nothing is installed and the page says which line to change ([#436](https://github.com/shakogegia/espnow2mqtt/issues/436)).
+- **Recent activity** says that a download took "41 seconds" instead of "0:41 minutes" ([#437](https://github.com/shakogegia/espnow2mqtt/issues/437)).
+
 ## [0.21.0] - 2026-12-27
 
 The ESP-NOW page can now [create a new device in ESPHome](https://shakogegia.github.io/espnow2mqtt/esphome#first-device) for you. A [pairing code](https://shakogegia.github.io/espnow2mqtt/pairing) can be as short as 6 digits, and new firmware reaches your devices faster.
@@ -599,7 +626,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.18.0...v0.19.0
