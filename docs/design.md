@@ -298,6 +298,8 @@ The description carries an expiry time in seconds, and the discovery config of e
 
 It repeats everything else once an hour, because a broker can lose what it retained. A Mosquitto without `persistence true` does so at every restart, and then Home Assistant wouldn't know if a lamp is on until somebody switches it. A sensor with an expiry time is the exception. It reports each time it measures, so one that stops has to expire.
 
+It also repeats everything as soon as it notices that the bridge has started again, is another one or has forgotten it. The bridge forgets the values of a device with the device. And without MQTT, it confirms values that it has only in RAM. A jump of the bridge's `epoch` shows a new start, because the next boot goes on above all 256 epochs that the last one had reserved.
+
 The bridge also says when a whole device is gone, on its `reachable` topic. A device that is always on is gone after 5 minutes of silence, because it says `Hello` every 50 seconds. A sleeping device is gone after its expiry time. Without one it never is, because a door contact can be silent for months and still work. The message is retained, and it also says if the device is always on, so a bridge that restarts knows which silence means something. A bridge first listens for as long again after each connect, so its own absence makes no device look gone.
 
 When a device is gone, Home Assistant shows its entities as unavailable, except for these:

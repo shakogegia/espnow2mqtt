@@ -26,6 +26,7 @@ struct Air {
   uint64_t now = 100000;
   std::optional<Bridge> bridge;
   uint32_t bridge_epoch = 0;
+  std::map<Mac, SavedDevice> bridge_flash;
   bool answers = true;  // false: the bridge is out of range
   std::vector<Publish> published;
   std::deque<Bytes> to_device;
@@ -37,7 +38,8 @@ struct Air {
   Air() { start_bridge(); }
 
   void start_bridge() {
-    bridge.emplace(kBridgeMac, ++bridge_epoch, now);
+    bridge.emplace(kBridgeMac, bridge_epoch += kEpochBlock, now);
+    for (const auto& [mac, saved] : bridge_flash) bridge->restore(DeviceRecord{mac, saved});
     keep(bridge->on_mqtt_connected(now));
     keep(bridge->on_mqtt_message(bridge->id().topic(kClaimPart), claim_text({kBridgeMac}), now));
     now += kRequestLifetimeMs;
@@ -45,6 +47,8 @@ struct Air {
   }
 
   void keep(Effects effects) {
+    for (const DeviceRecord& record : effects.save) bridge_flash[record.mac] = record.saved;
+    for (const Mac& mac : effects.erase) bridge_flash.erase(mac);
     for (Publish& p : effects.publish) published.push_back(std::move(p));
     for (Frame& frame : effects.send) to_device.push_back(std::move(frame.bytes));
   }
@@ -779,6 +783,36 @@ TEST(driver_on_mains_power_repeats_every_state_once_an_hour) {
     CHECK(air.on(kPrefix + "state/door") == (expires ? Strings{} : Strings{"ON"}));
     CHECK(air.on(kPrefix + "state/temperature") == (expires ? Strings{} : Strings{"20"}));
     CHECK_EQ(node.relay_commands.size(), 1u);
+  }
+}
+
+TEST(driver_on_mains_power_repeats_every_state_for_a_new_bridge) {
+  for (const bool pairs_again : {false, true}) {
+    Air air;
+    Node node(air);
+    node.stays_awake = true;
+    node.permit_join();
+    node.start();
+    node.driver->set(node.door, true);
+    node.driver->set(node.relay, true);
+    node.driver->fire(node.button, "press");
+    node.pass(60000);
+    CHECK(air.on(kPrefix + "state/relay") == Strings{"ON"});
+
+    // The old one can have confirmed them without MQTT, and forgets them with the device
+    if (pairs_again) {
+      air.mqtt(kPrefix + "set/e2m_forget", "PRESS");
+      node.pass(1000);
+      CHECK(!node.driver->paired());
+      node.permit_join();
+    } else {
+      air.start_bridge();
+    }
+    air.published.clear();
+    node.pass(60000);
+    CHECK(air.on(kPrefix + "state/relay") == Strings{"ON"});
+    CHECK(air.on(kPrefix + "state/door") == Strings{"ON"});
+    CHECK(air.on(kPrefix + "state/button").empty());
   }
 }
 

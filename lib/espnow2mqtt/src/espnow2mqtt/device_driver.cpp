@@ -431,6 +431,7 @@ void DeviceDriver::carry_out(const DeviceEffects& effects) {
                      "shorter"
                    : "back to full power");
   }
+  if (effects.new_bridge) repeat_at_ = repeat_expiring_at_ = port_.now_ms();
   if (effects.notice) heed(*effects.notice);
   if (effects.firmware) {
     // The bridge can already work on the next part in that time. Its answer waits in the radio.
