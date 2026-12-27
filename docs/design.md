@@ -237,7 +237,7 @@ The signature is ECDSA with P-256, because the crypto libraries of every ESP32 a
 - **The broker is trusted.** Anyone who can publish to `espnow2mqtt/#` can control the devices and permit joining. Use a separate MQTT user with access rules.
 - **A new bridge is trusted when Home Assistant first connects it.** Home Assistant finds it in your network and gives it the MQTT login after you agree. Another device in your network could pretend to be a new bridge, and would then get that login. Agree only when you have just installed a bridge.
 - **A bridge on a USB cable uses the login of Home Assistant.** So Home Assistant passes on only the topics that a bridge needs: `espnow2mqtt/…`, `statestream/…` and the discovery of its own devices. Within those, it can do what every bridge can.
-- **The bridge's own updates aren't signed.** They come over HTTPS from this project's website and its releases on GitHub. Whoever takes over the project there could change them.
+- **The bridge's own updates aren't signed.** They come over HTTPS from this project's website and its releases on GitHub. Whoever takes over the project there could change them. The packages that build the pages of the website can't: the firmware of a release is added after they have run.
 
 ### Known gaps in delivery
 
