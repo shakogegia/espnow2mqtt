@@ -1868,7 +1868,7 @@ class Hub:
     def _time_download(self, mac: str, before: Update, update: Update) -> None:
         if update.percent == before.percent:
             return
-        # It is 0 again if the device lost the connection and starts from the beginning
+        # It is 0 again if the device starts from the beginning, such as after a deep sleep
         if update.percent == 0:
             self._downloads[mac] = Download(dt_util.utcnow())
         elif update.percent == 100 and (download := self._downloads.get(mac)):

@@ -117,7 +117,7 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
       if (device.update.tries++ >= kMaxTries) {
         end_update(mac, device,
                    "The device lost the connection " + std::to_string(kMaxTries) +
-                       " times. Bring it closer to the bridge or to a relay and try again",
+                       " times in a row. Bring it closer to the bridge or to a relay and try again",
                    out);
         return {};
       }
@@ -135,6 +135,10 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
         return {};
       }
       download_->used_at = now;
+      if (fetch->value > device.update.reached) {
+        device.update.reached = fetch->value;
+        device.update.tries = 1;
+      }
       want_blocks(fetch->value / kFirmwareBlock, out);
       const auto percent = static_cast<unsigned>(uint64_t{fetch->value} * 100 / download_->size);
       if (device.update.percent != percent) {

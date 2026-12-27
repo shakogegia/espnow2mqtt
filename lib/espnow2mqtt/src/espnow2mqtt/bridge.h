@@ -247,7 +247,8 @@ class Bridge {
 
   struct Update {
     uint32_t target = 0;  // the build that the user wants on it, 0 for none
-    uint8_t tries = 0;
+    uint8_t tries = 0;     // without getting further
+    uint32_t reached = 0;  // the end of the data that the device has, at most
     std::optional<unsigned> percent;
     std::optional<uint32_t> restarted;  // it had this epoch when it left to start the new firmware
     std::string note;

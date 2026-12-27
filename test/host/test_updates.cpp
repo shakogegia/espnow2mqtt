@@ -971,11 +971,41 @@ TEST(a_device_gives_up_after_three_lost_connections) {
     world.settle();
     world.in_range = true;
   }
-  CHECK(world.status_has("lost the connection 3 times"));
+  CHECK(world.status_has("lost the connection 3 times in a row"));
   CHECK_EQ(world.running.build, 1u);
   world.mqtt(kInstall, "INSTALL");
   for (int i = 0; i < 10 && world.running.build == 1; ++i) world.wake();
   CHECK_EQ(world.running.build, 2u);
+}
+
+TEST(an_update_goes_on_where_it_stopped_when_the_connection_was_lost) {
+  World world;
+  world.stays_awake = true;
+  world.start();
+  world.settle(5000);
+  Firmware big = build(2);
+  big.size = 400000;
+  world.release(big);
+  world.settle(1000);
+  world.fetches.clear();
+  world.mqtt(kInstall, "INSTALL");
+  const auto reached = [&] { return world.fetches.empty() ? 0 : world.fetches.back().value; };
+  for (uint32_t part = 1; part <= 5; ++part) {  // the bridge allows 3 tries without progress
+    for (int i = 0; i < 6000 && reached() < part * 60000; ++i) world.settle(10);
+    CHECK(reached() >= part * 60000);
+    CHECK_EQ(world.running.build, 1u);
+    world.in_range = false;
+    world.settle(5000);
+    world.in_range = true;
+  }
+  world.settle(60000);
+  CHECK_EQ(world.running.build, 2u);
+  uint32_t end = 0;
+  for (const Fetch& fetch : world.fetches) {
+    if (fetch.step != FetchStep::Data) continue;
+    CHECK(fetch.value >= end);
+    end = fetch.value;
+  }
 }
 
 TEST(a_bridge_restart_ends_an_update_without_harm) {
@@ -1019,7 +1049,7 @@ TEST(forgetting_a_device_ends_its_update) {
   CHECK_EQ(world.running.build, 1u);
   for (const std::string& topic : world.subscribed) CHECK(!parse_firmware_topic(topic));
 
-  // Paired again, it starts from the beginning.
+  // Paired again, it can still get it.
   world.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
   world.settle(30000);
   CHECK(world.chip.flash.paired);

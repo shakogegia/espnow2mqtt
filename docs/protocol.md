@@ -642,7 +642,7 @@ The firmware is on the MQTT server. The Home Assistant integration or `tools/ota
 6. The new firmware is on trial. It is kept once the bridge has answered it. If that takes more than 5 minutes, or if it restarts or sleeps before that, the bootloader starts the old one again. An ESP8266 has [no trial](design.md#esp8266-devices): it keeps the new one in any case.
 7. The first packet with a new `epoch` tells the bridge the result. An unchanged `desc_hash` means that the old firmware runs.
 
-A device that loses the connection starts from the beginning. After 3 tries, the bridge drops the update. One download runs at a time, and it lapses 10 seconds after the last `Fetch`. A reboot of the bridge drops the update.
+A device that loses the connection keeps what it has as long as it stays on. It then fetches the manifest again, and if that is still the same, it goes on with the first byte that it doesn't have. Otherwise, and after a deep sleep, it starts from the beginning, as devices up to version 0.24.0 always do. After 3 tries in a row without new data, the bridge drops the update. One download runs at a time, and it lapses 10 seconds after the last `Fetch`. A reboot of the bridge drops the update.
 
 ### Several chunks
 
