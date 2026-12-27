@@ -34,6 +34,9 @@ constexpr uint32_t kAskAgainMs = 150;
 constexpr uint32_t kUnknownStateMs = 700;
 constexpr uint32_t kBlockWaitMs = 30;
 constexpr uint32_t kBlockLostMs = 10 * 1000;
+constexpr uint32_t kNextChunkMs = 30;  // they are about 4 ms apart, or 8 through a relay
+constexpr uint8_t kWholeAnswers = 4;   // show that more chunks would get through
+constexpr uint8_t kFetchSends = 2;     // of one that asks for several chunks
 constexpr uint32_t kFirstRetryMs = 2000;  // doubles with every failed search
 constexpr uint8_t kMaxFailedSearches = 3;
 constexpr uint32_t kFirstLateSleepMs = 60 * 1000;
@@ -287,7 +290,19 @@ Result<void> DeviceSession::start_pairing() {
 DeviceEffects DeviceSession::tick(uint64_t now) {
   DeviceEffects out;
   if (ended_ || save_epoch(out)) return out;
-  if (request_ && now >= request_->next_send) transmit(now, out);
+  if (request_ && now >= request_->next_send) {
+    if (request_->answered) {
+      on_chunks(false);  // the last ones got lost
+      request_.reset();
+    } else if (request_->type == PacketType::Fetch && request_->sends >= kFetchSends &&
+               update_ && update_->asked.chunks > 1) {
+      update_->chunks = 1;  // perhaps none of several gets through, but a single one does
+      update_->whole_answers = 0;
+      request_.reset();
+    } else {
+      transmit(now, out);
+    }
+  }
   if (!request_) start(now, out);
   if (update_ && update_->told && !request_ && !confirm_ && (stalled_ || outbox_.empty())) {
     out.restart = true;
@@ -302,7 +317,9 @@ DeviceEffects DeviceSession::receive(ByteView frame, const Mac& from, uint64_t n
   if (ended_ || save_epoch(out)) return out;
   // From this moment a bridge that rebooted may answer. It can't know whether
   // it used the packet before.
-  if (request_ && now - request_->first_sent >= kRequestLifetimeMs) give_up(now, out);
+  if (request_ && !request_->answered && now - request_->first_sent >= kRequestLifetimeMs) {
+    give_up(now, out);
+  }
   if (Result<Header> header = peek_header(frame); header) {
     const std::optional<Link> to = link();
     const bool down = packet_info(header->type).direction == Direction::BridgeToDevice;
@@ -443,9 +460,12 @@ void DeviceSession::start_fetch(uint64_t now, DeviceEffects& out) {
   if (update_->result) {
     fetch = *update_->result;
   } else if (update_->manifest) {
-    fetch = Fetch{FetchStep::Data, update_->manifest->build, update_->received};
+    const uint32_t received = update_->received;
+    const uint32_t left = (kFirmwareBlock - received % kFirmwareBlock) / kFirmwareChunk;
+    const auto chunks = static_cast<uint8_t>(std::min<uint32_t>(update_->chunks, left));
+    fetch = Fetch{FetchStep::Data, update_->manifest->build, received, chunks};
   }
-  update_->asked = fetch.step;
+  update_->asked = fetch;
   begin(PacketType::Fetch, encode(fetch), now, out);
 }
 
@@ -606,6 +626,11 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
     return;
   }
   if (!request_ || ack->in_reply_to != request_->counter) return;
+  if (request_->answered) {
+    on_fetch_answer(packet, now, out);
+    if (!request_->answered) request_.reset();
+    return;
+  }
 
   reached_bridge_ = true;
   connected_ = !ack->forgotten;
@@ -653,6 +678,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   }
   if (request_->type == PacketType::Fetch) {
     on_fetch_answer(packet, now, out);
+    if (request_->answered) return;
   } else if (ack->update_waiting && config_.update_key && !update_) {
     update_ = std::make_unique<Update>();
   }
@@ -734,13 +760,15 @@ void DeviceSession::on_states(const std::vector<std::optional<std::string>>& val
 
 // Updates
 
+// Leaves the request answered if more of the answer is on its way.
 void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEffects& out) {
+  request_->answered = false;
   if (!update_) return;
-  if (update_->asked == FetchStep::Done) {
+  if (update_->asked.step == FetchStep::Done) {
     update_->told = true;
     return;
   }
-  if (update_->asked == FetchStep::Failed) {
+  if (update_->asked.step == FetchStep::Failed) {
     update_.reset();
     return;
   }
@@ -758,13 +786,40 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
     problem = UpdateProblem::Incomplete;
   } else if (!update_->manifest) {
     problem = on_manifest(block ? ByteView(block->data) : ByteView());
-  } else if (!block || block->offset != update_->received) {
+    if (!problem) {
+      update_->max_chunks = static_cast<uint8_t>(
+          std::clamp<uint32_t>(block->offset, 1, kMaxChunksPerFetch));
+      update_->chunks = update_->max_chunks;
+    }
+  } else if (!block || (block->offset != update_->received && update_->asked.chunks == 1)) {
     problem = UpdateProblem::WrongContent;
+  } else if (block->offset > update_->received) {
+    on_chunks(false);  // the one before it got lost, so ask again from there
+    return;
   } else {
-    problem = on_firmware(std::move(block->data), out);
+    // A copy can come through another relay
+    if (block->offset == update_->received) problem = on_firmware(std::move(block->data), out);
+    const Fetch& asked = update_->asked;
+    const uint32_t end = std::min(asked.value + asked.chunks * kFirmwareChunk, update_->manifest->size);
+    request_->answered = !problem && update_->received < end;
+    request_->next_send = now + kNextChunkMs;
+    if (!request_->answered) on_chunks(true);
   }
   update_->waits_since.reset();
   if (problem) update_failed(*problem);
+}
+
+// Not every device and relay can take so many frames in a row. With one chunk per Fetch, an
+// update is as slow as with an older bridge, but gets through.
+void DeviceSession::on_chunks(bool all_came) {
+  if (!update_) return;
+  if (!all_came) {
+    update_->chunks = std::max<uint8_t>(update_->chunks / 2, 1);
+    update_->whole_answers = 0;
+  } else if (update_->chunks < update_->max_chunks && ++update_->whole_answers >= kWholeAnswers) {
+    ++update_->chunks;
+    update_->whole_answers = 0;
+  }
 }
 
 std::optional<UpdateProblem> DeviceSession::on_manifest(ByteView encoded) {

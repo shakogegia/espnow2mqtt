@@ -193,6 +193,7 @@ class DeviceSession {
     size_t sends = 0;
     size_t items = 0;                // how many of outbox_ are in it
     std::vector<std::string> asked;  // the paths in a Hello
+    bool answered = false;           // but more Blocks of the answer are on their way
   };
 
   struct Attempt {
@@ -233,7 +234,10 @@ class DeviceSession {
     uint64_t ask_at = 0;
     std::optional<uint64_t> waits_since;  // for a block that the bridge doesn't have yet
     std::optional<Fetch> result;          // to tell the bridge
-    FetchStep asked = FetchStep::Manifest;  // in the last Fetch
+    Fetch asked;                          // the last one
+    uint8_t max_chunks = 1;               // that the bridge can send for one Fetch
+    uint8_t chunks = 1;                   // that get through, see on_chunks()
+    uint8_t whole_answers = 0;            // in a row
     bool storing = false;                 // until the caller has stored the last part
     bool told = false;
   };
@@ -269,6 +273,7 @@ class DeviceSession {
   void on_states(const std::vector<std::optional<std::string>>& values, uint64_t now,
                  DeviceEffects& out);
   void on_fetch_answer(const Packet& packet, uint64_t now, DeviceEffects& out);
+  void on_chunks(bool all_came);
   std::optional<UpdateProblem> on_manifest(ByteView encoded);
   std::optional<UpdateProblem> on_firmware(Bytes data, DeviceEffects& out);
   Result<void> make_pairing_keys(bool with_code);

@@ -605,10 +605,12 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
   ack.wants_signals = true;
   ack.takes_extras = true;
   if (header.type == PacketType::Fetch) {
-    if (std::optional<Block> block = block_for(packet)) {
-      block->ack = ack;
-      return reply(PacketType::Block, encode(*block));
+    std::vector<Block> blocks = blocks_for(packet);
+    for (Block& block : blocks) {
+      block.ack = ack;
+      if (Result<void> sent = reply(PacketType::Block, encode(block)); !sent) return sent;
     }
+    if (!blocks.empty()) return {};
   }
   if (header.type != PacketType::Hello || ack.describe_again) {
     return reply(PacketType::Ack, encode(ack));

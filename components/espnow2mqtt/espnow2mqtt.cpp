@@ -41,6 +41,8 @@ static constexpr size_t NVS_ENTRY_SIZE = 32;
 // Left for the next epochs and for ESPHome, because a bridge that can't save its epoch is dead
 static constexpr size_t NVS_SPARE_ENTRIES = 64;
 
+// One in the air and the next one behind it, or each frame of an update would wait two loops for the one before
+static constexpr uint8_t MAX_SENDING = 2;
 static constexpr uint32_t SEND_TIMEOUT_MS = 10 * 1000;
 // A button press must not act much later
 static constexpr uint32_t MESSAGE_LIFETIME_MS = 30 * 1000;
@@ -573,21 +575,26 @@ void Espnow2MqttComponent::drain_queue_() {
       }
       this->queued_bytes_ -= size_of(*message);
     } else if (age < e2m::kRequestLifetimeMs) {
-      if (this->sending_to_ || this->is_away_)
+      const auto &frame = std::get<e2m::Frame>(next->item);
+      if (this->is_away_ || this->sending_ >= MAX_SENDING || (this->sending_to_ && *this->sending_to_ != frame.to))
         break;
-      this->send_(std::get<e2m::Frame>(next->item));
+      this->send_(frame);
     }
     next = this->queue_.erase(next);
   }
 }
 
-// Only from loop(): a peer added in handle_frame_() would make espnow deliver the frame a second time. One frame at a
-// time takes at most one peer slot, and no two share a peer.
+// Only from loop(): a peer added in handle_frame_() would make espnow deliver the frame a second time. One receiver at a
+// time takes at most one peer slot.
 void Espnow2MqttComponent::send_(const e2m::Frame &frame) {
-  this->sending_to_ = frame.to;
   this->sending_since_ = millis();
-  this->peer_added_ = !esp_now_is_peer_exist(frame.to.data());
-  esp_err_t err = this->peer_added_ ? this->parent_->add_peer(frame.to.data()) : ESP_OK;
+  esp_err_t err = ESP_OK;
+  if (this->sending_++ == 0) {
+    this->sending_to_ = frame.to;
+    this->peer_added_ = !esp_now_is_peer_exist(frame.to.data());
+    if (this->peer_added_)
+      err = this->parent_->add_peer(frame.to.data());
+  }
   if (err == ESP_OK)
     err = this->parent_->send(frame.to.data(), frame.bytes, [this](esp_err_t status) { this->finish_send_(); });
   if (err != ESP_OK) {
@@ -597,9 +604,11 @@ void Espnow2MqttComponent::send_(const e2m::Frame &frame) {
 }
 
 void Espnow2MqttComponent::finish_send_() {
-  if (this->peer_added_)
-    this->parent_->del_peer(this->sending_to_->data());
-  this->sending_to_.reset();
+  if (--this->sending_ == 0) {
+    if (this->peer_added_)
+      this->parent_->del_peer(this->sending_to_->data());
+    this->sending_to_.reset();
+  }
   if (!this->queue_.empty())
     App.wake_loop_threadsafe();
 }

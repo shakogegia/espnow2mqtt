@@ -249,7 +249,7 @@ $(BUILD)/esp8266_tests.elf: $(ESP8266_SRC) $(wildcard $(LIB_SRC)/espnow2mqtt/*.h
 $(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(BUILD)/obj/test/signer.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -Wl,--wrap=$(SEAL) -o $@ $^
 
-$(BUILD)/bridge_sim: $(BUILD)/obj/bridge_sim/test_component.o $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
+$(BUILD)/bridge_sim: $(BUILD)/obj/bridge_sim/test_component.o $(BUILD)/obj/test/signer.o $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
 # The same bridge with a real cable, for test-ha.
@@ -264,7 +264,7 @@ $(BUILD)/test_entities: $(ENTITIES_OBJS) $(ENTITIES)/libesphome.a $(LIB_OBJS) $(
 
 # This Makefile compiles the old library too, in a namespace of its own.
 .PRECIOUS: $(BUILD)/versions/%/lib/.extracted $(BUILD)/versions/%/old.a
-$(BUILD)/versions/%/test_versions: $(BUILD)/obj/versions/test_versions.o $(BUILD)/obj/versions/check.o $(BUILD)/versions/this.a $(BUILD)/versions/%/old.a $(MBEDCRYPTO)
+$(BUILD)/versions/%/test_versions: $(BUILD)/obj/versions/test_versions.o $(BUILD)/obj/versions/check.o $(BUILD)/obj/test/signer.o $(BUILD)/versions/this.a $(BUILD)/versions/%/old.a $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
 # From git if it has the release. A download in GitHub Actions has only the newest commit.

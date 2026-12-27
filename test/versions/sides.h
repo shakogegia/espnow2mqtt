@@ -60,6 +60,8 @@ struct DeviceWorld {
   std::function<void(const Raw&)> to_bridge;
   std::vector<std::string> heard;     // the commands and states that the device got
   std::vector<std::string> problems;  // must stay empty
+  Raw firmware;                       // the new one that the device wrote
+  bool updated = false;               // it has all of it and restarts
 };
 
 struct DeviceStart {
@@ -67,6 +69,7 @@ struct DeviceStart {
   bool from_sleep = false;
   bool has_tag = false;  // a tag reader, which releases before 0.10.0 don't know
   std::string pairing_code;
+  std::string update_key;  // whose firmware it takes, empty for none
 };
 
 class DeviceSide {
