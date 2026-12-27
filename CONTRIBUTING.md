@@ -51,6 +51,15 @@ If there is new firmware since the last release, first run the CI workflow by ha
 
 When CI has passed on `main`, the release workflow creates the tag and the GitHub release, and updates the website and the PlatformIO registry. The registry needs the secret `PLATFORMIO_AUTH_TOKEN`, which is what `pio account token` prints. The device library also goes to the repository `espnow2mqtt-arduino`, for the Arduino Library Manager. That needs a deploy key with write access there, and its private part as the secret `ARDUINO_DEPLOY_KEY` here. Without a secret, its step does nothing. Only the commit that sets the version is released, and only if the changelog has a dated section for it. If CI fails on that commit and running it again doesn't help, fix the problem and release the next version.
 
+A release also moves the branch `stable` to its commit, with the workflow **Stable**. What people build in ESPHome comes from that branch, so that they get a release and not the newest commit of `main`. If the workflow fails, run it again by hand under **Actions**. If it still fails, move the branch yourself, with the version that was released:
+
+```sh
+git fetch origin tag v0.2.0
+git push origin 'v0.2.0^{commit}:refs/heads/stable'
+```
+
+Never push anything else to `stable`, and never force it.
+
 ## License
 
 The project uses the [Apache License 2.0](LICENSE), and by contributing you agree that your work is under it too. Don't copy code from ESPHome or other GPL projects into the repo.
