@@ -23,6 +23,7 @@ class CommandQueue {
     EntityKind kind;
     ReportItem item;
     std::optional<uint64_t> deadline;  // nullopt for never, which makes it a setting
+    std::optional<uint64_t> after_restart{};  // the deadline once the device has started again
   };
 
   struct Batch {
@@ -39,8 +40,21 @@ class CommandQueue {
   // The newest command per entity wins, unless the older one is in a batch. Attributes
   // add up: a thermostat gets its mode and its temperature one after the other. A Part
   // replaces nothing.
-  void push(EntityKind kind, ReportItem item, std::optional<uint64_t> deadline) {
-    add(pending_, Command{kind, std::move(item), deadline});
+  void push(EntityKind kind, ReportItem item, std::optional<uint64_t> deadline,
+            std::optional<uint64_t> after_restart = std::nullopt) {
+    if (after_restart) {
+      // If it goes with a restart, it must not leave an older one behind
+      const uint8_t entity_id = item.entity_id;
+      drop_from_batch([entity_id](const Command& c) { return c.item.entity_id == entity_id; });
+    }
+    add(pending_, Command{kind, std::move(item), deadline, after_restart});
+  }
+
+  // Whether the device has not confirmed every command for this entity.
+  bool waits_for(uint8_t entity_id) const {
+    auto is_for = [entity_id](const Command& c) { return c.item.entity_id == entity_id; };
+    return std::any_of(pending_.begin(), pending_.end(), is_for) ||
+           (batch_ && std::any_of(batch_->commands.begin(), batch_->commands.end(), is_for));
   }
 
   size_t waiting_parts() const {
@@ -94,6 +108,17 @@ class CommandQueue {
     if (batch_ && batch_->id == id) batch_.reset();
   }
 
+  // Whoever turned it on may want something else by now.
+  void device_restarted() {
+    for (Command& c : pending_) {
+      if (c.after_restart) c.deadline = c.after_restart;
+    }
+    if (!batch_) return;
+    for (Command& c : batch_->commands) {
+      if (c.after_restart) c.deadline = c.after_restart;
+    }
+  }
+
   void drop_expired(uint64_t now) {
     drop_everywhere([now](const Command& c) { return c.deadline && now >= *c.deadline; });
   }
@@ -138,6 +163,11 @@ class CommandQueue {
   template <class Predicate>
   void drop_everywhere(Predicate predicate) {
     drop_if(pending_, predicate);
+    drop_from_batch(predicate);
+  }
+
+  template <class Predicate>
+  void drop_from_batch(Predicate predicate) {
     if (!batch_) return;
     drop_if(batch_->commands, predicate);
     if (batch_->commands.empty()) batch_.reset();

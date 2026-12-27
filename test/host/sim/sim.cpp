@@ -15,6 +15,8 @@
 //   - an event, a call or a door that somebody held back never arrives late,
 //   - a device gets only whole firmware that its owner signed, and never an older one,
 //   - a new board that restores the backup knows every device,
+//   - a lamp that follows a door goes on with it and off again some time after it,
+//     also if it was out of reach meanwhile,
 //   - a lost answer costs only time,
 //   - nothing is left to do once the losses stop.
 //
@@ -38,6 +40,7 @@
 #include "espnow2mqtt/bridge.h"
 #include "espnow2mqtt/device.h"
 #include "espnow2mqtt/firmware.h"
+#include "espnow2mqtt/links.h"
 
 #include "../signer.h"
 #include "../topics.h"
@@ -106,6 +109,7 @@ struct Totals {
   uint64_t passed_on = 0, far_answered = 0;
   uint64_t low_power = 0, distorted = 0;
   uint64_t releases = 0, updates = 0, update_starts = 0, long_frames = 0, fast_frames = 0;
+  uint64_t lamps_on = 0, lamps_checked = 0;
   uint64_t held = 0, refused_late = 0, refused_paired = 0;
 };
 Totals g_totals;
@@ -131,6 +135,7 @@ constexpr uint32_t kLateMs = 6000;  // for a packet that can make something happ
 const std::string kStateTopic = "espnow2mqtt/bridge/state";
 const std::string kPermitJoinTopic = "espnow2mqtt/bridge/set/permit_join";
 const std::string kPairingCodeTopic = "espnow2mqtt/bridge/set/pairing_code";
+const std::string kLinksTopic = "espnow2mqtt/bridge/links";
 const std::string kBackupTopic = "espnow2mqtt/bridge/backup";
 constexpr BackupKey kBackupKey = {9, 9, 9};
 
@@ -170,7 +175,7 @@ const Release& release_of(uint32_t build) {
   return release;
 }
 
-constexpr uint8_t kCount = 1, kDoor = 2, kButton = 3, kLevel = 4, kPress = 5;
+constexpr uint8_t kCount = 1, kDoor = 2, kButton = 3, kLevel = 4, kPress = 5, kLamp = 6;
 
 struct Node {
   DeviceConfig config;
@@ -198,6 +203,8 @@ struct Node {
   int count = 0;
   bool door = false;
   float level = 0;
+  bool lamp = false;
+  bool lamp_is_free = false;  // the user took away what sets it back
   bool report_all = true;
 
   // Bookkeeping for the checks.
@@ -258,6 +265,7 @@ class World {
     }
     if (random_.chance(0.5)) spread_out();
     for (int i = 0; i < 6; ++i) set_home_state(i);
+    if (random_.chance(0.6)) plan_links();
     boot_bridge();
     connect_at_ = g_now + 100;
   }
@@ -271,6 +279,7 @@ class World {
     calm();
     settle();
     if (g_failures == 0) check_lost_answers();
+    if (g_failures == 0) check_lamps();
     if (g_failures == 0) final_checks();
     if (g_failures == 0) check_silence();
   }
@@ -303,6 +312,55 @@ class World {
     return std::abs(other - place) <= 1;
   }
 
+  // The lamps of the devices that listen follow the doors of others.
+  void plan_links() {
+    for (size_t source = 0; source < nodes_.size(); ++source) {
+      for (size_t target = 1; target < nodes_.size(); target += 2) {
+        if (source != target && random_.chance(0.7)) {
+          plan_.push_back(Plan{source, target, random_.below(4)});
+        }
+      }
+    }
+  }
+
+  // The user makes the links once all devices are there, and again after a new pairing.
+  void make_links() {
+    std::vector<ControlLink> links;
+    for (const Plan& plan : plan_) {
+      const Mac& source = nodes_[plan.source].config.mac;
+      const auto known = bridge_flash_.find(source);
+      if (known == bridge_flash_.end() || nodes_[plan.source].wants_pairing ||
+          nodes_[plan.target].wants_pairing) {
+        return;
+      }
+      links.push_back(ControlLink{source, key_mark(known->second.key), "door", "on",
+                                  nodes_[plan.target].config.mac, "lamp",
+                                  "ON+" + std::to_string(plan.seconds)});
+    }
+    std::string& there = broker_[kLinksTopic];
+    const std::string text = links_text(links);
+    if (there == text) return;
+    free_lamps();
+    there = text;
+    trace("the user sets %zu links", links.size());
+    if (listens_to(subscriptions_, kLinksTopic)) tell_bridge(kLinksTopic, text);
+  }
+
+  void free_lamps() {
+    if (broker_[kLinksTopic].empty()) return;
+    for (Node& node : nodes_) node.lamp_is_free = true;
+  }
+
+  // Nothing but a link turns a lamp on. It is off if the door was open before its device
+  // started.
+  bool lamp_is_right(size_t target) const {
+    const Node& node = nodes_[target];
+    const bool door = std::any_of(plan_.begin(), plan_.end(), [&](const Plan& plan) {
+      return plan.target == target && nodes_[plan.source].door;
+    });
+    return node.lamp_is_free || node.lamp == door || (door && !lamps_follow_);
+  }
+
   // The bridge and its surroundings
 
   void boot_bridge() {
@@ -314,6 +372,7 @@ class World {
     bridge_.emplace(bridge_mac_, epoch, g_now);
     bridge_->can_send(static_cast<uint8_t>(random_.below(kAllWays + 1)));
     for (const auto& [mac, saved] : bridge_flash_) bridge_->restore(DeviceRecord{mac, saved}, bridge_settings_[mac]);
+    bridge_->restore_links(links_, open_links_);
     bridge_->enable_backup(kBackupKey, !owns_keys_);
     connected_ = false;
     subscriptions_.clear();
@@ -338,6 +397,9 @@ class World {
     ++bridge_mac_[5];
     bridge_flash_.clear();
     bridge_settings_.clear();
+    links_.clear();
+    open_links_.clear();
+    free_lamps();
     for (auto& [mac, sent] : commands_) sent.saved = 0;
     bridge_epoch_ = 0;
     owns_keys_ = false;
@@ -374,7 +436,7 @@ class World {
   void carry_out(Effects effects) {
     if (effects.restore) return restore(*effects.restore);
     enum { kSave, kPublish, kSend, kDone };
-    const bool anything = effects.epoch || !effects.settings.empty() || !effects.save.empty() ||
+    const bool anything = effects.epoch || effects.links || effects.open_links || !effects.settings.empty() || !effects.save.empty() ||
                           !effects.erase.empty() || !effects.publish.empty() || !effects.send.empty();
     const int stop = anything && random_.chance(settings_.crash)
                          ? static_cast<int>(random_.below(3))
@@ -387,6 +449,8 @@ class World {
       }
       for (const DeviceRecord& record : effects.save) bridge_flash_[record.mac] = record.saved;
       if (!effects.save.empty()) owns_keys_ = true;
+      if (effects.links) links_ = *effects.links;
+      if (effects.open_links) open_links_ = *effects.open_links;
       for (const Mac& mac : effects.erase) {
         bridge_flash_.erase(mac);
         bridge_settings_.erase(mac);
@@ -440,6 +504,7 @@ class World {
         ++g_totals.forgets;
         forgotten = effects.erase[0];
         drop_commands(*forgotten);
+        free_lamps();
       }
       g_totals.nudges += effects.send.size();
       carry_out(std::move(effects));
@@ -479,7 +544,8 @@ class World {
     }
     if (lose_first_answers_ && answered_.insert(bytes).second) effects.send.clear();
     // A refusal only tells the user about it
-    if (used && effects.refused != Error::AlreadyPaired && (!effects.publish.empty() || !effects.settings.empty() || !effects.save.empty() || !effects.erase.empty())) {
+    const bool told = effects.refused == Error::AlreadyPaired || effects.refused == Error::NeedsCode;
+    if (used && !told && (!effects.publish.empty() || !effects.settings.empty() || !effects.save.empty() || !effects.erase.empty())) {
       violated("a frame that the bridge had used had an effect again");
     }
     if (!effects.refused) used_by_bridge_.insert(bytes);
@@ -488,6 +554,7 @@ class World {
       if (known == bridge_flash_.end() || known->second.key.bytes != record.saved.key.bytes) {
         ++g_totals.pairings;
         drop_commands(record.mac);
+        free_lamps();
       }
     }
     carry_out(std::move(effects));
@@ -660,6 +727,7 @@ class World {
     level.range = Range{0, 1e6f, 1};
     if (has_setting(node)) level.entity_category = "config";
     add(kPress, EntityKind::Button, "press");
+    if (node.config.listening) add(kLamp, EntityKind::Switch, "lamp");
     if (node.version % 2 == 1) add(9, EntityKind::TextSensor, "extra");
     if (node.config.update_key) {
       d.product = "sim";
@@ -676,6 +744,7 @@ class World {
     if (!session) {
       session = DeviceSession::boot(node.config, node.flash);
       node.report_all = true;
+      node.lamp = false;
     }
     if (!session) {
       violated("the session did not start: %s", error_name(session.error()));
@@ -734,6 +803,7 @@ class World {
       (void)session.set_value(kCount, node.count);
       (void)session.set_value(kDoor, node.door);
       (void)session.set_value(kLevel, node.level);
+      if (node.config.listening) (void)session.set_value(kLamp, node.lamp);
     }
     if (!calm_ && random_.chance(0.6) && node.events < 250) add_event(node);
     if (!calm_ && random_.chance(0.3)) {
@@ -846,6 +916,13 @@ class World {
     ++g_totals.applied;
     if (command.entity_id == kPress) {
       if (++node.presses > log.presses) violated("a press was applied twice");
+      return;
+    }
+    if (command.entity_id == kLamp) {
+      node.lamp = std::get<bool>(command.value);
+      g_totals.lamps_on += node.lamp;
+      trace("device %02x turns its lamp %s", node.config.mac[5], node.lamp ? "on" : "off");
+      (void)node.session->set_value(kLamp, node.lamp);
       return;
     }
     const float* level = std::get_if<float>(&command.value);
@@ -1023,6 +1100,7 @@ class World {
     deliver();
     step_bridge();
     for (Node& node : nodes_) step_device(node);
+    if (g_now % 500 == 0 && connected_ && !plan_.empty()) make_links();
     // The user reads why the bridge refused a device
     if (g_now % 500 == 0 && connected_) {
       for (const Node& node : nodes_) {
@@ -1113,6 +1191,29 @@ class World {
     if (g_totals.gave_up != gave_up) violated("a lost answer made a device give up");
   }
 
+  // The lamps are out of reach while the doors close.
+  void check_lamps() {
+    if (plan_.empty()) return;
+    set_doors(false);
+    settle();
+    set_doors(true);
+    lamps_follow_ = true;
+    settle();
+    for (Node& node : nodes_) {
+      if (node.config.listening) node.busy_until = g_now + 100 * 1000;
+    }
+    set_doors(false);
+    settle();
+  }
+
+  void set_doors(bool open) {
+    for (Node& node : nodes_) {
+      while (!node.session && g_failures == 0) step();
+      node.door = open;
+      if (node.session) (void)node.session->set_value(kDoor, open);
+    }
+  }
+
   bool in_step(const Node& node) {
     const CommandLog& log = commands_[node.config.mac];
     const auto known = bridge_flash_.find(node.config.mac);
@@ -1132,7 +1233,14 @@ class World {
     return connected_ && to_bridge_.empty() && air_.empty() &&
            std::all_of(nodes_.begin(), nodes_.end(),
                        [this](const Node& n) { return in_step(n); }) &&
-           listeners_know_the_states();
+           listeners_know_the_states() && lamps_are_right();
+  }
+
+  bool lamps_are_right() const {
+    for (size_t i = 0; i < nodes_.size(); ++i) {
+      if (!lamp_is_right(i)) return false;
+    }
+    return true;
   }
 
   // A listening device knows the newest value of every path that it was last
@@ -1159,17 +1267,18 @@ class World {
     for (const Node& node : nodes_) {
       const CommandLog& log = commands_[node.config.mac];
       std::printf("  device %02x: idle %d, count %d/%d, door %s/%d, level %s/%s, open %zu, "
-                  "commands %d of %d (dropped %d), pairing %d\n",
+                  "commands %d of %d (dropped %d), pairing %d, lamp %d\n",
                   node.config.mac[5], !node.session || node.session->idle(), node.count_seen,
                   node.count, node.door_seen.c_str(), node.door, node.level_seen.c_str(),
                   level_text(node).c_str(), node.open.size(), log.applied, log.last,
-                  log.dropped_up_to, node.wants_pairing);
+                  log.dropped_up_to, node.wants_pairing, node.lamp);
     }
     violated("the two sides did not settle");
   }
 
   void final_checks() {
     check_backup();
+    for (const Plan& plan : plan_) g_totals.lamps_checked += !nodes_[plan.target].lamp_is_free;
     for (Node& node : nodes_) {
       const std::string base = "espnow2mqtt/" + mac_text(node.config.mac) + "/state/";
       if (broker_[base + "count"] != std::to_string(node.count) ||
@@ -1242,6 +1351,12 @@ class World {
     for (uint32_t i = 0; i < ms / stride; ++i) step(stride);
   }
 
+  struct Plan {
+    size_t source;
+    size_t target;
+    uint32_t seconds;  // after the door is closed
+  };
+
   struct FromHome {
     uint64_t at;
     std::string topic;
@@ -1261,6 +1376,7 @@ class World {
   std::unordered_set<std::string> answered_;
   bool calm_ = false;   // no losses, attacks or crashes any more
   bool quiet_ = false;  // and no inputs
+  bool lamps_follow_ = false;  // no device starts any more, so they are as the doors
   std::string code_;
 
   std::optional<Bridge> bridge_;
@@ -1271,6 +1387,9 @@ class World {
   uint8_t bridge_channel_ = 0;
   std::map<Mac, SavedDevice> bridge_flash_;
   std::map<Mac, Bytes> bridge_settings_;
+  std::vector<Plan> plan_;
+  std::string links_;  // in the bridge's flash, like the two maps
+  std::string open_links_;
   std::unordered_set<std::string> used_by_bridge_;
 
   bool connected_ = false;
@@ -1335,7 +1454,8 @@ int main(int argc, char** argv) {
               "  power: %llu frames at low power, %llu distorted at full power\n"
               "  firmware: %llu releases, %llu downloads started, %llu installed, %llu long and %llu fast frames\n"
               "  held back: %llu packets, %llu refused because they were late. refused to pair: "
-              "%llu\n",
+              "%llu\n"
+              "  links: %llu lamps turned on, %llu links checked at the end\n",
               (unsigned long long)shard, (unsigned long long)shards, (unsigned long long)ran,
               (unsigned long long)t.frames, (unsigned long long)t.lost,
               (unsigned long long)t.replays, (unsigned long long)t.replays_of_used,
@@ -1355,7 +1475,8 @@ int main(int argc, char** argv) {
               (unsigned long long)t.update_starts, (unsigned long long)t.updates,
               (unsigned long long)t.long_frames, (unsigned long long)t.fast_frames,
               (unsigned long long)t.held, (unsigned long long)t.refused_late,
-              (unsigned long long)t.refused_paired);
+              (unsigned long long)t.refused_paired,
+              (unsigned long long)t.lamps_on, (unsigned long long)t.lamps_checked);
   if (g_failures == 0 && t.seals == 0) {
     std::printf("sim: no seal was checked, the linker did not wrap it\n");
     return 1;

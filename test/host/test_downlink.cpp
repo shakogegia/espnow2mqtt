@@ -219,6 +219,17 @@ TEST(only_a_device_that_listens_now_is_nudged) {
   CHECK(lamp.command("relay", "ON", kNow + 200000).send.empty());
 }
 
+TEST(bridge_that_has_just_started_asks_who_listens) {
+  Lamp lamp;
+  auto asks = [&](const Effects& effects) {
+    Result<Answer> answer = opened(lamp.device, effects);
+    return answer.ok() && answer->ack().commands_waiting;
+  };
+  CHECK(asks(receive(lamp.bridge, lamp.device.report(Report{}))));
+  CHECK(!asks(lamp.say(kListening)));
+  CHECK(!asks(receive(lamp.bridge, lamp.device.report(Report{}))));
+}
+
 // Expiry
 
 TEST(an_old_command_is_dropped_instead_of_delivered) {

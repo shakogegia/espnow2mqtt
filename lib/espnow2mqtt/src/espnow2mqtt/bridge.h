@@ -304,6 +304,7 @@ class Bridge {
     Bytes saved_settings;  // as they are in flash
     std::optional<Contact> contact;
     bool listening = false;
+    bool said_hello = false;  // since the bridge started
     bool stays_awake = false;  // the same, but also from before the bridge's last restart
     uint32_t expires_after_ms = 0;  // as its description says, 0 for never
     std::optional<Reachable> reachable;  // what the broker has, on this connection
@@ -332,6 +333,7 @@ class Bridge {
     // It has set something that it has to set back, after the end of what started it
     bool open = false;
     std::optional<uint64_t> back_at{};  // since that end
+    std::optional<uint8_t> setting_back{};  // the control, until its device has the command
   };
 
   // A value that may have gone into a connection that was dead already.
@@ -395,9 +397,17 @@ class Bridge {
 
   Result<void> command(const CommandTarget& target, std::string_view payload, uint64_t now,
                        Effects& out);
-  Result<void> set_control(const Mac& mac, Device& device, const Description& description,
-                           const Entity& entity, std::string_view command,
-                           std::optional<uint64_t> latest, uint64_t now, Effects& out);
+  // When a command is too old to act. A setting has no such time.
+  static std::optional<uint64_t> command_deadline(const Description& description,
+                                                  const Entity& entity, bool listening,
+                                                  uint64_t now);
+  struct CommandTime {
+    std::optional<uint64_t> deadline;
+    std::optional<uint64_t> after_restart;  // of the device, if that changes the deadline
+  };
+  Result<void> set_control(const Mac& mac, Device& device, const Entity& entity,
+                           std::string_view command, CommandTime time, uint64_t now,
+                           Effects& out);
   void save_settings(const Mac& mac, Device& device, Effects& out);
   void forget(const Mac& mac, uint64_t now, Effects& out);
   void tell_watched(const Header& header, Device& device, Effects& out);
@@ -439,16 +449,21 @@ class Bridge {
                     const Report& report, uint64_t now, Effects& out);
   void follow_value(RunningLink& running, const Entity& entity, const Value& value, uint64_t now,
                     Effects& out);
-  void begin(RunningLink& running, uint64_t now, Effects& out);
+  // Why a link sets something, which says for how long a device can be out of reach
+  enum class Wanted { Now, WhileMet, Back };
+  void begin(RunningLink& running, Wanted wanted, uint64_t now, Effects& out);
   static void end(RunningLink& running, uint64_t now);
   void set_back(uint64_t now, Effects& out);
+  void set_back(RunningLink& running, uint64_t now, Effects& out);
+  bool still_sets_back(const RunningLink& running) const;
   bool is_open(const Mac& target, std::string_view control, std::string_view back) const;
+  void close(RunningLink& running, Effects& out) const;
   void close_links(const Mac& target, std::string_view control, std::string_view back,
                    Effects& out);
   void restart_links(const Mac& mac, uint64_t now);
   static void tell_failure(const ControlLink& link, Error error, Effects& out);
-  Result<void> control(const ControlLink& link, std::string_view command,
-                       std::optional<uint64_t> latest, uint64_t now, Effects& out);
+  Result<void> control(const ControlLink& link, std::string_view command, Wanted wanted,
+                       uint64_t now, Effects& out);
   bool changes_a_link(const Device& device, const Packet& packet) const;
   KnownState known_state(const ControlLink& link) const;
   static void note_state(Device& device, const Entity& entity, const Value& value);
