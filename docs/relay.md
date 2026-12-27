@@ -40,13 +40,27 @@ Any device that is always on mains power can be one. You turn it on with one opt
 2. Pair the relay and the far device next to the bridge. Pairing doesn't work through a relay.
 3. Put the relay where it still reaches the bridge, and the far device where it reaches the relay.
 
+In ESPHome, `relay_switch: extend_range` instead of `relay: true` lets a switch of the device decide. When it changes, the device restarts.
+
+### Without ESPHome, from the browser {#browser}
+
+A spare ESP32 or ESP8266 and a USB charger are enough, with nothing connected to the board:
+
+1. [Install the ready sensor](sensor.md#install) on it, and [pair it](sensor.md#pair) next to the bridge.
+2. On its page in Home Assistant, turn on **Relay**. The board restarts, and from then on passes on what other devices send.
+3. Pair the far device next to the bridge, if you haven't yet, and put both in their places.
+
+If you connect a sensor to the board, it measures as well. Leave **Save battery** off, because a relay must always be on.
+
+### See if it works {#check}
+
 **Connected through** on the far device's page now shows the relay's name instead of `Bridge`. **Signal strength** is then that of the relay.
 
 On the **ESP-NOW** page, **Connections** shows the way of each device's latest packet, and how well the relay hears the device. So you can see if the far device is in a good place. For this, the bridge and the relay need version 0.14.0 or later. The far device needs no new firmware. The number can take a few reports to appear, and an ESP8266 as the relay can't measure it.
 
 A relay is a device too, and its own packets can take another way than those that it passes on. So it can be under **Through** itself. That isn't a chain.
 
-If a device needs two relays in a row, the page names both, such as "via Kitchen plug, then Hall plug". This needs version 0.21.0 on the bridge and on the last relay. If the last relay hasn't said the name of the first one yet, or is older, the page says "2 relays".
+If a device needs two relays in a row, the page names both, such as "via Kitchen plug, then Hall plug". This needs version 0.21.0 on the bridge and on the last relay. If the last relay hasn't said the name of the first one yet, or is older, the page says "2 relays". The signal is then how well the first of them hears the device.
 
 ## Is it a mesh? {#mesh}
 

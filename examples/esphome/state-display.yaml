@@ -23,7 +23,7 @@ substitutions:
   sda_pin: GPIO4
   scl_pin: GPIO5
   # Where ESPHome gets the code.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-state-display

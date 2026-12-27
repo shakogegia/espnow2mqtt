@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a branch replaces the run of the older one, as in ci.yml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   hassfest:
     runs-on: ubuntu-24.04

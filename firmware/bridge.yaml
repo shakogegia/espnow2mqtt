@@ -9,7 +9,7 @@
 
 substitutions:
   # Where ESPHome gets the bridge's code. `make bridge` uses the local copy.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow2mqtt-bridge

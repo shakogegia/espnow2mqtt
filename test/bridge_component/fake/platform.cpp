@@ -190,6 +190,11 @@ esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router) {
   return ESP_OK;
 }
 
+esp_err_t esp_wifi_get_max_tx_power(int8_t *power) {
+  *power = chip.max_tx_power;
+  return ESP_OK;
+}
+
 esp_err_t esp_wifi_set_max_tx_power(int8_t power) {
   chip.max_tx_power = power;
   return ESP_OK;

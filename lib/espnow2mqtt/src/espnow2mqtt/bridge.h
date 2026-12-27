@@ -224,8 +224,8 @@ class Bridge {
 
   // What a relay last said about a device behind it.
   struct RelaySignal {
-    Mac relay;
-    int8_t rssi;
+    Mac relay{};
+    int8_t rssi = 0;
   };
 
   // The way of a packet that passed two relays, as the last one of them said.
@@ -244,7 +244,9 @@ class Bridge {
   struct Path {
     Mac radio;
     int8_t rssi = -128;
+    uint64_t heard_at = 0;
     bool takes_long_frames = false;
+    bool is_slow = false;  // it got through only at the lowest rate
     uint32_t failures = 0;   // how often it had too much trouble
     uint32_t successes = 0;  // the last answers that arrived
   };
@@ -328,7 +330,7 @@ class Bridge {
     std::optional<Nudge> nudge;
     std::map<uint8_t, KnownState> known;  // by entity id, only what can be toggled
     LossMeter loss;
-    std::optional<RelaySignal> relay_signal;
+    std::array<RelaySignal, 2> relay_signals{};  // of the last two that said it, the newest first
     std::optional<TwoRelays> two_relays;
     std::optional<uint64_t> diagnostics_at;
     bool to_announce = true;     // on this MQTT connection
@@ -336,6 +338,29 @@ class Bridge {
     bool has_its_key = true;    // it sent more than its description, so it saw an answer
     Update update;
     std::optional<Presence> presence;
+  };
+
+  // A packet of a device with what the bridge reads in it. Each is decoded when the first one
+  // asks for it and only once, because a description alone takes dozens of allocations.
+  class Incoming {
+   public:
+    // device is nullptr if the bridge has none for the packet yet.
+    Incoming(const Packet& packet, const Device* device);
+
+    const Packet& packet() const { return *packet_; }
+    const Header& header() const { return packet_->header; }
+    // If its entity ids mean what the bridge has stored.
+    bool is_described() const { return stored_ != nullptr; }
+    // The one that the packet is for. An empty one if the bridge doesn't have it.
+    const Description& description();
+    // Of a Report. use() joins its parts in place, after all others have read it.
+    Result<Report>& report();
+
+   private:
+    const Packet* packet_;
+    const Stored* stored_;
+    std::optional<Description> description_;
+    std::optional<Result<Report>> report_;
   };
 
   struct RunningLink {
@@ -378,6 +403,7 @@ class Bridge {
   Result<void> send_resync(const Key& key, const Header& header, const RadioInfo& radio,
                            Effects& out);
   bool is_recent(uint32_t epoch, uint64_t now) const;
+  static bool must_be_recent(Incoming& incoming);
   void raise_epoch(uint64_t now, Effects& out);
   void drop_old_epochs(uint64_t now, Effects& out);
   Result<void> pair(const Packet& packet, const RadioInfo& radio, uint64_t now, Effects& out);
@@ -389,7 +415,7 @@ class Bridge {
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
               uint64_t now, Effects& out);
   Route route(const Header& header, const Mac& source) const;
-  Result<void> use(Device& device, const Packet& packet, uint64_t now, Effects& out);
+  Result<void> use(Device& device, Incoming& incoming, uint64_t now, Effects& out);
   void follow_silence(Device& device, const Description& description, uint64_t now);
   void tell_presence(const Mac& mac, Device& device, bool home, Effects& out);
   void find_absent(uint64_t now, Effects& out);
@@ -480,14 +506,14 @@ class Bridge {
   static void tell_failure(const ControlLink& link, Error error, Effects& out);
   Result<void> control(const ControlLink& link, std::string_view command, Wanted wanted,
                        uint64_t now, Effects& out);
-  bool changes_a_link(const Device& device, const Packet& packet) const;
+  bool changes_a_link(const Device& device, Incoming& incoming) const;
   KnownState known_state(const ControlLink& link) const;
   void ask_known_states(Effects& out);
   bool hear_known_state(std::string_view topic, std::string_view payload, Effects& out);
   static void note_state(Device& device, const Entity& entity, const Value& value);
   bool is_linked(const Mac& mac) const;
-  bool works_offline(const Device& device, const Packet& packet) const;
-  bool can_wait(const Device& device, const Packet& packet) const;
+  bool works_offline(const Device& device, Incoming& incoming) const;
+  static bool can_wait(const Device& device, Incoming& incoming);
 
   // Updates, in bridge_updates.cpp
   Result<void> install(const Mac& mac, Device& device, uint64_t now, Effects& out);
@@ -505,10 +531,11 @@ class Bridge {
   std::optional<Mac> path_of_copy(Device& device, const Header& header, const RadioInfo& radio,
                                   uint64_t now);
   static Path& path_to(Device& device, const Mac& radio);
-  void note_path(Device& device, const Header& header, const RadioInfo& radio);
+  void note_path(Device& device, const Header& header, const RadioInfo& radio, uint64_t now);
   static bool takes_long_frames(const Device& device, const Mac& mac, const Mac& to);
+  void leave_slow_path(Device& device, uint64_t now);
   static bool is_better(const Path& a, const Path& b);
-  void on_trouble(Device& device, uint32_t trouble);
+  void on_trouble(Device& device, uint32_t trouble, uint64_t now);
   void want_blocks(uint32_t first, Effects& out);
   void on_firmware(const FirmwareTopic& topic, std::string_view payload, Effects& out);
   void on_new_manifest(const std::string& product, Effects& out);

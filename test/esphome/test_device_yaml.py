@@ -15,7 +15,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 
-GITHUB = "github://shakogegia/espnow2mqtt@main"
+GITHUB = "github://shakogegia/espnow2mqtt@stable"
 
 NETWORK = ("HTTPS_PROXY", "NO_PROXY", "REQUESTS_CA_BUNDLE", "SSL_CERT_FILE")
 
@@ -74,6 +74,31 @@ def esphome(
 BRIDGE = (ROOT / "firmware/bridge.yaml").read_text()
 SECRETS = (ROOT / "firmware/secrets.example.yaml").read_text()
 BACKUP_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+
+
+class SameLimits(unittest.TestCase):
+    """The YAML refuses what the library would refuse on the device, so its limits are written twice."""
+
+    PLACES = {
+        "MAX_ENTITIES": ("lib/espnow2mqtt/src/espnow2mqtt/description.h", r"kMaxStoredEntities = (\d+)"),
+        "MAX_KEY": ("lib/espnow2mqtt/src/espnow2mqtt/description.cpp", r"kMaxKey = (\d+)"),
+        "MAX_STRING": ("lib/espnow2mqtt/src/espnow2mqtt/bytes.h", r"kMaxString = (\d+)"),
+        "MAX_VERSION": ("lib/espnow2mqtt/src/espnow2mqtt/firmware.h", r"kMaxFirmwareVersion = (\d+)"),
+        "MAX_PAIRING_CODE": ("lib/espnow2mqtt/src/espnow2mqtt/pairing.h", r"kMaxPairingCode = (\d+)"),
+        "PUBLIC_KEY_SIZE": ("lib/espnow2mqtt/src/espnow2mqtt/crypto.h", r"SigningKey = std::array<uint8_t, (\d+)>"),
+        "FLASH_BYTES": ("lib/espnow2mqtt/src/espnow2mqtt/device.h", r"sizeof\(DeviceFlash\) == (\d+)"),
+        "MAX_OPTIONAL": ("components/espnow2mqtt_device/espnow2mqtt_device.cpp", r"MAX_OPTIONAL = (\d+)"),
+    }
+
+    def test_the_component_has_the_limits_of_the_code(self):
+        sys.path.insert(0, str(ROOT / "components"))
+        import espnow2mqtt_device as component
+
+        for name, (file, pattern) in self.PLACES.items():
+            with self.subTest(name):
+                found = re.search(pattern, (ROOT / file).read_text())
+                self.assertIsNotNone(found, f"{file} no longer has {pattern}")
+                self.assertEqual(getattr(component, name), int(found[1]))
 
 
 class PastedFiles(unittest.TestCase):
@@ -647,8 +672,47 @@ espnow2mqtt_device:
         cut = "long_long_long_long_long_long_lo"
         self.assertEqual(
             keys,
-            ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "main"],
+            ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "efbd1ec2"],
         )
+
+    def test_the_order_of_names_in_another_alphabet_does_not_matter(self):
+        names = [
+            "Температура",
+            "Влажность",
+            "Температура CPU",
+            "Комната 2",
+            "Кухня 2",
+            "温 1",
+            "湿 1",
+            "💧",
+        ]
+        found = []
+        for order in (names, names[::-1]):
+            more = "button:\n" + "".join(f"  - {{platform: template, name: {n}}}\n" for n in order)
+            more += '  - {platform: template, name: "Dust in µg"}\nespnow2mqtt_device:\n'
+            code, output, main = esphome(["compile", "--only-generate"], BASE + more)
+            self.assertEqual(code, 0, output)
+            keys = re.findall(r"->add\(\"(\w+)\", \w+\);", main)[-len(names) - 1 :]
+            self.assertEqual(keys.pop(), "dust_in_g")
+            found.append(dict(zip(order, keys)))
+        self.assertEqual(found[0], found[1])
+        self.assertEqual(len(set(found[0].values())), len(names))
+        self.assertRegex(found[0]["Температура CPU"], "^cpu_[0-9a-f]{8}$")
+
+    def test_a_tag_scanner_keeps_its_key(self):
+        more = """
+text_sensor: {platform: template, name: Tag scanner}
+interval: [{interval: 1h, then: [espnow2mqtt_device.tag_scanned: 04-A2-B3]}]
+espnow2mqtt_device:
+"""
+        code, output, main = esphome(["compile", "--only-generate"], BASE + more)
+        self.assertEqual(code, 0, output)
+        self.assertIn('->add("tag_scanner_2", ', main)
+
+        more = more.replace("name: Tag scanner", "id: tag_scanner")
+        code, output, _ = esphome(["config"], BASE + more + "  text_sensors: tag_scanner\n")
+        self.assertNotEqual(code, 0)
+        self.assertIn("The tag scanner of this device has the key 'tag_scanner' already", output)
 
     def test_too_many(self):
         more = "button:\n" + "".join(

@@ -21,7 +21,7 @@ substitutions:
   relay_pin: GPIO4  # must stay low while the board starts. Not every pin does
   duration: 30s
   # Where ESPHome gets the code.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-timer

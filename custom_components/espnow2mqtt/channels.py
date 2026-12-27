@@ -12,7 +12,7 @@ from typing import Protocol
 
 SEPARATE = (1, 6, 11)  # they don't overlap, and every country allows them
 
-HIGH_LOSS = 20  # percent, also in the page
+HIGH_LOSS = 20  # percent. Not the one in hub.py, which is when a single device has a problem
 GOOD_SIGNAL = -70  # dBm. With less, the distance can be the cause. Also in the page
 
 # Another channel has to be this much quieter, because every device has to look for the bridge

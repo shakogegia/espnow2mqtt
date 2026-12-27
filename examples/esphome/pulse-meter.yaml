@@ -25,7 +25,7 @@ substitutions:
   pulse_pin: ${ 'GPIO27' if board.variant == 'esp32' else 'GPIO4' }
   pulses_per_kwh: "1000"
   # Where ESPHome gets the code.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-meter
