@@ -13,7 +13,7 @@ from .backup import valid_key
 from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED, WATCHERS
 from .firmware import FirmwareError
 from .hub import Hub
-from .starter import BOOT_PINS
+from .starter import BOOT_PINS, EXAMPLES
 
 # Each field is a string that the hub checks
 LINK = {
@@ -283,6 +283,7 @@ def ws_set_backup_key(
         probatio.Required("type"): f"{DOMAIN}/create_in_esphome",
         probatio.Required("name"): probatio.All(str, probatio.Length(max=64)),
         probatio.Required("chip"): probatio.In(BOOT_PINS),
+        probatio.Optional("example", default=None): probatio.Any(None, probatio.In(EXAMPLES)),
     }
 )
 @websocket_api.async_response
@@ -290,7 +291,9 @@ async def ws_create_in_esphome(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Make the config of a new device in ESPHome."""
-    file = await get_hub(hass).async_create_in_esphome(msg["name"].strip(), msg["chip"])
+    file = await get_hub(hass).async_create_in_esphome(
+        msg["name"].strip(), msg["chip"], msg["example"]
+    )
     connection.send_result(msg["id"], {"file": file})
 
 

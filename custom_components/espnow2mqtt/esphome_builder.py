@@ -19,12 +19,14 @@ from homeassistant.util import slugify
 from yarl import URL
 
 from .firmware import FirmwareError
-from .starter import MAX_HOST_NAME, starter_yaml
+from .starter import MAX_HOST_NAME, NO_EXAMPLES, example_yaml, starter_yaml
 
 _LOGGER = logging.getLogger(__name__)
 
 MANAGER = "esphome_dashboard_manager"  # in hass.data
 COMPONENT = "espnow2mqtt_device"
+EXAMPLES_URL = "https://raw.githubusercontent.com/shakogegia/espnow2mqtt"
+EXAMPLE_TIMEOUT = 20  # seconds
 OTA_FILE = "firmware.ota.bin"
 ONLY_FILE = "firmware.bin"  # of an ESP8266, if ESPHome makes no other
 ANSWER_TIMEOUT = 30  # seconds
@@ -310,13 +312,37 @@ class ESPHomeBuilder:
         """Return where a browser finds ESPHome."""
         return esphome_page(self._hass, self._options)
 
-    async def async_create(self, title: str, chip: str, key: str | None) -> str:
-        """Make the config of a new device in ESPHome, and return the name of its file."""
+    async def async_create(
+        self, title: str, chip: str, key: str | None, example: str | None, version: str
+    ) -> str:
+        """Make the config of a new device in ESPHome, and return the name of its file.
+
+        It can be an example of the repo, as it is in this version.
+        """
         name = slugify(title, separator="-")[:MAX_HOST_NAME].strip("-")
         if name in ("", "unknown") or not title.isprintable():
             raise FirmwareError("no_device_name")
-        content = starter_yaml(name, title, chip, key)
-        return await self.get_esphome().async_create(name, title, content)
+        esphome = self.get_esphome()
+        if example and chip not in NO_EXAMPLES:
+            text = await self._async_get_example(example, version)
+            try:
+                content = example_yaml(text, name, title, chip, key)
+            except ValueError as err:
+                raise FirmwareError("no_example") from err
+        else:
+            content = starter_yaml(name, title, chip, key)
+        return await esphome.async_create(name, title, content)
+
+    async def _async_get_example(self, example: str, version: str) -> str:
+        # ESPHome gets the component from there, too
+        url = f"{EXAMPLES_URL}/v{version}/examples/esphome/{example}.yaml"
+        try:
+            async with async_get_clientsession(self._hass).get(
+                url, timeout=ClientTimeout(total=EXAMPLE_TIMEOUT), raise_for_status=True
+            ) as answer:
+                return await answer.text()
+        except (ClientError, TimeoutError, ValueError) as err:
+            raise FirmwareError("no_example") from err
 
     async def async_build(
         self, product: str, title: str, build: Build, check: Callable[[dict[str, Any]], None]

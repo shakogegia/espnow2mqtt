@@ -18,7 +18,7 @@ substitutions:
   board: *board  # so that the BOOT button gets the pin that it has on this chip
   boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
   relay_pin: GPIO4  # must stay low while the board starts. Not every pin does
-  sensor_pin: GPIO18  # with a resistor of 4.7 kΩ to 3.3 V
+  sensor_pin: GPIO5  # with a resistor of 4.7 kΩ to 3.3 V
   # Where ESPHome gets the code.
   source: github://shakogegia/espnow2mqtt@main
 

@@ -1052,10 +1052,13 @@ class Hub:
             build.error = str(self._error("build_failed", file=build.file or product))
         self._changed()
 
-    async def async_create_in_esphome(self, title: str, chip: str) -> str:
+    async def async_create_in_esphome(self, title: str, chip: str, example: str | None) -> str:
         """Make the config of a new device in ESPHome, and return the name of its file."""
+        version = str(async_get_loaded_integration(self._hass, DOMAIN).version)
         try:
-            return await self._builder.async_create(title, chip, self.firmware.public_key)
+            return await self._builder.async_create(
+                title, chip, self.firmware.public_key, example, version
+            )
         except FirmwareError as err:
             raise self._error(err.key, **err.placeholders) from err
 
