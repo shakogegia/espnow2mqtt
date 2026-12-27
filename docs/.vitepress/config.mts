@@ -147,8 +147,9 @@ export default defineConfig({
       {
         text: 'Help',
         items: [
+          { text: 'Common questions', link: '/faq' },
           { text: 'Troubleshooting', link: '/troubleshooting' },
-          { text: 'Report a problem', link: `${REPO}/issues/new/choose` },
+          { text: 'Ask a question or report a problem', link: `${REPO}/issues/new/choose` },
         ],
       },
     ],
@@ -239,7 +240,10 @@ export default defineConfig({
       },
       {
         text: 'Help',
-        items: [{ text: 'Troubleshooting', link: '/troubleshooting' }],
+        items: [
+          { text: 'Common questions', link: '/faq' },
+          { text: 'Troubleshooting', link: '/troubleshooting' },
+        ],
       },
       {
         text: 'Advanced',

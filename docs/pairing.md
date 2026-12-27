@@ -76,8 +76,6 @@ If the board of a device breaks, a new one can take its place. Your automations,
 
 The new device also gets the name, the area and the labels of the old one, and [what it controls without Home Assistant](direct-control.md) moves with it. Its entities need the same names as the old ones, so this also works with another chip or a changed config. If the old device was allowed to run actions in Home Assistant, the page asks you again for the new one.
 
-This needs version 0.22.0 of the integration.
-
 ## A device doesn't pair
 
 **Last pairing result** on the bridge's page says what happened:
