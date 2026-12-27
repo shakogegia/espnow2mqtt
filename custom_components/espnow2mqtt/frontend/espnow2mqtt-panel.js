@@ -3290,7 +3290,7 @@ class Espnow2MqttPanel extends LitElement {
       ${log.lines.length
         ? html`<ol>
             ${log.lines.map(
-              (line) => html`<li class=${line.level}><time>${clock(line.time)}</time> ${line.text}</li>`,
+              (line) => html`<li data-level=${line.level}><time>${clock(line.time)}</time> ${line.text}</li>`,
             )}
           </ol>`
         : nothing}
@@ -5709,16 +5709,21 @@ class Espnow2MqttPanel extends LitElement {
       line-height: 1.5;
       overflow-wrap: anywhere;
     }
+    .log ol li {
+      display: block;
+      padding: 0;
+      border: 0;
+    }
     .log time {
       color: var(--secondary-text-color);
     }
-    .log li.warning {
+    .log li[data-level="warning"] {
       color: var(--warning-color, #b26a00);
     }
-    .log li.error {
+    .log li[data-level="error"] {
       color: var(--error-color, #b3261e);
     }
-    .log li.debug {
+    .log li[data-level="debug"] {
       color: var(--secondary-text-color);
     }
     button.entity {

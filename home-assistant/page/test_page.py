@@ -566,7 +566,7 @@ def test_it_shows_the_live_log_of_a_device(page, bridge):
     expect(lines).to_have_count(4)
     expect(lines.first).to_contain_text("app: Running through setup()")
     expect(lines.last).to_contain_text("component: display was marked as failed")
-    expect(lines.last).to_have_class("error")
+    expect(lines.last).to_have_attribute("data-level", "error")
     # The lines stay to read after it stopped
     log.get_by_role("button", name="Stop").click()
     expect(log.get_by_role("button", name="Show the log")).to_be_visible()
