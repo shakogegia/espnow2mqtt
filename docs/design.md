@@ -353,6 +353,7 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 - **Answers are broadcasts.** A packet from the bridge doesn't say for which device it is. Only the key tells.
 - **The bridge answers the radio that it heard.** So the answer goes back through the same relay, and nudges go through the one that brought the device's last packet.
 - **It says how well it hears the devices.** The bridge can measure only the relay. So the relay adds the signals of the devices to the `Hello` that it sends every 50 seconds anyway, and needs no extra packet.
+- **It says which relay was before it.** Nothing in a packet names a relay, and the bridge hears only the last one. That one adds the other to its `Hello`, for the devices whose packets passed two.
 - **No circles.** A relay sends on the same frame at most once per 50 ms, and never one with a `ttl` of 0. It can't drop a frame for longer, because a device sends it again when an answer is lost. A relay in the bridge's range ignores the answers that other relays send on, because it gets its own.
 - **Silent when nobody needs it.** The first try of a device goes to the bridge's address, and no relay hears it. Only a device that gets no answer broadcasts. An [ESP8266](#esp8266-devices) always broadcasts, so a relay near it also passes on what the bridge already heard. The bridge ignores the copy.
 - **No threshold for the signal.** An earlier version of this design ignored frames with a weak signal. But a far device may have only a weak link, and the devices that need no relay rarely broadcast.

@@ -408,6 +408,12 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
     if (w.answered && config_.listening) hello.paths.push_back(w.path);
   }
   Result<Bytes> payload = encode(hello);
+  // Few devices need two relays, so they come first
+  if (relay_ && takes_extras_ && payload) {
+    const size_t room = kMaxSealedPayload - payload->size();
+    hello.first_relays = relay_->take_first_relays(room / kFirstRelaySize);
+    payload = encode(hello);
+  }
   if (relay_ && wants_signals_ && payload && payload->size() < kMaxSealedPayload) {
     const size_t room = kMaxSealedPayload - payload->size() - 1;
     hello.signals = relay_->take_signals(room / kSignalSize);
@@ -516,7 +522,7 @@ void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
   // With fewer, the device was only too busy to send
   if (request_ && request_->sends >= kKnownChannelSends) connected_ = false;
   release();
-  wants_signals_ = false;  // an older bridge may have taken over
+  wants_signals_ = takes_extras_ = false;  // an older bridge may have taken over
   unused_answers_ = 0;
   if (next_part_) next_part_ = 0;
   if (pairing_ && pairing_->trial) {
@@ -604,6 +610,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   bridge_epoch_ = packet.header.seq.epoch;
   relayed_ = sender != packet.header.origin;
   wants_signals_ = ack->wants_signals;
+  takes_extras_ = ack->takes_extras;
   if (flash_.channel != radio_channel_) {
     flash_.channel = radio_channel_;
     unsaved_ = true;

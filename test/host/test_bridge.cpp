@@ -81,7 +81,7 @@ Description description_of_size(size_t size) {
 // What the bridge answers when it has nothing else to say
 Ack wants_signals(uint32_t in_reply_to) {
   Ack ack{in_reply_to};
-  ack.wants_signals = true;
+  ack.wants_signals = ack.takes_extras = true;
   return ack;
 }
 

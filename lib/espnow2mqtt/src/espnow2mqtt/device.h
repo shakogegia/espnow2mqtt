@@ -287,6 +287,7 @@ class DeviceSession {
   uint32_t bridge_epoch_ = 0;
   bool relayed_ = false;       // the last answer came through a relay
   bool wants_signals_ = false;  // what the last answer said
+  bool takes_extras_ = false;
   uint8_t radio_channel_ = 0;  // 0 until the first tune()
   bool radio_low_ = false;
   uint8_t low_power_wins_ = 0;  // packets that needed low power, see compare_powers()

@@ -183,6 +183,7 @@ class Contact:
     route: str | None = None  # the name of a relay, or Bridge
     relay: str | None = None  # its MAC address, if the bridge says it
     relays: int | None = None  # how many its packet passed, if the bridge says it
+    first_relay: str | None = None  # the MAC address of the other one, if there are two
     relay_rssi: int | None = None  # how well the relay hears it, if the relay says it
     awake: bool = False  # it never sleeps
     quiet: bool = False  # it should have reported since
@@ -596,6 +597,7 @@ class Hub:
             "route": contact.route,
             "relay": self._relay(device),
             "relays": contact.relays,
+            "first_relay": contact.first_relay if contact.first_relay in self._devices else None,
             "relay_rssi": contact.relay_rssi,
             "quiet": contact.quiet,
             "low_battery": contact.low_battery,
@@ -1515,6 +1517,7 @@ class Hub:
                 contact.route = _text(diagnostics.get("route")) or None
                 contact.relay = _text(diagnostics.get("relay")) or None
                 contact.relays = _integer(diagnostics.get("relays"))
+                contact.first_relay = _text(diagnostics.get("first_relay")) or None
                 contact.relay_rssi = _integer(diagnostics.get("relay_rssi"))
                 contact.awake = diagnostics.get("awake") is True
             case ["state", key]:
