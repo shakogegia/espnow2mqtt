@@ -16,7 +16,7 @@ These problems have their own pages:
 - Check that Home Assistant's MQTT integration uses the same broker.
 - If the bridge worked before and you have set up its LED, [the LED says](led.md#what-it-shows-by-itself) if Wi-Fi or MQTT is missing.
 - If it is on a USB cable, see [what its card says](#usb-bridge).
-- `Setup failed` in the log means that the bridge can't use its flash or its radio.
+- `Setup failed` in the log means that the bridge can't use its flash or its radio. It starts again by itself after 1, 5 and 15 minutes. If it still fails then, it stays offline until you turn its power off and on, and the board is probably broken.
 
 ## A bridge on USB doesn't connect {#usb-bridge}
 
@@ -81,7 +81,7 @@ With the integration, check on the device's page that you allowed it. With `mqtt
 
 ## An update from ESPHome changes nothing
 
-ESPHome keeps its copy of this project's code for a day, so it can miss a release that came out since then. **Update** and **Update them** on the **ESP-NOW** page get the latest release first, from version 0.22.0 of the integration. For **Install** in ESPHome and for **Install from ESPHome**, add `refresh: 0s` to your config, and install again:
+ESPHome keeps its copy of this project's code for a day, so it can miss a release that came out since then. **Update** and **Update them** on the **ESP-NOW** page get the latest release first. For **Install** in ESPHome and for **Install from ESPHome**, add `refresh: 0s` to your config, and install again:
 
 ```diff
  external_components:

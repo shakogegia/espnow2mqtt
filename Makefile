@@ -79,6 +79,7 @@ SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
+	python3 test/tools/test_changelog.py
 	@if python3 -c 'import cryptography' 2>/dev/null; then \
 		$(BUILD)/dump_vectors | python3 -I tools/check_vectors.py && \
 		python3 test/tools/test_ota.py; \

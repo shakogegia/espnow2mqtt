@@ -28,6 +28,8 @@ static constexpr uint32_t FIND_MS = 6000;
 /// The others come with it, or soon after
 static constexpr uint32_t FIND_MORE_MS = 2500;
 static constexpr size_t MAX_OPTIONAL = 32;
+/// What __init__.py reserves on an ESP8266 as RTC_BYTES
+static_assert(sizeof(e2m::DeviceRtc) == 64, "change __init__.py too");
 
 #ifdef ESPHOME_PROJECT_VERSION
 static constexpr const char *SW_VERSION = ESPHOME_PROJECT_VERSION;
@@ -181,7 +183,7 @@ void Espnow2MqttDevice::add(const char *key, select::Select *select) {
   entry.describe = [key, select] {
     e2m::Entity described = describe(e2m::EntityKind::Select, key, select);
     for (const char *option : select->traits.get_options())
-      described.options.emplace_back(option);
+      described.options.push_back(cut(option));
     return described;
   };
   entry.obey = [select](const e2m::Value &value) {
@@ -419,11 +421,11 @@ void Espnow2MqttDevice::add(const char *key, event::Event *event) {
   entry.describe = [key, event] {
     e2m::Entity described = describe(e2m::EntityKind::Event, key, event);
     for (const char *type : event->get_event_types())
-      described.options.emplace_back(type);
+      described.options.push_back(cut(type));
     return described;
   };
   auto fire = [this](uint8_t id, StringRef type) {
-    if (this->usable_() && this->device_->fire(id, view(type)))
+    if (this->usable_() && this->device_->fire(id, cut(view(type))))
       this->urgent_ = true;
   };
   entry.subscribe = [event, fire](uint8_t id) {

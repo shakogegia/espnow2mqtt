@@ -397,7 +397,7 @@ uint64_t DeviceDriver::sleep_ms(uint64_t ms) const {
 
 void DeviceDriver::suspend() {
   if (!session_) return;
-  port_.keep_rtc(session_->sleep());
+  port_.keep_rtc(session_->sleep(static_cast<uint32_t>(port_.now_ms())));
   session_.reset();
   if (radio_on_) port_.stop_radio();
   radio_on_ = false;
