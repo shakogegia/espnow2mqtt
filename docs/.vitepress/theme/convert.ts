@@ -579,7 +579,9 @@ function leftovers(source: string, root: Node, lineOf: (at: number) => number, r
     const [, text, link] = LEFT_ACTIONS.find(([pattern]) => pattern.test(name)) ?? [0, 'It needs a network. Remove it or do it in another way.']
     add(node, `\`${name}\`: ${text}`, link)
   }
-  walk(root, (node, key) => {
+  walk(root, (node, key, path) => {
+    // The level of `mqtt.component` in the log does no harm without MQTT
+    if (path.join('.') === 'logger.logs') return false
     if (isMap(node)) {
       for (const pair of pairsOf(node)) {
         if (isCall(pair)) add(pair.key, `\`${keyOf(pair)}\`: ${whyNoCall(pair.value)}`, OPTIONS)
