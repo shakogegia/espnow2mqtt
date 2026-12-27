@@ -18,6 +18,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.json import json_bytes
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -1123,6 +1124,17 @@ async def test_only_administrators_get_in(hass, entry, hass_ws_client, hass_read
     for command in commands:
         await client.send_json_auto_id(command)
         assert (await client.receive_json())["error"]["code"] == "unauthorized"
+
+
+async def test_the_page_never_gets_what_home_assistant_cannot_send(entry, ready, send, messages):
+    # Python reads half a character and any number, and one of them would break the whole page
+    config = json.loads(dict(messages["device"])[CONFIG])
+    name = config["device"]["name"]
+    config["device"]["name"] = "\ud83d"
+    await send(topic=CONFIG, payload=json.dumps(config), retain=True)
+    await send(topic=f"{BASE}/diagnostics", payload=f'{{"rssi":{2**70},"loss":0}}')
+    json_bytes(entry.runtime_data.snapshot())
+    assert device(entry)["name"] == name
 
 
 async def test_diagnostics_have_no_addresses_and_names(hass, entry, ready, send):

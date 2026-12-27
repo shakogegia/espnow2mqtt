@@ -80,7 +80,9 @@ inline bool operator==(const FirstRelay& a, const FirstRelay& b) {
   return a.device == b.device && a.relay == b.relay;
 }
 
-constexpr size_t kFirstRelaySize = 14;  // bytes in a Hello, as one of its extras
+// Bytes in a Hello, as one of its extras
+constexpr size_t kFirstRelaySize = 14;
+constexpr size_t kPassesLongSize = 2;
 
 struct Hello {
   bool listening = false;
@@ -88,6 +90,7 @@ struct Hello {
   std::vector<std::string> paths;  // the Home Assistant states that it wants
   std::vector<HeardDevice> signals{};   // only if the bridge wants them
   std::vector<FirstRelay> first_relays{};  // only if it takes extras
+  bool passes_long_frames = false;         // the same. A relay can pass them on
 };
 
 Result<Bytes> encode(const Hello& hello);
@@ -116,6 +119,8 @@ enum class FetchStep : uint8_t {
 constexpr uint8_t kLongChunks = 1;  // in chunks of kLongFirmwareChunk
 constexpr uint8_t kFastRate = 2;    // see Frame::fast
 constexpr uint8_t kAllWays = kLongChunks | kFastRate;
+// Only in an offer: the bridge can use them through a relay too.
+constexpr uint8_t kThroughRelay = 4;
 
 struct Fetch {
   FetchStep step = FetchStep::Manifest;
@@ -137,10 +142,11 @@ struct DownloadReport {
 struct Delivery {
   uint32_t size = 0;                        // of the firmware
   std::array<uint32_t, kAllWays + 1> answers{};  // with data, by Fetch::ways
-  // That the radio of the device confirmed, by Rate, and those that it didn't
+  // That the radio of the device or the relay confirmed, by Rate, and those that it didn't
   std::array<uint32_t, kRates> packets{};
   uint32_t unconfirmed = 0;
-  uint32_t again = 0;     // answers with data that the bridge had sent already
+  uint32_t again = 0;    // answers with data that the bridge had sent already
+  uint32_t relayed = 0;  // answers with data through a relay
   uint64_t radio_us = 0;     // that all packets took
 };
 

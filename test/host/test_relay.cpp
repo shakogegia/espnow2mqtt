@@ -183,8 +183,62 @@ TEST(relay_lets_no_frame_circle) {
   CHECK(up(relay, report, true, kNow + 49 + 50).has_value());
 }
 
+// Of a firmware, straight to the device that asked, so that its radio confirms it
+TEST(relay_hands_a_block_to_the_device_that_asked) {
+  const auto block = [](size_t size, Rate rate) {
+    const Header header{PacketType::Block, kBridge, Seq{1, 1}, 1, 0, kTtl};
+    Bytes sealed = *seal(Key{{1}}, header, Bytes(size - kHeaderSize - kTagSize));
+    set_relay_rate(sealed, rate);
+    return sealed;
+  };
+  Relay relay;
+  CHECK(up(relay, frame(PacketType::Fetch, kFar)).has_value());
+  const std::optional<Frame> passed =
+      relay.pass_on(block(kMaxLongFrame, Rate::Mbit11), kBridge, kPlug, kBridge, true, kNow + 5);
+  REQUIRE(passed.has_value());
+  CHECK(passed->to == kFar);
+  CHECK(passed->rate == Rate::Mbit11);
+  CHECK(open(Key{{1}}, passed->bytes).ok());
+  const Bytes short_one = block(kMaxFrame, Rate::Mbit1);
+  CHECK(relay.pass_on(short_one, kBridge, kPlug, kBridge, true, kNow + 6)->rate == Rate::Mbit1);
+
+  // The device may be near another relay by now
+  const uint64_t later = kNow + 1000;
+  CHECK(relay.pass_on(short_one, kBridge, kPlug, kBridge, true, later)->to == kBroadcast);
+  const Bytes ack = frame(PacketType::Ack, kBridge);
+  CHECK(relay.pass_on(ack, kBridge, kPlug, kBridge, true, kNow + 7)->to == kBroadcast);
+}
+
+// It can't check a Fetch, so a wrong one must not take the data away from the device
+TEST(relay_follows_no_fetch_that_can_be_a_wrong_one) {
+  const Mac other{1, 2, 3, 4, 5, 6};
+  const auto fetch = [](const Mac& origin, uint32_t counter, Seq seen = Seq{1, 1}, uint16_t hash = 0) {
+    const Header header{PacketType::Fetch, origin, Seq{seen.epoch, counter}, seen.counter, hash, kTtl};
+    return *seal(Key{{1}}, header, Bytes{1});
+  };
+  const Bytes block = frame(PacketType::Block, kBridge);
+  // Where the data goes after a Fetch of the device from its own radio, and this one
+  const auto goes_to = [&](const Bytes& wrong, const Mac& from, const Mac& first = kFar) {
+    Relay relay;
+    CHECK(relay.pass_on(fetch(kFar, 1), first, kPlug, kBridge, true, kNow).has_value());
+    CHECK(relay.pass_on(wrong, from, kPlug, kBridge, true, kNow + 1).has_value());
+    return relay.pass_on(block, kBridge, kPlug, kBridge, true, kNow + 2)->to;
+  };
+  CHECK(goes_to(fetch(kFar, 2), other) == kFar);
+  CHECK(goes_to(fetch(kFar, 2), kFar) == kFar);
+  // Of another home, with another epoch or description
+  CHECK(goes_to(fetch(other, 2, Seq{2, 1}), other) == kFar);
+  CHECK(goes_to(fetch(other, 2, Seq{1, 2}), other) == kFar);
+  CHECK(goes_to(fetch(other, 2, Seq{1, 1}, 7), other) == kFar);
+  // If it can be either, both hear it
+  CHECK(goes_to(fetch(other, 2), other) == kBroadcast);
+  CHECK(goes_to(fetch(kFar, 2), other, kLamp) == kBroadcast);
+  CHECK(goes_to(fetch(kFar, 2), kLamp, kLamp) == kLamp);
+  CHECK(goes_to(fetch(kFar, 2), kFar, kLamp) == kFar);
+}
+
 // An ESP8266 or an older version behind it could not take it
-TEST(relay_passes_on_no_long_frame) {
+TEST(relay_broadcasts_no_long_frame) {
   Relay relay;
   const auto block = [](size_t size) {
     const Header header{PacketType::Block, kBridge, Seq{1, 1}, 1, 0, kTtl};

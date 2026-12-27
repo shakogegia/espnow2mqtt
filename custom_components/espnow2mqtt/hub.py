@@ -9,7 +9,6 @@ from collections import defaultdict, deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta
-import json
 import logging
 import math
 import re
@@ -29,6 +28,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_loaded_integration
 from homeassistant.util import dt as dt_util
+from homeassistant.util.json import json_loads_object
 
 from .approvals import Approvals, Request
 from .backup import BackupKey
@@ -151,7 +151,7 @@ KEPT_GAPS = 10
 GAPS_ALIKE = 5  # of those, so that a door that opens in between doesn't matter
 # How a bridge sent a firmware, in its message about a download
 DELIVERY = (
-    *("size", "long_fast", "long", "fast", "normal", "again"),
+    *("size", "long_fast", "long", "fast", "normal", "again", "relayed"),
     *("mbit_11", "mbit_5", "mbit_1", "unconfirmed", "packet_us"),
 )
 MIN_GAP = 60  # seconds. What comes sooner belongs to the same report, or somebody pressed a button
@@ -334,11 +334,11 @@ def stored_activity(hass: HomeAssistant) -> Store[list[dict[str, Any]]]:
 
 
 def _json_object(payload: Any) -> dict[str, Any]:
+    # Unlike Python's own, it takes nothing that Home Assistant can't send to the page
     try:
-        value = json.loads(payload)
+        return json_loads_object(payload)
     except ValueError:
         return {}
-    return value if isinstance(value, dict) else {}
 
 
 def _text(value: Any) -> str:

@@ -153,6 +153,16 @@ TEST(hello_has_extras_at_the_end) {
   CHECK(decoded->first_relays.empty());
 }
 
+TEST(hello_says_if_a_relay_passes_on_long_frames) {
+  Hello hello;
+  CHECK(!hello.passes_long_frames);
+  hello.passes_long_frames = true;
+  Result<Bytes> encoded = encode(hello);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::hex("08 00 02 00"));
+  CHECK(decode_hello(*encoded)->passes_long_frames);
+}
+
 TEST(hello_refuses_a_path_that_could_change_an_mqtt_topic) {
   for (const char* path : {"light.desk", "light.desk#brightness", "a.b", "sensor.0_x#y_1"}) {
     CHECK(valid_path(path));
