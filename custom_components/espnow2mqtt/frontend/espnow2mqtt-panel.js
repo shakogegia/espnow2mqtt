@@ -2801,6 +2801,8 @@ class Espnow2MqttPanel extends LitElement {
       "espnow2mqtt_device:",
       ...(key ? ["  updates:", `    public_key: "${key}"`] : []),
     ];
+    // A browser keeps what is behind the # for itself
+    const converter = `${DOCS}/convert${key ? `#key=${encodeURIComponent(key)}` : ""}`;
     const create = () =>
       this._run(async () => {
         await this._call("create_firmware_key");
@@ -2811,8 +2813,8 @@ class Espnow2MqttPanel extends LitElement {
       <ol class="steps">
         <li>
           Add these lines to its YAML, and remove <code>wifi</code>, <code>api</code> and
-          <code>ota</code>.
-          <a href="${DOCS}/esphome" target="_blank" rel="noreferrer">Show an example</a>
+          <code>ota</code>. For a device that is on Wi-Fi so far,
+          <a href=${converter} target="_blank" rel="noreferrer">the website does that for you</a>.
         </li>
         <li>Install it over USB.${key ? " Later updates need no cable." : nothing}</li>
         <li>Come back here and pair it.</li>

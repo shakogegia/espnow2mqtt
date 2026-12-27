@@ -55,9 +55,11 @@ binary_sensor:
 
 const code = shallowRef<typeof import('./convert')>()
 const broken = ref(false)
+const updateKey = ref<string>()
 onMounted(async () => {
   try {
     code.value = await import('./convert')
+    updateKey.value = code.value.keyFrom(location.hash)
   } catch {
     broken.value = true
   }
@@ -67,7 +69,7 @@ const before = ref('')
 const result = computed<Result | undefined>(() => {
   if (!code.value || !before.value.trim()) return
   try {
-    return code.value.convert(before.value)
+    return code.value.convert(before.value, updateKey.value)
   } catch {
     return {
       problem: { text: 'This page can’t change this config. Change it by hand.', link: { text: 'Change the config', page: 'esphome#change' } },
@@ -149,6 +151,10 @@ const key = (todo: Todo) => `${todo.line} ${todo.text}`
       <button v-if="!before" type="button" class="flash-button quiet" @click="fill(EXAMPLE)">Try an example</button>
       <button v-else type="button" class="flash-button quiet" @click="fill('')">Clear</button>
     </div>
+    <p v-if="updateKey" class="small">
+      The ESP-NOW page of your Home Assistant gave this page its public key for updates. An ESP32 gets it in its config.
+      <button type="button" class="line" @click="updateKey = undefined">Leave it out</button>
+    </p>
     <p v-if="broken" class="note bad">A part of this page didn’t load. Load the page again.</p>
 
     <div aria-live="polite">
