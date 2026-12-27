@@ -844,7 +844,10 @@ class World {
     node.channel = 0;
     node.low_power = false;
     node.next_input = g_now;
-    if (node.wants_pairing) (void)node.session->start_pairing();
+    if (node.wants_pairing) {
+      node.will_hear_of_it = false;  // it pairs, whether or not the bridge knows it again
+      (void)node.session->start_pairing();
+    }
     trace("device %02x starts, epoch %u", node.config.mac[5], node.flash.epoch);
   }
 
