@@ -2560,6 +2560,8 @@ class Espnow2MqttPanel extends LitElement {
                       PlatformIO, do that again and drop
                       <a href="${DOCS}/updates#arduino" target="_blank" rel="noreferrer">the file</a>
                       here. If you renamed it in ESPHome, set <b>product</b> to its old name there.`
+                : hasESPHome && this._data.esphome_problem
+                  ? html`<b>Can't see what has changed in ESPHome.</b> ${this._data.esphome_problem}.`
                 : hasESPHome
                   ? device.up_to_date && !this._newerVersion(device)
                     ? "Up to date with ESPHome."

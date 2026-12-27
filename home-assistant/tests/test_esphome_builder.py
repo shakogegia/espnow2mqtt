@@ -84,7 +84,7 @@ class ESPHome:
         app.router.add_get("/json-config", self.config)
         app.router.add_get("/compile", self.compile)
         app.router.add_get("/ws", self.page)
-        app.router.add_get("/api/firmware/download", self.download)
+        app.router.add_get("/api/firmware/download", lambda request: self.download(request))
         return app
 
     async def list(self, request):
@@ -737,16 +737,100 @@ async def test_an_open_page_asks_esphome_at_once(hass, ws, esphome, broker, publ
     assert not hass.data[WATCHERS]
 
 
-async def test_an_older_esphome_or_no_file_shows_no_changes(hass, esphome, broker, changed_file):
+async def test_an_older_esphome_shows_no_changes(hass, esphome, broker, changed_file):
     hass.data[WATCHERS] = {"somebody"}
     yaml = esphome.devices["garden-sensor.yaml"]["device"]
-    esphome.files = []
-    yaml["has_pending_changes"] = True
-    assert await changed_file() is None
-    esphome.files = ["firmware.ota.bin"]
     del yaml["has_pending_changes"]
     assert await changed_file() is None
     assert esphome.downloads == 0
+
+
+async def test_an_edit_that_deletes_the_build(
+    hass, entry, esphome, broker, public_key, changed_file
+):
+    """Home Assistant has just started, so it never saw the build."""
+    hass.data[WATCHERS] = {"somebody"}
+    yaml = esphome.devices["garden-sensor.yaml"]
+    yaml["device"]["has_pending_changes"] = True
+    esphome.files = []
+    assert await changed_file() == "garden-sensor.yaml"
+    assert esphome_file(entry) == "garden-sensor.yaml"
+    assert not up_to_date(entry)
+
+    # ESPHome can't read the YAML, and its name says the product
+    yaml["config"], config = None, yaml["config"]
+    yaml["device"]["expected_config_hash"] = "22222222"
+    assert await changed_file() == "garden-sensor.yaml"
+    # Another key, or no updates any more
+    for updates in ({"public_key": "another"}, None):
+        yaml["config"] = {"espnow2mqtt_device": {"updates": updates}}
+        yaml["device"]["expected_config_hash"] += "3"
+        assert await changed_file() is None
+        assert esphome_file(entry) is None
+    # A name of its own
+    config["espnow2mqtt_device"]["updates"]["product"] = "garden_sensor"
+    yaml["config"] = config
+    yaml["device"].update(name="porch", expected_config_hash="44444444")
+    assert await changed_file() == "garden-sensor.yaml"
+
+    # The next build is there again, and somebody installs it
+    esphome.files = ["firmware.ota.bin"]
+    esphome.image = make_image(public_key, build=5)
+    yaml["device"].update(has_pending_changes=False, expected_config_hash="55555555")
+    assert await changed_file() == "garden-sensor.yaml"
+    broker.say("1.3.0 (build 5)", "1.3.0 (build 5)")
+    assert await changed_file() is None
+    assert up_to_date(entry)
+
+
+async def test_the_page_says_why_it_knows_no_changes(hass, entry, esphome, broker, changed_file):
+    def problem():
+        return entry.runtime_data.snapshot()["esphome_problem"]
+
+    assert problem() is None
+    hass.data[WATCHERS] = {"somebody"}
+    esphome.devices["garden-sensor.yaml"]["device"]["has_pending_changes"] = True
+    esphome.add("porch", {"public_key": "another"})
+    download, downloads = esphome.download, []
+
+    async def drop(request):
+        """Answer for the first file only."""
+        downloads.append(request)
+        if len(downloads) > 1:
+            request.transport.close()
+        return await download(request)
+
+    esphome.download = drop
+    # What it said before it was gone still counts
+    assert await changed_file() == "garden-sensor.yaml"
+    assert "can't reach ESPHome" in problem()
+    esphome.download = download
+    assert await changed_file() == "garden-sensor.yaml"
+    assert problem() is None
+    esphome.password = "secret"
+    assert await changed_file() == "garden-sensor.yaml"
+    await changed_file()
+    assert "asks for a password" in problem()
+
+
+async def test_a_build_hides_no_changes_of_another_device(
+    hass, entry, esphome, broker, public_key, changed_file
+):
+    hass.data[WATCHERS] = {"somebody"}
+    esphome.add("porch", {"public_key": public_key, "product": "porch"})
+    esphome.go_on.clear()
+    build = asyncio.create_task(
+        entry.runtime_data._builder.async_build(
+            "porch", "Porch", esphome_builder.Build(), lambda updates: None
+        )
+    )
+    while not esphome.built:
+        await asyncio.sleep(0)  # the clock stands still
+    esphome.devices["garden-sensor.yaml"]["device"]["has_pending_changes"] = True
+    assert await changed_file() == "garden-sensor.yaml"
+    esphome.go_on.set()
+    await build
+    assert await changed_file() == "garden-sensor.yaml"
 
 
 async def test_a_wrong_password_is_tried_once(hass, esphome, broker, changed_file):

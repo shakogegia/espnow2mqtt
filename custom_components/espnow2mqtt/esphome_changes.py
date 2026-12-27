@@ -16,13 +16,16 @@ LOGIN_ERRORS = ("esphome_needs_login", "esphome_login_refused")
 
 @dataclass
 class _File:
-    """A YAML file with its last build."""
+    """A YAML file with its last build.
+
+    The build is 0 if ESPHome has none, such as after an edit that made it start from scratch.
+    """
 
     state: tuple[bool, str]  # what ESPHome says, which changes with each edit and each build
     title: str
     seen: int  # the newest build on a device when this was read
     product: str = ""
-    public_key: str = ""
+    public_key: str | None = ""  # None if only the name of the file says the product
     build: int = 0
 
     @property
@@ -43,6 +46,7 @@ class ESPHomeChanges:
         self._unbuilt: set[str] = set()
         self._stopped = False
         self._answered = False  # the last time
+        self.problem: str | None = None  # why it didn't, as the key of a text
 
     async def async_check(self, installed: Mapping[str, int]) -> None:
         """Ask ESPHome again. "installed" has the newest build on the devices of each product."""
@@ -65,25 +69,40 @@ class ESPHomeChanges:
                 newest = installed.get(file.product, 0) if file else 0
                 if file is None or file.state != state or newest > max(file.build, file.seen):
                     file = _File(state, device.get("friendly_name") or "", newest)
-                    await self._async_read(esphome, name, file)
+                    await self._async_read(esphome, device, file)
+                    file.seen = installed.get(file.product, 0)
+                    # Kept if ESPHome is gone before the last one, as each one is work for it
+                    self._files[name] = file
                 files[name] = file
             self._files, self._unbuilt = files, unbuilt
             self._answered = True
+            self.problem = None
         except FirmwareError as err:
             self._answered = False
+            self.problem = err.key
             # The next try would fail as well, and ESPHome locks out who tries too often
             self._stopped = err.key in LOGIN_ERRORS
 
-    async def _async_read(self, esphome: ESPHome, name: str, file: _File) -> None:
+    async def _async_read(self, esphome: ESPHome, device: dict[str, Any], file: _File) -> None:
+        name, own = device["configuration"], product_of(device["name"])
         try:
             updates = find_updates(await esphome.async_download(name))
         except FirmwareError as err:
             if err.key == "esphome_away" or err.key in LOGIN_ERRORS:
                 raise
-            return  # it was cleaned, or takes no updates
-        file.product = updates.product
-        file.public_key = updates.public_key
-        file.build = updates.build
+        else:
+            file.product = updates.product
+            file.public_key = updates.public_key
+            file.build = updates.build
+            return
+        # ESPHome deletes a build when an edit removes a component, for example. What is in the YAML
+        # is more work for it, but says the same.
+        config = await esphome.async_config(name)
+        if config is None:
+            file.product, file.public_key = own, None
+        elif updates := (config.get(COMPONENT) or {}).get("updates"):
+            file.product = updates.get("product") or own
+            file.public_key = updates.get("public_key") or ""
 
     def has_nothing_new(self, updates: Updates, build: int) -> None:
         """Remember that a new build is the same as the one on a device, except for its number."""
@@ -101,7 +120,7 @@ class ESPHomeChanges:
                 return name if file.is_edited else None
         # Several files can have the same product
         for name, file in sorted(files.items(), key=lambda item: item[1].title != title):
-            return name if file.build > build else None
+            return name if file.build > build or (not file.build and file.is_edited) else None
         return None
 
     def file_of(self, product: str, public_key: str, build: int, title: str) -> str | None:
@@ -125,13 +144,13 @@ class ESPHomeChanges:
 
     def is_missing(self, product: str) -> bool:
         """Return if ESPHome surely has no YAML for a product, such as one from Arduino."""
-        products = {file.product for file in self._files.values()}
-        # One without a product can be of any, because its build is gone
+        # One that ESPHome can't read can be of any product, and so can one that says none
+        products = {file.product if file.public_key else "" for file in self._files.values()}
         return self._answered and not {"", product} & products and product not in self._unbuilt
 
     def _files_of(self, product: str, public_key: str) -> dict[str, _File]:
         return {
             name: file
             for name, file in self._files.items()
-            if file.product == product and file.public_key == public_key
+            if file.product == product and file.public_key in (public_key, None)
         }
