@@ -68,7 +68,10 @@ from esphome.const import (
     CONF_DATA,
     CONF_DEVICE,
     CONF_DEVICE_CLASS,
+    CONF_DEVICE_ID,
+    CONF_DEVICES,
     CONF_ENTITY_ID,
+    CONF_ESPHOME,
     CONF_EXPIRE_AFTER,
     CONF_HUMIDITY,
     CONF_ICON,
@@ -522,9 +525,17 @@ def _loses_letters(name: str, key: str) -> bool:
     return lost > 1 or not key.strip("_") or (lost > 0 and not re.search("[a-z]", key))
 
 
-def _automatic_key(entity: ConfigType, taken: set[str]) -> str:
+def _full_name(entity: ConfigType, full_config: ConfigType) -> str:
+    """Return the name with that of its sub-device, as describe() makes it."""
+    if CONF_DEVICE_ID not in entity:
+        return entity[CONF_NAME]
+    devices = {device[CONF_ID].id: device for device in full_config[CONF_ESPHOME][CONF_DEVICES]}
+    return f"{devices[entity[CONF_DEVICE_ID].id][CONF_NAME]} {entity[CONF_NAME]}".strip()
+
+
+def _automatic_key(entity: ConfigType, name: str, taken: set[str]) -> str:
     # An id that ESPHome made up changes with the order in the file
-    id_, name = entity[CONF_ID], entity[CONF_NAME]
+    id_ = entity[CONF_ID]
     text = id_.id.lower() if id_.is_manual else slugify(name)
     key = re.sub(r"[^a-z0-9_]", "", text).removeprefix(RESERVED_PREFIX)[:MAX_KEY]
     if name and not id_.is_manual and _loses_letters(name, key):
@@ -542,7 +553,7 @@ def _with_all_entities(config: ConfigType, full_config: ConfigType) -> ConfigTyp
     keys = {TAG_SCANNER} if _has_action(full_config, "tag_scanned") else set()
     for entity in _others(full_config):
         if kind := _kind(entity):
-            key = _automatic_key(entity, keys)
+            key = _automatic_key(entity, _full_name(entity, full_config), keys)
             keys.add(key)
             lists[kind].append({CONF_ID: entity[CONF_ID], CONF_KEY: key})
     return _check_entities({**config, **lists})

@@ -19,6 +19,8 @@ namespace {
 
 /// The entity that setup() gives its name, because only the setup() of a real build can do that
 EntityBase *unnamed;
+/// Its sub-device, if it has one
+Device *room = nullptr;
 
 template<typename E> struct Named : E {
   template<typename... Ts> explicit Named(Ts &&...args) : E(std::forward<Ts>(args)...) {
@@ -141,12 +143,12 @@ struct Select : Named<select::Select> {
 };
 
 /// A device that is always on, with one entity. Its key is "it"
-struct Device {
+struct Board {
   World here;
   Espnow2MqttDevice device;
   std::function<void()> loop = [] {};
 
-  template<typename E> explicit Device(E *entity) {
+  template<typename E> explicit Board(E *entity) {
     world = &this->here;
     host::setup_preferences();
     new (&App) Application();  // as the code that ESPHome generates
@@ -157,7 +159,7 @@ struct Device {
     this->device.setup();
     this->run(4000);
   }
-  ~Device() { world = nullptr; }
+  ~Board() { world = nullptr; }
 
   void run(uint32_t ms) {
     for (; ms > 0; --ms) {
@@ -185,7 +187,11 @@ struct Device {
 
 }  // namespace
 
-void setup() { unnamed->configure_entity_("It", fnv1_hash("It"), 0); }
+void setup() {
+  if (room != nullptr)
+    unnamed->set_device_(room);
+  unnamed->configure_entity_("It", fnv1_hash("It"), 0);
+}
 
 uint32_t esphome::millis() { return static_cast<uint32_t>(world ? world->now : 0); }
 uint64_t esphome::millis_64() { return world ? world->now : 0; }
@@ -199,7 +205,7 @@ using std::string;
 
 TEST(a_light_with_colors) {
   Light light({ColorMode::RGB});
-  Device device(&light.state);
+  Board device(&light.state);
   CHECK_EQ(device.state(), string(R"({"state":"OFF","brightness":255,"color":[255,255,255]})"));
   CHECK_EQ(device.set("ON,brightness=128,color=ff8000"),
            string(R"({"state":"ON","brightness":128,"color":[255,128,0]})"));
@@ -211,7 +217,7 @@ TEST(a_light_with_colors) {
 
 TEST(a_light_with_whites) {
   Light light({ColorMode::COLD_WARM_WHITE});
-  Device device(&light.state);
+  Board device(&light.state);
   // Only whole mireds, and none that the light can't do
   CHECK(device.describes(R"("min_mireds":154,"max_mireds":500)"));
   CHECK_EQ(device.set("ON,color_temp=300"), string(R"({"state":"ON","brightness":255,"color_temp":300})"));
@@ -222,7 +228,7 @@ TEST(a_light_with_whites) {
 TEST(a_light_with_colors_and_whites) {
   for (const ColorMode mode : {ColorMode::RGB_COLD_WARM_WHITE, ColorMode::RGB_COLOR_TEMPERATURE}) {
     Light light({mode});
-    Device device(&light.state);
+    Board device(&light.state);
     CHECK_EQ(device.set("ON,color=0000ff"), string(R"({"state":"ON","brightness":255,"color":[0,0,255]})"));
     CHECK_EQ(device.set("ON,color_temp=250"), string(R"({"state":"ON","brightness":255,"color_temp":250})"));
     CHECK_EQ(light.shown.get_color_brightness(), 0.0f);
@@ -230,14 +236,14 @@ TEST(a_light_with_colors_and_whites) {
     CHECK_EQ(light.shown.get_red() * light.shown.get_color_brightness(), 1.0f);
   }
   Light light({ColorMode::RGB, ColorMode::COLD_WARM_WHITE});
-  Device device(&light.state);
+  Board device(&light.state);
   CHECK_EQ(device.set("ON,color_temp=250"), string(R"({"state":"ON","brightness":255,"color_temp":250})"));
   CHECK_EQ(device.set("ON,color=00ff00"), string(R"({"state":"ON","brightness":255,"color":[0,255,0]})"));
 }
 
 TEST(a_light_with_colors_and_one_white) {
   Light light({ColorMode::RGB_WHITE});
-  Device device(&light.state);
+  Board device(&light.state);
   for (const char *color : {"ffffff", "ff0000", "ff8040", "ffc8c8", "10ff90"}) {
     const uint32_t rgb = strtoul(color, nullptr, 16);
     const string list = std::to_string(rgb >> 16) + "," + std::to_string(rgb >> 8 & 255) + "," + std::to_string(rgb & 255);
@@ -250,7 +256,7 @@ TEST(a_light_with_colors_and_one_white) {
 
 TEST(a_light_with_a_white_of_its_own) {
   Light light({ColorMode::RGB, ColorMode::WHITE});
-  Device device(&light.state);
+  Board device(&light.state);
   CHECK_EQ(device.set("ON,color=ffffff"), string(R"({"state":"ON","brightness":255,"color":[255,255,255]})"));
   CHECK(light.shown.get_color_mode() == ColorMode::WHITE);
   CHECK_EQ(device.set("ON,color=0000ff"), string(R"({"state":"ON","brightness":255,"color":[0,0,255]})"));
@@ -264,7 +270,7 @@ TEST(a_light_with_effects) {
   Effect rainbow("Rainbow"), fire("Fire");
   light::LightEffect *const effects[] = {&rainbow, &fire};
   light.state.add_effects(effects, 2);
-  Device device(&light.state);
+  Board device(&light.state);
   CHECK(device.describes(R"("effect_list":["None","Rainbow","Fire"])"));
   CHECK_EQ(device.set("ON,effect=Fire"), string(R"({"state":"ON","brightness":255,"effect":"Fire"})"));
   CHECK_EQ(device.set("ON,effect=None"), string(R"({"state":"ON","brightness":255,"effect":"None"})"));
@@ -274,7 +280,7 @@ TEST(a_light_with_effects) {
 
 TEST(a_light_that_changes_slowly) {
   Light light({ColorMode::BRIGHTNESS});
-  Device device(&light.state);
+  Board device(&light.state);
   world->mqtt(PREFIX + "set/it", "ON,transition=2");
   device.run(600);
   CHECK_EQ(world->state("it"), string(R"({"state":"ON","brightness":255})"));  // where it goes, as in ESPHome's own API
@@ -282,7 +288,7 @@ TEST(a_light_that_changes_slowly) {
 
 TEST(a_light_that_is_only_on_or_off) {
   Light light({ColorMode::ON_OFF});
-  Device device(&light.state);
+  Board device(&light.state);
   CHECK(!device.describes("brightness"));
   CHECK_EQ(device.set("ON"), string(R"({"state":"ON"})"));
   CHECK_EQ(device.set("OFF"), string(R"({"state":"OFF"})"));
@@ -294,7 +300,7 @@ TEST(a_cover_with_everything) {
   cover.traits.set_supports_tilt(true);
   cover.traits.set_supports_stop(true);
   cover.position = 0.253f;
-  Device device(&cover);
+  Board device(&cover);
   CHECK_EQ(device.state(), string(R"({"state":"open","position":25,"tilt":100})"));
   CHECK_EQ(device.set("position=40"), string(R"({"state":"open","position":40,"tilt":100})"));
   CHECK_EQ(device.set("tilt=0"), string(R"({"state":"open","position":40,"tilt":0})"));
@@ -312,7 +318,7 @@ TEST(a_cover_with_everything) {
 TEST(a_cover_that_does_not_know_where_it_is) {
   Cover cover;
   cover.traits.set_is_assumed_state(true);
-  Device device(&cover);
+  Board device(&cover);
   CHECK_EQ(device.set("OPEN"), string("{}"));
   CHECK_EQ(cover.position, 1.0f);
   CHECK_EQ(device.set("CLOSE"), string("{}"));
@@ -323,7 +329,7 @@ TEST(a_valve) {
   Valve valve;
   valve.traits.set_supports_position(true);
   valve.traits.set_supports_stop(true);
-  Device device(&valve);
+  Board device(&valve);
   CHECK_EQ(device.set("position=70"), string(R"({"state":"open","position":70})"));
   CHECK_EQ(device.set("CLOSE"), string(R"({"state":"closed","position":0})"));
   device.set("STOP");
@@ -339,7 +345,7 @@ TEST(a_valve) {
 TEST(a_lock_with_a_latch) {
   Lock lock;
   lock.traits.set_supports_open(true);
-  Device device(&lock);
+  Board device(&lock);
   CHECK_EQ(device.set("LOCK"), string(R"({"state":"LOCKED"})"));
   CHECK_EQ(device.set("UNLOCK"), string(R"({"state":"UNLOCKED"})"));
   device.set("OPEN");
@@ -358,7 +364,7 @@ TEST(a_lock_with_a_latch) {
 TEST(a_fan_with_everything) {
   Fan fan;
   fan.set_supported_preset_modes({"None", "Night", "Turbo"});  // Home Assistant refuses the first name
-  Device device(&fan);
+  Board device(&fan);
   CHECK(device.describes(R"("preset_modes":["Night","Turbo"])"));
   CHECK_EQ(device.set("speed=2"), string(R"({"state":"ON","speed":2,"oscillating":"OFF","direction":"forward"})"));
   CHECK_EQ(device.set("preset=Turbo"),
@@ -373,7 +379,7 @@ TEST(a_fan_with_everything) {
 TEST(a_fan_with_one_speed) {
   Fan fan;
   fan.traits = fan::FanTraits(false, true, false, 1);
-  Device device(&fan);
+  Board device(&fan);
   CHECK(!device.describes("speed"));
   CHECK_EQ(device.set("ON"), string(R"({"state":"ON"})"));
 }
@@ -392,7 +398,7 @@ TEST(a_thermostat_with_one_target) {
   thermostat.current_temperature = 19.4499f;
   thermostat.target_temperature = 20;
   thermostat.target_humidity = 50;
-  Device device(&thermostat);
+  Board device(&thermostat);
   CHECK(device.describes(R"("modes":["off","heat","fan_only"])"));
   CHECK(device.describes(R"("fan_modes":["auto","high","Whisper"])"));
   CHECK(device.describes(R"("preset_modes":["eco","Guests"])"));
@@ -420,7 +426,7 @@ TEST(a_thermostat_with_two_targets) {
   thermostat.what.add_feature_flags(climate::CLIMATE_SUPPORTS_TWO_POINT_TARGET_TEMPERATURE);
   thermostat.target_temperature_low = 18;
   thermostat.target_temperature_high = 24;
-  Device device(&thermostat);
+  Board device(&thermostat);
   CHECK_EQ(device.set("mode=heat_cool"), string(R"({"mode":"heat_cool","temperature_low":18,"temperature_high":24})"));
   CHECK_EQ(device.set("temperature_low=19.5,temperature_high=25"),
            string(R"({"mode":"heat_cool","temperature_low":19.5,"temperature_high":25})"));
@@ -437,7 +443,7 @@ TEST(what_a_thermostat_is_doing) {
   thermostat.mode = climate::CLIMATE_MODE_AUTO;
   thermostat.target_temperature = 70;
   thermostat.current_humidity = 47.6f;
-  Device device(&thermostat);
+  Board device(&thermostat);
   CHECK(device.describes(R"("temperature_unit":"F")"));
   device.set("humidity=99");  // Home Assistant offers more than this one can do
   CHECK_EQ(thermostat.target_humidity, 60.0f);
@@ -464,7 +470,7 @@ TEST(a_water_heater_with_modes) {
   heater.what.set_min_temperature(35);
   heater.what.set_max_temperature(65);
   heater.set_current_temperature(48.51f);
-  Device device(&heater);
+  Board device(&heater);
   CHECK(device.describes(R"("modes":["off","eco","gas"])"));
   CHECK_EQ(device.set("temperature=50"), string(R"({"temperature":50,"mode":"off","current_temperature":48.5})"));
   CHECK_EQ(device.set("mode=gas"), string(R"({"temperature":50,"mode":"gas","current_temperature":48.5})"));
@@ -478,7 +484,7 @@ TEST(a_water_heater_with_modes) {
 TEST(a_water_heater_without_modes) {
   Heater heater;
   heater.what.add_feature_flags(water_heater::WATER_HEATER_SUPPORTS_ON_OFF);
-  Device device(&heater);
+  Board device(&heater);
   CHECK(device.describes(R"("modes":["off","on"])"));
   CHECK_EQ(device.set("mode=on"), string(R"({"mode":"on"})"));
   CHECK_EQ(device.set("OFF"), string(R"({"mode":"off"})"));
@@ -500,7 +506,7 @@ TEST(a_humidifier_from_other_entities) {
   humidifier.set_running(&running);
   target.publish_state(55);
   humidity.publish_state(61.7f);
-  Device device(&humidifier);
+  Board device(&humidifier);
   CHECK(device.describes(R"("modes":["Quiet","Fast"])"));
   CHECK_EQ(device.state(), string(R"({"state":"OFF","humidity":55,"current_humidity":62,"action":"off"})"));
   CHECK_EQ(device.set("ON"), string(R"({"state":"ON","humidity":55,"current_humidity":62,"action":"idle"})"));
@@ -509,6 +515,16 @@ TEST(a_humidifier_from_other_entities) {
            string(R"({"state":"ON","humidity":55,"current_humidity":62,"mode":"Fast","action":"drying"})"));
   CHECK_EQ(device.set("humidity=45"),
            string(R"({"state":"ON","humidity":45,"current_humidity":62,"mode":"Fast","action":"drying"})"));
+}
+
+TEST(an_entity_of_a_sub_device) {
+  Device kitchen;
+  kitchen.set_name("Kitchen");
+  room = &kitchen;
+  Switch lamp;
+  room = nullptr;
+  Board device(&lamp);
+  CHECK(device.describes(R"("name":"Kitchen It")"));
 }
 
 TEST(a_siren) {
@@ -538,7 +554,7 @@ TEST(a_siren) {
   siren.add_tone("Doorbell");
   siren.set_has_volume(true);
   siren.set_triggers(&on, &off);
-  Device device(&siren);
+  Board device(&siren);
   CHECK(device.describes(R"("available_tones":["Fire","Doorbell"])"));
   CHECK_EQ(device.set("ON"), string(R"({"state":"ON","tone":"Fire","volume":100})"));
   CHECK_EQ(device.set("OFF"), string(R"({"state":"OFF","tone":"Fire","volume":100})"));

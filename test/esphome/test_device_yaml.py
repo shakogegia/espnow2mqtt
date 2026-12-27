@@ -674,6 +674,22 @@ espnow2mqtt_device:
         self.assertEqual(len(set(found[0].values())), len(names))
         self.assertRegex(found[0]["Температура CPU"], "^cpu_[0-9a-f]{8}$")
 
+    def test_sub_devices(self):
+        rooms = "{name: test, friendly_name: House, devices: [{id: bath, name: Bath, relation: child}, {id: hall, name: Hall, relation: child}]}"
+        more = """
+button:
+  - {platform: template, name: Fan, device_id: bath}
+  - {platform: template, name: Fan, device_id: hall}
+  - {platform: template, name: None, device_id: hall}
+  - {platform: template, name: Light, device_id: hall, id: mine}
+espnow2mqtt_device:
+"""
+        text = BASE.replace("{name: test}", rooms) + more
+        code, output, main = esphome(["compile", "--only-generate"], text)
+        self.assertEqual(code, 0, output)
+        keys = re.findall(r"->add\(\"(\w+)\", \w+\);", main)
+        self.assertEqual(keys[-4:], ["bath_fan", "hall_fan", "hall", "mine"])
+
     def test_a_tag_scanner_keeps_its_key(self):
         more = """
 text_sensor: {platform: template, name: Tag scanner}
