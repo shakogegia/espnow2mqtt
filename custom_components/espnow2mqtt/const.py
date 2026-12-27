@@ -14,6 +14,9 @@ DISCOVERY_TOPIC: Final = "homeassistant/device/{}/config"
 # tools/version.py sets it.
 DEVICE_VERSION: Final = "0.30.0"
 
+# The library adds these to every device, and the page shows them in its own way
+LIBRARY_KEY_PREFIX = "e2m_"
+
 # As in lib/espnow2mqtt/src/espnow2mqtt, in bridge.h and pairing.h
 PERMIT_JOIN_SECONDS: Final = 120
 MAX_PAIRING_CODE: Final = 32

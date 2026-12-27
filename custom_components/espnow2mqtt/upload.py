@@ -21,7 +21,7 @@ class FirmwareUploadView(HomeAssistantView):
         """Return when the bridge is about to send it to the device."""
         image = await request.read()
         try:
-            await get_hub(request.app[KEY_HASS]).async_update(mac, image)
+            await get_hub(request.app[KEY_HASS]).installs.async_update(mac, image)
         except HomeAssistantError as err:
             return self.json_message(str(err), HTTPStatus.BAD_REQUEST, err.translation_key)
         return self.json({})
