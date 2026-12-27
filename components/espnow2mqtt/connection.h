@@ -11,6 +11,8 @@
 
 namespace esphome::espnow2mqtt {
 
+class OwnChannel;
+
 /// What a connection reports. All calls come from the main loop.
 class ConnectionListener {
  public:
@@ -30,8 +32,8 @@ class Connection {
   virtual bool is_connected() const = 0;
   /// If a computer at the other end of a cable has the MQTT connection
   virtual bool is_cable() const { return false; }
-  /// If the radio has no Wi-Fi network, so no router chooses its channel
-  virtual bool has_own_channel() const { return false; }
+  /// For a radio without a Wi-Fi network. On Wi-Fi, the router chooses the channel, and this is empty.
+  virtual OwnChannel *own_channel() const { return nullptr; }
   /// If only the MQTT server is missing
   virtual bool has_network() const = 0;
   /// If nobody can read a secret that comes from Home Assistant

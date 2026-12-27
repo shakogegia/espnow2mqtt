@@ -69,7 +69,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-sim device-sim test-entities test-versions examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
+.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-ethernet bridge-sim device-sim test-entities test-versions examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -107,6 +107,10 @@ installer: $(ESPHOME_INSTALLED)
 # The bridge for a USB cable instead of Wi-Fi, without secrets.
 bridge-usb: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../components -s chip $(CHIP) compile firmware/bridge-usb.yaml
+
+# The bridge for a network cable instead of Wi-Fi, for a WT32-ETH01.
+bridge-ethernet: $(ESPHOME_INSTALLED) firmware/secrets.yaml
+	$(ESPHOME) -s source ../components compile firmware/bridge-ethernet.yaml
 
 # Runs the bridge's ESPHome component on this computer, with Wi-Fi, with a USB cable and with a network cable.
 bridge-sim: $(BUILD)/bridge_sim

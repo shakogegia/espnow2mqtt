@@ -16,6 +16,8 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
+#include "own_channel.h"
+
 namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt";
@@ -173,6 +175,31 @@ bool Espnow2MqttComponent::prepare_switch() {
   return this->switch_error_.empty();
 }
 
+#ifdef USE_ESPNOW2MQTT_OWN_CHANNEL
+bool Espnow2MqttComponent::set_channel(int32_t channel) {
+  const bool fits = channel >= 0 && channel <= UINT8_MAX;
+  this->channel_error_ =
+      this->is_failed() ? this->why_stay_on_channel() : this->connection_->own_channel()->set(fits ? channel : 0);
+  return this->channel_error_.empty();
+}
+
+void Espnow2MqttComponent::scan_channels() {
+  if (this->scans_)
+    return;  // both get the same result
+  this->scans_ = this->connection_->own_channel()->scan([this](const std::string &error) {
+    this->scan_error_ = error;
+    this->scans_ = false;
+  });
+}
+
+std::vector<std::array<uint16_t, 3>> Espnow2MqttComponent::channel_loads() const {
+  std::vector<std::array<uint16_t, 3>> loads;
+  for (const e2m::ChannelLoad &load : this->connection_->own_channel()->loads())
+    loads.push_back({load.channel, load.networks, load.busy});
+  return loads;
+}
+#endif
+
 bool Espnow2MqttComponent::leave_channel() {
   const auto is_frame = [](const Outgoing &waiting) { return std::holds_alternative<Answer>(waiting.item); };
   this->is_away_ = !this->sending_to_ && std::none_of(this->queue_.begin(), this->queue_.end(), is_frame);
@@ -189,6 +216,7 @@ void Espnow2MqttComponent::changed_channel() {
   if (this->power_)
     this->power_->changed_channel();
   this->bridge_->changed_channel();
+  this->health_at_.reset();  // Home Assistant shows the channel from there
 }
 
 std::string Espnow2MqttComponent::why_stay_on_channel() const {
@@ -222,7 +250,7 @@ void Espnow2MqttComponent::setup() {
   this->bridge_->can_send(WAYS);
   if (this->keys_lost_)
     this->bridge_->lost_all_keys();
-  if (this->connection_->has_own_channel())
+  if (this->connection_->own_channel() != nullptr)
     this->power_.emplace().setup(this->settings_);
   this->led_.setup(this->settings_);
   this->way_back_.setup(this->settings_, this->connection_->is_cable());

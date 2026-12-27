@@ -1,7 +1,7 @@
 # The espnow2mqtt bridge for a board with a network socket, which uses a network cable instead of Wi-Fi. You can paste
 # this file into ESPHome as it is: set the chip and the pins of your board below, and add the names from
 # secrets.example.yaml to ESPHome's secrets. It needs no Wi-Fi password.
-# https://shakogegia.github.io/espnow2mqtt/bridge-on-ethernet has the steps, and the pins of more boards.
+# https://shakogegia.github.io/espnow2mqtt/ethernet has the steps, and the pins of more boards.
 #
 # bridge.yaml says more about the settings that both have.
 
@@ -31,6 +31,32 @@ api:
     key: !secret api_encryption_key
   # The bridge works without an API client, so don't reboot when none connects.
   reboot_timeout: 0s
+  # Home Assistant's ESP-NOW page uses these to find a good channel and to change it.
+  actions:
+    - action: set_channel
+      variables:
+        channel: int
+      then:
+        - lambda: id(bridge).set_channel(channel);
+        - api.respond:
+            success: !lambda return id(bridge).channel_error().empty();
+            error_message: !lambda return id(bridge).channel_error();
+    - action: scan_channels
+      then:
+        - lambda: id(bridge).scan_channels();
+        - wait_until:
+            condition:
+              lambda: return id(bridge).scan_done();
+        - api.respond:
+            success: !lambda return id(bridge).scan_error().empty();
+            error_message: !lambda return id(bridge).scan_error();
+            data: !lambda |-
+              JsonArray loads = root["channels"].to<JsonArray>();
+              for (const auto &load : id(bridge).channel_loads()) {
+                JsonArray channel = loads.add<JsonArray>();
+                for (const auto number : load)
+                  channel.add(number);
+              }
 
 ota:
   - platform: esphome
@@ -67,6 +93,7 @@ espnow:
   max_payload_size: 1042
 
 espnow2mqtt:
+  id: bridge
   connection: ethernet
   # A new bridge takes the quietest of the channels 1, 6 and 11. Remove this line to stay on the one above.
   choose_channel: true

@@ -1852,6 +1852,38 @@ TEST(a_bridge_on_a_network_cable_has_its_own_channel) {
   CHECK(chip.scanned.empty());
   REQUIRE(world.pair(world.node()));
   CHECK(is_useful(world, world.node()));
+
+  // What the page of Home Assistant asks for
+  auto &bridge = world.program().component;
+  world.from_home(PERMIT_JOIN, "OFF");
+  world.run(100);
+  bridge.scan_channels();
+  bridge.scan_channels();
+  CHECK(!bridge.scan_done());
+  CHECK(world.run_until([&] { return bridge.scan_done(); }, SCAN_MS));
+  CHECK_EQ(bridge.scan_error(), "");
+  const auto loads = bridge.channel_loads();
+  REQUIRE(loads.size() == 3);
+  CHECK_EQ(loads[0][0], 1);
+  CHECK_EQ(loads[0][1], 2);
+  CHECK_EQ(loads[1][1], 4);
+  CHECK(loads[1][2] > loads[0][2]);
+  for (const int32_t wrong : {-1, 0, 12, 257}) {
+    CHECK(!bridge.set_channel(wrong));
+    CHECK(bridge.channel_error().find("1 to 11") != std::string::npos);
+  }
+  CHECK_EQ(chip.channel, 6);
+  CHECK(bridge.set_channel(11));
+  CHECK_EQ(bridge.channel_error(), "");
+  CHECK_EQ(chip.channel, 11);
+  world.start();
+  world.run(8000);
+  CHECK_EQ(chip.channel, 11);
+  world.from_home(PERMIT_JOIN, "ON");
+  world.run(100);
+  world.program().component.scan_channels();
+  CHECK(world.run_until([&] { return world.program().component.scan_done(); }, SCAN_MS));
+  CHECK(world.program().component.scan_error().find("new device to pair") != std::string::npos);
 }
 
 TEST(a_bridge_that_gets_a_network_cable_keeps_the_channel_of_the_router) {

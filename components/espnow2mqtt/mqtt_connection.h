@@ -20,7 +20,7 @@ class MqttConnection final : public Connection {
 #ifdef USE_ESPNOW2MQTT_OWN_CHANNEL
   /// For a network cable
   void set_channel(OwnChannel *channel) { this->channel_ = channel; }
-  bool has_own_channel() const override { return this->channel_ != nullptr; }
+  OwnChannel *own_channel() const override { return this->channel_; }
 #endif
 
   void set_availability_topic(const std::string &topic) override;

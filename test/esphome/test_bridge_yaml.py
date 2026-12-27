@@ -10,6 +10,7 @@ from test_device_yaml import BRIDGE, ROOT, SECRETS, esphome
 
 USB = (ROOT / "firmware" / "bridge-usb.yaml").read_text()
 USB_WITHOUT_UPDATES = USB.replace("ota:\n  - platform: espnow2mqtt\n    manifest: ${update_manifest}\n", "")
+ETHERNET = (ROOT / "firmware" / "bridge-ethernet.yaml").read_text()
 INSTALLER = (ROOT / "firmware" / "bridge-installer.yaml").read_text()
 
 
@@ -85,6 +86,51 @@ class Usb(unittest.TestCase):
         # With your own changes, updates from the website would remove them
         code, output = self.config(USB_WITHOUT_UPDATES)
         self.assertEqual(code, 0, output)
+
+
+class Ethernet(unittest.TestCase):
+    PAGE = (ROOT / "docs" / "ethernet.md").read_text()
+    PINS = re.compile(r"(?m)^ethernet:\n(?:  .*\n)+")
+
+    def config(self, text: str) -> tuple[int, str]:
+        files = {"secrets.yaml": SECRETS}
+        code, output, _ = esphome(["-s", "source", str(ROOT / "components"), "config"], text, files)
+        return code, output
+
+    def refuses(self, text: str, why: str) -> None:
+        self.assertNotEqual(text, ETHERNET)
+        code, output = self.config(text)
+        self.assertNotEqual(code, 0)
+        self.assertIn(why, output)
+
+    def test_the_boards_of_the_guide(self):
+        boards = self.PINS.findall(self.PAGE)
+        self.assertGreaterEqual(len(boards), 4)
+        self.assertIn(self.PINS.search(ETHERNET)[0], boards)
+        for pins in boards:
+            chip = "esp32s3" if "W5500" in pins else "esp32"
+            with self.subTest(pins=pins):
+                text = self.PINS.sub(pins, ETHERNET).replace("  variant: esp32\n", f"  variant: {chip}\n")
+                code, output = self.config(text)
+                self.assertEqual(code, 0, output)
+
+    def test_it_needs_no_wifi(self):
+        self.assertNotIn("wifi_", ETHERNET)
+        self.refuses(ETHERNET + "\nwifi:\n  ap:\n", "works without 'wifi:'")
+
+    def test_it_needs_the_pins_and_the_broker(self):
+        self.refuses(self.PINS.sub("network:\n", ETHERNET), "needs 'ethernet:', with the pins of your board")
+        self.refuses(re.sub(r"(?m)^mqtt:\n(?:  .*\n)+", "", ETHERNET), "espnow2mqtt needs 'mqtt:'")
+
+    def test_the_line_that_somebody_forgets(self):
+        self.refuses(ETHERNET.replace("  connection: ethernet\n", ""), "or 'connection: ethernet'")
+
+    def test_it_keeps_the_radio(self):
+        """Without a 'wifi:', ESPHome turns it off for a board with a network cable."""
+        _, generated = generate(self, ETHERNET, "esp32")
+        self.assertTrue("set_choose()" in generated)
+        self.assertTrue("CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n" in generated)  # it reads the right file
+        self.assertFalse("CONFIG_ESP_WIFI_ENABLED=n" in generated)
 
 
 class Tls(unittest.TestCase):
