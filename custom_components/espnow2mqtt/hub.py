@@ -200,7 +200,7 @@ class Contact:
     relay: str | None = None  # its MAC address, if the bridge says it
     relays: int | None = None  # how many its packet passed, if the bridge says it
     first_relay: str | None = None  # the MAC address of the other one, if there are two
-    relay_rssi: int | None = None  # how well the relay hears it, if the relay says it
+    relay_rssi: int | None = None  # how well the relay, or the first of two, hears it
     awake: bool = False  # it never sleeps
     quiet: bool = False  # it should have reported since
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
@@ -1759,7 +1759,9 @@ class Hub:
                 contact.relay = _text(diagnostics.get("relay")) or None
                 contact.relays = _integer(diagnostics.get("relays"))
                 contact.first_relay = _text(diagnostics.get("first_relay")) or None
-                contact.relay_rssi = _integer(diagnostics.get("relay_rssi"))
+                # With two relays, older bridges say it of the last one, which the packet didn't go to first
+                heard_first = "first_relay_rssi" if (contact.relays or 1) > 1 else "relay_rssi"
+                contact.relay_rssi = _integer(diagnostics.get(heard_first))
                 contact.awake = diagnostics.get("awake") is True
             case ["download"]:
                 if download := self._downloads.get(mac):

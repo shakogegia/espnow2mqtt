@@ -400,7 +400,7 @@ TEST(diagnostics_message_has_signal_and_loss) {
                        R"("relay":"246f28a1b2c4","relays":1,"awake":true})"));
   CHECK_EQ(diagnostics_message(kDevice, -57, 3, {"Plug", relay, -61, Mac{1, 2, 3, 4, 5, 6}, 2}, false).payload,
            std::string(R"({"rssi":-57,"loss":3,"route":"Plug","relay":"246f28a1b2c4",)"
-                       R"("relays":2,"first_relay":"010203040506","relay_rssi":-61})"));
+                       R"("relays":2,"first_relay":"010203040506","first_relay_rssi":-61})"));
 }
 
 TEST(command_topics_cover_the_controls_and_forget) {
