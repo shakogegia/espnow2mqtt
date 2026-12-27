@@ -11,6 +11,7 @@ from . import HubConfigEntry
 TO_REDACT = {
     *("mac", "name", "device_id", "entity_id", "message", "detail", "port", "requests", "decisions"),
     *("route", "relay", "first_relay", "key", "links", "title", "bridge", "device", "update_entity"),
+    "hidden",  # links again, next to an automation
     *("product", "firmware_key", "missing", "before", "esphome_page"),
     *("file", "esphome_file", "changed_file", "error"),  # of a build in ESPHome
 }

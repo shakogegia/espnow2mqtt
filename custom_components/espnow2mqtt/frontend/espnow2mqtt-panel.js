@@ -265,6 +265,15 @@ const LINK_UNITS = [
   [60, "minutes"],
   [3600, "hours"],
 ];
+const MOVES = 3; // automations that could move to direct control, before "Show all"
+
+// What a link does something to, and after what
+const placeOfLink = (l) => [l.source, l.trigger, l.when, l.target, l.control].join(" ");
+// Two limits of the same sensor count as one, because both start on the way up or down
+const actTogether = (a, b) => {
+  const start = ({ when }) => (/^(above|below) /.test(when) ? when.slice(0, 5) : when);
+  return placeOfLink({ ...a, when: start(a) }) === placeOfLink({ ...b, when: start(b) });
+};
 const PRESENCE = ["motion", "occupancy", "presence", "moving"];
 
 // Where the time of a download went. Devices with an older firmware don't say it.
@@ -443,6 +452,7 @@ class Espnow2MqttPanel extends LitElement {
     _view: { state: true },
     _allActivity: { state: true },
     _allLinks: { state: true },
+    _allMoves: { state: true },
     _onlyProblems: { state: true },
     _now: { state: true },
     _found: { state: true },
@@ -2056,7 +2066,7 @@ class Espnow2MqttPanel extends LitElement {
   // The first page has everything that a bridge does by itself
   _renderAllLinks(bridge) {
     const rows = this._linkRows(undefined, bridge);
-    if (!rows.length) return nothing;
+    if (!rows.length && !this._movable(undefined, bridge).length) return nothing;
     const of = this._data.bridges.length > 1 ? ` of ${this._bridgeName(bridge)}` : "";
     const shown = this._allLinks ? rows : rows.slice(0, LINK_ROWS);
     return html`<section class="card requests">
@@ -2076,7 +2086,138 @@ class Espnow2MqttPanel extends LitElement {
             Show all ${rows.length}
           </button>`
         : nothing}
+      ${this._renderMovable(undefined, bridge)}
     </section>`;
+  }
+
+  // Automations that act on the same as one of these links, after the same thing. The bridge
+  // and the automation then both act.
+  _automationsLike(bridge, links) {
+    return (bridge.automations ?? []).flatMap((automation) => {
+      const same = links.filter(
+        (link) =>
+          !automation.hidden.includes(placeOfLink(link)) &&
+          automation.links.some((other) => actTogether(link, other)),
+      );
+      const togglesTwice = same.some(
+        (link) =>
+          link.command === "TOGGLE" &&
+          automation.links.some((l) => l.command === "TOGGLE" && actTogether(link, l)),
+      );
+      return same.length ? [{ automation, same, togglesTwice }] : [];
+    });
+  }
+
+  // Automations that the bridge could run instead, unless it already does something then
+  _movable(device, bridge) {
+    return (bridge?.automations ?? []).filter(
+      ({ can_move: canMove, hidden, links }) =>
+        canMove &&
+        !hidden.includes("move") &&
+        (!device || links.some((l) => [l.source, l.target].includes(device.mac))) &&
+        !links.some((link) => bridge.links.some((other) => actTogether(link, other))),
+    );
+  }
+
+  _renderMovable(device, bridge) {
+    const movable = this._movable(device, bridge);
+    if (!movable.length) return nothing;
+    const shown = this._allMoves ? movable : movable.slice(0, MOVES);
+    const move = ({ entity_id, name, links }) => {
+      this._dialog = {
+        ...this._linkDialog(device, bridge, links),
+        links: undefined,
+        moves: { entity_id, name },
+      };
+    };
+    return html`<p class="hint">These automations could also work while Home Assistant is off:</p>
+      <ul aria-label="Automations">
+        ${shown.map((automation) => {
+          const [link] = automation.links;
+          const used = [
+            this._entityName(link.source, link.trigger, device),
+            ...automation.links.map((l) => this._entityName(l.target, l.control, device)),
+          ];
+          return html`<li>
+            ${icon("robot")}
+            <span class="grow">
+              <b>${automation.name}</b><br />
+              <small>It uses only ${used.slice(0, -1).join(", ")} and ${used.at(-1)}</small>
+            </span>
+            <span class="answers">
+              <button
+                class="text"
+                @click=${() => this._hideAutomation(automation, ["move"], "Not offered any more")}
+              >
+                Not now
+              </button>
+              <button @click=${() => move(automation)}>Move to direct control</button>
+            </span>
+          </li>`;
+        })}
+      </ul>
+      ${movable.length > shown.length
+        ? html`<button class="text more" @click=${() => (this._allMoves = true)}>
+            Show all ${movable.length}
+          </button>`
+        : nothing}`;
+  }
+
+  // Does something, says what it was, and can undo it
+  async _doWithUndo(message, act, undo) {
+    const run = async (action) => {
+      try {
+        await action();
+        return true;
+      } catch (error) {
+        this._fire("hass-notification", { message: error.message });
+        return false;
+      }
+    };
+    if (!(await run(act))) return;
+    this._fire("hass-notification", {
+      message,
+      duration: 8000,
+      action: { text: "Undo", action: () => run(undo) },
+    });
+  }
+
+  _hideAutomation({ entity_id }, abouts, message) {
+    const hide = async (hidden) => {
+      for (const about of abouts) await this._call("hide_automation", { entity_id, about, hidden });
+    };
+    return this._doWithUndo(message, () => hide(true), () => hide(false));
+  }
+
+  _turnAutomationOff({ entity_id, name }) {
+    const turn = (to) => this.hass.callService("automation", `turn_${to}`, { entity_id });
+    return this._doWithUndo(`${name} is turned off`, () => turn("off"), () => turn("on"));
+  }
+
+  _renderSameAutomation({ automation, same, togglesTwice }, canKeep) {
+    return html`<div class="same alert warn">
+      ${icon("robot")}
+      <span>
+        The automation <b>${automation.name}</b> also acts on
+        ${same.map((l) => this._entityName(l.target, l.control)).join(" and ")} then.
+        ${togglesTwice ? "What toggles twice stays as it was." : "Both act."}
+      </span>
+      <span class="answers">
+        ${canKeep
+          ? html`<button
+              type="button"
+              class="text"
+              @click=${() =>
+                this._hideAutomation(automation, same.map(placeOfLink), "Both stay as they are")}
+            >
+              Keep both
+            </button>`
+          : nothing}
+        <button type="button" @click=${() => this._turnAutomationOff(automation)}>
+          Turn the automation off
+        </button>
+      </span>
+    </div>`;
   }
 
   _renderLinks(device, bridge) {
@@ -2125,6 +2266,7 @@ class Espnow2MqttPanel extends LitElement {
             ${canAdd ? "The bridge does it, so it also works while Home Assistant restarts." : nothing}
             <a href="${DOCS}/direct-control" target="_blank" rel="noreferrer">More about it</a>
           </p>`}
+      ${this._renderMovable(device, bridge)}
     </section>`;
   }
 
@@ -2233,6 +2375,9 @@ class Espnow2MqttPanel extends LitElement {
           : nothing}
         ${this._renderIconButton("close", "Remove", () => this._removeLinks(bridge, links))}
       </span>
+      ${link.works && !link.paused
+        ? this._automationsLike(bridge, links).map((like) => this._renderSameAutomation(like, true))
+        : nothing}
     </li>`;
   }
 
@@ -2425,24 +2570,29 @@ class Espnow2MqttPanel extends LitElement {
       endHint = `It happens again only after the value was ${otherSide} ${withUnit(end, trigger.unit)} in between.`;
     }
     // The bridge keeps one answer to the same thing for each control
-    const placed = (l) => [l.source, l.trigger, l.when, l.target, l.control].join(" ");
-    const edited = (dialog.links ?? []).map(placed);
-    const taken = (bridge.links ?? []).filter((l) => !edited.includes(placed(l))).map(placed);
-    const replaced = chosen.filter((c) =>
-      taken.includes(placed({
-        source: trigger.device.mac, trigger: trigger.key, when, target: c.device.mac, control: c.key,
-      })),
-    );
+    const linkTo = (c) => ({
+      source: trigger.device.mac, trigger: trigger.key, when, target: c.device.mac, control: c.key,
+    });
+    const edited = (dialog.links ?? []).map(placeOfLink);
+    const taken = (bridge.links ?? []).map(placeOfLink).filter((place) => !edited.includes(place));
+    const replaced = chosen.filter((c) => taken.includes(placeOfLink(linkTo(c))));
+    const alike = this._automationsLike(
+      bridge,
+      chosen.map((c) => ({ ...linkTo(c), command })),
+    ).filter(({ automation }) => automation.entity_id !== dialog.moves?.entity_id);
+    let note =
+      "The bridge does this by itself. If an automation already does the same, turn it off, or both will act.";
+    if (alike.length) note = "The bridge does this by itself.";
+    if (dialog.moves) {
+      note = `The bridge does this instead of the automation ${dialog.moves.name}, which is turned off then. It is not deleted.`;
+    }
+    if (dialog.paused) note = "This is turned off for now, and stays off.";
 
     const save = (submit) => {
       submit.preventDefault();
       this._run(async () => {
         const links = chosen.map((control) => ({
-          source: trigger.device.mac,
-          trigger: trigger.key,
-          when,
-          target: control.device.mac,
-          control: control.key,
+          ...linkTo(control),
           command: joinCommand({
             command,
             percent,
@@ -2454,6 +2604,8 @@ class Espnow2MqttPanel extends LitElement {
           }),
         }));
         await this._changeLinks(bridge, dialog.links ?? [], links, dialog.paused);
+        // If this fails, the new row says that both act
+        if (dialog.moves) this._turnAutomationOff(dialog.moves);
         return undefined;
       });
     };
@@ -2594,16 +2746,13 @@ class Espnow2MqttPanel extends LitElement {
             ${this._name(c.device)} seems to sleep. It does this only if it wakes up within a minute.
           </p>`,
         )}
-      <p class="hint">
-        ${dialog.paused
-          ? "This is turned off for now, and stays off."
-          : "The bridge does this by itself. If an automation already does the same, turn it off, or both will act."}
-      </p>
+      ${dialog.paused ? nothing : alike.map((like) => this._renderSameAutomation(like, false))}
+      <p class="hint">${note}</p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
         <button class="primary" ?disabled=${dialog.busy || !command}>
-          ${dialog.links ? "Save" : "Add"}
+          ${dialog.moves ? "Move" : dialog.links ? "Save" : "Add"}
         </button>
       </div>
     </form>`;
@@ -5691,6 +5840,13 @@ class Espnow2MqttPanel extends LitElement {
     .problem {
       grid-column: 1 / -1;
       padding-left: 40px;
+    }
+    .same {
+      flex: 1 1 100%;
+      flex-wrap: wrap;
+    }
+    .same > span:not(.answers) {
+      flex: 1 1 200px;
     }
     .paused .side {
       opacity: 0.5;

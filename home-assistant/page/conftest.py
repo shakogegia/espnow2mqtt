@@ -143,6 +143,13 @@ class HomeAssistant:
         step = self.post(f"{flows}/{step['flow_id']}", json=answers)
         assert step["type"] == "create_entry", step
 
+    def save_automation(self, key: str, config: dict | None) -> None:
+        """Save an automation as the editor does, or delete it."""
+        path = f"{self.url}/api/config/automation/config/{key}"
+        method = "DELETE" if config is None else "POST"
+        response = self.session.request(method, path, json=config, timeout=60)
+        assert response.ok, f"{path}: {response.status_code} {response.text}"
+
     def browser_state(self) -> dict:
         """What the frontend keeps in the browser after a login."""
         tokens = {
@@ -160,7 +167,10 @@ def home(broker, bridge, tmp_path_factory) -> HomeAssistant:
     """Home Assistant with the integration and the devices of the simulated bridge."""
     folder, port = tmp_path_factory.mktemp("home"), free_port()
     (folder / "custom_components").symlink_to(ROOT / "custom_components")
-    (folder / "configuration.yaml").write_text("frontend:\n")
+    (folder / "configuration.yaml").write_text(
+        "frontend:\nautomation: !include automations.yaml\n"
+    )
+    (folder / "automations.yaml").write_text("[]\n")
     home = HomeAssistant(f"http://127.0.0.1:{port}")
     command = [sys.executable, "-m", "homeassistant", "--config", folder]
     # Not the port in the YAML, because Home Assistant then opens a dialog about it

@@ -32,6 +32,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.json import json_loads_object
 
 from .approvals import Approvals, Request
+from .automations import Automations
 from .backup import BackupKey
 from .channels import Experience, experience, suggest
 from .const import (
@@ -431,6 +432,7 @@ class Hub:
         self._paused_store = stored_paused_links(hass)
         self._paused_unsaved = False
         self._links_lock = asyncio.Lock()
+        self.automations = Automations(hass, self._changed)
         self._save_waits = False
         # From before the restart, by the name of the bridge
         self._offline: dict[str, datetime] = {}
@@ -471,6 +473,7 @@ class Hub:
             async_track_time_interval(hass, self.installs.async_look_at_esphome, ESPHOME_CHECK),
         ]
         self.backup_key.async_start()
+        await self.automations.async_start()
         await self.usb.async_start()
 
     async def async_stop(self) -> None:
@@ -480,6 +483,7 @@ class Hub:
         if self._notify_timer:
             self._notify_timer.cancel()
         self._approvals.async_stop()
+        self.automations.async_stop()
         self._problems.async_show([])
         self.backup_key.async_stop()
         await self.usb.async_stop()
@@ -576,6 +580,7 @@ class Hub:
                 for link in links
                 if self._has_devices(link)
             ],
+            "automations": self._automations_snapshot(bridge),
             # It can still get the name of another one, with its devices
             "can_take_over": self._has_action(mac, NAME_ACTION),
             # Wi-Fi gives a bridge the channel of the router
@@ -590,6 +595,23 @@ class Hub:
                 "ends_in": ends_in,
             },
         }
+
+    def _automations_snapshot(self, bridge: Bridge) -> list[dict[str, Any]]:
+        if not bridge.health.get("max_links"):
+            return []
+        components = {
+            (device.mac, key): component
+            for device in self._devices.values()
+            if device.bridge == bridge.name
+            for key, component in device.components.items()
+        }
+        entities = {
+            entity_id: place
+            for place, component in components.items()
+            if (entity_id := self._entity_id(component))
+        }
+        version = bridge.health.get("links_version", 1)
+        return self.automations.snapshot(entities, components, version)
 
     def _link_snapshot(self, link: Link, bridge: str, *, paused: bool) -> dict[str, Any]:
         mark = self._approvals.key_mark(link.source)
@@ -612,7 +634,6 @@ class Hub:
         }
 
     def _device_snapshot(self, device: Device) -> dict[str, Any]:
-        entities = er.async_get(self._hass)
         contact = self._contacts.get(device.mac, Contact())
         update = self._updates.get(device.mac)
         device_id = self._registry_id(f"{DOMAIN}_{device.mac}")
@@ -660,16 +681,17 @@ class Hub:
                     "unit": component.get("unit_of_measurement"),
                     "commands": commands_for(component),
                     "values": values_for(component),
-                    "entity_id": entities.async_get_entity_id(
-                        _text(component.get("platform")),
-                        mqtt.DOMAIN,
-                        _text(component.get("unique_id")),
-                    ),
+                    "entity_id": self._entity_id(component),
                 }
                 for key, component in device.components.items()
                 if not key.startswith(LIBRARY_KEY_PREFIX)
             ],
         }
+
+    def _entity_id(self, component: dict[str, Any]) -> str | None:
+        return er.async_get(self._hass).async_get_entity_id(
+            _text(component.get("platform")), mqtt.DOMAIN, _text(component.get("unique_id"))
+        )
 
     def _registry_device(self, identifier: str) -> dr.DeviceEntry | None:
         if entries := self._hass.config_entries.async_entries(mqtt.DOMAIN):
@@ -1350,6 +1372,7 @@ class Hub:
 
     @callback
     def _on_registry(self, event: Event[Any]) -> None:
+        self.automations.async_forget()
         if self._devices or self._bridges:
             self._changed()
 

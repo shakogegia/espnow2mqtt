@@ -63,9 +63,21 @@ The time can be anything up to a day: select **Another time**. For anything with
 
 A measurement starts something once, when it passes the limit. It has to pass the second limit before it can start it again, so a value that goes up and down a little switches nothing all the time.
 
+## Automations that do the same
+
+If an automation already does the same, both act, and a light that toggles twice stays as it was. The page finds many of these automations and names them, in the row and in the dialog. Select **Turn the automation off**, or **Keep both** if you want that.
+
+Some automations use only ESP-NOW devices, such as one that toggles a light after a press of a button. Then the bridge can do it, and it also works while Home Assistant is off. The page lists them under **Direct control**:
+
+1. Select **Move to direct control**. The dialog has everything from the automation.
+2. Select **Move**. This also turns the automation off. It isn't deleted, so you can turn it on again.
+
+**Not now** takes the automation off this list.
+
+The page offers only automations that the bridge can do in exactly the same way: one trigger, no conditions, and one thing to do. It doesn't find every automation that does the same, such as one with a template.
+
 ## Good to know
 
-- If an automation already does the same, turn it off. Otherwise both act, and a light that toggles twice stays as it was.
 - A light does one thing after the same press. If you add something else for the same press and the same light, it takes the place of what was there, and the dialog says so.
 - Both devices have to be paired with the same bridge. It runs up to 64 of these. Only the bridge needs an update for this, not the devices.
 - What you control should be always on. A device that sleeps does it after a press only if it wakes up within a minute.
