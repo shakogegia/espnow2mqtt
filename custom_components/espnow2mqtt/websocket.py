@@ -36,6 +36,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_change_links,
         ws_remove_device,
         ws_keep_entities,
+        ws_replacement,
+        ws_replace_device,
         ws_remove_bridge,
         ws_backup_key,
         ws_set_backup_key,
@@ -231,6 +233,39 @@ async def ws_keep_entities(
 ) -> None:
     """Let a device replace the one that it was in ESPHome's integration."""
     await get_hub(hass).async_keep_entities(msg["mac"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/replacement",
+        probatio.Required("mac"): str,
+        probatio.Required("by"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_replacement(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Say what is kept if another device takes the place of this one."""
+    connection.send_result(msg["id"], get_hub(hass).replacement(msg["mac"], msg["by"]))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/replace_device",
+        probatio.Required("mac"): str,
+        probatio.Required("by"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_replace_device(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Let another device take the place of this one."""
+    await get_hub(hass).async_replace_device(msg["mac"], msg["by"])
     connection.send_result(msg["id"])
 
 

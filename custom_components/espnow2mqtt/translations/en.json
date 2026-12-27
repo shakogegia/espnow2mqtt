@@ -176,6 +176,9 @@
     "unknown_device": {
       "message": "There is no paired device with the address {mac}"
     },
+    "not_replaceable": {
+      "message": "Home Assistant doesn't have both devices. Wait until the new one has sent its first values, then try again"
+    },
     "nothing_before": {
       "message": "ESPHome has no old device for this one any more, or it is connected again"
     },
