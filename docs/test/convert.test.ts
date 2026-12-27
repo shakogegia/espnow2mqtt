@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { compare, convert } from '../.vitepress/theme/convert.ts'
+import { compare, convert, keyFrom } from '../.vitepress/theme/convert.ts'
 
 // Each folder in configs has a config for Wi-Fi and what becomes of it. `make test-yaml` gives both to ESPHome.
 // After a change on purpose, UPDATE=1 npm test writes the results anew. Then read the difference.
@@ -36,6 +36,25 @@ test('the example of the guide', () => {
   const result = convert(side('+'))
   assert.equal(result.text, side('-'))
   assert.deepEqual(result.todos, [])
+})
+
+test('the key of the ESP-NOW page', () => {
+  const key = `B${'a+/'.repeat(28)}Zz=`
+  assert.equal(key.length, 88)
+  assert.equal(keyFrom(`#key=${encodeURIComponent(key)}`), key)
+  assert.equal(keyFrom(`#key=${key}`), key)
+  for (const hash of ['', '#what-comes-next', '#key=', `#key=${encodeURIComponent(`${key}"\n`)}`]) assert.equal(keyFrom(hash), undefined)
+
+  const updates = `espnow2mqtt_device:\n  updates:\n    public_key: "${key}"\n`
+  const { text, changes } = convert(ESP + WIFI, key)
+  assert.ok(text.includes(updates))
+  assert.ok(changes.some((change) => change.startsWith('`updates` is new')))
+  assert.equal(convert(text, key).text, text)
+  assert.ok(convert(file('wall-panel/before.yaml'), key).text.includes(`${updates}  watch:\n`))
+  // Its owner has to accept the risk of an ESP8266, and a part of a config is for several devices
+  for (const other of ['esphome:\n  name: a\n\nesp8266:\n  board: d1_mini\n' + WIFI, WIFI]) {
+    assert.equal(convert(other, key).text, convert(other).text)
+  }
 })
 
 test('what the person still has to do is on the right line', () => {
