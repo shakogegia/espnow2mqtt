@@ -7,11 +7,14 @@ on:
 permissions:
   contents: read
 
-# A newer push to a branch replaces the run of the older one. On main, every commit
-# has its own run, so a release never waits for the commit before it.
+# A newer push to a branch replaces the run of the older one. On main, a commit waits for
+# the run of the commit before it, and a newer commit takes the place of the one that
+# waits. That leaves nothing out, because a run on main checks everything since the last
+# run that passed. The commit of a new version has a run of its own, which starts at once
+# and which nothing replaces.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release ') && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   # The Home Assistant version that test-ha pins needs 3.14.
@@ -29,11 +32,16 @@ jobs:
       tests: ${{ steps.jobs.outputs.tests }}
       firmware: ${{ steps.jobs.outputs.firmware }}
       installer: ${{ steps.jobs.outputs.installer }}
+      tools: ${{ steps.jobs.outputs.tools }}
+      new_version: ${{ steps.jobs.outputs.new_version }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: The version is the same everywhere
+        run: tools/version.py
       - run: python3 test/tools/test_changelog.py
+      - run: python3 test/tools/test_ci_jobs.py
       - run: python3 test/tools/test_firmware.py
       - run: python3 test/tools/test_next_versions.py
       - run: python3 test/tools/test_version.py
@@ -56,6 +64,29 @@ jobs:
             tools/ci_jobs.py --since origin/main | tee -a "$GITHUB_OUTPUT"
           fi
 
+  # The run of a new version checks everything, so the runs of the commits before it
+  # would only keep runners from it. The next run on main checks what they left out.
+  # A run of another new version goes on: its title starts with "Release".
+  room:
+    name: Stop the older runs on main
+    needs: pick
+    if: needs.pick.outputs.new_version == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          older=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100" \
+            --jq ".workflow_runs[] | select(.status != \"completed\" and .run_number < $GITHUB_RUN_NUMBER) |
+              select(.display_title | startswith(\"Release \") | not) | .id")
+          for run in $older; do
+            echo "Stops run $run"
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/cancel" || true
+          done
+
   test:
     name: make ${{ matrix.target }}
     needs: pick
@@ -69,17 +100,32 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        id: python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      # Without it, make test skips the check of the protocol's test vectors.
-      - run: pip install cryptography
-        if: matrix.target == 'test'
-      # The runner has Chrome already.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mosquitto
-        if: matrix.target == 'test-page' || matrix.target == 'test-ha'
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends openscad
-        if: matrix.target == 'test-enclosure'
-      - run: make -j4 ${{ matrix.target }}
+      - run: pip install ${{ matrix.pip }}
+        if: matrix.pip
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.apt }}
+        if: matrix.apt
+      # The Python packages that make installs under build/, which takes up to 90 seconds.
+      # tools/ci_jobs.py names the key by what decides them. Only main saves a cache, because
+      # the caches of branches would push the ones of main out of the repo's 10 GB.
+      - uses: actions/cache/restore@v6
+        id: venv
+        if: matrix.venv
+        with:
+          path: build/${{ matrix.venv }}-venv
+          key: venv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ matrix.venv_key }}
+      # Or make installs them again, because the checkout is newer than the cache.
+      - run: touch -c build/${{ matrix.venv }}-venv/.installed
+        if: steps.venv.outputs.cache-hit == 'true'
+      # Several targets print at the same time, so make keeps the output of each one together.
+      - run: make -j4 ${{ contains(matrix.target, ' ') && '--output-sync=target' || '' }} ${{ matrix.target }}
+      - uses: actions/cache/save@v6
+        if: matrix.venv && steps.venv.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: build/${{ matrix.venv }}-venv
+          key: venv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ matrix.venv_key }}
 
   firmware:
     name: make ${{ matrix.target }}
@@ -94,28 +140,50 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        id: python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      # The compilers and frameworks. The Makefile and the platformio.ini files
-      # pin their versions.
-      - uses: actions/cache@v6
+      # The compilers and frameworks. ESPHome's version in the Makefile and the platformio.ini
+      # files pin their versions, and tools/ci_jobs.py makes the key from those. Only main
+      # saves a cache, as above.
+      - uses: actions/cache/restore@v6
+        id: tools
         with:
           path: |
             ~/.cache/esphome/idf
             ~/.cache/esphome/arduino8266
             ~/.platformio
-          key: ${{ matrix.tools }}-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
+          key: ${{ matrix.tools }}-${{ runner.os }}-${{ needs.pick.outputs.tools }}
+      - uses: actions/cache/restore@v6
+        id: venv
+        if: matrix.venv
+        with:
+          path: build/${{ matrix.venv }}-venv
+          key: venv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ matrix.venv_key }}
       - run: pip install platformio==6.2.0
         if: startsWith(matrix.tools, 'platformio')
-      # It emulates the ESP8266's processor.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-misc
-        if: matrix.target == 'test-esp8266'
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.apt }}
+        if: matrix.apt
       # Uses the placeholders of firmware/secrets.example.yaml.
       - run: make ${{ matrix.target }}
+      - uses: actions/cache/save@v6
+        if: steps.tools.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: |
+            ~/.cache/esphome/idf
+            ~/.cache/esphome/arduino8266
+            ~/.platformio
+          key: ${{ matrix.tools }}-${{ runner.os }}-${{ needs.pick.outputs.tools }}
+      - uses: actions/cache/save@v6
+        if: matrix.venv && steps.venv.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: build/${{ matrix.venv }}-venv
+          key: venv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ matrix.venv_key }}
 
-  # For a new version, release.yml publishes these files.
+  # The firmware of the browser installer, with one job for each chip. For a new version,
+  # release.yml publishes these files.
   installer:
-    name: Firmware ${{ matrix.build }}
+    name: Firmware for ${{ matrix.chip }}
     needs: pick
     if: needs.pick.outputs.installer != '[]'
     runs-on: ubuntu-24.04
@@ -123,26 +191,60 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: ${{ fromJSON(needs.pick.outputs.installer) }}
+        include: ${{ fromJSON(needs.pick.outputs.installer) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        id: python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       # Same paths and keys as above
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: tools
         with:
           path: |
             ~/.cache/esphome/idf
             ~/.cache/esphome/arduino8266
             ~/.platformio
-          key: esphome${{ endsWith(matrix.build, 'esp8266') && '-esp8266' || '' }}-${{ runner.os }}-${{ hashFiles('Makefile', '**/platformio.ini') }}
+          key: ${{ matrix.tools }}-${{ runner.os }}-${{ needs.pick.outputs.tools }}
+      - uses: actions/cache/restore@v6
+        id: venv
+        with:
+          path: build/esphome-venv
+          key: venv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ matrix.venv_key }}
       - run: make esphome
-      - run: tools/firmware.py build ${{ matrix.build }} firmware-out
+      # Each build starts in an empty folder, so that none of them gets a file of the one before.
+      - name: Build ${{ matrix.builds }}
+        env:
+          BUILDS: ${{ matrix.builds }}
+        run: |
+          for build in $BUILDS; do
+            echo "::group::$build"
+            ESPHOME_DATA_DIR="build/esphome-$build" tools/firmware.py build "$build" firmware-out
+            rm -rf "build/esphome-$build"
+            echo "::endgroup::"
+          done
+          for build in $BUILDS; do
+            test -s "firmware-out/espnow2mqtt-$build.factory.bin"
+            test -s "firmware-out/espnow2mqtt-$build.ota.bin"
+          done
       - uses: actions/upload-artifact@v7
         with:
-          name: firmware-${{ matrix.build }}
+          name: firmware-${{ matrix.chip }}
           path: firmware-out
           if-no-files-found: error
           overwrite: true  # when the job runs again
           retention-days: 7
+      - uses: actions/cache/save@v6
+        if: steps.tools.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: |
+            ~/.cache/esphome/idf
+            ~/.cache/esphome/arduino8266
+            ~/.platformio
+          key: ${{ matrix.tools }}-${{ runner.os }}-${{ needs.pick.outputs.tools }}
+      - uses: actions/cache/save@v6
+        if: steps.venv.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: build/esphome-venv
+          key: venv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ matrix.venv_key }}
