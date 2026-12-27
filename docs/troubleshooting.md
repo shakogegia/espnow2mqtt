@@ -2,10 +2,11 @@
 
 Start with the **ESP-NOW** page or the bridge's page in Home Assistant. **Connection** says if the bridge is online, and **Last pairing result** what happened to the last device that tried to pair.
 
-Three problems have their own pages:
+These problems have their own pages:
 
 - [A device doesn't pair](pairing.md#a-device-doesn-t-pair)
 - [A device has to pair again](pairing.md#pair-a-device-again), for example after you erased the bridge
+- [A device is broken](pairing.md#replace), and you have a new board for it
 - [The bridge is broken](backup.md#replace-a-broken-bridge), and you want to use another board
 
 ## The bridge doesn't appear in Home Assistant
