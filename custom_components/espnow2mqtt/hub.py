@@ -13,9 +13,10 @@ import json
 import logging
 import math
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import mqtt
+from homeassistant.components.update import ATTR_INSTALLED_VERSION, ATTR_LATEST_VERSION
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_DISCOVERY
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
@@ -23,6 +24,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.entity_component import async_update_entity
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_loaded_integration
@@ -50,8 +52,10 @@ from .handover import (
     async_give_login,
     bridge_with_action,
     broker_for_bridge,
+    is_in_esphome,
     update_of_bridge,
 )
+from .leftovers import TOPIC as LEFTOVERS_TOPIC, Leftovers
 from .links import (
     Link,
     can_do,
@@ -70,7 +74,10 @@ from .updates import FirmwareUpdates
 from .usb_bridge import UsbBridge
 from .usb_bridges import UsbBridges, async_ask
 from .usb_switch import ACTION as CABLE_ACTION
-from .usb_update import Release, async_install, usb_update_entity
+from .usb_update import Release, async_install, async_newest_version, usb_update_entity
+
+if TYPE_CHECKING:
+    from .update import BridgeUpdate
 
 MAC = re.compile(r"[0-9a-f]{12}")
 DEVICE_ID = re.compile(rf"{DOMAIN}_({MAC.pattern})")
@@ -99,6 +106,8 @@ FORGET_TIMEOUT = 10  # seconds
 # How long the bridge has to stay reachable with another antenna. It tries one for 60 seconds.
 ANTENNA_TEST = 10
 OFFER_TIMEOUT = 10  # seconds
+LOOK_TIMEOUT = 30  # seconds, for a bridge that looks on the website
+LOOK_POLL = 0.25  # seconds
 START_TIMEOUT = 5  # seconds
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
 SAVE_DELAY = 5 * 60  # seconds
@@ -416,9 +425,11 @@ class Hub:
         self._notify_timer: asyncio.TimerHandle | None = None
         self._approvals = Approvals(hass)
         self._problems = Problems(hass)
+        self._leftovers = Leftovers(hass)
         self._reports_problems = entry.options.get(CONF_REPORT_PROBLEMS, True)
         self.firmware = FirmwareUpdates(hass, entry, self._changed)
         self.usb = UsbBridges(hass, entry, self._changed, lambda: self.backup_key.async_send())
+        self.usb_updates: dict[str, BridgeUpdate] = {}  # by the MAC address of the bridge
         self.backup_key = BackupKey(hass, entry, self.usb, self._changed)
         self._store = stored_contacts(hass)
         self._activity_store = stored_activity(hass)
@@ -447,6 +458,9 @@ class Hub:
                 for topic in TOPICS
             ],
             await Pictures(hass).async_subscribe(),
+            await mqtt.async_subscribe(
+                hass, LEFTOVERS_TOPIC, self._leftovers.async_on_message, qos=1
+            ),
             mqtt.async_subscribe_connection_status(hass, self._on_connection),
             hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
             hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),
@@ -752,8 +766,25 @@ class Hub:
         if not mqtt.is_connected(self._hass):
             return
         self._find_quiet(now)
+        self._entry.async_create_task(
+            self._hass, self._leftovers.async_clear(self._needs_no_offer), eager_start=True
+        )
         if self._reports_problems:
             self._problems.async_show(self._lasting_problems(now))
+
+    def _needs_no_offer(self, mac: str, since: datetime) -> bool:
+        """Return if a message for ESPHome's integration about a board has no use any more."""
+        if any(mac == known for known, _ in self._bridge_ids.values()) and is_in_esphome(
+            self._hass, mac
+        ):
+            # The message would bring back an old IP address when Home Assistant restarts
+            return True
+        # Or the board has talked in another way since. Neither one has Wi-Fi as well.
+        if self.usb.async_get(mac):
+            return True
+        contact = self._contacts.get(mac)
+        seen = contact.last_seen if mac in self._devices and contact else None
+        return seen is not None and datetime.fromisoformat(seen) > since
 
     def _find_quiet(self, now: datetime) -> None:
         relays = self._relays()
@@ -788,6 +819,10 @@ class Hub:
         ]
         if not self._finds_devices():
             found.append(Problem("no_discovery", mqtt.DOMAIN))
+        found.extend(
+            Problem("left_in_esphome", mac, name=old.title, fix={"mac": mac})
+            for mac, old in self.usb.async_leftovers()
+        )
         relays = self._relays()
         silent = set()
         for mac, device in self._devices.items():
@@ -945,6 +980,59 @@ class Hub:
             if err.detail:
                 raise self._error("bridge_refused", reason=err.detail) from err
             raise self._error("usb_unreachable") from err
+
+    async def async_check_for_update(self, name: str) -> dict[str, Any]:
+        """Look for new firmware of a bridge now, and return the newest version."""
+        bridge = self._online_bridge(name)
+        mac, _ = self._bridge_ids.get(name, (None, None))
+        if mac and self.usb.async_get(mac):
+            await self.async_check_bridge_update(mac)
+        entity_id = self._update_entity(mac, on_usb=self._usb(bridge) is not None)
+        if entity_id is None or (state := self._hass.states.get(entity_id)) is None:
+            raise self._error("no_update_entity")
+        newest = state.attributes.get(ATTR_LATEST_VERSION)
+        installed = state.attributes.get(ATTR_INSTALLED_VERSION)
+        if self._usb(bridge) is None:
+            newest = await self._async_look_on_wifi(entity_id, installed)
+        return {"version": newest, "is_new": newest != installed}
+
+    async def _async_look_on_wifi(self, entity_id: str, installed: str | None) -> str:
+        """Let the bridge look, and return the newest version.
+
+        The bridge doesn't say if it failed, or that there is nothing new. So Home Assistant looks
+        on the website as well, and waits until the bridge knows the same.
+        """
+        try:
+            newest = await async_newest_version(self._hass)
+        except HandoverError as err:
+            raise self._error("bridge_refused", reason=err.detail) from err
+
+        def knows() -> bool:
+            state = self._hass.states.get(entity_id)
+            return state is not None and state.attributes.get(ATTR_LATEST_VERSION) == newest
+
+        if newest == installed or knows():
+            return newest
+        await async_update_entity(self._hass, entity_id)
+        try:
+            async with asyncio.timeout(LOOK_TIMEOUT):
+                while not knows():
+                    await asyncio.sleep(LOOK_POLL)
+        except TimeoutError as err:
+            raise self._error("bridge_cant_look", version=newest) from err
+        return newest
+
+    async def async_check_bridge_update(self, mac: str) -> None:
+        """Look for new firmware of a bridge on a USB cable now, and not only every 6 hours."""
+        if self.usb.async_get(mac) is None:
+            raise self._error("usb_unreachable")
+        if (update := self.usb_updates.get(mac)) is None:
+            raise self._error("no_update_entity")
+        try:
+            await update.async_look()
+        except HandoverError as err:
+            raise self._error("bridge_refused", reason=err.detail) from err
+        update.async_write_ha_state()
 
     async def _async_ask_bridge(self, bridge: Bridge, action: str, values: dict[str, Any]) -> None:
         mac, _ = self._bridge_ids.get(bridge.name, (None, None))

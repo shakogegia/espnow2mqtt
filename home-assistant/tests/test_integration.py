@@ -8,7 +8,12 @@ from pathlib import Path
 
 import pytest
 from homeassistant.components.mqtt.const import MQTT_CONNECTION_STATE
-from homeassistant.config_entries import SOURCE_MQTT, SOURCE_USER, ConfigEntryState
+from homeassistant.config_entries import (
+    SOURCE_MQTT,
+    SOURCE_USER,
+    ConfigEntryState,
+    ConfigFlow,
+)
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
@@ -16,8 +21,12 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
+    MockModule,
     async_fire_mqtt_message,
     async_fire_time_changed,
+    mock_config_flow,
+    mock_integration,
+    mock_platform,
 )
 
 from custom_components.espnow2mqtt import diagnostics, hub as hub_module
@@ -743,7 +752,9 @@ async def test_the_name_of_a_device_is_no_markdown_in_repairs(hass, ready, send,
     (issue,) = [i for i in ir.async_get(hass).issues.values() if i.domain == DOMAIN]
     texts = json.loads(TRANSLATIONS.read_text())["issues"]
     for text in texts.values():
-        assert "{name}" not in text["description"]
+        # One with a dialog has its description there
+        dialog = text.get("fix_flow", {}).get("step", {}).get("confirm", text)
+        assert "{name}" not in dialog["description"]
     shown = texts["silent"]["description"].format(**issue.translation_placeholders)
     assert r"\[Fix it\]\(https\:" in shown
     assert r"\!\[\]\(" in shown
@@ -1131,3 +1142,75 @@ async def test_diagnostics_have_no_addresses_and_names(hass, entry, ready, send)
     for private in (MAC, new, "Test", '"bridge"', "ESP-NOW Bridge"):
         assert private not in text
     assert "ESP32-C3" in text
+
+
+# What ESPHome leaves on MQTT
+
+
+@pytest.fixture
+async def says_esphome(hass, send):
+    """Publish what ESPHome's MQTT client keeps on the broker about a board."""
+
+    class Flow(ConfigFlow):
+        async def async_step_mqtt(self, discovery_info):
+            if "mac" not in discovery_info.payload:
+                return self.async_abort(reason="mqtt_missing_mac")
+            mac = json.loads(discovery_info.payload)["mac"]
+            await self.async_set_unique_id(dr.format_mac(str(mac)))
+            return self.async_show_form(step_id="mqtt")
+
+    mock_integration(hass, MockModule("esphome"))
+    mock_platform(hass, "esphome.config_flow", None)
+
+    async def says_esphome(name="attic", mac="a10203040506", network="wifi"):
+        await send(
+            topic=f"esphome/discover/{name}",
+            payload=json.dumps({"ip": "192.0.2.7", "name": name, "mac": mac, "network": network}),
+            retain=True,
+        )
+
+    with mock_config_flow("esphome", Flow):
+        yield says_esphome
+
+
+def cleared(mqtt_mock):
+    published = [c.args[:4] for c in mqtt_mock.async_publish.mock_calls]
+    return ("esphome/discover/attic", "", 1, True) in published
+
+
+async def test_a_board_that_became_a_device(hass, ready, send, later, says_esphome, mqtt_mock):
+    """ESPHome's integration would offer it again after each restart of Home Assistant."""
+    flows = hass.config_entries.flow
+    await send("diagnostics")
+    await later(seconds=1)
+    await says_esphome()
+    await says_esphome(name="porch", mac="a10203040507")
+    await later(seconds=10)
+    assert len(flows.async_progress_by_handler("esphome")) == 2
+    assert not cleared(mqtt_mock)  # it can be on Wi-Fi since then
+    await send("diagnostics")
+    await later(seconds=10)
+    assert cleared(mqtt_mock)
+    (left,) = flows.async_progress_by_handler("esphome")
+    assert left["context"]["unique_id"] == "a1:02:03:04:05:07"
+
+
+@pytest.mark.parametrize(
+    "board", [{"mac": "a10203040599"}, {"network": "ethernet"}, {"mac": 5}, {"mac": "x"}]
+)
+async def test_a_board_that_esphome_can_reach(ready, send, later, says_esphome, mqtt_mock, board):
+    await says_esphome(**board)
+    await later(seconds=1)
+    await send("diagnostics")
+    await later(seconds=10)
+    assert not cleared(mqtt_mock)
+
+
+async def test_no_board_in_a_message_of_esphome(ready, send, later, says_esphome, mqtt_mock):
+    await says_esphome()
+    for payload in ("[]", "no", ""):
+        await send(topic="esphome/discover/attic", payload=payload)
+    await later(seconds=1)
+    await send("diagnostics")
+    await later(seconds=10)
+    assert not cleared(mqtt_mock)

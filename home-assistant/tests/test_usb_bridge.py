@@ -15,6 +15,7 @@ import shutil
 import socket
 import subprocess
 import tty
+from types import SimpleNamespace
 
 import pytest
 from homeassistant.components import mqtt
@@ -25,13 +26,20 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from paho.mqtt.enums import MQTTProtocolVersion
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    MockModule,
+    mock_integration,
+)
 
 from custom_components.espnow2mqtt import (
     hub as hub_module,
+    update as update_module,
     usb_bridge,
     usb_broker,
     usb_link,
@@ -445,6 +453,112 @@ async def test_no_internet_and_no_firmware(hass, services, bridge, update, aiocl
         assert await look() == "1.3.0"  # what it knows already
 
 
+async def test_it_looks_again_soon_after_a_failure(
+    hass, entry, board, aioclient_mock, monkeypatch, caplog
+):
+    """Home Assistant can start before its internet does."""
+    monkeypatch.setattr(update_module, "RETRY_AFTER", 0.05)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(MANIFEST, exc=TimeoutError())
+    await choose(hass, entry, board.port)
+    firmware = "update.usb_bridge_0d0e0f_firmware"
+    await until(lambda: aioclient_mock.call_count >= 3)
+    assert hass.states.get(firmware).state == "unknown"
+    warnings = [r for r in caplog.records if r.levelname == "WARNING" and MANIFEST in r.message]
+    assert len(warnings) == 1
+    publish_firmware(aioclient_mock)
+    await until(lambda: hass.states.get(firmware).state == "on")
+    calls = aioclient_mock.call_count
+    await asyncio.sleep(0.5)
+    assert aioclient_mock.call_count == calls
+
+
+async def test_it_looks_when_the_bridge_is_back(hass, entry, board, bridge, update):
+    """The bridge was away when it was time to look for the first time."""
+    entity = entry.runtime_data.usb_updates[MAC]
+    board.unplug()
+    await until(lambda: hass.states.get(update).state == "unavailable")
+    entity._release = entity._attr_latest_version = None
+    board.plug_in()
+    await until(lambda: hass.states.get(update).state == "on")
+
+
+async def test_the_button_that_looks_for_updates(
+    hass, board, bridge, update, aioclient_mock, hass_ws_client
+):
+    button = "button.usb_bridge_0d0e0f_check_for_updates"
+
+    async def press():
+        await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
+
+    page = await hass_ws_client(hass)
+
+    async def on_page():
+        await page.send_json_auto_id({"type": f"{DOMAIN}/check_for_update", "bridge": "bridge"})
+        return await page.receive_json()
+
+    await until(lambda: hass.states.get(button))
+    entities = er.async_get(hass)
+    assert entities.async_get(button).device_id == entities.async_get(update).device_id
+    publish_firmware(aioclient_mock, version="1.4.0")
+    await press()
+    assert hass.states.get(update).attributes["latest_version"] == "1.4.0"
+    publish_firmware(aioclient_mock, version="1.5.0")
+    assert (await on_page())["result"] == {"version": "1.5.0", "is_new": True}
+    publish_firmware(aioclient_mock, version="1.2.3")
+    assert (await on_page())["result"] == {"version": "1.2.3", "is_new": False}
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(MANIFEST, status=404)
+    with pytest.raises(HomeAssistantError, match=f"Can't download {MANIFEST}"):
+        await press()
+    assert MANIFEST in (await on_page())["error"]["message"]
+    assert hass.states.get(update).attributes["latest_version"] == "1.2.3"
+
+    entities.async_update_entity(update, disabled_by=er.RegistryEntryDisabler.USER)
+    await until(lambda: hass.states.get(update) is None)
+    with pytest.raises(HomeAssistantError, match="Firmware entity of this bridge is disabled"):
+        await press()
+    board.unplug()
+    await until(lambda: hass.states.get(button).state == "unavailable")
+
+
+async def test_the_entry_from_its_time_on_wifi(hass, entry, bridge):
+    """Somebody flashed the bridge for the cable, so nothing removed it from ESPHome."""
+    assert await async_setup_component(hass, "repairs", {})
+    mock_integration(hass, MockModule("esphome"))
+    hub = entry.runtime_data
+    issues = ir.async_get(hass)
+    other = MockConfigEntry(domain="esphome", unique_id="34:85:18:99:99:99")
+    other.add_to_hass(hass)
+    old = MockConfigEntry(domain="esphome", unique_id="34:85:18:0d:0e:0f", title="ESP-NOW Bridge 0d0e0f")
+    old.runtime_data = SimpleNamespace(available=True)
+    old.add_to_hass(hass)
+
+    def issue():
+        hub._find_problems(dt_util.utcnow())
+        return issues.async_get_issue(DOMAIN, f"left_in_esphome_{MAC}")
+
+    assert issue() is None  # ESPHome reaches it
+    # What it left on MQTT goes too. See test_a_board_that_became_a_device
+    assert hub._needs_no_offer(MAC, dt_util.utcnow())
+    assert not hub._needs_no_offer("348518999999", dt_util.utcnow())
+    old.runtime_data.available = False
+    assert issue().is_fixable
+    assert issue().translation_placeholders["name"] == "ESP-NOW Bridge 0d0e0f"
+
+    texts = json.loads((Path(hub_module.__file__).parent / "translations/en.json").read_text())
+    assert "confirm" in texts["issues"]["left_in_esphome"]["fix_flow"]["step"]
+    fixes = hass.data["repairs"]["flow_manager"]
+    form = await fixes.async_init(DOMAIN, context={"issue_id": issue().issue_id})
+    assert form["step_id"] == "confirm"
+    assert hass.config_entries.async_get_entry(old.entry_id)
+    done = await fixes.async_configure(form["flow_id"], {})
+    assert done["type"] is FlowResultType.CREATE_ENTRY
+    assert hass.config_entries.async_entries("esphome") == [other]
+    assert issue() is None
+    assert bridge()["online"]
+
+
 async def test_the_cable_goes_during_an_update(hass, board, bridge, update):
     def unplug(event):
         if event.data["new_state"].attributes["update_percentage"] == 41 and board.program:
@@ -483,7 +597,7 @@ async def test_another_bridge_on_the_same_port(hass, entry, board, bridge, updat
         return er.async_get(hass).async_get_entity_id("update", DOMAIN, "348518999999")
 
     await until(new_update)
-    assert er.async_get(hass).async_get_entity_id("update", DOMAIN, MAC) is None
+    assert not [e for e in er.async_get(hass).entities.values() if e.unique_id.startswith(MAC)]
     device = dr.async_get(hass).async_get(old)
     assert device is None or entry.entry_id not in device.config_entries
     await until(lambda: usb(entry)["state"] == "connected")

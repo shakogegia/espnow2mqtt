@@ -14,11 +14,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util.json import json_loads_object
 
-from .const import DOMAIN
+from .const import DOCS, DOMAIN
 from .handover import HandoverError
 from .usb_bridge import UsbBridge
 from .usb_link import Request
 
+WIFI_MANIFEST = f"{DOCS}/firmware/bridge/manifest.json"  # as in bridge-installer.yaml
 CHUNK = 4096  # bytes, which the bridge writes at once
 MAX_SIZE = 8 * 1024 * 1024  # bytes
 MANIFEST_TIMEOUT = 30  # seconds
@@ -41,6 +42,20 @@ class Release:
 def usb_update_entity(hass: HomeAssistant, mac: str | None) -> str | None:
     """Return the entity for the updates of a bridge on a USB cable."""
     return er.async_get(hass).async_get_entity_id(UPDATE_DOMAIN, DOMAIN, mac) if mac else None
+
+
+def check_button_id(mac: str) -> str:
+    """Return the unique ID of the button that looks for updates of a bridge on a USB cable."""
+    return f"{mac}-check-for-updates"
+
+
+async def async_newest_version(hass: HomeAssistant) -> str:
+    """Return the version on the website for bridges with Wi-Fi. Raises HandoverError."""
+    text = await _async_download(hass, WIFI_MANIFEST, MANIFEST_TIMEOUT)
+    try:
+        return str(json_loads_object(text)["version"])
+    except (KeyError, ValueError) as err:
+        raise HandoverError("update_failed", f"There is no manifest at {WIFI_MANIFEST}") from err
 
 
 async def async_find_release(hass: HomeAssistant, manifest: str, chip: str) -> Release:

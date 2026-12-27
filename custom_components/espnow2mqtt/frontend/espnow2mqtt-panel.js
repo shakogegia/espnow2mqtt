@@ -358,6 +358,7 @@ class Espnow2MqttPanel extends LitElement {
     _now: { state: true },
     _found: { state: true },
     _bridgesUpdating: { state: true },
+    _checking: { state: true },
     _upload: { state: true },
     _buildError: { state: true },
     _dragging: { state: true },
@@ -764,6 +765,22 @@ class Espnow2MqttPanel extends LitElement {
     }
   }
 
+  async _checkForUpdate(bridge) {
+    this._checking = bridge.name;
+    try {
+      const { version, is_new: isNew } = await this._call("check_for_update", { bridge: bridge.name });
+      this._fire("hass-notification", {
+        message: isNew
+          ? `Version ${version} of the bridge's firmware is available`
+          : `The bridge is up to date with version ${version}`,
+      });
+    } catch (error) {
+      this._fire("hass-notification", { message: `Can't check for updates. ${error.message}` });
+    } finally {
+      this._checking = undefined;
+    }
+  }
+
   // How Home Assistant reaches the bridge, if it is on a USB cable
   _usb(bridge) {
     return this._data.usb?.find(({ mac }) => mac === bridge.mac);
@@ -1051,6 +1068,15 @@ class Espnow2MqttPanel extends LitElement {
             ${bridge.online ? "Online" : `Offline${gone ? ` for ${gone}` : ""}`}
           </p>
         </div>
+        ${bridge.online && this.hass.states[bridge.update_entity] && !this._bridgeUpdate(bridge)?.running
+          ? this._renderIconButton(
+              "update",
+              this._checking === bridge.name ? "Checking for updates" : "Check for updates",
+              () => this._checkForUpdate(bridge),
+              this._checking === bridge.name ? "busy" : "",
+              Boolean(this._checking),
+            )
+          : nothing}
         ${bridge.device_id
           ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
                 this._openRename(
@@ -1289,8 +1315,14 @@ class Espnow2MqttPanel extends LitElement {
     );
   }
 
-  _renderIconButton(symbol, text, action, style = "") {
-    return html`<button class="icon ${style}" title=${text} aria-label=${text} @click=${action}>
+  _renderIconButton(symbol, text, action, style = "", disabled = false) {
+    return html`<button
+      class="icon ${style}"
+      title=${text}
+      aria-label=${text}
+      ?disabled=${disabled}
+      @click=${action}
+    >
       ${icon(symbol)}
     </button>`;
   }
@@ -4546,6 +4578,19 @@ class Espnow2MqttPanel extends LitElement {
     }
     button.icon.danger:hover:not(:disabled) {
       background: color-mix(in srgb, var(--bad) 14%, transparent);
+    }
+    .icon.busy ha-icon {
+      animation: turn 1.5s linear infinite;
+    }
+    @keyframes turn {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .icon.busy ha-icon {
+        animation: none;
+      }
     }
     .icons {
       display: contents;

@@ -18,9 +18,10 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.setup import async_setup_component
 
 from .const import CONF_REPLACES, DOMAIN, SUBENTRY_USB_BRIDGE
-from .handover import HandoverError
+from .handover import HandoverError, leftover_entry
 from .usb_bridge import CONNECTED, CONNECTING, UsbBridge
 from .usb_link import Request
+from .usb_update import check_button_id
 
 NO_PIN = 255
 USB_MANIFEST = "/manifest-usb"  # in the address of the firmware from the browser
@@ -188,6 +189,22 @@ class UsbBridges:
         self._changed()
 
     @callback
+    def async_leftovers(self) -> list[tuple[str, ConfigEntry]]:
+        """Return the bridges on cables that ESPHome's integration still has, by MAC address.
+
+        Their firmware has no Wi-Fi, so ESPHome can't reach them any more. A bridge that this
+        integration switched to the cable has none, but one that somebody flashed does.
+        """
+        return [
+            (bridge.mac, old)
+            for subentry in self._wanted()
+            if CONF_REPLACES not in subentry.data
+            and (bridge := self._bridges.get(subentry.subentry_id))
+            and bridge.state == CONNECTED
+            and (old := leftover_entry(self._hass, bridge.mac))
+        ]
+
+    @callback
     def _async_leave_wifi(self, subentry: ConfigSubentry) -> None:
         """Remove ESPHome's entry of a bridge that works on its cable now."""
         entries = self._hass.config_entries
@@ -205,8 +222,10 @@ class UsbBridges:
         self._hass.config_entries.async_update_subentry(
             self._entry, subentry, unique_id=mac, title=title
         )
-        # The update of the old bridge, and its device unless MQTT has it too
+        # The entities of the old bridge, and its device unless MQTT has it too
         entities = er.async_get(self._hass)
+        if button := entities.async_get_entity_id("button", DOMAIN, check_button_id(old)):
+            entities.async_remove(button)
         if update := entities.async_get_entity_id("update", DOMAIN, old):
             device_id = entities.entities[update].device_id
             entities.async_remove(update)
