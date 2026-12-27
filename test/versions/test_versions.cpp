@@ -290,25 +290,18 @@ TEST(this_device_pairs_with_an_old_bridge) {
   }
 }
 
-TEST(a_long_pairing_code_works_with_every_version) {
-  for (Version bridge : {Old, New}) {
-    for (Version device : {Old, New}) {
-      Home home(bridge, device, true, "0123456789abcdef");
-      REQUIRE(home.saved_devices() == 1);
-      home.check_round();
-    }
-  }
-}
-
-// A new bridge would tell an attacker enough to find the code, so a device from before 0.21.0 has
-// to be updated first. An old bridge still does that.
-TEST(a_short_pairing_code_works_unless_only_the_device_is_old) {
-  for (Version bridge : {Old, New}) {
-    for (Version device : {Old, New}) {
-      Home home(bridge, device, true, "204816");
-      const bool refused = bridge == New && device == Old && !old_release::kHidesShortCodes;
-      CHECK_EQ(home.saved_devices(), refused ? size_t{0} : size_t{1});
-      if (!refused) home.check_round();
+// The answer that a device from before 0.21.0 needs would tell an attacker enough to try codes
+// at home, so such a device has to be updated before it pairs with a new bridge. An old bridge
+// still gives that answer.
+TEST(a_pairing_code_works_unless_only_the_device_is_old) {
+  for (const char* code : {"204816", "0123456789abcdef"}) {
+    for (Version bridge : {Old, New}) {
+      for (Version device : {Old, New}) {
+        Home home(bridge, device, true, code);
+        const bool refused = bridge == New && device == Old && !old_release::kHidesShortCodes;
+        CHECK_EQ(home.saved_devices(), refused ? size_t{0} : size_t{1});
+        if (!refused) home.check_round();
+      }
     }
   }
 }

@@ -235,6 +235,13 @@ class Bridge {
     uint64_t at;
   };
 
+  // What a device on a battery said about its wakes, and what the bridge makes of it
+  struct ToldWakes {
+    Wakes total;
+    uint64_t at;
+    Wake usual;
+  };
+
   struct Nudge {
     uint8_t sent;
     uint64_t next;
@@ -332,6 +339,7 @@ class Bridge {
     LossMeter loss;
     std::array<RelaySignal, 2> relay_signals{};  // of the last two that said it, the newest first
     std::optional<TwoRelays> two_relays;
+    std::optional<ToldWakes> wakes;
     std::optional<uint64_t> diagnostics_at;
     bool to_announce = true;     // on this MQTT connection
     bool newly_paired = false;  // until it has described itself
@@ -414,6 +422,8 @@ class Bridge {
   Device& admit(const Mac& mac, Effects& out);
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
               uint64_t now, Effects& out);
+  void publish_diagnostics(const Header& header, Device& device, uint64_t now, Effects& out);
+  static void use_wakes(Device& device, const Wakes& total, uint64_t now);
   Route route(const Header& header, const Mac& source) const;
   Result<void> use(Device& device, Incoming& incoming, uint64_t now, Effects& out);
   void follow_silence(Device& device, const Description& description, uint64_t now);
@@ -467,6 +477,8 @@ class Bridge {
   void come_back(const Mac& mac, Device& device, Effects& out);
   void own_device(const Mac& mac, Device& device, Effects& out);
   void leave_device(const Mac& mac, Device& device, Effects& out);
+  void drop_copy(const Mac& mac, Effects& out);
+  void save_device(const Mac& mac, const Device& device, Bytes description, Effects& out);
   void make_room(Effects& out);
   void send_nudge(Device& device, uint64_t now, Effects& out);
 

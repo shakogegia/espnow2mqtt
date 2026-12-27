@@ -155,6 +155,8 @@ class Espnow2MqttComponent final : public Component,
     uint32_t repeats;  ///< After that line
   };
 
+  /// After a start that failed: starts again later, unless too many have failed in a row.
+  void retry_start_();
   esp_err_t open_flash_();
   std::vector<e2m::Mac> saved_devices_();
   std::optional<e2m::SavedDevice> load_device_(const e2m::Mac &mac);

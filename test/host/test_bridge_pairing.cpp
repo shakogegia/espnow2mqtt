@@ -264,24 +264,23 @@ TEST(a_new_code_makes_a_new_answer) {
   CHECK(joiner.accept(receive(bridge, joiner.request())).ok());
 }
 
-TEST(an_old_device_can_only_use_a_long_code) {
-  const std::string code = "0123456789abcdef";
-  Bridge bridge = bridge_with({});
-  permit(bridge);
-  Joiner joiner;
-  bridge.on_mqtt_message(kCodeTopic, code, kNow);
-  joiner.code = code;
-  CHECK(joiner.accept(receive(bridge, joiner.request())).ok());
-
-  // Anybody can say that he is an old device, and could then try all short codes at home
-  joiner.code = code.substr(1);
-  bridge.on_mqtt_message(kCodeTopic, joiner.code, kNow);
-  const Effects refused = receive(bridge, joiner.request());
-  CHECK(refused.refused == Error::TooOldForCode);
-  CHECK(refused.send.empty());
-  CHECK_EQ(payload_on(refused, kStatus),
-           status("ON", "set", {"Refused 246f28a1b2c3: " + std::string(error_text(Error::TooOldForCode)),
-                                "refused", kMac, "TooOldForCode"}));
+TEST(an_old_device_can_not_use_a_code) {
+  // Anybody can say that he is an old device, and could then try codes at home against the
+  // answer. A long code can be as easy to guess as a short one.
+  for (const char* code : {"204816", "0123456789abcdef", "0123456789abcdef0123456789abcdef"}) {
+    Bridge bridge = bridge_with({});
+    permit(bridge);
+    Joiner joiner;
+    joiner.code = code;
+    bridge.on_mqtt_message(kCodeTopic, code, kNow);
+    const Effects refused = receive(bridge, joiner.request());
+    CHECK(refused.refused == Error::TooOldForCode);
+    CHECK(refused.send.empty());
+    CHECK_EQ(payload_on(refused, kStatus),
+             status("ON", "set",
+                    {"Refused 246f28a1b2c3: " + std::string(error_text(Error::TooOldForCode)),
+                     "refused", kMac, "TooOldForCode"}));
+  }
 }
 
 TEST(the_bridge_says_if_only_one_side_has_a_code) {
