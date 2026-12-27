@@ -54,6 +54,8 @@ export default defineConfig({
   base: '/espnow2mqtt/',
   cleanUrls: true,
   srcExclude: ['README.md', 'parts/**'],
+  // For search engines. The address ends with the base, because the site is not at the top of its host.
+  sitemap: { hostname: 'https://shakogegia.github.io/espnow2mqtt/' },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/espnow2mqtt/icon.svg' }],
     ['meta', { property: 'og:title', content: 'espnow2mqtt' }],
