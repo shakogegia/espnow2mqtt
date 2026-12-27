@@ -488,15 +488,43 @@ class Relay(unittest.TestCase):
 
 
 class Examples(unittest.TestCase):
-    def test_are_accepted(self):
-        for path in sorted((ROOT / "examples" / "esphome").glob("*.yaml")):
-            with self.subTest(path.name):
-                text = path.read_text().replace(
-                    "github://shakogegia/espnow2mqtt@main", str(ROOT / "components")
-                )
-                secrets = {"secrets.yaml": "pairing_code: 0123456789abcdef"}
-                code, output, _ = esphome(["config"], text, secrets)
-                self.assertEqual(code, 0, output)
+    CHIPS = ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61")
+
+    @staticmethod
+    def fits_all(path: Path) -> bool:
+        """Whether it finds the pin of the BOOT button by the chip."""
+        return "  boot_pin: ${" in path.read_text()
+
+    def test_are_accepted_for_every_chip_that_they_name(self):
+        def run(case: tuple[str, str]) -> tuple[int, str, str]:
+            name, chip = case
+            text = (ROOT / "examples/esphome" / name).read_text()
+            text = text.replace(GITHUB, str(ROOT / "components"))
+            text = text.replace("  variant: esp32\n", f"  variant: {chip}\n")
+            if chip in ("esp32c2", "esp32c61"):  # as the comment in the file says
+                text = text.replace("    non_blocking: true ", "    # ")
+            return esphome(["config"], text, {"secrets.yaml": "pairing_code: 0123456789abcdef"})
+
+        cases = [
+            (path.name, chip)
+            for path in sorted((ROOT / "examples/esphome").glob("*.yaml"))
+            for chip in (self.CHIPS if self.fits_all(path) else ["esp32"])
+        ]
+        self.assertGreater(len(cases), 150)
+        with ThreadPoolExecutor() as pool:
+            for case, (code, output, _) in zip(cases, pool.map(run, cases)):
+                with self.subTest(case):
+                    self.assertEqual(code, 0, output)
+
+    def test_leave_the_usb_port_alone(self):
+        # Its pins on an ESP32-C3. On an ESP32-C5, the flash has them.
+        for path in sorted((ROOT / "examples/esphome").glob("*.yaml")):
+            if self.fits_all(path):
+                with self.subTest(path.name):
+                    text = path.read_text()
+                    text = text.replace("'GPIO18' if board.variant == 'esp32'", "")
+                    text = text.replace("'GPIO19' if board.variant == 'esp32'", "")
+                    self.assertNotRegex(text, r"GPIO1[89]")
 
 
 class DeviceTypes(unittest.TestCase):

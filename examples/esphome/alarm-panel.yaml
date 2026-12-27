@@ -22,7 +22,7 @@ substitutions:
   boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
   door_pin: GPIO4  # the contact connects it to GND while the door is closed
   motion_pin: GPIO5  # a PIR module sets it high while it sees somebody
-  siren_pin: GPIO18  # for a relay or a transistor. It must stay low while the board starts
+  siren_pin: ${ 'GPIO18' if board.variant == 'esp32' else 'GPIO6' }  # for a relay or a transistor. It must stay low while the board starts
   alarm_code: "1234"  # choose your own
   # Where ESPHome gets the code.
   source: github://shakogegia/espnow2mqtt@main

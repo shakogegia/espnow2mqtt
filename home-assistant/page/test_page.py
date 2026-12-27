@@ -10,7 +10,8 @@ import time
 from playwright.sync_api import Page, expect
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
+ROOT = Path(__file__).parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
 
 from ota import firmware  # noqa: E402
 
@@ -1708,6 +1709,7 @@ def test_a_new_device_starts_in_esphome(page):
     dialog.get_by_label("Name").press("Enter")
 
     expect(dialog.get_by_role("heading")).to_have_text("garden-sensor.yaml is in ESPHome")
+    expect(dialog).to_contain_text("add your own parts")
     assert panel.evaluate("(panel) => panel.calls.at(-1)") == [
         "create_in_esphome", {"name": "Garden sensor", "chip": "esp32c3"},
     ]  # fmt: skip
@@ -1722,6 +1724,48 @@ def test_a_new_device_starts_in_esphome(page):
     dialog.get_by_role("button", name="Create it in ESPHome").click()
     dialog.get_by_role("button", name="Get the lines for its YAML").click()
     expect(dialog.get_by_label("For the YAML")).to_have_value(re.compile("BNX6"))
+
+
+def test_a_new_device_can_start_from_an_example(page):
+    panel = with_data(
+        page, "(data) => ({ ...data, has_esphome: true, esphome_page: '/app/esphome' })"
+    )
+    panel.evaluate(
+        """(panel) => {
+            const call = panel._call.bind(panel);
+            panel._call = async (type, message) => {
+                await call(type, message);
+                if (type === "create_in_esphome") return { file: "hall-door.yaml" };
+            };
+        }"""
+    )
+    page.get_by_role("button", name="Pair new device").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Create it in ESPHome").click()
+    what = dialog.get_by_label("What it is")
+    offered = what.evaluate("(select) => [...select.options].map((o) => o.value).filter(Boolean)")
+    source = (ROOT / "custom_components/espnow2mqtt/starter.py").read_text()
+    known = re.search(r"EXAMPLES: Final = \((.*?)\n\)", source, re.S)[1]
+    assert sorted(offered) == sorted(re.findall(r'"([a-z-]+)"', known))
+    assert all((ROOT / f"examples/esphome/{example}.yaml").is_file() for example in offered)
+
+    dialog.get_by_label("Name").fill("Hall door")
+    what.select_option("A door or a window")
+    # An example needs an ESP32
+    dialog.get_by_label("Chip").select_option("ESP8266")
+    expect(what).to_have_count(0)
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    expect(dialog).to_contain_text("add your own parts")
+    created = "(panel) => panel.calls.filter(([type]) => type === 'create_in_esphome').at(-1)[1]"
+    assert panel.evaluate(created) == {"name": "Hall door", "chip": "esp8266"}
+
+    dialog.get_by_role("button", name="Pair it").click()
+    dialog.get_by_role("button", name="Create it in ESPHome").click()
+    dialog.get_by_label("Name").fill("Hall door")
+    what.select_option("A door or a window")
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    expect(dialog).to_contain_text("The first lines say what you need")
+    assert panel.evaluate(created) == {"name": "Hall door", "chip": "esp32", "example": "battery"}
 
 
 def test_the_options_open_from_the_integration(page):

@@ -290,6 +290,9 @@
     "no_device_name": {
       "message": "Give the device a name with letters or digits"
     },
+    "no_example": {
+      "message": "Home Assistant can't get the example from GitHub. Try again, or choose \"Something else\" and add your parts in ESPHome"
+    },
     "already_in_esphome": {
       "message": "ESPHome already has a device with the file {file}. Choose another name, or open that one in ESPHome"
     },

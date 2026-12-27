@@ -390,6 +390,48 @@ async def test_a_new_device_in_esphome(ws, entry, esphome, public_key):
     assert answer["error"]["translation_key"] == "not_created_in_esphome"
 
 
+async def test_a_new_device_from_an_example(
+    ws, entry, esphome, public_key, aiohttp_server, monkeypatch
+):
+    asked, folder = [], Path(__file__).parents[2] / "examples/esphome"
+
+    async def github(request):
+        asked.append(request.path)
+        name = request.match_info["name"]
+        if name == "button.yaml":
+            return web.Response(text="404: Not Found", status=404)
+        text = "Changed\n" if name == "leak.yaml" else (folder / name).read_text()
+        return web.Response(text=text)
+
+    app = web.Application()
+    app.router.add_get("/{version}/examples/esphome/{name}", github)
+    server = await aiohttp_server(app)
+    url = f"http://{server.host}:{server.port}"
+    monkeypatch.setattr(esphome_builder, "EXAMPLES_URL", url)
+
+    answer = await ws("create_in_esphome", name="Hall door", chip="esp32c3", example="battery")
+    assert answer["result"] == {"file": "hall-door.yaml"}
+    text = esphome.created["hall-door.yaml"]
+    assert text.startswith("# A device on a battery.")
+    for part in ("  name: hall-door\n", '  friendly_name: "Hall door"\n', "  variant: esp32c3\n"):
+        assert part in text
+    updates = f'  updates:  # installs new versions without a cable\n    public_key: "{public_key}"\n'
+    assert f"espnow2mqtt_device:\n{updates}" in text
+    # The one that fits this version
+    assert asked == [f"/v{entry.runtime_data.snapshot()['version']}/examples/esphome/battery.yaml"]
+
+    # There is no example for this chip
+    answer = await ws("create_in_esphome", name="Porch", chip="esp8266", example="battery")
+    assert answer["success"]
+    assert "platform: uptime" in esphome.created["porch.yaml"]
+
+    for example in ("button", "leak"):  # it is gone, or something else
+        answer = await ws("create_in_esphome", name="Attic", chip="esp32", example=example)
+        assert answer["error"]["translation_key"] == "no_example"
+    assert not (await ws("create_in_esphome", name="Attic", chip="esp32", example="../x"))["success"]
+    assert "attic.yaml" not in esphome.created
+
+
 async def test_a_long_name_fits_esphome(ws, entry, esphome):
     answer = await ws("create_in_esphome", name="The sensor that is behind the b arn", chip="esp32")
     assert answer["result"] == {"file": "the-sensor-that-is-behind-the-b.yaml"}

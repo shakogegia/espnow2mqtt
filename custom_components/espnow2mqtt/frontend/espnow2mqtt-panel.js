@@ -127,6 +127,33 @@ const NEW_CHIPS = {
   esp32c61: "ESP32-C61",
   esp8266: "ESP8266",
 };
+// What a new device can be: the files in examples/esphome of the repo
+const EXAMPLES = {
+  "On a battery": {
+    "climate-sensor": "Temperature and humidity",
+    "soil-moisture": "The moisture of a plant's soil",
+    battery: "A door or a window",
+    motion: "Motion",
+    leak: "A water leak",
+    presence: "A tag for your keys, bag or car",
+    button: "A button",
+  },
+  "On mains power": {
+    light: "A light, such as an LED strip",
+    cover: "A roller blind",
+    timer: "Something that starts at a set time",
+    thermostat: "A thermostat",
+    "water-heater": "A water heater",
+    fan: "A fan",
+    humidifier: "A humidifier",
+    infrared: "An infrared remote",
+    "tag-reader": "A reader for NFC cards",
+    "state-display": "A display for states",
+    "message-display": "A display for messages",
+    "alarm-panel": "An alarm panel",
+    siren: "A siren or a chime",
+  },
+};
 // Home Assistant's own dialogs for a bridge on a USB cable
 const USB_STEPS = "config/config_entries/subentries/flow";
 // Boards that switch between a built-in antenna and a socket. The pin is high for the socket, and
@@ -2656,7 +2683,7 @@ class Espnow2MqttPanel extends LitElement {
           class="link"
           @click=${() => {
             const kind = this._data.has_esphome ? "create" : "prepare";
-            this._dialog = { kind, bridge: bridge.name, name: "", chip: "esp32" };
+            this._dialog = { kind, bridge: bridge.name, name: "", chip: "esp32", example: "" };
           }}
         >
           ${this._data.has_esphome ? "Create it in ESPHome" : "Prepare it in ESPHome"}</button
@@ -2679,7 +2706,12 @@ class Espnow2MqttPanel extends LitElement {
     const create = (event) => {
       event.preventDefault();
       const { name, chip } = dialog;
-      this._run(() => this._call("create_in_esphome", { name, chip }));
+      const example = chip !== "esp8266" && dialog.example;
+      const more = example ? { example } : {};
+      this._run(async () => ({
+        example,
+        ...(await this._call("create_in_esphome", { name, chip, ...more })),
+      }));
     };
     const makeKey = () =>
       this._run(async () => {
@@ -2689,8 +2721,8 @@ class Espnow2MqttPanel extends LitElement {
     return html`<form @submit=${create}>
       <h2 id="dialog-title">Create a device in ESPHome</h2>
       <p>
-        ESPHome gets a config that works with your bridge and measures something already. You add
-        your own sensors there.
+        ESPHome gets a config that works with your bridge. You can change it there, and add your own
+        parts.
       </p>
       <label class="field">
         <span>Name</span>
@@ -2715,6 +2747,28 @@ class Espnow2MqttPanel extends LitElement {
           )}
         </select>
       </label>
+      ${dialog.chip === "esp8266"
+        ? nothing
+        : html`<label class="field">
+            <span>What it is</span>
+            <select
+              ?disabled=${dialog.busy}
+              @change=${(event) => change({ example: event.target.value })}
+            >
+              <option value="" ?selected=${!dialog.example}>Something else</option>
+              ${Object.entries(EXAMPLES).map(
+                ([power, examples]) =>
+                  html`<optgroup label=${power}>
+                    ${Object.entries(examples).map(
+                      ([example, text]) =>
+                        html`<option value=${example} ?selected=${example === dialog.example}>
+                          ${text}
+                        </option>`,
+                    )}
+                  </optgroup>`,
+              )}
+            </select>
+          </label>`}
       ${dialog.chip === "esp8266"
         ? html`<p class="hint">
             An ESP8266 gets new versions over USB. They can also come over ESP-NOW, but first
@@ -2753,12 +2807,14 @@ class Espnow2MqttPanel extends LitElement {
     </form>`;
   }
 
-  _renderCreated({ bridge, file }) {
+  _renderCreated({ bridge, file, example }) {
     const page = this._data.esphome_page;
     return html`
       <h2 id="dialog-title">${file} is in ESPHome</h2>
       <ol class="steps">
-        <li>Open it there and add your own parts. It also works as it is.</li>
+        ${example
+          ? html`<li>Open it there. The first lines say what you need, and which pins to set.</li>`
+          : html`<li>Open it there and add your own parts. It also works as it is.</li>`}
         <li>Connect the board over USB and select <b>Install</b>.</li>
         <li>Come back here and pair it.</li>
       </ol>
