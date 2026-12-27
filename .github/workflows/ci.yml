@@ -34,6 +34,7 @@ jobs:
       installer: ${{ steps.jobs.outputs.installer }}
       tools: ${{ steps.jobs.outputs.tools }}
       new_version: ${{ steps.jobs.outputs.new_version }}
+      parallel: ${{ steps.jobs.outputs.parallel }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -73,6 +74,7 @@ jobs:
     if: needs.pick.outputs.new_version == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    continue-on-error: true  # the release goes on without it
     permissions:
       actions: write
     steps:
@@ -135,6 +137,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(needs.pick.outputs.parallel) }}
       matrix:
         include: ${{ fromJSON(needs.pick.outputs.firmware) }}
     steps:
@@ -190,6 +193,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(needs.pick.outputs.parallel) }}
       matrix:
         include: ${{ fromJSON(needs.pick.outputs.installer) }}
     steps:
