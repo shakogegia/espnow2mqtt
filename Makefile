@@ -12,7 +12,7 @@ LIB_SRC := lib/espnow2mqtt/src
 LIB_OUT := $(BUILD)/obj/lib
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
 BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o cable_power.o channel_scan.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
-BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
+BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o test_random.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
 ENTITIES := $(BUILD)/entities
 ENTITIES_OBJS := $(addprefix $(BUILD)/obj/entities/,component.o attributes.o test_entities.o check.o)
@@ -252,7 +252,7 @@ $(BUILD)/esp8266_tests.elf: $(ESP8266_SRC) $(wildcard $(LIB_SRC)/espnow2mqtt/*.h
 $(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(BUILD)/obj/test/signer.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -Wl,--wrap=$(SEAL) -o $@ $^
 
-$(BUILD)/bridge_sim: $(BUILD)/obj/bridge_sim/test_component.o $(BUILD)/obj/test/signer.o $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
+$(BUILD)/bridge_sim: $(BUILD)/obj/bridge_sim/test_component.o $(BUILD)/obj/bridge_sim/test_random.o $(BUILD)/obj/test/signer.o $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
 # The same bridge with a real cable, for test-ha.
@@ -346,6 +346,7 @@ $(BUILD)/obj/bridge_sim/usb_connection.o: components/espnow2mqtt/usb_connection.
 $(BUILD)/obj/bridge_sim/usb_update.o: components/espnow2mqtt/ota/usb_update.cpp
 $(BUILD)/obj/bridge_sim/way_back.o: components/espnow2mqtt/way_back.cpp
 $(BUILD)/obj/bridge_sim/test_component.o: test/bridge_component/test_component.cpp
+$(BUILD)/obj/bridge_sim/test_random.o: test/bridge_component/test_random.cpp
 $(BUILD)/obj/bridge_sim/usb_bridge.o: test/bridge_component/usb_bridge.cpp
 $(BUILD)/obj/bridge_sim/computer.o: test/bridge_component/computer.cpp
 $(BUILD)/obj/bridge_sim/platform.o: test/bridge_component/fake/platform.cpp
