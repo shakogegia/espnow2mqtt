@@ -344,6 +344,53 @@ TEST(a_device_moves_to_the_bridge_that_paired_it_last) {
   CHECK(broker.retained.count(discovery_topic(device.mac)) == 0);
 }
 
+TEST(a_device_that_its_new_bridge_forgets_does_not_come_back_with_the_old_one) {
+  Broker broker;
+  Device device = hall_device();
+  Board& old_home = broker.add(kLow, {device});
+  Board& new_home = broker.add(kHigh, {}, "garage");
+  broker.boot(old_home);
+  broker.boot(new_home);
+  broker.run(kLong);
+  broker.pair(new_home, device);
+  broker.run(1000);
+  CHECK_EQ(old_home.devices.size(), 1u);  // in case that the owner message is wrong
+
+  broker.publish({"espnow2mqtt/246f28a1b2c3/set/e2m_forget", "PRESS", false, true});
+  broker.run(1000);
+  CHECK(new_home.devices.empty());
+  CHECK(old_home.devices.empty());
+  broker.cut(old_home);
+  broker.boot(old_home);
+  broker.run(kLong);
+  CHECK(broker.retained.count(discovery_topic(device.mac)) == 0);
+}
+
+TEST(a_device_is_not_shown_by_its_old_bridge_after_the_broker_lost_everything) {
+  Broker broker;
+  Device device = hall_device();
+  Board& old_home = broker.add(kLow, {device});
+  Board& new_home = broker.add(kHigh, {}, "garage");
+  broker.boot(old_home);
+  broker.boot(new_home);
+  broker.run(kLong);
+  device = broker.pair(new_home, device);
+  broker.run(1000);
+
+  broker.cut(old_home);
+  broker.cut(new_home);
+  broker.retained.clear();
+  broker.connect(new_home);
+  broker.run(kLong);
+  broker.boot(old_home);
+  broker.run(kLong);
+  CHECK(broker.shown_by(device, old_home));  // nobody can tell it yet
+  broker.cut(old_home);
+  CHECK(broker.hears(new_home, device));
+  broker.run(1000);
+  CHECK(broker.shown_by(device, new_home));
+}
+
 TEST(an_old_packet_does_not_take_a_device_back) {
   Broker broker;
   Device device = hall_device();

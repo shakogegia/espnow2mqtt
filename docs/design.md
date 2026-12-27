@@ -196,7 +196,7 @@ Several bridges can use one MQTT server, for example one for the house and one f
 
 **Devices.** A retained message on each device's owner topic says which bridge has it.
 
-- A bridge that sees another owner stops announcing the device, but keeps the key. A packet that this key opens proves that the device is still its own, because a device has only one key. Then it takes the device back. So a wrong message on the broker can't cost a device for long.
+- A bridge that sees another owner stops announcing the device, but keeps the key. A packet that this key opens proves that the device is still its own, because a device has only one key. Then it takes the device back. So a wrong message on the broker can't cost a device for long. If the other bridge forgets the device, this one erases the key.
 - If the other bridge has the same key, it got it from a backup. Two bridges with one key could repeat nonces, so the one with the lower epoch deletes its copy. The epoch jumps with a restore, so that is always the old board.
 
 The owner message has a mark that differs for each key. It is a part of an HMAC with the device key, which is random, so the mark tells nothing about the key.

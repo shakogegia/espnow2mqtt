@@ -149,6 +149,8 @@ void Bridge::own_device(const Mac& mac, Device& device, Effects& out) {
   device.owned = true;
   retain({owner_topic(mac), owner_text({own_.mac, epoch_, device.key_mark})}, out);
   come_back(mac, device, out);
+  // Without our message, another bridge that once had it could announce it as its own
+  device.to_announce = true;
 }
 
 void Bridge::come_back(const Mac& mac, Device& device, Effects& out) {
@@ -169,6 +171,12 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
     device.to_announce = true;
     const std::optional<Reachable> reachable = std::exchange(device.reachable, std::nullopt);
     if (reachable) tell_reachable(mac, device, *reachable, out);
+    return;
+  }
+  if (text.empty() && device.elsewhere) {
+    // The other bridge forgot it. Our key is an old one, and after our next restart we would
+    // take the device for ours.
+    drop_copy(mac, out);
     return;
   }
   const std::optional<Owner> owner = parse_owner(text);
@@ -195,9 +203,14 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
   }
   // Two bridges must never use one key, so this copy goes.
   leave_device(mac, device, out);
+  drop_copy(mac, out);
+}
+
+// Of a device that belongs to another bridge
+void Bridge::drop_copy(const Mac& mac, Effects& out) {
   out.unsubscribe.push_back(owner_topic(mac));
   out.erase.push_back(mac);
-  devices_.erase(found);
+  devices_.erase(mac);
   publish_backup(out);
   publish_status(out);
 }
