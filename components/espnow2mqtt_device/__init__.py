@@ -556,15 +556,20 @@ def _full_name(entity: ConfigType, full_config: ConfigType) -> str:
     return f"{devices[entity[CONF_DEVICE_ID].id][CONF_NAME]} {name}".strip()
 
 
+def _without_prefix(key: str) -> str:
+    return re.sub(f"^({RESERVED_PREFIX})+", "", key)
+
+
 def _automatic_key(entity: ConfigType, name: str, taken: set[str]) -> str:
     # An id that ESPHome made up changes with the order in the file
     id_ = entity[CONF_ID]
     text = id_.id.lower() if id_.is_manual else slugify(name)
-    key = re.sub(r"[^a-z0-9_]", "", text).removeprefix(RESERVED_PREFIX)[:MAX_KEY]
+    key = _without_prefix(re.sub(r"[^a-z0-9_]", "", text))[:MAX_KEY]
     if name and not id_.is_manual and _loses_letters(name, key):
         # Several names could end as the same key, and its number would depend on their order
         end = f"{zlib.crc32(name.encode()):08x}"
-        key = f"{key[: MAX_KEY - len(end) - 1].strip('_')}_{end}".removeprefix("_")
+        start = _without_prefix(key[: MAX_KEY - len(end) - 1].strip("_"))
+        key = f"{start}_{end}".removeprefix("_")
     key = key or "main"
     others = (f"{key[: MAX_KEY - 3]}_{number}" for number in count(2))
     return next(free for free in chain([key], others) if free not in taken)
