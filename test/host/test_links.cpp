@@ -23,7 +23,7 @@ Description lamp_description() {
                 make_entity(6, EntityKind::Switch, "night_mode", "Night mode"),
                 make_entity(7, EntityKind::Valve, "tap", "Tap"),
                 make_entity(8, EntityKind::Siren, "chime", "Chime")};
-  d.entities[0].attributes = {{Attr::Brightness}};
+  d.entities[0].attributes = {{Attr::Brightness}, {Attr::Transition}};
   d.entities[2].attributes = {{Attr::Motion}};
   d.entities[3].device_class = "garage";
   d.entities[5].entity_category = "config";
@@ -702,17 +702,19 @@ TEST(what_somebody_wants_meanwhile_counts_more_than_the_end) {
 
 // Somebody wants what comes in the end anyway, only earlier.
 TEST(lamp_that_somebody_turns_off_while_it_is_out_of_reach_goes_off_later) {
-  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  SensorHouse house({{"motion", "on", "light", "ON+86400"}});
   for (const bool restart : {false, true}) {
     house.motion(true);
     CHECK(house.lamp_gets() == light(true));
     CHECK(house.lamp_gets().empty());
-    house.note(house.bridge.on_mqtt_message(kSet, "OFF", house.now));
+    house.note(house.bridge.on_mqtt_message(kSet, restart ? "OFF" : "OFF,transition=2", house.now));
     CHECK(house.open != links_text({}));
     if (restart) house.restart();
     house.wait_without_lamp(60 * kMinute);
     house.lamp_says_hello();
-    CHECK(house.lamp_gets() == light(false));
+    const std::vector<ReportItem> got = house.lamp_gets();
+    REQUIRE(got.size() == 1);
+    CHECK(std::get<Attributes>(got[0].value).get(Attr::On) == 0.0f);
     CHECK(house.lamp_gets().empty());
     house.wait(1000);
     CHECK_EQ(house.open, links_text({}));

@@ -55,14 +55,22 @@ void Bridge::restore_links(std::string_view links, std::string_view open_links) 
       return std::find(list.begin(), list.end(), link) != list.end();
     };
   };
-  const size_t gap = open_links.find(kGap);
-  const auto was_open = finder(open_links.substr(0, gap));
-  const auto was_over =
-      finder(gap == open_links.npos ? "" : open_links.substr(gap + kGap.size()));
+  auto next = [&open_links] {
+    const std::string_view part = open_links.substr(0, open_links.find(kGap));
+    open_links.remove_prefix(std::min(open_links.size(), part.size() + kGap.size()));
+    return part;
+  };
+  const auto was_open = finder(next());
+  const auto was_over = finder(next());
+  const auto was_due = finder(next());
   for (RunningLink& running : links_) {
     running.open = was_open(running.link);
     if (!running.open) continue;
     if (was_over(running.link)) start_countdown(running, booted_);
+    if (was_due(running.link)) {
+      running.back_at = booted_;
+      continue;
+    }
     // Of a sensor, the next value says if it is over. An older version didn't save the end
     const auto source = devices_.find(running.link.source);
     if (source == devices_.end() || !source->second.stored) continue;
@@ -128,17 +136,21 @@ void Bridge::settle_links(Effects& out) {
   ask_known_states(out);
 }
 
-// Those that are open, and then once more those that only have to set something back.
+// Those that are open, then once more those that only have to set something back, and then
+// those that wait only for the device.
 void Bridge::save_open_links(Effects& out) const {
   std::vector<ControlLink> open;
   std::vector<ControlLink> over;
+  std::vector<ControlLink> due;
   for (const RunningLink& running : links_) {
     if (!running.open) continue;
     open.push_back(running.link);
     if (running.over()) over.push_back(running.link);
+    if (running.setting_back) due.push_back(running.link);
   }
   out.open_links = links_text(open);
   if (!over.empty()) *out.open_links += std::string(kGap) + links_text(over);
+  if (!due.empty()) *out.open_links += std::string(kGap) + links_text(due);
 }
 
 // What happens
@@ -326,6 +338,7 @@ void Bridge::set_back(RunningLink& running, uint64_t now, Effects& out) {
   const Description description = devices_.at(link.target).stored->decode();
   running.back_at.reset();
   running.setting_back = find_entity(description, link.control)->id;
+  save_open_links(out);
 }
 
 bool Bridge::still_sets_back(const RunningLink& running) const {
@@ -406,6 +419,21 @@ Result<void> Bridge::control(const ControlLink& link, std::string_view command, 
     life.deadline = std::min(usual.value_or(now + kLinkLifetimeMs), now + kLinkLifetimeMs);
   }
   return set_control(link.target, target, *entity, command, life, now, out);
+}
+
+// Of a command that turns something on or off, also if it says more, such as OFF,transition=2.
+// Empty for all others.
+std::string_view Bridge::turned_to(const Entity& entity, std::string_view command) {
+  const Result<Value> value = parse_command(entity, command);
+  if (!value || !can_toggle(entity.kind)) return {};
+  std::optional<bool> on;
+  if (const bool* state = std::get_if<bool>(&*value)) {
+    on = *state;
+  } else if (const Attributes* all = std::get_if<Attributes>(&*value)) {
+    if (const std::optional<float> state = all->get(Attr::On)) on = *state > 0;
+  }
+  if (!on) return {};
+  return *on ? "ON" : "OFF";
 }
 
 // A cover would move when nobody expects it, and a siren would sound.

@@ -754,14 +754,14 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   const std::optional<uint64_t> usual =
       command_deadline(description, *entity, device.listening, now);
   // What a link sets back in the end may not get lost if somebody wants it earlier
-  const bool ends_links =
-      can_wait(*entity, payload) && is_open(target.device, target.key, payload);
+  const std::string_view to = turned_to(*entity, payload);
+  const bool ends_links = can_wait(*entity, to) && is_open(target.device, target.key, to);
   const CommandQueue::Lifetime life =
       ends_links ? back_lifetime(usual, now) : CommandQueue::Lifetime{usual};
   Result<void> done = set_control(target.device, device, *entity, payload, life, now, out);
   if (!done) return done;
   if (ends_links) {
-    end_links(target.device, *entity, payload, out);
+    end_links(target.device, *entity, to, out);
   } else {
     // Now it is as somebody wants it, and no link sets it back
     close_links(target.device, target.key, {}, out);
