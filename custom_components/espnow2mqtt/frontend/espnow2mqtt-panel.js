@@ -15,6 +15,9 @@ const RETURNED_MS = 3600000; // how long it says that they are all back
 const MISSING_NAMES = 4;
 const RESTART_MS = 180000; // how long the bridge may take to be back after an update
 const BACK_AFTER = 120000; // how long an ESP8266 may take to install a firmware and be back
+const PLACE_ANSWER_MS = 12000; // how long the bridge may take to say that it can help to find a place
+const PLACE_SILENT_MS = 4000; // it asks a device that is always on about once a second
+const PLACE_READINGS = 24;
 const SEARCH_FROM = 8; // devices
 const ACTIVITY_ROWS = 8;
 const LINK_ROWS = 6; // of direct control on the first page
@@ -74,6 +77,34 @@ function awakeText({ awake_ms: ms, wakes_every: every }) {
   const seconds = `${Number((ms / 1000).toPrecision(2))} s`;
   if (!every) return `${seconds} each time`;
   return `${seconds} every ${every < 60 ? `${every} s` : duration(every)}`;
+}
+
+// Of the chip and its radio, in mA. The data sheets say 84 for an ESP32-C3 that listens, and
+// most of the time that a device is awake, it does.
+const AWAKE_CURRENT = 100;
+// Before its program starts and counts the time, the chip needs about 300 ms at a third of that
+const START_MS = 100;
+// A lithium battery with its protection loses about this much of its capacity in a month
+const SELF_DISCHARGE = 0.04;
+const USABLE = 0.8; // the last part has a voltage that is too low
+const HOURS_PER_MONTH = 730;
+
+// How long the battery of a device lasts, and how much of it the time awake takes
+function batteryLife({ awake_ms: awake, wakes_every, interval, battery }) {
+  const every = wakes_every || interval;
+  if (!awake || !every || !battery) return null;
+  const awakeCurrent = (AWAKE_CURRENT * (awake + START_MS)) / 1000 / every;
+  const sleepCurrent = battery.sleep_current / 1000;
+  const lost = (battery.capacity * SELF_DISCHARGE) / HOURS_PER_MONTH;
+  const hours = (battery.capacity * USABLE) / (awakeCurrent + sleepCurrent + lost);
+  return { days: hours / 24, awake: awakeCurrent / (awakeCurrent + sleepCurrent) };
+}
+
+function lifeText(days) {
+  const count = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  if (days < 2) return `about ${count(Math.max(1, Math.round(days * 24)), "hour")}`;
+  if (days < 60) return `about ${count(Math.round(days), "day")}`;
+  return `about ${count(Math.round((days * 24) / HOURS_PER_MONTH), "month")}`;
 }
 
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -218,7 +249,7 @@ const CALL_RESULTS = {
 
 // What a link does, on a button and in a row. Then the same for the end of it
 const COMMANDS = {
-  TOGGLE: ["Toggle", "Toggle"],
+  TOGGLE: ["Toggle", "Toggle", "Turn off again", "Off again"],
   ON: ["Turn on", "Turn on", "Turn off again", "Off again"],
   OFF: ["Turn off", "Turn off", "Turn on again", "On again"],
   OPEN: ["Open", "Open", "Close again", "Closed again"],
@@ -226,7 +257,35 @@ const COMMANDS = {
   STOP: ["Stop", "Stop"],
   BRIGHTER: ["Brighter", "Brighten"],
   DARKER: ["Darker", "Dim"],
+  // "position=40", which has no word of its own
+  POSITION: ["Set position", "Move"],
+  // Of a blind: open, stop, close and stop, one with each press
+  NEXT: ["One button", "Open, stop or close"],
 };
+// The bridge needs links_version 3 for a toggle with an end, and for NEXT
+const ONE_BUTTON_VERSION = 3;
+// With 4, it says what it did, and does it for the page
+const RESULTS_VERSION = 4;
+
+// What the bridge says when it could not do it, with the name of what it controls. "waits" is
+// for a device that sleeps or is gone: it gets the command only if it is back within a minute.
+const LINK_FAILURES = {
+  waits: (name) => `${name} was not listening, so this may have done nothing`,
+  UnknownDevice: (name) => `The bridge no longer has ${name}, so this did nothing`,
+  UnknownEntity: (name) => `${name} no longer has this control, so this did nothing`,
+  QueueFull: (name) => `Too much was waiting for ${name}, so this did nothing`,
+};
+const linkFailure = (result, name) =>
+  (LINK_FAILURES[result] ?? ((n) => `${n} could not do this, so it did nothing`))(name);
+// The worst comes first
+const LINK_RESULTS = ["no_answer", "unknown", "failed", "waits", "nothing", "ran", "back"];
+const resultRank = (result) =>
+  LINK_RESULTS.includes(result) ? LINK_RESULTS.indexOf(result) : LINK_RESULTS.indexOf("failed");
+const isLinkFailure = (result) => resultRank(result) <= LINK_RESULTS.indexOf("waits");
+
+const plainLink = ({ source, trigger, when, target, control, command }) => ({
+  source, trigger, when, target, control, command,
+});
 const DIMMING = ["BRIGHTER", "DARKER"];
 const LINK_DELAYS = [30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
 const MAX_LINK_DELAY = 24 * 60 * 60; // seconds, also in links.py
@@ -300,19 +359,37 @@ const ownDelay = (seconds) => {
   return { own: true, unit, amount: seconds ? seconds / unit : undefined };
 };
 
-// "ON,brightness=51+300" is on with a fifth of its brightness, and off again after 300 seconds
+// A light counts its white in mireds. People know it in kelvin, in steps of 50
+const toKelvin = (mireds) => Math.round(1e6 / mireds / 50) * 50;
+
+// "ON,brightness=51+300" is on with a fifth of its brightness, and off again after 300 seconds.
+// A light can also get color_temp= or color=, a fan speed=, and a cover only position=
 const splitCommand = (text) => {
-  const [, command, level, seconds] = /^(.+?)(?:,brightness=(\d+))?(?:\+(\d+))?$/.exec(text) ?? [, text];
+  const [, body, seconds] = /^(.+?)(?:\+(\d+))?$/.exec(text) ?? [, text];
+  const parts = body.split(",");
+  const command = parts[0].includes("=") ? "POSITION" : parts.shift();
+  const values = Object.fromEntries(parts.map((part) => part.split("=")));
+  const number = (value) => (value === undefined ? undefined : Number(value));
   return {
     command,
-    percent: level === undefined ? undefined : Math.round(level / 2.55),
+    percent: values.brightness === undefined ? undefined : Math.round(values.brightness / 2.55),
+    kelvin: values.color_temp === undefined ? undefined : toKelvin(values.color_temp),
+    color: values.color === undefined ? undefined : `#${values.color}`,
+    speed: number(values.speed),
+    position: number(values.position),
     seconds: seconds === undefined ? null : Number(seconds),
   };
 };
-const joinCommand = ({ command, percent, seconds }) =>
-  command +
-  (percent === undefined ? "" : `,brightness=${Math.max(1, Math.round(percent * 2.55))}`) +
-  (seconds === null ? "" : `+${seconds}`);
+const joinCommand = ({ command, percent, mireds, color, speed, position, seconds }) => {
+  if (command === "POSITION") return `position=${position}`;
+  const values = [
+    percent === undefined ? "" : `,brightness=${Math.max(1, Math.round(percent * 2.55))}`,
+    mireds === undefined ? "" : `,color_temp=${mireds}`,
+    color === undefined ? "" : `,color=${color.slice(1)}`,
+    speed === undefined ? "" : `,speed=${speed}`,
+  ];
+  return command + values.join("") + (seconds === null ? "" : `+${seconds}`);
+};
 
 // "above 60 57" starts above 60 and is over below 57
 const splitLimits = (when) => {
@@ -329,7 +406,7 @@ const usualEnd = (side, begin, unit) => {
 const CALL_PROBLEMS = ["refused", "failed", "missing", "invalid"];
 
 const isProblem = (a) =>
-  ["offline", "refused", "quiet", "low_battery", "update_failed"].includes(a.type) ||
+  ["offline", "refused", "quiet", "low_battery", "update_failed", "link_failed"].includes(a.type) ||
   (a.type === "call" && CALL_PROBLEMS.includes(a.result));
 
 const changes = (a) => a.times && `${a.times} changes since ${a.since}`;
@@ -372,6 +449,11 @@ const ACTIVITY = {
   tag: ["nfc-variant", (a) => `${a.name}: ${a.detail} read a tag`],
   control: ["toggle-switch-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
   sensor: ["eye-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
+  link_failed: [
+    "lightbulb-alert-outline",
+    (a) => linkFailure(a.message, `${a.name}: ${a.detail}`).replace(", so this", ", so direct control"),
+    (a) => a.message === "waits" && "It gets a command only if it is back within a minute.",
+  ],
   call: [
     "play-circle-outline",
     (a) => {
@@ -400,6 +482,7 @@ class Espnow2MqttPanel extends LitElement {
     _found: { state: true },
     _bridgesUpdating: { state: true },
     _checking: { state: true },
+    _trying: { state: true },
     _upload: { state: true },
     _buildError: { state: true },
     _dragging: { state: true },
@@ -425,6 +508,7 @@ class Espnow2MqttPanel extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     clearInterval(this._ticker);
+    this._stopPlace();
     for (const subscription of [this._unsubscribe, this._unsubscribeFlows]) {
       subscription?.then((stop) => stop()).catch(() => {});
     }
@@ -504,7 +588,8 @@ class Espnow2MqttPanel extends LitElement {
   _tick() {
     const pairing = this._data?.bridges?.some((b) => b.pairing.status === "open");
     // The other times on the page only show minutes
-    if (pairing || Date.now() - this._now >= 20000) this._now = Date.now();
+    const live = pairing || this._dialog?.kind === "place";
+    if (live || Date.now() - this._now >= 20000) this._now = Date.now();
   }
 
   // Data
@@ -1739,7 +1824,7 @@ class Espnow2MqttPanel extends LitElement {
         <span class="signal">
           ${this._renderSignal(device)}
           ${via
-            ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${this._nextRelay(device)}`}
+            ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${this._nextRelay(device) ?? "the first relay"}`}
                 >via ${this._viaText(device)}</small
               >`
             : nothing}
@@ -1927,7 +2012,14 @@ class Espnow2MqttPanel extends LitElement {
   _controls(device) {
     return device.entities
       .filter((e) => e.commands?.length)
-      .map((e) => ({ device, key: e.key, commands: e.commands, name: e.name, entity: e }));
+      .map((e) => ({
+        device,
+        key: e.key,
+        commands: [...e.commands, ...(e.values?.position ? ["POSITION"] : [])],
+        values: e.values ?? {},
+        name: e.name,
+        entity: e,
+      }));
   }
 
   _onSameBridge(device) {
@@ -1938,15 +2030,47 @@ class Espnow2MqttPanel extends LitElement {
 
   // What is added paused stays in Home Assistant, and the bridge doesn't do it for now
   _changeLinks(bridge, remove, add, paused = false) {
-    const plain = ({ source, trigger, when, target, control, command }) => ({
-      source, trigger, when, target, control, command,
-    });
     return this._call("change_links", {
       bridge: bridge.name,
-      remove: remove.map(plain),
-      add: add.map(plain),
+      remove: remove.map(plainLink),
+      add: add.map(plainLink),
       paused: Boolean(paused),
     });
+  }
+
+  // The bridge does it now, as if the button was pressed. So nobody has to walk there, or
+  // wait for a sensor.
+  async _tryLinks(bridge, links) {
+    const id = JSON.stringify(links.map(plainLink));
+    this._trying = id;
+    let message;
+    try {
+      const { results } = await this._call("try_links", {
+        bridge: bridge.name,
+        links: links.map(plainLink),
+      });
+      message = this._tryMessage(links, results);
+    } catch (error) {
+      message = error.message;
+    }
+    if (this._trying === id) this._trying = undefined;
+    this._fire("hass-notification", { message });
+  }
+
+  _tryMessage(links, results) {
+    const at = results.reduce((worst, r, i) => (resultRank(r) < resultRank(results[worst]) ? i : worst), 0);
+    const [link, result] = [links[at], results[at]];
+    if (result === "no_answer") return "The bridge did not answer. Check that it is online.";
+    if (result === "unknown") {
+      return "The bridge doesn't do this by itself yet. Wait a moment, and try again.";
+    }
+    if (isLinkFailure(result)) {
+      return `${linkFailure(result, this._entityName(link.target, link.control))}.`;
+    }
+    if (result === "nothing") return "There was nothing to do, because the light is off.";
+    return splitCommand(link.command).seconds === null
+      ? "The bridge did this now."
+      : "The bridge did this now, and it ends as it always does.";
   }
 
   async _changeLinksNow(bridge, remove, add, paused = false) {
@@ -2075,8 +2199,13 @@ class Espnow2MqttPanel extends LitElement {
 
   _renderLinkRow(device, bridge, links) {
     const [link] = links;
-    const { command, percent, seconds } = splitCommand(link.command);
+    const { command, percent, kelvin, color, speed, position, seconds } = splitCommand(link.command);
     const [, does, , again] = COMMANDS[command] ?? [, command];
+    const how = [
+      percent === undefined ? "" : `${percent}%`,
+      kelvin === undefined ? "" : `${kelvin} K`,
+      speed === undefined ? "" : `speed ${speed}`,
+    ].filter(Boolean);
     const find = (mac, key) =>
       this._data.devices.find((d) => d.mac === mac)?.entities.find((e) => e.key === key);
     const source = this._data.devices.find((d) => d.mac === link.source);
@@ -2092,7 +2221,17 @@ class Espnow2MqttPanel extends LitElement {
       end = `${limits.side === "above" ? "below" : "above"} ${withUnit(limits.end, entity.unit)}`;
       if (seconds) end += `, ${linkDelay(seconds)} later`;
     }
-    const now = link.works ? this._stateNow(entity, link.when) : "";
+    // What the bridge said last about one of them, and the worst of that
+    const said = links.map((l) => l.last).filter(Boolean);
+    const last = said.reduce((a, b) => (!a || b.at > a.at ? b : a), undefined);
+    const failed = links
+      .filter((l) => l.last && isLinkFailure(l.last.result))
+      .sort((a, b) => resultRank(a.last.result) - resultRank(b.last.result))[0];
+    const ran = { ran: "Ran", back: "Ended", nothing: "Had nothing to do" }[last?.result];
+    // A button says when it was pressed, which is the same once the bridge says that it ran
+    const now = link.works && !(ran && entity?.trigger === "event") ? this._stateNow(entity, link.when) : "";
+    const canTry = link.works && !link.paused && (bridge.health.links_version ?? 1) >= RESULTS_VERSION;
+    const tryId = JSON.stringify(links.map(plainLink));
     let problem = "";
     if (link.new_key) {
       problem = `${source ? this._name(source) : "The device"} was paired again. Is it still the same device?`;
@@ -2105,7 +2244,12 @@ class Espnow2MqttPanel extends LitElement {
       const silent = [link.source, ...links.map((l) => l.target)]
         .map((mac) => this._data.devices.find((d) => d.mac === mac))
         .find((d) => d && this._isQuiet(d));
-      if (silent) problem = `${this._name(silent)} is silent, so this does nothing until it is back.`;
+      if (silent) {
+        problem = `${this._name(silent)} is silent, so this does nothing until it is back.`;
+      } else if (failed) {
+        const name = this._entityName(failed.target, failed.control, device);
+        problem = `${ago(failed.last.at, this._now)}, ${linkFailure(failed.last.result, name)}.`;
+      }
     }
     const between = (i) => (i === 0 ? "" : i === links.length - 1 ? " and " : ", ");
     const turn = (event) => {
@@ -2131,8 +2275,23 @@ class Espnow2MqttPanel extends LitElement {
             ${does}
             ${links.map(
               (l, i) => html`${between(i)}<b>${this._entityName(l.target, l.control, device)}</b>`,
-            )}${percent === undefined ? nothing : ` at ${percent}%`}
+            )}${how.length ? ` at ${how.join(", ")}` : nothing}
+            ${position === undefined ? nothing : `to ${position}%`}
+            ${color === undefined
+              ? nothing
+              : html`in
+                  <span
+                    class="swatch"
+                    role="img"
+                    aria-label="the color ${color}"
+                    title=${color}
+                    style="background: ${color}"
+                  ></span>`}
             ${seconds === null ? nothing : html`<small>${again} ${end}</small>`}
+            ${command === "NEXT" ? html`<small>The next one with each press</small>` : nothing}
+            ${ran && !link.paused && !failed
+              ? html`<small class="last">${ran} ${ago(last.at, this._now).toLowerCase()}</small>`
+              : nothing}
           </span>
         </span>
         ${problem ? html`<small class="problem">${problem}</small>` : nothing}
@@ -2156,6 +2315,15 @@ class Espnow2MqttPanel extends LitElement {
                 .checked=${!link.paused}
                 @change=${turn}
               />
+              ${canTry
+                ? this._renderIconButton(
+                    "play",
+                    "Try it now",
+                    () => this._tryLinks(bridge, links),
+                    "",
+                    this._trying === tryId,
+                  )
+                : nothing}
               ${this._renderIconButton("pencil", "Change", () => {
                 this._dialog = this._linkDialog(device, bridge, links);
               })}`
@@ -2168,10 +2336,14 @@ class Espnow2MqttPanel extends LitElement {
   // The dialog with what the links of a row have. On the first page, it is for no device
   _linkDialog(device, bridge, links) {
     const [link] = links;
-    const { command, percent, seconds } = splitCommand(link.command);
+    const { command, percent, kelvin, color, speed, position, seconds } = splitCommand(link.command);
     const source = this._data.devices.find((d) => d.mac === link.source);
+    let tint;
+    if (kelvin !== undefined) tint = "white";
+    if (color !== undefined) tint = "color";
     const dialog = {
       kind: "link", mac: device?.mac, bridge: bridge.name, links, command, percent, seconds,
+      tint, kelvin, color, speed, position,
       paused: link.paused,
       from: `${link.source} ${link.trigger} ${link.when}`,
       to: links.map((l) => `${l.target} ${l.control}`),
@@ -2209,8 +2381,9 @@ class Espnow2MqttPanel extends LitElement {
     // Toggling and dimming are for a button. What follows a sensor has to know what it does
     const version = bridge.health.links_version ?? 1;
     const isOffered = (c) =>
-      (trigger.kind === "event" || !["TOGGLE", ...DIMMING].includes(c)) &&
-      (version >= 2 || !DIMMING.includes(c));
+      (trigger.kind === "event" || !["TOGGLE", "NEXT", ...DIMMING].includes(c)) &&
+      (version >= 2 || !DIMMING.includes(c)) &&
+      (version >= ONE_BUTTON_VERSION || c !== "NEXT");
     const shared = (list) =>
       (list[0]?.commands ?? []).filter(
         (c) => isOffered(c) && list.every((other) => other.commands.includes(c)),
@@ -2221,8 +2394,31 @@ class Espnow2MqttPanel extends LitElement {
     const fits = (c) => chosen.includes(c) || shared([...chosen, c]).length > 0;
     const canDim = command === "ON" && chosen.every((c) => c.commands.includes(DIMMING[0]));
     const percent = canDim ? dialog.percent : undefined;
+    // What all of them can be set to, from the lowest to the highest that every one takes
+    const range = (name) => {
+      const all = chosen.map((c) => c.values[name]);
+      if (!all.length || all.includes(undefined)) return undefined;
+      return [Math.max(...all.map(([low]) => low)), Math.min(...all.map(([, high]) => high))];
+    };
+    const mireds = command === "ON" ? range("color_temp") : undefined;
+    const tints = [
+      undefined,
+      ...(mireds ? ["white"] : []),
+      ...(command === "ON" && range("color") ? ["color"] : []),
+    ];
+    const tint = tints.includes(dialog.tint) ? dialog.tint : undefined;
+    // Rounded as the values themselves, or the field could refuse what is set already
+    const kelvins = mireds && [toKelvin(mireds[1]), toKelvin(mireds[0])];
+    const kelvin = tint === "white" ? dialog.kelvin : undefined;
+    const color = tint === "color" ? (dialog.color ?? "#ffffff") : undefined;
+    // Fans count their speeds differently, so one field is only for those that count alike
+    const speeds = command === "ON" ? range("speed") : undefined;
+    const sameSpeeds = speeds && chosen.every((c) => c.values.speed[1] === speeds[1]);
+    const speed = sameSpeeds ? dialog.speed : undefined;
+    const position = command === "POSITION" ? dialog.position : undefined;
 
-    const canEnd = Boolean(COMMANDS[command]?.[2]) && version >= 2;
+    const canEnd =
+      Boolean(COMMANDS[command]?.[2]) && version >= (command === "TOGGLE" ? ONE_BUTTON_VERSION : 2);
     const isPresence = PRESENCE.includes(trigger.deviceClass) && trigger.when === "on";
     let usualSeconds = isPresence ? 300 : null;
     if (trigger.kind === "value") usualSeconds = 0;
@@ -2322,7 +2518,10 @@ class Espnow2MqttPanel extends LitElement {
     let endHint = "";
     if (ends && trigger.kind === "event") {
       const stays = { ON: " What is on already stays on.", OFF: " What is off already stays off." };
-      endHint = `If it happens again, the time starts again.${stays[command] ?? ""}`;
+      endHint =
+        command === "TOGGLE"
+          ? "A press turns it on for this time. A press while it is on turns it off at once."
+          : `If it happens again, the time starts again.${stays[command] ?? ""}`;
     } else if (ends) {
       endHint = "If the sensor falls silent, that counts as the end.";
     } else if (trigger.kind === "value" && end !== undefined) {
@@ -2347,7 +2546,15 @@ class Espnow2MqttPanel extends LitElement {
           when,
           target: control.device.mac,
           control: control.key,
-          command: joinCommand({ command, percent, seconds }),
+          command: joinCommand({
+            command,
+            percent,
+            mireds: kelvin && Math.min(mireds[1], Math.max(mireds[0], Math.round(1e6 / kelvin))),
+            color,
+            speed,
+            position,
+            seconds,
+          }),
         }));
         await this._changeLinks(bridge, dialog.links ?? [], links, dialog.paused);
         return undefined;
@@ -2399,6 +2606,59 @@ class Espnow2MqttPanel extends LitElement {
         ? ask("Brightness (%)", percent, { min: 1, max: 100, optional: "As it was" }, (n) => ({
             percent: n,
           }))
+        : nothing}
+      ${tints.length > 1
+        ? choose(
+            "Light color",
+            tints,
+            tint,
+            (t) => ({ white: "Warm or cold white", color: "A color" })[t] ?? "As it was",
+            (t) =>
+              t === "white"
+                ? { tint: t, kelvin: dialog.kelvin ?? Math.min(kelvins[1], Math.max(kelvins[0], 2700)) }
+                : { tint: t },
+          )
+        : nothing}
+      ${tint === "white"
+        ? html`${ask(
+              "Color temperature (K)",
+              kelvin,
+              { min: kelvins[0], max: kelvins[1], step: 1 },
+              (n) => ({ kelvin: n }),
+            )}
+            <p class="hint">A low number is warm, as a candle with 2000. Daylight has 6500.</p>`
+        : nothing}
+      ${tint === "color"
+        ? html`<label class="field">
+            <span>Pick the color</span>
+            <input
+              type="color"
+              .value=${color}
+              ?disabled=${dialog.busy}
+              @change=${(e) => change({ color: e.target.value })}
+            />
+          </label>`
+        : nothing}
+      ${sameSpeeds
+        ? ask(
+            `Speed (${speeds[0]} to ${speeds[1]})`,
+            speed,
+            { min: speeds[0], max: speeds[1], step: 1, optional: "As it was" },
+            (n) => ({ speed: n }),
+          )
+        : nothing}
+      ${command === "POSITION"
+        ? html`${ask("Position (%)", position, { min: 0, max: 100, step: 1 }, (n) => ({
+              position: n,
+            }))}
+            <p class="hint">0% is closed, and 100% is open.</p>`
+        : nothing}
+      ${command === "NEXT"
+        ? html`<p class="hint">
+            ${commands.includes("STOP")
+              ? "Each press does the next of open, stop, close and stop."
+              : "Each press opens it or closes it, in turn."}
+          </p>`
         : nothing}
       ${canEnd
         ? chips("And then", "link-end", [null, again], ends ? again : null, (o) => o ?? "Nothing", (o) =>
@@ -2555,6 +2815,13 @@ class Espnow2MqttPanel extends LitElement {
         ${via && rssi === null
           ? html`<p class="hint">${this._whyNoSignal(device, "this device")}</p>`
           : nothing}
+        ${bridge?.online
+          ? html`<div class="buttons">
+              <button class="text" @click=${() => this._openPlace(device.mac)}>
+                Find a good place
+              </button>
+            </div>`
+          : nothing}
         ${this._renderNewerVersion(device)}
       </section>
       ${firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
@@ -2567,10 +2834,94 @@ class Espnow2MqttPanel extends LitElement {
           : html`<p class="hint">This device has no values.</p>`}
       </section>
       ${takesFiles && !firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
-      ${this._renderLinks(device, bridge)}
+      ${this._renderBatteryLife(device)} ${this._renderLinks(device, bridge)}
       ${takesFiles ? nothing : this._renderFirmwareSetup(device)} ${this._renderDecisions(device)}
       ${this._renderActivity(activity)}
     `;
+  }
+
+  _renderBatteryLife(device) {
+    if (!device.awake_ms || !(device.wakes_every || device.interval)) return nothing;
+    const life = batteryLife(device);
+    const { capacity, sleep_current: current } = device.battery ?? {};
+    const awake = life && Math.round(life.awake * 100);
+    return html`<section class="card">
+      <div class="heading">
+        <h2 class="grow">
+          ${life ? `Its battery lasts ${lifeText(life.days)}` : "How long does its battery last?"}
+        </h2>
+        <button
+          class=${life ? "text" : "primary"}
+          @click=${() => (this._dialog = { kind: "battery", mac: device.mac })}
+        >
+          ${life ? "Change" : "Estimate"}
+        </button>
+      </div>
+      <p class="hint">
+        ${life
+          ? html`This is an estimate for a full lithium battery with ${capacity} mAh and ${current} µA
+              in deep sleep. The device uses ${awake}% of its power while it is awake, and
+              ${100 - awake}% in deep sleep.
+              ${awake >= 50
+                ? "To make it last longer, let the device sleep for longer or wake for a shorter time."
+                : "To make it last longer, use a board that needs less in deep sleep."}
+              <a href="${DOCS}/battery#make-the-battery-last" target="_blank" rel="noreferrer"
+                >More about it</a
+              >`
+          : "Say which battery the device has, to see about how many months that is."}
+      </p>
+    </section>`;
+  }
+
+  _renderBatteryDialog(dialog) {
+    const device = this._dialogDevice(dialog);
+    if (!device) return this._renderGone();
+    const save = (event) => {
+      event.preventDefault();
+      const [capacity, sleepCurrent] = ["#capacity", "#sleep-current"].map(
+        (id) => this.renderRoot.querySelector(id).valueAsNumber,
+      );
+      this._run(async () => {
+        await this._call("set_battery", { mac: device.mac, capacity, sleep_current: sleepCurrent });
+        return undefined;
+      });
+    };
+    const { capacity, sleep_current: current } = device.battery ?? {};
+    return html`<form @submit=${save}>
+      <h2 id="dialog-title">Battery of ${this._name(device)}</h2>
+      <label class="field">
+        <span>Capacity (mAh)</span>
+        <input
+          id="capacity"
+          type="number"
+          min="1"
+          max="1000000"
+          required
+          .defaultValue=${capacity ?? ""}
+          autofocus
+        />
+      </label>
+      <label class="field">
+        <span>Current in deep sleep (µA)</span>
+        <input
+          id="sleep-current"
+          type="number"
+          min="1"
+          max="1000000"
+          required
+          .defaultValue=${current ?? ""}
+        />
+      </label>
+      <p class="hint">
+        If you can't measure the current: a board that is made for a battery needs about 10 to 150 µA, and
+        one with a power LED 5000 to 10000 µA.
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
+        <button class="primary" ?disabled=${dialog.busy}>Save</button>
+      </div>
+    </form>`;
   }
 
   // A device that ESPHome's integration had over Wi-Fi is in Home Assistant twice
@@ -3060,6 +3411,7 @@ class Espnow2MqttPanel extends LitElement {
 
   _close() {
     clearTimeout(this._answerTimer);
+    this._stopPlace();
     this._dialog = undefined;
     this._closed += 1;
   }
@@ -3072,8 +3424,10 @@ class Espnow2MqttPanel extends LitElement {
       create: () => (dialog.file ? this._renderCreated(dialog) : this._renderCreate(dialog)),
       prepare: () => this._renderPrepare(dialog),
       rename: () => this._renderRename(dialog),
+      battery: () => this._renderBatteryDialog(dialog),
       forget: () => this._renderForget(dialog),
       before: () => this._renderReplaceOld(dialog),
+      place: () => this._renderPlace(dialog),
       "replace-device": () => this._renderReplaceDevice(dialog),
       build: () => this._renderBuildAll(dialog),
       risk: () => this._renderRiskDialog(dialog),
@@ -3118,6 +3472,101 @@ class Espnow2MqttPanel extends LitElement {
     }
     // Someone may have closed it meanwhile, and opened another one
     if (this._closed === opened) this._dialog = next && { ...this._dialog, busy: false, ...next };
+  }
+
+  // A good place for a device. The bridge measures for as long as this is open.
+
+  _openPlace(mac) {
+    this._now = Date.now();
+    this._dialog = { kind: "place", mac, opened: this._now, readings: [] };
+    const opened = this._closed;
+    this._placing = this.hass.connection.subscribeMessage(
+      (place) => this._closed === opened && this._receivePlace(place),
+      { type: `${DOMAIN}/find_place`, mac },
+    );
+    this._placing.catch((error) => {
+      if (this._closed === opened) this._dialog = { ...this._dialog, error: error.message };
+    });
+  }
+
+  _stopPlace() {
+    this._placing?.then((stop) => stop()).catch(() => {});
+    this._placing = undefined;
+  }
+
+  _receivePlace({ heard, asked, answers }) {
+    this._now = Date.now();
+    const next = { ...this._dialog, asked, answers, works: true };
+    if (heard) {
+      next.heardAt = this._now;
+      next.readings = [...next.readings, heard].slice(-PLACE_READINGS);
+    }
+    this._dialog = next;
+  }
+
+  _renderPlace({ mac, opened, works, readings, heardAt, asked, answers, error }) {
+    const device = this._data.devices.find((d) => d.mac === mac);
+    if (!device) return this._renderGone();
+    const name = this._name(device);
+    let content;
+    if (error) content = html`<p class="error" role="alert">${error}</p>`;
+    else if (readings.length) {
+      content = this._renderReadings(device, readings, asked && `${answers} of ${asked}`);
+    } else if (!works && this._now - opened > PLACE_ANSWER_MS) {
+      content = this._renderAlert("warn", "The bridge doesn't answer. It may need newer firmware.");
+    } else {
+      content = html`<p class="hint center">
+        ${device.awake ? "Waiting for the first answer" : "Waiting until it wakes"}
+      </p>`;
+    }
+    const silent = this._now - (heardAt ?? opened);
+    return html`
+      <h2 id="dialog-title">Find a good place</h2>
+      <p>
+        ${device.awake
+          ? `Take ${name} to another place, and wait a few seconds there. The bridge asks it about once a second.`
+          : `${name} sleeps, so it sends something only when it wakes. At each place, press its button or its reset button.`}
+      </p>
+      ${content}
+      ${device.awake && works && silent > PLACE_SILENT_MS
+        ? this._renderAlert("warn", "It doesn't answer now. It may be out of range here.")
+        : nothing}
+      <div class="buttons">
+        <button class="primary" @click=${() => this._close()}>Done</button>
+      </div>
+    `;
+  }
+
+  _renderReadings(device, readings, answered) {
+    const last = { ...device, ...readings.at(-1) };
+    const rssi = this._rssi(last);
+    const via = this._via(last);
+    const strength = rssi === null ? undefined : signal(rssi);
+    return html`
+      <div class="reading ${strength?.tone ?? ""}">
+        <strong>${strength?.word ?? "Not measured"}</strong>
+        <span>${rssi === null ? nothing : `${rssi} dBm`}</span>
+      </div>
+      <div class="readings" role="img" aria-label="The last readings, the newest one on the right">
+        ${readings.map((reading) => {
+          const value = this._rssi({ ...device, ...reading });
+          if (value === null) return html`<i></i>`;
+          // From -95 to -45 dBm
+          const height = Math.min(100, Math.max(6, (value + 95) * 2));
+          return html`<i class=${signal(value).tone} style="height: ${height}%"></i>`;
+        })}
+      </div>
+      <dl class="facts few">
+        <div><dt>Connected through</dt><dd>${this._viaText(last) ?? "Bridge"}</dd></div>
+        ${answered ? html`<div><dt>Last answers</dt><dd>${answered}</dd></div>` : nothing}
+      </dl>
+      <p class="hint">
+        ${via && rssi === null
+          ? this._whyNoSignal(last, "this device")
+          : html`Good or Excellent is what you want. Each bar is a reading, and a higher one is
+            better${via ? html`. This is how well ${via} hears it` : nothing}.`}
+      </p>
+    `;
   }
 
   // Pairing
@@ -5214,13 +5663,43 @@ class Espnow2MqttPanel extends LitElement {
     .bars i.on {
       background: var(--tone);
     }
-    .bars.good {
+    .device > .buttons {
+      padding: 0 8px 12px;
+    }
+    .reading {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 12px;
+      font-size: 20px;
+    }
+    .reading strong {
+      font-size: 32px;
+      font-weight: 500;
+    }
+    .readings {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 72px;
+      margin: 12px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .readings i {
+      flex: 0 1 calc(100% / 24 - 3px);
+      border-radius: 2px 2px 0 0;
+      background: var(--tone);
+    }
+    .bars.good,
+    .readings .good {
       --tone: var(--good);
     }
-    .bars.warn {
+    .bars.warn,
+    .readings .warn {
       --tone: var(--warn);
     }
-    .bars.bad {
+    .bars.bad,
+    .readings .bad {
       --tone: var(--bad);
     }
     .unit {
@@ -5460,6 +5939,14 @@ class Espnow2MqttPanel extends LitElement {
     .paused .side {
       opacity: 0.5;
     }
+    .swatch {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border: 1px solid var(--divider-color);
+      border-radius: 50%;
+      vertical-align: -2px;
+    }
     input.switch {
       appearance: none;
       position: relative;
@@ -5511,6 +5998,10 @@ class Espnow2MqttPanel extends LitElement {
       display: flex;
       gap: 8px;
       margin-left: auto;
+    }
+    /* Four of them, so that the text keeps its room */
+    .link:not(.asks) .answers {
+      gap: 0;
     }
     .activity .row {
       min-height: 44px;

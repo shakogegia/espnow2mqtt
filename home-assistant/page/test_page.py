@@ -134,7 +134,8 @@ def test_it_says_that_a_bridge_sends_with_low_power(page):
     expect(card(page, "ESP-NOW Bridge")).to_contain_text("Low, so its range is shorter")
 
 
-def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page):
+def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page, bridge):
+    bridge("report")  # or Home Assistant may not have the signals yet
     with_data(
         page,
         """(data) => {
@@ -366,6 +367,38 @@ def test_it_says_how_long_a_device_is_awake(page):
     ):
         panel.evaluate("(panel, wakes) => { window.wakes = wakes; panel.again(); }", wakes)
         expect(fact).to_contain_text(text)
+
+
+def test_it_estimates_how_long_a_battery_lasts(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            const wakes = { awake_ms: 400, wakes_every: 600, battery: window.battery ?? null };
+            Object.assign(data.devices.find((d) => d.name === "Garden sensor"), wakes);
+            return data;
+        }""",
+    )
+    device_row(page, "Garden sensor").click()
+    page.get_by_role("button", name="Estimate").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Capacity").fill("2000")
+    dialog.get_by_label("Current in deep sleep").fill("20")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_have_count(0)
+    ((kind, sent),) = panel.evaluate("(panel) => panel.calls")
+    assert kind == "set_battery"
+    battery = {"capacity": 2000, "sleep_current": 20}
+    assert sent == {"mac": "a10203040501", **battery}
+
+    def shows(battery, life, awake):
+        panel.evaluate("(panel, b) => { window.battery = b; panel.again(); }", battery)
+        text = card(page, f"Its battery lasts {life}")
+        expect(text).to_contain_text(f"uses {awake}% of its power while it is awake")
+
+    # 0.5 s of 600 at 100 mA are 0.083 mA, deep sleep 0.02 mA, and the battery loses 0.11 mA
+    shows(battery, "about 10 months", 81)
+    shows({**battery, "sleep_current": 5000}, "about 13 days", 2)
+    shows({"capacity": 100, "sleep_current": 90000}, "about 1 hour", 0)
 
 
 def test_it_says_why_the_signal_at_a_relay_is_missing(page):
@@ -800,7 +833,7 @@ def test_a_press_controls_several_lights(page, bridge):
     links = card(page, "Direct control")
     links.get_by_role("button", name="Add").click()
     dialog = page.get_by_role("dialog")
-    # Nobody chose one of the six yet
+    # Nobody chose one of them yet
     expect(dialog.get_by_role("button", name="Add")).to_be_disabled()
     dimmer = dialog.get_by_label("Lamp 1: Dimmer")
     do = dialog.get_by_role("group", name="Do this")
@@ -808,7 +841,9 @@ def test_a_press_controls_several_lights(page, bridge):
     # A light can do nothing that a blind does
     blind = dialog.get_by_label("Lamp 3: Blind")
     blind.check()
-    expect(do.get_by_role("button")).to_have_text(["Open", "Close", "Stop"])
+    expect(do.get_by_role("button")).to_have_text(
+        ["Open", "Close", "Stop", "One button", "Set position"]
+    )
     expect(dimmer).to_be_disabled()
     blind.uncheck()
     dimmer.check()
@@ -874,7 +909,220 @@ def test_a_press_controls_several_lights(page, bridge):
     expect(rows).to_have_count(1)
     expect(page.get_by_text("Removed from direct control").first).to_be_visible()
     expect(page.get_by_role("button", name="Undo")).to_be_hidden()
+    # The bridge would keep it for a lamp that comes back
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
     bridge("fewer")
+
+
+def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
+    bridge("more")
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    do = dialog.get_by_role("group", name="Do this")
+    rows = links.get_by_role("listitem")
+    add = dialog.get_by_role("button", name="Add")
+
+    # A fan at one of its three speeds
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Lamp 2: Fan").check()
+    do.get_by_role("button", name="Turn on").click()
+    speed = dialog.get_by_label("Speed (1 to 3)")
+    expect(speed).to_have_attribute("placeholder", "As it was")
+    speed.fill("4")
+    add.click()
+    expect(dialog).to_be_visible()  # it has no fourth one
+    speed.fill("2")
+    # A switch has no speed
+    dialog.get_by_label("Lamp 2: Power").check()
+    expect(speed).to_be_hidden()
+    dialog.get_by_label("Lamp 2: Power").uncheck()
+    expect(speed).to_have_value("2")
+    add.click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text([re.compile(r"Turn on\s+Lamp 2: Fan\s+at speed 2")])
+    rows.get_by_role("button", name="Change").click()
+    expect(speed).to_have_value("2")
+    dialog.get_by_role("button", name="Cancel").click()
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+
+    # A blind that stops halfway
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Lamp 3: Blind").check()
+    expect(dialog.get_by_label("Position (%)")).to_be_hidden()
+    do.get_by_role("button", name="Set position").click()
+    expect(dialog).to_contain_text("0% is closed, and 100% is open.")
+    # It stays there, so nothing follows
+    expect(dialog.get_by_role("group", name="And then")).to_be_hidden()
+    add.click()
+    expect(dialog).to_be_visible()  # it needs a number
+    dialog.get_by_label("Position (%)").fill("40")
+    add.click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text([re.compile(r"Move\s+Lamp 3: Blind\s+to 40%")])
+    rows.get_by_role("button", name="Change").click()
+    expect(do.get_by_role("button", name="Set position")).to_have_attribute("aria-pressed", "true")
+    expect(dialog.get_by_label("Position (%)")).to_have_value("40")
+    dialog.get_by_role("button", name="Cancel").click()
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+
+    # A light in a white or in a color
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Lamp 0: Spot").check()
+    tint = dialog.get_by_label("Light color")
+    expect(tint).to_be_hidden()  # only with "Turn on"
+    do.get_by_role("button", name="Turn on").click()
+    expect(chosen_option(tint)).to_have_text("As it was")
+    tint.select_option("Warm or cold white")
+    white = dialog.get_by_label("Color temperature (K)")
+    expect(white).to_have_value("2700")
+    white.fill("1500")
+    add.click()
+    expect(dialog).to_be_visible()  # the light has nothing that warm
+    white.fill("4000")
+    dialog.get_by_label("Brightness (%)").fill("20")
+    dialog.get_by_role("group", name="And then").get_by_role("button", name="Turn off again").click()
+    add.click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text(
+        [re.compile(r"Turn on\s+Lamp 0: Spot\s+at 20%, 4000 K\s+Off again after 5 min")]
+    )
+    rows.get_by_role("button", name="Change").click()
+    expect(chosen_option(tint)).to_have_text("Warm or cold white")
+    expect(white).to_have_value("4000")
+    # The coldest one has to pass the form again, too
+    white.fill("6550")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_contain_text("at 20%, 6550 K")
+    rows.get_by_role("button", name="Change").click()
+    expect(white).to_have_value("6550")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    rows.get_by_role("button", name="Change").click()
+    tint.select_option("A color")
+    expect(white).to_be_hidden()
+    dialog.get_by_label("Pick the color").fill("#ff8000")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text([re.compile(r"Turn on\s+Lamp 0: Spot\s+at 20%\s+in\s+Off again")])
+    expect(rows.get_by_role("img", name="the color #ff8000")).to_be_visible()
+    # A light without colors has no such choice
+    rows.get_by_role("button", name="Change").click()
+    dialog.get_by_label("Lamp 1: Dimmer").check()
+    expect(tint).to_be_hidden()
+    expect(dialog.get_by_label("Brightness (%)")).to_have_value("20")
+    dialog.get_by_role("button", name="Cancel").click()
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+    bridge("fewer")
+
+
+def test_one_button_runs_a_light_for_the_stairs_and_a_blind(page, bridge):
+    bridge("more")
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    do = dialog.get_by_role("group", name="Do this")
+    then = dialog.get_by_role("group", name="And then")
+    rows = links.get_by_role("listitem")
+
+    # On for a while, and off at once for whoever is through already
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Desk panel: LED").check()
+    expect(do.get_by_role("button", name="Toggle")).to_have_attribute("aria-pressed", "true")
+    then.get_by_role("button", name="Turn off again").click()
+    expect(dialog.get_by_label("After")).to_have_value("5 min")
+    expect(dialog).to_contain_text("A press while it is on turns it off at once.")
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text(
+        [re.compile(r"Toggle\s+Desk panel: LED\s+Off again after 5 min")]
+    )
+    rows.get_by_role("button", name="Change").click()
+    expect(then.get_by_role("button", name="Turn off again")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    dialog.get_by_role("button", name="Cancel").click()
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+
+    # Open, stop, close and stop
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Lamp 3: Blind").check()
+    do.get_by_role("button", name="One button").click()
+    expect(dialog).to_contain_text("Each press does the next of open, stop, close and stop.")
+    expect(then).to_be_hidden()
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text(
+        [re.compile(r"Open, stop or close\s+Lamp 3: Blind\s+The next one with each press")]
+    )
+    rows.get_by_role("button", name="Change").click()
+    expect(do.get_by_role("button", name="One button")).to_have_attribute("aria-pressed", "true")
+    dialog.get_by_role("button", name="Cancel").click()
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+
+    # A bridge with older firmware can do neither
+    with_data(page, "(data) => { data.bridges[0].health.links_version = 2; return data; }")
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Desk panel: LED").check()
+    expect(do.get_by_role("button", name="Toggle")).to_have_attribute("aria-pressed", "true")
+    expect(then).to_be_hidden()
+    do.get_by_role("button", name="Turn on").click()
+    expect(then).to_be_visible()
+    dialog.get_by_label("Desk panel: LED").uncheck()
+    dialog.get_by_label("Lamp 3: Blind").check()
+    expect(do.get_by_role("button")).to_have_text(["Open", "Close", "Stop", "Set position"])
+    dialog.get_by_role("button", name="Cancel").click()
+    bridge("fewer")
+
+
+def test_a_row_can_be_tried_and_says_what_the_bridge_did(page, bridge):
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    rows = links.get_by_role("listitem")
+
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Desk panel: LED").check()
+    dialog.get_by_role("group", name="Do this").get_by_role("button", name="Turn on").click()
+    dialog.get_by_role("group", name="And then").get_by_role("button", name="Turn off again").click()
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_count(1)
+    expect(rows).not_to_contain_text("Ran")
+
+    rows.get_by_role("button", name="Try it now").click()
+    done = "The bridge did this now, and it ends as it always does."
+    expect(page.get_by_text(done).first).to_be_visible()
+    expect(rows).to_contain_text("Ran just now")
+
+    # A light that doesn't listen may get nothing
+    bridge("answer waits")
+    rows.get_by_role("button", name="Try it now").click()
+    problem = "Desk panel: LED was not listening, so this may have done nothing"
+    expect(page.get_by_text(f"{problem}.", exact=True).first).to_be_visible()
+    expect(rows).to_contain_text(f"Just now, {problem}.")
+    expect(rows).not_to_contain_text("Ran")
+    bridge("answer ran")
+
+    # Nothing to try while it is off, and with a bridge that has older firmware
+    rows.get_by_role("switch", name="On").click()
+    expect(rows.get_by_role("switch", name="On")).not_to_be_checked()
+    expect(rows.get_by_role("button", name="Try it now")).to_be_hidden()
+    rows.get_by_role("switch", name="On").click()
+    expect(rows.get_by_role("button", name="Try it now")).to_be_visible()
+    with_data(page, "(data) => { data.bridges[0].health.links_version = 3; return data; }")
+    expect(rows.get_by_role("button", name="Try it now")).to_be_hidden()
+    expect(rows.get_by_role("button", name="Change")).to_be_visible()
+    page.reload()
+    expect(rows).to_have_count(1)
+    rows.get_by_role("button", name="Remove").click()
     expect(rows).to_have_count(0)
 
 
@@ -1526,6 +1774,28 @@ def test_it_installs_an_update_of_the_bridge(page, bridge, home):
         bridge("online")
     firmware("off", installed_version="0.9.0")
     expect(bridge_card).not_to_contain_text("0.9.0 is")
+
+
+def test_the_page_helps_to_find_a_good_place(page):
+    open_device(page, "Desk panel")
+    page.get_by_role("button", name="Find a good place").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator(".reading")).to_have_text(re.compile(r"Excellent\s*-4\d dBm"))
+    expect(dialog).to_contain_text(re.compile(r"Last answers\s*\d of \d"))
+    expect(dialog.locator(".readings i")).to_have_count(2)
+    page.locator("espnow2mqtt-panel").evaluate(
+        "(panel) => { panel._dialog = { ...panel._dialog, heardAt: 0 }; }"
+    )
+    expect(dialog).to_contain_text("It doesn't answer now")
+    dialog.get_by_role("button", name="Done").click()
+    expect(dialog).to_be_hidden()
+    page.go_back()
+
+    open_device(page, "Garden sensor")
+    page.get_by_role("button", name="Find a good place").click()
+    expect(dialog).to_contain_text("press its button")
+    expect(dialog.locator(".reading")).to_contain_text("Good")
+    expect(dialog).not_to_contain_text("Last answers")
 
 
 def test_a_device_shows_which_one_it_is(page, home):
@@ -2610,17 +2880,20 @@ def test_every_install_on_an_esp8266_asks_first(page):
 
 def test_it_says_if_an_esp8266_does_not_come_back(page):
     page.evaluate("window.updates = { latest: '2', in_progress: true, percent: 100 }")
-    panel = with_data(page, ESP8266)
+    # In what the page gets, so that it stays when Home Assistant sends something new
+    silent = f"""(data) => {{
+        const changed = ({ESP8266})(data);
+        const device = changed.devices.find((d) => d.name === "Mailbox");
+        const minutes = window.silentMinutes ?? 0;
+        device.last_seen = new Date(Date.now() - minutes * 60000).toISOString();
+        return changed;
+    }}"""
+    panel = with_data(page, silent)
     open_device(page, "Mailbox")
     running = card(page, "Installing 2")
-    text = """(panel, minutes) => {
-        const device = panel._data.devices.find((d) => d.name === "Mailbox");
-        device.last_seen = new Date(panel._now - minutes * 60000).toISOString();
-        panel.requestUpdate();
-    }"""
-    panel.evaluate(text, 0)
     expect(running).to_contain_text("Don't turn its power off")
-    panel.evaluate(text, 5)
+    page.evaluate("window.silentMinutes = 5")
+    panel.evaluate("(panel) => panel.again()")
     expect(running).to_contain_text("install firmware over USB")
 
 

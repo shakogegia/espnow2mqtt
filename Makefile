@@ -12,13 +12,19 @@ LIB_SRC := lib/espnow2mqtt/src
 LIB_OUT := $(BUILD)/obj/lib
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
 BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o cable_power.o channel_scan.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
-BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
+BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o test_random.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
 ENTITIES := $(BUILD)/entities
 ENTITIES_OBJS := $(addprefix $(BUILD)/obj/entities/,component.o attributes.o test_entities.o check.o)
 # The parts of ESPHome that test-entities runs.
 ENTITIES_PARTS := core $(addprefix components/,binary_sensor climate cover fan host light lock number select sensor switch valve water_heater)
 TEST_OBJS := $(patsubst test/host/%.cpp,$(BUILD)/obj/test/%.o,$(wildcard test/host/*.cpp))
+# What test-esp8266-flash starts from: a release that kept the pairing of an ESP8266 in one place. The two
+# after it, up to 0.30.0, have the same code for that.
+FLASH_RELEASE := v0.28.1
+FLASH_RELEASED_SRC := $(BUILD)/versions/$(FLASH_RELEASE)/lib/espnow2mqtt/src
+FLASH_OUT := $(BUILD)/obj/esp8266_flash
+FLASH_OBJS := $(addprefix $(FLASH_OUT)/,test_flash.o chip.o check.o preferences.o this/firmware.o this/esp8266_device.o released/firmware.o released/esp8266_device.o)
 
 CXX := g++
 CXXFLAGS := -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-rtti \
@@ -39,7 +45,7 @@ ESP8266_CXXFLAGS := -std=gnu++17 -Os -Wall -Wextra -DESP8266 -DMMU_IRAM_SIZE=0x8
 	-mtext-section-literals -fno-exceptions -fno-rtti -fno-builtin -fno-tree-loop-distribute-patterns \
 	-ffunction-sections -fdata-sections
 ESP8266_SRC := $(wildcard test/esp8266/*.S test/esp8266/*.cpp) \
-	$(addprefix test/host/,check.cpp test_crypto.cpp test_cpace.cpp test_protocol.cpp test_pairing.cpp) \
+	$(addprefix test/host/,check.cpp test_crypto.cpp test_cpace.cpp test_protocol.cpp test_pairing.cpp test_flash_log.cpp) \
 	$(filter-out %_device.cpp,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
 
 # What test-versions compares with this code. The first one stands for devices that nobody
@@ -69,7 +75,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: esphome test test-esp8266 simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-sim device-sim test-entities test-versions examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
+.PHONY: esphome test test-esp8266 test-esp8266-flash simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-sim device-sim test-entities test-versions examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -81,10 +87,16 @@ test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 		echo "check_vectors and test_ota: skipped, python3 has no cryptography package"; \
 	fi
 
-# The crypto, the packets and the use of the stack on an emulated ESP8266 processor,
+# The crypto, the packets, the pairing in the flash and the use of the stack on an emulated ESP8266 processor,
 # with the libraries of the real one. Needs QEMU: apt install qemu-system-misc
 test-esp8266: $(BUILD)/esp8266_tests.elf
 	timeout 60 qemu-system-xtensa -M sim -cpu lx106 -nographic -monitor none -semihosting -kernel $<
+
+# What an ESP8266 keeps in its flash, on an emulated one that loses its power in any write or erase: the
+# library's own code, ESPHome's preferences and our component's part between them. A device goes from
+# $(FLASH_RELEASE) to this version and keeps its bridge.
+test-esp8266-flash: $(BUILD)/esp8266_flash_tests
+	$(BUILD)/esp8266_flash_tests
 
 sim: $(SIM_RUNS)
 
@@ -252,7 +264,7 @@ $(BUILD)/esp8266_tests.elf: $(ESP8266_SRC) $(wildcard $(LIB_SRC)/espnow2mqtt/*.h
 $(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(BUILD)/obj/test/signer.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -Wl,--wrap=$(SEAL) -o $@ $^
 
-$(BUILD)/bridge_sim: $(BUILD)/obj/bridge_sim/test_component.o $(BUILD)/obj/test/signer.o $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
+$(BUILD)/bridge_sim: $(BUILD)/obj/bridge_sim/test_component.o $(BUILD)/obj/bridge_sim/test_random.o $(BUILD)/obj/test/signer.o $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
 # The same bridge with a real cable, for test-ha.
@@ -304,6 +316,45 @@ $(LIB_OUT)/side.o $(BUILD)/obj/versions/test_versions.o $(BUILD)/obj/versions/ch
 $(BUILD)/dump_vectors $(BUILD)/dump_messages: $(BUILD)/%: $(BUILD)/obj/tools/%.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
+$(BUILD)/esp8266_flash_tests: $(FLASH_OBJS) $(BUILD)/versions/this.a $(BUILD)/versions/$(FLASH_RELEASE)/old.a $(MBEDCRYPTO)
+	$(CXX) $(LDFLAGS) -o $@ $^
+
+$(FLASH_OUT)/test_flash.o: test/esp8266_flash/test_flash.cpp
+$(FLASH_OUT)/chip.o: test/esp8266_flash/chip.cpp
+$(FLASH_OUT)/check.o: test/host/check.cpp
+$(FLASH_OUT)/test_flash.o $(FLASH_OUT)/chip.o $(FLASH_OUT)/check.o:
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) -Itest/host $(CXXFLAGS) -MMD -MP -c $< -o $@
+
+# The code for the chip is compiled as for an ESP8266, with test/esp8266_flash/sdk for its core, once from
+# the release and once from here. ESPHome's parts are its own.
+FLASH_CXXFLAGS := $(filter-out -std=c++17 -Wpedantic,$(CXXFLAGS)) -std=gnu++20 -DESP8266 -Itest/esp8266_flash/sdk
+FLASH_ESPHOME := -Itest/esp8266_flash -Icomponents/espnow2mqtt_device -isystem $(ESPHOME_VENV)/lib/python3*/site-packages
+FLASH_RELEASED := -I$(FLASH_RELEASED_SRC) -De2m=e2m_old
+
+$(FLASH_OUT)/this/esp8266_device.o: $(LIB_SRC)/espnow2mqtt/esp8266_device.cpp
+	@mkdir -p $(@D)
+	$(CXX) -I$(LIB_SRC) $(FLASH_CXXFLAGS) -MMD -MP -c $< -o $@
+
+$(FLASH_OUT)/this/firmware.o: test/esp8266_flash/firmware.cpp $(ESPHOME_INSTALLED)
+	@mkdir -p $(@D)
+	$(CXX) -I$(LIB_SRC) $(FLASH_CXXFLAGS) $(FLASH_ESPHOME) -MMD -MP -c $< -o $@
+
+$(FLASH_OUT)/released/esp8266_device.o: $(BUILD)/versions/$(FLASH_RELEASE)/lib/.extracted
+	@mkdir -p $(@D)
+	$(CXX) $(FLASH_RELEASED) $(FLASH_CXXFLAGS) -w -c $(FLASH_RELEASED_SRC)/espnow2mqtt/esp8266_device.cpp -o $@
+
+$(FLASH_OUT)/released/firmware.o: test/esp8266_flash/firmware.cpp $(BUILD)/versions/$(FLASH_RELEASE)/lib/.extracted $(ESPHOME_INSTALLED)
+	@mkdir -p $(@D)
+	$(CXX) $(FLASH_RELEASED) -DE2M_RELEASED $(FLASH_CXXFLAGS) $(FLASH_ESPHOME) -MMD -MP -c $< -o $@
+
+# ESPHome finds its sector by the address of _SPIFFS_end, which the linker script of a real firmware gives.
+# Here it is a call of the chip, so that a test can choose the layout.
+$(FLASH_OUT)/preferences.o: $(ESPHOME_INSTALLED) $(wildcard test/esp8266_flash/esphome/core/*.h test/esp8266_flash/sdk/*.h)
+	@mkdir -p $(@D)
+	$(CXX) $(FLASH_CXXFLAGS) $(FLASH_ESPHOME) -w -include esphome/core/defines.h '-D_SPIFFS_end=(*chip_fs_end())' \
+		-c $(ESPHOME_VENV)/lib/python3*/site-packages/esphome/components/esp8266/preferences.cpp -o $@
+
 # Only crypto.cpp and the tests' signer see the mbedTLS headers.
 $(LIB_OUT)/crypto.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/include
 $(LIB_OUT)/crypto.o: | $(MBEDTLS_EXTRACTED)
@@ -346,6 +397,7 @@ $(BUILD)/obj/bridge_sim/usb_connection.o: components/espnow2mqtt/usb_connection.
 $(BUILD)/obj/bridge_sim/usb_update.o: components/espnow2mqtt/ota/usb_update.cpp
 $(BUILD)/obj/bridge_sim/way_back.o: components/espnow2mqtt/way_back.cpp
 $(BUILD)/obj/bridge_sim/test_component.o: test/bridge_component/test_component.cpp
+$(BUILD)/obj/bridge_sim/test_random.o: test/bridge_component/test_random.cpp
 $(BUILD)/obj/bridge_sim/usb_bridge.o: test/bridge_component/usb_bridge.cpp
 $(BUILD)/obj/bridge_sim/computer.o: test/bridge_component/computer.cpp
 $(BUILD)/obj/bridge_sim/platform.o: test/bridge_component/fake/platform.cpp
@@ -397,4 +449,4 @@ $(BUILD)/obj/tools/%.o: tools/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
--include $(LIB_OBJS:.o=.d) $(LIB_OUT)/side.d $(BUILD)/obj/versions/test_versions.d $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BRIDGE_SIM_MAINS:.o=.d) $(DEVICE_SIM_OBJS:.o=.d) $(ENTITIES_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d $(BUILD)/obj/tools/dump_messages.d
+-include $(LIB_OBJS:.o=.d) $(LIB_OUT)/side.d $(BUILD)/obj/versions/test_versions.d $(TEST_OBJS:.o=.d) $(BRIDGE_SIM_OBJS:.o=.d) $(BRIDGE_SIM_MAINS:.o=.d) $(DEVICE_SIM_OBJS:.o=.d) $(ENTITIES_OBJS:.o=.d) $(FLASH_OBJS:.o=.d) $(BUILD)/obj/sim/sim.d $(BUILD)/obj/tools/dump_vectors.d $(BUILD)/obj/tools/dump_messages.d

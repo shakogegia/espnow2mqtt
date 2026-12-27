@@ -58,6 +58,19 @@ struct DeviceFlash {
 // an update fails and the old firmware comes back. So keep what is new in a record of its own.
 static_assert(sizeof(DeviceFlash) == 36, "a paired device would have to pair again");
 
+// For a port that has moved the DeviceFlash to another place, and still finds one in the
+// old place: whether that is the one to go on with. `moved` is what the new place has, if
+// anything.
+//
+// An older version of the firmware may have run since, and it writes to the old place. So
+// that one counts after a new pairing, and with a later epoch.
+inline bool old_flash_counts(const DeviceFlash& old, const DeviceFlash* moved) {
+  if (moved == nullptr) return true;
+  if (!old.paired) return false;
+  const bool same = moved->paired && moved->key.bytes == old.key.bytes;
+  return !same || old.epoch > moved->epoch;
+}
+
 // What the device keeps in RTC memory during deep sleep.
 struct DeviceRtc {
   uint32_t check = 0;
@@ -74,7 +87,15 @@ struct DeviceRtc {
   uint8_t tell_after = 0;
   uint32_t wakes = 0;
   uint32_t awake_ms = 0;
+  uint8_t failed_starts = 0;  // see failed_start()
+  uint8_t unused[3] = {};  // or the check would cover bytes that nobody set
 };
+
+// What a device that sleeps keeps while it waits after a start that failed, because its
+// flash or its radio didn't work: how many of them there were in a row, and no session.
+DeviceRtc failed_start(uint8_t count);
+// That count, or 0 for anything else.
+uint8_t failed_starts(const DeviceRtc& rtc);
 
 enum class Notice : uint8_t {
   // The bridge did not answer. Queued events and calls are dropped, and the

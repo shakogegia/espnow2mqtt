@@ -676,18 +676,36 @@ espnow2mqtt_device:
             ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "efbd1ec2"],
         )
 
+    def test_no_key_starts_as_those_of_the_library(self):
+        names = ("e2m_e2m_light", "💧 e2m_forget 水 水")
+        more = "button:\n" + "".join(f"  - {{platform: template, name: {n}}}\n" for n in names)
+        code, output, main = esphome(
+            ["compile", "--only-generate"], f"{BASE}{more}espnow2mqtt_device:\n"
+        )
+        self.assertEqual(code, 0, output)
+        light, forget = re.findall(r"->add\(\"(\w+)\", \w+\);", main)[-2:]
+        self.assertEqual(light, "light")
+        self.assertRegex(forget, "^forget_[0-9a-f]{8}$")
+
     def test_too_much_for_the_bridge(self):
         # As encode() counts it, without the version
         meter = "{platform: template, name: Phase %02d power, unit_of_measurement: W, %s}"
         kind = "device_class: power, state_class: measurement"
         chip = BASE.split("sensor:")[0].replace("{name: test}", "{name: test, friendly_name: Panel}")
-        for count, internal, size in ((35, "", None), (36, "", 2052), (36, ", internal: true", None)):
-            with self.subTest(count=count, internal=internal):
-                sensors = [meter % (i, kind + internal * (i > 9)) for i in range(count)]
+        for more, internal, size, warns in (
+            ("", "", None, True),
+            (" of the heat pump", "", 4266, None),
+            (" of the heat pump", ", internal: true", None, False),
+        ):
+            with self.subTest(more=more, internal=internal):
+                named = meter.replace(" power,", f" power{more},", 1)
+                sensors = [named % (i, kind + internal * (i > 9)) for i in range(47)]
                 text = f"{chip}sensor: [{', '.join(sensors)}]\nespnow2mqtt_device:\n"
                 code, output, _ = esphome(["config"], text)
                 self.assertEqual(code != 0, size is not None, output)
-                self.assertEqual(f"of 36 entities take {size} bytes" in output, size is not None)
+                self.assertEqual(f"of 47 entities take {size} bytes" in output, size is not None, output)
+                if warns is not None:
+                    self.assertEqual("needs a bridge with version 0.33.0 or later" in output, warns)
 
     def test_the_order_of_names_in_another_alphabet_does_not_matter(self):
         names = [

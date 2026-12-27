@@ -1,13 +1,16 @@
 """What devices control without Home Assistant: the list that the page makes for the bridge."""
 
+import asyncio
 import json
 import os
 import subprocess
+from unittest.mock import patch
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_mqtt_message
 
+from custom_components.espnow2mqtt import hub
 from custom_components.espnow2mqtt.const import DOMAIN
 from custom_components.espnow2mqtt.links import CAN_DIM, FORMAT, commands_for
 
@@ -53,7 +56,7 @@ async def entry(hass, enable_custom_integrations, mqtt_mock, hass_storage):
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await send(hass, f"{BRIDGE}/availability", "online")
-    await send(hass, f"{BRIDGE}/health", {"max_links": 2, "links_version": 2})
+    await send(hass, f"{BRIDGE}/health", {"max_links": 2, "links_version": 4})
     await describe(
         hass,
         BUTTON,
@@ -81,6 +84,16 @@ async def entry(hass, enable_custom_integrations, mqtt_mock, hass_storage):
             "blind": {"platform": "cover", "payload_stop": None},
             "garage": {"platform": "cover", "device_class": "garage"},
             "door": {"platform": "lock"},
+            "spot": {
+                "platform": "light",
+                "brightness_template": "x",
+                "color_temp_template": "x",
+                "min_mireds": 153,
+                "max_mireds": 500,
+                "red_template": "x",
+            },
+            "fan": {"platform": "fan", "percentage_command_topic": "x", "speed_range_max": 3},
+            "shade": {"platform": "cover", "set_position_topic": "x"},
         },
     )
     await own(hass, BUTTON, MARK)
@@ -162,13 +175,36 @@ async def test_a_link_reaches_the_bridge(entry, add, remove, mqtt_mock):
         ("ON", {"trigger": "humidity", "when": "above 60 57\n"}),
         ("ON", {"trigger": "status", "when": "above 60 57"}),
         ("ON", {"trigger": "rssi", "when": "above -60 -65"}),
-        ("TOGGLE+60", {}),
+        ("TOGGLE+90000", {}),
+        ("NEXT", {}),
+        ("NEXT", {"control": "garage"}),
+        ("NEXT+60", {"control": "blind"}),
         ("BRIGHTER", {}),
         ("ON,brightness=20", {}),
         ("ON,brightness=0", {"control": "dimmer"}),
         ("ON,brightness=256", {"control": "dimmer"}),
         ("OFF,brightness=20", {"control": "dimmer"}),
         ("DARKER+60", {"control": "dimmer"}),
+        ("ON,speed=4", {"control": "fan"}),
+        ("ON,speed=0", {"control": "fan"}),
+        ("speed=2", {"control": "fan"}),
+        ("OFF,speed=2", {"control": "fan"}),
+        ("ON,speed=2", {"control": "relay"}),
+        ("position=101", {"control": "shade"}),
+        ("position=40+60", {"control": "shade"}),
+        ("OPEN,position=40", {"control": "shade"}),
+        ("position=40", {"control": "blind"}),
+        ("position=40", {"control": "garage"}),
+        ("ON,color_temp=152", {"control": "spot"}),
+        ("ON,color_temp=501", {"control": "spot"}),
+        ("ON,color=ff80", {"control": "spot"}),
+        ("ON,color=FF8000", {"control": "spot"}),
+        ("ON,color=ff8000,color_temp=300", {"control": "spot"}),
+        ("ON,brightness=51,brightness=52", {"control": "spot"}),
+        ("ON,brightness=000051", {"control": "spot"}),
+        ("ON,color=ff8000", {"control": "dimmer"}),
+        ("ON,effect=1", {"control": "spot"}),
+        ("ON,", {"control": "spot"}),
         ("ON+", {}),
         ("ON+90000", {}),
     ],
@@ -177,6 +213,44 @@ async def test_what_a_link_can_not_do(add, mqtt_mock, command, where):
     mqtt_mock.async_publish.reset_mock()
     assert await add(command, **where) == "invalid_link"
     mqtt_mock.async_publish.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("command", "control"),
+    [
+        ("ON,speed=2", "fan"),
+        ("ON,speed=3+600", "fan"),
+        ("position=0", "shade"),
+        ("position=40", "shade"),
+        ("ON,color_temp=153", "spot"),
+        ("ON,brightness=51,color_temp=370+60", "spot"),
+        ("ON,color=ff8000", "spot"),
+        ("ON,color_temp=500,brightness=255", "spot"),
+        ("ON,color=123456", "spot"),
+    ],
+)
+async def test_a_link_sets_a_speed_a_position_and_a_color(entry, add, mqtt_mock, command, control):
+    assert await add(command, control=control) is None
+    text = last_list(mqtt_mock)
+    assert text.endswith(f" {control} {command} long press")
+    assert dump("links", text) == text  # the bridge reads the same
+    assert shown(entry)[0]["works"]
+
+
+async def test_the_page_learns_what_a_control_can_be_set_to(entry):
+    (lamp,) = (d for d in entry.runtime_data.snapshot()["devices"] if d["mac"] == LAMP)
+    values = {e["key"]: e["values"] for e in lamp["entities"]}
+    assert values == {
+        "light": {},
+        "dimmer": {"brightness": [1, 255]},
+        "relay": {},
+        "blind": {},
+        "garage": {},
+        "door": {},
+        "spot": {"brightness": [1, 255], "color_temp": [153, 500], "color": [0, 0xFFFFFF]},
+        "fan": {"speed": [1, 3]},
+        "shade": {"position": [0, 100]},
+    }
 
 
 async def test_the_limits_of_the_bridge(hass, add):
@@ -208,6 +282,18 @@ async def test_sensors_and_ends_need_a_newer_bridge(hass, entry, add, mqtt_mock,
     async_fire_mqtt_message(hass, f"{BRIDGE}/health", json.dumps({"max_links": 2}))
     await hass.async_block_till_done()
     assert await add(command, **fields) == "links_unsupported"
+
+
+@pytest.mark.parametrize(("command", "control"), [("TOGGLE+300", "light"), ("NEXT", "blind")])
+async def test_one_button_needs_the_newest_bridge(hass, entry, add, mqtt_mock, command, control):
+    assert await add(command, control=control) is None
+    text = last_list(mqtt_mock)
+    assert dump("links", text) == text
+    assert shown(entry)[0]["works"]
+    await send(hass, f"{BRIDGE}/health", {"max_links": 2, "links_version": 2})
+    assert await add(command, control=control) == "links_unsupported"
+    # What that bridge can do still goes
+    assert await add("ON+300", control=control if control == "light" else "relay") is None
 
 
 async def test_a_change_takes_the_place_of_the_old_one(entry, add, change_links, mqtt_mock):
@@ -262,6 +348,24 @@ async def test_one_place_has_one_link_also_if_it_is_off(entry, add, change_links
     assert await change_links(add=[{**on, "control": "door"}], paused=True) == "invalid_link"
     assert await change_links(remove=[on]) is None
     assert shown(entry) == []
+
+
+async def test_two_can_be_turned_off_at_once(hass, entry, add):
+    links = [{**LINK, "control": control, "command": "ON"} for control in ("light", "dimmer")]
+    for link in links:
+        assert await add("ON", control=link["control"]) is None
+    hub = entry.runtime_data
+    save = hub._paused_store.async_save
+
+    async def slow(data):
+        await asyncio.sleep(0.01)
+        await save(data)
+
+    with patch.object(hub._paused_store, "async_save", slow):
+        await asyncio.gather(
+            *(hub.async_change_links("bridge", [link], [link], paused=True) for link in links)
+        )
+    assert {k["control"]: k["paused"] for k in shown(entry)} == {"light": True, "dimmer": True}
 
 
 async def test_nothing_is_lost_if_the_broker_fails(hass, entry, add, mqtt_mock, hass_storage):
@@ -390,5 +494,112 @@ def test_the_page_offers_what_the_bridge_accepts():
     assert sorted(offered) == sorted(dump("linkable").split())
     for key, known in offered.items():
         for command in known:
-            depends = command in ("TOGGLE", *CAN_DIM)
+            depends = command in ("TOGGLE", "NEXT", *CAN_DIM)
             assert depends or dump(key, command), f"the bridge refuses {key} {command}"
+
+
+# What the bridge says about a link, and a try from the page
+
+LINE = f"{BUTTON} {MARK} button {LAMP} light ON+300 long press"
+
+
+@pytest.fixture
+async def start_try(hass, entry, hass_ws_client, mqtt_mock):
+    """Ask the bridge to run links now. The answer comes when the bridge has said what it did."""
+    client = await hass_ws_client(hass)
+
+    async def start_try(*links):
+        before = mqtt_mock.async_publish.call_count
+        message = {"type": f"{DOMAIN}/try_links", "bridge": "bridge", "links": list(links)}
+        await client.send_json_auto_id(message)
+        for _ in range(100):
+            if mqtt_mock.async_publish.call_count >= before + len(links):
+                break
+            await asyncio.sleep(0.01)
+
+        async def answer():
+            got = await client.receive_json()
+            return got["result"]["results"] if got["success"] else got["error"]["translation_key"]
+
+        return answer
+
+    return start_try
+
+
+def activity(entry):
+    return [a for a in entry.runtime_data.snapshot()["activity"] if a["type"] == "link_failed"]
+
+
+async def test_the_page_tries_a_link(hass, entry, add, start_try, mqtt_mock):
+    assert await add("ON+300") is None
+    assert await add("ON", control="relay") is None
+    assert [link["last"] for link in shown(entry)] == [None, None]
+    answer = await start_try({**LINK, "command": "ON+300"}, {**LINK, "command": "ON", "control": "relay"})
+    sent = [c.args for c in mqtt_mock.async_publish.call_args_list[-2:]]
+    other = f"{BUTTON} {MARK} button {LAMP} relay ON long press"
+    assert sent == [
+        (f"{BRIDGE}/set/try_link", LINE, 1, False),
+        (f"{BRIDGE}/set/try_link", other, 1, False),
+    ]
+    await send(hass, f"{BRIDGE}/link_result", f"waits {other}")
+    await send(hass, f"{BRIDGE}/link_result", f"ran {LINE}")
+    assert await answer() == ["ran", "waits"]
+    assert [link["last"]["result"] for link in shown(entry)] == ["ran", "waits"]
+
+
+async def test_a_bridge_that_says_nothing_about_a_try(hass, entry, add, start_try, monkeypatch):
+    monkeypatch.setattr(hub, "TRY_TIMEOUT", 0.05)
+    assert await add("ON+300") is None
+    answer = await start_try({**LINK, "command": "ON+300"})
+    assert await answer() == ["no_answer"]
+    assert shown(entry)[0]["last"] is None
+    # What it says later is still what it did
+    await send(hass, f"{BRIDGE}/link_result", f"ran {LINE}")
+    assert shown(entry)[0]["last"]["result"] == "ran"
+
+
+async def test_only_what_the_bridge_runs_can_be_tried(hass, entry, add, change_links, start_try):
+    assert await add("ON+300") is None
+    assert await (await start_try({**LINK, "command": "OFF"}))() == "unknown_link"
+    # Not what is turned off
+    assert await change_links(add=[{**LINK, "command": "ON+300"}], paused=True) is None
+    assert await (await start_try({**LINK, "command": "ON+300"}))() == "unknown_link"
+    # An older bridge would not answer
+    assert await add("ON+300") is None
+    await send(hass, f"{BRIDGE}/health", {"max_links": 2, "links_version": 3})
+    assert await (await start_try({**LINK, "command": "ON+300"}))() == "links_unsupported"
+
+
+async def test_the_page_learns_what_a_link_did(hass, entry, add, remove):
+    assert await add("ON+300") is None
+    await send(hass, f"{BRIDGE}/links", f"{FORMAT}\n{LINE}")
+    await send(hass, f"{BRIDGE}/link_result", f"ran {LINE}")
+    (link,) = shown(entry)
+    assert link["last"]["result"] == "ran" and link["last"]["at"]
+    await send(hass, f"{BRIDGE}/link_result", f"back {LINE}")
+    assert shown(entry)[0]["last"]["result"] == "back"
+    assert activity(entry) == []
+
+    # Why it did nothing, once and not after every motion
+    for _ in range(3):
+        await send(hass, f"{BRIDGE}/link_result", f"UnknownDevice {LINE}")
+    assert shown(entry)[0]["last"]["result"] == "UnknownDevice"
+    (failed,) = activity(entry)
+    assert (failed["mac"], failed["name"], failed["detail"]) == (LAMP, "Lamp", "light")
+    assert (failed["message"], failed["bridge"]) == ("UnknownDevice", "bridge")
+    await send(hass, f"{BRIDGE}/link_result", f"ran {LINE}")
+    await send(hass, f"{BRIDGE}/link_result", f"waits {LINE}")
+    assert [a["message"] for a in activity(entry)] == ["UnknownDevice", "waits"]
+
+    # Not what it can't read, what is old, and what it doesn't run
+    for payload in ("ran", f"ran  {LINE}", f"{LINE}", f"ran {LINE} ".replace("ON+300", "OFF")):
+        await send(hass, f"{BRIDGE}/link_result", payload)
+    async_fire_mqtt_message(hass, f"{BRIDGE}/link_result", f"Unsupported {LINE}", retain=True)
+    await send(hass, "espnow2mqtt/other/link_result", f"Unsupported {LINE}")
+    assert shown(entry)[0]["last"]["result"] == "waits"
+    assert len(activity(entry)) == 2
+
+    # A link that comes back starts with nothing
+    await send(hass, f"{BRIDGE}/links", FORMAT)
+    await send(hass, f"{BRIDGE}/links", f"{FORMAT}\n{LINE}")
+    assert shown(entry)[0]["last"] is None

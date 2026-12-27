@@ -1,8 +1,12 @@
-// Several bridges on one broker.
+// Several bridges on one broker. The last test makes up random homes: E2M_HOMES=20000 tries more of
+// them, and E2M_FIRST_HOME=1234 E2M_HOMES=1 only number 1234, and says what happens in it.
 
+#include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <map>
 #include <memory>
+#include <random>
 #include <set>
 
 #include "bridge_rig.h"
@@ -125,24 +129,37 @@ struct Broker {
 
   // The device sends a report. Returns whether the bridge used it.
   bool hears(Board& board, rig::Device& device, float value = 1) {
-    const Effects effects = exchange(
-        *board.bridge, device, [&] { return device.report(Report{{{1, value}}}); }, now);
+    auto report = [&] { return device.report(Report{{{1, value}}}); };
+    Effects effects = exchange(*board.bridge, device, report, now);
+    const Result<rig::Answer> answer = opened(device, effects);
     carry_out(board, effects);
+    if (answer && answer->ack().describe_again) {
+      carry_out(board, exchange(*board.bridge, device, [&] { return device.describe()[0]; }, now));
+      effects = exchange(*board.bridge, device, report, now);
+      carry_out(board, effects);
+    }
     return !effects.refused;
   }
 
-  // Returns the device with its new key.
-  rig::Device pair(Board& board, const rig::Device& device) {
+  // Returns the device with its new key, or nothing if it keeps the old one.
+  std::optional<rig::Device> try_to_pair(Board& board, const rig::Device& device,
+                                         bool answer_gets_lost = false) {
     Joiner joiner{device};
     carry_out(board, board.bridge->on_mqtt_message(board.id.topic(kPermitJoinPart), "ON", now));
     const Effects answer = board.bridge->receive(joiner.request(), kClose, now);
-    CHECK(joiner.accept(answer));
+    if (answer_gets_lost || !joiner.accept(answer)) return std::nullopt;
     // The first one only tells it the epoch
     for (int i = 0; i < 2; ++i) {
       carry_out(board, exchange(*board.bridge, joiner.device,
                                 [&] { return joiner.device.describe()[0]; }, now));
     }
     return joiner.device;
+  }
+
+  rig::Device pair(Board& board, const rig::Device& device) {
+    const std::optional<rig::Device> paired = try_to_pair(board, device);
+    CHECK(paired.has_value());
+    return paired.value_or(device);
   }
 
   std::string owner_of(const rig::Device& device) {
@@ -400,10 +417,7 @@ TEST(a_device_that_was_forgotten_while_its_old_bridge_was_off_does_not_come_back
 
   // But the key is there in case that the device is still ours
   CHECK_EQ(old_home.devices.size(), 1u);
-  for (int i = 0; i < 2; ++i) {
-    broker.carry_out(old_home, exchange(*old_home.bridge, device,
-                                        [&] { return device.describe()[0]; }, broker.now));
-  }
+  CHECK(broker.hears(old_home, device));
   CHECK(broker.shown_by(device, old_home));
 }
 
@@ -545,10 +559,191 @@ TEST(health_has_what_a_support_question_needs) {
   CHECK_EQ(message.payload,
            std::string(R"({"version":")") + kLibraryVersion +
                R"(","mac":"3485180d0e0f","uptime":90,"boots":7,"wifi_rssi":-61,"channel":6,)"
-               R"("free_heap":120000,"devices":3,"max_devices":32,"max_links":64,"links_version":2})");
-  CHECK(health_message(kBridge, {90, 7, -61, 6, 120000, 3, 42}).payload.find(R"("links_version":2,"temperature":42})") !=
+               R"("free_heap":120000,"devices":3,"max_devices":32,"max_links":64,"links_version":4})");
+  CHECK(health_message(kBridge, {90, 7, -61, 6, 120000, 3, 42}).payload.find(R"("links_version":4,"temperature":42})") !=
         std::string::npos);
   BridgeHealth low;
   low.low_power = true;
   CHECK(health_message(kBridge, low).payload.find(R"("low_power":true})") != std::string::npos);
+}
+
+namespace {
+
+struct RandomHome {
+  static constexpr size_t kDevices = 3;
+  static constexpr size_t kNobody = SIZE_MAX;
+
+  Broker broker{};
+  std::mt19937 random;
+  bool tells;
+  std::vector<rig::Device> devices{};
+  std::vector<size_t> home = std::vector<size_t>(kDevices, kNobody);  // the bridge that paired it last
+  std::vector<bool> has_power{};
+  bool heard_all = true;  // no bridge was ever away, so each knows which devices were forgotten
+
+  RandomHome(uint32_t number, bool tells) : random(number), tells(tells) {}
+
+  uint32_t below(uint32_t end) { return random() % end; }
+  bool one_in(uint32_t n) { return below(n) == 0; }
+
+  void tell(const char* what, size_t which) {
+    if (tells) std::printf("  %llu %s %zu\n", static_cast<unsigned long long>(broker.now), what, which);
+  }
+
+  void build() {
+    for (size_t i = 0; i < kDevices; ++i) {
+      rig::Device device = hall_device();
+      device.mac[5] = static_cast<uint8_t>(0xc0 + i);
+      devices.push_back(device);
+    }
+    const bool backups = one_in(2);
+    const size_t bridges = 2 + below(2);
+    for (size_t i = 0; i < bridges; ++i) {
+      Mac mac = kLow;
+      mac[5] = static_cast<uint8_t>(i + 1);
+      Board& board = broker.add(mac, {}, one_in(3) ? "bridge_" + std::to_string(i) : kDefaultBridgeName);
+      board.backup = backups && !one_in(3);
+      has_power.push_back(true);
+      broker.boot(board);
+      broker.run(below(5000));
+    }
+    broker.run(kLong);
+  }
+
+  bool is_online(size_t i) { return has_power[i] && broker.boards[i].connected; }
+
+  void boot(size_t i) {
+    if (is_online(i)) broker.cut(broker.boards[i]);
+    has_power[i] = true;
+    broker.boot(broker.boards[i]);
+  }
+
+  void something_happens() {
+    const size_t d = below(kDevices), b = below(static_cast<uint32_t>(broker.boards.size()));
+    Board& board = broker.boards[b];
+    switch (below(9)) {
+      case 0:
+      case 1:
+        if (!is_online(b) || !board.bridge->has_name()) break;
+        if (one_in(5)) {
+          tell("the answer to a pairing gets lost, device", d);
+          broker.try_to_pair(board, devices[d], true);
+        } else if (const auto paired = broker.try_to_pair(board, devices[d])) {
+          // Not if the bridge has it already, or is busy with another one
+          tell("device", d);
+          tell("  pairs with bridge", b);
+          devices[d] = *paired;
+          home[d] = b;
+        }
+        break;
+      case 2:
+      case 3:
+        if (home[d] == kNobody || !has_power[home[d]]) break;
+        tell("report of device", d);
+        broker.hears(broker.boards[home[d]], devices[d]);
+        break;
+      case 4:
+        if (!is_online(b)) break;
+        tell("no connection for bridge", b);
+        heard_all = false;
+        broker.cut(board);
+        break;
+      case 5:
+        if (!has_power[b] || board.connected) break;
+        tell("connection for bridge", b);
+        broker.connect(board);
+        break;
+      case 6:
+        tell("start of bridge", b);
+        boot(b);
+        break;
+      case 7:
+        if (!has_power[b]) break;
+        tell("no power for bridge", b);
+        heard_all = false;
+        if (board.connected) broker.cut(board);
+        has_power[b] = false;
+        break;
+      case 8:
+        if (one_in(4)) {
+          tell("the broker loses everything", 0);
+          broker.retained.clear();
+          for (size_t i = 0; i < broker.boards.size(); ++i) {
+            if (!is_online(i)) continue;
+            broker.cut(broker.boards[i]);
+            broker.connect(broker.boards[i]);
+          }
+        } else if (one_in(3)) {
+          tell("somebody forgets device", d);
+          broker.publish({forget_topic(d), "PRESS", false, true});
+          if (home[d] != kNobody && listens_for(broker.boards[home[d]], d)) home[d] = kNobody;
+        }
+        break;
+    }
+    broker.run(one_in(3) ? below(12000) : below(400));
+  }
+
+  // From then on, all is well
+  void calm_down() {
+    for (size_t i = 0; i < broker.boards.size(); ++i) {
+      if (!is_online(i)) has_power[i] ? broker.connect(broker.boards[i]) : boot(i);
+      broker.run(below(3000));
+    }
+    broker.run(20000);
+    for (int i = 0; i < 3; ++i) {
+      for (size_t d = 0; d < kDevices; ++d) {
+        if (home[d] != kNobody) broker.hears(broker.boards[home[d]], devices[d], 42);
+      }
+      broker.run(4000);
+    }
+  }
+
+  std::string forget_topic(size_t d) const {
+    return "espnow2mqtt/" + mac_text(devices[d].mac) + "/set/e2m_forget";
+  }
+  bool listens_for(const Board& board, size_t d) const {
+    return board.connected && listens_to(board.subscribed, forget_topic(d));
+  }
+
+  void check() {
+    std::set<std::string> names;
+    for (const Board& board : broker.boards) {
+      CHECK(board.bridge->has_name());
+      CHECK(names.insert(board.id.name).second);
+      CHECK_EQ(broker.retained[board.id.topic(kAvailabilityPart)], std::string("online"));
+    }
+    for (size_t d = 0; d < kDevices; ++d) {
+      if (home[d] == kNobody) {
+        if (heard_all) CHECK(broker.retained.count(discovery_topic(devices[d].mac)) == 0);
+        continue;
+      }
+      const Board& its = broker.boards[home[d]];
+      CHECK(its.devices.count(devices[d].mac) == 1);
+      CHECK_EQ(broker.owner_of(devices[d]), mac_text(its.id.mac));
+      CHECK(broker.shown_by(devices[d], its));
+      CHECK_EQ(broker.retained["espnow2mqtt/" + mac_text(devices[d].mac) + "/state/temperature"],
+               std::string("42"));
+      for (const Board& board : broker.boards) CHECK_EQ(listens_for(board, d), &board == &its);
+    }
+  }
+};
+
+uint32_t setting(const char* name, uint32_t usual) {
+  const char* value = std::getenv(name);
+  return value ? static_cast<uint32_t>(std::strtoul(value, nullptr, 10)) : usual;
+}
+
+}  // namespace
+
+TEST(every_device_stays_with_the_bridge_that_paired_it_last_in_random_homes) {
+  const uint32_t first = setting("E2M_FIRST_HOME", 0), homes = setting("E2M_HOMES", 60);
+  for (uint32_t number = first; number < first + homes; ++number) {
+    const int failures = check::failures();
+    RandomHome home(number, homes == 1);
+    home.build();
+    for (uint32_t left = 10 + home.below(40); left > 0; --left) home.something_happens();
+    home.calm_down();
+    home.check();
+    if (check::failures() != failures) std::printf("  in the random home %u\n", number);
+  }
 }

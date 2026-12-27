@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <optional>
 
 #include "espnow2mqtt/esp8266_update.h"
 #include "espnow2mqtt/flash_log.h"
@@ -73,20 +74,57 @@ bool add_broadcast_peer() {
                 esp_now_add_peer(to.data(), ESP_NOW_ROLE_COMBO, 0, nullptr, 0) == 0);
 }
 
-// The sector that the linker scripts reserve for the EEPROM library.
-class EepromSector final : public FlashSector {
+class Sector final : public FlashSector {
  public:
+  explicit Sector(uint32_t start) : start_(start) {}
+
   bool read(size_t offset, uint32_t* data, size_t size) override {
-    return worked("read flash", ESP.flashRead(start() + offset, data, size));
+    return worked("read flash", ESP.flashRead(start_ + offset, data, size));
   }
   bool write(size_t offset, const uint32_t* data, size_t size) override {
-    return worked("write flash", ESP.flashWrite(start() + offset, data, size));
+    return worked("write flash", ESP.flashWrite(start_ + offset, data, size));
   }
-  bool erase() override { return worked("erase flash", ESP.flashEraseSector(start() / kSize)); }
+  bool erase() override { return worked("erase flash", ESP.flashEraseSector(start_ / kSize)); }
 
  private:
-  static uint32_t start() { return EEPROM_start - kFlashAddress; }
+  const uint32_t start_;  // from the start of the flash
 };
+
+// Where the pairing is, in two copies, so that a power loss during an erase can't lose it.
+//
+// The linker scripts reserve one sector, for the EEPROM library. The other copy takes the
+// last sector of the flash that a firmware and its update share, in front of the file
+// system. Without the EEPROM sector, both copies are there. An update of ours ends in
+// front of them. An older version's doesn't, and neither does the core's: what those leave
+// there is no value, and the next save erases it.
+struct Storage {
+  explicit Storage(bool has_eeprom_sector) {
+    const uint32_t free_end = FS_start - kFlashAddress;
+    const uint32_t taken = (has_eeprom_sector ? 1 : 2) * FlashSector::kSize;
+    // Not if the firmware itself reaches that far
+    const bool fits = free_end >= taken && ESP.getSketchSize() <= free_end - taken;
+    update_end = fits ? free_end - taken : free_end;
+    if (has_eeprom_sector) {
+      first.emplace(EEPROM_start - kFlashAddress);
+      if (fits) second.emplace(update_end);
+    } else if (fits) {
+      first.emplace(update_end + FlashSector::kSize);
+      second.emplace(update_end);
+    }
+    if (first) log.emplace(*first, second ? &*second : nullptr);
+  }
+
+  uint32_t update_end;  // of the flash that a new firmware can wait in
+  std::optional<Sector> first;
+  std::optional<Sector> second;
+  std::optional<FlashLog<DeviceFlash>> log;
+};
+
+// There is one port on a chip.
+Storage& storage(bool has_eeprom_sector) {
+  static Storage storage(has_eeprom_sector);
+  return storage;
+}
 
 class WholeFlash final : public Esp8266Flash {
  public:
@@ -102,12 +140,6 @@ class WholeFlash final : public Esp8266Flash {
     return worked("erase flash", ESP.flashEraseSector(sector));
   }
 };
-
-FlashLog<DeviceFlash>& flash_log() {
-  static EepromSector sector;
-  static FlashLog<DeviceFlash> log(sector);
-  return log;
-}
 
 }  // namespace
 
@@ -159,9 +191,22 @@ void Esp8266Port::keep_rtc(const DeviceRtc& rtc) {
   worked("write RTC memory", ESP.rtcUserMemoryWrite(kRtcOffset, words.data(), sizeof words));
 }
 
-std::optional<DeviceFlash> Esp8266Port::load() { return flash_log().load(); }
+std::optional<DeviceFlash> Esp8266Port::load() {
+  Storage& flash = storage(has_eeprom_sector_);
+  return flash.log ? flash.log->load() : std::nullopt;
+}
 
-bool Esp8266Port::save(const DeviceFlash& flash) { return flash_log().save(flash); }
+bool Esp8266Port::save(const DeviceFlash& flash) {
+  Storage& to = storage(has_eeprom_sector_);
+  return to.log && to.log->save(flash);
+}
+
+bool Esp8266Port::has_flash() { return storage(has_eeprom_sector_).log.has_value(); }
+
+bool Esp8266Port::found_saved() {
+  Storage& flash = storage(has_eeprom_sector_);
+  return flash.log && flash.log->has_value();
+}
 
 bool Esp8266Port::start_radio(bool hears_devices) {
   hears_all_devices = hears_devices;
@@ -241,7 +286,7 @@ std::optional<UpdateProblem> Esp8266Port::store_firmware(const FirmwarePart& par
   }
   static WholeFlash flash;
   static Esp8266Update update(flash);
-  const uint32_t room_end = FS_start - kFlashAddress;
+  const uint32_t room_end = storage(has_eeprom_sector_).update_end;
   if (const auto problem = update.store(part, ESP.getSketchSize(), room_end)) return problem;
   if (!part.last) return std::nullopt;
   eboot_command order{};

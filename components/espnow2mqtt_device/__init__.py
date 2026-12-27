@@ -173,7 +173,8 @@ LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
 
 # Limits of the library
 MAX_ENTITIES = 64  # kMaxStoredEntities. The device also counts what a light and the like can do
-MAX_DESCRIPTION = 2048  # kMaxStoredDescription
+MAX_DESCRIPTION = 4096  # kMaxStoredDescription
+OLD_MAX_DESCRIPTION = 2048  # of a bridge before 0.33.0
 MAX_OPTIONAL = 32
 MAX_PAIRING_CODE = 32
 SAFE_PAIRING_CODE = 6
@@ -192,7 +193,7 @@ TAG_SCANNER = "tag_scanner"  # the key of the entity that a device with a tag re
 
 # What the ESP8266 keeps in ESPHome's preferences, which check their own size
 FLASH_BYTES = 36  # DeviceFlash
-RTC_BYTES = 64  # DeviceRtc
+RTC_BYTES = 68  # DeviceRtc
 FOUND_BYTES = 4  # which optional entities had a value
 
 espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
@@ -556,15 +557,20 @@ def _full_name(entity: ConfigType, full_config: ConfigType) -> str:
     return f"{devices[entity[CONF_DEVICE_ID].id][CONF_NAME]} {name}".strip()
 
 
+def _without_prefix(key: str) -> str:
+    return re.sub(f"^({RESERVED_PREFIX})+", "", key)
+
+
 def _automatic_key(entity: ConfigType, name: str, taken: set[str]) -> str:
     # An id that ESPHome made up changes with the order in the file
     id_ = entity[CONF_ID]
     text = id_.id.lower() if id_.is_manual else slugify(name)
-    key = re.sub(r"[^a-z0-9_]", "", text).removeprefix(RESERVED_PREFIX)[:MAX_KEY]
+    key = _without_prefix(re.sub(r"[^a-z0-9_]", "", text))[:MAX_KEY]
     if name and not id_.is_manual and _loses_letters(name, key):
         # Several names could end as the same key, and its number would depend on their order
         end = f"{zlib.crc32(name.encode()):08x}"
-        key = f"{key[: MAX_KEY - len(end) - 1].strip('_')}_{end}".removeprefix("_")
+        start = _without_prefix(key[: MAX_KEY - len(end) - 1].strip("_"))
+        key = f"{start}_{end}".removeprefix("_")
     key = key or "main"
     others = (f"{key[: MAX_KEY - 3]}_{number}" for number in count(2))
     return next(free for free in chain([key], others) if free not in taken)
@@ -846,6 +852,11 @@ def _final_validate(config: ConfigType) -> ConfigType:
             f"The names, units and so on of {len(_entities(config))} entities take {size} bytes or "
             f"more, but a bridge keeps only {MAX_DESCRIPTION} for each device. Give 'internal: true' "
             "to entities that you don't need in Home Assistant, or use shorter names and ids"
+        )
+    if size > OLD_MAX_DESCRIPTION:
+        _LOGGER.warning(
+            "This device has so many entities that it needs a bridge with version 0.33.0 or later. "
+            "An older one doesn't show it in Home Assistant, so update the bridge first"
         )
 
     if CONF_PAIRING_CODE not in config and _opens_a_door(config, full_config):
