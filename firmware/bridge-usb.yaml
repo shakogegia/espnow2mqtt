@@ -39,9 +39,14 @@ ota:
     manifest: ${update_manifest}
 
 espnow:
-  # For a new bridge. Flash keeps the one that somebody sets in Home Assistant, and the one from an earlier time on Wi-Fi
+  # Until the bridge has chosen one. Flash keeps that, the one that somebody sets in Home Assistant, and the one from an
+  # earlier time on Wi-Fi.
   channel: 1
+  # Lets ESP32s get their updates in frames of up to 1042 bytes. Costs up to 14 KB of RAM.
+  max_payload_size: 1042
 
 espnow2mqtt:
   id: bridge
   connection: usb
+  # A new bridge takes the quietest of the channels 1, 6 and 11. Remove this line to stay on the one above.
+  choose_channel: true

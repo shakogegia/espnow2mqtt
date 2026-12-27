@@ -1,0 +1,55 @@
+esphome:
+  name: doorbell
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source: github://shakogegia/espnow2mqtt@main
+    refresh: 0s
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+
+time:
+  - platform: espnow2mqtt_device
+    id: sntp_time
+
+switch:
+  - platform: gpio
+    pin: GPIO5
+    id: chime
+    name: Chime
+
+binary_sensor:
+  - platform: gpio
+    pin: GPIO18
+    name: Bell
+    on_press:
+      - if:
+          condition:
+            espnow2mqtt_device.connected:
+          then:
+            - homeassistant.event:
+                event: esphome.doorbell
+                data:
+                  door: front
+          else:
+            - switch.turn_on: chime
+      - homeassistant.action:
+          action: notify.phone
+          data_template:
+            message: "Someone is at the {{ door }}"
+          variables:
+            door: return "front";
+      - homeassistant.action:
+          action: light.turn_on
+          data:
+            entity_id: light.hall, light.stairs
+      - lambda: |-
+          ESP_LOGI("bell", "Signal: %.0f", id(signal_db).state);
+          ESP_LOGI("bell", "Pressed");

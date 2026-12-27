@@ -12,6 +12,7 @@
 #include "espnow2mqtt/description.h"
 #include "espnow2mqtt/error.h"
 #include "espnow2mqtt/firmware.h"
+#include "espnow2mqtt/pairing.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 #include "espnow2mqtt/relay.h"
@@ -33,6 +34,10 @@ struct DeviceConfig {
   bool relay = false;  // pass on the frames of others. Only with listening
   // The caller does what DeviceEffects::low_power says. Some boards can only be heard then.
   bool can_lower_power = false;
+  // Frames that arrive while the caller stores a part of a firmware reach the session later.
+  // Without it, the session never asks for more before a part is stored.
+  bool hears_while_storing = true;
+  bool takes_long_frames = false;  // up to kMaxLongFrame
 };
 
 // What the device keeps in flash. All zero on a new device. Store it as one
@@ -57,7 +62,8 @@ struct DeviceRtc {
   uint8_t relayed = 0;  // the last answer came through a relay
   uint8_t low_power_wins = 0;
   uint8_t late_sleeps = 0;  // in a row, each with values that didn't arrive
-  uint8_t unused[3] = {};
+  uint8_t relay_first = 0;  // see DeviceSession::learn_way()
+  uint8_t unused[2] = {};
 };
 
 enum class Notice : uint8_t {
@@ -81,9 +87,7 @@ struct FirmwarePart {
   uint32_t offset = 0;
   uint32_t size = 0;  // of the whole firmware
   Bytes data;
-  // The whole firmware was authentic. Let the chip start it from now on, and
-  // call update_stored().
-  bool last = false;
+  bool last = false;  // the whole firmware was authentic, so let the chip start it from now on
 };
 
 // What the caller must do, in the order of the members.
@@ -99,8 +103,11 @@ struct DeviceEffects {
   std::optional<bool> low_power;
   std::optional<Frame> send;
   std::optional<Notice> notice;
-  std::optional<FirmwarePart> firmware;  // call update_failed() if that doesn't work
+  std::optional<FirmwarePart> firmware;  // then call part_stored() or update_failed()
   bool restart = false;                  // with the new firmware
+  // The bridge has started again or is another one. Values that the last one had confirmed
+  // may never have reached MQTT, so report all of them again.
+  bool new_bridge = false;
 };
 
 // A device's side of the protocol, without radio, flash or a clock. The inputs
@@ -160,12 +167,15 @@ class DeviceSession {
   void poll();
 
   // The answers to DeviceEffects::firmware.
-  void update_stored();
+  void part_stored(uint32_t took_ms = 0);
   void update_failed(UpdateProblem problem);
   bool updating() const { return update_ != nullptr; }
 
   // True once a bridge has answered with the device's key.
   bool reached_bridge() const { return reached_bridge_; }
+
+  // The same, until the bridge doesn't answer any more. It can answer without MQTT.
+  bool connected() const { return connected_; }
 
   // True while the bridge hears the device better at low power than at full power.
   bool prefers_low_power() const;
@@ -189,6 +199,7 @@ class DeviceSession {
     size_t sends = 0;
     size_t items = 0;                // how many of outbox_ are in it
     std::vector<std::string> asked;  // the paths in a Hello
+    bool answered = false;           // but more Blocks of the answer are on their way
   };
 
   struct Attempt {
@@ -209,12 +220,15 @@ class DeviceSession {
   };
 
   struct Pairing {
-    KeyPair keys;
-    Bytes frame;
+    std::optional<KeyPair> keys;       // for PairReq
+    Bytes frame;                       // the PairReq
+    std::optional<KeyPair> code_keys;  // for CodePairReq, if the device has a code
+    SessionId session{};
+    Bytes code_frame;  // the CodePairReq
     uint64_t deadline = 0;
     uint64_t next_send = 0;
     size_t sends = 0;
-    bool wrong_code = false;
+    size_t wrong_codes = 0;
     std::optional<Link> trial;  // derived, but the bridge has not used it yet
   };
 
@@ -222,12 +236,23 @@ class DeviceSession {
   struct Update {
     std::optional<Manifest> manifest;  // authentic and newer
     uint32_t received = 0;
+    Bytes gathered;                    // the last part of that, which the caller doesn't have yet
     Sha256 hash;
     uint64_t ask_at = 0;
     std::optional<uint64_t> waits_since;  // for a block that the bridge doesn't have yet
     std::optional<Fetch> result;          // to tell the bridge
-    FetchStep asked = FetchStep::Manifest;  // in the last Fetch
-    bool storing = false;                 // until the caller has stored the last part
+    Fetch asked;                          // the last one
+    uint8_t max_chunks = 1;               // that the bridge can send for one Fetch
+    uint8_t chunks = 1;                   // that get through, see on_chunks()
+    uint8_t whole_answers = 0;            // in a row
+    uint8_t offered = 0;                  // ways that the bridge and this device can use
+    uint8_t ways = 0;                     // those that get through
+    bool relays_can = false;              // the bridge can use them through a relay
+    uint8_t trouble = 0;                  // with them, see on_faster_answer()
+    uint16_t whole_since = 0;             // answers since the device gave up one of them
+    uint16_t answers_to_retry = 0;
+    bool storing = false;                 // no Fetch until the caller has stored a part
+    DownloadReport report;
     bool told = false;
   };
 
@@ -244,6 +269,7 @@ class DeviceSession {
   void start_describe(uint64_t now, DeviceEffects& out);
   void start_outbox(uint64_t now, DeviceEffects& out);
   void start_hello(uint64_t now, DeviceEffects& out);
+  bool only_measurements() const;
   bool wants_hello(uint64_t now) const;
   void start_picture(uint64_t now, DeviceEffects& out);
   void start_fetch(uint64_t now, DeviceEffects& out);
@@ -252,8 +278,11 @@ class DeviceSession {
   void transmit(uint64_t now, DeviceEffects& out);
   void tune(uint8_t channel, bool low_power, DeviceEffects& out);
   void compare_powers();
+  void learn_way();
+  bool starts_with_broadcast() const;
   void be_forgotten(DeviceEffects& out);
   void stop_update();
+  void continue_update();
   void give_up(uint64_t now, DeviceEffects& out);
   void release();
 
@@ -262,9 +291,20 @@ class DeviceSession {
   void on_states(const std::vector<std::optional<std::string>>& values, uint64_t now,
                  DeviceEffects& out);
   void on_fetch_answer(const Packet& packet, uint64_t now, DeviceEffects& out);
+  void on_chunks(bool all_came);
+  void on_faster_answer(bool all_came);
+  void retry_faster();
+  bool can_be_faster() const;
+  void restart_ways();
   std::optional<UpdateProblem> on_manifest(ByteView encoded);
-  std::optional<UpdateProblem> on_firmware(Bytes data, DeviceEffects& out);
+  std::optional<UpdateProblem> on_firmware(ByteView data);
+  void store_gathered(DeviceEffects& out);
+  Result<void> make_pairing_keys(bool with_code);
+  Result<void> make_pairing_frame(bool with_code);
   void on_pair_resp(ByteView frame);
+  void on_code_pair_resp(ByteView frame);
+  void on_wrong_code();
+  void try_key(const Link& link);
   void seek_bridge(uint64_t now, DeviceEffects& out);
 
   Result<void> add_moment(ReportItem item);
@@ -273,6 +313,7 @@ class DeviceSession {
   Result<void> check_room(size_t events) const;
   bool save_epoch(DeviceEffects& out);
   void save_in(DeviceEffects& out);
+  bool is_new_bridge(uint64_t now) const;
 
   DeviceConfig config_;
   Bytes description_;
@@ -282,8 +323,15 @@ class DeviceSession {
 
   SeqCounter seq_;
   uint32_t bridge_epoch_ = 0;
+  struct Confirmed {
+    uint32_t epoch;
+    uint64_t at;
+  };
+  std::optional<Confirmed> confirmed_;  // the last packet that the bridge has used
   bool relayed_ = false;       // the last answer came through a relay
+  uint8_t relay_first_ = 0;    // for so many more answers of the bridge itself, see learn_way()
   bool wants_signals_ = false;  // what the last answer said
+  bool takes_extras_ = false;
   uint8_t radio_channel_ = 0;  // 0 until the first tune()
   bool radio_low_ = false;
   uint8_t low_power_wins_ = 0;  // packets that needed low power, see compare_powers()
@@ -291,6 +339,8 @@ class DeviceSession {
   uint8_t unused_answers_ = 0;  // in a row, each asked to send again
 
   std::vector<Outgoing> outbox_;
+  std::optional<uint64_t> reported_at_;
+  bool resting_ = false;  // has only measurements, and the last report was a moment ago
   std::optional<Picture> picture_;
   std::optional<size_t> next_part_;  // of the description
   std::optional<Seq> confirm_;
@@ -298,6 +348,7 @@ class DeviceSession {
   bool hello_due_ = false;
   bool nudged_ = false;
   bool hello_was_last_ = true;
+  std::optional<uint64_t> heard_at_;  // the bridge, by its last answer
   std::optional<uint64_t> last_hello_;
   uint32_t hello_gap_ms_ = kHelloGapMs;
   std::vector<Watched> watched_;
@@ -312,7 +363,9 @@ class DeviceSession {
 
   std::optional<Pairing> pairing_;
   std::unique_ptr<Update> update_;  // large, and rarely there
+  std::unique_ptr<Update> unfinished_;  // when the connection got lost, see continue_update()
   bool reached_bridge_ = false;
+  bool connected_ = false;
   std::unique_ptr<Relay> relay_;  // only if config_.relay, because it is large
 };
 

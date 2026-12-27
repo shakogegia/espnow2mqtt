@@ -1,6 +1,6 @@
 # How it works
 
-This document explains how espnow2mqtt works and why. The [protocol reference](protocol.md) has the exact byte layouts, validation rules, and discovery mapping. The open decisions are listed at the end.
+This document explains how espnow2mqtt works and why. The [protocol reference](protocol.md) has the exact byte layouts, validation rules, and discovery mapping.
 
 ## The parts
 
@@ -43,7 +43,7 @@ The bridge decodes each description as untrusted input. It rejects bad keys, dup
 
 ## Packets
 
-ESP-NOW v1 carries at most 250 bytes. Every device and the bridge use v1 frames, so ESP32 and ESP8266 devices can share one bridge.
+ESP-NOW v1 carries at most 250 bytes. Every device and the bridge use v1 frames, so ESP32 and ESP8266 devices can share one bridge. The one exception is the data of a new firmware: an ESP32 that asks for it gets it in [longer frames](protocol.md#long-and-fast).
 
 | Field | Bytes | Encrypted | Signed | Notes |
 |---|---|---|---|---|
@@ -59,7 +59,7 @@ ESP-NOW v1 carries at most 250 bytes. Every device and the bridge use v1 frames,
 | payload | up to 217 | yes | yes | Depends on `type` |
 | `tag` | 8 | no | n/a | The authentication tag |
 
-That is 33 bytes of overhead, which leaves 217 bytes of payload. `ttl` is the last header byte, so the signed part of the header is one block, bytes 0 to 23. `PairReq` and `PairResp` travel unencrypted and without a tag, so they can carry 225 bytes. The [protocol reference](protocol.md#frames) has the offsets and the payload layouts.
+That is 33 bytes of overhead, which leaves 217 bytes of payload. `ttl` is the last header byte, so the signed part of the header is one block, bytes 0 to 23. The four pairing packets travel unencrypted and without a tag, so they can carry 225 bytes. The [protocol reference](protocol.md#frames) has the offsets and the payload layouts.
 
 ### Packet types
 
@@ -67,6 +67,7 @@ That is 33 bytes of overhead, which leaves 217 bytes of payload. `ttl` is the la
 |---|---|---|
 | `PairReq` | device to bridge | Device public key. Sent unencrypted while pairing is allowed |
 | `PairResp` | bridge to device | Bridge public key and a proof that the bridge knows the pairing code |
+| `CodePairReq`, `CodePairResp` | both | The same for a device with a pairing code, where nobody can try codes against the proof |
 | `Describe` | device to bridge | The description, split across several packets if it is too long for one |
 | `Report` | device to bridge | Entity values and events |
 | `Hello` | device to bridge | "I am awake." Confirms commands and lists the Home Assistant states that the device wants |
@@ -125,10 +126,11 @@ Each link has one trigger and one action, and there are no conditions. Those bel
 An ESP8266 can be a device, and it uses the same packets, keys and pairing as an ESP32. It can't be the bridge: its memory is small, and its compiler lacks parts of C++ that the bridge uses.
 
 - **Radio.** Every frame is a broadcast. Into a frame to one address, the ESP8266's SDK writes that address as the BSSID too, and an ESP32 that has joined a router never gets such a frame ([esp-idf#10341](https://github.com/espressif/esp-idf/issues/10341)). A radio doesn't confirm a broadcast, but the bridge's answer does.
-- **Crypto.** The ESP8266 has no mbedTLS. Its Arduino core has BearSSL, which has the same AES-CCM, X25519 and HMAC-SHA256. The encryption is not weaker. `make test-esp8266` runs the tests of the crypto and the packets on an emulated ESP8266 processor, with the library that the real chip gets.
+- **Crypto.** The ESP8266 has no mbedTLS. Its Arduino core has BearSSL, which has the same AES-CCM, X25519, HMAC-SHA256 and SHA-512. The encryption is not weaker. `make test-esp8266` runs the tests of the crypto and the packets on an emulated ESP8266 processor, with the library that the real chip gets.
 - **Random numbers.** Pairing needs a random private key. Espressif doesn't document how good the ESP8266's random numbers are. The library takes them with the radio on, takes 16 times as many as it needs, and hashes them. That is the one place where an ESP8266 rests on less evidence than an ESP32.
-- **Stack.** A sketch has 4 KB of stack. X25519 alone needs 2.7 KB, so it runs on the second stack that the core has for BearSSL. That takes 6 KB of heap while it runs. The rest of the library uses up to 2.6 KB, when it derives the keys of a new pairing. `make test-esp8266` measures that on an emulated processor, and fails above 2.7 KB, because ESPHome, the handlers and interrupts need the rest.
+- **Stack.** A sketch has 4 KB of stack. X25519 alone needs 2.7 KB, so it runs on the second stack that the core has for BearSSL. So do the hashes that a pairing needs. That takes 6 KB of heap while it runs. The rest of the library uses up to 2.3 KB. `make test-esp8266` measures that on an emulated processor, and fails above 2.7 KB, because ESPHome, the handlers and interrupts need the rest.
 - **Flash.** There is no NVS. A sketch keeps the epoch and the key in the sector of Arduino's EEPROM library, and writes each change to a new place in it. The sector is erased about once in 90 changes. A power loss in that moment loses the pairing. ESPHome erases its settings with every change, so there it can happen at any start or command. The key and the epoch are lost together, so no nonce can repeat.
+- **Updates.** There is one place for a running firmware. A new one is written into the free flash behind it, and the bootloader copies it over the old one at the next start. So there is no way back if the new one doesn't work, or if the power fails during the copy. A bootloader of our own could change that, but it would need another first install, and a mistake in it would be worse. So updates are off, and the owner has to accept the risk: ESPHome refuses the config without `accept_risk`, and the library without `accept_update_risk`. The device checks all that it can before the copy: the signature, the SHA-256 of what it received, and then the checksum and the flash size of what it reads back from the flash.
 - **Deep sleep.** The timer wakes the chip only if GPIO16 is connected to RST. No other pin can wake it, but a contact from RST to GND can. The chip reports both as the same wake. It can sleep for about 3 hours at most.
 
 ## Security
@@ -145,19 +147,28 @@ ESP-NOW's own encryption can't be used. It doesn't work for broadcasts, it allow
 
 ### Pairing
 
-1. If the device has a pairing code, you type it into the bridge's **Pairing code** field in Home Assistant.
+1. If the device has a [pairing code](#pairing-codes), you type it into the bridge's **Pairing code** field in Home Assistant.
 2. You turn on the bridge's **Pair new devices** switch. Pairing stays allowed for 2 minutes.
 3. You hold the new device near the bridge and start its pairing mode.
-4. The device broadcasts `PairReq` with an X25519 public key.
+4. The device broadcasts `PairReq` with an X25519 public key, or `CodePairReq` if it has a code.
 5. The bridge accepts the request only while pairing is allowed and only if the signal is strong. An ordinary device has to be close for that. This keeps a neighbor's device out, but it isn't [protection against an attacker](#what-this-does-not-protect-against). A device that sends [with low power](protocol.md#transmit-power) says so, and may arrive weaker.
 6. The bridge answers with its own public key. Both sides derive the device key from the shared secret, both public keys, both MAC addresses, and the code.
 7. The device sends `Describe`, encrypted with the new key. Its entities appear in Home Assistant, and **Pair new devices** turns off.
 
 Both sides keep an older key until the new one has worked. Someone who sends a `PairReq` with the MAC address of your device can't lock it out, because the bridge refuses the address of a device that it has. It also refuses your own device if that lost its key, for example because you erased its flash. **Last pairing result** says so, and after **Forget device** you can pair it again. There is one exception: a device that has sent nothing but its description since it paired may have missed the bridge's answer, so it can try again.
 
+#### Pairing codes
+
+A code can be as short as 6 digits. The device and the bridge use it in [CPace](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/), a password-authenticated key exchange that the CFRG of the IRTF chose for two sides with the same password. As in the exchange without a code, both send an X25519 public key. But they don't start from the fixed base point. They start from a point that a hash makes from the code. Two sides with different codes get different secrets, and nothing that they send tells how the codes differ. So an attacker has to be there and can try one code with each exchange. He can't record something and try the others at home.
+
+- **Few tries.** The bridge gives at most 10 answers while pairing is allowed, and then turns it off. With 6 random digits, that is a chance of 1 in 100,000. A device stops its search after 3 wrong answers. On mains power it waits before it looks again, for 30 seconds at first and up to an hour later, because it could be new for weeks.
+- **Standard parts.** X25519 and SHA-512 come from mbedTLS or BearSSL. The map from the hash to the point is Elligator 2 of RFC 9380, which neither has, so it is in `cpace.cpp`. The tests compare all of it with the numbers in the draft and with a second implementation in Python.
+- **No way back to the old method.** Before 0.21.0, the bridge's answer had a proof that anybody could try codes against. A bridge now gives that answer only if the code has 16 characters or more, or none is set. Otherwise an attacker could say that he is an old device, and learn the code of a new one. So an old device with a shorter code has to be updated before it can pair with a new bridge. A device that is already paired isn't affected.
+- **An old bridge with a new device** still works. The device sends the old request too. That is as safe as it was: a short code is weak until the bridge is updated.
+
 The code never goes back to Home Assistant, into the log, or over the radio.
 
-The **Forget device** button on a device's page removes it. The bridge deletes the device record and removes the device from Home Assistant. If you delete the device only in Home Assistant, the bridge doesn't notice and announces it again after the next reconnect.
+The **Forget device** button on a device's page removes it. The bridge deletes the device record and removes the device from Home Assistant. If you delete the device in Home Assistant, the integration tells the bridge to forget it. Without the integration, or while the bridge is offline, the bridge doesn't notice and announces the device again after the next reconnect.
 
 ### Backup
 
@@ -196,9 +207,9 @@ A firmware travels over the broker and the bridge, and a device trusts neither o
 
 - **The device checks before it writes and before it starts.** First the signature over the product, the build number, the size and the SHA-256, then the SHA-256 of what it wrote. Only after that does it choose the new partition.
 - **Builds only go up.** An old signed firmware with a known hole can't come back over the air.
-- **A new firmware must prove that it can get the next one.** Until the bridge has answered it, any restart brings the old one back. A firmware without radio would otherwise need a cable, and the device may be on a roof.
+- **On an ESP32, a new firmware must prove that it can get the next one.** Until the bridge has answered it, any restart brings the old one back. A firmware without radio would otherwise need a cable, and the device may be on a roof. An [ESP8266](#esp8266-devices) can't do this, so its updates are off until the owner accepts the risk.
 - **The user starts it.** A battery device spends energy on the download, so the bridge never starts one by itself.
-- **The blocks are on the broker, not in the bridge's flash.** The bridge has no room for a second firmware next to its own. It holds two blocks of 2000 bytes in RAM.
+- **The blocks are on the broker, not in the bridge's flash.** The bridge has no room for a second firmware next to its own. It holds three blocks of 2000 bytes in RAM.
 - **The firmware isn't encrypted.** Whoever can read the broker can read it, with everything that is compiled into it, such as the pairing code or the code of an alarm.
 
 **Who signs.** The owner chooses between two places for the private key:
@@ -208,7 +219,7 @@ A firmware travels over the broker and the bridge, and a device trusts neither o
 
 The bridge never has the key. The page doesn't sign in the browser, because browsers allow that only over HTTPS, and most people open Home Assistant at home without it.
 
-The signature is ECDSA with P-256, because every ESP32's crypto library has it. An Ed25519 signature would be shorter to handle, but mbedTLS can't check one.
+The signature is ECDSA with P-256, because the crypto libraries of every ESP32 and of the ESP8266 have it. An Ed25519 signature would be shorter to handle, but mbedTLS can't check one.
 
 ### What this does not protect against
 
@@ -217,7 +228,7 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 - **A second bridge knows nothing about the devices of the first.** While **Pair new devices** is on there, a nearby attacker can pair under the address of a device that your other bridge has. That one then gives the device up. Home Assistant asks again for everything that you allowed the device, because the key is another one. Your device takes its place back with its next packet.
 - **Open pairing trusts the moment.** Without a code, an attacker who is active on the radio during those seconds can sit in the middle or pair in place of your device. Later eavesdropping doesn't help him. Look at **Last pairing result** after you pair a device.
 - **A strong signal proves nothing.** While pairing is allowed, an attacker far away can send with more power or a better antenna. He can also say that his device sends with low power, because nobody can check that before the pairing. Only a code keeps him out.
-- **A short code is weak.** The bridge's answer contains a proof that depends on the code. An attacker who answers or requests in that moment can try all short codes against it at home. A 4-digit code stops only someone who doesn't try. Use at least 16 random characters. ESPHome warns about a shorter one. Real protection for short codes needs a password-authenticated key exchange, such as the J-PAKE in mbedTLS. That is an open decision.
+- **A code that others know or guess.** An attacker who tries `123456` first gets in if that is the code, so make it random. It is in the device's firmware, so whoever holds the device can read it. With a bridge or a device from before 0.21.0, a code needs 16 random characters.
 - **A relay can drop packets.** Somebody who takes over a relay can drop the packets of the devices behind it, but not read or change them, repeat them with an effect, or make an event act more than 6 seconds late.
 - **Metadata is visible.** Everybody in range sees the MAC addresses, the packet types and sizes, the counters, the description hash, and when a device talks. A button press is easy to recognize.
 - **Jamming works.** An attacker can block the channel. Devices then give up and events are lost. A device that is always on becomes unavailable after 5 minutes. A sleeping one keeps its last state in Home Assistant, unless the description has an expiry time.
@@ -235,7 +246,7 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 - The bridge watches 64 paths. If devices ask for more, the oldest ones fall out, and each new question starts with "no value yet".
 - The bridge answers a device before the broker has confirmed the message. If MQTT stays away for more than 30 seconds after that, the bridge drops events and calls that it still holds, because an old button press must not act late.
 - An event or a call gets lost if the connection to the broker has died and the bridge hasn't noticed yet, which can take half a minute. The bridge doesn't use QoS 1 against that, because it can deliver a message twice. Values are not lost: the bridge publishes the newest ones again after it reconnects.
-- The bridge subscribes to at most 352 topics, counting every device, every control, every **Forget device** button and every watched path. It logs the topics that it can't subscribe to.
+- A bridge on a USB cable subscribes to at most 352 topics, counting every device, every control, every **Forget device** button and every watched path. It logs the topics that it can't subscribe to. On Wi-Fi, one subscription is enough for all controls of a device.
 - Don't publish commands with the retain flag. The bridge clears retained messages on a command topic before it subscribes, but one that arrives while the bridge runs is repeated after the next reconnect to the broker.
 
 ### When the bridge's flash fails
@@ -262,6 +273,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<mac>/event/<key>` | bridge to HA | no | `{"event_type": …}` |
 | `espnow2mqtt/<mac>/set/<key>` | HA to bridge | no | New value for a control. Queued for the device |
 | `espnow2mqtt/<mac>/update` | bridge to HA | yes | Which firmware the device has, which one is offered, and the progress |
+| `espnow2mqtt/<mac>/download` | bridge to HA | no | Where the time of a download went |
 | `espnow2mqtt/firmware/<product>/…` | HA or `tools/ota.py` to bridge | yes | The signed firmware, in blocks of 2000 bytes |
 | `espnow2mqtt/<mac>/call` | bridge to HA | no | `{"action": …, "entity_id": …, "data": …}`. The integration or the blueprint runs it |
 | `espnow2mqtt/<mac>/picture/<key>` | bridge to HA | no | A piece of a picture |
@@ -283,6 +295,10 @@ Each `Event` entity gets its own event topic, because Home Assistant's MQTT `eve
 Home Assistant doesn't drop an entity when a new discovery message leaves it out. When a device's new description lacks an entity, or moves it to another platform, the bridge first publishes a message that [removes the old entity](protocol.md#entity-removal).
 
 The description carries an expiry time in seconds, and the discovery config of each sensor and binary sensor sets `expire_after` from it. Those are the only MQTT platforms that accept `expire_after`. The entity becomes unavailable when its reports stop. A door contact reports only when the door moves, so a device that is always on repeats its binary and text sensors after half of that time.
+
+It repeats everything else once an hour, because a broker can lose what it retained. A Mosquitto without `persistence true` does so at every restart, and then Home Assistant wouldn't know if a lamp is on until somebody switches it. A sensor with an expiry time is the exception. It reports each time it measures, so one that stops has to expire.
+
+It also repeats everything as soon as it notices that the bridge has started again, is another one or has forgotten it. The bridge forgets the values of a device with the device. And without MQTT, it confirms values that it has only in RAM. A jump of the bridge's `epoch` shows a new start, because the next boot goes on above all 256 epochs that the last one had reserved.
 
 The bridge also says when a whole device is gone, on its `reachable` topic. A device that is always on is gone after 5 minutes of silence, because it says `Hello` every 50 seconds. A sleeping device is gone after its expiry time. Without one it never is, because a door contact can be silent for months and still work. The message is retained, and it also says if the device is always on, so a bridge that restarts knows which silence means something. A bridge first listens for as long again after each connect, so its own absence makes no device look gone.
 
@@ -330,9 +346,11 @@ The bridge is an ESPHome component. It reaches Home Assistant in one of two ways
 - Each start of either end begins a new session. After 10 seconds without a frame, the other end is gone.
 - [`usb_link.h`](https://github.com/shakogegia/espnow2mqtt/blob/main/lib/espnow2mqtt/src/espnow2mqtt/usb_link.h) describes the format.
 
+**From one to the other.** Each connection has a firmware of its own, and the bridge has room for two. Before it changes, it saves which half of the flash has the old one. The new firmware goes back to it if it hasn't been on MQTT within 5 minutes, and forgets it after a minute on MQTT. So a wrong Wi-Fi password or a bad cable can't make a bridge unreachable. The password for the Wi-Fi goes over the cable to the new firmware, with [Improv](https://www.improv-wifi.com/serial/).
+
 ## Relays
 
-A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](relay.md). The tests so far ran in the simulation.
+A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](relay.md). It has worked on a real ESP32-S3 and a real ESP8266, and the simulation tests it with lost packets.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/relay-dark.svg">
@@ -350,9 +368,12 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 - **Answers are broadcasts.** A packet from the bridge doesn't say for which device it is. Only the key tells.
 - **The bridge answers the radio that it heard.** So the answer goes back through the same relay, and nudges go through the one that brought the device's last packet.
 - **It says how well it hears the devices.** The bridge can measure only the relay. So the relay adds the signals of the devices to the `Hello` that it sends every 50 seconds anyway, and needs no extra packet.
+- **It says which relay was before it.** Nothing in a packet names a relay, and the bridge hears only the last one. That one adds the other to its `Hello`, for the devices whose packets passed two.
 - **No circles.** A relay sends on the same frame at most once per 50 ms, and never one with a `ttl` of 0. It can't drop a frame for longer, because a device sends it again when an answer is lost. A relay in the bridge's range ignores the answers that other relays send on, because it gets its own.
-- **Silent when nobody needs it.** The first try of a device goes to the bridge's address, and no relay hears it. Only a device that gets no answer broadcasts. An [ESP8266](#esp8266-devices) always broadcasts, so a relay near it also passes on what the bridge already heard. The bridge ignores the copy.
+- **Silent when nobody needs it.** The first try of a device goes to the bridge's address, and no relay hears it. Only a device that gets no answer broadcasts. An [ESP8266](#esp8266-devices) always broadcasts, so a relay near it also passes on what the bridge already heard. The bridge ignores the copy, or answers it with one more small packet. During an update, it answers only one of them, because five more packets would hold up the next answer.
 - **No threshold for the signal.** An earlier version of this design ignored frames with a weak signal. But a far device may have only a weak link, and the devices that need no relay rarely broadcast.
+- **Both ways at once for a weak signal.** A device that needed a relay goes on with broadcasts until the bridge itself has answered eight packets in a row. The bridge and the relay can both hear a broadcast, so the device doesn't have to know which way is better, and nobody measures or sets anything. With a single answer as the limit, as it was at first, a device with a weak signal went back and forth. In a simulation where the bridge misses 50% to 70% of its broadcasts, it now has to send again only about a third to half as often, and is awake for up to 40% less time. The price is up to one more frame in the air per packet, because the relay passes on more of them. If the relay is off, one or a few packets are enough to go back.
+- **An update stays on one way.** Between two relays and a bridge that hears a device only now and then, the way of each packet is a matter of luck. When the bridge answered each one on the way that it came, an update kept going back to the weak direct way, and lost most answers there. A device needed 40 seconds for 3% of a firmware like that, and other tries failed. Now the bridge keeps to one way until it has trouble there. It begins with the direct one, because only that can be fast. In a simulation where 90% of the direct packets get lost, the update takes about a quarter of the time.
 - **A device that sleeps is never a relay.**
 
 **Pairing needs the bridge.** A relay doesn't pass on `PairReq` and `PairResp`. The bridge accepts only a device with a strong signal, and through a relay it would measure the relay. Then anybody near a relay could pair. So pair a device next to the bridge, and then take it to its place.
@@ -360,7 +381,7 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 **What it costs**
 
 - Every packet and every answer takes the air twice, or three times with two relays.
-- A device from before version 0.4.0 first tries the bridge's address, so it is awake about 50 ms longer for each packet. A newer one remembers that it needs a relay and starts with a broadcast. Its second try still goes to the bridge's address, so it notices when it is in range again.
+- A device from before version 0.4.0 first tries the bridge's address, so it is awake about 50 ms longer for each packet. A newer one remembers that it needs a relay and starts with a broadcast. The bridge also hears these broadcasts and answers them, so the device notices when it is in range again.
 - A broadcast is not confirmed by the radio, so more packets get lost than on a direct way of the same quality. The device sends them again.
 - When a relay loses its power, the devices behind it can't reach the bridge, unless another relay is in range.
 - When the router changes its Wi-Fi channel, the relay has to find the bridge first, and then the devices behind it can. Until then they give up and try again later.
@@ -368,7 +389,3 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 ## ESP-NOW Long Range mode
 
 The ESP32-C3 and ESP32-S3 support Espressif's Long Range mode, at about 2 to 2.5 times the range of 802.11b. Both ends must enable it. ESPHome's `long_range` option is not in a release yet (it is on the development branch as of 2026-12-22). The protocol doesn't depend on it.
-
-## Open decisions
-
-1. **Short pairing codes.** J-PAKE would make a 6-digit code safe. It needs more packets, more code on the device, and an option that ESP-IDF leaves off by default. The PSA functions for it also differ between mbedTLS 3.6 and 4.

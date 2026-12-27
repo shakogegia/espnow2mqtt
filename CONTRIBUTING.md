@@ -36,7 +36,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 - `lib/espnow2mqtt` holds the protocol and both sides of it. It has no dependency on ESPHome, and all but the `esp32_*` files run on a computer. Most changes belong here.
 - `enclosure/` has the printable case. `make enclosure` writes the STL files from `bridge.scad`.
 - `components/` connects the library to ESPHome.
-- `test/host` has the tests and a simulation with a bad radio, power losses and an attacker.
+- `test/host` has the tests and a simulation with a bad radio, power losses and an attacker. Every week, GitHub runs that simulation for much longer.
 - [`docs/protocol.md`](docs/protocol.md) is the reference for every byte. Change it together with the code.
 
 A change to the packet format breaks devices that people already use, so it needs a good reason and a file in `changes/`.
@@ -45,7 +45,7 @@ A change to the packet format breaks devices that people already use, so it need
 
 If there is new firmware since the last release, first run the CI workflow by hand on `main`. It builds everything that a release has, and publishes nothing.
 
-1. Run `tools/version.py 0.2.0` with the new version.
+1. Run `tools/version.py 0.2.0` with the new version. It also sees if anything for devices changed since the last release. If not, Home Assistant doesn't offer them the new version.
 2. Run `tools/changelog.py 0.2.0`. It moves the files in `changes/` to `CHANGELOG.md`. Start the new section there with what the version brings and what people have to update.
 3. Merge that to `main`.
 

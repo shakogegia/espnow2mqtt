@@ -1,11 +1,12 @@
 #include "check.h"
+#include "espnow2mqtt/firmware.h"
 #include "espnow2mqtt/payloads.h"
 
 using namespace e2m;
 
 namespace {
 
-Ack all_flags(uint32_t in_reply_to) { return Ack{in_reply_to, true, true, true, true, true, true}; }
+Ack all_flags(uint32_t in_reply_to) { return Ack{in_reply_to, true, true, true, true, true, true, true, true}; }
 
 // Every shorter payload is Truncated, and one more byte is TrailingBytes.
 template <class Decode>
@@ -33,17 +34,16 @@ TEST(ack_encodes_to_the_spec_layout) {
   Ack wants{0x01020304};
   wants.wants_signals = true;
   CHECK_EQ(encode(wants), check::hex("04030201 40"));
+  Ack takes{0x01020304};
+  takes.takes_extras = true;
+  CHECK_EQ(encode(takes), check::hex("04030201 80"));
 }
 
-TEST(ack_round_trips_and_ignores_reserved_flag_bits) {
+TEST(ack_round_trips) {
   Result<Ack> decoded = decode_ack(encode(all_flags(42)));
   REQUIRE_OK(decoded);
   CHECK(*decoded == all_flags(42));
   check_lengths(encode(all_flags(42)), decode_ack);
-
-  Result<Ack> reserved = decode_ack(check::hex("2A000000 81"));
-  REQUIRE_OK(reserved);
-  CHECK(*reserved == (Ack{42, true, false, false, false}));
 }
 
 TEST(state_encodes_known_and_unknown_values) {
@@ -131,6 +131,38 @@ TEST(hello_has_the_signals_after_the_paths) {
   check_lengths(*encoded, decode_hello);
 }
 
+TEST(hello_has_extras_at_the_end) {
+  Hello hello{true, {}, {"light.a"}, {{{1, 2, 3, 4, 5, 6}, -61}}, {{{7, 7, 7, 7, 7, 7}, {8, 8, 8, 8, 8, 8}}}};
+  Result<Bytes> encoded = encode(hello);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::hex("0d 01 07 6c696768742e61 01 010203040506 c3 01 0c 070707070707 080808080808"));
+  Result<Hello> decoded = decode_hello(*encoded);
+  REQUIRE_OK(decoded);
+  CHECK(decoded->signals == hello.signals);
+  CHECK(decoded->first_relays == hello.first_relays);
+
+  // A newer device can have others, and can add something to this one
+  decoded = decode_hello(check::hex("08 00 63 02 ffff 01 0d 070707070707 080808080808 09 62 00"));
+  REQUIRE_OK(decoded);
+  CHECK(decoded->first_relays == hello.first_relays);
+  for (const char* broken : {"08 00 01", "08 00 01 0c 0707", "08 00 63 05 01"}) {
+    CHECK(!decode_hello(check::hex(broken)).ok());
+  }
+  decoded = decode_hello(check::hex("08 00 01 02 0707"));
+  REQUIRE_OK(decoded);
+  CHECK(decoded->first_relays.empty());
+}
+
+TEST(hello_says_if_a_relay_passes_on_long_frames) {
+  Hello hello;
+  CHECK(!hello.passes_long_frames);
+  hello.passes_long_frames = true;
+  Result<Bytes> encoded = encode(hello);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::hex("08 00 02 00"));
+  CHECK(decode_hello(*encoded)->passes_long_frames);
+}
+
 TEST(hello_refuses_a_path_that_could_change_an_mqtt_topic) {
   for (const char* path : {"light.desk", "light.desk#brightness", "a.b", "sensor.0_x#y_1"}) {
     CHECK(valid_path(path));
@@ -164,6 +196,59 @@ TEST(call_encodes_to_the_spec_layout) {
   CHECK(bare->entity_id.empty());
   CHECK(bare->data.empty());
   CHECK_ERROR(decode_call(check::text("\x03" "a.b")), Error::Truncated);
+}
+
+TEST(a_download_report_fits_into_a_fetch) {
+  DownloadReport report = unpack_report(pack({26350, 1290, 14}));
+  CHECK_EQ(report.storing_ms, 26300u);
+  CHECK_EQ(report.waiting_ms, 1200u);
+  CHECK_EQ(report.lost, 14u);
+  report = unpack_report(pack({UINT32_MAX, UINT32_MAX, UINT32_MAX}));
+  CHECK_EQ(report.storing_ms, 409500u);
+  CHECK_EQ(report.waiting_ms, 102300u);
+  CHECK_EQ(report.lost, 1023u);
+  CHECK_EQ(pack({}), 0u);
+}
+
+// Older bridges refuse a longer one, and older devices send only this
+TEST(a_fetch_of_one_chunk_has_no_number_of_chunks) {
+  const Bytes one = check::hex("01 04030201 C8000000");
+  CHECK_EQ(encode(Fetch{FetchStep::Data, 0x01020304, 200}), one);
+  Result<Fetch> decoded = decode_fetch(one);
+  REQUIRE_OK(decoded);
+  CHECK(decoded->step == FetchStep::Data && decoded->build == 0x01020304 && decoded->value == 200);
+  CHECK_EQ(int{decoded->chunks}, 1);
+
+  const Bytes five = check::hex("01 04030201 C8000000 05");
+  CHECK_EQ(encode(Fetch{FetchStep::Data, 0x01020304, 200, 5}), five);
+  decoded = decode_fetch(five);
+  REQUIRE_OK(decoded);
+  CHECK_EQ(int{decoded->chunks}, 5);
+  CHECK_ERROR(decode_fetch(check::hex("01 04030201 C8000000 00")), Error::BadValue);
+}
+
+TEST(a_fetch_says_how_the_data_should_come) {
+  const Bytes both = check::hex("01 04030201 C8000000 02 03");
+  CHECK_EQ(encode(Fetch{FetchStep::Data, 0x01020304, 200, 2, kLongChunks | kFastRate}), both);
+  const Result<Fetch> decoded = decode_fetch(both);
+  REQUIRE_OK(decoded);
+  CHECK_EQ(int{decoded->chunks}, 2);
+  CHECK_EQ(int{decoded->ways}, 3);
+  CHECK_EQ(encode(Fetch{FetchStep::Data, 0x01020304, 200, 1, kFastRate}),
+           check::hex("01 04030201 C8000000 01 02"));
+  CHECK_ERROR(decode_fetch(check::hex("01 04030201 C8000000 02 04")), Error::BadValue);
+  CHECK_ERROR(decode_fetch(check::hex("01 04030201 C8000000 02 03 00")), Error::TrailingBytes);
+
+  CHECK_EQ(offer(5, 0), 5u);
+  CHECK_EQ(offer(5, kAllWays), 0x305u);
+}
+
+TEST(a_block_can_have_1000_bytes) {
+  const Bytes encoded = encode(Block{Ack{7}, 2000, Bytes(kLongFirmwareChunk, 0xAA)});
+  const Result<Block> decoded = decode_block(encoded);
+  REQUIRE_OK(decoded);
+  CHECK_EQ(decoded->offset, 2000u);
+  CHECK_EQ(decoded->data, Bytes(kLongFirmwareChunk, 0xAA));
 }
 
 TEST(a_piece_of_a_picture_encodes_to_the_spec_layout) {

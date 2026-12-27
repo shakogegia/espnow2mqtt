@@ -365,12 +365,16 @@ class Espnow2MqttDevice final : public Component {
   void add(const char *key, Robot *robot);
   void add(const char *key, Siren *siren);
   void add_watch(const char *path, Trigger<std::string> *on_value);
+  void set_on_connect(Trigger<> *trigger) { this->on_connect_ = trigger; }
+  void set_on_disconnect(Trigger<> *trigger) { this->on_disconnect_ = trigger; }
 #ifdef USE_ESPNOW2MQTT_TIME
   void set_time(BridgeTime *time) { this->time_ = time; }
 #endif
 
   void call(e2m::Call call);
   void pair();
+  /// If the bridge answers. It also does without Home Assistant
+  bool is_connected() const { return this->connected_; }
   void tag_scanned(const std::string &tag);
 #ifdef USE_CAMERA
   /// Takes a picture and sends it
@@ -418,6 +422,17 @@ class Espnow2MqttDevice final : public Component {
   /// Remembers which optional entities have had a value. True if there are new ones
   bool find_optional_();
   void keep_found_();
+  /// Starts the automations for it
+  void follow_connection_();
+  /// Lets a status LED blink on a device that is always on
+  void warn_without_bridge_();
+  bool stays_awake_() const {
+#ifdef USE_DEEP_SLEEP
+    return this->deep_sleep_ == nullptr;
+#else
+    return true;
+#endif
+  }
   bool usable_() { return this->device_.has_value() && !this->is_failed(); }
 #ifdef USE_DEEP_SLEEP
   bool still_reading_() const;
@@ -453,6 +468,9 @@ class Espnow2MqttDevice final : public Component {
   std::optional<uint32_t> start_at_;    // it waits for the first values
   std::optional<uint32_t> restart_at_;  // to tell the bridge about other entities, or for a switch
   std::vector<Watch> watches_;
+  Trigger<> *on_connect_{nullptr};
+  Trigger<> *on_disconnect_{nullptr};
+  bool connected_{false};  // as the automations know it
 #ifdef USE_CAMERA
   /// Gets the pictures of a camera, which also takes some that nobody asked for
   struct Photographer final : public camera::CameraListener {
@@ -516,6 +534,11 @@ template<typename... Ts> class CallAction : public Action<Ts...>, public Parente
 
  protected:
   std::vector<std::function<void(JsonObject, const Ts &...)>> data_;
+};
+
+template<typename... Ts> class ConnectedCondition : public Condition<Ts...>, public Parented<Espnow2MqttDevice> {
+ public:
+  bool check(const Ts &...x) override { return this->parent_->is_connected(); }
 };
 
 template<typename... Ts> class PairAction : public Action<Ts...>, public Parented<Espnow2MqttDevice> {

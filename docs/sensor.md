@@ -1,6 +1,6 @@
-# Make a device from the browser
+# Install a ready-made sensor
 
-With this ready-made firmware, a board becomes a sensor for temperature, humidity, pressure, light, or a door. You install it from the browser. It finds out by itself what you have connected, and Home Assistant shows only that.
+With this firmware, a board becomes a sensor for temperature, humidity, pressure, light, or a door. You install it from the browser. It finds out by itself what you have connected, and Home Assistant shows only that.
 
 You need:
 
@@ -47,7 +47,7 @@ Connect the board to a computer with Chrome, Edge, or Firefox 151 or later, and 
 
 ## 3. Pair it {#pair}
 
-1. In Home Assistant, start pairing: **Pair new device** on the **ESP-NOW** page.
+1. In Home Assistant, [start pairing](pairing.md): **Pair new device** on the **ESP-NOW** page.
 2. Hold the board within about a meter of the bridge, and wait a few seconds. A new board finds the bridge by itself.
 
 **ESP-NOW sensor** appears with what it measures, and a new value comes every 30 seconds. A contact appears after it was closed once, so close the door.
@@ -65,10 +65,6 @@ An ESP32 can sleep between two reports. Turn on **Save battery** on the device's
 
 Boards with a power LED or a USB chip use a battery up much faster, also while the chip sleeps. An ESP8266 with this firmware is always on.
 
-## Extend the range with it {#relay}
-
-A sensor on mains power can also pass on what other devices send, if they are too far from the bridge. Turn on **Relay** on its page in Home Assistant. A board with nothing connected can do this too. [Use a relay](relay.md#browser) has the steps.
-
 ## Update it {#update}
 
 A new version of this firmware goes over the cable, as the first one did: connect the board and press the button under [Install the firmware](#install). If it asks, **don't choose to erase the board**. Then it stays paired and keeps its settings.
@@ -77,6 +73,6 @@ You need this only if the new version brings something that you want. An older s
 
 ## Change something else {#change}
 
-This firmware has fixed pins and times. For other parts, another interval, or a device that also switches something, make your own [with ESPHome](esphome.md) or [with Arduino](arduino.md). If you install that on the same board, press **Forget device** on its page first.
+This firmware has fixed pins and times. For other parts, another interval, or a device that also switches something, connect your own [with ESPHome](esphome.md) or [with Arduino](arduino.md). If you install that on the same board, press **Forget device** on its page first.
 
 To pair the sensor again with another bridge, or if it should forget a part that you took off, hold **BOOT** for 3 seconds. After a minute at most, it restarts and looks at what is connected. With **Save battery** on, press **RESET** and hold **BOOT** right after it.

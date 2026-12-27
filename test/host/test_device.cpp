@@ -330,6 +330,52 @@ TEST(newest_value_wins_and_events_never_merge) {
   CHECK(rig.session.idle());
 }
 
+TEST(fast_measurements_leave_the_radio_to_others) {
+  Rig rig(true);
+  rig.tick();
+  rig.ack();  // the first Hello
+  CHECK(rig.session.set_value(kTemperature, 1.0f));
+  rig.tick();
+  rig.ack();
+
+  // One that comes a moment later waits, and the newest one goes
+  for (float value = 2; value <= 24; ++value) {
+    CHECK(rig.session.set_value(kTemperature, value));
+    CHECK(!rig.tick(10).send);
+    CHECK(rig.session.idle());
+  }
+  rig.tick(20);
+  CHECK_EQ(rig.report().size(), 1u);
+  CHECK(rig.report()[0].value == Value(24.0f));
+
+  // The bridge didn't use it, so it goes again at once
+  rig.hear(flag(rig.sent().header.seq.counter, &Ack::resync));
+  CHECK(rig.report()[0].value == Value(24.0f));
+  rig.ack();
+
+  // A door doesn't wait, and takes the measurement along
+  CHECK(rig.session.set_value(kTemperature, 25.0f));
+  CHECK(!rig.tick().send);
+  CHECK(rig.session.set_value(kDoor, true));
+  CHECK(!rig.session.idle());
+  rig.tick();
+  CHECK_EQ(rig.report().size(), 2u);
+  rig.ack();
+  CHECK(rig.session.add_event(kButton, 0));
+  rig.tick();
+  CHECK_EQ(rig.report().size(), 1u);
+}
+
+TEST(a_sleeping_device_does_not_stay_awake_for_a_second_measurement) {
+  Rig rig;
+  CHECK(rig.session.set_value(kTemperature, 1.0f));
+  rig.tick();
+  rig.ack();
+  CHECK(rig.session.set_value(kTemperature, 2.0f));
+  CHECK(!rig.session.idle());
+  CHECK(rig.tick().send.has_value());
+}
+
 TEST(a_value_that_was_replaced_in_the_air_is_not_sent_again) {
   Rig rig;
   REQUIRE_OK(rig.session.set_value(kTemperature, 1.0f));
@@ -396,6 +442,31 @@ TEST(device_searches_every_channel_and_then_gives_up) {
   REQUIRE_OK(rig.session.set_value(kTemperature, 1.0f));
   rig.tick();
   CHECK(rig.report() == (std::vector<ReportItem>{{kDoor, true}, {kTemperature, 1.0f}}));
+}
+
+TEST(device_stays_longer_where_the_bridge_answered_a_moment_ago) {
+  Rig rig(true);
+  const auto stay = [&rig] {
+    const uint64_t start = rig.now;
+    while (rig.last.channel.value_or(kHome) == kHome && rig.now - start < 5000) rig.tick(1);
+    return rig.now - start;
+  };
+  rig.tick();
+  rig.ack();
+
+  // It could be a relay, and the devices behind it need it here
+  REQUIRE_OK(rig.session.set_value(kDoor, true));
+  const uint64_t start = rig.now;
+  rig.tick();
+  CHECK(stay() >= 1200);
+  const std::vector<uint8_t> channels = rig.ignore();
+  CHECK(rig.now - start < kRequestLifetimeMs);
+  CHECK_EQ((std::set<uint8_t>(channels.begin(), channels.end()).size()), 13u);
+
+  // After a search that failed, it doesn't wait again
+  rig.tick(4000);
+  CHECK(rig.last.send.has_value());
+  CHECK(stay() < 400);
 }
 
 TEST(device_remembers_the_channel_where_it_was_answered) {
@@ -782,20 +853,40 @@ struct PairingRig : Rig {
     return c;
   }
 
-  // Answers the PairReq in the last step and takes the new key.
+  // Answers the request in the last step and takes the new key.
   DeviceEffects& respond() {
     Result<Packet> request = open_plain(last.send->bytes);
-    CHECK(request.ok() && request->header.type == PacketType::PairReq);
+    CHECK(request.ok());
     CHECK(last.send->to == kBroadcast);
+    if (request->header.type == PacketType::CodePairReq) {
+      const CodePairReq asked = *decode_code_pair_req(request->payload);
+      const KeyPair own = *code_key_pair(code, asked.session, kDeviceMac);
+      const CodePairingResult result = *derive_code_pairing(
+          *shared_secret(own.private_key, asked.device), asked, own.public_key, kBridgeMac);
+      key = result.key;
+      return answer(PacketType::CodePairResp,
+                    encode(CodePairResp{asked.device, own.public_key, result.confirm}));
+    }
+    CHECK_EQ(request->header.type, PacketType::PairReq);
     PublicKey device_key = *decode_pair_req(request->payload);
     PairingResult result = *derive_pairing(
         *shared_secret(bridge_keys.private_key, device_key),
         PairingTranscript{device_key, bridge_keys.public_key, kDeviceMac, kBridgeMac, code});
     key = result.key;
-    const Header header{PacketType::PairResp, kBridgeMac, Seq{77, bridge_counter++}, flash.epoch,
-                        0, 2};
-    Bytes payload = encode(PairResp{device_key, bridge_keys.public_key, result.confirm});
+    return answer(PacketType::PairResp,
+                  encode(PairResp{device_key, bridge_keys.public_key, result.confirm}));
+  }
+
+  DeviceEffects& answer(PacketType type, const Bytes& payload) {
+    const Header header{type, kBridgeMac, Seq{77, bridge_counter++}, flash.epoch, 0, 2};
     return keep(session.receive(*frame_plain(header, payload), kBridgeMac, ++now));
+  }
+
+  // Goes on until the device sends another request, or gives up.
+  void next_request() {
+    do {
+      tick(20);
+    } while (!last.send && !last.notice);
   }
 };
 
@@ -887,6 +978,57 @@ TEST(device_refuses_a_bridge_without_the_code) {
   CHECK(rig.flash.key.bytes == kKey.bytes);
 }
 
+TEST(device_with_a_code_also_asks_bridges_that_know_only_the_old_request) {
+  for (const std::string& code : {std::string("204816"), std::string()}) {
+    PairingRig rig(DeviceFlash{}, code);
+    for (int request = 0; request < 4 * 13; ++request) {
+      REQUIRE(rig.last.send.has_value());
+      const Result<Header> header = peek_header(rig.last.send->bytes);
+      REQUIRE_OK(header);
+      const bool old = code.empty() || request / 13 % 2 == 1;
+      CHECK_EQ(header->type, old ? PacketType::PairReq : PacketType::CodePairReq);
+      const CodeSupport support = code.empty() ? CodeSupport::NoCode : CodeSupport::HasCode;
+      CHECK_EQ(header->peer_epoch, old ? static_cast<uint32_t>(support) : 0u);
+      rig.next_request();
+    }
+  }
+}
+
+TEST(device_with_a_code_pairs_with_an_old_bridge) {
+  PairingRig rig(DeviceFlash{}, "204816");
+  rig.code = "204816";
+  while (peek_header(rig.last.send->bytes)->type != PacketType::PairReq) rig.next_request();
+  rig.respond();
+  CHECK_EQ(rig.sent().header.type, PacketType::Describe);
+  rig.hear(flag(rig.sent().header.seq.counter, &Ack::resync));
+  rig.ack();
+  CHECK(rig.last.notice == Notice::Paired);
+}
+
+TEST(device_lets_nobody_try_more_than_three_codes_in_one_search) {
+  for (const bool old : {false, true}) {
+    PairingRig rig(DeviceFlash{}, "204816");
+    std::set<Bytes> requests;
+    int tries = 0;
+    while (!rig.last.notice) {
+      const PacketType wanted = old ? PacketType::PairReq : PacketType::CodePairReq;
+      if (peek_header(rig.last.send->bytes)->type == wanted) {
+        const Bytes payload = open_plain(rig.last.send->bytes)->payload;
+        CHECK(requests.insert(payload).second);  // new keys each time
+        rig.code = "00000" + std::to_string(tries++);
+        rig.respond();
+        CHECK(!rig.last.send.has_value());
+        if (rig.last.notice) break;
+      }
+      rig.next_request();
+      REQUIRE(tries <= 3);
+    }
+    CHECK_EQ(tries, 3);
+    CHECK(rig.last.notice == Notice::WrongPairingCode);
+    CHECK(!rig.session.paired());
+  }
+}
+
 TEST(device_ignores_an_answer_to_another_device) {
   PairingRig rig{DeviceFlash{}};
   PairingRig other{DeviceFlash{}};
@@ -896,6 +1038,43 @@ TEST(device_ignores_an_answer_to_another_device) {
   stranger[0] = 9;
   Bytes payload = encode(PairResp{stranger, rig.bridge_keys.public_key, {}});
   CHECK(!rig.keep(rig.session.receive(*frame_plain(header, payload), kBridgeMac, ++rig.now)).send);
+}
+
+TEST(a_device_knows_if_the_bridge_answers) {
+  for (bool listening : {false, true}) {
+    Rig rig(listening);
+    CHECK(!rig.session.connected());
+    REQUIRE_OK(rig.session.set_value(kDoor, true));
+    while (!rig.last.send) rig.tick(1);
+    rig.ack();
+    CHECK(rig.session.connected());
+
+    // One lost packet means nothing yet
+    REQUIRE_OK(rig.session.set_value(kDoor, false));
+    while (!rig.last.send) rig.tick(1);
+    rig.tick(100);
+    CHECK(rig.session.connected());
+    rig.ignore();
+    CHECK(!rig.session.connected());
+
+    // A bridge without MQTT is there, too
+    REQUIRE_OK(rig.session.set_value(kDoor, true));
+    while (!rig.last.send) rig.tick(1);
+    rig.hear(flag(rig.sent().header.seq.counter, &Ack::resync));
+    CHECK(rig.session.connected());
+  }
+}
+
+TEST(a_busy_device_does_not_think_that_the_bridge_is_gone) {
+  Rig rig;
+  REQUIRE_OK(rig.session.set_value(kDoor, true));
+  rig.tick();
+  rig.ack();
+  REQUIRE_OK(rig.session.set_value(kDoor, false));
+  rig.tick();
+  rig.tick(kRequestLifetimeMs);
+  CHECK(rig.last.notice == Notice::GaveUp);
+  CHECK(rig.session.connected());
 }
 
 TEST(a_forgotten_device_drops_its_key_and_what_waits) {
@@ -916,6 +1095,7 @@ TEST(a_forgotten_device_drops_its_key_and_what_waits) {
     rig.hear(forgotten);
     CHECK(rig.last.notice == Notice::Forgotten);
     CHECK(!rig.session.paired());
+    CHECK(!rig.session.connected());
     CHECK(rig.session.idle());
     REQUIRE(rig.last.save.has_value());
     CHECK_EQ(rig.flash.paired, 0);

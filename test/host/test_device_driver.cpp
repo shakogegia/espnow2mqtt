@@ -26,6 +26,7 @@ struct Air {
   uint64_t now = 100000;
   std::optional<Bridge> bridge;
   uint32_t bridge_epoch = 0;
+  std::map<Mac, SavedDevice> bridge_flash;
   bool answers = true;  // false: the bridge is out of range
   std::vector<Publish> published;
   std::deque<Bytes> to_device;
@@ -37,7 +38,8 @@ struct Air {
   Air() { start_bridge(); }
 
   void start_bridge() {
-    bridge.emplace(kBridgeMac, ++bridge_epoch, now);
+    bridge.emplace(kBridgeMac, bridge_epoch += kEpochBlock, now);
+    for (const auto& [mac, saved] : bridge_flash) bridge->restore(DeviceRecord{mac, saved});
     keep(bridge->on_mqtt_connected(now));
     keep(bridge->on_mqtt_message(bridge->id().topic(kClaimPart), claim_text({kBridgeMac}), now));
     now += kRequestLifetimeMs;
@@ -45,6 +47,8 @@ struct Air {
   }
 
   void keep(Effects effects) {
+    for (const DeviceRecord& record : effects.save) bridge_flash[record.mac] = record.saved;
+    for (const Mac& mac : effects.erase) bridge_flash.erase(mac);
     for (Publish& p : effects.publish) published.push_back(std::move(p));
     for (Frame& frame : effects.send) to_device.push_back(std::move(frame.bytes));
   }
@@ -702,6 +706,35 @@ TEST(driver_on_mains_power_looks_for_a_bridge_until_it_finds_one) {
   CHECK(node.driver->paired());
 }
 
+TEST(driver_waits_longer_after_each_search_with_a_wrong_code) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.code = "204816";
+  node.start();
+  const auto open_with_another_code = [&] {
+    air.mqtt("espnow2mqtt/bridge/set/pairing_code", "204817");
+    node.permit_join();
+  };
+  for (const uint64_t wait_s : {30, 60, 120, 240, 480, 960, 1920, 3600, 3600}) {
+    open_with_another_code();
+    node.notices.clear();
+    while (node.driver->pairing()) node.pass(5);
+    CHECK(node.notices == std::vector<Notice>{Notice::WrongPairingCode});
+    air.now += wait_s * 1000 - 1000;
+    node.pass(500);
+    CHECK(!node.driver->pairing());
+    node.pass(1000);
+    CHECK(node.driver->pairing());
+  }
+
+  open_with_another_code();
+  while (node.driver->pairing()) node.pass(5);
+  // Its button, or a restart, starts over at once
+  node.driver->pair();
+  CHECK(node.driver->pairing());
+}
+
 TEST(driver_on_mains_power_repeats_a_state_before_it_expires) {
   Air air;
   Node node(air);
@@ -723,15 +756,64 @@ TEST(driver_on_mains_power_repeats_a_state_before_it_expires) {
   CHECK(air.on(kPrefix + "state/temperature") == Strings{"20"});
 }
 
-TEST(driver_repeats_nothing_that_does_not_expire) {
-  Air air;
-  Node node(air);
-  node.stays_awake = true;
-  node.permit_join();
-  node.start();
-  node.driver->set(node.door, true);
-  node.pass(100000);
-  CHECK(air.on(kPrefix + "state/door") == Strings{"ON"});
+TEST(driver_on_mains_power_repeats_every_state_once_an_hour) {
+  constexpr uint32_t kHour = 60 * 60 * 1000;
+  for (const uint16_t expire_after_s : {0, 65535}) {
+    Air air;
+    Node node(air);
+    node.stays_awake = true;
+    node.expire_after_s = expire_after_s;
+    node.permit_join();
+    node.start();
+    node.driver->set(node.door, true);
+    node.driver->set(node.temperature, 20);
+    node.driver->fire(node.button, "press");
+    node.pass(5000);
+    air.mqtt(kPrefix + "set/relay", "ON");
+    node.pass(kHour - 10000);
+    CHECK(air.on(kPrefix + "state/relay") == Strings{"ON"});
+
+    // The broker has started again and knows nothing
+    air.published.clear();
+    node.pass(10000);
+    CHECK(air.on(kPrefix + "state/relay") == Strings{"ON"});
+    CHECK(air.on(kPrefix + "state/button").empty());
+    // What expires has its own time
+    const bool expires = expire_after_s > 0;
+    CHECK(air.on(kPrefix + "state/door") == (expires ? Strings{} : Strings{"ON"}));
+    CHECK(air.on(kPrefix + "state/temperature") == (expires ? Strings{} : Strings{"20"}));
+    CHECK_EQ(node.relay_commands.size(), 1u);
+  }
+}
+
+TEST(driver_on_mains_power_repeats_every_state_for_a_new_bridge) {
+  for (const bool pairs_again : {false, true}) {
+    Air air;
+    Node node(air);
+    node.stays_awake = true;
+    node.permit_join();
+    node.start();
+    node.driver->set(node.door, true);
+    node.driver->set(node.relay, true);
+    node.driver->fire(node.button, "press");
+    node.pass(60000);
+    CHECK(air.on(kPrefix + "state/relay") == Strings{"ON"});
+
+    // The old one can have confirmed them without MQTT, and forgets them with the device
+    if (pairs_again) {
+      air.mqtt(kPrefix + "set/e2m_forget", "PRESS");
+      node.pass(1000);
+      CHECK(!node.driver->paired());
+      node.permit_join();
+    } else {
+      air.start_bridge();
+    }
+    air.published.clear();
+    node.pass(60000);
+    CHECK(air.on(kPrefix + "state/relay") == Strings{"ON"});
+    CHECK(air.on(kPrefix + "state/door") == Strings{"ON"});
+    CHECK(air.on(kPrefix + "state/button").empty());
+  }
 }
 
 TEST(driver_on_a_battery_looks_for_a_bridge_only_after_a_reset) {
@@ -1064,6 +1146,14 @@ TEST(driver_reports_a_light_after_a_command_but_leaves_a_cover_or_a_robot_to_its
   CHECK(moved == std::vector<Attributes>{{{Attr::Position, 20}}});
   CHECK_EQ(air.state("lamp"), std::string(R"({"state":"ON","brightness":200,"color_temp":300})"));
   CHECK_EQ(air.state("blind"), std::string(R"({"state":"open","position":100})"));
+
+  // Once an hour, in case the broker lost them
+  air.published.clear();
+  air.now += 60 * 60 * 1000;
+  run();
+  CHECK_EQ(air.state("lamp"), std::string(R"({"state":"ON","brightness":200,"color_temp":300})"));
+  CHECK_EQ(air.state("blind"), std::string(R"({"state":"open","position":100})"));
+  CHECK_EQ(lit.size() + moved.size() + told.size(), 3u);
 
   driver.set(cover, Attributes{{Attr::Motion, Motion::Closing}});
   driver.set(light, Unknown());

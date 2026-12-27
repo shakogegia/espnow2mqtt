@@ -39,6 +39,7 @@ enum class UsbToComputer : uint8_t {
   Unsubscribe,  // topic
   Answer,       // request u16, and why it failed, in words for the user. Empty if it worked.
   Quiet,        // the availability topic belongs to another bridge, so don't say "offline" at the end
+  Channels,     // for some channels each: channel u8, networks u8 that reach into it, how busy it is u16
 };
 
 enum class UsbToBridge : uint8_t {
@@ -58,6 +59,8 @@ enum class UsbRequest : uint8_t {
   FinishUpdate,      // checks the firmware, and restarts the bridge with it
   SetColorLed,       // pin u8, for an LED that takes its color as data
   SetAntenna,        // count u8, that many pins u8 that have to be low, and the rest high
+  LeaveUsb,          // the next update is the firmware for Wi-Fi, so keep this one as the way back
+  ScanChannels,      // listens on all channels for some seconds, and sends Channels before the answer
 };
 
 enum class UsbFrameType : uint8_t { Open = 1, Opened, Data, Ack, Close };
@@ -87,8 +90,9 @@ Bytes usb_frame(ByteView content);
 // Finds the frames in what arrives.
 class UsbFrameReader {
  public:
-  // Returns the content of a frame when its last byte came and its CRC is right.
-  std::optional<Bytes> add(uint8_t byte);
+  // Takes bytes from the front, up to the end of a frame or all of them. Returns the content of
+  // the frame if its CRC is right, so call it until no bytes are left.
+  std::optional<Bytes> add(ByteView& bytes);
 
  private:
   Bytes encoded_;

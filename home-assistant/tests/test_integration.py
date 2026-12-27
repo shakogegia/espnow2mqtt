@@ -8,16 +8,26 @@ from pathlib import Path
 
 import pytest
 from homeassistant.components.mqtt.const import MQTT_CONNECTION_STATE
-from homeassistant.config_entries import SOURCE_MQTT, SOURCE_USER, ConfigEntryState
+from homeassistant.config_entries import (
+    SOURCE_MQTT,
+    SOURCE_USER,
+    ConfigEntryState,
+    ConfigFlow,
+)
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.json import json_bytes
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
+    MockModule,
     async_fire_mqtt_message,
     async_fire_time_changed,
+    mock_config_flow,
+    mock_integration,
+    mock_platform,
 )
 
 from custom_components.espnow2mqtt import diagnostics, hub as hub_module
@@ -219,6 +229,16 @@ async def test_the_page_shows_the_bridge_and_its_device(entry, ready, send):
     assert len(entities) == 8  # without Forget and the diagnostics
     await send(topic=f"{BRIDGE}/health", payload={"uptime": 5, "backup": "secret"})
     assert bridge(entry)["health"] == {"uptime": 5}
+
+
+async def test_a_wrong_message_does_not_break_the_page(entry, ready, send, messages):
+    [payload] = [p for topic, p in messages["device"] if topic == CONFIG]
+    for wrong in ("60", {"seconds": 60}, True, None, 0, -5):
+        config = json.loads(payload)
+        for component in config["components"].values():
+            component["expire_after"] = wrong
+        await send(topic=CONFIG, payload=config)
+        assert device(entry)["expire_after"] is None
 
 
 async def test_a_bridge_gets_the_time_every_minute(entry, ready, send, mqtt_mock, freezer):
@@ -520,6 +540,27 @@ def config(name, bridge="bridge", **component):
     )
 
 
+async def test_a_packet_loss_that_lasts(hass, entry, ready, send, later):
+    async def lossy(loss):
+        await send(topic=f"{BASE}/diagnostics", payload={"rssi": -85, "loss": loss})
+        return device(entry)["lossy"]
+
+    assert not await lossy(45)
+    await later(minutes=20)
+    assert not await lossy(45)
+    await later(minutes=20)
+    assert await lossy(45)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await send("device", retain=True)
+    assert await lossy(30)
+    assert not await lossy(29)
+    await later(minutes=40)
+    assert not await lossy(45)  # it starts again
+    await later(minutes=40)
+    assert not await lossy(None)  # the bridge has restarted
+    assert not await lossy(45)
+
+
 async def test_a_quiet_device(entry, ready, send, later):
     await later(seconds=90)
     assert not device(entry)["quiet"]  # it has never reported
@@ -559,7 +600,9 @@ async def test_a_device_can_not_be_heard_without_its_bridge(entry, ready, send, 
     assert device(entry)["quiet"]
 
 
-async def test_only_a_device_that_never_sleeps_has_to_report_often(entry, ready, send, later):
+async def test_only_a_device_that_never_sleeps_has_to_report_often(
+    hass, entry, ready, send, later
+):
     """Both have no expire_after. One is behind the other, as an older bridge says it."""
     plug, button = "a10203040511", "a10203040512"
     await send(topic=f"homeassistant/device/espnow2mqtt_{plug}/config", payload=config("Plug"))
@@ -604,6 +647,19 @@ async def test_only_a_device_that_never_sleeps_has_to_report_often(entry, ready,
     assert signals() == (-50, None)
     await send(topic=f"espnow2mqtt/{button}/diagnostics", payload={**named, "relay_rssi": -72})
     assert signals() == (-50, -72)
+
+    # Only a newer bridge says how many relays there are, and only sometimes it knows both
+    def relays():
+        devices = {d["mac"]: d for d in entry.runtime_data.snapshot()["devices"]}
+        return devices[button]["relays"], devices[button]["first_relay"]
+
+    assert relays() == (None, None)
+    for first, known in (({}, None), ({"first_relay": MAC}, MAC), ({"first_relay": "a1"}, None)):
+        two = {**named, "relays": 2, **first}
+        await send(topic=f"espnow2mqtt/{button}/diagnostics", payload=two)
+        assert relays() == (2, known)
+        text = json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry))
+        assert MAC not in text and button not in text
 
 
 async def test_a_device_that_wakes_at_regular_times_is_missed_sooner(entry, ready, send, later):
@@ -697,7 +753,9 @@ async def test_the_name_of_a_device_is_no_markdown_in_repairs(hass, ready, send,
     (issue,) = [i for i in ir.async_get(hass).issues.values() if i.domain == DOMAIN]
     texts = json.loads(TRANSLATIONS.read_text())["issues"]
     for text in texts.values():
-        assert "{name}" not in text["description"]
+        # One with a dialog has its description there
+        dialog = text.get("fix_flow", {}).get("step", {}).get("confirm", text)
+        assert "{name}" not in dialog["description"]
     shown = texts["silent"]["description"].format(**issue.translation_placeholders)
     assert r"\[Fix it\]\(https\:" in shown
     assert r"\!\[\]\(" in shown
@@ -896,12 +954,57 @@ async def test_the_pairing_code_goes_first(ws, mqtt_mock):
     assert (await ws("pair", bridge="nope"))["error"]["translation_key"] == "unknown_bridge"
 
 
+async def test_the_code_can_come_after_the_device_asked(entry, ready, ws, send):
+    pairing = lambda: bridge(entry)["pairing"]  # noqa: E731
+    await send(topic=f"{BRIDGE}/state", payload=state("ON", ""))
+    needs_code = state("ON", "refused", MAC, "NeedsCode")
+    await send(topic=f"{BRIDGE}/state", payload=needs_code)
+    assert (pairing()["status"], pairing()["message"]) == ("open", "NeedsCode")
+
+    entry.runtime_data._bridges["bridge"].pairing.ends_at -= 100
+    assert (await ws("pair", bridge="bridge", code="204816"))["success"]
+    assert PERMIT_JOIN_SECONDS - 2 <= pairing()["ends_in"] <= PERMIT_JOIN_SECONDS
+    # The bridge still says what happened last
+    with_code = {**needs_code, "pairing_code": "set"}
+    await send(topic=f"{BRIDGE}/state", payload=with_code)
+    assert (pairing()["status"], pairing()["message"]) == ("open", None)
+
+
 async def test_nothing_goes_to_a_bridge_that_is_offline(ws, send, mqtt_mock):
     await send(topic=f"{BRIDGE}/availability", payload="offline")
     mqtt_mock.async_publish.reset_mock()
     for command in (ws("pair", bridge="bridge"), ws("forget", mac=MAC)):
         assert (await command)["error"]["translation_key"] == "bridge_offline"
     assert published(mqtt_mock) == []
+
+
+async def test_a_device_deleted_in_home_assistant_is_forgotten(hass, entry, ready, mqtt_mock):
+    forget = (f"{BASE}/set/e2m_forget", "PRESS")
+    registry = dr.async_get(hass)
+    registry.async_remove_device(device(entry)["device_id"])
+    await hass.async_block_till_done()
+    assert published(mqtt_mock).count(forget) == 1
+
+
+async def test_a_device_that_goes_by_itself_is_not_forgotten_again(
+    hass, entry, ready, send, mqtt_mock
+):
+    device_id = device(entry)["device_id"]
+    await send(topic=CONFIG, payload="")
+    assert dr.async_get(hass).async_get(device_id) is None
+
+    # Nor if nobody could tell the bridge, or if MQTT goes with all its devices
+    await send("device")
+    await send(topic=f"{BRIDGE}/availability", payload="offline")
+    dr.async_get(hass).async_remove_device(device(entry)["device_id"])
+    await hass.async_block_till_done()
+    await send("device")
+    await send(topic=f"{BRIDGE}/availability", payload="online")
+    device_id = device(entry)["device_id"]
+    await hass.config_entries.async_remove(hass.config_entries.async_entries("mqtt")[0].entry_id)
+    await hass.async_block_till_done()
+    assert dr.async_get(hass).async_get(device_id) is None
+    assert not [topic for topic, _ in published(mqtt_mock) if topic.endswith("e2m_forget")]
 
 
 async def test_forget_waits_for_the_bridge(hass, entry, ws, mqtt_mock, monkeypatch):
@@ -1023,6 +1126,17 @@ async def test_only_administrators_get_in(hass, entry, hass_ws_client, hass_read
         assert (await client.receive_json())["error"]["code"] == "unauthorized"
 
 
+async def test_the_page_never_gets_what_home_assistant_cannot_send(entry, ready, send, messages):
+    # Python reads half a character and any number, and one of them would break the whole page
+    config = json.loads(dict(messages["device"])[CONFIG])
+    name = config["device"]["name"]
+    config["device"]["name"] = "\ud83d"
+    await send(topic=CONFIG, payload=json.dumps(config), retain=True)
+    await send(topic=f"{BASE}/diagnostics", payload=f'{{"rssi":{2**70},"loss":0}}')
+    json_bytes(entry.runtime_data.snapshot())
+    assert device(entry)["name"] == name
+
+
 async def test_diagnostics_have_no_addresses_and_names(hass, entry, ready, send):
     new = "aabbccddeeff"
     await send(topic=f"{BRIDGE}/state", payload=state("ON"))
@@ -1040,3 +1154,75 @@ async def test_diagnostics_have_no_addresses_and_names(hass, entry, ready, send)
     for private in (MAC, new, "Test", '"bridge"', "ESP-NOW Bridge"):
         assert private not in text
     assert "ESP32-C3" in text
+
+
+# What ESPHome leaves on MQTT
+
+
+@pytest.fixture
+async def says_esphome(hass, send):
+    """Publish what ESPHome's MQTT client keeps on the broker about a board."""
+
+    class Flow(ConfigFlow):
+        async def async_step_mqtt(self, discovery_info):
+            if "mac" not in discovery_info.payload:
+                return self.async_abort(reason="mqtt_missing_mac")
+            mac = json.loads(discovery_info.payload)["mac"]
+            await self.async_set_unique_id(dr.format_mac(str(mac)))
+            return self.async_show_form(step_id="mqtt")
+
+    mock_integration(hass, MockModule("esphome"))
+    mock_platform(hass, "esphome.config_flow", None)
+
+    async def says_esphome(name="attic", mac="a10203040506", network="wifi"):
+        await send(
+            topic=f"esphome/discover/{name}",
+            payload=json.dumps({"ip": "192.0.2.7", "name": name, "mac": mac, "network": network}),
+            retain=True,
+        )
+
+    with mock_config_flow("esphome", Flow):
+        yield says_esphome
+
+
+def cleared(mqtt_mock):
+    published = [c.args[:4] for c in mqtt_mock.async_publish.mock_calls]
+    return ("esphome/discover/attic", "", 1, True) in published
+
+
+async def test_a_board_that_became_a_device(hass, ready, send, later, says_esphome, mqtt_mock):
+    """ESPHome's integration would offer it again after each restart of Home Assistant."""
+    flows = hass.config_entries.flow
+    await send("diagnostics")
+    await later(seconds=1)
+    await says_esphome()
+    await says_esphome(name="porch", mac="a10203040507")
+    await later(seconds=10)
+    assert len(flows.async_progress_by_handler("esphome")) == 2
+    assert not cleared(mqtt_mock)  # it can be on Wi-Fi since then
+    await send("diagnostics")
+    await later(seconds=10)
+    assert cleared(mqtt_mock)
+    (left,) = flows.async_progress_by_handler("esphome")
+    assert left["context"]["unique_id"] == "a1:02:03:04:05:07"
+
+
+@pytest.mark.parametrize(
+    "board", [{"mac": "a10203040599"}, {"network": "ethernet"}, {"mac": 5}, {"mac": "x"}]
+)
+async def test_a_board_that_esphome_can_reach(ready, send, later, says_esphome, mqtt_mock, board):
+    await says_esphome(**board)
+    await later(seconds=1)
+    await send("diagnostics")
+    await later(seconds=10)
+    assert not cleared(mqtt_mock)
+
+
+async def test_no_board_in_a_message_of_esphome(ready, send, later, says_esphome, mqtt_mock):
+    await says_esphome()
+    for payload in ("[]", "no", ""):
+        await send(topic="esphome/discover/attic", payload=payload)
+    await later(seconds=1)
+    await send("diagnostics")
+    await later(seconds=10)
+    assert not cleared(mqtt_mock)

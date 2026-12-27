@@ -133,6 +133,26 @@ LinkAction parse_action(std::string_view command) {
   return {command.substr(0, plus), seconds};
 }
 
+KnownState parse_known_state(std::string_view payload) {
+  // The bridge itself wrote it, so there are no other spaces or names. In the text of an
+  // effect, the quotes have a backslash.
+  constexpr std::string_view kState = "\"state\":";
+  constexpr std::string_view kBrightness = "\"brightness\":";
+  KnownState known;
+  std::string_view state = payload;
+  if (const size_t at = payload.find(kState); at != payload.npos) {
+    state = payload.substr(at + kState.size());
+    if (state.substr(0, 1) == "\"") state.remove_prefix(1);
+    state = state.substr(0, state.find('"'));
+  }
+  if (state == "ON" || state == "OFF") known.on = state == "ON";
+  if (const size_t at = payload.find(kBrightness); at != payload.npos) {
+    std::string_view number = payload.substr(at + kBrightness.size());
+    known.brightness = parse_limit(number.substr(0, number.find_first_of(",}")));
+  }
+  return known;
+}
+
 std::string command_for(std::string_view command, const KnownState& known) {
   const bool on = known.on.value_or(false);
   if (command == kToggle) return on ? "OFF" : "ON";

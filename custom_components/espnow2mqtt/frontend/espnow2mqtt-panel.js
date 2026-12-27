@@ -14,10 +14,11 @@ const RETURN_MS = 7 * 86400000; // how long the page waits for devices after a r
 const RETURNED_MS = 3600000; // how long it says that they are all back
 const MISSING_NAMES = 4;
 const RESTART_MS = 180000; // how long the bridge may take to be back after an update
+const BACK_AFTER = 120000; // how long an ESP8266 may take to install a firmware and be back
 const SEARCH_FROM = 8; // devices
 const ACTIVITY_ROWS = 8;
 const LOW_BATTERY = 15; // percent, also in hub.py
-const HIGH_LOSS = 20; // percent
+const HIGH_LOSS = 30; // percent, also in hub.py
 // The first version of a bridge and of a relay that says how well the relay hears other devices
 const RELAY_SIGNAL_SINCE = "0.14.0";
 
@@ -83,9 +84,18 @@ const isNewer = (one, other) => {
   const at = a && b ? a.findIndex((n, i) => n !== b[i]) : -1;
   return at >= 0 && a[at] > b[at];
 };
+// An ESP8266 copies new firmware over the old one
+const hasNoWayBack = ({ model }) => model.includes("ESP8266");
+
 const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+const stopwatch = (seconds) => {
+  if (seconds < 60) return count(seconds, "second");
+  const rest = seconds % 60;
+  return `${Math.floor(seconds / 60)} min${rest ? ` ${rest} s` : ""}`;
+};
 
 const macWithColons = (mac) => mac.toUpperCase().match(/../g).join(":");
 
@@ -94,6 +104,11 @@ const REFUSALS = {
   TooManyDevices: "The bridge is full. Forget a device that you no longer use.",
   AlreadyPaired: "The bridge has this device already. If it lost its key, forget it first.",
   BadVersion: "The device and the bridge have different versions of espnow2mqtt. Update both.",
+  NeedsCode: "The device has a pairing code. Start again and enter it.",
+  HasNoCode: "The device has no pairing code. Start again without one.",
+  TooOldForCode:
+    "The device has no pairing code, or its version of espnow2mqtt is too old for one with less than 16 characters. Start again without a code, or update the device first.",
+  TooManyTries: "There were too many tries with a wrong pairing code. Check the code of the device, then start again.",
 };
 
 // Why a bridge on a USB cable isn't online
@@ -107,8 +122,56 @@ const USB_PROBLEMS = {
   broken: "The bridge can't start. Unplug it and plug it in again.",
   no_broker: "The bridge is there, but Home Assistant can't connect it to your MQTT broker.",
   connected: "The bridge is there. It should be online in a moment.",
+  switching:
+    "The bridge changes to Wi-Fi, which takes a few minutes. Leave it plugged in. If it can't get online, it uses its cable again.",
 };
 const SETTINGS = "/config/integrations/integration/espnow2mqtt";
+// starter.py has the same ones
+const NEW_CHIPS = {
+  esp32: "ESP32",
+  esp32s2: "ESP32-S2",
+  esp32s3: "ESP32-S3",
+  esp32c2: "ESP32-C2",
+  esp32c3: "ESP32-C3",
+  esp32c5: "ESP32-C5",
+  esp32c6: "ESP32-C6",
+  esp32c61: "ESP32-C61",
+  esp32s31: "ESP32-S31",
+  esp8266: "ESP8266",
+};
+const NO_EXAMPLES = ["esp8266", "esp32s31"];
+// What a new device can be: the files in examples/esphome of the repo
+const EXAMPLES = {
+  "On a battery": {
+    "climate-sensor": "Temperature and humidity",
+    "soil-moisture": "The moisture of a plant's soil",
+    battery: "A door or a window",
+    motion: "Motion",
+    leak: "A water leak",
+    presence: "A tag for your keys, bag or car",
+    button: "A button",
+  },
+  "On mains power": {
+    "pulse-meter": "An electricity meter",
+    "tank-level": "How full a tank is",
+    "room-presence": "Somebody in a room",
+    light: "A light, such as an LED strip",
+    cover: "A roller blind",
+    timer: "Something that starts at a set time",
+    thermostat: "A thermostat",
+    "water-heater": "A water heater",
+    fan: "A fan",
+    humidifier: "A humidifier",
+    infrared: "An infrared remote",
+    "tag-reader": "A reader for NFC cards",
+    "state-display": "A display for states",
+    "message-display": "A display for messages",
+    "alarm-panel": "An alarm panel",
+    siren: "A siren or a chime",
+  },
+};
+// Home Assistant's own dialogs for a bridge on a USB cable
+const USB_STEPS = "config/config_entries/subentries/flow";
 // Boards that switch between a built-in antenna and a socket. The pin is high for the socket, and
 // the pins in low turn on the switch itself.
 const ANTENNA_BOARDS = [
@@ -116,6 +179,15 @@ const ANTENNA_BOARDS = [
   { name: "Waveshare ESP32-C5-Zero", low: [], pin: 26 },
 ];
 const CHANNELS = Array.from({ length: 11 }, (_, i) => i + 1);
+
+// Why a USB bridge should use a channel, in the words of channels.py. old is the one that it uses now.
+const CHANNEL_REASONS = {
+  works: (channel) => `Your devices get through well on channel ${channel}, so stay on it.`,
+  similar: (channel) => `No channel is much quieter than ${channel}, so stay on it.`,
+  quietest: (channel, old) => `Channel ${channel} is the quietest one here${channel === old ? ", so stay on it" : ""}.`,
+  lossy: (channel, old) => `Many packets get lost on channel ${old}. Of the others, ${channel} is the quietest.`,
+  silent: (channel, old) => `No device reaches the bridge on channel ${old}. Of the others, ${channel} is the quietest.`,
+};
 
 const refusal = (error, bridgeHasUpdate = false) => {
   if (error === "BadVersion" && bridgeHasUpdate) {
@@ -148,6 +220,44 @@ const COMMANDS = {
 const DIMMING = ["BRIGHTER", "DARKER"];
 const LINK_DELAYS = [30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
 const PRESENCE = ["motion", "occupancy", "presence", "moving"];
+
+// Where the time of a download went. Devices with an older firmware don't say it.
+const downloadReport = (a) => {
+  const { storing, waiting, lost } = a;
+  if (storing === undefined) return "";
+  const waited = waiting ? `, and it waited ${waiting} s for data` : "";
+  const times = lost === 1 ? "once" : `${lost} times`;
+  const losses = lost ? `Packets got lost ${times}` : "No packets got lost";
+  return ` The device spent ${storing} s on its flash${waited}. ${losses}.${delivery(a)}`;
+};
+
+// How the bridge sent the firmware, if it is new enough to say so. A device with a weak signal gets
+// some of it in shorter packets or at the normal rate.
+const delivery = (a) => {
+  const list = (counts) =>
+    counts
+      .filter(([count]) => count)
+      .map(([count, name]) => `${count} ${name}`)
+      .join(", ");
+  const answers = list([
+    [a.long_fast, "long and fast"],
+    [a.long, "long"],
+    [a.fast, "fast"],
+    [a.normal, "normal"],
+  ]);
+  const again = a.again ? `, and ${a.again} of them again` : "";
+  const relayed = a.relayed ? ` ${a.relayed} answers went through a relay.` : "";
+  const packets = list([
+    [a.mbit_11, "at 11 Mbit/s"],
+    [a.mbit_5, "at 5.5 Mbit/s"],
+    [a.mbit_1, "at 1 Mbit/s"],
+    [a.unconfirmed, "not confirmed"],
+  ]);
+  const each = a.packet_us ? `, ${(a.packet_us / 1000).toFixed(1)} ms each` : "";
+  return `${answers && ` Answers from the bridge: ${answers}${again}.${relayed}`}${packets && ` Packets: ${packets}${each}.`}`;
+};
+
+const speed = ({ size, seconds }) => (size && seconds ? `, ${Math.round(size / 1000 / seconds)} KB/s` : "");
 
 const linkDelay = (seconds) => (seconds < 60 ? `${seconds} seconds` : duration(seconds));
 
@@ -206,7 +316,11 @@ const ACTIVITY = {
   ],
   back: ["clock-check-outline", (a) => `${a.name} reports again, after ${duration(a.seconds)}`],
   low_battery: ["battery-alert-variant-outline", (a) => `${a.name} has a low battery${a.message ? `, ${a.message}%` : ""}`],
-  updated: ["package-up", (a) => `${a.name} now runs ${a.detail}`],
+  updated: [
+    "package-up",
+    (a) => `${a.name} now runs ${a.detail}`,
+    (a) => a.seconds && `The download took ${stopwatch(a.seconds)}${speed(a)}.${downloadReport(a)}`,
+  ],
   update_failed: [
     "package-variant-remove",
     (a) => `${a.name} could not update to ${a.detail}`,
@@ -245,7 +359,9 @@ class Espnow2MqttPanel extends LitElement {
     _now: { state: true },
     _found: { state: true },
     _bridgesUpdating: { state: true },
+    _checking: { state: true },
     _upload: { state: true },
+    _buildError: { state: true },
     _dragging: { state: true },
   };
 
@@ -277,11 +393,32 @@ class Espnow2MqttPanel extends LitElement {
 
   willUpdate(changed) {
     if (changed.has("hass") && this.isConnected) this._subscribe();
+    const from = changed.get("route")?.path;
+    // Before the new page is there, because a shorter one moves the window by itself
+    if (from !== undefined && this._macIn(from) === undefined) this._listAt = window.scrollY;
   }
 
-  updated() {
+  updated(changed) {
     const dialog = this.renderRoot.querySelector("dialog");
     if (dialog && !dialog.open) dialog.showModal();
+    // Home Assistant leaves the window where it was
+    const from = changed.get("route")?.path;
+    const mac = this._macIn(this.route?.path);
+    if (from !== undefined && this._macIn(from) !== mac) {
+      window.scrollTo(0, mac === undefined ? (this._listAt ?? 0) : 0);
+      this._follows = undefined;
+    }
+    // The button for it can be far below on a phone
+    const progress = this._follows === mac && this.renderRoot.querySelector(".progress");
+    if (progress) {
+      progress.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      this._follows = undefined;
+    }
+  }
+
+  // The device whose page has this path
+  _macIn(path) {
+    return path?.match(/^\/device\/([0-9a-f]{12})/)?.[1];
   }
 
   _subscribe() {
@@ -384,6 +521,13 @@ class Espnow2MqttPanel extends LitElement {
     return device.quiet && Boolean(this._bridge(device.bridge)?.online);
   }
 
+  // Then its relay is the likely cause
+  _isBehindQuiet(device) {
+    const relay = this._relay(device);
+    if (!relay || relay.relay === device.mac) return false;
+    return this._isQuiet(device) && this._isQuiet(relay);
+  }
+
   _relay(device) {
     return device.relay && this._data.devices.find((d) => d.mac === device.relay);
   }
@@ -393,6 +537,21 @@ class Espnow2MqttPanel extends LitElement {
     const relay = this._relay(device);
     if (relay) return this._name(relay);
     return device.route && device.route !== "Bridge" ? device.route : undefined;
+  }
+
+  // The name of the relay before that one, if there are two and the last one said it
+  _firstRelay(device) {
+    const first =
+      device.relays > 1 && this._data.devices.find((d) => d.mac === device.first_relay);
+    return first ? this._name(first) : undefined;
+  }
+
+  // The whole way for people
+  _viaText(device) {
+    const via = this._via(device);
+    if (!via || !(device.relays > 1)) return via;
+    const first = this._firstRelay(device);
+    return first ? `${first}, then ${via}` : `${via} (${device.relays} relays)`;
   }
 
   // How well its next radio hears a device: the bridge, or the relay that it uses
@@ -433,43 +592,55 @@ class Espnow2MqttPanel extends LitElement {
     // Only firmware that is newer than that says its version of espnow2mqtt
     return device.model.includes("ESP8266") && !device.library
       ? `${near} Firmware with espnow2mqtt before 0.6.0 loses about half of them on an ESP8266, so update it if yours is older.`
-      : `${near} It can be other Wi-Fi traffic on the same channel. Try another channel on the router.`;
+      : `${near} It can be other Wi-Fi traffic on the same channel. Try another channel ${
+          this._bridge(device.bridge)?.can_set_channel ? "in the settings of the bridge" : "on the router"
+        }.`;
   }
 
   // What is wrong with a device, each with an icon and what to do about it
   _problems(device) {
     const problems = [];
     const via = this._via(device);
-    if (this._isQuiet(device)) {
+    const isQuiet = this._isQuiet(device);
+    if (isQuiet) {
+      // Its entities can be unavailable, so the battery is also what the integration remembers
       const silence = duration((this._now - Date.parse(device.last_seen)) / 1000);
       const behind = this._data.devices.filter((d) => d.relay === device.mac).length;
+      let advice = "Check its power or battery, and if it is still in range.";
+      if (this._isBehindQuiet(device)) {
+        advice = `It connects through ${via}, which is silent too, so check that one first.`;
+      } else if (behind) {
+        advice = `${count(behind, "device")} connected through it. Check its power.`;
+      } else if (this._isBatteryLow(device) || device.low_battery) {
+        advice = "Its battery was low, so it is probably empty. Replace or charge it.";
+      }
       const texts = [
         `No report for ${silence}.`,
         device.expire_after
           ? `It should report at least every ${duration(device.expire_after)}.`
           : device.interval && !device.awake && `Before that, it reported every ${duration(device.interval)}.`,
-        behind
-          ? `${count(behind, "device")} connected through it. Check its power.`
-          : "Check its power or battery, and if it is still in range.",
+        advice,
       ];
       problems.push({ symbol: "clock-alert-outline", tone: "warn", text: texts.filter(Boolean).join(" ") });
     }
-    if (this._isBatteryLow(device)) {
+    if (!isQuiet && this._isBatteryLow(device)) {
       const battery = this._battery(device);
       problems.push({
         symbol: "battery-alert-variant-outline",
         tone: "bad",
-        text: battery === null ? "The battery is low." : `The battery is at ${battery}%.`,
+        text: `${battery === null ? "The battery is low." : `The battery is at ${battery}%.`} Replace or charge it soon.`,
       });
     }
-    if (device.loss >= HIGH_LOSS && !this._isQuiet(device)) {
+    if (device.lossy && !isQuiet) {
+      const rssi = this._rssi(device);
+      const isWeak = rssi !== null && signal(rssi).word === "Weak";
       problems.push({
         symbol: "signal-off",
         tone: "warn",
-        text: `${device.loss}% of its packets get lost. ${this._lossAdvice(device, via)}`,
+        text: `${isWeak ? "Its signal is weak, and " : ""}${device.loss}% of its packets get lost. ${this._lossAdvice(device, via)}`,
       });
     }
-    if (device.update?.problem && this._hasUpdate(device) && !device.update.in_progress) {
+    if (device.update?.problem && this._waitsForInstall(device)) {
       problems.push({
         symbol: "package-variant-remove",
         tone: "warn",
@@ -489,6 +660,18 @@ class Espnow2MqttPanel extends LitElement {
     return Boolean(update) && (update.in_progress || update.latest !== update.installed);
   }
 
+  // Whether a new firmware gets to the device without another click: from ESPHome or from a file
+  _installsItself({ mac, build }) {
+    return Boolean(build?.running || (this._upload?.mac === mac && this._upload.busy));
+  }
+
+  // Whether there is firmware that somebody has to install
+  _waitsForInstall(device) {
+    return (
+      this._hasUpdate(device) && !device.update.in_progress && !this._installsItself(device)
+    );
+  }
+
   // The newest espnow2mqtt that anything here knows of
   _newest() {
     const versions = this._data.bridges.flatMap((bridge) => {
@@ -502,16 +685,43 @@ class Espnow2MqttPanel extends LitElement {
       .reduce((a, b) => (a && !isNewer(b, a) ? a : b), undefined);
   }
 
-  // The version that a device could be built with now, if that is newer than its own
+  // The version that a device could be built with now, if that brings it something new
   _newerVersion(device) {
-    const newest = this._newest();
-    return !this._hasUpdate(device) && isNewer(newest, device.library) ? newest : undefined;
+    const isOlder = isNewer(this._data.device_version, device.library);
+    return !this._hasUpdate(device) && isOlder ? this._newest() : undefined;
+  }
+
+  // Whether ESPHome builds a new version for the device after one click
+  _buildsHere(device) {
+    const { cable, elsewhere } = this._toBuild([device]);
+    return !cable.length && !elsewhere.length;
+  }
+
+  // Whether the card for new firmware is what somebody looks for now. Otherwise the values go first.
+  _needsFirmware(device) {
+    if (this._data.has_esphome && device.changed_file) return true;
+    return Boolean(this._newerVersion(device)) && !this._buildsHere(device);
   }
 
   // An older device goes on working, so this is no problem
   _renderNewerVersion(device) {
     const newest = this._newerVersion(device);
     if (!newest) return nothing;
+    if (this._buildsHere(device)) {
+      const { ready } = this._toBuild([device]);
+      return html`<div class="newer">
+        <p class="hint grow">
+          espnow2mqtt ${newest} is out. This device works without it.
+          <a href="${DOCS}/changelog" target="_blank" rel="noreferrer">What's new</a>
+        </p>
+        <button
+          ?disabled=${!ready.length}
+          @click=${() => this._askFirst([device], () => this._build(device, newest))}
+        >
+          Update
+        </button>
+      </div>`;
+    }
     let how = "build its firmware again and install it over USB";
     if (device.sw_version === device.library) how = "install it from your browser again, over USB";
     else if (device.update) {
@@ -534,6 +744,11 @@ class Espnow2MqttPanel extends LitElement {
     );
   }
 
+  _buildHint({ running, percent }) {
+    if (!running) return "Its update failed";
+    return percent === null ? "Waiting for its new firmware" : `Building its firmware: ${percent}%`;
+  }
+
   _firmwareHint(device) {
     if (device.update.in_progress) return "Updating";
     const other = this._sameFirmware(device);
@@ -541,11 +756,7 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _canInstall(device) {
-    return (
-      this._hasUpdate(device) &&
-      !device.update.in_progress &&
-      Boolean(this._bridge(device.bridge)?.online)
-    );
+    return this._waitsForInstall(device) && Boolean(this._bridge(device.bridge)?.online);
   }
 
   // ESPHome's integration has the firmware of a bridge that came from the browser
@@ -564,6 +775,22 @@ class Espnow2MqttPanel extends LitElement {
     } catch (error) {
       this._bridgesUpdating = { ...this._bridgesUpdating, [bridge.name]: undefined };
       this._fire("hass-notification", { message: error.message });
+    }
+  }
+
+  async _checkForUpdate(bridge) {
+    this._checking = bridge.name;
+    try {
+      const { version, is_new: isNew } = await this._call("check_for_update", { bridge: bridge.name });
+      this._fire("hass-notification", {
+        message: isNew
+          ? `Version ${version} of the bridge's firmware is available`
+          : `The bridge is up to date with version ${version}`,
+      });
+    } catch (error) {
+      this._fire("hass-notification", { message: `Can't check for updates. ${error.message}` });
+    } finally {
+      this._checking = undefined;
     }
   }
 
@@ -618,7 +845,7 @@ class Espnow2MqttPanel extends LitElement {
 
   render() {
     if (!this.hass) return nothing;
-    const mac = this.route?.path?.match(/^\/device\/([0-9a-f]{12})/)?.[1];
+    const mac = this._macIn(this.route?.path);
     const device = mac && this._data?.devices?.find((d) => d.mac === mac);
     return html`
       ${this._renderToolbar(mac, device)}
@@ -793,6 +1020,7 @@ class Espnow2MqttPanel extends LitElement {
 
   _renderProblems(devices) {
     const found = this._byName(devices)
+      .filter((device) => !this._isBehindQuiet(device)) // the relay is the one to look at
       .map((device) => [device, this._problems(device)])
       .filter(([, problems]) => problems.length);
     if (!found.length) return nothing;
@@ -853,6 +1081,15 @@ class Espnow2MqttPanel extends LitElement {
             ${bridge.online ? "Online" : `Offline${gone ? ` for ${gone}` : ""}`}
           </p>
         </div>
+        ${bridge.online && this.hass.states[bridge.update_entity] && !this._bridgeUpdate(bridge)?.running
+          ? this._renderIconButton(
+              "update",
+              this._checking === bridge.name ? "Checking for updates" : "Check for updates",
+              () => this._checkForUpdate(bridge),
+              this._checking === bridge.name ? "busy" : "",
+              Boolean(this._checking),
+            )
+          : nothing}
         ${bridge.device_id
           ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
                 this._openRename(
@@ -1091,8 +1328,14 @@ class Espnow2MqttPanel extends LitElement {
     );
   }
 
-  _renderIconButton(symbol, text, action, style = "") {
-    return html`<button class="icon ${style}" title=${text} aria-label=${text} @click=${action}>
+  _renderIconButton(symbol, text, action, style = "", disabled = false) {
+    return html`<button
+      class="icon ${style}"
+      title=${text}
+      aria-label=${text}
+      ?disabled=${disabled}
+      @click=${action}
+    >
       ${icon(symbol)}
     </button>`;
   }
@@ -1225,74 +1468,171 @@ class Espnow2MqttPanel extends LitElement {
             ${this._sorted(found).map((d) => this._renderRow(d, bridges.length > 1))}
           </ul>`
         : html`<p class="hint">No device matches “${this._query}”.</p>`}
-      ${this._renderNewVersion(devices)}
+      ${this._renderUpdateAll(devices)}
     </section>`;
   }
 
-  // Once for all devices. The page of each one says how it gets the new version.
-  _renderNewVersion(devices) {
-    const older = devices.filter((d) => this._newerVersion(d));
-    if (!older.length) return nothing;
-    const [who, works] =
-      older.length === 1
-        ? [this._name(older[0]), "It works"]
-        : [`${older.length} devices`, "They work"];
-    return html`<p class="hint version">
-      ${who} can get espnow2mqtt ${this._newest()}. ${works} without it.
-      <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">Show how</a>
-    </p>`;
+  // If its YAML has more than the device, and no firmware with that waits already
+  _isChanged(device) {
+    return Boolean(this._data.has_esphome && device.changed_file) && !this._hasUpdate(device);
   }
 
-  // Each bridge with its devices, and under each relay the ones that it passes on
-  _renderConnections(devices, bridges) {
-    const shown = new Set();
-    const branch = (found) => {
-      const fresh = this._byName(found).filter((d) => !shown.has(d.mac));
-      if (!fresh.length) return nothing;
-      for (const { mac } of fresh) shown.add(mac);
-      return html`<ul>
-        ${fresh.map((device) => {
-          const behind = devices.filter((d) => d.relay === device.mac && d.bridge === device.bridge);
-          return html`<li>${this._renderNode(device, behind.length)}${branch(behind)}</li>`;
-        })}
-      </ul>`;
+  // Once for all devices, whether they were changed in ESPHome or could have a newer espnow2mqtt.
+  // The page of each one says how it gets that.
+  _renderUpdateAll(devices) {
+    const older = devices.filter((d) => this._newerVersion(d));
+    const changed = devices.filter((d) => this._isChanged(d));
+    const all = devices.filter((d) => older.includes(d) || changed.includes(d));
+    if (!all.length) return nothing;
+    const one = all.length === 1;
+    const who = one ? this._name(all[0]) : `${all.length} devices`;
+    const version = `espnow2mqtt ${this._newest()}`;
+    let text = `${who} can get ${version}. ${one ? "It works" : "They work"} without it.`;
+    if (!older.length) text = `${who} ${one ? "was" : "were"} changed in ESPHome.`;
+    else if (changed.length) text = `${who} can get your changes from ESPHome and ${version}.`;
+    const { ready, waiting, cable, elsewhere } = this._toBuild(all);
+    // How to update matters only for what the button leaves out
+    const [page, link] = cable.length || elsewhere.length
+      ? ["updates#new-version", "Show how"]
+      : ["changelog", "What's new"];
+    return html`<div class="version">
+      <p class="hint grow">
+        ${text}
+        ${older.length
+          ? html`<a href="${DOCS}/${page}" target="_blank" rel="noreferrer">${link}</a>`
+          : nothing}
+      </p>
+      ${ready.length || waiting.length
+        ? html`<button
+            ?disabled=${!ready.length}
+            @click=${() => (this._dialog = { kind: "build" })}
+          >
+            ${one ? "Update it" : "Update them"}
+          </button>`
+        : nothing}
+    </div>`;
+  }
+
+  // Which of these devices ESPHome can build for now, which ones are not ready for that, which ones
+  // it doesn't have, such as those from Arduino, and which ones need a cable
+  _toBuild(devices) {
+    const groups = { ready: [], waiting: [], elsewhere: [], cable: [] };
+    for (const device of this._byName(devices)) {
+      const takes = this._data.has_esphome && this._data.firmware_key && device.update;
+      const busy = device.build?.running || device.update?.in_progress;
+      const online = this._bridge(device.bridge)?.online;
+      const group = device.not_in_esphome ? "elsewhere" : busy || !online ? "waiting" : "ready";
+      groups[takes ? group : "cable"].push(device);
+    }
+    return groups;
+  }
+
+  // Builds for all devices that were changed in ESPHome or have an older version of espnow2mqtt
+  _renderBuildAll(dialog) {
+    const { devices } = this._data;
+    const { ready, cable, elsewhere } = this._toBuild(
+      devices.filter((d) => this._isChanged(d) || this._newerVersion(d)),
+    );
+    const version = `espnow2mqtt ${this._newest()}`;
+    const changed = ready.some((d) => this._isChanged(d));
+    const older = ready.some((d) => this._newerVersion(d));
+    const gets = (device) =>
+      [this._isChanged(device) && "your changes", this._newerVersion(device) && version]
+        .filter(Boolean)
+        .join(" and ");
+    const names = (devices) => devices.map((d) => this._name(d)).join(", ");
+    const risky = ready.filter(hasNoWayBack);
+    const start = async () => {
+      const calls = ready.map((d) =>
+        this._call("build", { mac: d.mac, version: this._newerVersion(d) }),
+      );
+      const failed = (await Promise.allSettled(calls)).find((c) => c.status === "rejected");
+      if (failed) throw failed.reason;
     };
+    return html`
+      <h2 id="dialog-title">
+        Update
+        ${changed ? (ready.length === 1 ? names(ready) : `${ready.length} devices`) : `to ${version}`}
+      </h2>
+      <p>ESPHome builds new firmware for these, and the bridge sends it to them:</p>
+      <ul class="names">
+        ${ready.map(
+          (d) => html`<li>${this._name(d)}${changed && older ? `: ${gets(d)}` : nothing}</li>`,
+        )}
+      </ul>
+      <p>
+        Each build can take several minutes. It uses the YAML as it is now, with your latest
+        changes. You can close this page.
+      </p>
+      ${elsewhere.length
+        ? html`<p>
+            ESPHome doesn't have these, so build them as before and choose the file on their pages:
+            ${names(elsewhere)}.
+          </p>`
+        : nothing}
+      ${cable.length
+        ? html`<p>You can update these only over USB: ${names(cable)}.</p>`
+        : nothing}
+      ${risky.length ? this._renderRisk(risky, ready.length > risky.length) : nothing}
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Cancel</button>
+        <button
+          class=${risky.length ? "danger" : "primary"}
+          ?disabled=${dialog.busy || !ready.length}
+          @click=${() => this._run(start)}
+        >
+          Install from ESPHome${risky.length ? " anyway" : ""}
+        </button>
+      </div>
+    `;
+  }
+
+  // Under each bridge, the devices by the way of their latest packet. A relay's own packets can
+  // take another way than the ones that it passes on, so it stands for itself and for that way.
+  _renderConnections(devices, bridges) {
     const reasons = new Set(
       devices
         .filter((d) => this._via(d) && this._rssi(d) === null)
         .map((d) => this._whyNoSignal(d, "the devices behind it")),
     );
+    const nodes = (found) => found.map((d) => html`<li>${this._renderNode(d)}</li>`);
     return html`<div class="tree">
         ${bridges.map((bridge) => {
-          const own = devices.filter((d) => d.bridge === bridge.name);
-          const macs = new Set(own.map((d) => d.mac));
-          const direct = own.filter((d) => !macs.has(d.relay));
+          const own = this._byName(devices.filter((d) => d.bridge === bridge.name));
+          const ways = new Map();
+          for (const device of own) {
+            const way = this._viaText(device) ?? "";
+            ways.set(way, [...(ways.get(way) ?? []), device]);
+          }
+          const direct = ways.get("") ?? [];
+          ways.delete("");
           return html`<div class="root">
               <span class="tint ${bridge.online ? "good" : "bad"}">${icon("access-point")}</span>
               <strong class="grow">${this._bridgeName(bridge)}</strong>
               ${bridge.online ? nothing : html`<small>Offline</small>`}
             </div>
-            ${branch(direct)}
-            ${/* two that were each other's relay at different times */ branch(own)}`;
+            <ul>
+              ${nodes(direct)}
+              ${[...ways].map(
+                ([way, behind]) => html`<li>
+                  <span class="row way">Through ${way}</span>
+                  <ul>
+                    ${nodes(behind)}
+                  </ul>
+                </li>`,
+              )}
+            </ul>`;
         })}
       </div>
       ${[...reasons].map((reason) => html`<p class="hint">${reason}</p>`)}`;
   }
 
-  _renderNode(device, behind) {
-    const about = [
-      behind && `Relay for ${count(behind, "device")}`,
-      // Its relay isn't in the tree
-      !this._relay(device) && this._via(device) && `Through ${this._via(device)}`,
-    ].filter(Boolean);
-    const quiet = this._isQuiet(device);
+  _renderNode(device) {
     return this._renderDevicePath(
       device,
-      html`<span class="grow name">
-          <strong>${this._name(device)}</strong>
-          ${about.length ? html`<small>${about.join(" · ")}</small>` : nothing}
-        </span>
-        ${quiet
+      html`<span class="grow name"><strong>${this._name(device)}</strong></span>
+        ${this._isQuiet(device)
           ? html`<span class="seen warn">
               ${icon("alert-outline")}${ago(device.last_seen, this._now)}
             </span>`
@@ -1315,15 +1655,21 @@ class Espnow2MqttPanel extends LitElement {
         html`<span class="name">
           <strong>${this._name(device)}</strong>
           <small>${about.filter(Boolean).join(" · ")}</small>
-          ${this._hasUpdate(device)
-            ? html`<small class="new">${this._firmwareHint(device)}</small>`
-            : nothing}
+          ${device.build
+            ? html`<small class=${device.build.running ? "new" : "bad"}>
+                ${this._buildHint(device.build)}
+              </small>`
+            : this._hasUpdate(device)
+              ? html`<small class="new">${this._firmwareHint(device)}</small>`
+              : device.changed_file
+                ? html`<small class="new">Update available</small>`
+                : nothing}
         </span>
         <span class="signal">
           ${this._renderSignal(device)}
           ${via
             ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${via}`}
-                >via ${via}</small
+                >via ${this._viaText(device)}</small
               >`
             : nothing}
         </span>
@@ -1814,6 +2160,8 @@ class Espnow2MqttPanel extends LitElement {
     // After its start, a bridge waits for enough packets before it says how many get lost
     const missing = device.rssi === null ? "Unknown" : "Measuring";
     const loss = device.loss === null ? missing : `${device.loss}%`;
+    const manyBridges = this._data.bridges.length > 1 && bridge;
+    const direct = manyBridges ? this._bridgeName(bridge) : "Bridge";
     const facts = [
       [
         via ? `Signal at ${via}` : "Signal",
@@ -1821,7 +2169,7 @@ class Espnow2MqttPanel extends LitElement {
         strength?.tone === "good" ? "" : strength?.tone,
       ],
       ["Packet loss", loss, lossTone(device.loss)],
-      via && ["Connected through", via],
+      ["Connected through", this._viaText(device) ?? (device.route ? direct : "Unknown")],
       battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
       (device.update || device.sw_version) && [
         "Firmware",
@@ -1829,9 +2177,10 @@ class Espnow2MqttPanel extends LitElement {
       ],
       ["espnow2mqtt", device.library || "Unknown"],
       ["Address", macWithColons(device.mac)],
-      this._data.bridges.length > 1 && bridge && ["Bridge", this._bridgeName(bridge)],
+      manyBridges && (via || !device.route) && ["Bridge", this._bridgeName(bridge)],
     ].filter(Boolean);
     const takesFiles = Boolean(device.update && this._data.firmware_key);
+    const firmwareFirst = takesFiles && this._needsFirmware(device);
     const activity = this._data.activity.filter((a) => a.mac === device.mac);
     let tone = "good";
     if (this._isQuiet(device)) tone = "warn";
@@ -1843,7 +2192,8 @@ class Espnow2MqttPanel extends LitElement {
       ${this._problems(device)
         .filter(({ update }) => !update) // the card for the update says it
         .map(({ tone, text, symbol }) => this._renderAlert(tone, text, symbol))}
-      ${this._renderRequests([device])} ${this._renderUpdate(device, bridge)}
+      ${this._renderRequests([device])} ${this._renderBefore(device)}
+      ${this._renderBuild(device)} ${this._renderUpdate(device, bridge)}
       <section class="card device">
         <div class="heading">
           <span class="badge ${tone}">${icon("chip")}</span>
@@ -1851,16 +2201,26 @@ class Espnow2MqttPanel extends LitElement {
             <h2>${device.model || "Device"}</h2>
             <p class="status">
               <span class="dot ${tone}"></span>
-              ${device.last_seen ? `Seen ${ago(device.last_seen, this._now).toLowerCase()}` : "Not seen yet"}
+              ${[
+                device.last_seen
+                  ? `Seen ${ago(device.last_seen, this._now).toLowerCase()}`
+                  : "Not seen yet",
+                this._area(device),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           </div>
           <div class="icons">
             ${device.device_id
-              ? html`${this._renderIconButton("pencil-outline", "Rename", () =>
+              ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
                     this._openRename(device.device_id, this._name(device), device.name),
                   )}
                   ${this._renderDeviceLink(device.device_id)}`
               : nothing}
+            ${this._renderIconButton("swap-horizontal", "Replace", () =>
+              this._openReplaceDevice(device.mac),
+            )}
             ${this._renderIconButton(
               "delete-outline",
               "Forget",
@@ -1880,7 +2240,7 @@ class Espnow2MqttPanel extends LitElement {
           : nothing}
         ${this._renderNewerVersion(device)}
       </section>
-      ${takesFiles ? this._renderFirmware(device, bridge) : nothing}
+      ${firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
       <section class="card values">
         <div class="heading"><h2>Values and controls</h2></div>
         ${device.entities.length
@@ -1889,13 +2249,82 @@ class Espnow2MqttPanel extends LitElement {
             </ul>`
           : html`<p class="hint">This device has no values.</p>`}
       </section>
+      ${takesFiles && !firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
       ${this._renderLinks(device, bridge)}
       ${takesFiles ? nothing : this._renderFirmwareSetup(device)} ${this._renderDecisions(device)}
       ${this._renderActivity(activity)}
     `;
   }
 
+  // A device that ESPHome's integration had over Wi-Fi is in Home Assistant twice
+  _renderBefore({ mac, before }) {
+    if (!before) return nothing;
+    return html`<section class="card">
+      <div class="heading">
+        <h2 class="grow">This device was on Wi-Fi before</h2>
+        <button class="primary" @click=${() => (this._dialog = { kind: "before", mac })}>
+          Replace the old one
+        </button>
+      </div>
+      <p class="hint">
+        Home Assistant still has ${before.name} under ESPHome. This device can take over its entity
+        IDs and its history, so your automations and dashboards work again.
+      </p>
+    </section>`;
+  }
+
+  // What can go wrong on an ESP8266, before every install on one
+  _renderRisk(devices, withNames) {
+    const names = devices.map((d) => this._name(d)).join(", ");
+    return html`${this._renderAlert(
+        "bad",
+        html`<b>An ESP8266 can't go back to its old firmware.</b> ${withNames
+          ? html`This is about ${names}.`
+          : nothing}`,
+      )}
+      <p>It stays dead until you connect it to a computer over USB, if:</p>
+      <ul class="names">
+        <li>the new firmware crashes or can't reach the bridge</li>
+        <li>the power fails while it installs the firmware, which takes some seconds</li>
+      </ul>
+      <p>
+        Try new firmware on a device that you can reach easily, and don't update with a weak
+        battery. <a href="${DOCS}/updates#esp8266" target="_blank" rel="noreferrer">More about it</a>
+      </p>`;
+  }
+
+  // Installs at once, or after a warning if one of the devices is an ESP8266
+  _askFirst(devices, install) {
+    if (!devices.some(hasNoWayBack)) return install();
+    this._dialog = { kind: "risk", macs: devices.map((d) => d.mac), install };
+    return undefined;
+  }
+
+  _renderRiskDialog({ macs, install }) {
+    const devices = this._data.devices.filter((d) => macs.includes(d.mac));
+    const risky = devices.filter(hasNoWayBack);
+    if (!risky.length) return this._renderGone();
+    const where = devices.length === 1 ? this._name(devices[0]) : `${devices.length} devices`;
+    return html`
+      <h2 id="dialog-title">Install new firmware on ${where}?</h2>
+      ${this._renderRisk(risky, devices.length > 1)}
+      <div class="buttons">
+        <button class="text" autofocus @click=${() => this._close()}>Cancel</button>
+        <button
+          class="danger"
+          @click=${() => {
+            this._close();
+            install();
+          }}
+        >
+          Install anyway
+        </button>
+      </div>
+    `;
+  }
+
   async _install(devices) {
+    if (devices.length === 1) this._follows = devices[0].mac;
     try {
       await Promise.all(devices.map(({ mac }) => this._call("install", { mac })));
     } catch (error) {
@@ -1916,7 +2345,9 @@ class Espnow2MqttPanel extends LitElement {
             ? `Same firmware as ${this._name(other)}: install it on ${found.length} more?`
             : `Firmware to install on ${found.length} devices`}
         </h2>
-        <button class="primary" @click=${() => this._install(found)}>Install all</button>
+        <button class="primary" @click=${() => this._askFirst(found, () => this._install(found))}>
+          Install all
+        </button>
       </div>
       <p class="hint">
         ${found.map((d) => this._name(d)).join(", ")}. Each bridge updates one device at a time, and
@@ -1941,13 +2372,21 @@ class Espnow2MqttPanel extends LitElement {
         ? `It starts after the update of ${this._name(first)}.`
         : "It starts when the device next talks to the bridge.";
       if (percent !== null) text = `${percent}% sent. Keep the device powered and near the bridge.`;
-      if (percent === 100) text = "The device has it and restarts with it.";
-      return html`<section class="card">
+      if (percent === 100) {
+        text = "The device has it and restarts with it.";
+        if (hasNoWayBack(device)) {
+          text = this._now - Date.parse(device.last_seen) < BACK_AFTER
+            ? "The device has it and installs it now. Don't turn its power off."
+            : "The device has not come back since it got the firmware. If it stays away, install firmware over USB.";
+        }
+      }
+      return html`<section class="card progress">
         <div class="heading"><h2>Installing ${this._version(latest)}</h2></div>
         <progress max="100" .value=${percent ?? 0} aria-label="Progress"></progress>
         <p class="hint" role="status">${text}</p>
       </section>`;
     }
+    if (!this._waitsForInstall(device)) return nothing;
     const other = this._sameFirmware(device);
     let text = "It is signed for this device. The bridge sends it, and the device then restarts.";
     if (other) {
@@ -1961,7 +2400,11 @@ class Espnow2MqttPanel extends LitElement {
             ? `Same firmware as ${this._name(other)}: install it here too?`
             : `Firmware to install: ${this._version(latest)}`}
         </h2>
-        <button class="primary" ?disabled=${!bridge?.online} @click=${() => this._install([device])}>
+        <button
+          class="primary"
+          ?disabled=${!bridge?.online}
+          @click=${() => this._askFirst([device], () => this._install([device]))}
+        >
           ${problem ? "Try again" : "Install"}
         </button>
       </div>
@@ -1973,9 +2416,7 @@ class Espnow2MqttPanel extends LitElement {
     this._dialog = { kind: "firmware-key", mac: device.mac };
   }
 
-  // An ESP8266 can't take firmware without a cable
   _renderFirmwareSetup(device) {
-    if (device.model.includes("ESP8266")) return nothing;
     return html`<section class="card">
       <div class="heading">
         <h2 class="grow">Updates without a cable</h2>
@@ -1985,25 +2426,95 @@ class Espnow2MqttPanel extends LitElement {
         ${device.update
           ? "Home Assistant needs the key of this device to send it new firmware from this page."
           : "Send new firmware to this device from here. That needs one last install over USB."}
+        ${hasNoWayBack(device)
+          ? html`<b>On an ESP8266, this is risky:</b> it can't go back to its old firmware, so an
+              update that goes wrong needs the cable again.`
+          : nothing}
+        <a
+          href="${DOCS}/updates#${hasNoWayBack(device) ? "esp8266" : "set-it-up-once"}"
+          target="_blank"
+          rel="noreferrer"
+          >More about it</a
+        >
       </p>
     </section>`;
   }
 
-  // Firmware from a file
+  // With a version, the device should get that one. Without, ESPHome builds the YAML as it is.
+  async _build({ mac }, version) {
+    this._upload = undefined;
+    this._buildError = undefined;
+    this._follows = mac;
+    try {
+      await this._call("build", { mac, version });
+    } catch (err) {
+      this._buildError = { mac, error: err.message };
+    }
+  }
+
+  // While ESPHome builds, or after that went wrong. It is where the card for the installation
+  // comes next.
+  _renderBuild({ mac, build, update }) {
+    const refused = this._buildError?.mac === mac && this._buildError.error;
+    if (update?.in_progress || !(build || refused)) return nothing;
+    const { file, percent, sending, running, error } = build ?? {};
+    if (!running) {
+      return html`<section class="card progress">
+        <div class="heading"><h2>Nothing was installed</h2></div>
+        <p class="error" role="alert">${refused || error}.</p>
+      </section>`;
+    }
+    let text = "Looking for the device in ESPHome.";
+    if (file) text = `ESPHome builds ${file}. The first time takes several minutes.`;
+    if (percent !== null) text = `ESPHome builds ${file}: ${percent}%.`;
+    if (sending) text = `Checking the firmware from ${file} and handing it to the bridge.`;
+    return html`<section class="card progress">
+      <div class="heading"><h2>Building new firmware</h2></div>
+      <progress
+        max="100"
+        value=${percent === null || sending ? nothing : percent}
+        aria-label="Progress"
+      ></progress>
+      <p class="hint" role="status">${text} You can close this page.</p>
+    </section>`;
+  }
+
+  // To the editor of a file. For an app of Home Assistant, only the app itself has an address.
+  _renderESPHomeLink(file, text, classes = "") {
+    const page = this._data.esphome_page;
+    const isApp = page.startsWith("/");
+    const path = file.split("/").map(encodeURIComponent).join("/");
+    return html`<a
+      class=${classes}
+      href=${isApp ? page : `${page}/device/${path}`}
+      target=${isApp ? nothing : "_blank"}
+      rel="noreferrer"
+      @click=${(event) => isApp && this._link(event, page)}
+      >${text}</a
+    >`;
+  }
+
+  // Firmware from ESPHome or from a file
   _renderFirmware(device, bridge) {
     if (device.update.in_progress) return nothing;
     const upload = this._upload?.mac === device.mac ? this._upload : {};
+    const busy = this._installsItself(device);
+    const hasESPHome = this._data.has_esphome;
+    // One install for both. Without changes, this button is for installing the same again.
+    const version = device.changed_file ? this._newerVersion(device) : undefined;
     const choose = () => this.renderRoot.querySelector("#firmware").click();
+    const send = (file) =>
+      file && this._askFirst([device], () => this._sendFirmware(device, file));
     // Files over the card count for the card, whatever is under the pointer
     const over = (event) => {
       if (!event.dataTransfer.types.includes("Files")) return;
       event.preventDefault();
-      this._dragging = Boolean(bridge?.online) && !upload.busy;
+      this._dragging = Boolean(bridge?.online) && !busy;
       event.dataTransfer.dropEffect = this._dragging ? "copy" : "none";
     };
     const drop = (event) => {
       event.preventDefault();
-      if (this._dragging) this._sendFirmware(device, event.dataTransfer.files[0]);
+      if (this._dragging) send(event.dataTransfer.files[0]);
       this._dragging = false;
     };
     return html`<section
@@ -2017,7 +2528,16 @@ class Espnow2MqttPanel extends LitElement {
       <div class="heading">
         <h2 class="grow">Install new firmware</h2>
         <button class="text" @click=${() => this._openFirmwareKey(device)}>Key</button>
-        <button ?disabled=${!bridge?.online || upload.busy} @click=${choose}>Choose file</button>
+        <button ?disabled=${!bridge?.online || busy} @click=${choose}>Choose file</button>
+        ${hasESPHome
+          ? html`<button
+              class=${device.changed_file ? "primary" : ""}
+              ?disabled=${!bridge?.online || busy}
+              @click=${() => this._askFirst([device], () => this._build(device, version))}
+            >
+              Install from ESPHome
+            </button>`
+          : nothing}
       </div>
       <input
         id="firmware"
@@ -2026,17 +2546,50 @@ class Espnow2MqttPanel extends LitElement {
         aria-label="Firmware file"
         hidden
         @change=${(event) => {
-          this._sendFirmware(device, event.target.files[0]);
+          send(event.target.files[0]);
           event.target.value = "";
         }}
       />
       ${upload.busy
         ? html`<progress aria-label="Progress"></progress>
             <p class="hint" role="status">Checking ${upload.file} and handing it to the bridge.</p>`
+        : nothing}
+      ${busy
+        ? nothing
         : html`<p class="hint">
-            In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>, and take the
-            <b>OTA format</b>. Then drop the file here.
-          </p>`}
+              ${hasESPHome && device.changed_file
+                ? html`<b>Changed in ESPHome.</b> Your latest changes aren't on this device yet.`
+                : hasESPHome && device.not_in_esphome
+                  ? html`ESPHome has no device with the product
+                      <b>${device.update.product}</b>. If you build this one in the Arduino IDE or
+                      PlatformIO, do that again and drop
+                      <a href="${DOCS}/updates#arduino" target="_blank" rel="noreferrer">the file</a>
+                      here. If you renamed it in ESPHome, set <b>product</b> to its old name there.`
+                : hasESPHome && this._data.esphome_problem
+                  ? html`<b>Can't see what has changed in ESPHome.</b> ${this._data.esphome_problem}.`
+                : hasESPHome
+                  ? device.up_to_date && !this._newerVersion(device)
+                    ? "Up to date with ESPHome."
+                    : "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also drop a file here."
+                  : html`In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>,
+                      and take the <b>${hasNoWayBack(device) ? "Standard" : "OTA"} format</b>. Then
+                      drop the file here. For one button that does all of this, tell Home Assistant
+                      where your ESPHome is: open
+                      <a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}
+                        >the ESP-NOW integration</a
+                      >
+                      and select the gear.`}
+              ${hasESPHome && this._data.esphome_page && device.esphome_file
+                ? html`Its config is
+                    ${this._renderESPHomeLink(device.esphome_file, device.esphome_file)}.`
+                : nothing}
+            </p>
+            ${hasNoWayBack(device)
+              ? html`<p class="hint">
+                  <b>An ESP8266 can't go back to its old firmware.</b> If the new one doesn't work,
+                  you need a USB cable.
+                </p>`
+              : nothing}`}
       ${upload.error
         ? html`<p class="error" role="alert"><b>${upload.file}:</b> ${upload.error}.</p>`
         : nothing}
@@ -2044,9 +2597,9 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   async _sendFirmware({ mac }, file) {
-    if (!file) return;
-    const upload = { mac, file: file.name };
-    this._upload = { ...upload, busy: true };
+    const upload = { mac, file: file.name, busy: true };
+    this._upload = upload;
+    this._buildError = undefined;
     let error;
     try {
       const url = `/api/${DOMAIN}/firmware/${mac}`;
@@ -2056,7 +2609,15 @@ class Espnow2MqttPanel extends LitElement {
     } catch {
       error = "Home Assistant didn't answer. Try again";
     }
-    this._upload = error && { ...upload, error };
+    if (error) {
+      this._upload = { mac, file: file.name, error };
+      return;
+    }
+    this._follows = mac;
+    // The answer can be faster than the news that the installation has started
+    setTimeout(() => {
+      if (this._upload === upload) this._upload = undefined;
+    }, 1000);
   }
 
   _renderEntity(entity) {
@@ -2191,13 +2752,20 @@ class Espnow2MqttPanel extends LitElement {
     if (!dialog) return nothing;
     const content = {
       pair: () => this._renderPairing(dialog),
+      create: () => (dialog.file ? this._renderCreated(dialog) : this._renderCreate(dialog)),
+      prepare: () => this._renderPrepare(dialog),
       rename: () => this._renderRename(dialog),
       forget: () => this._renderForget(dialog),
+      before: () => this._renderReplaceOld(dialog),
+      "replace-device": () => this._renderReplaceDevice(dialog),
+      build: () => this._renderBuildAll(dialog),
+      risk: () => this._renderRiskDialog(dialog),
       "remove-bridge": () => this._renderRemoveBridge(dialog),
       "backup-key": () => this._renderBackupKey(dialog),
       led: () => this._renderLed(dialog),
       antenna: () => this._renderAntenna(dialog),
       cable: () => this._renderCable(dialog),
+      wifi: () => this._renderWifi(dialog),
       channel: () => this._renderChannel(dialog),
       "take-over": () => this._renderTakeOver(dialog),
       replace: () => this._renderReplace(dialog),
@@ -2304,6 +2872,19 @@ class Espnow2MqttPanel extends LitElement {
           <input id="code" type="password" maxlength="32" autocomplete="off" ?disabled=${waiting} />
         </label>
       </details>
+      <p class="hint">
+        Is it new and has nothing for this bridge on it yet?
+        <button
+          type="button"
+          class="link"
+          @click=${() => {
+            const kind = this._data.has_esphome ? "create" : "prepare";
+            this._dialog = { kind, bridge: bridge.name, name: "", chip: "esp32", example: "" };
+          }}
+        >
+          ${this._data.has_esphome ? "Create it in ESPHome" : "Prepare it in ESPHome"}</button
+        >
+      </p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
@@ -2312,6 +2893,205 @@ class Espnow2MqttPanel extends LitElement {
         </button>
       </div>
     </form>`;
+  }
+
+  // Makes the YAML of a new device in ESPHome, with all that it needs for the bridge
+  _renderCreate(dialog) {
+    const key = this._data.firmware_key;
+    const change = (fields) => (this._dialog = { ...this._dialog, ...fields, error: undefined });
+    const create = (event) => {
+      event.preventDefault();
+      const { name, chip } = dialog;
+      const example = !NO_EXAMPLES.includes(chip) && dialog.example;
+      const more = example ? { example } : {};
+      this._run(async () => ({
+        example,
+        ...(await this._call("create_in_esphome", { name, chip, ...more })),
+      }));
+    };
+    const makeKey = () =>
+      this._run(async () => {
+        await this._call("create_firmware_key");
+        return {};
+      });
+    return html`<form @submit=${create}>
+      <h2 id="dialog-title">Create a device in ESPHome</h2>
+      <p>
+        ESPHome gets a config that works with your bridge. You can change it there, and add your own
+        parts.
+      </p>
+      <label class="field">
+        <span>Name</span>
+        <input
+          id="new-name"
+          required
+          autofocus
+          maxlength="64"
+          autocomplete="off"
+          placeholder="Garden sensor"
+          ?disabled=${dialog.busy}
+          .value=${dialog.name}
+          @input=${(event) => change({ name: event.target.value })}
+        />
+      </label>
+      <label class="field">
+        <span>Chip</span>
+        <select ?disabled=${dialog.busy} @change=${(event) => change({ chip: event.target.value })}>
+          ${Object.entries(NEW_CHIPS).map(
+            ([chip, name]) =>
+              html`<option value=${chip} ?selected=${chip === dialog.chip}>${name}</option>`,
+          )}
+        </select>
+      </label>
+      ${NO_EXAMPLES.includes(dialog.chip)
+        ? nothing
+        : html`<label class="field">
+            <span>What it is</span>
+            <select
+              ?disabled=${dialog.busy}
+              @change=${(event) => change({ example: event.target.value })}
+            >
+              <option value="" ?selected=${!dialog.example}>Something else</option>
+              ${Object.entries(EXAMPLES).map(
+                ([power, examples]) =>
+                  html`<optgroup label=${power}>
+                    ${Object.entries(examples).map(
+                      ([example, text]) =>
+                        html`<option value=${example} ?selected=${example === dialog.example}>
+                          ${text}
+                        </option>`,
+                    )}
+                  </optgroup>`,
+              )}
+            </select>
+          </label>`}
+      ${dialog.chip === "esp8266"
+        ? html`<p class="hint">
+            An ESP8266 gets new versions over USB. They can also come over ESP-NOW, but first
+            <a href="${DOCS}/updates#esp8266" target="_blank" rel="noreferrer">read about the risk</a>.
+          </p>`
+        : key
+          ? nothing
+          : html`<p>
+              Do you want to update it without the cable later? Then make a key first. Everybody who
+              controls this Home Assistant, or has one of its backups, can then install firmware on
+              the device.
+              <a href="${DOCS}/updates" target="_blank" rel="noreferrer">More about it</a>
+              <button type="button" class="link" ?disabled=${dialog.busy} @click=${makeKey}>
+                Make a key
+              </button>
+            </p>`}
+      <p class="hint">
+        Is it in ESPHome already?
+        <button
+          type="button"
+          class="link"
+          @click=${() => (this._dialog = { kind: "prepare", bridge: dialog.bridge })}
+        >
+          Get the lines for its YAML</button
+        >
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._openPairing(dialog.bridge)}>
+          Back
+        </button>
+        <button class="primary" ?disabled=${dialog.busy || !dialog.name.trim()}>
+          ${dialog.busy ? "Creating" : "Create"}
+        </button>
+      </div>
+    </form>`;
+  }
+
+  _renderCreated({ bridge, file, example }) {
+    return html`
+      <h2 id="dialog-title">${file} is in ESPHome</h2>
+      <ol class="steps">
+        ${example
+          ? html`<li>Open it there. The first lines say what you need, and which pins to set.</li>`
+          : html`<li>Open it there and add your own parts. It also works as it is.</li>`}
+        <li>Connect the board over USB and select <b>Install</b>.</li>
+        <li>Come back here and pair it.</li>
+      </ol>
+      <div class="buttons">
+        <button class="text" @click=${() => this._openPairing(bridge)}>Pair it</button>
+        ${this._renderESPHomeLink(file, "Open ESPHome", "button primary")}
+      </div>
+    `;
+  }
+
+  // The lines for the YAML of a new device. With the key in them, it needs the cable only once.
+  _renderPrepare(dialog) {
+    const key = this._data.firmware_key;
+    const lines = [
+      "external_components:",
+      "  - source: github://shakogegia/espnow2mqtt@main",
+      "    refresh: 0s",
+      "    components: [espnow2mqtt_device]",
+      "",
+      "espnow2mqtt_device:",
+      ...(key ? ["  updates:", `    public_key: "${key}"`] : []),
+    ];
+    // A browser keeps what is behind the # for itself
+    const converter = `${DOCS}/convert${key ? `#key=${encodeURIComponent(key)}` : ""}`;
+    const create = () =>
+      this._run(async () => {
+        await this._call("create_firmware_key");
+        return { copied: false };
+      });
+    return html`
+      <h2 id="dialog-title">Prepare a device in ESPHome</h2>
+      <ol class="steps">
+        <li>
+          Add these lines to its YAML, and remove <code>wifi</code>, <code>api</code> and
+          <code>ota</code>. For a device that is on Wi-Fi so far,
+          <a href=${converter} target="_blank" rel="noreferrer">the website does that for you</a>.
+        </li>
+        <li>Install it over USB.${key ? " Later updates need no cable." : nothing}</li>
+        <li>Come back here and pair it.</li>
+      </ol>
+      <label class="field">
+        <span>For the YAML</span>
+        <textarea id="lines" rows=${lines.length} readonly wrap="off" .value=${lines.join("\n")}></textarea>
+      </label>
+      ${key
+        ? html`<p class="hint">
+            Is it an ESP8266? Then leave out <code>updates</code> and the key, or first
+            <a href="${DOCS}/updates#esp8266" target="_blank" rel="noreferrer">read about the risk</a>.
+          </p>`
+        : html`<p>
+            Do you want to update it without the cable later? Then make a key first, and the lines
+            get it. Everybody who controls this Home Assistant, or has one of its backups, can then
+            install firmware on the device.
+            <a href="${DOCS}/updates" target="_blank" rel="noreferrer">More about it</a>
+          </p>`}
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._openPairing(dialog.bridge)}>Back</button>
+        ${key
+          ? nothing
+          : html`<button class="text" ?disabled=${dialog.busy} @click=${create}>Make a key</button>`}
+        <button
+          class="primary"
+          autofocus
+          ?disabled=${dialog.busy}
+          @click=${() => this._copyLines(lines.join("\n"))}
+        >
+          ${dialog.copied ? "Copied" : "Copy lines"}
+        </button>
+      </div>
+    `;
+  }
+
+  _copyLines(lines) {
+    return this._run(async () => {
+      const text = this.renderRoot.querySelector("#lines");
+      text.focus();
+      text.select();
+      // Browsers only allow it over HTTPS. Without it, the text is ready to be copied by hand
+      await navigator.clipboard?.writeText(lines);
+      return { copied: Boolean(navigator.clipboard) };
+    });
   }
 
   // A bridge takes the devices of an earlier one only before its first pairing
@@ -2360,12 +3140,15 @@ class Espnow2MqttPanel extends LitElement {
       <p class="center">
         Power the device now, close to the bridge. If it was paired before, start pairing on it.
       </p>
-      ${bridge.pairing.message
-        ? html`<p class="error" role="alert">${this._refusal(bridge, bridge.pairing.message)}</p>`
-        : nothing}
+      ${bridge.pairing.message === "NeedsCode"
+        ? this._renderCodeNeeded()
+        : bridge.pairing.message
+          ? html`<p class="error" role="alert">${this._refusal(bridge, bridge.pairing.message)}</p>`
+          : nothing}
       ${this._renderDialogError(this._dialog)}
       <div class="buttons">
         <button
+          type="button"
           class="text"
           @click=${() =>
             this._run(async () => {
@@ -2380,6 +3163,19 @@ class Espnow2MqttPanel extends LitElement {
     `;
   }
 
+  _renderCodeNeeded() {
+    return html`<form @submit=${(event) => this._startPairing(event)}>
+      <p role="alert">This device has a pairing code. Enter it to go on.</p>
+      <label class="field">
+        <span>Pairing code</span>
+        <input id="code" type="password" maxlength="32" autocomplete="off" required />
+      </label>
+      <div class="buttons">
+        <button class="primary" ?disabled=${this._dialog.busy}>Use this code</button>
+      </div>
+    </form>`;
+  }
+
   _refusal(bridge, reason) {
     return refusal(reason, Boolean(this._bridgeUpdate(bridge)));
   }
@@ -2390,7 +3186,7 @@ class Espnow2MqttPanel extends LitElement {
       return this._renderPairingProblem(
         {
           timeout: mac
-            ? `The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here, then try again.`
+            ? `The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here. Then try again, and take the device's power off and on.`
             : "No device asked to pair within 2 minutes. Check that it has power and is close to the bridge. If it was paired before, it doesn't look for a bridge by itself, so start pairing on it, for example with its BOOT button.",
           refused: this._refusal(bridge, message),
         }[status] ?? "Pairing was stopped.",
@@ -2418,12 +3214,10 @@ class Espnow2MqttPanel extends LitElement {
     }
     // Two devices with the same firmware have the same name, so this is the time to tell them apart
     const saveThen = (next) => {
-      const name = this.renderRoot.querySelector("#name")?.value.trim();
+      const changes = this._deviceChanges(device.device_id, this._name(device), device.name);
       const closed = this._closed;
       this._run(async () => {
-        if (name !== undefined && name !== this._name(device)) {
-          await this._saveName(device.device_id, name, device.name);
-        }
+        await this._saveDevice(device.device_id, changes);
         if (this._closed === closed) next();
         return this._dialog;
       });
@@ -2435,15 +3229,39 @@ class Espnow2MqttPanel extends LitElement {
         this._go(`${HOME}/device/${mac}`);
       });
     };
+    // Perhaps this is the new board of one that broke
+    const silent = this._data.devices.filter(
+      (d) => d.mac !== mac && d.name === device.name && this._isQuiet(d),
+    );
+    const broken = silent.length === 1 && !device.before && silent[0];
     return html`<form @submit=${show}>
       <div class="success">${icon("check-circle")}</div>
       <h2 id="dialog-title" class="center">${this._name(device)} is paired</h2>
       <p class="center">Its values are now in Home Assistant.</p>
       ${device.device_id
         ? html`<label class="field">
-            <span>Name</span>
-            <input id="name" .defaultValue=${this._name(device)} placeholder=${device.name} />
-          </label>`
+              <span>Name</span>
+              <input id="name" .defaultValue=${this._name(device)} placeholder=${device.name} />
+            </label>
+            ${this._renderArea(device.device_id)}`
+        : nothing}
+      ${device.before
+        ? html`<p class="hint">
+            It was on Wi-Fi with ESPHome before. Its page lets it keep its entity IDs and history.
+          </p>`
+        : nothing}
+      ${broken
+        ? html`<p class="hint">
+            You have another ${device.name}, and nothing comes from it any more. If this is its new
+            board, it can
+            <button
+              type="button"
+              class="link"
+              @click=${() => this._openReplaceDevice(broken.mac, device.mac)}
+            >
+              take its place</button
+            >.
+          </p>`
         : nothing}
       ${this._renderDialogError(this._dialog)}
       <div class="buttons">
@@ -2486,35 +3304,67 @@ class Espnow2MqttPanel extends LitElement {
     this._dialog = { kind: "rename", id, name, ownName, bridge };
   }
 
-  // Without a name, or with its own one, the device keeps the name from its firmware
-  _saveName(id, name, ownName) {
-    return this.hass.callWS({
-      type: "config/device_registry/update",
-      device_id: id,
-      name_by_user: name && name !== ownName ? name : null,
-    });
+  // What the user changed in the fields for the name and the area.
+  // Without a name, or with its own one, the device keeps the name from its firmware.
+  _deviceChanges(id, shownName, ownName) {
+    const name = this.renderRoot.querySelector("#name")?.value.trim();
+    const area = this.renderRoot.querySelector("#area")?.value;
+    return {
+      ...(name !== undefined &&
+        name !== shownName && { name_by_user: name && name !== ownName ? name : null }),
+      ...(area !== undefined && area !== this._areaId(id) && { area_id: area || null }),
+    };
+  }
+
+  async _saveDevice(id, changes) {
+    if (!Object.keys(changes).length) return;
+    await this.hass.callWS({ type: "config/device_registry/update", device_id: id, ...changes });
+  }
+
+  _areaId(id) {
+    return this.hass.devices[id]?.area_id ?? "";
+  }
+
+  _renderArea(id) {
+    const areas = Object.values(this.hass.areas).sort((a, b) => a.name.localeCompare(b.name));
+    if (!areas.length) return nothing;
+    const chosen = this._areaId(id);
+    return html`<label class="field">
+      <span>Area</span>
+      <select id="area">
+        <option value="" .selected=${!chosen}>No area</option>
+        ${areas.map(
+          (area) =>
+            html`<option value=${area.area_id} .selected=${area.area_id === chosen}>
+              ${area.name}
+            </option>`,
+        )}
+      </select>
+    </label>`;
   }
 
   _renderRename(dialog) {
     const save = (event) => {
       event.preventDefault();
-      const name = this.renderRoot.querySelector("#name").value.trim();
+      const changes = this._deviceChanges(dialog.id, dialog.name, dialog.ownName);
       this._run(async () => {
-        await this._saveName(dialog.id, name, dialog.ownName);
+        await this._saveDevice(dialog.id, changes);
         return undefined;
       });
     };
     return html`<form @submit=${save}>
-      <h2 id="dialog-title">${dialog.bridge ? "Edit" : "Rename"} ${dialog.name}</h2>
+      <h2 id="dialog-title">Edit ${dialog.name}</h2>
       <label class="field">
         <span>Name</span>
         <input id="name" .defaultValue=${dialog.name} placeholder=${dialog.ownName} autofocus />
       </label>
       <p class="hint">Leave it empty to use its own name, ${dialog.ownName}.</p>
+      ${this._renderArea(dialog.id)}
       ${this._renderLedSetting(this._bridge(dialog.bridge))}
       ${this._renderAntennaSetting(this._bridge(dialog.bridge))}
       ${this._renderChannelSetting(this._bridge(dialog.bridge))}
       ${this._renderCableSetting(this._bridge(dialog.bridge))}
+      ${this._renderWifiSetting(this._bridge(dialog.bridge))}
       ${dialog.bridge && this._data.has_backup_key ? this._renderBackupSetting() : nothing}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
@@ -2522,6 +3372,157 @@ class Espnow2MqttPanel extends LitElement {
         <button class="primary" ?disabled=${dialog.busy}>Save</button>
       </div>
     </form>`;
+  }
+
+  _renderReplaceOld(dialog) {
+    const before = dialog.done ?? this._dialogDevice(dialog)?.before;
+    if (!before) return this._renderGone();
+    if (dialog.done) return this._renderReplaced(before);
+    const { name, users } = before;
+    return html`
+      <h2 id="dialog-title">Replace the old ${name}?</h2>
+      ${this._renderTakenOver(before)}
+      <p>The old device leaves Home Assistant's ESPHome integration. You can't undo this.</p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Cancel</button>
+        <button
+          class="primary"
+          ?disabled=${dialog.busy}
+          @click=${() =>
+            this._run(async () => {
+              await this._call("keep_entities", { mac: dialog.mac });
+              return users.length ? { done: before } : undefined;
+            })}
+        >
+          ${dialog.busy ? "Replacing" : "Replace"}
+        </button>
+      </div>
+    `;
+  }
+
+  // What the user has to do after a device was replaced
+  _renderReplaced({ users }) {
+    return html`
+      <h2 id="dialog-title">The old device is replaced</h2>
+      <p>These use the device itself and not its entities. Open them and choose the device again:</p>
+      <ul class="names">
+        ${users.map((user) => html`<li>${user}</li>`)}
+      </ul>
+      <div class="buttons">
+        <button class="primary" @click=${() => this._close()}>Done</button>
+      </div>
+    `;
+  }
+
+  // What one device gets from another
+  _renderTakenOver({ kept, gone, users }) {
+    return html`
+      ${kept.length
+        ? html`<p>
+            ${kept.length === 1
+              ? "One entity takes over the old ID, with its history and settings:"
+              : `${kept.length} entities take over the old IDs, with their history and settings:`}
+          </p>
+          <ul class="names">
+            ${kept.map((id) => html`<li>${id}</li>`)}
+          </ul>`
+        : html`<p>None of its entities has the same name as before, so they all stay as they are.</p>`}
+      <p>The device also gets the old name, area and labels.</p>
+      ${gone.length
+        ? html`<p>Nothing takes the place of these, so they go away: ${gone.join(", ")}.</p>`
+        : nothing}
+      ${users.length
+        ? html`<p>
+            These use the device itself and not its entities. Choose the device in them again
+            afterwards: ${users.join(", ")}.
+          </p>`
+        : nothing}
+    `;
+  }
+
+  // One with the same firmware is the first choice
+  _openReplaceDevice(mac, by) {
+    const old = this._data.devices.find((d) => d.mac === mac);
+    const twins = this._data.devices.filter((d) => d.mac !== mac && d.name === old.name);
+    this._dialog = { kind: "replace-device", old };
+    this._chooseReplacement(by ?? (twins.length === 1 ? twins[0].mac : ""));
+  }
+
+  async _chooseReplacement(by) {
+    const opened = this._closed;
+    const { old } = this._dialog;
+    this._dialog = { kind: "replace-device", old, by };
+    if (!by) return;
+    let next;
+    try {
+      next = { before: await this._call("replacement", { mac: old.mac, by }) };
+    } catch (error) {
+      next = { error: error.message };
+    }
+    if (this._closed !== opened || this._dialog?.by !== by) return;
+    this._dialog = { ...this._dialog, ...next };
+  }
+
+  _renderReplaceDevice(dialog) {
+    const { old, by, before } = dialog;
+    if (dialog.done) return this._renderReplaced(before);
+    const { devices } = this._data;
+    // It goes away while this is busy
+    if (!dialog.busy && !devices.some((d) => d.mac === old.mac)) return this._renderGone();
+    const others = devices
+      .filter((d) => d.mac !== old.mac)
+      .sort((a, b) => this._name(a).localeCompare(this._name(b)));
+    // Two boards with the same firmware have the same name
+    const label = (d) =>
+      others.some((other) => other !== d && this._name(other) === this._name(d)) ||
+      this._name(d) === this._name(old)
+        ? `${this._name(d)} (${macWithColons(d.mac)})`
+        : this._name(d);
+    return html`
+      <h2 id="dialog-title">Replace ${this._name(old)}</h2>
+      <p>
+        If its board broke, another one can take its place. Install the same firmware on it and pair
+        it, and then choose it here.
+      </p>
+      ${others.length
+        ? html`<label class="field">
+            <span>New device</span>
+            <select
+              id="replacement"
+              ?disabled=${dialog.busy}
+              @change=${(event) => this._chooseReplacement(event.target.value)}
+            >
+              <option value="" ?selected=${!by}>Choose</option>
+              ${others.map(
+                (d) => html`<option value=${d.mac} ?selected=${d.mac === by}>${label(d)}</option>`,
+              )}
+            </select>
+          </label>`
+        : nothing}
+      ${before
+        ? html`${this._renderTakenOver(before)}
+            <p>
+              The bridge forgets the old one, ${macWithColons(old.mac)}. You can't undo this.
+            </p>`
+        : nothing}
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Cancel</button>
+        <button
+          class="primary"
+          ?disabled=${dialog.busy || !before}
+          @click=${() =>
+            this._run(async () => {
+              await this._call("replace_device", { mac: old.mac, by });
+              this._go(`${HOME}/device/${by}`);
+              return before.users.length ? { done: true } : undefined;
+            })}
+        >
+          ${dialog.busy ? "Replacing" : "Replace"}
+        </button>
+      </div>
+    `;
   }
 
   _renderForget(dialog) {
@@ -2900,7 +3901,7 @@ class Espnow2MqttPanel extends LitElement {
       <button
         type="button"
         class="text"
-        @click=${() => (this._dialog = { kind: "channel", bridge: bridge.name, channel })}
+        @click=${() => this._openChannel(bridge.name, channel)}
       >
         Change
       </button>
@@ -2924,6 +3925,100 @@ class Espnow2MqttPanel extends LitElement {
         Use it
       </button>
     </p>`;
+  }
+
+  _renderWifiSetting(bridge) {
+    if (!bridge?.online || !this._usb(bridge)?.can_use_wifi) return nothing;
+    return html`<p class="setting">
+      <span>
+        Wi-Fi
+        <span class="secondary">Works anywhere in your home, without the cable to Home Assistant</span>
+      </span>
+      <button
+        type="button"
+        class="text"
+        @click=${() => (this._dialog = { kind: "wifi", bridge: bridge.name })}
+      >
+        Use it
+      </button>
+    </p>`;
+  }
+
+  // The same steps as in Home Assistant's settings. The password goes no other way, because
+  // Home Assistant can write what this page sends otherwise into its log.
+  async _useWifi(usb, ssid, password) {
+    const send = async (method, path, data) => {
+      try {
+        return await this.hass.callApi(method, USB_STEPS + path, data);
+      } catch (error) {
+        throw new Error(error.body?.message ?? "Home Assistant doesn't answer. Look at the bridge again later.");
+      }
+    };
+    const { flow_id: flow } = await send("POST", "", {
+      handler: [usb.entry_id, "usb_bridge"],
+      subentry_id: usb.id,
+    });
+    await send("POST", `/${flow}`, { next_step_id: "wifi" });
+    let step = await send("POST", `/${flow}`, { ssid, password });
+    while (step.type.startsWith("progress")) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      step = await send("GET", `/${flow}`);
+    }
+    if (step.type === "abort") return { phase: "done" };
+    await send("DELETE", `/${flow}`);
+    const localize = await this.hass.loadBackendTranslation("config_subentries", "espnow2mqtt");
+    const key = `component.espnow2mqtt.config_subentries.usb_bridge.error.${step.errors.base}`;
+    return { error: localize(key, step.description_placeholders) || "Something went wrong." };
+  }
+
+  _renderWifi(dialog) {
+    const bridge = this._bridge(dialog.bridge);
+    if (dialog.phase === "done") {
+      return html`
+        <h2 id="dialog-title">${this._bridgeName(bridge)} uses Wi-Fi</h2>
+        <p>You can unplug it from the computer now and put it anywhere in your home.</p>
+        <p class="hint">
+          It uses the channel of your router now. Your devices search for it, which can take a few
+          minutes. A device that sleeps comes back when it wakes up.
+        </p>
+        <div class="buttons">
+          <button class="primary" @click=${() => this._close()}>Done</button>
+        </div>
+      `;
+    }
+    const start = (event) => {
+      event.preventDefault();
+      const [ssid, password] = ["#ssid", "#password"].map((id) => this.renderRoot.querySelector(id).value);
+      this._run(() => this._useWifi(this._usb(bridge), ssid, password));
+    };
+    return html`<form @submit=${start}>
+      <h2 id="dialog-title">Use Wi-Fi instead of the USB cable</h2>
+      <label class="field">
+        <span>Name of the Wi-Fi</span>
+        <input id="ssid" required maxlength="32" autocomplete="off" ?disabled=${dialog.busy} autofocus />
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input id="password" type="password" maxlength="64" autocomplete="off" ?disabled=${dialog.busy} />
+      </label>
+      <p class="hint">
+        It needs 2.4 GHz. Only the bridge keeps the password. Its devices, its name and its backup stay.
+      </p>
+      ${dialog.busy
+        ? html`<progress aria-label="Progress"></progress>
+            <p class="hint" role="status">
+              The bridge gets its other firmware and connects to your Wi-Fi, which takes a few minutes.
+              Leave it plugged in. You can close this.
+            </p>`
+        : nothing}
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._close()}>
+          ${dialog.busy ? "Close" : "Cancel"}
+        </button>
+        <button class="primary" ?disabled=${dialog.busy}>Use Wi-Fi</button>
+      </div>
+    </form>`;
   }
 
   _renderCable(dialog) {
@@ -2959,7 +4054,30 @@ class Espnow2MqttPanel extends LitElement {
     this._dialog = { kind: "backup-key", phase };
   }
 
+  async _openChannel(bridge, channel) {
+    const opened = this._closed;
+    this._dialog = { kind: "channel", bridge, channel, listens: true };
+    let next;
+    try {
+      next = { suggestion: await this._call("suggest_channel", { bridge }) };
+    } catch (error) {
+      next = { noSuggestion: error.message };
+    }
+    if (this._closed !== opened || this._dialog?.kind !== "channel") return;
+    // Not over a choice that somebody has made meanwhile
+    const best = !this._dialog.chosen && next.suggestion?.channel;
+    this._dialog = { ...this._dialog, ...next, listens: false, ...(best && { channel: best }) };
+  }
+
+  _channelAdvice({ listens, suggestion, noSuggestion }) {
+    if (listens) return "The bridge listens which channels are busy. That takes a few seconds.";
+    if (noSuggestion) return `No suggestion now. ${noSuggestion}`;
+    return CHANNEL_REASONS[suggestion?.reason]?.(suggestion.channel, suggestion.current);
+  }
+
   _renderChannel(dialog) {
+    const networks = dialog.suggestion?.networks ?? {};
+    const advice = this._channelAdvice(dialog);
     const save = (event) => {
       event.preventDefault();
       const channel = Number(this.renderRoot.querySelector("#channel").value);
@@ -2972,7 +4090,7 @@ class Espnow2MqttPanel extends LitElement {
       <h2 id="dialog-title">Wi-Fi channel of the bridge</h2>
       <p>
         The bridge uses no Wi-Fi network, but its devices share the air with the networks around
-        them. Choose a channel far from your router's, such as 1, 6 or 11.
+        them. The channels 1, 6 and 11 don't overlap.
       </p>
       <p>
         The devices look for the bridge on the new channel by themselves. One that sleeps needs
@@ -2980,14 +4098,20 @@ class Espnow2MqttPanel extends LitElement {
       </p>
       <label class="field">
         <span>Channel</span>
-        <select id="channel" ?disabled=${dialog.busy}>
+        <select
+          id="channel"
+          ?disabled=${dialog.busy}
+          @change=${(event) =>
+            (this._dialog = { ...this._dialog, chosen: true, channel: Number(event.target.value) })}
+        >
           ${CHANNELS.map(
-            (number) => html`<option value=${number} ?selected=${number === dialog.channel}>
-              ${number}
+            (number) => html`<option value=${number} .selected=${number === dialog.channel}>
+              ${number}${number in networks ? ` (${count(networks[number], "network")} nearby)` : ""}
             </option>`,
           )}
         </select>
       </label>
+      ${advice ? html`<p class="hint" role="status">${advice}</p>` : nothing}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
@@ -3180,6 +4304,9 @@ class Espnow2MqttPanel extends LitElement {
 
   _renderFirmwareKey(dialog) {
     const key = this._data.firmware_key;
+    const device = this._dialogDevice(dialog);
+    const risky = Boolean(device && hasNoWayBack(device));
+    const risk = risky ? this._renderRisk([device]) : nothing;
     const enter = () => (this._dialog = { ...dialog, phase: "enter", error: undefined });
     const cancel = html`<button type="button" class="text" @click=${() => this._close()}>Cancel</button>`;
     if (dialog.phase === "enter") {
@@ -3235,6 +4362,7 @@ class Espnow2MqttPanel extends LitElement {
           firmware on these devices. If you don't want that,
           <a href="${DOCS}/updates#command-line" target="_blank" rel="noreferrer">keep the key on your computer</a>.
         </p>
+        ${risk}
         ${this._renderDialogError(dialog)}
         <div class="buttons">
           ${cancel}
@@ -3243,16 +4371,8 @@ class Espnow2MqttPanel extends LitElement {
         </div>
       `;
     }
-    const lines = `espnow2mqtt_device:\n  updates:\n    public_key: "${key}"`;
-    const copy = () =>
-      this._run(async () => {
-        const text = this.renderRoot.querySelector("#lines");
-        text.focus();
-        text.select();
-        // Browsers only allow it over HTTPS. Without it, the text is ready to be copied by hand
-        await navigator.clipboard?.writeText(lines);
-        return { copied: Boolean(navigator.clipboard) };
-      });
+    let lines = `espnow2mqtt_device:\n  updates:\n    public_key: "${key}"`;
+    if (risky) lines += "\n    accept_risk: true";
     const save = () =>
       this._run(async () => {
         const { key: text } = await this._call("firmware_key");
@@ -3263,7 +4383,6 @@ class Espnow2MqttPanel extends LitElement {
         URL.revokeObjectURL(link.href);
         return {};
       });
-    const device = this._dialogDevice(dialog);
     return html`
       <h2 id="dialog-title">${device?.update ? "Key for firmware" : "Set up the device"}</h2>
       ${device?.update
@@ -3271,8 +4390,12 @@ class Espnow2MqttPanel extends LitElement {
         : html`<ol class="steps">
             <li>Add <code>updates</code> with this key to <code>espnow2mqtt_device</code> in its YAML.</li>
             <li>Install it over USB, for the last time.</li>
-            <li>From then on, drop new firmware on this page.</li>
+            ${risky
+              ? html`<li>Press RST on the board, or unplug it and plug it in again. Until then, it takes no updates.</li>`
+              : nothing}
+            <li>From then on, install new firmware from this page.</li>
           </ol>`}
+      ${risk}
       <label class="field">
         <span>For the YAML</span>
         <textarea id="lines" rows="4" readonly wrap="off" .value=${lines}></textarea>
@@ -3288,7 +4411,7 @@ class Espnow2MqttPanel extends LitElement {
         <button class="text" @click=${enter}>Change key</button>
         <button class="text" ?disabled=${dialog.busy} @click=${save}>Save key</button>
         <button class="text" @click=${() => this._close()}>Close</button>
-        <button class="primary" autofocus ?disabled=${dialog.busy} @click=${copy}>
+        <button class="primary" autofocus ?disabled=${dialog.busy} @click=${() => this._copyLines(lines)}>
           ${dialog.copied ? "Copied" : "Copy lines"}
         </button>
       </div>
@@ -3433,6 +4556,16 @@ class Espnow2MqttPanel extends LitElement {
     button.text:hover {
       background: color-mix(in srgb, var(--primary-color) 14%, transparent);
     }
+    /* Looks like the links in a text */
+    button.link,
+    button.link:hover {
+      min-height: 0;
+      padding: 0;
+      background: none;
+      color: var(--primary-color);
+      font: inherit;
+      text-decoration: underline;
+    }
     button.icon,
     a.icon {
       width: 44px;
@@ -3447,6 +4580,19 @@ class Espnow2MqttPanel extends LitElement {
     }
     button.icon.danger:hover:not(:disabled) {
       background: color-mix(in srgb, var(--bad) 14%, transparent);
+    }
+    .icon.busy ha-icon {
+      animation: turn 1.5s linear infinite;
+    }
+    @keyframes turn {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .icon.busy ha-icon {
+        animation: none;
+      }
     }
     .icons {
       display: contents;
@@ -3491,7 +4637,11 @@ class Espnow2MqttPanel extends LitElement {
     .firmware .hint b {
       font-weight: 500;
     }
-    .firmware .error {
+    .progress {
+      scroll-margin: calc(var(--header-height, 56px) + 12px) 0 12px;
+    }
+    .firmware .error,
+    .progress .error {
       margin: 0 16px 16px;
       overflow-wrap: anywhere;
     }
@@ -3712,10 +4862,26 @@ class Espnow2MqttPanel extends LitElement {
       white-space: nowrap;
     }
     .version {
-      padding-top: 12px;
-      padding-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 12px 16px;
       border-top: 1px solid var(--line);
+    }
+    .newer {
+      display: flex;
+      align-items: center;
+      padding: 0 16px 12px 0;
+    }
+    .newer .hint {
+      padding-bottom: 0;
+    }
+    .version .hint {
+      padding: 0;
       font-size: 12px;
+    }
+    .name .bad {
+      color: var(--bad);
     }
     .bars {
       display: inline-flex;
@@ -3868,6 +5034,9 @@ class Espnow2MqttPanel extends LitElement {
       min-height: 52px;
       padding-left: 24px;
       font-variant-numeric: tabular-nums;
+    }
+    .tree .way {
+      color: var(--secondary-text-color);
     }
     .search {
       display: flex;
@@ -4078,8 +5247,16 @@ class Espnow2MqttPanel extends LitElement {
     .sheet code {
       font-family: var(--ha-font-family-code, monospace);
     }
-    .sheet a {
+    .sheet a:not(.button) {
       color: var(--primary-color);
+    }
+    .names {
+      padding-left: 20px;
+      list-style: disc;
+      overflow-wrap: anywhere;
+    }
+    .names li {
+      border: none;
     }
     .setting {
       display: flex;
@@ -4171,9 +5348,13 @@ class Espnow2MqttPanel extends LitElement {
       .columns {
         display: none;
       }
-      .devices .heading {
+      .devices .heading,
+      .firmware .heading {
         flex-wrap: wrap;
         gap: 8px;
+      }
+      .firmware h2 {
+        flex-basis: 100%;
       }
       /* Search and sorting get a line of their own */
       .devices .heading:has(.search)::before {
@@ -4252,6 +5433,20 @@ class Espnow2MqttPanel extends LitElement {
       }
       .icons {
         display: flex;
+      }
+    }
+    @media (max-width: 420px) {
+      /* Four icons leave no room for the text beside them */
+      .device .heading {
+        flex-wrap: wrap;
+        row-gap: 0;
+      }
+      .device .heading .grow {
+        flex-basis: 60%;
+      }
+      .device .icons {
+        flex-basis: 100%;
+        justify-content: flex-end;
       }
     }
     @media (max-width: 350px) {

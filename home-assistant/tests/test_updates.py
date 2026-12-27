@@ -1,10 +1,12 @@
 """Firmware that somebody drops on the page of a device."""
 
+import asyncio
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 import json
 import pytest
+import struct
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 
 from custom_components.espnow2mqtt import firmware, hub as hub_module, updates as updates_module
@@ -34,6 +36,15 @@ def make_image(public_key, product="garden_sensor", build=5, chip=5, size=4321):
     )
     head = bytes([0xE9]) + bytes(11) + bytes([chip]) + bytes(19) + firmware.APP_MAGIC
     return (head + bytes(300) + facts).ljust(size, b"\x5a")
+
+
+def make_esp8266_image(public_key, **more):
+    """The app is behind the bootloader, and knows the length and the CRC of the file."""
+    app = make_image(public_key, **more).replace(firmware.APP_MAGIC, bytes(4))
+    image = bytearray(bytes([0xE9]).ljust(4096, b"\xaa") + app)
+    struct.pack_into("<II", image, 4112, len(image), 0)
+    struct.pack_into("<I", image, 4116, firmware.esp8266_crc(bytes(image)))
+    return bytes(image)
 
 
 class Broker:
@@ -71,6 +82,7 @@ class Broker:
 async def broker(hass, ws, mqtt_mock, monkeypatch):
     monkeypatch.setattr(updates_module, "READ_TIMEOUT", 3)
     monkeypatch.setattr(hub_module, "OFFER_TIMEOUT", 0.1)
+    monkeypatch.setattr(hub_module, "START_TIMEOUT", 0.1)
     broker = Broker(hass)
     mqtt_mock.async_publish.side_effect = broker.publish
     broker.say()
@@ -170,6 +182,35 @@ async def test_files_that_are_no_firmware(upload, broker, public_key):
     assert broker.kept == {}
 
 
+async def test_a_firmware_for_an_esp8266(entry, upload, broker, public_key):
+    image = make_esp8266_image(public_key)
+    assert await upload(image[:-1] + b"x") == (400, "damaged_firmware")
+    device = entry.runtime_data._devices[MAC]
+    device.model = "ESP32-C3"
+    assert await upload(image) == (400, "other_chip")
+    device.model = "ESP8266"
+    assert await upload(make_image(public_key)) == (400, "other_chip")
+    assert broker.kept == {}
+    assert await upload(image) == (200, None)
+    assert broker.installs == ["INSTALL"]
+
+
+async def test_the_warning_for_an_esp8266_is_no_problem(hass, entry, broker, messages, send):
+    def update():
+        return entry.runtime_data.snapshot()["devices"][0]["update"]
+
+    broker.say(latest="1.3.0 (build 5)", release_summary="No room")
+    await hass.async_block_till_done()
+    assert update()["problem"] == "No room"
+    warning = "<ha-alert alert-type='warning'>An ESP8266 can't go back.</ha-alert>"
+    broker.say(latest="1.3.0 (build 5)", release_summary=warning)
+    await hass.async_block_till_done()
+    assert update()["problem"] == ""
+    broker.say(latest="1.3.0 (build 5)", release_summary=f"{warning}No room")
+    await hass.async_block_till_done()
+    assert update()["problem"] == "No room"
+
+
 async def test_without_a_key(upload, broker):
     public = firmware.public_text(firmware.load_key(OTHER_KEY.encode()))
     assert await upload(make_image(public)) == (400, "no_firmware_key")
@@ -202,10 +243,73 @@ async def test_a_newer_build_on_the_server_stays(upload, broker, public_key):
     assert broker.installs == ["INSTALL"]
 
 
+async def test_an_upload_is_done_when_the_installation_starts(
+    hass, upload, broker, public_key, monkeypatch
+):
+    monkeypatch.setattr(hub_module, "START_TIMEOUT", 5)
+    # The last try failed, which says nothing about this one
+    broker.say(latest="1.3.0 (build 5)", release_summary="No room")
+    await hass.async_block_till_done()
+    running = asyncio.create_task(upload(make_image(public_key)))
+    async with asyncio.timeout(5):
+        while not broker.installs:
+            await asyncio.sleep(0.01)
+    await asyncio.sleep(0.1)
+    assert not running.done()
+    broker.say(latest="1.3.0 (build 5)", in_progress=True)
+    async with asyncio.timeout(2):
+        assert await running == (200, None)
+
+
 async def test_a_server_that_forgets_is_noticed(upload, broker, public_key):
-    broker.loses = "/5/1"
-    assert await upload(make_image(public_key)) == (400, "firmware_not_kept")
+    assert await upload(make_image(public_key, size=9000)) == (200, None)
+    before = dict(broker.kept)
+    broker.installs.clear()
+    broker.loses = "/6/1"
+    assert await upload(make_image(public_key, build=6, size=9000)) == (400, "firmware_not_kept")
     assert broker.installs == []
+    # Devices still get the older one, whole
+    assert broker.kept == before
+
+
+async def test_the_activity_says_how_long_the_download_took(hass, entry, broker, freezer):
+    async def run(*steps):
+        for seconds, percent in steps:
+            freezer.tick(seconds)
+            broker.say(latest="1.3.0 (build 5)", in_progress=True, update_percentage=percent)
+            await hass.async_block_till_done()
+        freezer.tick(20)  # the restart
+        broker.say("1.3.0 (build 5)", "1.3.0 (build 5)")
+        await hass.async_block_till_done()
+        broker.say()
+        await hass.async_block_till_done()
+        entries = entry.runtime_data.snapshot()["activity"]
+        return [e["seconds"] for e in entries if e["type"] == "updated"][-2]
+
+    # A sleeping device starts late, and this one loses the connection once
+    assert await run((0, None), (900, 0), (60, 50), (30, 0), (59, 50), (59, 100)) == 118
+    # Home Assistant came back in the middle of it
+    assert await run((0, None), (0, 40), (60, 100)) is None
+
+
+async def test_the_activity_says_where_the_time_of_a_download_went(hass, entry, broker):
+    for percent in (None, 0, 100):
+        broker.say(latest="1.3.0 (build 5)", in_progress=True, update_percentage=percent)
+        await hass.async_block_till_done()
+        async_fire_mqtt_message(
+            hass,
+            f"espnow2mqtt/{MAC}/download",
+            '{"storing_ms":26300,"waiting_ms":400,"lost":14,"size":430000,"long_fast":0,'
+            '"long":0,"fast":400,"normal":30,"mbit_11":1900,"mbit_5":0,"mbit_1":150,'
+            '"unconfirmed":2,"packet_us":1900}',
+        )
+        await hass.async_block_till_done()
+    broker.say("1.3.0 (build 5)", "1.3.0 (build 5)")
+    await hass.async_block_till_done()
+    activity = entry.runtime_data.snapshot()["activity"]
+    updated = next(e for e in activity if e["type"] == "updated")
+    assert (updated["storing"], updated["waiting"], updated["lost"]) == (26, 0, 14)
+    assert (updated["size"], updated["fast"], updated["mbit_11"]) == (430000, 400, 1900)
 
 
 async def test_only_administrators_upload(hass, hass_client, hass_read_only_access_token, broker):

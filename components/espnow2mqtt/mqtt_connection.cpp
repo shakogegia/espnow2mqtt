@@ -2,6 +2,8 @@
 
 #if defined(USE_ESP32) && defined(USE_MQTT)
 
+#include <algorithm>
+
 #include <esp_wifi.h>
 
 #include "esphome/components/mqtt/mqtt_client.h"
@@ -10,6 +12,10 @@
 #include "mqtt_login.h"
 
 namespace esphome::espnow2mqtt {
+
+// ESPHome restarts after 15 minutes without the server, in case that only its own client hangs. That would interrupt what
+// the bridge does by itself, and lose what the devices have told it meanwhile.
+static constexpr uint32_t PATIENT_REBOOT_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 
 void MqttConnection::set_availability_topic(const std::string &topic) {
   this->availability_topic_ = topic;
@@ -54,6 +60,13 @@ void MqttConnection::subscribe(const std::string &topic) {
 }
 
 void MqttConnection::unsubscribe(const std::string &topic) { mqtt::global_mqtt_client->unsubscribe(topic); }
+
+void MqttConnection::set_has_other_work(bool has_other_work) {
+  if (this->reboot_timeout_ == 0)
+    return;  // never
+  mqtt::global_mqtt_client->set_reboot_timeout(
+      has_other_work ? std::max(this->reboot_timeout_, PATIENT_REBOOT_TIMEOUT_MS) : this->reboot_timeout_);
+}
 
 void MqttConnection::give_up() {
   this->publish(this->availability_topic_, "offline", true);

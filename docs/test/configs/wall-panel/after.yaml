@@ -1,0 +1,96 @@
+esphome:
+  name: wall-panel
+  on_boot:
+    priority: -100
+    then:
+      - component.update: screen
+
+esp32:
+  variant: esp32s3
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source: github://shakogegia/espnow2mqtt@main
+    refresh: 0s
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  watch:
+    - entity_id: sensor.balcony_temperature
+      on_value:
+        - lambda: id(outside).publish_state(parse_number<float>(x).value_or(NAN));
+    - entity_id: light.living_room
+      attribute: brightness
+      on_value:
+        - lambda: id(ha_living_room).publish_state(parse_number<float>(x).value_or(NAN));
+    - entity_id: sensor.power
+      on_value:
+        - lambda: id(ha_power).publish_state(parse_number<float>(x).value_or(NAN));
+    - entity_id: weather.home
+      on_value:
+        - lambda: id(weather).publish_state(x);
+    - entity_id: climate.hall
+      attribute: hvac_action
+      on_value:
+        - lambda: id(hall_mode).publish_state(x);
+    - entity_id: binary_sensor.window
+      on_value:
+        - lambda: if (x == "on" || x == "off") id(window).publish_state(x == "on");
+    - entity_id: media_player.kitchen
+      attribute: is_volume_muted
+      on_value:
+        - lambda: if (x == "true" || x == "false") id(playing).publish_state(x == "true");
+
+i2c:
+  sda: GPIO8
+  scl: GPIO9
+
+font:
+  - file: "gfonts://Roboto"
+    id: small
+    size: 14
+
+time:
+  - platform: espnow2mqtt_device
+    id: now_time
+
+sensor:
+  - platform: template
+    id: outside
+    unit_of_measurement: "°C"
+    on_value:
+      - component.update: screen
+  - platform: template
+    id: ha_living_room
+    name: Brightness of the lamp
+    internal: true
+  - platform: template
+    id: ha_power
+    internal: true
+    name: Power
+
+text_sensor:
+  - {platform: template, id: weather}
+  - platform: template
+    id: hall_mode
+
+binary_sensor:
+  - platform: template
+    id: window
+  - platform: template
+    id: playing
+
+display:
+  - platform: ssd1306_i2c
+    id: screen
+    model: "SSD1306 128x64"
+    lambda: |-
+      // The time on top, and what is outside below it
+      it.strftime(0, 0, id(small), "%H:%M", id(now_time).now());
+      it.printf(0, 20, id(small), "%.1f °C # %s", id(outside).state, id(weather).state.c_str());
+      if (id(window).state) {
+        it.print(0, 40, id(small), "Window: open");
+      }

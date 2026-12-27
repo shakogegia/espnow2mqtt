@@ -5,20 +5,20 @@
 <h1 align="center">espnow2mqtt</h1>
 
 <p align="center">
-  Battery-powered ESP32 devices in Home Assistant, over ESP-NOW and MQTT
+  A bridge that connects your ESP32 devices to Home Assistant, over ESP-NOW and MQTT
 </p>
 
 <p align="center">
   <a href="https://shakogegia.github.io/espnow2mqtt/">Website</a> ·
   <a href="https://shakogegia.github.io/espnow2mqtt/flash">Install</a> ·
-  <a href="https://shakogegia.github.io/espnow2mqtt/devices">Make a device</a> ·
+  <a href="https://shakogegia.github.io/espnow2mqtt/esphome">Connect your devices</a> ·
   <a href="https://shakogegia.github.io/espnow2mqtt/troubleshooting">Troubleshooting</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-A bridge, also called a gateway, that brings battery-powered ESP-NOW devices into Home Assistant, the way Zigbee2MQTT brings in Zigbee devices.
+A bridge, also called a gateway, that connects your own ESP32 and ESP8266 devices to Home Assistant, the way Zigbee2MQTT connects Zigbee devices. You write the devices with ESPHome or Arduino, as you do now.
 
-ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again, so they can run on a small battery. An ESP32 bridge receives those packets and talks MQTT to Mosquitto, and Home Assistant does the rest.
+These devices never join Wi-Fi. They wake, send a short packet and sleep again, so they can run on a small battery. An ESP32 bridge receives those packets and talks MQTT to Mosquitto, and Home Assistant does the rest.
 
 [Connecting ESP32 Devices to Home Assistant with ESP-NOW](https://gegia.dev/espnow2mqtt) tells why the project exists and how it came together.
 
@@ -31,11 +31,11 @@ ESP-NOW devices never join Wi-Fi. They wake, send a short packet and sleep again
 
 ## Install
 
-You need an ESP32 with Wi-Fi for the bridge, a second ESP32 or an ESP8266 for a device, a computer with Chrome, Edge or Firefox, and Home Assistant with MQTT. [Getting started](https://shakogegia.github.io/espnow2mqtt/start) goes through it in order:
+You need an ESP32 with Wi-Fi for the bridge, a second ESP32 or an ESP8266 to connect to it, a computer with Chrome, Edge or Firefox, and Home Assistant with MQTT. [Getting started](https://shakogegia.github.io/espnow2mqtt/start) goes through it in order:
 
 1. [Install the bridge from your browser](https://shakogegia.github.io/espnow2mqtt/flash). It asks for your Wi-Fi. If the Wi-Fi changes later, use [Connect to Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash#_2-connect-it-to-wi-fi) on the same page.
 2. [Add it to Home Assistant](docs/integration.md) with the ESP-NOW integration.
-3. [Install the test device](https://shakogegia.github.io/espnow2mqtt/test-device) on the second board, and pair it. With a sensor connected, you can install the [ready sensor](https://shakogegia.github.io/espnow2mqtt/sensor) instead.
+3. Connect your devices [with ESPHome](docs/esphome.md) or [with Arduino](docs/arduino.md), and [pair](docs/pairing.md) them. To try the bridge first, [install the test device](https://shakogegia.github.io/espnow2mqtt/test-device) on a second board.
 
 Instead of Wi-Fi, the bridge can use [a USB cable](https://shakogegia.github.io/espnow2mqtt/usb) to the computer that runs Home Assistant. You can install either one from the browser or with ESPHome. [Set up a bridge](docs/bridges.md) helps you choose.
 
@@ -55,7 +55,7 @@ _The page in Home Assistant, with a simulated bridge and made-up devices._
 - **Devices can read Home Assistant states.** The bridge caches the entity states that devices ask for, and answers from the cache when a device wakes.
 - **Home Assistant can send commands to a sleeping device.** The bridge holds each command and delivers it in its reply to the device's next packet.
 - **Relays extend the range**, a bit like a mesh. Any device on mains power can [be a relay](docs/relay.md) for devices that are too far from the bridge, and they find it by themselves. It works with up to two relays in a row.
-- **ESP32 devices get new firmware over ESP-NOW**, through the bridge, without a cable or Wi-Fi. [Updates (OTA)](docs/updates.md) are signed with your key.
+- **ESP32 devices get new firmware over ESP-NOW**, through the bridge, without a cable or Wi-Fi. [Updates (OTA)](docs/updates.md) are signed with your key. ESP8266 devices can do this too, but [with a risk](docs/updates.md#esp8266).
 - **Every packet is encrypted and signed, and replays are refused.** A device pairs only while you allow pairing from Home Assistant.
 
 Devices must use this project's packet format. Other ESP-NOW products don't work unless someone writes a decoder for their format.
@@ -86,18 +86,15 @@ Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.
 - [Add the bridge](docs/integration.md) installs the integration.
 - [The ESP-NOW page](docs/home-assistant.md) shows and pairs your devices.
 
-**Make a device**
+**Connect your devices**
 
-- [Try a test device](https://shakogegia.github.io/espnow2mqtt/test-device) needs only a board.
-- [Choose a way](docs/devices.md) compares the three: [from the browser](https://shakogegia.github.io/espnow2mqtt/sensor), [with ESPHome](docs/esphome.md) and [with Arduino](docs/arduino.md).
-- [Examples](docs/examples.md) has complete devices, sorted by what you want to build.
-- [Device types](docs/types.md) lists everything that a device can be.
-
-**Use your devices**
-
+- [With ESPHome](docs/esphome.md) shows how a normal ESPHome config becomes one for the bridge.
+- [With Arduino](docs/arduino.md) is for your own sketches.
 - [Pair a device](docs/pairing.md) also says what to do if it doesn't work.
 - [Run on a battery](docs/battery.md) says how to make it last.
 - [Update over ESP-NOW (OTA)](docs/updates.md) installs new firmware without a cable or Wi-Fi.
+- [Device types](docs/types.md) lists everything that a device can be, and [How devices behave](docs/devices.md) says what to expect from them.
+- [Examples](docs/examples.md) shows how to connect different things. Two of them install from the browser: the [test device](https://shakogegia.github.io/espnow2mqtt/test-device) and the [ready-made sensor](https://shakogegia.github.io/espnow2mqtt/sensor).
 - [Extend the range](docs/range.md) helps you choose between a [relay](docs/relay.md) and [another bridge](docs/another-bridge.md).
 
 **Control and help**

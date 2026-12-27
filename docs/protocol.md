@@ -8,7 +8,7 @@ This page defines version 1 of the espnow2mqtt packet format and the mapping fro
 - `i32` is two's complement. `f32` is an IEEE 754 binary32 value, little-endian.
 - `str` is a `u8` length followed by that many bytes. The length is 0 to 63. The bytes are UTF-8, and receivers check only the length.
 - `seq` is a sequence number, an `epoch` `u32` followed by a `counter` `u32`.
-- A frame is one ESP-NOW v1 frame of at most 250 bytes.
+- A frame is one ESP-NOW v1 frame of at most 250 bytes. Only a `Block` can be longer, if the device [asked for that](#long-and-fast): up to 1042 bytes, in an ESP-NOW v2 frame.
 
 ## Frames
 
@@ -26,7 +26,7 @@ Every frame starts with a 25-byte header.
 | 14 | 4 | `counter` | `u32` | Sender's packet count within the epoch |
 | 18 | 4 | `peer_epoch` | `u32` | The newest epoch that the sender knows of the receiver, or 0 if it knows none |
 | 22 | 2 | `desc_hash` | `u16` | [Description hash](#description-hash) of the device |
-| 24 | 1 | `ttl`, `tries` | `u8` | Low 4 bits: hops left, which relays lower. High 4 bits: how often the device has already sent this packet, at most 15 |
+| 24 | 1 | `ttl`, `tries` | `u8` | Low 4 bits: hops left, which relays lower. High 4 bits: how often the device has already sent this packet, at most 15. In a `Block` through a relay, they are the [rate for the relay](#relays-and-updates) |
 
 In a packet from the bridge, `origin` is the bridge's MAC address, and `epoch` and `counter` are the bridge's own. `peer_epoch` is the epoch of the packet that it answers. `desc_hash` is the hash of the description that the bridge has stored for the device, or 0 if it has none. `ttl` is 2 in every new packet. `tries` is 0 in a packet from the bridge.
 
@@ -34,8 +34,8 @@ In a packet from the bridge, `origin` is the bridge's MAC address, and `epoch` a
 
 | Kind | Layout | Payload size | Used by |
 |---|---|---|---|
-| Sealed | header (25) \| ciphertext (n) \| tag (8) | 0 to 217 bytes | Every type except `PairReq` and `PairResp` |
-| Plain | header (25) \| payload (n) | 0 to 225 bytes | `PairReq` and `PairResp` |
+| Sealed | header (25) \| ciphertext (n) \| tag (8) | 0 to 217 bytes | Every type except the four for pairing |
+| Plain | header (25) \| payload (n) | 0 to 225 bytes | `PairReq`, `PairResp`, `CodePairReq` and `CodePairResp` |
 
 The ciphertext is as long as the payload.
 
@@ -63,7 +63,7 @@ A receiver drops a frame when one of these checks fails. The error is the librar
 | Check | Error |
 |---|---|
 | The frame is shorter than 25 bytes, or a sealed frame is shorter than 33 bytes | `Truncated` |
-| The frame is longer than 250 bytes | `TooLarge` |
+| The frame is longer than 250 bytes, or a `Block` longer than 1042 bytes | `TooLarge` |
 | `magic` is not `E2` | `BadMagic` |
 | `version` is not `1` | `BadVersion` |
 | `type` is not in the packet type table | `UnknownType` |
@@ -135,6 +135,7 @@ A device has one request in the air at a time. The bridge answers each packet th
 - When the pair equals the last accepted one, the bridge treats the packet as resent. It publishes nothing, computes the answer again, and sends it with a new `counter`.
 - If the payload was invalid, the bridge doesn't answer, and it doesn't answer the resent packet either.
 - A device sends the same content with a new sequence number only after an answer with `resync` or `describe_again`. Those say that the bridge did not use it. At the sixth such answer in a row, the device gives up.
+- A listening device waits 250 ms after an answer to a `Report` before it sends another one that has only values of `Sensor` and `TextSensor` entities. The newest value of each goes out then. Anything else goes out at once, and takes the waiting values along. A sleeping device never waits. The bridge doesn't check this.
 - A device stops resending a packet 3 seconds after it first sent it, and ignores answers that come later. A bridge stays silent for the first 3 seconds after its boot. So a rebooted bridge never answers `resync` to a packet that it may have used before the reboot.
 
 ### What a lost packet means
@@ -153,10 +154,10 @@ ESP-NOW works on one Wi-Fi channel at a time, and the bridge uses the channel of
 
 1. It sends the frame four times on the channel where the bridge last answered. It waits 50, 60, 80 and 100 ms for the answer.
 2. A chip that can lower its [transmit power](#transmit-power) does the same again with the other power.
-3. It then tries every channel in the order 1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13. It sends the frame twice per channel and waits 40 ms each time. It goes through the list twice.
+3. It then tries every channel in the order 1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13. It sends the frame twice per channel and waits 40 ms each time. It goes through the list twice. After an answer in the last 10 seconds, it stays on the known channel for another second first, and sends the frame there every 100 ms. Then it goes through the list only once. The bridge is most likely still there, but busy. A [relay](#relays) that searches elsewhere would leave the devices behind it alone.
 4. It gives up. This is about 2.7 seconds after the first try, or 2.4 seconds without step 2.
 
-It sends the first frame to the bridge's MAC address and the second one as a broadcast, and so on in turn. If its last answer came through a [relay](#relays), it begins with the broadcast instead. Relays can hear only broadcasts. An ESP8266 sends every frame as a broadcast.
+It sends the first frame to the bridge's MAC address and the second one as a broadcast, and so on in turn. After an answer through a [relay](#relays), it begins with the broadcast instead, because relays can hear only broadcasts. It goes on like that until eight answers in a row came from the bridge's own radio, or until one of those took more than one frame. It remembers that in deep sleep. For a `Fetch`, only the last answer counts. An ESP8266 sends every frame as a broadcast.
 
 After a failed search, a device that sleeps skips steps 2 and 3 for its next 1, 3 or 7 requests, so that a missing bridge doesn't empty the battery. A listening device tries again by itself after 4, 8 and then every 16 seconds.
 
@@ -177,18 +178,19 @@ Step 3 uses the usual power. If the last search failed too, the second round use
 A relay is a paired device that also passes on frames of others. For each frame that arrives and that its own key doesn't open, it makes these checks, in this order. It drops the frame if one is true.
 
 1. `ttl` is 0, or `origin` is the relay itself.
-2. The type is `PairReq` or `PairResp`.
+2. The type is one of the four for pairing.
 3. The frame is an answer, another radio than the bridge sent it, and the relay is *direct*. A relay is direct if the last answer to one of its own packets came from the bridge's own radio.
-4. It passed on a frame with the same `tag` and the same `tries` less than 50 ms ago.
+4. The frame is longer than 250 bytes, and isn't for a device that has [asked it for data](#relays-and-updates) without another relay in between.
+5. It passed on a frame with the same `tag` and the same `tries` less than 50 ms ago.
 
 It then sends the frame with a `ttl` that is one lower, and at most 1. All other bytes stay.
 
 | Frame | Goes to |
 |---|---|
 | Device to bridge | The bridge's MAC address if the relay is direct, otherwise broadcast |
-| Bridge to device | Broadcast |
+| Bridge to device | Broadcast, except for the [data of a firmware](#relays-and-updates) |
 
-The bridge sends an answer to the radio that the packet came from, and a nudge to the one that the last accepted packet came from. It answers each copy of a packet, also when copies come through several relays.
+The bridge sends an answer to the radio that the packet came from, and a nudge to the one that the last accepted packet came from. It answers each copy of a packet, also when copies come through several relays. During an update, all answers take [one path](#update-path) instead.
 
 A relay changes nothing about the checks of the bridge and the device. Both ignore from which radio a frame came, except that a device takes from it whether it needs a relay.
 
@@ -208,6 +210,8 @@ A relay changes nothing about the checks of the bridge and the device. Both igno
 | 10 | `Fetch` | device to bridge | sealed | [Fetch](#fetch) |
 | 11 | `Block` | bridge to device | sealed | [Block](#block) |
 | 12 | `Picture` | device to bridge | sealed | [Picture](#picture) |
+| 13 | `CodePairReq` | device to bridge | plain | [CodePairReq](#codepairreq) |
+| 14 | `CodePairResp` | bridge to device | plain | [CodePairResp](#codepairresp) |
 
 A payload must end exactly where its last field ends. Decoding fails with `Truncated` or `TrailingBytes` otherwise.
 
@@ -231,7 +235,7 @@ A payload must end exactly where its last field ends. Decoding fails with `Trunc
 | 4 | `forgotten` | The user pressed **Forget device**. The device deletes its key |
 | 5 | `update_waiting` | The user wants the device to install a firmware. The device sends a [`Fetch`](#fetch) |
 | 6 | `wants_signals` | A relay may add [`signals`](#hello) to its next `Hello`. Bridges since 0.14.0 set it in every answer |
-| 7 | reserved | Sent as 0. Receivers ignore it |
+| 7 | `takes_extras` | The next `Hello` may have [`extras`](#hello). Bridges since 0.21.0 set it in every answer |
 
 The bridge sets `describe_again` in its answer to a `Report` or a `Hello` when it has no description for the device, or when the `desc_hash` of the packet differs from the stored hash. The device then sends every part of its description, and after that the packet's content again with a new sequence number. A device acts on the flag and not on the `desc_hash` of the `Ack`, because a real hash can also be 0.
 
@@ -290,8 +294,8 @@ The answer to a [`Fetch`](#fetch) for the manifest or for data.
 | Field | Type | Value |
 |---|---|---|
 | prefix | | As in [Ack](#ack) |
-| `offset` | `u32` | Where the data belongs in the firmware. 0 for the manifest |
-| `data` | bytes | The rest of the payload, at most 200 bytes. Empty if the bridge doesn't have it yet |
+| `offset` | `u32` | Where the data belongs in the firmware. With the manifest, the lowest byte is the highest `chunks` that a [`Fetch`](#fetch) can have, and the next byte has the `ways` that the bridge can use. Older bridges say 0 there |
+| `data` | bytes | The rest of the payload, at most 200 bytes, or 1000 in a [long frame](#long-and-fast). Empty if the bridge doesn't have it yet |
 
 ## Payloads from the device
 
@@ -538,12 +542,13 @@ The content for a `Notify` is the text of a message in UTF-8. The bridge cuts a 
 
 | Field | Type | Value |
 |---|---|---|
-| `flags` | `u8` | Bit 0 `listening`: the radio stays on. Bit 1 `has_confirm`. Bit 2 `has_signals`. The others are 0 |
+| `flags` | `u8` | Bit 0 `listening`: the radio stays on. Bit 1 `has_confirm`. Bit 2 `has_signals`. Bit 3 `has_extras`. The others are 0 |
 | `confirm` | `seq` | Id of the last batch that the device applied. Only with `has_confirm` |
 | `count` | `u8` | Number of paths |
 | paths | | `count` × `str` |
 | `signals` | `u8` | Number of devices that a relay heard. Only with `has_signals` |
 | signals | | For each, its MAC address and its signal in dBm as an `i8`, 7 bytes together. Only with `has_signals` |
+| extras | | The rest of the payload. For each, its type as a `u8`, the number of its bytes as a `u8`, and these bytes. Only with `has_extras` |
 
 A path is `<domain>.<object>` for the state of a Home Assistant entity, or `<domain>.<object>#<attribute>` for one of its attributes. Each of the three parts matches `[a-z0-9_]+`, and the attribute can't be `state`. Anything else fails with `BadPath`. A path can therefore never contain an MQTT wildcard or a slash.
 
@@ -557,6 +562,13 @@ The bridge first removes the batch that `confirm` names. It then answers with th
 The bridge watches the paths of a listening device's last `Hello`. Every `Hello` of such a device therefore has all of its paths, with those that it has no answer for first. A listening device sends a `Hello` at least every 60 seconds. The library sends one after 50.
 
 A [relay](#relays) says in `signals` how well it hears other devices. It names a device if a sealed packet of it came from the device's own radio, and not from another relay, since the last `Hello`. It leaves out what doesn't fit next to the paths. A bridge from before 0.14.0 refuses a `Hello` with signals, so a relay sends them only if `wants_signals` was set in the last answer that it got. The bridge ignores devices that it doesn't know.
+
+`extras` has room for what later versions add. The bridge skips a type that it doesn't know, and bytes behind those that it knows. Older bridges refuse a `Hello` with extras, so a device sends them only if `takes_extras` was set in the last answer that it got.
+
+| Type | Bytes | Meaning |
+|---|---|---|
+| 1 | MAC address of a device, MAC address of a relay | This relay passed on a packet of the device to the bridge since the last `Hello`, and got it from that other relay |
+| 2 | None | This relay can [pass on long frames](#relays-and-updates) |
 
 ### Call
 
@@ -577,12 +589,14 @@ A device sends this after it saw `update_waiting`. See [Firmware updates](#firmw
 | `step` | `u8` | What the device wants or tells |
 | `build` | `u32` | The build number of the firmware, or 0 before the device knows it |
 | `value` | `u32` | Depends on `step` |
+| `chunks` | `u8` | How many `Block` packets the device wants, only with `Data`. Left out if it is 1 and `ways` is 0 |
+| `ways` | `u8` | How they should come, only with `Data`: bit 0 in [long frames](#long-and-fast), bit 1 at a higher rate. Left out if it is 0 |
 
 | `step` | Name | `value` | Answer |
 |---|---|---|---|
 | 0 | `Manifest` | 0 | `Block` with the manifest |
-| 1 | `Data` | The offset of the next byte that the device needs | `Block` |
-| 2 | `Done` | 0 | `Ack`. The device restarts into the new firmware |
+| 1 | `Data` | The offset of the next byte that the device needs | Up to `chunks` packets of `Block` |
+| 2 | `Done` | The [download report](#download-message). 0 from devices before 0.22.0 | `Ack`. The device restarts into the new firmware |
 | 3 | `Failed` | The reason, as `e2m::UpdateProblem` | `Ack` |
 
 The bridge answers with a plain `Ack` if it has no firmware for this device now. The device then stops.
@@ -625,20 +639,74 @@ The firmware is on the MQTT server. The Home Assistant integration or `tools/ota
 1. The bridge subscribes to the manifest of each `product` that its devices named. If its `build` is higher than the device's, Home Assistant shows an update.
 2. The user installs it. The bridge sets `update_waiting` in its answers and nudges the device.
 3. The device sends `Fetch` with `Manifest`. It refuses the manifest if the product differs, if the build is not higher than its own, or if the signature doesn't fit the public key in its firmware.
-4. It fetches the data from the start to the end, up to 200 bytes at a time, and writes it to the other app partition. The bridge holds the 2 blocks of 2000 bytes around the offset. If the data isn't there yet, the device asks again after 30 ms, and gives up with `Incomplete` after 10 seconds. Values, events and commands go first at any time.
+4. It fetches the data from the start to the end and writes it to the other app partition. Each `Fetch` asks for up to 5 [chunks](#several-chunks) of 200 bytes, or for 2 of 1000 bytes. The bridge holds 6 blocks of 2000 bytes, from the offset on. If the data isn't there yet, the device asks again after 30 ms, and gives up with `Incomplete` after 10 seconds. Values, events and commands go first at any time.
 5. After the last byte, the device compares the SHA-256. Only then does it choose the new partition. It sends `Done` and restarts.
-6. The new firmware is on trial. It is kept once the bridge has answered it. If that takes more than 5 minutes, or if it restarts or sleeps before that, the bootloader starts the old one again.
+6. The new firmware is on trial. It is kept once the bridge has answered it. If that takes more than 5 minutes, or if it restarts or sleeps before that, the bootloader starts the old one again. An ESP8266 has [no trial](design.md#esp8266-devices): it keeps the new one in any case.
 7. The first packet with a new `epoch` tells the bridge the result. An unchanged `desc_hash` means that the old firmware runs.
 
-A device that loses the connection starts from the beginning. After 3 tries, the bridge drops the update. One download runs at a time, and it lapses 10 seconds after the last `Fetch`. A reboot of the bridge drops the update.
+A device that loses the connection keeps what it has as long as it stays on. It then fetches the manifest again, and if that is still the same, it goes on with the first byte that it doesn't have. Otherwise, and after a deep sleep, it starts from the beginning, as devices up to version 0.25.0 always do. After 3 tries in a row without new data, the bridge drops the update. One download runs at a time, and it lapses 10 seconds after the last `Fetch`. A reboot of the bridge drops the update.
+
+### Several chunks
+
+Most of the time of a download goes into waiting for the next answer, so one `Fetch` can get several `Block` packets. All have the same `in_reply_to`, and the `offset` rises by 200 from one to the next. They end early at the end of a block of 2000 bytes or of the firmware.
+
+- The device takes them only in order. If one is missing, or if the next one doesn't come within 50 ms, it asks again from the first byte that it doesn't have.
+- After that, it asks for half as many, and at least for 1. After 4 full answers in a row, it asks for 1 more. If a `Fetch` for several gets no answer after two tries, it asks for 1. So a download also gets through where only single packets do.
+- An older bridge refuses a `Fetch` with `chunks`, and has 0 as the `offset` of the manifest. The device then always asks for 1, and leaves `chunks` out. An older device does so with every bridge.
+- If the device's radio doesn't confirm the last packet of an answer, the bridge sends it again, up to twice. It doesn't do this for the others, because the device notices the gap with the next packet.
+- A relay needs nothing for this. It passes on each packet by itself.
+- An ESP8266 can't take packets while it writes to its flash. So it writes only when an answer is complete, and asks for more after that. An ESP32 asks first and then writes, so the bridge can work on the next answer in that time. The time that a write takes doesn't count as waiting for an answer, on any chip.
+
+### One path for an update {#update-path}
+
+With relays, a packet can reach the bridge in several ways. From the moment that the user starts an update, the bridge sends all its answers to the device on one path: directly, or through one relay.
+
+- It begins directly if it has heard the device's own radio in the last 2 minutes, and otherwise with the radio that the first packet came from.
+- It ignores copies of a packet that come within 40 ms after it has answered the first one. A later one means that the answer got lost. The bridge then answers on its path again, and also on each other one that a copy of this try comes on. If yet another one comes later, the path doesn't work at the moment, so the bridge begins with the way that this one came.
+- A lost answer counts 3, and a `Fetch` that asks for later data takes back 1. A `Fetch` that asks for the same data again also counts 3, or 1 if it asks for [long or fast frames](#long-and-fast), because the device can still give those up. Above 8, the path has failed.
+- The bridge then takes the path with the fewest failures for its successes, which can be the same one again. If two are equal, it takes the one with the stronger signal at the bridge. It counts at most 64 successes, and a failure takes away three quarters of them. So a relay that has worked well stays after a bad moment, but not if it loses power.
+- If the path is a relay that can't [pass on long frames](#relays-and-updates), and a packet comes through one that can, the bridge moves there. If that one has failed before, it does so only after 16 answers got through on the slower way, then after 32 more, and then never again.
+- The device needs to know nothing about this. It takes from the answers whether it needs a relay.
+
+### Long and fast frames {#long-and-fast}
+
+ESP-NOW sends at 1 Mbit/s, so a frame of 250 bytes is in the air for more than 2 ms. Two ways make a download faster. With the manifest, the bridge says which ones it can use, and the device asks for them in `ways`.
+
+| Bit | Way | Who can use it |
+|---|---|---|
+| 0 | Chunks of 1000 bytes in ESP-NOW v2 frames, up to 2 for one `Fetch` | A bridge and a device on an ESP32 with ESP-IDF 5.4 or later. The bridge also needs `max_payload_size: 1042` or more under `espnow` |
+| 1 | At up to 11 Mbit/s | Every device, also an ESP8266, because all of them receive at any rate |
+
+- Only `Block` packets with data use them. All others stay at 250 bytes and 1 Mbit/s, which reaches farthest.
+- **The bridge looks for the highest rate that gets through**: 11, 5.5 or 1 Mbit/s, all of 802.11b. It starts with the highest, and goes one down when the radio of the device doesn't confirm two frames that are fewer than 8 others apart. After 32 confirmed frames, it tries the next higher rate again, and then after twice as many each time that it fails. Versions 0.23.0 and 0.23.1 send at 12 Mbit/s, and don't look for another rate.
+- **The device goes back by itself if they don't get through.** An answer that doesn't come in full counts 3, and a full one takes back 1. Above 8, the device gives up the higher rate, and later in the same way the long frames.
+- **It tries them again**, because it may only have been a bad moment. That is after 16 full answers in the slower way, and then after twice as many each time that they fail. Two losses in a row are enough then to give them up.
+- Without a relay, the device sends a `Fetch` for one of these ways only to the bridge's address, and never as a broadcast.
+- A device that has less than 1000 bytes left in a block of 2000 asks for chunks of 200 there.
+- A bridge refuses a `Fetch` with a bit that it doesn't know. An older one refuses `ways` as a whole, so a device never sends it without the offer.
+
+### Through a relay {#relays-and-updates}
+
+Up to version 0.26.0, all data through a relay goes in chunks of 200 bytes at 1 Mbit/s, and the relay broadcasts it. Now:
+
+- The bridge sends `Block` packets with data to a relay at the highest rate that gets through, also if the device didn't ask for it. Between them, it doesn't matter what the device can do.
+- A relay remembers from which radio the last `Fetch` of each device came that it passed on. For 1 second, it sends the `Block` that answers it to that address instead of as a broadcast. The radio at that address confirms the frame, and the relay's radio repeats it if not.
+- A `Block` answers a `Fetch` if its `peer_epoch` is the `epoch` of the `Fetch`, the other way around too, and both have the same `desc_hash`. The relay can't check if a `Fetch` is genuine. So the address of the device itself counts more than any other, and if the `Block` fits several devices, or the `Fetch` came from several relays, the relay broadcasts it as before.
+- Bit 2 in the offer with the manifest says that the bridge can use the ways through a relay too. It is never in a `Fetch`. Without it, a device asks for neither way as long as its answers come through a relay.
+- If the device asks for the higher rate, the bridge writes 2 into the upper 4 bits of the last header byte of each `Block`, where a packet of a device has `tries`. The relay then also sends at 11 Mbit/s. 1 would mean 5.5 Mbit/s, and 0 is 1 Mbit/s.
+- A relay that can pass on long frames says so in the [extras](#hello) of its `Hello`. An ESP8266 and older relays can't. Through those, and through two relays in a row, the bridge sends the same data in chunks of 200 bytes, even if the device asked for long ones. A `Fetch` for a single long one gets an empty `Block` there, because the device would take a gap or a copy in several short ones for a damaged firmware. Through a relay, a device therefore asks for long ones only at the start of a block of 2000 bytes.
+- Through a relay, a device that has too much trouble gives up the long frames first, and then the rate. An ESP8266 and older relays ignore the rate, so there the second part of the way stays at 1 Mbit/s.
+- When the answers change between directly and through a relay, the device tries both ways again.
 
 ## Pairing
 
-Pairing gives a device and the bridge a shared key. Both make a new X25519 key pair for it.
+Pairing gives a device and the bridge a shared key. Both make a new X25519 key pair for it. A device without a pairing code uses `PairReq` and `PairResp`. One with a code uses `CodePairReq` and `CodePairResp`, which came with version 0.21.0, and `PairReq` for older bridges.
 
 ### PairReq
 
-The payload is the device's public key, 32 bytes. `peer_epoch` is 0. The device broadcasts the same packet every 120 ms, each time on the next channel, for at most 60 seconds. If it can lower its [transmit power](#transmit-power), every second round of all channels goes out at low power. `tries` is 1 in those frames, and 0 at full power.
+The payload is the device's public key, 32 bytes. `peer_epoch` says what the device knows about codes: 0 if it is older than 0.21.0, 1 if it has no code, and 2 if it has one and sends `CodePairReq` too. Older bridges ignore it. The device broadcasts the same packet every 120 ms, each time on the next channel, for at most 60 seconds. If it can lower its [transmit power](#transmit-power), every second round of all channels goes out at low power. `tries` is 1 in those frames, and 0 at full power.
+
+A device with a code sends `CodePairReq` on all channels in the same way, at each power, and then `PairReq`, and so on in turn.
 
 ### PairResp
 
@@ -660,11 +728,66 @@ confirm = the first 8 bytes of HMAC-SHA256(shared, message) with label "confirm"
 
 `code` is the pairing code, 0 to 32 bytes. An all-zero X25519 result fails, because it means that the other public key was not a real one.
 
+### CodePairReq
+
+| Field | Size | Value |
+|---|---|---|
+| `session` | 16 | Random bytes, new for each `device_key` |
+| `device_key` | 32 | The device's public key, made with the code |
+
+`peer_epoch` is 0.
+
+### CodePairResp
+
+| Field | Size | Value |
+|---|---|---|
+| `device_key` | 32 | The public key from the `CodePairReq`, so that the device can match it |
+| `bridge_key` | 32 | The bridge's public key, made with the code |
+| `confirm` | 16 | Shows that the bridge has the same code |
+
+### Key derivation with a code
+
+This is CPACE-X25519-SHA512 of [draft-irtf-cfrg-cpace-21](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/21/), with the device as the initiator. `calculate_generator`, `lv_cat` and the ISK are as the draft defines them.
+
+| Input of the draft | Value |
+|---|---|
+| `PRS` | The pairing code, 1 to 32 bytes |
+| `CI` | `"espnow2mqtt pair v2"`, then the device's MAC address |
+| `sid` | `session` |
+| `ADa` | empty |
+| `ADb` | The bridge's MAC address, which is the `origin` of the `CodePairResp` |
+
+```
+g          = calculate_generator(SHA-512, PRS, CI, sid)
+public key = X25519(own private key, g)
+shared     = X25519(own private key, other public key)
+ISK        = SHA-512(lv_cat("CPace255_ISK", sid, shared) | lv_cat(device_key, ADa) | lv_cat(bridge_key, ADb))
+key        = the first 16 bytes of HMAC-SHA256(ISK, "espnow2mqtt pair v2key")
+confirm    = the first 16 bytes of HMAC-SHA256(SHA-512("CPaceMac" | sid | ISK), lv_cat(bridge_key, ADb))
+```
+
+An all-zero X25519 result fails here too. The device sends no confirmation of its own, because its first `Describe` is sealed with the key.
+
+### Which request the bridge answers
+
+| Request | No code is set | A short code is set | A code of 16 bytes or more is set |
+|---|---|---|---|
+| `CodePairReq` | refused with `NeedsCode` | answered | answered |
+| `PairReq` with `peer_epoch` 0 | answered | refused with `TooOldForCode` | answered |
+| `PairReq` with `peer_epoch` 1 | answered | refused with `HasNoCode` | refused with `HasNoCode` |
+| `PairReq` with `peer_epoch` 2 | refused with `NeedsCode` | ignored | ignored |
+
+The bridge sends nothing to a device that it refuses. It must not answer a `PairReq` when the code is short, whatever the request says, because `confirm` in a `PairResp` lets anybody try codes offline.
+
+Each answer to a new `CodePairReq` lets the other side try one code. While **Pair new devices** is on, the bridge gives 10 of them. At the next one it refuses with `TooManyTries` and turns **Pair new devices** off. The same answer to a resent request doesn't count.
+
+A device with a code makes new keys after each answer with a wrong `confirm`, and ends its search at the third. A device on mains power without a key then waits for 30 seconds before it looks again, and twice as long each time, up to an hour. The user's button or a restart starts over.
+
 ### Steps
 
 1. Home Assistant sets the pairing code, if the device has one, and turns **Pair new devices** on. It turns itself off after 120 seconds.
-2. The bridge accepts a `PairReq` only while **Pair new devices** is on, only from near devices, and only for up to 32 of them. Near means -60 dBm or stronger, or -75 dBm if `tries` says that the frame was sent at low power. A near device sounds weaker on the channels next to the bridge's, so the bridge shows `TooFarAway` only after 4 seconds without a stronger `PairReq` from it. It refuses the MAC address of a device that it has with `AlreadyPaired`, unless that device belongs to another bridge now, or has sent nothing but `Describe` since its pairing in this boot. If a `PairReq` this strong has another `version`, the bridge shows `BadVersion` as the reason and sends no answer. The first four bytes of a frame have the same meaning in every version.
-3. The bridge derives the key and keeps it as a candidate. It answers a resent `PairReq` with the same `PairResp`. For 5 seconds, no other device can replace the candidate.
+2. The bridge accepts a `PairReq` or a `CodePairReq` only while **Pair new devices** is on, only from near devices, and only for up to 32 of them. Near means -60 dBm or stronger, or -75 dBm if `tries` says that the frame was sent at low power. A near device sounds weaker on the channels next to the bridge's, so the bridge shows `TooFarAway` only after 4 seconds without a stronger `PairReq` from it. It refuses the MAC address of a device that it has with `AlreadyPaired`, unless that device belongs to another bridge now, or has sent nothing but `Describe` since its pairing in this boot. If a `PairReq` this strong has another `version`, the bridge shows `BadVersion` as the reason and sends no answer. The first four bytes of a frame have the same meaning in every version.
+3. The bridge derives the key and keeps it as a candidate. It answers a resent request with the same answer. For 5 seconds, no other device can replace the candidate.
 4. The device checks `device_key` and `confirm`. It then sends `Describe` packets with the new key and `peer_epoch` 0.
 5. The bridge answers `resync`, because it can't know yet if the device is there now.
 6. The first `Describe` with the right `peer_epoch` proves the new key. The bridge saves it, forgets the old key and the commands of that MAC address, and turns **Pair new devices** off.
@@ -717,6 +840,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
 | `espnow2mqtt/<mac>/update` | bridge to Home Assistant | yes | [Update message](#update-message), if the device takes updates |
+| `espnow2mqtt/<mac>/download` | bridge to Home Assistant's integration | no | [Download message](#download-message), after a download |
 | `espnow2mqtt/firmware/<product>` | `tools/ota.py` to bridge | yes | [Manifest](#manifest) |
 | `espnow2mqtt/firmware/<product>/<build>/<index>` | `tools/ota.py` to bridge | yes | Bytes `index` × 2000 and up of the firmware, 2000 bytes or the rest |
 | `espnow2mqtt/<name>/availability` | bridge to Home Assistant | yes | `online` or `offline` |
@@ -738,7 +862,7 @@ All messages of the bridge use QoS 0, because an MQTT client may send a message 
 
 After every connect, the bridge publishes discovery and its own state again. It also publishes again the values that it published in the last 45 seconds before the connection ended, at most 64, each after the discovery of its device. A value that can expire is left out if it is older than 30 seconds. Events and calls are never published again.
 
-The bridge subscribes to exact topics only.
+The bridge subscribes to `espnow2mqtt/<mac>/set/+` for each of its devices, and otherwise to exact topics only. Before that, it clears a retained message on each command topic of the device, because a retained command would run again at every connect. On a USB cable, it subscribes only to exact topics, because Home Assistant passes on nothing else.
 
 ### Bridge names
 
@@ -987,7 +1111,29 @@ A device that takes updates has the component `e2m_update` on the platform `upda
 | `latest_version` | The same for the firmware on the MQTT server, if it is newer |
 | `in_progress` | `true` from the install until the device has restarted |
 | `update_percentage` | A number, or `null` before the download |
-| `release_summary` | Why the last try failed, or empty |
+| `release_summary` | Why the last try failed, or empty. While a firmware is offered to an ESP8266, a warning comes first, in an `<ha-alert>` element. Home Assistant shows it before the install |
+
+### Download message
+
+What a device says about its download, once, when it has the whole firmware. The device packs the three numbers into the `value` of its last [`Fetch`](#fetch).
+
+| Key | Bits in `value` | Value |
+|---|---|---|
+| `storing_ms` | 20 to 31, in steps of 100 ms | The time that its flash took |
+| `waiting_ms` | 10 to 19, in steps of 100 ms | The time that it waited for data that the bridge didn't have yet |
+| `lost` | 0 to 9 | How often it had to ask again, because an answer didn't come or was not complete |
+
+The bridge adds how it sent the firmware. Older bridges leave this out.
+
+| Key | Value |
+|---|---|
+| `size` | Of the firmware, in bytes |
+| `long_fast`, `long`, `fast`, `normal` | How many `Fetch` packets it answered with data in each of the [ways](#long-and-fast) |
+| `mbit_11`, `mbit_5`, `mbit_1` | How many packets the radio of the device or the relay confirmed at 11, 5.5 and 1 Mbit/s |
+| `unconfirmed` | How many it didn't |
+| `again` | How many of these it had sent before, because the device asked again or the bridge answered a copy |
+| `relayed` | How many of the answers went through a relay |
+| `packet_us` | How long the bridge's radio needed for a packet on average, in microseconds, with all repetitions |
 
 ### Bridge discovery message
 
@@ -1021,7 +1167,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 |---|---|
 | `pairing_result` | `none`, `paired`, `refused`, `timeout`, or `cancelled` if someone turned pairing off first. A refusal stays when pairing ends without a device |
 | `pairing_device` | MAC address of the device in 12 hex digits, or empty |
-| `pairing_error` | Name of the error, such as `TooFarAway`, `TooManyDevices`, `AlreadyPaired` or `BadVersion`, or empty. Next to `paired`, it says why the entities can't be shown |
+| `pairing_error` | Name of the error, such as `TooFarAway`, `TooManyDevices`, `AlreadyPaired`, `BadVersion`, `NeedsCode` or `TooManyTries`, or empty. Next to `paired`, it says why the entities can't be shown |
 
 `pairing_code` is `set` or empty. The bridge never publishes or logs the code. The text entity needs this state topic, because Home Assistant would otherwise show and record the text that you typed. The bridge forgets the code when **Pair new devices** turns off.
 
@@ -1083,7 +1229,7 @@ Every device gets these entities in addition to those in its description.
 
 The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted packet, at most once per 60 seconds and device. `rssi` is in dBm. `loss` is the share of the device's transmissions that did not reach the bridge, in percent, over about the last 100 to 200. `tries` shows the bridge how often a packet was sent before it arrived. Only the four sends on the bridge's own channel count, because the bridge can't hear the ones of a channel search. A packet that never arrived counts as four. While MQTT is away the bridge measures nothing. Until 20 packets have arrived since the bridge started, `loss` is `null`, because one lost packet would look like a bad connection.
 
-`route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. Only then there is also `relay`, which is always the MAC address, such as `"relay":"246f28a1b2c4"`. With two relays in a row, it is the one that the bridge heard. `rssi` is then the signal of that relay. `"relay_rssi":-61` says how well this relay hears the device, from the relay's last [`Hello`](#hello). It is missing until the relay has said it, and always if the relay is an ESP8266 or runs a version before 0.14.0. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
+`route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. Only then there is also `relay`, which is always the MAC address, such as `"relay":"246f28a1b2c4"`. With two relays in a row, it is the one that the bridge heard, and `"relays":2` says that there are two. The bridge takes that from the `ttl`, which isn't authenticated, so it is only for showing. `"first_relay":"246f28a1b2c5"` is then the other one, if the last relay has said it in a [`Hello`](#hello) within the last 2 minutes. Bridges up to 0.20.0 send neither. `rssi` is then the signal of that relay. `"relay_rssi":-61` says how well this relay hears the device, from the relay's last [`Hello`](#hello). It is missing until the relay has said it, and always if the relay is an ESP8266 or runs a version before 0.14.0. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
 
 `"awake":true` is there if the device said `listening` in its last [Hello](#hello). Such a device talks to the bridge at least every 60 seconds, so somebody who doesn't hear from it for longer knows that it is gone. After a restart of the bridge, it is missing until the device's next `Hello`.
 

@@ -6,6 +6,8 @@
 
 #include <mbedtls/md5.h>
 
+#include "../../host/topics.h"
+
 Chip chip;
 
 namespace {
@@ -180,7 +182,7 @@ esp_err_t esp_wifi_get_mac(wifi_interface_t, uint8_t *mac) {
 }
 
 esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router) {
-  *router = {chip.router_channel, -55};
+  *router = {{}, chip.router_channel, WIFI_SECOND_CHAN_NONE, -55};
   return ESP_OK;
 }
 
@@ -189,7 +191,96 @@ esp_err_t esp_wifi_set_max_tx_power(int8_t power) {
   return ESP_OK;
 }
 
+namespace {
+
+void (*scan_handler)(void *, const char *, int32_t, void *);
+void *scan_handler_arg;
+
+}  // namespace
+
+esp_err_t esp_event_handler_register(const char *, int32_t,
+                                     void (*handler)(void *arg, const char *base, int32_t id, void *data), void *arg) {
+  scan_handler = handler;
+  scan_handler_arg = arg;
+  return ESP_OK;
+}
+
+esp_err_t esp_wifi_set_channel(uint8_t channel, wifi_second_chan_t) {
+  if (chip.scan_ends != 0)
+    return ESP_FAIL;
+  chip.channel = channel;
+  chip.away = false;
+  return ESP_OK;
+}
+
+esp_err_t esp_wifi_scan_start(const wifi_scan_config_t *config, bool) {
+  if (chip.scan_fails)
+    return ESP_FAIL;
+  chip.away = true;
+  chip.scanned.push_back(config->channel);
+  chip.scan_ends = chip.now + config->scan_time.passive;
+  chip.heard.clear();
+  // A strong one is heard on the next channel, too
+  for (const Chip::Network &network : chip.networks) {
+    const int off_by = std::abs(network.channel - config->channel);
+    if (off_by == 0 || (off_by == 1 && network.rssi > -60)) {
+      chip.heard.push_back(network);
+      chip.heard.back().rssi -= off_by * 10;
+    }
+  }
+  return ESP_OK;
+}
+
+void run_wifi_scan() {
+  if (chip.scan_ends == 0 || chip.now < chip.scan_ends || chip.scan_hangs)
+    return;
+  chip.scan_ends = 0;
+  scan_handler(scan_handler_arg, WIFI_EVENT, WIFI_EVENT_SCAN_DONE, nullptr);
+}
+
+esp_err_t esp_wifi_scan_stop() {
+  chip.scan_ends = 0;
+  return ESP_OK;
+}
+
+esp_err_t esp_wifi_scan_get_ap_record(wifi_ap_record_t *network) {
+  if (chip.heard.empty())
+    return ESP_FAIL;
+  const Chip::Network &next = chip.heard.front();
+  *network = {{}, next.channel,
+              next.second > 0   ? WIFI_SECOND_CHAN_ABOVE
+              : next.second < 0 ? WIFI_SECOND_CHAN_BELOW
+                                : WIFI_SECOND_CHAN_NONE,
+              next.rssi};
+  std::copy(next.mac.begin(), next.mac.end(), network->bssid);
+  chip.heard.pop_front();
+  return ESP_OK;
+}
+
+int uart_read_bytes(int, void *bytes, uint32_t size, uint32_t) {
+  const size_t taken = std::min<size_t>(size, chip.usb_to_bridge.size());
+  std::copy_n(chip.usb_to_bridge.begin(), taken, static_cast<uint8_t *>(bytes));
+  chip.usb_to_bridge.erase(chip.usb_to_bridge.begin(), chip.usb_to_bridge.begin() + taken);
+  return taken;
+}
+
+esp_err_t esp_wifi_clear_ap_list() {
+  chip.heard.clear();
+  return ESP_OK;
+}
+
 bool esp_now_is_peer_exist(const uint8_t *mac) { return chip.peers.count(mac_of(mac)) > 0; }
+
+esp_err_t esp_now_set_peer_rate_config(const uint8_t *mac, esp_now_rate_config_t *config) {
+  if (!esp_now_is_peer_exist(mac))
+    return ESP_FAIL;
+  if (config->rate == WIFI_PHY_RATE_1M_L) {
+    chip.rates.erase(mac_of(mac));
+  } else {
+    chip.rates[mac_of(mac)] = config->rate;
+  }
+  return ESP_OK;
+}
 
 namespace {
 
@@ -282,15 +373,16 @@ bool broker_publish(const Chip::Message &message) {
   } else if (retain) {
     chip.retained[topic] = payload;
   }
-  if (chip.client_topics.count(topic) > 0)
+  if (listens_to(chip.client_topics, topic))
     chip.to_client.push_back({topic, payload, qos, false});
   return true;
 }
 
 void broker_subscribe(const std::string &topic) {
   chip.client_topics.insert(topic);
-  if (auto found = chip.retained.find(topic); found != chip.retained.end())
-    chip.to_client.push_back({topic, found->second, 0, true});
+  each_retained(chip.retained, topic, [](const std::string &found, const std::string &payload) {
+    chip.to_client.push_back({found, payload, 0, true});
+  });
 }
 
 void write_log(char level, const char *format, ...) {
@@ -377,14 +469,6 @@ size_t Logger::console_write(const uint8_t *data, size_t size) {
   return size;
 }
 
-bool Logger::console_read(uint8_t &byte) {
-  if (chip.usb_to_bridge.empty())
-    return false;
-  byte = chip.usb_to_bridge.front();
-  chip.usb_to_bridge.pop_front();
-  return true;
-}
-
 }  // namespace logger
 
 namespace mqtt {
@@ -423,6 +507,10 @@ void MQTTClientComponent::send_last_will() {
 void MQTTClientComponent::loop() {
   const bool reachable =
       this->enabled_ && server_answer(this->host, this->port, this->username, this->password) == MQTT_CONNECTION_ACCEPTED;
+  if (reachable || !this->enabled_ || this->last_connected_ == 0)
+    this->last_connected_ = chip.now;
+  if (this->reboot_timeout_ != 0 && chip.now - this->last_connected_ > this->reboot_timeout_)
+    App.safe_reboot();
   if (this->connected_ != reachable) {
     this->connected_ = reachable;
     if (!this->connected_) {
@@ -446,7 +534,7 @@ void MQTTClientComponent::loop() {
     const std::vector<char> payload(message.payload.begin(), message.payload.end());
     const std::vector<Subscription> subscriptions = this->subscriptions_;
     for (const Subscription &subscription : subscriptions) {
-      if (subscription.topic == message.topic)
+      if (fits(subscription.topic, message.topic))
         subscription.callback({message.topic.c_str(), message.topic.size()}, {payload.data(), payload.size()});
     }
   }
@@ -464,11 +552,12 @@ esp_err_t ESPNowComponent::add_peer(const uint8_t *mac) {
 
 esp_err_t ESPNowComponent::del_peer(const uint8_t *mac) {
   chip.peers.erase(mac_of(mac));
+  chip.rates.erase(mac_of(mac));
   return ESP_OK;
 }
 
 esp_err_t ESPNowComponent::send(const uint8_t *mac, const std::vector<uint8_t> &payload, send_callback_t callback) {
-  if (!esp_now_is_peer_exist(mac) || payload.size() > e2m::kMaxFrame)
+  if (!esp_now_is_peer_exist(mac) || payload.size() > ESPNOW_MAX_DATA_LEN)
     return ESP_FAIL;
   this->queue_.push_back({{mac_of(mac), payload}, std::move(callback)});
   return ESP_OK;
@@ -498,13 +587,15 @@ void ESPNowComponent::loop() {
   if (this->in_the_air_ && chip.send_reports) {
     const Outgoing sent = std::move(*this->in_the_air_);
     this->in_the_air_.reset();
-    sent.callback(ESP_OK);
+    sent.callback(sent.arrives ? ESP_OK : ESP_FAIL);
   }
   if (!this->in_the_air_ && !this->queue_.empty()) {
     this->in_the_air_ = std::move(this->queue_.front());
     this->queue_.pop_front();
     chip.effect();
-    chip.transmit(this->in_the_air_->frame);
+    this->in_the_air_->arrives = chip.arrives(this->in_the_air_->frame);
+    if (this->in_the_air_->arrives)
+      chip.transmit(this->in_the_air_->frame);
   }
 }
 

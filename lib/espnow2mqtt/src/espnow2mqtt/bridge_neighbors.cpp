@@ -42,6 +42,7 @@ Effects Bridge::on_mqtt_connected(uint64_t now) {
   Effects out;
   link_ = Link::Asking;
   heard_links_.reset();
+  out.unsubscribe = std::exchange(asked_states_, {});
   asked_first_ = now;
   listens_since_ = now;
   // The echo of the claim comes after the retained messages of the topics before it
@@ -218,8 +219,7 @@ void Bridge::leave_device(const Mac& mac, Device& device, Effects& out) {
   device.update = {};
   if (download_ && download_->device == mac) end_download(out);
   if (!device.to_announce) {
-    append(out.unsubscribe,
-           command_topics(mac, device.stored ? device.stored->decode() : Description{}));
+    out.unsubscribe.push_back(command_filter(mac));
     // Our messages may have replaced those of the other bridge
     say(owner_topic(mac), kAnnounceAgain, out);
   }

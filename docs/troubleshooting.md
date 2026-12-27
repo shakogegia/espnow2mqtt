@@ -2,10 +2,11 @@
 
 Start with the **ESP-NOW** page or the bridge's page in Home Assistant. **Connection** says if the bridge is online, and **Last pairing result** what happened to the last device that tried to pair.
 
-Three problems have their own pages:
+These problems have their own pages:
 
 - [A device doesn't pair](pairing.md#a-device-doesn-t-pair)
 - [A device has to pair again](pairing.md#pair-a-device-again), for example after you erased the bridge
+- [A device is broken](pairing.md#replace), and you have a new board for it
 - [The bridge is broken](backup.md#replace-a-broken-bridge), and you want to use another board
 
 ## The bridge doesn't appear in Home Assistant
@@ -29,7 +30,7 @@ The bridge's log is in Home Assistant's own log, if you turn on **Enable debug l
 
 ## A bridge on USB is online, but its devices are gone {#usb-channel}
 
-This can happen after you change a bridge from Wi-Fi to USB, or change its channel. Give the devices a few minutes to find it. If they don't, [change the bridge's channel](bridge.md#its-wi-fi-channel) to another one of 1, 6 and 11, and wait again. Not every channel works equally well in every place. You don't have to restart or pair anything.
+This can happen after you change a bridge from Wi-Fi to USB, or change its channel. Give the devices a few minutes to find it. If they don't, [change the bridge's channel](bridge.md#its-wi-fi-channel) to the one that the page suggests, and wait again. Not every channel works equally well in every place. You don't have to restart or pair anything.
 
 ## The bridge is offline after a change of the MQTT login or address {#mqtt-login}
 
@@ -42,6 +43,7 @@ The bridge has its own copy of the login and the address of your MQTT broker. Th
 - **It has no power.** A device that is always on becomes unavailable when the bridge has heard nothing from it for 5 minutes.
 - **Its expiry time is over.** A device that sleeps becomes unavailable if it has an expiry time and is silent for longer. Check its battery, and set the time to at least two or three times the report interval.
 - **Home Assistant restarted.** Values without an expiry time come back at once. A sensor with an expiry time can stay unavailable until its next report.
+- **The MQTT broker restarted and forgot everything.** A lamp or a door is then **Unknown** until it changes. If you run Mosquitto yourself, set `persistence true` in its `mosquitto.conf`, and keep its data folder outside the container. The Mosquitto app of Home Assistant does this already.
 - **The Wi-Fi channel changed.** Devices search for the bridge again by themselves. If the bridge is on a USB cable and they don't find it, [try another channel](#usb-channel). For a bridge on Wi-Fi, set a fixed 2.4 GHz channel in the router so that this stays rare.
 - **The signal is weak.** See **Signal strength** and **Packet loss** on the device's page. Some [small boards](boards.md#small-boards) have less range than others. A [relay](relay.md) between the device and the bridge can help.
 - **Its relay is off.** If **Connected through** on the device's page shows another device, check that one.
@@ -79,12 +81,12 @@ With the integration, check on the device's page that you allowed it. With `mqtt
 
 ## An update from ESPHome changes nothing
 
-ESPHome keeps a copy of the code from `@main` and uses it for a day, also if it has a mistake that is fixed by now. Add `refresh: 0s` to your config, and install again:
+ESPHome keeps a copy of the code from `@main` and uses it for a day, also if it has a mistake that is fixed by now. **Update** and **Update them** on the **ESP-NOW** page get the newest code first, from version 0.22.0 of the integration. For **Install** in ESPHome and for **Install from ESPHome**, add `refresh: 0s` to your config, and install again:
 
-```yaml
-external_components:
-  - source: github://shakogegia/espnow2mqtt@main
-    refresh: 0s
+```diff
+ external_components:
+   - source: github://shakogegia/espnow2mqtt@main
++    refresh: 0s
 ```
 
 An ESP8266 with code from before version 0.6.0 restarts all the time, with `Stack smashing detected` in its log. This fixes that too.
@@ -101,7 +103,7 @@ The bridge writes what it does into its log. These lines tell you about a proble
 |---|---|
 | `Lost a message for …, MQTT was away for too long` | The broker was unreachable, so the bridge dropped an old event or action instead of running it late |
 | `Lost a command on …, the queue is full` | Commands arrived faster than the bridge could take them |
-| `Can't listen to …` | The bridge reached its limit of 352 topics |
+| `Can't listen to …` | The bridge is on a USB cable and reached its limit of 352 topics. Move some devices to [another bridge](another-bridge.md) |
 | `Another bridge has the name …, so this one is now …` | You have more than one bridge, and this one [found a free name](another-bridge.md). Nothing to do |
 | `Another bridge on this MQTT broker has the name …` | Two bridges have the same `name` in their YAML. Change one of them |
 | `… now belongs to another bridge` | You paired the device with another bridge |

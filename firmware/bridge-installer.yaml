@@ -163,7 +163,7 @@ api:
             then:
               - if:
                   condition:
-                    lambda: return id(bridge).leave_wifi();
+                    lambda: return id(bridge).prepare_switch();
                   then:
                     - api.respond:
                         success: true
@@ -171,7 +171,7 @@ api:
                   else:
                     - api.respond:
                         success: false
-                        error_message: !lambda return id(bridge).leave_error();
+                        error_message: !lambda return id(bridge).switch_error();
                     - script.execute: keep_wifi
             else:
               - api.respond:
@@ -194,7 +194,7 @@ script:
   - id: keep_wifi
     then:
       - lambda: |-
-          id(bridge).stay_on_wifi();
+          id(bridge).cancel_switch();
           if (strcmp(id(firmware_update).get_source_url(), "${update_manifest}") != 0) {
             id(firmware_update).set_source_url("${update_manifest}");
             id(firmware_update).check();
@@ -227,11 +227,14 @@ mqtt:
   enable_on_boot: false
   # The rest is as in bridge.yaml, where the comments say why.
   discovery: false
+  discover_ip: false
   log_topic: null
   clean_session: true
   max_payload_size: 4096
 
 espnow:
+  # Lets ESP32s get their updates in frames of up to 1042 bytes. Costs up to 14 KB of RAM.
+  max_payload_size: 1042
 
 espnow2mqtt:
   id: bridge

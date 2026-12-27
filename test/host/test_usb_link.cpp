@@ -21,16 +21,23 @@ Bytes noise(std::mt19937& random, size_t size) {
   return out;
 }
 
-std::optional<Bytes> read(ByteView bytes) {
+// The bytes come in pieces of any size
+std::vector<Bytes> read_all(ByteView bytes, size_t piece) {
   UsbFrameReader reader;
-  std::optional<Bytes> found;
-  for (uint8_t byte : bytes) {
-    if (auto content = reader.add(byte)) {
-      CHECK(!found);
-      found = content;
+  std::vector<Bytes> found;
+  for (; !bytes.empty(); bytes = bytes.skip(piece)) {
+    for (ByteView rest = bytes.first(piece); !rest.empty();) {
+      if (auto content = reader.add(rest)) found.push_back(std::move(*content));
     }
   }
   return found;
+}
+
+std::optional<Bytes> read(ByteView bytes) {
+  const std::vector<Bytes> found = read_all(bytes, 1);
+  for (size_t piece : {size_t{7}, size_t{64}, bytes.size()}) CHECK(read_all(bytes, piece) == found);
+  CHECK(found.size() <= 1);
+  return found.empty() ? std::nullopt : std::optional(found[0]);
 }
 
 struct Pair {
@@ -80,10 +87,8 @@ TEST(usb_reader_drops_what_is_damaged_and_finds_the_next_frame) {
       // The first zero may be damaged, because nothing was in front of it
       if (at > 0) CHECK(!read(bytes));
       bytes.insert(bytes.end(), good.begin(), good.end());
-      UsbFrameReader reader;
-      size_t frames = 0;
-      for (uint8_t byte : bytes) frames += reader.add(byte).has_value();
-      CHECK(frames >= 1);
+      CHECK(!read_all(bytes, 1).empty());
+      CHECK(!read_all(bytes, 64).empty());
     }
   }
 }

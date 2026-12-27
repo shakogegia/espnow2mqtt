@@ -23,10 +23,14 @@ bool is_control(EntityKind kind) {
          kind == EntityKind::Notify || kind == EntityKind::Presence || has_attributes(kind);
 }
 
-// Whether an entity normally reports only when its value changes. A Sensor reports each
-// time it measures, so one that stops is broken.
-bool reports_changes(EntityKind kind) {
-  return kind == EntityKind::BinarySensor || kind == EntityKind::TextSensor;
+// A broker can lose what it retained, such as at a restart without persistence. A lamp that
+// nobody switches would stay unknown in Home Assistant.
+constexpr uint32_t kRepeatMs = 60 * 60 * 1000;
+
+// Home Assistant knows an expiry time only for these.
+bool can_expire(EntityKind kind) {
+  return kind == EntityKind::Sensor || kind == EntityKind::BinarySensor ||
+         kind == EntityKind::TextSensor;
 }
 
 // Whether a command has the type that its handler reads.
@@ -79,7 +83,8 @@ const char* describe(Notice notice) {
              "hold the device within a meter of the bridge. \"Last pairing result\" says "
              "if it refused this device";
     case Notice::WrongPairingCode:
-      return "pairing failed: type this device's code into \"Pairing code\" in Home Assistant first";
+      return "pairing failed: enter this device's code when you start pairing in Home Assistant, then "
+             "take the device's power off and on";
     case Notice::Forgotten:
       return "this device was forgotten in Home Assistant. To use it again, turn on \"Pair new "
              "devices\" and take its power off and on";
@@ -93,7 +98,8 @@ DeviceDriver::DeviceDriver(DevicePort& port, DeviceOptions options)
     : port_(port),
       pairing_code_(std::move(options.pairing_code)),
       stays_awake_(options.stays_awake),
-      relay_(options.relay) {
+      relay_(options.relay),
+      accept_update_risk_(options.accept_update_risk) {
   description_.name = std::move(options.name);
   description_.model = std::move(options.model);
   description_.sw_version = std::move(options.sw_version);
@@ -154,6 +160,11 @@ bool DeviceDriver::begin() {
       log("updates: this chip can't take them");
       return false;
     }
+    if (!port_.keeps_old_firmware() && !accept_update_risk_) {
+      log("updates: this chip can't go back to its old firmware. If a new one doesn't work, only a "
+          "USB cable helps. To use updates anyway, set accept_update_risk");
+      return false;
+    }
     update_key = parse_signing_key(update_key_);
     if (!update_key || !valid_product(description_.product)) {
       log("updates: needs the public key from the ESP-NOW page or tools/ota.py, and a product of a-z, 0-9 and _");
@@ -167,6 +178,8 @@ bool DeviceDriver::begin() {
       port_.keep_firmware();  // it came another way
     }
   }
+  repeat_at_ = port_.now_ms() + kRepeatMs;
+  repeat_expiring_at_ = port_.now_ms() + description_.expire_after_s * 500u;
   const bool woke = port_.wake_reason() != WakeReason::Reset;
   if (!open_session(woke, update_key)) return false;
   if (!watches_.empty() && !watch_all()) {
@@ -185,6 +198,8 @@ bool DeviceDriver::begin() {
   config.update_key = update_key;
   config.relay = relay_;
   config.can_lower_power = port_.can_lower_power();
+  config.hears_while_storing = port_.hears_while_storing();
+  config.takes_long_frames = port_.takes_long_frames();
   DeviceRtc rtc = port_.take_rtc();
   if (!woke) rtc = DeviceRtc{};
   {
@@ -224,6 +239,7 @@ void DeviceDriver::loop() {
   judge_firmware();
   if (!session_) return;
   if ((stays_awake_ || !session_->idle()) && !start_radio()) return;
+  if (pair_at_ && port_.now_ms() >= *pair_at_) seek_bridge();
   repeat_values();
   carry_out(session_->tick(port_.now_ms()));
   if (sleep_ && session_ && finish()) {
@@ -238,8 +254,9 @@ bool DeviceDriver::queue_value(uint8_t entity, Value value) {
   if (!session_) return accepted("set", Error::NotStarted);
   const Entity* found = find_entity(description_, entity);
   if (!found || !has_attributes(found->kind)) {
-    const bool repeats = stays_awake_ && description_.expire_after_s > 0 && found &&
-                         reports_changes(found->kind);
+    // A Sensor reports each time it measures, so one that stops is broken and has to expire
+    const bool repeats = stays_awake_ && found &&
+                         !(found->kind == EntityKind::Sensor && expires(*found));
     ReportItem item{entity, repeats ? value : Value()};
     if (!accepted("set", session_->set_value(entity, std::move(value)))) return false;
     if (repeats) keep_repeating(std::move(item));
@@ -264,15 +281,31 @@ void DeviceDriver::keep_repeating(ReportItem item) {
     *same = std::move(item);
     return;
   }
-  if (repeated_.empty()) repeat_at_ = port_.now_ms() + repeat_every_ms();
   repeated_.push_back(std::move(item));
 }
 
+bool DeviceDriver::expires(const Entity& entity) const {
+  return description_.expire_after_s > 0 && can_expire(entity.kind);
+}
+
 void DeviceDriver::repeat_values() {
-  if (repeated_.empty() || port_.now_ms() < repeat_at_) return;
-  repeat_at_ = port_.now_ms() + repeat_every_ms();
+  if (!stays_awake_) return;
+  const uint64_t now = port_.now_ms();
+  // Those that expire after half of that time
+  const bool before_expiry = description_.expire_after_s > 0 && now >= repeat_expiring_at_;
+  if (before_expiry) repeat_expiring_at_ = now + description_.expire_after_s * 500u;
+  const bool others = now >= repeat_at_;
+  if (others) repeat_at_ = now + kRepeatMs;
+  if (!before_expiry && !others) return;
   for (const ReportItem& item : repeated_) {
-    accepted("set", session_->set_value(item.entity_id, item.value));
+    if (expires(*find_entity(description_, item.entity_id)) ? before_expiry : others) {
+      accepted("set", session_->set_value(item.entity_id, item.value));
+    }
+  }
+  if (!others) return;
+  for (size_t i = 0; i < attributes_.size(); ++i) {
+    if (attributes_[i].items().empty()) continue;
+    accepted("set", session_->set_value(static_cast<uint8_t>(i + 1), attributes_[i]));
   }
 }
 
@@ -313,6 +346,12 @@ bool DeviceDriver::call(const Call& call) {
 }
 
 void DeviceDriver::pair() {
+  pair_wait_ms_ = kFirstPairWaitMs;
+  seek_bridge();
+}
+
+void DeviceDriver::seek_bridge() {
+  pair_at_.reset();
   // The key needs good random numbers, and the chip has them only with the radio on.
   if (!session_ || !start_radio()) return;
   pairing_ = accepted("pair", session_->start_pairing());
@@ -392,8 +431,13 @@ void DeviceDriver::carry_out(const DeviceEffects& effects) {
                      "shorter"
                    : "back to full power");
   }
+  if (effects.new_bridge) repeat_at_ = repeat_expiring_at_ = port_.now_ms();
   if (effects.notice) heed(*effects.notice);
-  if (effects.firmware) store(*effects.firmware);
+  if (effects.firmware) {
+    // The bridge can already work on the next part in that time. Its answer waits in the radio.
+    if (port_.hears_while_storing()) carry_out(session_->tick(port_.now_ms()));
+    store(*effects.firmware);
+  }
   if (effects.restart && session_) {
     log("the new firmware is ready, restarting");
     suspend();
@@ -442,7 +486,11 @@ void DeviceDriver::heed(Notice notice) {
   if (on_notice_) on_notice_(notice);
   const bool failed = notice == Notice::PairingFailed || notice == Notice::WrongPairingCode;
   // Like a new device: on a battery, only a reset starts the search
-  if ((failed || notice == Notice::Forgotten) && stays_awake_ && !paired()) pair();
+  if ((!failed && notice != Notice::Forgotten) || !stays_awake_ || paired()) return;
+  if (notice != Notice::WrongPairingCode || pairing_code_.empty()) return seek_bridge();
+  // Somebody could try all short codes on a device that waits for its bridge for weeks
+  pair_at_ = port_.now_ms() + pair_wait_ms_;
+  pair_wait_ms_ = std::min(2 * pair_wait_ms_, kLongestPairWaitMs);
 }
 
 // Updates
@@ -450,11 +498,12 @@ void DeviceDriver::heed(Notice notice) {
 void DeviceDriver::store(const FirmwarePart& part) {
   if (!session_) return;
   if (part.offset == 0) log("gets a new firmware from the bridge");
+  const uint64_t started = port_.now_ms();
   if (const std::optional<UpdateProblem> problem = port_.store_firmware(part)) {
     log((std::string("no update: ") + update_problem_text(*problem)).c_str());
     session_->update_failed(*problem);
-  } else if (part.last) {
-    session_->update_stored();
+  } else {
+    session_->part_stored(static_cast<uint32_t>(port_.now_ms() - started));
   }
 }
 

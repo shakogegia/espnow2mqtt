@@ -2,8 +2,8 @@
 # 3 seconds. A contact shows if the door itself is open.
 #
 # A device that opens a door needs a pairing code, or any bridge near it could pair with
-# it while it is new. Make up 16 random characters or more, and add them to ESPHome's
-# secrets as pairing_code.
+# it while it is new. Make up 6 random digits or more, and add them to ESPHome's secrets
+# in quotes, as pairing_code. A bridge older than 0.21.0 needs 16 characters for the same.
 #
 # Then you can paste this file into ESPHome as it is. Set the chip of your board and the
 # pins below.
@@ -22,7 +22,7 @@ substitutions:
   board: *board  # so that the BOOT button gets the pin that it has on this chip
   boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
   strike_pin: GPIO4  # must stay low while the board starts. Not every pin does
-  contact_pin: GPIO18  # the contact connects it to GND while the door is closed
+  contact_pin: GPIO5  # the contact connects it to GND while the door is closed
   # Where ESPHome gets the code.
   source: github://shakogegia/espnow2mqtt@main
 

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <utility>
 
 #include "check.h"
 #include "espnow2mqtt/crypto.h"
@@ -31,6 +32,40 @@ TEST(ccm_open_matches_rfc3610_packet_vector_1) {
   Result<Bytes> plaintext = ccm_open(kRfcKey, kRfcNonce, kRfcAad, kRfcSealed);
   REQUIRE_OK(plaintext);
   CHECK_EQ(*plaintext, kRfcPlaintext);
+}
+
+// Long messages take another way through mbedTLS. Python's cryptography package made these.
+TEST(ccm_seals_and_opens_long_messages) {
+  const std::pair<size_t, const char*> examples[] = {
+      {255, "abe9febf784147ec3d613e0822160d63ef8672c20b9698b118191cabd78e7dd6"},
+      {256, "71b29486943e584f1aa831cede7464b677d5a0ff5e0bcee0a5b5c2502a2076a0"},
+      {1000, "90740b081ddc653811f58eb144430cf55162d24028d98f6ba55ede0c77d2d29a"},
+      {1010, "9fe36fabb7c61d0d0a1ae95fb186b10f2e3a7ea0eebd78be05fedb7a53b39956"},
+  };
+  Bytes aad(24);
+  for (size_t i = 0; i < aad.size(); ++i) aad[i] = static_cast<uint8_t>(i + 1);
+  for (const auto& [size, hash_of_sealed] : examples) {
+    Bytes plaintext(size);
+    for (size_t i = 0; i < size; ++i) plaintext[i] = static_cast<uint8_t>(i * 7);
+    const Result<Bytes> sealed = ccm_seal(kRfcKey, kRfcNonce, aad, plaintext);
+    REQUIRE_OK(sealed);
+    Sha256 hash;
+    hash.add(*sealed);
+    const Digest digest = *hash.finish();
+    CHECK_EQ(Bytes(digest.begin(), digest.end()), check::hex(hash_of_sealed));
+    const Result<Bytes> opened = ccm_open(kRfcKey, kRfcNonce, aad, *sealed);
+    REQUIRE_OK(opened);
+    CHECK_EQ(*opened, plaintext);
+    // One changed bit anywhere, also in each byte of the tag
+    for (size_t at = 0; at < sealed->size(); at += at + kTagSize < size ? 31 : 1) {
+      Bytes changed = *sealed;
+      changed[at] ^= 0x80;
+      CHECK_ERROR(ccm_open(kRfcKey, kRfcNonce, aad, changed), Error::AuthFailed);
+    }
+    Bytes other_aad = aad;
+    other_aad[23] ^= 1;
+    CHECK_ERROR(ccm_open(kRfcKey, kRfcNonce, other_aad, *sealed), Error::AuthFailed);
+  }
 }
 
 TEST(ccm_open_rejects_a_changed_tag_or_aad) {
@@ -146,4 +181,36 @@ TEST(x25519_refuses_public_keys_that_make_the_secret_zero) {
     std::copy(bytes.begin(), bytes.end(), other.begin());
     CHECK_ERROR(shared_secret(own.private_key, other), Error::CryptoFailed);
   }
+}
+
+// RFC 6979, A.2.5, with SHA-256 and the message "sample".
+TEST(a_signature_with_p256_is_checked) {
+  const SigningKey key = array_of<65>(
+      "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6"
+      "7903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299");
+  const Signature signature = array_of<64>(
+      "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716"
+      "f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8");
+  CHECK(verify(key, check::text("sample"), signature).ok());
+  CHECK_ERROR(verify(key, check::text("Sample"), signature), Error::AuthFailed);
+
+  Signature changed = signature;
+  changed[63] ^= 1;
+  CHECK_ERROR(verify(key, check::text("sample"), changed), Error::AuthFailed);
+  CHECK_ERROR(verify(key, check::text("sample"), Signature{}), Error::AuthFailed);
+  SigningKey other = key;
+  other[64] ^= 1;  // not on the curve
+  CHECK(!verify(other, check::text("sample"), signature).ok());
+}
+
+TEST(sha256_of_pieces) {
+  Sha256 hash;
+  hash.add(check::text("a"));
+  hash.add(Bytes());
+  Sha256 moved = std::move(hash);
+  moved.add(check::text("bc"));
+  const Result<Digest> digest = moved.finish();
+  REQUIRE_OK(digest);
+  CHECK_EQ(bytes_of(*digest),
+           check::hex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
 }

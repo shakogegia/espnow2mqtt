@@ -6,7 +6,7 @@ You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home 
 
 ## What has already worked on real boards {#results}
 
-As of December 26, 2026, with the versions 0.12.0 and 0.13.0 unless noted:
+As of December 26, 2026, with the versions 0.12.0 to 0.14.0 unless noted:
 
 | What | Boards |
 |---|---|
@@ -16,8 +16,10 @@ As of December 26, 2026, with the versions 0.12.0 and 0.13.0 unless noted:
 | Pairing, values, a button and an LED switch | ESP8266 (from 0.4.1 on), ESP32-C3 |
 | 0% lost packets over 41 minutes, at -63 dBm (0.8.0) | ESP8266 |
 | Two devices behind a relay | ESP32-S3 as the relay |
+| An ESP32-C3 behind a relay | ESP8266 as the relay |
 | New firmware over ESP-NOW, directly and through the relay, in about 2 minutes | ESP32-C3 |
-| A button that controls a light directly, while Home Assistant runs | ESP8266 and ESP32-C3 |
+| Several updates of an [ESP8266](updates.md#esp8266) over ESP-NOW, the first at -76 dBm (0.18.0, with a bridge on 0.17.0) | ESP8266 |
+| A button that controls a light directly, also while Home Assistant is stopped (0.14.0, with a bridge on USB) | ESP8266 and ESP32-C3 |
 
 On a USB bridge, the devices followed to the channels 6 and 11, but [not to channel 1](https://github.com/shakogegia/espnow2mqtt/issues/311).
 
@@ -58,6 +60,7 @@ If the log says `Setup failed`, the bridge can't use its flash or its radio.
 | Plug it in again | It comes back without pairing |
 | Restart Home Assistant | The **LED** switch keeps its state |
 | Restart the bridge | The device reports again within a few seconds |
+| On a USB bridge, click the pencil, then **Change** next to **Wi-Fi channel** | After a few seconds, the page suggests a channel. The devices keep reporting, and their packet loss stays low |
 | Change the Wi-Fi channel in the router | The device finds the bridge again. Then set the channel to a fixed one |
 
 To test actions and watched states, set up the [integration](integration.md) or [the blueprint](device-actions.md#run-actions-with-the-blueprint) first. The example calls `light.toggle` on `light.desk` and watches `sun.sun`, so change those names to entities that you have.
@@ -77,10 +80,12 @@ Each of these is separate, so pick what you need.
 
 | Do this | Expected |
 |---|---|
-| [Install the ready sensor](sensor.md) with a sensor on SDA and SCL, and then connect a contact, too | Home Assistant first shows only what the sensor measures. **Contact** follows after it was closed once |
+| [Install the ready-made sensor](sensor.md) with a sensor on SDA and SCL, and then connect a contact, too | Home Assistant first shows only what the sensor measures. **Contact** follows after it was closed once |
 | Turn on **Save battery** on that device | It sleeps, reports every 5 minutes, and at once when the contact changes. Turned off again, it stays awake after its next report |
-| [Send new firmware](updates.md) to an ESP32 device | It installs under **Firmware**, restarts and reports again. Please write down how long it took |
+| [Send new firmware](updates.md) to an ESP32 device | It installs under **Firmware**, restarts and reports again. Please write down how long it took, as the recent activity on the page says |
 | Take the power off in the middle of that | The device starts with the old firmware |
+| [Send new firmware](updates.md#esp8266) to an ESP8266 device, with a USB cable at hand | The same as on an ESP32. After 100%, it is away for some seconds. Please write down how long |
+| Take the power off in the middle of that download, before 100% | The device starts with the old firmware |
 | Let a button [control a light directly](direct-control.md), and stop Home Assistant | Each press still toggles the light at once |
 | Stop the MQTT server too, and wait a minute | The same. When the server is back, Home Assistant shows the right state |
 | Let a sensor turn on a light directly, and off again a minute after that ends. Restart the bridge while the light is on | The light goes off a minute after the sensor says that it is over |

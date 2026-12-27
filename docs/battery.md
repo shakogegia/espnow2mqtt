@@ -15,13 +15,31 @@ So a battery suits sensors, contacts and buttons. A light, a blind, a lock or a 
 
 ## Set it up
 
-How you make a device sleep depends on how you made it:
+This device sends its values every 10 minutes and sleeps in between:
 
-| | How |
-|---|---|
-| [The ready sensor](sensor.md#battery) | Turn on **Save battery** on its page in Home Assistant |
-| [ESPHome](esphome.md#your-own-config) | `deep_sleep`, and `sleep_when_delivered: true` under `espnow2mqtt_device`. The [examples](examples.md) with a battery have both |
-| [Arduino](arduino.md#wake-pins) | `device.sleep()`, with a time, pins that wake it, or both |
+<!-- tabs -->
+
+```diff [ESPHome]
+ espnow2mqtt_device:
++  sleep_when_delivered: true
++  expire_after: 30min
++
++deep_sleep:
++  run_duration: 20s   # at most, if the sensor fails or the bridge is away
++  sleep_duration: 10min
+```
+
+```diff cpp [Arduino]
+   device.begin();
+   device.set(temperature, temperatureRead());
++  device.sleep({.ms = 10 * 60 * 1000});
+```
+
+<!-- /tabs -->
+
+A pin can wake it too, such as for a button or a door. The [examples](examples.md) with a battery show that for ESPHome, and [Wake pins](arduino.md#wake-pins) for Arduino.
+
+On the [ready-made sensor](sensor.md#battery), turn on **Save battery** on its page in Home Assistant instead.
 
 ## Make the battery last
 
@@ -30,7 +48,7 @@ How you make a device sleep depends on how you made it:
 - Set a fixed 2.4 GHz channel in your router. If the channel changes, devices search for the bridge, and that costs battery.
 - Use Arduino if the device wakes often, because it starts faster than ESPHome.
 - In ESPHome, set `level: WARN` under `logger:` once the device works. On a board with a serial chip, each line of the log takes about 5 ms.
-- An ESP8266 has [limits](boards.md#esp8266): it needs a wire to wake up, and it sleeps for about 3 hours at most.
+- An ESP8266 has [limits](boards.md#esp8266): it needs a wire to wake up, and it sleeps for about 3 hours at most. A weak battery that fails during [an update](updates.md#esp8266) can leave it dead.
 
 ## Show how full the battery is {#battery-level}
 
@@ -38,7 +56,7 @@ The **ESP-NOW** page shows the level of every battery and warns below 15%. For t
 
 Many boards have no way to measure their battery. Then connect two equal resistors, such as 220 kΩ each, in a row between the battery's plus and GND, and connect the point between them to an analog pin. The pin then gets half of the voltage, which it can take. A capacitor of 100 nF between that pin and GND makes the value steadier. On an ESP32 use one of the pins 32 to 39, because the others don't work together with the radio. [Pins](boards.md#pins) has them for the other chips.
 
-This is for a lithium battery of 3.7 V. Add it to your ESPHome config, and add `battery` to `sensors` of `espnow2mqtt_device`:
+This is for a lithium battery of 3.7 V. Add it to your ESPHome config:
 
 ```yaml
 sensor:
@@ -66,6 +84,14 @@ sensor:
       - clamp:
           min_value: 0
           max_value: 100
+```
+
+If `espnow2mqtt_device` has a list of your sensors, add it there too:
+
+```diff
+ espnow2mqtt_device:
+-  sensors: [temperature]
++  sensors: [temperature, battery]
 ```
 
 In Arduino, with `battery` from `device.add()`:

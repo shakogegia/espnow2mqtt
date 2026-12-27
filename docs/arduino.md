@@ -1,6 +1,18 @@
-# Make a device with Arduino
+# Connect an Arduino device
 
-The Arduino library starts faster than ESPHome, so it suits batteries and your own code. It also works in ESP-IDF projects. [Device types](types.md) lists what a device can be.
+With the library, your own sketch talks to the [bridge](bridges.md). It starts faster than ESPHome, so it suits batteries too. It also works in ESP-IDF projects.
+
+If your sketch sends its values over Wi-Fi and MQTT now, this is what changes:
+
+| Now | With the bridge |
+|---|---|
+| `WiFi.begin()` and the MQTT client | `device.begin()`, without a network name, password or broker |
+| Discovery messages for Home Assistant | `device.add()` for each thing that it has |
+| `publish()` | `device.set()` |
+| The callback of `subscribe()` | A function that you give to `device.add()` |
+| The client's `loop()` | `device.loop()` |
+
+The library uses the radio itself, so the sketch can't use Wi-Fi at the same time.
 
 ## Get the library
 
@@ -12,7 +24,7 @@ platform = espressif32@9.0.0
 board = esp32dev
 framework = arduino
 monitor_speed = 115200
-lib_deps = shakogegia/espnow2mqtt@^0.14.0
+lib_deps = shakogegia/espnow2mqtt@^0.28.0
 ```
 
 Set `board` to [the name of yours](https://docs.platformio.org/en/latest/boards/index.html#espressif-32). Keep `shakogegia/` in front of the library, because another one has the same name. For an ESP8266, use `platform = espressif8266@4.2.1`.
@@ -56,20 +68,82 @@ void loop() {
 }
 ```
 
-Start [pairing](pairing.md) in Home Assistant, hold the board close to the bridge, and install the sketch. The device looks for a bridge for a minute after it starts. If you were too late, press reset. **Sensor** then appears in Home Assistant with its temperature.
+[Start pairing](pairing.md) in Home Assistant, hold the board close to the bridge, and install the sketch. The device looks for a bridge for a minute after it starts. If you were too late, press reset. **Sensor** then appears in Home Assistant with its temperature.
 
 The serial monitor, at 115200 baud, shows how the pairing goes. If it stays empty, the USB connector goes straight to the chip. Then turn on **Tools > USB CDC On Boot** in the Arduino IDE, or add `build_flags = -DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1` to `platformio.ini`.
 
 [`device_driver.h`](../lib/espnow2mqtt/src/espnow2mqtt/device_driver.h) describes every function.
 
+## Change a sketch that you have {#change}
+
+This one sends the temperature from a BME280 to MQTT every minute:
+
+```cpp
+#include <Adafruit_BME280.h>
+#include <PubSubClient.h>
+#include <WiFi.h>
+
+Adafruit_BME280 bme;
+WiFiClient wifi;
+PubSubClient mqtt(wifi);
+
+void setup() {
+  bme.begin(0x76);
+  WiFi.begin("my network", "my password");
+  while (WiFi.status() != WL_CONNECTED) delay(100);
+  mqtt.setServer("192.168.1.10", 1883);
+}
+
+void loop() {
+  while (!mqtt.connected() && !mqtt.connect("balcony", "user", "password")) delay(1000);
+  mqtt.publish("balcony/temperature", String(bme.readTemperature()).c_str());
+  delay(60000);
+}
+```
+
+With the bridge, it looks like this. The sensor's own lines stay the same:
+
+```cpp
+#include <Adafruit_BME280.h>
+#include <e2m.h>
+
+Adafruit_BME280 bme;
+e2m::Esp32Device device({.name = "Balcony", .stays_awake = true});
+uint8_t temperature;
+uint32_t sent_at = 0;
+
+void setup() {
+  bme.begin(0x76);
+  temperature = device.add({.key = "temperature",
+                            .name = "Temperature",
+                            .unit = "°C",
+                            .device_class = "temperature",
+                            .decimals = 1});
+  device.begin();
+}
+
+void loop() {
+  device.loop();
+  if (sent_at == 0 || millis() - sent_at >= 60000) {
+    sent_at = millis();
+    device.set(temperature, bme.readTemperature());
+  }
+}
+```
+
+- **No long `delay()`.** `device.loop()` has to run often, so the sketch looks at the time instead.
+- **No topics and no YAML in Home Assistant.** The device appears there with its temperature after you [pair it](pairing.md).
+- **On a battery,** leave out `stays_awake` and use `device.sleep()`, as in [the first device](#a-first-device) and in the example `climate`.
+
 ## Try the examples
 
-[Examples](examples.md) has the ones for ESPHome too.
+[Examples](examples.md) has the ones for ESPHome too, and [Device types](types.md) lists what a device can be.
 
 | Example | What it is |
 |---|---|
 | [`mains`](../examples/mains/src/main.cpp) | A device that is always on, with a sensor, a button and a switch |
 | [`light`](../examples/light/src/main.cpp) | A light with brightness |
+| [`climate`](../examples/climate/src/main.cpp) | Temperature, humidity and air pressure from a BME280, on a battery |
 | [`battery`](../examples/battery/src/main.cpp) | A contact on a battery |
 | [`remote`](../examples/remote/src/main.cpp) | A remote control with four buttons, on a battery |
 | [`battery-esp8266`](../examples/battery-esp8266/src/main.cpp) | An ESP8266 on a battery |
@@ -93,6 +167,8 @@ This builds an example, flashes it and shows its log. For another chip, replace 
 A light, a cover, a valve, a lock, a fan, a robot or a thermostat has several values. List what yours can do as `attributes`, and set them together. [The protocol](protocol.md#attributes) has all of them.
 
 ```cpp
+using namespace e2m;  // at the top, after the #include lines
+
 light = device.add({.kind = EntityKind::Light, .key = "light", .name = "Light",
                     .attributes = {{Attr::Brightness}}},
                    [](const Value&) { show(device.attributes(light)); });
@@ -103,7 +179,11 @@ device.set(light, Attributes{{Attr::On, true}, {Attr::Brightness, 128}});
 - `set()` changes only the attributes that you name. `device.attributes(light)` has all of them, with the command already in it.
 - After a command, a light, a fan or a thermostat reports its new state by itself. A cover, a valve, a lock and a robot need time, so call `set()` when they start and when they are done.
 
-New firmware comes over USB, or [over ESP-NOW](updates.md) if you add `updates`.
+New firmware comes over USB, or [over ESP-NOW](updates.md) if you add `updates`. On an ESP8266, that has [a risk](updates.md#esp8266).
+
+## Notice that the bridge is gone
+
+`device.connected()` says if the bridge answered the last packet, so a device can go on by itself while it doesn't. With `stays_awake`, it asks the bridge at least once a minute. The bridge also answers while Home Assistant or the MQTT broker is away.
 
 ## Wake pins
 

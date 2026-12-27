@@ -60,12 +60,16 @@ struct DeviceWorld {
   std::function<void(const Raw&)> to_bridge;
   std::vector<std::string> heard;     // the commands and states that the device got
   std::vector<std::string> problems;  // must stay empty
+  Raw firmware;                       // the new one that the device wrote
+  bool updated = false;               // it has all of it and restarts
 };
 
 struct DeviceStart {
   bool stays_awake = false;
   bool from_sleep = false;
   bool has_tag = false;  // a tag reader, which releases before 0.10.0 don't know
+  std::string pairing_code;
+  std::string update_key;  // whose firmware it takes, empty for none
 };
 
 class DeviceSide {
@@ -80,6 +84,7 @@ class DeviceSide {
 
 namespace old_release {
 extern const bool kKnowsTags;
+extern const bool kHidesShortCodes;  // from an attacker, while a device pairs
 std::unique_ptr<BridgeSide> make_bridge(BridgeFlash& flash, uint64_t now);
 std::unique_ptr<DeviceSide> make_device(DeviceMemory& memory, DeviceWorld& world, DeviceStart start);
 }  // namespace old_release

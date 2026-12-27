@@ -5,6 +5,7 @@ cryptography, which Home Assistant has already.
 """
 
 import base64
+import binascii
 import hashlib
 import re
 import struct
@@ -21,12 +22,21 @@ LABEL: Final = b"e2m-firmware-1"
 BLOCK: Final = 2000
 UPDATES: Final = struct.Struct("<16s36s32s92sI")
 PRODUCT: Final = re.compile(r"[a-z0-9_]{1,32}")
+VERSION: Final = re.compile(rb"(?<=\0)\d+\.\d+\.\d+(?=\0)")
 
 # The first byte of an ESP image, its chip, and the word at the start of its app description
 IMAGE_MAGIC: Final = 0xE9
 CHIP_AT: Final = 12
 APP_MAGIC_AT: Final = 32
 APP_MAGIC: Final = struct.pack("<I", 0xABCD5432)
+
+# An ESP8266 has its bootloader in the same file. The app is behind it, and says how long the
+# whole file is and what its CRC is, see e2m::is_esp8266_image()
+ESP8266: Final = "ESP8266"
+ESP8266_APP_AT: Final = 4096
+ESP8266_LENGTH_AT: Final = ESP8266_APP_AT + 16
+
+REVERSED: Final = bytes(int(f"{byte:08b}"[::-1], 2) for byte in range(256))
 
 CHIPS: Final = {
     0: "ESP32",
@@ -98,11 +108,29 @@ def _text(field: bytes) -> str:
     return field.split(b"\0", 1)[0].decode()
 
 
+def is_esp8266(image: bytes) -> bool:
+    """Return if this is a whole firmware for an ESP8266."""
+    if len(image) < ESP8266_LENGTH_AT + 8 or image[ESP8266_APP_AT] != IMAGE_MAGIC:
+        return False
+    return struct.unpack_from("<I", image, ESP8266_LENGTH_AT)[0] == len(image)
+
+
+def esp8266_crc(image: bytes) -> int:
+    """Return the CRC that a firmware for an ESP8266 has to have."""
+    blank = image[:ESP8266_LENGTH_AT] + bytes(8) + image[ESP8266_LENGTH_AT + 8 :]
+    # The same as Python's, but the bits of each byte and of the result are the other way around
+    crc = binascii.crc32(blank.translate(REVERSED)) ^ 0xFFFFFFFF
+    return int(f"{crc:032b}"[::-1], 2)
+
+
 def find_updates(image: bytes) -> Updates:
     """Return what the firmware says about itself, if a device could take it."""
     if len(image) < APP_MAGIC_AT + 4 or image[0] != IMAGE_MAGIC:
         raise FirmwareError("no_firmware")
-    if image[APP_MAGIC_AT : APP_MAGIC_AT + 4] != APP_MAGIC:
+    if is_esp8266(image):
+        if struct.unpack_from("<I", image, ESP8266_LENGTH_AT + 4)[0] != esp8266_crc(image):
+            raise FirmwareError("damaged_firmware")
+    elif image[APP_MAGIC_AT : APP_MAGIC_AT + 4] != APP_MAGIC:
         raise FirmwareError("factory_firmware")
     found = set()
     marker = LABEL.ljust(16, b"\0")
@@ -124,8 +152,21 @@ def find_updates(image: bytes) -> Updates:
     return found.pop()
 
 
+def numbers(version: str) -> tuple[int, ...]:
+    """Return a version such as 0.21.0 in a way that sorts. Anything else is older than those."""
+    parts = version.split(".")
+    return tuple(int(part) for part in parts) if all(part.isdecimal() for part in parts) else ()
+
+
+def versions(image: bytes) -> frozenset[str]:
+    """Return every version in the firmware. That of espnow2mqtt is one of them."""
+    return frozenset(found.decode() for found in VERSION.findall(image))
+
+
 def chip(image: bytes) -> str | None:
     """Return the chip that the firmware is for, or None for one that is not known here."""
+    if is_esp8266(image):
+        return ESP8266
     return CHIPS.get(struct.unpack_from("<H", image, CHIP_AT)[0])
 
 
@@ -181,3 +222,15 @@ def make_blocks(image: bytes, updates: Updates) -> dict[str, bytes]:
     """Return the topics and the pieces of a firmware."""
     base = f"{TOPIC}/{updates.product}/{updates.build}"
     return {f"{base}/{at // BLOCK}": image[at : at + BLOCK] for at in range(0, len(image), BLOCK)}
+
+
+def useless_topics(
+    before: dict[str, bytes], base: str, manifest: bytes, blocks: dict[str, bytes]
+) -> list[str]:
+    """Return the topics to delete if the server didn't keep all blocks of a firmware.
+
+    An older firmware stays as it was. The same one from an earlier try is broken too.
+    """
+    signature = 64
+    again = before.get(base, b"")[:-signature] == manifest[:-signature]
+    return [topic for topic in (base, *blocks) if again or topic not in before]

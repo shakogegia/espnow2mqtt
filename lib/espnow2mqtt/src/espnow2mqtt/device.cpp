@@ -18,6 +18,11 @@ static_assert(std::size(kKnownChannelWaitsMs) == kKnownChannelSends);
 // with an ESP32-C3, distort their own signal at full power, and nobody understands it.
 constexpr size_t kOtherPowerEnds = 2 * kKnownChannelSends;
 constexpr uint8_t kLowPowerWins = 3;  // so many show that a board needs low power
+// After an answer in this time, the bridge is most likely still on its channel, but busy. A relay
+// that searches elsewhere would leave the devices behind it alone.
+constexpr uint32_t kHeardLatelyMs = 10 * 1000;
+constexpr size_t kPatientSends = 10;  // take as long as the round that they replace
+constexpr uint32_t kPatientWaitMs = 100;
 constexpr uint32_t kSearchWaitMs = 40;
 constexpr size_t kSearchSends = 2;  // per channel
 constexpr size_t kSearchRounds = 2;
@@ -27,16 +32,36 @@ constexpr size_t kSearchRounds = 2;
 constexpr uint8_t kChannels[] = {1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13};
 
 constexpr uint32_t kPairReqWaitMs = 120;
+// In one search. Each is a code that somebody could try.
+constexpr size_t kMaxWrongCodes = 3;
 constexpr uint32_t kNudgedHelloGapMs = 1000;
+// A sensor can have a new value many times per second, and all devices share the radio.
+constexpr uint32_t kMeasurementGapMs = 250;
 constexpr uint32_t kAskAgainMs = 150;
 constexpr uint32_t kUnknownStateMs = 700;
 constexpr uint32_t kBlockWaitMs = 30;
 constexpr uint32_t kBlockLostMs = 10 * 1000;
+// They are a few ms apart. But the bridge can be busy, or its radio has to repeat one.
+constexpr uint32_t kNextChunkMs = 50;
+constexpr uint8_t kWholeAnswers = 4;   // show that more chunks would get through
+constexpr uint8_t kFetchSends = 2;     // of one that asks for several chunks
+// The device gives up a faster way to send the data when it has more trouble than this. An
+// answer that doesn't come adds 3, and a whole one takes 1 back, so it can lose one in four.
+// That is still faster than the slower ways.
+constexpr uint8_t kMaxTrouble = 8;
+constexpr uint8_t kLostAnswerTrouble = 3;
+// After so many whole answers in a slower way, it tries the faster ones again. Each time that
+// they fail, it waits twice as long.
+constexpr uint16_t kAnswersToRetry = 16;
+constexpr uint32_t kUpdateRetryMs = 500;   // the first time that an update gets interrupted
 constexpr uint32_t kFirstRetryMs = 2000;  // doubles with every failed search
 constexpr uint8_t kMaxFailedSearches = 3;
 constexpr uint32_t kFirstLateSleepMs = 60 * 1000;
 constexpr uint8_t kMaxLateSleeps = 15;  // 22 days, which still fits
 constexpr uint8_t kMaxUnusedAnswers = 5;
+// In a row, until a device that needed a relay sends to the bridge's address first again. A
+// bridge that misses a third of the broadcasts seldom gives so many.
+constexpr uint8_t kDirectAnswers = 8;
 
 constexpr uint32_t kRtcMark = 0xE2D1;
 
@@ -130,6 +155,7 @@ Result<DeviceSession> DeviceSession::wake(const DeviceConfig& config, DeviceRtc&
   session->failed_searches_ = saved.failed_searches;
   session->searches_to_skip_ = saved.searches_to_skip;
   session->relayed_ = saved.relayed != 0;
+  session->relay_first_ = saved.relay_first;
   session->low_power_wins_ = saved.low_power_wins;
   session->late_sleeps_ = saved.late_sleeps;
   return std::move(*session);
@@ -149,6 +175,7 @@ DeviceRtc DeviceSession::sleep() {
   rtc.failed_searches = failed_searches_;
   rtc.searches_to_skip = searches_to_skip_;
   rtc.relayed = relayed_;
+  rtc.relay_first = relay_first_;
   rtc.low_power_wins = low_power_wins_;
   if (late_after_ms()) {
     rtc.late_sleeps = std::min<uint8_t>(late_sleeps_ + 1, kMaxLateSleeps);
@@ -168,7 +195,7 @@ bool DeviceSession::idle() const {
   if (unsaved_ || request_ || pairing_) return false;
   if (stalled_ || !paired()) return true;
   if (update_) return false;
-  return outbox_.empty() && !picture_ && !next_part_ && !confirm_ && !hello_due_ && !nudged_ &&
+  return (outbox_.empty() || (resting_ && only_measurements())) && !picture_ && !next_part_ && !confirm_ && !hello_due_ && !nudged_ &&
          std::all_of(watched_.begin(), watched_.end(), [](const Watched& w) { return w.answered; });
 }
 
@@ -179,7 +206,7 @@ Result<void> DeviceSession::set_value(uint8_t entity_id, Value value) {
   if (Result<void> checked = check_item(config_.description, item); !checked) return checked;
   const EntityKind kind = find_entity(config_.description, entity_id)->kind;
   if (happens_once(kind) || kind == EntityKind::Button) return Error::BadValue;
-  stalled_ = false;
+  stalled_ = resting_ = false;
   const size_t in_flight = request_ ? request_->items : 0;
   for (size_t i = in_flight; i < outbox_.size(); ++i) {
     ReportItem* queued = std::get_if<ReportItem>(&outbox_[i]);
@@ -267,6 +294,16 @@ Result<void> DeviceSession::watch(const std::vector<std::string>& paths) {
   return {};
 }
 
+// A bridge that runs raises its epoch at most every kRequestLifetimeMs, and once more every
+// half an hour. One that starts again goes on above its block of 256 epochs. If it had used
+// almost all of them, this doesn't notice.
+bool DeviceSession::is_new_bridge(uint64_t now) const {
+  if (!confirmed_) return false;
+  if (pairing_ && pairing_->trial) return true;  // it knows nothing of a device that it pairs
+  const uint64_t steps = (now - confirmed_->at) / kRequestLifetimeMs + 2;
+  return bridge_epoch_ < confirmed_->epoch || bridge_epoch_ - confirmed_->epoch > steps;
+}
+
 void DeviceSession::poll() {
   hello_due_ = true;
   stalled_ = false;
@@ -274,11 +311,10 @@ void DeviceSession::poll() {
 
 Result<void> DeviceSession::start_pairing() {
   if (pairing_) return {};
-  Result<KeyPair> keys = generate_key_pair();
-  if (!keys) return keys.error();
   pairing_ = Pairing{};
-  pairing_->keys = *keys;
-  return {};
+  Result<void> made = make_pairing_keys(!config_.pairing_code.empty());
+  if (!made) pairing_.reset();
+  return made;
 }
 
 // Requests
@@ -286,7 +322,24 @@ Result<void> DeviceSession::start_pairing() {
 DeviceEffects DeviceSession::tick(uint64_t now) {
   DeviceEffects out;
   if (ended_ || save_epoch(out)) return out;
-  if (request_ && now >= request_->next_send) transmit(now, out);
+  if (request_ && now >= request_->next_send) {
+    if (request_->answered) {
+      on_chunks(false);  // the last ones got lost
+      request_.reset();
+      if (update_) store_gathered(out);
+    } else if (request_->type == PacketType::Fetch && request_->sends >= kFetchSends &&
+               update_ && (update_->asked.chunks > 1 || update_->asked.ways != 0)) {
+      if (update_->asked.ways != 0) {
+        on_faster_answer(false);
+      } else {
+        update_->chunks = 1;  // perhaps none of several gets through, but a single one does
+        update_->whole_answers = 0;
+      }
+      request_.reset();
+    } else {
+      transmit(now, out);
+    }
+  }
   if (!request_) start(now, out);
   if (update_ && update_->told && !request_ && !confirm_ && (stalled_ || outbox_.empty())) {
     out.restart = true;
@@ -301,7 +354,9 @@ DeviceEffects DeviceSession::receive(ByteView frame, const Mac& from, uint64_t n
   if (ended_ || save_epoch(out)) return out;
   // From this moment a bridge that rebooted may answer. It can't know whether
   // it used the packet before.
-  if (request_ && now - request_->first_sent >= kRequestLifetimeMs) give_up(now, out);
+  if (request_ && !request_->answered && now - request_->first_sent >= kRequestLifetimeMs) {
+    give_up(now, out);
+  }
   if (Result<Header> header = peek_header(frame); header) {
     const std::optional<Link> to = link();
     const bool down = packet_info(header->type).direction == Direction::BridgeToDevice;
@@ -309,6 +364,8 @@ DeviceEffects DeviceSession::receive(ByteView frame, const Mac& from, uint64_t n
         to && down ? open(to->key, frame) : Result<Packet>(Error::UnknownDevice);
     if (header->type == PacketType::PairResp) {
       on_pair_resp(frame);
+    } else if (header->type == PacketType::CodePairResp) {
+      on_code_pair_resp(frame);
     } else if (mine) {
       on_answer(*mine, from, now, out);
     } else if (to && relay_) {
@@ -348,9 +405,12 @@ void DeviceSession::start(uint64_t now, DeviceEffects& out) {
     hello_due_ = true;
   }
   if (next_part_) return start_describe(now, out);
+  resting_ = config_.listening && reported_at_ && now - *reported_at_ < kMeasurementGapMs &&
+             !outbox_.empty() && only_measurements();
+  const bool report = !outbox_.empty() && !resting_;
   // They take turns, so that neither can hold up the other.
   const bool hello = wants_hello(now);
-  if (!outbox_.empty() && (hello_was_last_ || !hello)) return start_outbox(now, out);
+  if (report && (hello_was_last_ || !hello)) return start_outbox(now, out);
   if (hello) return start_hello(now, out);
   if (picture_) return start_picture(now, out);
   if (update_ && !update_->storing && !update_->told && now >= update_->ask_at) {
@@ -383,6 +443,16 @@ void DeviceSession::start_outbox(uint64_t now, DeviceEffects& out) {
   if (request_) request_->items = report.items.size();
 }
 
+// They can wait for a moment. What a person or an automation waits for can't.
+bool DeviceSession::only_measurements() const {
+  return std::all_of(outbox_.begin(), outbox_.end(), [this](const Outgoing& queued) {
+    const ReportItem* item = std::get_if<ReportItem>(&queued);
+    if (!item) return false;
+    const EntityKind kind = find_entity(config_.description, item->entity_id)->kind;
+    return kind == EntityKind::Sensor || kind == EntityKind::TextSensor;
+  });
+}
+
 bool DeviceSession::wants_hello(uint64_t now) const {
   if (hello_due_ || confirm_) return true;
   const bool unanswered = std::any_of(watched_.begin(), watched_.end(),
@@ -408,6 +478,16 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
     if (w.answered && config_.listening) hello.paths.push_back(w.path);
   }
   Result<Bytes> payload = encode(hello);
+  // Few devices need two relays, so they come first
+  if (relay_ && takes_extras_ && payload) {
+    size_t room = kMaxSealedPayload - payload->size();
+    if (config_.takes_long_frames && room >= kPassesLongSize) {
+      hello.passes_long_frames = true;
+      room -= kPassesLongSize;
+    }
+    hello.first_relays = relay_->take_first_relays(room / kFirstRelaySize);
+    payload = encode(hello);
+  }
   if (relay_ && wants_signals_ && payload && payload->size() < kMaxSealedPayload) {
     const size_t room = kMaxSealedPayload - payload->size() - 1;
     hello.signals = relay_->take_signals(room / kSignalSize);
@@ -434,9 +514,17 @@ void DeviceSession::start_fetch(uint64_t now, DeviceEffects& out) {
   if (update_->result) {
     fetch = *update_->result;
   } else if (update_->manifest) {
-    fetch = Fetch{FetchStep::Data, update_->manifest->build, update_->received};
+    const uint32_t received = update_->received;
+    const uint32_t left = kFirmwareBlock - received % kFirmwareBlock;
+    uint8_t ways = can_be_faster() ? update_->ways : 0;
+    uint32_t chunks = std::min<uint32_t>(update_->chunks, left / kFirmwareChunk);
+    // Through a relay, only for a whole block, because the bridge may have to send short ones
+    if (left < (relayed_ ? kFirmwareBlock : kLongFirmwareChunk)) ways &= ~kLongChunks;
+    if (ways & kLongChunks) chunks = left / kLongFirmwareChunk;
+    fetch = Fetch{FetchStep::Data, update_->manifest->build, received,
+                  static_cast<uint8_t>(chunks), ways};
   }
-  update_->asked = fetch.step;
+  update_->asked = fetch;
   begin(PacketType::Fetch, encode(fetch), now, out);
 }
 
@@ -467,8 +555,14 @@ std::optional<DeviceSession::Attempt> DeviceSession::attempt(size_t sends) const
     }
     sends -= kKnownChannelSends;
   }
+  size_t round = 0;
+  if (heard_at_ && request_->first_sent - *heard_at_ < kHeardLatelyMs) {
+    if (sends < kPatientSends) return Attempt{flash_.channel, kPatientWaitMs, usual};
+    sends -= kPatientSends;
+    round = 1;
+  }
   const size_t searched = sends / kSearchSends;
-  const size_t round = searched / std::size(kChannels);
+  round += searched / std::size(kChannels);
   if (round >= kSearchRounds) return std::nullopt;
   // The first search is for a bridge that moved to another channel. After that, it may be
   // the power too.
@@ -493,16 +587,37 @@ void DeviceSession::compare_powers() {
   }
 }
 
+// A relay can only pick up broadcasts, so they go first if the device needs one. The data of
+// a firmware takes the air many times, so there only the last answer counts.
+bool DeviceSession::starts_with_broadcast() const {
+  return request_->type == PacketType::Fetch ? relayed_ : relay_first_ > 0;
+}
+
+// Call it when the bridge has answered. With a weak signal, some answers come from the bridge
+// itself although the next packet needs the relay again. A broadcast can take both ways, so
+// the device goes on with it until the bridge alone is good enough, or the relay is no help.
+void DeviceSession::learn_way() {
+  if (relayed_) {
+    relay_first_ = kDirectAnswers;
+  } else if (request_->type != PacketType::Fetch && relay_first_ > 0) {
+    relay_first_ = request_->sends > 1 ? 0 : relay_first_ - 1;
+  }
+}
+
 void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   const std::optional<Attempt> next = attempt(request_->sends);
   if (!next || now - request_->first_sent >= kRequestLifetimeMs) return give_up(now, out);
   tune(next->channel, next->low_power, out);
-  // A relay can only pick up broadcasts, so they go first if the device needs one.
-  const bool broadcast = request_->sends % 2 == (relayed_ ? 0 : 1);
+  // Not for a faster way without a relay
+  const bool faster = request_->type == PacketType::Fetch && update_ &&
+                      update_->asked.ways != 0 && !relayed_;
+  const bool broadcast = !faster && request_->sends % 2 == (starts_with_broadcast() ? 0 : 1);
   set_tries(request_->frame, request_->sends);
   out.send = Frame{broadcast ? kBroadcast : link()->bridge, request_->frame};
   request_->next_send = now + next->wait_ms;
-  ++request_->sends;
+  if (request_->sends++ > 0 && request_->type == PacketType::Fetch && update_) {
+    ++update_->report.lost;
+  }
 }
 
 void DeviceSession::tune(uint8_t channel, bool low_power, DeviceEffects& out) {
@@ -513,8 +628,10 @@ void DeviceSession::tune(uint8_t channel, bool low_power, DeviceEffects& out) {
 }
 
 void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
+  // With fewer, the device was only too busy to send
+  if (request_ && request_->sends >= kKnownChannelSends) connected_ = false;
   release();
-  wants_signals_ = false;  // an older bridge may have taken over
+  wants_signals_ = takes_extras_ = false;  // an older bridge may have taken over
   unused_answers_ = 0;
   if (next_part_) next_part_ = 0;
   if (pairing_ && pairing_->trial) {
@@ -538,8 +655,10 @@ void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
     // A listening device waits longer before it tries again instead.
     if (!config_.listening) searches_to_skip_ = static_cast<uint8_t>((1 << failed_searches_) - 1);
   }
+  heard_at_.reset();
   stalled_ = true;
-  resume_at_ = now + (kFirstRetryMs << failed_searches_);
+  const bool hurries = unfinished_ && failed_searches_ == 1;
+  resume_at_ = now + (hurries ? kUpdateRetryMs : kFirstRetryMs << failed_searches_);
   out.notice = Notice::GaveUp;
 }
 
@@ -547,9 +666,24 @@ void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
 void DeviceSession::stop_update() {
   if (update_ && update_->result && update_->result->step == FetchStep::Done) {
     update_->told = true;
-  } else {
-    update_.reset();
+    return;
   }
+  if (update_ && update_->manifest && !update_->result) unfinished_ = std::move(update_);
+  update_.reset();
+}
+
+// The part of the firmware that the device already has is still in its flash, so it only
+// needs the rest.
+void DeviceSession::continue_update() {
+  const std::unique_ptr<Update> before = std::move(unfinished_);
+  if (!before || before->manifest->build != update_->manifest->build ||
+      before->manifest->sha256 != update_->manifest->sha256) {
+    return;
+  }
+  update_->received = before->received;
+  update_->gathered = std::move(before->gathered);
+  update_->hash = std::move(before->hash);
+  update_->report = before->report;
 }
 
 // Ends the request without its answer. Its items go out again unless
@@ -595,12 +729,23 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
     return;
   }
   if (!request_ || ack->in_reply_to != request_->counter) return;
+  if (request_->answered) {
+    on_fetch_answer(packet, now, out);
+    if (!request_->answered) request_.reset();
+    return;
+  }
 
   reached_bridge_ = true;
+  heard_at_ = now;
+  connected_ = !ack->forgotten;
   if (ack->forgotten) return be_forgotten(out);
   bridge_epoch_ = packet.header.seq.epoch;
-  relayed_ = sender != packet.header.origin;
+  if (const bool relayed = sender != packet.header.origin; relayed_ != relayed) {
+    relayed_ = relayed;
+    restart_ways();  // what got through on the other path says nothing about this one
+  }
   wants_signals_ = ack->wants_signals;
+  takes_extras_ = ack->takes_extras;
   if (flash_.channel != radio_channel_) {
     flash_.channel = radio_channel_;
     unsaved_ = true;
@@ -614,6 +759,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   }
   failed_searches_ = 0;
   searches_to_skip_ = 0;
+  learn_way();
   compare_powers();
 
   if (ack->resync || ack->describe_again) {
@@ -623,6 +769,8 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
     return;
   }
   unused_answers_ = 0;
+  out.new_bridge = is_new_bridge(now);
+  confirmed_ = Confirmed{bridge_epoch_, now};
   if (pairing_ && pairing_->trial) {
     flash_.key = pairing_->trial->key;
     flash_.bridge = pairing_->trial->bridge;
@@ -640,6 +788,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   }
   if (request_->type == PacketType::Fetch) {
     on_fetch_answer(packet, now, out);
+    if (request_->answered) return;
   } else if (ack->update_waiting && config_.update_key && !update_) {
     update_ = std::make_unique<Update>();
   }
@@ -651,6 +800,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
     picture_->next.offset += kPictureChunk;
     if (picture_->next.offset >= picture_->next.size) picture_.reset();
   }
+  if (request_->type == PacketType::Report) reported_at_ = now;
   outbox_.erase(outbox_.begin(), outbox_.begin() + request_->items);
   request_.reset();
 }
@@ -721,19 +871,21 @@ void DeviceSession::on_states(const std::vector<std::optional<std::string>>& val
 
 // Updates
 
+// Leaves the request answered if more of the answer is on its way.
 void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEffects& out) {
+  request_->answered = false;
   if (!update_) return;
-  if (update_->asked == FetchStep::Done) {
+  if (update_->asked.step == FetchStep::Done) {
     update_->told = true;
     return;
   }
-  if (update_->asked == FetchStep::Failed) {
+  if (update_->asked.step == FetchStep::Failed) {
     update_.reset();
     return;
   }
   if (update_->result) return;  // the last part could not be stored, which goes out next
   if (packet.header.type != PacketType::Block) {
-    update_.reset();  // the user changed their mind, or another device goes first
+    stop_update();  // the user changed their mind, or another device goes first
     return;
   }
   Result<Block> block = decode_block(packet.payload);
@@ -745,13 +897,92 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
     problem = UpdateProblem::Incomplete;
   } else if (!update_->manifest) {
     problem = on_manifest(block ? ByteView(block->data) : ByteView());
-  } else if (!block || block->offset != update_->received) {
+    if (!problem) {
+      const auto chunks = static_cast<uint8_t>(block->offset);
+      update_->max_chunks = std::clamp<uint8_t>(chunks, 1, kMaxChunksPerFetch);
+      update_->chunks = update_->max_chunks;
+      update_->offered = block->offset >> 8 & kAllWays;
+      update_->relays_can = block->offset >> 8 & kThroughRelay;
+      if (!config_.takes_long_frames) update_->offered &= ~kLongChunks;
+      update_->ways = update_->offered;
+      update_->answers_to_retry = kAnswersToRetry;
+      continue_update();
+    }
+  } else if (!block || (block->offset != update_->received && update_->asked.chunks == 1)) {
     problem = UpdateProblem::WrongContent;
+  } else if (block->offset > update_->received) {
+    on_chunks(false);  // the one before it got lost, so ask again from there
+    store_gathered(out);
+    return;
   } else {
-    problem = on_firmware(std::move(block->data), out);
+    // A copy can come through another relay
+    if (block->offset == update_->received) problem = on_firmware(block->data);
+    const Fetch& asked = update_->asked;
+    const uint32_t chunk = asked.ways & kLongChunks ? kLongFirmwareChunk : kFirmwareChunk;
+    const uint32_t end = std::min(asked.value + asked.chunks * chunk, update_->manifest->size);
+    request_->answered = !problem && update_->received < end;
+    request_->next_send = now + kNextChunkMs;
+    if (!request_->answered) on_chunks(true);
+    if (!problem && (config_.hears_while_storing || !request_->answered)) store_gathered(out);
   }
-  update_->waits_since.reset();
+  if (update_->waits_since) {
+    update_->report.waiting_ms += static_cast<uint32_t>(now - *update_->waits_since);
+    update_->waits_since.reset();
+  }
   if (problem) update_failed(*problem);
+}
+
+// Not every device and relay can take so many frames in a row. With one chunk per Fetch, an
+// update is as slow as with an older bridge, but gets through.
+void DeviceSession::on_chunks(bool all_came) {
+  if (!update_) return;
+  if (!all_came) ++update_->report.lost;
+  if (update_->asked.ways != 0) on_faster_answer(all_came);
+  if (all_came) retry_faster();
+  if (update_->asked.ways & kLongChunks) return;
+  if (!all_came) {
+    update_->chunks = std::max<uint8_t>(update_->chunks / 2, 1);
+    update_->whole_answers = 0;
+  } else if (update_->chunks < update_->max_chunks && ++update_->whole_answers >= kWholeAnswers) {
+    ++update_->chunks;
+    update_->whole_answers = 0;
+  }
+}
+
+// The higher rate reaches less far, and a long frame gets lost more easily. After too much
+// trouble, first the rate goes back to normal and then the length. That may only be a bad
+// moment, so retry_faster() ends it.
+void DeviceSession::on_faster_answer(bool all_came) {
+  uint8_t& trouble = update_->trouble;
+  if (all_came) {
+    if (trouble > 0) --trouble;
+  } else if ((trouble += kLostAnswerTrouble) > kMaxTrouble) {
+    // The first time, each way gets a full chance. Later, two losses are enough.
+    trouble = update_->answers_to_retry > kAnswersToRetry ? kMaxTrouble - kLostAnswerTrouble : 0;
+    // Not each relay can pass on long frames, but they can all be fast on the way to it
+    const uint8_t first = relayed_ ? kLongChunks : kFastRate;
+    update_->ways &= update_->ways & first ? ~first : 0;
+    update_->whole_since = 0;
+  }
+}
+
+bool DeviceSession::can_be_faster() const { return !relayed_ || update_->relays_can; }
+
+void DeviceSession::restart_ways() {
+  if (!update_ || !update_->relays_can) return;
+  update_->ways = update_->offered;
+  update_->trouble = 0;
+  update_->whole_since = 0;
+  update_->answers_to_retry = kAnswersToRetry;
+}
+
+void DeviceSession::retry_faster() {
+  if (!can_be_faster() || update_->ways == update_->offered) return;
+  if (++update_->whole_since < update_->answers_to_retry) return;
+  update_->answers_to_retry *= 2;
+  update_->whole_since = 0;
+  update_->ways = update_->offered;
+  update_->trouble = kMaxTrouble - kLostAnswerTrouble;
 }
 
 std::optional<UpdateProblem> DeviceSession::on_manifest(ByteView encoded) {
@@ -765,26 +996,36 @@ std::optional<UpdateProblem> DeviceSession::on_manifest(ByteView encoded) {
   return std::nullopt;
 }
 
-std::optional<UpdateProblem> DeviceSession::on_firmware(Bytes data, DeviceEffects& out) {
+std::optional<UpdateProblem> DeviceSession::on_firmware(ByteView data) {
   const uint32_t size = update_->manifest->size;
   if (data.size() > size - update_->received) return UpdateProblem::WrongContent;
-  FirmwarePart part{update_->received, size, std::move(data), false};
-  update_->hash.add(part.data);
-  update_->received += static_cast<uint32_t>(part.data.size());
-  if (update_->received == size) {
-    const Result<Digest> hash = update_->hash.finish();
-    if (!hash || *hash != update_->manifest->sha256) return UpdateProblem::WrongContent;
-    part.last = true;
-    update_->storing = true;
-  }
-  out.firmware = std::move(part);
+  update_->hash.add(data);
+  update_->received += static_cast<uint32_t>(data.size());
+  update_->gathered.insert(update_->gathered.end(), data.begin(), data.end());
+  if (update_->received < size) return std::nullopt;
+  const Result<Digest> hash = update_->hash.finish();
+  if (!hash || *hash != update_->manifest->sha256) return UpdateProblem::WrongContent;
   return std::nullopt;
 }
 
-void DeviceSession::update_stored() {
-  if (!update_ || !update_->storing) return;
+void DeviceSession::store_gathered(DeviceEffects& out) {
+  if (update_->gathered.empty()) return;
+  const uint32_t size = update_->manifest->size;
+  const auto offset = static_cast<uint32_t>(update_->received - update_->gathered.size());
+  const bool last = update_->received == size;
+  out.firmware = FirmwarePart{offset, size, std::exchange(update_->gathered, {}), last};
+  update_->storing = last || !config_.hears_while_storing;
+}
+
+void DeviceSession::part_stored(uint32_t took_ms) {
+  if (!update_) return;
+  update_->report.storing_ms += took_ms;
+  // The answers wait in the radio, and an ESP8266 hands them over only after this
+  if (request_) request_->next_send += took_ms;
+  if (!update_->storing) return;
   update_->storing = false;
-  update_->result = Fetch{FetchStep::Done, update_->manifest->build, 0};
+  if (update_->received < update_->manifest->size) return;
+  update_->result = Fetch{FetchStep::Done, update_->manifest->build, pack(update_->report)};
 }
 
 void DeviceSession::update_failed(UpdateProblem problem) {
@@ -796,63 +1037,126 @@ void DeviceSession::update_failed(UpdateProblem problem) {
 
 // Pairing
 
+Result<void> DeviceSession::make_pairing_keys(bool with_code) {
+  Pairing& p = *pairing_;
+  std::optional<KeyPair>& keys = with_code ? p.code_keys : p.keys;
+  if (keys) return {};
+  if (with_code) {
+    // Any random bytes will do, and a private key is some
+    Result<PrivateKey> random = generate_private_key();
+    if (!random) return random.error();
+    std::copy_n(random->begin(), p.session.size(), p.session.begin());
+  }
+  Result<KeyPair> made = with_code ? code_key_pair(config_.pairing_code, p.session, config_.mac)
+                                   : generate_key_pair();
+  if (!made) return made.error();
+  keys = *made;
+  return {};
+}
+
+Result<void> DeviceSession::make_pairing_frame(bool with_code) {
+  Pairing& p = *pairing_;
+  Bytes& frame = with_code ? p.code_frame : p.frame;
+  if (!frame.empty()) return {};
+  if (Result<void> made = make_pairing_keys(with_code); !made) return made;
+  Result<Seq> seq = seq_.next();
+  if (!seq) return seq.error();
+  const CodeSupport support =
+      config_.pairing_code.empty() ? CodeSupport::NoCode : CodeSupport::HasCode;
+  const Header header{with_code ? PacketType::CodePairReq : PacketType::PairReq, config_.mac, *seq,
+                      with_code ? 0 : static_cast<uint32_t>(support),
+                      description_hash(description_), kTtl};
+  Result<Bytes> made =
+      with_code ? frame_plain(header, encode(CodePairReq{p.session, p.code_keys->public_key}))
+                : frame_plain(header, p.keys->public_key);
+  if (!made) return made.error();
+  frame = std::move(*made);
+  return {};
+}
+
 void DeviceSession::seek_bridge(uint64_t now, DeviceEffects& out) {
   Pairing& p = *pairing_;
-  if (p.frame.empty()) {
-    Result<Seq> seq = seq_.next();
-    Result<Bytes> frame =
-        seq ? frame_plain(Header{PacketType::PairReq, config_.mac, *seq, 0,
-                                 description_hash(description_), kTtl},
-                          p.keys.public_key)
-            : seq.error();
-    if (frame) p.frame = std::move(*frame);
-    p.deadline = now + kPairingMs;
-    p.next_send = now;
-  }
-  if (now >= p.deadline || p.frame.empty()) {
-    out.notice = p.wrong_code ? Notice::WrongPairingCode : Notice::PairingFailed;
+  if (p.deadline == 0) p.deadline = now + kPairingMs;
+  // The powers take turns, a round of all channels each. So do the two requests of a
+  // device with a code, because an older bridge knows only the PairReq.
+  const size_t round = p.sends / std::size(kChannels);
+  const size_t powers = config_.can_lower_power ? 2 : 1;
+  const bool low_power = round % powers == 1;
+  const bool has_code = !config_.pairing_code.empty();
+  const bool with_code = has_code && round / powers % 2 == 0;
+  if (now >= p.deadline || (has_code && p.wrong_codes >= kMaxWrongCodes) ||
+      !make_pairing_frame(with_code)) {
+    out.notice = p.wrong_codes > 0 ? Notice::WrongPairingCode : Notice::PairingFailed;
     pairing_.reset();
     bridge_epoch_ = 0;
     return;
   }
   if (now < p.next_send) return;
-  // The powers take turns, a round of all channels each
-  const bool low_power = config_.can_lower_power && p.sends / std::size(kChannels) % 2 == 1;
+  Bytes& frame = with_code ? p.code_frame : p.frame;
   tune(kChannels[p.sends % std::size(kChannels)], low_power, out);
-  mark_low_power(p.frame, low_power);
-  out.send = Frame{kBroadcast, p.frame};
+  mark_low_power(frame, low_power);
+  out.send = Frame{kBroadcast, frame};
   p.next_send = now + kPairReqWaitMs;
   ++p.sends;
 }
 
 void DeviceSession::on_pair_resp(ByteView frame) {
-  if (!pairing_ || pairing_->trial) return;
+  if (!pairing_ || pairing_->trial || !pairing_->keys) return;
   Result<Packet> packet = open_plain(frame);
   if (!packet) return;
   Result<PairResp> response = decode_pair_resp(packet->payload);
-  if (!response || response->device != pairing_->keys.public_key) return;
-  Result<SharedSecret> shared = shared_secret(pairing_->keys.private_key, response->bridge);
+  if (!response || response->device != pairing_->keys->public_key) return;
+  Result<SharedSecret> shared = shared_secret(pairing_->keys->private_key, response->bridge);
   if (!shared) return;
   const Mac& bridge = packet->header.origin;
   Result<PairingResult> result =
       derive_pairing(*shared, PairingTranscript{response->device, response->bridge, config_.mac,
                                                 bridge, config_.pairing_code});
   if (!result) return;
-  if (!same_confirm(result->confirm, response->confirm)) {
-    pairing_->wrong_code = true;
-    return;
-  }
+  if (!same_confirm(result->confirm, response->confirm)) return on_wrong_code();
+  try_key(Link{result->key, bridge});
+}
+
+void DeviceSession::on_code_pair_resp(ByteView frame) {
+  if (!pairing_ || pairing_->trial || !pairing_->code_keys) return;
+  Result<Packet> packet = open_plain(frame);
+  if (!packet) return;
+  Result<CodePairResp> response = decode_code_pair_resp(packet->payload);
+  if (!response || response->device != pairing_->code_keys->public_key) return;
+  Result<SharedSecret> shared = shared_secret(pairing_->code_keys->private_key, response->bridge);
+  if (!shared) return;
+  const Mac& bridge = packet->header.origin;
+  Result<CodePairingResult> result = derive_code_pairing(
+      *shared, CodePairReq{pairing_->session, response->device}, response->bridge, bridge);
+  if (!result) return;
+  if (!same_confirm(result->confirm, response->confirm)) return on_wrong_code();
+  try_key(Link{result->key, bridge});
+}
+
+// Whoever answered has tried a code. New keys make each answer count once, and CPace
+// needs them for each exchange.
+void DeviceSession::on_wrong_code() {
+  ++pairing_->wrong_codes;
+  if (config_.pairing_code.empty()) return;  // nothing to find out
+  pairing_->keys.reset();
+  pairing_->frame.clear();
+  pairing_->code_keys.reset();
+  pairing_->code_frame.clear();
+}
+
+void DeviceSession::try_key(const Link& link) {
   // The epoch in a plain header is not authenticated. A wrong one would make
   // packets that a later boot of the bridge accepts as a replay.
   bridge_epoch_ = 0;
   relayed_ = false;
+  relay_first_ = 0;
   // A bridge is near, even if the last search found none. It may hear only one of the powers.
   stalled_ = false;
   searches_to_skip_ = 0;
   confirm_.reset();
   flash_.channel = radio_channel_;
   next_part_ = 0;
-  pairing_->trial = Link{result->key, bridge};
+  pairing_->trial = link;
 }
 
 }  // namespace e2m

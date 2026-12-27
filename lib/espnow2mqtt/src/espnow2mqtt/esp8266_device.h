@@ -35,6 +35,15 @@ class Esp8266Port : public DevicePort {
   // Wakes only if GPIO16 (D0) is connected to RST, and after about 3 hours at
   // the latest. A button can wake it from RST to GND, but Sleep::pins can't.
   void deep_sleep(const Sleep& sleep) override;
+
+  // The new firmware waits in the free flash behind the old one until it is complete. After
+  // the restart, the bootloader copies it over the old one, so there is no way back.
+  bool can_update() override { return true; }
+  bool keeps_old_firmware() override { return false; }
+  // It has one processor, and nothing else runs on it while the flash is busy.
+  bool hears_while_storing() override { return false; }
+  std::optional<UpdateProblem> store_firmware(const FirmwarePart& part) override;
+
   void restart() override;
   void log(const char* text) override;
 };

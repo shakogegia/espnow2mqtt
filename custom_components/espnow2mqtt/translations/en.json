@@ -41,12 +41,25 @@
     "step": {
       "init": {
         "data": {
-          "report_problems": "Show problems under Repairs"
+          "report_problems": "Show problems under Repairs",
+          "url": "Address of ESPHome",
+          "username": "User name in ESPHome",
+          "password": "Password in ESPHome"
         },
         "data_description": {
-          "report_problems": "Tells you when a device stops reporting, a battery is low or the bridge is offline. The ESP-NOW page shows them in any case."
+          "report_problems": "Tells you when a device stops reporting, a battery is low or the bridge is offline. The ESP-NOW page shows them in any case.",
+          "url": "Only if you run ESPHome yourself, such as in its own container or on another computer: the address where you open it, such as `{example}`. The ESP-NOW page can then build and install firmware with one button. If ESPHome is an app in Home Assistant, leave this empty.",
+          "username": "Only if ESPHome asks for one.",
+          "password": "Leave it empty to keep the one from before."
         }
       }
+    },
+    "error": {
+      "invalid_address": "This is not an address. Copy the one where you open ESPHome in your browser",
+      "esphome_away": "Home Assistant can't reach ESPHome there. Check that it is running, and that the address isn't localhost if it runs on another computer",
+      "esphome_too_old": "This is not ESPHome, or a version that is too old. Check the address, or update ESPHome",
+      "esphome_needs_login": "ESPHome asks for a user name and a password. Enter those that you use there",
+      "esphome_login_refused": "ESPHome refused this user name and password"
     }
   },
   "config_subentries": {
@@ -54,7 +67,7 @@
       "entry_type": "USB bridge",
       "initiate_flow": {
         "user": "Add a USB bridge",
-        "reconfigure": "Change the port"
+        "reconfigure": "Change the connection"
       },
       "step": {
         "user": {
@@ -65,6 +78,13 @@
           }
         },
         "reconfigure": {
+          "title": "Change the connection",
+          "menu_options": {
+            "port": "Change the port",
+            "wifi": "Use Wi-Fi instead of the cable"
+          }
+        },
+        "port": {
           "title": "Change the port",
           "description": "Select the port that the bridge is on now.",
           "data": {
@@ -74,6 +94,18 @@
         "switch": {
           "title": "Use the USB cable",
           "description": "{name} is on this port, but it uses Wi-Fi. It can use the cable instead. Its devices, its name and its backup stay.\n\nThe bridge installs the other firmware by itself, which takes a minute or two. If Home Assistant can't reach it over the cable then, it goes back to Wi-Fi after 5 minutes. If it can, Home Assistant removes the bridge from ESPHome, because it doesn't need that any more."
+        },
+        "wifi": {
+          "title": "Use Wi-Fi",
+          "description": "{name} can use your Wi-Fi instead of the cable. Its devices, its name and its backup stay. Keep it plugged in until it is done.\n\nHome Assistant installs the other firmware over the cable, connects the bridge to your Wi-Fi and to MQTT, and adds it to ESPHome. That takes a few minutes. If it doesn't work, the bridge goes back to its cable after 5 minutes.\n\nOn Wi-Fi, the bridge uses the channel of your router. Your devices have to search for it, which can take a few minutes, too.",
+          "data": {
+            "ssid": "Name of the Wi-Fi",
+            "password": "Password"
+          },
+          "data_description": {
+            "ssid": "It needs 2.4 GHz.",
+            "password": "Only the bridge keeps it."
+          }
         }
       },
       "error": {
@@ -85,16 +117,37 @@
         "not_switched": "Home Assistant doesn't reach the bridge over the cable. The bridge goes back to Wi-Fi within 5 minutes, and then you can try again.",
         "refused": "The bridge didn't switch: {detail}",
         "no_answer": "The bridge doesn't answer over Wi-Fi. Try again when it is online.",
-        "no_connection": "Home Assistant isn't connected to the bridge over Wi-Fi. Try again when it is online."
+        "no_connection": "Home Assistant isn't connected to the bridge over Wi-Fi. Try again when it is online.",
+        "invalid_wifi": "The name of a Wi-Fi has 1 to 32 characters, and its password at most 64.",
+        "no_wifi": "The bridge can't connect to this Wi-Fi. Check the name and the password, and that it has 2.4 GHz. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
+        "no_cable": "The bridge doesn't answer on its cable. Check that it is plugged in, then try again.",
+        "own_firmware": "You built the firmware of this bridge yourself, so change its connection in its YAML.",
+        "not_found": "The bridge is on your Wi-Fi, but Home Assistant can't find it there. Both have to be in the same network. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
+        "not_added": "The bridge is on your Wi-Fi, but ESPHome can't add it. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
+        "no_mqtt": "The bridge is on your Wi-Fi, but it can't connect to MQTT: {detail}. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
+        "mqtt_missing": "Add the MQTT integration first.",
+        "mqtt_unsupported": "The bridge can't use TLS certificates or WebSockets, which your MQTT integration uses, so it has to stay on its cable.",
+        "busy": "The bridge changes to Wi-Fi already. Wait a few minutes.",
+        "unknown": "Something went wrong. The Home Assistant log says what.",
+        "too_old": "Install the update of the bridge first, then try again."
       },
       "abort": {
         "already_configured": "There is a bridge on this port already.",
         "same_port": "The bridge is on this port already.",
         "moved": "The bridge has its new port.",
-        "no_ports": "Home Assistant can't list serial ports. Its log says why."
+        "no_ports": "Home Assistant can't list serial ports. Its log says why.",
+        "uses_wifi": "The bridge uses Wi-Fi now. You can unplug it from the computer."
       },
       "progress": {
-        "switching": "{name} installs the firmware for a USB cable and restarts. Leave it plugged in."
+        "switching": "{name} installs the firmware for a USB cable and restarts. Leave it plugged in.",
+        "joining": "{name} gets the firmware for Wi-Fi, restarts, and connects to your Wi-Fi and to MQTT. Leave it plugged in."
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "check_for_updates": {
+        "name": "Check for updates"
       }
     }
   },
@@ -102,6 +155,17 @@
     "no_discovery": {
       "title": "ESP-NOW devices can't appear in Home Assistant",
       "description": "The options of the MQTT integration keep Home Assistant from finding the ESP-NOW bridge and its devices, so they get no entities.\n\nOpen Settings > Devices & services > MQTT and its options. Turn on discovery, and set the discovery prefix to `homeassistant`. This message then goes away by itself."
+    },
+    "left_in_esphome": {
+      "title": "{name} is in ESPHome too, but no longer uses Wi-Fi",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Remove the old entry of {name}",
+            "description": "The ESP-NOW bridge {name_in_text} works on its USB cable now. ESPHome's integration still has it from its time on Wi-Fi, and shows its firmware and its button as unavailable.\n\nSelect Submit to remove this old entry. The bridge on the cable stays as it is, and so do your devices."
+          }
+        }
+      }
     },
     "bridge_offline": {
       "title": "{name} is offline",
@@ -130,6 +194,12 @@
     "unknown_device": {
       "message": "There is no paired device with the address {mac}"
     },
+    "not_replaceable": {
+      "message": "Home Assistant doesn't have both devices. Wait until the new one has sent its first values, then try again"
+    },
+    "nothing_before": {
+      "message": "ESPHome has no old device for this one any more, or it is connected again"
+    },
     "mqtt_disconnected": {
       "message": "Home Assistant is not connected to the MQTT broker"
     },
@@ -147,6 +217,12 @@
     },
     "usb_unreachable": {
       "message": "The bridge doesn't answer on its USB port. Try again in a minute"
+    },
+    "bridge_cant_look": {
+      "message": "Version {version} is available, but the bridge couldn't look for it. Check that it reaches the internet, then try again"
+    },
+    "no_update_entity": {
+      "message": "The Firmware entity of this bridge is disabled. Enable it first"
     },
     "bridge_online": {
       "message": "This bridge is online, so it stays"
@@ -170,10 +246,13 @@
       "message": "This is not a backup key. A backup key has 44 characters and ends with ="
     },
     "no_firmware": {
-      "message": "This is not a firmware for an ESP32. In ESPHome, download the OTA format"
+      "message": "This is not a firmware for an ESP32 or an ESP8266. In ESPHome, download the OTA format, or the standard format for an ESP8266"
     },
     "factory_firmware": {
       "message": "This file has more than the app in it. In ESPHome, download the OTA format, and not the factory format"
+    },
+    "damaged_firmware": {
+      "message": "This firmware is damaged. Build it again and try that file"
     },
     "firmware_without_updates": {
       "message": "This firmware could never be updated again without a cable. Add 'updates' with the public key to its YAML, build it again and try that file"
@@ -213,6 +292,48 @@
     },
     "other_chip": {
       "message": "This firmware is for an {chip}, and this device is an {wanted}"
+    },
+    "build_running": {
+      "message": "ESPHome is still building the firmware of this device. Wait until it is done"
+    },
+    "build_failed": {
+      "message": "ESPHome couldn't build {file}. Open it there to see why. The end of its output is also in Home Assistant's log"
+    },
+    "fixed_version": {
+      "message": "{file} always uses {ref} of espnow2mqtt, so this device can't get a newer one. Replace {ref} with main under 'external_components' there, and update again"
+    },
+    "same_version": {
+      "message": "ESPHome built espnow2mqtt {version} again, which this device already has, so nothing was installed. In {file}, set the source under 'external_components' to github://shakogegia/espnow2mqtt@main and add 'refresh: 0s' below it"
+    },
+    "not_in_esphome": {
+      "message": "No device in ESPHome has the product {product}. If you renamed the device there, set 'product' to its old name in its YAML. If you build it somewhere else, choose its file here"
+    },
+    "esphome_away": {
+      "message": "Home Assistant can't reach ESPHome. Check that it is running, then try again"
+    },
+    "esphome_too_old": {
+      "message": "Home Assistant can't get files from this version of ESPHome. Update ESPHome, or download the OTA format there and choose the file here"
+    },
+    "esphome_needs_login": {
+      "message": "ESPHome asks for a password. Enter it in the options of the ESP-NOW integration, together with the address of ESPHome"
+    },
+    "esphome_login_refused": {
+      "message": "ESPHome refused the user name and password in the options of the ESP-NOW integration. Enter them there again"
+    },
+    "no_device_name": {
+      "message": "Give the device a name with letters or digits"
+    },
+    "no_example": {
+      "message": "Home Assistant can't get the example from GitHub. Try again, or choose \"Something else\" and add your parts in ESPHome"
+    },
+    "already_in_esphome": {
+      "message": "ESPHome already has a device with the file {file}. Choose another name, or open that one in ESPHome"
+    },
+    "not_created_in_esphome": {
+      "message": "ESPHome didn't take the new device. Home Assistant's log says why. You can also copy the lines into a device that you make there"
+    },
+    "no_file_from_esphome": {
+      "message": "ESPHome built the firmware, but didn't give the file. Download the OTA format there and choose the file here"
     },
     "old_build": {
       "message": "The device already has build {installed}, and this file is build {build}. Raise the build number, or leave it out of the YAML, and build it again"

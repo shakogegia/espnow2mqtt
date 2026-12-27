@@ -75,7 +75,14 @@ struct Chip {
   std::function<void(const e2m::Frame &)> transmit;
   std::set<e2m::Mac> peers;
   size_t most_peers = 0;
+  std::map<e2m::Mac, int> rates;  // of the peers with a higher one than usual
+  int highest_rate = 3;           // that arrives, as in wifi_phy_rate_t
   bool send_reports = true;
+  std::function<bool(const e2m::Frame &)> loses;
+  bool arrives(const e2m::Frame &frame) const {
+    const auto rate = this->rates.find(frame.to);
+    return !(this->loses && this->loses(frame)) && (rate == this->rates.end() || rate->second <= this->highest_rate);
+  }
 
   // The broker
   struct Message {
@@ -111,6 +118,21 @@ struct Chip {
   std::function<void()> millisecond;  // everything else, while the bridge waits
   uint8_t channel = 1;
   int8_t max_tx_power = 80;  // in quarters of a dBm
+
+  // The Wi-Fi networks around the bridge
+  struct Network {
+    e2m::Mac mac;
+    uint8_t channel;
+    int8_t rssi;
+    int second = 0;  // the other half of 40 MHz: 1 above, -1 below
+  };
+  std::vector<Network> networks;
+  bool scan_fails = false;
+  bool scan_hangs = false;  // the driver never says that it is done
+  bool away = false;        // on another channel, until the bridge returns
+  std::vector<uint8_t> scanned;
+  uint64_t scan_ends = 0;  // 0 while there is none
+  std::deque<Network> heard;
 
   // A firmware is any text that starts with "firmware ", and then has its version
   std::string version = "1.2.3";
@@ -268,12 +290,49 @@ inline uint32_t esp_get_free_heap_size() { return 150000; }
 enum wifi_interface_t { WIFI_IF_STA };
 esp_err_t esp_wifi_get_mac(wifi_interface_t interface, uint8_t *mac);
 struct wifi_ap_record_t {
+  uint8_t bssid[6];
   uint8_t primary;
+  int second;
   int8_t rssi;
 };
 esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router);
 esp_err_t esp_wifi_set_max_tx_power(int8_t power);
+
+// A scan leaves the radio on the channel that it was for
+enum wifi_second_chan_t { WIFI_SECOND_CHAN_NONE, WIFI_SECOND_CHAN_ABOVE, WIFI_SECOND_CHAN_BELOW };
+enum wifi_scan_type_t { WIFI_SCAN_TYPE_ACTIVE, WIFI_SCAN_TYPE_PASSIVE };
+struct wifi_scan_config_t {
+  uint8_t channel;
+  bool show_hidden;
+  wifi_scan_type_t scan_type;
+  struct {
+    uint32_t passive;
+  } scan_time;
+};
+esp_err_t esp_wifi_set_channel(uint8_t channel, wifi_second_chan_t second);
+esp_err_t esp_wifi_scan_start(const wifi_scan_config_t *config, bool block);
+esp_err_t esp_wifi_scan_stop();
+esp_err_t esp_wifi_scan_get_ap_record(wifi_ap_record_t *network);
+esp_err_t esp_wifi_clear_ap_list();
+// Lets a scan end
+void run_wifi_scan();
+
+// esp_event.h
+
+inline constexpr const char *WIFI_EVENT = "WIFI_EVENT";
+enum { WIFI_EVENT_SCAN_DONE = 1 };
+esp_err_t esp_event_handler_register(const char *base, int32_t id,
+                                     void (*handler)(void *arg, const char *base, int32_t id, void *data), void *arg);
 bool esp_now_is_peer_exist(const uint8_t *mac);
+int uart_read_bytes(int uart, void *bytes, uint32_t size, uint32_t ticks_to_wait);
+#define ESP_NOW_MAX_DATA_LEN_V2 1470
+enum wifi_phy_mode_t { WIFI_PHY_MODE_11B = 1 };
+enum wifi_phy_rate_t { WIFI_PHY_RATE_1M_L, WIFI_PHY_RATE_2M_L, WIFI_PHY_RATE_5M_L, WIFI_PHY_RATE_11M_L };
+struct esp_now_rate_config_t {
+  wifi_phy_mode_t phymode;
+  wifi_phy_rate_t rate;
+};
+esp_err_t esp_now_set_peer_rate_config(const uint8_t *mac, esp_now_rate_config_t *config);
 
 // ESP-IDF's mqtt_client.h. A client reports its first event when the main loop runs again.
 
@@ -363,6 +422,7 @@ void write_log(char level, const char *format, ...) __attribute__((format(printf
 namespace esphome {
 
 inline uint32_t millis() { return static_cast<uint32_t>(chip.now); }
+inline uint32_t micros() { return static_cast<uint32_t>(chip.now * 1000); }
 inline uint64_t millis_64() { return chip.now; }
 inline void delay(uint32_t ms) {
   for (; ms > 0; ms--) {
@@ -511,8 +571,8 @@ namespace logger {
 class Logger {
  public:
   size_t console_write(const uint8_t *data, size_t size);
-  bool console_read(uint8_t &byte);
   uint32_t get_baud_rate() const { return 115200; }
+  int get_uart_num() const { return 0; }
 };
 extern Logger *global_logger;
 
@@ -593,6 +653,7 @@ class MQTTClientComponent {
   void disable() { this->enabled_ = false; }
   void set_broker_address(const std::string &address) { this->host = address; }
   void set_broker_port(uint16_t port) { this->port = port; }
+  void set_reboot_timeout(uint32_t reboot_timeout) { this->reboot_timeout_ = reboot_timeout; }
   void set_username(const std::string &username) { this->username = username; }
   void set_password(const std::string &password) { this->password = password; }
 
@@ -613,6 +674,8 @@ class MQTTClientComponent {
   MQTTMessage birth_, will_, shutdown_;
   bool enabled_{true};
   bool connected_{false};
+  uint64_t last_connected_{0};
+  uint32_t reboot_timeout_{15 * 60 * 1000};
 };
 extern MQTTClientComponent *global_mqtt_client;
 
@@ -643,6 +706,9 @@ class ESPNowBroadcastHandler {
 
 inline const char *espnow_error_to_str(esp_err_t err) { return esp_err_to_name(err); }
 
+// As firmware/bridge.yaml has it
+static constexpr uint16_t ESPNOW_MAX_DATA_LEN = 1042;
+
 class ESPNowComponent {
  public:
   using send_callback_t = std::function<void(esp_err_t)>;
@@ -666,6 +732,7 @@ class ESPNowComponent {
   struct Outgoing {
     e2m::Frame frame;
     send_callback_t callback;
+    bool arrives{true};
   };
 
   ESPNowUnknownPeerHandler *unknown_peer_{nullptr};

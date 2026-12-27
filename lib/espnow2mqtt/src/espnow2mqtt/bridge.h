@@ -80,7 +80,10 @@ struct Effects {
   std::vector<SettingsRecord> settings;
   std::vector<DeviceRecord> save;
   std::vector<Mac> erase;  // with their settings
-  std::vector<std::string> unsubscribe;
+  std::vector<std::string> unsubscribe;  // also single topics that a filter covers
+  // Publish an empty retained message on each, unless its command_filter() is still
+  // subscribed. A retained command would run again at every connect.
+  std::vector<std::string> clear;
   std::vector<std::string> subscribe;
   // With QoS 0: an MQTT client sends a message with another QoS again if it hears
   // no confirmation, which repeats events and brings old values back.
@@ -136,8 +139,17 @@ class Bridge {
   // has paired one, because that would overwrite the one it looks for.
   Effects enable_backup(const BackupKey& key, bool may_restore);
 
+  // The ways in Fetch::ways that the radio can use. Without a call there is none.
+  void can_send(uint8_t ways) { ways_ = ways; }
+
+  // After each frame that has left: how long the radio took, and if the device's radio confirmed
+  // it. The bridge finds the rate for a download with it. Returns the rate for a repetition.
+  Rate sent(const Mac& to, Rate rate, uint32_t took_us, bool confirmed);
+
   // If a new device can pair now.
   bool is_pairing() const { return permit_join_until_.has_value(); }
+  // If a device gets its firmware now.
+  bool is_updating() const { return download_.has_value(); }
 
   // Call it after the constructor if the keys of the paired devices are gone, so
   // that Home Assistant shows it.
@@ -152,11 +164,16 @@ class Bridge {
   // For Home Assistant, which knows what the pins of the board do.
   Effects set_antenna(const BridgeAntenna& antenna);
 
+  // Call it when the radio is on another channel for good. What got lost on the old one says
+  // nothing about this one.
+  void changed_channel();
+
   // Call it after the constructor if the health messages have the chip's temperature.
   void has_temperature() { has_temperature_ = true; }
 
   const BridgeId& id() const { return own_; }
   // On this connection, so that messages to the bridge's own topics are in order.
+  bool has_links() const { return !links_.empty(); }
   bool has_name() const { return link_ == Link::Settled; }
   size_t device_count() const;  // without those that have moved to another bridge
 
@@ -179,6 +196,8 @@ class Bridge {
 
  private:
   static constexpr size_t kMaxRecent = 64;
+  // Without MQTT, there is also room for the devices in links after a lot of values
+  static constexpr size_t kMaxWaitingValues = 128;
 
   enum class Link : uint8_t {
     Away,
@@ -209,17 +228,41 @@ class Bridge {
     int8_t rssi;
   };
 
+  // The way of a packet that passed two relays, as the last one of them said.
+  struct TwoRelays {
+    Mac last;
+    Mac first;
+    uint64_t at;
+  };
+
   struct Nudge {
     uint8_t sent;
     uint64_t next;
   };
 
+  // A radio that a device's packets came from during an update: its own, or a relay
+  struct Path {
+    Mac radio;
+    int8_t rssi = -128;
+    bool takes_long_frames = false;
+    uint32_t failures = 0;   // how often it had too much trouble
+    uint32_t successes = 0;  // the last answers that arrived
+  };
+
   struct Update {
     uint32_t target = 0;  // the build that the user wants on it, 0 for none
-    uint8_t tries = 0;
+    uint8_t tries = 0;     // without getting further
+    uint32_t reached = 0;  // the end of the data that the device has, at most
     std::optional<unsigned> percent;
     std::optional<uint32_t> restarted;  // it had this epoch when it left to start the new firmware
     std::string note;
+    std::vector<Path> paths{};
+    std::optional<Mac> path{};  // the one that all answers take
+    uint32_t trouble = 0;       // on it
+    uint32_t asked_for = 0;     // where the data of the last Fetch started
+    uint64_t answered_at = 0;   // the last packet
+    bool repeated = false;      // the device sent it again
+    Mac answered_on{};          // the path of the last answer to that
   };
 
   // The one firmware that is on its way to a device. A block is empty until it
@@ -231,6 +274,17 @@ class Bridge {
     uint32_t size;
     uint64_t used_at;
     std::map<uint32_t, Bytes> blocks{};
+    Delivery delivery{};
+    std::optional<Mac> to{};  // the radio that the data goes to
+
+    // The rate for frames that can go faster, and what decides about the next one
+    Rate rate = Rate::Mbit11;
+    uint32_t trouble = 0;
+    uint32_t confirmed = 0;  // in a row, at this rate
+    uint32_t to_go_up = 0;   // that many
+    bool went_up = false;
+
+    uint32_t sent_to = 0;  // the end of the data that went out
   };
 
   // Whether a device is home. It is until it has been silent for some time, in which the
@@ -256,10 +310,13 @@ class Bridge {
     Bytes saved_settings;  // as they are in flash
     std::optional<Contact> contact;
     bool listening = false;
+    bool said_hello = false;  // since the bridge started
     bool stays_awake = false;  // the same, but also from before the bridge's last restart
     uint32_t expires_after_ms = 0;  // as its description says, 0 for never
     std::optional<Reachable> reachable;  // what the broker has, on this connection
     uint64_t listened_at = 0;  // when it last said so
+    bool passes_long_frames = false;  // as a relay
+    std::optional<uint64_t> heard_at;  // its own radio, not through a relay
     std::vector<std::string> watched;  // the paths of the last Hello
     // What Home Assistant knows about them, sorted. nullopt until a Hello has paths.
     std::optional<std::vector<std::string>> told;
@@ -268,6 +325,7 @@ class Bridge {
     std::map<uint8_t, KnownState> known;  // by entity id, only what can be toggled
     LossMeter loss;
     std::optional<RelaySignal> relay_signal;
+    std::optional<TwoRelays> two_relays;
     std::optional<uint64_t> diagnostics_at;
     bool to_announce = true;     // on this MQTT connection
     bool newly_paired = false;  // until it has described itself
@@ -281,7 +339,9 @@ class Bridge {
     std::optional<bool> met{};  // what the last value of its sensor said
     // It has set something that it has to set back, after the end of what started it
     bool open = false;
+    bool over() const { return back_at || setting_back; }
     std::optional<uint64_t> back_at{};  // since that end
+    std::optional<uint8_t> setting_back{};  // the control, until its device has the command
   };
 
   // A value that may have gone into a connection that was dead already.
@@ -294,7 +354,9 @@ class Bridge {
   // A device that asked to pair. It becomes a Device with its first Describe.
   struct Candidate {
     Mac mac;
-    PairResp response;
+    PacketType type;   // of the request
+    PublicKey device;  // from the request
+    Bytes response;
     Key key;
     uint64_t since;
   };
@@ -315,11 +377,14 @@ class Bridge {
   void raise_epoch(uint64_t now, Effects& out);
   void drop_old_epochs(uint64_t now, Effects& out);
   Result<void> pair(const Packet& packet, const RadioInfo& radio, uint64_t now, Effects& out);
+  std::optional<Error> refusal_for_code(const Packet& packet) const;
+  Result<Candidate> make_candidate(const Mac& mac, const CodePairReq& request, bool with_code,
+                                   uint64_t now) const;
   void refuse_pairing(const Mac& mac, Error reason, uint64_t now, Effects& out);
   Device& admit(const Mac& mac, Effects& out);
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
               uint64_t now, Effects& out);
-  Route route(const Mac& device, const Mac& source) const;
+  Route route(const Header& header, const Mac& source) const;
   Result<void> use(Device& device, const Packet& packet, uint64_t now, Effects& out);
   void follow_silence(Device& device, const Description& description, uint64_t now);
   void tell_presence(const Mac& mac, Device& device, bool home, Effects& out);
@@ -340,9 +405,13 @@ class Bridge {
 
   Result<void> command(const CommandTarget& target, std::string_view payload, uint64_t now,
                        Effects& out);
-  Result<void> set_control(const Mac& mac, Device& device, const Description& description,
-                           const Entity& entity, std::string_view command,
-                           std::optional<uint64_t> latest, uint64_t now, Effects& out);
+  // When a command is too old to act. A setting has no such time.
+  static std::optional<uint64_t> command_deadline(const Description& description,
+                                                  const Entity& entity, bool listening,
+                                                  uint64_t now);
+  Result<void> set_control(const Mac& mac, Device& device, const Entity& entity,
+                           std::string_view command, const CommandQueue::Lifetime& life,
+                           uint64_t now, Effects& out);
   void save_settings(const Mac& mac, Device& device, Effects& out);
   void forget(const Mac& mac, uint64_t now, Effects& out);
   void tell_watched(const Header& header, Device& device, Effects& out);
@@ -350,6 +419,7 @@ class Bridge {
   std::optional<std::string> time_at(uint64_t now) const;
   void announce(const Mac& mac, Device& device, uint64_t now, Effects& out);
   void remember(const Mac& mac, const Message& value, uint64_t now);
+  bool waits_for_mqtt(const Recent& recent) const;
   void drop_recent(const Mac& mac);
   void drop_old_recent(uint64_t now);
 
@@ -384,18 +454,30 @@ class Bridge {
                     const Report& report, uint64_t now, Effects& out);
   void follow_value(RunningLink& running, const Entity& entity, const Value& value, uint64_t now,
                     Effects& out);
-  void begin(RunningLink& running, uint64_t now, Effects& out);
-  static void end(RunningLink& running, uint64_t now);
+  // Why a link sets something, which says for how long a device can be out of reach
+  enum class Wanted { Now, WhileMet, Back };
+  void begin(RunningLink& running, Wanted wanted, uint64_t now, Effects& out);
+  void end(RunningLink& running, uint64_t now, Effects& out);
+  static void start_countdown(RunningLink& running, uint64_t now);
   void set_back(uint64_t now, Effects& out);
+  void set_back(RunningLink& running, uint64_t now, Effects& out);
+  bool still_sets_back(const RunningLink& running) const;
   bool is_open(const Mac& target, std::string_view control, std::string_view back) const;
+  void close(RunningLink& running, Effects& out) const;
+  void end_links(const Mac& target, const Entity& entity, std::string_view back, Effects& out);
+  static std::string_view turned_to(const Entity& entity, std::string_view command);
+  static bool can_wait(const Entity& entity, std::string_view command);
+  static CommandQueue::Lifetime back_lifetime(std::optional<uint64_t> usual, uint64_t now);
   void close_links(const Mac& target, std::string_view control, std::string_view back,
                    Effects& out);
-  void restart_links(const Mac& mac, uint64_t now);
+  void restart_links(const Mac& mac, uint64_t now, Effects& out);
   static void tell_failure(const ControlLink& link, Error error, Effects& out);
-  Result<void> control(const ControlLink& link, std::string_view command,
-                       std::optional<uint64_t> latest, uint64_t now, Effects& out);
+  Result<void> control(const ControlLink& link, std::string_view command, Wanted wanted,
+                       uint64_t now, Effects& out);
   bool changes_a_link(const Device& device, const Packet& packet) const;
   KnownState known_state(const ControlLink& link) const;
+  void ask_known_states(Effects& out);
+  bool hear_known_state(std::string_view topic, std::string_view payload, Effects& out);
   static void note_state(Device& device, const Entity& entity, const Value& value);
   bool is_linked(const Mac& mac) const;
   bool works_offline(const Device& device, const Packet& packet) const;
@@ -405,8 +487,22 @@ class Bridge {
   Result<void> install(const Mac& mac, Device& device, uint64_t now, Effects& out);
   Result<void> use_fetch(Device& device, const Packet& packet, uint64_t now, Effects& out);
   bool may_fetch(const Mac& mac, const Device& device) const;
-  // What answers a Fetch besides the ack, nullopt if there is nothing to fetch.
-  std::optional<Block> block_for(const Packet& packet) const;
+  // What answers a Fetch, without the ack. Empty if there is nothing to fetch.
+  struct Data {
+    std::vector<Block> blocks{};
+    Rate rate = Rate::Mbit1;
+    Rate relay_rate = Rate::Mbit1;  // for a relay to pass them on
+  };
+  Data blocks_for(const Packet& packet, const Mac& to);
+  void start_rate(const Mac& to);
+  Mac path_of(Device& device, const Packet& packet, const RadioInfo& radio, uint64_t now);
+  std::optional<Mac> path_of_copy(Device& device, const Header& header, const RadioInfo& radio,
+                                  uint64_t now);
+  static Path& path_to(Device& device, const Mac& radio);
+  void note_path(Device& device, const Header& header, const RadioInfo& radio);
+  static bool takes_long_frames(const Device& device, const Mac& mac, const Mac& to);
+  static bool is_better(const Path& a, const Path& b);
+  void on_trouble(Device& device, uint32_t trouble);
   void want_blocks(uint32_t first, Effects& out);
   void on_firmware(const FirmwareTopic& topic, std::string_view payload, Effects& out);
   void on_new_manifest(const std::string& product, Effects& out);
@@ -439,6 +535,7 @@ class Bridge {
 
   uint64_t booted_;
   SeqCounter seq_;
+  uint8_t ways_ = 0;  // see can_send()
   Link link_ = Link::Away;
   uint64_t asked_first_ = 0;  // on this connection
   uint64_t asked_last_ = 0;
@@ -452,6 +549,7 @@ class Bridge {
   std::vector<Recent> recent_;  // oldest first, one per topic
   std::vector<RunningLink> links_;
   // From the broker on this connection, until it is sure that they are for this bridge
+  std::vector<std::string> asked_states_;  // topics whose first message says how a control is
   std::optional<std::vector<ControlLink>> heard_links_;
 
   // The products of the devices, with the newest firmware on the broker.
@@ -463,6 +561,7 @@ class Bridge {
   std::optional<Faint> faint_;
   std::optional<Candidate> candidate_;
   std::string code_;
+  uint8_t code_answers_ = 0;  // since pairing opened. Each lets the other side try one code
   LastPairing last_pairing_;
   std::optional<BridgeLed> led_;  // none without an LED
   BridgeAntenna antenna_;

@@ -87,6 +87,8 @@ std::vector<Message> state_removals(const Mac& device, const Description& previo
 // The topics on which Home Assistant sets this device's controls, and the
 // one of its Forget button.
 std::vector<std::string> command_topics(const Mac& device, const Description& description);
+// One subscription for all of them.
+std::string command_filter(const Mac& device);
 
 // Reads what Home Assistant sent for a control. Fails with BadValue when the
 // text does not fit the entity.
@@ -106,16 +108,21 @@ struct UpdateStatus {
   bool in_progress = false;
   std::optional<unsigned> percent{};  // once the device fetches it
   std::string note{};                 // for people, why the last try failed
+  bool risky = false;                 // the device can't go back to its old firmware
 };
 
 Message update_message(const Mac& device, const UpdateStatus& status);
 std::string update_topic(const Mac& device);
+Message download_message(const Mac& device, const DownloadReport& report,
+                         const Delivery& delivery);
 
 // How the packets of a device reach the bridge.
 struct Route {
   std::string name = "Bridge";  // of the relay, for people
   std::optional<Mac> relay{};   // none if the device reaches the bridge itself
   std::optional<int> relay_rssi{};  // how well the relay hears the device, if it said so
+  std::optional<Mac> first_relay{};  // of two, if the last one said it
+  unsigned relays = 1;              // how many the packet passed, if there is one. Not authenticated
 };
 
 // The loss is nullopt while the bridge has heard too little to say. awake says that the

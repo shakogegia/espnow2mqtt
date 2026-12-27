@@ -69,7 +69,12 @@ jobs:
           tools/package_library.py library
           mkdir dist
           mv "library/espnow2mqtt-$VERSION.zip" "dist/espnow2mqtt-arduino-$VERSION.zip"
-          pio pkg pack library/espnow2mqtt -o "dist/espnow2mqtt-platformio-$VERSION.tar.gz"
+          # It downloads the list of licenses to check the package, which fails now and then.
+          for try in 1 2 3; do
+            pio pkg pack library/espnow2mqtt -o "dist/espnow2mqtt-platformio-$VERSION.tar.gz" && exit 0
+            sleep $((try * 20))
+          done
+          exit 1
 
       - name: Pack the printable case
         run: zip -r "dist/espnow2mqtt-case-$VERSION.zip" enclosure LICENSE

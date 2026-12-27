@@ -56,6 +56,9 @@ mqtt:
   password: !secret mqtt_password
   # espnow2mqtt publishes its own discovery messages.
   discovery: false
+  # The broker would keep the bridge's IP address, and Home Assistant would offer the board as a new
+  # ESPHome device even when it no longer uses Wi-Fi. It finds the bridge without that.
+  discover_ip: false
   log_topic: null
   # The bridge subscribes again after every connect. Without this, the broker
   # also keeps the topics of devices that are long gone.
@@ -65,6 +68,8 @@ mqtt:
   max_payload_size: 4096
 
 espnow:
+  # Lets ESP32s get their updates in frames of up to 1042 bytes. Costs up to 14 KB of RAM.
+  max_payload_size: 1042
 
 espnow2mqtt:
   # Only for a second bridge on the same MQTT server. Without a name, it finds one.

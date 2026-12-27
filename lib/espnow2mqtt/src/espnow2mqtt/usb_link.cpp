@@ -67,13 +67,15 @@ Bytes usb_frame(ByteView content) {
   return out;
 }
 
-std::optional<Bytes> UsbFrameReader::add(uint8_t byte) {
-  if (byte != 0) {
-    // Text can go on for ever without a zero
-    if (encoded_.size() == kMaxEncoded) too_long_ = true;
-    if (!too_long_) encoded_.push_back(byte);
-    return std::nullopt;
-  }
+std::optional<Bytes> UsbFrameReader::add(ByteView& bytes) {
+  const auto end = std::find(bytes.begin(), bytes.end(), 0);
+  const ByteView part = bytes.first(end - bytes.begin());
+  const bool ends = end != bytes.end();
+  bytes = bytes.skip(part.size() + (ends ? 1 : 0));
+  // Text can go on for ever without a zero
+  if (part.size() > kMaxEncoded - encoded_.size()) too_long_ = true;
+  if (!too_long_) encoded_.insert(encoded_.end(), part.begin(), part.end());
+  if (!ends) return std::nullopt;
   const Bytes encoded = std::exchange(encoded_, {});
   if (std::exchange(too_long_, false)) return std::nullopt;
   std::optional<Bytes> content = cobs_decode(encoded);
@@ -156,8 +158,8 @@ UsbLink::UsbLink() : answers_{session_frame(UsbFrameType::Close, 0)} {}
 
 std::vector<UsbLink::Event> UsbLink::receive(ByteView bytes, uint64_t now_ms) {
   std::vector<Event> events;
-  for (uint8_t byte : bytes) {
-    if (const auto content = reader_.add(byte)) handle(*content, now_ms, events);
+  while (!bytes.empty()) {
+    if (const auto content = reader_.add(bytes)) handle(*content, now_ms, events);
   }
   return events;
 }

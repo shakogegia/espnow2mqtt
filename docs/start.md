@@ -12,13 +12,11 @@ Your sensors, buttons and lamps talk to a small board, the **bridge**, which pas
 - **Home Assistant**, 2026.10 or later.
 - **An MQTT broker**, which passes the messages between the bridge and Home Assistant. If you have none, [step 1](#mqtt) installs it.
 - **A board for the bridge:** an ESP32 with Wi-Fi, such as an ESP32, S3, C3 or C6. How far it reaches depends on [its antenna](boards.md#bridge-board). See also [Supported boards](boards.md).
-- **A second board for a device:** another ESP32, or an ESP8266 such as a NodeMCU or a D1 mini.
+- **A board to connect to it:** another ESP32, or an ESP8266 such as a NodeMCU or a D1 mini. It can be a device that you already have.
 - **A USB cable that carries data.** Many charging cables don't.
 - **A computer with Chrome, Edge, or Firefox 151 or later**, to install the firmware from the browser.
 
-Only if you want to build the firmware yourself, or have none of these browsers, you need **ESPHome** 2026.12 or later, for example as the Home Assistant app.
-
-You don't need a sensor, wires or any programming to try it.
+For your own devices, you also need **ESPHome** 2026.12 or later, for example as the Home Assistant app, or Arduino. You don't need either to try the bridge.
 
 ## 1. Set up MQTT {#mqtt}
 
@@ -27,7 +25,7 @@ MQTT is how the bridge and Home Assistant talk to each other. The messages go th
 1. Open **Settings > Devices & services**, select **Add integration** and search for MQTT.
 2. Choose **Use the official Mosquitto Mqtt Broker app**. Home Assistant installs it and makes its own login.
 
-If Home Assistant runs in a container, it has no apps. Run a broker such as [Mosquitto](https://mosquitto.org/download/) yourself, and enter its address and login instead.
+If Home Assistant runs in a container, it has no apps. Run a broker such as [Mosquitto](https://mosquitto.org/download/) yourself, and enter its address and login instead. Set `persistence true` in its `mosquitto.conf`, and keep its data folder outside the container. Otherwise it forgets the last value of every device when it restarts.
 
 ## 2. Install the bridge
 
@@ -39,9 +37,9 @@ Instead of Wi-Fi, it can use a USB cable to the computer that runs Home Assistan
 
 [Install the ESP-NOW integration](integration.md) from the Marketplace or with HACS. It finds the bridge and adds the **ESP-NOW** page, where you pair devices.
 
-## 4. Install a first device
+## 4. Try it with a test device
 
-[Install the test device](test-device.md) on the second board, from your browser. There is nothing to wire. It has a measurement, a switch and a button to try. Its page goes on with pairing, which is also the next step here.
+This shows that the bridge works before you change your own devices. [Install the test device](test-device.md) on the second board, from your browser. There is nothing to wire. If you'd rather start with your own device, go to [step 6](#connect) and then pair it as in step 5.
 
 ## 5. Pair it with the bridge {#pair}
 
@@ -62,9 +60,11 @@ It worked when the page says that the device **is paired**. The device is then l
 
 A board that was paired before doesn't look for a bridge by itself. During the countdown, hold its **BOOT** button, or **FLASH** on an ESP8266, for 3 seconds and let go. For anything else, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
 
-## 6. Make your own
+## 6. Connect your own devices {#connect}
 
-- **You have a sensor for temperature, light or a door:** the [ready sensor](sensor.md) needs no config.
-- **You want something else:** look for it in the [examples](examples.md), or see [the three ways to make a device](devices.md).
+- **[With ESPHome](esphome.md):** take a config that you have, replace its Wi-Fi part with a few lines, and install it. This is the easiest way for most devices. For a new device, the **ESP-NOW** page [makes the config](esphome.md#first-device).
+- **[With Arduino](arduino.md):** add the library to your own sketch.
+
+Then [pair each device](pairing.md) once, as in step 5. The [examples](examples.md) show how to connect different things. For a simple sensor, there is also a [ready-made one](sensor.md) that needs no config.
 
 If something doesn't work, [Troubleshooting](troubleshooting.md) explains the messages and what to try.

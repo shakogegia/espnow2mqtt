@@ -4,6 +4,15 @@ from pathlib import Path
 import re
 from typing import Any
 
+from esphome.const import __version__ as ESPHOME_VERSION
+from esphome.core import EsphomeError
+
+# Before the imports that an older one doesn't have, or it would only name the first of them
+if tuple(int(part) for part in ESPHOME_VERSION.split(".")[:2]) < (2026, 12):
+    raise EsphomeError(
+        f"espnow2mqtt needs ESPHome 2026.12 or later, and this is {ESPHOME_VERSION}. Update ESPHome first."
+    )
+
 from esphome import pins
 import esphome.codegen as cg
 from esphome.components.esp32 import (
@@ -11,6 +20,7 @@ from esphome.components.esp32 import (
     get_esp32_variant,
     include_builtin_idf_component,
     require_mbedtls_curve25519,
+    require_mbedtls_sha512,
 )
 from esphome.components.esp32.const import VARIANT_ESP32, VARIANT_ESP32C2, VARIANT_ESP32C61
 from esphome.components.espnow import (
@@ -33,6 +43,7 @@ from esphome.const import (
     CONF_OUTPUT_POWER,
     CONF_PLATFORM,
     CONF_POWER_SAVE_MODE,
+    CONF_REBOOT_TIMEOUT,
     CONF_SENSOR,
     CONF_WIFI,
 )
@@ -47,6 +58,7 @@ WITHOUT_RMT = (VARIANT_ESP32C2, VARIANT_ESP32C61)
 
 CONF_ANTENNA_ID = "antenna_id"
 CONF_BACKUP_KEY = "backup_key"
+CONF_CHOOSE_CHANNEL = "choose_channel"
 CONF_COLOR_LED_PIN = "color_led_pin"
 CONF_CONNECTION = "connection"
 CONF_ESPNOW_ID = "espnow_id"
@@ -135,6 +147,7 @@ CONFIG_SCHEMA = cv.All(
                 pins.internal_gpio_output_pin_schema, _color_led_pin
             ),
             cv.Optional(CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT, default=False): cv.boolean,
+            cv.Optional(CONF_CHOOSE_CHANNEL, default=False): cv.boolean,
         }
     ).extend(cv.COMPONENT_SCHEMA),
     cv.only_on_esp32,
@@ -176,6 +189,11 @@ def _validate_wifi(config: ConfigType, full_config: ConfigType) -> None:
     for component in (CONF_WIFI, CONF_MQTT):
         if component not in full_config:
             raise cv.Invalid(f"espnow2mqtt needs '{component}:', unless it has '{CONF_CONNECTION}: {USB}'")
+    if config[CONF_CHOOSE_CHANNEL]:
+        raise cv.Invalid(
+            f"'{CONF_CHOOSE_CHANNEL}' is for a bridge with '{CONF_CONNECTION}: {USB}'. "
+            "On Wi-Fi, the bridge uses the channel of the router."
+        )
 
     for key, reason in (
         (
@@ -219,14 +237,18 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 async def to_code(config: ConfigType) -> None:
     # PlatformIO copies a file:// library once, and would keep the old code after an update
     cg.add_library("espnow2mqtt", None, LIBRARY.as_uri().replace("file://", "symlink://", 1))
-    # Packets use AES-CCM, and pairing X25519
+    # Packets use AES-CCM, and pairing X25519, with a code also SHA-512
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_CCM_C", True)
     require_mbedtls_curve25519()
+    require_mbedtls_sha512()
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECDH_C", True)
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED", True)
 
     is_usb = config[CONF_CONNECTION] == USB
     connection = cg.new_Pvariable(config[CONF_USB_CONNECTION_ID if is_usb else CONF_MQTT_CONNECTION_ID])
+
+    if not is_usb:
+        cg.add(connection.set_reboot_timeout(CORE.config[CONF_MQTT][CONF_REBOOT_TIMEOUT]))
 
     name = cg.new_Pvariable(config[CONF_NAME_ID])
     cg.add(name.set_connection(connection))
@@ -253,6 +275,8 @@ async def to_code(config: ConfigType) -> None:
         await cg.register_component(connection, {})
         await cg.register_parented(connection, config[CONF_ESPNOW_ID])
         cg.add(connection.set_bridge(var, name))
+        if config[CONF_CHOOSE_CHANNEL]:
+            cg.add(connection.set_choose_channel())
     if CONF_BACKUP_KEY in config:
         cg.add(var.set_config_backup_key(config[CONF_BACKUP_KEY]))
     if CONF_LED_PIN in config:

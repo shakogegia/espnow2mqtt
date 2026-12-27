@@ -1,0 +1,83 @@
+# How full a tank is, such as one for rain water. An ultrasonic sensor above the water
+# measures how far away it is.
+#
+# Use a sensor that works with 3.3 V, such as the HC-SR04P. One that needs 5 V also
+# answers with 5 V, which can damage the board. Keep it some 25 cm above the highest
+# water, because it can't measure what is closer.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# pins and the two distances below.
+#
+# A new device looks for a bridge until it finds one: turn on "Pair new devices" in
+# Home Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  trigger_pin: ${ 'GPIO25' if board.variant == 'esp32' else 'GPIO4' }
+  echo_pin: ${ 'GPIO26' if board.variant == 'esp32' else 'GPIO5' }
+  # How many meters the water is away from the sensor
+  when_empty: "1.50"
+  when_full: "0.25"
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-tank
+  friendly_name: ESP-NOW tank
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  sensors: [level]
+
+sensor:
+  - platform: ultrasonic
+    id: level
+    name: Level
+    trigger_pin: ${trigger_pin}
+    echo_pin: ${echo_pin}
+    timeout: 4m  # how far it listens for the echo
+    update_interval: 10s
+    icon: mdi:gauge
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    filters:
+      - filter_out: nan  # there was no echo
+      - median:  # waves and drops can give a wrong one
+          window_size: 6
+          send_every: 6
+      - calibrate_linear:
+          method: exact
+          datapoints:
+            - ${when_full} -> 100
+            - ${when_empty} -> 0
+      - clamp:
+          min_value: 0
+          max_value: 100
+
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:

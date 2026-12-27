@@ -1,0 +1,81 @@
+esphome:
+  name: wall-panel
+  on_boot:
+    priority: -100
+    then:
+      - component.update: screen
+
+esp32:
+  variant: esp32s3
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+i2c:
+  sda: GPIO8
+  scl: GPIO9
+
+font:
+  - file: "gfonts://Roboto"
+    id: small
+    size: 14
+
+time:
+  - platform: homeassistant
+    id: now_time
+
+sensor:
+  - platform: homeassistant
+    id: outside
+    entity_id: sensor.balcony_temperature
+    unit_of_measurement: "°C"
+    on_value:
+      - component.update: screen
+  - platform: homeassistant
+    name: Brightness of the lamp
+    entity_id: light.living_room
+    attribute: brightness
+    internal: true
+  - platform: homeassistant
+    name: Power
+    entity_id: sensor.power
+
+text_sensor:
+  - {platform: homeassistant, id: weather, entity_id: weather.home}
+  - platform: homeassistant
+    entity_id: climate.hall
+    id: hall_mode
+    attribute: hvac_action
+
+binary_sensor:
+  - platform: homeassistant
+    id: window
+    entity_id: binary_sensor.window
+  - platform: homeassistant
+    id: playing
+    entity_id: media_player.kitchen
+    attribute: is_volume_muted
+
+display:
+  - platform: ssd1306_i2c
+    id: screen
+    model: "SSD1306 128x64"
+    lambda: |-
+      // The time on top, and what is outside below it
+      it.strftime(0, 0, id(small), "%H:%M", id(now_time).now());
+      it.printf(0, 20, id(small), "%.1f °C # %s", id(outside).state, id(weather).state.c_str());
+      if (id(window).state) {
+        it.print(0, 40, id(small), "Window: open");
+      }

@@ -123,7 +123,7 @@ TEST(discovery_payload_maps_every_kind) {
   std::string expected =
       R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node","model":"HN-1",)"
       R"("sw_version":"1.2.0","via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-      R"("origin":{"name":"espnow2mqtt","sw_version":"0.14.0"},)"
+      R"("origin":{"name":"espnow2mqtt","sw_version":"0.28.0"},)"
       R"("availability":[{"topic":"espnow2mqtt/bridge/availability"},{"topic":)"
       R"("espnow2mqtt/246f28a1b2c3/reachable","value_template":)"
       R"("{{ 'offline' if value == 'offline' else 'online' }}"}],"availability_mode":"all",)"
@@ -304,8 +304,8 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
            std::string(
                R"({"device":{"identifiers":["espnow2mqtt_bridge_3485180d0e0f"],)"
                R"("connections":[["mac","34:85:18:0d:0e:0f"]],)"
-               R"("name":"ESP-NOW Bridge","model":"espnow2mqtt","sw_version":"0.14.0"},)"
-               R"("origin":{"name":"espnow2mqtt","sw_version":"0.14.0"},)"
+               R"("name":"ESP-NOW Bridge","model":"espnow2mqtt","sw_version":"0.28.0"},)"
+               R"("origin":{"name":"espnow2mqtt","sw_version":"0.28.0"},)"
                R"("components":{"connectivity":{"platform":"binary_sensor",)"
                R"("name":"Connection",)"
                R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_connectivity",)"
@@ -397,10 +397,10 @@ TEST(diagnostics_message_has_signal_and_loss) {
   CHECK_EQ(message.topic, std::string("espnow2mqtt/246f28a1b2c3/diagnostics"));
   CHECK_EQ(message.payload,
            std::string(R"({"rssi":-57,"loss":3,"route":"The \"hall\"",)"
-                       R"("relay":"246f28a1b2c4","awake":true})"));
-  CHECK_EQ(diagnostics_message(kDevice, -57, 3, {"Plug", relay, -61}, false).payload,
+                       R"("relay":"246f28a1b2c4","relays":1,"awake":true})"));
+  CHECK_EQ(diagnostics_message(kDevice, -57, 3, {"Plug", relay, -61, Mac{1, 2, 3, 4, 5, 6}, 2}, false).payload,
            std::string(R"({"rssi":-57,"loss":3,"route":"Plug","relay":"246f28a1b2c4",)"
-                       R"("relay_rssi":-61})"));
+                       R"("relays":2,"first_relay":"010203040506","relay_rssi":-61})"));
 }
 
 TEST(command_topics_cover_the_controls_and_forget) {

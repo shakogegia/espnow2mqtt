@@ -9,6 +9,15 @@ import re
 import time
 from typing import Any
 
+from esphome.const import __version__ as ESPHOME_VERSION
+from esphome.core import EsphomeError
+
+# Before the imports that an older one doesn't have, or it would only name the first of them
+if tuple(int(part) for part in ESPHOME_VERSION.split(".")[:2]) < (2026, 12):
+    raise EsphomeError(
+        f"espnow2mqtt needs ESPHome 2026.12 or later, and this is {ESPHOME_VERSION}. Update ESPHome first."
+    )
+
 from esphome import automation
 import esphome.codegen as cg
 from esphome.components import (
@@ -44,6 +53,7 @@ from esphome.components.esp32 import (
     request_wifi,
     require_mbedtls_curve25519,
     require_mbedtls_ecp,
+    require_mbedtls_sha512,
     require_mbedtls_tls_extras,
 )
 from esphome.components.esp8266.const import reserve_preferences
@@ -66,6 +76,8 @@ from esphome.const import (
     CONF_MODE,
     CONF_NAME,
     CONF_NUMBER,
+    CONF_ON_CONNECT,
+    CONF_ON_DISCONNECT,
     CONF_ON_VALUE,
     CONF_PIN,
     CONF_PLATFORM,
@@ -95,8 +107,8 @@ from esphome.types import ConfigType
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "espnow2mqtt_device"
-AUTO_LOAD = ["json"]
 
+CONF_ACCEPT_RISK = "accept_risk"
 CONF_ALARM_CONTROL_PANELS = "alarm_control_panels"
 CONF_AWAY_AFTER = "away_after"
 CONF_DEEP_SLEEP_ID = "deep_sleep_id"
@@ -153,7 +165,7 @@ LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
 MAX_ENTITIES = 64  # kMaxStoredEntities. The device also counts what a light and the like can do
 MAX_OPTIONAL = 32
 MAX_PAIRING_CODE = 32
-SAFE_PAIRING_CODE = 16
+SAFE_PAIRING_CODE = 6
 MAX_VERSION = 31  # kMaxFirmwareVersion
 PUBLIC_KEY_SIZE = 65  # SigningKey
 MAX_STRING = 63  # kMaxString
@@ -181,6 +193,7 @@ Siren = espnow2mqtt_device_ns.class_("Siren", cg.Component)
 SirenOnTrigger = automation.Trigger.template(cg.std_string, cg.float_)
 StateTrigger = automation.Trigger.template(cg.std_string)
 CallAction = espnow2mqtt_device_ns.class_("CallAction", automation.Action)
+ConnectedCondition = espnow2mqtt_device_ns.class_("ConnectedCondition", automation.Condition)
 PairAction = espnow2mqtt_device_ns.class_("PairAction", automation.Action)
 LawnMower = espnow2mqtt_device_ns.class_("LawnMower")
 LawnMowerStateAction = espnow2mqtt_device_ns.class_("LawnMowerStateAction", automation.Action)
@@ -217,6 +230,63 @@ ENTITY_LISTS = {
 
 # Only these have no value until something measures it
 READING_LISTS = (CONF_SENSORS, CONF_BINARY_SENSORS, CONF_TEXT_SENSORS)
+
+# What a config for Wi-Fi has and a device can't use
+RADIO_USERS = ("wifi", "espnow")
+NETWORKS = ("ethernet", "openthread")
+NETWORK_USERS = (
+    *("api", "ota", "mqtt", "web_server", "captive_portal", "http_request", "improv_serial"),
+    *("bluetooth_proxy", "safe_mode"),
+)
+NETWORK_PLATFORMS = {
+    "sensor": ("homeassistant", "wifi_signal"),
+    "binary_sensor": ("homeassistant", "status"),
+    "text_sensor": ("homeassistant", "wifi_info"),
+    "time": ("homeassistant", "sntp"),
+    "button": ("safe_mode",),
+    "switch": ("safe_mode",),
+}
+
+
+def _in_config_for_wifi(raw_config: ConfigType) -> list[str]:
+    """Return what has to go, as somebody finds it in the YAML."""
+    unusable = RADIO_USERS
+    if not any(network in raw_config for network in NETWORKS):
+        unusable += NETWORK_USERS
+    found = [name for name in unusable if name in raw_config]
+    if unusable == RADIO_USERS:
+        return found
+    for domain, platforms in NETWORK_PLATFORMS.items():
+        entries = raw_config.get(domain) or []
+        for entry in entries if isinstance(entries, list) else [entries]:
+            platform = entry.get(CONF_PLATFORM) if isinstance(entry, dict) else None
+            if platform in platforms and (name := f"{domain}.{platform}") not in found:
+                found.append(name)
+    return found
+
+
+def AUTO_LOAD() -> list[str]:
+    """Return what this component needs, and for a config that it refuses, what the rest needs.
+
+    ESPHome looks for missing components first and stops there. It would only say that something
+    such as "api" requires "network", and not that it has to go.
+    """
+    if _in_config_for_wifi(CORE.raw_config or {}):
+        return ["json", "network", "wifi", "api", "ota"]
+    return ["json"]
+
+
+def _no_network(config: ConfigType) -> ConfigType:
+    """Refuse a config that is still for Wi-Fi, with everything that has to go at once."""
+    if found := _in_config_for_wifi(CORE.raw_config or {}):
+        *others, last = (f"'{name}'" for name in found)
+        names = f"{', '.join(others)} and {last}" if others else last
+        raise cv.Invalid(
+            f"espnow2mqtt_device uses the radio itself and has no network, so remove {names}. The "
+            "device reaches Home Assistant through the bridge. What to use instead: "
+            "https://shakogegia.github.io/espnow2mqtt/esphome#change"
+        )
+    return config
 
 
 def _key(value: Any) -> str:
@@ -417,6 +487,16 @@ def _kind(entity: ConfigType) -> str | None:
     return next(kinds, None)
 
 
+def _acts_in_home_assistant(value: Any) -> bool:
+    """Return if an automation in the configuration scans tags or runs actions there."""
+    if isinstance(value, list):
+        return any(_acts_in_home_assistant(item) for item in value)
+    return isinstance(value, dict) and any(
+        name in (f"{DOMAIN}.call", f"{DOMAIN}.tag_scanned") or _acts_in_home_assistant(item)
+        for name, item in value.items()
+    )
+
+
 def _others(full_config: ConfigType) -> list[ConfigType]:
     return [
         entity
@@ -470,6 +550,12 @@ def _warn_about_the_rest(config: ConfigType, full_config: ConfigType) -> None:
             "espnow2mqtt_device can't show this kind of entity in Home Assistant: %s",
             ", ".join(unknown),
         )
+    does_more = config[CONF_RELAY] or config[CONF_WATCH] or _acts_in_home_assistant(full_config)
+    if not listed and not others and not does_more:
+        _LOGGER.warning(
+            "Nothing on this device has a 'name', so Home Assistant only shows how well it is connected. "
+            "Give a 'name' to each sensor, switch or the like that you want to see there"
+        )
 
 
 def _entities(config: ConfigType) -> list[tuple[str, int, ConfigType]]:
@@ -502,8 +588,7 @@ def _pairing_code(value: Any) -> str:
         raise cv.Invalid(f"The pairing code must have 1 to {MAX_PAIRING_CODE} bytes")
     if len(value) < SAFE_PAIRING_CODE:
         _LOGGER.warning(
-            "The pairing code is short. An attacker who interferes with the pairing can find it "
-            "by trying all short codes. Use %d random characters or more",
+            "The pairing code is short, so an attacker could guess it. Use %d random digits or more",
             SAFE_PAIRING_CODE,
         )
     return value
@@ -561,8 +646,25 @@ UPDATES_SCHEMA = cv.Schema(
         cv.Optional(CONF_BUILD): cv.int_range(min=1, max=0xFFFFFFFF),  # the time of the build
         cv.Optional(CONF_VERSION, default=""): _version,
         cv.Required(CONF_PUBLIC_KEY): _public_key,
+        cv.Optional(CONF_ACCEPT_RISK, default=False): cv.boolean,
     }
 )
+
+RISK = (
+    "An ESP8266 can't go back to its old firmware. If the new one doesn't work, or the power fails "
+    "while it is installed, the device stays dead until you connect it to a computer over USB"
+)
+
+
+def _accept_risk(updates: ConfigType) -> ConfigType:
+    """Refuse updates on a chip without a way back, until the user has read what can happen."""
+    if CORE.is_esp8266 and not updates[CONF_ACCEPT_RISK]:
+        raise cv.Invalid(
+            f"{RISK}. To use updates over ESP-NOW anyway, add '{CONF_ACCEPT_RISK}: true' below "
+            f"'{CONF_UPDATES}'. More on https://shakogegia.github.io/espnow2mqtt/updates#esp8266"
+        )
+    return updates
+
 
 WATCH_SCHEMA = cv.Schema(
     {
@@ -574,6 +676,11 @@ WATCH_SCHEMA = cv.Schema(
     }
 )
 
+CONNECTION_AUTOMATION = automation.validate_automation(
+    {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(automation.Trigger.template())}, single=True
+)
+
+
 def _chip_with_wifi(config: ConfigType) -> ConfigType:
     if CORE.is_esp8266:
         return config
@@ -581,6 +688,7 @@ def _chip_with_wifi(config: ConfigType) -> ConfigType:
 
 
 CONFIG_SCHEMA = cv.All(
+    _no_network,
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(Espnow2MqttDevice),
@@ -599,11 +707,13 @@ CONFIG_SCHEMA = cv.All(
             },
             cv.Optional(CONF_RELAY, default=False): cv.boolean,
             cv.Optional(CONF_RELAY_SWITCH): cv.use_id(switch.Switch),
-            cv.Optional(CONF_UPDATES): cv.All(cv.only_on_esp32, UPDATES_SCHEMA),
+            cv.Optional(CONF_UPDATES): cv.All(UPDATES_SCHEMA, _accept_risk),
             cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
             cv.OnlyWith(CONF_DEEP_SLEEP_ID, "deep_sleep"): cv.use_id(DeepSleepComponent),
             cv.Optional(CONF_SLEEP_WHEN_DELIVERED, default=False): cv.boolean,
             cv.Optional(CONF_SLEEP_SWITCH): cv.use_id(switch.Switch),
+            cv.Optional(CONF_ON_CONNECT): CONNECTION_AUTOMATION,
+            cv.Optional(CONF_ON_DISCONNECT): CONNECTION_AUTOMATION,
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _check_entities,
@@ -644,14 +754,6 @@ def _product_of(updates: ConfigType) -> str:
 
 def _final_validate(config: ConfigType) -> ConfigType:
     full_config = fv.full_config.get()
-    for other in ("wifi", "espnow"):
-        if other in full_config:
-            raise cv.Invalid(
-                f"espnow2mqtt_device uses the radio itself, so remove '{other}' and everything "
-                "that needs a network, such as api, mqtt and ota. The device reaches Home "
-                "Assistant through the bridge"
-            )
-
     if _is_automatic(config):
         config = _with_all_entities(config, full_config)
     _warn_about_the_rest(config, full_config)
@@ -674,6 +776,12 @@ def _final_validate(config: ConfigType) -> ConfigType:
     if CONF_UPDATES in config:
         with cv.prepend_path([CONF_UPDATES, CONF_PRODUCT]):
             _product(_product_of(config[CONF_UPDATES]))
+        if CORE.is_esp8266:
+            _LOGGER.warning(
+                "%s. Try each new firmware on a device within reach first%s",
+                RISK,
+                ", and don't update with a weak battery" if CONF_DEEP_SLEEP_ID in config else "",
+            )
 
     for presence in config[CONF_PRESENCE]:
         sleeps = full_config.get("deep_sleep", {}).get(CONF_SLEEP_DURATION)
@@ -730,7 +838,7 @@ def _final_validate(config: ConfigType) -> ConfigType:
 FINAL_VALIDATE_SCHEMA = _final_validate
 
 
-def _add_updates(var: MockObj, updates: ConfigType) -> None:
+def _add_rollback() -> None:
     require_mbedtls_ecp()  # to check the signature
     # ESPHome keeps every firmware that starts, but this one first has to reach the bridge.
     # The names are the same as with ESPHome's own enable_ota_rollback, which is only for 'ota'
@@ -740,6 +848,11 @@ def _add_updates(var: MockObj, updates: ConfigType) -> None:
         add_idf_sdkconfig_option("CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_BY_APP", True)
     else:
         add_idf_sdkconfig_option("CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE", True)
+
+
+def _add_updates(var: MockObj, updates: ConfigType) -> None:
+    if CORE.is_esp32:
+        _add_rollback()
     # Not in the schema, because ESPHome can keep a checked configuration for later
     build = updates.get(CONF_BUILD) or int(time.time())
     # Home Assistant and tools/ota.py find this in the binary
@@ -847,6 +960,7 @@ async def to_code(config: ConfigType) -> None:
     else:
         request_wifi()
         require_mbedtls_curve25519()
+        require_mbedtls_sha512()
         require_mbedtls_tls_extras(["CONFIG_MBEDTLS_CCM_C"])
 
     var = cg.new_Pvariable(config[CONF_ID])
@@ -910,6 +1024,12 @@ async def to_code(config: ConfigType) -> None:
         await automation.build_automation(
             trigger, [(cg.std_string, "x")], watch[CONF_ON_VALUE]
         )
+
+    for name, setter in ((CONF_ON_CONNECT, var.set_on_connect), (CONF_ON_DISCONNECT, var.set_on_disconnect)):
+        if name in config:
+            trigger = cg.new_Pvariable(config[name][CONF_TRIGGER_ID])
+            cg.add(setter(trigger))
+            await automation.build_automation(trigger, [], config[name])
 
 
 # Actions
@@ -977,6 +1097,19 @@ async def pair_to_code(
     config: ConfigType, action_id: ID, template_arg: cg.TemplateArguments, args: TemplateArgsType
 ) -> MockObj:
     var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    return var
+
+
+@automation.register_condition(
+    "espnow2mqtt_device.connected",
+    ConnectedCondition,
+    automation.maybe_simple_id({cv.GenerateID(): cv.use_id(Espnow2MqttDevice)}),
+)
+async def connected_to_code(
+    config: ConfigType, condition_id: ID, template_arg: cg.TemplateArguments, args: TemplateArgsType
+) -> MockObj:
+    var = cg.new_Pvariable(condition_id, template_arg)
     await cg.register_parented(var, config[CONF_ID])
     return var
 

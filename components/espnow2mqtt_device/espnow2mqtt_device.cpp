@@ -6,6 +6,9 @@
 #include <cmath>
 
 #include "describe.h"
+#ifdef USE_ESP8266
+#include "esphome/components/esp8266/preferences.h"
+#endif
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -59,6 +62,14 @@ class PreferencesPort final : public e2m::Esp8266Port {
     return rtc;
   }
   void keep_rtc(const e2m::DeviceRtc &rtc) override { this->rtc_.save(&rtc); }
+
+  std::optional<e2m::UpdateProblem> store_firmware(const e2m::FirmwarePart &part) override {
+    const auto problem = e2m::Esp8266Port::store_firmware(part);
+    // Until the restart, the order to install it is in RTC memory that ESPHome uses too
+    if (!problem && part.last)
+      esp8266::preferences_prevent_write(true);
+    return problem;
+  }
 
  protected:
   static constexpr uint32_t PREFERENCES_KEY = 0xE2D10001;
@@ -569,12 +580,9 @@ void Espnow2MqttDevice::start_() {
   options.pairing_code = this->pairing_code_;
   options.expire_after_s = this->expire_after_s_;
   options.updates = this->updates_;
+  options.accept_update_risk = true;  // the YAML has asked for it, on a chip where there is one
   options.relay = this->relay_;
-#ifdef USE_DEEP_SLEEP
-  options.stays_awake = this->deep_sleep_ == nullptr;
-#else
-  options.stays_awake = true;
-#endif
+  options.stays_awake = this->stays_awake_();
   this->device_.emplace(port(), std::move(options));
   this->device_->on_log([](const char *text) { ESP_LOGW(TAG, "%s", text); });
 
@@ -617,6 +625,7 @@ void Espnow2MqttDevice::start_() {
     this->mark_failed(LOG_STR("Can't start, see the log above"));
     return;
   }
+  this->warn_without_bridge_();
 
   uint8_t id = 0;
   for (const Entry &entry : this->entries_) {
@@ -672,12 +681,34 @@ void Espnow2MqttDevice::loop() {
     return;
 #endif
   this->device_->loop();
+  this->follow_connection_();
   // A device that searches waits only 40 ms on each channel for an answer through a relay
   this->high_freq_.set(this->relay_ || !this->device_->idle());
 #ifdef USE_DEEP_SLEEP
   if (this->sleep_when_delivered_)
     this->maybe_sleep_(started_ms);
 #endif
+}
+
+void Espnow2MqttDevice::warn_without_bridge_() {
+  if (this->stays_awake_())
+    this->status_set_warning(LOG_STR("no bridge answers"));
+}
+
+void Espnow2MqttDevice::follow_connection_() {
+  if (this->device_->connected() == this->connected_)
+    return;
+  this->connected_ = !this->connected_;
+  if (this->connected_) {
+    this->status_clear_warning();
+  } else {
+    this->warn_without_bridge_();
+  }
+  Trigger<> *trigger = this->connected_ ? this->on_connect_ : this->on_disconnect_;
+  if (trigger == nullptr)
+    return;
+  trigger->trigger();
+  this->changed_at_ = millis();
 }
 
 #ifdef USE_DEEP_SLEEP

@@ -38,11 +38,18 @@ bool is_authentic(const Manifest& manifest, const SigningKey& key);
 bool valid_product(std::string_view product);
 
 // The firmware is on the broker in blocks of this size, and the last one is
-// shorter. The bridge has RAM for two.
+// shorter. The bridge has RAM for three.
 constexpr uint32_t kFirmwareBlock = 2000;
 // What fits into one packet to the device.
 constexpr uint32_t kFirmwareChunk = 200;
 static_assert(kFirmwareBlock % kFirmwareChunk == 0);
+// How many packets of them one Fetch can get, all from the same block. A device can't take
+// frames while it erases a part of its flash, so its radio has to hold this many.
+constexpr uint8_t kMaxChunksPerFetch = 5;
+// The same between two ESP32s that can use longer frames. Two of them have a whole block.
+constexpr uint32_t kLongFirmwareChunk = 1000;
+constexpr uint8_t kMaxLongChunksPerFetch = 2;
+static_assert(kFirmwareBlock % kLongFirmwareChunk == 0 && kLongFirmwareChunk % kFirmwareChunk == 0);
 
 std::string manifest_topic(std::string_view product);
 std::string block_topic(std::string_view product, uint32_t build, uint32_t index);
@@ -66,6 +73,7 @@ enum class UpdateProblem : uint8_t {
   WrongContent,
   NoRoom,
   FlashFailed,
+  NeedsReset,
 };
 
 const char* update_problem_text(UpdateProblem problem);

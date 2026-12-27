@@ -1,5 +1,6 @@
 // A device that is too far from the bridge, one or two relays, and a real Bridge.
 
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <memory>
@@ -51,6 +52,9 @@ struct Line {
   std::deque<Air> air;
   std::vector<Publish> published;
   std::vector<Air> sent;
+  size_t reach = 1;
+  std::vector<size_t> off;           // places without power
+  std::optional<size_t> deaf_to;     // the bridge misses broadcasts from here
 
   Line(const std::vector<Mac>& macs, const std::vector<bool>& relays) {
     keep(rig::connect(bridge, now = 10000));
@@ -96,7 +100,9 @@ struct Line {
 
   void deliver(const Air& a) {
     for (size_t place = 0; place <= nodes.size(); ++place) {
-      if (distance(place, a.from) != 1) continue;
+      if (place == a.from || distance(place, a.from) > reach) continue;
+      if (std::count(off.begin(), off.end(), place) > 0) continue;
+      if (place == 0 && deaf_to == a.from && a.frame.to == kBroadcast) continue;
       if (a.frame.to != kBroadcast && a.frame.to != mac_at(place)) continue;
       if (place == 0) {
         keep(bridge.receive(a.frame.bytes, RadioInfo{mac_at(a.from), -50}, now));
@@ -177,9 +183,75 @@ TEST(relay_lets_no_frame_circle) {
   CHECK(up(relay, report, true, kNow + 49 + 50).has_value());
 }
 
+// Of a firmware, straight to the device that asked, so that its radio confirms it
+TEST(relay_hands_a_block_to_the_device_that_asked) {
+  const auto block = [](size_t size, Rate rate) {
+    const Header header{PacketType::Block, kBridge, Seq{1, 1}, 1, 0, kTtl};
+    Bytes sealed = *seal(Key{{1}}, header, Bytes(size - kHeaderSize - kTagSize));
+    set_relay_rate(sealed, rate);
+    return sealed;
+  };
+  Relay relay;
+  CHECK(up(relay, frame(PacketType::Fetch, kFar)).has_value());
+  const std::optional<Frame> passed =
+      relay.pass_on(block(kMaxLongFrame, Rate::Mbit11), kBridge, kPlug, kBridge, true, kNow + 5);
+  REQUIRE(passed.has_value());
+  CHECK(passed->to == kFar);
+  CHECK(passed->rate == Rate::Mbit11);
+  CHECK(open(Key{{1}}, passed->bytes).ok());
+  const Bytes short_one = block(kMaxFrame, Rate::Mbit1);
+  CHECK(relay.pass_on(short_one, kBridge, kPlug, kBridge, true, kNow + 6)->rate == Rate::Mbit1);
+
+  // The device may be near another relay by now
+  const uint64_t later = kNow + 1000;
+  CHECK(relay.pass_on(short_one, kBridge, kPlug, kBridge, true, later)->to == kBroadcast);
+  const Bytes ack = frame(PacketType::Ack, kBridge);
+  CHECK(relay.pass_on(ack, kBridge, kPlug, kBridge, true, kNow + 7)->to == kBroadcast);
+}
+
+// It can't check a Fetch, so a wrong one must not take the data away from the device
+TEST(relay_follows_no_fetch_that_can_be_a_wrong_one) {
+  const Mac other{1, 2, 3, 4, 5, 6};
+  const auto fetch = [](const Mac& origin, uint32_t counter, Seq seen = Seq{1, 1}, uint16_t hash = 0) {
+    const Header header{PacketType::Fetch, origin, Seq{seen.epoch, counter}, seen.counter, hash, kTtl};
+    return *seal(Key{{1}}, header, Bytes{1});
+  };
+  const Bytes block = frame(PacketType::Block, kBridge);
+  // Where the data goes after a Fetch of the device from its own radio, and this one
+  const auto goes_to = [&](const Bytes& wrong, const Mac& from, const Mac& first = kFar) {
+    Relay relay;
+    CHECK(relay.pass_on(fetch(kFar, 1), first, kPlug, kBridge, true, kNow).has_value());
+    CHECK(relay.pass_on(wrong, from, kPlug, kBridge, true, kNow + 1).has_value());
+    return relay.pass_on(block, kBridge, kPlug, kBridge, true, kNow + 2)->to;
+  };
+  CHECK(goes_to(fetch(kFar, 2), other) == kFar);
+  CHECK(goes_to(fetch(kFar, 2), kFar) == kFar);
+  // Of another home, with another epoch or description
+  CHECK(goes_to(fetch(other, 2, Seq{2, 1}), other) == kFar);
+  CHECK(goes_to(fetch(other, 2, Seq{1, 2}), other) == kFar);
+  CHECK(goes_to(fetch(other, 2, Seq{1, 1}, 7), other) == kFar);
+  // If it can be either, both hear it
+  CHECK(goes_to(fetch(other, 2), other) == kBroadcast);
+  CHECK(goes_to(fetch(kFar, 2), other, kLamp) == kBroadcast);
+  CHECK(goes_to(fetch(kFar, 2), kLamp, kLamp) == kLamp);
+  CHECK(goes_to(fetch(kFar, 2), kFar, kLamp) == kFar);
+}
+
+// An ESP8266 or an older version behind it could not take it
+TEST(relay_broadcasts_no_long_frame) {
+  Relay relay;
+  const auto block = [](size_t size) {
+    const Header header{PacketType::Block, kBridge, Seq{1, 1}, 1, 0, kTtl};
+    return *seal(Key{{1}}, header, Bytes(size - kHeaderSize - kTagSize));
+  };
+  CHECK(!relay.pass_on(block(kMaxFrame + 1), kBridge, kPlug, kBridge, true, kNow).has_value());
+  CHECK(relay.pass_on(block(kMaxFrame), kBridge, kPlug, kBridge, true, kNow).has_value());
+}
+
 TEST(relay_never_passes_on_a_pairing) {
   Relay relay;
-  for (PacketType type : {PacketType::PairReq, PacketType::PairResp}) {
+  for (PacketType type : {PacketType::PairReq, PacketType::PairResp, PacketType::CodePairReq,
+                          PacketType::CodePairResp}) {
     const Bytes plain = *frame_plain(Header{type, kFar, Seq{1, 1}, 0, 0, kTtl}, Bytes(72));
     CHECK(!up(relay, plain).has_value());
     CHECK(!relay.pass_on(plain, kBridge, kPlug, kBridge, true, kNow).has_value());
@@ -227,10 +299,82 @@ TEST(a_far_device_works_through_one_and_two_relays) {
     CHECK(session.set_value(1, 24).ok());
     line.run(200);
     const std::string topic = "espnow2mqtt/" + mac_text(kFar) + "/diagnostics";
-    const std::string signal = far == 2 ? R"(,"relay_rssi":-61)" : "";
+    const std::string signal =
+        far == 2 ? R"(,"relay_rssi":-61)" : ",\"first_relay\":\"" + mac_text(kLamp) + "\"";
     CHECK_EQ(line.last_on(topic), R"({"rssi":-50,"loss":null,"route":"Node 1","relay":")" +
-                                      mac_text(line.mac_at(1)) + "\"" + signal + "}");
+                                      mac_text(line.mac_at(1)) + R"(","relays":)" +
+                                      std::to_string(far - 1) + signal + "}");
   }
+}
+
+namespace {
+
+// Sends a new value, and returns the address that each try went to.
+std::vector<Mac> tries_of_a_report(Line& line, size_t place, float value) {
+  line.sent.clear();
+  CHECK(line.nodes[place - 1].session->set_value(1, value).ok());
+  line.run(200);
+  CHECK(line.nodes[place - 1].session->idle());
+  std::vector<Mac> tries;
+  for (const Line::Air& a : line.sent) {
+    if (a.from == place) tries.push_back(a.frame.to);
+  }
+  return tries;
+}
+
+}  // namespace
+
+TEST(a_device_with_a_weak_signal_stays_with_both_ways) {
+  const std::vector<Mac> both = {kBroadcast}, direct = {kBridge};
+  Line line({kPlug, kFar}, {true, false});
+  CHECK(line.nodes[1].session->set_value(1, 1).ok());
+  line.run(5000);
+  CHECK(tries_of_a_report(line, 2, 2) == both);
+
+  // Now the bridge hears it, too, and its own answer is the first one. That can be luck.
+  line.reach = 2;
+  for (int i = 0; i < 7; ++i) CHECK(tries_of_a_report(line, 2, 10 + i) == both);
+  // It was, so the count starts again, also over a deep sleep
+  line.deaf_to = 2;
+  CHECK(tries_of_a_report(line, 2, 20) == both);
+  line.deaf_to.reset();
+  for (int i = 0; i < 8; ++i) {
+    DeviceSession& session = *line.nodes[1].session;
+    DeviceRtc rtc = session.sleep();
+    session = *DeviceSession::wake(line.nodes[1].config, rtc);
+    CHECK(tries_of_a_report(line, 2, 30 + i) == both);
+  }
+  // So many in a row are no luck
+  for (int i = 0; i < 3; ++i) CHECK(tries_of_a_report(line, 2, 40 + i) == direct);
+}
+
+TEST(a_device_goes_back_to_the_bridge_when_its_relay_is_off) {
+  Line line({kPlug, kFar}, {true, false});
+  CHECK(line.nodes[1].session->set_value(1, 1).ok());
+  line.run(5000);
+  line.reach = 2;
+  line.off = {1};
+  line.deaf_to = 2;
+  CHECK(tries_of_a_report(line, 2, 2) == (std::vector<Mac>{kBroadcast, kBridge}));
+  CHECK_EQ(line.value_of(2), std::string("2"));
+  CHECK(tries_of_a_report(line, 2, 3) == std::vector<Mac>{kBridge});
+}
+
+TEST(the_name_of_the_first_relay_is_not_an_old_one) {
+  Line line({kPlug, kLamp, kFar}, {true, true, false});
+  DeviceSession& session = *line.nodes[2].session;
+  const auto names_it = [&](float value, uint32_t after_ms) {
+    line.run(after_ms);
+    CHECK(session.set_value(1, value).ok());
+    line.run(1000);
+    const std::string way = line.last_on("espnow2mqtt/" + mac_text(kFar) + "/diagnostics");
+    CHECK(way.find("\"relays\":2") != std::string::npos);
+    return way.find("\"first_relay\":\"" + mac_text(kLamp)) != std::string::npos;
+  };
+  CHECK(!names_it(1, 2000));  // the last relay hasn't said it yet
+  CHECK(names_it(2, 60 * 1000));
+  CHECK(!names_it(3, 4 * 60 * 1000));
+  CHECK(names_it(4, 60 * 1000));
 }
 
 TEST(a_nudge_reaches_a_listening_device_through_a_relay) {
@@ -264,6 +408,28 @@ TEST(relay_notes_only_the_signals_of_devices_that_it_hears_itself) {
   CHECK_EQ(kept.front().device[5], 8);
 }
 
+TEST(relay_notes_the_relay_before_it) {
+  Relay relay;
+  const auto pass = [&](const Mac& origin, const Mac& from, uint8_t ttl, uint32_t counter) {
+    return relay.pass_on(frame(PacketType::Report, origin, ttl, counter), from, kPlug, kBridge, true, kNow);
+  };
+  CHECK(pass(kFar, kFar, 2, 1).has_value());
+  CHECK(relay.take_first_relays(9).empty());
+
+  const Mac other = {0x24, 0x6f, 0x28, 0, 0, 9};
+  CHECK(pass(kFar, kLamp, 1, 2).has_value());
+  CHECK(!pass(kFar, other, 1, 2).has_value());  // the same packet, but the bridge gets the first copy
+  CHECK(!pass(kFar, other, 0, 3).has_value());
+  CHECK(relay.take_first_relays(9) == (std::vector<FirstRelay>{{kFar, kLamp}}));
+  CHECK(relay.take_first_relays(9).empty());
+
+  CHECK(pass(kFar, kLamp, 1, 4).has_value());
+  CHECK(pass(other, kLamp, 1, 1).has_value());
+  CHECK(pass(kFar, other, 1, 5).has_value());
+  CHECK(relay.take_first_relays(1) == (std::vector<FirstRelay>{{other, kLamp}}));
+  CHECK(relay.take_first_relays(9) == (std::vector<FirstRelay>{{kFar, other}}));
+}
+
 TEST(a_relay_sends_signals_only_to_a_bridge_that_wants_them) {
   DeviceConfig config;
   config.mac = kPlug;
@@ -280,24 +446,37 @@ TEST(a_relay_sends_signals_only_to_a_bridge_that_wants_them) {
   DeviceEffects last;
   while (!last.send) last = session.tick(++now);
 
+  std::vector<FirstRelay> first_relays;
   // What it sends after an answer to its last packet
-  const auto answer = [&](bool wants, bool resync) {
+  const auto answer = [&](bool wants, bool resync, bool extras = false) {
     const Header asked = open(flash.key, last.send->bytes)->header;
     Ack ack;
     ack.in_reply_to = asked.seq.counter;
     ack.wants_signals = wants;
+    ack.takes_extras = extras;
     ack.resync = resync;
     const Header header{PacketType::Ack, kBridge, Seq{1, ++counter}, asked.seq.epoch, 0, 0};
     last = session.receive(*seal(flash.key, header, encode(ack)), kBridge, now);
     const Bytes far = *seal(Key{{9}}, Header{PacketType::Report, kFar, Seq{1, counter}, 1, 0, 2},
                             Bytes{1, 2, 3});
-    if (!last.send) session.receive(far, kFar, now, kRssi);
+    const Bytes farther = *seal(Key{{8}}, Header{PacketType::Report, kLamp, Seq{1, counter}, 1, 0, 1},
+                                Bytes{1, 2, 3});
+    if (!last.send) {
+      session.receive(far, kFar, now, kRssi);
+      session.receive(farther, kFar, now, kRssi);
+    }
     while (!last.send) last = session.tick(++now);
-    return decode_hello(open(flash.key, last.send->bytes)->payload)->signals;
+    const Hello hello = *decode_hello(open(flash.key, last.send->bytes)->payload);
+    first_relays = hello.first_relays;
+    return hello.signals;
   };
   const std::vector<HeardDevice> heard = {{kFar, kRssi}};
   CHECK(answer(false, false).empty());
+  CHECK(first_relays.empty());
   CHECK(answer(true, false) == heard);
+  CHECK(first_relays.empty());
+  CHECK(answer(true, false, true) == heard);
+  CHECK(first_relays == (std::vector<FirstRelay>{{kLamp, kFar}}));
   CHECK(answer(false, true).empty());  // an older bridge has taken over
 }
 

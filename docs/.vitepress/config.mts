@@ -1,3 +1,4 @@
+import { markDiff, withTabs } from './diff'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitepress'
 
@@ -63,6 +64,10 @@ export default defineConfig({
         content: 'ESP-NOW to MQTT bridge (gateway) for Home Assistant, for battery-powered ESP32 and ESP8266 devices',
       },
     ],
+    // The picture that a link to the site shows on X, Mastodon and in chats
+    ['meta', { property: 'og:image', content: 'https://shakogegia.github.io/espnow2mqtt/social.png' }],
+    ['meta', { property: 'og:image:alt', content: 'Devices talk to the bridge over ESP-NOW, and the bridge talks to Home Assistant' }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
   ],
 
   vite: { plugins: [esp8266Message, visiblePassword] },
@@ -91,6 +96,16 @@ export default defineConfig({
           .replace(/^## \[(\d+)\.(\d+)\.(\d+)\] - (.+)$/gm, '## $1.$2.$3 {#v$1-$2-$3}\n\n_$4_')
       })
 
+      md.core.ruler.before('normalize', 'tabs', (state) => {
+        state.src = withTabs(state.src)
+      })
+
+      md.core.ruler.push('diff', (state) => {
+        for (const block of state.tokens) {
+          if (block.type === 'fence') Object.assign(block, markDiff(block.info, block.content))
+        }
+      })
+
       // The docs also have to work on GitHub, so they link to files of the repo
       // with relative paths. The site has no such pages, so point those at GitHub.
       md.core.ruler.push('repo-links', (state) => {
@@ -110,10 +125,12 @@ export default defineConfig({
   transformPageData(page) {
     const next: Record<string, object> = {
       'start.md': { text: 'Set up a bridge', link: '/bridges' },
-      'flash.md': { text: 'Try a test device', link: '/test-device' },
-      'usb.md': { text: 'Try a test device', link: '/test-device' },
-      'install.md': { text: 'Try a test device', link: '/test-device' },
-      'usb-esphome.md': { text: 'Try a test device', link: '/test-device' },
+      'convert.md': { text: 'Pair a device', link: '/pairing' },
+      'esphome.md': { text: 'Pair a device', link: '/pairing' },
+      'flash.md': { text: 'Connect an ESPHome device', link: '/esphome' },
+      'usb.md': { text: 'Connect an ESPHome device', link: '/esphome' },
+      'install.md': { text: 'Connect an ESPHome device', link: '/esphome' },
+      'usb-esphome.md': { text: 'Connect an ESPHome device', link: '/esphome' },
     }
     page.frontmatter.next ??= next[page.relativePath]
   },
@@ -125,7 +142,7 @@ export default defineConfig({
     nav: [
       { text: 'Get started', link: '/start' },
       { text: 'Bridge', link: '/bridges' },
-      { text: 'Make a device', link: '/devices' },
+      { text: 'Connect your devices', link: '/esphome' },
       { text: 'What’s new', link: '/changelog' },
       {
         text: 'Help',
@@ -162,6 +179,7 @@ export default defineConfig({
               { text: 'With ESPHome', link: '/usb-esphome' },
             ],
           },
+          { text: 'Switch between Wi-Fi and USB', link: '/switch-connection' },
           { text: 'Look after the bridge', link: '/bridge' },
           { text: 'Back up and replace it', link: '/backup' },
           { text: 'Its LED', link: '/led' },
@@ -175,23 +193,27 @@ export default defineConfig({
         ],
       },
       {
-        text: 'Make a device',
+        text: 'Connect your devices',
         items: [
-          { text: 'Try a test device', link: '/test-device' },
-          { text: 'Choose a way', link: '/devices' },
-          { text: 'From the browser', link: '/sensor' },
-          { text: 'With ESPHome', link: '/esphome' },
+          {
+            text: 'With ESPHome',
+            link: '/esphome',
+            items: [{ text: 'Convert an existing config', link: '/convert' }],
+          },
           { text: 'With Arduino', link: '/arduino' },
-          { text: 'Examples', link: '/examples' },
-          { text: 'Device types', link: '/types' },
-        ],
-      },
-      {
-        text: 'Use your devices',
-        items: [
           { text: 'Pair a device', link: '/pairing' },
           { text: 'Run on a battery', link: '/battery' },
           { text: 'Update over ESP-NOW (OTA)', link: '/updates' },
+          { text: 'Device types', link: '/types' },
+          { text: 'How devices behave', link: '/devices' },
+        ],
+      },
+      {
+        text: 'Examples',
+        items: [
+          { text: 'All examples', link: '/examples' },
+          { text: 'Test device', link: '/test-device' },
+          { text: 'Ready-made sensor', link: '/sensor' },
         ],
       },
       {

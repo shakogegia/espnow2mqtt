@@ -10,7 +10,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import textwrap
 import time
 import unittest
 
@@ -51,6 +50,7 @@ def esphome(
         path = Path(folder) / "test.yaml"
         path.write_text(text)
         for name, content in (files or {}).items():
+            (Path(folder) / name).parent.mkdir(parents=True, exist_ok=True)
             (Path(folder) / name).write_text(content)
         run = subprocess.run(
             [sys.executable, "-m", "esphome", *command, str(path)],
@@ -101,6 +101,27 @@ class PastedFiles(unittest.TestCase):
                 indent, line = sources[0]
                 self.assertRegex(line, rf"^{indent}  refresh: 0s( +#.*)?$")
 
+    def test_an_older_esphome_says_that_it_is_too_old(self):
+        old = (
+            "import runpy, esphome.const; esphome.const.__version__ = '2026.11.3'; "
+            "runpy.run_module('esphome', run_name='__main__')"
+        )
+        for name, path in (("device", "examples/esphome/light.yaml"), ("bridge", "firmware/bridge.yaml")):
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                text = (ROOT / path).read_text().replace(GITHUB, str(ROOT / "components"))
+                (Path(folder) / "test.yaml").write_text(text)
+                (Path(folder) / "secrets.yaml").write_text(SECRETS)
+                run = subprocess.run(
+                    [sys.executable, "-c", old, "config", f"{folder}/test.yaml"],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertNotEqual(run.returncode, 0)
+                output = run.stdout + run.stderr
+                self.assertIn("needs ESPHome 2026.12 or later, and this is 2026.11.3.", output)
+                self.assertNotIn("Traceback", output)
+
     def test_the_library_is_no_copy(self):
         # PlatformIO copies a file:// library once, and doesn't look at the original again
         for component in ("espnow2mqtt", "espnow2mqtt_device"):
@@ -112,8 +133,8 @@ class PastedFiles(unittest.TestCase):
         texts = {path.name: path.read_text() for path in self.EXAMPLES}
         # The first device of a new user
         page = (ROOT / "docs/esphome.md").read_text()
-        (first,) = re.findall(r"```yaml\n( +esphome:.*?)```", page, re.S)
-        texts["esphome.md"] = textwrap.dedent(first)
+        (first,) = re.findall(r"^```yaml\n(esphome:.*?)```", page, re.S | re.M)
+        texts["esphome.md"] = first
         secrets = "pairing_code: 0123456789abcdef"
 
         def generate(text: str) -> tuple[int, str, str]:
@@ -216,13 +237,39 @@ class Refused(unittest.TestCase):
     def test_wifi(self):
         self.refuse(
             "wifi: {ssid: a, password: abcdefgh}\nespnow2mqtt_device: {sensors: [humidity]}",
-            "espnow2mqtt_device uses the radio itself, so remove 'wifi'",
+            "espnow2mqtt_device uses the radio itself and has no network, so remove 'wifi'",
         )
+
+    def test_a_config_for_wifi_gets_the_whole_list(self):
+        self.refuse(
+            """
+wifi: {ssid: a, password: abcdefgh}
+api:
+ota: [{platform: esphome}]
+time: {platform: homeassistant}
+binary_sensor:
+  - {platform: status, name: Online}
+  - {platform: homeassistant, id: sun, entity_id: sun.sun}
+  - {platform: homeassistant, id: moon, entity_id: sensor.moon}
+espnow2mqtt_device:
+""",
+            "so remove 'wifi', 'api', 'ota', 'binary_sensor.status', 'binary_sensor.homeassistant' "
+            "and 'time.homeassistant'",
+        )
+
+    def test_what_is_left_of_a_config_for_wifi(self):
+        # ESPHome itself only says that "api" requires "network", if it comes first
+        self.refuse("api:\nespnow2mqtt_device:", "so remove 'api'. The device reaches Home Assistant")
+
+    def test_a_cable_can_have_what_needs_a_network(self):
+        network = "ethernet: {type: W5500, clk_pin: 4, mosi_pin: 5, miso_pin: 6, cs_pin: 7}\napi:\n"
+        code, output, _ = esphome(["config"], BASE + network + "espnow2mqtt_device:")
+        self.assertEqual(code, 0, output)
 
     def test_espnow(self):
         self.refuse(
             "espnow: {channel: 1}\nespnow2mqtt_device: {sensors: [humidity]}",
-            "espnow2mqtt_device uses the radio itself, so remove 'espnow'",
+            "espnow2mqtt_device uses the radio itself and has no network, so remove 'espnow'",
         )
 
     def test_a_list_with_another_kind_of_entity(self):
@@ -288,7 +335,7 @@ alarm_control_panel:
             self.assertEqual("has an alarm" in output, warns, output)
 
     def test_a_short_pairing_code_only_warns(self):
-        for size, warns in ((15, True), (16, False)):
+        for size, warns in ((5, True), (6, False)):
             code, output, _ = esphome(
                 ["config"], BASE + f"espnow2mqtt_device: {{pairing_code: {'x' * size}}}"
             )
@@ -421,7 +468,7 @@ interval:
     def test_wifi_on_an_esp8266(self):
         self.refuse(
             "wifi: {ssid: a, password: abcdefgh}\nespnow2mqtt_device: {sensors: [humidity]}",
-            "espnow2mqtt_device uses the radio itself, so remove 'wifi'",
+            "espnow2mqtt_device uses the radio itself and has no network, so remove 'wifi'",
             ESP8266,
         )
 
@@ -431,13 +478,30 @@ class Esp8266(unittest.TestCase):
         code, output, _ = esphome(["config"], ESP8266 + "espnow2mqtt_device: {sensors: [humidity]}")
         self.assertEqual(code, 0, output)
 
-    def test_takes_no_updates(self):
-        updates = f"{{product: garden, build: 1, public_key: {PUBLIC_KEY!r}}}"
-        code, output, _ = esphome(
-            ["config"], ESP8266 + f"espnow2mqtt_device: {{updates: {updates}}}"
-        )
-        self.assertNotEqual(code, 0)
-        self.assertIn("only available on", output)
+    UPDATES = f"public_key: {PUBLIC_KEY!r}, product: garden, build: 1"
+
+    def test_takes_updates_only_if_the_user_accepts_the_risk(self):
+        for more in ("", ", accept_risk: false"):
+            with self.subTest(more):
+                code, output, _ = esphome(
+                    ["config"], ESP8266 + f"espnow2mqtt_device: {{updates: {{{self.UPDATES}{more}}}}}"
+                )
+                self.assertNotEqual(code, 0)
+                output = " ".join(output.split())
+                self.assertIn("can't go back to its old firmware", output)
+                self.assertIn("connect it to a computer over USB", output)
+                self.assertIn("add 'accept_risk: true'", output)
+
+    def test_takes_updates_with_a_warning(self):
+        config = f"espnow2mqtt_device: {{updates: {{{self.UPDATES}, accept_risk: true}}}}"
+        code, output, main = esphome(["compile", "--only-generate"], ESP8266 + config)
+        self.assertEqual(code, 0, output)
+        self.assertIn("WARNING An ESP8266 can't go back to its old firmware", output)
+        self.assertNotIn("weak battery", output)
+        self.assertIn("->set_updates(&espnow2mqtt_updates);", main)
+        self.assertNotIn("USE_OTA_ROLLBACK", main)
+        _, output, _ = esphome(["config"], ESP8266 + "deep_sleep: {sleep_duration: 1min}\n" + config)
+        self.assertIn("don't update with a weak battery", output)
 
 
 class Relay(unittest.TestCase):
@@ -450,15 +514,43 @@ class Relay(unittest.TestCase):
 
 
 class Examples(unittest.TestCase):
-    def test_are_accepted(self):
-        for path in sorted((ROOT / "examples" / "esphome").glob("*.yaml")):
-            with self.subTest(path.name):
-                text = path.read_text().replace(
-                    "github://shakogegia/espnow2mqtt@main", str(ROOT / "components")
-                )
-                secrets = {"secrets.yaml": "pairing_code: 0123456789abcdef"}
-                code, output, _ = esphome(["config"], text, secrets)
-                self.assertEqual(code, 0, output)
+    CHIPS = ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61")
+
+    @staticmethod
+    def fits_all(path: Path) -> bool:
+        """Whether it finds the pin of the BOOT button by the chip."""
+        return "  boot_pin: ${" in path.read_text()
+
+    def test_are_accepted_for_every_chip_that_they_name(self):
+        def run(case: tuple[str, str]) -> tuple[int, str, str]:
+            name, chip = case
+            text = (ROOT / "examples/esphome" / name).read_text()
+            text = text.replace(GITHUB, str(ROOT / "components"))
+            text = text.replace("  variant: esp32\n", f"  variant: {chip}\n")
+            if chip in ("esp32c2", "esp32c61"):  # as the comment in the file says
+                text = text.replace("    non_blocking: true ", "    # ")
+            return esphome(["config"], text, {"secrets.yaml": "pairing_code: 0123456789abcdef"})
+
+        cases = [
+            (path.name, chip)
+            for path in sorted((ROOT / "examples/esphome").glob("*.yaml"))
+            for chip in (self.CHIPS if self.fits_all(path) else ["esp32"])
+        ]
+        self.assertGreater(len(cases), 150)
+        with ThreadPoolExecutor() as pool:
+            for case, (code, output, _) in zip(cases, pool.map(run, cases)):
+                with self.subTest(case):
+                    self.assertEqual(code, 0, output)
+
+    def test_leave_the_usb_port_alone(self):
+        # Its pins on an ESP32-C3. On an ESP32-C5, the flash has them.
+        for path in sorted((ROOT / "examples/esphome").glob("*.yaml")):
+            if self.fits_all(path):
+                with self.subTest(path.name):
+                    text = path.read_text()
+                    text = text.replace("'GPIO18' if board.variant == 'esp32'", "")
+                    text = text.replace("'GPIO19' if board.variant == 'esp32'", "")
+                    self.assertNotRegex(text, r"GPIO1[89]")
 
 
 class DeviceTypes(unittest.TestCase):
@@ -517,6 +609,20 @@ binary_sensor:
         )
         self.assertNotIn("Home Assistant gets only", output)
         self.assertIn("can't show this kind of entity in Home Assistant: 'Remote control'", output)
+
+    def test_a_device_with_nothing_to_show_says_so(self):
+        chip = self.CONFIG.split("\nsensor:")[0]
+        text = f"{chip}\nsensor: [{{platform: internal_temperature, id: inside%s}}]\nespnow2mqtt_device: {{%s}}\n"
+        for name, options, warned in (
+            ("", "", True),
+            (", name: Inside", "", False),
+            ("", "relay: true", False),
+            ("", "sensors: [{id: inside, key: a}]", False),
+        ):
+            with self.subTest(name=name, options=options):
+                code, output, _ = esphome(["config"], text % (name, options))
+                self.assertEqual(code, 0, output)
+                self.assertEqual("Nothing on this device has a 'name'" in output, warned)
 
     def test_with_a_list_it_names_the_others(self):
         code, output, _ = esphome(
@@ -661,6 +767,9 @@ espnow2mqtt_device:
   updates: {product: garden, build: 3, version: "1.10", public_key: """
             + PUBLIC_KEY
             + """}
+  on_connect: [logger.log: there]
+  on_disconnect:
+    - if: {condition: {not: {espnow2mqtt_device.connected: }}, then: [logger.log: gone]}
   switches: relay
   sensors:
     - Temperature
@@ -734,6 +843,9 @@ interval:
 
     def test_paths(self):
         self.has('bridge->add_watch("sun.sun", ', 'bridge->add_watch("light.desk#brightness", ')
+
+    def test_automations_for_the_connection(self):
+        self.has("bridge->set_on_connect(trigger", "bridge->set_on_disconnect(trigger", "ConnectedCondition<>")
 
     def test_a_scanned_tag_makes_a_scanner(self):
         self.has("bridge->set_scans_tags(true);", "->set_tag(")

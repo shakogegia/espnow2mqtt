@@ -1,0 +1,59 @@
+substitutions:
+  device: garden-pump
+  title: Garden pump
+  max_time: 10min
+
+esphome:
+  name: ${device}
+  friendly_name: ${title}
+
+esp8266:
+  board: d1_mini
+
+logger:
+  level: INFO
+
+external_components:
+  - source: github://shakogegia/espnow2mqtt@main
+    refresh: 0s
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+
+time:
+  - platform: espnow2mqtt_device
+    id: ha_time
+    on_time:
+      # Every morning, before the sun is out
+      - seconds: 0
+        minutes: 30
+        hours: 6
+        then:
+          - script.execute: water
+
+script:
+  - id: water
+    mode: restart
+    then:
+      - switch.turn_on: pump
+      - delay: ${max_time}
+      - switch.turn_off: pump
+
+switch:
+  - platform: gpio
+    id: pump
+    name: Pump
+    pin: D1
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - script.execute: water
+
+binary_sensor:
+  - platform: gpio
+    name: Button
+    pin:
+      number: D3
+      inverted: true
+    on_press:
+      then:
+        - switch.toggle: pump

@@ -26,6 +26,8 @@
 #include <nvs_flash.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <type_traits>
 #include <utility>
 
@@ -51,7 +53,7 @@ namespace {
 constexpr char kTag[] = "espnow2mqtt";
 constexpr char kNamespace[] = "e2m_device";
 constexpr char kState[] = "state";
-constexpr UBaseType_t kQueuedFrames = 8;
+constexpr UBaseType_t kQueuedFrames = 12;  // a block of a firmware in short ones has 10
 constexpr uint32_t kRestartDelayMs = 1000;
 constexpr uint64_t kSleepWithoutPinMs = 60000;
 
@@ -72,32 +74,51 @@ E2M_KEPT uint8_t ext0_gpio;
 
 static_assert(std::is_trivially_copyable_v<DeviceFlash>);
 
+// Allocated for each frame, because a few of an update are much longer than the others.
 struct RadioFrame {
   Mac from;
   int8_t rssi;
-  uint8_t size;
-  uint8_t data[kMaxFrame];
+  uint16_t size;
+  uint8_t data[];
 };
 
+#ifdef ESP_NOW_MAX_DATA_LEN_V2
+constexpr bool kTakesLongFrames = true;
+#else
+constexpr bool kTakesLongFrames = false;  // ESP-IDF before 5.4
+#endif
+
+// How much to erase at once. A flash needs only about three times as long for it as for 4 KB,
+// but nothing else runs in the meantime.
+constexpr uint32_t kEraseBlock = 64 * 1024;
+constexpr uint32_t kSector = 4096;
+
 StaticQueue_t queue_state;
-uint8_t queue_memory[kQueuedFrames * sizeof(RadioFrame)];
+uint8_t queue_memory[kQueuedFrames * sizeof(RadioFrame*)];
 QueueHandle_t radio_frames = nullptr;
 bool hears_all_devices = false;  // changes only while the radio is off
 
 // Runs in the Wi-Fi task. Leaves out what other projects send, and other devices unless
 // this one is a relay.
 void on_radio_frame(const esp_now_recv_info_t* info, const uint8_t* data, int size) {
-  if (size <= 0 || static_cast<size_t>(size) > kMaxFrame) return;
+  if (size <= 0) return;
   const Result<Header> header = peek_header({data, static_cast<size_t>(size)});
   if (!header) return;
   const bool from_bridge = packet_info(header->type).direction == Direction::BridgeToDevice;
   if (!from_bridge && !hears_all_devices) return;
-  RadioFrame frame;
-  std::copy_n(info->src_addr, frame.from.size(), frame.from.begin());
-  frame.rssi = static_cast<int8_t>(info->rx_ctrl->rssi);
-  frame.size = static_cast<uint8_t>(size);
-  std::copy_n(data, size, frame.data);
-  xQueueSend(radio_frames, &frame, 0);
+  auto* frame = static_cast<RadioFrame*>(std::malloc(sizeof(RadioFrame) + size));
+  if (!frame) return;
+  std::copy_n(info->src_addr, frame->from.size(), frame->from.begin());
+  frame->rssi = static_cast<int8_t>(info->rx_ctrl->rssi);
+  frame->size = static_cast<uint16_t>(size);
+  std::copy_n(data, size, frame->data);
+  if (!xQueueSend(radio_frames, &frame, 0)) std::free(frame);
+}
+
+RadioFrame* next_radio_frame() {
+  RadioFrame* frame = nullptr;
+  if (radio_frames) xQueueReceive(radio_frames, &frame, 0);
+  return frame;
 }
 
 bool worked(const char* what, esp_err_t error) {
@@ -172,10 +193,10 @@ class Esp32Port final : public DevicePort {
     hears_all_devices = hears_devices;
     if (!radio_frames) {
       radio_frames =
-          xQueueCreateStatic(kQueuedFrames, sizeof(RadioFrame), queue_memory, &queue_state);
+          xQueueCreateStatic(kQueuedFrames, sizeof(RadioFrame*), queue_memory, &queue_state);
     }
-    xQueueReset(radio_frames);
-    peer_.reset();
+    while (RadioFrame* old = next_radio_frame()) std::free(old);
+    peers_ = {};
 
     // The Wi-Fi driver posts events, but it needs no network stack.
     const esp_err_t loop = esp_event_loop_create_default();
@@ -222,20 +243,18 @@ class Esp32Port final : public DevicePort {
 
   // The session sends again if this fails.
   void send(const Frame& frame) override {
-    if (frame.to != kBroadcast && frame.to != peer_) {
-      if (peer_) worked("esp_now_del_peer", esp_now_del_peer(peer_->data()));
-      peer_.reset();
-      if (!add_peer(frame.to)) return;
-      peer_ = frame.to;
-    }
+    if (frame.to != kBroadcast && !use_peer(frame.to, frame.rate)) return;
     worked("esp_now_send", esp_now_send(frame.to.data(), frame.bytes.data(), frame.bytes.size()));
   }
 
   std::optional<HeardFrame> receive() override {
-    RadioFrame frame;
-    if (!radio_frames || !xQueueReceive(radio_frames, &frame, 0)) return std::nullopt;
-    return HeardFrame{frame.from, Bytes(frame.data, frame.data + frame.size), frame.rssi};
+    RadioFrame* frame = next_radio_frame();
+    if (!frame) return std::nullopt;
+    HeardFrame heard{frame->from, Bytes(frame->data, frame->data + frame->size), frame->rssi};
+    std::free(frame);
+    return heard;
   }
+  bool takes_long_frames() override { return kTakesLongFrames; }
 
   bool can_update() override { return true; }
   std::optional<UpdateProblem> store_firmware(const FirmwarePart& part) override {
@@ -244,10 +263,13 @@ class Esp32Port final : public DevicePort {
       update_ = 0;
       target_ = esp_ota_get_next_update_partition(nullptr);
       if (!target_ || part.size > target_->size) return UpdateProblem::NoRoom;
-      if (!worked("start update", esp_ota_begin(target_, OTA_WITH_SEQUENTIAL_WRITES, &update_))) {
+      // It erases only as much as this says
+      const uint32_t first = std::min(part.size, kEraseBlock);
+      if (!worked("start update", esp_ota_begin(target_, first, &update_))) {
         return UpdateProblem::FlashFailed;
       }
     }
+    if (!erase_for(part)) return UpdateProblem::FlashFailed;
     if (!worked("write update", esp_ota_write(update_, part.data.data(), part.data.size()))) {
       return UpdateProblem::FlashFailed;
     }
@@ -293,6 +315,16 @@ class Esp32Port final : public DevicePort {
   void log(const char* text) override { ESP_LOGW(kTag, "%s", text); }
 
  private:
+  // The blocks in which the part ends. store_firmware() has erased the first one.
+  bool erase_for(const FirmwarePart& part) {
+    const uint32_t end = part.offset + part.data.size();
+    const uint32_t block = (end - 1) / kEraseBlock * kEraseBlock;
+    if (block == 0 || block < part.offset) return true;
+    const uint32_t size =
+        (std::min(part.size - block, kEraseBlock) + kSector - 1) / kSector * kSector;
+    return worked("erase flash", esp_partition_erase_range(target_, block, size));
+  }
+
   bool open_flash() {
     if (nvs_ != 0) return true;
     esp_err_t error = nvs_flash_init();
@@ -304,6 +336,34 @@ class Esp32Port final : public DevicePort {
     }
     return worked("open flash", error) &&
            worked("open flash", nvs_open(kNamespace, NVS_READWRITE, &nvs_));
+  }
+
+  // Frames to one can still wait when a relay sends the first one to the other.
+  bool use_peer(const Mac& mac, Rate rate) {
+    if (peers_[0].mac != mac) std::swap(peers_[0], peers_[1]);  // the one used last is the first
+    Peer& peer = peers_[0];
+    if (peer.mac != mac) {
+      if (peer.mac) worked("esp_now_del_peer", esp_now_del_peer(peer.mac->data()));
+      peer = {};
+      if (!add_peer(mac)) return false;
+      peer.mac = mac;
+    }
+    if (peer.rate != rate) set_rate(mac, rate);
+    peer.rate = rate;
+    return true;
+  }
+
+  // Without it, the frames only take longer.
+  static void set_rate(const Mac& mac, Rate rate) {
+#ifdef ESP_NOW_MAX_DATA_LEN_V2
+    // All of 802.11b
+    constexpr wifi_phy_rate_t kPhyRates[kRates] = {WIFI_PHY_RATE_1M_L, WIFI_PHY_RATE_5M_L,
+                                                   WIFI_PHY_RATE_11M_L};
+    esp_now_rate_config_t config{};
+    config.phymode = WIFI_PHY_MODE_11B;
+    config.rate = kPhyRates[static_cast<size_t>(rate)];
+    worked("esp_now_set_peer_rate_config", esp_now_set_peer_rate_config(mac.data(), &config));
+#endif
   }
 
   static bool add_peer(const Mac& mac) {
@@ -429,7 +489,11 @@ class Esp32Port final : public DevicePort {
   nvs_handle_t nvs_ = 0;
   esp_ota_handle_t update_ = 0;
   const esp_partition_t* target_ = nullptr;
-  std::optional<Mac> peer_;
+  struct Peer {
+    std::optional<Mac> mac;
+    Rate rate = Rate::Mbit1;
+  };
+  std::array<Peer, 2> peers_;
   int8_t full_power_ = 0;  // in quarters of a dBm, from the last switch to low power
 };
 

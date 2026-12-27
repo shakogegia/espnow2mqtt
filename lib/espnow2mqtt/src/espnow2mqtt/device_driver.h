@@ -23,6 +23,11 @@
 
 namespace e2m {
 
+// How long a device on mains power stops to look for a bridge after answers with a wrong
+// pairing code. The time doubles, until the device restarts or its user calls pair().
+constexpr uint32_t kFirstPairWaitMs = 30 * 1000;
+constexpr uint32_t kLongestPairWaitMs = 60 * 60 * 1000;
+
 // Reset is any start that isn't a wake from deep sleep, and Pin is any wake that
 // isn't the timer's.
 enum class WakeReason : uint8_t { Reset, Timer, Pin };
@@ -86,14 +91,20 @@ class DevicePort {
   virtual bool can_lower_power() { return false; }
   virtual void set_low_power(bool) {}
   virtual std::optional<HeardFrame> receive() = 0;  // the oldest frame that waits, if any
+  virtual bool takes_long_frames() { return false; }  // more than kMaxFrame
 
   // A new firmware. A chip that can't update has nothing to change here.
   virtual bool can_update() { return false; }
+  // Whether the old firmware is still there while the new one is on trial. Without it, a
+  // firmware that doesn't work can only be repaired over USB.
+  virtual bool keeps_old_firmware() { return true; }
   // store_firmware() gets it piece by piece, from offset 0 again after a failure.
   // With the last piece, it makes the chip start it after restart().
   virtual std::optional<UpdateProblem> store_firmware(const FirmwarePart&) {
     return UpdateProblem::NoRoom;
   }
+  // Whether the radio takes frames in the meantime. If not, nobody sends any to it then.
+  virtual bool hears_while_storing() { return true; }
   // True after the first start of a new firmware. Any restart before
   // keep_firmware() then brings the old one back.
   virtual bool firmware_on_trial() { return false; }
@@ -111,7 +122,7 @@ struct DeviceOptions {
   std::string name{};
   std::string model{};
   std::string sw_version{};
-  std::string pairing_code{};   // the user types the same one into Home Assistant; may be empty
+  std::string pairing_code{};   // such as 6 random digits, which the user enters to pair it; may be empty
   // Then its values become unavailable; 0 for never. A device that stays_awake repeats
   // the last value of a BinarySensor and a TextSensor before that, but not of a Sensor.
   uint16_t expire_after_s = 0;
@@ -122,6 +133,9 @@ struct DeviceOptions {
   // Lets the device get new firmware through the bridge. A constant that lives as
   // long as the program. Its version replaces sw_version.
   const Updates* updates = nullptr;
+  // An ESP8266 takes updates only with this. It copies the new firmware over the old one, so
+  // it needs a USB cable if the new one doesn't work, or if the power fails during the copy.
+  bool accept_update_risk = false;
 };
 
 // Any number, text, bool, EnumIndex or AlarmState as a Value. NaN is an unknown value.
@@ -216,6 +230,9 @@ class DeviceDriver {
   void pair();
 
   bool paired() const { return session_ && session_->paired(); }
+  // If the bridge answered the last packet. A device that stays_awake asks it at least once a
+  // minute. Without Home Assistant or MQTT, the bridge still answers.
+  bool connected() const { return session_ && session_->connected(); }
   bool pairing() const { return session_ && pairing_; }
   bool idle() const { return !session_ || session_->idle(); }
   WakeReason wake_reason() const { return port_.wake_reason(); }
@@ -249,13 +266,14 @@ class DeviceDriver {
   bool queue_value(uint8_t entity, Value value);
   void keep_repeating(ReportItem item);
   void repeat_values();
-  uint32_t repeat_every_ms() const { return description_.expire_after_s * 500u; }
+  bool expires(const Entity& entity) const;
   bool watch_all();
   bool start_radio();
   void carry_out(const DeviceEffects& effects);
   void obey(const ReportItem& command);
   void hand_out(const StateValue& state);
   void heed(Notice notice);
+  void seek_bridge();
   void store(const FirmwarePart& part);
   void judge_firmware();
   bool accepted(const char* what, const Result<void>& result);
@@ -271,8 +289,9 @@ class DeviceDriver {
   std::vector<CommandHandler> on_command_;  // in the order of the entities
   std::vector<Attributes> attributes_;      // in the same order
   std::vector<Watch> watches_;
-  std::vector<ReportItem> repeated_;  // the last values, to report them again before they expire
+  std::vector<ReportItem> repeated_;  // the last values, to report them again
   uint64_t repeat_at_ = 0;
+  uint64_t repeat_expiring_at_ = 0;
   NoticeHandler on_notice_;
   LogHandler on_log_;
 
@@ -280,10 +299,13 @@ class DeviceDriver {
   bool radio_on_ = false;
   bool talked_ = false;  // sent something since begin()
   bool pairing_ = false;
+  std::optional<uint64_t> pair_at_;  // after answers with a wrong code
+  uint32_t pair_wait_ms_ = kFirstPairWaitMs;
   bool low_power_ = false;  // the log says so
   std::optional<Sleep> sleep_;
 
   std::string update_key_;  // as in Updates, empty if the device can't update
+  bool accept_update_risk_;
   std::optional<uint64_t> trial_ends_;  // of a new firmware
 };
 

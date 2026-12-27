@@ -1,0 +1,44 @@
+esphome:
+  name: bedroom
+  friendly_name: Bedroom
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+# Enable logging
+logger:
+
+external_components:
+  - source: github://shakogegia/espnow2mqtt@main
+    refresh: 0s
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+
+# The sensor sits below the lamp, so it reads a bit too much
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+
+sensor:
+  - platform: sht3xd
+    temperature:
+      name: Temperature
+      filters:
+        - offset: -0.8   # measured with another thermometer
+    humidity:
+      name: Humidity
+    update_interval: 60s
+
+  - platform: uptime
+    name: Uptime
+
+text_sensor:
+  - platform: version
+    name: ESPHome version
+
+button:
+  - platform: restart
+    name: Restart

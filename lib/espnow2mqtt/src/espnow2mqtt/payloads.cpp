@@ -9,11 +9,16 @@ namespace {
 
 constexpr bool Ack::*kAckFlags[] = {&Ack::commands_waiting, &Ack::describe_again, &Ack::resync,
                                     &Ack::nudge, &Ack::forgotten, &Ack::update_waiting,
-                                    &Ack::wants_signals};
+                                    &Ack::wants_signals, &Ack::takes_extras};
 
 constexpr uint8_t kListening = 1 << 0;
 constexpr uint8_t kHasConfirm = 1 << 1;
 constexpr uint8_t kHasSignals = 1 << 2;
+constexpr uint8_t kHasExtras = 1 << 3;
+
+// The types of the extras
+constexpr uint8_t kFirstRelay = 1;
+constexpr uint8_t kPassesLong = 2;
 
 constexpr uint8_t kUnknownYet = 0;
 constexpr uint8_t kHasValue = 1;
@@ -133,7 +138,8 @@ Result<Bytes> encode(const Hello& hello) {
   if (hello.paths.size() > 255 || hello.signals.size() > 255) return Error::TooLarge;
   Writer w(kMaxSealedPayload);
   w.u8((hello.listening ? kListening : 0) | (hello.confirm ? kHasConfirm : 0) |
-       (hello.signals.empty() ? 0 : kHasSignals));
+       (hello.signals.empty() ? 0 : kHasSignals) |
+       (hello.first_relays.empty() && !hello.passes_long_frames ? 0 : kHasExtras));
   if (hello.confirm) write_seq(w, *hello.confirm);
   w.u8(static_cast<uint8_t>(hello.paths.size()));
   for (const std::string& path : hello.paths) {
@@ -146,6 +152,16 @@ Result<Bytes> encode(const Hello& hello) {
       w.bytes(signal.device);
       w.u8(static_cast<uint8_t>(signal.rssi));
     }
+  }
+  for (const FirstRelay& first : hello.first_relays) {
+    w.u8(kFirstRelay);
+    w.u8(static_cast<uint8_t>(first.device.size() + first.relay.size()));
+    w.bytes(first.device);
+    w.bytes(first.relay);
+  }
+  if (hello.passes_long_frames) {
+    w.u8(kPassesLong);
+    w.u8(0);
   }
   return std::move(w).finish();
 }
@@ -165,6 +181,16 @@ Result<Hello> decode_hello(ByteView payload) {
       for (uint8_t& byte : signal.device) byte = r.u8();
       signal.rssi = static_cast<int8_t>(r.u8());
     }
+  }
+  while ((flags & kHasExtras) && !r.at_end() && !r.failed()) {
+    const uint8_t type = r.u8();
+    const uint8_t size = r.u8();
+    Reader extra(r.bytes(size));
+    if (type == kPassesLong) hello.passes_long_frames = true;
+    if (type != kFirstRelay) continue;  // from a newer device
+    const Mac device = extra.array<6>();
+    const Mac relay = extra.array<6>();
+    if (!extra.failed()) hello.first_relays.push_back({device, relay});
   }
   if (Result<void> status = r.finish(); !status) return status.error();
   if (!std::all_of(hello.paths.begin(), hello.paths.end(), valid_path)) return Error::BadPath;
@@ -192,11 +218,27 @@ Result<Call> decode_call(ByteView payload) {
   return call;
 }
 
+// 12 bits, 10 bits and 10 bits
+uint32_t pack(const DownloadReport& report) {
+  return std::min<uint32_t>(report.storing_ms / 100, 0xfff) << 20 |
+         std::min<uint32_t>(report.waiting_ms / 100, 0x3ff) << 10 |
+         std::min<uint32_t>(report.lost, 0x3ff);
+}
+
+DownloadReport unpack_report(uint32_t packed) {
+  return {(packed >> 20) * 100, (packed >> 10 & 0x3ff) * 100, packed & 0x3ff};
+}
+
+// Without the number of chunks, as older bridges and devices know it
+constexpr size_t kShortFetch = 9;
+
 Bytes encode(const Fetch& fetch) {
   Writer w(kMaxSealedPayload);
   w.u8(static_cast<uint8_t>(fetch.step));
   w.u32(fetch.build);
   w.u32(fetch.value);
+  if (fetch.chunks != 1 || fetch.ways != 0) w.u8(fetch.chunks);
+  if (fetch.ways != 0) w.u8(fetch.ways);
   return take(std::move(w));
 }
 
@@ -204,8 +246,13 @@ Result<Fetch> decode_fetch(ByteView payload) {
   Reader r(payload);
   const uint8_t step = r.u8();
   Fetch fetch{static_cast<FetchStep>(step), r.u32(), r.u32()};
+  if (payload.size() > kShortFetch) fetch.chunks = r.u8();
+  if (payload.size() > kShortFetch + 1) fetch.ways = r.u8();
   if (Result<void> status = r.finish(); !status) return status.error();
-  if (step > static_cast<uint8_t>(FetchStep::Failed)) return Error::BadValue;
+  if (step > static_cast<uint8_t>(FetchStep::Failed) || fetch.chunks == 0 ||
+      (fetch.ways & ~kAllWays) != 0) {
+    return Error::BadValue;
+  }
   return fetch;
 }
 
@@ -232,7 +279,7 @@ Result<Piece> decode_piece(ByteView payload) {
 }
 
 Bytes encode(const Block& block) {
-  Writer w(kMaxSealedPayload);
+  Writer w(kMaxLongFrame - kHeaderSize - kTagSize);
   write_ack(w, block.ack);
   w.u32(block.offset);
   w.bytes(block.data);

@@ -7,6 +7,8 @@
 #include <utility>
 #include <variant>
 
+#include "espnow2mqtt/toolchain.h"
+
 namespace e2m {
 
 enum class Error : uint8_t {
@@ -52,6 +54,10 @@ enum class Error : uint8_t {
   NotStarted,
   BadAttribute,
   AlreadyPaired,
+  NeedsCode,
+  HasNoCode,
+  TooOldForCode,
+  TooManyTries,
 };
 
 inline const char* error_name(Error error) {
@@ -67,8 +73,9 @@ inline const char* error_name(Error error) {
       "JustBooted",     "PairingClosed", "PairingBusy",  "TooFarAway",
       "TooManyDevices", "NotPaired",     "QueueFull",    "NoSavedState",
       "NotStarted",     "BadAttribute", "AlreadyPaired",
+      "NeedsCode",      "HasNoCode",     "TooOldForCode", "TooManyTries",
   };
-  static_assert(std::size(kNames) == static_cast<size_t>(Error::AlreadyPaired) + 1);
+  static_assert(std::size(kNames) == static_cast<size_t>(Error::TooManyTries) + 1);
   return kNames[static_cast<size_t>(error)];
 }
 
@@ -124,6 +131,15 @@ inline const char* error_text(Error error) {
       return "another device is pairing";
     case Error::AlreadyPaired:
       return "it is already paired, press its Forget device button first";
+    case Error::NeedsCode:
+      return "it has a pairing code, enter that first";
+    case Error::HasNoCode:
+      return "it has no pairing code, start again without one";
+    case Error::TooOldForCode:
+      return "it has no pairing code, or its espnow2mqtt is too old for one below 16 characters, "
+             "so update it first";
+    case Error::TooManyTries:
+      return "too many tries with a wrong code, start again";
     case Error::TooFarAway:
       return "too far away, hold it within a meter of the bridge";
     case Error::TooManyDevices:

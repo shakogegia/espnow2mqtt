@@ -2,7 +2,8 @@
 
 Your devices appear in Home Assistant through its MQTT integration. This project's own integration adds an **ESP-NOW** page to the sidebar. If you don't have it yet, [install it](integration.md). On the page you can:
 
-- pair, rename and forget devices, and rename bridges
+- pair and forget devices, and give each device and bridge a name and an area
+- [make the config of a new device](esphome.md#first-device) in ESPHome
 - see the signal, packet loss, battery and last contact of each device
 - see [what needs attention](#what-needs-attention), and which device connects through which relay
 - look up [what happened](#recent-activity)
@@ -28,14 +29,14 @@ The page lists each device that has a problem, and what you can do about it:
 |---|---|
 | No report | The device is silent for longer than its `expire_after`, or for 5 minutes if it never sleeps. Without an `expire_after`: three missed reports for a device that wakes at regular times, and 7 days for the others, such as a button |
 | Low battery | Below 15% |
-| Lost packets | 20% or more |
+| Lost packets | 30% or more for at least half an hour. A weak signal alone is no problem, because each packet is sent up to four times |
 | Failed update | Until the update works |
 
-A device isn't listed as silent while its bridge is offline, because then nobody can hear it.
+A device isn't listed as silent while its bridge is offline, because then nobody can hear it. If a relay is silent, the page lists only the relay and not the silent devices behind it.
 
 **Settings > Repairs** shows the lasting problems too, so you notice them without opening the page: a device that has been silent for an hour longer than in the table, a low battery, and a bridge that has been offline for an hour. If a relay is silent, it shows only the relay and not the devices behind it. Each message goes away by itself when the problem is solved. To turn this off, open **Settings > Devices & services > ESP-NOW**, select the settings of the integration and turn off **Show problems under Repairs**.
 
-If a device uses a [relay](relay.md), or you have several bridges, **Connections** above the devices shows who connects through whom. Bridges older than 0.6.0 show less here, so [update yours](bridge.md#updates).
+If a device uses a [relay](relay.md), or you have several bridges, **Connections** above the devices sorts them by the way of their latest packet: straight to the bridge, or through which relay. Bridges older than 0.6.0 show less here, so [update yours](bridge.md#updates).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-connections-dark.webp">

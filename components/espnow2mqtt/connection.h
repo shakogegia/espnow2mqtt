@@ -43,6 +43,9 @@ class Connection {
   virtual void subscribe(const std::string &topic) = 0;
   virtual void unsubscribe(const std::string &topic) = 0;
 
+  /// If the bridge also has work without the MQTT server, so a restart can't just try the connection again
+  virtual void set_has_other_work(bool has_other_work) {}
+
   /// For a bridge that can't work: says "offline" and stays away
   virtual void give_up() = 0;
   /// The availability topic belongs to another bridge now, so the next restart says nothing on it

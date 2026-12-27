@@ -27,6 +27,8 @@ constexpr PacketInfo kPacketTypes[] = {
     {PacketType::Fetch, Direction::DeviceToBridge, Framing::Sealed},
     {PacketType::Block, Direction::BridgeToDevice, Framing::Sealed},
     {PacketType::Picture, Direction::DeviceToBridge, Framing::Sealed},
+    {PacketType::CodePairReq, Direction::DeviceToBridge, Framing::Plain},
+    {PacketType::CodePairResp, Direction::BridgeToDevice, Framing::Plain},
 };
 
 constexpr bool rows_follow_type_values() {
@@ -43,6 +45,10 @@ std::optional<PacketType> parse_type(uint8_t raw) {
 }
 
 Framing framing(PacketType type) { return packet_info(type).framing; }
+
+size_t max_frame(PacketType type) {
+  return type == PacketType::Block ? kMaxLongFrame : kMaxFrame;
+}
 
 Nonce nonce_for(const Header& header) {
   Nonce nonce{};
@@ -74,12 +80,13 @@ const PacketInfo& packet_info(PacketType type) {
 
 Result<Header> peek_header(ByteView frame) {
   if (frame.size() < kHeaderSize) return Error::Truncated;
-  if (frame.size() > kMaxFrame) return Error::TooLarge;
+  if (frame.size() > kMaxLongFrame) return Error::TooLarge;
   Reader r(frame);
   if (r.array<2>() != kMagic) return Error::BadMagic;
   if (r.u8() != kProtocolVersion) return Error::BadVersion;
   std::optional<PacketType> type = parse_type(r.u8());
   if (!type) return Error::UnknownType;
+  if (frame.size() > max_frame(*type)) return Error::TooLarge;
   Header header{*type, r.array<6>(), {r.u32(), r.u32()}, r.u32(), r.u16(), 0};
   const uint8_t hops = r.u8();
   header.ttl = hops & 0x0F;
@@ -102,14 +109,21 @@ void set_tries(Bytes& frame, size_t tries) {
   frame[kTtlOffset] = static_cast<uint8_t>(capped << 4 | (frame[kTtlOffset] & 0x0F));
 }
 
+void set_relay_rate(Bytes& frame, Rate rate) { set_tries(frame, static_cast<size_t>(rate)); }
+
+Rate relay_rate(const Header& header) {
+  if (header.type != PacketType::Block) return Rate::Mbit1;
+  return static_cast<Rate>(std::min<size_t>(header.tries, kRates - 1));
+}
+
 void set_ttl(Bytes& frame, uint8_t ttl) {
   frame[kTtlOffset] = static_cast<uint8_t>((frame[kTtlOffset] & 0xF0) | (ttl & 0x0F));
 }
 
 Result<Bytes> seal(const Key& key, const Header& header, ByteView payload) {
   if (framing(header.type) != Framing::Sealed) return Error::WrongFraming;
-  if (payload.size() > kMaxSealedPayload) return Error::TooLarge;
-  Writer w(kMaxFrame);
+  if (kHeaderSize + payload.size() + kTagSize > max_frame(header.type)) return Error::TooLarge;
+  Writer w(max_frame(header.type));
   write_header(w, header);
   Result<Bytes> sealed = ccm_seal(key, nonce_for(header), w.written().first(kAadSize), payload);
   if (!sealed) return sealed.error();

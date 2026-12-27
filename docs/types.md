@@ -1,6 +1,6 @@
 # Device types
 
-This is what a device can be, how it appears in Home Assistant, and the name of its list under `espnow2mqtt_device` in [ESPHome](esphome.md#your-own-config). To start from a complete config, see [Examples](examples.md).
+This is what a device can be, how it appears in Home Assistant, and the name of its list under `espnow2mqtt_device` in [ESPHome](esphome.md#options). To start from a complete config, see [Examples](examples.md).
 
 | Device | In Home Assistant | In ESPHome |
 |---|---|---|
@@ -51,7 +51,7 @@ espnow2mqtt_device:
 - The device itself watches its sensors and sounds the siren, so it also does that while Home Assistant or the bridge is off.
 - The device checks the code. Home Assistant asks for one and passes on what somebody typed, but doesn't know the right one. What they typed goes through your MQTT broker as plain text, and over the air it is encrypted.
 - The device drops an action that reaches it more than a minute late.
-- Give an alarm a [pairing code](pairing.md), so that nobody else can pair with it while it is new or after **Forget device**. ESPHome warns if it has none.
+- Give an alarm a [pairing code](pairing.md#code), so that nobody else can pair with it while it is new or after **Forget device**. ESPHome warns if it has none.
 
 In Arduino, add an entity of the kind `EntityKind::AlarmPanel`. Its `options` say what it can do, such as `arm_home`, `arm_away`, `trigger` and `code`. Its handler gets the action and the code with `parse_alarm_command(text)`, and must check the code. Report the state with `device.set(alarm, AlarmState::ArmedAway)`.
 

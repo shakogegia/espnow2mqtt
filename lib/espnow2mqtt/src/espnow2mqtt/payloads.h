@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -22,13 +23,14 @@ struct Ack {
   bool forgotten = false;  // the bridge deleted the device, which should drop its key
   bool update_waiting = false;  // the user wants the device to fetch a firmware
   bool wants_signals = false;   // a Hello may have signals, which older bridges refuse
+  bool takes_extras = false;    // and the same for its extras, of which it skips unknown ones
 };
 
 inline bool operator==(const Ack& a, const Ack& b) {
   return a.in_reply_to == b.in_reply_to && a.commands_waiting == b.commands_waiting &&
          a.describe_again == b.describe_again && a.resync == b.resync && a.nudge == b.nudge &&
          a.forgotten == b.forgotten && a.update_waiting == b.update_waiting &&
-         a.wants_signals == b.wants_signals;
+         a.wants_signals == b.wants_signals && a.takes_extras == b.takes_extras;
 }
 
 Bytes encode(const Ack& ack);
@@ -68,11 +70,27 @@ inline bool operator==(const HeardDevice& a, const HeardDevice& b) {
 
 constexpr size_t kSignalSize = 7;  // bytes in a Hello, after one byte for their number
 
+// The relay that handed a packet of a device to this one, which passed it on to the bridge.
+struct FirstRelay {
+  Mac device{};
+  Mac relay{};
+};
+
+inline bool operator==(const FirstRelay& a, const FirstRelay& b) {
+  return a.device == b.device && a.relay == b.relay;
+}
+
+// Bytes in a Hello, as one of its extras
+constexpr size_t kFirstRelaySize = 14;
+constexpr size_t kPassesLongSize = 2;
+
 struct Hello {
   bool listening = false;
   std::optional<Seq> confirm;       // the batch that the device has applied
   std::vector<std::string> paths;  // the Home Assistant states that it wants
   std::vector<HeardDevice> signals{};   // only if the bridge wants them
+  std::vector<FirstRelay> first_relays{};  // only if it takes extras
+  bool passes_long_frames = false;         // the same. A relay can pass them on
 };
 
 Result<Bytes> encode(const Hello& hello);
@@ -92,15 +110,48 @@ Result<Call> decode_call(ByteView payload);
 enum class FetchStep : uint8_t {
   Manifest,  // which firmware is it? The bridge answers with a Block
   Data,      // value is an offset in the firmware. The bridge answers with a Block
-  Done,      // the device now restarts with the new firmware
+  Done,      // the device now restarts with the new firmware. value is a DownloadReport
   Failed,    // value is an UpdateProblem
 };
+
+// Faster ways to send the data, for a Fetch that asks for them. With the manifest, the bridge
+// says which ones it can use.
+constexpr uint8_t kLongChunks = 1;  // in chunks of kLongFirmwareChunk
+constexpr uint8_t kFastRate = 2;    // see Frame::fast
+constexpr uint8_t kAllWays = kLongChunks | kFastRate;
+// Only in an offer: the bridge can use them through a relay too.
+constexpr uint8_t kThroughRelay = 4;
 
 struct Fetch {
   FetchStep step = FetchStep::Manifest;
   uint32_t build = 0;  // of the firmware, 0 for Manifest
   uint32_t value = 0;
+  uint8_t chunks = 1;  // how many Blocks the device wants, only for Data
+  uint8_t ways = 0;    // how they should come
 };
+
+// Why a download took as long as it did. pack() makes it fit into value, in steps of 100 ms and
+// not above what has room. Older devices say 0.
+struct DownloadReport {
+  uint32_t storing_ms = 0;  // in the flash
+  uint32_t waiting_ms = 0;  // for data that the bridge didn't have yet
+  uint32_t lost = 0;        // answers that didn't come, or not completely
+};
+
+// How the bridge sent a firmware. It counts this itself.
+struct Delivery {
+  uint32_t size = 0;                        // of the firmware
+  std::array<uint32_t, kAllWays + 1> answers{};  // with data, by Fetch::ways
+  // That the radio of the device or the relay confirmed, by Rate, and those that it didn't
+  std::array<uint32_t, kRates> packets{};
+  uint32_t unconfirmed = 0;
+  uint32_t again = 0;    // answers with data that the bridge had sent already
+  uint32_t relayed = 0;  // answers with data through a relay
+  uint64_t radio_us = 0;     // that all packets took
+};
+
+uint32_t pack(const DownloadReport& report);
+DownloadReport unpack_report(uint32_t packed);
 
 Bytes encode(const Fetch& fetch);
 Result<Fetch> decode_fetch(ByteView payload);
@@ -123,9 +174,15 @@ Result<Piece> decode_piece(ByteView payload);
 // An Ack instead of it means that there is nothing to fetch now.
 struct Block {
   Ack ack;
+  // Of the data in the firmware. With the manifest, see offer().
   uint32_t offset = 0;
   Bytes data;  // empty if the bridge doesn't have it yet
 };
+
+// What a Fetch can ask for: how many chunks, and above that the ways. Older bridges say 0, and
+// don't understand a Fetch that asks for several. Devices with 0.21 take all of it as the
+// number of chunks, but never ask for more than 5.
+constexpr uint32_t offer(uint8_t chunks, uint8_t ways) { return chunks | uint32_t{ways} << 8; }
 
 Bytes encode(const Block& block);
 Result<Block> decode_block(ByteView payload);

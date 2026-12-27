@@ -1,6 +1,7 @@
 """The bridges on USB cables that the user has added. Each is a subentry of the config entry."""
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 import struct
 from typing import Any
 
@@ -17,11 +18,14 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.setup import async_setup_component
 
 from .const import CONF_REPLACES, DOMAIN, SUBENTRY_USB_BRIDGE
-from .handover import HandoverError
+from .handover import HandoverError, leftover_entry
 from .usb_bridge import CONNECTED, CONNECTING, UsbBridge
 from .usb_link import Request
+from .usb_update import check_button_id
 
 NO_PIN = 255
+USB_MANIFEST = "/manifest-usb"  # in the address of the firmware from the browser
+SWITCHING = "switching"  # a state, while the bridge changes to Wi-Fi
 
 
 def usb_bridge_title(mac: str) -> str:
@@ -45,6 +49,7 @@ ACTIONS: dict[str, tuple[Request, Callable[[dict[str, Any]], bytes]]] = {
         lambda values: bytes([len(values["low"]), *values["low"], *values["high"]]),
     ),
     "set_channel": (Request.SET_CHANNEL, lambda values: bytes([values["channel"]])),
+    "scan_channels": (Request.SCAN_CHANNELS, lambda _: b""),
 }
 
 
@@ -69,6 +74,8 @@ class UsbBridges:
         self._changed = changed
         self._found = found
         self._bridges: dict[str, UsbBridge] = {}  # by subentry
+        self._borrowed: set[str] = set()  # subentries, with their port
+        self._leaving: set[str] = set()  # subentries
         self._unsubscribe: list[CALLBACK_TYPE] = []
 
     async def async_start(self) -> None:
@@ -98,6 +105,36 @@ class UsbBridges:
         """Return the subentry of the bridge with this MAC address."""
         return next((s for s in self._wanted() if s.unique_id == mac), None)
 
+    @contextmanager
+    def leaving(self, subentry: ConfigSubentry) -> Iterator[None]:
+        """Show that the bridge changes to Wi-Fi. Raises HandoverError if it does so already."""
+        if subentry.subentry_id in self._leaving:
+            raise HandoverError("busy")
+        self._leaving.add(subentry.subentry_id)
+        self._changed()
+        try:
+            yield
+        finally:
+            self._leaving.discard(subentry.subentry_id)
+            self._changed()
+
+    @callback
+    def async_remove(self, subentry: ConfigSubentry) -> None:
+        """Forget a bridge that has no cable any more."""
+        if subentry.subentry_id in self._entry.subentries:
+            self._hass.config_entries.async_remove_subentry(self._entry, subentry.subentry_id)
+
+    @asynccontextmanager
+    async def async_borrow_port(self, subentry: ConfigSubentry) -> AsyncIterator[str]:
+        """Let go of the port of a bridge for a while, for something else than its messages."""
+        self._borrowed.add(subentry.subentry_id)
+        try:
+            await self._async_follow()
+            yield subentry.data[CONF_PORT]
+        finally:
+            self._borrowed.discard(subentry.subentry_id)
+            await self._async_follow()
+
     @callback
     def async_all(self) -> list[UsbBridge]:
         """Return the bridges that answer."""
@@ -109,14 +146,21 @@ class UsbBridges:
         return [
             {
                 "id": subentry.subentry_id,
+                "entry_id": self._entry.entry_id,
                 "mac": subentry.unique_id,
                 "title": subentry.title,
                 "port": subentry.data[CONF_PORT],
                 # None while one port closes and the other opens
-                "state": bridge.state if bridge else CONNECTING,
+                "state": SWITCHING
+                if subentry.subentry_id in self._leaving
+                else bridge.state
+                if bridge
+                else CONNECTING,
                 "detail": bridge.detail if bridge else "",
                 "chip": bridge.info.get("chip") if bridge else None,
                 "version": bridge.info.get("version") if bridge else None,
+                # Not with the firmware that somebody has built with ESPHome
+                "can_use_wifi": bool(bridge and USB_MANIFEST in bridge.info.get("manifest", "")),
             }
             for subentry in self._wanted()
             for bridge in [self._bridges.get(subentry.subentry_id)]
@@ -145,6 +189,22 @@ class UsbBridges:
         self._changed()
 
     @callback
+    def async_leftovers(self) -> list[tuple[str, ConfigEntry]]:
+        """Return the bridges on cables that ESPHome's integration still has, by MAC address.
+
+        Their firmware has no Wi-Fi, so ESPHome can't reach them any more. A bridge that this
+        integration switched to the cable has none, but one that somebody flashed does.
+        """
+        return [
+            (bridge.mac, old)
+            for subentry in self._wanted()
+            if CONF_REPLACES not in subentry.data
+            and (bridge := self._bridges.get(subentry.subentry_id))
+            and bridge.state == CONNECTED
+            and (old := leftover_entry(self._hass, bridge.mac))
+        ]
+
+    @callback
     def _async_leave_wifi(self, subentry: ConfigSubentry) -> None:
         """Remove ESPHome's entry of a bridge that works on its cable now."""
         entries = self._hass.config_entries
@@ -162,8 +222,10 @@ class UsbBridges:
         self._hass.config_entries.async_update_subentry(
             self._entry, subentry, unique_id=mac, title=title
         )
-        # The update of the old bridge, and its device unless MQTT has it too
+        # The entities of the old bridge, and its device unless MQTT has it too
         entities = er.async_get(self._hass)
+        if button := entities.async_get_entity_id("button", DOMAIN, check_button_id(old)):
+            entities.async_remove(button)
         if update := entities.async_get_entity_id("update", DOMAIN, old):
             device_id = entities.entities[update].device_id
             entities.async_remove(update)
@@ -175,7 +237,11 @@ class UsbBridges:
                 )
 
     async def _async_follow(self) -> None:
-        wanted = {s.subentry_id: s.data[CONF_PORT] for s in self._wanted()}
+        wanted = {
+            s.subentry_id: s.data[CONF_PORT]
+            for s in self._wanted()
+            if s.subentry_id not in self._borrowed
+        }
         old = [i for i, bridge in self._bridges.items() if wanted.get(i) != bridge.port]
         new = [i for i in wanted if i not in self._bridges or i in old]
         gone = [self._bridges.pop(i) for i in old]

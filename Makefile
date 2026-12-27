@@ -11,7 +11,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OUT := $(BUILD)/obj/lib
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o channel_scan.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
 ENTITIES := $(BUILD)/entities
@@ -39,13 +39,13 @@ ESP8266_CXXFLAGS := -std=gnu++17 -Os -Wall -Wextra -DESP8266 -DMMU_IRAM_SIZE=0x8
 	-mtext-section-literals -fno-exceptions -fno-rtti -fno-builtin -fno-tree-loop-distribute-patterns \
 	-ffunction-sections -fdata-sections
 ESP8266_SRC := $(wildcard test/esp8266/*.S test/esp8266/*.cpp) \
-	$(addprefix test/host/,check.cpp test_crypto.cpp test_protocol.cpp test_pairing.cpp) \
+	$(addprefix test/host/,check.cpp test_crypto.cpp test_cpace.cpp test_protocol.cpp test_pairing.cpp) \
 	$(filter-out %_device.cpp,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
 
 # What test-versions compares with this code. The first one stands for devices that nobody
 # has updated for a long time, and the last one is a recent release. The code has to work
 # with both. Add a release here if it changed the protocol.
-OLD_RELEASES := v0.6.0 v0.11.0
+OLD_RELEASES := v0.6.0 v0.11.0 v0.21.0
 OLD_RELEASE_URL := https://github.com/shakogegia/espnow2mqtt/archive/refs/tags
 
 # The bridge's chip: make bridge CHIP=esp32s3
@@ -63,7 +63,7 @@ ESPHOME_INSTALLED := $(ESPHOME_VENV)/.esphome-$(ESPHOME_VERSION)
 export ESPHOME_DATA_DIR := $(CURDIR)/$(BUILD)/esphome
 
 # The simulation runs as separate targets, so that make -j spreads it out.
-# E2M_SIM_SEEDS=5000 make -j4 sim runs it for longer.
+# E2M_SIM_SEEDS=5000 make -j4 sim runs it for longer, as the workflow "Long simulation" does every week.
 SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
@@ -129,6 +129,7 @@ examples:
 	$(PIO) run -d examples/mains $(BOARDS:%=-e %)
 	$(PIO) run -d examples/battery $(BOARDS:%=-e %)
 	$(PIO) run -d examples/remote $(BOARDS:%=-e %)
+	$(PIO) run -d examples/climate $(BOARDS:%=-e %)
 	$(PIO) run -d examples/light $(BOARDS:%=-e %)
 
 # Apart from the others, because it installs another compiler.
@@ -149,12 +150,15 @@ esphome-examples: $(ESPHOME_INSTALLED)
 esphome-esp8266: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../../components compile examples/esphome/esp8266.yaml
 	$(ESPHOME) -s source ../../components compile examples/esphome/esp8266-battery.yaml
+	$(ESPHOME) compile test/esphome/updates-esp8266.yaml
 	$(ESPHOME) compile test/esphome/device-types-esp8266.yaml
 
 # What the ESPHome components accept, refuse and generate. Compiles nothing.
 test-yaml: $(ESPHOME_INSTALLED)
 	$(ESPHOME_VENV)/bin/python test/esphome/test_device_yaml.py
 	$(ESPHOME_VENV)/bin/python test/esphome/test_bridge_yaml.py
+	$(ESPHOME_VENV)/bin/python test/esphome/test_website_configs.py
+	$(ESPHOME_VENV)/bin/python test/esphome/test_starter.py
 
 # The blueprint and the bridge's messages in Home Assistant itself.
 test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages $(BUILD)/usb_bridge
@@ -246,7 +250,7 @@ $(BUILD)/esp8266_tests.elf: $(ESP8266_SRC) $(wildcard $(LIB_SRC)/espnow2mqtt/*.h
 $(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(BUILD)/obj/test/signer.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -Wl,--wrap=$(SEAL) -o $@ $^
 
-$(BUILD)/bridge_sim: $(BUILD)/obj/bridge_sim/test_component.o $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
+$(BUILD)/bridge_sim: $(BUILD)/obj/bridge_sim/test_component.o $(BUILD)/obj/test/signer.o $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
 # The same bridge with a real cable, for test-ha.
@@ -261,7 +265,7 @@ $(BUILD)/test_entities: $(ENTITIES_OBJS) $(ENTITIES)/libesphome.a $(LIB_OBJS) $(
 
 # This Makefile compiles the old library too, in a namespace of its own.
 .PRECIOUS: $(BUILD)/versions/%/lib/.extracted $(BUILD)/versions/%/old.a
-$(BUILD)/versions/%/test_versions: $(BUILD)/obj/versions/test_versions.o $(BUILD)/obj/versions/check.o $(BUILD)/versions/this.a $(BUILD)/versions/%/old.a $(MBEDCRYPTO)
+$(BUILD)/versions/%/test_versions: $(BUILD)/obj/versions/test_versions.o $(BUILD)/obj/versions/check.o $(BUILD)/obj/test/signer.o $(BUILD)/versions/this.a $(BUILD)/versions/%/old.a $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
 # From git if it has the release. A download in GitHub Actions has only the newest commit.
@@ -329,6 +333,7 @@ $(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CXXFLAGS := $(filter-out -std=c+
 $(BUILD)/obj/bridge_sim/component.o: components/espnow2mqtt/espnow2mqtt.cpp
 $(BUILD)/obj/bridge_sim/antenna.o: components/espnow2mqtt/antenna.cpp
 $(BUILD)/obj/bridge_sim/board_pins.o: components/espnow2mqtt/board_pins.cpp
+$(BUILD)/obj/bridge_sim/channel_scan.o: components/espnow2mqtt/channel_scan.cpp
 $(BUILD)/obj/bridge_sim/chip_temperature.o: components/espnow2mqtt/chip_temperature.cpp
 $(BUILD)/obj/bridge_sim/color_led.o: components/espnow2mqtt/color_led.cpp
 $(BUILD)/obj/bridge_sim/led.o: components/espnow2mqtt/led.cpp

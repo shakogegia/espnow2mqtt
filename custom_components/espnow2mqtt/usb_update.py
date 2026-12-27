@@ -14,11 +14,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util.json import json_loads_object
 
-from .const import DOMAIN
+from .const import DOCS, DOMAIN
 from .handover import HandoverError
 from .usb_bridge import UsbBridge
 from .usb_link import Request
 
+WIFI_MANIFEST = f"{DOCS}/firmware/bridge/manifest.json"  # as in bridge-installer.yaml
 CHUNK = 4096  # bytes, which the bridge writes at once
 MAX_SIZE = 8 * 1024 * 1024  # bytes
 MANIFEST_TIMEOUT = 30  # seconds
@@ -41,6 +42,20 @@ class Release:
 def usb_update_entity(hass: HomeAssistant, mac: str | None) -> str | None:
     """Return the entity for the updates of a bridge on a USB cable."""
     return er.async_get(hass).async_get_entity_id(UPDATE_DOMAIN, DOMAIN, mac) if mac else None
+
+
+def check_button_id(mac: str) -> str:
+    """Return the unique ID of the button that looks for updates of a bridge on a USB cable."""
+    return f"{mac}-check-for-updates"
+
+
+async def async_newest_version(hass: HomeAssistant) -> str:
+    """Return the version on the website for bridges with Wi-Fi. Raises HandoverError."""
+    text = await _async_download(hass, WIFI_MANIFEST, MANIFEST_TIMEOUT)
+    try:
+        return str(json_loads_object(text)["version"])
+    except (KeyError, ValueError) as err:
+        raise HandoverError("update_failed", f"There is no manifest at {WIFI_MANIFEST}") from err
 
 
 async def async_find_release(hass: HomeAssistant, manifest: str, chip: str) -> Release:
@@ -81,17 +96,21 @@ async def _async_download(hass: HomeAssistant, url: str, timeout: int) -> bytes:
         raise HandoverError("update_failed", f"Can't download {url}: {reason}") from err
 
 
-async def async_install(
+async def async_send(
     hass: HomeAssistant,
     bridge: UsbBridge,
     release: Release,
     progress: Callable[[float], None],
+    *,
+    is_for_wifi: bool = False,
 ) -> None:
-    """Download the firmware, send it to the bridge, and wait for the restart. Raises HandoverError."""
+    """Download the firmware and send it to the bridge, which then restarts. Raises HandoverError."""
     firmware = await _async_download(hass, release.url, DOWNLOAD_TIMEOUT)
     if hashlib.md5(firmware, usedforsecurity=False).hexdigest() != release.md5:
         raise HandoverError("update_failed", "The download is damaged")
 
+    if is_for_wifi:
+        await bridge.async_ask(Request.LEAVE_USB, b"")
     start = struct.pack("<I", len(firmware)) + release.md5.encode()
     await bridge.async_ask(Request.START_UPDATE, start)
     for offset in range(0, len(firmware), CHUNK):
@@ -99,8 +118,18 @@ async def async_install(
         part = struct.pack("<I", offset) + firmware[offset : offset + CHUNK]
         await bridge.async_ask(Request.WRITE_UPDATE, part)
     progress(100)
-    old = bridge.info
     await bridge.async_ask(Request.FINISH_UPDATE, b"")
+
+
+async def async_install(
+    hass: HomeAssistant,
+    bridge: UsbBridge,
+    release: Release,
+    progress: Callable[[float], None],
+) -> None:
+    """Install an update, and wait until the bridge answers with it. Raises HandoverError."""
+    old = bridge.info
+    await async_send(hass, bridge, release, progress)
     try:
         async with asyncio.timeout(RESTART_TIMEOUT):
             while not bridge.is_there or bridge.info is old:

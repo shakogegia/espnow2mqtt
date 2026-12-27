@@ -10,6 +10,7 @@ using namespace rig;
 namespace {
 
 const std::string kLinksTopic = "espnow2mqtt/bridge/links";
+const std::string kSet = "espnow2mqtt/246f28ffffff/set/light";
 
 Description lamp_description() {
   Description d;
@@ -22,7 +23,7 @@ Description lamp_description() {
                 make_entity(6, EntityKind::Switch, "night_mode", "Night mode"),
                 make_entity(7, EntityKind::Valve, "tap", "Tap"),
                 make_entity(8, EntityKind::Siren, "chime", "Chime")};
-  d.entities[0].attributes = {{Attr::Brightness}};
+  d.entities[0].attributes = {{Attr::Brightness}, {Attr::Transition}};
   d.entities[2].attributes = {{Attr::Motion}};
   d.entities[3].device_class = "garage";
   d.entities[5].entity_category = "config";
@@ -150,6 +151,119 @@ TEST(toggle_after_a_restart_turns_on_first) {
   CHECK(house.obey() == light(false));
 }
 
+TEST(toggle_after_a_restart_knows_from_the_broker_that_the_light_is_on) {
+  House house;
+  const std::string kState = "espnow2mqtt/246f28ffffff/state/light";
+  auto starts = [&](const char* state) {
+    Bridge fresh(kBridge, kBridgeEpoch, kBooted);
+    for (const Device* d : {&house.button, &house.lamp}) {
+      fresh.restore({d->mac, {d->key, d->description}});
+    }
+    fresh.restore_links(links_text({house.to("light", kToggle)}));
+    house.bridge = std::move(fresh);
+    const Effects connected = connect(house.bridge);
+    CHECK_EQ(std::count(connected.subscribe.begin(), connected.subscribe.end(), kState), 1);
+    for (const Device* d : {&house.button, &house.lamp}) own(house.bridge, *d);
+    const Effects heard = house.bridge.on_mqtt_message(kState, state, kNow);
+    CHECK(heard.unsubscribe == std::vector<std::string>{kState});
+    house.applied.reset();
+    house.from_lamp(house.lamp.hello(kListening));
+  };
+  starts(R"({"state":"ON","brightness":80,"effect":"\"state\":\"OFF\""})");
+  house.press();
+  CHECK(house.obey() == light(false));
+  starts(R"({"state":"OFF"})");
+  house.press();
+  CHECK(house.obey() == light(true));
+  // Nobody knows
+  starts("");
+  house.press();
+  CHECK(house.obey() == light(true));
+}
+
+TEST(state_of_a_lamp_that_is_gone_says_nothing) {
+  House house;
+  Bridge fresh(kBridge, kBridgeEpoch, kBooted);
+  for (const Device* d : {&house.button, &house.lamp}) {
+    fresh.restore({d->mac, {d->key, d->description}});
+  }
+  fresh.restore_links(links_text({house.to("light", kToggle)}));
+  connect(fresh);
+  own(fresh, house.lamp);
+  CHECK(!fresh.on_mqtt_message("espnow2mqtt/246f28ffffff/set/e2m_forget", "PRESS", kNow).refused);
+  const Effects heard =
+      fresh.on_mqtt_message("espnow2mqtt/246f28ffffff/state/light", R"({"state":"ON"})", kNow);
+  CHECK_EQ(heard.unsubscribe.size(), 1u);
+}
+
+TEST(bridge_asks_for_the_state_of_a_lamp_that_describes_itself_later) {
+  House house;
+  Bridge fresh(kBridge, kBridgeEpoch, kBooted);
+  fresh.restore({house.button.mac, {house.button.key, house.button.description}});
+  fresh.restore({house.lamp.mac, {house.lamp.key, {}}});
+  fresh.restore_links(links_text({house.to("light", kToggle)}));
+  house.bridge = std::move(fresh);
+  connect(house.bridge);
+  for (const Device* d : {&house.button, &house.lamp}) own(house.bridge, *d);
+  const std::string kState = "espnow2mqtt/246f28ffffff/state/light";
+  const Effects described = describe(house.bridge, house.lamp);
+  CHECK_EQ(std::count(described.subscribe.begin(), described.subscribe.end(), kState), 1);
+  house.bridge.on_mqtt_message(kState, R"({"state":"ON"})", kNow);
+  house.press();
+  CHECK(house.obey() == light(false));
+}
+
+// The broker has nothing to say about a lamp that never reported.
+TEST(bridge_stops_to_wait_for_a_state_that_no_link_needs) {
+  House house;
+  Bridge fresh(kBridge, kBridgeEpoch, kBooted);
+  for (const Device* d : {&house.button, &house.lamp}) {
+    fresh.restore({d->mac, {d->key, d->description}});
+  }
+  fresh.restore_links(links_text({house.to("light", kToggle)}));
+  const std::vector<std::string> state = {"espnow2mqtt/246f28ffffff/state/light"};
+  connect(fresh);
+  fresh.on_mqtt_disconnected();
+  // ESPHome would subscribe to it again before the bridge asks
+  CHECK(fresh.on_mqtt_connected(kNow).unsubscribe == state);
+  connect(fresh);
+  CHECK(fresh.on_mqtt_message(kLinksTopic, links_text({}), kNow).unsubscribe == state);
+}
+
+TEST(brightness_from_the_broker_stays_after_a_command) {
+  House house("light", kBrighter);
+  house.bridge.on_mqtt_message(kLinksTopic, links_text({house.to("light", kBrighter)}), kNow);
+  house.bridge.on_mqtt_message("espnow2mqtt/246f28ffffff/state/light",
+                               R"({"state":"ON","brightness":200})", kNow);
+  house.bridge.on_mqtt_message(kSet, "ON", kNow);
+  CHECK(house.obey() == light(true));
+  house.press();
+  const std::vector<ReportItem> got = house.obey();
+  CHECK_EQ(got.size(), 1u);
+  CHECK(std::get<Attributes>(got.at(0).value).get(Attr::Brightness) == 255.0f);
+}
+
+TEST(what_the_light_says_counts_more_than_the_broker) {
+  House house;
+  house.light_is(false);
+  const std::string kState = "espnow2mqtt/246f28ffffff/state/light";
+  house.bridge.on_mqtt_message(kState, R"({"state":"ON"})", kNow);
+  house.press();
+  CHECK(house.obey() == light(true));
+}
+
+TEST(known_state_reads_what_the_bridge_wrote) {
+  CHECK(parse_known_state("ON").on == true);
+  CHECK(parse_known_state("OFF").on == false);
+  CHECK(!parse_known_state("None").on);
+  CHECK(!parse_known_state("").on);
+  CHECK(!parse_known_state(R"({"brightness":)").brightness);
+  CHECK(!parse_known_state(R"({"state":)").on);
+  const KnownState light = parse_known_state(R"({"brightness":128,"state":"OFF"})");
+  CHECK(light.on == false);
+  CHECK(light.brightness == 128.0f);
+}
+
 TEST(link_sets_switches_and_covers) {
   House relay("relay", "ON");
   relay.press();
@@ -227,10 +341,9 @@ struct SensorHouse : House {
 
   // The lamp follows the bridge's epoch, as after every answer.
   void lamp_says_hello() {
-    Effects effects = from_lamp(lamp.hello(kListening), now);
-    if (effects.refused != Error::OtherEpoch) return;
+    const Effects effects = from_lamp(lamp.hello(kListening), now);
     lamp.peer_epoch = opened(lamp, effects)->header.seq.epoch;
-    from_lamp(lamp.hello(kListening), now);
+    if (effects.refused == Error::OtherEpoch) from_lamp(lamp.hello(kListening), now);
   }
 
   // Time passes, and the lamp is there all the time.
@@ -239,6 +352,14 @@ struct SensorHouse : House {
       now = std::min(until, now + 10 * 1000);
       note(bridge.tick(now));
       lamp_says_hello();
+    }
+  }
+
+  // Time passes, and the lamp hears nothing of it.
+  void wait_without_lamp(uint64_t ms) {
+    for (const uint64_t until = now + ms; now < until;) {
+      now = std::min(until, now + 10 * 1000);
+      note(bridge.tick(now));
     }
   }
 
@@ -375,7 +496,6 @@ TEST(what_was_on_already_stays_on) {
 }
 
 TEST(light_that_somebody_else_sets_is_not_set_back) {
-  const std::string kSet = "espnow2mqtt/246f28ffffff/set/light";
   SensorHouse house({{"motion", "on", "light", "ON+60"}, {"button", "press", "light", "ON"}});
   for (const bool by_button : {false, true}) {
     house.light_is(false, house.now);
@@ -508,8 +628,154 @@ TEST(restart_does_not_leave_a_light_on) {
   house.motion(false);
   house.wait(kMinute);
   CHECK(house.lamp_gets() == light(false));
-  // Nothing is left for the next restart
+  // The next Hello says that the lamp has it, and then nothing is left for the next restart
+  CHECK(house.lamp_gets().empty());
+  house.wait(1000);
   CHECK_EQ(house.open, links_text({}));
+}
+
+TEST(lamp_that_was_out_of_reach_at_the_end_goes_off_later) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  for (const bool restart : {false, true}) {
+    house.motion(true);
+    CHECK(house.lamp_gets() == light(true));
+    CHECK(house.lamp_gets().empty());
+    house.motion(false);
+    house.wait_without_lamp(2 * kMinute);
+    CHECK(house.open != links_text({}));
+    // The sensor has nothing new to say after a restart of the bridge
+    if (restart) house.restart();
+    house.wait_without_lamp(3 * 60 * kMinute);
+    house.lamp_says_hello();
+    CHECK(house.lamp_gets() == light(false));
+    CHECK(house.lamp_gets().empty());
+    house.wait(1000);
+    CHECK_EQ(house.open, links_text({}));
+  }
+}
+
+TEST(lamp_that_got_power_again_does_not_go_off) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  house.motion(false);
+  house.wait_without_lamp(60 * kMinute);
+  // Somebody uses the switch at the wall
+  ++house.lamp.epoch;
+  house.lamp.counter = 0;
+  house.applied.reset();
+  house.lamp_says_hello();
+  CHECK(house.lamp_gets().empty());
+  house.wait(kMinute);
+  CHECK(house.lamp_gets().empty());
+  CHECK_EQ(house.open, links_text({}));
+}
+
+TEST(what_somebody_wants_meanwhile_counts_more_than_the_end) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  house.wait_without_lamp(2 * kMinute);
+  house.note(house.bridge.on_mqtt_message(kSet, "ON", house.now));
+  CHECK_EQ(house.open, links_text({}));
+  CHECK(house.lamp_gets() == light(true));
+  house.wait(2 * kMinute);
+  CHECK(house.lamp_gets().empty());
+
+  // The motion too
+  house.bridge.on_mqtt_message(kSet, "OFF", house.now);
+  CHECK(house.lamp_gets() == light(false));
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  house.wait_without_lamp(2 * kMinute);
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+// Somebody wants what comes in the end anyway, only earlier.
+TEST(lamp_that_somebody_turns_off_while_it_is_out_of_reach_goes_off_later) {
+  SensorHouse house({{"motion", "on", "light", "ON+86400"}});
+  for (const bool restart : {false, true}) {
+    house.motion(true);
+    CHECK(house.lamp_gets() == light(true));
+    CHECK(house.lamp_gets().empty());
+    house.note(house.bridge.on_mqtt_message(kSet, restart ? "OFF" : "OFF,transition=2", house.now));
+    CHECK(house.open != links_text({}));
+    if (restart) house.restart();
+    house.wait_without_lamp(60 * kMinute);
+    house.lamp_says_hello();
+    const std::vector<ReportItem> got = house.lamp_gets();
+    REQUIRE(got.size() == 1);
+    CHECK(std::get<Attributes>(got[0].value).get(Attr::On) == 0.0f);
+    CHECK(house.lamp_gets().empty());
+    house.wait(1000);
+    CHECK_EQ(house.open, links_text({}));
+    house.motion(false);
+    house.wait(2 * kMinute);
+    CHECK(house.lamp_gets().empty());
+  }
+}
+
+TEST(command_that_the_lamp_has_missed_does_not_undo_a_newer_one) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  // The lamp asks once, and misses the answers from then on
+  house.wait(kMinute);
+  house.bridge.on_mqtt_message(kSet, "ON", house.now);
+  house.wait_without_lamp(10 * kMinute);
+  house.lamp_says_hello();
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(light_that_was_on_before_a_power_cut_still_goes_off) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  house.restart();
+  house.bridge.on_mqtt_message("espnow2mqtt/246f28ffffff/state/light", R"({"state":"ON"})",
+                               house.now);
+  house.motion(true);
+  house.lamp_says_hello();
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(restart_after_the_motion_does_not_leave_a_light_on) {
+  SensorHouse house({{"motion", "on", "light", "ON+300"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  house.wait(kMinute);
+  house.restart();
+  house.wait(4 * kMinute);
+  CHECK(house.lamp_gets().empty());
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(what_follows_a_sensor_waits_for_a_target_out_of_reach) {
+  SensorHouse house({{"humidity", "above 60 57", "relay", "ON+0"},
+                     {"motion", "on", "chime", "ON+60"},
+                     {"button", "press", "blind", "OPEN+60"}});
+  house.humidity(70);
+  house.motion(true);
+  house.say(3, EnumIndex{0});
+  house.wait_without_lamp(30 * kMinute);
+  // But nothing sounds or moves so late
+  CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, true}}));
 }
 
 TEST(change_of_the_list_keeps_what_is_on) {
@@ -557,6 +823,43 @@ TEST(sensor_works_while_mqtt_is_away) {
   house.humidity(50);
   house.wait(kMinute);
   CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, false}}));
+}
+
+TEST(sensor_works_without_mqtt_after_many_values_of_others) {
+  SensorHouse house({{"motion", "on", "relay", "ON+60"}});
+  Description d;
+  d.name = "Meter";
+  for (uint8_t id = 1; id <= 10; ++id) {
+    const std::string key = "value_" + std::to_string(id);
+    d.entities.push_back(make_entity(id, EntityKind::Sensor, key.c_str(), key.c_str()));
+  }
+  for (uint8_t number = 1; number <= 7; ++number) {
+    Device meter;
+    meter.mac = {0x24, 0x6F, 0x28, 1, 2, number};
+    meter.key.bytes.fill(number);
+    meter.set(d);
+    house.bridge.restore({meter.mac, {meter.key, meter.description}});
+    own(house.bridge, meter);
+    Report report;
+    for (const Entity& entity : d.entities) report.items.push_back({entity.id, 1.0f});
+    CHECK(!exchange(house.bridge, meter, [&] { return meter.report(report); }, house.now).refused);
+  }
+
+  house.bridge.on_mqtt_disconnected();
+  for (const bool on : {true, false}) {
+    house.motion(on);
+    house.wait(kMinute);
+    CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, on}}));
+  }
+  // The broker gets what may have been lost with the connection, and what came after that
+  size_t others = 0;
+  size_t motions = 0;
+  for (const Publish& p : connect(house.bridge, house.now + 5000).publish) {
+    others += p.topic.find("/state/value_") != p.topic.npos;
+    motions += p.topic == "espnow2mqtt/" + mac_text(house.button.mac) + "/state/motion";
+  }
+  CHECK_EQ(others, 64u);
+  CHECK_EQ(motions, 1u);
 }
 
 TEST(only_what_has_an_opposite_ends_by_itself) {

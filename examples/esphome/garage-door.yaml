@@ -1,0 +1,100 @@
+# A garage door with an opener that has an input for a button. A relay presses that
+# button, and a contact shows if the door is closed.
+#
+# Each press starts the door, stops it or turns it around, and the opener decides which.
+# So the device presses only if the door isn't yet where it should be. Use this only with
+# an opener that stops by itself when something is in the way.
+#
+# A device that opens a door needs a pairing code, or any bridge near it could pair with
+# it while it is new. Make up 6 random digits or more, and add them to ESPHome's secrets
+# in quotes, as pairing_code. A bridge older than 0.21.0 needs 16 characters for the same.
+#
+# Then you can paste this file into ESPHome as it is. Set the chip of your board and the
+# pins below.
+#
+# A new device looks for a bridge until it finds one: type its code into the bridge's
+# "Pairing code" in Home Assistant, and turn on "Pair new devices". Hold BOOT for 3
+# seconds to pair it again, with any bridge.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  relay_pin: GPIO4  # must stay low while the board starts. Not every pin does
+  contact_pin: GPIO5  # the contact connects it to GND while the door is closed
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@main
+
+esphome:
+  name: espnow-garage
+  friendly_name: ESP-NOW garage
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  pairing_code: !secret pairing_code
+  covers: [garage_door]
+
+switch:
+  - platform: gpio
+    id: relay
+    pin: ${relay_pin}
+    restore_mode: ALWAYS_OFF
+
+script:
+  - id: press
+    then:
+      - switch.turn_on: relay
+      - delay: 500ms
+      - switch.turn_off: relay
+
+cover:
+  - platform: template
+    id: garage_door
+    name: Garage door
+    device_class: garage
+    lambda: "return id(closed).state ? COVER_CLOSED : COVER_OPEN;"
+    open_action:
+      - if:
+          condition:
+            binary_sensor.is_on: closed
+          then:
+            - script.execute: press
+    close_action:
+      - if:
+          condition:
+            binary_sensor.is_off: closed
+          then:
+            - script.execute: press
+
+binary_sensor:
+  - platform: gpio
+    id: closed
+    pin:
+      number: ${contact_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+    filters: [delayed_on_off: 50ms]
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:

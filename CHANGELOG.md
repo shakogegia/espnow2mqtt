@@ -6,6 +6,316 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-27
+
+This version makes the bridge more reliable when something else is off: [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) goes on while the MQTT server is away, and devices report all their states again once an hour.
+
+Update the Home Assistant integration first, then the bridge, then your relays, and then your other devices. The fixes for direct control need only the new bridge. What you don't update keeps working.
+
+### Added
+
+- A device that is always on reports all its states again once an hour. If your MQTT broker loses them, such as a Mosquitto without `persistence true` when it restarts, a lamp no longer stays unknown in Home Assistant until somebody switches it. The devices need the new version for this, the bridge doesn't ([#521](https://github.com/shakogegia/espnow2mqtt/issues/521)).
+
+### Fixed
+
+- [Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) by a sensor also works without Home Assistant in a home with many values ([#517](https://github.com/shakogegia/espnow2mqtt/issues/517)).
+- A bridge with [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) no longer restarts every 15 minutes while the MQTT server is off. That interrupted direct control for a moment, and Home Assistant never heard of what had changed meanwhile ([#519](https://github.com/shakogegia/espnow2mqtt/issues/519)).
+- A device behind a [relay](https://shakogegia.github.io/espnow2mqtt/relay) no longer loses the bridge for about 2 seconds when the relay itself gets no answer for a moment ([#503](https://github.com/shakogegia/espnow2mqtt/issues/503)).
+- If you turn off a light, a pump or a fan that [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) turned on, and it is out of reach at that moment, the bridge turns it off as soon as it is back. Before, it stayed on ([#509](https://github.com/shakogegia/espnow2mqtt/issues/509)).
+- A USB bridge answers again at once after its computer was off for more than 24 days. Before, somebody had to unplug it ([#512](https://github.com/shakogegia/espnow2mqtt/issues/512)).
+
+## [0.27.0] - 2026-12-27
+
+Updates through [a relay](https://shakogegia.github.io/espnow2mqtt/relay) take much less time. [Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) turns a light or a pump off again even if it was out of reach at that moment or the bridge restarted.
+
+Update the Home Assistant integration first, then the bridge, then your relays, and then your other devices. Updates through a relay are at their fastest once the bridge, the relay and the device all have this version. What you don't update keeps working.
+
+The faster updates have passed all automatic tests, but nobody has tried them on real boards yet.
+
+### Changed
+
+- Updates through a relay take much less time ([#492](https://github.com/shakogegia/espnow2mqtt/issues/492)). A relay passes on long and fast packets too, and sends them straight to the device, so that nothing gets lost without notice. The bridge, the relay and the device need this version for all of it. A new bridge or relay alone already helps a little. If a device reaches several relays, its updates now go through an ESP32 and not an ESP8266, because an ESP8266 can only pass on short packets.
+- A device's page shows **Values and controls** above **Install new firmware**, unless the device was changed in ESPHome or needs a file for a new version ([#490](https://github.com/shakogegia/espnow2mqtt/issues/490)).
+
+### Fixed
+
+- [Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) turns a light, a pump or a fan off again even if it was out of reach when its time was over, or if the bridge restarted at that moment. A fan that follows a sensor also starts once it is back ([#498](https://github.com/shakogegia/espnow2mqtt/issues/498)).
+- After a restart of the bridge, a device that is always on gets commands at once again. Before, the first one could take up to 50 seconds ([#499](https://github.com/shakogegia/espnow2mqtt/issues/499)).
+- An update no longer stops for a while when all its data goes to a relay that has just lost its power ([#495](https://github.com/shakogegia/espnow2mqtt/issues/495)).
+- One odd message on the MQTT broker, such as half an emoji in a device's name, can no longer stop the whole **ESP-NOW** page ([#507](https://github.com/shakogegia/espnow2mqtt/issues/507)).
+- After a restart of the bridge, the first press of a button with [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) turns a light off if it is on. Before, only the second press did ([#505](https://github.com/shakogegia/espnow2mqtt/issues/505)).
+
+## [0.26.0] - 2026-12-27
+
+[Updates over ESP-NOW](https://shakogegia.github.io/espnow2mqtt/updates) no longer take many minutes or fail when a relay is near the device. They are faster on an ESP32, and go on where they stopped after a lost connection.
+
+Update the Home Assistant integration first, then the bridge, and then your devices. The new bridge alone already fixes the updates next to a relay. The rest helps from the second update of a device on. Relays need no update, and what you don't update keeps working.
+
+All of this has passed the automatic tests, but nobody has tried it on real boards yet.
+
+### Changed
+
+- An update goes on where it stopped if the device loses the connection, instead of from the beginning ([#488](https://github.com/shakogegia/espnow2mqtt/issues/488)). The bridge gives up only after 3 tries in a row that got no further. So updates also get through over a bad connection, only slower. This needs the new version on the device too.
+- Updates of an ESP32 take less time again ([#483](https://github.com/shakogegia/espnow2mqtt/issues/483)). A bridge on a USB cable reads the firmware from it much faster, so it no longer holds up the packets to the device. The encryption of long packets takes a fifth of the time, and a device asks for the next part before it writes the last one to its flash.
+- The bridge sends a packet of a firmware again by itself if the device's radio didn't get it. Before, the device had to notice that.
+
+### Fixed
+
+- Updates of a device with a weak signal and a relay near it took many minutes, or failed with "The device lost the connection 3 times" ([#483](https://github.com/shakogegia/espnow2mqtt/issues/483)). The bridge kept going back to the direct way. Now it begins there, moves to the relay if too much gets lost, and stays there. This needs only a new bridge.
+- A relay near an ESP8266 made its updates slower, because the bridge answered each request a second time through the relay ([#483](https://github.com/shakogegia/espnow2mqtt/issues/483)). This needs only a new bridge, too.
+
+## [0.25.0] - 2026-12-27
+
+The bridge's card on the ESP-NOW page has a [**Check for updates**](https://shakogegia.github.io/espnow2mqtt/bridge#updates) button, and the firmware of a bridge on a USB cable no longer stays **Unknown** for hours.
+
+Update the Home Assistant integration first, and then the bridge. Your devices and relays need no update.
+
+### Added
+
+- The bridge's card on the **ESP-NOW** page has a **Check for updates** button, for bridges on USB and on Wi-Fi. It says what it found, or why it couldn't look ([#477](https://github.com/shakogegia/espnow2mqtt/issues/477)).
+- A bridge on a USB cable has a **Check for updates** button too. It says why if it can't look ([#474](https://github.com/shakogegia/espnow2mqtt/issues/474)).
+- If ESPHome still has a bridge from its time on Wi-Fi, a message under **Settings > Repairs** offers to remove that old entry ([#474](https://github.com/shakogegia/espnow2mqtt/issues/474)).
+
+### Changed
+
+- The page of a device behind a relay names the relay only once, under **Connected through** ([#481](https://github.com/shakogegia/espnow2mqtt/issues/481)).
+
+### Fixed
+
+- A device's page says **Changed in ESPHome** also after an edit that removes something from the YAML, such as the battery. ESPHome then deletes the last build, and the page needed that to recognize the device ([#484](https://github.com/shakogegia/espnow2mqtt/issues/484)).
+- If Home Assistant can't ask ESPHome what has changed, the device's page says so, and why ([#484](https://github.com/shakogegia/espnow2mqtt/issues/484)).
+- Home Assistant no longer offers a board as a new ESPHome device when it is a bridge on a USB cable or an ESP-NOW device now. A message from its time on Wi-Fi stayed on the MQTT broker ([#476](https://github.com/shakogegia/espnow2mqtt/issues/476)).
+- The firmware of a bridge on a USB cable no longer stays **Unknown** for 6 hours if the website can't be reached once, such as while Home Assistant starts. It tries again after a minute ([#474](https://github.com/shakogegia/espnow2mqtt/issues/474)).
+
+## [0.24.0] - 2026-12-27
+
+Updates of an ESP32 over ESP-NOW stay fast when the signal is not the best. A device with a weak signal now uses [a relay](https://shakogegia.github.io/espnow2mqtt/relay) nearby and the bridge at the same time, so it reacts faster and saves battery.
+
+Update the Home Assistant integration first, then the bridge, and then your devices. The new bridge alone already makes the next update of an ESP32 with version 0.23 faster. Relays need no update, and what you don't update keeps working.
+
+Both changes have passed all automatic tests, but nobody has measured them on real boards yet.
+
+### Changed
+
+- A device with a weak signal uses a relay nearby and the bridge at the same time, and no longer goes back and forth between them. It has to send fewer packets again, so it reacts faster and saves battery. You don't have to set anything, and it works with older bridges and relays, but the device itself needs the new version ([#400](https://github.com/shakogegia/espnow2mqtt/issues/400)).
+- The bridge finds the fastest rate at which a new firmware gets through to a device: 11, 5.5 or 1 Mbit/s ([#470](https://github.com/shakogegia/espnow2mqtt/issues/470)). Before, it only tried 12 Mbit/s, and a device that didn't get that had to do with the slowest rate. This needs only a new bridge.
+- After a bad moment on the radio, a device goes back to the fast way to get its new firmware. Before, it stayed slow until the end. The device needs the new version for this, so it helps from the update after that.
+- The recent activity also says how fast a download was, and how the bridge sent it.
+
+## [0.23.1] - 2026-12-27
+
+Update the Home Assistant integration for this. The bridge, your devices and relays need no update.
+
+### Changed
+
+- The page offers devices a new version of espnow2mqtt only if something for devices changed in it. Before, it offered every release, even one for the bridge alone ([#463](https://github.com/shakogegia/espnow2mqtt/issues/463)).
+
+### Fixed
+
+- After **Install from ESPHome** or **Choose file**, the page goes straight to the progress of the installation. Before, it asked for a moment to press **Install**, though the installation starts by itself ([#465](https://github.com/shakogegia/espnow2mqtt/issues/465)).
+
+## [0.23.0] - 2026-12-27
+
+An ESP32 gets new firmware over ESP-NOW much faster. The ESP-NOW page asks for the area of a new device, and there are more [examples](https://shakogegia.github.io/espnow2mqtt/examples) to start from, such as an electricity meter or the level of a tank.
+
+Update the Home Assistant integration first, then the bridge, and then your devices. The first update of a device still takes as long as before, and the ones after it are faster. Relays need no update, and what you don't update keeps working.
+
+The faster updates have passed all automatic tests, but nobody has tried them on a real board yet. An ESP32 keeps its old firmware if an update fails.
+
+### Added
+
+- The Arduino example `climate` measures temperature, humidity and air pressure with a BME280, on a battery. The guide shows [a sketch before and after the change](https://shakogegia.github.io/espnow2mqtt/arduino#change) from Wi-Fi and MQTT to the bridge ([#453](https://github.com/shakogegia/espnow2mqtt/issues/453)).
+- The ESP-NOW page asks for the area of a device after pairing, next to its name. To change it later, click the pencil on the page of the device. The pencil of a bridge has the area too ([#447](https://github.com/shakogegia/espnow2mqtt/issues/447)).
+- [Examples](https://shakogegia.github.io/espnow2mqtt/examples) for an electricity meter, the level of a tank, somebody in a room who sits still, and a garage door. **Create it in ESPHome** on the ESP-NOW page offers all but the garage door, which needs a pairing code ([#449](https://github.com/shakogegia/espnow2mqtt/issues/449)).
+
+### Changed
+
+- A device that is always on sends its measurements at most 4 times per second, each time the newest ones. Before, a fast sensor such as a radar could slow down the other devices of the bridge. Buttons, contacts and switches stay as fast as they are. Install the new firmware on the device for this ([#451](https://github.com/shakogegia/espnow2mqtt/issues/451)).
+- ESPHome warns if nothing on a device has a `name`, because Home Assistant then has nothing of it to show ([#459](https://github.com/shakogegia/espnow2mqtt/issues/459)).
+- An ESP32 gets a new firmware much faster ([#380](https://github.com/shakogegia/espnow2mqtt/issues/380)). The bridge sends it in frames of 1000 bytes instead of 200 and at 12 Mbit/s instead of 1, and the device erases its flash in bigger steps. If the signal is too weak for that, the device goes back to the old way by itself. Update the bridge first, and then the device: only its next update after that is faster.
+- An ESP8266 gets the higher rate too, but no longer frames, which it can't receive.
+- If you build a bridge with your own config, add `max_payload_size: 1042` under `espnow:` for the longer frames.
+
+### Fixed
+
+- A sketch with an ESP32 platform that is too old fails with one message that says what to change. Before, it failed with hundreds of errors that didn't name the cause ([#457](https://github.com/shakogegia/espnow2mqtt/issues/457)).
+- An ESPHome that is too old says so, and which version it needs. Before, it only said `Component not found`, after an error in Python ([#455](https://github.com/shakogegia/espnow2mqtt/issues/455)).
+- The page of a device shows the progress of a build in ESPHome, and why one failed, at its top, where the installation shows up next. After **Update** or **Install from ESPHome** it moves there. On a phone this was out of sight ([#445](https://github.com/shakogegia/espnow2mqtt/issues/445)).
+- The ESP-NOW page no longer offers **Update** for a device that ESPHome doesn't have, such as one from Arduino, where it could only fail. It says how to update that device instead, and **Update them** leaves it out ([#442](https://github.com/shakogegia/espnow2mqtt/issues/442)).
+
+## [0.22.0] - 2026-12-27
+
+**Update** on the ESP-NOW page now gets the newest espnow2mqtt. Before, it could install the same version again. A new ESPHome device can start from [an example](https://shakogegia.github.io/espnow2mqtt/examples), such as a door contact or a light, and a new board can take the place of a broken one, with its history.
+
+Update the Home Assistant integration first, and then the bridge. Install the new firmware on an ESP8266 that takes updates over ESP-NOW, so that it no longer slows down later updates by mistake. Other devices and relays need no update.
+
+### Added
+
+- The page of a device names its config in ESPHome and links to it. With ESPHome at its own address, the link opens the editor of that config ([#427](https://github.com/shakogegia/espnow2mqtt/issues/427)).
+- A new board can take the place of a broken one. **Replace** on the page of a device gives another paired device its entity IDs, history, name and area, and moves what it controls directly. The bridge then forgets the old one ([#428](https://github.com/shakogegia/espnow2mqtt/issues/428)).
+- **Create it in ESPHome** on the ESP-NOW page can start from an example, such as a door contact, a button or a light ([#423](https://github.com/shakogegia/espnow2mqtt/issues/423)). ESPHome then gets the whole config with your name, your chip and the key for updates, and its first lines say what to connect where.
+
+### Changed
+
+- The recent activity says where the time of a download went: how long the device's flash took, and how often packets got lost ([#439](https://github.com/shakogegia/espnow2mqtt/issues/439)).
+
+### Fixed
+
+- A device that you delete on its own page in Home Assistant stays away, because the bridge forgets it too ([#432](https://github.com/shakogegia/espnow2mqtt/issues/432)).
+- The page of a device starts at its top, and going back brings you to the same place in the list ([#434](https://github.com/shakogegia/espnow2mqtt/issues/434)).
+- On a phone, the icons on the page of a device no longer squeeze the text beside them.
+- An ESP8266 no longer takes the time that its flash needs for lost packets, which made it ask for fewer packets at a time ([#439](https://github.com/shakogegia/espnow2mqtt/issues/439)).
+- The [ESPHome examples](https://shakogegia.github.io/espnow2mqtt/examples) no longer use pins that the flash of an ESP32-C5 or the USB port of an ESP32-C3 needs ([#423](https://github.com/shakogegia/espnow2mqtt/issues/423)). An ESP32 keeps its pins, except that the second pin of a sensor is now GPIO5 instead of GPIO18.
+- The dialog that switches a bridge from Wi-Fi to its USB cable says when something unexpected went wrong, instead of waiting forever ([#425](https://github.com/shakogegia/espnow2mqtt/issues/425)).
+- **Update** and **Update them** let ESPHome get the newest code of espnow2mqtt first. ESPHome keeps its copy for a day, so an update soon after a release could install the same version again. If a config can't get a newer version, such as one with `@v0.20.0`, nothing is installed and the page says which line to change ([#436](https://github.com/shakogegia/espnow2mqtt/issues/436)).
+- **Recent activity** says that a download took "41 seconds" instead of "0:41 minutes" ([#437](https://github.com/shakogegia/espnow2mqtt/issues/437)).
+
+## [0.21.0] - 2026-12-27
+
+The ESP-NOW page can now [create a new device in ESPHome](https://shakogegia.github.io/espnow2mqtt/esphome#first-device) for you. A [pairing code](https://shakogegia.github.io/espnow2mqtt/pairing) can be as short as 6 digits, and new firmware reaches your devices faster.
+
+The new pairing and the faster updates have passed all automatic tests, but nobody has tried them on real boards yet. So keep a USB cable at hand for the first ones.
+
+**Before you update the bridge:** a device with older firmware and a pairing code of less than 16 characters can't pair with the new bridge until you update that device. If it is already paired, it keeps working.
+
+Update the Home Assistant integration first, then the bridge, and then your devices. Devices and relays that you don't update keep working, but a device needs the new firmware for the short codes and the faster updates.
+
+### Security
+
+- A pairing code can now be as short as 6 random digits. Before, an attacker near you could find a short code while you paired a device. Update the bridge and the device for it ([#390](https://github.com/shakogegia/espnow2mqtt/issues/390)).
+
+### Added
+
+- A device can notice that the bridge doesn't answer. In ESPHome, there are `on_connect`, `on_disconnect` and the condition `espnow2mqtt_device.connected`, and a status LED blinks. In Arduino, there is `device.connected()` ([#408](https://github.com/shakogegia/espnow2mqtt/issues/408)).
+- The page that converts an ESPHome config changes `api.connected` and `wifi.connected` to that condition ([#408](https://github.com/shakogegia/espnow2mqtt/issues/408)).
+- For a device that moves from Wi-Fi to the bridge, the ESP-NOW page opens the converter for its YAML and hands over the public key for updates ([#417](https://github.com/shakogegia/espnow2mqtt/issues/417)).
+- The ESP-NOW page creates the config of a new device in ESPHome: give it a name, choose the chip, and it is ready to install ([#412](https://github.com/shakogegia/espnow2mqtt/issues/412)).
+- For a device whose packets pass two relays, the ESP-NOW page says so, and names both if it knows them. It needs the new version on the bridge, and for the names also on the last relay ([#418](https://github.com/shakogegia/espnow2mqtt/issues/418), [#420](https://github.com/shakogegia/espnow2mqtt/issues/420)).
+- The ESP-NOW page asks for the pairing code when a device needs one, and says why a code didn't work.
+- After an update, the recent activity says how long the download took ([#403](https://github.com/shakogegia/espnow2mqtt/issues/403)).
+
+### Changed
+
+- The page of a device that uses a relay says that its way to the bridge can change ([#414](https://github.com/shakogegia/espnow2mqtt/issues/414)).
+- Firmware for devices arrives faster over ESP-NOW, on ESP32 and ESP8266, also through relays. A device asks for up to five packets at once now, and falls back to one if they get lost. Update the bridge first. A device gets its first update after that at the old speed, because its old firmware fetches it ([#380](https://github.com/shakogegia/espnow2mqtt/issues/380)).
+- A device with a pairing code of less than 16 characters and firmware from before this version can't pair with an updated bridge. Install its firmware again first. Devices that are already paired keep working.
+
+### Fixed
+
+- One wrong MQTT message no longer breaks the whole ESP-NOW page ([#410](https://github.com/shakogegia/espnow2mqtt/issues/410)).
+
+## [0.20.0] - 2026-12-26
+
+One button on the ESP-NOW page now updates every device that you changed in ESPHome or that can get a newer espnow2mqtt. The page of a device has its own **Update** button. For both, set up [updates over ESP-NOW](https://shakogegia.github.io/espnow2mqtt/updates#set-it-up-once) once.
+
+Update the Home Assistant integration first, and then the bridge. Your devices and relays keep working and need no update.
+
+### Added
+
+- When a newer espnow2mqtt is out, the page of a device has an **Update** button next to it, if ESPHome can build its firmware ([#394](https://github.com/shakogegia/espnow2mqtt/issues/394)).
+- **Update them** below the list of devices also installs what you changed in ESPHome ([#394](https://github.com/shakogegia/espnow2mqtt/issues/394)).
+
+### Changed
+
+- A bridge on Wi-Fi listens to all controls of a device with one MQTT subscription, instead of one for each. It needs less memory, and no control is left out when many devices have many controls ([#383](https://github.com/shakogegia/espnow2mqtt/issues/383)).
+- The lines about a newer espnow2mqtt link to what's new in it. How to update by hand is there only for devices that need it ([#394](https://github.com/shakogegia/espnow2mqtt/issues/394)).
+- A device that you changed in ESPHome says so in fewer words, and the warning for an ESP8266 has its own line ([#394](https://github.com/shakogegia/espnow2mqtt/issues/394)).
+- **Install from ESPHome** stands out only if you changed the device in ESPHome. If the device has everything, the page says **Up to date with ESPHome** ([#394](https://github.com/shakogegia/espnow2mqtt/issues/394)).
+
+### Fixed
+
+- If the MQTT server doesn't keep all of a new firmware, devices are no longer offered it, and the older one stays ([#397](https://github.com/shakogegia/espnow2mqtt/issues/397)).
+
+## [0.19.0] - 2026-12-26
+
+The ESP-NOW page now shows which devices don't have your latest changes from ESPHome yet, and [one button installs them](https://shakogegia.github.io/espnow2mqtt/updates#build). It also always shows what a device is connected through.
+
+Update the Home Assistant integration for this. If you have an ESP8266 that takes updates over ESP-NOW, update the bridge too: it can then tell you when the ESP8266 needs a reset first. Other devices and relays need no update.
+
+### Added
+
+- The ESP-NOW page shows **Update available** at a device whose YAML has changed in ESPHome since you installed its firmware, and the page of the device names the file. It goes away once the device has the changes ([#378](https://github.com/shakogegia/espnow2mqtt/issues/378)).
+- The page of a device always shows what it is connected through: the bridge or a relay ([#387](https://github.com/shakogegia/espnow2mqtt/issues/387)).
+
+### Changed
+
+- **Set up the device** says that an ESP8266 needs a reset after its install over USB, and an update that fails without it says what to do. The card **Updates without a cable** links to the guide ([#385](https://github.com/shakogegia/espnow2mqtt/issues/385)).
+
+## [0.18.0] - 2026-12-26
+
+A new ESPHome device needs the USB cable only once: Home Assistant gives you the lines for its config, with your key for updates in them. An ESP8266 can now take updates over ESP-NOW too, if you turn that on.
+
+Update the Home Assistant integration first, and then the bridge. Your devices and relays keep working and need no update.
+
+**Updates of an ESP8266 are off by default.** They have only run on an emulated ESP8266 so far, and a failed one leaves the device dead until you connect it over USB. So turn them on only for a device that you can reach.
+
+### Added
+
+- An ESP8266 can take new firmware over ESP-NOW, too. This is off, and **[read about the risk](https://shakogegia.github.io/espnow2mqtt/updates#esp8266) before you turn it on**: it can't go back to its old firmware, so a bad update leaves it dead until you connect it over USB. Update the bridge and the integration first ([#180](https://github.com/shakogegia/espnow2mqtt/issues/180)).
+- **Pair new device** has the lines for a new ESPHome device, with the key for updates over ESP-NOW in them. The device then needs the USB cable only once ([#371](https://github.com/shakogegia/espnow2mqtt/issues/371)).
+
+### Changed
+
+- The button **Build and install** is now called **Install from ESPHome**, so it's clear where the firmware comes from ([#376](https://github.com/shakogegia/espnow2mqtt/issues/376)).
+
+## [0.17.0] - 2026-12-26
+
+**Build and install** now also works if ESPHome runs in its own container or on another computer. [Tell Home Assistant its address](https://shakogegia.github.io/espnow2mqtt/updates#esphome-address) once.
+
+Update the Home Assistant integration for this. The firmware of the bridge and of your devices has nothing new in this version.
+
+### Added
+
+- **Build and install** and **Update them** also work with an ESPHome in its own container or on another computer. Enter its address in the options of the integration, with a user name and password if it asks for them ([#366](https://github.com/shakogegia/espnow2mqtt/issues/366)).
+
+### Fixed
+
+- The gear of the integration under **Settings > Devices & services > ESP-NOW** opens its options, where you can turn off **Show problems under Repairs**. It opened the ESP-NOW page instead ([#367](https://github.com/shakogegia/espnow2mqtt/issues/367)).
+
+## [0.16.0] - 2026-12-26
+
+Keep your devices up to date without files: one button builds the firmware in ESPHome and sends it over ESP-NOW. This needs the ESPHome app in Home Assistant. If ESPHome runs somewhere else, you can still drop the file on the page. A device that was on Wi-Fi with ESPHome can keep its entities and history when it moves to the bridge.
+
+Update the Home Assistant integration first, and then the bridge. Your devices keep working and need no update.
+
+### Added
+
+- The button **Build and install** on the page of a device builds its firmware in ESPHome and sends it over ESP-NOW, so you don't have to download a file and drop it on the page. It needs the ESPHome app in Home Assistant ([#354](https://github.com/shakogegia/espnow2mqtt/issues/354)).
+- The website can change your ESPHome config for the bridge. [Paste it](https://shakogegia.github.io/espnow2mqtt/convert), and you see what goes, what is new and what is left for you. It runs in your browser, so nothing is sent ([#347](https://github.com/shakogegia/espnow2mqtt/issues/347)).
+- A device that was on Wi-Fi with ESPHome can keep its entity IDs, its history, its names and its area when it moves to the bridge. Pair it, then select **Replace the old one** on its page under **ESP-NOW** ([#346](https://github.com/shakogegia/espnow2mqtt/issues/346)).
+- The ESP-NOW page suggests a Wi-Fi channel for a bridge on a USB cable, and says why. The bridge listens for the Wi-Fi networks around it, and the page also looks at how well your devices get through. Click the pencil on the bridge's card, then **Change** next to **Wi-Fi channel**. The bridge needs this version first ([how](https://shakogegia.github.io/espnow2mqtt/bridge#its-wi-fi-channel), [#351](https://github.com/shakogegia/espnow2mqtt/issues/351)).
+- A new bridge on a USB cable takes the quietest of the channels 1, 6 and 11 by itself, instead of always 1. A bridge that has devices stays on its channel. In your own ESPHome config, add `choose_channel: true` under `espnow2mqtt:` for this ([#351](https://github.com/shakogegia/espnow2mqtt/issues/351)).
+- The button **Update them** below the list of devices updates all devices that can get a newer version of espnow2mqtt. ESPHome builds the firmware of one after the other, and the bridge sends it. It needs the ESPHome app in Home Assistant too ([#360](https://github.com/shakogegia/espnow2mqtt/issues/360)).
+
+### Changed
+
+- **Needs attention** on the ESP-NOW page is calmer and says what to do: lost packets are listed from 30%, and only if they last for half an hour. A silent relay is listed once, without the silent devices behind it. A low battery says to replace or charge it, and a device that stopped after a low battery says that the battery is probably empty ([#350](https://github.com/shakogegia/espnow2mqtt/issues/350)).
+- If a config still has parts that need Wi-Fi, such as `api` or `ota`, the ESPHome component names all of them at once and links to what to use instead. Before, ESPHome only said that `api` requires `network` ([#361](https://github.com/shakogegia/espnow2mqtt/issues/361)).
+
+### Fixed
+
+- If packets get lost at a good signal, the page of a device on a USB bridge suggests to change the channel of the bridge, not of the router ([#351](https://github.com/shakogegia/espnow2mqtt/issues/351)).
+
+## [0.15.0] - 2026-12-26
+
+A bridge can change between Wi-Fi and a USB cable from Home Assistant, without a browser and without pairing your devices again. [Switch between Wi-Fi and USB](https://shakogegia.github.io/espnow2mqtt/switch-connection) says how.
+
+Update the Home Assistant integration first, and then the bridge. Your devices keep working. For the fix for battery sensors below, install the new firmware on them too.
+
+### Added
+
+- A bridge on Wi-Fi can change to a USB cable from Home Assistant, without a browser and without pairing its devices again. Plug it into the computer that runs Home Assistant, and select its port under **Add a USB bridge**. If Home Assistant can't reach it over the cable, it goes back to Wi-Fi by itself. The bridge needs this version first ([how](https://shakogegia.github.io/espnow2mqtt/switch-connection#wifi-to-usb), [#303](https://github.com/shakogegia/espnow2mqtt/issues/303)).
+- A bridge on a USB cable can change to Wi-Fi from the ESP-NOW page, without a browser and without pairing its devices again. Click the pencil on its card, then **Use it** next to **Wi-Fi**, and type the name and the password. Home Assistant installs the other firmware over the cable and sets it up. If the bridge can't get online, it goes back to its cable by itself. The bridge needs this version first ([how](https://shakogegia.github.io/espnow2mqtt/switch-connection#usb-to-wifi), [#340](https://github.com/shakogegia/espnow2mqtt/issues/340)).
+
+### Changed
+
+- The list of devices is easier to read: the relay of a device is under its signal, and a newer version of espnow2mqtt is mentioned once below the list and not in every row ([#330](https://github.com/shakogegia/espnow2mqtt/issues/330)).
+
+### Fixed
+
+- A leak, door or motion sensor on a battery that reports while Home Assistant or the MQTT broker is away tries again after 1 minute, then after 2, 4, 8 and so on. Before, it slept for its whole time, which is up to 6 hours in the examples, and Home Assistant didn't know about the leak or the open door until then ([#328](https://github.com/shakogegia/espnow2mqtt/issues/328)).
+- A device keeps the firmware that it has just installed if Home Assistant or the MQTT broker is away at its first start. Before, it went back to the old one ([#325](https://github.com/shakogegia/espnow2mqtt/issues/325)).
+
 ## [0.14.0] - 2026-12-26
 
 Direct control works reliably while Home Assistant is down, also with a bridge on a USB cable. You can choose the external antenna of a board on the **ESP-NOW** page, and see how well a relay hears the devices behind it.
@@ -453,7 +763,22 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.27.0...v0.28.0
+[0.27.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.26.0...v0.27.0
+[0.26.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.25.0...v0.26.0
+[0.25.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.24.0...v0.25.0
+[0.24.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.23.1...v0.24.0
+[0.23.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.23.0...v0.23.1
+[0.23.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.22.0...v0.23.0
+[0.22.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.21.0...v0.22.0
+[0.21.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.20.0...v0.21.0
+[0.20.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.19.0...v0.20.0
+[0.19.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.18.0...v0.19.0
+[0.18.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.17.0...v0.18.0
+[0.17.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.16.0...v0.17.0
+[0.16.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.15.0...v0.16.0
+[0.15.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.11.0...v0.12.0
