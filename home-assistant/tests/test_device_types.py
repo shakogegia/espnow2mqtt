@@ -434,6 +434,10 @@ async def test_a_sensor_with_the_wrong_unit_and_a_number_with_a_tiny_step(device
     assert await device.call("number.set_value", "number.types_factor", value=1.0005) == ["1.0005"]
 
 
+async def test_an_entity_with_the_name_of_its_device(device):
+    assert device.attributes("button.types", "friendly_name") == ("Types",)
+
+
 def test_the_units_of_each_device_class():
     """The bridge leaves out a class that Home Assistant would refuse with the unit."""
     code = (ROOT / "lib/espnow2mqtt/src/espnow2mqtt/units.cpp").read_text()

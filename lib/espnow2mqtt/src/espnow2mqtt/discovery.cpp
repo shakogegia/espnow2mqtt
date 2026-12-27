@@ -443,8 +443,10 @@ std::string component(const Mac& device, const BridgeId& bridge, const Descripti
                       const Entity& entity) {
   const Platform& p = platform(entity.kind);
   JsonObject c;
+  // Home Assistant puts the name of the device in front of it, and would show "Lamp Lamp"
+  const bool is_the_device = entity.name.empty() || entity.name == description.name;
   c.string("platform", p.name)
-      .string("name", entity.name)
+      .raw("name", is_the_device ? "null" : quote(entity.name))
       .string("unique_id", device_id(device) + "_" + entity.key);
   switch (p.feed) {
     case Feed::State:

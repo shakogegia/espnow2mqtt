@@ -1083,7 +1083,7 @@ Every component has these keys, in this order, when they apply.
 | Key | Value | Present |
 |---|---|---|
 | `platform` | From the kind table | Always |
-| `name` | Entity `name` | Always |
+| `name` | Entity `name`, or `null` if it is empty or the name of the device | Always |
 | `unique_id` | `espnow2mqtt_<mac>_<key>` | Always |
 | `state_topic` | From the kind table | When the kind table names one |
 | `event_types` | Entity `options` | `Event` |

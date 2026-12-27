@@ -132,6 +132,8 @@ Description types() {
   d.entities.back().device_class = "gas";
   d.entities.back().unit = "ppb";
   add(EntityKind::Number, "factor", {}, Range{0, 2, 0.0001f});
+  add(EntityKind::Button, "main");
+  d.entities.back().name = d.name;  // name: None in ESPHome
   return d;
 }
 

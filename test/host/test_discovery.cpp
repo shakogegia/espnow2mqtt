@@ -210,6 +210,21 @@ TEST(home_assistant_takes_a_number_with_a_tiny_step) {
   CHECK(discovery_payload(kDevice, kBridge, d).find("\"step\":0.001") != std::string::npos);
 }
 
+TEST(an_entity_can_have_the_name_of_its_device) {
+  Description d;
+  d.name = "Lamp";
+  d.entities.resize(1);
+  d.entities[0].kind = EntityKind::Switch;
+  d.entities[0].key = "it";
+  for (const char* name : {"Lamp", ""}) {
+    d.entities[0].name = name;
+    CHECK(discovery_payload(kDevice, kBridge, d).find("\"platform\":\"switch\",\"name\":null,") !=
+          std::string::npos);
+  }
+  d.entities[0].name = "Lamp light";
+  CHECK(discovery_payload(kDevice, kBridge, d).find("\"name\":\"Lamp light\"") != std::string::npos);
+}
+
 TEST(discovery_payload_omits_expire_after_when_zero) {
   Description d = every_kind();
   d.expire_after_s = 0;
