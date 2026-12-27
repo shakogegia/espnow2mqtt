@@ -21,7 +21,7 @@
     },
     "error": {
       "mqtt_missing": "Add the MQTT integration first. It can install a broker for you. Then press Submit again.",
-      "mqtt_unsupported": "The bridge can't use TLS certificates or WebSockets, which your MQTT integration uses. Give the bridge its own MQTT login in its YAML configuration.",
+      "mqtt_unsupported": "This bridge can't use TLS certificates or WebSockets, which your MQTT integration uses. A bridge that you build in ESPHome can: {tls_guide}",
       "esphome_failed": "ESPHome can't add the bridge by itself. Add it under ESPHome first, with its encryption key, then press Submit again.",
       "no_connection": "Home Assistant can't connect to the bridge. Check that it has power, then try again.",
       "no_answer": "The bridge didn't answer. Try again.",

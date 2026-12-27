@@ -17,6 +17,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Runs the code of npm packages, so it gets no firmware: none of them can change what people install.
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -31,12 +32,35 @@ jobs:
         working-directory: docs
       - run: npm test
         working-directory: docs
-      # For the browser installer and for updates. Browsers can't load it from the
-      # release itself. A bridge may still want the firmware of the release before.
+      # Fails on dead links between the pages.
+      - run: npm run build
+        working-directory: docs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: docs/.vitepress/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # Adds the firmware for the browser installer and for updates. Browsers can't load it from the
+  # release itself. A bridge may still want the firmware of the release before.
+  firmware:
+    name: Add the firmware
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: site
       - name: Get the firmware of the last releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Only this job puts files there
+          test ! -e site/firmware
           tags=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq 'map(select(.draft | not) | select(any(.assets[]; .name == "manifest.json")))[:3][].tag_name')
           for tag in $tags; do
             files=(--pattern 'espnow2mqtt-bridge-*.ota.bin')
@@ -46,20 +70,17 @@ jobs:
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "releases/$tag" "${files[@]}"
           done
           if [ -n "$tags" ]; then
-            python3 tools/firmware.py site docs/public/firmware $(printf 'releases/%s ' $tags)
-            cp "releases/$(head -n 1 <<< "$tags")/FIRMWARE-SOURCES.md" docs/public/firmware/
+            python3 tools/firmware.py site site/firmware $(printf 'releases/%s ' $tags)
+            cp "releases/$(head -n 1 <<< "$tags")/FIRMWARE-SOURCES.md" site/firmware/
           fi
-      # Fails on dead links between the pages.
-      - run: npm run build
-        working-directory: docs
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:
-          path: docs/.vitepress/dist
+          path: site
 
   deploy:
     if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: firmware
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

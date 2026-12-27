@@ -41,7 +41,7 @@ These are the pins on each chip. **SDA** and **SCL** are the two wires that the 
 
 ## 2. Install the firmware {#install}
 
-Connect the board to a computer with Chrome, Edge, or Firefox 151 or later, and press the button.
+Connect the board to a computer with Chrome, Edge, or Firefox 151 or later, and press the button. If the bridge is on the same computer, take care to pick the port of the new board.
 
 <FlashButton firmware="sensor" label="Install the sensor" />
 

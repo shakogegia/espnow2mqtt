@@ -777,14 +777,14 @@ An all-zero X25519 result fails here too. The device sends no confirmation of it
 
 ### Which request the bridge answers
 
-| Request | No code is set | A short code is set | A code of 16 bytes or more is set |
-|---|---|---|---|
-| `CodePairReq` | refused with `NeedsCode` | answered | answered |
-| `PairReq` with `peer_epoch` 0 | answered | refused with `TooOldForCode` | answered |
-| `PairReq` with `peer_epoch` 1 | answered | refused with `HasNoCode` | refused with `HasNoCode` |
-| `PairReq` with `peer_epoch` 2 | refused with `NeedsCode` | ignored | ignored |
+| Request | No code is set | A code is set |
+|---|---|---|
+| `CodePairReq` | refused with `NeedsCode` | answered |
+| `PairReq` with `peer_epoch` 0 | answered | refused with `TooOldForCode` |
+| `PairReq` with `peer_epoch` 1 | answered | refused with `HasNoCode` |
+| `PairReq` with `peer_epoch` 2 | refused with `NeedsCode` | ignored |
 
-The bridge sends nothing to a device that it refuses. It must not answer a `PairReq` when the code is short, whatever the request says, because `confirm` in a `PairResp` lets anybody try codes offline.
+The bridge sends nothing to a device that it refuses. It must not answer a `PairReq` while a code is set, whatever the request says, because `confirm` in a `PairResp` lets anybody try codes offline. Earlier versions answered if the code had 16 bytes or more, but a long code can be as easy to guess as a short one.
 
 Each answer to a new `CodePairReq` lets the other side try one code. While **Pair new devices** is on, the bridge gives 10 of them. At the next one it refuses with `TooManyTries` and turns **Pair new devices** off. The same answer to a resent request doesn't count.
 
