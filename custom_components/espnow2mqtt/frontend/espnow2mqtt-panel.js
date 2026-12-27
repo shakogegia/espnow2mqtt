@@ -280,6 +280,9 @@ const linkDelay = (seconds) => {
     .join(" ");
 };
 
+// As Home Assistant writes it in English: 30% and 21 °C
+const withUnit = (value, unit) => (unit ? `${value}${unit === "%" ? "" : " "}${unit}` : `${value}`);
+
 // A time that is not in the list, in the largest unit that fits it
 const ownDelay = (seconds) => {
   const sizes = LINK_UNITS.map(([size]) => size).reverse();
@@ -2025,7 +2028,6 @@ class Espnow2MqttPanel extends LitElement {
       this._data.devices.find((d) => d.mac === mac)?.entities.find((e) => e.key === key);
     const source = this._data.devices.find((d) => d.mac === link.source);
     const entity = find(link.source, link.trigger);
-    const unit = entity?.unit ? ` ${entity.unit}` : "";
     let when = link.when;
     let end = seconds ? `after ${linkDelay(seconds)}` : "when that ends";
     if (entity?.trigger === "state") {
@@ -2033,8 +2035,8 @@ class Espnow2MqttPanel extends LitElement {
       if (seconds) end = `${linkDelay(seconds)} after that ends`;
     } else if (entity?.trigger === "value") {
       const limits = splitLimits(link.when);
-      when = `${limits.side} ${limits.begin}${unit}`;
-      end = `${limits.side === "above" ? "below" : "above"} ${limits.end}${unit}`;
+      when = `${limits.side} ${withUnit(limits.begin, entity.unit)}`;
+      end = `${limits.side === "above" ? "below" : "above"} ${withUnit(limits.end, entity.unit)}`;
       if (seconds) end += `, ${linkDelay(seconds)} later`;
     }
     const now = link.works ? this._stateNow(entity, link.when) : "";
@@ -2242,7 +2244,7 @@ class Espnow2MqttPanel extends LitElement {
     } else if (ends) {
       endHint = "If the sensor falls silent, that counts as the end.";
     } else if (trigger.kind === "value" && end !== undefined) {
-      endHint = `It happens again only after the value was ${otherSide} ${end}${trigger.unit ? ` ${trigger.unit}` : ""} in between.`;
+      endHint = `It happens again only after the value was ${otherSide} ${withUnit(end, trigger.unit)} in between.`;
     }
     // The bridge keeps one answer to the same thing for each control
     const placed = (l) => [l.source, l.trigger, l.when, l.target, l.control].join(" ");

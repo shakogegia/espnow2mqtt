@@ -725,7 +725,7 @@ def test_a_sensor_controls_a_switch_without_home_assistant(page):
     dialog.get_by_label("When this happens").select_option("Soil moisture goes below")
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).to_be_visible()  # it needs a number
-    expect(dialog).to_contain_text(re.compile(r"Now 38\s?%"))
+    expect(dialog).to_contain_text("Now 38%")
     dialog.get_by_label("Below (%)").fill("30")
     dialog.get_by_label("Below (%)").press("Tab")
     expect(dialog.get_by_label("Above (%)")).to_have_value("33")
@@ -736,8 +736,8 @@ def test_a_sensor_controls_a_switch_without_home_assistant(page):
     expect(dialog).to_be_hidden()
     expect(row).to_have_text(
         re.compile(
-            r"Garden sensor: Soil moisture\s+below 30 %\s+Now 38\s?%\s+Turn on\s+LED\s+"
-            r"Off again above 35 %, 10 min later"
+            r"Garden sensor: Soil moisture\s+below 30%\s+Now 38%\s+Turn on\s+LED\s+"
+            r"Off again above 35%, 10 min later"
         )
     )
     links.get_by_role("button", name="Remove").click()
