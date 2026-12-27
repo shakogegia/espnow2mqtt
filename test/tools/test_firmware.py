@@ -58,6 +58,29 @@ class SiteTest(unittest.TestCase):
             for build in manifest["builds"]:
                 self.assertTrue((site / product / build["parts"][0]["path"]).is_file())
 
+    def test_the_manifests_describe_the_builds(self):
+        folder = self.release("v1.0.0")
+
+        def builds(name):
+            return json.loads((folder / name).read_text())["builds"]
+
+        def serial(name):
+            return [build.get("serialType") for build in builds(name)]
+
+        self.assertEqual(len(builds("manifest.json")), 14)
+        self.assertEqual(len(builds("manifest-usb.json")), 14)
+        # An updating bridge takes the first build for its chip
+        s3 = [b.get("serialType") for b in builds("manifest.json") if b["chipFamily"] == "ESP32-S3"]
+        self.assertEqual(s3, ["cdc", "uart"])
+        self.assertEqual(serial("manifest-uart.json"), ["uart"] * 6)
+        self.assertEqual(serial("manifest-usb-uart.json"), ["uart"] * 6)
+        self.assertEqual(len(builds("manifest-test-device.json")), 9)
+        self.assertEqual(len(builds("manifest-sensor.json")), 9)
+        # The ESP8266 can be a device, but not the bridge
+        for name in ("manifest.json", "manifest-usb.json"):
+            self.assertNotIn("ESP8266", [build["chipFamily"] for build in builds(name)])
+        self.assertIn("ESP8266", [build["chipFamily"] for build in builds("manifest-sensor.json")])
+
     def test_a_release_from_before_the_usb_bridge(self):
         old = self.release("v0.1.0")
         for file in [*old.glob("*usb*"), *old.glob("*sensor*")]:
