@@ -1,5 +1,6 @@
 // A device that is too far from the bridge, one or two relays, and a real Bridge.
 
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <memory>
@@ -51,6 +52,9 @@ struct Line {
   std::deque<Air> air;
   std::vector<Publish> published;
   std::vector<Air> sent;
+  size_t reach = 1;
+  std::vector<size_t> off;           // places without power
+  std::optional<size_t> deaf_to;     // the bridge misses broadcasts from here
 
   Line(const std::vector<Mac>& macs, const std::vector<bool>& relays) {
     keep(rig::connect(bridge, now = 10000));
@@ -96,7 +100,9 @@ struct Line {
 
   void deliver(const Air& a) {
     for (size_t place = 0; place <= nodes.size(); ++place) {
-      if (distance(place, a.from) != 1) continue;
+      if (place == a.from || distance(place, a.from) > reach) continue;
+      if (std::count(off.begin(), off.end(), place) > 0) continue;
+      if (place == 0 && deaf_to == a.from && a.frame.to == kBroadcast) continue;
       if (a.frame.to != kBroadcast && a.frame.to != mac_at(place)) continue;
       if (place == 0) {
         keep(bridge.receive(a.frame.bytes, RadioInfo{mac_at(a.from), -50}, now));
@@ -245,6 +251,59 @@ TEST(a_far_device_works_through_one_and_two_relays) {
                                       mac_text(line.mac_at(1)) + R"(","relays":)" +
                                       std::to_string(far - 1) + signal + "}");
   }
+}
+
+namespace {
+
+// Sends a new value, and returns the address that each try went to.
+std::vector<Mac> tries_of_a_report(Line& line, size_t place, float value) {
+  line.sent.clear();
+  CHECK(line.nodes[place - 1].session->set_value(1, value).ok());
+  line.run(200);
+  CHECK(line.nodes[place - 1].session->idle());
+  std::vector<Mac> tries;
+  for (const Line::Air& a : line.sent) {
+    if (a.from == place) tries.push_back(a.frame.to);
+  }
+  return tries;
+}
+
+}  // namespace
+
+TEST(a_device_with_a_weak_signal_stays_with_both_ways) {
+  const std::vector<Mac> both = {kBroadcast}, direct = {kBridge};
+  Line line({kPlug, kFar}, {true, false});
+  CHECK(line.nodes[1].session->set_value(1, 1).ok());
+  line.run(5000);
+  CHECK(tries_of_a_report(line, 2, 2) == both);
+
+  // Now the bridge hears it, too, and its own answer is the first one. That can be luck.
+  line.reach = 2;
+  for (int i = 0; i < 7; ++i) CHECK(tries_of_a_report(line, 2, 10 + i) == both);
+  // It was, so the count starts again, also over a deep sleep
+  line.deaf_to = 2;
+  CHECK(tries_of_a_report(line, 2, 20) == both);
+  line.deaf_to.reset();
+  for (int i = 0; i < 8; ++i) {
+    DeviceSession& session = *line.nodes[1].session;
+    DeviceRtc rtc = session.sleep();
+    session = *DeviceSession::wake(line.nodes[1].config, rtc);
+    CHECK(tries_of_a_report(line, 2, 30 + i) == both);
+  }
+  // So many in a row are no luck
+  for (int i = 0; i < 3; ++i) CHECK(tries_of_a_report(line, 2, 40 + i) == direct);
+}
+
+TEST(a_device_goes_back_to_the_bridge_when_its_relay_is_off) {
+  Line line({kPlug, kFar}, {true, false});
+  CHECK(line.nodes[1].session->set_value(1, 1).ok());
+  line.run(5000);
+  line.reach = 2;
+  line.off = {1};
+  line.deaf_to = 2;
+  CHECK(tries_of_a_report(line, 2, 2) == (std::vector<Mac>{kBroadcast, kBridge}));
+  CHECK_EQ(line.value_of(2), std::string("2"));
+  CHECK(tries_of_a_report(line, 2, 3) == std::vector<Mac>{kBridge});
 }
 
 TEST(the_name_of_the_first_relay_is_not_an_old_one) {

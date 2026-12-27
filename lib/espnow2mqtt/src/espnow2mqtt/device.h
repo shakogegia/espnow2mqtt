@@ -62,7 +62,8 @@ struct DeviceRtc {
   uint8_t relayed = 0;  // the last answer came through a relay
   uint8_t low_power_wins = 0;
   uint8_t late_sleeps = 0;  // in a row, each with values that didn't arrive
-  uint8_t unused[3] = {};
+  uint8_t relay_first = 0;  // see DeviceSession::learn_way()
+  uint8_t unused[2] = {};
 };
 
 enum class Notice : uint8_t {
@@ -270,6 +271,8 @@ class DeviceSession {
   void transmit(uint64_t now, DeviceEffects& out);
   void tune(uint8_t channel, bool low_power, DeviceEffects& out);
   void compare_powers();
+  void learn_way();
+  bool starts_with_broadcast() const;
   void be_forgotten(DeviceEffects& out);
   void stop_update();
   void give_up(uint64_t now, DeviceEffects& out);
@@ -309,6 +312,7 @@ class DeviceSession {
   SeqCounter seq_;
   uint32_t bridge_epoch_ = 0;
   bool relayed_ = false;       // the last answer came through a relay
+  uint8_t relay_first_ = 0;    // for so many more answers of the bridge itself, see learn_way()
   bool wants_signals_ = false;  // what the last answer said
   bool takes_extras_ = false;
   uint8_t radio_channel_ = 0;  // 0 until the first tune()
