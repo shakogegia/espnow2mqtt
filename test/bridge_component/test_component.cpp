@@ -779,6 +779,61 @@ TEST(without_a_saved_epoch_the_bridge_stays_silent) {
   CHECK(count_notices(node, Notice::GaveUp) > 0);
 }
 
+TEST(a_bridge_starts_again_by_itself_after_a_start_that_failed) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  chip.write_fails = [](const std::string &key) { return key == EPOCH; };
+  world.start();
+  CHECK(world.program().component.is_failed());
+  world.run(59 * 1000);
+  CHECK_EQ(world.restarts, 0);
+  // The flash works again
+  chip.write_fails = [](const std::string &) { return false; };
+  world.run(2000);
+  CHECK_EQ(world.restarts, 1);
+  CHECK(!world.program().component.is_failed());
+  CHECK(world.works(node));
+  CHECK_EQ(world.restarts, 1);
+}
+
+TEST(a_bridge_with_a_broken_flash_stops_starting_again) {
+  World world;
+  chip.write_fails = [](const std::string &key) { return key == EPOCH; };
+  world.start();
+  chip.published.clear();
+  // After 1, 5 and 15 minutes
+  world.run(61 * 1000);
+  CHECK_EQ(world.restarts, 1);
+  world.run(4 * 60 * 1000);
+  CHECK_EQ(world.restarts, 1);
+  world.run(61 * 1000);
+  CHECK_EQ(world.restarts, 2);
+  world.run(15 * 60 * 1000 + 1000);
+  CHECK_EQ(world.restarts, 3);
+  world.run(2 * 60 * 60 * 1000);
+  CHECK_EQ(world.restarts, 3);
+  CHECK(world.program().component.is_failed());
+  CHECK(chip.published.empty());
+
+  // Somebody turns the power off and on, and it has its tries again
+  chip.restarted_itself = false;
+  world.start();
+  world.run(61 * 1000);
+  CHECK_EQ(world.restarts, 4);
+  // A start that works sets the count back
+  chip.write_fails = [](const std::string &) { return false; };
+  world.run(5 * 60 * 1000 + 1000);
+  CHECK_EQ(world.restarts, 5);
+  CHECK(!world.program().component.is_failed());
+  chip.write_fails = [](const std::string &key) { return key == EPOCH; };
+  chip.restarted_itself = true;  // as after "Restart" in Home Assistant
+  world.start();
+  CHECK(world.program().component.is_failed());
+  world.run(61 * 1000);
+  CHECK_EQ(world.restarts, 6);
+}
+
 TEST(the_bridge_reserves_epochs_while_it_runs_and_is_silent_if_it_can_not) {
   World world;
   Node &node = world.node();

@@ -16,7 +16,7 @@ These problems have their own pages:
 - Check that Home Assistant's MQTT integration uses the same broker.
 - If the bridge worked before and you have set up its LED, [the LED says](led.md#what-it-shows-by-itself) if Wi-Fi or MQTT is missing.
 - If it is on a USB cable, see [what its card says](#usb-bridge).
-- `Setup failed` in the log means that the bridge can't use its flash or its radio.
+- `Setup failed` in the log means that the bridge can't use its flash or its radio. It starts again by itself after 1, 5 and 15 minutes. If it still fails then, it stays offline until you turn its power off and on, and the board is probably broken.
 
 ## A bridge on USB doesn't connect {#usb-bridge}
 

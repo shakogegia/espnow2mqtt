@@ -70,7 +70,10 @@ struct DeviceRtc {
   uint8_t low_power_wins = 0;
   uint8_t late_sleeps = 0;  // in a row, each with values that didn't arrive
   uint8_t relay_first = 0;  // see DeviceSession::learn_way()
-  uint8_t unused[2] = {};
+  uint8_t untold_wakes = 0;  // see DeviceSession::has_news()
+  uint8_t tell_after = 0;
+  uint32_t wakes = 0;
+  uint32_t awake_ms = 0;
 };
 
 enum class Notice : uint8_t {
@@ -133,8 +136,9 @@ class DeviceSession {
   static Result<DeviceSession> wake(const DeviceConfig& config, DeviceRtc& rtc);
 
   // Ends the session. Keep the result in RTC memory and go to sleep. What is
-  // still queued is lost, so wait for idle().
-  DeviceRtc sleep();
+  // still queued is lost, so wait for idle(). awake_ms is the time since the chip
+  // started, or 0 if that isn't known.
+  DeviceRtc sleep(uint32_t awake_ms = 0);
 
   // With values that didn't arrive, a device should sleep no longer than this. It is a minute
   // at first, and twice as long after each sleep that they led to.
@@ -284,6 +288,7 @@ class DeviceSession {
   void start_hello(uint64_t now, DeviceEffects& out);
   bool only_measurements() const;
   bool wants_hello(uint64_t now) const;
+  bool has_news() const;
   void start_picture(uint64_t now, DeviceEffects& out);
   void start_fetch(uint64_t now, DeviceEffects& out);
   void begin(PacketType type, ByteView payload, uint64_t now, DeviceEffects& out);
@@ -377,6 +382,10 @@ class DeviceSession {
   uint64_t resume_at_ = 0;
   uint8_t failed_searches_ = 0;
   uint8_t late_sleeps_ = 0;
+  bool woke_ = false;  // from deep sleep, and not from a reset
+  Wakes wakes_;        // before this one
+  uint8_t untold_wakes_ = 0;
+  uint8_t tell_after_ = 1;
   uint8_t searches_to_skip_ = 0;
 
   std::optional<Pairing> pairing_;
