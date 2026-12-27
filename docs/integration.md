@@ -6,6 +6,10 @@ You need Home Assistant 2026.10 or later, and [its MQTT integration](start.md#mq
 
 ## 1. Install the integration {#install-the-integration}
 
+**The short way:** [open the integration in your Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=shakogegia&repository=espnow2mqtt&category=integration) and install it there. The link opens the Marketplace, or HACS on a Home Assistant older than 2026.11. Restart Home Assistant if it asks.
+
+If the link doesn't find your Home Assistant, add the integration by hand.
+
 **Home Assistant 2026.11 or later**
 
 1. Open **Settings > Marketplace** and select **Add from link** in the upper right corner.

@@ -31,6 +31,25 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 | `enclosure/` | `make -j4 enclosure` and `make test-enclosure` | OpenSCAD |
 | `docs/` | `npm ci && npm test && npm run build` in `docs` | Node.js 22 |
 
+## All checks
+
+These are all the commands, for when you want to run more than the table above asks for.
+
+| Command | What it does |
+|---|---|
+| `make -j3 test` | Runs the library's tests and a simulation of the bridge with several devices over a bad radio and an attacker who replays packets |
+| `make bridge-sim` | Runs the bridge's ESPHome component on this computer |
+| `make test-versions` | Runs older versions of the library with this one: old bridges with new devices, and the other way around |
+| `make test-ha` | Gives the bridge's messages and the blueprint to Home Assistant's own code. Needs Python 3.14 or later |
+| `make test-yaml` | Checks what the ESPHome device component accepts and refuses |
+| `make bridge` | Builds the bridge firmware. It is for the ESP32, and `CHIP=esp32s3` picks another chip |
+| `make examples`, `make esphome-examples` | Builds the example devices |
+| `make test-enclosure` | Checks that the printable case fits the boards. Needs OpenSCAD |
+| `make target` | Builds the library on its own for a chip |
+| `npm ci && npm run dev` in `docs` | Shows the website on this computer. Needs Node.js 22 |
+
+The tests need `g++`, `make`, `curl` and Python 3. `make test-ha` needs Python 3.14 or later: it uses `python3.14` if that is on the `PATH`, and otherwise `python3`. To use another interpreter, run `make test-ha HA_PYTHON=/path/to/python3.14`. The firmware builds need PlatformIO, and the first ESPHome build downloads several GB of tools. `E2M_SIM_SEEDS=5000 make -j3 sim` runs the simulation for longer.
+
 ## Where things are
 
 - `lib/espnow2mqtt` holds the protocol and both sides of it. It has no dependency on ESPHome, and all but the `esp32_*` files run on a computer. Most changes belong here.
