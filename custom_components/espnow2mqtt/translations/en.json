@@ -287,6 +287,15 @@
     "esphome_login_refused": {
       "message": "ESPHome refused the user name and password in the options of the ESP-NOW integration. Enter them there again"
     },
+    "no_device_name": {
+      "message": "Give the device a name with letters or digits"
+    },
+    "already_in_esphome": {
+      "message": "ESPHome already has a device with the file {file}. Choose another name, or open that one in ESPHome"
+    },
+    "not_created_in_esphome": {
+      "message": "ESPHome didn't take the new device. Home Assistant's log says why. You can also copy the lines into a device that you make there"
+    },
     "no_file_from_esphome": {
       "message": "ESPHome built the firmware, but didn't give the file. Download the OTA format there and choose the file here"
     },
