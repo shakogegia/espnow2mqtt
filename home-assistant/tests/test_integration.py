@@ -698,6 +698,39 @@ async def test_a_line_of_the_log_of_a_device_is_in_the_activity(entry, ready, se
     assert (last["level"], last["times"], last["since"]) == ("warning", 3, first["time"])
 
 
+async def test_the_page_gets_the_live_log_of_a_device(entry, ready, send):
+    async def says(level, text):
+        await send(topic=f"{BASE}/log", payload={"level": level, "text": text})
+        return [(line["level"], line["text"]) for line in device(entry)["live_log"]["lines"]]
+
+    # The device of these tests has no such switch
+    assert device(entry)["live_log"] is None
+    await described(send, live_log={"platform": "switch", "state_topic": f"{BASE}/state/live_log"})
+    assert device(entry)["live_log"] == {"on": False, "lines": []}
+
+    # A line that is only for somebody who reads along, while nobody does
+    assert await says("debug", "sensor: Sending state 20.5") == []
+    await send(topic=f"{BASE}/state/live_log", payload="ON")
+    assert device(entry)["live_log"]["on"]
+    assert await says("debug", "sensor: Sending state 20.5") == [
+        ("debug", "sensor: Sending state 20.5")
+    ]
+    assert len(await says("warning", "sht4x: No answer")) == 2
+    assert len(await says("moon", "From a newer bridge")) == 2
+    # A warning is in the activity as well, the rest is not
+    logged = [a for a in entry.runtime_data.snapshot()["activity"] if a["type"] == "logged"]
+    assert [a["message"] for a in logged] == ["sht4x: No answer"]
+
+    # The lines stay to read when it is off again, and only the last ones are kept
+    await send(topic=f"{BASE}/state/live_log", payload="OFF")
+    assert not device(entry)["live_log"]["on"]
+    assert len(await says("info", "Not for anybody")) == 2
+    await send(topic=f"{BASE}/state/live_log", payload="ON")
+    for number in range(120):
+        lines = await says("info", f"Line {number}")
+    assert len(lines) == 100 and lines[-1] == ("info", "Line 119")
+
+
 async def test_a_start_of_a_device_is_in_the_activity(entry, ready, send):
     async def starts(**said):
         await send(topic=f"espnow2mqtt/{MAC}/diagnostics", payload={"rssi": -50, **said})

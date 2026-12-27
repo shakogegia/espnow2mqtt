@@ -22,7 +22,7 @@ struct Boot {
   logger::Logger log;
   Espnow2MqttDevice device;
 
-  explicit Boot(e2m::WakeReason reason = e2m::WakeReason::Reset) {
+  explicit Boot(e2m::WakeReason reason = e2m::WakeReason::Reset, bool live_log = false) {
     world->started_at = world->now;
     world->reason = reason;
     world->radio = false;
@@ -31,7 +31,7 @@ struct Boot {
     App.restarts = false;
     this->button.types = {"press", "hold"};
     logger::global_logger = &this->log;
-    this->device.send_warnings();
+    this->device.listen_to_log(true, live_log);
   }
   ~Boot() { logger::global_logger = nullptr; }
 
@@ -505,6 +505,39 @@ TEST(home_assistant_gets_the_warnings_and_errors_of_the_log) {
   world->in_range = true;
   boot.run(3 * 60000);
   CHECK_EQ(world->on(PREFIX + "log").size(), size_t{2});
+}
+
+TEST(the_whole_log_arrives_while_its_switch_is_on) {
+  Test test;
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  Boot boot(e2m::WakeReason::Reset, true);
+  boot.add_all();
+  boot.device.setup();
+  boot.temperature.publish_state(20);
+  boot.run(5000);
+  CHECK(world->states("live_log") == Strings{"OFF"});
+  boot.log.write(ESPHOME_LOG_LEVEL_DEBUG, "sensor", "'Temperature': Sending state 20.0");
+  boot.run(61000);
+  CHECK(world->on(PREFIX + "log").empty());
+
+  world->mqtt(PREFIX + "set/live_log", "ON");
+  boot.run(3000);
+  boot.log.write(3, "app", "Running");
+  boot.log.write(4, "sht4x", "Address: 0x44");
+  boot.log.write(ESPHOME_LOG_LEVEL_DEBUG, "sensor", "'Temperature': Sending state 20.0");
+  boot.log.write(6, "i2c", "Too much for anybody");
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "component", "sht4x took a long time for an operation (63 ms), max is 30 ms");
+  boot.run(2000);
+  CHECK(world->on(PREFIX + "log") ==
+        (Strings{R"({"level":"info","text":"app: Running"})", R"({"level":"info","text":"sht4x: Address: 0x44"})",
+                 R"({"level":"debug","text":"sensor: 'Temperature': Sending state 20.0"})",
+                 R"({"level":"warning","text":"component: sht4x took a long time for an operation (63 ms), max is 30 ms"})"}));
+
+  world->mqtt(PREFIX + "set/live_log", "OFF");
+  boot.run(3000);
+  boot.log.write(3, "app", "Running");
+  boot.run(61000);
+  CHECK_EQ(world->on(PREFIX + "log").size(), size_t{4});
 }
 
 TEST(a_sleeping_device_says_a_warning_before_it_sleeps) {

@@ -491,6 +491,10 @@ bool DeviceSession::wants_hello(uint64_t now) const {
                                       [](const Watched& w) { return !w.answered; });
   if (unanswered && now >= ask_at_) return true;
   if (!config_.listening) return false;
+  if (live_log_ && !lines_.empty() && takes_extras_ && !updating() && last_hello_ &&
+      now - *last_hello_ >= kLiveLogGapMs) {
+    return true;
+  }
   return !last_hello_ || now - *last_hello_ >= (nudged_ ? kNudgedHelloGapMs : hello_gap_ms_);
 }
 
@@ -515,9 +519,27 @@ uint16_t line_hash(LogLevel level, std::string_view text) {
 
 }  // namespace
 
+void DeviceSession::set_live_log(bool on) {
+  live_log_ = on && config_.listening;
+  if (live_log_) return;
+  left_out_ = 0;
+  const auto for_a_cable = [](const LogLine& line) { return line.level > LogLevel::Warning; };
+  lines_.erase(std::remove_if(lines_.begin(), lines_.end(), for_a_cable), lines_.end());
+}
+
 void DeviceSession::add_log(LogLevel level, std::string_view text, uint64_t now) {
   text = cut(text, kMaxLogText);
   if (text.empty()) return;
+  if (live_log_) {
+    // Somebody reads along, so every line counts. lines_told() says where some are missing.
+    if (left_out_ || lines_.size() >= kMaxLiveLines) {
+      ++left_out_;
+    } else {
+      lines_.push_back({level, std::string(text)});
+    }
+    return;
+  }
+  if (level > LogLevel::Warning) return;
   if (config_.listening) {
     const auto old = [&](const ToldLine& told) { return now - told.at >= kSameLineMs; };
     told_lines_.erase(std::remove_if(told_lines_.begin(), told_lines_.end(), old),
@@ -547,6 +569,12 @@ void DeviceSession::lines_told(size_t count, uint64_t now) {
     told_lines_.push_back({line_hash(lines_[i].level, lines_[i].text), now, true});
   }
   lines_.erase(lines_.begin(), lines_.begin() + count);
+  if (left_out_ && lines_.size() < kMaxLiveLines) {
+    // Not a warning, which would be in the activity of the device
+    const char* what = left_out_ == 1 ? " line left out" : " lines left out";
+    lines_.push_back({LogLevel::Info, std::to_string(left_out_) + what});
+    left_out_ = 0;
+  }
 }
 
 bool DeviceSession::has_wakes_to_tell() const {
@@ -583,7 +611,7 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
   // Then its warnings and errors. A relay says one at a time, because its signals need the room.
   size_t lines = 0;
   for (const LogLine& line : lines_) {
-    if (!takes_extras_ || !payload || (relay_ && lines == 1)) break;
+    if (!takes_extras_ || !payload || (relay_ && lines == 1 && !live_log_)) break;
     const size_t room = kMaxSealedPayload - payload->size();
     if (room < kLogLineSize + std::min(line.text.size(), kMaxLogText / 2)) break;
     hello.lines.push_back({line.level, std::string(cut(line.text, room - kLogLineSize))});

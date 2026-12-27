@@ -26,6 +26,8 @@ bool is_control(EntityKind kind) {
 // A broker can lose what it retained, such as at a restart without persistence. A lamp that
 // nobody switches would stay unknown in Home Assistant.
 constexpr uint32_t kRepeatMs = 60 * 60 * 1000;
+// Then the live log ends by itself
+constexpr uint64_t kLiveLogMs = 10 * 60 * 1000;
 
 // Home Assistant knows an expiry time only for these.
 bool can_expire(EntityKind kind) {
@@ -99,7 +101,8 @@ DeviceDriver::DeviceDriver(DevicePort& port, DeviceOptions options)
       pairing_code_(std::move(options.pairing_code)),
       stays_awake_(options.stays_awake),
       relay_(options.relay),
-      accept_update_risk_(options.accept_update_risk) {
+      accept_update_risk_(options.accept_update_risk),
+      wants_live_log_(options.live_log) {
   description_.name = std::move(options.name);
   description_.model = std::move(options.model);
   description_.sw_version = std::move(options.sw_version);
@@ -141,6 +144,18 @@ bool DeviceDriver::begin() {
   if (relay_ && !stays_awake_) {
     log("relay: only a device with stays_awake can be one");
     return false;
+  }
+  if (wants_live_log_ && !stays_awake_) {
+    log("live_log: only a device with stays_awake has one");
+  } else if (wants_live_log_ && !live_entity_) {
+    Entity entity;
+    entity.kind = EntityKind::Switch;
+    entity.key = "live_log";
+    entity.name = "Live log";
+    entity.entity_category = "config";
+    entity.icon = "mdi:text-box-search-outline";
+    live_entity_ = add(std::move(entity),
+                       [this](const Value& value) { set_live_log(std::get<bool>(value)); });
   }
   const std::vector<Entity>& entities = description_.entities;
   if (pairing_code_.empty() &&
@@ -187,6 +202,8 @@ bool DeviceDriver::begin() {
     return false;
   }
   if (!paired() && (stays_awake_ || !woke)) pair();
+  // It is off after every start, whatever Home Assistant remembers
+  if (session_ && live_entity_) set(*live_entity_, false);
   return session_.has_value();
 }
 
@@ -238,6 +255,12 @@ bool DeviceDriver::begin() {
 }
 
 void DeviceDriver::loop() {
+  if (live_until_ && port_.now_ms() >= *live_until_) {
+    set_live_log(false);
+    set(*live_entity_, false);  // nobody has turned it off, so most likely nobody reads any more
+  }
+  // Also after the session started again
+  if (session_ && session_->live_log() != live_log()) session_->set_live_log(live_log());
   if (session_ && !early_lines_.empty()) {
     for (const LogLine& line : early_lines_) session_->add_log(line.level, line.text, port_.now_ms());
     early_lines_.clear();
@@ -354,6 +377,12 @@ bool DeviceDriver::send_picture(uint8_t camera, std::shared_ptr<const uint8_t> d
 bool DeviceDriver::call(const Call& call) {
   if (!session_) return accepted("call", Error::NotStarted);
   return accepted("call", session_->add_call(call));
+}
+
+void DeviceDriver::set_live_log(bool on) {
+  live_until_.reset();
+  if (on) live_until_ = port_.now_ms() + kLiveLogMs;
+  if (session_) session_->set_live_log(on);
 }
 
 void DeviceDriver::log(LogLevel level, std::string_view text) {

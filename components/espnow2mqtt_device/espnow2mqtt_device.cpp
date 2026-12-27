@@ -14,7 +14,7 @@
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 #include "esphome/core/progmem.h"
-#ifdef USE_ESPNOW2MQTT_WARNINGS
+#ifdef USE_ESPNOW2MQTT_LOG
 #include "esphome/components/logger/logger.h"
 #endif
 #include "espnow2mqtt/date_time.h"
@@ -542,7 +542,7 @@ void Espnow2MqttDevice::follow_switches_() {
 }
 #endif
 
-#ifdef USE_ESPNOW2MQTT_WARNINGS
+#ifdef USE_ESPNOW2MQTT_LOG
 /// What a line of ESPHome's log says, without its level, its line number and the colors for a terminal:
 /// "sht4x: No answer" for "\033[0;33m[W][sht4x:123]: No answer\033[0m"
 static std::string plain_line(std::string_view line) {
@@ -567,7 +567,9 @@ static std::string plain_line(std::string_view line) {
   return std::string(name) + ": " + plain.substr(text + 3);
 }
 
-void Espnow2MqttDevice::send_warnings() {
+void Espnow2MqttDevice::listen_to_log(bool send_warnings, bool live_log) {
+  this->send_warnings_ = send_warnings;
+  this->live_log_ = live_log;
   if (logger::global_logger == nullptr)
     return;
   logger::global_logger->add_log_callback(
@@ -577,13 +579,18 @@ void Espnow2MqttDevice::send_warnings() {
 }
 
 void Espnow2MqttDevice::on_log_(uint8_t level, const char *line, size_t size) {
-  if ((level != ESPHOME_LOG_LEVEL_ERROR && level != ESPHOME_LOG_LEVEL_WARN) || this->says_packets_)
+  const bool live = this->device_.has_value() && this->device_->live_log();
+  const bool bad = level == ESPHOME_LOG_LEVEL_ERROR || level == ESPHOME_LOG_LEVEL_WARN;
+  // Somebody who reads along gets all but the two most verbose levels
+  if (level == 0 || level > ESPHOME_LOG_LEVEL_DEBUG || this->says_packets_ || !(live || (bad && this->send_warnings_)))
     return;
   std::string text = plain_line(std::string_view(line, size));
   // ESPHome says this after every slow step, with a time that is new each time
-  if (text.find("took a long time for an operation") != std::string::npos)
+  if (!live && text.find("took a long time for an operation") != std::string::npos)
     return;
-  const e2m::LogLevel how_bad = level == ESPHOME_LOG_LEVEL_ERROR ? e2m::LogLevel::Error : e2m::LogLevel::Warning;
+  e2m::LogLevel how_bad = level == ESPHOME_LOG_LEVEL_ERROR ? e2m::LogLevel::Error : e2m::LogLevel::Warning;
+  if (!bad)
+    how_bad = level == ESPHOME_LOG_LEVEL_DEBUG ? e2m::LogLevel::Debug : e2m::LogLevel::Info;
   if (this->device_.has_value()) {
     this->device_->log(how_bad, text);
   } else if (this->early_lines_.size() < e2m::kMaxLogLines) {
@@ -637,9 +644,12 @@ void Espnow2MqttDevice::start_() {
   options.updates = this->updates_;
   options.accept_update_risk = true;  // the YAML has asked for it, on a chip where there is one
   options.relay = this->relay_;
+#ifdef USE_ESPNOW2MQTT_LOG
+  options.live_log = this->live_log_ && this->stays_awake_();
+#endif
   options.stays_awake = this->stays_awake_();
   this->device_.emplace(port(), std::move(options));
-#ifdef USE_ESPNOW2MQTT_WARNINGS
+#ifdef USE_ESPNOW2MQTT_LOG
   this->device_->on_log([this](const char *text) {
     this->says_packets_ = true;
     ESP_LOGW(TAG, "%s", text);

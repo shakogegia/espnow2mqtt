@@ -547,20 +547,38 @@ class Warnings(unittest.TestCase):
 
     def test_go_to_home_assistant(self):
         main = self.generated("espnow2mqtt_device: {id: bridge}")
-        self.assertIn("#define USE_ESPNOW2MQTT_WARNINGS", main)
+        self.assertIn("#define USE_ESPNOW2MQTT_LOG", main)
         self.assertIn("#define USE_LOG_LISTENERS", main)
         # Before the setup() of any component, so that it also hears what goes wrong there
-        self.assertLess(main.index("bridge->send_warnings();"), main.index("App.setup();"))
+        self.assertLess(main.index("bridge->listen_to_log(true, false);"), main.index("App.setup();"))
 
     def test_can_be_turned_off(self):
         main = self.generated("espnow2mqtt_device: {id: bridge, send_warnings: false}")
-        self.assertNotIn("USE_ESPNOW2MQTT_WARNINGS", main)
-        self.assertNotIn("send_warnings()", main)
+        self.assertNotIn("USE_ESPNOW2MQTT_LOG", main)
+        self.assertNotIn("listen_to_log(", main)
+
+    def test_a_live_log(self):
+        main = self.generated("espnow2mqtt_device: {id: bridge, live_log: true, send_warnings: false}")
+        self.assertIn("bridge->listen_to_log(false, true);", main)
+        self.assertIn("#define USE_ESPNOW2MQTT_LOG", main)
+
+    def test_a_live_log_needs_a_device_that_is_always_on(self):
+        code, output, _ = esphome(
+            ["config"],
+            BASE + "deep_sleep: {sleep_duration: 1min}\nespnow2mqtt_device: {live_log: true}",
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("Only a device that is always on has a live log", output)
+        code, output, _ = esphome(
+            ["config"], BASE.replace("\nlogger:\n", "\n") + "espnow2mqtt_device: {live_log: true}"
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("A live log needs ESPHome's 'logger'", output)
 
     def test_need_a_log(self):
         main = self.generated("espnow2mqtt_device: {id: bridge}", BASE.replace("\nlogger:\n", "\n"))
-        self.assertNotIn("USE_ESPNOW2MQTT_WARNINGS", main)
-        self.assertNotIn("send_warnings()", main)
+        self.assertNotIn("USE_ESPNOW2MQTT_LOG", main)
+        self.assertNotIn("listen_to_log(", main)
 
 
 class Examples(unittest.TestCase):

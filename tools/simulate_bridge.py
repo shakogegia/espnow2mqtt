@@ -9,6 +9,7 @@ another reason. After "quiet", the bedroom climate stops reporting, and after "t
 them. "renew" gives the button a new key, as if it had paired again.
 "crash" lets the desk panel say that it started after a crash.
 "warn" lets the bedroom climate say a warning of its log.
+"live" gives the desk panel the switch "Live log", which writes some lines when it turns on.
 Needs paho-mqtt.
 """
 
@@ -87,6 +88,13 @@ DEVICES = [
     device("a10203040505", "Bedroom climate", "ESP32-C3", -66, 1,
            [temperature("20.8"), battery("78")], 900),
 ]  # fmt: skip
+# What the desk panel writes when its live log turns on
+LIVE_LINES = [
+    ("info", "app: Running through setup()"),
+    ("debug", "sensor: 'Brightness': Sending state 60.00000 % with 0 decimals of accuracy"),
+    ("warning", "sht4x: Communication with the sensor failed"),
+    ("error", "component: display was marked as failed"),
+]
 LAMPS = [
     device(f"a1020304051{n}", f"Lamp {n}", "ESP32-C3", -60 - 8 * n, 0, [
         entity("switch", "power", "Power", "OFF"),
@@ -301,6 +309,9 @@ class Simulation:
             if e["key"] == key and e["value"] is not None:
                 e["value"] = payload
         self.report(mac)
+        if key == "live_log" and payload == "ON":
+            for level, text in LIVE_LINES:
+                self.publish(f"espnow2mqtt/{mac}/log", {"level": level, "text": text})
 
     def forget(self, mac):
         known = self.devices.pop(mac)
@@ -348,6 +359,14 @@ class Simulation:
             self.publish("espnow2mqtt/a10203040502/owner", f"{BRIDGE_MAC} 5 a1020304050200ff", True)
         elif line == "report":
             self.report()
+        elif line == "live":
+            known = self.devices[UPDATED_MAC]
+            if not any(e["key"] == "live_log" for e in known["entities"]):
+                known["entities"].append(
+                    entity("switch", "live_log", "Live log", "OFF", entity_category="config")
+                )
+            self.describe(known)
+            self.report(UPDATED_MAC)
         elif line == "warn":
             self.publish(f"espnow2mqtt/{QUIET_MAC}/log", {
                 "level": "warning", "text": "sht4x: Communication with the sensor failed",

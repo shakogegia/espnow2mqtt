@@ -2751,7 +2751,7 @@ class Espnow2MqttPanel extends LitElement {
       ${takesFiles && !firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
       ${this._renderBatteryLife(device)} ${this._renderLinks(device, bridge)}
       ${takesFiles ? nothing : this._renderFirmwareSetup(device)} ${this._renderDecisions(device)}
-      ${this._renderActivity(activity)}
+      ${this._renderLog(device)} ${this._renderActivity(activity)}
     `;
   }
 
@@ -3260,6 +3260,46 @@ class Espnow2MqttPanel extends LitElement {
       minute: "2-digit",
       ...({ 12: { hour12: true }, 24: { hour12: false } }[format] ?? {}),
     });
+  }
+
+  // What a device that is always on writes to its log, while its switch "Live log" is on
+  _renderLog(device) {
+    const log = device.live_log;
+    const entity = device.entities.find((e) => e.key === "live_log" && e.platform === "switch");
+    if (!log || !entity?.entity_id) return nothing;
+    // Home Assistant drops a command for a switch that it can't reach
+    const state = this.hass.states[entity.entity_id]?.state;
+    const ready = state === "on" || state === "off";
+    const turn = async (on) => {
+      try {
+        const action = on ? "turn_on" : "turn_off";
+        await this.hass.callService("switch", action, { entity_id: entity.entity_id });
+      } catch (error) {
+        this._fire("hass-notification", { message: error.message });
+      }
+    };
+    const clock = (time) =>
+      new Date(time).toLocaleTimeString(this.hass.locale.language, { hour12: false });
+    return html`<section class="card log">
+      <div class="heading">
+        <h2 class="grow">Log</h2>
+        <button class=${log.on ? "" : "primary"} ?disabled=${!ready} @click=${() => turn(!log.on)}>
+          ${log.on ? "Stop" : "Show the log"}
+        </button>
+      </div>
+      ${log.lines.length
+        ? html`<ol>
+            ${log.lines.map(
+              (line) => html`<li class=${line.level}><time>${clock(line.time)}</time> ${line.text}</li>`,
+            )}
+          </ol>`
+        : nothing}
+      <p class="hint">
+        ${log.on
+          ? "Every line that the device writes arrives here. It stops by itself after 10 minutes."
+          : "Read what the device writes to its log, without a cable. Each line is cut after 120 characters."}
+      </p>
+    </section>`;
   }
 
   _renderActivity(activity, linked = false) {
@@ -5655,6 +5695,31 @@ class Espnow2MqttPanel extends LitElement {
     .problems li:first-child,
     .activity li:first-child {
       border-top: 1px solid var(--line);
+    }
+    .log ol {
+      max-height: 420px;
+      margin: 0 16px 12px;
+      padding: 8px 12px;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      list-style: none;
+      font-family: var(--ha-font-family-code, monospace);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+    .log time {
+      color: var(--secondary-text-color);
+    }
+    .log li.warning {
+      color: var(--warning-color, #b26a00);
+    }
+    .log li.error {
+      color: var(--error-color, #b3261e);
+    }
+    .log li.debug {
+      color: var(--secondary-text-color);
     }
     button.entity {
       justify-content: flex-start;

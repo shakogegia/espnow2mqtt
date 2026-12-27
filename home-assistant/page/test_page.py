@@ -552,6 +552,27 @@ def test_it_lists_the_warnings_of_the_log_of_a_device(page, bridge):
     expect(activity.get_by_text("Bedroom climate has a warning in its log")).to_have_count(1)
 
 
+def test_it_shows_the_live_log_of_a_device(page, bridge):
+    open_device(page, "Desk panel")
+    expect(card(page, "Log")).to_be_hidden()  # only a device with the switch has one
+    bridge("live")
+    log = card(page, "Log")
+    expect(log).to_contain_text("without a cable")
+    expect(log.get_by_role("listitem")).to_have_count(0)
+    log.get_by_role("button", name="Show the log").click()
+    expect(log.get_by_role("button", name="Stop")).to_be_visible()
+    expect(log).to_contain_text("It stops by itself after 10 minutes")
+    lines = log.get_by_role("listitem")
+    expect(lines).to_have_count(4)
+    expect(lines.first).to_contain_text("app: Running through setup()")
+    expect(lines.last).to_contain_text("component: display was marked as failed")
+    expect(lines.last).to_have_class("error")
+    # The lines stay to read after it stopped
+    log.get_by_role("button", name="Stop").click()
+    expect(log.get_by_role("button", name="Show the log")).to_be_visible()
+    expect(lines).to_have_count(4)
+
+
 def test_it_says_when_home_assistant_finds_no_devices(page, home):
     alert = page.get_by_role("alert").filter(has_text="Devices get no entities")
     expect(alert).to_be_hidden()

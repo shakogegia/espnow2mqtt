@@ -8,6 +8,7 @@ Your devices appear in Home Assistant through its MQTT integration. This project
 - let a device [show which one it is](esphome.md#identify), such as with a blinking LED
 - see [what needs attention](#what-needs-attention), and which device connects through which relay
 - look up [what happened](#recent-activity)
+- read [the log of a device](#log) without a cable
 - [allow a device to run an action or read a state](device-actions.md)
 - let a button or a sensor [control a light without Home Assistant](direct-control.md)
 - get a switch for the [LED that is built into the bridge's board](led.md)
@@ -69,3 +70,13 @@ The page lists what happened: buttons, scanned tags, actions, controls and on/of
 - A device sends the warnings and errors of its log, such as a sensor that doesn't answer. The line is as the device wrote it. A device says the same line again after an hour at the earliest, and one that sleeps only after a wake without it. The same line within a day counts on. This needs a bridge and a device with code from version 0.33.0 or later. [ESPHome devices](esphome.md) do it by themselves, and an [Arduino sketch](arduino.md#warnings) calls `device.warn()`.
 
 The list survives a restart of Home Assistant. It keeps the last 100 changes, the last 100 buttons, tags and actions, the last 100 lines of logs, and the last 100 of the rest.
+
+## The log of a device {#log}
+
+The page of a device that is always on can show its log as it is written, so you don't need a cable to see what the device does. The device needs `live_log: true` [in its YAML](esphome.md) or [in its sketch](arduino.md#warnings), and code from version 0.33.0 or later, as the bridge does.
+
+**Show the log** turns on the switch **Live log** of the device. From then on, the lines arrive within about a second. Each line is cut after 120 characters, and a line such as `5 lines left out` stands where the device wrote faster than it can send. **Stop** turns the switch off, and the device also does that by itself after 10 minutes. The lines stay on the page until Home Assistant restarts.
+
+The lines pass through your MQTT broker like the values of the device. Whoever can read the broker can read them while the switch is on.
+
+A device that sleeps has no live log. It sends [the warnings and errors of its log](#recent-activity) to the activity.

@@ -48,6 +48,9 @@ constexpr size_t kMaxLogLines = 4;
 // Lines that the bridge has, which the device remembers so that it doesn't say them again
 constexpr size_t kToldLines = 3;
 constexpr uint64_t kSameLineMs = 60 * 60000;
+// With a live log, more lines wait, and a Hello takes them this often
+constexpr size_t kMaxLiveLines = 16;
+constexpr uint64_t kLiveLogGapMs = 250;
 
 // What the device keeps in flash. All zero on a new device. Store it as one
 // blob, and commit it before anything else in the same DeviceEffects.
@@ -179,6 +182,10 @@ class DeviceSession {
   // A device that sleeps sends one Hello per wake for such lines. Nobody gets a line again that
   // the bridge got within the last hour, or in the wake before this one.
   void add_log(LogLevel level, std::string_view text, uint64_t now);
+  // While it is on, a device that listens sends every line of add_log() as it is, also the ones
+  // that are less bad than a warning, with a Hello a few times a second. Not during an update.
+  void set_live_log(bool on);
+  bool live_log() const { return live_log_; }
   // For a Picture, with a whole JPEG file of up to kMaxPicture bytes. It goes piece by
   // piece, after everything else, and is lost when the bridge doesn't answer. Fails with
   // QueueFull while the last one is on its way.
@@ -417,6 +424,8 @@ class DeviceSession {
   std::vector<ToldLine> told_lines_;   // the newest one is last
   bool lines_sent_ = false;            // a device that sleeps sends one Hello for them per wake
   bool asked_for_lines_ = false;       // and asks for it once
+  bool live_log_ = false;
+  uint32_t left_out_ = 0;              // lines of a live log that had no room
   uint8_t searches_to_skip_ = 0;
 
   std::optional<Pairing> pairing_;

@@ -198,6 +198,7 @@ struct Node {
   bool stays_awake = false;
   std::string code;
   bool has_controls = true;
+  bool live_log = false;
   std::vector<std::string> watched;
   uint16_t expire_after_s = 0;
 
@@ -227,6 +228,7 @@ struct Node {
     options.pairing_code = code;
     options.stays_awake = stays_awake;
     options.expire_after_s = expire_after_s;
+    options.live_log = live_log;
     driver = std::make_unique<DeviceDriver>(chip, options);
     temperature = driver->add(entity(EntityKind::Sensor, "temperature"));
     Entity e = entity(EntityKind::Event, "button");
@@ -760,6 +762,91 @@ TEST(driver_keeps_a_warning_while_the_bridge_is_away_from_a_device_that_is_alway
   REQUIRE(log.size() == 6);
   CHECK_EQ(log[2], std::string(R"({"level":"error","text":"Problem 2"})"));
   CHECK_EQ(log[5], std::string(R"({"level":"error","text":"Problem 5"})"));
+}
+
+TEST(driver_sends_every_line_while_the_live_log_is_on) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.live_log = true;
+  node.permit_join();
+  node.start();
+  node.run();
+  node.pass(5000);
+  const auto log = [&] { return air.on(kPrefix + "log"); };
+  const auto line = [](const char* level, const std::string& text) {
+    return std::string(R"({"level":")") + level + R"(","text":")" + text + "\"}";
+  };
+  const auto is_live = [&] {
+    const Strings states = air.on(kPrefix + "state/live_log");
+    return states.empty() ? std::string("(nothing)") : states.back();
+  };
+  // The switch is there and off, and what is for a cable stays on the device
+  CHECK_EQ(is_live(), std::string("OFF"));
+  CHECK(!node.driver->live_log());
+  node.driver->info("Started");
+  node.driver->debug("Reading 21.5");
+  node.pass(61000);
+  CHECK(log().empty());
+
+  air.mqtt(kPrefix + "set/live_log", "ON");
+  node.pass(3000);
+  CHECK(node.driver->live_log());
+  CHECK_EQ(is_live(), std::string("ON"));
+  // Within a second, in the order of the device, and the same line as often as the device says it
+  node.driver->info("Started");
+  node.driver->debug("Reading 21.5");
+  node.driver->warn("No answer");
+  node.driver->warn("No answer");
+  node.driver->error("Gone");
+  node.pass(1000);
+  CHECK(log() == (Strings{line("info", "Started"), line("debug", "Reading 21.5"),
+                         line("warning", "No answer"), line("warning", "No answer"),
+                         line("error", "Gone")}));
+
+  // More than it can keep: it says how many are missing, where they are missing
+  for (int i = 0; i < 40; ++i) node.driver->debug("Burst " + std::to_string(i));
+  node.pass(5000);
+  node.driver->debug("After");
+  node.pass(1000);
+  Strings all = log();
+  REQUIRE(all.size() == 5 + kMaxLiveLines + 2);
+  CHECK_EQ(all[5], line("debug", "Burst 0"));
+  CHECK_EQ(all[5 + kMaxLiveLines - 1], line("debug", "Burst " + std::to_string(kMaxLiveLines - 1)));
+  CHECK_EQ(all[5 + kMaxLiveLines],
+           line("info", std::to_string(40 - kMaxLiveLines) + " lines left out"));
+  CHECK_EQ(all.back(), line("debug", "After"));
+
+  // Off again
+  air.mqtt(kPrefix + "set/live_log", "OFF");
+  node.pass(3000);
+  CHECK(!node.driver->live_log());
+  node.driver->debug("Reading 21.6");
+  node.pass(61000);
+  CHECK(log().size() == all.size());
+
+  // It ends by itself, because a page that was closed doesn't turn it off
+  air.mqtt(kPrefix + "set/live_log", "ON");
+  node.pass(9 * 60000);
+  CHECK(node.driver->live_log());
+  node.pass(2 * 60000);
+  CHECK(!node.driver->live_log());
+  CHECK_EQ(is_live(), std::string("OFF"));
+  // And a warning from then is told once an hour again
+  node.driver->warn("No answer");
+  node.pass(61000);
+  node.driver->warn("No answer");
+  node.pass(61000);
+  CHECK(log().size() == all.size() + 1);
+}
+
+TEST(driver_has_no_live_log_on_a_device_that_sleeps) {
+  Air air;
+  Node node(air);
+  node.live_log = true;
+  node.pair();
+  CHECK(air.on(kPrefix + "state/live_log").empty());
+  CHECK(!node.driver->live_log());
 }
 
 TEST(driver_says_after_some_wakes_how_long_it_was_awake) {

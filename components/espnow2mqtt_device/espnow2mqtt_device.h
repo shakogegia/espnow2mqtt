@@ -270,9 +270,10 @@ class Espnow2MqttDevice final : public Component {
   void set_pairing_code(const char *pairing_code) { this->pairing_code_ = pairing_code; }
   void set_expire_after(uint16_t seconds) { this->expire_after_s_ = seconds; }
   void set_relay(bool relay) { this->relay_ = relay; }
-#ifdef USE_ESPNOW2MQTT_WARNINGS
-  /// Call it before any setup(), so that Home Assistant also gets what goes wrong there
-  void send_warnings();
+#ifdef USE_ESPNOW2MQTT_LOG
+  /// Call it before any setup(), so that Home Assistant also gets what goes wrong there. With
+  /// live_log, the device has a switch that sends every line while it is on
+  void listen_to_log(bool send_warnings, bool live_log);
 #endif
 #ifdef USE_SWITCH
   /// The device is a relay only while it is on. A change restarts the device
@@ -492,10 +493,12 @@ class Espnow2MqttDevice final : public Component {
   BridgeTime *time_{nullptr};
 #endif
   std::vector<e2m::Call> early_calls_;  // from automations that ran before setup()
-#ifdef USE_ESPNOW2MQTT_WARNINGS
+#ifdef USE_ESPNOW2MQTT_LOG
   void on_log_(uint8_t level, const char *line, size_t size);
   std::vector<e2m::LogLine> early_lines_;  // the same, of the log
   bool says_packets_ = false;  // a line of the library about its packets, which is no reason for a packet
+  bool send_warnings_ = false;
+  bool live_log_ = false;
 #endif
   std::optional<e2m::DeviceDriver> device_;
   HighFrequencyLoopRequester high_freq_;

@@ -585,6 +585,13 @@ A device says type 5 for the warnings and errors that its owner would otherwise 
 - A device that sleeps sends one `Hello` per wake for its lines. Without an answer in this wake, it first sends one without them, to see if the bridge sets `takes_extras`. It remembers the last 3 lines that the bridge has over its sleep, and says none of them again while each wake has it. A line that was missing in a wake counts as new.
 - A bridge that doesn't set `takes_extras` gets no lines. The device then treats them as said.
 
+A device that is always on can have a **live log**. It is a `Switch` with the key `live_log` in the device's own description, so it needs nothing new in the protocol. While the switch is on:
+
+- The device says every line with type 5, also those with the levels 3 and 4, and the same line as often as it is written.
+- It sends a `Hello` for its lines 250 ms after the last one at the earliest, and not during an update. A relay may say more than one line in a `Hello`.
+- It keeps up to 16 lines that the bridge doesn't have. When more arrive, it drops them and counts them. As soon as there is room, it says a line with level 3 and the text `3 lines left out`, with their number.
+- The device turns the switch off after 10 minutes, and after every start it is off. It then drops the lines of the levels 3 and 4 that it still has.
+
 ### Call
 
 | Field | Type | Value |
@@ -1263,7 +1270,7 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 
 ### Log message
 
-The bridge publishes `{"level":"warning","text":"sht4x: No answer"}` to `espnow2mqtt/<mac>/log` for each line of the log that a device says in the extras of a [Hello](#hello). `level` is `error`, `warning`, `info` or `debug`. `text` has no control characters, and nothing that isn't UTF-8. The message is not retained, and no entity reads it. The integration lists errors and warnings in the activity of the ESP-NOW page.
+The bridge publishes `{"level":"warning","text":"sht4x: No answer"}` to `espnow2mqtt/<mac>/log` for each line of the log that a device says in the extras of a [Hello](#hello). `level` is `error`, `warning`, `info` or `debug`. `text` has no control characters, and nothing that isn't UTF-8. The message is not retained, and no entity reads it. The integration lists errors and warnings in the activity of the ESP-NOW page. While the state of the device's switch `live_log` is `ON`, it also keeps the last 100 lines of any level for the device's page.
 
 ### Call message
 

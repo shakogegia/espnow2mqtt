@@ -111,6 +111,10 @@ STARTS = ("power", "reset", "restart", "crash", "watchdog", "brownout", "other")
 
 # What a device has in its log, as the bridge names it. The page lists these two
 LEVELS = ("error", "warning")
+# With the switch "Live log" on, a device sends every line. The page of the device shows the last ones
+LIVE_LEVELS = (*LEVELS, "info", "debug")
+LIVE_KEY = "live_log"
+LIVE_LINES = 100
 LINE_WHILE = timedelta(days=1)
 
 # A button would soon push everything else out, so what devices do has its own list
@@ -415,6 +419,7 @@ class Hub:
         self._doings: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._changes: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._lines: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)  # of the logs of devices
+        self._live: dict[str, deque[dict[str, str]]] = {}  # gone after a restart of Home Assistant
         self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
         # By the MAC address of the bridge, those that its devices had trouble with
@@ -656,6 +661,7 @@ class Hub:
             "update": vars(update) if update else None,
             **self.installs.device_snapshot(device, update),
             "requests": self._approvals.requests(device.mac),
+            "live_log": self._live_log(device),
             "decisions": self._approvals.decisions(device.mac),
             "entities": [
                 {
@@ -678,6 +684,15 @@ class Hub:
                 for key, component in device.components.items()
                 if not key.startswith(LIBRARY_KEY_PREFIX)
             ],
+        }
+
+    def _live_log(self, device: Device) -> dict[str, Any] | None:
+        """What a device with the switch "Live log" wrote while it was on."""
+        if device.components.get(LIVE_KEY, {}).get("platform") != "switch":
+            return None
+        return {
+            "on": self._settings.get(device.mac, {}).get(LIVE_KEY) == "ON",
+            "lines": list(self._live.get(device.mac, ())),
         }
 
     def _registry_device(self, identifier: str) -> dr.DeviceEntry | None:
@@ -1444,6 +1459,7 @@ class Hub:
             if entry["mac"] == mac:
                 entry["name"] = self._devices[mac].name
         del self._devices[mac]
+        self._live.pop(mac, None)
         self._contacts.pop(mac, None)
         self._check_restores()
         self._updates.pop(mac, None)
@@ -1719,7 +1735,13 @@ class Hub:
         )
 
     def _on_line(self, mac: str, level: str, text: str) -> None:
-        if level not in LEVELS or not text:
+        if level not in LIVE_LEVELS or not text:
+            return
+        if self._settings.get(mac, {}).get(LIVE_KEY) == "ON":
+            line = {"time": dt_util.utcnow().isoformat(), "level": level, "text": text}
+            self._live.setdefault(mac, deque(maxlen=LIVE_LINES)).append(line)
+            self._changed()
+        if level not in LEVELS:
             return
         # A device says a line that stays true once an hour, so its line counts on
         more: dict[str, Any] = {}
