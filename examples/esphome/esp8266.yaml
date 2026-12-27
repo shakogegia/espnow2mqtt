@@ -9,7 +9,7 @@
 
 substitutions:
   # Where ESPHome gets the code. `make esphome-esp8266` uses the local copy.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-esp8266

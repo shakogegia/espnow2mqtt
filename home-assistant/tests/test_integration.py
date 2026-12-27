@@ -909,6 +909,18 @@ async def test_pairing(entry, ready, send):
     assert [a["type"] for a in entry.runtime_data.snapshot()["activity"]] == ["paired"]
 
 
+@pytest.mark.parametrize("last", ["availability", "state"])
+async def test_a_bridge_without_power_does_not_pair(entry, send, last):
+    # The broker keeps its last state, and has no fixed order
+    kept = {"availability": "offline", "state": state("ON")}
+    for name in sorted(kept, key=lambda name: name == last):
+        await send(topic=f"{BRIDGE}/{name}", payload=kept[name], retain=True)
+    assert bridge(entry)["pairing"]["status"] == "cancelled"
+    await send(topic=f"{BRIDGE}/availability", payload="online")
+    await send(topic=f"{BRIDGE}/state", payload=state("ON"))
+    assert bridge(entry)["pairing"]["status"] == "open"
+
+
 @pytest.mark.parametrize("result", ["timeout", "cancelled", "refused"])
 async def test_pairing_without_a_device(entry, ready, send, result):
     await send(topic=f"{BRIDGE}/state", payload=state("ON"))

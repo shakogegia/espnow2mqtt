@@ -15,7 +15,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 
-GITHUB = "github://shakogegia/espnow2mqtt@main"
+GITHUB = "github://shakogegia/espnow2mqtt@stable"
 
 NETWORK = ("HTTPS_PROXY", "NO_PROXY", "REQUESTS_CA_BUNDLE", "SSL_CERT_FILE")
 

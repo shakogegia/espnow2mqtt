@@ -31,7 +31,7 @@ substitutions:
   rx_pin: GPIO5
   wake_pin: ${ 'GPIO18' if board.variant == 'esp32' else 'GPIO6' }
   # Where ESPHome gets the code.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-vacuum

@@ -752,7 +752,9 @@ Result<void> Bridge::send(PacketType type, const Key& key, uint32_t device_epoch
 
 Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload, uint64_t now) {
   Effects out;
-  if (topic == own_.topic(kClaimPart)) {
+  // Compared with the parts, so that no message costs a new string for each of them
+  const std::string_view own = own_.part_of(topic);
+  if (own == kClaimPart) {
     on_claim(payload, now, out);
   } else if (std::optional<Mac> owned = parse_owner_topic(topic)) {
     on_owner(*owned, payload, out);
@@ -766,12 +768,12 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
         device->second.listened_at = now;
       }
     }
-  } else if (topic == own_.topic(kAvailabilityPart)) {
+  } else if (own == kAvailabilityPart) {
     // The last word of another bridge that had this name for a moment
     if (payload == "offline" && connected()) {
       publish({std::string(topic), "online"}, true, out);
     }
-  } else if (topic == own_.topic(kPermitJoinPart)) {
+  } else if (own == kPermitJoinPart) {
     if (payload == "ON") {
       open_pairing(now, out);
     } else if (payload == "OFF") {
@@ -782,7 +784,7 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     } else {
       out.refused = Error::BadValue;
     }
-  } else if (topic == own_.topic(kPairingCodePart)) {
+  } else if (own == kPairingCodePart) {
     if (payload.size() > kMaxPairingCode) {
       out.refused = Error::TooLarge;
       return out;
@@ -790,7 +792,7 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     code_ = payload;
     candidate_.reset();  // its key came from the old code
     publish_status(out);
-  } else if (led_ && topic == own_.topic(kLedPart)) {
+  } else if (led_ && own == kLedPart) {
     if (payload != "ON" && payload != "OFF") {
       out.refused = Error::BadValue;
       return out;
@@ -798,11 +800,11 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     const bool on = payload == "ON";
     if (on != led_->on) out.led = led_->on = on;
     publish_status(out);
-  } else if (topic == own_.topic(kTimePart)) {
+  } else if (own == kTimePart) {
     if (Result<void> used = on_time(payload, now); !used) out.refused = used.error();
-  } else if (topic == own_.topic(kLinksPart)) {
+  } else if (own == kLinksPart) {
     on_links(payload, out);
-  } else if (topic == own_.topic(kBackupPart)) {
+  } else if (own == kBackupPart) {
     read_backup(payload, out);
   } else if (std::optional<FirmwareTopic> firmware = parse_firmware_topic(topic)) {
     on_firmware(*firmware, payload, out);
