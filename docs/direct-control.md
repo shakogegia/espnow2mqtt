@@ -27,7 +27,11 @@ Each row then has what starts it on the left and what it does on the right. Belo
   <img width="560" src="./images/page-direct-control-light.webp" alt="Direct control on the page of the desk panel: a press of the hall button toggles its LED, and the lid of the mailbox and the soil moisture turn it on for a while.">
 </picture>
 
-The pencil changes a row, and the cross removes it. If that was a mistake, select **Undo** in the message at the bottom. Once there is some direct control, the first page of **ESP-NOW** lists all of it below the devices, and you can add more there.
+The pencil changes a row, and the cross removes it. If that was a mistake, select **Undo** in the message at the bottom.
+
+The switch turns a row off for a while, such as when a light should not follow its motion sensor during a party. The row stays in the list, and the switch turns it on again. Home Assistant keeps what is turned off, so it is still off after a restart of Home Assistant or of the bridge.
+
+Once there is some direct control, the first page of **ESP-NOW** lists all of it below the devices, and you can add more there.
 
 ## What it can do
 
