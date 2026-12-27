@@ -178,7 +178,8 @@ KEY_PATTERN = re.compile(rf"[a-z0-9_]{{1,{MAX_KEY}}}")
 NAME_PATTERN = re.compile(r"[a-z0-9_]+")
 RESERVED_PREFIX = "e2m_"
 
-# What the ESP8266 keeps in ESPHome's preferences, which check their own size
+# What the ESP8266 keeps in ESPHome's preferences, which check their own size. The component
+# doesn't compile if these are not the sizes
 FLASH_BYTES = 36  # DeviceFlash
 RTC_BYTES = 52  # DeviceRtc
 FOUND_BYTES = 4  # which optional entities had a value
