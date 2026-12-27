@@ -2,10 +2,13 @@
 
 import logging
 import os
+import re
 import subprocess
+from pathlib import Path
 
 import pytest
 from homeassistant.components import infrared
+from homeassistant.components.sensor import DEVICE_CLASS_UNITS
 from homeassistant.exceptions import ServiceNotSupported, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
@@ -16,6 +19,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 DUMP = os.environ["DUMP_MESSAGES"]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
@@ -420,3 +424,27 @@ async def test_a_text(device):
     await device.call("text.set_value", "text.types_note", value="a=b, c")
     assert device.state("text.types_note") == "a=b, c"
     assert device.attributes("text.types_note", "max") == (63,)
+
+
+async def test_a_sensor_with_the_wrong_unit_and_a_number_with_a_tiny_step(device):
+    sensor = "sensor.types_formaldehyde"
+    assert device.state(sensor) == "12"
+    assert device.attributes(sensor, "unit_of_measurement") == ("ppb",)
+    assert "device_class" not in device.hass.states.get(sensor).attributes
+    assert await device.call("number.set_value", "number.types_factor", value=1.0005) == ["1.0005"]
+
+
+async def test_an_entity_with_the_name_of_its_device(device):
+    assert device.attributes("button.types", "friendly_name") == ("Types",)
+
+
+def test_the_units_of_each_device_class():
+    """The bridge leaves out a class that Home Assistant would refuse with the unit."""
+    code = (ROOT / "lib/espnow2mqtt/src/espnow2mqtt/units.cpp").read_text()
+    table = code[code.index("kClassUnits[] = {") : code.index("};\n\n// Home")]
+    rows = re.findall(r'\{"(\w+)",\s*((?:"[^"]*"\s*)+)\}', table)
+    found = {name: set("".join(re.findall('"([^"]*)"', units)).split("|")) for name, units in rows}
+    wanted = {name: {unit or "" for unit in units} for name, units in DEVICE_CLASS_UNITS.items()}
+    assert {name: units - {""} for name, units in found.items()} == {
+        name: units - {""} for name, units in wanted.items()
+    }

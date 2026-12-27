@@ -38,7 +38,7 @@ Without a code, a new device takes the first bridge that answers, and that could
 2. Install its firmware again.
 3. Pair the device as above. The page asks for the code when the device needs it. You can also enter it before you start, under **The device has a pairing code**.
 
-Nobody can find the code by listening, and an attacker near you gets only 10 tries while pairing is on. This needs version 0.21.0 or later on the bridge and on the device. With an older one, use at least 16 random characters. An older device with a shorter code can't pair with a newer bridge until you update it, but it stays paired if it already is.
+Nobody can find the code by listening, and an attacker near you gets only 10 tries while pairing is on. This needs version 0.21.0 or later on the bridge and on the device. With an older bridge, use at least 16 random characters. An older device with a code can't pair with a newer bridge until you update it, but it stays paired if it already is.
 
 ## Pair a device again
 
@@ -76,8 +76,6 @@ If the board of a device breaks, a new one can take its place. Your automations,
 
 The new device also gets the name, the area and the labels of the old one, and [what it controls without Home Assistant](direct-control.md) moves with it. Its entities need the same names as the old ones, so this also works with another chip or a changed config. If the old device was allowed to run actions in Home Assistant, the page asks you again for the new one.
 
-This needs version 0.22.0 of the integration.
-
 ## A device doesn't pair
 
 **Last pairing result** on the bridge's page says what happened:
@@ -91,7 +89,7 @@ This needs version 0.22.0 of the integration.
 | `Refused …: it has another version` | Update the bridge and flash the device again, both with the same version of espnow2mqtt |
 | `Refused …: it has a pairing code` | [Enter the code](#code) of the device, then try again |
 | `Refused …: it has no pairing code, start again without one` | Start pairing again and leave the code empty |
-| `Refused …: … too old for one below 16 characters` | Start again without a code if the device has none. Otherwise install its firmware again, so that it gets the newest espnow2mqtt |
+| `Refused …: … too old for one, so update it first` | Start again without a code if the device has none. Otherwise install its firmware again over a cable, so that it gets the newest espnow2mqtt |
 | `Refused …: too many tries with a wrong code` | Check the code of the device, then start again. If it was right, somebody else near you may have tried |
 | `Device … did not finish` | If the device has a pairing code, check that you entered the same one. Then try again, and take the device's power off and on. After wrong codes it waits before it looks again |
 | `Paired, but can't show its entities` | The message ends with the reason. Correct the device's config and flash it again |
