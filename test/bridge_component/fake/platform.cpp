@@ -264,6 +264,14 @@ esp_err_t esp_wifi_clear_ap_list() {
 
 bool esp_now_is_peer_exist(const uint8_t *mac) { return chip.peers.count(mac_of(mac)) > 0; }
 
+esp_err_t esp_now_set_peer_rate_config(const uint8_t *mac, esp_now_rate_config_t *config) {
+  if (!esp_now_is_peer_exist(mac))
+    return ESP_FAIL;
+  config->rate == WIFI_PHY_RATE_1M_L ? chip.fast_peers.erase(mac_of(mac))
+                                     : chip.fast_peers.insert(mac_of(mac)).second;
+  return ESP_OK;
+}
+
 namespace {
 
 std::vector<esp_mqtt_client *> &mqtt_clients() {
@@ -538,11 +546,12 @@ esp_err_t ESPNowComponent::add_peer(const uint8_t *mac) {
 
 esp_err_t ESPNowComponent::del_peer(const uint8_t *mac) {
   chip.peers.erase(mac_of(mac));
+  chip.fast_peers.erase(mac_of(mac));
   return ESP_OK;
 }
 
 esp_err_t ESPNowComponent::send(const uint8_t *mac, const std::vector<uint8_t> &payload, send_callback_t callback) {
-  if (!esp_now_is_peer_exist(mac) || payload.size() > e2m::kMaxFrame)
+  if (!esp_now_is_peer_exist(mac) || payload.size() > ESPNOW_MAX_DATA_LEN)
     return ESP_FAIL;
   this->queue_.push_back({{mac_of(mac), payload}, std::move(callback)});
   return ESP_OK;

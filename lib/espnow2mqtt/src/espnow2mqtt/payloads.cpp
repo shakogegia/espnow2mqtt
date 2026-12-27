@@ -229,7 +229,8 @@ Bytes encode(const Fetch& fetch) {
   w.u8(static_cast<uint8_t>(fetch.step));
   w.u32(fetch.build);
   w.u32(fetch.value);
-  if (fetch.chunks != 1) w.u8(fetch.chunks);
+  if (fetch.chunks != 1 || fetch.ways != 0) w.u8(fetch.chunks);
+  if (fetch.ways != 0) w.u8(fetch.ways);
   return take(std::move(w));
 }
 
@@ -238,8 +239,12 @@ Result<Fetch> decode_fetch(ByteView payload) {
   const uint8_t step = r.u8();
   Fetch fetch{static_cast<FetchStep>(step), r.u32(), r.u32()};
   if (payload.size() > kShortFetch) fetch.chunks = r.u8();
+  if (payload.size() > kShortFetch + 1) fetch.ways = r.u8();
   if (Result<void> status = r.finish(); !status) return status.error();
-  if (step > static_cast<uint8_t>(FetchStep::Failed) || fetch.chunks == 0) return Error::BadValue;
+  if (step > static_cast<uint8_t>(FetchStep::Failed) || fetch.chunks == 0 ||
+      (fetch.ways & ~kAllWays) != 0) {
+    return Error::BadValue;
+  }
   return fetch;
 }
 
@@ -266,7 +271,7 @@ Result<Piece> decode_piece(ByteView payload) {
 }
 
 Bytes encode(const Block& block) {
-  Writer w(kMaxSealedPayload);
+  Writer w(kMaxLongFrame - kHeaderSize - kTagSize);
   write_ack(w, block.ack);
   w.u32(block.offset);
   w.bytes(block.data);

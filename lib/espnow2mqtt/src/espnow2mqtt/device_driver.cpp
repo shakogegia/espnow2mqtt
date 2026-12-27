@@ -193,6 +193,7 @@ bool DeviceDriver::begin() {
   config.relay = relay_;
   config.can_lower_power = port_.can_lower_power();
   config.hears_while_storing = port_.hears_while_storing();
+  config.takes_long_frames = port_.takes_long_frames();
   DeviceRtc rtc = port_.take_rtc();
   if (!woke) rtc = DeviceRtc{};
   {

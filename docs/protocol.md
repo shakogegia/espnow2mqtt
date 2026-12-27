@@ -8,7 +8,7 @@ This page defines version 1 of the espnow2mqtt packet format and the mapping fro
 - `i32` is two's complement. `f32` is an IEEE 754 binary32 value, little-endian.
 - `str` is a `u8` length followed by that many bytes. The length is 0 to 63. The bytes are UTF-8, and receivers check only the length.
 - `seq` is a sequence number, an `epoch` `u32` followed by a `counter` `u32`.
-- A frame is one ESP-NOW v1 frame of at most 250 bytes.
+- A frame is one ESP-NOW v1 frame of at most 250 bytes. Only a `Block` can be longer, if the device [asked for that](#long-and-fast): up to 1042 bytes, in an ESP-NOW v2 frame.
 
 ## Frames
 
@@ -63,7 +63,7 @@ A receiver drops a frame when one of these checks fails. The error is the librar
 | Check | Error |
 |---|---|
 | The frame is shorter than 25 bytes, or a sealed frame is shorter than 33 bytes | `Truncated` |
-| The frame is longer than 250 bytes | `TooLarge` |
+| The frame is longer than 250 bytes, or a `Block` longer than 1042 bytes | `TooLarge` |
 | `magic` is not `E2` | `BadMagic` |
 | `version` is not `1` | `BadVersion` |
 | `type` is not in the packet type table | `UnknownType` |
@@ -292,8 +292,8 @@ The answer to a [`Fetch`](#fetch) for the manifest or for data.
 | Field | Type | Value |
 |---|---|---|
 | prefix | | As in [Ack](#ack) |
-| `offset` | `u32` | Where the data belongs in the firmware. With the manifest, the highest `chunks` that a [`Fetch`](#fetch) can have. Older bridges say 0 there |
-| `data` | bytes | The rest of the payload, at most 200 bytes. Empty if the bridge doesn't have it yet |
+| `offset` | `u32` | Where the data belongs in the firmware. With the manifest, the lowest byte is the highest `chunks` that a [`Fetch`](#fetch) can have, and the next byte has the `ways` that the bridge can use. Older bridges say 0 there |
+| `data` | bytes | The rest of the payload, at most 200 bytes, or 1000 in a [long frame](#long-and-fast). Empty if the bridge doesn't have it yet |
 
 ## Payloads from the device
 
@@ -586,7 +586,8 @@ A device sends this after it saw `update_waiting`. See [Firmware updates](#firmw
 | `step` | `u8` | What the device wants or tells |
 | `build` | `u32` | The build number of the firmware, or 0 before the device knows it |
 | `value` | `u32` | Depends on `step` |
-| `chunks` | `u8` | How many `Block` packets the device wants, only with `Data`. Left out if it is 1 |
+| `chunks` | `u8` | How many `Block` packets the device wants, only with `Data`. Left out if it is 1 and `ways` is 0 |
+| `ways` | `u8` | How they should come, only with `Data`: bit 0 in [long frames](#long-and-fast), bit 1 at a higher rate. Left out if it is 0 |
 
 | `step` | Name | `value` | Answer |
 |---|---|---|---|
@@ -635,7 +636,7 @@ The firmware is on the MQTT server. The Home Assistant integration or `tools/ota
 1. The bridge subscribes to the manifest of each `product` that its devices named. If its `build` is higher than the device's, Home Assistant shows an update.
 2. The user installs it. The bridge sets `update_waiting` in its answers and nudges the device.
 3. The device sends `Fetch` with `Manifest`. It refuses the manifest if the product differs, if the build is not higher than its own, or if the signature doesn't fit the public key in its firmware.
-4. It fetches the data from the start to the end and writes it to the other app partition. Each `Fetch` asks for up to 5 [chunks](#several-chunks) of 200 bytes. The bridge holds 3 blocks of 2000 bytes, from the offset on. If the data isn't there yet, the device asks again after 30 ms, and gives up with `Incomplete` after 10 seconds. Values, events and commands go first at any time.
+4. It fetches the data from the start to the end and writes it to the other app partition. Each `Fetch` asks for up to 5 [chunks](#several-chunks) of 200 bytes, or for 2 of 1000 bytes. The bridge holds 6 blocks of 2000 bytes, from the offset on. If the data isn't there yet, the device asks again after 30 ms, and gives up with `Incomplete` after 10 seconds. Values, events and commands go first at any time.
 5. After the last byte, the device compares the SHA-256. Only then does it choose the new partition. It sends `Done` and restarts.
 6. The new firmware is on trial. It is kept once the bridge has answered it. If that takes more than 5 minutes, or if it restarts or sleeps before that, the bootloader starts the old one again. An ESP8266 has [no trial](design.md#esp8266-devices): it keeps the new one in any case.
 7. The first packet with a new `epoch` tells the bridge the result. An unchanged `desc_hash` means that the old firmware runs.
@@ -651,6 +652,21 @@ Most of the time of a download goes into waiting for the next answer, so one `Fe
 - An older bridge refuses a `Fetch` with `chunks`, and has 0 as the `offset` of the manifest. The device then always asks for 1, and leaves `chunks` out. An older device does so with every bridge.
 - A relay needs nothing for this. It passes on each packet by itself.
 - An ESP8266 can't take packets while it writes to its flash. So it writes only when an answer is complete, and asks for more after that. The time that a write takes doesn't count as waiting for an answer, on any chip.
+
+### Long and fast frames {#long-and-fast}
+
+ESP-NOW sends at 1 Mbit/s, so a frame of 250 bytes is in the air for more than 2 ms. Two ways make a download faster. With the manifest, the bridge says which ones it can use, and the device asks for them in `ways`.
+
+| Bit | Way | Who can use it |
+|---|---|---|
+| 0 | Chunks of 1000 bytes in ESP-NOW v2 frames, up to 2 for one `Fetch` | A bridge and a device on an ESP32 with ESP-IDF 5.4 or later. The bridge also needs `max_payload_size: 1042` or more under `espnow` |
+| 1 | At 12 Mbit/s | Every device, also an ESP8266, because all of them receive at any rate |
+
+- Only `Block` packets with data use them. All others stay at 250 bytes and 1 Mbit/s, which reaches farthest.
+- **The device goes back by itself if they don't get through.** An answer that doesn't come in full counts 4, and a full one takes back 1. Above 8, the device gives up the higher rate for the rest of the download, and later in the same way the long frames.
+- Through a relay, neither is used. A relay never passes on a long frame.
+- A device that has less than 1000 bytes left in a block of 2000 asks for chunks of 200 there.
+- A bridge refuses a `Fetch` with a bit that it doesn't know. An older one refuses `ways` as a whole, so a device never sends it without the offer.
 
 ## Pairing
 

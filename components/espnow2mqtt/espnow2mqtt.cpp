@@ -43,6 +43,12 @@ static constexpr size_t NVS_SPARE_ENTRIES = 64;
 
 // One in the air and the next one behind it, or each frame of an update would wait two loops for the one before
 static constexpr uint8_t MAX_SENDING = 2;
+#ifdef ESP_NOW_MAX_DATA_LEN_V2
+static constexpr uint8_t WAYS =
+    e2m::kFastRate | (espnow::ESPNOW_MAX_DATA_LEN >= e2m::kMaxLongFrame ? e2m::kLongChunks : 0);
+#else
+static constexpr uint8_t WAYS = 0;  // ESP-IDF before 5.4
+#endif
 static constexpr uint32_t SEND_TIMEOUT_MS = 10 * 1000;
 // A button press must not act much later
 static constexpr uint32_t MESSAGE_LIFETIME_MS = 30 * 1000;
@@ -187,6 +193,7 @@ void Espnow2MqttComponent::setup() {
 
   this->bridge_.emplace(e2m::BridgeId(this->own_mac_, this->name_->get()), this->epoch_, millis_64(),
                         !this->name_->is_fixed());
+  this->bridge_->can_send(WAYS);
   if (this->keys_lost_)
     this->bridge_->lost_all_keys();
   this->led_.setup(this->settings_);
@@ -227,8 +234,11 @@ void Espnow2MqttComponent::dump_config() {
                 "  Bridge address: %s\n"
                 "  Epoch: %" PRIu32 "\n"
                 "  Devices at boot: %zu\n"
+                "  Updates in long frames: %s\n"
                 "  Backup: %s",
-                this->name_->get().c_str(), mac, this->epoch_, this->devices_at_boot_, this->backup_key_ ? "on" : "off, no backup key");
+                this->name_->get().c_str(), mac, this->epoch_, this->devices_at_boot_,
+                WAYS & e2m::kLongChunks ? "yes" : "no, they need 'max_payload_size: 1042' under 'espnow'",
+                this->backup_key_ ? "on" : "off, no backup key");
   this->led_.dump_config();
 }
 
@@ -576,13 +586,26 @@ void Espnow2MqttComponent::drain_queue_() {
       this->queued_bytes_ -= size_of(*message);
     } else if (age < e2m::kRequestLifetimeMs) {
       const auto &frame = std::get<e2m::Frame>(next->item);
-      if (this->is_away_ || this->sending_ >= MAX_SENDING || (this->sending_to_ && *this->sending_to_ != frame.to))
+      if (this->is_away_ || this->sending_ >= MAX_SENDING)
+        break;
+      if (this->sending_to_ && (*this->sending_to_ != frame.to || this->sending_fast_ != frame.fast))
         break;
       this->send_(frame);
     }
     next = this->queue_.erase(next);
   }
 }
+
+#ifdef ESP_NOW_MAX_DATA_LEN_V2
+static void set_rate(const e2m::Mac &peer, wifi_phy_mode_t mode, wifi_phy_rate_t rate) {
+  esp_now_rate_config_t config{};
+  config.phymode = mode;
+  config.rate = rate;
+  const esp_err_t err = esp_now_set_peer_rate_config(peer.data(), &config);
+  if (err != ESP_OK)  // the frames arrive as slowly as all others
+    ESP_LOGD(TAG, "Can't change the rate: %s", esp_err_to_name(err));
+}
+#endif
 
 // Only from loop(): a peer added in handle_frame_() would make espnow deliver the frame a second time. One receiver at a
 // time takes at most one peer slot.
@@ -594,6 +617,11 @@ void Espnow2MqttComponent::send_(const e2m::Frame &frame) {
     this->peer_added_ = !esp_now_is_peer_exist(frame.to.data());
     if (this->peer_added_)
       err = this->parent_->add_peer(frame.to.data());
+    this->sending_fast_ = frame.fast;
+#ifdef ESP_NOW_MAX_DATA_LEN_V2
+    if (frame.fast && err == ESP_OK)
+      set_rate(frame.to, WIFI_PHY_MODE_11G, WIFI_PHY_RATE_12M);
+#endif
   }
   if (err == ESP_OK)
     err = this->parent_->send(frame.to.data(), frame.bytes, [this](esp_err_t status) { this->finish_send_(); });
@@ -605,6 +633,10 @@ void Espnow2MqttComponent::send_(const e2m::Frame &frame) {
 
 void Espnow2MqttComponent::finish_send_() {
   if (--this->sending_ == 0) {
+#ifdef ESP_NOW_MAX_DATA_LEN_V2
+    if (this->sending_fast_)
+      set_rate(*this->sending_to_, WIFI_PHY_MODE_11B, WIFI_PHY_RATE_1M_L);
+#endif
     if (this->peer_added_)
       this->parent_->del_peer(this->sending_to_->data());
     this->sending_to_.reset();

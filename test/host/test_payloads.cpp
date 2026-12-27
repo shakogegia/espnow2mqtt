@@ -1,4 +1,5 @@
 #include "check.h"
+#include "espnow2mqtt/firmware.h"
 #include "espnow2mqtt/payloads.h"
 
 using namespace e2m;
@@ -214,6 +215,30 @@ TEST(a_fetch_of_one_chunk_has_no_number_of_chunks) {
   REQUIRE_OK(decoded);
   CHECK_EQ(int{decoded->chunks}, 5);
   CHECK_ERROR(decode_fetch(check::hex("01 04030201 C8000000 00")), Error::BadValue);
+}
+
+TEST(a_fetch_says_how_the_data_should_come) {
+  const Bytes both = check::hex("01 04030201 C8000000 02 03");
+  CHECK_EQ(encode(Fetch{FetchStep::Data, 0x01020304, 200, 2, kLongChunks | kFastRate}), both);
+  const Result<Fetch> decoded = decode_fetch(both);
+  REQUIRE_OK(decoded);
+  CHECK_EQ(int{decoded->chunks}, 2);
+  CHECK_EQ(int{decoded->ways}, 3);
+  CHECK_EQ(encode(Fetch{FetchStep::Data, 0x01020304, 200, 1, kFastRate}),
+           check::hex("01 04030201 C8000000 01 02"));
+  CHECK_ERROR(decode_fetch(check::hex("01 04030201 C8000000 02 04")), Error::BadValue);
+  CHECK_ERROR(decode_fetch(check::hex("01 04030201 C8000000 02 03 00")), Error::TrailingBytes);
+
+  CHECK_EQ(offer(5, 0), 5u);
+  CHECK_EQ(offer(5, kAllWays), 0x305u);
+}
+
+TEST(a_block_can_have_1000_bytes) {
+  const Bytes encoded = encode(Block{Ack{7}, 2000, Bytes(kLongFirmwareChunk, 0xAA)});
+  const Result<Block> decoded = decode_block(encoded);
+  REQUIRE_OK(decoded);
+  CHECK_EQ(decoded->offset, 2000u);
+  CHECK_EQ(decoded->data, Bytes(kLongFirmwareChunk, 0xAA));
 }
 
 TEST(a_piece_of_a_picture_encodes_to_the_spec_layout) {

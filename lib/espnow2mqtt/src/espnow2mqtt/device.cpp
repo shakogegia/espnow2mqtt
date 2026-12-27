@@ -37,6 +37,10 @@ constexpr uint32_t kBlockLostMs = 10 * 1000;
 constexpr uint32_t kNextChunkMs = 30;  // they are about 4 ms apart, or 8 through a relay
 constexpr uint8_t kWholeAnswers = 4;   // show that more chunks would get through
 constexpr uint8_t kFetchSends = 2;     // of one that asks for several chunks
+// A faster way to send the data is over when it has more trouble than this. An answer that
+// doesn't come adds 4, and a whole one takes 1 back, so it can lose about one in five.
+constexpr uint8_t kMaxTrouble = 8;
+constexpr uint8_t kLostAnswerTrouble = 4;
 constexpr uint32_t kFirstRetryMs = 2000;  // doubles with every failed search
 constexpr uint8_t kMaxFailedSearches = 3;
 constexpr uint32_t kFirstLateSleepMs = 60 * 1000;
@@ -296,9 +300,13 @@ DeviceEffects DeviceSession::tick(uint64_t now) {
       request_.reset();
       if (update_) store_gathered(out);
     } else if (request_->type == PacketType::Fetch && request_->sends >= kFetchSends &&
-               update_ && update_->asked.chunks > 1) {
-      update_->chunks = 1;  // perhaps none of several gets through, but a single one does
-      update_->whole_answers = 0;
+               update_ && (update_->asked.chunks > 1 || update_->asked.ways != 0)) {
+      if (update_->asked.ways != 0) {
+        on_faster_answer(false);
+      } else {
+        update_->chunks = 1;  // perhaps none of several gets through, but a single one does
+        update_->whole_answers = 0;
+      }
       request_.reset();
     } else {
       transmit(now, out);
@@ -462,9 +470,13 @@ void DeviceSession::start_fetch(uint64_t now, DeviceEffects& out) {
     fetch = *update_->result;
   } else if (update_->manifest) {
     const uint32_t received = update_->received;
-    const uint32_t left = (kFirmwareBlock - received % kFirmwareBlock) / kFirmwareChunk;
-    const auto chunks = static_cast<uint8_t>(std::min<uint32_t>(update_->chunks, left));
-    fetch = Fetch{FetchStep::Data, update_->manifest->build, received, chunks};
+    const uint32_t left = kFirmwareBlock - received % kFirmwareBlock;
+    uint8_t ways = relayed_ ? 0 : update_->ways;
+    uint32_t chunks = std::min<uint32_t>(update_->chunks, left / kFirmwareChunk);
+    if (left < kLongFirmwareChunk) ways &= ~kLongChunks;
+    if (ways & kLongChunks) chunks = left / kLongFirmwareChunk;
+    fetch = Fetch{FetchStep::Data, update_->manifest->build, received,
+                  static_cast<uint8_t>(chunks), ways};
   }
   update_->asked = fetch;
   begin(PacketType::Fetch, encode(fetch), now, out);
@@ -790,9 +802,11 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
   } else if (!update_->manifest) {
     problem = on_manifest(block ? ByteView(block->data) : ByteView());
     if (!problem) {
-      update_->max_chunks = static_cast<uint8_t>(
-          std::clamp<uint32_t>(block->offset, 1, kMaxChunksPerFetch));
+      const auto chunks = static_cast<uint8_t>(block->offset);
+      update_->max_chunks = std::clamp<uint8_t>(chunks, 1, kMaxChunksPerFetch);
       update_->chunks = update_->max_chunks;
+      update_->ways = block->offset >> 8 & kAllWays;
+      if (!config_.takes_long_frames) update_->ways &= ~kLongChunks;
     }
   } else if (!block || (block->offset != update_->received && update_->asked.chunks == 1)) {
     problem = UpdateProblem::WrongContent;
@@ -804,7 +818,8 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
     // A copy can come through another relay
     if (block->offset == update_->received) problem = on_firmware(block->data);
     const Fetch& asked = update_->asked;
-    const uint32_t end = std::min(asked.value + asked.chunks * kFirmwareChunk, update_->manifest->size);
+    const uint32_t chunk = asked.ways & kLongChunks ? kLongFirmwareChunk : kFirmwareChunk;
+    const uint32_t end = std::min(asked.value + asked.chunks * chunk, update_->manifest->size);
     request_->answered = !problem && update_->received < end;
     request_->next_send = now + kNextChunkMs;
     if (!request_->answered) on_chunks(true);
@@ -821,13 +836,27 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
 // update is as slow as with an older bridge, but gets through.
 void DeviceSession::on_chunks(bool all_came) {
   if (!update_) return;
+  if (!all_came) ++update_->report.lost;
+  if (update_->asked.ways != 0) on_faster_answer(all_came);
+  if (update_->asked.ways & kLongChunks) return;
   if (!all_came) {
-    ++update_->report.lost;
     update_->chunks = std::max<uint8_t>(update_->chunks / 2, 1);
     update_->whole_answers = 0;
   } else if (update_->chunks < update_->max_chunks && ++update_->whole_answers >= kWholeAnswers) {
     ++update_->chunks;
     update_->whole_answers = 0;
+  }
+}
+
+// The higher rate reaches less far, and a long frame gets lost more easily. After too much
+// trouble, first the rate goes back to normal and then the length.
+void DeviceSession::on_faster_answer(bool all_came) {
+  uint8_t& trouble = update_->trouble;
+  if (all_came) {
+    if (trouble > 0) --trouble;
+  } else if ((trouble += kLostAnswerTrouble) > kMaxTrouble) {
+    trouble = 0;
+    update_->ways &= update_->ways & kFastRate ? ~kFastRate : ~kLongChunks;
   }
 }
 

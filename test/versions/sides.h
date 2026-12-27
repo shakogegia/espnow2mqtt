@@ -84,6 +84,7 @@ class DeviceSide {
 
 namespace old_release {
 extern const bool kKnowsTags;
+extern const bool kHidesShortCodes;  // from an attacker, while a device pairs
 std::unique_ptr<BridgeSide> make_bridge(BridgeFlash& flash, uint64_t now);
 std::unique_ptr<DeviceSide> make_device(DeviceMemory& memory, DeviceWorld& world, DeviceStart start);
 }  // namespace old_release

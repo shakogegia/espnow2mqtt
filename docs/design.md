@@ -43,7 +43,7 @@ The bridge decodes each description as untrusted input. It rejects bad keys, dup
 
 ## Packets
 
-ESP-NOW v1 carries at most 250 bytes. Every device and the bridge use v1 frames, so ESP32 and ESP8266 devices can share one bridge.
+ESP-NOW v1 carries at most 250 bytes. Every device and the bridge use v1 frames, so ESP32 and ESP8266 devices can share one bridge. The one exception is the data of a new firmware: an ESP32 that asks for it gets it in [longer frames](protocol.md#long-and-fast).
 
 | Field | Bytes | Encrypted | Signed | Notes |
 |---|---|---|---|---|

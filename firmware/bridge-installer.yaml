@@ -232,6 +232,8 @@ mqtt:
   max_payload_size: 4096
 
 espnow:
+  # Lets ESP32s get their updates in frames of up to 1042 bytes. Costs up to 14 KB of RAM.
+  max_payload_size: 1042
 
 espnow2mqtt:
   id: bridge

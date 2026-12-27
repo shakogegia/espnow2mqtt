@@ -56,6 +56,9 @@ class Bridge final : public BridgeSide {
 #if E2M_RELEASE >= 1000
     bridge_.restore_links(flash.links);
 #endif
+#if E2M_RELEASE > 2100
+    bridge_.can_send(kAllWays);
+#endif
     BackupKey key{};
     key.fill(7);
     (void)bridge_.enable_backup(key, is_new);
@@ -270,6 +273,10 @@ class Device final : public DeviceSide, private DevicePort {
   }
   void log(const char*) override {}
 
+#if E2M_RELEASE > 2100
+  bool takes_long_frames() override { return true; }
+#endif
+
   bool takes_updates() const { return !start_.update_key.empty(); }
   bool can_update() override { return takes_updates(); }
   std::optional<UpdateProblem> store_firmware(const FirmwarePart& part) override {
@@ -294,6 +301,7 @@ class Device final : public DeviceSide, private DevicePort {
 
 #if E2M_RELEASE < 999999
 const bool kKnowsTags = E2M_RELEASE >= 1000;
+const bool kHidesShortCodes = E2M_RELEASE >= 2100;
 #endif
 
 std::unique_ptr<BridgeSide> make_bridge(BridgeFlash& flash, uint64_t now) {

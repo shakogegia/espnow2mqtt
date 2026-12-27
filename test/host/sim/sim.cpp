@@ -105,7 +105,7 @@ struct Totals {
   uint64_t commands = 0, applied = 0, gave_up = 0, states = 0, nudges = 0;
   uint64_t passed_on = 0, far_answered = 0;
   uint64_t low_power = 0, distorted = 0;
-  uint64_t releases = 0, updates = 0, update_starts = 0;
+  uint64_t releases = 0, updates = 0, update_starts = 0, long_frames = 0, fast_frames = 0;
   uint64_t held = 0, refused_late = 0, refused_paired = 0;
 };
 Totals g_totals;
@@ -235,6 +235,8 @@ class World {
     settings_.busy = random_.below(3) * 0.0002;
     settings_.delay_ms = random_.between(1, 60);
     settings_.hold = random_.below(3) * 0.02;
+    fast_loss_ = random_.below(3) * 0.5;
+    long_loss_ = random_.below(3) * 0.5;
     code_ = random_.chance(0.5) ? "204816" : "";
     nodes_.resize(static_cast<size_t>(device_count));
     for (size_t i = 0; i < nodes_.size(); ++i) {
@@ -248,6 +250,7 @@ class World {
       node.config.relay = node.config.listening;
       node.config.can_lower_power = random_.chance(0.7);
       node.config.hears_while_storing = random_.chance(0.5);
+      node.config.takes_long_frames = random_.chance(0.6);
       if (node.config.can_lower_power && random_.chance(0.4)) {
         node.lost_at_full_power = random_.chance(0.7) ? 1 : 0.8;
       }
@@ -308,6 +311,7 @@ class World {
     const uint32_t epoch = bridge_epoch_ + 1;
     bridge_epoch_ += kEpochBlock;
     bridge_.emplace(bridge_mac_, epoch, g_now);
+    bridge_->can_send(static_cast<uint8_t>(random_.below(kAllWays + 1)));
     for (const auto& [mac, saved] : bridge_flash_) bridge_->restore(DeviceRecord{mac, saved}, bridge_settings_[mac]);
     bridge_->enable_backup(kBackupKey, !owns_keys_);
     connected_ = false;
@@ -930,6 +934,14 @@ class World {
 
   void transmit(const Mac& from, uint8_t channel, const Frame& frame) {
     ++g_totals.frames;
+    const bool is_long = frame.bytes.size() > kMaxFrame;
+    if (is_long) {
+      ++g_totals.long_frames;
+      const auto to = std::find_if(nodes_.begin(), nodes_.end(),
+                                   [&](const Node& node) { return node.config.mac == frame.to; });
+      if (to == nodes_.end() || !to->config.takes_long_frames) violated("a long frame for one that can't take it");
+    }
+    if (frame.fast) ++g_totals.fast_frames;
     if (recorded_.size() < 4000) recorded_.push_back(frame);
     if (from != bridge_mac_) {
       const std::string packet = packet_text(frame.bytes);
@@ -947,7 +959,8 @@ class World {
       }
     }
     for (int copies = random_.chance(settings_.twice) ? 2 : 1; copies > 0; --copies) {
-      if (random_.chance(settings_.loss)) {
+      if (random_.chance(settings_.loss) || (frame.fast && random_.chance(fast_loss_)) ||
+          (is_long && random_.chance(long_loss_))) {
         ++g_totals.lost;
         continue;
       }
@@ -1233,6 +1246,9 @@ class World {
   const Mac kAttacker = {0x02, 0xEE, 0, 0, 0, 0};
 
   Random random_;
+  // Of the faster ways to send a firmware, also at the end: a device can be too far away for them
+  double fast_loss_ = 0;
+  double long_loss_ = 0;
   Settings settings_{};
   bool lose_first_answers_ = false;
   std::unordered_set<std::string> answered_;
@@ -1306,7 +1322,7 @@ int main(int argc, char** argv) {
               "%llu applied. %llu states, %llu nudges, %llu seals\n"
               "  relays: %llu frames passed on, %llu events of far devices answered\n"
               "  power: %llu frames at low power, %llu distorted at full power\n"
-              "  firmware: %llu releases, %llu downloads started, %llu installed\n"
+              "  firmware: %llu releases, %llu downloads started, %llu installed, %llu long and %llu fast frames\n"
               "  held back: %llu packets, %llu refused because they were late. refused to pair: "
               "%llu\n",
               (unsigned long long)shard, (unsigned long long)shards, (unsigned long long)ran,
@@ -1326,6 +1342,7 @@ int main(int argc, char** argv) {
               (unsigned long long)t.far_answered, (unsigned long long)t.low_power,
               (unsigned long long)t.distorted, (unsigned long long)t.releases,
               (unsigned long long)t.update_starts, (unsigned long long)t.updates,
+              (unsigned long long)t.long_frames, (unsigned long long)t.fast_frames,
               (unsigned long long)t.held, (unsigned long long)t.refused_late,
               (unsigned long long)t.refused_paired);
   if (g_failures == 0 && t.seals == 0) {

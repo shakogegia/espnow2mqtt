@@ -300,13 +300,13 @@ TEST(a_long_pairing_code_works_with_every_version) {
   }
 }
 
-// A new bridge would tell an attacker enough to find the code, so the old device has to be
-// updated first. An old bridge still does that.
+// A new bridge would tell an attacker enough to find the code, so a device from before 0.21.0 has
+// to be updated first. An old bridge still does that.
 TEST(a_short_pairing_code_works_unless_only_the_device_is_old) {
   for (Version bridge : {Old, New}) {
     for (Version device : {Old, New}) {
       Home home(bridge, device, true, "204816");
-      const bool refused = bridge == New && device == Old;
+      const bool refused = bridge == New && device == Old && !old_release::kHidesShortCodes;
       CHECK_EQ(home.saved_devices(), refused ? size_t{0} : size_t{1});
       if (!refused) home.check_round();
     }

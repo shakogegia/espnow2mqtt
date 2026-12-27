@@ -110,11 +110,18 @@ enum class FetchStep : uint8_t {
   Failed,    // value is an UpdateProblem
 };
 
+// Faster ways to send the data, for a Fetch that asks for them. With the manifest, the bridge
+// says which ones it can use.
+constexpr uint8_t kLongChunks = 1;  // in chunks of kLongFirmwareChunk
+constexpr uint8_t kFastRate = 2;    // see Frame::fast
+constexpr uint8_t kAllWays = kLongChunks | kFastRate;
+
 struct Fetch {
   FetchStep step = FetchStep::Manifest;
   uint32_t build = 0;  // of the firmware, 0 for Manifest
   uint32_t value = 0;
   uint8_t chunks = 1;  // how many Blocks the device wants, only for Data
+  uint8_t ways = 0;    // how they should come
 };
 
 // Why a download took as long as it did. pack() makes it fit into value, in steps of 100 ms and
@@ -149,11 +156,15 @@ Result<Piece> decode_piece(ByteView payload);
 // An Ack instead of it means that there is nothing to fetch now.
 struct Block {
   Ack ack;
-  // Of the data in the firmware. With the manifest, how many chunks a Fetch can ask for:
-  // older bridges say 0, and don't understand a Fetch that asks for several.
+  // Of the data in the firmware. With the manifest, see offer().
   uint32_t offset = 0;
   Bytes data;  // empty if the bridge doesn't have it yet
 };
+
+// What a Fetch can ask for: how many chunks, and above that the ways. Older bridges say 0, and
+// don't understand a Fetch that asks for several. Devices with 0.21 take all of it as the
+// number of chunks, but never ask for more than 5.
+constexpr uint32_t offer(uint8_t chunks, uint8_t ways) { return chunks | uint32_t{ways} << 8; }
 
 Bytes encode(const Block& block);
 Result<Block> decode_block(ByteView payload);
