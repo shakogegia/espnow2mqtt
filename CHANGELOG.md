@@ -6,6 +6,34 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-27
+
+Each row of [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) has a button to try it, and one button can now open, stop and close a blind. **Find a good place** shows live how well a device is heard while you walk around with it. A device can have 64 sensors. And in ESPHome, a sensor can have the state of an entity in Home Assistant.
+
+Update the Home Assistant integration first, and then the bridge. Your devices keep working without an update. An ESP8266 should get it too, so that it doesn't forget its bridge when the power fails. If it doesn't come back after that update, pair it again.
+
+The changes to the bridge and the devices have passed all automatic tests, but nobody has tried them on real boards yet.
+
+### Added
+
+- [Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) has two new things for a single button. **Toggle** can turn the light off again after a time, so a press turns the light of the stairs on for 5 minutes and a press in that time turns it off at once. **One button** runs a blind: each press does the next of open, stop, close and stop. Both need this firmware on the bridge, and the dialog offers them only then ([#576](https://github.com/shakogegia/espnow2mqtt/issues/576)).
+- A device takes ESPHome's own `infrared` entities, the ones with the platform `ir_rf_proxy` ([#658](https://github.com/shakogegia/espnow2mqtt/issues/658)). Without lists they go to [Home Assistant](https://shakogegia.github.io/espnow2mqtt/types#infrared) like everything that has a name. Before, ESPHome only warned that it can't show them.
+- **Find a good place** on the page of a device shows live how well the bridge or a relay hears it, so that you can walk around with your phone and see where it works best. This needs the new firmware on the bridge, and none on the devices ([how](https://shakogegia.github.io/espnow2mqtt/range#place), [#578](https://github.com/shakogegia/espnow2mqtt/issues/578)).
+- A sensor, a binary sensor or a text sensor in ESPHome can have the state of an entity in Home Assistant: give it `platform: espnow2mqtt_device` and an `entity_id`, as with `platform: homeassistant` on Wi-Fi. A display then uses it like any other sensor, without `watch` and a lambda. [Read a state](https://shakogegia.github.io/espnow2mqtt/device-actions#read-a-state) has an example.
+- Each row of [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) has a **Try it now** button. The bridge then does what it does after a press or when the sensor notices something, so you see if it works without a walk to the button. The row also says when the bridge last ran it, and why it did nothing: the light was not listening, or it is no longer paired. That is in **Recent activity** too. Both need this firmware on the bridge ([#575](https://github.com/shakogegia/espnow2mqtt/issues/575), [#573](https://github.com/shakogegia/espnow2mqtt/issues/573)).
+
+### Changed
+
+- [Convert an existing config](https://shakogegia.github.io/espnow2mqtt/convert) only changes the platform of a sensor that read Home Assistant. It no longer makes a template and a `watch` of it.
+- ESPHome refuses a device that reads more states of Home Assistant than fit into one packet. Before, the device said so in its log and read none of them.
+- A device can have up to 64 sensors with usual names, and not only about 35. Before, ESPHome refused a device whose names, units and icons took more than 2,048 bytes together. Now they can take 4,096. Such a device needs a bridge with this version or later, so update the bridge first ([#593](https://github.com/shakogegia/espnow2mqtt/issues/593)).
+
+### Fixed
+
+- Direct control with the coldest white of a light can be changed again. The page refused to save it for some lights ([#670](https://github.com/shakogegia/espnow2mqtt/pull/670)).
+- An ESP8266 no longer forgets its bridge if the power fails while it saves. With ESPHome that could happen at any start or command, and in a sketch about once in 90 of them. The device now keeps two copies of its pairing, and with ESPHome it no longer erases its flash for every command. The first start after the update moves the pairing to its new place. If a device doesn't come back after it, or if you go back to an older version on an ESP8266 with ESPHome, [pair it again](https://shakogegia.github.io/espnow2mqtt/pairing): turn on **Pair new devices** and hold **FLASH** for 3 seconds ([#547](https://github.com/shakogegia/espnow2mqtt/issues/547)).
+- A device with ESPHome starts also if a name has `e2m_` after another sign, such as `💧 e2m_tank` ([#670](https://github.com/shakogegia/espnow2mqtt/pull/670)).
+
 ## [0.32.0] - 2026-12-27
 
 [Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) can now set the speed of a fan, the position of a blind and the color of a light. The page of a device that sleeps estimates how long its battery lasts. And a state that you allow one device to read no longer goes to the others.
@@ -896,7 +924,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.29.0...v0.30.0
