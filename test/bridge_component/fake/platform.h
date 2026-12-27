@@ -35,6 +35,8 @@ struct Restart {
   const char *why;
 };
 
+#define RTC_NOINIT_ATTR
+
 inline constexpr e2m::Mac BRIDGE_MAC = {0x34, 0x85, 0x18, 0x0D, 0x0E, 0x0F};
 
 // Everything outside the bridge's program: what survives its restart, and what the tests do to it
@@ -52,9 +54,12 @@ struct Chip {
   // A power cut, that many effects from now. Negative for never.
   int cut_after = -1;
   void effect() {
-    if (this->cut_after >= 0 && this->cut_after-- == 0)
+    if (this->cut_after >= 0 && this->cut_after-- == 0) {
+      this->restarted_itself = false;
       throw Restart{"power cut"};
+    }
   }
+  bool restarted_itself = false;  // the last start came from the program, not from the power
 
   std::map<int, bool> pins;     // the outputs, with their level
   std::map<int, std::vector<uint8_t>> colors;  // what the color LEDs got last. They keep it without the bridge
@@ -457,6 +462,9 @@ template<typename T> class Parented {
   T *parent_{nullptr};
 };
 
+enum esp_reset_reason_t { ESP_RST_POWERON, ESP_RST_SW };
+inline esp_reset_reason_t esp_reset_reason() { return chip.restarted_itself ? ESP_RST_SW : ESP_RST_POWERON; }
+
 class Component {
  public:
   virtual ~Component() = default;
@@ -467,9 +475,9 @@ class Component {
   virtual float get_setup_priority() const { return 0; }
   void mark_failed() { this->failed_ = true; }
   bool is_failed() const { return this->failed_; }
-  // Called by the simulation, not by the component
+  // Called by the simulation, not by the component. ESPHome drops the timers of a component that has failed.
   void run_timeouts() {
-    if (this->timeout_ && chip.now >= this->timeout_at_)
+    if (!this->failed_ && this->timeout_ && chip.now >= this->timeout_at_)
       std::exchange(this->timeout_, nullptr)();
   }
 
@@ -546,9 +554,29 @@ class StringRef {
   size_t len_;
 };
 
+/// The timers that belong to no component, so they also run for one that has failed
+class Scheduler {
+ public:
+  void set_timeout(const void *, uint32_t ms, std::function<void()> callback) {
+    this->timeout_at_ = chip.now + ms;
+    this->timeout_ = std::move(callback);
+  }
+  // Called by the simulation
+  void run() {
+    if (this->timeout_ && chip.now >= this->timeout_at_)
+      std::exchange(this->timeout_, nullptr)();
+  }
+  void clear() { this->timeout_ = nullptr; }
+
+ private:
+  uint64_t timeout_at_{0};
+  std::function<void()> timeout_;
+};
+
 class Application {
  public:
   [[noreturn]] void safe_reboot();
+  Scheduler scheduler;
   void wake_loop_threadsafe() { this->wake_requested = true; }
   bool wake_requested{false};
   Component *usb_connection{nullptr};
