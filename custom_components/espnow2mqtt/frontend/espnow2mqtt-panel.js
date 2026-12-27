@@ -2127,12 +2127,19 @@ class Espnow2MqttPanel extends LitElement {
             <h2>${device.model || "Device"}</h2>
             <p class="status">
               <span class="dot ${tone}"></span>
-              ${device.last_seen ? `Seen ${ago(device.last_seen, this._now).toLowerCase()}` : "Not seen yet"}
+              ${[
+                device.last_seen
+                  ? `Seen ${ago(device.last_seen, this._now).toLowerCase()}`
+                  : "Not seen yet",
+                this._area(device),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           </div>
           <div class="icons">
             ${device.device_id
-              ? html`${this._renderIconButton("pencil-outline", "Rename", () =>
+              ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
                     this._openRename(device.device_id, this._name(device), device.name),
                   )}
                   ${this._renderDeviceLink(device.device_id)}`
@@ -3126,12 +3133,10 @@ class Espnow2MqttPanel extends LitElement {
     }
     // Two devices with the same firmware have the same name, so this is the time to tell them apart
     const saveThen = (next) => {
-      const name = this.renderRoot.querySelector("#name")?.value.trim();
+      const changes = this._deviceChanges(device.device_id, this._name(device), device.name);
       const closed = this._closed;
       this._run(async () => {
-        if (name !== undefined && name !== this._name(device)) {
-          await this._saveName(device.device_id, name, device.name);
-        }
+        await this._saveDevice(device.device_id, changes);
         if (this._closed === closed) next();
         return this._dialog;
       });
@@ -3154,9 +3159,10 @@ class Espnow2MqttPanel extends LitElement {
       <p class="center">Its values are now in Home Assistant.</p>
       ${device.device_id
         ? html`<label class="field">
-            <span>Name</span>
-            <input id="name" .defaultValue=${this._name(device)} placeholder=${device.name} />
-          </label>`
+              <span>Name</span>
+              <input id="name" .defaultValue=${this._name(device)} placeholder=${device.name} />
+            </label>
+            ${this._renderArea(device.device_id)}`
         : nothing}
       ${device.before
         ? html`<p class="hint">
@@ -3217,31 +3223,62 @@ class Espnow2MqttPanel extends LitElement {
     this._dialog = { kind: "rename", id, name, ownName, bridge };
   }
 
-  // Without a name, or with its own one, the device keeps the name from its firmware
-  _saveName(id, name, ownName) {
-    return this.hass.callWS({
-      type: "config/device_registry/update",
-      device_id: id,
-      name_by_user: name && name !== ownName ? name : null,
-    });
+  // What the user changed in the fields for the name and the area.
+  // Without a name, or with its own one, the device keeps the name from its firmware.
+  _deviceChanges(id, shownName, ownName) {
+    const name = this.renderRoot.querySelector("#name")?.value.trim();
+    const area = this.renderRoot.querySelector("#area")?.value;
+    return {
+      ...(name !== undefined &&
+        name !== shownName && { name_by_user: name && name !== ownName ? name : null }),
+      ...(area !== undefined && area !== this._areaId(id) && { area_id: area || null }),
+    };
+  }
+
+  async _saveDevice(id, changes) {
+    if (!Object.keys(changes).length) return;
+    await this.hass.callWS({ type: "config/device_registry/update", device_id: id, ...changes });
+  }
+
+  _areaId(id) {
+    return this.hass.devices[id]?.area_id ?? "";
+  }
+
+  _renderArea(id) {
+    const areas = Object.values(this.hass.areas).sort((a, b) => a.name.localeCompare(b.name));
+    if (!areas.length) return nothing;
+    const chosen = this._areaId(id);
+    return html`<label class="field">
+      <span>Area</span>
+      <select id="area">
+        <option value="" .selected=${!chosen}>No area</option>
+        ${areas.map(
+          (area) =>
+            html`<option value=${area.area_id} .selected=${area.area_id === chosen}>
+              ${area.name}
+            </option>`,
+        )}
+      </select>
+    </label>`;
   }
 
   _renderRename(dialog) {
     const save = (event) => {
       event.preventDefault();
-      const name = this.renderRoot.querySelector("#name").value.trim();
+      const changes = this._deviceChanges(dialog.id, dialog.name, dialog.ownName);
       this._run(async () => {
-        await this._saveName(dialog.id, name, dialog.ownName);
+        await this._saveDevice(dialog.id, changes);
         return undefined;
       });
     };
     return html`<form @submit=${save}>
-      <h2 id="dialog-title">${dialog.bridge ? "Edit" : "Rename"} ${dialog.name}</h2>
+      <h2 id="dialog-title">Edit ${dialog.name}</h2>
       <label class="field">
         <span>Name</span>
         <input id="name" .defaultValue=${dialog.name} placeholder=${dialog.ownName} autofocus />
       </label>
       <p class="hint">Leave it empty to use its own name, ${dialog.ownName}.</p>
+      ${this._renderArea(dialog.id)}
       ${this._renderLedSetting(this._bridge(dialog.bridge))}
       ${this._renderAntennaSetting(this._bridge(dialog.bridge))}
       ${this._renderChannelSetting(this._bridge(dialog.bridge))}
