@@ -196,6 +196,7 @@ struct Node {
   std::vector<Air> inbox;   // meanwhile the frames wait
   uint32_t give_ups_in_a_row = 0;
   bool wants_pairing = true;
+  bool will_hear_of_it = false;  // the user has pressed Forget, and the device doesn't know yet
   int place = 0;             // see World::distance()
   bool knows_route = true;   // false: like a device from before there were relays
 
@@ -371,7 +372,10 @@ class World {
 
   void free_lamps() {
     if (broker_[kLinksTopic].empty()) return;
-    for (Node& node : nodes_) node.lamp_is_free = true;
+    for (Node& node : nodes_) {
+      node.lamp_is_free = true;
+      node.lamp_wanted.reset();  // if it has not arrived, a bridge that starts again forgets it
+    }
   }
 
   // Nothing but a link turns a lamp on. It is off if the door was open before its device
@@ -443,6 +447,7 @@ class World {
     if (random_.chance(settings_.crash)) return reboot_bridge();
     for (const Backup::Device& device : backup.devices) {
       bridge_flash_[device.mac] = SavedDevice{device.key, {}};
+      remember_again(device);
     }
     owns_keys_ = true;
     reboot_bridge();
@@ -742,7 +747,17 @@ class World {
   void pair_again(const Mac& mac) {
     for (Node& node : nodes_) {
       if (node.config.mac != mac) continue;
+      node.will_hear_of_it = !node.wants_pairing;
       node.wants_pairing = true;
+    }
+  }
+
+  // After an older backup the bridge knows it again, and it goes on as if nothing had happened.
+  void remember_again(const Backup::Device& device) {
+    for (Node& node : nodes_) {
+      if (node.config.mac != device.mac || !node.will_hear_of_it) continue;
+      if (node.flash.key.bytes != device.key.bytes) continue;
+      node.will_hear_of_it = node.wants_pairing = false;
     }
   }
 
@@ -987,6 +1002,7 @@ class World {
       if (effects.channel) node.channel = *effects.channel;
       if (effects.low_power) node.low_power = *effects.low_power;
       if (effects.send) transmit(node, *effects.send);
+      if (effects.new_bridge) node.report_all = true;
       if (effects.notice) notice(node, *effects.notice);
       if (effects.firmware) store(node, *effects.firmware);
       if (effects.restart) return cold_boot(node, 100);
@@ -1076,11 +1092,12 @@ class World {
         // The user pairs a device again when it stays silent for long.
         if (++node.give_ups_in_a_row < 12) return;
         node.wants_pairing = true;
+        node.will_hear_of_it = false;
         (void)node.session->start_pairing();
         return;
       case Notice::Paired:
         node.give_ups_in_a_row = 0;
-        node.wants_pairing = false;
+        node.wants_pairing = node.will_hear_of_it = false;
         node.report_all = true;
         node.next_input = g_now;
         return;
@@ -1090,6 +1107,7 @@ class World {
         node.report_all = true;
         node.give_ups_in_a_row = 0;
         node.wants_pairing = true;
+        node.will_hear_of_it = false;
         (void)node.session->start_pairing();
         return;
       case Notice::PairingFailed:

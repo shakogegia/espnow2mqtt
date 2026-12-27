@@ -105,6 +105,9 @@ struct DeviceEffects {
   std::optional<Notice> notice;
   std::optional<FirmwarePart> firmware;  // then call part_stored() or update_failed()
   bool restart = false;                  // with the new firmware
+  // The bridge has started again or is another one. Values that the last one had confirmed
+  // may never have reached MQTT, so report all of them again.
+  bool new_bridge = false;
 };
 
 // A device's side of the protocol, without radio, flash or a clock. The inputs
@@ -310,6 +313,7 @@ class DeviceSession {
   Result<void> check_room(size_t events) const;
   bool save_epoch(DeviceEffects& out);
   void save_in(DeviceEffects& out);
+  bool is_new_bridge(uint64_t now) const;
 
   DeviceConfig config_;
   Bytes description_;
@@ -319,6 +323,11 @@ class DeviceSession {
 
   SeqCounter seq_;
   uint32_t bridge_epoch_ = 0;
+  struct Confirmed {
+    uint32_t epoch;
+    uint64_t at;
+  };
+  std::optional<Confirmed> confirmed_;  // the last packet that the bridge has used
   bool relayed_ = false;       // the last answer came through a relay
   uint8_t relay_first_ = 0;    // for so many more answers of the bridge itself, see learn_way()
   bool wants_signals_ = false;  // what the last answer said

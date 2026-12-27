@@ -294,6 +294,16 @@ Result<void> DeviceSession::watch(const std::vector<std::string>& paths) {
   return {};
 }
 
+// A bridge that runs raises its epoch at most every kRequestLifetimeMs, and once more every
+// half an hour. One that starts again goes on above its block of 256 epochs. If it had used
+// almost all of them, this doesn't notice.
+bool DeviceSession::is_new_bridge(uint64_t now) const {
+  if (!confirmed_) return false;
+  if (pairing_ && pairing_->trial) return true;  // it knows nothing of a device that it pairs
+  const uint64_t steps = (now - confirmed_->at) / kRequestLifetimeMs + 2;
+  return bridge_epoch_ < confirmed_->epoch || bridge_epoch_ - confirmed_->epoch > steps;
+}
+
 void DeviceSession::poll() {
   hello_due_ = true;
   stalled_ = false;
@@ -759,6 +769,8 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
     return;
   }
   unused_answers_ = 0;
+  out.new_bridge = is_new_bridge(now);
+  confirmed_ = Confirmed{bridge_epoch_, now};
   if (pairing_ && pairing_->trial) {
     flash_.key = pairing_->trial->key;
     flash_.bridge = pairing_->trial->bridge;
