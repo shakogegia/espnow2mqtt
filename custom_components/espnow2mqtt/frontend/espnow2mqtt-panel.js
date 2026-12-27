@@ -2039,8 +2039,11 @@ class Espnow2MqttPanel extends LitElement {
               html`<div><dt>${term}</dt><dd class=${tone || ""}>${value}</dd></div>`,
           )}
         </dl>
-        ${via && rssi === null
-          ? html`<p class="hint">${this._whyNoSignal(device, "this device")}</p>`
+        ${via
+          ? html`<p class="hint">
+              A recent report came through ${via}. The next one can take another way.
+              ${rssi === null ? this._whyNoSignal(device, "this device") : nothing}
+            </p>`
           : nothing}
         ${this._renderNewerVersion(device)}
       </section>
