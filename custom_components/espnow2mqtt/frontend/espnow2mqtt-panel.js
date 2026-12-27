@@ -610,7 +610,7 @@ class Espnow2MqttPanel extends LitElement {
         text: `${isWeak ? "Its signal is weak, and " : ""}${device.loss}% of its packets get lost. ${this._lossAdvice(device, via)}`,
       });
     }
-    if (device.update?.problem && this._hasUpdate(device) && !device.update.in_progress) {
+    if (device.update?.problem && this._waitsForInstall(device)) {
       problems.push({
         symbol: "package-variant-remove",
         tone: "warn",
@@ -628,6 +628,18 @@ class Espnow2MqttPanel extends LitElement {
 
   _hasUpdate({ update }) {
     return Boolean(update) && (update.in_progress || update.latest !== update.installed);
+  }
+
+  // Whether a new firmware gets to the device without another click: from ESPHome or from a file
+  _installsItself({ mac, build }) {
+    return Boolean(build?.running || (this._upload?.mac === mac && this._upload.busy));
+  }
+
+  // Whether there is firmware that somebody has to install
+  _waitsForInstall(device) {
+    return (
+      this._hasUpdate(device) && !device.update.in_progress && !this._installsItself(device)
+    );
   }
 
   // The newest espnow2mqtt that anything here knows of
@@ -702,11 +714,7 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _canInstall(device) {
-    return (
-      this._hasUpdate(device) &&
-      !device.update.in_progress &&
-      Boolean(this._bridge(device.bridge)?.online)
-    );
+    return this._waitsForInstall(device) && Boolean(this._bridge(device.bridge)?.online);
   }
 
   // ESPHome's integration has the firmware of a bridge that came from the browser
@@ -2318,6 +2326,7 @@ class Espnow2MqttPanel extends LitElement {
         <p class="hint" role="status">${text}</p>
       </section>`;
     }
+    if (!this._waitsForInstall(device)) return nothing;
     const other = this._sameFirmware(device);
     let text = "It is signed for this device. The bridge sends it, and the device then restarts.";
     if (other) {
@@ -2429,7 +2438,7 @@ class Espnow2MqttPanel extends LitElement {
   _renderFirmware(device, bridge) {
     if (device.update.in_progress) return nothing;
     const upload = this._upload?.mac === device.mac ? this._upload : {};
-    const busy = upload.busy || Boolean(device.build?.running);
+    const busy = this._installsItself(device);
     const hasESPHome = this._data.has_esphome;
     // One install for both. Without changes, this button is for installing the same again.
     const version = device.changed_file ? this._newerVersion(device) : undefined;
@@ -2526,8 +2535,8 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   async _sendFirmware({ mac }, file) {
-    const upload = { mac, file: file.name };
-    this._upload = { ...upload, busy: true };
+    const upload = { mac, file: file.name, busy: true };
+    this._upload = upload;
     this._buildError = undefined;
     let error;
     try {
@@ -2538,8 +2547,15 @@ class Espnow2MqttPanel extends LitElement {
     } catch {
       error = "Home Assistant didn't answer. Try again";
     }
-    this._upload = error && { ...upload, error };
-    if (!error) this._follows = mac;
+    if (error) {
+      this._upload = { mac, file: file.name, error };
+      return;
+    }
+    this._follows = mac;
+    // The answer can be faster than the news that the installation has started
+    setTimeout(() => {
+      if (this._upload === upload) this._upload = undefined;
+    }, 1000);
   }
 
   _renderEntity(entity) {
