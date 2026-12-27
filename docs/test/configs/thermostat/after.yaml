@@ -23,15 +23,12 @@ external_components:
     components: [espnow2mqtt_device]
 
 espnow2mqtt_device:
-  watch:
-    - entity_id: sensor.living_room_temperature
-      on_value:
-        - lambda: id(room).publish_state(parse_number<float>(x).value_or(NAN));
 
 
 sensor:
-  - platform: template
+  - platform: espnow2mqtt_device
     id: room
+    entity_id: sensor.living_room_temperature
     filters:
       - filter_out: nan
 
