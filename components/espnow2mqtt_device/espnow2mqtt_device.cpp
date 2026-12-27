@@ -36,23 +36,46 @@ static constexpr const char *SW_VERSION = "ESPHome " ESPHOME_VERSION;
 #endif
 
 #ifdef USE_ESP8266
-/// ESPHome uses the flash sector and the RTC memory that the library would take, so this keeps the
-/// device's data in ESPHome's preferences.
+/// ESPHome uses the flash sector and the RTC memory that the library would take. So the library keeps
+/// the pairing in the free flash only, and the RTC data is in ESPHome's preferences.
+///
+/// Older versions kept the pairing in the preferences too. ESPHome erases their sector for every
+/// change, so a power loss at any start or command could lose it. A device that comes from such a
+/// version has it there.
 class PreferencesPort final : public e2m::Esp8266Port {
  public:
   // Before every other component's, because a preference is found by the order in which they are
   // made. So another change in the YAML doesn't lose the pairing.
   PreferencesPort()
-      : flash_(global_preferences->make_preference<e2m::DeviceFlash>(PREFERENCES_KEY, true)),
+      : e2m::Esp8266Port(false),
+        old_flash_(global_preferences->make_preference<e2m::DeviceFlash>(PREFERENCES_KEY, true)),
         rtc_(global_preferences->make_preference<e2m::DeviceRtc>(PREFERENCES_KEY, false)) {}
 
   std::optional<e2m::DeviceFlash> load() override {
-    e2m::DeviceFlash flash;
-    if (!this->flash_.load(&flash))
-      return e2m::DeviceFlash{};
+    e2m::DeviceFlash old;
+    const bool has_old = this->old_flash_.load(&old);
+    if (!this->has_flash())
+      return has_old ? old : e2m::DeviceFlash{};
+    std::optional<e2m::DeviceFlash> flash = e2m::Esp8266Port::load();
+    if (!flash || !has_old)
+      return flash;
+    if (e2m::old_flash_counts(old, this->found_saved() ? &*flash : nullptr)) {
+      if (!e2m::Esp8266Port::save(old))
+        return std::nullopt;
+      flash = old;
+    }
+    // An older firmware would go on with what stays there: with an epoch that this one has used
+    // since, or with a pairing that is gone
+    const e2m::DeviceFlash none{};
+    if (old.paired && !(this->old_flash_.save(&none) && global_preferences->sync()))
+      ESP_LOGW(TAG, "Can't remove the pairing from the preferences");
     return flash;
   }
-  bool save(const e2m::DeviceFlash &flash) override { return this->flash_.save(&flash) && global_preferences->sync(); }
+  bool save(const e2m::DeviceFlash &flash) override {
+    if (this->has_flash())
+      return e2m::Esp8266Port::save(flash);
+    return this->old_flash_.save(&flash) && global_preferences->sync();
+  }
 
   e2m::DeviceRtc take_rtc() override {
     e2m::DeviceRtc rtc;
@@ -73,7 +96,7 @@ class PreferencesPort final : public e2m::Esp8266Port {
 
  protected:
   static constexpr uint32_t PREFERENCES_KEY = 0xE2D10001;
-  ESPPreferenceObject flash_;
+  ESPPreferenceObject old_flash_;
   ESPPreferenceObject rtc_;
 };
 
