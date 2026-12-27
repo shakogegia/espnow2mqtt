@@ -7,9 +7,14 @@
 
 #include "bridge_rig.h"
 #include "check.h"
+#include "espnow2mqtt/backup.h"
+#include "espnow2mqtt/date_time.h"
 #include "espnow2mqtt/device.h"
+#include "espnow2mqtt/firmware.h"
+#include "espnow2mqtt/infrared.h"
 #include "espnow2mqtt/links.h"
 #include "espnow2mqtt/pairing.h"
+#include "usb_computer.h"
 
 using namespace rig;
 
@@ -191,6 +196,26 @@ TEST(fuzz_ack) { fuzz("ack", bridge_payloads(), decode_ack); }
 TEST(fuzz_state) { fuzz("state", bridge_payloads(), decode_state); }
 TEST(fuzz_set) { fuzz("set", bridge_payloads(), decode_set); }
 
+
+TEST(fuzz_updates) {
+  fuzz("fetch",
+       {encode(Fetch{FetchStep::Data, 7, 4000, 5, kAllWays}), encode(Fetch{FetchStep::Done, 7, 99})},
+       decode_fetch);
+  fuzz("block", {encode(Block{kAck, 200, Bytes(200, 7)}), encode(Block{kAck, 0, {}})}, decode_block);
+  Manifest manifest;
+  manifest.product = "hall_node";
+  manifest.version = "1.2.0";
+  manifest.build = 7;
+  manifest.size = 400000;
+  fuzz("manifest", {*encode(manifest)}, decode_manifest);
+}
+
+TEST(fuzz_infrared) {
+  fuzz("signal", {*encode(Signal{38000, {9000, -4500, 560, -560, 560, -1690, 560}}),
+                  *encode(Signal{0, {1000000, -1000000, 1}})},
+       decode_signal);
+}
+
 TEST(fuzz_description) {
   const Description all = every_kind();
   fuzz("description", {*encode(all), *encode(hall_node())}, decode_description,
@@ -271,6 +296,123 @@ TEST(fuzz_mqtt_messages) {
       if (value) CHECK(decode_state(encode(State{{}, {value}}))->values.at(0) == value);
     }
   }
+}
+
+// What a text says stays the same when it is written again.
+TEST(fuzz_texts_on_the_broker) {
+  const Mac mac = hall_device().mac;
+  const BackupKey key = {1, 2, 3};
+  const std::string backup = *seal_backup(key, Backup{kBridge, 7, {{mac, {{4}}}, {kBridge, {{5}}}}});
+  Mutator mutator({check::text("2026-12-25T07:30:00Z"), check::text("2026-02-28T23:59:59.75+05:30"),
+                   check::text("07:30"), check::text("2026-12-25"),
+                   check::text(claim_text({mac, true})), check::text(owner_text({mac, 7, 1234567})),
+                   check::text(mark_text(7)), check::text(reachable_text(Reachable::Gone)),
+                   check::text(backup), check::text(block_topic("hall_node", 7, 12))});
+  size_t used = 0;
+  for (size_t i = rounds(20000); i > 0; --i) {
+    const Bytes bytes = mutator.next();
+    const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    for (const EntityKind kind : {EntityKind::Date, EntityKind::Time, EntityKind::DateTime}) {
+      if (std::optional<std::string> written = date_time_text(kind, text)) {
+        CHECK(date_time_text(kind, *written) == written);
+        mutator.keep(bytes);
+        ++used;
+      }
+    }
+    if (std::optional<int64_t> moment = parse_moment(text)) {
+      CHECK(parse_moment(moment_text(*moment)) == moment);
+    }
+    if (std::optional<Claim> claim = parse_claim(text)) {
+      CHECK_EQ(claim_text(*parse_claim(claim_text(*claim))), claim_text(*claim));
+    }
+    if (std::optional<Owner> owner = parse_owner(text)) {
+      CHECK_EQ(owner_text(*parse_owner(owner_text(*owner))), owner_text(*owner));
+    }
+    if (std::optional<uint64_t> mark = parse_mark(text)) CHECK(parse_mark(mark_text(*mark)) == mark);
+    if (std::optional<FirmwareTopic> topic = parse_firmware_topic(text); topic && topic->build) {
+      const std::string written = block_topic(topic->product, *topic->build, topic->index);
+      CHECK(parse_firmware_topic(written)->index == topic->index);
+    }
+    (void)parse_reachable(text);
+    (void)parse_backup_key(text);
+    // A backup that somebody changed never opens
+    if (text != backup) CHECK(!open_backup(key, text).ok());
+  }
+  CHECK(used > rounds(20000) / 100);
+}
+
+// Anybody on the broker can send anything on every topic that the bridge reads.
+TEST(fuzz_bridge_with_any_mqtt_message) {
+  Device device = hall_device();
+  device.set(every_kind());
+  const Mac& mac = device.mac;
+  const std::string node = "espnow2mqtt/246f28a1b2c3/";
+  std::vector<Bytes> topics;
+  for (const char* part : {kAvailabilityPart, kStatePart, kPermitJoinPart, kPairingCodePart, kLedPart,
+                           kBackupPart, kLinksPart, kTimePart, kClaimPart}) {
+    topics.push_back(check::text(BridgeId(kBridge).topic(part)));
+  }
+  for (const std::string& topic :
+       {owner_topic(mac), reachable_topic(mac), manifest_topic("m"), block_topic("m", 7, 0),
+        node + "k6/set", node + "k6/state", node + "k9/set", node + "unpair/set",
+        std::string("statestream/light/a/state")}) {
+    topics.push_back(check::text(topic));
+  }
+  std::vector<Bytes> payloads = {
+      check::text("ON"), check::text("offline"), check::text("1766800000"), check::text("12345678"),
+      check::text("{\"state\":\"ON\",\"brightness\":9}"), check::text(claim_text({mac, true})),
+      check::text(owner_text({kBridge, 1, key_mark(device.key)})), Bytes(2000, 7),
+      check::text(links_text({{mac, key_mark(device.key), "k1", "above 5", mac, "k6", kToggle}}))};
+  Mutator any_topic(topics), any_payload(payloads);
+  Bridge bridge = ready_bridge(device);
+  uint64_t now = kNow;
+  for (size_t i = rounds(20000); i > 0; --i) {
+    const Bytes topic = any_topic.below(4) ? topics[any_topic.below(topics.size())] : any_topic.next();
+    const Bytes payload =
+        any_payload.below(3) ? any_payload.next() : payloads[any_payload.below(payloads.size())];
+    bridge.on_mqtt_message({reinterpret_cast<const char*>(topic.data()), topic.size()},
+                           {reinterpret_cast<const char*>(payload.data()), payload.size()}, now);
+    now += any_topic.below(3) * 100;
+    bridge.tick(now);
+    if (i % 5 == 0) receive(bridge, device.report(Report{{{1, static_cast<float>(i % 90)}}}), now);
+    if (i % 100 != 0) continue;
+    bridge.on_mqtt_disconnected();
+    connect(bridge, now += 10000);
+    // It still works, for a device that is still its own
+    bridge.on_mqtt_message(owner_topic(mac), owner_text({kBridge, 9999, key_mark(device.key)}), now);
+    CHECK(bridge.has_name());
+    if (i % 1000 == 0) bridge = ready_bridge(device), device.epoch += 1, now = kNow;
+  }
+}
+
+// Whatever comes through the cable, the next session works.
+TEST(fuzz_usb_cable) {
+  uint64_t now = 1000;
+  std::vector<Bytes> frames = {check::Computer::open(7)};
+  for (const char* content : {"01 01 07 00 00 00", "03 07 00 00 00 00 00 00 00 05 00 00 00 03 01 00 61 62",
+                              "04 07 00 00 00 00 00 00 00 01", "05 07 00 00 00", "03 07 00 00 00 ff ff ff ff"}) {
+    frames.push_back(check::hex(content));
+  }
+  Mutator mutator(frames);
+  UsbLink link;
+  size_t opened = 0;
+  for (size_t i = rounds(20000); i > 0; --i) {
+    const Bytes content = mutator.next();
+    // Mostly with the right CRC, so that the content matters
+    const Bytes bytes = i % 4 ? usb_frame(content) : content;
+    for (const UsbLink::Event& event : link.receive(bytes, now)) {
+      opened += event.kind == UsbLink::Event::Kind::Opened;
+    }
+    if (i % 3 == 0) link.send(UsbToComputer::Publish, bytes);
+    now += mutator.below(50);
+    (void)link.next_frame(now);
+    link.tick(now);
+    if (i % 200 != 0) continue;
+    link.receive(Bytes{0}, now);
+    link.receive(check::Computer::open(static_cast<uint32_t>(i + 100000)), now);
+    CHECK(link.is_open());
+  }
+  CHECK(opened > rounds(20000) / 1000);
 }
 
 TEST(fuzz_links) {

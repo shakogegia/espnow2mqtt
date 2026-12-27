@@ -26,6 +26,12 @@ bool is_control(EntityKind kind) {
 // A broker can lose what it retained, such as at a restart without persistence. A lamp that
 // nobody switches would stay unknown in Home Assistant.
 constexpr uint32_t kRepeatMs = 60 * 60 * 1000;
+// How long a device that sleeps waits after a start that failed because its flash or its
+// radio didn't work, by how many there were in a row. A fault that goes away costs a few
+// seconds. One that stays would otherwise keep the chip awake until the battery is empty.
+constexpr uint64_t kFailedStartPauseMs[] = {1000, 1000, 1000, 60 * 1000, 10 * 60 * 1000, 60 * 60 * 1000};
+// A chip without RTC memory can't count them.
+constexpr uint64_t kUncountedPauseMs = 60 * 1000;
 
 // Home Assistant knows an expiry time only for these.
 bool can_expire(EntityKind kind) {
@@ -180,7 +186,7 @@ bool DeviceDriver::begin() {
   }
   repeat_at_ = port_.now_ms() + kRepeatMs;
   repeat_expiring_at_ = port_.now_ms() + description_.expire_after_s * 500u;
-  const bool woke = port_.wake_reason() != WakeReason::Reset;
+  bool woke = port_.wake_reason() != WakeReason::Reset;
   if (!open_session(woke, update_key)) return false;
   if (!watches_.empty() && !watch_all()) {
     session_.reset();
@@ -193,7 +199,7 @@ bool DeviceDriver::begin() {
 // The results are on the heap for the stack of an ESP8266, which has 4 KB in all.
 // test/esp8266/test_stack.cpp measures how much of it a device uses.
 [[gnu::noinline]] bool DeviceDriver::open_session(
-    bool woke, const std::optional<SigningKey>& update_key) {
+    bool& woke, const std::optional<SigningKey>& update_key) {
   DeviceConfig config{port_.mac(), description_, pairing_code_, stays_awake_};
   config.update_key = update_key;
   config.relay = relay_;
@@ -201,6 +207,9 @@ bool DeviceDriver::begin() {
   config.hears_while_storing = port_.hears_while_storing();
   config.takes_long_frames = port_.takes_long_frames();
   DeviceRtc rtc = port_.take_rtc();
+  failed_starts_ = woke ? failed_starts(rtc) : 0;
+  // The sleep after a start that failed stood for a restart, so this start is one after a reset
+  if (failed_starts_ != 0) woke = false;
   if (!woke) rtc = DeviceRtc{};
   {
     const auto session = std::unique_ptr<Result<DeviceSession>>(
@@ -516,7 +525,9 @@ void DeviceDriver::judge_firmware() {
     log("the new firmware works");
   } else if (port_.now_ms() >= *trial_ends_) {
     trial_ends_.reset();
-    fail("the new firmware can't reach the bridge, going back to the old one");
+    session_.reset();
+    log("the new firmware can't reach the bridge, going back to the old one");
+    port_.restart();
   }
 }
 
@@ -539,11 +550,24 @@ void DeviceDriver::explain(Error error) {
   accepted("can't start", error);
 }
 
-// Without its flash or its radio, a device can only try again from the start.
+// Without its flash or its radio, a device can only try again from the start. One that
+// sleeps does that after a sleep, which is longer each time: see kFailedStartPauseMs.
 void DeviceDriver::fail(const char* reason) {
   session_.reset();
   log(reason);
-  port_.restart();
+  if (stays_awake_) {
+    port_.restart();
+    return;
+  }
+  if (radio_on_) port_.stop_radio();
+  radio_on_ = false;
+  Sleep pause = sleep_.value_or(Sleep{});  // its pins wake it for a try, too
+  pause.ms = kUncountedPauseMs;
+  if (port_.has_rtc()) {
+    pause.ms = kFailedStartPauseMs[std::min<size_t>(failed_starts_, std::size(kFailedStartPauseMs) - 1)];
+    port_.keep_rtc(failed_start(static_cast<uint8_t>(std::min(failed_starts_ + 1, 255))));
+  }
+  port_.deep_sleep(pause);
 }
 
 void DeviceDriver::log(const char* text) { on_log_ ? on_log_(text) : port_.log(text); }
