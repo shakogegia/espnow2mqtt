@@ -57,14 +57,18 @@ from .handover import (
 from .installs import Installs
 from .leftovers import TOPIC as LEFTOVERS_TOPIC, Leftovers
 from .links import (
+    RAN,
+    RESULTS_VERSION,
     Link,
     can_do,
     can_start,
     commands_for,
     event_types,
+    link_line,
     links_text,
     needs_version,
     parse_links,
+    parse_result,
     trigger_kind,
     values_for,
 )
@@ -159,12 +163,14 @@ REPORT_AFTER = 3600
 # Each packet is sent up to four times, so a device works well with less than this
 HIGH_LOSS = 30  # percent, also in the page
 
+TRY_TIMEOUT = 5  # seconds for a bridge to say what a link did
+
 LOW_BATTERY = 15  # percent, also in the page
 GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
 
 # Not all of espnow2mqtt/#, because new firmware for devices is there, too, and it is not text
 TOPICS = (
-    *("availability", "state", "health", "links"),
+    *("availability", "state", "health", "links", "link_result"),
     *("state/+", "event/+", "diagnostics", "call", "watch", "update", "download", "owner"),
 )
 
@@ -294,6 +300,9 @@ class Hub:
         self._changes: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
+        # What each bridge last said about a link, and who waits for it to say more
+        self._link_results: dict[tuple[str, Link], tuple[str, datetime]] = {}
+        self._link_waiters: dict[tuple[str, Link], list[asyncio.Future[str]]] = {}
         # By the MAC address of the bridge, those that its devices had trouble with
         self._failed_channels: dict[str, set[int]] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
@@ -481,11 +490,14 @@ class Hub:
         mark = self._approvals.key_mark(link.source)
         # The bridge ignores it then, until the user says that it is still the same device
         new_key = mark is not None and mark != link.key_mark
+        last = None if paused else self._link_results.get((bridge, link))
         return {
             **{k: v for k, v in vars(link).items() if k != "key_mark"},
             "new_key": new_key,
             "works": not new_key and self._works(link, bridge),
             "paused": bool(paused),
+            # What the bridge last did with it, since Home Assistant started
+            "last": last and {"result": last[0], "at": last[1].isoformat()},
         }
 
     def _restore_snapshot(self, bridge: Bridge) -> dict[str, Any] | None:
@@ -1397,10 +1409,77 @@ class Hub:
         elif key == "links":
             # An empty message is a deleted one, also of a bridge that is gone
             if msg.payload or name in self._bridges:
-                self._bridge(name).links = parse_links(str(msg.payload))
+                links = self._bridge(name).links = parse_links(str(msg.payload))
+                for of, link in list(self._link_results):
+                    if of == name and link not in links:
+                        del self._link_results[of, link]
+        elif key == "link_result":
+            # A retained one says nothing about now, and the bridge sends none
+            found = parse_result(str(msg.payload))
+            if msg.retain or found is None or name not in self._bridges:
+                return
+            self._on_link_result(name, *found)
         else:
             return
         self._changed()
+
+    def _on_link_result(self, name: str, result: str, link: Link) -> None:
+        for waiter in self._link_waiters.pop((name, link), []):
+            if not waiter.done():
+                waiter.set_result(result)
+        if link not in self._bridge(name).links:
+            return
+        before = self._link_results.get((name, link))
+        self._link_results[name, link] = (result, dt_util.utcnow())
+        # Once, and not after every motion
+        if result not in RAN and (before is None or before[0] != result):
+            target = self._devices.get(link.target)
+            control = target.components.get(link.control, {}) if target else {}
+            self._log(
+                "link_failed",
+                device=link.target,
+                bridge=name,
+                detail=_text(control.get("name")) or link.control,
+                message=result,
+            )
+
+    async def async_try_links(self, name: str, wanted: list[dict[str, str]]) -> list[str]:
+        """Let a bridge do now what it does after a press, and return what it says about each.
+
+        The bridge does it as if the button was pressed, so the time until it sets something
+        back runs, and a light that is on already stays on.
+        """
+        self._need_mqtt()
+        bridge = self._bridges.get(name)
+        if bridge is None:
+            raise self._error("unknown_bridge")
+        if bridge.health.get("links_version", 1) < RESULTS_VERSION:
+            raise self._error("links_unsupported")
+        links = []
+        for fields in wanted:
+            mark = self._approvals.key_mark(fields["source"])
+            link = Link(key_mark=mark or "", **fields)
+            if link not in bridge.links:
+                raise self._error("unknown_link")
+            links.append(link)
+        loop = self._hass.loop
+        waiters = [loop.create_future() for _ in links]
+        for link, waiter in zip(links, waiters, strict=True):
+            self._link_waiters.setdefault((name, link), []).append(waiter)
+            await mqtt.async_publish(
+                self._hass, f"{DOMAIN}/{name}/set/try_link", link_line(link), 1
+            )
+        await asyncio.wait(waiters, timeout=TRY_TIMEOUT)
+        for link, waiter in zip(links, waiters, strict=True):
+            if waiter.done():
+                continue
+            waiter.cancel()
+            others = self._link_waiters.get((name, link), [])
+            if waiter in others:
+                others.remove(waiter)
+            if not others:
+                self._link_waiters.pop((name, link), None)
+        return [waiter.result() if not waiter.cancelled() else "no_answer" for waiter in waiters]
 
     def _send_time(self, name: str) -> None:
         """Set the bridge's clock, for devices that show the time or start something at one."""

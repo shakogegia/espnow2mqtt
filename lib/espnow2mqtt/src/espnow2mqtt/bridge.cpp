@@ -826,6 +826,8 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     if (Result<void> used = on_time(payload, now); !used) out.refused = used.error();
   } else if (own == kLinksPart) {
     on_links(payload, out);
+  } else if (own == kTryLinkPart) {
+    try_link(payload, now, out);
   } else if (own == kBackupPart) {
     read_backup(payload, out);
   } else if (std::optional<FirmwareTopic> firmware = parse_firmware_topic(topic)) {
