@@ -180,6 +180,7 @@ struct BridgeHealth {
   uint32_t free_heap = 0;
   size_t devices = 0;
   std::optional<int> temperature{};  // of the chip in °C, if it has a sensor
+  bool low_power = false;            // of the radio, so the range is shorter
 };
 
 // What a bridge on a USB cable tells the computer first.
