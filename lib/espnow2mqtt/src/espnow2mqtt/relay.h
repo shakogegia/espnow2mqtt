@@ -26,6 +26,9 @@ class Relay {
   // The signals that are new since they were last taken, at most max of them.
   std::vector<HeardDevice> take_signals(size_t max);
 
+  // The same for the devices whose packets came here through another relay.
+  std::vector<FirstRelay> take_first_relays(size_t max);
+
  private:
   // The tag is different for every packet, and the tries for its copies.
   struct Passed {
@@ -38,7 +41,9 @@ class Relay {
 
   std::array<Passed, 16> passed_;
   size_t oldest_ = 0;
-  std::vector<HeardDevice> new_signals_;  // the one heard last at the end
+  // The ones heard last at the end
+  std::vector<HeardDevice> new_signals_;
+  std::vector<FirstRelay> new_first_relays_;
 };
 
 }  // namespace e2m

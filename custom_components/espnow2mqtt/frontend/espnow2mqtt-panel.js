@@ -441,10 +441,19 @@ class Espnow2MqttPanel extends LitElement {
     return device.route && device.route !== "Bridge" ? device.route : undefined;
   }
 
-  // The same for people. Nobody knows the relay before the one that the bridge heard
+  // The name of the relay before that one, if there are two and the last one said it
+  _firstRelay(device) {
+    const first =
+      device.relays > 1 && this._data.devices.find((d) => d.mac === device.first_relay);
+    return first ? this._name(first) : undefined;
+  }
+
+  // The whole way for people
   _viaText(device) {
     const via = this._via(device);
-    return via && device.relays > 1 ? `${via} (${device.relays} relays)` : via;
+    if (!via || !(device.relays > 1)) return via;
+    const first = this._firstRelay(device);
+    return first ? `${first}, then ${via}` : `${via} (${device.relays} relays)`;
   }
 
   // How well its next radio hears a device: the bridge, or the relay that it uses
@@ -1462,8 +1471,12 @@ class Espnow2MqttPanel extends LitElement {
       behind && `Relay for ${count(behind, "device")}`,
       // Its relay isn't in the tree
       !this._relay(device) && this._via(device) && `Through ${this._viaText(device)}`,
-      // It is under the last one, and the bridge doesn't know the other one
-      this._relay(device) && device.relays > 1 && `Through ${device.relays} relays`,
+      // It is under the last one
+      this._relay(device) &&
+        device.relays > 1 &&
+        (this._firstRelay(device)
+          ? `Through ${this._viaText(device)}`
+          : `Through ${device.relays} relays`),
     ].filter(Boolean);
     const quiet = this._isQuiet(device);
     return this._renderDevicePath(
@@ -2067,7 +2080,7 @@ class Espnow2MqttPanel extends LitElement {
         ${via
           ? html`<p class="hint">
               A recent report came through
-              ${device.relays > 1 ? `another relay and then ${via}` : via}. The next one can take another way.
+              ${device.relays > 1 ? `${this._firstRelay(device) ?? "another relay"} and then ${via}` : via}. The next one can take another way.
               ${rssi === null ? this._whyNoSignal(device, "this device") : nothing}
             </p>`
           : nothing}

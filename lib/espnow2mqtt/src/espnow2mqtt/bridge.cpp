@@ -15,6 +15,7 @@ namespace e2m {
 namespace {
 
 constexpr uint32_t kDiagnosticsMs = 60 * 1000;
+constexpr uint32_t kFirstRelayLapsesMs = 2 * 60 * 1000;  // a relay says it every 50 seconds
 constexpr uint32_t kListeningLapsesMs = 3 * 60 * 1000;
 // A device that is always on says Hello at least every 50 seconds. After this long it had
 // several tries, and time to find the bridge again on another channel.
@@ -361,6 +362,7 @@ Result<void> Bridge::send_resync(const Key& key, const Header& header, const Rad
   ack.in_reply_to = header.seq.counter;
   ack.resync = true;
   ack.wants_signals = true;
+  ack.takes_extras = true;
   return send(PacketType::Ack, key, header.seq.epoch, 0, encode(ack), radio.source, out);
 }
 
@@ -424,6 +426,10 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
     if (device.relay_signal && way.relay == device.relay_signal->relay) {
       way.relay_rssi = device.relay_signal->rssi;
     }
+    if (const std::optional<TwoRelays>& two = device.two_relays;
+        two && way.relays == 2 && way.relay == two->last && now - two->at <= kFirstRelayLapsesMs) {
+      way.first_relay = two->first;
+    }
     publish(diagnostics_message(mac, radio.rssi, loss, way, device.listening),
             false, out);
   }
@@ -436,7 +442,7 @@ Route Bridge::route(const Header& header, const Mac& source) const {
   const std::string name = described ? relay->second.stored->decode().name : "";
   // Each of them lowers the ttl
   const unsigned relays = header.ttl < kTtl ? kTtl - header.ttl : 1;
-  return {name.empty() ? mac_text(source) : name, source, std::nullopt, relays};
+  return {name.empty() ? mac_text(source) : name, source, std::nullopt, std::nullopt, relays};
 }
 
 Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Effects& out) {
@@ -478,6 +484,12 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
       for (const HeardDevice& signal : hello->signals) {
         const auto heard = devices_.find(signal.device);
         if (heard != devices_.end()) heard->second.relay_signal = {header.origin, signal.rssi};
+      }
+      for (const FirstRelay& first : hello->first_relays) {
+        const auto far = devices_.find(first.device);
+        // No frame is authenticated for a relay, so it can name a radio that isn't one
+        if (far == devices_.end() || devices_.count(first.relay) == 0) continue;
+        far->second.two_relays = {header.origin, first.relay, now};
       }
       return {};
     }
@@ -591,6 +603,7 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
                        (!device.stored || device.stored->hash != header.desc_hash);
   ack.update_waiting = connected() && may_fetch(header.origin, device);
   ack.wants_signals = true;
+  ack.takes_extras = true;
   if (header.type == PacketType::Fetch) {
     if (std::optional<Block> block = block_for(packet)) {
       block->ack = ack;

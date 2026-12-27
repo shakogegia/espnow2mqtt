@@ -280,11 +280,13 @@ def test_it_shows_which_device_uses_a_relay(page, bridge):
 
 
 def test_it_says_when_there_are_two_relays(page):
-    with_data(
+    panel = with_data(
         page,
         """(data) => {
             const garden = data.devices.find((d) => d.name === "Garden sensor");
             Object.assign(garden, { route: "Desk panel", relay: "a10203040504", relays: 2 });
+            const mailbox = data.devices.find((d) => d.name === "Mailbox");
+            garden.first_relay = window.named ? mailbox.mac : null;
             return data;
         }""",
     )
@@ -292,7 +294,13 @@ def test_it_says_when_there_are_two_relays(page):
     devices = card(page, "Devices")
     devices.get_by_role("button", name="Connections").click()
     relay = devices.get_by_role("listitem").filter(has_text="Relay for 1 device")
-    expect(relay.get_by_role("listitem")).to_contain_text(re.compile(r"Garden sensor\s*Through 2 relays"))
+    way = relay.get_by_role("listitem")
+    expect(way).to_contain_text(re.compile(r"Garden sensor\s*Through 2 relays"))
+    panel.evaluate("(panel) => { window.named = true; panel._receive(panel._data); }")
+    expect(way).to_contain_text(re.compile(r"Garden sensor\s*Through Mailbox, then Desk panel"))
+    devices.get_by_role("button", name="List").click()
+    row = device_row(page, "Garden sensor").first
+    expect(row.locator(".signal")).to_contain_text("via Mailbox, then Desk panel")
 
 
 def test_it_says_why_the_signal_at_a_relay_is_missing(page):
@@ -364,7 +372,11 @@ def test_it_says_what_a_device_is_connected_through(page):
     say(False, **relayed, relays=2)
     expect(way).to_have_text("Desk panel (2 relays)")
     expect(page.get_by_text("A recent report came through another relay and then Desk panel.")).to_be_visible()
-    say(False, **relayed, relays=1)
+    garden = panel.evaluate("(panel) => panel._data.devices.find((d) => d.name === 'Garden sensor').mac")
+    say(False, **relayed, relays=2, first_relay=garden)
+    expect(way).to_have_text("Garden sensor, then Desk panel")
+    expect(page.get_by_text("A recent report came through Garden sensor and then Desk panel.")).to_be_visible()
+    say(False, **relayed, relays=1, first_relay=None)
     expect(way).to_have_text("Desk panel")
     expect(own_bridge).to_have_count(0)
     say(False, route=None, relay=None)
