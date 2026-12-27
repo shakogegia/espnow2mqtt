@@ -23,7 +23,9 @@ MAX_SECONDS = 24 * 60 * 60
 DOORS = ("door", "garage", "gate")
 CAN_END = ("ON", "OFF", "OPEN", "CLOSE")
 CAN_DIM = ("BRIGHTER", "DARKER")
-BRIGHTNESS = re.compile(r"ON,brightness=([0-9]{1,3})")
+# A value in a command, such as the 51 in ON,brightness=51. A color is rrggbb
+VALUE = re.compile(r"(?P<name>[a-z_]+)=(?P<value>[0-9]{1,5}|[0-9a-f]{6})")
+MAX_COLOR = 0xFFFFFF
 
 
 @dataclass(frozen=True)
@@ -76,17 +78,60 @@ def commands_for(component: dict[str, Any]) -> list[str]:
     return []
 
 
+def values_for(component: dict[str, Any]) -> dict[str, list[int]]:
+    """Return what a command of a link can set, each with its lowest and its highest value.
+
+    The brightness and a color go with ON, and so does the speed of a fan. A position is a
+    command of its own.
+    """
+
+    def whole(key: str, usual: int) -> int:
+        number = component.get(key)
+        return int(number) if isinstance(number, (int, float)) else usual
+
+    values: dict[str, list[int]] = {}
+    match component.get("platform") if commands_for(component) else None:
+        case "light":
+            if "brightness_template" in component:
+                values["brightness"] = [1, 255]
+            if "color_temp_template" in component:
+                # In mireds, as the device counts
+                values["color_temp"] = [whole("min_mireds", 153), whole("max_mireds", 500)]
+            if "red_template" in component:
+                values["color"] = [0, MAX_COLOR]
+        case "fan" if "percentage_command_topic" in component:
+            values["speed"] = [1, whole("speed_range_max", 100)]
+        case "cover" if "set_position_topic" in component:
+            values["position"] = [0, 100]
+    return values
+
+
 def can_do(component: dict[str, Any], command: str) -> bool:
     """Return if a link can do this to an entity, and undo it if it has to."""
     action = ACTION.fullmatch(command)
     if not action:
         return False
-    plain, known = action["command"], commands_for(component)
-    if brightness := BRIGHTNESS.fullmatch(plain):
-        if "BRIGHTER" not in known or not 1 <= int(brightness[1]) <= 255:
+    plain, *more = action["command"].split(",")
+    if "=" in plain:
+        plain, more = "", [plain, *more]
+    allowed, wanted = values_for(component), dict[str, int]()
+    for part in more:
+        value = VALUE.fullmatch(part)
+        if not value or value["name"] in wanted or value["name"] not in allowed:
             return False
-        plain = "ON"
-    if plain not in known:
+        is_color = value["name"] == "color"
+        if is_color != (len(value["value"]) == 6):
+            return False
+        lowest, highest = allowed[value["name"]]
+        wanted[value["name"]] = number = int(value["value"], 16 if is_color else 10)
+        if not lowest <= number <= highest:
+            return False
+    if "position" in wanted:
+        # It moves there, and nothing undoes that
+        return not plain and len(wanted) == 1 and action["seconds"] is None
+    if {"color", "color_temp"} <= wanted.keys() or (wanted and plain != "ON"):
+        return False
+    if plain not in commands_for(component):
         return False
     return action["seconds"] is None or (
         plain in CAN_END and int(action["seconds"]) <= MAX_SECONDS

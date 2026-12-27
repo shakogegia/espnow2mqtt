@@ -66,6 +66,7 @@ from .links import (
     needs_version,
     parse_links,
     trigger_kind,
+    values_for,
 )
 from .moved_device import Before, async_find_before, async_find_replaced, async_keep_entities
 from .pictures import Pictures
@@ -677,6 +678,7 @@ class Hub:
                     "event_types": event_types(component),
                     "unit": component.get("unit_of_measurement"),
                     "commands": commands_for(component),
+                    "values": values_for(component),
                     "entity_id": entities.async_get_entity_id(
                         _text(component.get("platform")),
                         mqtt.DOMAIN,

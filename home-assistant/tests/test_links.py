@@ -81,6 +81,16 @@ async def entry(hass, enable_custom_integrations, mqtt_mock, hass_storage):
             "blind": {"platform": "cover", "payload_stop": None},
             "garage": {"platform": "cover", "device_class": "garage"},
             "door": {"platform": "lock"},
+            "spot": {
+                "platform": "light",
+                "brightness_template": "x",
+                "color_temp_template": "x",
+                "min_mireds": 153,
+                "max_mireds": 500,
+                "red_template": "x",
+            },
+            "fan": {"platform": "fan", "percentage_command_topic": "x", "speed_range_max": 3},
+            "shade": {"platform": "cover", "set_position_topic": "x"},
         },
     )
     await own(hass, BUTTON, MARK)
@@ -169,6 +179,26 @@ async def test_a_link_reaches_the_bridge(entry, add, remove, mqtt_mock):
         ("ON,brightness=256", {"control": "dimmer"}),
         ("OFF,brightness=20", {"control": "dimmer"}),
         ("DARKER+60", {"control": "dimmer"}),
+        ("ON,speed=4", {"control": "fan"}),
+        ("ON,speed=0", {"control": "fan"}),
+        ("speed=2", {"control": "fan"}),
+        ("OFF,speed=2", {"control": "fan"}),
+        ("ON,speed=2", {"control": "relay"}),
+        ("position=101", {"control": "shade"}),
+        ("position=40+60", {"control": "shade"}),
+        ("OPEN,position=40", {"control": "shade"}),
+        ("position=40", {"control": "blind"}),
+        ("position=40", {"control": "garage"}),
+        ("ON,color_temp=152", {"control": "spot"}),
+        ("ON,color_temp=501", {"control": "spot"}),
+        ("ON,color=ff80", {"control": "spot"}),
+        ("ON,color=FF8000", {"control": "spot"}),
+        ("ON,color=ff8000,color_temp=300", {"control": "spot"}),
+        ("ON,brightness=51,brightness=52", {"control": "spot"}),
+        ("ON,brightness=000051", {"control": "spot"}),
+        ("ON,color=ff8000", {"control": "dimmer"}),
+        ("ON,effect=1", {"control": "spot"}),
+        ("ON,", {"control": "spot"}),
         ("ON+", {}),
         ("ON+90000", {}),
     ],
@@ -177,6 +207,44 @@ async def test_what_a_link_can_not_do(add, mqtt_mock, command, where):
     mqtt_mock.async_publish.reset_mock()
     assert await add(command, **where) == "invalid_link"
     mqtt_mock.async_publish.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("command", "control"),
+    [
+        ("ON,speed=2", "fan"),
+        ("ON,speed=3+600", "fan"),
+        ("position=0", "shade"),
+        ("position=40", "shade"),
+        ("ON,color_temp=153", "spot"),
+        ("ON,brightness=51,color_temp=370+60", "spot"),
+        ("ON,color=ff8000", "spot"),
+        ("ON,color_temp=500,brightness=255", "spot"),
+        ("ON,color=123456", "spot"),
+    ],
+)
+async def test_a_link_sets_a_speed_a_position_and_a_color(entry, add, mqtt_mock, command, control):
+    assert await add(command, control=control) is None
+    text = last_list(mqtt_mock)
+    assert text.endswith(f" {control} {command} long press")
+    assert dump("links", text) == text  # the bridge reads the same
+    assert shown(entry)[0]["works"]
+
+
+async def test_the_page_learns_what_a_control_can_be_set_to(entry):
+    (lamp,) = (d for d in entry.runtime_data.snapshot()["devices"] if d["mac"] == LAMP)
+    values = {e["key"]: e["values"] for e in lamp["entities"]}
+    assert values == {
+        "light": {},
+        "dimmer": {"brightness": [1, 255]},
+        "relay": {},
+        "blind": {},
+        "garage": {},
+        "door": {},
+        "spot": {"brightness": [1, 255], "color_temp": [153, 500], "color": [0, 0xFFFFFF]},
+        "fan": {"speed": [1, 3]},
+        "shade": {"position": [0, 100]},
+    }
 
 
 async def test_the_limits_of_the_bridge(hass, add):

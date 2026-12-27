@@ -800,7 +800,7 @@ def test_a_press_controls_several_lights(page, bridge):
     links = card(page, "Direct control")
     links.get_by_role("button", name="Add").click()
     dialog = page.get_by_role("dialog")
-    # Nobody chose one of the six yet
+    # Nobody chose one of them yet
     expect(dialog.get_by_role("button", name="Add")).to_be_disabled()
     dimmer = dialog.get_by_label("Lamp 1: Dimmer")
     do = dialog.get_by_role("group", name="Do this")
@@ -808,7 +808,7 @@ def test_a_press_controls_several_lights(page, bridge):
     # A light can do nothing that a blind does
     blind = dialog.get_by_label("Lamp 3: Blind")
     blind.check()
-    expect(do.get_by_role("button")).to_have_text(["Open", "Close", "Stop"])
+    expect(do.get_by_role("button")).to_have_text(["Open", "Close", "Stop", "Set position"])
     expect(dimmer).to_be_disabled()
     blind.uncheck()
     dimmer.check()
@@ -874,8 +874,106 @@ def test_a_press_controls_several_lights(page, bridge):
     expect(rows).to_have_count(1)
     expect(page.get_by_text("Removed from direct control").first).to_be_visible()
     expect(page.get_by_role("button", name="Undo")).to_be_hidden()
-    bridge("fewer")
+    # The bridge would keep it for a lamp that comes back
+    rows.get_by_role("button", name="Remove").click()
     expect(rows).to_have_count(0)
+    bridge("fewer")
+
+
+def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
+    bridge("more")
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    do = dialog.get_by_role("group", name="Do this")
+    rows = links.get_by_role("listitem")
+    add = dialog.get_by_role("button", name="Add")
+
+    # A fan at one of its three speeds
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Lamp 2: Fan").check()
+    do.get_by_role("button", name="Turn on").click()
+    speed = dialog.get_by_label("Speed (1 to 3)")
+    expect(speed).to_have_attribute("placeholder", "As it was")
+    speed.fill("4")
+    add.click()
+    expect(dialog).to_be_visible()  # it has no fourth one
+    speed.fill("2")
+    # A switch has no speed
+    dialog.get_by_label("Lamp 2: Power").check()
+    expect(speed).to_be_hidden()
+    dialog.get_by_label("Lamp 2: Power").uncheck()
+    expect(speed).to_have_value("2")
+    add.click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text([re.compile(r"Turn on\s+Lamp 2: Fan\s+at speed 2")])
+    rows.get_by_role("button", name="Change").click()
+    expect(speed).to_have_value("2")
+    dialog.get_by_role("button", name="Cancel").click()
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+
+    # A blind that stops halfway
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Lamp 3: Blind").check()
+    expect(dialog.get_by_label("Position (%)")).to_be_hidden()
+    do.get_by_role("button", name="Set position").click()
+    expect(dialog).to_contain_text("0% is closed, and 100% is open.")
+    # It stays there, so nothing follows
+    expect(dialog.get_by_role("group", name="And then")).to_be_hidden()
+    add.click()
+    expect(dialog).to_be_visible()  # it needs a number
+    dialog.get_by_label("Position (%)").fill("40")
+    add.click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text([re.compile(r"Move\s+Lamp 3: Blind\s+to 40%")])
+    rows.get_by_role("button", name="Change").click()
+    expect(do.get_by_role("button", name="Set position")).to_have_attribute("aria-pressed", "true")
+    expect(dialog.get_by_label("Position (%)")).to_have_value("40")
+    dialog.get_by_role("button", name="Cancel").click()
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+
+    # A light in a white or in a color
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Lamp 0: Spot").check()
+    tint = dialog.get_by_label("Light color")
+    expect(tint).to_be_hidden()  # only with "Turn on"
+    do.get_by_role("button", name="Turn on").click()
+    expect(chosen_option(tint)).to_have_text("As it was")
+    tint.select_option("Warm or cold white")
+    white = dialog.get_by_label("Color temperature (K)")
+    expect(white).to_have_value("2700")
+    white.fill("1500")
+    add.click()
+    expect(dialog).to_be_visible()  # the light has nothing that warm
+    white.fill("4000")
+    dialog.get_by_label("Brightness (%)").fill("20")
+    dialog.get_by_role("group", name="And then").get_by_role("button", name="Turn off again").click()
+    add.click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text(
+        [re.compile(r"Turn on\s+Lamp 0: Spot\s+at 20%, 4000 K\s+Off again after 5 min")]
+    )
+    rows.get_by_role("button", name="Change").click()
+    expect(chosen_option(tint)).to_have_text("Warm or cold white")
+    expect(white).to_have_value("4000")
+    tint.select_option("A color")
+    expect(white).to_be_hidden()
+    dialog.get_by_label("Pick the color").fill("#ff8000")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text([re.compile(r"Turn on\s+Lamp 0: Spot\s+at 20%\s+in\s+Off again")])
+    expect(rows.get_by_role("img", name="the color #ff8000")).to_be_visible()
+    # A light without colors has no such choice
+    rows.get_by_role("button", name="Change").click()
+    dialog.get_by_label("Lamp 1: Dimmer").check()
+    expect(tint).to_be_hidden()
+    expect(dialog.get_by_label("Brightness (%)")).to_have_value("20")
+    dialog.get_by_role("button", name="Cancel").click()
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+    bridge("fewer")
 
 
 def test_the_first_page_lists_all_direct_control(page):
