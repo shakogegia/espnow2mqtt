@@ -134,7 +134,8 @@ def test_it_says_that_a_bridge_sends_with_low_power(page):
     expect(card(page, "ESP-NOW Bridge")).to_contain_text("Low, so its range is shorter")
 
 
-def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page):
+def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page, bridge):
+    bridge("report")  # or Home Assistant may not have the signals yet
     with_data(
         page,
         """(data) => {
@@ -992,6 +993,16 @@ def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
     rows.get_by_role("button", name="Change").click()
     expect(chosen_option(tint)).to_have_text("Warm or cold white")
     expect(white).to_have_value("4000")
+    # The coldest one has to pass the form again, too
+    white.fill("6550")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_contain_text("at 20%, 6550 K")
+    rows.get_by_role("button", name="Change").click()
+    expect(white).to_have_value("6550")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    rows.get_by_role("button", name="Change").click()
     tint.select_option("A color")
     expect(white).to_be_hidden()
     dialog.get_by_label("Pick the color").fill("#ff8000")

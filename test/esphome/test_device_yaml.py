@@ -676,6 +676,17 @@ espnow2mqtt_device:
             ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "efbd1ec2"],
         )
 
+    def test_no_key_starts_as_those_of_the_library(self):
+        names = ("e2m_e2m_light", "💧 e2m_forget 水 水")
+        more = "button:\n" + "".join(f"  - {{platform: template, name: {n}}}\n" for n in names)
+        code, output, main = esphome(
+            ["compile", "--only-generate"], f"{BASE}{more}espnow2mqtt_device:\n"
+        )
+        self.assertEqual(code, 0, output)
+        light, forget = re.findall(r"->add\(\"(\w+)\", \w+\);", main)[-2:]
+        self.assertEqual(light, "light")
+        self.assertRegex(forget, "^forget_[0-9a-f]{8}$")
+
     def test_too_much_for_the_bridge(self):
         # As encode() counts it, without the version
         meter = "{platform: template, name: Phase %02d power, unit_of_measurement: W, %s}"
