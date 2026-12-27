@@ -11,6 +11,7 @@
 //     unless a reboot, a crash or a new pairing dropped it,
 //   - a setting outlives a reboot of the bridge, and only then can come twice,
 //   - values and states never go back, and end up equal on both sides,
+//   - a message, an infrared signal or a picture arrives whole or not at all,
 //   - a frame that was used once never has an effect again,
 //   - an event, a call or a door that somebody held back never arrives late,
 //   - a device gets only whole firmware that its owner signed, and never an older one,
@@ -40,6 +41,7 @@
 #include "espnow2mqtt/bridge.h"
 #include "espnow2mqtt/device.h"
 #include "espnow2mqtt/firmware.h"
+#include "espnow2mqtt/infrared.h"
 #include "espnow2mqtt/links.h"
 
 #include "../signer.h"
@@ -109,6 +111,7 @@ struct Totals {
   uint64_t passed_on = 0, far_answered = 0;
   uint64_t low_power = 0, distorted = 0;
   uint64_t releases = 0, updates = 0, update_starts = 0, long_frames = 0, fast_frames = 0;
+  uint64_t notes = 0, signals = 0, pictures = 0;
   uint64_t lamps_on = 0, lamps_checked = 0;
   uint64_t held = 0, refused_late = 0, refused_paired = 0;
 };
@@ -176,6 +179,7 @@ const Release& release_of(uint32_t build) {
 }
 
 constexpr uint8_t kCount = 1, kDoor = 2, kButton = 3, kLevel = 4, kPress = 5, kLamp = 6;
+constexpr uint8_t kNote = 7, kRemote = 8, kCamera = 10;
 
 struct Node {
   DeviceConfig config;
@@ -213,7 +217,12 @@ struct Node {
   std::set<int> unsure;           // the session gave up or crashed
   std::map<int, int> published;   // event -> how often
   int last_event_seen = -1;
+  std::map<int, std::string> signals;  // event -> what Home Assistant has to get
+  std::set<int> cut;  // a bridge that started again has lost the first parts of these
   int count_seen = -1;
+  int note_seen = 0;
+  int pictures = 0;  // taken, numbered from 1
+  std::string picture_seen;
   std::string door_seen;
   std::string level_seen;
   int presses = 0;
@@ -221,6 +230,19 @@ struct Node {
   std::set<std::string> watched;
   std::unordered_set<std::string> used;
 };
+
+// What Home Assistant sends as a message, or a camera as a picture.
+std::string content_of(int number, uint32_t max) {
+  Random random{static_cast<uint64_t>(number)};
+  std::string text = std::to_string(number) + ":";
+  for (uint32_t left = random.below(max); left > 0; --left) {
+    text += static_cast<char>('a' + random.below(26));
+  }
+  return text;
+}
+
+constexpr uint32_t kMaxNote = 900;
+constexpr uint32_t kMaxSimPicture = 3000;
 
 std::string text(const Bytes& bytes) { return std::string(bytes.begin(), bytes.end()); }
 
@@ -386,8 +408,13 @@ class World {
       if (sent.saved < sent.last) sent.dropped_up_to = sent.last;
       if (!bridge_settings_[mac].empty()) ++sent.repeats[sent.saved];
     }
+    for (Node& node : nodes_) {
+      for (const auto& [n, text] : node.signals) {
+        if (node.open.count(n) > 0) node.cut.insert(n);
+      }
+    }
     boot_bridge();
-    connect_at_ = g_now + random_.between(1, random_.chance(0.2) ? 6000 : 500);
+    connect_at_ = g_now + random_.between(1, random_.chance(0.2) ? 20000 : 500);
   }
 
   // The bridge dies for good. A new board has nothing but the backup key.
@@ -561,7 +588,7 @@ class World {
   }
 
   static bool makes_something_happen(const Publish& p) {
-    for (const char* part : {"/event/", "/call", "/state/door"}) {
+    for (const char* part : {"/event/", "/call", "/picture/", "/state/door"}) {
       if (p.topic.find(part) != std::string::npos) return true;
     }
     return false;
@@ -634,6 +661,10 @@ class World {
         event_arrived(node, number_after(p.payload, "n\\\":"));
       } else if (p.topic == base + "event/button") {
         event_arrived(node, number_after(p.payload, ":\"e"));
+      } else if (p.topic == base + "event/remote") {
+        signal_arrived(node, p.payload);
+      } else if (p.topic == base + "picture/camera") {
+        piece_arrived(node, p.payload);
       } else if (p.topic == base + "state/count") {
         count_arrived(node, std::atoi(p.payload.c_str()));
       } else if (p.topic == base + "state/door") {
@@ -656,6 +687,37 @@ class World {
     node.last_event_seen = n;
   }
 
+  void signal_arrived(Node& node, const std::string& payload) {
+    const int n = number_after(payload, "\"modulation\":") - 1;
+    const auto sent = node.signals.find(n);
+    if (sent == node.signals.end() || payload != sent->second) {
+      return violated("a signal is not what the device sent: %s", payload.substr(0, 60).c_str());
+    }
+    ++g_totals.signals;
+    event_arrived(node, n);
+  }
+
+  // As the integration does it. A lost connection can cost some pieces, and with them the picture.
+  void piece_arrived(Node& node, const std::string& payload) {
+    const Bytes bytes(payload.begin(), payload.end());
+    Reader r{ByteView(bytes)};
+    const uint32_t crc = r.u32();
+    const uint32_t size = r.u32();
+    const uint32_t offset = r.u32();
+    if (offset == 0) node.picture_seen.clear();
+    if (offset != node.picture_seen.size()) return;
+    node.picture_seen += payload.substr(12);
+    if (node.picture_seen.size() < size) return;
+    const int number = std::atoi(node.picture_seen.c_str());
+    if (number > node.pictures || node.picture_seen != content_of(number, kMaxSimPicture) ||
+        crc != crc32(ByteView(bytes_of(node.picture_seen)))) {
+      return;  // pieces of two pictures, which only the last check of the crc can tell
+    }
+    ++g_totals.pictures;
+  }
+
+  static Bytes bytes_of(const std::string& text) { return Bytes(text.begin(), text.end()); }
+
   void count_arrived(Node& node, int count) {
     if (count < node.count_seen) {
       violated("a value went back from %d to %d", node.count_seen, count);
@@ -671,6 +733,7 @@ class World {
     int saved = 0;       // the newest that the bridge's flash knows about
     std::map<int, int> repeats;  // how often a setting may come again
     int presses = 0;
+    int notes = 0;
   };
 
   // The user presses Forget. The device pairs anew once it hears of it.
@@ -690,6 +753,13 @@ class World {
   // presses the button.
   void send_command(Node& node) {
     CommandLog& log = commands_[node.config.mac];
+    if (random_.chance(0.2)) {
+      const std::string note_topic = command_topic(node.config.mac, "note");
+      if (connected_ && listens_to(subscriptions_, note_topic)) {
+        tell_bridge(note_topic, content_of(++log.notes, kMaxNote));
+      }
+      return;
+    }
     const bool press = random_.chance(0.3);
     const std::string topic = command_topic(node.config.mac, press ? "press" : "level");
     if (!connected_ || !listens_to(subscriptions_, topic)) return;
@@ -727,6 +797,9 @@ class World {
     level.range = Range{0, 1e6f, 1};
     if (has_setting(node)) level.entity_category = "config";
     add(kPress, EntityKind::Button, "press");
+    add(kNote, EntityKind::Notify, "note");
+    add(kRemote, EntityKind::InfraredReceiver, "remote");
+    add(kCamera, EntityKind::Picture, "camera");
     if (node.config.listening) add(kLamp, EntityKind::Switch, "lamp");
     if (node.version % 2 == 1) add(9, EntityKind::TextSensor, "extra");
     if (node.config.update_key) {
@@ -806,6 +879,7 @@ class World {
       if (node.config.listening) (void)session.set_value(kLamp, node.lamp);
     }
     if (!calm_ && random_.chance(0.6) && node.events < 250) add_event(node);
+    if (!calm_ && random_.chance(0.1)) take_picture(node);
     if (!calm_ && random_.chance(0.3)) {
       std::vector<std::string> paths;
       for (int i = 0; i < 6; ++i) {
@@ -817,10 +891,37 @@ class World {
     if (!node.config.listening) session.poll();
   }
 
+  void take_picture(Node& node) {
+    const std::string picture = content_of(node.pictures + 1, kMaxSimPicture);
+    const std::shared_ptr<uint8_t> data(new uint8_t[picture.size()],
+                                        std::default_delete<uint8_t[]>());
+    std::copy(picture.begin(), picture.end(), data.get());
+    if (node.session->send_picture(kCamera, data, picture.size())) ++node.pictures;
+  }
+
+  // The modulation is the number of the event, because the timings can be the same.
+  Result<void> add_signal(Node& node, int n) {
+    Signal signal{static_cast<uint32_t>(n + 1), {}};
+    std::string timings;
+    for (uint32_t left = random_.between(1, 500); left > 0; --left) {
+      const int time = static_cast<int>(random_.between(1, 9000));
+      signal.timings.push_back(signal.timings.size() % 2 == 0 ? time : -time);
+      timings += (timings.empty() ? "" : ",") + std::to_string(signal.timings.back());
+    }
+    const Result<Bytes> content = encode(signal);
+    Result<void> queued = node.session->add_content(kRemote, *content);
+    if (queued) {
+      node.signals[n] =
+          "{\"modulation\":" + std::to_string(n + 1) + ",\"timings\":[" + timings + "]}";
+    }
+    return queued;
+  }
+
   void add_event(Node& node) {
     const int n = node.events;
     Result<void> queued =
-        random_.chance(0.5)
+        random_.chance(0.2) ? add_signal(node, n)
+        : random_.chance(0.5)
             ? node.session->add_event(kButton, static_cast<uint8_t>(n))
             : node.session->add_call(Call{"light.toggle", "", "{\"n\":" + std::to_string(n) + "}"});
     if (!queued) return;
@@ -849,7 +950,9 @@ class World {
     g_totals.events_acked += node.open.size();
     if (place_of(node) > 1) g_totals.far_answered += node.open.size();
     for (int n : node.open) {
-      if (node.published[n] != 1) violated("event %d was answered but not published", n);
+      if (node.published[n] == 1) continue;
+      if (node.cut.count(n) == 0) violated("event %d was answered but not published", n);
+      node.unsure.insert(n);
     }
     node.open.clear();
     if (node.config.listening) return;
@@ -916,6 +1019,18 @@ class World {
     ++g_totals.applied;
     if (command.entity_id == kPress) {
       if (++node.presses > log.presses) violated("a press was applied twice");
+      return;
+    }
+    if (command.entity_id == kNote) {
+      const Part* note = std::get_if<Part>(&command.value);
+      const std::string words = note ? text(note->data) : "";
+      const int number = std::atoi(words.c_str());
+      if (number > log.notes || words != content_of(number, kMaxNote)) {
+        violated("a message is not what Home Assistant sent: %s", words.substr(0, 40).c_str());
+      }
+      if (number <= node.note_seen) violated("message %d came after %d", number, node.note_seen);
+      node.note_seen = number;
+      ++g_totals.notes;
       return;
     }
     if (command.entity_id == kLamp) {
@@ -1133,14 +1248,14 @@ class World {
       reboot_bridge();
     }
     if (random_.chance(0.00001)) replace_bridge();
-    if (random_.chance(0.00004)) {
+    if (random_.chance(0.00008)) {
       ++g_totals.mqtt_drops;
       trace("MQTT disconnects");
       bridge_->on_mqtt_disconnected();
       connected_ = false;
       subscriptions_.clear();
       to_bridge_.clear();
-      connect_at_ = g_now + random_.between(50, 3000);
+      connect_at_ = g_now + random_.between(50, random_.chance(0.3) ? 25000 : 3000);
     }
     if (random_.chance(0.0001)) cold_boot(node, random_.below(2000));
     if (random_.chance(settings_.busy)) node.busy_until = g_now + random_.between(100, 5000);
@@ -1459,6 +1574,7 @@ int main(int argc, char** argv) {
               "  firmware: %llu releases, %llu downloads started, %llu installed, %llu long and %llu fast frames\n"
               "  held back: %llu packets, %llu refused because they were late. refused to pair: "
               "%llu\n"
+              "  long content: %llu messages, %llu signals and %llu pictures arrived\n"
               "  links: %llu lamps turned on, %llu links checked at the end\n",
               (unsigned long long)shard, (unsigned long long)shards, (unsigned long long)ran,
               (unsigned long long)t.frames, (unsigned long long)t.lost,
@@ -1480,7 +1596,8 @@ int main(int argc, char** argv) {
               (unsigned long long)t.long_frames, (unsigned long long)t.fast_frames,
               (unsigned long long)t.held, (unsigned long long)t.refused_late,
               (unsigned long long)t.refused_paired,
-              (unsigned long long)t.lamps_on, (unsigned long long)t.lamps_checked);
+              (unsigned long long)t.notes, (unsigned long long)t.signals,
+              (unsigned long long)t.pictures, (unsigned long long)t.lamps_on, (unsigned long long)t.lamps_checked);
   if (g_failures == 0 && t.seals == 0) {
     std::printf("sim: no seal was checked, the linker did not wrap it\n");
     return 1;
