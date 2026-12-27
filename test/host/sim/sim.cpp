@@ -1112,7 +1112,8 @@ class World {
         return;
       case Notice::PairingFailed:
       case Notice::WrongPairingCode:
-        (void)node.session->start_pairing();
+        // After an older backup, its old pairing works again
+        if (node.wants_pairing) (void)node.session->start_pairing();
         return;
     }
   }
