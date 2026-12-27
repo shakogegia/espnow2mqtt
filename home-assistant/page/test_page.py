@@ -2740,17 +2740,20 @@ def test_every_install_on_an_esp8266_asks_first(page):
 
 def test_it_says_if_an_esp8266_does_not_come_back(page):
     page.evaluate("window.updates = { latest: '2', in_progress: true, percent: 100 }")
-    panel = with_data(page, ESP8266)
+    # In what the page gets, so that it stays when Home Assistant sends something new
+    silent = f"""(data) => {{
+        const changed = ({ESP8266})(data);
+        const device = changed.devices.find((d) => d.name === "Mailbox");
+        const minutes = window.silentMinutes ?? 0;
+        device.last_seen = new Date(Date.now() - minutes * 60000).toISOString();
+        return changed;
+    }}"""
+    panel = with_data(page, silent)
     open_device(page, "Mailbox")
     running = card(page, "Installing 2")
-    text = """(panel, minutes) => {
-        const device = panel._data.devices.find((d) => d.name === "Mailbox");
-        device.last_seen = new Date(panel._now - minutes * 60000).toISOString();
-        panel.requestUpdate();
-    }"""
-    panel.evaluate(text, 0)
     expect(running).to_contain_text("Don't turn its power off")
-    panel.evaluate(text, 5)
+    page.evaluate("window.silentMinutes = 5")
+    panel.evaluate("(panel) => panel.again()")
     expect(running).to_contain_text("install firmware over USB")
 
 
