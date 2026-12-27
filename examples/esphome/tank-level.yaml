@@ -27,7 +27,7 @@ substitutions:
   when_empty: "1.50"
   when_full: "0.25"
   # Where ESPHome gets the code.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-tank

@@ -26,7 +26,7 @@ substitutions:
   up_time: 21s
   down_time: 19s
   # Where ESPHome gets the code.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-blind

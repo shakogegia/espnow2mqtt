@@ -15,7 +15,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 
-GITHUB = "github://shakogegia/espnow2mqtt@main"
+GITHUB = "github://shakogegia/espnow2mqtt@stable"
 
 NETWORK = ("HTTPS_PROXY", "NO_PROXY", "REQUESTS_CA_BUNDLE", "SSL_CERT_FILE")
 
@@ -74,6 +74,32 @@ def esphome(
 BRIDGE = (ROOT / "firmware/bridge.yaml").read_text()
 SECRETS = (ROOT / "firmware/secrets.example.yaml").read_text()
 BACKUP_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+
+
+class SameLimits(unittest.TestCase):
+    """The YAML refuses what the library would refuse on the device, so its limits are written twice."""
+
+    PLACES = {
+        "MAX_ENTITIES": ("lib/espnow2mqtt/src/espnow2mqtt/description.h", r"kMaxStoredEntities = (\d+)"),
+        "MAX_KEY": ("lib/espnow2mqtt/src/espnow2mqtt/description.cpp", r"kMaxKey = (\d+)"),
+        "MAX_STRING": ("lib/espnow2mqtt/src/espnow2mqtt/bytes.h", r"kMaxString = (\d+)"),
+        "MAX_VERSION": ("lib/espnow2mqtt/src/espnow2mqtt/firmware.h", r"kMaxFirmwareVersion = (\d+)"),
+        "MAX_PAIRING_CODE": ("lib/espnow2mqtt/src/espnow2mqtt/pairing.h", r"kMaxPairingCode = (\d+)"),
+        "PUBLIC_KEY_SIZE": ("lib/espnow2mqtt/src/espnow2mqtt/crypto.h", r"SigningKey = std::array<uint8_t, (\d+)>"),
+        "FLASH_BYTES": ("lib/espnow2mqtt/src/espnow2mqtt/device.h", r"sizeof\(DeviceFlash\) == (\d+)"),
+        "RTC_BYTES": ("components/espnow2mqtt_device/espnow2mqtt_device.cpp", r"sizeof\(e2m::DeviceRtc\) == (\d+)"),
+        "MAX_OPTIONAL": ("components/espnow2mqtt_device/espnow2mqtt_device.cpp", r"MAX_OPTIONAL = (\d+)"),
+    }
+
+    def test_the_component_has_the_limits_of_the_code(self):
+        sys.path.insert(0, str(ROOT / "components"))
+        import espnow2mqtt_device as component
+
+        for name, (file, pattern) in self.PLACES.items():
+            with self.subTest(name):
+                found = re.search(pattern, (ROOT / file).read_text())
+                self.assertIsNotNone(found, f"{file} no longer has {pattern}")
+                self.assertEqual(getattr(component, name), int(found[1]))
 
 
 class PastedFiles(unittest.TestCase):

@@ -107,6 +107,7 @@ class Reader {
 
   bool failed() const { return error_.has_value(); }
   bool at_end() const { return pos_ == in_.size(); }
+  size_t left() const { return in_.size() - pos_; }
 
   Result<void> status() const { return error_ ? Result<void>(*error_) : Result<void>(); }
 
@@ -141,6 +142,9 @@ class Reader {
 class Writer {
  public:
   explicit Writer(size_t capacity) : capacity_(capacity) {}
+
+  // For a caller that knows how much it writes, so that the bytes are allocated once.
+  void reserve(size_t size) { out_.reserve(std::min(size, capacity_)); }
 
   void u8(uint8_t v) { put({v}); }
   void u16(uint16_t v) { put({static_cast<uint8_t>(v), static_cast<uint8_t>(v >> 8)}); }

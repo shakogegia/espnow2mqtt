@@ -29,10 +29,21 @@ TEST(writer_rejects_overflow_and_long_strings) {
   CHECK_ERROR(std::move(too_long).finish(), Error::BadString);
 }
 
+TEST(writer_reserves_no_more_than_its_capacity) {
+  Writer w(4);
+  w.reserve(1000);
+  CHECK(w.written().empty());
+  w.u32(1);
+  w.u8(2);
+  CHECK_ERROR(std::move(w).finish(), Error::TooLarge);
+}
+
 TEST(reader_reads_fields_back) {
   Bytes in = check::hex("AB 3412 04030201 0000803F 02 6162");
   Reader r(in);
+  CHECK_EQ(r.left(), in.size());
   CHECK_EQ(r.u8(), 0xAB);
+  CHECK_EQ(r.left(), in.size() - 1);
   CHECK_EQ(r.u16(), 0x1234);
   CHECK_EQ(r.u32(), 0x01020304u);
   CHECK_EQ(r.f32(), 1.0f);

@@ -186,6 +186,7 @@ HEALTH_FIELDS = (
     "max_links",
     "links_version",
     "temperature",
+    "low_power",
 )
 
 
@@ -200,7 +201,7 @@ class Contact:
     relay: str | None = None  # its MAC address, if the bridge says it
     relays: int | None = None  # how many its packet passed, if the bridge says it
     first_relay: str | None = None  # the MAC address of the other one, if there are two
-    relay_rssi: int | None = None  # how well the relay hears it, if the relay says it
+    relay_rssi: int | None = None  # how well the relay, or the first of two, hears it
     awake: bool = False  # it never sleeps
     awake_ms: int | None = None  # one that sleeps, for each time that it wakes
     wakes_every: int | None = None  # seconds
@@ -537,6 +538,9 @@ class Hub:
 
     def _bridge_snapshot(self, bridge: Bridge) -> dict[str, Any]:
         pairing = bridge.pairing
+        # The broker keeps what a bridge said last, also if its power failed while pairing was open
+        ended = pairing.status == "open" and not bridge.online
+        status = "cancelled" if ended else pairing.status
         ends_in = None
         if pairing.status == "open" and pairing.ends_at is not None:
             ends_in = max(0, round(pairing.ends_at - self._hass.loop.time()))
@@ -584,7 +588,7 @@ class Hub:
             # Over Wi-Fi, if it can install the other firmware by itself
             "can_use_cable": bridge_with_action(self._hass, mac, CABLE_ACTION) is not None,
             "pairing": {
-                "status": pairing.status,
+                "status": status,
                 "device": pairing.device,
                 "message": pairing.message,
                 "ends_in": ends_in,
@@ -1774,7 +1778,9 @@ class Hub:
                 contact.relay = _text(diagnostics.get("relay")) or None
                 contact.relays = _integer(diagnostics.get("relays"))
                 contact.first_relay = _text(diagnostics.get("first_relay")) or None
-                contact.relay_rssi = _integer(diagnostics.get("relay_rssi"))
+                # With two relays, older bridges say it of the last one, which the packet didn't go to first
+                heard_first = "first_relay_rssi" if (contact.relays or 1) > 1 else "relay_rssi"
+                contact.relay_rssi = _integer(diagnostics.get(heard_first))
                 contact.awake = diagnostics.get("awake") is True
                 # A bridge that has just started doesn't know them until the device says them again
                 if contact.awake or "awake_ms" in diagnostics:

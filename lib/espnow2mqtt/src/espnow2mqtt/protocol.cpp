@@ -124,6 +124,7 @@ Result<Bytes> seal(const Key& key, const Header& header, ByteView payload) {
   if (framing(header.type) != Framing::Sealed) return Error::WrongFraming;
   if (kHeaderSize + payload.size() + kTagSize > max_frame(header.type)) return Error::TooLarge;
   Writer w(max_frame(header.type));
+  w.reserve(kHeaderSize + payload.size() + kTagSize);
   write_header(w, header);
   Result<Bytes> sealed = ccm_seal(key, nonce_for(header), w.written().first(kAadSize), payload);
   if (!sealed) return sealed.error();
@@ -145,6 +146,7 @@ Result<Bytes> frame_plain(const Header& header, ByteView payload) {
   if (framing(header.type) != Framing::Plain) return Error::WrongFraming;
   if (payload.size() > kMaxPlainPayload) return Error::TooLarge;
   Writer w(kMaxFrame);
+  w.reserve(kHeaderSize + payload.size());
   write_header(w, header);
   w.bytes(payload);
   return std::move(w).finish();

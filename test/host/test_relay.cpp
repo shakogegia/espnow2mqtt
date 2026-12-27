@@ -300,7 +300,8 @@ TEST(a_far_device_works_through_one_and_two_relays) {
     line.run(200);
     const std::string topic = "espnow2mqtt/" + mac_text(kFar) + "/diagnostics";
     const std::string signal =
-        far == 2 ? R"(,"relay_rssi":-61)" : ",\"first_relay\":\"" + mac_text(kLamp) + "\"";
+        far == 2 ? R"(,"relay_rssi":-61)"
+                 : ",\"first_relay\":\"" + mac_text(kLamp) + "\",\"first_relay_rssi\":-61";
     CHECK_EQ(line.last_on(topic), R"({"rssi":-50,"loss":null,"route":"Node 1","relay":")" +
                                       mac_text(line.mac_at(1)) + R"(","relays":)" +
                                       std::to_string(far - 1) + signal + "}");
@@ -358,6 +359,19 @@ TEST(a_device_goes_back_to_the_bridge_when_its_relay_is_off) {
   CHECK(tries_of_a_report(line, 2, 2) == (std::vector<Mac>{kBroadcast, kBridge}));
   CHECK_EQ(line.value_of(2), std::string("2"));
   CHECK(tries_of_a_report(line, 2, 3) == std::vector<Mac>{kBridge});
+}
+
+TEST(the_signal_of_a_device_stays_when_two_relays_hear_it) {
+  Line line({kPlug, kLamp, kFar}, {true, true, false});
+  line.reach = 2;
+  CHECK(line.nodes[2].session->set_value(1, 1).ok());
+  line.run(130 * 1000);  // each relay has said it by now
+  for (int i = 0; i < 12; ++i) {
+    CHECK(line.nodes[2].session->set_value(1, 10 + i).ok());
+    line.run(11 * 1000);
+    const std::string way = line.last_on("espnow2mqtt/" + mac_text(kFar) + "/diagnostics");
+    CHECK(way.find(R"("relays":1,"relay_rssi":-61})") != std::string::npos);
+  }
 }
 
 TEST(the_name_of_the_first_relay_is_not_an_old_one) {

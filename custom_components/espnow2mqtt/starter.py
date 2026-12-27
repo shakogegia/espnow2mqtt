@@ -56,7 +56,7 @@ esphome:
 logger:
 
 external_components:
-  - source: github://shakogegia/espnow2mqtt@main
+  - source: github://shakogegia/espnow2mqtt@stable
     refresh: 0s
     components: [espnow2mqtt_device]
 
