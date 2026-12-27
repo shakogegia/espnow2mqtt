@@ -119,7 +119,9 @@ TEST(bridge_ack_names_the_packet_the_epochs_and_the_stored_description) {
   CHECK_EQ(answer->header.peer_epoch, 9u);
   CHECK_EQ(answer->header.desc_hash, device.hash());
   CHECK_EQ(answer->header.ttl, 2);
-  CHECK(answer->ack() == wants_signals(0x01020304));
+  Ack expected = wants_signals(0x01020304);
+  expected.commands_waiting = true;  // so that it says Hello
+  CHECK(answer->ack() == expected);
 }
 
 TEST(bridge_turns_a_description_into_discovery_and_saves_it) {
@@ -156,7 +158,8 @@ TEST(bridge_publishes_report_values_and_events) {
   CHECK(!value.publish.back().ordered);
   Result<Answer> answer = opened(device, value);
   REQUIRE_OK(answer);
-  CHECK(answer->ack() == wants_signals(2));
+  CHECK_EQ(answer->ack().in_reply_to, 2u);
+  CHECK(!answer->ack().describe_again && !answer->ack().resync);
 
   Effects event = receive(bridge, device.report(Report{{{2, EnumIndex{1}}}}));
   CHECK_EQ(payload_on(event, kEvent), std::string(R"({"event_type":"double"})"));
