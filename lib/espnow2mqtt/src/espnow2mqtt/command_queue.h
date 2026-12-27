@@ -19,10 +19,18 @@ namespace e2m {
 // but never gets another one.
 class CommandQueue {
  public:
+  struct Lifetime {
+    std::optional<uint64_t> deadline;  // nullopt for never, which makes it a setting
+    // It waits for a device that is out of reach for long, so no other command for the same
+    // entity can wait next to it.
+    bool patient = false;
+    std::optional<uint64_t> after_restart{};  // the deadline once the device has started again
+  };
+
   struct Command {
     EntityKind kind;
     ReportItem item;
-    std::optional<uint64_t> deadline;  // nullopt for never, which makes it a setting
+    Lifetime life;
   };
 
   struct Batch {
@@ -36,11 +44,22 @@ class CommandQueue {
     }
   };
 
-  // The newest command per entity wins, unless the older one is in a batch. Attributes
+  // The newest command per entity wins, unless the older one is in a batch, where only a
+  // patient one takes the place of another or makes room for it. Attributes
   // add up: a thermostat gets its mode and its temperature one after the other. A Part
   // replaces nothing.
-  void push(EntityKind kind, ReportItem item, std::optional<uint64_t> deadline) {
-    add(pending_, Command{kind, std::move(item), deadline});
+  void push(EntityKind kind, ReportItem item, const Lifetime& life) {
+    drop_from_batch([&](const Command& c) {
+      return c.item.entity_id == item.entity_id && (life.patient || c.life.patient);
+    });
+    add(pending_, Command{kind, std::move(item), life});
+  }
+
+  // Whether the device has not confirmed every command for this entity.
+  bool waits_for(uint8_t entity_id) const {
+    auto is_for = [entity_id](const Command& c) { return c.item.entity_id == entity_id; };
+    return std::any_of(pending_.begin(), pending_.end(), is_for) ||
+           (batch_ && std::any_of(batch_->commands.begin(), batch_->commands.end(), is_for));
   }
 
   size_t waiting_parts() const {
@@ -83,7 +102,7 @@ class CommandQueue {
   std::vector<ReportItem> settings() const {
     Batch newest;
     auto add_setting = [&](const Command& command) {
-      if (!command.deadline) add(newest.commands, command);
+      if (!command.life.deadline) add(newest.commands, command);
     };
     if (batch_) std::for_each(batch_->commands.begin(), batch_->commands.end(), add_setting);
     std::for_each(pending_.begin(), pending_.end(), add_setting);
@@ -94,8 +113,19 @@ class CommandQueue {
     if (batch_ && batch_->id == id) batch_.reset();
   }
 
+  // Whoever turned it on may want something else by now.
+  void device_restarted() {
+    auto shorten = [](std::vector<Command>& commands) {
+      for (Command& c : commands) {
+        if (c.life.after_restart) c.life.deadline = c.life.after_restart;
+      }
+    };
+    shorten(pending_);
+    if (batch_) shorten(batch_->commands);
+  }
+
   void drop_expired(uint64_t now) {
-    drop_everywhere([now](const Command& c) { return c.deadline && now >= *c.deadline; });
+    drop_everywhere([now](const Command& c) { return c.life.deadline && now >= *c.life.deadline; });
   }
 
   // Drops the commands whose control differs between the two descriptions.
@@ -138,6 +168,11 @@ class CommandQueue {
   template <class Predicate>
   void drop_everywhere(Predicate predicate) {
     drop_if(pending_, predicate);
+    drop_from_batch(predicate);
+  }
+
+  template <class Predicate>
+  void drop_from_batch(Predicate predicate) {
     if (!batch_) return;
     drop_if(batch_->commands, predicate);
     if (batch_->commands.empty()) batch_.reset();
