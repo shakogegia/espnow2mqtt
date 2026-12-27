@@ -689,6 +689,15 @@ async def test_a_start_of_a_device_is_in_the_activity(entry, ready, send):
     assert len(await starts(start="moon")) == 2
     assert len(await starts(start=7)) == 2
 
+    # A device that crashes at every start keeps one line, which counts on
+    assert await starts(start="crash") == [("Test", "crash"), ("Test", "power"), ("Test", "crash")]
+    first = entry.runtime_data.snapshot()["activity"][-1]
+    assert "times" not in first
+    assert len(await starts(start="crash")) == 3
+    assert len(await starts(start="crash")) == 3
+    last = entry.runtime_data.snapshot()["activity"][-1]
+    assert (last["times"], last["since"]) == (3, first["time"])
+
 
 async def test_it_knows_how_long_a_device_is_awake(entry, ready, send):
     async def after(**said):

@@ -535,8 +535,10 @@ def test_it_says_why_a_device_started(page, bridge):
     activity = card(page, "Recent activity")
     expect(activity).to_contain_text("Desk panel crashed and started again")
     expect(activity).to_contain_text("Its log says where it crashed.")
-    activity.get_by_role("button", name="Problems").click()
-    expect(activity).to_contain_text("Desk panel crashed and started again")
+    # A device that crashes at every start keeps one line
+    bridge("crash")
+    expect(activity).to_contain_text("2 times since")
+    expect(activity.get_by_text("Desk panel crashed and started again")).to_have_count(1)
 
 
 def test_it_says_when_home_assistant_finds_no_devices(page, home):

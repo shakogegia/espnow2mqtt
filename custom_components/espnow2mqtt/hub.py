@@ -1647,7 +1647,7 @@ class Hub:
                     contact.wakes_every = _integer(diagnostics.get("wakes_every_s"))
                 # Only in the message right after the start
                 if (start := _text(diagnostics.get("start"))) in STARTS:
-                    self._log("started", device=mac, message=start)
+                    self._on_start(mac, start)
             case ["download"]:
                 if download := self._downloads.get(mac):
                     report = _json_object(msg.payload)
@@ -1706,6 +1706,16 @@ class Hub:
             message=state,
             **more,
         )
+
+    def _on_start(self, mac: str, reason: str) -> None:
+        # A device that crashes at every start would soon push everything else out
+        more: dict[str, Any] = {}
+        last = next((e for e in reversed(self._activity) if e["mac"] == mac), None)
+        if last and last["type"] == "started" and last["message"] == reason:
+            if dt_util.utcnow() - datetime.fromisoformat(last["time"]) < CHANGE_WHILE:
+                self._activity.remove(last)
+                more = {"times": last.get("times", 1) + 1, "since": last.get("since", last["time"])}
+        self._log("started", device=mac, message=reason, **more)
 
     def _on_battery(self, mac: str, contact: Contact, payload: str, *, is_binary: bool) -> None:
         if is_binary:  # only says if it is low

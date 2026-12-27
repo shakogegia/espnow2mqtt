@@ -426,7 +426,7 @@ const ACTIVITY = {
   started: [
     "restart",
     (a) => (STARTS[a.message] ?? STARTS.other)[0](a.name),
-    (a) => STARTS[a.message]?.[1],
+    (a) => [a.times && `${a.times} times since ${a.since}.`, STARTS[a.message]?.[1]].filter(Boolean).join(" "),
   ],
   low_battery: ["battery-alert-variant-outline", (a) => `${a.name} has a low battery${a.message ? `, ${a.message}%` : ""}`],
   updated: [
