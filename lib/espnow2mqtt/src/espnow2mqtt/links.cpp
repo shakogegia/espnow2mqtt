@@ -28,25 +28,6 @@ auto parts(const ControlLink& link) {
                   link.control, link.command);
 }
 
-std::optional<ControlLink> parse_link(std::string_view line) {
-  ControlLink link;
-  const std::optional<Mac> source = parse_mac(next_word(line));
-  const std::optional<uint64_t> mark = parse_mark(next_word(line));
-  link.trigger = next_word(line);
-  const std::optional<Mac> target = parse_mac(next_word(line));
-  link.control = next_word(line);
-  link.command = next_word(line);
-  link.when = line;  // last, because it can have spaces
-  if (!source || !mark || !target || link.trigger.empty() || link.control.empty() ||
-      link.command.empty() || link.when.empty()) {
-    return std::nullopt;
-  }
-  link.source = *source;
-  link.key_mark = *mark;
-  link.target = *target;
-  return link;
-}
-
 std::optional<float> number_in(const Value& value) {
   if (const int32_t* whole = std::get_if<int32_t>(&value)) return static_cast<float>(*whole);
   const float* number = std::get_if<float>(&value);
@@ -81,13 +62,33 @@ std::optional<bool> is_beyond(std::string_view when, float value) {
 
 bool operator==(const ControlLink& a, const ControlLink& b) { return parts(a) == parts(b); }
 
+std::string link_line(const ControlLink& link) {
+  return mac_text(link.source) + " " + mark_text(link.key_mark) + " " + link.trigger + " " +
+         mac_text(link.target) + " " + link.control + " " + link.command + " " + link.when;
+}
+
+std::optional<ControlLink> parse_link(std::string_view line) {
+  ControlLink link;
+  const std::optional<Mac> source = parse_mac(next_word(line));
+  const std::optional<uint64_t> mark = parse_mark(next_word(line));
+  link.trigger = next_word(line);
+  const std::optional<Mac> target = parse_mac(next_word(line));
+  link.control = next_word(line);
+  link.command = next_word(line);
+  link.when = line;  // last, because it can have spaces
+  if (!source || !mark || !target || link.trigger.empty() || link.control.empty() ||
+      link.command.empty() || link.when.empty()) {
+    return std::nullopt;
+  }
+  link.source = *source;
+  link.key_mark = *mark;
+  link.target = *target;
+  return link;
+}
+
 std::string links_text(const std::vector<ControlLink>& links) {
   std::string text(kFormat);
-  for (const ControlLink& link : links) {
-    text += "\n" + mac_text(link.source) + " " + mark_text(link.key_mark) + " " + link.trigger +
-            " " + mac_text(link.target) + " " + link.control + " " + link.command + " " +
-            link.when;
-  }
+  for (const ControlLink& link : links) text += "\n" + link_line(link);
   return text;
 }
 

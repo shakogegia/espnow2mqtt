@@ -497,7 +497,11 @@ class Bridge {
   void close_links(const Mac& target, std::string_view control, std::string_view back,
                    Effects& out);
   void restart_links(const Mac& mac, uint64_t now, Effects& out);
-  static void tell_failure(const ControlLink& link, Error error, Effects& out);
+  void try_link(std::string_view line, uint64_t now, Effects& out);
+  void tell_failure(const ControlLink& link, Error error, Effects& out) const;
+  // For the page, which can't see what the bridge does by itself
+  void tell_result(std::string_view result, std::string_view line, Effects& out) const;
+  bool listens_now(const Mac& mac, uint64_t now) const;
   Result<void> control(const ControlLink& link, std::string_view command, Wanted wanted,
                        uint64_t now, Effects& out);
   bool changes_a_link(const Device& device, Incoming& incoming) const;

@@ -1019,6 +1019,50 @@ def test_one_button_runs_a_light_for_the_stairs_and_a_blind(page, bridge):
     bridge("fewer")
 
 
+def test_a_row_can_be_tried_and_says_what_the_bridge_did(page, bridge):
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    rows = links.get_by_role("listitem")
+
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Desk panel: LED").check()
+    dialog.get_by_role("group", name="Do this").get_by_role("button", name="Turn on").click()
+    dialog.get_by_role("group", name="And then").get_by_role("button", name="Turn off again").click()
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_count(1)
+    expect(rows).not_to_contain_text("Ran")
+
+    rows.get_by_role("button", name="Try it now").click()
+    done = "The bridge did this now, and it ends as it always does."
+    expect(page.get_by_text(done).first).to_be_visible()
+    expect(rows).to_contain_text("Ran just now")
+
+    # A light that doesn't listen may get nothing
+    bridge("answer waits")
+    rows.get_by_role("button", name="Try it now").click()
+    problem = "Desk panel: LED was not listening, so this may have done nothing"
+    expect(page.get_by_text(f"{problem}.", exact=True).first).to_be_visible()
+    expect(rows).to_contain_text(f"Just now, {problem}.")
+    expect(rows).not_to_contain_text("Ran")
+    bridge("answer ran")
+
+    # Nothing to try while it is off, and with a bridge that has older firmware
+    rows.get_by_role("switch", name="On").click()
+    expect(rows.get_by_role("switch", name="On")).not_to_be_checked()
+    expect(rows.get_by_role("button", name="Try it now")).to_be_hidden()
+    rows.get_by_role("switch", name="On").click()
+    expect(rows.get_by_role("button", name="Try it now")).to_be_visible()
+    with_data(page, "(data) => { data.bridges[0].health.links_version = 3; return data; }")
+    expect(rows.get_by_role("button", name="Try it now")).to_be_hidden()
+    expect(rows.get_by_role("button", name="Change")).to_be_visible()
+    page.reload()
+    expect(rows).to_have_count(1)
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+
+
 def test_the_first_page_lists_all_direct_control(page):
     links = card(page, "Direct control")
     expect(card(page, "Devices")).to_be_visible()

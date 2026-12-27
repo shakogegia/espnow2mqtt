@@ -47,6 +47,8 @@ inline constexpr char kLedPart[] = "set/led";
 inline constexpr char kBackupPart[] = "backup";  // encrypted
 inline constexpr char kOldBackupPart[] = "backup_old";
 inline constexpr char kLinksPart[] = "links";
+inline constexpr char kTryLinkPart[] = "set/try_link";  // a line of the links
+inline constexpr char kLinkResultPart[] = "link_result";
 inline constexpr char kTimePart[] = "set/time";  // in seconds since 1970
 inline constexpr char kClaimPart[] = "claim";
 

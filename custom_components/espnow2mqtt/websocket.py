@@ -34,6 +34,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_build,
         ws_decide,
         ws_change_links,
+        ws_try_links,
         ws_remove_device,
         ws_keep_entities,
         ws_replacement,
@@ -218,6 +219,23 @@ async def ws_change_links(
         msg["bridge"], msg["remove"], msg["add"], paused=msg["paused"]
     )
     connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/try_links",
+        probatio.Required("bridge"): str,
+        probatio.Required("links"): probatio.All([LINK], probatio.Length(min=1, max=16)),
+    }
+)
+@websocket_api.async_response
+async def ws_try_links(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Let a bridge do now what it does by itself after a press, and say what came of it."""
+    results = await get_hub(hass).async_try_links(msg["bridge"], msg["links"])
+    connection.send_result(msg["id"], {"results": results})
 
 
 @websocket_api.require_admin

@@ -239,6 +239,9 @@
     "invalid_link": {
       "message": "This can't control that. Both devices need the same bridge, and it must be a light, a switch, a fan or a cover that is no door"
     },
+    "unknown_link": {
+      "message": "The bridge doesn't do this by itself yet. Wait a moment, and try again"
+    },
     "too_many_links": {
       "message": "The bridge has room for {max} of these. Remove another one first"
     },

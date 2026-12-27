@@ -452,8 +452,8 @@ TEST(health_has_what_a_support_question_needs) {
   CHECK_EQ(message.payload,
            std::string(R"({"version":")") + kLibraryVersion +
                R"(","mac":"3485180d0e0f","uptime":90,"boots":7,"wifi_rssi":-61,"channel":6,)"
-               R"("free_heap":120000,"devices":3,"max_devices":32,"max_links":64,"links_version":3})");
-  CHECK(health_message(kBridge, {90, 7, -61, 6, 120000, 3, 42}).payload.find(R"("links_version":3,"temperature":42})") !=
+               R"("free_heap":120000,"devices":3,"max_devices":32,"max_links":64,"links_version":4})");
+  CHECK(health_message(kBridge, {90, 7, -61, 6, 120000, 3, 42}).payload.find(R"("links_version":4,"temperature":42})") !=
         std::string::npos);
   BridgeHealth low;
   low.low_power = true;

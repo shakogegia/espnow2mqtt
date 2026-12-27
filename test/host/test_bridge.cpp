@@ -659,6 +659,7 @@ TEST(bridge_claims_its_name_and_then_announces_one_device_per_tick) {
   CHECK(claimed.subscribe == (std::vector<std::string>{"espnow2mqtt/bridge/availability",
                                                        "espnow2mqtt/bridge/set/permit_join",
                                                        "espnow2mqtt/bridge/set/pairing_code",
+                                                       "espnow2mqtt/bridge/set/try_link",
                                                        "espnow2mqtt/bridge/set/time",
                                                        "espnow2mqtt/bridge/links"}));
   Effects announced = bridge.tick(kNow);

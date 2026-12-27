@@ -1,5 +1,6 @@
 """What devices control without Home Assistant: the list that the page makes for the bridge."""
 
+import asyncio
 import json
 import os
 import subprocess
@@ -8,6 +9,7 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_mqtt_message
 
+from custom_components.espnow2mqtt import hub
 from custom_components.espnow2mqtt.const import DOMAIN
 from custom_components.espnow2mqtt.links import CAN_DIM, FORMAT, commands_for
 
@@ -53,7 +55,7 @@ async def entry(hass, enable_custom_integrations, mqtt_mock, hass_storage):
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await send(hass, f"{BRIDGE}/availability", "online")
-    await send(hass, f"{BRIDGE}/health", {"max_links": 2, "links_version": 3})
+    await send(hass, f"{BRIDGE}/health", {"max_links": 2, "links_version": 4})
     await describe(
         hass,
         BUTTON,
@@ -475,3 +477,110 @@ def test_the_page_offers_what_the_bridge_accepts():
         for command in known:
             depends = command in ("TOGGLE", "NEXT", *CAN_DIM)
             assert depends or dump(key, command), f"the bridge refuses {key} {command}"
+
+
+# What the bridge says about a link, and a try from the page
+
+LINE = f"{BUTTON} {MARK} button {LAMP} light ON+300 long press"
+
+
+@pytest.fixture
+async def start_try(hass, entry, hass_ws_client, mqtt_mock):
+    """Ask the bridge to run links now. The answer comes when the bridge has said what it did."""
+    client = await hass_ws_client(hass)
+
+    async def start_try(*links):
+        before = mqtt_mock.async_publish.call_count
+        message = {"type": f"{DOMAIN}/try_links", "bridge": "bridge", "links": list(links)}
+        await client.send_json_auto_id(message)
+        for _ in range(100):
+            if mqtt_mock.async_publish.call_count >= before + len(links):
+                break
+            await asyncio.sleep(0.01)
+
+        async def answer():
+            got = await client.receive_json()
+            return got["result"]["results"] if got["success"] else got["error"]["translation_key"]
+
+        return answer
+
+    return start_try
+
+
+def activity(entry):
+    return [a for a in entry.runtime_data.snapshot()["activity"] if a["type"] == "link_failed"]
+
+
+async def test_the_page_tries_a_link(hass, entry, add, start_try, mqtt_mock):
+    assert await add("ON+300") is None
+    assert await add("ON", control="relay") is None
+    assert [link["last"] for link in shown(entry)] == [None, None]
+    answer = await start_try({**LINK, "command": "ON+300"}, {**LINK, "command": "ON", "control": "relay"})
+    sent = [c.args for c in mqtt_mock.async_publish.call_args_list[-2:]]
+    other = f"{BUTTON} {MARK} button {LAMP} relay ON long press"
+    assert sent == [
+        (f"{BRIDGE}/set/try_link", LINE, 1, False),
+        (f"{BRIDGE}/set/try_link", other, 1, False),
+    ]
+    await send(hass, f"{BRIDGE}/link_result", f"waits {other}")
+    await send(hass, f"{BRIDGE}/link_result", f"ran {LINE}")
+    assert await answer() == ["ran", "waits"]
+    assert [link["last"]["result"] for link in shown(entry)] == ["ran", "waits"]
+
+
+async def test_a_bridge_that_says_nothing_about_a_try(hass, entry, add, start_try, monkeypatch):
+    monkeypatch.setattr(hub, "TRY_TIMEOUT", 0.05)
+    assert await add("ON+300") is None
+    answer = await start_try({**LINK, "command": "ON+300"})
+    assert await answer() == ["no_answer"]
+    assert shown(entry)[0]["last"] is None
+    # What it says later is still what it did
+    await send(hass, f"{BRIDGE}/link_result", f"ran {LINE}")
+    assert shown(entry)[0]["last"]["result"] == "ran"
+
+
+async def test_only_what_the_bridge_runs_can_be_tried(hass, entry, add, change_links, start_try):
+    assert await add("ON+300") is None
+    assert await (await start_try({**LINK, "command": "OFF"}))() == "unknown_link"
+    # Not what is turned off
+    assert await change_links(add=[{**LINK, "command": "ON+300"}], paused=True) is None
+    assert await (await start_try({**LINK, "command": "ON+300"}))() == "unknown_link"
+    # An older bridge would not answer
+    assert await add("ON+300") is None
+    await send(hass, f"{BRIDGE}/health", {"max_links": 2, "links_version": 3})
+    assert await (await start_try({**LINK, "command": "ON+300"}))() == "links_unsupported"
+
+
+async def test_the_page_learns_what_a_link_did(hass, entry, add, remove):
+    assert await add("ON+300") is None
+    await send(hass, f"{BRIDGE}/links", f"{FORMAT}\n{LINE}")
+    await send(hass, f"{BRIDGE}/link_result", f"ran {LINE}")
+    (link,) = shown(entry)
+    assert link["last"]["result"] == "ran" and link["last"]["at"]
+    await send(hass, f"{BRIDGE}/link_result", f"back {LINE}")
+    assert shown(entry)[0]["last"]["result"] == "back"
+    assert activity(entry) == []
+
+    # Why it did nothing, once and not after every motion
+    for _ in range(3):
+        await send(hass, f"{BRIDGE}/link_result", f"UnknownDevice {LINE}")
+    assert shown(entry)[0]["last"]["result"] == "UnknownDevice"
+    (failed,) = activity(entry)
+    assert (failed["mac"], failed["name"], failed["detail"]) == (LAMP, "Lamp", "light")
+    assert (failed["message"], failed["bridge"]) == ("UnknownDevice", "bridge")
+    await send(hass, f"{BRIDGE}/link_result", f"ran {LINE}")
+    await send(hass, f"{BRIDGE}/link_result", f"waits {LINE}")
+    assert [a["message"] for a in activity(entry)] == ["UnknownDevice", "waits"]
+
+    # Not what it can't read, what is old, and what it doesn't run
+    for payload in ("ran", f"ran  {LINE}", f"{LINE}", f"ran {LINE} ".replace("ON+300", "OFF")):
+        await send(hass, f"{BRIDGE}/link_result", payload)
+    async_fire_mqtt_message(hass, f"{BRIDGE}/link_result", f"Unsupported {LINE}", retain=True)
+    await send(hass, "espnow2mqtt/other/link_result", f"Unsupported {LINE}")
+    assert shown(entry)[0]["last"]["result"] == "waits"
+    assert len(activity(entry)) == 2
+
+    # A link that comes back starts with nothing
+    await send(hass, f"{BRIDGE}/links", FORMAT)
+    await send(hass, f"{BRIDGE}/links", f"{FORMAT}\n{LINE}")
+    assert shown(entry)[0]["last"] is None
