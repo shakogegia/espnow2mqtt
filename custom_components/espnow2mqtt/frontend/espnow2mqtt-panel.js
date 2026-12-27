@@ -3247,7 +3247,7 @@ class Espnow2MqttPanel extends LitElement {
         : html`<p>None of its entities has the same name as before, so they all stay as they are.</p>`}
       <p>The device also gets the old name, area and labels.</p>
       ${gone.length
-        ? html`<p>This device doesn't have these, so they go away: ${gone.join(", ")}.</p>`
+        ? html`<p>Nothing takes the place of these, so they go away: ${gone.join(", ")}.</p>`
         : nothing}
       ${users.length
         ? html`<p>
