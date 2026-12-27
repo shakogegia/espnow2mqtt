@@ -513,6 +513,7 @@ struct RandomHome {
   std::vector<rig::Device> devices{};
   std::vector<size_t> home = std::vector<size_t>(kDevices, kNobody);  // the bridge that paired it last
   std::vector<bool> has_power{};
+  bool heard_all = true;  // no bridge was ever away, so each knows which devices were forgotten
 
   RandomHome(uint32_t number, bool tells) : random(number), tells(tells) {}
 
@@ -578,6 +579,7 @@ struct RandomHome {
       case 4:
         if (!is_online(b)) break;
         tell("no connection for bridge", b);
+        heard_all = false;
         broker.cut(board);
         break;
       case 5:
@@ -592,6 +594,7 @@ struct RandomHome {
       case 7:
         if (!has_power[b]) break;
         tell("no power for bridge", b);
+        heard_all = false;
         if (board.connected) broker.cut(board);
         has_power[b] = false;
         break;
@@ -644,7 +647,10 @@ struct RandomHome {
       CHECK_EQ(broker.retained[board.id.topic(kAvailabilityPart)], std::string("online"));
     }
     for (size_t d = 0; d < kDevices; ++d) {
-      if (home[d] == kNobody) continue;
+      if (home[d] == kNobody) {
+        if (heard_all) CHECK(broker.retained.count(discovery_topic(devices[d].mac)) == 0);
+        continue;
+      }
       const Board& its = broker.boards[home[d]];
       CHECK(its.devices.count(devices[d].mac) == 1);
       CHECK_EQ(broker.owner_of(devices[d]), mac_text(its.id.mac));
