@@ -16,6 +16,7 @@ A good addition is [a button to pair it again](esphome.md#pair-button). If the d
 
 ## Good to know
 
+- Your device got new versions over Wi-Fi before. To get them [over ESP-NOW](updates.md), it needs the public key of your Home Assistant. On the **ESP-NOW** page, select **Pair new device**, **Create it in ESPHome** and **Get the lines for its YAML**, and open this page from there. Then an ESP32 gets the key by itself. This needs version 0.21.0 of the integration.
 - Everything else stays as it is, with your comments, the order of the lines, lambdas and `!secret`.
 - The page sees only what you paste. If your config takes in other files with `!include`, it says so.
 - It follows the rules in [Connect an ESPHome device](esphome.md#change), where you can also read how to do it by hand.
