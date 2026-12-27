@@ -6,6 +6,41 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-27
+
+A row of [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) now has a switch that turns it off for a while. The page of a device that sleeps shows how long it is awake. And several fixes bring entities to Home Assistant that were missing or had the wrong name.
+
+Update the Home Assistant integration first, and then the bridge. Paired devices keep working without an update. They need one only to show how long they are awake, and for the names of sub-devices in ESPHome.
+
+If a device has firmware from before 0.21.0 and a pairing code, it needs new firmware over a cable before it can pair again. It stays paired until then.
+
+The changes to the bridge and the devices have passed all automatic tests, but nobody has tried them on real boards yet.
+
+### Security
+
+- A bridge no longer gives the old kind of answer to a device that pairs with a code. Until now it did if the code had 16 characters or more, and somebody near you who asked during those two minutes could take that answer home and try codes against it. That is harmless with 16 random characters, but not with a long code that is easy to guess. Only a device with firmware from before 0.21.0 and a pairing code notices: before it can pair again, it needs new firmware over a cable. A device that is paired stays paired ([#561](https://github.com/shakogegia/espnow2mqtt/issues/561)).
+
+### Added
+
+- A switch on each row of [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) turns it off for a while, without removing it. So a light can stop following its motion sensor during a party, and follow it again with one click. Home Assistant keeps what is turned off, also over a restart and when a board is replaced. It needs no new firmware on the bridge ([#574](https://github.com/shakogegia/espnow2mqtt/issues/574)).
+- The page of a device that sleeps shows how long it is awake each time, and how often. Update the integration, the bridge and the device for this ([#540](https://github.com/shakogegia/espnow2mqtt/issues/540)).
+- The guide for a bridge built in ESPHome shows how it [connects to a broker with TLS](https://shakogegia.github.io/espnow2mqtt/install#tls). Home Assistant points there when its MQTT integration uses a certificate or WebSockets, which a bridge from the browser can't use ([#559](https://github.com/shakogegia/espnow2mqtt/issues/559)).
+
+### Changed
+
+- A bridge whose start fails because it can't use its flash starts again by itself after 1, 5 and 15 minutes. Before, it stayed offline until somebody turned its power off and on ([#602](https://github.com/shakogegia/espnow2mqtt/issues/602)).
+
+### Fixed
+
+- With several bridges, a device that you moved to another bridge and then forgot there no longer comes back after a restart of its first bridge. And a device is no longer unavailable because its first bridge announced it after the MQTT broker lost its messages ([#533](https://github.com/shakogegia/espnow2mqtt/issues/533)).
+- A sensor whose unit doesn't fit its device class now shows up in Home Assistant, without the device class. Home Assistant refused it before. That was so for the formaldehyde of ESPHome's `sfa30`, and for a temperature in `C` in place of `°C` ([#595](https://github.com/shakogegia/espnow2mqtt/issues/595)).
+- A number with a `step` below 0.001 shows up too ([#595](https://github.com/shakogegia/espnow2mqtt/issues/595)).
+- The main entity of a device, which has `name: None` in ESPHome, is now called "Lamp" in Home Assistant, and no longer "Lamp Lamp" ([#598](https://github.com/shakogegia/espnow2mqtt/issues/598)).
+- New firmware that changes the kind of one entity and adds another could leave an entity out in Home Assistant until its next restart. The bridge also needs about 22 KB less memory for such a change ([#606](https://github.com/shakogegia/espnow2mqtt/issues/606)).
+- In ESPHome, the entities of a sub-device now have its name in front, such as "Bath Fan" and "Hall Fan". Before, both were called "Fan" ([#604](https://github.com/shakogegia/espnow2mqtt/issues/604)).
+- ESPHome now says before the install if a device has more entities than a bridge can keep. Before, such a device was installed and then didn't start. About 35 sensors fit ([#592](https://github.com/shakogegia/espnow2mqtt/issues/592)).
+- A device with a `select` or an `event` starts even if one of its options is longer than 63 bytes. Home Assistant shows the first 63 bytes of it ([#592](https://github.com/shakogegia/espnow2mqtt/issues/592)).
+
 ## [0.30.0] - 2026-12-27
 
 [Updates over ESP-NOW](https://shakogegia.github.io/espnow2mqtt/updates) get through a weak signal faster, and no longer take many minutes when two relays are near the device.
@@ -835,7 +870,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.28.1...v0.29.0
 [0.28.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.28.0...v0.28.1

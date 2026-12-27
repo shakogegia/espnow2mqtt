@@ -163,6 +163,22 @@ TEST(hello_says_if_a_relay_passes_on_long_frames) {
   CHECK(decode_hello(*encoded)->passes_long_frames);
 }
 
+TEST(hello_says_how_long_a_device_was_awake) {
+  Hello hello;
+  hello.wakes = Wakes{258, 100000};
+  Result<Bytes> encoded = encode(hello);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::hex("08 00 04 08 02010000 a0860100"));
+  CHECK_EQ(encoded->size(), encode(Hello{})->size() + kWakesSize);
+  const std::optional<Wakes> wakes = decode_hello(*encoded)->wakes;
+  REQUIRE(wakes.has_value());
+  CHECK_EQ(wakes->count, 258u);
+  CHECK_EQ(wakes->awake_ms, 100000u);
+
+  CHECK(decode_hello(check::hex("08 00 04 09 02010000 a0860100 07"))->wakes.has_value());
+  CHECK(!decode_hello(check::hex("08 00 04 04 02010000"))->wakes.has_value());
+}
+
 TEST(hello_refuses_a_path_that_could_change_an_mqtt_topic) {
   for (const char* path : {"light.desk", "light.desk#brightness", "a.b", "sensor.0_x#y_1"}) {
     CHECK(valid_path(path));
