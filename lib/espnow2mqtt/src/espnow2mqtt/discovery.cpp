@@ -585,11 +585,6 @@ bool loses_updates(const Description& description, const Description& previous) 
   return description.product.empty() && !previous.product.empty();
 }
 
-bool has_key(const Description& description, const std::string& key) {
-  return std::any_of(description.entities.begin(), description.entities.end(),
-                     [&](const Entity& e) { return e.key == key; });
-}
-
 std::string origin_info() {
   return JsonObject().string("name", "espnow2mqtt").string("sw_version", kLibraryVersion).str();
 }
@@ -637,16 +632,13 @@ std::string close_payload(const Mac& device, const BridgeId& bridge, const Descr
 
 // A component with only a platform tells Home Assistant to remove it. One
 // message can't remove a component and add its key on another platform, so that
-// key's new component waits for the next message.
+// has to wait for the next message. This one has nothing else: Home Assistant
+// skips the rest of the next message when it finds a component there that it
+// is still busy with.
 std::string removal_payload(const Mac& device, const BridgeId& bridge, const Description& description,
                             const Description& previous) {
   // A component with only a platform takes about a fifth of a whole one.
-  JsonObject json = open_payload(device, bridge, description,
-                                 description.entities.size() + previous.entities.size() / 5);
-  for (const Entity& entity : description.entities) {
-    if (has_key(previous, entity.key) && !has_component(previous, entity)) continue;
-    json.raw(entity.key, component(device, bridge, description, entity));
-  }
+  JsonObject json = open_payload(device, bridge, description, previous.entities.size() / 5);
   for (const Entity& old : previous.entities) {
     if (has_component(description, old)) continue;
     json.raw(old.key, JsonObject().string("platform", platform(old.kind).name).str());
@@ -654,7 +646,7 @@ std::string removal_payload(const Mac& device, const BridgeId& bridge, const Des
   if (loses_updates(description, previous)) {
     json.raw(kUpdateKey, JsonObject().string("platform", "update").str());
   }
-  return close_payload(device, bridge, description, json);
+  return json.close().str();
 }
 
 std::string config_topic(const std::string& id) { return "homeassistant/device/" + id + "/config"; }

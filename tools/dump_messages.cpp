@@ -252,10 +252,10 @@ int main(int argc, char** argv) {
   if (argc == 3) return obey(argv[1], argv[2]);
 
   const Description all = every_kind();
-  Description changed = all;  // without temp, and door is a plain sensor now
-  changed.entities.erase(changed.entities.begin());
-  changed.entities[0].kind = EntityKind::Sensor;
-  changed.entities[0].device_class.reset();
+  Description changed = all;  // since instead of temp, and door is a plain sensor now
+  changed.entities[0] = entity(9, EntityKind::Date, "since");
+  changed.entities[1].kind = EntityKind::Sensor;
+  changed.entities[1].device_class.reset();
 
   print("bridge", bridge_discovery(kBridge));
   print("bridge_led", bridge_discovery(kBridge, true));
