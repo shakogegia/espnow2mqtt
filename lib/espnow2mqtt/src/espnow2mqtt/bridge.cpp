@@ -458,13 +458,14 @@ Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t
   std::optional<unsigned> loss;
   if (device.loss.has_enough()) loss = device.loss.percent();
   Route way = route(header, device.contact->source);
-  // With two relays in a row, the signal is from the other one
-  if (device.relay_signal && way.relay == device.relay_signal->relay) {
-    way.relay_rssi = device.relay_signal->rssi;
-  }
   if (const std::optional<TwoRelays>& two = device.two_relays;
       two && way.relays == 2 && way.relay == two->last && now - two->at <= kFirstRelayLapsesMs) {
     way.first_relay = two->first;
+  }
+  // The last of two relays can hear the device too, but the packet didn't come that way
+  const std::optional<Mac>& hears_it = way.relays == 2 ? way.first_relay : way.relay;
+  for (const RelaySignal& signal : device.relay_signals) {
+    if (hears_it == signal.relay) way.relay_rssi = signal.rssi;
   }
   return diagnostics_message(header.origin, device.contact->rssi, loss, way, device.listening,
                              device.wakes ? device.wakes->usual : Wake{});
@@ -492,9 +493,12 @@ void Bridge::ask_from_place(Device& device, uint64_t now, Effects& out) {
   if (!nudge(device, now, out)) return;
   place.answers = static_cast<uint16_t>(place.answers << 1 & ((1 << kPlaceAsks) - 1));
   place.asked = std::min<uint8_t>(place.asked + 1, kPlaceAsks);
-  // A relay says in its Hello how well it hears the device
-  const auto relay = devices_.find(device.contact->source);
-  if (relay != devices_.end() && &relay->second != &device) nudge(relay->second, now, out);
+  // A relay says in its Hello how well it hears the device, and the last of two which one is first
+  const Mac last = device.contact->source;
+  const Mac first = device.two_relays ? device.two_relays->first : last;
+  for (const auto& [mac, relay] : devices_) {
+    if (&relay != &device && (mac == last || mac == first)) nudge(relay, now, out);
+  }
 }
 
 void Bridge::tell_place(const Mac& mac, const Place& place, const std::optional<Message>& heard,
@@ -572,7 +576,10 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       if (hello->confirm) device.commands.confirm(*hello->confirm);
       for (const HeardDevice& signal : hello->signals) {
         const auto heard = devices_.find(signal.device);
-        if (heard != devices_.end()) heard->second.relay_signal = {header.origin, signal.rssi};
+        if (heard == devices_.end()) continue;
+        auto& [newest, other] = heard->second.relay_signals;
+        if (newest.relay != header.origin) other = newest;
+        newest = {header.origin, signal.rssi};
       }
       for (const FirstRelay& first : hello->first_relays) {
         const auto far = devices_.find(first.device);

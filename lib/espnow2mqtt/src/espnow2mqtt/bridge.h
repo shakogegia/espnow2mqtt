@@ -224,8 +224,8 @@ class Bridge {
 
   // What a relay last said about a device behind it.
   struct RelaySignal {
-    Mac relay;
-    int8_t rssi;
+    Mac relay{};
+    int8_t rssi = 0;
   };
 
   // The way of a packet that passed two relays, as the last one of them said.
@@ -340,7 +340,7 @@ class Bridge {
     std::optional<Place> place;
     std::map<uint8_t, KnownState> known;  // by entity id, only what can be toggled
     LossMeter loss;
-    std::optional<RelaySignal> relay_signal;
+    std::array<RelaySignal, 2> relay_signals{};  // of the last two that said it, the newest first
     std::optional<TwoRelays> two_relays;
     std::optional<ToldWakes> wakes;
     std::optional<uint64_t> diagnostics_at;

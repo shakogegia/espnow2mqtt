@@ -662,6 +662,11 @@ async def test_only_a_device_that_never_sleeps_has_to_report_often(
         text = json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry))
         assert MAC not in text and button not in text
 
+    # Then the signal is the one at the first relay. Older bridges only say it of the last one.
+    for payload, signal in (({"relay_rssi": -52}, None), ({"first_relay_rssi": -64}, -64)):
+        await send(topic=f"espnow2mqtt/{button}/diagnostics", payload={**two, **payload})
+        assert signals() == (-50, signal)
+
 
 async def test_it_knows_how_long_a_device_is_awake(entry, ready, send):
     async def after(**said):

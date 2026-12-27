@@ -202,7 +202,7 @@ class Contact:
     relay: str | None = None  # its MAC address, if the bridge says it
     relays: int | None = None  # how many its packet passed, if the bridge says it
     first_relay: str | None = None  # the MAC address of the other one, if there are two
-    relay_rssi: int | None = None  # how well the relay hears it, if the relay says it
+    relay_rssi: int | None = None  # how well the relay, or the first of two, hears it
     awake: bool = False  # it never sleeps
     awake_ms: int | None = None  # one that sleeps, for each time that it wakes
     wakes_every: int | None = None  # seconds
@@ -390,13 +390,16 @@ def _build(text: str) -> int:
 
 def _signal(diagnostics: Mapping[str, Any]) -> dict[str, Any]:
     """Return how well a bridge heard a device, and on which way."""
+    relays = _integer(diagnostics.get("relays"))
+    # With two relays, older bridges say it of the last one, which the packet didn't go to first
+    heard_first = "first_relay_rssi" if (relays or 1) > 1 else "relay_rssi"
     return {
         "rssi": _integer(diagnostics.get("rssi")),
         "route": _text(diagnostics.get("route")) or None,
         "relay": _text(diagnostics.get("relay")) or None,
-        "relays": _integer(diagnostics.get("relays")),
+        "relays": relays,
         "first_relay": _text(diagnostics.get("first_relay")) or None,
-        "relay_rssi": _integer(diagnostics.get("relay_rssi")),
+        "relay_rssi": _integer(diagnostics.get(heard_first)),
     }
 
 
