@@ -584,12 +584,16 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   device.known.clear();
   restart_links(mac, now, out);
   device.stored = Stored{std::move(encoded), packet.header.desc_hash};
-  out.save.push_back(DeviceRecord{mac, SavedDevice{device.key, device.stored->encoded}});
+  save_device(mac, device, device.stored->encoded, out);
   if (description->build >= device.update.target) device.update = {};
   follow_products(out);
   publish_update(mac, device, out);
   ask_known_states(out);
   return {};
+}
+
+void Bridge::save_device(const Mac& mac, const Device& device, Bytes description, Effects& out) {
+  out.save.push_back(DeviceRecord{mac, SavedDevice{device.key, std::move(description)}});
 }
 
 Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to, uint64_t now,
@@ -1182,8 +1186,7 @@ Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
   renewed.saved_settings = std::move(device.saved_settings);  // for handle() to remove
   device = std::move(renewed);
   out.subscribe.push_back(owner_topic(mac));
-  out.save.push_back(
-      DeviceRecord{mac, SavedDevice{device.key, device.stored ? device.stored->encoded : Bytes()}});
+  save_device(mac, device, device.stored ? device.stored->encoded : Bytes(), out);
   set_last_pairing({"Paired " + mac_text(mac), "paired", mac_text(mac)}, out);
   publish_backup(out);
   close_pairing(out);

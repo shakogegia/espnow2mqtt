@@ -436,6 +436,7 @@ class Bridge {
   void own_device(const Mac& mac, Device& device, Effects& out);
   void leave_device(const Mac& mac, Device& device, Effects& out);
   void drop_copy(const Mac& mac, Effects& out);
+  void save_device(const Mac& mac, const Device& device, Bytes description, Effects& out);
   void make_room(Effects& out);
   void send_nudge(Device& device, uint64_t now, Effects& out);
 

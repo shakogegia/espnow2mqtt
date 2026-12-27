@@ -158,6 +158,7 @@ void Bridge::come_back(const Mac& mac, Device& device, Effects& out) {
   device.elsewhere = false;
   device.reachable.reset();
   device.to_announce = true;
+  if (device.stored) save_device(mac, device, device.stored->encoded, out);
   follow_products(out);
   out.news.push_back(mac_text(mac) + " is back from another bridge");
 }
@@ -192,7 +193,11 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
     return;
   }
   if (!same_key) {
-    if (!device.elsewhere) leave_device(mac, device, out);
+    if (device.elsewhere) return;
+    // In flash, the copy has no description. So if the other bridge forgets the device while this
+    // one is off, nothing here can show it again.
+    if (device.stored) save_device(mac, device, {}, out);
+    leave_device(mac, device, out);
     return;
   }
   // The other bridge and this one share a backup. The epoch jumps when a bridge
