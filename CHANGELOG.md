@@ -1,6 +1,6 @@
 # Changelog
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0, any version can change the packet format, and then the bridge and all devices need the new version.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/). A paired device with firmware from version 0.6.0 or later keeps working with every newer bridge, also before 1.0.0. The only exception is a security fix that can't be made in another way. Then the changelog says so at the top, and the ESP-NOW page names the devices that need new firmware.
 
 One version number covers everything in the repo: the bridge, the ESPHome components and the device library.
 
