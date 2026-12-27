@@ -6,6 +6,21 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-27
+
+Updates of an ESP32 over ESP-NOW stay fast when the signal is not the best. A device with a weak signal now uses [a relay](https://shakogegia.github.io/espnow2mqtt/relay) nearby and the bridge at the same time, so it reacts faster and saves battery.
+
+Update the Home Assistant integration first, then the bridge, and then your devices. The new bridge alone already makes the next update of an ESP32 with version 0.23 faster. Relays need no update, and what you don't update keeps working.
+
+Both changes have passed all automatic tests, but nobody has measured them on real boards yet.
+
+### Changed
+
+- A device with a weak signal uses a relay nearby and the bridge at the same time, and no longer goes back and forth between them. It has to send fewer packets again, so it reacts faster and saves battery. You don't have to set anything, and it works with older bridges and relays, but the device itself needs the new version ([#400](https://github.com/shakogegia/espnow2mqtt/issues/400)).
+- The bridge finds the fastest rate at which a new firmware gets through to a device: 11, 5.5 or 1 Mbit/s ([#470](https://github.com/shakogegia/espnow2mqtt/issues/470)). Before, it only tried 12 Mbit/s, and a device that didn't get that had to do with the slowest rate. This needs only a new bridge.
+- After a bad moment on the radio, a device goes back to the fast way to get its new firmware. Before, it stayed slow until the end. The device needs the new version for this, so it helps from the update after that.
+- The recent activity also says how fast a download was, and how the bridge sent it.
+
 ## [0.23.1] - 2026-12-27
 
 Update the Home Assistant integration for this. The bridge, your devices and relays need no update.
@@ -667,7 +682,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.23.1...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.21.0...v0.22.0
