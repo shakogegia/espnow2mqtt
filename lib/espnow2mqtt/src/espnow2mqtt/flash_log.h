@@ -150,12 +150,13 @@ class FlashLog {
   }
 
   // A power loss during an erase can leave anything, also an old value that looks whole and
-  // would come back. So the values are overwritten first, the newest one last.
+  // would come back. So the values are overwritten first, the newest one last. A flash that
+  // refuses that still gets its erase.
   bool clear(Copy& copy) {
     copy.has_value = false;
     const std::array<uint32_t, 16> zeros{};
     for (size_t offset = 0; offset < FlashSector::kSize; offset += sizeof zeros) {
-      if (!copy.sector->write(offset, zeros.data(), sizeof zeros)) return false;
+      if (!copy.sector->write(offset, zeros.data(), sizeof zeros)) break;
     }
     copy.used = kRecords;
     if (!copy.sector->erase()) return false;

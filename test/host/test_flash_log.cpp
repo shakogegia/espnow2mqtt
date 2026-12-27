@@ -334,6 +334,28 @@ TEST(flash_log_with_two_sectors_survives_the_loss_of_either_one) {
   }
 }
 
+TEST(flash_log_erases_a_sector_that_takes_no_zeros) {
+  struct NoZeros final : FlashSector {
+    Sector flash;
+    bool read(size_t offset, uint32_t* data, size_t size) override {
+      return flash.read(offset, data, size);
+    }
+    bool write(size_t offset, const uint32_t* data, size_t size) override {
+      return data[0] != 0 && flash.write(offset, data, size);
+    }
+    bool erase() override { return flash.erase(); }
+  };
+  NoZeros first;
+  NoZeros second;
+  const uint32_t saves = 2 * static_cast<uint32_t>(Log::kRecords);
+  for (uint32_t epoch = 1; epoch <= saves; ++epoch) {
+    CHECK(Log(first, &second).save(with_epoch(epoch)));
+  }
+  CHECK_EQ(epoch_in(Log(first, &second)), saves);
+  CHECK_EQ(first.flash.erases, 2);
+  CHECK_EQ(second.flash.erases, 2);
+}
+
 // What a power loss left of an erase can look free where it isn't.
 TEST(flash_log_erases_a_sector_again_that_was_not_erased_to_the_end) {
   Chip chip;
