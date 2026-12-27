@@ -331,6 +331,7 @@ def test_it_says_when_there_are_two_relays(page):
             Object.assign(garden, { route: "Desk panel", relay: "a10203040504", relays: 2 });
             const mailbox = data.devices.find((d) => d.name === "Mailbox");
             garden.first_relay = window.named ? mailbox.mac : null;
+            garden.relay_rssi = window.named ? -64 : null;
             return data;
         }""",
     )
@@ -341,6 +342,7 @@ def test_it_says_when_there_are_two_relays(page):
     expect(way).to_contain_text(re.compile(r"Through Desk panel \(2 relays\)\s*Garden sensor"))
     panel.evaluate("(panel) => { window.named = true; panel.again(); }")
     expect(way).to_contain_text(re.compile(r"Through Mailbox, then Desk panel\s*Garden sensor"))
+    expect(way.locator(".level")).to_have_text("-64 dBm")
     devices.get_by_role("button", name="List").click()
     row = device_row(page, "Garden sensor").first
     expect(row.locator(".signal")).to_contain_text("via Mailbox, then Desk panel")
@@ -383,6 +385,26 @@ def test_it_says_why_the_signal_at_a_relay_is_missing(page):
     assert why({"library": "0.14.0"}).startswith("Desk panel hasn't said yet")
     assert why({"model": "ESP8266"}).startswith("Desk panel is an ESP8266")
 
+    # With two relays, the first one hears it
+    panel.evaluate(
+        """(panel) => {
+            const named = (name) => panel._data.devices.find((d) => d.name === name);
+            Object.assign(named("Garden sensor"), { relays: 2, first_relay: null });
+            named("Mailbox").library = "0.14.0";
+        }"""
+    )
+    assert why({}).startswith("The bridge doesn't know yet which relay is before Desk panel.")
+    panel.evaluate(
+        """(panel) => {
+            const named = (name) => panel._data.devices.find((d) => d.name === name);
+            named("Garden sensor").first_relay = named("Mailbox").mac;
+        }"""
+    )
+    assert why({}, "0.28.1") == (
+        "To see how well Mailbox hears it, update ESP-NOW Bridge to espnow2mqtt 0.29.0 or later."
+    )
+    assert why({}, "0.29.0").startswith("Mailbox hasn't said yet")
+
 
 def test_it_says_what_a_device_is_connected_through(page):
     change = """(data) => {
@@ -414,6 +436,7 @@ def test_it_says_what_a_device_is_connected_through(page):
     garden = panel.evaluate("(panel) => panel._data.devices.find((d) => d.name === 'Garden sensor').mac")
     say(False, **relayed, relays=2, first_relay=garden)
     expect(way).to_have_text("Garden sensor, then Desk panel")
+    expect(facts.filter(has_text="Signal at Garden sensor")).to_be_visible()
     say(False, **relayed, relays=1, first_relay=None)
     expect(way).to_have_text("Desk panel")
     expect(own_bridge).to_have_count(0)
