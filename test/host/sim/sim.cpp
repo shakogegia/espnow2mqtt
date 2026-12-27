@@ -403,10 +403,7 @@ class World {
       for (const Publish& p : effects.publish) at_home(p);
     }
     if (stop > kSend) {
-      for (const Frame& frame : effects.send) {
-        const bool arrived = transmit(bridge_mac_, bridge_channel_, frame) && hears_bridge(frame.to);
-        bridge_->sent(frame.to, frame.rate, 0, arrived);
-      }
+      for (Frame& frame : effects.send) send_from_bridge(frame, &frame == &effects.send.back());
     }
     if (stop != kDone) {
       trace("bridge crashes");
@@ -977,6 +974,16 @@ class World {
       arrives = true;
     }
     return arrives;
+  }
+
+  // Like the component, sends the last frame of an answer again if the radio doesn't confirm it
+  void send_from_bridge(Frame& frame, bool is_last) {
+    for (;;) {
+      const bool arrived = transmit(bridge_mac_, bridge_channel_, frame) && hears_bridge(frame.to);
+      frame.rate = bridge_->sent(frame.to, frame.rate, 0, arrived);
+      if (arrived || !is_last || frame.repeats == 0) return;
+      --frame.repeats;
+    }
   }
 
   bool hears_bridge(const Mac& mac) const {

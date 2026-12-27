@@ -209,6 +209,34 @@ TEST(relay_hands_a_block_to_the_device_that_asked) {
   CHECK(relay.pass_on(ack, kBridge, kPlug, kBridge, true, kNow + 7)->to == kBroadcast);
 }
 
+// It can't check a Fetch, so a wrong one must not take the data away from the device
+TEST(relay_follows_no_fetch_that_can_be_a_wrong_one) {
+  const Mac other{1, 2, 3, 4, 5, 6};
+  const auto fetch = [](const Mac& origin, uint32_t counter, Seq seen = Seq{1, 1}, uint16_t hash = 0) {
+    const Header header{PacketType::Fetch, origin, Seq{seen.epoch, counter}, seen.counter, hash, kTtl};
+    return *seal(Key{{1}}, header, Bytes{1});
+  };
+  const Bytes block = frame(PacketType::Block, kBridge);
+  // Where the data goes after a Fetch of the device from its own radio, and this one
+  const auto goes_to = [&](const Bytes& wrong, const Mac& from, const Mac& first = kFar) {
+    Relay relay;
+    CHECK(relay.pass_on(fetch(kFar, 1), first, kPlug, kBridge, true, kNow).has_value());
+    CHECK(relay.pass_on(wrong, from, kPlug, kBridge, true, kNow + 1).has_value());
+    return relay.pass_on(block, kBridge, kPlug, kBridge, true, kNow + 2)->to;
+  };
+  CHECK(goes_to(fetch(kFar, 2), other) == kFar);
+  CHECK(goes_to(fetch(kFar, 2), kFar) == kFar);
+  // Of another home, with another epoch or description
+  CHECK(goes_to(fetch(other, 2, Seq{2, 1}), other) == kFar);
+  CHECK(goes_to(fetch(other, 2, Seq{1, 2}), other) == kFar);
+  CHECK(goes_to(fetch(other, 2, Seq{1, 1}, 7), other) == kFar);
+  // If it can be either, both hear it
+  CHECK(goes_to(fetch(other, 2), other) == kBroadcast);
+  CHECK(goes_to(fetch(kFar, 2), other, kLamp) == kBroadcast);
+  CHECK(goes_to(fetch(kFar, 2), kLamp, kLamp) == kLamp);
+  CHECK(goes_to(fetch(kFar, 2), kFar, kLamp) == kFar);
+}
+
 // An ESP8266 or an older version behind it could not take it
 TEST(relay_broadcasts_no_long_frame) {
   Relay relay;
