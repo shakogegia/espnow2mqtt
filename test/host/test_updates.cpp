@@ -86,6 +86,7 @@ struct Chip final : DevicePort {
 
   uint32_t erase_ms = 0;  // for each 4 KB of a new firmware
   bool hears_while_storing_ = true;
+  bool takes_long_frames_ = false;
   size_t heard = SIZE_MAX;  // frames that a chip with one processor has had time to take
 
   // The partitions.
@@ -129,6 +130,7 @@ struct Chip final : DevicePort {
     return std::nullopt;
   }
   bool hears_while_storing() override { return hears_while_storing_; }
+  bool takes_long_frames() override { return takes_long_frames_; }
   bool firmware_on_trial() override { return on_trial; }
   void keep_firmware() override { on_trial = false; }
 };
@@ -521,6 +523,108 @@ TEST(a_slow_flash_does_not_count_as_lost_frames) {
     CHECK_EQ(offsets.size(), 101u);
     CHECK_EQ(answers, 100);  // each of them came once
     CHECK(world.download.find("\"storing_ms\":3000,") != std::string::npos);
+  }
+}
+
+// Updates a device, and returns the last Fetch for each part of the firmware.
+std::map<uint32_t, Fetch> update_with(uint8_t ways, bool takes_long_frames,
+                               std::function<void(std::vector<Frame>&)> change_answer) {
+  World world;
+  world.chip.takes_long_frames_ = takes_long_frames;
+  world.bridge->can_send(ways);
+  Firmware big = build(2);
+  big.size = 101300;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.change_answer = std::move(change_answer);
+  world.fetches.clear();
+  const uint64_t start = world.now;
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  CHECK(world.chip.other == big.image());
+  CHECK(world.now - start < 120000);
+  std::map<uint32_t, Fetch> data;
+  for (const Fetch& fetch : world.fetches) {
+    if (fetch.step == FetchStep::Data) data[fetch.value] = fetch;
+  }
+  return data;
+}
+
+TEST(only_chips_that_can_use_long_and_fast_frames) {
+  for (const uint8_t ways : {0, int{kLongChunks}, int{kFastRate}, int{kAllWays}}) {
+    for (const bool takes_long_frames : {false, true}) {
+      size_t longest = 0;
+      size_t fast = 0;
+      const std::map<uint32_t, Fetch> fetches =
+          update_with(ways, takes_long_frames, [&](std::vector<Frame>& frames) {
+            for (const Frame& frame : frames) {
+              longest = std::max(longest, frame.bytes.size());
+              fast += frame.fast;
+            }
+          });
+      const bool is_long = takes_long_frames && ways & kLongChunks;
+      CHECK_EQ(fetches.size(), is_long ? 51u : 102u);
+      CHECK_EQ(longest > kMaxFrame, is_long);
+      CHECK(longest <= kMaxLongFrame);
+      if (ways & kFastRate) {
+        CHECK_EQ(fast, is_long ? 102u : 507u);
+      } else {
+        CHECK_EQ(fast, 0u);
+      }
+      for (const auto& [value, fetch] : fetches) {
+        CHECK_EQ(int{fetch.ways}, is_long ? ways : ways & kFastRate);
+        CHECK_EQ(int{fetch.chunks}, is_long ? 2 : 5);
+      }
+    }
+  }
+}
+
+TEST(a_device_goes_back_to_short_and_slow_frames_if_the_others_do_not_arrive) {
+  using Frames = std::vector<Frame>;
+  const auto without = [](auto is_lost) {
+    return update_with(kAllWays, true, [=](Frames& frames) {
+      frames.erase(std::remove_if(frames.begin(), frames.end(), is_lost), frames.end());
+    });
+  };
+  const auto count = [](const std::map<uint32_t, Fetch>& fetches, int ways) {
+    return std::count_if(fetches.begin(), fetches.end(),
+                         [&](const auto& fetch) { return fetch.second.ways == ways; });
+  };
+
+  // The device is too far away for the higher rate
+  std::map<uint32_t, Fetch> fetches = without([](const Frame& frame) { return frame.fast; });
+  CHECK(count(fetches, kAllWays) <= 6);
+  CHECK(count(fetches, kLongChunks) >= 50);
+  CHECK_EQ(count(fetches, 0), 0);
+
+  fetches = without([](const Frame& frame) { return frame.bytes.size() > kMaxFrame; });
+  CHECK(count(fetches, kAllWays) <= 6);
+  CHECK(count(fetches, kLongChunks) <= 6);
+  CHECK(count(fetches, 0) >= 50);
+
+  // One lost frame now and then changes nothing
+  int frames = 0;
+  fetches = without([&](const Frame&) { return ++frames % 20 == 0; });
+  CHECK_EQ(count(fetches, kAllWays), static_cast<long>(fetches.size()));
+}
+
+TEST(long_and_fast_frames_get_through_a_bad_radio) {
+  for (const uint32_t seed : {1u, 2u, 3u, 4u, 5u, 6u}) {
+    std::mt19937 random{seed};
+    const auto lost = [&](double chance) {
+      return std::uniform_real_distribution<>(0, 1)(random) < chance;
+    };
+    update_with(kAllWays, true, [&](std::vector<Frame>& frames) {
+      std::vector<Frame> arrive;
+      for (Frame& frame : frames) {
+        if (lost(0.3)) continue;
+        if (lost(0.1)) arrive.push_back(frame);
+        arrive.push_back(std::move(frame));
+      }
+      if (lost(0.1)) std::reverse(arrive.begin(), arrive.end());
+      frames = std::move(arrive);
+    });
   }
 }
 

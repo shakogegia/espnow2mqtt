@@ -91,6 +91,7 @@ class DevicePort {
   virtual bool can_lower_power() { return false; }
   virtual void set_low_power(bool) {}
   virtual std::optional<HeardFrame> receive() = 0;  // the oldest frame that waits, if any
+  virtual bool takes_long_frames() { return false; }  // more than kMaxFrame
 
   // A new firmware. A chip that can't update has nothing to change here.
   virtual bool can_update() { return false; }

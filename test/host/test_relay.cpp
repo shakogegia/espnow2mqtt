@@ -177,6 +177,17 @@ TEST(relay_lets_no_frame_circle) {
   CHECK(up(relay, report, true, kNow + 49 + 50).has_value());
 }
 
+// An ESP8266 or an older version behind it could not take it
+TEST(relay_passes_on_no_long_frame) {
+  Relay relay;
+  const auto block = [](size_t size) {
+    const Header header{PacketType::Block, kBridge, Seq{1, 1}, 1, 0, kTtl};
+    return *seal(Key{{1}}, header, Bytes(size - kHeaderSize - kTagSize));
+  };
+  CHECK(!relay.pass_on(block(kMaxFrame + 1), kBridge, kPlug, kBridge, true, kNow).has_value());
+  CHECK(relay.pass_on(block(kMaxFrame), kBridge, kPlug, kBridge, true, kNow).has_value());
+}
+
 TEST(relay_never_passes_on_a_pairing) {
   Relay relay;
   for (PacketType type : {PacketType::PairReq, PacketType::PairResp, PacketType::CodePairReq,

@@ -2529,15 +2529,17 @@ TEST(devices_get_their_answers_at_once) {
   CHECK(time_to_answer(5) < 16);
 }
 
-TEST(the_frames_of_an_update_follow_each_other_without_a_pause) {
+// Says how many milliseconds an update of 100 KB takes. hears_bridge gets each frame of it.
+uint64_t update_a_device(bool takes_long_frames, std::function<void(const Frame &)> hears_bridge) {
   const Signer owner;
   World world;
   Node &node = world.node(0);
   node.config.description.product = "node";
   node.config.description.build = 1;
   node.config.update_key = owner.public_key();
+  node.config.takes_long_frames = takes_long_frames;
   node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
-  REQUIRE(world.pair(node));
+  CHECK(world.pair(node));
 
   const Bytes image(100000, 0x5a);
   Manifest manifest;
@@ -2560,10 +2562,38 @@ TEST(the_frames_of_an_update_follow_each_other_without_a_pause) {
   world.run(3000);
 
   world.from_home(node.topic("set/e2m_update"), "INSTALL");
+  world.hears_bridge = std::move(hears_bridge);
   const uint64_t start = chip.now;
   CHECK(world.run_until([&] { return node.updated; }, 60000));
+  CHECK(node.firmware == image);
+  const uint64_t took = chip.now - start;
+  world.run(1000);
+  CHECK(chip.fast_peers.empty());
+  return took;
+}
+
+TEST(the_frames_of_an_update_follow_each_other_without_a_pause) {
+  size_t with_data = 0;
+  const uint64_t took = update_a_device(false, [&](const Frame &frame) {
+    CHECK(frame.bytes.size() <= kMaxFrame);
+    const bool has_data = frame.bytes.size() == kMaxLongFrame - kLongFirmwareChunk + kFirmwareChunk;
+    with_data += has_data;
+    CHECK_EQ(chip.fast_peers.count(frame.to) > 0, has_data);
+  });
+  CHECK_EQ(with_data, 500u);
   // 500 frames in 100 answers. With a pause between any two, it would take 1000 ms. The blocks come slower over a cable.
   if (!OVER_USB)
-    CHECK(chip.now - start < 800);
-  CHECK(node.firmware == image);
+    CHECK(took < 800);
+}
+
+TEST(only_the_data_of_an_update_goes_in_long_frames_and_at_a_high_rate) {
+  size_t long_frames = 0;
+  const uint64_t took = update_a_device(true, [&](const Frame &frame) {
+    const bool is_long = frame.bytes.size() > kMaxFrame;
+    long_frames += is_long;
+    CHECK_EQ(chip.fast_peers.count(frame.to) > 0, is_long);
+  });
+  CHECK_EQ(long_frames, 100u);
+  if (!OVER_USB)
+    CHECK(took < 500);
 }

@@ -37,6 +37,7 @@ struct DeviceConfig {
   // Frames that arrive while the caller stores a part of a firmware reach the session later.
   // Without it, the session never asks for more before a part is stored.
   bool hears_while_storing = true;
+  bool takes_long_frames = false;  // up to kMaxLongFrame
 };
 
 // What the device keeps in flash. All zero on a new device. Store it as one
@@ -240,6 +241,8 @@ class DeviceSession {
     uint8_t max_chunks = 1;               // that the bridge can send for one Fetch
     uint8_t chunks = 1;                   // that get through, see on_chunks()
     uint8_t whole_answers = 0;            // in a row
+    uint8_t ways = 0;                     // that the bridge can use and that get through
+    uint8_t trouble = 0;                  // with them, see on_faster_answer()
     bool storing = false;                 // no Fetch until the caller has stored a part
     DownloadReport report;
     bool told = false;
@@ -277,6 +280,7 @@ class DeviceSession {
                  DeviceEffects& out);
   void on_fetch_answer(const Packet& packet, uint64_t now, DeviceEffects& out);
   void on_chunks(bool all_came);
+  void on_faster_answer(bool all_came);
   std::optional<UpdateProblem> on_manifest(ByteView encoded);
   std::optional<UpdateProblem> on_firmware(ByteView data);
   void store_gathered(DeviceEffects& out);

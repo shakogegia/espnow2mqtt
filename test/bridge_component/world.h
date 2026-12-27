@@ -284,6 +284,7 @@ class World {
   // What is at the other end of the USB cable, for one millisecond
   std::function<void()> other_end = [this] { this->computer.run(); };
   int restarts = 0;
+  std::function<void(const Frame &)> hears_bridge = [](const Frame &) {};
   std::function<bool(const Node &)> loses_answer = [](const Node &) { return false; };
 
  private:
@@ -325,6 +326,7 @@ class World {
     uint32_t epoch = 0;
     memcpy(&epoch, chip.flash.at(EPOCH).data(), sizeof epoch);
     CHECK(seq.epoch <= epoch && epoch - seq.epoch < kEpochBlock);
+    this->hears_bridge(frame);
     for (Node &node : this->nodes_) {
       if (node.config.mac == frame.to && node.channel == CHANNEL && !chip.away && !this->loses_answer(node))
         this->carry_out_(node, node.session->receive(frame.bytes, chip.mac, chip.now));

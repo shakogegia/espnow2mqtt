@@ -14,7 +14,7 @@ namespace {
 // A device on a battery must not try all day.
 constexpr uint8_t kMaxTries = 3;
 // A device needs about 50 ms for one, and the broker can take longer for the next.
-constexpr uint32_t kBlocksAhead = 3;
+constexpr uint32_t kBlocksAhead = 6;
 
 std::string version_text(const std::string& version, uint32_t build) {
   // Two builds of one version must differ, or Home Assistant shows no update.
@@ -148,7 +148,7 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
   return {};
 }
 
-std::vector<Block> Bridge::blocks_for(const Packet& packet) const {
+Bridge::Data Bridge::blocks_for(const Packet& packet, uint8_t ways) const {
   const Result<Fetch> fetch = decode_fetch(packet.payload);
   if (!fetch || !download_ || download_->device != packet.header.origin) return {};
   if (fetch->step == FetchStep::Manifest) {
@@ -156,20 +156,24 @@ std::vector<Block> Bridge::blocks_for(const Packet& packet) const {
     if (product == products_.end() || !product->second) return {};
     Result<Bytes> manifest = encode(*product->second);
     if (!manifest) return {};
-    return {Block{{}, kMaxChunksPerFetch, std::move(*manifest)}};
+    return {{Block{{}, offer(kMaxChunksPerFetch, ways), std::move(*manifest)}}};
   }
   if (fetch->step != FetchStep::Data || fetch->build != download_->build) return {};
   const uint32_t start = fetch->value;
   auto found = download_->blocks.find(start / kFirmwareBlock);
-  if (found == download_->blocks.end() || found->second.empty()) return {Block{{}, start, {}}};
+  if (found == download_->blocks.end() || found->second.empty()) return {{Block{{}, start, {}}}};
   const ByteView rest = ByteView(found->second).skip(start % kFirmwareBlock);
-  std::vector<Block> blocks;
-  for (uint32_t i = 0; i < std::min(fetch->chunks, kMaxChunksPerFetch); ++i) {
-    const ByteView data = rest.skip(i * kFirmwareChunk).first(kFirmwareChunk);
+  ways &= fetch->ways;
+  const bool is_long = ways & kLongChunks;
+  const uint32_t chunk = is_long ? kLongFirmwareChunk : kFirmwareChunk;
+  const uint8_t most = is_long ? kMaxLongChunksPerFetch : kMaxChunksPerFetch;
+  Data out{{}, (ways & kFastRate) != 0};
+  for (uint32_t i = 0; i < std::min(fetch->chunks, most); ++i) {
+    const ByteView data = rest.skip(i * chunk).first(chunk);
     if (data.size() == 0) break;
-    blocks.push_back({{}, start + i * kFirmwareChunk, Bytes(data.begin(), data.end())});
+    out.blocks.push_back({{}, start + i * chunk, Bytes(data.begin(), data.end())});
   }
-  return blocks;
+  return out;
 }
 
 // The broker

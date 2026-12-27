@@ -45,7 +45,7 @@ ESP8266_SRC := $(wildcard test/esp8266/*.S test/esp8266/*.cpp) \
 # What test-versions compares with this code. The first one stands for devices that nobody
 # has updated for a long time, and the last one is a recent release. The code has to work
 # with both. Add a release here if it changed the protocol.
-OLD_RELEASES := v0.6.0 v0.11.0
+OLD_RELEASES := v0.6.0 v0.11.0 v0.21.0
 OLD_RELEASE_URL := https://github.com/shakogegia/espnow2mqtt/archive/refs/tags
 
 # The bridge's chip: make bridge CHIP=esp32s3

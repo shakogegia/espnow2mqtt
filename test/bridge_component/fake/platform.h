@@ -75,6 +75,7 @@ struct Chip {
   std::function<void(const e2m::Frame &)> transmit;
   std::set<e2m::Mac> peers;
   size_t most_peers = 0;
+  std::set<e2m::Mac> fast_peers;  // that get their frames at a higher rate
   bool send_reports = true;
 
   // The broker
@@ -317,6 +318,14 @@ enum { WIFI_EVENT_SCAN_DONE = 1 };
 esp_err_t esp_event_handler_register(const char *base, int32_t id,
                                      void (*handler)(void *arg, const char *base, int32_t id, void *data), void *arg);
 bool esp_now_is_peer_exist(const uint8_t *mac);
+#define ESP_NOW_MAX_DATA_LEN_V2 1470
+enum wifi_phy_mode_t { WIFI_PHY_MODE_11B = 1, WIFI_PHY_MODE_11G };
+enum wifi_phy_rate_t { WIFI_PHY_RATE_1M_L = 0, WIFI_PHY_RATE_12M = 0x0a };
+struct esp_now_rate_config_t {
+  wifi_phy_mode_t phymode;
+  wifi_phy_rate_t rate;
+};
+esp_err_t esp_now_set_peer_rate_config(const uint8_t *mac, esp_now_rate_config_t *config);
 
 // ESP-IDF's mqtt_client.h. A client reports its first event when the main loop runs again.
 
@@ -685,6 +694,9 @@ class ESPNowBroadcastHandler {
 };
 
 inline const char *espnow_error_to_str(esp_err_t err) { return esp_err_to_name(err); }
+
+// As firmware/bridge.yaml has it
+static constexpr uint16_t ESPNOW_MAX_DATA_LEN = 1042;
 
 class ESPNowComponent {
  public:

@@ -13,6 +13,9 @@ inline constexpr char kLibraryVersion[] = "0.22.0";
 
 constexpr uint8_t kProtocolVersion = 1;
 constexpr size_t kMaxFrame = 250;
+// Only a Block can be longer than that, and only if the device has asked for it. An ESP8266
+// can't receive it, nor an ESP32 with ESP-IDF before 5.4. This is 1000 bytes of a firmware.
+constexpr size_t kMaxLongFrame = 1042;
 constexpr size_t kHeaderSize = 25;
 constexpr size_t kAadSize = 24;
 constexpr size_t kTagSize = 8;
@@ -98,6 +101,8 @@ struct Packet {
 struct Frame {
   Mac to;
   Bytes bytes;
+  // Can go at 12 Mbit/s instead of 1 Mbit/s, which doesn't reach as far
+  bool fast = false;
 };
 
 // Parses and checks the header without authenticating it.

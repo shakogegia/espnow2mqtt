@@ -139,6 +139,9 @@ class Bridge {
   // has paired one, because that would overwrite the one it looks for.
   Effects enable_backup(const BackupKey& key, bool may_restore);
 
+  // The ways in Fetch::ways that the radio can use. Without a call there is none.
+  void can_send(uint8_t ways) { ways_ = ways; }
+
   // If a new device can pair now.
   bool is_pairing() const { return permit_join_until_.has_value(); }
   // If a device gets its firmware now.
@@ -428,7 +431,11 @@ class Bridge {
   Result<void> use_fetch(Device& device, const Packet& packet, uint64_t now, Effects& out);
   bool may_fetch(const Mac& mac, const Device& device) const;
   // What answers a Fetch, without the ack. Empty if there is nothing to fetch.
-  std::vector<Block> blocks_for(const Packet& packet) const;
+  struct Data {
+    std::vector<Block> blocks{};
+    bool fast = false;  // see Frame::fast
+  };
+  Data blocks_for(const Packet& packet, uint8_t ways) const;
   void want_blocks(uint32_t first, Effects& out);
   void on_firmware(const FirmwareTopic& topic, std::string_view payload, Effects& out);
   void on_new_manifest(const std::string& product, Effects& out);
@@ -461,6 +468,7 @@ class Bridge {
 
   uint64_t booted_;
   SeqCounter seq_;
+  uint8_t ways_ = 0;  // see can_send()
   Link link_ = Link::Away;
   uint64_t asked_first_ = 0;  // on this connection
   uint64_t asked_last_ = 0;

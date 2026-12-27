@@ -37,6 +37,7 @@ std::vector<T> take_first(std::vector<T>& list, size_t max) {
 std::optional<Frame> Relay::pass_on(ByteView frame, const Mac& from, const Mac& own,
                                     const Mac& bridge, bool direct, uint64_t now) {
   const Result<Header> header = peek_header(frame);
+  if (frame.size() > kMaxFrame) return std::nullopt;
   if (!header || header->ttl == 0 || header->origin == own) return std::nullopt;
   const PacketInfo& info = packet_info(header->type);
   // A device has to be near the bridge to pair, and the bridge would measure the relay's signal.

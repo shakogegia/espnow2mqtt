@@ -180,6 +180,20 @@ TEST(peek_rejects_bad_magic_version_and_type) {
   }
 }
 
+// Longer ones are only for the firmware of a device that has asked for them
+TEST(only_a_block_can_be_longer_than_250_bytes) {
+  const size_t most = kMaxLongFrame - kHeaderSize - kTagSize;
+  Result<Bytes> largest = seal(kKey, header(PacketType::Block), Bytes(most, 0xAA));
+  REQUIRE_OK(largest);
+  CHECK_EQ(largest->size(), kMaxLongFrame);
+  const Result<Packet> opened = open(kKey, *largest);
+  REQUIRE_OK(opened);
+  CHECK_EQ(opened->payload, Bytes(most, 0xAA));
+  CHECK_ERROR(seal(kKey, header(PacketType::Block), Bytes(most + 1, 0xAA)), Error::TooLarge);
+  largest->push_back(0);
+  CHECK_ERROR(open(kKey, *largest), Error::TooLarge);
+}
+
 TEST(frames_are_limited_to_250_bytes) {
   Result<Bytes> largest = seal(kKey, header(PacketType::Report), Bytes(kMaxSealedPayload, 0xAA));
   REQUIRE_OK(largest);

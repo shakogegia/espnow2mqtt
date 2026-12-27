@@ -207,6 +207,7 @@ class Espnow2MqttComponent final : public Component,
   uint32_t sending_since_{0};
   bool is_away_{false};  ///< On another channel for a moment
   bool peer_added_{false};
+  bool sending_fast_{false};  ///< See Frame::fast
   nvs_handle_t settings_{0};
   nvs_handle_t devices_{0};
   nvs_handle_t waiting_{0};  ///< The settings that wait for a device

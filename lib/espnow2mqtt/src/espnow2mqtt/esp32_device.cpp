@@ -26,6 +26,7 @@
 #include <nvs_flash.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <type_traits>
 #include <utility>
 
@@ -72,32 +73,51 @@ E2M_KEPT uint8_t ext0_gpio;
 
 static_assert(std::is_trivially_copyable_v<DeviceFlash>);
 
+// Allocated for each frame, because a few of an update are much longer than the others.
 struct RadioFrame {
   Mac from;
   int8_t rssi;
-  uint8_t size;
-  uint8_t data[kMaxFrame];
+  uint16_t size;
+  uint8_t data[];
 };
 
+#ifdef ESP_NOW_MAX_DATA_LEN_V2
+constexpr bool kTakesLongFrames = true;
+#else
+constexpr bool kTakesLongFrames = false;  // ESP-IDF before 5.4
+#endif
+
+// How much to erase at once. A flash needs only about three times as long for it as for 4 KB,
+// but nothing else runs in the meantime.
+constexpr uint32_t kEraseBlock = 64 * 1024;
+constexpr uint32_t kSector = 4096;
+
 StaticQueue_t queue_state;
-uint8_t queue_memory[kQueuedFrames * sizeof(RadioFrame)];
+uint8_t queue_memory[kQueuedFrames * sizeof(RadioFrame*)];
 QueueHandle_t radio_frames = nullptr;
 bool hears_all_devices = false;  // changes only while the radio is off
 
 // Runs in the Wi-Fi task. Leaves out what other projects send, and other devices unless
 // this one is a relay.
 void on_radio_frame(const esp_now_recv_info_t* info, const uint8_t* data, int size) {
-  if (size <= 0 || static_cast<size_t>(size) > kMaxFrame) return;
+  if (size <= 0) return;
   const Result<Header> header = peek_header({data, static_cast<size_t>(size)});
   if (!header) return;
   const bool from_bridge = packet_info(header->type).direction == Direction::BridgeToDevice;
   if (!from_bridge && !hears_all_devices) return;
-  RadioFrame frame;
-  std::copy_n(info->src_addr, frame.from.size(), frame.from.begin());
-  frame.rssi = static_cast<int8_t>(info->rx_ctrl->rssi);
-  frame.size = static_cast<uint8_t>(size);
-  std::copy_n(data, size, frame.data);
-  xQueueSend(radio_frames, &frame, 0);
+  auto* frame = static_cast<RadioFrame*>(std::malloc(sizeof(RadioFrame) + size));
+  if (!frame) return;
+  std::copy_n(info->src_addr, frame->from.size(), frame->from.begin());
+  frame->rssi = static_cast<int8_t>(info->rx_ctrl->rssi);
+  frame->size = static_cast<uint16_t>(size);
+  std::copy_n(data, size, frame->data);
+  if (!xQueueSend(radio_frames, &frame, 0)) std::free(frame);
+}
+
+RadioFrame* next_radio_frame() {
+  RadioFrame* frame = nullptr;
+  if (radio_frames) xQueueReceive(radio_frames, &frame, 0);
+  return frame;
 }
 
 bool worked(const char* what, esp_err_t error) {
@@ -172,9 +192,9 @@ class Esp32Port final : public DevicePort {
     hears_all_devices = hears_devices;
     if (!radio_frames) {
       radio_frames =
-          xQueueCreateStatic(kQueuedFrames, sizeof(RadioFrame), queue_memory, &queue_state);
+          xQueueCreateStatic(kQueuedFrames, sizeof(RadioFrame*), queue_memory, &queue_state);
     }
-    xQueueReset(radio_frames);
+    while (RadioFrame* old = next_radio_frame()) std::free(old);
     peer_.reset();
 
     // The Wi-Fi driver posts events, but it needs no network stack.
@@ -232,10 +252,13 @@ class Esp32Port final : public DevicePort {
   }
 
   std::optional<HeardFrame> receive() override {
-    RadioFrame frame;
-    if (!radio_frames || !xQueueReceive(radio_frames, &frame, 0)) return std::nullopt;
-    return HeardFrame{frame.from, Bytes(frame.data, frame.data + frame.size), frame.rssi};
+    RadioFrame* frame = next_radio_frame();
+    if (!frame) return std::nullopt;
+    HeardFrame heard{frame->from, Bytes(frame->data, frame->data + frame->size), frame->rssi};
+    std::free(frame);
+    return heard;
   }
+  bool takes_long_frames() override { return kTakesLongFrames; }
 
   bool can_update() override { return true; }
   std::optional<UpdateProblem> store_firmware(const FirmwarePart& part) override {
@@ -244,10 +267,13 @@ class Esp32Port final : public DevicePort {
       update_ = 0;
       target_ = esp_ota_get_next_update_partition(nullptr);
       if (!target_ || part.size > target_->size) return UpdateProblem::NoRoom;
-      if (!worked("start update", esp_ota_begin(target_, OTA_WITH_SEQUENTIAL_WRITES, &update_))) {
+      // It erases only as much as this says
+      const uint32_t first = std::min(part.size, kEraseBlock);
+      if (!worked("start update", esp_ota_begin(target_, first, &update_))) {
         return UpdateProblem::FlashFailed;
       }
     }
+    if (!erase_for(part)) return UpdateProblem::FlashFailed;
     if (!worked("write update", esp_ota_write(update_, part.data.data(), part.data.size()))) {
       return UpdateProblem::FlashFailed;
     }
@@ -293,6 +319,16 @@ class Esp32Port final : public DevicePort {
   void log(const char* text) override { ESP_LOGW(kTag, "%s", text); }
 
  private:
+  // The blocks in which the part ends. store_firmware() has erased the first one.
+  bool erase_for(const FirmwarePart& part) {
+    const uint32_t end = part.offset + part.data.size();
+    const uint32_t block = (end - 1) / kEraseBlock * kEraseBlock;
+    if (block == 0 || block < part.offset) return true;
+    const uint32_t size =
+        (std::min(part.size - block, kEraseBlock) + kSector - 1) / kSector * kSector;
+    return worked("erase flash", esp_partition_erase_range(target_, block, size));
+  }
+
   bool open_flash() {
     if (nvs_ != 0) return true;
     esp_err_t error = nvs_flash_init();
