@@ -270,6 +270,10 @@ class Espnow2MqttDevice final : public Component {
   void set_pairing_code(const char *pairing_code) { this->pairing_code_ = pairing_code; }
   void set_expire_after(uint16_t seconds) { this->expire_after_s_ = seconds; }
   void set_relay(bool relay) { this->relay_ = relay; }
+#ifdef USE_SWITCH
+  /// The device is a relay only while it is on. A change restarts the device
+  void set_relay_switch(switch_::Switch *relay_switch) { this->relay_switch_ = relay_switch; }
+#endif
   void set_scans_tags(bool scans_tags) { this->scans_tags_ = scans_tags; }
   void set_updates(const e2m::Updates *updates) { this->updates_ = updates; }
 #ifdef USE_DEEP_SLEEP
@@ -443,6 +447,16 @@ class Espnow2MqttDevice final : public Component {
   uint16_t expire_after_s_{0};
   const e2m::Updates *updates_{nullptr};
   bool relay_{false};
+#ifdef USE_SWITCH
+  void follow_switches_();
+  /// A switch that says what the device is from its start on, and its state at the start
+  struct Mode {
+    switch_::Switch *control;
+    bool at_start;
+  };
+  std::vector<Mode> modes_;
+  switch_::Switch *relay_switch_{nullptr};
+#endif
   bool scans_tags_{false};
   uint8_t tag_scanner_{0};
   std::vector<Entry> entries_;
@@ -452,7 +466,7 @@ class Espnow2MqttDevice final : public Component {
   bool forgets_found_{false};
   bool pairs_early_{false};  // somebody asked for it before start_()
   std::optional<uint32_t> start_at_;    // it waits for the first values
-  std::optional<uint32_t> restart_at_;  // to tell the bridge about other entities, or to sleep
+  std::optional<uint32_t> restart_at_;  // to tell the bridge about other entities, or for a switch
   std::vector<Watch> watches_;
   Trigger<> *on_connect_{nullptr};
   Trigger<> *on_disconnect_{nullptr};
