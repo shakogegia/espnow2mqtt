@@ -201,9 +201,15 @@ void Bridge::note_cover(KnownState& known, const Value& value) {
   }
 }
 
+// How a control is without the commands that its device may still miss.
+KnownState& Bridge::said_state(Device& device, uint8_t entity) {
+  const auto before = device.known_before.find(entity);
+  return before == device.known_before.end() ? device.known[entity] : before->second;
+}
+
 // What the bridge has to know of a control before it can run this link.
-bool Bridge::knows_enough(const ControlLink& link, const Entity& entity) const {
-  const KnownState known = known_state(link);
+bool Bridge::knows_enough(const ControlLink& link, const Entity& entity) {
+  const KnownState& known = said_state(devices_.at(link.target), entity.id);
   if (entity.kind == EntityKind::Cover) {
     return parse_action(link.command).command != kNext || known.up.has_value();
   }
@@ -258,10 +264,9 @@ bool Bridge::hear_known_state(std::string_view topic, std::string_view payload, 
     // What the device has said since then is newer. Another link can still need it
     if (entity && knows_enough(running.link, *entity)) continue;
     if (entity) {
-      KnownState known = parse_known_state(payload);
+      KnownState& known = said_state(target->second, entity->id);
+      known = parse_known_state(payload);
       known.from_broker = true;
-      target->second.known[entity->id] = known;
-      target->second.known_before.erase(entity->id);
     }
     break;
   }

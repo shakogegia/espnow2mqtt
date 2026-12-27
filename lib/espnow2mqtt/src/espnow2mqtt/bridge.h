@@ -544,7 +544,8 @@ class Bridge {
   static void note_command(Device& device, const Entity& entity, const Value& value);
   static void drop_expired(Device& device, uint64_t now);
   static void note_cover(KnownState& known, const Value& value);
-  bool knows_enough(const ControlLink& link, const Entity& entity) const;
+  static KnownState& said_state(Device& device, uint8_t entity);
+  bool knows_enough(const ControlLink& link, const Entity& entity);
   bool is_linked(const Mac& mac) const;
   bool works_offline(const Device& device, Incoming& incoming) const;
   static bool can_wait(const Device& device, Incoming& incoming);

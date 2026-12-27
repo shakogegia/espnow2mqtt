@@ -1025,7 +1025,8 @@ TEST(what_follows_a_sensor_waits_for_a_target_out_of_reach) {
 }
 
 // Any mix of what turns the light on for some time, while the lamp gets out of reach and the bridge
-// restarts. Whatever happens, a press does what it says, and in the end the light is off.
+// restarts. Whatever happens, a press does what it says, what Home Assistant sets stays, and in the
+// end the light is off.
 // E2M_EVENINGS=1000 tries more of them, and E2M_FIRST_EVENING=123 E2M_EVENINGS=1 only number 123,
 // and says what happens in it.
 namespace {
@@ -1041,6 +1042,8 @@ struct Evening {
   bool light_on = false;
   bool in_reach = true;
   bool motion = false;
+  bool by_hand = false;          // somebody turned it on in Home Assistant
+  std::optional<bool> stays{};  // how Home Assistant set it, until something else happens
   bool traced;
 
   static std::vector<std::array<const char*, 4>> links_of(std::mt19937& random) {
@@ -1069,6 +1072,7 @@ struct Evening {
     }
     if (items.empty()) return;
     trace("the lamp gets", light_on);
+    if (!light_on) by_hand = false;
     const auto report = [&] { return house.lamp.report(Report{light(light_on)}); };
     const Effects effects = exchange(house.bridge, house.lamp, report, house.now);
     CHECK(!effects.refused);
@@ -1080,15 +1084,30 @@ struct Evening {
       house.now = std::min(until, house.now + 5000);
       house.note(house.bridge.tick(house.now));
       lamp_lives();
+      if (stays) CHECK_EQ(light_on, *stays);
     }
   }
 
+  void set_in_home_assistant(bool on) {
+    trace("Home Assistant turns it", on);
+    house.note(house.bridge.on_mqtt_message(kSet, on ? "ON" : "OFF", house.now));
+    by_hand |= on;
+    stays = std::nullopt;
+    if (in_reach) stays = on;
+    lamp_lives();
+  }
+
   void act() {
-    switch (random() % 8) {
+    switch (random() % 10) {
+      case 8:
+      case 9:
+        set_in_home_assistant(random() % 2 == 0);
+        break;
       case 0:
       case 1:
       case 2: {
         const bool before = light_on;
+        stays = std::nullopt;
         const bool sure = in_reach;
         trace("a press while the light is", light_on);
         house.say(3, EnumIndex{0});
@@ -1100,6 +1119,7 @@ struct Evening {
       }
       case 3:
       case 4:
+        if (!motion) stays = std::nullopt;
         house.motion(motion = !motion);
         trace("the motion is", motion);
         break;
@@ -1133,7 +1153,7 @@ TEST(light_of_random_evenings_does_not_stay_on) {
     evening.in_reach = true;
     if (evening.motion) evening.house.motion(false);
     evening.wait(11 * kMinute);
-    CHECK(!evening.light_on);
+    CHECK(!evening.light_on || evening.by_hand);
     CHECK(evening.house.open.empty() || evening.house.open == links_text({}));
     if (check::failures() == before) continue;
     std::printf("  random evening %u with %s\n", static_cast<unsigned>(number),
