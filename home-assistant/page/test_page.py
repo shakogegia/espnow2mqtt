@@ -134,7 +134,8 @@ def test_it_says_that_a_bridge_sends_with_low_power(page):
     expect(card(page, "ESP-NOW Bridge")).to_contain_text("Low, so its range is shorter")
 
 
-def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page):
+def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page, bridge):
+    bridge("report")  # or Home Assistant may not have the signals yet
     with_data(
         page,
         """(data) => {
