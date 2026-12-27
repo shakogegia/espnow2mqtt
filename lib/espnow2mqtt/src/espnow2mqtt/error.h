@@ -7,6 +7,8 @@
 #include <utility>
 #include <variant>
 
+#include "espnow2mqtt/toolchain.h"
+
 namespace e2m {
 
 enum class Error : uint8_t {

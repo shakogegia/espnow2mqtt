@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "espnow2mqtt/toolchain.h"
+
 namespace e2m {
 
 // Random bytes that are good enough for a private key. False if there are none.
