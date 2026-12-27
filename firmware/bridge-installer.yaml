@@ -227,6 +227,7 @@ mqtt:
   enable_on_boot: false
   # The rest is as in bridge.yaml, where the comments say why.
   discovery: false
+  discover_ip: false
   log_topic: null
   clean_session: true
   max_payload_size: 4096
