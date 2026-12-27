@@ -75,6 +75,7 @@ from esphome.const import (
     CONF_ESPHOME,
     CONF_EVENT_TYPES,
     CONF_EXPIRE_AFTER,
+    CONF_FREQUENCY,
     CONF_HUMIDITY,
     CONF_ICON,
     CONF_ID,
@@ -153,6 +154,8 @@ CONF_PUBLIC_KEY = "public_key"
 CONF_RECEIVER = "receiver"
 CONF_RELAY = "relay"
 CONF_RELAY_SWITCH = "relay_switch"
+CONF_REMOTE_RECEIVER_ID = "remote_receiver_id"
+CONF_REMOTE_TRANSMITTER_ID = "remote_transmitter_id"
 CONF_SELECTS = "selects"
 CONF_RUNNING = "running"
 CONF_SIRENS = "sirens"
@@ -199,6 +202,8 @@ espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
 Espnow2MqttDevice = espnow2mqtt_device_ns.class_("Espnow2MqttDevice", cg.Component)
 Humidifier = espnow2mqtt_device_ns.class_("Humidifier")
 Infrared = espnow2mqtt_device_ns.class_("Infrared", remote_base.RemoteReceiverListener)
+# ESPHome's own entity for it, by its name, because older versions of ESPHome don't have it
+EsphomeInfrared = cg.esphome_ns.namespace("infrared").class_("Infrared")
 Notifier = espnow2mqtt_device_ns.class_("Notifier")
 Presence = espnow2mqtt_device_ns.class_("Presence")
 Siren = espnow2mqtt_device_ns.class_("Siren", cg.Component)
@@ -570,15 +575,41 @@ def _automatic_key(entity: ConfigType, name: str, taken: set[str]) -> str:
     return next(free for free in chain([key], others) if free not in taken)
 
 
+def _as_infrared(entity: ConfigType) -> ConfigType | None:
+    """Return what ESPHome's own infrared entity sends or hears with, as an entry of 'infrared'.
+
+    ESPHome made the entity for its API. The one of this component uses the same transmitter or
+    receiver, and the bridge knows it.
+    """
+    if not entity[CONF_ID].type.inherits_from(EsphomeInfrared) or entity.get(CONF_FREQUENCY):
+        return None  # With a frequency, it is a radio
+    if CONF_REMOTE_TRANSMITTER_ID in entity:
+        return {CONF_TRANSMITTER: entity[CONF_REMOTE_TRANSMITTER_ID]}
+    if CONF_REMOTE_RECEIVER_ID in entity:
+        return {CONF_RECEIVER: entity[CONF_REMOTE_RECEIVER_ID]}
+    return None  # Another platform than ir_rf_proxy
+
+
 def _with_all_entities(config: ConfigType, full_config: ConfigType) -> ConfigType:
     """Fill the lists with everything that has a name, because the user made none."""
-    lists: ConfigType = {name: [] for name in ENTITY_LISTS}
+    lists: ConfigType = {name: [] for name in (*ENTITY_LISTS, CONF_INFRARED)}
     keys = {TAG_SCANNER} if _has_action(full_config, "tag_scanned") else set()
     for entity in _others(full_config):
+        name = _full_name(entity, full_config)
         if kind := _kind(entity):
-            key = _automatic_key(entity, _full_name(entity, full_config), keys)
+            key = _automatic_key(entity, name, keys)
             keys.add(key)
             lists[kind].append({CONF_ID: entity[CONF_ID], CONF_KEY: key})
+        elif remote := _as_infrared(entity):
+            key = _automatic_key(entity, name, keys)
+            keys.add(key)
+            own = ID(f"{entity[CONF_ID].id}_through_the_bridge", is_declaration=True, type=Infrared)
+            # A longer name is cut on the way, as that of every entity
+            name = (name or _title(entity)).encode()[:MAX_STRING].decode(errors="ignore")
+            icon = entity.get(CONF_ICON, "")
+            lists[CONF_INFRARED].append(
+                {CONF_ID: own, CONF_NAME: name, CONF_KEY: key, CONF_ICON: icon, **remote}
+            )
     return _check_entities({**config, **lists})
 
 
@@ -590,13 +621,25 @@ def _warn_about_the_rest(config: ConfigType, full_config: ConfigType) -> None:
     """Say which entities the user may miss in Home Assistant."""
     listed = {entity[CONF_ID].id for _, _, entity in _entities(config)}
     others = [e for e in _others(full_config) if e[CONF_ID].id not in listed]
-    if missing := [f"'{_title(e)}' to '{kind}'" for e in others if (kind := _kind(e))]:
+    missing = [f"'{_title(e)}' to '{kind}'" for e in others if (kind := _kind(e))]
+    # ESPHome's own infrared is in the list when its transmitter or receiver is
+    used = {
+        entity[part].id
+        for entity in config[CONF_INFRARED]
+        for part in (CONF_TRANSMITTER, CONF_RECEIVER)
+        if part in entity
+    }
+    for entity in others:
+        for part, id_ in (_as_infrared(entity) or {}).items():
+            if id_.id not in used:
+                missing.append(f"the {part} of '{_title(entity)}' to '{CONF_INFRARED}'")
+    if missing:
         _LOGGER.warning(
             "Home Assistant gets only the entities in the lists of espnow2mqtt_device. "
             "To show the others, add %s. If you don't need them there, give them 'internal: true'",
             ", ".join(missing),
         )
-    if unknown := [f"'{_title(e)}'" for e in others if _kind(e) is None]:
+    if unknown := [f"'{_title(e)}'" for e in others if _kind(e) is None and not _as_infrared(e)]:
         _LOGGER.warning(
             "espnow2mqtt_device can't show this kind of entity in Home Assistant: %s",
             ", ".join(unknown),
@@ -1080,6 +1123,8 @@ async def to_code(config: ConfigType) -> None:
     if CONF_UPDATES in config:
         _add_updates(var, config[CONF_UPDATES])
 
+    if _is_automatic(config):
+        config = _with_all_entities(config, CORE.config)
     for humidifier in config[CONF_HUMIDIFIERS]:
         await _add_humidifier(humidifier)
     for siren in config[CONF_SIRENS]:
@@ -1095,8 +1140,6 @@ async def to_code(config: ConfigType) -> None:
     for mower in config[CONF_LAWN_MOWERS]:
         await _add_robot(mower, MOWER_TASKS)
 
-    if _is_automatic(config):
-        config = _with_all_entities(config, CORE.config)
     if config[CONF_CAMERAS]:
         # Without it, the camera hands out the frame that it took right after the last picture
         cg.add_define("USE_ESP32_CAMERA_CAPTURE")
