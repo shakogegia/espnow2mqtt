@@ -664,7 +664,7 @@ ESP-NOW sends at 1 Mbit/s, so a frame of 250 bytes is in the air for more than 2
 | 1 | At up to 11 Mbit/s | Every device, also an ESP8266, because all of them receive at any rate |
 
 - Only `Block` packets with data use them. All others stay at 250 bytes and 1 Mbit/s, which reaches farthest.
-- **The bridge looks for the highest rate that gets through**: 11, 5.5 or 1 Mbit/s, all of 802.11b. It starts with the highest, and goes one down when the radio of the device doesn't confirm two frames that are fewer than 8 others apart. After 32 confirmed frames, it tries the next higher rate again, and then after twice as many each time that it fails. Version 0.23.0 sends at 12 Mbit/s, and doesn't look for another rate.
+- **The bridge looks for the highest rate that gets through**: 11, 5.5 or 1 Mbit/s, all of 802.11b. It starts with the highest, and goes one down when the radio of the device doesn't confirm two frames that are fewer than 8 others apart. After 32 confirmed frames, it tries the next higher rate again, and then after twice as many each time that it fails. Versions 0.23.0 and 0.23.1 send at 12 Mbit/s, and don't look for another rate.
 - **The device goes back by itself if they don't get through.** An answer that doesn't come in full counts 3, and a full one takes back 1. Above 8, the device gives up the higher rate, and later in the same way the long frames.
 - **It tries them again**, because it may only have been a bad moment. That is after 16 full answers in the slower way, and then after twice as many each time that they fail. Two losses in a row are enough then to give them up.
 - The device asks again only directly, and not through a relay, as long as it asks for one of these ways.

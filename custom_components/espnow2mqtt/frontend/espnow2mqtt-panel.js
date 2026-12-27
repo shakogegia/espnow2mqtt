@@ -231,7 +231,7 @@ const downloadReport = (a) => {
   return ` The device spent ${storing} s on its flash${waited}. ${losses}.${delivery(a)}`;
 };
 
-// How the bridge sent the firmware, which it says since 0.24. A device with a weak signal gets
+// How the bridge sent the firmware, if it is new enough to say so. A device with a weak signal gets
 // some of it in shorter packets or at the normal rate.
 const delivery = (a) => {
   const list = (counts) =>
