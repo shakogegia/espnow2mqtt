@@ -1362,17 +1362,24 @@ class Hub:
             links = [link for link in links if self._has_devices(link)]
         if add and len(links) > bridge.health["max_links"]:
             raise self._error("too_many_links", max=str(bridge.health["max_links"]))
-        await self._async_save_paused(name, waiting)
+        # Before the bridge gets its list, so that the page never has a link twice or not at all
+        save = self._set_paused(name, waiting)
         await self._async_publish_links(bridge, links)
+        if save:
+            await self._async_save_paused()
 
-    async def _async_save_paused(self, name: str, links: list[Link]) -> None:
-        if links == self._paused.get(name, []):
-            return
+    def _set_paused(self, name: str, links: list[Link]) -> bool:
+        """Let these be the links of a bridge that are off. Return if the file needs them."""
         # Only those of forgotten devices can pile up, because the page doesn't show them
         if len(links) > MAX_PAUSED_LINKS:
             links = [link for link in links if self._has_devices(link)]
+        if links == self._paused.get(name, []):
+            return False
         self._paused[name] = links
         self._changed()
+        return True
+
+    async def _async_save_paused(self) -> None:
         await self._paused_store.async_save(
             {name: links_text(links) for name, links in self._paused.items() if links}
         )
@@ -1457,10 +1464,12 @@ class Hub:
                     links.append(moved)
             return links
 
-        await self._async_save_paused(name, moved_to_new(self._paused.get(name, [])))
+        save = self._set_paused(name, moved_to_new(self._paused.get(name, [])))
         links = moved_to_new(bridge.links)
         if links != bridge.links:
             await self._async_publish_links(bridge, links)
+        if save:
+            await self._async_save_paused()
 
     async def async_remove_bridge(self, name: str) -> None:
         """Clear the messages of a bridge that is gone or has another name now."""
@@ -1470,7 +1479,8 @@ class Hub:
         if self._bridges[name].online:
             raise self._error("bridge_online")
         mac, _ = self._bridge_ids.get(name, (None, None))
-        await self._async_save_paused(name, [])
+        if self._set_paused(name, []):
+            await self._async_save_paused()
         await self._clear(*_bridge_topics(name))
         if mac:
             await self._clear(DISCOVERY_TOPIC.format(f"{DOMAIN}_bridge_{mac}"))

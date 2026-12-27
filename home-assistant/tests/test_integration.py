@@ -202,6 +202,8 @@ async def test_nothing_stays_after_it_is_removed(hass, entry, ready, send, hass_
     await send("diagnostics")
     await entry.runtime_data.async_decide(MAC, ("action", "light.toggle", "light.desk"), True)
     await entry.runtime_data.async_save()
+    # Direct control that is turned off is only here
+    await hub_module.stored_paused_links(hass).async_save({"bridge": "e2m-links-1\n"})
     assert any(key.startswith(DOMAIN) for key in hass_storage)
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
