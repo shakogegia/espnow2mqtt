@@ -436,6 +436,12 @@ class Espnow2MqttPanel extends LitElement {
     return device.route && device.route !== "Bridge" ? device.route : undefined;
   }
 
+  // The same for people. Nobody knows the relay before the one that the bridge heard
+  _viaText(device) {
+    const via = this._via(device);
+    return via && device.relays > 1 ? `${via} (${device.relays} relays)` : via;
+  }
+
   // How well its next radio hears a device: the bridge, or the relay that it uses
   _rssi(device) {
     return this._via(device) ? (device.relay_rssi ?? null) : device.rssi;
@@ -1450,7 +1456,9 @@ class Espnow2MqttPanel extends LitElement {
     const about = [
       behind && `Relay for ${count(behind, "device")}`,
       // Its relay isn't in the tree
-      !this._relay(device) && this._via(device) && `Through ${this._via(device)}`,
+      !this._relay(device) && this._via(device) && `Through ${this._viaText(device)}`,
+      // It is under the last one, and the bridge doesn't know the other one
+      this._relay(device) && device.relays > 1 && `Through ${device.relays} relays`,
     ].filter(Boolean);
     const quiet = this._isQuiet(device);
     return this._renderDevicePath(
@@ -1496,7 +1504,7 @@ class Espnow2MqttPanel extends LitElement {
           ${this._renderSignal(device)}
           ${via
             ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${via}`}
-                >via ${via}</small
+                >via ${this._viaText(device)}</small
               >`
             : nothing}
         </span>
@@ -1996,7 +2004,7 @@ class Espnow2MqttPanel extends LitElement {
         strength?.tone === "good" ? "" : strength?.tone,
       ],
       ["Packet loss", loss, lossTone(device.loss)],
-      ["Connected through", via ?? (device.route ? direct : "Unknown")],
+      ["Connected through", this._viaText(device) ?? (device.route ? direct : "Unknown")],
       battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
       (device.update || device.sw_version) && [
         "Firmware",
@@ -2053,7 +2061,8 @@ class Espnow2MqttPanel extends LitElement {
         </dl>
         ${via
           ? html`<p class="hint">
-              A recent report came through ${via}. The next one can take another way.
+              A recent report came through
+              ${device.relays > 1 ? `another relay and then ${via}` : via}. The next one can take another way.
               ${rssi === null ? this._whyNoSignal(device, "this device") : nothing}
             </p>`
           : nothing}

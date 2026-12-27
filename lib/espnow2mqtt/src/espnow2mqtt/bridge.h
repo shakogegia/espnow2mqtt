@@ -328,7 +328,7 @@ class Bridge {
   Device& admit(const Mac& mac, Effects& out);
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
               uint64_t now, Effects& out);
-  Route route(const Mac& device, const Mac& source) const;
+  Route route(const Header& header, const Mac& source) const;
   Result<void> use(Device& device, const Packet& packet, uint64_t now, Effects& out);
   void follow_silence(Device& device, const Description& description, uint64_t now);
   void tell_presence(const Mac& mac, Device& device, bool home, Effects& out);

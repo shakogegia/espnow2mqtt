@@ -182,6 +182,7 @@ class Contact:
     loss: int | None = None
     route: str | None = None  # the name of a relay, or Bridge
     relay: str | None = None  # its MAC address, if the bridge says it
+    relays: int | None = None  # how many its packet passed, if the bridge says it
     relay_rssi: int | None = None  # how well the relay hears it, if the relay says it
     awake: bool = False  # it never sleeps
     quiet: bool = False  # it should have reported since
@@ -594,6 +595,7 @@ class Hub:
             "lossy": contact.is_lossy,
             "route": contact.route,
             "relay": self._relay(device),
+            "relays": contact.relays,
             "relay_rssi": contact.relay_rssi,
             "quiet": contact.quiet,
             "low_battery": contact.low_battery,
@@ -1512,6 +1514,7 @@ class Hub:
                     contact.lossy_since = contact.last_seen
                 contact.route = _text(diagnostics.get("route")) or None
                 contact.relay = _text(diagnostics.get("relay")) or None
+                contact.relays = _integer(diagnostics.get("relays"))
                 contact.relay_rssi = _integer(diagnostics.get("relay_rssi"))
                 contact.awake = diagnostics.get("awake") is True
             case ["state", key]:
