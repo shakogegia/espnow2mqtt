@@ -82,7 +82,7 @@ Each of these is separate, so pick what you need.
 |---|---|
 | [Install the ready-made sensor](sensor.md) with a sensor on SDA and SCL, and then connect a contact, too | Home Assistant first shows only what the sensor measures. **Contact** follows after it was closed once |
 | Turn on **Save battery** on that device | It sleeps, reports every 5 minutes, and at once when the contact changes. Turned off again, it stays awake after its next report |
-| [Send new firmware](updates.md) to an ESP32 device | It installs under **Firmware**, restarts and reports again. Please write down the time that the log of the bridge says |
+| [Send new firmware](updates.md) to an ESP32 device | It installs under **Firmware**, restarts and reports again. Please write down how long it took, as the recent activity on the page says |
 | Take the power off in the middle of that | The device starts with the old firmware |
 | [Send new firmware](updates.md#esp8266) to an ESP8266 device, with a USB cable at hand | The same as on an ESP32. After 100%, it is away for some seconds. Please write down how long |
 | Take the power off in the middle of that download, before 100% | The device starts with the old firmware |

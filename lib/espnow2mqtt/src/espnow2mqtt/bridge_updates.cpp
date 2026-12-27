@@ -110,7 +110,7 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
       if (product == products_.end() || !product->second) return {};
       end_download(out);
       const Manifest& manifest = *product->second;
-      download_ = Download{mac, manifest.product, manifest.build, manifest.size, now, now};
+      download_ = Download{mac, manifest.product, manifest.build, manifest.size, now};
       want_blocks(0, out);
       break;
     }
@@ -128,10 +128,6 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
       break;
     }
     case FetchStep::Done:
-      if (download_) {
-        out.news.push_back("Sent " + mac_text(mac) + " its new firmware in " +
-                           std::to_string((now - download_->started_at + 500) / 1000) + " s");
-      }
       end_download(out);
       device.update = {};
       device.update.percent = 100;

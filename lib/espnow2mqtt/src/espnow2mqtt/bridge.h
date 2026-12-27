@@ -238,7 +238,6 @@ class Bridge {
     std::string product;
     uint32_t build;
     uint32_t size;
-    uint64_t started_at;
     uint64_t used_at;
     std::map<uint32_t, Bytes> blocks{};
   };
