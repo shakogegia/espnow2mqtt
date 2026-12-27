@@ -511,6 +511,7 @@ class Hub:
             "firmware_key": self.firmware.public_key,
             "has_esphome": self._builder.has_esphome,
             "esphome_page": self._builder.page,
+            "esphome_problem": self._esphome_problem(),
             "usb": self.usb.snapshot(),
             "version": str(async_get_loaded_integration(self._hass, DOMAIN).version),
             "device_version": DEVICE_VERSION,
@@ -1244,6 +1245,11 @@ class Hub:
         if installed and self.firmware.public_key:
             await self._esphome_changes.async_check(installed)
             self._changed()
+
+    def _esphome_problem(self) -> str | None:
+        """Return why nobody knows what has changed in ESPHome."""
+        key = self._esphome_changes.problem
+        return str(self._error(key)) if key else None
 
     def _esphome_state(self, device: Device, update: Update | None) -> dict[str, Any]:
         """Return the YAML file of a device, and if it has changes that the device doesn't have."""
