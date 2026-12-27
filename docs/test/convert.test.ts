@@ -150,6 +150,38 @@ test('a state that the bridge can’t read stays', () => {
   assert.match(convert(sensor('    entity_id: ${what}\n')).text, /- platform: espnow2mqtt_device\n    id: x\n    entity_id: \$\{what\}\n/)
 })
 
+test('what controls Home Assistant does it through the bridge', () => {
+  const entity = (domain: string, more: string) => convert(`${ESP}${WIFI}${domain}:\n  - platform: homeassistant\n    id: x\n${more}`)
+  const left = (result: ReturnType<typeof convert>) => result.todos.map(({ text }) => text).join()
+
+  for (const [domain, wanted] of [
+    ['switch', 'light.desk'],
+    ['number', 'input_number.target'],
+    ['button', 'input_button.bell'],
+    ['text', 'input_text.note'],
+    ['switch', '${lamp}'],
+  ]) {
+    const result = entity(domain, `    entity_id: ${wanted}\n`)
+    assert.ok(result.text.endsWith(`${domain}:\n  - platform: espnow2mqtt_device\n    id: x\n    entity_id: ${wanted}\n`), domain)
+    assert.deepEqual(result.todos, [], domain)
+    assert.equal(result.asks, true)
+  }
+
+  // The bridge doesn't ask Home Assistant for the options
+  const select = entity('select', '    entity_id: input_select.mode\n    max_options: 4\n    options_buffer_size: 64\n')
+  assert.ok(select.text.endsWith('select:\n  - platform: espnow2mqtt_device\n    id: x\n    entity_id: input_select.mode\n'))
+  assert.match(left(select), /needs its `options`/)
+
+  // A blind is neither on nor off
+  const cover = entity('switch', '    entity_id: cover.blind\n')
+  assert.match(cover.text, /- platform: homeassistant\n/)
+  assert.match(left(cover), /still controls `cover.blind` over Wi-Fi.*a `switch` takes `automation`/)
+
+  const light = entity('light', '    entity_id: light.desk\n')
+  assert.doesNotMatch(light.text, /light/)
+  assert.match(left(light), /controlled `light.desk`.*A `switch` with the platform `espnow2mqtt_device`/)
+})
+
 test('several things that go from the end of a line in the short form', () => {
   const line = (text: string) => convert(`${ESP}${WIFI}sensor:\n  - ${text}\n`).text.trim().split('\n').at(-1)!.slice(4)
   assert.equal(
