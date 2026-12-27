@@ -1284,6 +1284,7 @@ Message health_message(const BridgeId& bridge, const BridgeHealth& health) {
       .raw("max_links", std::to_string(kMaxLinks))
       .raw("links_version", std::to_string(kLinksVersion));
   if (health.temperature) json.raw("temperature", std::to_string(*health.temperature));
+  if (health.low_power) json.raw("low_power", "true");
   return {bridge.topic(kHealthPart), json.str()};
 }
 

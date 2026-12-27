@@ -2002,6 +2002,21 @@ TEST(a_bridge_on_a_cable_tries_full_power_again_on_another_channel) {
   CHECK(chip.flash["espnow2mqtt/wifi_power"] == Bytes{0});
 }
 
+TEST(the_health_of_a_bridge_says_that_it_sends_with_low_power) {
+  World world;
+  const auto says_low = [] { return chip.retained[PREFIX + kHealthPart].find(R"("low_power":true)") != std::string::npos; };
+  world.run(61000);
+  CHECK(!says_low());
+  if (OVER_USB) {
+    chip.flash["espnow2mqtt/wifi_power"] = {2};
+    world.start();
+  } else {
+    chip.max_tx_power = 34;  // as WifiPower does it
+  }
+  world.run(61000);
+  CHECK(says_low());
+}
+
 TEST(the_other_power_has_to_win_more_often) {
   using esphome::espnow2mqtt::Power;
   esphome::espnow2mqtt::AnswerPower power;
