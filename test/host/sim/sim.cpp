@@ -126,6 +126,7 @@ struct Settings {
 };
 
 constexpr uint32_t kHeartbeatMs = 50 * 1000;
+constexpr int kDirectAnswers = 8;  // as in device.cpp
 constexpr uint32_t kLateMs = 6000;  // for a packet that can make something happen
 const std::string kStateTopic = "espnow2mqtt/bridge/state";
 const std::string kPermitJoinTopic = "espnow2mqtt/bridge/set/permit_join";
@@ -1202,6 +1203,12 @@ class World {
     };
     for (int i = 0; i < 3 && std::any_of(nodes_.begin(), nodes_.end(), unsure); ++i) {
       run_quietly(kHeartbeatMs);
+    }
+    // A device that got an answer through a relay sends broadcasts until the bridge itself has
+    // answered so often in a row. Until then, the relay sends its heartbeats on.
+    const auto is_relay = [](const Node& n) { return n.config.relay; };
+    if (std::any_of(nodes_.begin(), nodes_.end(), is_relay)) {
+      for (int i = 0; i < kDirectAnswers; ++i) run_quietly(kHeartbeatMs);
     }
     // The count starts between two heartbeats, not in the middle of one.
     uint64_t frames = g_totals.frames;
