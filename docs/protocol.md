@@ -571,6 +571,11 @@ A [relay](#relays) says in `signals` how well it hears other devices. It names a
 |---|---|---|
 | 1 | MAC address of a device, MAC address of a relay | This relay passed on a packet of the device to the bridge since the last `Hello`, and got it from that other relay |
 | 2 | None | This relay can [pass on long frames](#relays-and-updates) |
+| 4 | `u32`, `u32` | How often the device has woken from deep sleep since it got power, and for how many milliseconds it was awake in all of these wakes |
+
+Type 3 is kept for the reason of the last start.
+
+A device that sleeps often needs no `Hello`. With `takes_extras` in an answer, it sends one in the same wake to say type 4, after 1, 2, 4 and 8 wakes, and then after every 16. It names only the wakes that are over. The time counts from the start of its program, so the start of the chip before that is missing. The time after a reset, such as for pairing, doesn't count.
 
 ### Call
 
@@ -777,14 +782,14 @@ An all-zero X25519 result fails here too. The device sends no confirmation of it
 
 ### Which request the bridge answers
 
-| Request | No code is set | A short code is set | A code of 16 bytes or more is set |
-|---|---|---|---|
-| `CodePairReq` | refused with `NeedsCode` | answered | answered |
-| `PairReq` with `peer_epoch` 0 | answered | refused with `TooOldForCode` | answered |
-| `PairReq` with `peer_epoch` 1 | answered | refused with `HasNoCode` | refused with `HasNoCode` |
-| `PairReq` with `peer_epoch` 2 | refused with `NeedsCode` | ignored | ignored |
+| Request | No code is set | A code is set |
+|---|---|---|
+| `CodePairReq` | refused with `NeedsCode` | answered |
+| `PairReq` with `peer_epoch` 0 | answered | refused with `TooOldForCode` |
+| `PairReq` with `peer_epoch` 1 | answered | refused with `HasNoCode` |
+| `PairReq` with `peer_epoch` 2 | refused with `NeedsCode` | ignored |
 
-The bridge sends nothing to a device that it refuses. It must not answer a `PairReq` when the code is short, whatever the request says, because `confirm` in a `PairResp` lets anybody try codes offline.
+The bridge sends nothing to a device that it refuses. It must not answer a `PairReq` while a code is set, whatever the request says, because `confirm` in a `PairResp` lets anybody try codes offline. Earlier versions answered if the code had 16 bytes or more, but a long code can be as easy to guess as a short one.
 
 Each answer to a new `CodePairReq` lets the other side try one code. While **Pair new devices** is on, the bridge gives 10 of them. At the next one it refuses with `TooManyTries` and turns **Pair new devices** off. The same answer to a resent request doesn't count.
 
@@ -816,7 +821,7 @@ A device that listens hears this at once, because the bridge nudges it. If the b
 | Flash | Key, bridge MAC | Committed when pairing succeeds. The MAC also when a bridge with the same key answers from another one, after a [restore](#backup-message) |
 | Flash | Id of the last batch | Committed before its commands are applied |
 | Flash | Wi-Fi channel | When the bridge answered on another one |
-| RTC memory | `counter`, bridge epoch, search backoff, wins of low power, sleeps with late values, and a copy of the above | Written before deep sleep, cleared on wake |
+| RTC memory | `counter`, bridge epoch, search backoff, wins of low power, sleeps with late values, number and time of the wakes, and a copy of the above | Written before deep sleep, cleared on wake |
 
 If a commit fails, the device must not send or apply anything. It restarts.
 
@@ -1090,16 +1095,16 @@ Every component has these keys, in this order, when they apply.
 | Key | Value | Present |
 |---|---|---|
 | `platform` | From the kind table | Always |
-| `name` | Entity `name` | Always |
+| `name` | Entity `name`, or `null` if it is empty or the name of the device | Always |
 | `unique_id` | `espnow2mqtt_<mac>_<key>` | Always |
 | `state_topic` | From the kind table | When the kind table names one |
 | `event_types` | Entity `options` | `Event` |
 | `availability` | Only the topic of the bridge, or the state topic of a `Presence` | `Event` and `Presence` |
 | `command_topic` | `espnow2mqtt/<mac>/set/<key>` | When the kind table says yes |
 | `options` | Entity `options` | `Select` |
-| `min`, `max`, `step` | Entity `range` | `Number` |
+| `min`, `max`, `step` | Entity `range`, with a `step` of at least 0.001 | `Number` |
 | `unit_of_measurement` | Entity `unit` | When present |
-| `device_class` | Entity `device_class` | When present |
+| `device_class` | Entity `device_class` | When present. A `Sensor` with a `unit` that Home Assistant doesn't take for this class goes without it |
 | `state_class` | Entity `state_class` | When present |
 | `entity_category` | Entity `entity_category` | When present |
 | `icon` | Entity `icon` | When present |
@@ -1107,7 +1112,7 @@ Every component has these keys, in this order, when they apply.
 | `expire_after` | `expire_after_s` | When the kind table says yes and `expire_after_s` is above 0 |
 
 - Only the `sensor` and `binary_sensor` platforms accept `expire_after`.
-- The optional entity fields pass through unchanged. Home Assistant drops keys that a platform does not support.
+- All other optional entity fields pass through unchanged. Home Assistant drops keys that a platform does not support.
 
 ### Update message
 
@@ -1241,6 +1246,8 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 `route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. Only then there is also `relay`, which is always the MAC address, such as `"relay":"246f28a1b2c4"`. With two relays in a row, it is the one that the bridge heard, and `"relays":2` says that there are two. The bridge takes that from the `ttl`, which isn't authenticated, so it is only for showing. `"first_relay":"246f28a1b2c5"` is then the other one, if the last relay has said it in a [`Hello`](#hello) within the last 2 minutes. Bridges up to 0.20.0 send neither. `rssi` is then the signal of that relay. `"relay_rssi":-61` says how well this relay hears the device itself, from the relay's last [`Hello`](#hello). With two relays, it is `"first_relay_rssi":-61` and from the first of them, because the device's packet went there. Bridges up to 0.28.1 send `relay_rssi` then too, but it is from the last one. The signal is missing until the relay has said it, and always if the relay is an ESP8266 or runs a version before 0.14.0. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
 
 `"awake":true` is there if the device said `listening` in its last [Hello](#hello). Such a device talks to the bridge at least every 60 seconds, so somebody who doesn't hear from it for longer knows that it is gone. After a restart of the bridge, it is missing until the device's next `Hello`.
+
+`"awake_ms":420,"wakes_every_s":600` is there for a device that sleeps, if it said type 4 in the extras of a [Hello](#hello). It was awake for 420 ms each time on average, and woke every 600 seconds. Both are about the wakes since it said so before. `wakes_every_s` is missing until the bridge has heard it twice. The bridge sends the message right after such a `Hello`, also within the 60 seconds.
 
 ### Call message
 

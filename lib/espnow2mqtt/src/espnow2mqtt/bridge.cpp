@@ -438,21 +438,41 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
     tell_presence(mac, device, true, out);
   }
   if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
-    device.diagnostics_at = now;
-    std::optional<unsigned> loss;
-    if (device.loss.has_enough()) loss = device.loss.percent();
-    Route way = route(header, radio.source);
-    if (const std::optional<TwoRelays>& two = device.two_relays;
-        two && way.relays == 2 && way.relay == two->last && now - two->at <= kFirstRelayLapsesMs) {
-      way.first_relay = two->first;
-    }
-    // The last of two relays can hear the device too, but the packet didn't come that way
-    const std::optional<Mac>& hears_it = way.relays == 2 ? way.first_relay : way.relay;
-    for (const RelaySignal& signal : device.relay_signals) {
-      if (hears_it == signal.relay) way.relay_rssi = signal.rssi;
-    }
-    publish(diagnostics_message(mac, radio.rssi, loss, way, device.listening),
-            false, out);
+    publish_diagnostics(header, device, now, out);
+  }
+}
+
+void Bridge::publish_diagnostics(const Header& header, Device& device, uint64_t now,
+                                 Effects& out) {
+  device.diagnostics_at = now;
+  std::optional<unsigned> loss;
+  if (device.loss.has_enough()) loss = device.loss.percent();
+  Route way = route(header, device.contact->source);
+  if (const std::optional<TwoRelays>& two = device.two_relays;
+      two && way.relays == 2 && way.relay == two->last && now - two->at <= kFirstRelayLapsesMs) {
+    way.first_relay = two->first;
+  }
+  // The last of two relays can hear the device too, but the packet didn't come that way
+  const std::optional<Mac>& hears_it = way.relays == 2 ? way.first_relay : way.relay;
+  for (const RelaySignal& signal : device.relay_signals) {
+    if (hears_it == signal.relay) way.relay_rssi = signal.rssi;
+  }
+  publish(diagnostics_message(header.origin, device.contact->rssi, loss, way, device.listening,
+                              device.wakes ? device.wakes->usual : Wake{}),
+          false, out);
+}
+
+// The device says totals since it got power. What changed since the last time tells what it
+// does now.
+void Bridge::use_wakes(Device& device, const Wakes& total, uint64_t now) {
+  const std::optional<ToldWakes> last = device.wakes;
+  const bool goes_on = last && total.count > last->total.count;
+  const uint32_t wakes = total.count - (goes_on ? last->total.count : 0);
+  if (wakes == 0) return;
+  const uint32_t awake_ms = total.awake_ms - (goes_on ? last->total.awake_ms : 0);
+  device.wakes = ToldWakes{total, now, {awake_ms / wakes, std::nullopt}};
+  if (goes_on) {
+    device.wakes->usual.every_s = static_cast<uint32_t>((now - last->at) / wakes / 1000);
   }
 }
 
@@ -502,6 +522,11 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       device.listened_at = now;
       device.watched = std::move(hello->paths);
       device.passes_long_frames = hello->passes_long_frames;
+      if (hello->listening) device.wakes.reset();
+      if (hello->wakes) {
+        use_wakes(device, *hello->wakes, now);
+        publish_diagnostics(header, device, now, out);  // the next packet can be hours away
+      }
       tell_watched(header, device, out);
       if (hello->confirm) device.commands.confirm(*hello->confirm);
       for (const HeardDevice& signal : hello->signals) {
@@ -1153,16 +1178,14 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
               packet.header.seq.epoch, 0, candidate_->response, radio.source, out);
 }
 
-// If the device and the bridge can't agree on a code. An old answer to a short one would
-// let anybody who asks for it find the code, also that of a new device.
+// If the device and the bridge can't agree on a code. An old answer would let anybody who
+// asks for it try codes at home, also the code of a new device. So there is none for a code.
 std::optional<Error> Bridge::refusal_for_code(const Packet& packet) const {
   const bool has_code = packet.header.type == PacketType::CodePairReq ||
                         says_code_support(packet, CodeSupport::HasCode);
   if (has_code) return code_.empty() ? std::optional(Error::NeedsCode) : std::nullopt;
   if (code_.empty()) return std::nullopt;
-  if (says_code_support(packet, CodeSupport::NoCode)) return Error::HasNoCode;
-  if (code_.size() < kMinCodeForPairResp) return Error::TooOldForCode;
-  return std::nullopt;
+  return says_code_support(packet, CodeSupport::NoCode) ? Error::HasNoCode : Error::TooOldForCode;
 }
 
 Result<Bridge::Candidate> Bridge::make_candidate(const Mac& mac, const CodePairReq& request,
@@ -1180,8 +1203,9 @@ Result<Bridge::Candidate> Bridge::make_candidate(const Mac& mac, const CodePairR
                      encode(CodePairResp{request.device, bridge_key, result->confirm}),
                      result->key, now};
   }
+  // A PairReq gets an answer only while no code is set
   Result<PairingResult> result = derive_pairing(
-      *shared, PairingTranscript{request.device, bridge_key, mac, own_.mac, code_});
+      *shared, PairingTranscript{request.device, bridge_key, mac, own_.mac, std::string()});
   if (!result) return result.error();
   return Candidate{mac, PacketType::PairReq, request.device,
                    encode(PairResp{request.device, bridge_key, result->confirm}), result->key, now};

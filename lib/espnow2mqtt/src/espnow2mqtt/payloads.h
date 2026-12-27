@@ -80,8 +80,15 @@ inline bool operator==(const FirstRelay& a, const FirstRelay& b) {
   return a.device == b.device && a.relay == b.relay;
 }
 
+// What a device on a battery has done since it got power, to tell how long the battery lasts
+struct Wakes {
+  uint32_t count = 0;     // wakes from deep sleep that are over
+  uint32_t awake_ms = 0;  // in all of them
+};
+
 // Bytes in a Hello, as one of its extras
 constexpr size_t kFirstRelaySize = 14;
+constexpr size_t kWakesSize = 10;
 constexpr size_t kPassesLongSize = 2;
 
 struct Hello {
@@ -91,6 +98,7 @@ struct Hello {
   std::vector<HeardDevice> signals{};   // only if the bridge wants them
   std::vector<FirstRelay> first_relays{};  // only if it takes extras
   bool passes_long_frames = false;         // the same. A relay can pass them on
+  std::optional<Wakes> wakes{};            // the same
 };
 
 Result<Bytes> encode(const Hello& hello);
