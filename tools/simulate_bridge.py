@@ -5,8 +5,8 @@
 It answers "Pair new devices", "Forget" and updates as the firmware does. Type "refuse", "offline",
 "online", "pair", "report" or "press" and Enter to make that happen. "refuse BadVersion" gives
 another reason. After "quiet", the bedroom climate stops reporting, and after "talk" it goes on.
-"more" adds four lamps, one of them with a blind, and "fewer" removes them. "renew" gives the button a new key, as if it had
-paired again.
+"more" adds four lamps, with a blind, a fan and a color light among them, and "fewer" removes
+them. "renew" gives the button a new key, as if it had paired again.
 Needs paho-mqtt.
 """
 
@@ -94,7 +94,28 @@ LAMPS = [
 LAMPS[0]["entities"].append(
     entity("binary_sensor", "battery", "Battery", "ON", device_class="battery")
 )
-LAMPS[3]["entities"].append(entity("cover", "blind", "Blind", "open"))
+# The topics of what a command can set are those of the entity, as the bridge writes them
+LAMPS[3]["entities"].append(
+    entity("cover", "blind", "Blind", "open",
+           position_topic="espnow2mqtt/a10203040513/state/blind",
+           position_template="{{ 100 if value == 'open' else 0 }}",
+           set_position_topic="espnow2mqtt/a10203040513/set/blind",
+           set_position_template="position={{ position }}")
+)  # fmt: skip
+LAMPS[2]["entities"].append(
+    entity("fan", "fan", "Fan", "OFF",
+           percentage_command_topic="espnow2mqtt/a10203040512/set/fan",
+           percentage_command_template="speed={{ value }}", speed_range_max=3)
+)  # fmt: skip
+LAMPS[0]["entities"].append(
+    entity("light", "spot", "Spot", schema="template", command_on_template="ON",
+           command_off_template="OFF", brightness_template="{{ value_json.get('brightness', '') }}",
+           color_temp_template="{{ value_json.get('color_temp', '') }}",
+           min_mireds=153, max_mireds=500,
+           red_template="{{ (value_json.get('color') or [None] * 3)[0] }}",
+           green_template="{{ (value_json.get('color') or [None] * 3)[1] }}",
+           blue_template="{{ (value_json.get('color') or [None] * 3)[2] }}")
+)  # fmt: skip
 LAMPS[1]["entities"].append(
     entity("light", "dimmer", "Dimmer", schema="template", command_on_template="ON",
            command_off_template="OFF", brightness_template="{{ value_json.get('brightness', '') }}")
@@ -198,7 +219,7 @@ class Simulation:
                 fields["value_template"] = "{{ value_json['tag'] }}"
             elif e["platform"] != "button":
                 fields["state_topic"] = f"{base}/state/{e['key']}"
-            if e["platform"] in ("switch", "number", "select", "button", "light", "cover"):
+            if e["platform"] in ("switch", "number", "select", "button", "light", "cover", "fan"):
                 fields["command_topic"] = f"{base}/set/{e['key']}"
             if known["expire_after"] and "sensor" in e["platform"]:
                 fields["expire_after"] = known["expire_after"]
