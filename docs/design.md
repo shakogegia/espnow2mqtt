@@ -296,6 +296,8 @@ Home Assistant doesn't drop an entity when a new discovery message leaves it out
 
 The description carries an expiry time in seconds, and the discovery config of each sensor and binary sensor sets `expire_after` from it. Those are the only MQTT platforms that accept `expire_after`. The entity becomes unavailable when its reports stop. A door contact reports only when the door moves, so a device that is always on repeats its binary and text sensors after half of that time.
 
+It repeats everything else once an hour, because a broker can lose what it retained. A Mosquitto without `persistence true` does so at every restart, and then Home Assistant wouldn't know if a lamp is on until somebody switches it. A sensor with an expiry time is the exception. It reports each time it measures, so one that stops has to expire.
+
 The bridge also says when a whole device is gone, on its `reachable` topic. A device that is always on is gone after 5 minutes of silence, because it says `Hello` every 50 seconds. A sleeping device is gone after its expiry time. Without one it never is, because a door contact can be silent for months and still work. The message is retained, and it also says if the device is always on, so a bridge that restarts knows which silence means something. A bridge first listens for as long again after each connect, so its own absence makes no device look gone.
 
 When a device is gone, Home Assistant shows its entities as unavailable, except for these:
