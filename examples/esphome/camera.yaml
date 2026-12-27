@@ -24,7 +24,7 @@ substitutions:
   pair_pin: GPIO13
   lamp_pin: GPIO4  # the white LED on the front
   # Where ESPHome gets the code.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-camera

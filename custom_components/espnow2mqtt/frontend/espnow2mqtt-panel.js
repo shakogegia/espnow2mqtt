@@ -3262,7 +3262,7 @@ class Espnow2MqttPanel extends LitElement {
     const key = this._data.firmware_key;
     const lines = [
       "external_components:",
-      "  - source: github://shakogegia/espnow2mqtt@main",
+      "  - source: github://shakogegia/espnow2mqtt@stable",
       "    refresh: 0s",
       "    components: [espnow2mqtt_device]",
       "",
