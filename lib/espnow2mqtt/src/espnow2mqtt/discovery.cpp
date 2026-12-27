@@ -10,6 +10,7 @@
 #include <iterator>
 #include <utility>
 
+#include "espnow2mqtt/action.h"
 #include "espnow2mqtt/alarm.h"
 #include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/date_time.h"
@@ -68,6 +69,8 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::Vacuum,       "vacuum",        Feed::State, true,   false,  false, false},
     {EntityKind::LawnMower,    "lawn_mower",    Feed::Other, true,   false,  false, false},
     {EntityKind::Picture,      "image",         Feed::None,  false,  false,  false, false},
+    // Home Assistant has no entity for it, so it gets a topic for its values and nothing else
+    {EntityKind::Action,       "",              Feed::None,  true,   false,  false, false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -640,7 +643,7 @@ std::string removal_payload(const Mac& device, const BridgeId& bridge, const Des
   // A component with only a platform takes about a fifth of a whole one.
   JsonObject json = open_payload(device, bridge, description, previous.entities.size() / 5);
   for (const Entity& old : previous.entities) {
-    if (has_component(description, old)) continue;
+    if (platform(old.kind).name.empty() || has_component(description, old)) continue;
     json.raw(old.key, JsonObject().string("platform", platform(old.kind).name).str());
   }
   if (loses_updates(description, previous)) {
@@ -785,6 +788,7 @@ std::string discovery_payload(const Mac& device, const BridgeId& bridge,
                               const Description& description) {
   JsonObject json = open_payload(device, bridge, description, description.entities.size());
   for (const Entity& entity : description.entities) {
+    if (platform(entity.kind).name.empty()) continue;
     json.raw(entity.key, component(device, bridge, description, entity));
   }
   return close_payload(device, bridge, description, json);
@@ -1124,6 +1128,12 @@ Result<Value> parse_command(const Entity& entity, std::string_view payload) {
   if (entity.kind == EntityKind::Notify) {
     if (payload.empty()) return Error::BadValue;
     payload = cut(payload, kMaxContent);  // the start of a long message is better than nothing
+    return Value(Part{0, 1, Bytes(payload.begin(), payload.end())});
+  }
+  if (entity.kind == EntityKind::Action) {
+    // Half of the values are worse than none, so a long one is refused and not cut
+    if (payload.size() > kMaxContent) return Error::TooLarge;
+    if (Result<ActionValues> values = parse_action_values(payload); !values) return values.error();
     return Value(Part{0, 1, Bytes(payload.begin(), payload.end())});
   }
   if (entity.kind == EntityKind::AlarmPanel) {
