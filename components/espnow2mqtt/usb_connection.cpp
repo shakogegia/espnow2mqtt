@@ -210,6 +210,7 @@ void UsbConnection::handle_message_(const e2m::UsbMessage &message) {
         return;
       this->disconnect_();
       const uint8_t count = fields.u8();
+      this->takes_filters_ = fields.u8() & e2m::kUsbTakesFilters;  // 0 if it isn't there
       this->link_.send(e2m::UsbToComputer::Ready, {&count, 1});
       this->connected_ = true;
       for (const std::string &topic : this->topics_)
@@ -432,7 +433,10 @@ void UsbConnection::answer_(uint16_t request, const std::string &error) {
 }
 
 bool UsbConnection::publish(const std::string &topic, const std::string &payload, bool retain) {
-  if (!this->connected_ || this->link_.waiting() >= MAX_WAITING)
+  if (!this->connected_)
+    return false;
+  // An empty message is short and clears a topic, and the subscription that needs that comes next
+  if (!payload.empty() && this->link_.waiting() >= MAX_WAITING)
     return false;
   e2m::Writer message(3 + topic.size() + payload.size());
   message.u8(retain ? 1 : 0);

@@ -862,7 +862,7 @@ All messages of the bridge use QoS 0, because an MQTT client may send a message 
 
 After every connect, the bridge publishes discovery and its own state again. It also publishes again the values that it published in the last 45 seconds before the connection ended, at most 64, each after the discovery of its device. A value that can expire is left out if it is older than 30 seconds. Events and calls are never published again.
 
-The bridge subscribes to `espnow2mqtt/<mac>/set/+` for each of its devices, and otherwise to exact topics only. Before that, it clears a retained message on each command topic of the device, because a retained command would run again at every connect. On a USB cable, it subscribes only to exact topics, because Home Assistant passes on nothing else.
+The bridge subscribes to `espnow2mqtt/<mac>/set/+` for each of its devices, and otherwise to exact topics only. Before that, it clears a retained message on each command topic of the device, because a retained command would run again at every connect. On a USB cable, Home Assistant allows no other wildcard, and its `Connected` message says that it takes this one. With an older version of the integration, which refuses it, the bridge subscribes to each command topic by itself.
 
 ### Bridge names
 

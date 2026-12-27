@@ -46,6 +46,10 @@ NO_BROKER = "no_broker"
 # What a bridge uses on the broker, see docs/protocol.md
 TOPICS = ("espnow2mqtt/", "homeassistant/device/espnow2mqtt_", "statestream/")
 
+# All commands of one device. Nothing else may have a wildcard.
+COMMANDS = re.compile(r"espnow2mqtt/[0-9a-f]{12}/set/\+")
+TAKES_FILTERS = 1  # says that to the bridge
+
 COLORS = re.compile(rb"\x1b\[[0-9;]*m")
 SECRETS = re.compile(rb"\x1b\[8m.*?(?:\x1b\[28m|\Z)", re.DOTALL)  # which a terminal doesn't show
 
@@ -309,7 +313,7 @@ class UsbBridge(asyncio.Protocol):
                     self._publish(topic, body[3 + size :], retain=body[0] != 0)
             case FromBridge.SUBSCRIBE if self._ready:
                 topic = body.decode(errors="replace")
-                if _is_of_a_bridge(topic):
+                if COMMANDS.fullmatch(topic) or _is_of_a_bridge(topic):
                     self._broker.async_subscribe(topic)
             case FromBridge.UNSUBSCRIBE if self._ready:
                 self._broker.async_unsubscribe(body.decode(errors="replace"))
@@ -381,7 +385,7 @@ class UsbBridge(asyncio.Protocol):
             self._broker.async_publish(topic, payload, retain=True)
         self._count = (self._count + 1) % 256
         self._ready = False
-        self._send(ToBridge.CONNECTED, bytes([self._count]))
+        self._send(ToBridge.CONNECTED, bytes([self._count, TAKES_FILTERS]))
 
     @callback
     def _broker_disconnected(self) -> None:

@@ -53,7 +53,11 @@ void Computer::run() {
       this->connected_ = true;
       for (const Chip::Message &message : std::exchange(this->late_, {}))
         broker_publish(message);
-      this->send_(UsbToBridge::Connected, {++this->count_});
+      if (this->takes_filters) {
+        this->send_(UsbToBridge::Connected, {++this->count_, kUsbTakesFilters});
+      } else {
+        this->send_(UsbToBridge::Connected, {++this->count_});
+      }
     } else {
       this->disconnect_();
       this->send_(UsbToBridge::Disconnected, {});
@@ -128,6 +132,7 @@ void Computer::handle_(uint8_t type, ByteView body) {
     }
     case UsbToComputer::Subscribe:
       if (this->ready_) {
+        CHECK(this->takes_filters || text_of(body).find('+') == std::string::npos);
         chip.double_subscriptions += chip.client_topics.count(text_of(body));
         broker_subscribe(text_of(body));
       }
