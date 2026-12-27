@@ -55,7 +55,7 @@ async def entry(hass, enable_custom_integrations, mqtt_mock, hass_storage):
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await send(hass, f"{BRIDGE}/availability", "online")
-    await send(hass, f"{BRIDGE}/health", {"max_links": 2, "links_version": 2})
+    await send(hass, f"{BRIDGE}/health", {"max_links": 2, "links_version": 3})
     await describe(
         hass,
         BUTTON,
@@ -174,7 +174,10 @@ async def test_a_link_reaches_the_bridge(entry, add, remove, mqtt_mock):
         ("ON", {"trigger": "humidity", "when": "above 60 57\n"}),
         ("ON", {"trigger": "status", "when": "above 60 57"}),
         ("ON", {"trigger": "rssi", "when": "above -60 -65"}),
-        ("TOGGLE+60", {}),
+        ("TOGGLE+90000", {}),
+        ("NEXT", {}),
+        ("NEXT", {"control": "garage"}),
+        ("NEXT+60", {"control": "blind"}),
         ("BRIGHTER", {}),
         ("ON,brightness=20", {}),
         ("ON,brightness=0", {"control": "dimmer"}),
@@ -278,6 +281,18 @@ async def test_sensors_and_ends_need_a_newer_bridge(hass, entry, add, mqtt_mock,
     async_fire_mqtt_message(hass, f"{BRIDGE}/health", json.dumps({"max_links": 2}))
     await hass.async_block_till_done()
     assert await add(command, **fields) == "links_unsupported"
+
+
+@pytest.mark.parametrize(("command", "control"), [("TOGGLE+300", "light"), ("NEXT", "blind")])
+async def test_one_button_needs_the_newest_bridge(hass, entry, add, mqtt_mock, command, control):
+    assert await add(command, control=control) is None
+    text = last_list(mqtt_mock)
+    assert dump("links", text) == text
+    assert shown(entry)[0]["works"]
+    await send(hass, f"{BRIDGE}/health", {"max_links": 2, "links_version": 2})
+    assert await add(command, control=control) == "links_unsupported"
+    # What that bridge can do still goes
+    assert await add("ON+300", control=control if control == "light" else "relay") is None
 
 
 async def test_a_change_takes_the_place_of_the_old_one(entry, add, change_links, mqtt_mock):
@@ -478,5 +493,5 @@ def test_the_page_offers_what_the_bridge_accepts():
     assert sorted(offered) == sorted(dump("linkable").split())
     for key, known in offered.items():
         for command in known:
-            depends = command in ("TOGGLE", *CAN_DIM)
+            depends = command in ("TOGGLE", "NEXT", *CAN_DIM)
             assert depends or dump(key, command), f"the bridge refuses {key} {command}"

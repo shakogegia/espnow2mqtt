@@ -19,6 +19,7 @@ constexpr size_t kMaxDevices = 32;  // of one bridge
 inline constexpr char kForgetKey[] = "e2m_forget";
 // The firmware of a device that takes updates.
 inline constexpr char kUpdateKey[] = "e2m_update";
+inline constexpr char kPlaceKey[] = "e2m_place";
 
 std::string mac_text(const Mac& mac);
 std::string device_id(const Mac& device);
@@ -140,6 +141,10 @@ struct Wake {
 // device never sleeps, as far as the bridge knows.
 Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned> loss_percent,
                             const Route& route, bool awake, const Wake& wake = {});
+// For somebody who looks for a good place for the device: its latest diagnostics message, and how
+// many of the last questions it answered.
+Message place_message(const Mac& device, const std::optional<Message>& diagnostics, size_t asked,
+                      size_t answers);
 
 // The text is for people. Programs read the other fields.
 struct LastPairing {
