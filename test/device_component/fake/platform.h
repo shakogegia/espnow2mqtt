@@ -75,6 +75,9 @@ class Component {
   virtual void on_powerdown() {}
   void mark_failed(const char *) { this->failed_ = true; }
   bool is_failed() const { return this->failed_; }
+  void status_set_warning(const char *) { this->warns = true; }
+  void status_clear_warning() { this->warns = false; }
+  bool warns{false};  // a status LED blinks
 
   /// ESPHome's scheduler calls these. A new one with the same name replaces the old one
   void set_timeout(const std::string &name, uint32_t after_ms, std::function<void()> &&callback) {
@@ -161,6 +164,11 @@ template<typename... Ts> class Action {
  public:
   virtual ~Action() = default;
   virtual void play(const Ts &...x) = 0;
+};
+template<typename... Ts> class Condition {
+ public:
+  virtual ~Condition() = default;
+  virtual bool check(const Ts &...x) = 0;
 };
 template<typename T> class Parented {
  public:

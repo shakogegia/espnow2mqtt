@@ -630,6 +630,41 @@ TEST(automations_get_states_and_messages_of_home_assistant) {
   CHECK((messages == Strings{"Dinner is ready", story}));
 }
 
+TEST(automations_know_if_the_bridge_answers) {
+  Test test;
+  pair(false);
+  Boot boot;
+  Trigger<> on_connect;
+  Trigger<> on_disconnect;
+  Strings heard;
+  on_connect.on_trigger = [&] { heard.push_back("there"); };
+  on_disconnect.on_trigger = [&] { heard.push_back("gone"); };
+  boot.device.set_on_connect(&on_connect);
+  boot.device.set_on_disconnect(&on_disconnect);
+  espnow2mqtt_device::ConnectedCondition<> connected;
+  connected.set_parent(&boot.device);
+  boot.add_all();
+  CHECK(!connected.check());
+  boot.device.setup();
+  CHECK(boot.device.warns);
+  boot.run(2000);
+  CHECK(heard == Strings{"there"});
+  CHECK(connected.check());
+  CHECK(!boot.device.warns);
+
+  // It asks at least once a minute, so it notices by itself
+  world->in_range = false;
+  boot.run(70000);
+  CHECK((heard == Strings{"there", "gone"}));
+  CHECK(!connected.check());
+  CHECK(boot.device.warns);
+
+  world->in_range = true;
+  boot.run(70000);
+  CHECK((heard == Strings{"there", "gone", "there"}));
+  CHECK(!boot.device.warns);
+}
+
 TEST(the_id_of_a_tag_arrives) {
   Test test;
   world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");

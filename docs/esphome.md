@@ -57,6 +57,7 @@ Everything that has a `name` shows up in Home Assistant, with its unit and icon.
 | The sensors `wifi_signal` and `wifi_info`, and the binary sensor `status` | Remove them. The [ESP-NOW page](home-assistant.md) shows the signal, and if the device is there |
 | `platform: homeassistant` under `sensor`, `text_sensor` or `binary_sensor` | [Read the state](#options) with `watch` |
 | `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options) |
+| `api.connected` or `wifi.connected` in a condition | Ask [if the bridge answers](#connected) with `espnow2mqtt_device.connected` |
 | `platform: homeassistant` or `sntp` under `time` | [Take the time from the bridge](types.md#dates-and-times) with `platform: espnow2mqtt_device` |
 
 Does the device send video, sound or other large data? Then leave it on Wi-Fi. ESP-NOW is for short messages.
@@ -116,6 +117,25 @@ binary_sensor:
 ```
 
 The [examples with a battery](examples.md) have one for a device that sleeps.
+
+## Notice that the bridge is gone {#connected}
+
+A device can do something by itself while the bridge doesn't answer, such as turn a heater off or show it on a display:
+
+```yaml
+espnow2mqtt_device:
+  on_connect:
+    - logger.log: "The bridge is there"
+  on_disconnect:
+    - switch.turn_off: heater
+```
+
+In an automation, the condition `espnow2mqtt_device.connected` asks for the same. In a lambda, it is `id(bridge).is_connected()`, if you put `id: bridge` under `espnow2mqtt_device`.
+
+- A device that is always on asks the bridge at least once a minute, so it takes up to about a minute to notice.
+- After each start, and so after each deep sleep, the device is not connected until the first answer.
+- The bridge also answers while Home Assistant or the MQTT broker is away. To notice that too, [read a state](#options) with `watch`, such as one that an automation changes every few minutes.
+- ESPHome's [`status_led`](https://esphome.io/components/status_led/) blinks while a device that is always on can't reach the bridge, or isn't paired yet.
 
 ## Start with a new device {#first-device}
 

@@ -513,6 +513,8 @@ void DeviceSession::tune(uint8_t channel, bool low_power, DeviceEffects& out) {
 }
 
 void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
+  // With fewer, the device was only too busy to send
+  if (request_ && request_->sends >= kKnownChannelSends) connected_ = false;
   release();
   wants_signals_ = false;  // an older bridge may have taken over
   unused_answers_ = 0;
@@ -597,6 +599,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   if (!request_ || ack->in_reply_to != request_->counter) return;
 
   reached_bridge_ = true;
+  connected_ = !ack->forgotten;
   if (ack->forgotten) return be_forgotten(out);
   bridge_epoch_ = packet.header.seq.epoch;
   relayed_ = sender != packet.header.origin;
