@@ -92,7 +92,13 @@ interface Entity {
   remove: () => void
 }
 
-export function convert(input: string): Result {
+/** Returns the public key for updates that the ESP-NOW page puts behind the # of the address */
+export function keyFrom(hash: string): string | undefined {
+  const key = new URLSearchParams(hash.replace(/^#/, '').replaceAll('+', '%2B')).get('key') ?? ''
+  return /^B[A-Za-z0-9+/]{86}=$/.test(key) ? key : undefined
+}
+
+export function convert(input: string, key?: string): Result {
   const source = input.replace(/\r\n?/g, '\n')
   const result: Result = { text: source, changes: [], todos: [], asks: false }
   const refuse = (text: string, line?: number, link?: Link): Result => ({ ...result, problem: { text, line, link } })
@@ -484,7 +490,10 @@ export function convert(input: string): Result {
     const at = lineEnd(source, device.value ? end(source, device.value) : end(source, device.key))
     edits.push({ from: at, to: at, text: `\n${watch.join('\n')}` })
   } else if (!device && (!isPart || watch.length)) {
-    block.push(`${DEVICE}:`, ...watch, '')
+    // An ESP8266 can't go back to its old firmware, so its owner has to decide that
+    const updates = key && !isPart && find('esp32') ? ['  updates:', `    public_key: "${key}"`] : []
+    if (updates.length) change('`updates` is new. With the key of your Home Assistant, new versions come over ESP-NOW and need no cable.')
+    block.push(`${DEVICE}:`, ...updates, ...watch, '')
   }
   if (packages.length) {
     const own = top.filter((pair) => !PARTS[keyOf(pair)] || removes(pair.value)).map(keyOf)
