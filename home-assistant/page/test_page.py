@@ -2183,6 +2183,29 @@ def test_a_new_board_takes_the_place_of_a_broken_one(page):
     assert page.url.endswith("/device/a90203040506")
 
 
+def test_pairing_offers_the_place_of_one_that_went_silent(page, bridge):
+    dialog = start_pairing(page)
+    with_data(
+        page,
+        """(data) => {
+            const old = { ...data.devices[0], mac: "a90203040506", name: "Window contact" };
+            data.devices.push({ ...old, device_id: null, quiet: window.quiet ?? false });
+            return data;
+        }""",
+    )
+    bridge("pair")
+    expect(dialog).to_contain_text("Window contact is paired")
+    offer = dialog.get_by_role("button", name="take its place")
+    expect(offer).to_have_count(0)
+    page.locator("espnow2mqtt-panel").evaluate(
+        "(panel) => { window.quiet = true; panel._receive(panel._data); }"
+    )
+    offer.click()
+    expect(dialog.get_by_role("heading")).to_have_text("Replace Window contact")
+    expect(dialog.get_by_label("New device")).not_to_have_value("")
+    dialog.get_by_role("button", name="Cancel").click()
+
+
 def test_a_device_can_replace_the_one_that_it_was_on_wifi(page):
     device_row(page, "Garden sensor").click()
     expect(page.get_by_text("Values and controls")).to_be_visible()
