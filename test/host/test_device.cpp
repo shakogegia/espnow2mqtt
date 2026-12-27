@@ -410,8 +410,9 @@ TEST(device_refuses_inputs_that_the_bridge_would_refuse) {
   CHECK_ERROR(rig.session.add_event(kDoor, 0), Error::BadValue);
   CHECK_ERROR(rig.session.add_call(Call{"light", "", ""}), Error::BadAction);
   CHECK_ERROR(rig.session.watch({"light/desk"}), Error::BadPath);
-  CHECK_ERROR(rig.session.watch(std::vector<std::string>(20, "sensor.a_long_name")),
-              Error::TooLarge);
+  std::vector<std::string> many;
+  for (char c = 'a'; c < 'a' + 20; ++c) many.push_back(std::string("sensor.a_long_name_") + c);
+  CHECK_ERROR(rig.session.watch(many), Error::TooLarge);
   for (size_t i = 0; i < kMaxQueuedEvents; ++i) CHECK(rig.session.add_event(kButton, 0).ok());
   CHECK_ERROR(rig.session.add_event(kButton, 0), Error::QueueFull);
   CHECK(rig.session.set_value(kDoor, true).ok());
@@ -811,6 +812,8 @@ TEST(a_path_that_is_watched_twice_is_answered_once) {
   rig.hear(State{Ack{rig.sent().header.seq.counter}, {"on"}});
   CHECK_EQ(rig.last.states.size(), size_t{1});
   CHECK(rig.session.idle());
+  // It also takes room only once
+  REQUIRE_OK(rig.session.watch(std::vector<std::string>(20, "sensor.a_long_name")));
 }
 
 TEST(states_that_did_not_fit_are_asked_for_at_once) {
@@ -1104,4 +1107,31 @@ TEST(a_forgotten_device_drops_its_key_and_what_waits) {
     CHECK(!rig.tick(60000).send);
     CHECK_ERROR(rig.session.add_event(kButton, 0), Error::NotPaired);
   }
+}
+
+// An ESP8266 with ESPHome has moved its pairing out of ESPHome's preferences.
+TEST(old_flash_counts_until_it_has_moved_and_if_an_older_version_ran_again) {
+  DeviceFlash old;
+  old.paired = 1;
+  old.epoch = 7;
+  old.key.bytes.fill(1);
+  CHECK(old_flash_counts(old, nullptr));
+  CHECK(old_flash_counts(DeviceFlash{}, nullptr));
+
+  // It has moved. Until the old place is empty, the device may have gone on.
+  DeviceFlash moved = old;
+  CHECK(!old_flash_counts(old, &moved));
+  moved.epoch = 9;
+  CHECK(!old_flash_counts(old, &moved));
+  CHECK(!old_flash_counts(DeviceFlash{}, &moved));
+
+  // An older version went on from where it was
+  old.epoch = 10;
+  CHECK(old_flash_counts(old, &moved));
+  // or found nothing and was paired again
+  old.epoch = 1;
+  old.key.bytes.fill(2);
+  CHECK(old_flash_counts(old, &moved));
+  moved = DeviceFlash{};
+  CHECK(old_flash_counts(old, &moved));
 }

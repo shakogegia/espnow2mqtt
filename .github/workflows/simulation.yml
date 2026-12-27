@@ -1,7 +1,8 @@
 name: Long simulation
 
-# The tests of a pull request run 48 seeds of the simulation, and 60 homes with several bridges. This
-# runs thousands every week, and other ones each time, because some bugs need a rare chain of events.
+# The tests of a pull request run 48 seeds of the simulation, 60 homes with several bridges, 25 days of
+# a bridge and 40 lives of a device. This runs many more every week, and other ones each time, because
+# some bugs need a rare chain of events.
 on:
   schedule:
     - cron: "11 2 * * 0"
@@ -13,6 +14,8 @@ permissions:
 env:
   SEEDS: 20000
   HOMES: 5000  # in each of four parts
+  DAYS: 900  # in each of three parts
+  LIVES: 2000  # in each of four parts
 
 jobs:
   simulate:
@@ -23,7 +26,7 @@ jobs:
       found: ${{ steps.run.outputs.found }}
     steps:
       - uses: actions/checkout@v7
-      - run: make -j4 build/sim build/host_tests
+      - run: make -j4 build/sim build/host_tests build/bridge_sim
       - id: run
         run: |
           export E2M_SIM_SEEDS=$SEEDS E2M_SIM_FIRST=$((GITHUB_RUN_NUMBER * SEEDS))
@@ -35,12 +38,27 @@ jobs:
             parts[part]=$!
           done
           for part in "${parts[@]}"; do wait "$part" || failed=1; done
-          cat homes?.log >> sim.log
+          for part in 0 1 2; do
+            E2M_DAYS=$DAYS E2M_FIRST_DAY=$(((GITHUB_RUN_NUMBER * 3 + part) * DAYS)) \
+              build/bridge_sim random_days > "days$part.log" 2>&1 &
+            parts[part]=$!
+          done
+          E2M_USB=1 E2M_DAYS=200 E2M_FIRST_DAY=$((GITHUB_RUN_NUMBER * 200)) \
+            build/bridge_sim random_days > days_usb.log 2>&1 &
+          parts[3]=$!
+          for part in "${parts[@]}"; do wait "$part" || failed=1; done
+          for part in 0 1 2 3; do
+            E2M_LIVES=$LIVES E2M_FIRST_LIFE=$(((GITHUB_RUN_NUMBER * 4 + part) * LIVES)) \
+              build/host_tests random_lives > "lives$part.log" 2>&1 &
+            parts[part]=$!
+          done
+          for part in "${parts[@]}"; do wait "$part" || failed=1; done
+          cat homes?.log lives?.log days?.log days_usb.log >> sim.log
           cat sim.log
           if [ -n "$failed" ]; then
             {
               echo "found<<END_OF_LIST"
-              grep -E "VIOLATED|random home" sim.log || echo "It ended without a result."
+              grep -E "VIOLATED|random home|random day|random life" sim.log || echo "It ended without a result."
               echo "END_OF_LIST"
             } >> "$GITHUB_OUTPUT"
             exit 1
@@ -70,4 +88,4 @@ jobs:
           $FOUND
           \`\`\`
 
-          \`build/sim 0 1 <seed>\` runs one seed again, and says what happens in it. For a random home, that is \`E2M_FIRST_HOME=<number> E2M_HOMES=1 build/host_tests random_homes\`."
+          \`build/sim 0 1 <seed>\` runs one seed again, and says what happens in it. For a random home, that is \`E2M_FIRST_HOME=<number> E2M_HOMES=1 build/host_tests random_homes\`, and for a random day \`E2M_FIRST_DAY=<number> E2M_DAYS=1 build/bridge_sim random_days\`, with \`E2M_USB=1\` for one over USB. For a random life, it is \`E2M_FIRST_LIFE=<number> E2M_LIVES=1 build/host_tests random_lives\`."

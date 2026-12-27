@@ -6,9 +6,6 @@
 #include <cmath>
 
 #include "describe.h"
-#ifdef USE_ESP8266
-#include "esphome/components/esp8266/preferences.h"
-#endif
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -16,6 +13,9 @@
 #include "esphome/core/progmem.h"
 #include "espnow2mqtt/date_time.h"
 #include "espnow2mqtt/state_cache.h"
+#ifdef USE_ESP8266
+#include "preferences_port.h"
+#endif
 
 namespace esphome::espnow2mqtt_device {
 
@@ -38,47 +38,6 @@ static constexpr const char *SW_VERSION = "ESPHome " ESPHOME_VERSION;
 #endif
 
 #ifdef USE_ESP8266
-/// ESPHome uses the flash sector and the RTC memory that the library would take, so this keeps the
-/// device's data in ESPHome's preferences.
-class PreferencesPort final : public e2m::Esp8266Port {
- public:
-  // Before every other component's, because a preference is found by the order in which they are
-  // made. So another change in the YAML doesn't lose the pairing.
-  PreferencesPort()
-      : flash_(global_preferences->make_preference<e2m::DeviceFlash>(PREFERENCES_KEY, true)),
-        rtc_(global_preferences->make_preference<e2m::DeviceRtc>(PREFERENCES_KEY, false)) {}
-
-  std::optional<e2m::DeviceFlash> load() override {
-    e2m::DeviceFlash flash;
-    if (!this->flash_.load(&flash))
-      return e2m::DeviceFlash{};
-    return flash;
-  }
-  bool save(const e2m::DeviceFlash &flash) override { return this->flash_.save(&flash) && global_preferences->sync(); }
-
-  e2m::DeviceRtc take_rtc() override {
-    e2m::DeviceRtc rtc;
-    const e2m::DeviceRtc none{};
-    if (!this->rtc_.load(&rtc) || !this->rtc_.save(&none))
-      return none;
-    return rtc;
-  }
-  void keep_rtc(const e2m::DeviceRtc &rtc) override { this->rtc_.save(&rtc); }
-
-  std::optional<e2m::UpdateProblem> store_firmware(const e2m::FirmwarePart &part) override {
-    const auto problem = e2m::Esp8266Port::store_firmware(part);
-    // Until the restart, the order to install it is in RTC memory that ESPHome uses too
-    if (!problem && part.last)
-      esp8266::preferences_prevent_write(true);
-    return problem;
-  }
-
- protected:
-  static constexpr uint32_t PREFERENCES_KEY = 0xE2D10001;
-  ESPPreferenceObject flash_;
-  ESPPreferenceObject rtc_;
-};
-
 static e2m::DevicePort &port() {
   static PreferencesPort port;
   return port;
@@ -507,7 +466,11 @@ void Espnow2MqttDevice::add(const char *key, button::Button *button) {
 #endif
 
 void Espnow2MqttDevice::add_watch(const char *path, Trigger<std::string> *on_value) {
-  this->watches_.push_back({path, on_value});
+  this->watches_.push_back({path, on_value, nullptr});
+}
+
+void Espnow2MqttDevice::add_watch(const char *path, StateListener *listener) {
+  this->watches_.push_back({path, nullptr, listener});
 }
 
 bool Espnow2MqttDevice::find_optional_() {
@@ -630,7 +593,11 @@ void Espnow2MqttDevice::start_() {
   }
   for (const Watch &watch : this->watches_) {
     this->device_->watch(watch.path, [this, &watch](const std::optional<std::string> &state) {
-      watch.on_value->trigger(state.value_or("unknown"));
+      if (watch.listener != nullptr) {
+        watch.listener->on_state(state);
+      } else {
+        watch.on_value->trigger(state.value_or("unknown"));
+      }
       this->changed_at_ = millis();
     });
   }

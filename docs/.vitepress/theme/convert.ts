@@ -59,6 +59,7 @@ const TARGETS = ['device_id', 'area_id', 'floor_id', 'label_id', 'target']
 
 const OPTIONS: Link = { text: 'Options', page: 'esphome#options' }
 const ACTIONS: Link = { text: 'Actions with values', page: 'types#actions' }
+const STATES: Link = { text: 'Read a state', page: 'device-actions#read-a-state' }
 const DIRECT: Link = { text: 'Control without Home Assistant', page: 'direct-control' }
 
 const LEFT_ACTIONS: [RegExp, string, Link?][] = [
@@ -137,13 +138,8 @@ export function convert(input: string, key?: string): Result {
 
   const edits: Edit[] = []
   const lost: Todo[] = []
-  const watches: string[] = []
   const removedIds = new Set<string>()
   const removedNodes = new Set<Node>()
-  const usedIds = new Set<string>()
-  walk(root, (node) => {
-    if (isScalar(node) && typeof node.value === 'string') usedIds.add(node.value)
-  })
   const change = (text: string) => {
     if (!result.changes.includes(text)) result.changes.push(text)
   }
@@ -157,7 +153,6 @@ export function convert(input: string, key?: string): Result {
   const packages = top.filter((pair) => keyOf(pair) === 'packages' || (keyOf(pair) === '<<' && tagOf(pair.value) === '!include'))
   const isPart = isSeq(root) || !(packages.length || ['esphome', ...CHIPS].some(find))
   const device = find(DEVICE)
-  const deviceIsEmpty = !!device && isEmpty(device.value)
 
   // Sections
 
@@ -252,7 +247,7 @@ export function convert(input: string, key?: string): Result {
         lost.push({ text: `The clock \`${platform}\` had its own actions, and they are gone too. Put them under the first clock.` })
       }
     } else if (kind === 'state') {
-      const problem = watchState(entity)
+      const problem = followState(entity)
       if (problem) lost.push(problem)
       left.push(entity)
     } else if (kind === 'signal') {
@@ -321,62 +316,26 @@ export function convert(input: string, key?: string): Result {
     change(`The clock gets its time from the bridge, not from ${textOf(platform.value) === 'sntp' ? 'the internet' : 'Home Assistant'}.`)
   }
 
-  /** Makes a `homeassistant` sensor a template that `watch` fills. Returns why it can't. */
-  function watchState({ domain, map }: Entity): Todo | undefined {
+  /** Lets a `homeassistant` sensor get its state from the bridge. Returns why it can't. */
+  function followState({ map }: Entity): Todo | undefined {
     const entity = pairOf(map, 'entity_id')
     const attribute = pairOf(map, 'attribute')
     const wanted = textOf(entity?.value)
     const problem = (why: string) => ({
       line: undefined,
       text: `${title(map)} still reads \`${wanted || 'a state'}\` over Wi-Fi. ${why}`,
-      link: OPTIONS,
+      link: STATES,
     })
-    if (device && !deviceIsEmpty) return problem(`Your config has \`${DEVICE}\` already, so add it to \`watch\` there.`)
-    if (!entity || !(ENTITY_ID.test(wanted) || wanted.includes('$'))) return problem('Use `watch` for it.')
+    if (!entity || !(ENTITY_ID.test(wanted) || wanted.includes('$'))) {
+      return problem(`Give it the platform \`${DEVICE}\` and an \`entity_id\` such as \`light.desk\`.`)
+    }
     const detail = textOf(attribute?.value)
     if (attribute && !(/^[a-z0-9_]+$/.test(detail) || detail.includes('$'))) {
-      return problem(`\`watch\` can’t read the attribute \`${detail}\`, because its name has other characters than a-z, 0-9 and _.`)
+      return problem(`The bridge can’t read the attribute \`${detail}\`, because its name has other characters than a-z, 0-9 and _.`)
     }
-
-    const platform = pairOf(map, 'platform')!
-    replace(platform.value!, 'template')
-    const added: string[] = []
-    let id = textAt(map, 'id')
-    if (!id) {
-      id = freeId(wanted.split('.').pop()!.replace(/\W/g, '') || domain)
-      added.push(`id: ${id}`)
-    }
-    // Entities from Home Assistant are internal by default, and those of a template are not.
-    if (map.has('name') && !map.has('internal')) added.push('internal: true')
-    if (added.length) insertAfter(platform, map, added)
-
-    const comment = map.flow ? '' : commentAfter(source, entity.value!)
-    edits.push(cutPair(source, entity, map))
-    if (attribute) edits.push(cutPair(source, attribute, map))
-    const on = attribute ? 'true' : 'on'
-    const off = attribute ? 'false' : 'off'
-    const publish =
-      domain === 'sensor'
-        ? `id(${id}).publish_state(parse_number<float>(x).value_or(NAN));`
-        : domain === 'text_sensor'
-          ? `id(${id}).publish_state(x);`
-          : `if (x == "${on}" || x == "${off}") id(${id}).publish_state(x == "${on}");`
-    watches.push(
-      `    - entity_id: ${rawOf(source, entity.value!)}${comment}`,
-      ...(attribute ? [`      attribute: ${rawOf(source, attribute.value!)}`] : []),
-      '      on_value:',
-      `        - lambda: ${publish}`,
-    )
-    change('States from Home Assistant come through `watch`. The sensors for them are templates now, and the rest of the config uses them as before.')
+    replace(pairOf(map, 'platform')!.value!, DEVICE)
+    change(`States from Home Assistant come through the bridge. Their sensors have the platform \`${DEVICE}\` now, and the rest of the config uses them as before.`)
     result.asks = true
-  }
-
-  function freeId(wanted: string): string {
-    // The prefix also keeps it apart from the names that ESPHome uses itself, such as `time`.
-    let id = `ha_${wanted}`
-    for (let n = 2; usedIds.has(id); n++) id = `ha_${wanted}_${n}`
-    usedIds.add(id)
-    return id
   }
 
   // Options that need `mqtt` or `web_server`
@@ -485,15 +444,11 @@ export function convert(input: string, key?: string): Result {
     }
     result.changes.unshift(`\`${DEVICE}\` is new. It connects the device to the bridge.`)
   }
-  const watch = watches.length ? ['  watch:', ...watches] : []
-  if (device && watch.length) {
-    const at = lineEnd(source, device.value ? end(source, device.value) : end(source, device.key))
-    edits.push({ from: at, to: at, text: `\n${watch.join('\n')}` })
-  } else if (!device && (!isPart || watch.length)) {
+  if (!device && !isPart) {
     // An ESP8266 can't go back to its old firmware, so its owner has to decide that
     const updates = key && !isPart && find('esp32') ? ['  updates:', `    public_key: "${key}"`] : []
     if (updates.length) change('`updates` is new. With the key of your Home Assistant, new versions come over ESP-NOW and need no cable.')
-    block.push(`${DEVICE}:`, ...updates, ...watch, '')
+    block.push(`${DEVICE}:`, ...updates, '')
   }
   if (packages.length) {
     const own = top.filter((pair) => !PARTS[keyOf(pair)] || removes(pair.value)).map(keyOf)
@@ -720,11 +675,6 @@ const columnOf = (source: string, at: number) => at - lineStart(source, at)
 const dashOf = (source: string, item: Node) => source.lastIndexOf('-', start(item) - 1) - lineStart(source, start(item))
 
 const rawOf = (source: string, node: Node) => source.slice(...rangeOf(source, node))
-
-function commentAfter(source: string, node: Node): string {
-  const to = end(source, node)
-  return /^\s+#.*/.exec(source.slice(to, lineEnd(source, to)))?.[0] ?? ''
-}
 
 const pairEnd = (source: string, pair: MapPair) => end(source, isEmpty(pair.value) ? pair.key : pair.value!)
 
