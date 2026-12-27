@@ -129,9 +129,15 @@ struct Broker {
 
   // The device sends a report. Returns whether the bridge used it.
   bool hears(Board& board, rig::Device& device, float value = 1) {
-    const Effects effects = exchange(
-        *board.bridge, device, [&] { return device.report(Report{{{1, value}}}); }, now);
+    auto report = [&] { return device.report(Report{{{1, value}}}); };
+    Effects effects = exchange(*board.bridge, device, report, now);
+    const Result<rig::Answer> answer = opened(device, effects);
     carry_out(board, effects);
+    if (answer && answer->ack().describe_again) {
+      carry_out(board, exchange(*board.bridge, device, [&] { return device.describe()[0]; }, now));
+      effects = exchange(*board.bridge, device, report, now);
+      carry_out(board, effects);
+    }
     return !effects.refused;
   }
 
@@ -411,10 +417,7 @@ TEST(a_device_that_was_forgotten_while_its_old_bridge_was_off_does_not_come_back
 
   // But the key is there in case that the device is still ours
   CHECK_EQ(old_home.devices.size(), 1u);
-  for (int i = 0; i < 2; ++i) {
-    broker.carry_out(old_home, exchange(*old_home.bridge, device,
-                                        [&] { return device.describe()[0]; }, broker.now));
-  }
+  CHECK(broker.hears(old_home, device));
   CHECK(broker.shown_by(device, old_home));
 }
 
