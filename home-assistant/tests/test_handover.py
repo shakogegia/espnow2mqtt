@@ -296,6 +296,10 @@ async def test_a_broker_with_certificates(hass, broker, esphome, certificate):
     flow = await submit(hass, await find(hass))
     assert flow["errors"] == {"base": "mqtt_unsupported"}
     assert esphome.calls == []
+    # The message says where such a bridge comes from
+    page, anchor = flow["description_placeholders"]["tls_guide"].rsplit("/", 1)[1].split("#")
+    guide = Path(__file__).parents[2] / "docs" / f"{page}.md"
+    assert f"{{#{anchor}}}" in guide.read_text()
 
 
 async def test_a_bridge_that_never_gets_a_key(hass, broker, esphome):

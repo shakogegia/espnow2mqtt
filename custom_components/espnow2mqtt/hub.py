@@ -102,6 +102,7 @@ LOOK_POLL = 0.25  # seconds
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
 SAVE_DELAY = 5 * 60  # seconds
 MAX_ACTIVITY = 100
+MAX_PAUSED_LINKS = 64  # of a bridge, before those of forgotten devices go
 
 # A button would soon push everything else out, so what devices do has its own list
 DOINGS = ("event", "tag", "call")
@@ -193,6 +194,8 @@ class Contact:
     first_relay: str | None = None  # the MAC address of the other one, if there are two
     relay_rssi: int | None = None  # how well the relay, or the first of two, hears it
     awake: bool = False  # it never sleeps
+    awake_ms: int | None = None  # one that sleeps, for each time that it wakes
+    wakes_every: int | None = None  # seconds
     quiet: bool = False  # it should have reported since
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
     low_battery: bool = False
@@ -308,6 +311,11 @@ def stored_contacts(hass: HomeAssistant) -> Store[dict[str, dict[str, Any]]]:
     return Store(hass, 1, DOMAIN)
 
 
+def stored_paused_links(hass: HomeAssistant) -> Store[dict[str, str]]:
+    """Return the file with the links that are turned off, as the bridge's list of each bridge."""
+    return Store(hass, 1, f"{DOMAIN}.paused_links")
+
+
 def stored_activity(hass: HomeAssistant) -> Store[list[dict[str, Any]]]:
     """Return the file that keeps the recent activity."""
     return Store(hass, 1, f"{DOMAIN}.activity")
@@ -401,6 +409,11 @@ class Hub:
         self.backup_key = BackupKey(hass, entry, self.usb, self._changed)
         self._store = stored_contacts(hass)
         self._activity_store = stored_activity(hass)
+        # The links that the user turned off, by the name of the bridge. The bridge never
+        # hears of them, so they are also off after its restart.
+        self._paused: dict[str, list[Link]] = {}
+        self._paused_store = stored_paused_links(hass)
+        self._paused_unsaved = False
         self._save_waits = False
         # From before the restart, by the name of the bridge
         self._offline: dict[str, datetime] = {}
@@ -415,6 +428,8 @@ class Hub:
         for entry in await self._activity_store.async_load() or []:
             self._remember(entry)
             self._recall(entry)
+        for name, text in (await self._paused_store.async_load() or {}).items():
+            self._paused[name] = parse_links(text)
         await self._approvals.async_start()
         hass = self._hass
         self._unsubscribe = [
@@ -456,6 +471,7 @@ class Hub:
         """Save the contacts and the activity now."""
         await self._store.async_save(self._saved())
         await self._activity_store.async_save(self._all_activity())
+        await self._async_save_paused()
 
     # What the page shows
 
@@ -538,8 +554,9 @@ class Hub:
                 "high": bridge.antenna_high,
             },
             "links": [
-                self._link_snapshot(link, bridge.name)
-                for link in bridge.links
+                self._link_snapshot(link, bridge.name, paused=paused)
+                for paused, links in enumerate((bridge.links, self._paused_now(bridge)))
+                for link in links
                 if self._has_devices(link)
             ],
             # It can still get the name of another one, with its devices
@@ -557,7 +574,7 @@ class Hub:
             },
         }
 
-    def _link_snapshot(self, link: Link, bridge: str) -> dict[str, Any]:
+    def _link_snapshot(self, link: Link, bridge: str, *, paused: bool) -> dict[str, Any]:
         mark = self._approvals.key_mark(link.source)
         # The bridge ignores it then, until the user says that it is still the same device
         new_key = mark is not None and mark != link.key_mark
@@ -565,6 +582,7 @@ class Hub:
             **{k: v for k, v in vars(link).items() if k != "key_mark"},
             "new_key": new_key,
             "works": not new_key and self._works(link, bridge),
+            "paused": bool(paused),
         }
 
     def _restore_snapshot(self, bridge: Bridge) -> dict[str, Any] | None:
@@ -606,6 +624,8 @@ class Hub:
             "quiet": contact.quiet,
             "low_battery": contact.low_battery,
             "awake": contact.awake,
+            "awake_ms": contact.awake_ms,
+            "wakes_every": contact.wakes_every,
             "update": vars(update) if update else None,
             **self.installs.device_snapshot(device, update),
             "requests": self._approvals.requests(device.mac),
@@ -613,7 +633,8 @@ class Hub:
             "entities": [
                 {
                     "key": key,
-                    "name": _text(component.get("name")) or key,
+                    # Without a name, Home Assistant shows it with that of the device
+                    "name": _text(component.get("name")) or device.name,
                     "platform": _text(component.get("platform")),
                     "device_class": component.get("device_class"),
                     "trigger": trigger_kind(component),
@@ -1051,11 +1072,17 @@ class Hub:
         self._changed()
 
     async def async_change_links(
-        self, name: str, remove: list[dict[str, str]], add: list[dict[str, str]]
+        self,
+        name: str,
+        remove: list[dict[str, str]],
+        add: list[dict[str, str]],
+        *,
+        paused: bool = False,
     ) -> None:
         """Change what a bridge does by itself, in one go.
 
-        A link that is added is for the key that its device has now.
+        A link that is added is for the key that its device has now. One that is paused stays
+        here, and the bridge gets it when somebody adds it again without that.
         """
         self._need_mqtt()
         bridge = self._bridges.get(name)
@@ -1068,11 +1095,14 @@ class Hub:
                 raise self._error("links_unsupported")
             return Link(key_mark=mark, **fields)
 
-        links = [
-            link
-            for link in bridge.links
-            if {k: v for k, v in vars(link).items() if k != "key_mark"} not in remove
-        ]
+        def kept(links: list[Link]) -> list[Link]:
+            return [
+                link
+                for link in links
+                if {k: v for k, v in vars(link).items() if k != "key_mark"} not in remove
+            ]
+
+        links, waiting = kept(bridge.links), kept(self._paused_now(bridge))
         for link in map(link_of, add):
             if not self._works(link, name):
                 raise self._error("invalid_link")
@@ -1080,12 +1110,63 @@ class Hub:
             if needs_version(link, trigger) > bridge.health.get("links_version", 1):
                 raise self._error("links_unsupported")
             links = [other for other in links if not other.same_place(link)]
-            links.append(link)
+            waiting = [other for other in waiting if not other.same_place(link)]
+            (waiting if paused else links).append(link)
         if add and len(links) > bridge.health["max_links"]:
             links = [link for link in links if self._has_devices(link)]
         if add and len(links) > bridge.health["max_links"]:
             raise self._error("too_many_links", max=str(bridge.health["max_links"]))
-        await self._async_publish_links(bridge, links)
+        # What is turned off is in the file before the bridge loses it, and what is turned on
+        # leaves the file after the bridge has it. So nothing is lost if the broker fails.
+        turned_on = [
+            link
+            for link in self._paused.get(name, [])
+            if link not in waiting and any(other.same_place(link) for other in links)
+        ]
+        before = bridge.links
+        self._set_paused(name, waiting + turned_on)
+        await self._async_save_paused()
+        try:
+            await self._async_publish_links(bridge, links)
+        except HomeAssistantError:
+            # The bridge still has its old list, unless somebody changed it meanwhile
+            if bridge.links is links:
+                bridge.links = before
+                self._changed()
+            raise
+        self._set_paused(name, waiting)
+        await self._async_save_paused()
+
+    def _paused_now(self, bridge: Bridge) -> list[Link]:
+        """Return the links of a bridge that are off, without those that it runs after all."""
+        return [
+            link
+            for link in self._paused.get(bridge.name, [])
+            if not any(other.same_place(link) for other in bridge.links)
+        ]
+
+    def _set_paused(self, name: str, links: list[Link]) -> None:
+        # Only those of forgotten devices can pile up, because the page doesn't show them
+        if len(links) > MAX_PAUSED_LINKS:
+            links = [link for link in links if self._has_devices(link)]
+        if links != self._paused.get(name, []):
+            self._paused[name] = links
+            self._paused_unsaved = True
+            self._changed()
+
+    async def _async_save_paused(self) -> None:
+        """Write what is off to its file, if that has changed since it was written."""
+        if not self._paused_unsaved:
+            return
+        # Before the file, so that a change during the writing is written after it
+        self._paused_unsaved = False
+        try:
+            await self._paused_store.async_save(
+                {name: links_text(links) for name, links in self._paused.items() if links}
+            )
+        except BaseException:
+            self._paused_unsaved = True
+            raise
 
     async def _async_publish_links(self, bridge: Bridge, links: list[Link]) -> None:
         # At once, because the next change can come before the broker returns this one
@@ -1152,17 +1233,30 @@ class Hub:
         name = self._device(by).bridge
         bridge = self._bridge(name)
         mark = self._approvals.key_mark(by)
-        links: list[Link] = []
-        for link in bridge.links:
-            moved = link
-            if mark and link.source == mac:
-                moved = replace(moved, source=by, key_mark=mark)
-            if link.target == mac:
-                moved = replace(moved, target=by)
-            if moved is not link and not self._works(moved, name):
-                continue
-            if not any(other.same_place(moved) for other in links):
-                links.append(moved)
+
+        def moved_to_new(old: list[Link]) -> list[Link]:
+            links: list[Link] = []
+            for link in old:
+                moved = link
+                if mark and link.source == mac:
+                    moved = replace(moved, source=by, key_mark=mark)
+                if link.target == mac:
+                    moved = replace(moved, target=by)
+                if moved is not link and not self._works(moved, name):
+                    continue
+                if not any(other.same_place(moved) for other in links):
+                    links.append(moved)
+            return links
+
+        links = moved_to_new(bridge.links)
+        # The bridge goes on with what it does, also if the other device had that turned off
+        paused = [
+            link
+            for link in moved_to_new(self._paused.get(name, []))
+            if not any(other.same_place(link) for other in links)
+        ]
+        self._set_paused(name, paused)
+        await self._async_save_paused()
         if links != bridge.links:
             await self._async_publish_links(bridge, links)
 
@@ -1174,6 +1268,8 @@ class Hub:
         if self._bridges[name].online:
             raise self._error("bridge_online")
         mac, _ = self._bridge_ids.get(name, (None, None))
+        self._set_paused(name, [])
+        await self._async_save_paused()
         await self._clear(*_bridge_topics(name))
         if mac:
             await self._clear(DISCOVERY_TOPIC.format(f"{DOMAIN}_bridge_{mac}"))
@@ -1277,6 +1373,11 @@ class Hub:
         if not isinstance(info, dict) or not isinstance(components, dict):
             self._drop_device(mac)
             return
+        # A component with only a platform is one that the bridge removes. It sends all of those
+        # first, and then what the device has
+        stay = {key: c for key, c in components.items() if isinstance(c, dict) and "unique_id" in c}
+        if components and not stay:
+            return
         sw_version, library = _versions(_text(info.get("sw_version")))
         self._devices[mac] = Device(
             mac=mac,
@@ -1285,14 +1386,10 @@ class Hub:
             model=_text(info.get("model")),
             sw_version=sw_version,
             library=library,
-            # A component with only a platform is one that the bridge removes
-            components={
-                key: c for key, c in components.items() if isinstance(c, dict) and "unique_id" in c
-            },
+            components=stay,
         )
         # New firmware can leave the battery out, and then nothing says that it is good again
-        components = self._devices[mac].components.values()
-        if not any(c.get("device_class") == "battery" for c in components):
+        if not any(c.get("device_class") == "battery" for c in stay.values()):
             if contact := self._contacts.get(mac):
                 contact.low_battery = False
         self._changed()
@@ -1510,6 +1607,11 @@ class Hub:
                 heard_first = "first_relay_rssi" if (contact.relays or 1) > 1 else "relay_rssi"
                 contact.relay_rssi = _integer(diagnostics.get(heard_first))
                 contact.awake = diagnostics.get("awake") is True
+                # A bridge that has just started doesn't know them until the device says them again
+                if contact.awake or "awake_ms" in diagnostics:
+                    contact.awake_ms = _integer(diagnostics.get("awake_ms"))
+                if contact.awake or "wakes_every_s" in diagnostics:
+                    contact.wakes_every = _integer(diagnostics.get("wakes_every_s"))
             case ["download"]:
                 if download := self._downloads.get(mac):
                     report = _json_object(msg.payload)

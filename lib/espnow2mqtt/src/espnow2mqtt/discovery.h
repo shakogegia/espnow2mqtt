@@ -125,10 +125,16 @@ struct Route {
   unsigned relays = 1;              // how many the packet passed, if there is one. Not authenticated
 };
 
+// What a device on a battery does on average, as far as the bridge knows
+struct Wake {
+  std::optional<uint32_t> awake_ms{};
+  std::optional<uint32_t> every_s{};
+};
+
 // The loss is nullopt while the bridge has heard too little to say. awake says that the
 // device never sleeps, as far as the bridge knows.
 Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned> loss_percent,
-                            const Route& route, bool awake);
+                            const Route& route, bool awake, const Wake& wake = {});
 
 // The text is for people. Programs read the other fields.
 struct LastPairing {

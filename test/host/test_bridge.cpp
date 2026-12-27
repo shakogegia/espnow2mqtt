@@ -35,16 +35,21 @@ const std::string kLibraryEntities =
     R"("entity_category":"diagnostic"})";
 
 // The payload Home Assistant gets for a device named like hall_node().
-std::string hall_payload(const std::string& components) {
+// Without the entities that the library adds
+std::string hall_only(const std::string& components) {
   return R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node",)"
          R"("model":"HN-1","sw_version":"1.2.0",)"
          R"("via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-         R"("origin":{"name":"espnow2mqtt","sw_version":"0.30.0"},)"
+         R"("origin":{"name":"espnow2mqtt","sw_version":"0.31.0"},)"
          R"("availability":[{"topic":"espnow2mqtt/bridge/availability"},{"topic":)"
          R"("espnow2mqtt/246f28a1b2c3/reachable","value_template":)"
          R"("{{ 'offline' if value == 'offline' else 'online' }}"}],"availability_mode":"all",)"
          R"("components":{)" +
-         components + "," + kLibraryEntities + "}}";
+         components + "}}";
+}
+
+std::string hall_payload(const std::string& components) {
+  return hall_only(components + "," + kLibraryEntities);
 }
 
 const std::string kTemperature =
@@ -269,7 +274,7 @@ TEST(bridge_removes_an_entity_that_a_new_description_lacks) {
   CHECK_EQ(effects.save.size(), 1u);
   REQUIRE(effects.publish.size() == 2);
   CHECK_EQ(effects.publish[0].payload,
-           hall_payload(kTemperature + R"(,"button":{"platform":"event"})"));
+           hall_only(R"("button":{"platform":"event"})"));
   CHECK_EQ(effects.publish[1].payload, hall_payload(kTemperature));
 
   CHECK(receive(bridge, device.report(Report{{{2, EnumIndex{0}}}})).refused ==
@@ -286,7 +291,7 @@ TEST(bridge_removes_a_component_before_it_changes_platform) {
   Effects effects = describe(bridge, device);
   REQUIRE(effects.publish.size() == 2);
   CHECK_EQ(effects.publish[0].payload,
-           hall_payload(kTemperature + R"(,"button":{"platform":"event"})"));
+           hall_only(R"("button":{"platform":"event"})"));
   CHECK_EQ(effects.publish[1].payload,
            hall_payload(kTemperature +
                         R"(,"button":{"platform":"binary_sensor","name":"Button",)"
@@ -782,6 +787,40 @@ TEST(bridge_publishes_diagnostics_once_a_minute) {
   for (int i = 5; i < 20; ++i) diagnostics(kNow + 61000, -70);
   CHECK_EQ(diagnostics(kNow + 120000, -70),
            std::string(R"({"rssi":-70,"loss":58,"route":"Bridge"})"));  // 28 of 48
+}
+
+TEST(bridge_says_how_long_a_device_is_awake_and_how_often) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  uint64_t now = kNow;
+  const auto told = [&](uint32_t wakes, uint32_t awake_ms) {
+    Hello hello;
+    hello.wakes = Wakes{wakes, awake_ms};
+    const std::string message =
+        payload_on(exchange(bridge, device, [&] { return device.hello(hello); }, now), kDiagnostics);
+    const size_t at = message.find(",\"awake_ms");
+    return at == std::string::npos ? message : message.substr(at);
+  };
+  // All since it got power, because the bridge has just started
+  CHECK_EQ(told(100, 50000), std::string(R"(,"awake_ms":500})"));
+  // Not more often than a minute otherwise, but the next packet can be hours away
+  now += 1000;
+  CHECK_EQ(told(101, 50300), std::string(R"(,"awake_ms":300,"wakes_every_s":1})"));
+  now += 16 * 600 * 1000;
+  CHECK_EQ(told(117, 50300 + 16 * 420), std::string(R"(,"awake_ms":420,"wakes_every_s":600})"));
+  now += 60000;
+  CHECK(payload_on(exchange(bridge, device, [&] { return device.report(Report{}); }, now),
+                   kDiagnostics).find(R"("awake_ms":420,"wakes_every_s":600)") != std::string::npos);
+
+  // Somebody changed the battery
+  now += 600 * 1000;
+  CHECK_EQ(told(1, 700), std::string(R"(,"awake_ms":700})"));
+
+  // Its new firmware never sleeps
+  exchange(bridge, device, [&] { return device.hello({true, {}, {}}); }, now);
+  now += 60000;
+  CHECK(payload_on(exchange(bridge, device, [&] { return device.report(Report{}); }, now),
+                   kDiagnostics).find("awake_ms") == std::string::npos);
 }
 
 TEST(an_old_packet_that_somebody_sends_again_does_not_count_as_loss) {
