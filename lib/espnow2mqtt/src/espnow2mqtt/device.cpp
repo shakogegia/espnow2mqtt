@@ -30,6 +30,8 @@ constexpr uint32_t kPairReqWaitMs = 120;
 // In one search. Each is a code that somebody could try.
 constexpr size_t kMaxWrongCodes = 3;
 constexpr uint32_t kNudgedHelloGapMs = 1000;
+// A sensor can have a new value many times per second, and all devices share the radio.
+constexpr uint32_t kMeasurementGapMs = 250;
 constexpr uint32_t kAskAgainMs = 150;
 constexpr uint32_t kUnknownStateMs = 700;
 constexpr uint32_t kBlockWaitMs = 30;
@@ -177,7 +179,7 @@ bool DeviceSession::idle() const {
   if (unsaved_ || request_ || pairing_) return false;
   if (stalled_ || !paired()) return true;
   if (update_) return false;
-  return outbox_.empty() && !picture_ && !next_part_ && !confirm_ && !hello_due_ && !nudged_ &&
+  return (outbox_.empty() || (resting_ && only_measurements())) && !picture_ && !next_part_ && !confirm_ && !hello_due_ && !nudged_ &&
          std::all_of(watched_.begin(), watched_.end(), [](const Watched& w) { return w.answered; });
 }
 
@@ -188,7 +190,7 @@ Result<void> DeviceSession::set_value(uint8_t entity_id, Value value) {
   if (Result<void> checked = check_item(config_.description, item); !checked) return checked;
   const EntityKind kind = find_entity(config_.description, entity_id)->kind;
   if (happens_once(kind) || kind == EntityKind::Button) return Error::BadValue;
-  stalled_ = false;
+  stalled_ = resting_ = false;
   const size_t in_flight = request_ ? request_->items : 0;
   for (size_t i = in_flight; i < outbox_.size(); ++i) {
     ReportItem* queued = std::get_if<ReportItem>(&outbox_[i]);
@@ -377,9 +379,12 @@ void DeviceSession::start(uint64_t now, DeviceEffects& out) {
     hello_due_ = true;
   }
   if (next_part_) return start_describe(now, out);
+  resting_ = config_.listening && reported_at_ && now - *reported_at_ < kMeasurementGapMs &&
+             !outbox_.empty() && only_measurements();
+  const bool report = !outbox_.empty() && !resting_;
   // They take turns, so that neither can hold up the other.
   const bool hello = wants_hello(now);
-  if (!outbox_.empty() && (hello_was_last_ || !hello)) return start_outbox(now, out);
+  if (report && (hello_was_last_ || !hello)) return start_outbox(now, out);
   if (hello) return start_hello(now, out);
   if (picture_) return start_picture(now, out);
   if (update_ && !update_->storing && !update_->told && now >= update_->ask_at) {
@@ -410,6 +415,16 @@ void DeviceSession::start_outbox(uint64_t now, DeviceEffects& out) {
   Result<Bytes> payload = encode(report);
   begin(PacketType::Report, payload ? *payload : Bytes(), now, out);
   if (request_) request_->items = report.items.size();
+}
+
+// They can wait for a moment. What a person or an automation waits for can't.
+bool DeviceSession::only_measurements() const {
+  return std::all_of(outbox_.begin(), outbox_.end(), [this](const Outgoing& queued) {
+    const ReportItem* item = std::get_if<ReportItem>(&queued);
+    if (!item) return false;
+    const EntityKind kind = find_entity(config_.description, item->entity_id)->kind;
+    return kind == EntityKind::Sensor || kind == EntityKind::TextSensor;
+  });
 }
 
 bool DeviceSession::wants_hello(uint64_t now) const {
@@ -705,6 +720,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
     picture_->next.offset += kPictureChunk;
     if (picture_->next.offset >= picture_->next.size) picture_.reset();
   }
+  if (request_->type == PacketType::Report) reported_at_ = now;
   outbox_.erase(outbox_.begin(), outbox_.begin() + request_->items);
   request_.reset();
 }

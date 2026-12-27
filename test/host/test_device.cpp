@@ -330,6 +330,52 @@ TEST(newest_value_wins_and_events_never_merge) {
   CHECK(rig.session.idle());
 }
 
+TEST(fast_measurements_leave_the_radio_to_others) {
+  Rig rig(true);
+  rig.tick();
+  rig.ack();  // the first Hello
+  CHECK(rig.session.set_value(kTemperature, 1.0f));
+  rig.tick();
+  rig.ack();
+
+  // One that comes a moment later waits, and the newest one goes
+  for (float value = 2; value <= 24; ++value) {
+    CHECK(rig.session.set_value(kTemperature, value));
+    CHECK(!rig.tick(10).send);
+    CHECK(rig.session.idle());
+  }
+  rig.tick(20);
+  CHECK_EQ(rig.report().size(), 1u);
+  CHECK(rig.report()[0].value == Value(24.0f));
+
+  // The bridge didn't use it, so it goes again at once
+  rig.hear(flag(rig.sent().header.seq.counter, &Ack::resync));
+  CHECK(rig.report()[0].value == Value(24.0f));
+  rig.ack();
+
+  // A door doesn't wait, and takes the measurement along
+  CHECK(rig.session.set_value(kTemperature, 25.0f));
+  CHECK(!rig.tick().send);
+  CHECK(rig.session.set_value(kDoor, true));
+  CHECK(!rig.session.idle());
+  rig.tick();
+  CHECK_EQ(rig.report().size(), 2u);
+  rig.ack();
+  CHECK(rig.session.add_event(kButton, 0));
+  rig.tick();
+  CHECK_EQ(rig.report().size(), 1u);
+}
+
+TEST(a_sleeping_device_does_not_stay_awake_for_a_second_measurement) {
+  Rig rig;
+  CHECK(rig.session.set_value(kTemperature, 1.0f));
+  rig.tick();
+  rig.ack();
+  CHECK(rig.session.set_value(kTemperature, 2.0f));
+  CHECK(!rig.session.idle());
+  CHECK(rig.tick().send.has_value());
+}
+
 TEST(a_value_that_was_replaced_in_the_air_is_not_sent_again) {
   Rig rig;
   REQUIRE_OK(rig.session.set_value(kTemperature, 1.0f));
