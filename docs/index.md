@@ -25,6 +25,8 @@ hero:
 
 **ESP-NOW** is a radio link that ESP32 and ESP8266 boards have built in. They use it to talk to each other directly, without a router. **MQTT** is how the bridge passes the messages on to Home Assistant.
 
+**Is it for you?** Yes, if you build your own devices with ESP32 or ESP8266 boards, and want them on a battery or off your Wi-Fi. Each device needs this project's code, which you add in ESPHome or Arduino. So it doesn't work with ready-made products, unless you can install your own firmware on them. A device that sends a lot of data, such as video, is better on Wi-Fi.
+
 ## What makes it useful
 
 <div class="cards">
@@ -67,7 +69,7 @@ Do you have a device in ESPHome? Replace its Wi-Fi part with these lines, and ke
 -ota:
 -  - platform: esphome
 +external_components:
-+  - source: github://shakogegia/espnow2mqtt@main
++  - source: github://shakogegia/espnow2mqtt@stable
 +    refresh: 0s
 +    components: [espnow2mqtt_device]
 +espnow2mqtt_device:
@@ -84,7 +86,7 @@ Sensors, switches, lights, blinds and thermostats all work, and so does [much mo
 
 ## How to start
 
-You need a board for the bridge and one to connect, a computer with Chrome, Edge or Firefox, and Home Assistant with [MQTT](start.md#mqtt). [Getting started](start.md) goes through it in order. There is also [a case to print](enclosure.md) for the bridge.
+You need an ESP32 with Wi-Fi for the bridge, a second ESP32 or an ESP8266 to connect, a computer with Chrome, Edge or Firefox, and Home Assistant with [MQTT](start.md#mqtt). [Getting started](start.md) goes through it in order. There is also [a case to print](enclosure.md) for the bridge.
 
 <div class="cards steps">
 

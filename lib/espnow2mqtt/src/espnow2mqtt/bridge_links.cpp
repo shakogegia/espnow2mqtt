@@ -450,15 +450,15 @@ CommandQueue::Lifetime Bridge::back_lifetime(std::optional<uint64_t> usual, uint
 }
 
 // An old measurement must not switch anything.
-bool Bridge::changes_a_link(const Device& device, const Packet& packet) const {
-  if (packet.header.type != PacketType::Report) return false;
-  const Result<Report> report = decode_report(packet.payload);
+bool Bridge::changes_a_link(const Device& device, Incoming& incoming) const {
+  if (incoming.header().type != PacketType::Report) return false;
+  const Result<Report>& report = incoming.report();
   if (!report) return false;
-  const Description description = device.stored->decode();
+  const Description& description = incoming.description();
   return std::any_of(report->items.begin(), report->items.end(), [&](const ReportItem& item) {
     const Entity* entity = find_entity(description, item.entity_id);
     return entity && std::any_of(links_.begin(), links_.end(), [&](const RunningLink& r) {
-             if (!is_from(r.link, packet.header.origin, device, *entity)) return false;
+             if (!is_from(r.link, incoming.header().origin, device, *entity)) return false;
              const std::optional<bool> met = is_met(*entity, r.link.when, item.value);
              return met && met != r.met;
            });
@@ -480,14 +480,14 @@ bool Bridge::is_linked(const Mac& mac) const {
 
 // The answer makes the device forget what it sent. So without MQTT, the bridge takes only
 // what it can do itself or keep, and the values of a sensor in a link: they expire anyway.
-bool Bridge::works_offline(const Device& device, const Packet& packet) const {
-  const Header& header = packet.header;
-  if (device.elsewhere || !device.stored || device.stored->hash != header.desc_hash) return false;
+bool Bridge::works_offline(const Device& device, Incoming& incoming) const {
+  const Header& header = incoming.header();
+  if (device.elsewhere || !incoming.is_described()) return false;
   if (header.type == PacketType::Hello) return true;
   if (header.type != PacketType::Report || !is_linked(header.origin)) return false;
-  const Result<Report> report = decode_report(packet.payload);
+  const Result<Report>& report = incoming.report();
   if (!report) return false;
-  const Description description = device.stored->decode();
+  const Description& description = incoming.description();
   bool has_value = false;
   for (const ReportItem& item : report->items) {
     const Entity* entity = find_entity(description, item.entity_id);
@@ -515,17 +515,14 @@ bool Bridge::works_offline(const Device& device, const Packet& packet) const {
 // The device keeps its description and its values, and sends them again later. But it drops
 // events, pictures and updates when it gives up. So these get no answer, and MQTT has as long
 // as possible to come back.
-bool Bridge::can_wait(const Device& device, const Packet& packet) const {
-  const Header& header = packet.header;
+bool Bridge::can_wait(const Device& device, Incoming& incoming) {
+  const Header& header = incoming.header();
   if (device.elsewhere) return false;
   if (header.type == PacketType::Hello || header.type == PacketType::Describe) return true;
-  if (header.type != PacketType::Report || !device.stored ||
-      device.stored->hash != header.desc_hash) {
-    return false;
-  }
-  const Result<Report> report = decode_report(packet.payload);
+  if (header.type != PacketType::Report || !incoming.is_described()) return false;
+  const Result<Report>& report = incoming.report();
   if (!report) return false;
-  const Description description = device.stored->decode();
+  const Description& description = incoming.description();
   return std::all_of(report->items.begin(), report->items.end(), [&](const ReportItem& item) {
     const Entity* entity = find_entity(description, item.entity_id);
     return entity && !happens_once(entity->kind);

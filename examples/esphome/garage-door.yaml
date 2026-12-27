@@ -29,7 +29,7 @@ substitutions:
   relay_pin: GPIO4  # must stay low while the board starts. Not every pin does
   contact_pin: GPIO5  # the contact connects it to GND while the door is closed
   # Where ESPHome gets the code.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-garage

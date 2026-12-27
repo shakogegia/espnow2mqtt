@@ -300,10 +300,10 @@
       "message": "ESPHome couldn't build {file}. Open it there to see why. The end of its output is also in Home Assistant's log"
     },
     "fixed_version": {
-      "message": "{file} always uses {ref} of espnow2mqtt, so this device can't get a newer one. Replace {ref} with main under 'external_components' there, and update again"
+      "message": "{file} always uses {ref} of espnow2mqtt, so this device can't get a newer one. Replace {ref} with stable under 'external_components' there, and update again"
     },
     "same_version": {
-      "message": "ESPHome built espnow2mqtt {version} again, which this device already has, so nothing was installed. In {file}, set the source under 'external_components' to github://shakogegia/espnow2mqtt@main and add 'refresh: 0s' below it"
+      "message": "ESPHome built espnow2mqtt {version} again, which this device already has, so nothing was installed. In {file}, set the source under 'external_components' to github://shakogegia/espnow2mqtt@stable and add 'refresh: 0s' below it"
     },
     "not_in_esphome": {
       "message": "No device in ESPHome has the product {product}. If you renamed the device there, set 'product' to its old name in its YAML. If you build it somewhere else, choose its file here"

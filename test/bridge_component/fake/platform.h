@@ -298,6 +298,7 @@ struct wifi_ap_record_t {
 };
 esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router);
 esp_err_t esp_wifi_set_max_tx_power(int8_t power);
+esp_err_t esp_wifi_get_max_tx_power(int8_t *power);
 
 // A scan leaves the radio on the channel that it was for
 enum wifi_second_chan_t { WIFI_SECOND_CHAN_NONE, WIFI_SECOND_CHAN_ABOVE, WIFI_SECOND_CHAN_BELOW };

@@ -7,7 +7,7 @@ You need [what every setup needs](start.md#what-you-need), with MQTT in Home Ass
 ## 1. Install the bridge
 
 1. In ESPHome, create a new device, skip the installation and open its config.
-2. Replace the whole config with [`bridge-usb.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/main/firmware/bridge-usb.yaml). GitHub has a copy button at the top right of the file. It needs no secrets.
+2. Replace the whole config with [`bridge-usb.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/stable/firmware/bridge-usb.yaml). GitHub has a copy button at the top right of the file. It needs no secrets.
 3. Set `chip`, under `substitutions:` at the top, to the chip of your board, in lowercase and without the dash. An ESP32-S3 is `esp32s3`, and a plain ESP32 is `esp32`.
 4. Connect the board over USB and choose **Install**.
 

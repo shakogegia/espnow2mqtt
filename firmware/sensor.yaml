@@ -33,6 +33,8 @@ espnow2mqtt_device:
     - {id: probe_temperature, optional: true}
   binary_sensors:
     - {id: contact, optional: true}
+  switches: [relay]
+  relay_switch: relay
 
 i2c:
   sda: ${pins.sda}
@@ -55,6 +57,15 @@ globals:
     type: bool
     restore_value: true
     initial_value: "false"
+
+switch:
+  - platform: template
+    id: relay
+    name: Relay
+    icon: mdi:access-point-network
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
 
 # What Home Assistant can get
 sensor:
