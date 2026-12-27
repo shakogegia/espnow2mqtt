@@ -6,6 +6,40 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-27
+
+The ESP-NOW page can now [create a new device in ESPHome](https://shakogegia.github.io/espnow2mqtt/esphome#first-device) for you. A [pairing code](https://shakogegia.github.io/espnow2mqtt/pairing) can be as short as 6 digits, and new firmware reaches your devices faster.
+
+The new pairing and the faster updates have passed all automatic tests, but nobody has tried them on real boards yet. So keep a USB cable at hand for the first ones.
+
+**Before you update the bridge:** a device with older firmware and a pairing code of less than 16 characters can't pair with the new bridge until you update that device. If it is already paired, it keeps working.
+
+Update the Home Assistant integration first, then the bridge, and then your devices. Devices and relays that you don't update keep working, but a device needs the new firmware for the short codes and the faster updates.
+
+### Security
+
+- A pairing code can now be as short as 6 random digits. Before, an attacker near you could find a short code while you paired a device. Update the bridge and the device for it ([#390](https://github.com/shakogegia/espnow2mqtt/issues/390)).
+
+### Added
+
+- A device can notice that the bridge doesn't answer. In ESPHome, there are `on_connect`, `on_disconnect` and the condition `espnow2mqtt_device.connected`, and a status LED blinks. In Arduino, there is `device.connected()` ([#408](https://github.com/shakogegia/espnow2mqtt/issues/408)).
+- The page that converts an ESPHome config changes `api.connected` and `wifi.connected` to that condition ([#408](https://github.com/shakogegia/espnow2mqtt/issues/408)).
+- For a device that moves from Wi-Fi to the bridge, the ESP-NOW page opens the converter for its YAML and hands over the public key for updates ([#417](https://github.com/shakogegia/espnow2mqtt/issues/417)).
+- The ESP-NOW page creates the config of a new device in ESPHome: give it a name, choose the chip, and it is ready to install ([#412](https://github.com/shakogegia/espnow2mqtt/issues/412)).
+- For a device whose packets pass two relays, the ESP-NOW page says so, and names both if it knows them. It needs the new version on the bridge, and for the names also on the last relay ([#418](https://github.com/shakogegia/espnow2mqtt/issues/418), [#420](https://github.com/shakogegia/espnow2mqtt/issues/420)).
+- The ESP-NOW page asks for the pairing code when a device needs one, and says why a code didn't work.
+- After an update, the recent activity says how long the download took ([#403](https://github.com/shakogegia/espnow2mqtt/issues/403)).
+
+### Changed
+
+- The page of a device that uses a relay says that its way to the bridge can change ([#414](https://github.com/shakogegia/espnow2mqtt/issues/414)).
+- Firmware for devices arrives faster over ESP-NOW, on ESP32 and ESP8266, also through relays. A device asks for up to five packets at once now, and falls back to one if they get lost. Update the bridge first. A device gets its first update after that at the old speed, because its old firmware fetches it ([#380](https://github.com/shakogegia/espnow2mqtt/issues/380)).
+- A device with a pairing code of less than 16 characters and firmware from before this version can't pair with an updated bridge. Install its firmware again first. Devices that are already paired keep working.
+
+### Fixed
+
+- One wrong MQTT message no longer breaks the whole ESP-NOW page ([#410](https://github.com/shakogegia/espnow2mqtt/issues/410)).
+
 ## [0.20.0] - 2026-12-26
 
 One button on the ESP-NOW page now updates every device that you changed in ESPHome or that can get a newer espnow2mqtt. The page of a device has its own **Update** button. For both, set up [updates over ESP-NOW](https://shakogegia.github.io/espnow2mqtt/updates#set-it-up-once) once.
@@ -565,7 +599,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.17.0...v0.18.0
