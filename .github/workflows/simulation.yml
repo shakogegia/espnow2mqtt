@@ -1,0 +1,65 @@
+name: Long simulation
+
+# The tests of a pull request run 48 seeds of the simulation. This runs thousands every week, and
+# other ones each time, because some bugs need a rare chain of events.
+on:
+  schedule:
+    - cron: "11 2 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SEEDS: 20000
+
+jobs:
+  simulate:
+    name: Many seeds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      found: ${{ steps.run.outputs.found }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: make -j4 build/sim
+      - id: run
+        run: |
+          export E2M_SIM_SEEDS=$SEEDS E2M_SIM_FIRST=$((GITHUB_RUN_NUMBER * SEEDS))
+          if make -k -j4 sim > sim.log 2>&1; then
+            cat sim.log
+          else
+            cat sim.log
+            {
+              echo "found<<END_OF_LIST"
+              grep VIOLATED sim.log || echo "It ended without a result."
+              echo "END_OF_LIST"
+            } >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+  report:
+    name: Open an issue
+    needs: simulate
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      FOUND: ${{ needs.simulate.outputs.found }}
+    steps:
+      - run: |
+          title="The long simulation found a failure"
+          known=$(gh issue list --state open --search "in:title \"$title\"" --json title --jq '.[].title')
+          if grep -qxF "$title" <<< "$known"; then exit 0; fi
+          gh issue create --label bug --title "$title" --body "Commit $GITHUB_SHA, $RUN
+
+          \`\`\`
+          $FOUND
+          \`\`\`
+
+          \`build/sim 0 1 <seed>\` runs one seed again, and says what happens in it."
