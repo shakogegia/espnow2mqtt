@@ -10,6 +10,13 @@ The **ESP-NOW** page shows the signal and the packet loss of each device. Often 
 - turn the device, or move it a little, so that its antenna isn't against a wall or a battery.
 - take a board with a better antenna. Some [small boards](boards.md#small-boards) have a weak signal.
 
+To try places, open the device on the **ESP-NOW** page and select **Find a good place**. While that is open, the page shows live how well the bridge or the relay hears the device. Take your phone along, and look for a place with **Good** or **Excellent**.
+
+- A device that is always on answers about once a second. **Last answers** says how many of the last 10 questions it answered.
+- A device on a battery sends something only when it wakes. At each place, press its button or its reset button.
+
+It ends when you close it, so it costs no battery and no radio time afterwards. The bridge needs the newest version for it.
+
 ## A relay or another bridge? {#relay-or-bridge}
 
 A relay is one of your normal devices that also helps others, such as a smart plug. It keeps doing its own work, so you don't need a board only for that. Another bridge is a second connection to Home Assistant, with devices of its own.
