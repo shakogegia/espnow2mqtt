@@ -110,7 +110,7 @@ const REFUSALS = {
   NeedsCode: "The device has a pairing code. Start again and enter it.",
   HasNoCode: "The device has no pairing code. Start again without one.",
   TooOldForCode:
-    "The device has no pairing code, or its version of espnow2mqtt is too old for one with less than 16 characters. Start again without a code, or update the device first.",
+    "The device has no pairing code, or its version of espnow2mqtt is from before 0.21.0 and too old for one. Start again without a code, or update the device first.",
   TooManyTries: "There were too many tries with a wrong pairing code. Check the code of the device, then start again.",
 };
 
