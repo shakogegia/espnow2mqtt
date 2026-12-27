@@ -505,23 +505,41 @@ void Espnow2MqttDevice::keep_found_() {
   global_preferences->sync();
 }
 
-void Espnow2MqttDevice::setup() {
-#if defined(USE_DEEP_SLEEP) && defined(USE_SWITCH)
+#ifdef USE_SWITCH
+void Espnow2MqttDevice::follow_switches_() {
+#ifdef USE_DEEP_SLEEP
   if (this->sleep_switch_ != nullptr) {
-    const bool sleeps = this->sleep_switch_->state;
-    if (!sleeps) {
+    this->modes_.push_back({this->sleep_switch_, this->sleep_switch_->state});
+    if (!this->sleep_switch_->state) {
       this->deep_sleep_->prevent_deep_sleep();
       this->deep_sleep_ = nullptr;
       this->sleep_when_delivered_ = false;
     }
-    this->sleep_switch_->add_on_state_callback([this, sleeps](bool state) {
-      if (state != sleeps) {
+  }
+#endif
+  if (this->relay_switch_ != nullptr) {
+    this->modes_.push_back({this->relay_switch_, this->relay_switch_->state});
+    this->relay_ = this->relay_switch_->state;
+#ifdef USE_DEEP_SLEEP
+    this->relay_ &= this->deep_sleep_ == nullptr;
+#endif
+  }
+  for (const Mode &mode : this->modes_) {
+    mode.control->add_on_state_callback([this](bool) {
+      if (std::any_of(this->modes_.begin(), this->modes_.end(),
+                      [](const Mode &each) { return each.control->state != each.at_start; })) {
         this->restart_at_ = millis() + SETTLE_MS;
       } else {
         this->restart_at_.reset();
       }
     });
   }
+}
+#endif
+
+void Espnow2MqttDevice::setup() {
+#ifdef USE_SWITCH
+  this->follow_switches_();
 #endif
 
   uint32_t hash = fnv1_hash("espnow2mqtt_device optional");

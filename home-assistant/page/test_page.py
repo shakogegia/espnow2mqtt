@@ -284,8 +284,8 @@ def test_it_shows_which_device_uses_a_relay(page, bridge):
     expect(signal).to_have_text(re.compile(r"-7\d dBm\s*via Desk panel"))
     devices = card(page, "Devices")
     devices.get_by_role("button", name="Connections").click()
-    relay = devices.get_by_role("listitem").filter(has_text="Relay for 1 device")
-    expect(relay.get_by_role("link")).to_have_count(2)
+    relay = devices.get_by_role("listitem").filter(has_text="Through Desk panel")
+    expect(relay.get_by_role("link")).to_have_count(1)
     expect(relay.get_by_role("listitem")).to_contain_text(re.compile(r"Garden sensor\s*-7\d dBm"))
 
     relay.get_by_role("link", name="Garden sensor").click()
@@ -295,6 +295,26 @@ def test_it_shows_which_device_uses_a_relay(page, bridge):
     expect(relay).to_be_visible()
     devices.get_by_role("button", name="List").click()
     expect(device_row(page, "Mailbox")).to_contain_text("3% lost")
+
+
+def test_the_connections_dont_look_like_a_chain(page):
+    # The garden sensor's packet went through the desk panel, whose own went through the mailbox
+    with_data(
+        page,
+        """(data) => {
+            const named = (name) => data.devices.find((d) => d.name === name);
+            Object.assign(named("Garden sensor"), { route: "Desk panel", relay: named("Desk panel").mac });
+            Object.assign(named("Desk panel"), { route: "Mailbox", relay: named("Mailbox").mac });
+            return data;
+        }""",
+    )
+    devices = card(page, "Devices")
+    devices.get_by_role("button", name="Connections").click()
+    for relay, behind in {"Desk panel": "Garden sensor", "Mailbox": "Desk panel"}.items():
+        way = devices.get_by_role("listitem").filter(has_text=f"Through {relay}")
+        expect(way.get_by_role("link")).to_have_count(1)
+        expect(way.get_by_role("link")).to_contain_text(behind)
+    expect(devices.get_by_role("link")).to_have_count(5)
 
 
 def test_it_says_when_there_are_two_relays(page):
@@ -311,11 +331,10 @@ def test_it_says_when_there_are_two_relays(page):
     expect(device_row(page, "Garden sensor").locator(".signal")).to_contain_text("via Desk panel (2 relays)")
     devices = card(page, "Devices")
     devices.get_by_role("button", name="Connections").click()
-    relay = devices.get_by_role("listitem").filter(has_text="Relay for 1 device")
-    way = relay.get_by_role("listitem")
-    expect(way).to_contain_text(re.compile(r"Garden sensor\s*Through 2 relays"))
+    way = devices.get_by_role("listitem").filter(has_text="Through")
+    expect(way).to_contain_text(re.compile(r"Through Desk panel \(2 relays\)\s*Garden sensor"))
     panel.evaluate("(panel) => { window.named = true; panel.again(); }")
-    expect(way).to_contain_text(re.compile(r"Garden sensor\s*Through Mailbox, then Desk panel"))
+    expect(way).to_contain_text(re.compile(r"Through Mailbox, then Desk panel\s*Garden sensor"))
     devices.get_by_role("button", name="List").click()
     row = device_row(page, "Garden sensor").first
     expect(row.locator(".signal")).to_contain_text("via Mailbox, then Desk panel")

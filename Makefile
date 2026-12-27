@@ -11,7 +11,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OUT := $(BUILD)/obj/lib
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o channel_scan.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o cable_power.o channel_scan.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
 ENTITIES := $(BUILD)/entities
@@ -44,7 +44,8 @@ ESP8266_SRC := $(wildcard test/esp8266/*.S test/esp8266/*.cpp) \
 
 # What test-versions compares with this code. The first one stands for devices that nobody
 # has updated for a long time, and the last one is a recent release. The code has to work
-# with both. Add a release here if it changed the protocol.
+# with both. Add a release here if it changed the protocol. Keep v0.6.0: the guides promise
+# that a paired device from that version on works with every newer bridge.
 OLD_RELEASES := v0.6.0 v0.11.0 v0.21.0
 OLD_RELEASE_URL := https://github.com/shakogegia/espnow2mqtt/archive/refs/tags
 
@@ -333,6 +334,7 @@ $(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CXXFLAGS := $(filter-out -std=c+
 $(BUILD)/obj/bridge_sim/component.o: components/espnow2mqtt/espnow2mqtt.cpp
 $(BUILD)/obj/bridge_sim/antenna.o: components/espnow2mqtt/antenna.cpp
 $(BUILD)/obj/bridge_sim/board_pins.o: components/espnow2mqtt/board_pins.cpp
+$(BUILD)/obj/bridge_sim/cable_power.o: components/espnow2mqtt/cable_power.cpp
 $(BUILD)/obj/bridge_sim/channel_scan.o: components/espnow2mqtt/channel_scan.cpp
 $(BUILD)/obj/bridge_sim/chip_temperature.o: components/espnow2mqtt/chip_temperature.cpp
 $(BUILD)/obj/bridge_sim/color_led.o: components/espnow2mqtt/color_led.cpp

@@ -1,8 +1,22 @@
 # Alternatives considered
 
-Before writing espnow2mqtt, we looked for an existing project that meets its [requirements](../README.md#requirements). None meets R1 (discovery), R4 (cached state), and R5 (security) together. This page records what was checked on 2026-12-22, so the decision can be checked again later.
+Before writing espnow2mqtt, we looked for an existing project that meets its [requirements](#requirements). None meets R1 (discovery), R4 (cached state), and R5 (security) together. This page records what was checked on 2026-12-22, so the decision can be checked again later.
 
 Each claim comes from the project's source, README, or docs unless it is marked "inferred".
+
+## Requirements
+
+These are the requirements that the project was built for.
+
+| Id | Requirement |
+|---|---|
+| R1 | Any number of devices appear in Home Assistant through MQTT discovery, with no bridge reflash per device. |
+| R2 | Values and events arrive from devices that deep-sleep between sends. |
+| R3 | A device can run any Home Assistant action by name, within an allowlist. |
+| R4 | A device gets Home Assistant state within 100 ms of its wake packet, from a cache on the bridge. |
+| R5 | Packets are authenticated and replay-protected, including broadcasts. A new device pairs only while pairing is allowed. |
+| R6 | Relays can extend the range without changes to existing devices. |
+| R7 | The bridge runs on an ESP32 with Wi-Fi. It connects to Home Assistant over Wi-Fi, or over USB to the computer that runs Home Assistant. |
 
 ## ESPHome's own ESP-NOW components
 
@@ -17,7 +31,7 @@ ESPHome 2026.12.2 was the latest release when we checked.
 
 ## Community projects
 
-R1 to R7 are the [requirements](../README.md#requirements). Y means yes, P means partly, and N means no.
+R1 to R7 are the [requirements](#requirements). Y means yes, P means partly, and N means no.
 
 | Project | Stack, license | Last commit, stars | R1 | R2 | R3 | R4 | R5 | R6 | ESP32-C3 |
 |---|---|---|---|---|---|---|---|---|---|

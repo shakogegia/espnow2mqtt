@@ -20,6 +20,7 @@
 #include "chip_temperature.h"
 #include "connection.h"
 #include "antenna.h"
+#include "cable_power.h"
 #include "led.h"
 #include "mqtt_login.h"
 #include "way_back.h"
@@ -102,7 +103,7 @@ class Espnow2MqttComponent final : public Component,
   std::string why_stay_on_channel() const;
   bool is_updating() const { return this->bridge_ && this->bridge_->is_updating(); }
   /// It is on another channel for good
-  void changed_channel() { this->bridge_->changed_channel(); }
+  void changed_channel();
   bool has_devices() { return !this->saved_devices_().empty(); }
   /// The other firmware didn't arrive
   void cancel_switch() { this->way_back_.stay(); }
@@ -137,8 +138,13 @@ class Espnow2MqttComponent final : public Component,
   }
 
  protected:
+  struct Answer {
+    e2m::Frame frame;
+    bool insists;                ///< If the device doesn't confirm it, it goes out again with the other power
+    std::optional<Power> power;  ///< Not the usual one
+  };
   struct Outgoing {
-    std::variant<e2m::Publish, e2m::Frame> item;
+    std::variant<e2m::Publish, Answer> item;
     uint32_t since;
   };
   /// Frames that one sender repeats and the bridge ignores for one reason
@@ -169,7 +175,7 @@ class Espnow2MqttComponent final : public Component,
   void log_ignored_(const uint8_t *source, const e2m::Effects &effects);
   void log_repeats_();
 
-  void carry_out_(e2m::Effects effects);
+  void carry_out_(e2m::Effects effects, bool insists = false);
   void follow_topics_(const e2m::Effects &effects);
   bool listens_to_(const std::string &topic) const;
   void subscribe_(const std::string &topic);
@@ -177,7 +183,8 @@ class Espnow2MqttComponent final : public Component,
   void enqueue_message_(e2m::Publish message);
   bool is_queue_full_() const;
   void drain_queue_();
-  void send_(e2m::Frame frame);
+  Power power_of_(const Answer &answer) const;
+  void send_(Answer answer);
   void on_sent_(bool confirmed);
   void finish_send_();
   void publish_health_();
@@ -206,11 +213,13 @@ class Espnow2MqttComponent final : public Component,
   bool mqtt_away_{true};
   std::optional<e2m::Mac> sending_to_;  ///< Where the frames that espnow has go to
   uint8_t sending_{0};                  ///< How many it has
-  std::deque<e2m::Frame> in_the_air_;   ///< These
+  std::deque<Answer> in_the_air_;       ///< These
   uint32_t sending_since_{0};
   bool is_away_{false};  ///< On another channel for a moment
   bool peer_added_{false};
-  e2m::Rate sending_rate_{};  ///< Of all of them
+  e2m::Rate sending_rate_{};   ///< Of all of them
+  Power sending_power_{};      ///< The same
+  std::optional<CablePower> power_;  ///< Only on a cable
   uint32_t on_air_since_{0};  ///< In microseconds, for the first frame that has not left yet
   nvs_handle_t settings_{0};
   nvs_handle_t devices_{0};

@@ -7,7 +7,9 @@ namespace esphome::espnow2mqtt {
 
 enum class Power : uint8_t { UNKNOWN = 0, FULL = 1, LOW = 2 };
 
-static constexpr int8_t LOW_POWER = 34;  ///< 8.5 dBm, in quarters of a dBm
+// In quarters of a dBm
+static constexpr int8_t FULL_POWER = 80;
+static constexpr int8_t LOW_POWER = 34;  ///< 8.5 dBm
 
 /// Whether to join the Wi-Fi at full or at low power. Low power costs range, so a board only gets it if it needs it.
 class PowerChoice {
@@ -51,6 +53,39 @@ class PowerChoice {
   std::atomic<Power> proven_{Power::UNKNOWN};
   std::atomic<bool> low_{false};
   std::atomic<uint8_t> failures_{0};
+};
+
+/// The same for a bridge without Wi-Fi. It only knows which of its answers the radio of a device has confirmed. One that got
+/// lost goes out again at once with the other power.
+class AnswerPower {
+ public:
+  void set_usual(Power power) {
+    this->usual_ = power;
+    this->wins_ = 0;
+  }
+  Power usual() const { return this->usual_; }
+
+  static Power other(Power power) { return power == Power::LOW ? Power::FULL : Power::LOW; }
+
+  /// The other power counts only right after the usual one failed. Returns true if it's the usual one from now on.
+  bool confirmed(Power power) {
+    if (power == this->usual_) {
+      if (this->wins_ > 0)
+        this->wins_--;
+      return false;
+    }
+    if (++this->wins_ < WINS)
+      return false;
+    this->set_usual(power);
+    return true;
+  }
+
+ private:
+  /// A single one can be luck
+  static constexpr uint8_t WINS = 3;
+
+  Power usual_{Power::FULL};
+  uint8_t wins_{0};  ///< Of the other power, less those of the usual one
 };
 
 }  // namespace esphome::espnow2mqtt
