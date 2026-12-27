@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "espnow2mqtt/crypto.h"
 #include "espnow2mqtt/protocol.h"
@@ -85,6 +86,12 @@ std::string reachable_topic(const Mac& device);
 std::optional<Mac> parse_reachable_topic(std::string_view topic);
 const char* reachable_text(Reachable reachable);
 std::optional<Reachable> parse_reachable(std::string_view text);
+
+// The retained message with which Home Assistant says which states a device may read: the mark
+// of the key that this is for, and then the paths. For another key, there are none.
+std::string may_read_topic(const Mac& device);
+std::optional<Mac> parse_may_read_topic(std::string_view topic);
+std::vector<std::string> parse_may_read(std::string_view text, uint64_t key_mark);
 
 // Marks and MAC addresses in messages, as hex digits.
 std::string mark_text(uint64_t key_mark);
