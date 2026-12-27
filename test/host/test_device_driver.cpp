@@ -804,12 +804,23 @@ TEST(driver_sends_every_line_while_the_live_log_is_on) {
                          line("warning", "No answer"), line("warning", "No answer"),
                          line("error", "Gone")}));
 
+  // Long lines don't fit into one packet together. None of them loses its end for that.
+  const std::string wide(70, 'w');
+  for (const char* number : {"1 ", "2 ", "3 "}) node.driver->info(number + wide);
+  node.pass(2000);
+  const Strings long_ones = log();
+  REQUIRE(long_ones.size() == 8);
+  CHECK_EQ(long_ones[5], line("info", "1 " + wide));
+  CHECK_EQ(long_ones[6], line("info", "2 " + wide));
+  CHECK_EQ(long_ones[7], line("info", "3 " + wide));
+
   // More than it can keep: it says how many are missing, where they are missing
   for (int i = 0; i < 40; ++i) node.driver->debug("Burst " + std::to_string(i));
   node.pass(5000);
   node.driver->debug("After");
   node.pass(1000);
   Strings all = log();
+  all.erase(all.begin() + 5, all.begin() + 8);  // the long ones
   REQUIRE(all.size() == 5 + kMaxLiveLines + 2);
   CHECK_EQ(all[5], line("debug", "Burst 0"));
   CHECK_EQ(all[5 + kMaxLiveLines - 1], line("debug", "Burst " + std::to_string(kMaxLiveLines - 1)));
@@ -823,7 +834,7 @@ TEST(driver_sends_every_line_while_the_live_log_is_on) {
   CHECK(!node.driver->live_log());
   node.driver->debug("Reading 21.6");
   node.pass(61000);
-  CHECK(log().size() == all.size());
+  CHECK(log().size() == all.size() + 3);
 
   // It ends by itself, because a page that was closed doesn't turn it off
   air.mqtt(kPrefix + "set/live_log", "ON");
@@ -837,7 +848,7 @@ TEST(driver_sends_every_line_while_the_live_log_is_on) {
   node.pass(61000);
   node.driver->warn("No answer");
   node.pass(61000);
-  CHECK(log().size() == all.size() + 1);
+  CHECK(log().size() == all.size() + 3 + 1);
 }
 
 TEST(driver_has_no_live_log_on_a_device_that_sleeps) {

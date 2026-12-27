@@ -613,7 +613,10 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
   for (const LogLine& line : lines_) {
     if (!takes_extras_ || !payload || (relay_ && lines == 1 && !live_log_)) break;
     const size_t room = kMaxSealedPayload - payload->size();
-    if (room < kLogLineSize + std::min(line.text.size(), kMaxLogText / 2)) break;
+    // Somebody who reads along gets a line as a whole, with the next Hello if need be
+    const bool whole = live_log_ && lines > 0;
+    const size_t least = whole ? line.text.size() : std::min(line.text.size(), kMaxLogText / 2);
+    if (room < kLogLineSize + least) break;
     hello.lines.push_back({line.level, std::string(cut(line.text, room - kLogLineSize))});
     payload = encode(hello);
     ++lines;
