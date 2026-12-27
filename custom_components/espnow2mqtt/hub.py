@@ -475,6 +475,7 @@ class Hub:
             "has_backup_key": self.backup_key.key is not None,
             "firmware_key": self.firmware.public_key,
             "has_esphome": self._builder.has_esphome,
+            "esphome_page": self._builder.page,
             "usb": self.usb.snapshot(),
             "version": str(async_get_loaded_integration(self._hass, DOMAIN).version),
         }
@@ -1038,6 +1039,13 @@ class Hub:
             _LOGGER.exception("Building the firmware of %s failed", device.mac)
             build.error = str(self._error("build_failed", file=build.file or product))
         self._changed()
+
+    async def async_create_in_esphome(self, title: str, chip: str) -> str:
+        """Make the config of a new device in ESPHome, and return the name of its file."""
+        try:
+            return await self._builder.async_create(title, chip, self.firmware.public_key)
+        except FirmwareError as err:
+            raise self._error(err.key, **err.placeholders) from err
 
     @callback
     def async_look_at_esphome(self, now: datetime | None = None) -> None:
