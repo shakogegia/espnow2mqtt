@@ -58,7 +58,7 @@ You need [the setup](#set-it-up-once) for both ways. Leave the `name` and the `p
 
 ### Install from ESPHome {#build}
 
-1. Change the device's YAML in ESPHome and save it.
+1. Change the device's YAML in ESPHome and save it. The device's page has a link to it under **Install new firmware**, from version 0.22.0 of the integration.
 2. On the **ESP-NOW** page, open the device and select **Install from ESPHome**.
 
 ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so, and ESPHome shows why when you open the device there.
