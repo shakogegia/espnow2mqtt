@@ -202,7 +202,7 @@ Bridge::Data Bridge::blocks_for(const Packet& packet, const Mac& to) {
   // In the air for so long, most of them get lost if some do
   const bool too_slow = count > 1 && (ways_ & kFastRate) && rate == Rate::Mbit1;
   if (wants_long && (too_slow || !takes_long_frames(devices_.at(mac), mac, to))) {
-    // The device takes the same data in short ones too. But up to version 0.28.1 not if it asked
+    // The device takes the same data in short ones too. But up to version 0.29.0 not if it asked
     // for a single one. Then it asks again after an empty block, and not for a long one, as that
     // came from a relay.
     if (count < 2) return {{Block{{}, start, {}}}};
