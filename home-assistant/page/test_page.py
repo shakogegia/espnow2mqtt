@@ -340,6 +340,26 @@ def test_it_says_when_there_are_two_relays(page):
     expect(row.locator(".signal")).to_contain_text("via Mailbox, then Desk panel")
 
 
+def test_it_says_how_long_a_device_is_awake(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            Object.assign(data.devices.find((d) => d.name === "Garden sensor"), window.wakes);
+            return data;
+        }""",
+    )
+    device_row(page, "Garden sensor").click()
+    fact = page.locator(".facts div").filter(has_text="Awake")
+    expect(fact).to_have_count(0)  # its firmware is too old to say it
+    for wakes, text in (
+        ({"awake_ms": 423, "wakes_every": None}, "0.42 s each time"),
+        ({"awake_ms": 423, "wakes_every": 600}, "0.42 s every 10 min"),
+        ({"awake_ms": 21400, "wakes_every": 45}, "21 s every 45 s"),
+    ):
+        panel.evaluate("(panel, wakes) => { window.wakes = wakes; panel.again(); }", wakes)
+        expect(fact).to_contain_text(text)
+
+
 def test_it_says_why_the_signal_at_a_relay_is_missing(page):
     reason = "To see how well Desk panel hears {}, update {} to espnow2mqtt 0.14.0 or later."
     change = """(data) => {

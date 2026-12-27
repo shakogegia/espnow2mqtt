@@ -973,7 +973,7 @@ class World {
     }
     node.open.clear();
     if (node.config.listening) return;
-    node.rtc = node.session->sleep();
+    node.rtc = node.session->sleep(300);
     node.session.reset();
     node.wake_at = g_now + random_.between(50, 4000);
     ++g_totals.device_sleeps;

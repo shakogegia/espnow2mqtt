@@ -662,6 +662,21 @@ async def test_only_a_device_that_never_sleeps_has_to_report_often(
         assert MAC not in text and button not in text
 
 
+async def test_it_knows_how_long_a_device_is_awake(entry, ready, send):
+    async def after(**said):
+        await send(topic=f"espnow2mqtt/{MAC}/diagnostics", payload={"rssi": -50, **said})
+        (device,) = (d for d in entry.runtime_data.snapshot()["devices"] if d["mac"] == MAC)
+        return device["awake_ms"], device["wakes_every"]
+
+    assert await after() == (None, None)
+    assert await after(awake_ms=420, wakes_every_s=600) == (420, 600)
+    # A bridge that has just started doesn't know it for some time
+    assert await after() == (420, 600)
+    assert await after(awake_ms=500) == (500, 600)
+    # Its new firmware never sleeps
+    assert await after(awake=True) == (None, None)
+
+
 async def test_a_device_that_wakes_at_regular_times_is_missed_sooner(entry, ready, send, later):
     async def report(hours):
         await later(hours=hours)

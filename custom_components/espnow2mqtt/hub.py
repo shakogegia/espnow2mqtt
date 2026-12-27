@@ -202,6 +202,8 @@ class Contact:
     first_relay: str | None = None  # the MAC address of the other one, if there are two
     relay_rssi: int | None = None  # how well the relay hears it, if the relay says it
     awake: bool = False  # it never sleeps
+    awake_ms: int | None = None  # one that sleeps, for each time that it wakes
+    wakes_every: int | None = None  # seconds
     quiet: bool = False  # it should have reported since
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
     low_battery: bool = False
@@ -637,6 +639,8 @@ class Hub:
             "quiet": contact.quiet,
             "low_battery": contact.low_battery,
             "awake": contact.awake,
+            "awake_ms": contact.awake_ms,
+            "wakes_every": contact.wakes_every,
             "update": vars(update) if update else None,
             "build": build.snapshot() if (build := self._builds.get(device.mac)) else None,
             **self._esphome_state(device, update),
@@ -1761,6 +1765,11 @@ class Hub:
                 contact.first_relay = _text(diagnostics.get("first_relay")) or None
                 contact.relay_rssi = _integer(diagnostics.get("relay_rssi"))
                 contact.awake = diagnostics.get("awake") is True
+                # A bridge that has just started doesn't know them until the device says them again
+                if contact.awake or "awake_ms" in diagnostics:
+                    contact.awake_ms = _integer(diagnostics.get("awake_ms"))
+                if contact.awake or "wakes_every_s" in diagnostics:
+                    contact.wakes_every = _integer(diagnostics.get("wakes_every_s"))
             case ["download"]:
                 if download := self._downloads.get(mac):
                     report = _json_object(msg.payload)

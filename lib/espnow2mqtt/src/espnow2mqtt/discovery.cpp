@@ -1222,7 +1222,7 @@ Message download_message(const Mac& device, const DownloadReport& report,
 }
 
 Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned> loss_percent,
-                            const Route& route, bool awake) {
+                            const Route& route, bool awake, const Wake& wake) {
   JsonObject json;
   json.raw("rssi", std::to_string(rssi))
       .raw("loss", loss_percent ? std::to_string(*loss_percent) : "null")
@@ -1234,6 +1234,8 @@ Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned>
   }
   if (route.relay_rssi) json.raw("relay_rssi", std::to_string(*route.relay_rssi));
   if (awake) json.raw("awake", "true");
+  if (wake.awake_ms) json.raw("awake_ms", std::to_string(*wake.awake_ms));
+  if (wake.every_s) json.raw("wakes_every_s", std::to_string(*wake.every_s));
   return {diagnostics_topic(device), json.str()};
 }
 

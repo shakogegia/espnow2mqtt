@@ -401,6 +401,8 @@ TEST(diagnostics_message_has_signal_and_loss) {
   CHECK_EQ(diagnostics_message(kDevice, -57, 3, {"Plug", relay, -61, Mac{1, 2, 3, 4, 5, 6}, 2}, false).payload,
            std::string(R"({"rssi":-57,"loss":3,"route":"Plug","relay":"246f28a1b2c4",)"
                        R"("relays":2,"first_relay":"010203040506","relay_rssi":-61})"));
+  CHECK_EQ(diagnostics_message(kDevice, -57, 3, {}, false, {420, 600}).payload,
+           std::string(R"({"rssi":-57,"loss":3,"route":"Bridge","awake_ms":420,"wakes_every_s":600})"));
 }
 
 TEST(command_topics_cover_the_controls_and_forget) {

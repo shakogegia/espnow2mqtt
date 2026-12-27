@@ -59,6 +59,9 @@ constexpr uint8_t kMaxFailedSearches = 3;
 constexpr uint32_t kFirstLateSleepMs = 60 * 1000;
 constexpr uint8_t kMaxLateSleeps = 15;  // 22 days, which still fits
 constexpr uint8_t kMaxUnusedAnswers = 5;
+// A device says after 1, 2, 4 and 8 wakes how long it was awake, and then after every 16. So
+// this costs next to nothing, and a new device doesn't take days to say it.
+constexpr uint8_t kMaxUntoldWakes = 16;
 // In a row, until a device that needed a relay sends to the bridge's address first again. A
 // bridge that misses a third of the broadcasts seldom gives so many.
 constexpr uint8_t kDirectAnswers = 8;
@@ -158,10 +161,14 @@ Result<DeviceSession> DeviceSession::wake(const DeviceConfig& config, DeviceRtc&
   session->relay_first_ = saved.relay_first;
   session->low_power_wins_ = saved.low_power_wins;
   session->late_sleeps_ = saved.late_sleeps;
+  session->woke_ = true;
+  session->wakes_ = Wakes{saved.wakes, saved.awake_ms};
+  session->untold_wakes_ = saved.untold_wakes;
+  session->tell_after_ = saved.tell_after;
   return std::move(*session);
 }
 
-DeviceRtc DeviceSession::sleep() {
+DeviceRtc DeviceSession::sleep(uint32_t awake_ms) {
   ended_ = true;
   DeviceRtc rtc;
   // Only a session that never sent anything still has an epoch to save. The
@@ -177,6 +184,12 @@ DeviceRtc DeviceSession::sleep() {
   rtc.relayed = relayed_;
   rtc.relay_first = relay_first_;
   rtc.low_power_wins = low_power_wins_;
+  // The time after a reset can be long, such as for pairing, and says nothing about a wake
+  const bool counts = woke_ && awake_ms > 0;
+  rtc.wakes = wakes_.count + (counts ? 1 : 0);
+  rtc.awake_ms = wakes_.awake_ms + (counts ? awake_ms : 0);
+  rtc.untold_wakes = std::min<uint8_t>(untold_wakes_ + (counts ? 1 : 0), kMaxUntoldWakes);
+  rtc.tell_after = tell_after_;
   if (late_after_ms()) {
     rtc.late_sleeps = std::min<uint8_t>(late_sleeps_ + 1, kMaxLateSleeps);
   }
@@ -462,6 +475,11 @@ bool DeviceSession::wants_hello(uint64_t now) const {
   return !last_hello_ || now - *last_hello_ >= (nudged_ ? kNudgedHelloGapMs : hello_gap_ms_);
 }
 
+// Something that only a Hello can say, and that is worth one more packet. Older bridges refuse it.
+bool DeviceSession::has_news() const {
+  return takes_extras_ && !config_.listening && untold_wakes_ >= tell_after_;
+}
+
 void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
   Hello hello{config_.listening, confirm_, {}};
   const bool round_over = std::all_of(watched_.begin(), watched_.end(),
@@ -492,6 +510,15 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
     const size_t room = kMaxSealedPayload - payload->size() - 1;
     hello.signals = relay_->take_signals(room / kSignalSize);
     payload = encode(hello);
+  }
+  if (has_news()) {
+    if (payload && payload->size() + kWakesSize <= kMaxSealedPayload) {
+      hello.wakes = wakes_;
+      payload = encode(hello);
+    }
+    // These are totals, so the next Hello makes up for one that gets lost
+    untold_wakes_ = 0;
+    tell_after_ = std::min<uint8_t>(2 * tell_after_, kMaxUntoldWakes);
   }
   hello_due_ = false;
   nudged_ = false;
@@ -801,6 +828,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
     if (picture_->next.offset >= picture_->next.size) picture_.reset();
   }
   if (request_->type == PacketType::Report) reported_at_ = now;
+  hello_due_ = hello_due_ || has_news();
   outbox_.erase(outbox_.begin(), outbox_.begin() + request_->items);
   request_.reset();
 }
