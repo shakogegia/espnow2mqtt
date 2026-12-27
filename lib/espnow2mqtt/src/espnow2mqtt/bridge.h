@@ -247,6 +247,14 @@ class Bridge {
     uint64_t next;
   };
 
+  // Somebody looks for a good place for the device, and sees how well the bridge hears it
+  struct Place {
+    uint64_t until = 0;
+    uint64_t next = 0;     // when to ask it
+    uint16_t answers = 0;  // a bit per question, the last one at the end
+    uint8_t asked = 0;     // how many of those bits count
+  };
+
   // A radio that a device's packets came from during an update: its own, or a relay
   struct Path {
     Mac radio;
@@ -329,6 +337,7 @@ class Bridge {
     std::optional<std::vector<std::string>> told;
     uint32_t told_epoch = 0;  // of the device
     std::optional<Nudge> nudge;
+    std::optional<Place> place;
     std::map<uint8_t, KnownState> known;  // by entity id, only what can be toggled
     LossMeter loss;
     std::optional<RelaySignal> relay_signal;
@@ -417,6 +426,11 @@ class Bridge {
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
               uint64_t now, Effects& out);
   void publish_diagnostics(const Header& header, Device& device, uint64_t now, Effects& out);
+  Message diagnostics(const Header& header, const Device& device, uint64_t now) const;
+  void find_place(const Mac& mac, Device& device, uint64_t now, Effects& out);
+  void ask_from_place(Device& device, uint64_t now, Effects& out);
+  void tell_place(const Mac& mac, const Place& place, const std::optional<Message>& heard,
+                  Effects& out);
   static void use_wakes(Device& device, const Wakes& total, uint64_t now);
   Route route(const Header& header, const Mac& source) const;
   Result<void> use(Device& device, Incoming& incoming, uint64_t now, Effects& out);
@@ -471,6 +485,7 @@ class Bridge {
   void leave_device(const Mac& mac, Device& device, Effects& out);
   void make_room(Effects& out);
   void send_nudge(Device& device, uint64_t now, Effects& out);
+  bool nudge(const Device& device, uint64_t now, Effects& out);  // false if it can't
 
   void start_backup(Effects& out);
   void publish_backup(Effects& out);
