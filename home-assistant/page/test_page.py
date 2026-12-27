@@ -834,7 +834,7 @@ def test_a_press_controls_several_lights(page, bridge):
     expect(dialog).to_be_hidden()
     expect(rows).to_have_count(2)
     # Also if a change moves one to where the other is
-    rows.last.get_by_role("button", name="Change").click()
+    rows.filter(has_text="hold").get_by_role("button", name="Change").click()
     dimmer.check()
     expect(dialog).not_to_contain_text("already does something else")
     dialog.get_by_label("When this happens").select_option("Button: press")
@@ -892,6 +892,57 @@ def test_the_first_page_lists_all_direct_control(page):
     expect(rows).to_have_count(1)
     rows.get_by_role("button", name="Remove").click()
     expect(links).to_be_hidden()
+
+
+def test_a_row_can_be_off_for_a_while(page):
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    links.get_by_role("button", name="Add").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("When this happens").select_option("Button: hold")
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    rows = links.get_by_role("listitem")
+    held, pressed = rows.filter(has_text="hold"), rows.filter(has_text="press")
+    switch = pressed.get_by_role("switch", name="On")
+    expect(switch).to_be_checked()
+    expect(links).not_to_contain_text("Turned off for now")
+
+    switch.click()
+    expect(switch).not_to_be_checked()
+    expect(pressed).to_contain_text("Turned off for now")
+    expect(held).not_to_contain_text("Turned off for now")
+    expect(held.get_by_role("switch", name="On")).to_be_checked()
+    # It stays where it was
+    expect(rows).to_have_text([re.compile("hold"), re.compile("press")])
+
+    # A change keeps it off, and so does taking back that it was removed
+    pressed.get_by_role("button", name="Change").click()
+    expect(dialog).to_contain_text("This is turned off for now, and stays off.")
+    dialog.get_by_role("group", name="Do this").get_by_role("button", name="Turn on").click()
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    expect(pressed).to_have_text(re.compile(r"Turn on\s+Desk panel: LED\s+Turned off for now"))
+    pressed.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(1)
+    page.get_by_role("button", name="Undo").click()
+    expect(pressed).to_contain_text("Turned off for now")
+
+    # Home Assistant keeps it, so it is the same on a page that opens later
+    page.reload()
+    expect(pressed).to_contain_text("Turned off for now")
+    expect(switch).not_to_be_checked()
+    switch.click()
+    expect(switch).to_be_checked()
+    expect(links).not_to_contain_text("Turned off for now")
+
+    for _ in range(2):
+        count = rows.count()
+        rows.first.get_by_role("button", name="Remove").click()
+        expect(rows).to_have_count(count - 1)
 
 
 def test_a_row_says_if_its_device_is_silent(page):
