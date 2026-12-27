@@ -857,6 +857,19 @@ async def test_repairs_drop_a_battery_that_new_firmware_leaves_out(ready, send, 
     assert repairs() == set()
 
 
+async def test_a_message_that_only_removes_entities_leaves_the_rest(entry, ready, send, later, repairs):
+    full = config("Test", device_class="battery")
+    await send(topic=CONFIG, payload=full)
+    await send(topic=f"{BASE}/state/value", payload="9")
+    known = device(entry)
+    removal = json.loads(full) if isinstance(full, str) else dict(full)
+    removal["components"] = {"old": {"platform": "switch"}}
+    await send(topic=CONFIG, payload=removal)
+    assert device(entry) == known
+    await later(seconds=10)
+    assert repairs() == {("low_battery", "Test")}
+
+
 async def test_a_second_bridge(entry, ready, send):
     await send(topic="espnow2mqtt/garage/availability", payload="online")
     config = json.dumps(

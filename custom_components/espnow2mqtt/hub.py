@@ -1534,6 +1534,11 @@ class Hub:
         if not isinstance(info, dict) or not isinstance(components, dict):
             self._drop_device(mac)
             return
+        # A component with only a platform is one that the bridge removes. It sends all of those
+        # first, and then what the device has
+        stay = {key: c for key, c in components.items() if isinstance(c, dict) and "unique_id" in c}
+        if components and not stay:
+            return
         sw_version, library = _versions(_text(info.get("sw_version")))
         self._devices[mac] = Device(
             mac=mac,
@@ -1542,14 +1547,10 @@ class Hub:
             model=_text(info.get("model")),
             sw_version=sw_version,
             library=library,
-            # A component with only a platform is one that the bridge removes
-            components={
-                key: c for key, c in components.items() if isinstance(c, dict) and "unique_id" in c
-            },
+            components=stay,
         )
         # New firmware can leave the battery out, and then nothing says that it is good again
-        components = self._devices[mac].components.values()
-        if not any(c.get("device_class") == "battery" for c in components):
+        if not any(c.get("device_class") == "battery" for c in stay.values()):
             if contact := self._contacts.get(mac):
                 contact.low_battery = False
         self._changed()

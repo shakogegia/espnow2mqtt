@@ -209,7 +209,7 @@ TEST(the_largest_discovery_message_is_built_in_one_buffer) {
   REQUIRE(first.size() == 1 && changed.size() == 2);
   CHECK(first[0].payload.size() > 14000);
   CHECK(alone < 28000);
-  CHECK(with_removal < 58000);
+  CHECK(with_removal < 35000);
 }
 
 TEST(json_strings_escape_quotes_backslashes_and_control_characters) {
