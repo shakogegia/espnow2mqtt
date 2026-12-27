@@ -247,9 +247,17 @@ class Update:
     installed: str
     latest: str
     in_progress: bool
-    percent: int | None  # none until the download starts
+    percent: int | None  # none until the download starts, and 100 while the device restarts
     problem: str  # why the last try failed
     product: str  # which firmware fits, or empty if the bridge is too old to say it
+
+
+@dataclass
+class Download:
+    """The last time that a device got a firmware from the bridge, from the start to the end."""
+
+    started: datetime
+    seconds: int | None = None
 
 
 @dataclass
@@ -372,6 +380,7 @@ class Hub:
         self._devices: dict[str, Device] = {}
         self._contacts: dict[str, Contact] = {}
         self._updates: dict[str, Update] = {}
+        self._downloads: dict[str, Download] = {}
         self._bridge_ids: dict[str, tuple[str, str]] = {}  # bridge name to its MAC and title
         self._activity: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._doings: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
@@ -590,7 +599,7 @@ class Hub:
             "awake": contact.awake,
             "update": vars(update) if update else None,
             "build": build.snapshot() if (build := self._builds.get(device.mac)) else None,
-            "changed_file": update and self._changed_file(device, update),
+            **self._esphome_state(device, update),
             "requests": self._approvals.requests(device.mac),
             "decisions": self._approvals.decisions(device.mac),
             "entities": [
@@ -1058,13 +1067,17 @@ class Hub:
         finally:
             self._asks_esphome = False
 
-    def _changed_file(self, device: Device, update: Update) -> str | None:
-        """Return the YAML file that has changes which the device doesn't have yet."""
+    def _esphome_state(self, device: Device, update: Update | None) -> dict[str, Any]:
+        """Return the YAML file with changes that the device doesn't have yet, or if it has all."""
         key = self.firmware.public_key
-        build = _build(update.installed)
+        build = update and _build(update.installed)
         if not (key and build and update.product):
-            return None
-        return self._esphome_changes.changed_file(update.product, key, build, device.name)
+            return {"changed_file": None, "up_to_date": False}
+        changes = self._esphome_changes
+        return {
+            "changed_file": changes.changed_file(update.product, key, build, device.name),
+            "up_to_date": changes.is_up_to_date(update.product, key, build),
+        }
 
     def _takes_firmware(self, device: Device) -> Update:
         now = self._updates.get(device.mac)
@@ -1584,15 +1597,28 @@ class Hub:
             )
             self._find_offer(mac)
             if before and not retained:
+                self._time_download(mac, before, update)
                 if before.installed != installed:
-                    self._log("updated", device=mac, detail=installed)
+                    download = self._downloads.pop(mac, None)
+                    seconds = download.seconds if download else None
+                    self._log("updated", device=mac, detail=installed, seconds=seconds)
                 elif update.problem and before.in_progress and not update.in_progress:
                     self._log(
                         "update_failed", device=mac, detail=update.latest, message=update.problem
                     )
         else:
             self._updates.pop(mac, None)
+            self._downloads.pop(mac, None)
         self._changed()
+
+    def _time_download(self, mac: str, before: Update, update: Update) -> None:
+        if update.percent == before.percent:
+            return
+        # It is 0 again if the device lost the connection and starts from the beginning
+        if update.percent == 0:
+            self._downloads[mac] = Download(dt_util.utcnow())
+        elif update.percent == 100 and (download := self._downloads.get(mac)):
+            download.seconds = round((dt_util.utcnow() - download.started).total_seconds())
 
     async def _async_call(self, mac: str, call: dict[str, Any]) -> None:
         result = await self._approvals.async_call(mac, call)

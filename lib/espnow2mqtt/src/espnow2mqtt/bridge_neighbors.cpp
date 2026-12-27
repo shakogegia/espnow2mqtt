@@ -218,8 +218,7 @@ void Bridge::leave_device(const Mac& mac, Device& device, Effects& out) {
   device.update = {};
   if (download_ && download_->device == mac) end_download(out);
   if (!device.to_announce) {
-    append(out.unsubscribe,
-           command_topics(mac, device.stored ? device.stored->decode() : Description{}));
+    out.unsubscribe.push_back(command_filter(mac));
     // Our messages may have replaced those of the other bridge
     say(owner_topic(mac), kAnnounceAgain, out);
   }

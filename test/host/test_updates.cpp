@@ -17,6 +17,7 @@
 #include "espnow2mqtt/bridge.h"
 #include "espnow2mqtt/device_driver.h"
 #include "signer.h"
+#include "topics.h"
 
 using namespace e2m;
 
@@ -166,9 +167,12 @@ struct World {
 
   void keep(Effects effects) {
     for (const std::string& topic : effects.unsubscribe) subscribed.erase(topic);
+    clear_retained(retained, subscribed, effects.clear);
     for (const std::string& topic : effects.subscribe) {
       subscribed.insert(topic);
-      if (retained.count(topic)) to_bridge.emplace_back(topic, retained[topic]);
+      each_retained(retained, topic, [&](const auto& found, const auto& payload) {
+        to_bridge.emplace_back(found, payload);
+      });
     }
     for (Publish& p : effects.publish) {
       if (p.retain) p.payload.empty() ? void(retained.erase(p.topic)) : void(retained[p.topic] = p.payload);
@@ -195,7 +199,7 @@ struct World {
 
   void publish(const std::string& topic, const std::string& payload) {
     payload.empty() ? void(retained.erase(topic)) : void(retained[topic] = payload);
-    if (subscribed.count(topic)) to_bridge.emplace_back(topic, payload);
+    if (listens_to(subscribed, topic)) to_bridge.emplace_back(topic, payload);
   }
 
   void release(const Firmware& firmware, const Signer& signer = owner()) {
@@ -255,7 +259,7 @@ struct World {
   void deliver() {
     const auto [topic, payload] = to_bridge.front();
     to_bridge.pop_front();
-    if (subscribed.count(topic)) keep(bridge->on_mqtt_message(topic, payload, now));
+    if (listens_to(subscribed, topic)) keep(bridge->on_mqtt_message(topic, payload, now));
   }
 
   void step() {

@@ -63,7 +63,7 @@ You need [the setup](#set-it-up-once) for both ways. Leave the `name` and the `p
 
 ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so, and ESPHome shows why when you open the device there.
 
-If the YAML has changes that the device doesn't have yet, the list of devices says **Update available**, and the page of the device says **Changed in ESPHome**. This needs version 0.19.0 of the integration. As in ESPHome, every saved edit counts, even a comment.
+If the YAML has changes that the device doesn't have yet, the list of devices says **Update available**, and the page of the device says **Changed in ESPHome**. As in ESPHome, every saved edit counts, even a comment. Select **Update them** below the list to update all of these devices, one after the other. That button needs version 0.20.0 of the integration.
 
 Versions 0.16 and 0.17 of the integration call the button **Build and install**, and older ones don't have it. If ESPHome is an app in Home Assistant, it is there without a setup.
 
@@ -91,7 +91,7 @@ Say you have five identical window sensors, all with the same firmware. You inst
 
 The page says when a newer version of espnow2mqtt is out than the one in a device, such as **3 devices can get espnow2mqtt 0.14.0** below the list. An older device goes on working with a newer bridge, so you need it only if the [changelog](changelog.md) has something that you want.
 
-- **ESPHome:** the examples always take the newest code. Select **Update them** below the list, and ESPHome builds the firmware of one device after the other. A device without [this setup](#set-it-up-once) needs USB. If your YAML has a version such as `@v0.12.0` instead of `@main`, change it first.
+- **ESPHome:** the examples always take the newest code. Select **Update them** below the list, and ESPHome builds the firmware of one device after the other. For a single device, open it and select **Update**. A device without [this setup](#set-it-up-once) needs USB. If your YAML has a version such as `@v0.12.0` instead of `@main`, change it first.
 - **PlatformIO:** set `lib_deps` to the version [in this guide](arduino.md#get-the-library), and build again.
 - **Arduino IDE:** add the ZIP file of [the latest release](https://github.com/shakogegia/espnow2mqtt/releases/latest) as [the first time](arduino.md#get-the-library), and build again.
 - **The ready-made [sensor](sensor.md#update) or [test device](test-device.md):** connect the board over USB and install it from your browser again. Don't choose to erase the board, and it stays paired.
@@ -177,7 +177,7 @@ The device and the integration need version 0.18.0 or later. The **ESP-NOW** pag
 
 **It needs free space.** The old and the new firmware must fit into the flash together. With 4 MB, as on a NodeMCU or a D1 mini, they always do. With 1 MB, as on many ESP-01 boards, each can have about 450 KB. If there is no room, the device says so and keeps its old firmware.
 
-This is new. It has worked once on a real ESP8266 so far, and nobody has tried yet what happens if the power fails. **Did it work on your board, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml).**
+This is new. It has worked several times on one real ESP8266 so far, and nobody has tried yet what happens if the power fails. **Did it work on your board, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml).**
 
 ## Keep the key on your computer {#command-line}
 

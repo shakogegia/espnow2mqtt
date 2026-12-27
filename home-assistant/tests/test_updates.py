@@ -242,9 +242,34 @@ async def test_a_newer_build_on_the_server_stays(upload, broker, public_key):
 
 
 async def test_a_server_that_forgets_is_noticed(upload, broker, public_key):
-    broker.loses = "/5/1"
-    assert await upload(make_image(public_key)) == (400, "firmware_not_kept")
+    assert await upload(make_image(public_key, size=9000)) == (200, None)
+    before = dict(broker.kept)
+    broker.installs.clear()
+    broker.loses = "/6/1"
+    assert await upload(make_image(public_key, build=6, size=9000)) == (400, "firmware_not_kept")
     assert broker.installs == []
+    # Devices still get the older one, whole
+    assert broker.kept == before
+
+
+async def test_the_activity_says_how_long_the_download_took(hass, entry, broker, freezer):
+    async def run(*steps):
+        for seconds, percent in steps:
+            freezer.tick(seconds)
+            broker.say(latest="1.3.0 (build 5)", in_progress=True, update_percentage=percent)
+            await hass.async_block_till_done()
+        freezer.tick(20)  # the restart
+        broker.say("1.3.0 (build 5)", "1.3.0 (build 5)")
+        await hass.async_block_till_done()
+        broker.say()
+        await hass.async_block_till_done()
+        entries = entry.runtime_data.snapshot()["activity"]
+        return [e["seconds"] for e in entries if e["type"] == "updated"][-2]
+
+    # A sleeping device starts late, and this one loses the connection once
+    assert await run((0, None), (900, 0), (60, 50), (30, 0), (59, 50), (59, 100)) == 118
+    # Home Assistant came back in the middle of it
+    assert await run((0, None), (0, 40), (60, 100)) is None
 
 
 async def test_only_administrators_upload(hass, hass_client, hass_read_only_access_token, broker):

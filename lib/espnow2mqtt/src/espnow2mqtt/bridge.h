@@ -80,7 +80,10 @@ struct Effects {
   std::vector<SettingsRecord> settings;
   std::vector<DeviceRecord> save;
   std::vector<Mac> erase;  // with their settings
-  std::vector<std::string> unsubscribe;
+  std::vector<std::string> unsubscribe;  // also single topics that a filter covers
+  // Publish an empty retained message on each, unless its command_filter() is still
+  // subscribed. A retained command would run again at every connect.
+  std::vector<std::string> clear;
   std::vector<std::string> subscribe;
   // With QoS 0: an MQTT client sends a message with another QoS again if it hears
   // no confirmation, which repeats events and brings old values back.

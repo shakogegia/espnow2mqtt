@@ -39,7 +39,7 @@ std::string hall_payload(const std::string& components) {
   return R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node",)"
          R"("model":"HN-1","sw_version":"1.2.0",)"
          R"("via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-         R"("origin":{"name":"espnow2mqtt","sw_version":"0.19.0"},)"
+         R"("origin":{"name":"espnow2mqtt","sw_version":"0.20.0"},)"
          R"("availability":[{"topic":"espnow2mqtt/bridge/availability"},{"topic":)"
          R"("espnow2mqtt/246f28a1b2c3/reachable","value_template":)"
          R"("{{ 'offline' if value == 'offline' else 'online' }}"}],"availability_mode":"all",)"
@@ -129,7 +129,7 @@ TEST(bridge_turns_a_description_into_discovery_and_saves_it) {
   // Without a description, the user can at least forget the device.
   const std::vector<std::string> subscribed = connect(bridge).subscribe;
   CHECK(std::count(subscribed.begin(), subscribed.end(),
-                   "espnow2mqtt/246f28a1b2c3/set/e2m_forget") == 1);
+                   "espnow2mqtt/246f28a1b2c3/set/+") == 1);
   own(bridge, device);
 
   Effects effects = describe(bridge, device);
@@ -302,12 +302,17 @@ TEST(bridge_updates_an_entity_in_place_when_the_platform_stays) {
   Effects effects = describe(bridge, device);
   CHECK(topics(effects) == (std::vector<std::string>{kHallTopic, kState}));
   CHECK_EQ(payload_on(effects, kState), std::string());  // a number is no text
-  CHECK(effects.subscribe == std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/relay"});
-  CHECK(effects.unsubscribe.empty());
+  // While the bridge listens, clearing the topic of the new control would be a command
+  CHECK(effects.unsubscribe == std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/+"});
+  CHECK(effects.clear == (std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/e2m_forget",
+                                                   "espnow2mqtt/246f28a1b2c3/set/relay"}));
+  CHECK(effects.subscribe == std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/+"});
 
   device.set(hall_node());
-  CHECK(describe(bridge, device).unsubscribe ==
-        std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/relay"});
+  effects = describe(bridge, device);
+  CHECK(effects.unsubscribe == std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/relay"});
+  CHECK(effects.clear.empty());
+  CHECK(effects.subscribe.empty());
 }
 
 // Resends, replays and epochs

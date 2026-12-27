@@ -358,6 +358,10 @@ def changed_file(hass, entry, later):
     return changed_file
 
 
+def up_to_date(entry):
+    return entry.runtime_data.snapshot()["devices"][0]["up_to_date"]
+
+
 async def test_the_page_says_what_has_changed_in_esphome(
     hass, entry, esphome, broker, public_key, changed_file
 ):
@@ -366,16 +370,19 @@ async def test_the_page_says_what_has_changed_in_esphome(
     asked = esphome.asked
     assert await changed_file() is None
     assert esphome.asked == asked  # nobody has the page open
+    assert not up_to_date(entry)
 
     hass.data[WATCHERS] = {"somebody"}
     assert await changed_file() is None
     assert await changed_file() is None
     assert esphome.asked >= asked + 2
     assert esphome.downloads == 1
+    assert up_to_date(entry)
 
     # An edit, and then a build that nobody installs
     yaml["has_pending_changes"] = True
     assert await changed_file() == "garden-sensor.yaml"
+    assert not up_to_date(entry)
     assert "garden-sensor" not in str(await async_get_config_entry_diagnostics(hass, entry))
     yaml.update(has_pending_changes=False, expected_config_hash="22222222")
     esphome.image = make_image(public_key, build=5)
@@ -394,9 +401,22 @@ async def test_the_page_says_what_has_changed_in_esphome(
     yaml["has_pending_changes"] = False
     broker.say("1.3.0 (build 9)", "1.3.0 (build 9)")
     assert await changed_file() is None
+    assert not up_to_date(entry)
     downloads = esphome.downloads
     assert await changed_file() is None
     assert esphome.downloads == downloads
+
+
+async def test_up_to_date_only_while_esphome_answers(
+    hass, entry, esphome, broker, public_key, changed_file
+):
+    esphome.image = make_image(public_key, build=4)  # as on the device
+    hass.data[WATCHERS] = {"somebody"}
+    await changed_file()
+    assert up_to_date(entry)
+    await esphome.server.close()
+    await changed_file()
+    assert not up_to_date(entry)
 
 
 async def test_changes_with_the_same_product_or_another_key(

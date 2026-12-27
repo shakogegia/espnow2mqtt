@@ -6,6 +6,8 @@
 
 #include <mbedtls/md5.h>
 
+#include "../../host/topics.h"
+
 Chip chip;
 
 namespace {
@@ -353,15 +355,16 @@ bool broker_publish(const Chip::Message &message) {
   } else if (retain) {
     chip.retained[topic] = payload;
   }
-  if (chip.client_topics.count(topic) > 0)
+  if (listens_to(chip.client_topics, topic))
     chip.to_client.push_back({topic, payload, qos, false});
   return true;
 }
 
 void broker_subscribe(const std::string &topic) {
   chip.client_topics.insert(topic);
-  if (auto found = chip.retained.find(topic); found != chip.retained.end())
-    chip.to_client.push_back({topic, found->second, 0, true});
+  each_retained(chip.retained, topic, [](const std::string &found, const std::string &payload) {
+    chip.to_client.push_back({found, payload, 0, true});
+  });
 }
 
 void write_log(char level, const char *format, ...) {
@@ -517,7 +520,7 @@ void MQTTClientComponent::loop() {
     const std::vector<char> payload(message.payload.begin(), message.payload.end());
     const std::vector<Subscription> subscriptions = this->subscriptions_;
     for (const Subscription &subscription : subscriptions) {
-      if (subscription.topic == message.topic)
+      if (fits(subscription.topic, message.topic))
         subscription.callback({message.topic.c_str(), message.topic.size()}, {payload.data(), payload.size()});
     }
   }

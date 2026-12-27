@@ -87,6 +87,8 @@ std::vector<Message> state_removals(const Mac& device, const Description& previo
 // The topics on which Home Assistant sets this device's controls, and the
 // one of its Forget button.
 std::vector<std::string> command_topics(const Mac& device, const Description& description);
+// One subscription for all of them.
+std::string command_filter(const Mac& device);
 
 // Reads what Home Assistant sent for a control. Fails with BadValue when the
 // text does not fit the entity.

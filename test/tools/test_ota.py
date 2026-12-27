@@ -177,9 +177,21 @@ class Publish(unittest.TestCase):
 
     def test_a_server_that_forgets_is_noticed(self):
         server = FakeServer()
+        publish(server, make_image(5))
+        before = dict(server.topics)
+        server.forgets = True
+        with self.assertRaisesRegex(ota.Problem, "didn't keep everything"):
+            publish(server, make_image(6))
+        # Devices still get the older one, whole
+        self.assertEqual(server.topics, before)
+
+    def test_a_firmware_with_a_gap_is_not_offered(self):
+        server = FakeServer()
+        publish(server, make_image(5))
         server.forgets = True
         with self.assertRaisesRegex(ota.Problem, "didn't keep everything"):
             publish(server, make_image(5))
+        self.assertEqual(server.topics, {})
 
 
 if __name__ == "__main__":
