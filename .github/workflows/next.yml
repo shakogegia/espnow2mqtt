@@ -1,0 +1,97 @@
+name: Next versions
+
+# ESPHome and Home Assistant have a new version every month, and a beta a week before.
+# This tries them, so that we know before users do if something breaks.
+on:
+  schedule:
+    - cron: "43 4 * * 1,4"
+  workflow_dispatch:
+    inputs:
+      any:
+        description: Also try the versions that the other tests use
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.14"
+
+jobs:
+  pick:
+    name: Pick the versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      esphome: ${{ steps.versions.outputs.esphome }}
+      homeassistant: ${{ steps.versions.outputs.homeassistant }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: versions
+        shell: bash  # or a failure before the pipe would count as nothing to try
+        run: tools/next_versions.py ${{ inputs.any && '--any' || '' }} | tee -a "$GITHUB_OUTPUT"
+
+  esphome:
+    name: ESPHome ${{ needs.pick.outputs.esphome }}, make ${{ matrix.target }}
+    needs: pick
+    if: needs.pick.outputs.esphome
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [test-yaml, bridge, bridge-usb CHIP=esp32c3, esphome-examples, esphome-esp8266]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: make ${{ matrix.target }} ESPHOME_VERSION=${{ needs.pick.outputs.esphome }}
+
+  page:
+    name: Home Assistant ${{ needs.pick.outputs.homeassistant }}, make test-page
+    needs: pick
+    if: needs.pick.outputs.homeassistant
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.pick.outputs.homeassistant }}
+      CORE: https://raw.githubusercontent.com/home-assistant/core
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mosquitto
+      - run: make build/page-venv/.installed
+      # Each Home Assistant has its own version of the frontend
+      - run: |
+          frontend=$(curl -fsSL "$CORE/$VERSION/homeassistant/components/frontend/manifest.json" | jq -r '.requirements[]')
+          build/page-venv/bin/pip install --quiet "homeassistant==$VERSION" "$frontend"
+      - run: make test-page
+
+  report:
+    name: Open an issue
+    needs: [pick, esphome, page]
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      ESPHOME: ${{ needs.esphome.result == 'failure' && needs.pick.outputs.esphome || '' }}
+      HOME_ASSISTANT: ${{ needs.page.result == 'failure' && needs.pick.outputs.homeassistant || '' }}
+    steps:
+      - run: |
+          report() {
+            title="Something breaks with $1"
+            known=$(gh issue list --state all --search "in:title \"$title\"" --json title --jq '.[].title')
+            if ! grep -qxF "$title" <<< "$known"; then
+              gh issue create --label bug --title "$title" --body "The tests of $1 failed: $RUN"
+            fi
+          }
+          if [ -n "$ESPHOME" ]; then report "ESPHome $ESPHOME"; fi
+          if [ -n "$HOME_ASSISTANT" ]; then report "Home Assistant $HOME_ASSISTANT"; fi

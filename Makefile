@@ -11,7 +11,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OUT := $(BUILD)/obj/lib
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o channel_scan.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
 ENTITIES := $(BUILD)/entities
@@ -149,12 +149,14 @@ esphome-examples: $(ESPHOME_INSTALLED)
 esphome-esp8266: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../../components compile examples/esphome/esp8266.yaml
 	$(ESPHOME) -s source ../../components compile examples/esphome/esp8266-battery.yaml
+	$(ESPHOME) compile test/esphome/updates-esp8266.yaml
 	$(ESPHOME) compile test/esphome/device-types-esp8266.yaml
 
 # What the ESPHome components accept, refuse and generate. Compiles nothing.
 test-yaml: $(ESPHOME_INSTALLED)
 	$(ESPHOME_VENV)/bin/python test/esphome/test_device_yaml.py
 	$(ESPHOME_VENV)/bin/python test/esphome/test_bridge_yaml.py
+	$(ESPHOME_VENV)/bin/python test/esphome/test_website_configs.py
 
 # The blueprint and the bridge's messages in Home Assistant itself.
 test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages $(BUILD)/usb_bridge
@@ -329,6 +331,7 @@ $(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CXXFLAGS := $(filter-out -std=c+
 $(BUILD)/obj/bridge_sim/component.o: components/espnow2mqtt/espnow2mqtt.cpp
 $(BUILD)/obj/bridge_sim/antenna.o: components/espnow2mqtt/antenna.cpp
 $(BUILD)/obj/bridge_sim/board_pins.o: components/espnow2mqtt/board_pins.cpp
+$(BUILD)/obj/bridge_sim/channel_scan.o: components/espnow2mqtt/channel_scan.cpp
 $(BUILD)/obj/bridge_sim/chip_temperature.o: components/espnow2mqtt/chip_temperature.cpp
 $(BUILD)/obj/bridge_sim/color_led.o: components/espnow2mqtt/color_led.cpp
 $(BUILD)/obj/bridge_sim/led.o: components/espnow2mqtt/led.cpp

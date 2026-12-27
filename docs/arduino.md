@@ -1,6 +1,18 @@
-# Make a device with Arduino
+# Connect an Arduino device
 
-The Arduino library starts faster than ESPHome, so it suits batteries and your own code. It also works in ESP-IDF projects. [Device types](types.md) lists what a device can be.
+With the library, your own sketch talks to the [bridge](bridges.md). It starts faster than ESPHome, so it suits batteries too. It also works in ESP-IDF projects.
+
+If your sketch sends its values over Wi-Fi and MQTT now, this is what changes:
+
+| Now | With the bridge |
+|---|---|
+| `WiFi.begin()` and the MQTT client | `device.begin()`, without a network name, password or broker |
+| Discovery messages for Home Assistant | `device.add()` for each thing that it has |
+| `publish()` | `device.set()` |
+| The callback of `subscribe()` | A function that you give to `device.add()` |
+| The client's `loop()` | `device.loop()` |
+
+The library uses the radio itself, so the sketch can't use Wi-Fi at the same time.
 
 ## Get the library
 
@@ -12,7 +24,7 @@ platform = espressif32@9.0.0
 board = esp32dev
 framework = arduino
 monitor_speed = 115200
-lib_deps = shakogegia/espnow2mqtt@^0.14.0
+lib_deps = shakogegia/espnow2mqtt@^0.19.0
 ```
 
 Set `board` to [the name of yours](https://docs.platformio.org/en/latest/boards/index.html#espressif-32). Keep `shakogegia/` in front of the library, because another one has the same name. For an ESP8266, use `platform = espressif8266@4.2.1`.
@@ -56,7 +68,7 @@ void loop() {
 }
 ```
 
-Start [pairing](pairing.md) in Home Assistant, hold the board close to the bridge, and install the sketch. The device looks for a bridge for a minute after it starts. If you were too late, press reset. **Sensor** then appears in Home Assistant with its temperature.
+[Start pairing](pairing.md) in Home Assistant, hold the board close to the bridge, and install the sketch. The device looks for a bridge for a minute after it starts. If you were too late, press reset. **Sensor** then appears in Home Assistant with its temperature.
 
 The serial monitor, at 115200 baud, shows how the pairing goes. If it stays empty, the USB connector goes straight to the chip. Then turn on **Tools > USB CDC On Boot** in the Arduino IDE, or add `build_flags = -DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1` to `platformio.ini`.
 
@@ -64,7 +76,7 @@ The serial monitor, at 115200 baud, shows how the pairing goes. If it stays empt
 
 ## Try the examples
 
-[Examples](examples.md) has the ones for ESPHome too.
+[Examples](examples.md) has the ones for ESPHome too, and [Device types](types.md) lists what a device can be.
 
 | Example | What it is |
 |---|---|
@@ -93,6 +105,8 @@ This builds an example, flashes it and shows its log. For another chip, replace 
 A light, a cover, a valve, a lock, a fan, a robot or a thermostat has several values. List what yours can do as `attributes`, and set them together. [The protocol](protocol.md#attributes) has all of them.
 
 ```cpp
+using namespace e2m;  // at the top, after the #include lines
+
 light = device.add({.kind = EntityKind::Light, .key = "light", .name = "Light",
                     .attributes = {{Attr::Brightness}}},
                    [](const Value&) { show(device.attributes(light)); });
@@ -103,7 +117,7 @@ device.set(light, Attributes{{Attr::On, true}, {Attr::Brightness, 128}});
 - `set()` changes only the attributes that you name. `device.attributes(light)` has all of them, with the command already in it.
 - After a command, a light, a fan or a thermostat reports its new state by itself. A cover, a valve, a lock and a robot need time, so call `set()` when they start and when they are done.
 
-New firmware comes over USB, or [over ESP-NOW](updates.md) if you add `updates`.
+New firmware comes over USB, or [over ESP-NOW](updates.md) if you add `updates`. On an ESP8266, that has [a risk](updates.md#esp8266).
 
 ## Wake pins
 

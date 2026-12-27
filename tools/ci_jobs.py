@@ -42,7 +42,10 @@ TESTS = [
     Job("test-entities", "", (LIBRARY, "components/espnow2mqtt_device/*", "test/entities/*",
                              "test/device_component/world.h", "test/host/check.*")),
     Job("test-versions", "", (LIBRARY, "test/versions/*", "test/host/check.*")),
-    Job("test-yaml", "", ("components/*", "firmware/*.yaml", "examples/esphome/*", "test/esphome/*")),
+    # It also tries the config of each guide.
+    Job("test-yaml", "", ("components/*", "firmware/*.yaml", "examples/esphome/*", "test/esphome/*",
+                         "docs/esphome.md", "docs/sensor.md", "docs/test/configs/*",
+                         "docs/.vitepress/theme/networkParts.json")),
     # One of its bridges is the real component, on a USB cable.
     Job("test-ha", "", (LIBRARY, "home-assistant/*", "custom_components/*", "tools/*", "components/espnow2mqtt/*",
                        "test/bridge_component/*", "test/host/*")),

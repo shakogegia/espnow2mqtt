@@ -55,9 +55,12 @@ void UsbConnection::start(ConnectionListener *listener) {
   this->listener_ = listener;
   nvs_handle_t settings;
   uint32_t channel = 0;
+  bool is_new = true;
   if (nvs_open(NVS_SETTINGS, NVS_READONLY, &settings) == ESP_OK) {
-    if (nvs_get_u32(settings, NVS_CHANNEL, &channel) == ESP_OK && channel >= 1 && channel <= MAX_CHANNEL)
+    if (nvs_get_u32(settings, NVS_CHANNEL, &channel) == ESP_OK && channel >= 1 && channel <= MAX_CHANNEL) {
       this->parent_->set_channel_from_action(channel);
+      is_new = false;
+    }
     uint8_t power;
     // A board that garbles what it sends at full power does so without Wi-Fi too
     if (nvs_get_u8(settings, NVS_POWER, &power) == ESP_OK && power == static_cast<uint8_t>(Power::LOW))
@@ -65,6 +68,10 @@ void UsbConnection::start(ConnectionListener *listener) {
     nvs_close(settings);
   }
   this->channel_ = this->parent_->get_wifi_channel();
+  // The devices of a bridge are on its channel
+  this->choose_channel_ = this->choose_channel_ && is_new && !this->bridge_->has_devices();
+  if (this->choose_channel_)
+    this->channels_.start();
 }
 
 void UsbConnection::dump_config() {
@@ -85,8 +92,9 @@ void UsbConnection::loop() {
     this->handle_(event);
   if (this->led_request_ && this->bridge_->led_done())
     this->answer_(*std::exchange(this->led_request_, std::nullopt), this->bridge_->led_error());
+  this->scan_();
   this->write_();
-  this->fast_loop_.set(this->link_.waiting() > 0);
+  this->fast_loop_.set(this->link_.waiting() > 0 || this->channels_.is_running());
 }
 
 void UsbConnection::read_() {
@@ -159,8 +167,10 @@ void UsbConnection::handle_(const e2m::UsbLink::Event &event) {
     case e2m::UsbLink::Event::Kind::Closed:
       ESP_LOGW(TAG, "The computer is gone");
       this->led_request_.reset();
+      this->scan_request_.reset();
       if (this->updater_ != nullptr)
         this->updater_->stop();
+      this->stay_();
       this->disconnect_();
       break;
     case e2m::UsbLink::Event::Kind::Message:
@@ -239,6 +249,23 @@ void UsbConnection::handle_request_(e2m::Reader &fields) {
     case e2m::UsbRequest::SetChannel:
       this->answer_(request, this->set_channel_(fields.u8()));
       break;
+    case e2m::UsbRequest::ScanChannels:
+      if (this->scan_request_) {
+        this->answer_(request, "The bridge is listening already");
+        break;
+      }
+      this->scan_request_ = request;
+      if (!this->channels_.is_running())
+        this->channels_.start();
+      break;
+    case e2m::UsbRequest::LeaveUsb:
+      if (this->updater_ == nullptr) {
+        this->answer_(request, TOO_OLD);
+        break;
+      }
+      this->is_leaving_ = this->bridge_->prepare_switch();
+      this->answer_(request, this->bridge_->switch_error());
+      break;
     case e2m::UsbRequest::StartUpdate:
     case e2m::UsbRequest::WriteUpdate:
     case e2m::UsbRequest::FinishUpdate:
@@ -250,11 +277,24 @@ void UsbConnection::handle_request_(e2m::Reader &fields) {
 }
 
 std::string UsbConnection::update_(e2m::UsbRequest request, e2m::Reader &fields) {
-  if (request == e2m::UsbRequest::FinishUpdate)
-    return this->updater_->finish();
-  const uint32_t number = fields.u32();
-  return request == e2m::UsbRequest::StartUpdate ? this->updater_->start(number, text(fields.rest()))
-                                                 : this->updater_->write(number, fields.rest());
+  std::string error;
+  if (request == e2m::UsbRequest::FinishUpdate) {
+    error = this->updater_->finish();
+    if (error.empty())
+      this->is_leaving_ = false;  // it has left, and the way back has to outlive the end of the session
+  } else {
+    const uint32_t number = fields.u32();
+    error = request == e2m::UsbRequest::StartUpdate ? this->updater_->start(number, text(fields.rest()))
+                                                    : this->updater_->write(number, fields.rest());
+  }
+  if (!error.empty())
+    this->stay_();
+  return error;
+}
+
+void UsbConnection::stay_() {
+  if (std::exchange(this->is_leaving_, false))
+    this->bridge_->cancel_switch();
 }
 
 std::string UsbConnection::set_channel_(uint8_t channel) {
@@ -272,10 +312,72 @@ std::string UsbConnection::set_channel_(uint8_t channel) {
     ESP_LOGE(TAG, "Can't save the channel: %s", esp_err_to_name(err));
     return "The bridge can't write to its flash";
   }
+  this->end_scan_("The bridge has a new channel");
   this->parent_->set_channel_from_action(channel);
-  this->channel_ = channel;
+  if (std::exchange(this->channel_, channel) != channel)
+    this->bridge_->changed_channel();
   this->send_info_();
   return "";
+}
+
+// The search for a quiet channel
+
+void UsbConnection::scan_() {
+  if (!this->channels_.is_running())
+    return;
+  if (this->channels_.is_away()) {
+    if (this->channels_.come_back(this->channel_))
+      this->bridge_->return_to_channel();
+    return;
+  }
+  std::string busy = this->bridge_->why_stay_on_channel();
+  if (this->updater_ != nullptr && this->updater_->is_running())
+    busy = "The bridge is getting an update";
+  if (!busy.empty()) {
+    this->end_scan_(busy);
+  } else if (!this->channels_.is_done()) {
+    if (this->channels_.is_ready() && this->bridge_->leave_channel()) {
+      this->channels_.leave();
+      if (!this->channels_.is_away())
+        this->bridge_->return_to_channel();
+    }
+  } else if (!this->channels_.worked()) {
+    this->end_scan_("The bridge can't listen for Wi-Fi networks");
+  } else {
+    if (this->scan_request_)
+      this->send_channels_();
+    const bool choose = this->choose_channel_ && !this->bridge_->has_devices();
+    this->end_scan_("");
+    if (choose) {
+      const uint8_t channel = this->channels_.survey().quietest();
+      ESP_LOGI(TAG, "Channel %u is the quietest one here", channel);
+      this->set_channel_(channel);
+    }
+  }
+}
+
+void UsbConnection::end_scan_(const std::string &error) {
+  if (!this->channels_.is_running())
+    return;
+  this->channels_.stop(this->channel_);
+  this->bridge_->return_to_channel();
+  this->choose_channel_ = false;
+  if (this->scan_request_)
+    this->answer_(*std::exchange(this->scan_request_, std::nullopt), error);
+}
+
+void UsbConnection::send_channels_() {
+  std::vector<uint8_t> channels(std::begin(e2m::kSeparateChannels), std::end(e2m::kSeparateChannels));
+  if (std::find(channels.begin(), channels.end(), this->channel_) == channels.end())
+    channels.push_back(this->channel_);
+  e2m::Writer message(4 * channels.size());
+  for (const uint8_t channel : channels) {
+    const e2m::ChannelLoad load = this->channels_.survey().load(channel);
+    message.u8(load.channel);
+    message.u8(load.networks);
+    message.u16(load.busy);
+  }
+  this->link_.send(e2m::UsbToComputer::Channels, message.written());
 }
 
 // What goes to the computer

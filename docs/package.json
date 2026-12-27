@@ -12,7 +12,8 @@
     "@improv-wifi/serial-sdk": "^3.1.1",
     "esp-web-tools": "^10.5.2",
     "vitepress": "^1.6.4",
-    "vue": "^3.5.48"
+    "vue": "^3.5.48",
+    "yaml": "^2.9.1"
   },
   "overrides": {
     "vite": "6.4.6"

@@ -520,6 +520,27 @@ def config(name, bridge="bridge", **component):
     )
 
 
+async def test_a_packet_loss_that_lasts(hass, entry, ready, send, later):
+    async def lossy(loss):
+        await send(topic=f"{BASE}/diagnostics", payload={"rssi": -85, "loss": loss})
+        return device(entry)["lossy"]
+
+    assert not await lossy(45)
+    await later(minutes=20)
+    assert not await lossy(45)
+    await later(minutes=20)
+    assert await lossy(45)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await send("device", retain=True)
+    assert await lossy(30)
+    assert not await lossy(29)
+    await later(minutes=40)
+    assert not await lossy(45)  # it starts again
+    await later(minutes=40)
+    assert not await lossy(None)  # the bridge has restarted
+    assert not await lossy(45)
+
+
 async def test_a_quiet_device(entry, ready, send, later):
     await later(seconds=90)
     assert not device(entry)["quiet"]  # it has never reported

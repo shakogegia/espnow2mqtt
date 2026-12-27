@@ -88,12 +88,22 @@ class Espnow2MqttComponent final : public Component,
   /// restarts. If it returns false, rename_error() has a sentence for the user.
   bool rename(const std::string &name);
   const std::string &rename_error() const { return this->rename_error_; }
-  /// For Home Assistant, before the bridge installs the firmware for a USB cable: it goes back to this one if nobody
-  /// reaches it over the cable. If it returns false, leave_error() has a sentence for the user.
-  bool leave_wifi();
-  const std::string &leave_error() const { return this->leave_error_; }
+  /// For Home Assistant, before the bridge changes from Wi-Fi to a USB cable or the other way round, with the firmware
+  /// for it: it goes back to this one if it doesn't get to MQTT. If it returns false, switch_error() has a sentence for
+  /// the user.
+  bool prepare_switch();
+  const std::string &switch_error() const { return this->switch_error_; }
+  /// For a bridge that chooses its channel itself. Between the first two of these, no frame goes in or out. The first one
+  /// returns false if the bridge has to answer a device first.
+  bool leave_channel();
+  void return_to_channel();
+  /// Why it should not leave now, as a sentence for the user, or nothing
+  std::string why_stay_on_channel() const;
+  /// It is on another channel for good
+  void changed_channel() { this->bridge_->changed_channel(); }
+  bool has_devices() { return !this->saved_devices_().empty(); }
   /// The other firmware didn't arrive
-  void stay_on_wifi() { this->way_back_.stay(); }
+  void cancel_switch() { this->way_back_.stay(); }
 
   /// After wifi, which starts the driver that setup() reads the MAC address from.
   float get_setup_priority() const override { return setup_priority::LATE - 1.0f; }
@@ -158,6 +168,8 @@ class Espnow2MqttComponent final : public Component,
   void log_repeats_();
 
   void carry_out_(e2m::Effects effects);
+  void follow_topics_(const e2m::Effects &effects);
+  bool listens_to_(const std::string &topic) const;
   void subscribe_(const std::string &topic);
   void unsubscribe_(const std::string &topic);
   void enqueue_message_(e2m::Publish message);
@@ -175,7 +187,7 @@ class Espnow2MqttComponent final : public Component,
   Antenna *antenna_{nullptr};
   std::string antenna_error_;
   WayBack way_back_;
-  std::string leave_error_;
+  std::string switch_error_;
   Led led_;
   ChipTemperature temperature_;
   std::optional<uint32_t> cut_off_since_;  ///< No network or no MQTT
@@ -191,6 +203,7 @@ class Espnow2MqttComponent final : public Component,
   bool mqtt_away_{true};
   std::optional<e2m::Mac> sending_to_;  ///< The one frame that is in the air
   uint32_t sending_since_{0};
+  bool is_away_{false};  ///< On another channel for a moment
   bool peer_added_{false};
   nvs_handle_t settings_{0};
   nvs_handle_t devices_{0};

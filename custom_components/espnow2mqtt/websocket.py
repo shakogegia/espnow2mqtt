@@ -10,7 +10,7 @@ import probatio
 
 from .approvals import valid_request
 from .backup import valid_key
-from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED
+from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED, WATCHERS
 from .firmware import FirmwareError
 from .hub import Hub
 
@@ -30,9 +30,11 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_stop_pairing,
         ws_forget,
         ws_install,
+        ws_build,
         ws_decide,
         ws_change_links,
         ws_remove_device,
+        ws_keep_entities,
         ws_remove_bridge,
         ws_backup_key,
         ws_set_backup_key,
@@ -42,6 +44,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_set_led,
         ws_set_antenna,
         ws_set_channel,
+        ws_suggest_channel,
         ws_take_over,
         ws_connect_bridge,
     ):
@@ -80,9 +83,21 @@ def ws_subscribe(
         connection.send_message(websocket_api.event_message(msg["id"], data))
 
     # Not from the hub, because the page stays open while the config entry reloads
-    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_CHANGED, send)
+    disconnect = async_dispatcher_connect(hass, SIGNAL_CHANGED, send)
+    watchers = hass.data.setdefault(WATCHERS, set())
+    watcher = object()
+    watchers.add(watcher)
+
+    @callback
+    def stop() -> None:
+        disconnect()
+        watchers.discard(watcher)
+
+    connection.subscriptions[msg["id"]] = stop
     connection.send_result(msg["id"])
     send()
+    for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+        entry.runtime_data.async_look_at_esphome()
 
 
 @websocket_api.require_admin
@@ -143,6 +158,19 @@ async def ws_install(
 
 @websocket_api.require_admin
 @websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/build", probatio.Required("mac"): str}
+)
+@websocket_api.async_response
+async def ws_build(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Start a build in ESPHome. It installs the firmware, also if the page is closed by then."""
+    get_hub(hass).async_build(msg["mac"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
     {
         probatio.Required("type"): f"{DOMAIN}/decide",
         probatio.Required("mac"): str,
@@ -188,6 +216,19 @@ async def ws_remove_device(
 ) -> None:
     """Remove a device from Home Assistant without the bridge."""
     await get_hub(hass).async_remove_device(msg["mac"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/keep_entities", probatio.Required("mac"): str}
+)
+@websocket_api.async_response
+async def ws_keep_entities(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Let a device replace the one that it was in ESPHome's integration."""
+    await get_hub(hass).async_keep_entities(msg["mac"])
     connection.send_result(msg["id"])
 
 
@@ -331,6 +372,21 @@ async def ws_set_channel(
     """Set the Wi-Fi channel of a bridge that has no Wi-Fi."""
     await get_hub(hass).async_set_channel(msg["bridge"], msg["channel"])
     connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/suggest_channel",
+        probatio.Required("bridge"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_suggest_channel(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return which channel is good for a bridge that has no Wi-Fi. That takes some seconds."""
+    connection.send_result(msg["id"], await get_hub(hass).async_suggest_channel(msg["bridge"]))
 
 
 @websocket_api.require_admin

@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "../host/check.h"
+#include "../host/topics.h"
 #include "computer.h"
 #include "espnow2mqtt.h"
 #include "espnow2mqtt/base64.h"
@@ -154,6 +155,8 @@ class World {
       this->program_->usb.set_bridge(&this->program_->component, &this->program_->name);
       this->program_->usb_update.set_manifest(MANIFEST);
       this->program_->usb.set_update(&this->program_->usb_update);
+      if (this->chooses_channel)
+        this->program_->usb.set_choose_channel();
       esphome::App.usb_connection = &this->program_->usb;
       chip.millisecond = this->other_end;
     }
@@ -181,6 +184,8 @@ class World {
     chip.to_client.clear();
     chip.usb_to_bridge.clear();
     chip.channel = 1;
+    chip.away = false;
+    chip.scan_ends = 0;
     chip.max_tx_power = 80;
     chip.on_air.clear();
     chip.pins.clear();
@@ -203,6 +208,7 @@ class World {
       chip.now++;
       if (chip.usb)
         this->other_end();
+      run_wifi_scan();
       if (chip.now % 16 == 0 || esphome::App.wake_requested || this->program_->radio.wakes_loop() ||
           (chip.usb && this->computer.is_open()))
         this->loop_bridge_();
@@ -218,7 +224,7 @@ class World {
     } else if (retain) {
       chip.retained[topic] = payload;
     }
-    if (chip.client_topics.count(topic) > 0)
+    if (listens_to(chip.client_topics, topic))
       chip.to_client.push_back({topic, payload, 0, false});
   }
 
@@ -254,7 +260,7 @@ class World {
   // Both sides are done, and Home Assistant shows the device
   bool works(const Node &node) const {
     return node.session->paired() && node.session->idle() && chip.retained.count(node.discovery()) > 0 &&
-           chip.client_topics.count(node.topic("set/relay")) > 0;
+           listens_to(chip.client_topics, node.topic("set/relay"));
   }
 
   size_t frames_sent() const { return this->seqs_.size(); }
@@ -268,6 +274,7 @@ class World {
 
   std::string backup_key;
   std::string fixed_name;
+  bool chooses_channel = false;  // from the next start on
   bool has_led = false;
   std::optional<uint8_t> color_led_pin;
 
@@ -317,7 +324,7 @@ class World {
     memcpy(&epoch, chip.flash.at(EPOCH).data(), sizeof epoch);
     CHECK(seq.epoch <= epoch && epoch - seq.epoch < kEpochBlock);
     for (Node &node : this->nodes_) {
-      if (node.config.mac == frame.to && node.channel == CHANNEL && !this->loses_answer(node))
+      if (node.config.mac == frame.to && node.channel == CHANNEL && !chip.away && !this->loses_answer(node))
         this->carry_out_(node, node.session->receive(frame.bytes, chip.mac, chip.now));
     }
   }
@@ -330,7 +337,7 @@ class World {
       node.states[state.path].push_back(std::move(state.value));
     if (effects.channel)
       node.channel = *effects.channel;
-    if (effects.send && node.channel == CHANNEL)
+    if (effects.send && node.channel == CHANNEL && !chip.away)
       chip.on_air.push_back({node.config.mac, effects.send->to, effects.send->bytes, node.rssi});
     if (!effects.notice)
       return;

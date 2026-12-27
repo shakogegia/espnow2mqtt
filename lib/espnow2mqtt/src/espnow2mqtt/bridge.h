@@ -80,7 +80,10 @@ struct Effects {
   std::vector<SettingsRecord> settings;
   std::vector<DeviceRecord> save;
   std::vector<Mac> erase;  // with their settings
-  std::vector<std::string> unsubscribe;
+  std::vector<std::string> unsubscribe;  // also single topics that a filter covers
+  // Publish an empty retained message on each, unless its command_filter() is still
+  // subscribed. A retained command would run again at every connect.
+  std::vector<std::string> clear;
   std::vector<std::string> subscribe;
   // With QoS 0: an MQTT client sends a message with another QoS again if it hears
   // no confirmation, which repeats events and brings old values back.
@@ -138,6 +141,8 @@ class Bridge {
 
   // If a new device can pair now.
   bool is_pairing() const { return permit_join_until_.has_value(); }
+  // If a device gets its firmware now.
+  bool is_updating() const { return download_.has_value(); }
 
   // Call it after the constructor if the keys of the paired devices are gone, so
   // that Home Assistant shows it.
@@ -151,6 +156,10 @@ class Bridge {
 
   // For Home Assistant, which knows what the pins of the board do.
   Effects set_antenna(const BridgeAntenna& antenna);
+
+  // Call it when the radio is on another channel for good. What got lost on the old one says
+  // nothing about this one.
+  void changed_channel();
 
   // Call it after the constructor if the health messages have the chip's temperature.
   void has_temperature() { has_temperature_ = true; }

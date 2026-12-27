@@ -29,7 +29,7 @@ The bridge's log is in Home Assistant's own log, if you turn on **Enable debug l
 
 ## A bridge on USB is online, but its devices are gone {#usb-channel}
 
-This can happen after you change a bridge from Wi-Fi to USB, or change its channel. Give the devices a few minutes to find it. If they don't, [change the bridge's channel](bridge.md#its-wi-fi-channel) to another one of 1, 6 and 11, and wait again. Not every channel works equally well in every place. You don't have to restart or pair anything.
+This can happen after you change a bridge from Wi-Fi to USB, or change its channel. Give the devices a few minutes to find it. If they don't, [change the bridge's channel](bridge.md#its-wi-fi-channel) to the one that the page suggests, and wait again. Not every channel works equally well in every place. You don't have to restart or pair anything.
 
 ## The bridge is offline after a change of the MQTT login or address {#mqtt-login}
 
@@ -81,10 +81,10 @@ With the integration, check on the device's page that you allowed it. With `mqtt
 
 ESPHome keeps a copy of the code from `@main` and uses it for a day, also if it has a mistake that is fixed by now. Add `refresh: 0s` to your config, and install again:
 
-```yaml
-external_components:
-  - source: github://shakogegia/espnow2mqtt@main
-    refresh: 0s
+```diff
+ external_components:
+   - source: github://shakogegia/espnow2mqtt@main
++    refresh: 0s
 ```
 
 An ESP8266 with code from before version 0.6.0 restarts all the time, with `Stack smashing detected` in its log. This fixes that too.
@@ -101,7 +101,7 @@ The bridge writes what it does into its log. These lines tell you about a proble
 |---|---|
 | `Lost a message for …, MQTT was away for too long` | The broker was unreachable, so the bridge dropped an old event or action instead of running it late |
 | `Lost a command on …, the queue is full` | Commands arrived faster than the bridge could take them |
-| `Can't listen to …` | The bridge reached its limit of 352 topics |
+| `Can't listen to …` | The bridge is on a USB cable and reached its limit of 352 topics. Move some devices to [another bridge](another-bridge.md) |
 | `Another bridge has the name …, so this one is now …` | You have more than one bridge, and this one [found a free name](another-bridge.md). Nothing to do |
 | `Another bridge on this MQTT broker has the name …` | Two bridges have the same `name` in their YAML. Change one of them |
 | `… now belongs to another bridge` | You paired the device with another bridge |

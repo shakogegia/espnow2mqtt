@@ -489,7 +489,8 @@ TEST(forget_deletes_the_device_and_its_entities) {
                                   "espnow2mqtt/246f28a1b2c3/state/level",
                                   "espnow2mqtt/246f28a1b2c3/watch"}));
   for (const Publish& p : effects.publish) CHECK(p.payload.empty() && p.retain && p.ordered);
-  CHECK_EQ(effects.unsubscribe.size(), 5u);
+  CHECK(effects.unsubscribe == (std::vector<std::string>{"espnow2mqtt/246f28a1b2c3/set/+",
+                                                         owner_topic(lamp.device.mac)}));
 }
 
 TEST(a_forgotten_device_hears_it_and_nobody_else_does) {

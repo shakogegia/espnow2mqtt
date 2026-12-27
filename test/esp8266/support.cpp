@@ -21,6 +21,7 @@ int main(int argc, char** argv);
 extern void (*__ctors[])();
 extern void (*__ctors_end[])();
 extern char __heap[];
+extern char __stack[];
 
 [[noreturn]] void _exit(int code) {
   register int number asm("a2") = 1;
@@ -50,12 +51,19 @@ int _close_r(_reent*, int) { return 0; }
 _off_t _lseek_r(_reent*, int, _off_t, int) { return 0; }
 _ssize_t _read_r(_reent*, int, void*, size_t) { return 0; }
 
-// The tests are short, so nothing is ever given back.
+constexpr size_t kStackRoom = 0x4000;
+
+// The tests are short, so only the newest block is ever given back, such as BearSSL's stack.
+static char* newest = nullptr;
+static char* next_block = __heap;
 void* _malloc_r(_reent*, size_t size) {
-  static char* next = __heap;
-  void* block = next;
-  next += (size + 15) & ~size_t{15};
-  return block;
+  if (next_block + size + kStackRoom > __stack) {
+    qemu_write("out of memory\n", 14);
+    _exit(1);
+  }
+  newest = next_block;
+  next_block += (size + 15) & ~size_t{15};
+  return newest;
 }
 void* malloc(size_t size) { return _malloc_r(_REENT, size); }
 void* _calloc_r(_reent*, size_t count, size_t size) { return _malloc_r(_REENT, count * size); }
@@ -64,8 +72,10 @@ void* _realloc_r(_reent*, void* block, size_t size) {
   if (block) memcpy(larger, block, size);  // reads too far, which does no harm here
   return larger;
 }
-void _free_r(_reent*, void*) {}
-void free(void*) {}
+void free(void* block) {
+  if (block && block == newest) next_block = std::exchange(newest, nullptr);
+}
+void _free_r(_reent*, void* block) { free(block); }
 
 [[noreturn]] void abort() {
   qemu_write("aborted\n", 8);

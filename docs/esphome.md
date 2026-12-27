@@ -1,50 +1,153 @@
-# Make a device with ESPHome
+# Connect an ESPHome device
 
-You list what the board has in a config, which is a text file in the YAML format, and ESPHome builds the firmware from it. If ESPHome [has a component](https://esphome.io/components/) for your part, it can be a device.
+If you know ESPHome, you know almost everything already. A device for the bridge has a normal ESPHome config, with your sensors, switches and automations. Only the network part changes: instead of Wi-Fi, it has `espnow2mqtt_device`.
 
-You need a [bridge](bridges.md) that works, a board with a USB cable, and ESPHome 2026.12 or later, for example as the Home Assistant app.
+You need a [bridge](bridges.md) that works, an ESP32 with Wi-Fi or an [ESP8266](boards.md#esp8266), a USB cable, and ESPHome 2026.12 or later, for example as the Home Assistant app.
 
-## A first device {#first-device}
+No config yet? [Start with a new device](#first-device).
 
-1. In ESPHome, create a new device and replace its config with this. Set `variant` to [the chip of your board](boards.md), in lowercase and without the dash, such as `esp32s3`.
+## 1. Change the config {#change}
 
-   ```yaml
-   esphome:
-     name: my-sensor
-     friendly_name: My sensor
+[**Convert an existing config**](https://shakogegia.github.io/espnow2mqtt/convert) does this step for you: paste it, and you get the one for the bridge. It runs in your browser, and nothing is sent.
 
-   esp32:
-     variant: esp32
-     framework:
-       type: esp-idf
+Or do it by hand. Take the config that you have. Remove the lines with a minus, add those with a plus, and keep the rest:
 
-   external_components:
-     - source: github://shakogegia/espnow2mqtt@main
-       refresh: 0s
-       components: [espnow2mqtt_device]
+```diff
+ esphome:
+   name: garden
+   friendly_name: Garden
 
-   logger:
+ esp32:
+   variant: esp32
 
-   espnow2mqtt_device:
+-wifi:
+-  ssid: !secret wifi_ssid
+-  password: !secret wifi_password
+-
+-api:
+-
+-ota:
+-  - platform: esphome
+-
++external_components:
++  - source: github://shakogegia/espnow2mqtt@main
++    refresh: 0s
++    components: [espnow2mqtt_device]
++
++espnow2mqtt_device:
++
+ i2c:
+   sda: GPIO21
+   scl: GPIO22
 
-   sensor:
-     - platform: internal_temperature
-       name: Chip temperature
-   ```
+ sensor:
+   - platform: sht3xd
+     temperature:
+       name: Temperature
+     humidity:
+       name: Humidity
+```
 
-2. Connect the board over USB and choose **Install**.
-3. In Home Assistant, select **Pair new device** on the **ESP-NOW** page. You have 2 minutes.
-4. Hold the device within about a meter of the bridge, and wait a few seconds.
+Everything that has a `name` shows up in Home Assistant, with its unit and icon. If your config also has one of these, ESPHome refuses it until you change it:
 
-**My sensor** appears in Home Assistant with its temperature. Everything that you add with a `name` shows up there too. If it doesn't, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
+| In your config | Do this |
+|---|---|
+| `captive_portal`, `mqtt`, `web_server`, `http_request`, `improv_serial`, `bluetooth_proxy` | Remove it, because it needs a network |
+| `safe_mode`, also as a button or a switch | Remove it, because it waits for an update over Wi-Fi |
+| The sensors `wifi_signal` and `wifi_info`, and the binary sensor `status` | Remove them. The [ESP-NOW page](home-assistant.md) shows the signal, and if the device is there |
+| `platform: homeassistant` under `sensor`, `text_sensor` or `binary_sensor` | [Read the state](#options) with `watch` |
+| `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options) |
+| `platform: homeassistant` or `sntp` under `time` | [Take the time from the bridge](types.md#dates-and-times) with `platform: espnow2mqtt_device` |
 
-ESPHome shows this device as offline. That is normal, because it has no Wi-Fi. You update it over USB, or [over ESP-NOW](updates.md) once you set that up.
+Does the device send video, sound or other large data? Then leave it on Wi-Fi. ESP-NOW is for short messages.
 
-This device is the shortest one possible, so it has no way to [pair again](pairing.md#pair-a-device-again), for example with another bridge. The [examples](examples.md) use the BOOT button of the board for that. Start from one of them for a device that you want to keep.
+## 2. Install it
 
-## Your own config
+Connect the board over USB and choose **Install** in ESPHome. The first time needs the cable. Later, a new version can [come over ESP-NOW](updates.md).
 
-Write a normal ESPHome config without `wifi`, `api`, `ota` and `mqtt`, and add `espnow2mqtt_device:`. Everything in it that has a name shows up in Home Assistant, with its name, unit and icon. You can turn a device that you already have into an ESP-NOW device in this way.
+If you want that, add your key before you install, so you need the cable only once. On the **ESP-NOW** page, select **Pair new device** and **Prepare it in ESPHome**, and copy the lines with the key. This needs version 0.18.0 of the integration. An ESP8266 needs [one more line](updates.md#esp8266), and for it such an update has a risk.
+
+ESPHome then shows the device as offline. That is normal, because it has no Wi-Fi.
+
+## 3. Pair it
+
+1. In Home Assistant, select **Pair new device** on the **ESP-NOW** page. You have 2 minutes.
+2. Hold the device within about a meter of the bridge, and wait a few seconds.
+
+You do this once for each device. The device appears in Home Assistant with everything that has a name:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/page-device-dark.webp">
+  <img width="420" src="./images/page-device-light.webp" alt="The values and controls of a device: LED on, brightness 60, mode comfort, and a restart button.">
+</picture>
+
+[Pair a device](pairing.md) has more about it, also for when [it doesn't work](pairing.md#a-device-doesn-t-pair).
+
+## 4. Replace the old device {#replace}
+
+If Home Assistant had this device over Wi-Fi before, it now has it twice. Open the device on the **ESP-NOW** page and select **Replace the old one**. The device then takes over from the one under ESPHome:
+
+- Its entities get their old entity IDs, names and settings back, so your automations, dashboards and history go on as before. An entity needs the same `name` in the config for that.
+- The device gets its old name, area and labels.
+- The old device under ESPHome goes away.
+
+An automation can also use the device itself and not one of its entities. The page names those before you confirm. Open them afterwards and choose the device again.
+
+This needs version 0.16.0 of the integration.
+
+## Add a button to pair it again {#pair-button}
+
+A paired device stays with its bridge. To [pair it again](pairing.md#pair-a-device-again), for example with another bridge, it needs a way to start that. Most boards have a **BOOT** button that you can use. This is for a device that is always on:
+
+```yaml
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: GPIO0   # GPIO9 on the C2, C3, C6 and C61, GPIO28 on the C5
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      min_length: 3s
+      max_length: 60s
+      then:
+        - espnow2mqtt_device.pair:
+```
+
+The [examples with a battery](examples.md) have one for a device that sleeps.
+
+## Start with a new device {#first-device}
+
+Without a config of your own, create a new device in ESPHome and replace its config with this. Set `variant` to [the chip of your board](boards.md), in lowercase and without the dash, such as `esp32s3`.
+
+```yaml
+esphome:
+  name: my-sensor
+  friendly_name: My sensor
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+external_components:
+  - source: github://shakogegia/espnow2mqtt@main
+    refresh: 0s
+    components: [espnow2mqtt_device]
+
+logger:
+
+espnow2mqtt_device:
+
+sensor:
+  - platform: internal_temperature
+    name: Chip temperature
+```
+
+Then [install](#_2-install-it) and [pair](#_3-pair-it) it like any other. **My sensor** appears in Home Assistant with the temperature of its chip. Add your own parts from [ESPHome's list](https://esphome.io/components/), or start from one of the [examples](examples.md).
+
+## Options {#options}
 
 To choose what Home Assistant sees, list the entities by their `id`. Then the others stay on the device. This is also where the options go:
 
@@ -69,4 +172,4 @@ espnow2mqtt_device:
 - `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts.
 - An entity in `sensors`, `binary_sensors` or `text_sensors` with `optional: true`, such as `- {id: pressure, optional: true}`, reaches Home Assistant only after its first value. So one firmware fits boards with different sensors. The device remembers what it has found until you pair it again.
 - To reach a bridge that is far away, [use a relay](relay.md).
-- There is no `ota`. New firmware comes over USB, or [over ESP-NOW](updates.md) if you add `updates`.
+- To let the device sleep between its reports, see [Run on a battery](battery.md).

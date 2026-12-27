@@ -16,6 +16,8 @@ Connect the board to the computer with the browser and press the button. It does
 
 <!--@include: ./parts/add-usb.md-->
 
+Do you want it on Wi-Fi later? It can [switch](switch-connection.md) without pairing your devices again.
+
 ## What's next
 
 <!--@include: ./parts/next.md-->

@@ -36,21 +36,21 @@ The bridge refuses pins that its flash memory, USB, serial port or BOOT button n
 
 Add `led_pin` under `espnow2mqtt`. For an ESP32-C3 SuperMini:
 
-```yaml
-espnow2mqtt:
-  led_pin:
-    number: GPIO8
-    inverted: true
-    ignore_strapping_warning: true
+```diff
+ espnow2mqtt:
++  led_pin:
++    number: GPIO8
++    inverted: true
++    ignore_strapping_warning: true
 ```
 
 `inverted: true` is for an LED that lights up when its pin is low. `ignore_strapping_warning: true` hides a warning from ESPHome about pins that the chip reads when it starts, such as GPIO8 on an ESP32-C3. The LED that is already on the board is fine there.
 
 For a color LED, use this line instead, with the number of your board:
 
-```yaml
-espnow2mqtt:
-  color_led_pin: GPIO48
+```diff
+ espnow2mqtt:
++  color_led_pin: GPIO48
 ```
 
 ## The switch

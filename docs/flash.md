@@ -28,6 +28,8 @@ If the connection fails, the page says what to try and shows the board's log.
 
 Home Assistant may list the same bridge under **ESPHome** too. Don't ignore it there. Adding it under **ESP-NOW** also adds it to ESPHome, which brings the bridge its updates and backup key. Your devices themselves always come [through MQTT](integration.md#mqtt-or-esphome).
 
+Do you want it on a USB cable later? It can [switch](switch-connection.md) without pairing your devices again.
+
 ## What's next
 
 <!--@include: ./parts/next.md-->

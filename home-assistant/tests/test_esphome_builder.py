@@ -1,0 +1,565 @@
+"""New firmware that ESPHome's own app builds, for the button on the page of a device."""
+
+import asyncio
+from importlib import import_module
+import json
+from pathlib import Path
+import sys
+from types import ModuleType
+
+from aiohttp import web
+from homeassistant import components
+import pytest
+from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
+
+from custom_components.espnow2mqtt import esphome_builder
+from custom_components.espnow2mqtt.const import WATCHERS
+from custom_components.espnow2mqtt.diagnostics import async_get_config_entry_diagnostics
+from custom_components.espnow2mqtt.esphome_builder import percent_of
+
+# pytest finds the fixtures of the other files by their names here
+from test_integration import (  # noqa: F401
+    BRIDGE,
+    MAC,
+    device,
+    entry,
+    expected_lingering_timers,
+    fast,
+    later,
+    messages,
+    ready,
+    send,
+    ws,
+)
+from test_updates import broker, make_image, public_key  # noqa: F401
+
+FAILED = "\\033[1;31mPlatform not found: 'sensor.nothing'\\033[0m\n"
+
+
+class ESPHome:
+    """Answers as the ESPHome Device Builder does, on the ways that Home Assistant uses."""
+
+    def __init__(self, image):
+        self.image = image
+        self.devices = {}  # the YAML file to its config, or None if ESPHome can't read it
+        self.built = []
+        self.asked = 0  # for the list of devices
+        self.downloads = 0
+        self.succeeds = True
+        self.password = None
+        self.logins = 0
+        self.files = ["firmware.ota.bin"]
+        self.breaks = False  # in the middle of a build
+        self.go_on = asyncio.Event()
+        self.go_on.set()
+
+    def add(self, name, updates=None, uses=("esp32", "espnow2mqtt_device"), title=""):
+        config = {"espnow2mqtt_device": {"updates": updates}} if updates else {"wifi": {}}
+        self.devices[f"{name}.yaml"] = {
+            "config": config,
+            "device": {
+                "name": name,
+                "friendly_name": title or name,
+                "configuration": f"{name}.yaml",
+                "current_version": "2026.12.2",
+                "loaded_integrations": list(uses),
+                "has_pending_changes": False,
+                "expected_config_hash": "11111111",
+            },
+        }
+
+    def check(self, request):
+        if self.password and request.headers.get("Authorization") != f"Bearer {self.password}-token":
+            raise web.HTTPUnauthorized
+
+    def app(self):
+        app = web.Application()
+        app.router.add_get("/devices", self.list)
+        app.router.add_get("/json-config", self.config)
+        app.router.add_get("/compile", self.compile)
+        app.router.add_get("/ws", self.page)
+        app.router.add_get("/api/firmware/download", self.download)
+        return app
+
+    async def list(self, request):
+        self.check(request)
+        self.asked += 1
+        devices = [device["device"] for device in self.devices.values()]
+        return web.json_response({"configured": devices, "importable": []})
+
+    async def config(self, request):
+        self.check(request)
+        config = self.devices[request.query["configuration"]]["config"]
+        return web.Response(status=422) if config is None else web.json_response(config)
+
+    async def compile(self, request):
+        self.check(request)
+        client = web.WebSocketResponse()
+        await client.prepare(request)
+        self.built.append((await client.receive_json())["configuration"])
+        for line in ("INFO Compiling app...\n", "[2/40] Building a\n", "[1/9] Building boot\n"):
+            await client.send_json({"event": "line", "data": line})
+        await self.go_on.wait()
+        if self.breaks:
+            return client
+        if self.succeeds:
+            await client.send_json({"event": "line", "data": "[40/40] Generating the binary\n"})
+        else:
+            await client.send_json({"event": "line", "data": FAILED})
+        await client.send_json({"event": "exit", "code": 0 if self.succeeds else 1})
+        return client
+
+    async def page(self, request):
+        client = web.WebSocketResponse()
+        await client.prepare(request)
+        header = request.headers.get("Authorization")
+        locked = bool(self.password) and header != f"Bearer {self.password}-token"
+        await client.send_json({"server_version": "1.30.2", "requires_auth": locked})
+        async for message in client:
+            command = message.json()
+            if locked:
+                assert command["command"] == "auth/login"
+                answer = {"message_id": command["message_id"]}
+                if locked := command["args"] != {"username": "me", "password": self.password}:
+                    answer |= {"error_code": "not_authenticated", "details": "Invalid credentials"}
+                else:
+                    answer["result"] = {"token": f"{self.password}-token", "expires_at": 1}
+                    self.logins += 1
+                await client.send_json(answer)
+                continue
+            assert command["command"] == "firmware/download_token"
+            file = command["args"]["file"]
+            assert file in ("firmware.ota.bin", "firmware.bin")
+            assert command["args"]["configuration"] in self.devices
+            await client.send_json({"event": "devices_changed"})
+            answer = {"message_id": command["message_id"]}
+            if file in self.files:
+                answer["result"] = {"token": "once", "filename": file}
+            else:
+                answer |= {"error_code": "not_found", "details": "Binary not found"}
+            await client.send_json(answer)
+        return client
+
+    async def download(self, request):
+        assert request.query["token"] == "once"
+        self.downloads += 1
+        return web.Response(body=self.image)
+
+
+@pytest.fixture
+def dashboard(monkeypatch):
+    """The part of ESPHome's integration that knows its app.
+
+    The whole integration needs the packages of the voice assistant, too.
+    """
+    name = "homeassistant.components.esphome"
+    package = ModuleType(name)
+    package.__path__ = [str(Path(components.__file__).parent / "esphome")]
+    for part in ("", ".const", ".coordinator", ".dashboard"):
+        monkeypatch.delitem(sys.modules, name + part, raising=False)
+    monkeypatch.setitem(sys.modules, name, package)
+    yield import_module(f"{name}.dashboard")
+    for part in (".const", ".coordinator", ".dashboard"):
+        sys.modules.pop(name + part, None)
+
+
+@pytest.fixture
+async def elsewhere(public_key, broker, aiohttp_server, socket_enabled):
+    """An ESPHome that Home Assistant doesn't know."""
+    esphome = ESPHome(make_image(public_key))
+    server = await aiohttp_server(esphome.app())
+    esphome.server = server
+    esphome.add("kitchen", uses=("esp32", "wifi"))
+    esphome.add("garden-sensor", {"public_key": public_key})
+    esphome.url = f"http://{server.host}:{server.port}"
+    return esphome
+
+
+@pytest.fixture
+async def esphome(hass, dashboard, elsewhere):
+    """ESPHome as an app of Home Assistant."""
+    server = elsewhere.server
+    await dashboard.async_set_dashboard_info(hass, "esphome", str(server.host), server.port)
+    return elsewhere
+
+
+@pytest.fixture
+async def build(hass, ws, entry):
+    async def build():
+        answer = await ws("build", mac=MAC)
+        assert answer["success"], answer
+        async with asyncio.timeout(5):
+            while (state := state_of(entry)) and state["running"]:
+                await asyncio.sleep(0.01)
+        return state and state["error"]
+
+    return build
+
+
+def state_of(entry):
+    return entry.runtime_data.snapshot()["devices"][0]["build"]
+
+
+async def test_a_build_goes_to_the_device(hass, ws, entry, esphome, broker, build):
+    assert entry.runtime_data.snapshot()["has_esphome"]
+    assert state_of(entry) is None
+    esphome.go_on.clear()
+    assert (await ws("build", mac=MAC))["success"]
+    async with asyncio.timeout(5):
+        while state_of(entry)["percent"] is None:
+            await asyncio.sleep(0.01)
+    assert state_of(entry) == {
+        "file": "garden-sensor.yaml", "percent": 5, "sending": False, "running": True, "error": "",
+    }  # fmt: skip
+    again = await ws("build", mac=MAC)
+    assert again["error"]["translation_key"] == "build_running"
+
+    esphome.go_on.set()
+    async with asyncio.timeout(5):
+        while state_of(entry):
+            await asyncio.sleep(0.01)
+    assert esphome.built == ["garden-sensor.yaml"]
+    assert broker.installs == ["INSTALL"]
+    blocks = [v for k, v in sorted(broker.kept.items()) if k.count("/") == 4]
+    assert b"".join(blocks) == esphome.image
+
+
+async def test_devices_with_the_same_firmware_need_one_build(
+    hass, ws, entry, esphome, broker, mqtt_mock, public_key, send, build
+):
+    second = "a10203040507"
+    hub = entry.runtime_data
+    config = {
+        "device": {"name": "Second", "model": "ESP32-C3"},
+        "availability_topic": f"{BRIDGE}/availability",
+        "components": {"level": {"platform": "sensor", "unique_id": "second_level"}},
+    }
+    await send(topic=f"homeassistant/device/espnow2mqtt_{second}/config", payload=config)
+    status = {"title": "garden_sensor", "installed_version": "1.2.0 (build 4)"}
+    await send(topic=f"espnow2mqtt/{second}/update", payload=status)
+
+    def builds():
+        return {d["mac"]: d["build"] for d in hub.snapshot()["devices"] if d["build"]}
+
+    async def finish():
+        async with asyncio.timeout(5):
+            while any(state["running"] for state in builds().values()):
+                await asyncio.sleep(0.01)
+
+    esphome.go_on.clear()
+    for mac in (MAC, second):
+        assert (await ws("build", mac=mac))["success"]
+    async with asyncio.timeout(5):
+        while not esphome.built:
+            await asyncio.sleep(0.01)
+    esphome.go_on.set()
+
+    # The bridge offers it to the second one, too
+    async def publish(topic, payload, *args, **more):
+        await broker.publish(topic, payload, *args, **more)
+        if topic == "espnow2mqtt/firmware/garden_sensor" and payload:
+            offer = json.dumps({**status, "latest_version": "1.3.0 (build 5)"})
+            async_fire_mqtt_message(hass, f"espnow2mqtt/{second}/update", offer)
+
+    mqtt_mock.async_publish.side_effect = publish
+    await finish()
+    assert builds() == {}
+    assert esphome.built == ["garden-sensor.yaml"]
+    assert broker.installs == ["INSTALL", "INSTALL"]
+
+    # A build from before the request doesn't count
+    esphome.image = make_image(public_key, build=6)
+    assert await build() is None
+    assert len(esphome.built) == 2
+
+
+async def test_the_product_in_the_yaml_counts(entry, esphome, build, public_key):
+    title = entry.runtime_data.snapshot()["devices"][0]["name"]
+    esphome.devices.clear()
+    updates = {"public_key": public_key, "product": "garden_sensor"}
+    esphome.add("garden-sensor", {"public_key": public_key, "product": "something_else"})
+    esphome.add("window-1", updates, title="Window 1")
+    esphome.add("window-2", updates, title=title)
+    assert await build() is None
+    assert esphome.built == ["window-2.yaml"]  # it also has the name of the device
+
+
+async def test_a_device_that_is_not_in_esphome(esphome, build):
+    del esphome.devices["garden-sensor.yaml"]
+    esphome.add("garden_sensor", uses=("esp32", "wifi"))
+    assert "No device in ESPHome has the product garden_sensor" in await build()
+    assert esphome.built == []
+
+
+async def test_what_would_fail_later_fails_before_the_build(esphome, build, public_key):
+    esphome.add("garden-sensor", {"public_key": "another"})
+    assert "another public key" in await build()
+    esphome.add("garden-sensor", {"version": "1"})
+    assert "Add 'updates' with the public key" in await build()
+    esphome.password = "secret"
+    assert "asks for a password" in await build()
+    assert esphome.built == []
+
+
+async def test_a_failed_build_can_be_tried_again(hass, entry, esphome, build, broker, caplog):
+    esphome.succeeds = False
+    esphome.devices["garden-sensor.yaml"]["config"] = None
+    assert "couldn't build garden-sensor.yaml" in await build()
+    assert "\nPlatform not found: 'sensor.nothing'" in caplog.text
+    assert broker.installs == []
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    assert diagnostics["devices"][0]["build"]["running"] is False
+    assert "garden-sensor" not in str(diagnostics)
+    esphome.succeeds = True
+    assert await build() is None
+    assert broker.installs == ["INSTALL"]
+
+
+async def test_esphome_without_the_file_or_without_an_answer(esphome, build, entry):
+    esphome.files = []
+    assert "didn't give the file" in await build()
+    esphome.files = ["firmware.bin"]  # as older versions for an ESP8266
+    esphome.image = b"not a firmware"
+    assert "not a firmware for an ESP32" in await build()
+    await esphome.server.close()
+    assert "can't reach ESPHome" in await build()
+
+
+async def test_esphome_stops_during_a_build(esphome, build):
+    esphome.breaks = True
+    assert "can't reach ESPHome" in await build()
+
+
+async def test_a_device_that_takes_no_firmware_starts_no_build(ws, entry, esphome, broker, hass):
+    broker.say(in_progress=True)
+    await hass.async_block_till_done()
+    answer = await ws("build", mac=MAC)
+    assert answer["error"]["translation_key"] == "update_running"
+    assert state_of(entry) is None
+
+
+async def test_without_esphome(ws, entry, broker, public_key):
+    assert not entry.runtime_data.snapshot()["has_esphome"]
+
+
+@pytest.fixture
+def changed_file(hass, entry, later):
+    async def answered():
+        while entry.runtime_data._asks_esphome:
+            await asyncio.sleep(0)  # the clock stands still
+
+    async def changed_file():
+        """Return what the page shows after the next look at ESPHome."""
+        await answered()
+        await later(seconds=31)
+        await answered()
+        return entry.runtime_data.snapshot()["devices"][0]["changed_file"]
+
+    return changed_file
+
+
+def up_to_date(entry):
+    return entry.runtime_data.snapshot()["devices"][0]["up_to_date"]
+
+
+async def test_the_page_says_what_has_changed_in_esphome(
+    hass, entry, esphome, broker, public_key, changed_file
+):
+    yaml = esphome.devices["garden-sensor.yaml"]["device"]
+    esphome.image = make_image(public_key, build=4)  # as on the device
+    asked = esphome.asked
+    assert await changed_file() is None
+    assert esphome.asked == asked  # nobody has the page open
+    assert not up_to_date(entry)
+
+    hass.data[WATCHERS] = {"somebody"}
+    assert await changed_file() is None
+    assert await changed_file() is None
+    assert esphome.asked >= asked + 2
+    assert esphome.downloads == 1
+    assert up_to_date(entry)
+
+    # An edit, and then a build that nobody installs
+    yaml["has_pending_changes"] = True
+    assert await changed_file() == "garden-sensor.yaml"
+    assert not up_to_date(entry)
+    assert "garden-sensor" not in str(await async_get_config_entry_diagnostics(hass, entry))
+    yaml.update(has_pending_changes=False, expected_config_hash="22222222")
+    esphome.image = make_image(public_key, build=5)
+    assert await changed_file() == "garden-sensor.yaml"
+    broker.say("1.3.0 (build 5)", "1.3.0 (build 5)")
+    assert await changed_file() is None
+
+    # The next build is on the device before ESPHome's state says anything new
+    esphome.image = make_image(public_key, build=6)
+    broker.say("1.3.0 (build 6)", "1.3.0 (build 6)")
+    assert await changed_file() is None
+    yaml["has_pending_changes"] = True
+    assert await changed_file() == "garden-sensor.yaml"
+
+    # A build from another computer
+    yaml["has_pending_changes"] = False
+    broker.say("1.3.0 (build 9)", "1.3.0 (build 9)")
+    assert await changed_file() is None
+    assert not up_to_date(entry)
+    downloads = esphome.downloads
+    assert await changed_file() is None
+    assert esphome.downloads == downloads
+
+
+async def test_up_to_date_only_while_esphome_answers(
+    hass, entry, esphome, broker, public_key, changed_file
+):
+    esphome.image = make_image(public_key, build=4)  # as on the device
+    hass.data[WATCHERS] = {"somebody"}
+    await changed_file()
+    assert up_to_date(entry)
+    await esphome.server.close()
+    await changed_file()
+    assert not up_to_date(entry)
+
+
+async def test_changes_with_the_same_product_or_another_key(
+    hass, entry, esphome, broker, public_key, changed_file
+):
+    title = entry.runtime_data.snapshot()["devices"][0]["name"]
+    esphome.image = make_image(public_key, build=5)
+    esphome.add("a-window", title="Window")
+    esphome.add("b-window", title=title)
+    del esphome.devices["garden-sensor.yaml"]
+    hass.data[WATCHERS] = {"somebody"}
+    assert await changed_file() == "b-window.yaml"
+    esphome.image = make_image("another", build=6)
+    for yaml in esphome.devices.values():
+        yaml["device"]["expected_config_hash"] = "22222222"
+    assert await changed_file() is None
+
+
+async def test_an_open_page_asks_esphome_at_once(hass, ws, esphome, broker, public_key):
+    asked = esphome.asked
+    assert (await ws("subscribe"))["success"]
+    while esphome.asked == asked:
+        await asyncio.sleep(0.01)
+    assert len(hass.data[WATCHERS]) == 1
+    await ws.client.close()
+    await hass.async_block_till_done()
+    assert not hass.data[WATCHERS]
+
+
+async def test_an_older_esphome_or_no_file_shows_no_changes(hass, esphome, broker, changed_file):
+    hass.data[WATCHERS] = {"somebody"}
+    yaml = esphome.devices["garden-sensor.yaml"]["device"]
+    esphome.files = []
+    yaml["has_pending_changes"] = True
+    assert await changed_file() is None
+    esphome.files = ["firmware.ota.bin"]
+    del yaml["has_pending_changes"]
+    assert await changed_file() is None
+    assert esphome.downloads == 0
+
+
+async def test_a_wrong_password_is_tried_once(hass, esphome, broker, changed_file):
+    esphome.password = "secret"
+    hass.data[WATCHERS] = {"somebody"}
+    assert await changed_file() is None
+    esphome.password = None
+    asked = esphome.asked
+    assert await changed_file() is None
+    assert esphome.asked == asked
+
+
+@pytest.fixture
+def set_options(hass, entry):
+    async def set_options(**options):
+        """Return the errors in the form."""
+        form = await hass.config_entries.options.async_init(entry.entry_id)
+        shown = {str(key): key.description for key in form["data_schema"].schema}
+        assert "suggested_value" not in (shown["password"] or {})
+        options = {"report_problems": True, **options}
+        result = await hass.config_entries.options.async_configure(form["flow_id"], options)
+        await hass.async_block_till_done()
+        return result.get("errors")
+
+    return set_options
+
+
+async def test_an_esphome_somewhere_else(hass, entry, elsewhere, set_options):
+    assert not await set_options(url=f"{elsewhere.url}/device/garden-sensor")
+    assert entry.options == {"report_problems": True, "url": elsewhere.url}
+    assert entry.runtime_data.snapshot()["has_esphome"]
+    assert await entry.runtime_data._builder.async_build(
+        "garden_sensor", "Garden", esphome_builder.Build(), lambda updates: None
+    )
+    # Changing something else doesn't need ESPHome
+    await elsewhere.server.close()
+    assert not await set_options(url=elsewhere.url, report_problems=False)
+    assert entry.options["report_problems"] is False
+    assert not await set_options()
+    assert not entry.runtime_data.snapshot()["has_esphome"]
+
+
+async def test_an_esphome_with_a_password(hass, entry, elsewhere, set_options, aiohttp_server):
+    elsewhere.password = "secret"
+    url = elsewhere.url
+    assert await set_options(url=url) == {"password": "esphome_needs_login"}
+    wrong = {"url": url, "username": "me", "password": "wrong"}
+    assert await set_options(**wrong) == {"password": "esphome_login_refused"}
+    assert not await set_options(url=url, username="me", password="secret")
+    logins = elsewhere.logins
+    for _ in range(2):
+        assert await entry.runtime_data._builder.async_build(
+            "garden_sensor", "Garden", esphome_builder.Build(), lambda updates: None
+        )
+    assert elsewhere.logins == logins + 1  # the token stays valid
+    assert "secret" not in str(await async_get_config_entry_diagnostics(hass, entry))
+
+    # An empty password keeps the old one, but only for the same address and name
+    assert not await set_options(url=url, username="me", report_problems=False)
+    assert entry.options["password"] == "secret"
+    assert await set_options(url=url, username="you") == {"password": "esphome_login_refused"}
+    other = await aiohttp_server(elsewhere.app())
+    other_url = f"http://{other.host}:{other.port}"
+    assert await set_options(url=other_url, username="me") == {"password": "esphome_login_refused"}
+
+
+async def test_an_address_without_esphome(set_options, aiohttp_server, socket_enabled):
+    server = await aiohttp_server(web.Application())
+    url = f"http://{server.host}:{server.port}"
+    assert await set_options(url=url) == {"url": "esphome_too_old"}
+    await server.close()
+    assert await set_options(url=url) == {"url": "esphome_away"}
+    assert await set_options(url="ftp://192.0.2.1") == {"url": "invalid_address"}
+
+
+@pytest.mark.parametrize(
+    ("typed", "url"),
+    [
+        ("192.0.2.10", "http://192.0.2.10:6052"),
+        (" 192.0.2.10:80/ ", "http://192.0.2.10"),
+        ("nas.local:6052/device/garden?tab=logs#x", "http://nas.local:6052"),
+        ("https://esphome.example.com", "https://esphome.example.com"),
+        ("https://example.com/esphome/", "https://example.com/esphome"),
+    ],
+)
+def test_the_address_as_people_type_it(typed, url):
+    assert esphome_builder.full_url(typed) == url
+
+
+@pytest.mark.parametrize("typed", ["http://", "ftp://192.0.2.10", "http://me:pw@192.0.2.10", "a:b"])
+def test_what_is_no_address(typed):
+    with pytest.raises(ValueError):
+        esphome_builder.full_url(typed)
+
+
+def test_the_percent_of_a_line():
+    assert percent_of("[869/871] cd build", 0) == (99, 871)
+    assert percent_of("[3/90] Building bootloader", 871) is None
+    assert percent_of("[0/0] nothing", 0) is None
+    assert percent_of("Compiling .pio/build/main.cpp.o", 0) is None
+
+
+def test_the_end_of_the_output_has_no_colors():
+    lines = [f"{i}\n" for i in range(99)] + ["\r", "\x1b[31mbad\x1b[0m\n", FAILED]
+    text = esphome_builder._last_lines(lines).split("\n")
+    assert text[-2:] == ["bad", "Platform not found: 'sensor.nothing'"]
+    assert len(text) == esphome_builder.LAST_LINES

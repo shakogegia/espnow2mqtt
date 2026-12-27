@@ -6,14 +6,14 @@ pageClass: home
 hero:
   name: espnow2mqtt
   text: ESP-NOW to MQTT bridge for Home Assistant
-  tagline: A bridge, also called a gateway, for sensors, switches and lights on an ESP32 or ESP8266. They don't join your Wi-Fi, so they can run on a battery. Relays extend the range, and ESP32 devices even get their updates over ESP-NOW.
+  tagline: Connect your own ESP32 and ESP8266 devices to Home Assistant through one bridge, also called a gateway. The devices don't join your Wi-Fi, so they can run on a battery. You write them with ESPHome or Arduino, as you do now.
   actions:
     - theme: brand
       text: Get started
       link: /start
     - theme: alt
-      text: What you can connect
-      link: /examples
+      text: Connect your devices
+      link: /esphome
 ---
 
 <picture>
@@ -33,7 +33,7 @@ hero:
 
   They talk only to the bridge. One on a battery wakes, sends and sleeps again, and doesn't wait for a router.
 
-- **[Nothing to set up for each device](types.md)**
+- **[One bridge for all of them](types.md)**
 
   A device tells the bridge what it has, and Home Assistant shows it. You write no MQTT topics and never flash the bridge again for a new device.
 
@@ -43,7 +43,7 @@ hero:
 
 - **[Updates over ESP-NOW (OTA)](updates.md)**
 
-  Drop new firmware on an ESP32 device in Home Assistant, and the bridge sends it over ESP-NOW. No cable, and no Wi-Fi on the device.
+  Drop new firmware on a device in Home Assistant, and the bridge sends it over ESP-NOW. No cable, and no Wi-Fi on the device. On an ESP8266, that has [a risk](updates.md#esp8266).
 
 - **[It works in both directions](actions.md)**
 
@@ -55,9 +55,35 @@ hero:
 
 </div>
 
+## Connect your own devices
+
+Do you have a device in ESPHome? Replace its Wi-Fi part with these lines, and keep your sensors, switches and automations:
+
+```diff
+-wifi:
+-  ssid: !secret wifi_ssid
+-  password: !secret wifi_password
+-api:
+-ota:
+-  - platform: esphome
++external_components:
++  - source: github://shakogegia/espnow2mqtt@main
++    components: [espnow2mqtt_device]
++espnow2mqtt_device:
+
+ sensor:
+   - platform: sht3xd
+     temperature:
+       name: Temperature
+```
+
+Install it, [pair it](pairing.md) once, and it is in Home Assistant. [Connect an ESPHome device](esphome.md) has all the steps. For your own code, there is [a library for Arduino](arduino.md).
+
+Sensors, switches, lights, blinds and thermostats all work, and so does [much more](types.md). The [examples](examples.md) show how.
+
 ## How to start
 
-You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant with [MQTT](start.md#mqtt). [Getting started](start.md) goes through it in order. There is also [a case to print](enclosure.md) for the bridge.
+You need a board for the bridge and one to connect, a computer with Chrome, Edge or Firefox, and Home Assistant with [MQTT](start.md#mqtt). [Getting started](start.md) goes through it in order. There is also [a case to print](enclosure.md) for the bridge.
 
 <div class="cards steps">
 
@@ -69,34 +95,11 @@ You need two boards, a computer with Chrome, Edge or Firefox, and Home Assistant
 
    Home Assistant finds the bridge by itself after you install the integration.
 
-3. **[Try a device](test-device.md)**
+3. **[Connect your devices](esphome.md)**
 
-   Put the test device on a second board and pair it. There is nothing to wire.
-
-</div>
-
-## What you can connect
-
-Almost anything that you can wire to a board. If ESPHome or an Arduino library supports it, it can be a device. A few examples:
-
-<div class="cards things">
-
-- <img src="./images/parts/thermo.webp" alt="" width="96"> Temperature
-- <img src="./images/parts/sensor.webp" alt="" width="96"> Doors
-- <img src="./images/parts/motion.webp" alt="" width="96"> Motion
-- <img src="./images/parts/plant.webp" alt="" width="96"> Plants
-- <img src="./images/parts/remote.webp" alt="" width="96"> Buttons
-- <img src="./images/parts/lampon.webp" alt="" width="96"> Lights
-- <img src="./images/parts/plug.webp" alt="" width="96"> Plugs
-- <img src="./images/parts/blind.webp" alt="" width="96"> Blinds
-- <img src="./images/parts/fan.webp" alt="" width="96"> Fans
-- <img src="./images/parts/thermostat.webp" alt="" width="96"> Thermostats
-- <img src="./images/parts/lock.webp" alt="" width="96"> Locks
-- <img src="./images/parts/board.webp" alt="" width="96"> Your own idea
+   Change their config and [pair](pairing.md) them. To try the bridge first, there is a [test device](test-device.md).
 
 </div>
-
-For temperature, light and doors, there is a [ready sensor](sensor.md) to install from the browser. One device can also be several of these at once. [Examples](examples.md) has the configs to copy, for ESPHome and Arduino.
 
 ## In Home Assistant
 

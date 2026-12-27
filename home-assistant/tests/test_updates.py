@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 import json
 import pytest
+import struct
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     async_fire_mqtt_message,
@@ -45,6 +46,15 @@ def make_image(public_key, product="garden_sensor", build=5, chip=5, size=4321):
     )
     head = bytes([0xE9]) + bytes(11) + bytes([chip]) + bytes(19) + firmware.APP_MAGIC
     return (head + bytes(300) + facts).ljust(size, b"\x5a")
+
+
+def make_esp8266_image(public_key, **more):
+    """The app is behind the bootloader, and knows the length and the CRC of the file."""
+    app = make_image(public_key, **more).replace(firmware.APP_MAGIC, bytes(4))
+    image = bytearray(bytes([0xE9]).ljust(4096, b"\xaa") + app)
+    struct.pack_into("<II", image, 4112, len(image), 0)
+    struct.pack_into("<I", image, 4116, firmware.esp8266_crc(bytes(image)))
+    return bytes(image)
 
 
 class Broker:
@@ -181,6 +191,35 @@ async def test_files_that_are_no_firmware(upload, broker, public_key):
     assert broker.kept == {}
 
 
+async def test_a_firmware_for_an_esp8266(entry, upload, broker, public_key):
+    image = make_esp8266_image(public_key)
+    assert await upload(image[:-1] + b"x") == (400, "damaged_firmware")
+    device = entry.runtime_data._devices[MAC]
+    device.model = "ESP32-C3"
+    assert await upload(image) == (400, "other_chip")
+    device.model = "ESP8266"
+    assert await upload(make_image(public_key)) == (400, "other_chip")
+    assert broker.kept == {}
+    assert await upload(image) == (200, None)
+    assert broker.installs == ["INSTALL"]
+
+
+async def test_the_warning_for_an_esp8266_is_no_problem(hass, entry, broker, messages, send):
+    def update():
+        return entry.runtime_data.snapshot()["devices"][0]["update"]
+
+    broker.say(latest="1.3.0 (build 5)", release_summary="No room")
+    await hass.async_block_till_done()
+    assert update()["problem"] == "No room"
+    warning = "<ha-alert alert-type='warning'>An ESP8266 can't go back.</ha-alert>"
+    broker.say(latest="1.3.0 (build 5)", release_summary=warning)
+    await hass.async_block_till_done()
+    assert update()["problem"] == ""
+    broker.say(latest="1.3.0 (build 5)", release_summary=f"{warning}No room")
+    await hass.async_block_till_done()
+    assert update()["problem"] == "No room"
+
+
 async def test_without_a_key(upload, broker):
     public = firmware.public_text(firmware.load_key(OTHER_KEY.encode()))
     assert await upload(make_image(public)) == (400, "no_firmware_key")
@@ -214,9 +253,14 @@ async def test_a_newer_build_on_the_server_stays(upload, broker, public_key):
 
 
 async def test_a_server_that_forgets_is_noticed(upload, broker, public_key):
-    broker.loses = "/5/1"
-    assert await upload(make_image(public_key)) == (400, "firmware_not_kept")
+    assert await upload(make_image(public_key, size=9000)) == (200, None)
+    before = dict(broker.kept)
+    broker.installs.clear()
+    broker.loses = "/6/1"
+    assert await upload(make_image(public_key, build=6, size=9000)) == (400, "firmware_not_kept")
     assert broker.installs == []
+    # Devices still get the older one, whole
+    assert broker.kept == before
 
 
 async def test_only_administrators_upload(hass, hass_client, hass_read_only_access_token, broker):

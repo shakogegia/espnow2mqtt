@@ -129,6 +129,7 @@ An ESP8266 can be a device, and it uses the same packets, keys and pairing as an
 - **Random numbers.** Pairing needs a random private key. Espressif doesn't document how good the ESP8266's random numbers are. The library takes them with the radio on, takes 16 times as many as it needs, and hashes them. That is the one place where an ESP8266 rests on less evidence than an ESP32.
 - **Stack.** A sketch has 4 KB of stack. X25519 alone needs 2.7 KB, so it runs on the second stack that the core has for BearSSL. That takes 6 KB of heap while it runs. The rest of the library uses up to 2.6 KB, when it derives the keys of a new pairing. `make test-esp8266` measures that on an emulated processor, and fails above 2.7 KB, because ESPHome, the handlers and interrupts need the rest.
 - **Flash.** There is no NVS. A sketch keeps the epoch and the key in the sector of Arduino's EEPROM library, and writes each change to a new place in it. The sector is erased about once in 90 changes. A power loss in that moment loses the pairing. ESPHome erases its settings with every change, so there it can happen at any start or command. The key and the epoch are lost together, so no nonce can repeat.
+- **Updates.** There is one place for a running firmware. A new one is written into the free flash behind it, and the bootloader copies it over the old one at the next start. So there is no way back if the new one doesn't work, or if the power fails during the copy. A bootloader of our own could change that, but it would need another first install, and a mistake in it would be worse. So updates are off, and the owner has to accept the risk: ESPHome refuses the config without `accept_risk`, and the library without `accept_update_risk`. The device checks all that it can before the copy: the signature, the SHA-256 of what it received, and then the checksum and the flash size of what it reads back from the flash.
 - **Deep sleep.** The timer wakes the chip only if GPIO16 is connected to RST. No other pin can wake it, but a contact from RST to GND can. The chip reports both as the same wake. It can sleep for about 3 hours at most.
 
 ## Security
@@ -196,7 +197,7 @@ A firmware travels over the broker and the bridge, and a device trusts neither o
 
 - **The device checks before it writes and before it starts.** First the signature over the product, the build number, the size and the SHA-256, then the SHA-256 of what it wrote. Only after that does it choose the new partition.
 - **Builds only go up.** An old signed firmware with a known hole can't come back over the air.
-- **A new firmware must prove that it can get the next one.** Until the bridge has answered it, any restart brings the old one back. A firmware without radio would otherwise need a cable, and the device may be on a roof.
+- **On an ESP32, a new firmware must prove that it can get the next one.** Until the bridge has answered it, any restart brings the old one back. A firmware without radio would otherwise need a cable, and the device may be on a roof. An [ESP8266](#esp8266-devices) can't do this, so its updates are off until the owner accepts the risk.
 - **The user starts it.** A battery device spends energy on the download, so the bridge never starts one by itself.
 - **The blocks are on the broker, not in the bridge's flash.** The bridge has no room for a second firmware next to its own. It holds two blocks of 2000 bytes in RAM.
 - **The firmware isn't encrypted.** Whoever can read the broker can read it, with everything that is compiled into it, such as the pairing code or the code of an alarm.
@@ -210,7 +211,7 @@ The [ready sensor](sensor.md) is the same file for everybody, so it trusts a key
 
 The bridge never has the key. The page doesn't sign in the browser, because browsers allow that only over HTTPS, and most people open Home Assistant at home without it.
 
-The signature is ECDSA with P-256, because every ESP32's crypto library has it. An Ed25519 signature would be shorter to handle, but mbedTLS can't check one.
+The signature is ECDSA with P-256, because the crypto libraries of every ESP32 and of the ESP8266 have it. An Ed25519 signature would be shorter to handle, but mbedTLS can't check one.
 
 ### What this does not protect against
 
@@ -237,7 +238,7 @@ The signature is ECDSA with P-256, because every ESP32's crypto library has it. 
 - The bridge watches 64 paths. If devices ask for more, the oldest ones fall out, and each new question starts with "no value yet".
 - The bridge answers a device before the broker has confirmed the message. If MQTT stays away for more than 30 seconds after that, the bridge drops events and calls that it still holds, because an old button press must not act late.
 - An event or a call gets lost if the connection to the broker has died and the bridge hasn't noticed yet, which can take half a minute. The bridge doesn't use QoS 1 against that, because it can deliver a message twice. Values are not lost: the bridge publishes the newest ones again after it reconnects.
-- The bridge subscribes to at most 352 topics, counting every device, every control, every **Forget device** button and every watched path. It logs the topics that it can't subscribe to.
+- A bridge on a USB cable subscribes to at most 352 topics, counting every device, every control, every **Forget device** button and every watched path. It logs the topics that it can't subscribe to. On Wi-Fi, one subscription is enough for all controls of a device.
 - Don't publish commands with the retain flag. The bridge clears retained messages on a command topic before it subscribes, but one that arrives while the bridge runs is repeated after the next reconnect to the broker.
 
 ### When the bridge's flash fails
@@ -332,9 +333,11 @@ The bridge is an ESPHome component. It reaches Home Assistant in one of two ways
 - Each start of either end begins a new session. After 10 seconds without a frame, the other end is gone.
 - [`usb_link.h`](https://github.com/shakogegia/espnow2mqtt/blob/main/lib/espnow2mqtt/src/espnow2mqtt/usb_link.h) describes the format.
 
+**From one to the other.** Each connection has a firmware of its own, and the bridge has room for two. Before it changes, it saves which half of the flash has the old one. The new firmware goes back to it if it hasn't been on MQTT within 5 minutes, and forgets it after a minute on MQTT. So a wrong Wi-Fi password or a bad cable can't make a bridge unreachable. The password for the Wi-Fi goes over the cable to the new firmware, with [Improv](https://www.improv-wifi.com/serial/).
+
 ## Relays
 
-A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](relay.md). The tests so far ran in the simulation.
+A relay passes on the packets of devices that are out of the bridge's range. Any device on mains power can be one: it keeps its own entities and its own pairing, and you turn on an [option](relay.md). It has worked on a real ESP32-S3 and a real ESP8266, and the simulation tests it with lost packets.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/relay-dark.svg">

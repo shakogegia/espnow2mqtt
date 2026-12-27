@@ -10,7 +10,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import textwrap
 import time
 import unittest
 
@@ -51,6 +50,7 @@ def esphome(
         path = Path(folder) / "test.yaml"
         path.write_text(text)
         for name, content in (files or {}).items():
+            (Path(folder) / name).parent.mkdir(parents=True, exist_ok=True)
             (Path(folder) / name).write_text(content)
         run = subprocess.run(
             [sys.executable, "-m", "esphome", *command, str(path)],
@@ -112,8 +112,8 @@ class PastedFiles(unittest.TestCase):
         texts = {path.name: path.read_text() for path in self.EXAMPLES}
         # The first device of a new user
         page = (ROOT / "docs/esphome.md").read_text()
-        (first,) = re.findall(r"```yaml\n( +esphome:.*?)```", page, re.S)
-        texts["esphome.md"] = textwrap.dedent(first)
+        (first,) = re.findall(r"^```yaml\n(esphome:.*?)```", page, re.S | re.M)
+        texts["esphome.md"] = first
         secrets = "pairing_code: 0123456789abcdef"
 
         def generate(text: str) -> tuple[int, str, str]:
@@ -216,13 +216,39 @@ class Refused(unittest.TestCase):
     def test_wifi(self):
         self.refuse(
             "wifi: {ssid: a, password: abcdefgh}\nespnow2mqtt_device: {sensors: [humidity]}",
-            "espnow2mqtt_device uses the radio itself, so remove 'wifi'",
+            "espnow2mqtt_device uses the radio itself and has no network, so remove 'wifi'",
         )
+
+    def test_a_config_for_wifi_gets_the_whole_list(self):
+        self.refuse(
+            """
+wifi: {ssid: a, password: abcdefgh}
+api:
+ota: [{platform: esphome}]
+time: {platform: homeassistant}
+binary_sensor:
+  - {platform: status, name: Online}
+  - {platform: homeassistant, id: sun, entity_id: sun.sun}
+  - {platform: homeassistant, id: moon, entity_id: sensor.moon}
+espnow2mqtt_device:
+""",
+            "so remove 'wifi', 'api', 'ota', 'binary_sensor.status', 'binary_sensor.homeassistant' "
+            "and 'time.homeassistant'",
+        )
+
+    def test_what_is_left_of_a_config_for_wifi(self):
+        # ESPHome itself only says that "api" requires "network", if it comes first
+        self.refuse("api:\nespnow2mqtt_device:", "so remove 'api'. The device reaches Home Assistant")
+
+    def test_a_cable_can_have_what_needs_a_network(self):
+        network = "ethernet: {type: W5500, clk_pin: 4, mosi_pin: 5, miso_pin: 6, cs_pin: 7}\napi:\n"
+        code, output, _ = esphome(["config"], BASE + network + "espnow2mqtt_device:")
+        self.assertEqual(code, 0, output)
 
     def test_espnow(self):
         self.refuse(
             "espnow: {channel: 1}\nespnow2mqtt_device: {sensors: [humidity]}",
-            "espnow2mqtt_device uses the radio itself, so remove 'espnow'",
+            "espnow2mqtt_device uses the radio itself and has no network, so remove 'espnow'",
         )
 
     def test_a_list_with_another_kind_of_entity(self):
@@ -416,7 +442,7 @@ interval:
     def test_wifi_on_an_esp8266(self):
         self.refuse(
             "wifi: {ssid: a, password: abcdefgh}\nespnow2mqtt_device: {sensors: [humidity]}",
-            "espnow2mqtt_device uses the radio itself, so remove 'wifi'",
+            "espnow2mqtt_device uses the radio itself and has no network, so remove 'wifi'",
             ESP8266,
         )
 
@@ -426,13 +452,30 @@ class Esp8266(unittest.TestCase):
         code, output, _ = esphome(["config"], ESP8266 + "espnow2mqtt_device: {sensors: [humidity]}")
         self.assertEqual(code, 0, output)
 
-    def test_takes_no_updates(self):
-        updates = f"{{product: garden, build: 1, public_key: {PUBLIC_KEY!r}}}"
-        code, output, _ = esphome(
-            ["config"], ESP8266 + f"espnow2mqtt_device: {{updates: {updates}}}"
-        )
-        self.assertNotEqual(code, 0)
-        self.assertIn("only available on", output)
+    UPDATES = f"public_key: {PUBLIC_KEY!r}, product: garden, build: 1"
+
+    def test_takes_updates_only_if_the_user_accepts_the_risk(self):
+        for more in ("", ", accept_risk: false"):
+            with self.subTest(more):
+                code, output, _ = esphome(
+                    ["config"], ESP8266 + f"espnow2mqtt_device: {{updates: {{{self.UPDATES}{more}}}}}"
+                )
+                self.assertNotEqual(code, 0)
+                output = " ".join(output.split())
+                self.assertIn("can't go back to its old firmware", output)
+                self.assertIn("connect it to a computer over USB", output)
+                self.assertIn("add 'accept_risk: true'", output)
+
+    def test_takes_updates_with_a_warning(self):
+        config = f"espnow2mqtt_device: {{updates: {{{self.UPDATES}, accept_risk: true}}}}"
+        code, output, main = esphome(["compile", "--only-generate"], ESP8266 + config)
+        self.assertEqual(code, 0, output)
+        self.assertIn("WARNING An ESP8266 can't go back to its old firmware", output)
+        self.assertNotIn("weak battery", output)
+        self.assertIn("->set_updates(&espnow2mqtt_updates);", main)
+        self.assertNotIn("USE_OTA_ROLLBACK", main)
+        _, output, _ = esphome(["config"], ESP8266 + "deep_sleep: {sleep_duration: 1min}\n" + config)
+        self.assertIn("don't update with a weak battery", output)
 
 
 class Relay(unittest.TestCase):

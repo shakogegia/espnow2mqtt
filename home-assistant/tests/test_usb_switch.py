@@ -21,7 +21,7 @@ from pytest_homeassistant_custom_component.common import (
     mock_platform,
 )
 
-from custom_components.espnow2mqtt import usb_bridge, usb_switch
+from custom_components.espnow2mqtt import improv, usb_bridge, usb_switch
 from custom_components.espnow2mqtt.const import DOMAIN
 from test_usb_bridge import (  # noqa: F401
     MAC,
@@ -113,8 +113,8 @@ class Esphome:
 @pytest.fixture(autouse=True)
 def impatient(monkeypatch):
     monkeypatch.setattr(usb_bridge, "NO_ANSWER_AFTER", 0.3)
-    monkeypatch.setattr(usb_switch, "ASK_EVERY", 0.2)
-    monkeypatch.setattr(usb_switch, "ANSWER_TIMEOUT", 0.4)
+    monkeypatch.setattr(improv, "ASK_EVERY", 0.2)
+    monkeypatch.setattr(improv, "ANSWER_TIMEOUT", 0.4)
     monkeypatch.setattr(usb_switch, "RETRY_AFTER", 0.05)
 
 

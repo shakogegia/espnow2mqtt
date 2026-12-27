@@ -958,6 +958,8 @@ std::optional<CommandTarget> parse_command_topic(std::string_view topic) {
   return target;
 }
 
+std::string command_filter(const Mac& device) { return command_topic(device, "+"); }
+
 std::vector<std::string> command_topics(const Mac& device, const Description& description) {
   std::vector<std::string> topics = {command_topic(device, kForgetKey)};
   for (const Entity& entity : description.entities) {
@@ -1172,6 +1174,15 @@ Result<Message> picture_message(const Mac& device, const Description& descriptio
 
 std::string update_topic(const Mac& device) { return "espnow2mqtt/" + mac_text(device) + "/update"; }
 
+// Home Assistant shows 255 bytes of it, and refuses the message if it has a key of our own. So
+// the warning comes first, and the integration takes what is behind it.
+static std::string update_summary(const UpdateStatus& status) {
+  if (!status.risky) return status.note;
+  return "<ha-alert alert-type='warning'>An ESP8266 can't go back to its old firmware. If the new "
+         "one doesn't work or the power fails now, only a USB cable helps.</ha-alert>" +
+         status.note;
+}
+
 Message update_message(const Mac& device, const UpdateStatus& status) {
   return {update_topic(device),
           JsonObject()
@@ -1180,7 +1191,7 @@ Message update_message(const Mac& device, const UpdateStatus& status) {
               .string("latest_version", status.latest)
               .raw("in_progress", status.in_progress ? "true" : "false")
               .raw("update_percentage", status.percent ? std::to_string(*status.percent) : "null")
-              .string("release_summary", status.note)
+              .string("release_summary", update_summary(status))
               .str()};
 }
 

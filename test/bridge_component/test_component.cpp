@@ -59,7 +59,7 @@ TEST(pairs_with_a_code_from_home_assistant_and_survives_a_restart) {
   CHECK(is_useful(world, node));
 
   world.start();
-  CHECK(world.run_until([&] { return chip.client_topics.count(node.topic("set/relay")) > 0; }, 1000));
+  CHECK(world.run_until([&] { return listens_to(chip.client_topics, node.topic("set/relay")); }, 1000));
   world.run(3500);
   CHECK(is_useful(world, node));
   CHECK(count_notices(node, Notice::Paired) == 1);
@@ -354,8 +354,8 @@ TEST(forget_removes_the_device_everywhere) {
   auto is_gone = [&] {
     return chip.retained.count(node.discovery()) == 0 && !keeps_values() && chip.flash.count(node.record()) == 0 &&
            chip.retained.count(node.topic("watch")) == 0 &&
-           chip.client_topics.count(node.topic("set/relay")) == 0 &&
-           chip.client_topics.count(node.topic("set/e2m_forget")) == 0;
+           !listens_to(chip.client_topics, node.topic("set/relay")) &&
+           !listens_to(chip.client_topics, node.topic("set/e2m_forget"));
   };
   CHECK(is_gone());
   CHECK(!node.session->paired());
@@ -707,6 +707,28 @@ TEST(a_description_that_can_not_be_saved_is_asked_for_again) {
   CHECK(chip.retained[node.discovery()].find("Renamed") != std::string::npos);
 }
 
+TEST(a_changed_description_repeats_no_command_and_frees_its_topics) {
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  // Somebody publishes a command with the retain flag, which runs once
+  world.from_home(node.topic("set/relay"), "ON", true);
+  world.run(1000);
+  REQUIRE(node.commands.size() == 1);
+
+  node.config.description.entities.back().key = "pause";  // it was "interval"
+  node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+  CHECK(node.session->set_value(LEVEL, 7).ok());
+  world.run(10000);
+  CHECK(chip.retained[node.discovery()].find("/set/pause") != std::string::npos);
+  CHECK_EQ(node.commands.size(), 1u);
+  CHECK(chip.client_topics.count(node.topic("set/interval")) == 0);
+  CHECK(listens_to(chip.client_topics, node.topic("set/pause")));
+  world.from_home(node.topic("set/pause"), "5");
+  world.run(1000);
+  CHECK_EQ(node.commands.size(), 2u);
+}
+
 TEST(without_a_saved_epoch_the_bridge_stays_silent) {
   World world;
   Node &node = world.node();
@@ -965,12 +987,12 @@ TEST(a_restored_device_that_never_returns_can_be_forgotten) {
   REQUIRE(world.pair(node));
   world.replace_board();
   world.loses_answer = [](const Node &) { return true; };
-  CHECK(world.run_until([&] { return chip.client_topics.count(node.topic("set/e2m_forget")) > 0; }, 7000));
+  CHECK(world.run_until([&] { return listens_to(chip.client_topics, node.topic("set/e2m_forget")); }, 7000));
   world.from_home(node.topic("set/e2m_forget"), "PRESS");
   world.run(200);
   CHECK(chip.retained.count(node.discovery()) == 0);
   CHECK(chip.flash.count(node.record()) == 0);
-  CHECK(chip.client_topics.count(node.topic("set/e2m_forget")) == 0);
+  CHECK(!listens_to(chip.client_topics, node.topic("set/e2m_forget")));
 }
 
 // More than one bridge
@@ -1149,7 +1171,7 @@ TEST(a_stalled_broker_repeats_no_event_and_loses_none_in_silence) {
   }
 }
 
-TEST(more_controls_than_the_ram_can_hold_are_left_out) {
+TEST(a_full_bridge_listens_to_as_much_as_it_can) {
   World world;
   Description large;
   large.name = "n";
@@ -1162,16 +1184,22 @@ TEST(more_controls_than_the_ram_can_hold_are_left_out) {
     large.entities.push_back(e);
   }
   const Bytes encoded = *encode(large);
-  for (uint8_t i = 0; i < 8; i++) {
+  for (uint8_t i = 0; i < kMaxDevices; i++) {
     Bytes record(16, i);
     record.insert(record.end(), encoded.begin(), encoded.end());
     chip.flash["e2m_devices/" + mac_text({2, 0, 0, 0, 1, i})] = record;
   }
   world.start();
-  world.run(10000);
-  CHECK_EQ(chip.client_topics.size(), 352u);
-  CHECK(count_log("352 topics are the limit") > 0);
+  world.run(60000);
   CHECK(chip.client_topics.count(PERMIT_JOIN) == 1);
+  if (OVER_USB) {
+    CHECK_EQ(chip.client_topics.size(), 352u);
+    CHECK(count_log("352 topics are the limit") > 0);
+    return;
+  }
+  CHECK(chip.client_topics.size() < 4 * kMaxDevices);
+  for (uint8_t i = 0; i < kMaxDevices; i++)
+    CHECK(listens_to(chip.client_topics, "espnow2mqtt/" + mac_text({2, 0, 0, 0, 1, i}) + "/set/k63"));
 }
 
 TEST(a_radio_that_stops_reporting_restarts_the_bridge) {
@@ -1323,9 +1351,9 @@ TEST(a_power_cut_never_mixes_two_logins) {
 
 namespace {
 
-std::string ask(World &world, UsbRequest request, const Bytes &values) {
+std::string ask(World &world, UsbRequest request, const Bytes &values, uint32_t timeout_ms = 5000) {
   const uint16_t number = world.computer.ask(request, values);
-  CHECK(world.run_until([&] { return world.computer.answers.count(number) > 0; }, 5000));
+  CHECK(world.run_until([&] { return world.computer.answers.count(number) > 0; }, timeout_ms));
   return world.computer.answers[number];
 }
 
@@ -1419,13 +1447,271 @@ TEST(a_bridge_that_leaves_wifi_for_a_cable_keeps_its_channel) {
   CHECK_EQ(channel_on_a_cable(world), 1);
 }
 
+namespace {
+
+const std::vector<Chip::Network> NEIGHBORS = {
+    {{0x0A, 0, 0, 0, 0, 1}, 1, -45}, {{0x0A, 0, 0, 0, 0, 2}, 1, -80},     {{0x0A, 0, 0, 0, 0, 3}, 6, -85},
+    {{0x0A, 0, 0, 0, 0, 4}, 9, -70}, {{0x0A, 0, 0, 0, 0, 5}, 11, -50, -1}, {{0x0A, 0, 0, 0, 0, 6}, 13, -75},
+};
+constexpr uint32_t SCAN_MS = 8000;
+
+struct Heard {
+  uint8_t networks;
+  uint16_t busy;
+};
+
+std::map<uint8_t, Heard> heard(const World &world) {
+  std::map<uint8_t, Heard> channels;
+  Reader fields(world.computer.channels);
+  for (size_t i = 0; i < world.computer.channels.size() / 4; i++) {
+    const uint8_t channel = fields.u8(), networks = fields.u8();
+    channels[channel] = {networks, fields.u16()};
+  }
+  return channels;
+}
+
+}  // namespace
+
+TEST(a_bridge_on_a_cable_says_how_busy_the_channels_are) {
+  if (!OVER_USB)
+    return;
+  World world;
+  chip.networks = NEIGHBORS;
+  CHECK_EQ(ask(world, UsbRequest::SetChannel, {6}), "");
+  CHECK_EQ(ask(world, UsbRequest::ScanChannels, {}, SCAN_MS), "");
+  CHECK_EQ(chip.scanned.size(), 13u);
+  CHECK(!chip.away);
+  CHECK_EQ(chip.channel, 6);
+  auto channels = heard(world);
+  CHECK_EQ(channels.size(), 3u);
+  CHECK_EQ(channels[1].networks, 2);
+  CHECK_EQ(channels[6].networks, 3);  // the wide one, too
+  CHECK_EQ(channels[11].networks, 3);
+  CHECK(channels[11].busy > channels[1].busy);
+
+  // The bridge's own channel is always there
+  CHECK_EQ(ask(world, UsbRequest::SetChannel, {4}), "");
+  chip.networks.clear();
+  CHECK_EQ(ask(world, UsbRequest::ScanChannels, {}, SCAN_MS), "");
+  channels = heard(world);
+  CHECK_EQ(channels.size(), 4u);
+  CHECK_EQ(channels.count(4), 1u);
+  CHECK_EQ(channels[1].networks, 0);
+  CHECK_EQ(chip.channel, 4);
+  CHECK_EQ(world.restarts, 0);
+}
+
+TEST(no_device_loses_a_bridge_that_listens_on_other_channels) {
+  if (!OVER_USB)
+    return;
+  for (uint32_t offset = 0; offset < 400; offset += 37) {
+    World world;
+    Node &node = world.node();
+    REQUIRE(world.pair(node));
+    world.run(3000 + offset);
+    const uint16_t number = world.computer.ask(UsbRequest::ScanChannels, {});
+    size_t events = 0;
+    bool searched = false;
+    uint64_t away_since = 0, longest = 0;
+    CHECK(world.run_until(
+        [&] {
+          if (node.session->idle() && chip.now % 97 == 0) {
+            CHECK(node.session->add_event(BUTTON, 0).ok());
+            events++;
+          }
+          searched |= node.channel != 6;
+          if (!chip.away)
+            away_since = chip.now;
+          longest = std::max(longest, chip.now - away_since);
+          return world.computer.answers.count(number) > 0;
+        },
+        2 * SCAN_MS));
+    CHECK_EQ(world.computer.answers[number], "");
+    CHECK_EQ(chip.scanned.size(), 13u);
+    CHECK(!searched);
+    CHECK(longest >= 100 && longest < 140);
+    CHECK(events > 20);
+    CHECK(world.run_until([&] { return node.session->idle(); }, 1000));
+    world.run(500);
+    CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), events);
+    CHECK(is_useful(world, node));
+  }
+}
+
+TEST(a_bridge_does_not_leave_its_channel_during_a_pairing_or_an_update) {
+  if (!OVER_USB)
+    return;
+  World world;
+  Node &node = world.node();
+  world.from_home(PERMIT_JOIN, "ON");
+  world.run(100);
+  CHECK(ask(world, UsbRequest::ScanChannels, {}).find("new device to pair") != std::string::npos);
+  CHECK(chip.scanned.empty());
+  world.from_home(PERMIT_JOIN, "OFF");
+  world.run(100);
+
+  // It gives up when a pairing starts
+  uint16_t number = world.computer.ask(UsbRequest::ScanChannels, {});
+  CHECK(world.run_until([] { return chip.scanned.size() == 4; }, SCAN_MS));
+  CHECK(ask(world, UsbRequest::ScanChannels, {}).find("already") != std::string::npos);
+  REQUIRE(world.pair(node));
+  CHECK(world.computer.answers[number].find("new device to pair") != std::string::npos);
+  CHECK(chip.scanned.size() <= 5);
+  CHECK(!chip.away);
+  CHECK(world.computer.channels.empty());
+  world.from_home(PERMIT_JOIN, "OFF");
+  world.run(100);
+
+  Writer values(36);
+  values.u32(5000);
+  values.bytes(check::text("12205a15f682aea5a35423932b763fbe"));
+  const Bytes update = *std::move(values).finish();
+  CHECK_EQ(ask(world, UsbRequest::StartUpdate, update), "");
+  CHECK(ask(world, UsbRequest::ScanChannels, {}).find("getting an update") != std::string::npos);
+
+  // Nor does it stay away when the computer is gone in the middle of it
+  world.computer.hang_up();
+  chip.cable = false;
+  world.run(12 * 1000);
+  chip.cable = true;
+  world.run(3000);
+  number = world.computer.ask(UsbRequest::ScanChannels, {});
+  world.run(1000);
+  chip.cable = false;
+  world.run(15 * 1000);
+  CHECK(!chip.away);
+  chip.cable = true;
+  world.run(3000);
+  CHECK_EQ(world.computer.answers.count(number), 0u);
+  CHECK_EQ(ask(world, UsbRequest::ScanChannels, {}, SCAN_MS), "");
+  CHECK(is_useful(world, node));
+}
+
+TEST(a_radio_that_can_not_listen_stays_on_its_channel) {
+  if (!OVER_USB)
+    return;
+  World world;
+  chip.scan_fails = true;
+  CHECK(ask(world, UsbRequest::ScanChannels, {}, SCAN_MS).find("can't listen") != std::string::npos);
+  chip.scan_fails = false;
+  chip.scan_hangs = true;
+  CHECK(ask(world, UsbRequest::ScanChannels, {}, SCAN_MS).find("can't listen") != std::string::npos);
+  CHECK(!chip.away);
+  CHECK_EQ(chip.channel, 1);
+  CHECK(world.computer.channels.empty());
+  REQUIRE(world.pair(world.node()));
+}
+
+TEST(a_new_bridge_on_a_cable_takes_the_quietest_channel) {
+  if (!OVER_USB)
+    return;
+  World world;
+  const auto start = [&] {
+    chip.scanned.clear();
+    world.start();
+    world.run(SCAN_MS);
+    return chip.channel;
+  };
+  chip.networks = NEIGHBORS;
+  CHECK_EQ(start(), 1);  // not without the option
+  CHECK(chip.scanned.empty());
+  world.chooses_channel = true;
+  CHECK_EQ(start(), 6);
+  CHECK(info_has(world, R"("channel":6)"));
+
+  // Once is enough
+  chip.networks.push_back({{0x0A, 0, 0, 0, 0, 9}, 6, -30});
+  CHECK_EQ(start(), 6);
+  CHECK(chip.scanned.empty());
+
+  // Somebody was faster
+  const auto forget = [] { chip.flash.erase("espnow2mqtt/channel"); };
+  forget();
+  chip.scanned.clear();
+  world.start();
+  world.run(3000);
+  CHECK(!chip.scanned.empty() && chip.scanned.size() < 13);
+  CHECK_EQ(ask(world, UsbRequest::SetChannel, {3}), "");
+  world.run(SCAN_MS);
+  CHECK_EQ(chip.channel, 3);
+  CHECK(!chip.away);
+
+  // The one who looks for a channel meanwhile gets an answer from the same scan
+  chip.networks.push_back({{0x0A, 0, 0, 0, 0, 10}, 1, -30});
+  forget();
+  chip.scanned.clear();
+  world.start();
+  world.run(3000);
+  CHECK_EQ(ask(world, UsbRequest::ScanChannels, {}, SCAN_MS), "");
+  CHECK_EQ(chip.scanned.size(), 13u);
+  CHECK_EQ(chip.channel, 11);
+  CHECK(!heard(world).empty());
+}
+
+TEST(a_bridge_with_devices_never_changes_its_channel_by_itself) {
+  if (!OVER_USB)
+    return;
+  World world;
+  chip.networks = NEIGHBORS;
+  REQUIRE(world.pair(world.node()));
+  world.chooses_channel = true;
+  world.start();
+  world.run(SCAN_MS);
+  CHECK(chip.scanned.empty());
+  CHECK_EQ(chip.channel, 1);
+  CHECK_EQ(chip.flash.count("espnow2mqtt/channel"), 0u);
+  CHECK(is_useful(world, world.node()));
+
+  // Not even if it gets its first one while it listens
+  World other;
+  chip.networks = NEIGHBORS;
+  other.chooses_channel = true;
+  other.start();
+  CHECK(other.run_until([] { return chip.scanned.size() == 9; }, SCAN_MS));
+  REQUIRE(other.pair(other.node()));
+  other.run(2 * SCAN_MS);
+  CHECK_EQ(chip.channel, 1);
+}
+
+TEST(packet_loss_on_another_channel_does_not_count) {
+  if (!OVER_USB)
+    return;
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  const auto send = [&](int events) {
+    for (int i = 0; i < events; i++) {
+      CHECK(node.session->add_event(BUTTON, 0).ok());
+      world.run_until([&] { return node.session->idle(); }, 5000);
+      world.run(3000);
+    }
+  };
+  const auto last = [&] {
+    std::string payload;
+    for (const Chip::Message &message : chip.published) {
+      if (message.topic == node.topic("diagnostics"))
+        payload = message.payload;
+    }
+    return payload;
+  };
+  send(60);
+  CHECK(last().find(R"("loss":0)") != std::string::npos);
+  CHECK_EQ(ask(world, UsbRequest::SetChannel, {1}), "");  // the same one
+  send(25);
+  CHECK(last().find(R"("loss":0)") != std::string::npos);
+  CHECK_EQ(ask(world, UsbRequest::SetChannel, {6}), "");
+  world.run(61 * 1000);
+  send(1);
+  CHECK(last().find(R"("loss":null)") != std::string::npos);
+}
+
 TEST(a_bridge_goes_back_to_wifi_if_nobody_reaches_it_over_its_new_cable) {
   constexpr uint32_t MINUTE = 60 * 1000;
   // The firmware for Wi-Fi installs the other one
   const auto switch_to_usb = [](World &world) {
     chip.usb = false;
     world.start();
-    CHECK(world.program().component.leave_wifi());
+    CHECK(world.program().component.prepare_switch());
     chip.usb = true;
     chip.next_app = 0x11;
     world.start();
@@ -1453,6 +1739,8 @@ TEST(a_bridge_goes_back_to_wifi_if_nobody_reaches_it_over_its_new_cable) {
     switch_to_usb(world);
     world.run(5000);
     CHECK(world.computer.is_open());
+    CHECK(has_way_back());
+    world.run(MINUTE);
     CHECK(!has_way_back());
     chip.cable = false;
     world.run(20 * MINUTE);
@@ -1467,7 +1755,7 @@ TEST(a_bridge_goes_back_to_wifi_if_nobody_reaches_it_over_its_new_cable) {
     switch_to_usb(world);
     world.run(4 * MINUTE);
     chip.broker_up = true;
-    world.run(2 * MINUTE);
+    world.run(3 * MINUTE);
     CHECK_EQ(chip.app, 0x11u);
     CHECK(!has_way_back());
   }
@@ -1492,16 +1780,60 @@ TEST(a_bridge_goes_back_to_wifi_if_nobody_reaches_it_over_its_new_cable) {
   }
 }
 
+TEST(a_bridge_goes_back_to_its_cable_if_it_does_not_get_to_mqtt_over_wifi) {
+  if (!OVER_USB)
+    return;
+  constexpr uint32_t MINUTE = 60 * 1000;
+  const auto has_way_back = [] { return chip.flash.count("espnow2mqtt/way_back") == 1; };
+  const auto switch_to_wifi = [](World &world) {
+    CHECK_EQ(ask(world, UsbRequest::LeaveUsb, {}), "");
+    chip.usb = false;
+    chip.next_app = 0x11;
+    world.start();
+  };
+  {
+    World world;
+    chip.broker_up = false;
+    switch_to_wifi(world);
+    world.run(4 * MINUTE);
+    CHECK_EQ(chip.app, 0x11u);
+    world.run(2 * MINUTE);
+    CHECK_EQ(world.restarts, 1);
+    CHECK_EQ(chip.app, 0x10u);
+
+    chip.usb = true;
+    chip.broker_up = true;
+    world.start();
+    CHECK(!has_way_back());
+    world.run(5000);
+    CHECK(world.computer.is_open());
+  }
+  {
+    World world;
+    switch_to_wifi(world);
+    world.run(10 * 1000);
+    chip.broker_up = false;  // a new Wi-Fi with a wrong password
+    world.run(2 * MINUTE);
+    CHECK(has_way_back());
+    chip.broker_up = true;
+    world.run(70 * 1000);
+    CHECK(!has_way_back());
+    chip.broker_up = false;
+    world.run(20 * MINUTE);
+    CHECK_EQ(chip.app, 0x11u);
+  }
+}
+
 TEST(a_bridge_that_can_not_save_its_way_back_stays_on_wifi) {
   if (OVER_USB)
     return;
   World world;
   chip.write_fails = [](const std::string &key) { return key == "espnow2mqtt/way_back"; };
-  CHECK(!world.program().component.leave_wifi());
-  CHECK_EQ(world.program().component.leave_error(), std::string("The bridge can't write to its flash"));
+  CHECK(!world.program().component.prepare_switch());
+  CHECK_EQ(world.program().component.switch_error(), std::string("The bridge can't write to its flash"));
   chip.write_fails = [](const std::string &) { return false; };
-  CHECK(world.program().component.leave_wifi());
-  world.program().component.stay_on_wifi();  // the download failed
+  CHECK(world.program().component.prepare_switch());
+  world.program().component.cancel_switch();  // the download failed
   CHECK(chip.flash.count("espnow2mqtt/way_back") == 0);
 }
 
@@ -2129,6 +2461,16 @@ TEST(an_update_over_the_cable) {
   world.run(1000);
   CHECK_EQ(world.restarts, 0);
 
+  // The way back is only for a firmware that arrives
+  const auto has_way_back = [] { return chip.flash.count("espnow2mqtt/way_back") == 1; };
+  CHECK_EQ(ask(UsbRequest::LeaveUsb, {}), "");
+  CHECK(has_way_back());
+  CHECK_EQ(start(5000, md5), "");
+  CHECK(has_way_back());
+  CHECK_EQ(write(4096, firmware.substr(4096)), "The bridge can't install the update");
+  CHECK(!has_way_back());
+  CHECK_EQ(ask(UsbRequest::LeaveUsb, {}), "");
+
   // Without the computer, it can't go on
   CHECK_EQ(start(5000, md5), "");
   CHECK_EQ(write(0, firmware.substr(0, 4096)), "");
@@ -2136,8 +2478,10 @@ TEST(an_update_over_the_cable) {
   CHECK(world.run_until([&] { return world.computer.is_open(); }, 20000));
   world.run(1000);
   CHECK_EQ(write(4096, firmware.substr(4096)), "The bridge can't install the update");
+  CHECK(!has_way_back());
 
   // The devices keep working during the update
+  CHECK_EQ(ask(UsbRequest::LeaveUsb, {}), "");
   CHECK_EQ(start(5000, md5), "");
   CHECK_EQ(write(0, firmware.substr(0, 4096)), "");
   CHECK(node.session->add_event(BUTTON, 0).ok());
@@ -2145,6 +2489,10 @@ TEST(an_update_over_the_cable) {
   world.run(100);
   CHECK_EQ(count_published(node.topic("event/button"), R"({"event_type":"press"})"), 1u);
   CHECK_EQ(ask(UsbRequest::FinishUpdate, {}), "");
+  world.computer.hang_up();
+  world.run(100);
+  CHECK_EQ(world.restarts, 0);
+  CHECK(has_way_back());
   CHECK(world.run_until([&] { return world.restarts == 1; }, 2000));
   CHECK_EQ(chip.new_firmware, firmware);
   world.run(5000);

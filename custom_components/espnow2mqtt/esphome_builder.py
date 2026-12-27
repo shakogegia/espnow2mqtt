@@ -1,0 +1,309 @@
+"""Builds the firmware of a device in ESPHome, on the connections that its own page uses.
+
+Home Assistant finds ESPHome itself if it is one of its apps. For any other, such as one in its own
+container, the options of this integration have the address.
+"""
+
+import asyncio
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+import logging
+import re
+from typing import Any
+
+from aiohttp import ClientError, ClientTimeout, WSMsgType, WSServerHandshakeError
+from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from yarl import URL
+
+from .firmware import FirmwareError
+
+_LOGGER = logging.getLogger(__name__)
+
+MANAGER = "esphome_dashboard_manager"  # in hass.data
+COMPONENT = "espnow2mqtt_device"
+OTA_FILE = "firmware.ota.bin"
+ONLY_FILE = "firmware.bin"  # of an ESP8266, if ESPHome makes no other
+ANSWER_TIMEOUT = 30  # seconds
+READ_TIMEOUT = ClientTimeout(total=60)  # it checks the whole YAML file
+FILE_TIMEOUT = ClientTimeout(total=120)
+HEARTBEAT = 30  # finds out during a build that ESPHome is gone
+PORT = 6052
+LAST_LINES = 25  # of a failed build, for the log
+
+STEP = re.compile(r"\[(\d+)/(\d+)\]")
+COLOR = re.compile(r"(?:\\033|\x1b)\[[\d;]*m")
+
+
+@dataclass
+class Build:
+    """What the page shows of a build."""
+
+    file: str = ""  # known once it is found
+    percent: int | None = None
+    sending: bool = False
+    error: str = ""
+
+    @property
+    def running(self) -> bool:
+        """Return if there is still something to wait for."""
+        return not self.error
+
+    def snapshot(self) -> dict[str, Any]:
+        """Return it, ready for JSON."""
+        return {**vars(self), "running": self.running}
+
+
+@callback
+def esphome_url(hass: HomeAssistant, options: Mapping[str, Any]) -> str | None:
+    """Return where ESPHome is, from the options or as Home Assistant found it, or None."""
+    if url := options.get(CONF_URL):
+        return url
+    # While ESPHome's integration starts, something else is there
+    get = getattr(hass.data.get(MANAGER), "async_get", None)
+    found = get() if get else None
+    return found.url if found else None
+
+
+def login_for(options: Mapping[str, Any], url: str) -> tuple[str, str]:
+    """Return the user name and password from the options, which only their own address may get."""
+    if options.get(CONF_URL) != url:
+        return "", ""
+    return options.get(CONF_USERNAME, ""), options.get(CONF_PASSWORD, "")
+
+
+def full_url(address: str) -> str:
+    """Return the URL for what somebody typed, such as 192.0.2.10. Raises ValueError."""
+    address = address.strip()
+    has_scheme = "://" in address
+    url = URL(address if has_scheme else f"http://{address}")
+    if url.scheme not in ("http", "https") or not url.host or url.user or url.password:
+        raise ValueError("Not an address of a page")
+    if not has_scheme and url.explicit_port is None:
+        url = url.with_port(PORT)
+    # Copied while the page was open at one of its devices
+    return str(url.with_path(url.path.split("/device/")[0])).rstrip("/")
+
+
+def _product_of(name: str) -> str:
+    """Return the product of a device that has none in its YAML, as the component does it."""
+    return name.replace("-", "_")
+
+
+class ESPHome:
+    """An ESPHome Device Builder. Every failure is a FirmwareError."""
+
+    def __init__(self, hass: HomeAssistant, url: str, username: str = "", password: str = "") -> None:
+        """Take the login only from the options, together with the address."""
+        self.url = url
+        self._session = async_get_clientsession(hass)
+        self._login = {"username": username, "password": password} if username else None
+        self._headers: dict[str, str] = {}
+        self._connected = False
+
+    async def async_connect(self) -> None:
+        """See if ESPHome answers and has all that a build needs, and log in."""
+        await self._async_ask()
+        self._connected = True
+
+    async def _async_ask(self, command: str | None = None, **args: str) -> dict[str, Any]:
+        """Send a command as ESPHome's page does. Without one, only log in."""
+        try:
+            async with (
+                asyncio.timeout(ANSWER_TIMEOUT),
+                self._session.ws_connect(f"{self.url}/ws", headers=self._headers) as client,
+            ):
+
+                async def ask(command: str, args: dict[str, str]) -> dict[str, Any]:
+                    await client.send_json({"command": command, "message_id": command, "args": args})
+                    while (answer := await client.receive_json()).get("message_id") != command:
+                        pass
+                    return answer
+
+                if (await client.receive_json()).get("requires_auth", True):
+                    if self._login is None:
+                        raise FirmwareError("esphome_needs_login")
+                    token = ((await ask("auth/login", self._login)).get("result") or {}).get("token")
+                    if not token:
+                        raise FirmwareError("esphome_login_refused")
+                    # It stays valid for weeks, and each login makes a new one
+                    self._headers = {"Authorization": f"Bearer {token}"}
+                if command is None:
+                    return {}
+                answer = await ask(command, args)
+        except (WSServerHandshakeError, TypeError, ValueError, AttributeError) as err:
+            raise FirmwareError("esphome_too_old") from err
+        except (ClientError, TimeoutError) as err:
+            raise FirmwareError("esphome_away") from err
+        result = answer.get("result")
+        if not isinstance(result, dict):
+            _LOGGER.warning("ESPHome refused %s: %s", command, answer.get("details"))
+            raise FirmwareError("no_file_from_esphome")
+        return result
+
+    async def _async_get(self, path: str, **params: str) -> Any:
+        async with self._session.get(
+            f"{self.url}/{path}", params=params, headers=self._headers, timeout=READ_TIMEOUT
+        ) as response:
+            response.raise_for_status()
+            return await response.json()
+
+    async def async_devices(self) -> list[dict[str, Any]]:
+        """Return what ESPHome says about each YAML file."""
+        if not self._connected:
+            await self.async_connect()
+        try:
+            return (await self._async_get("devices"))["configured"]
+        except (ClientError, TimeoutError, ValueError, KeyError) as err:
+            self._connected = False  # the login may have ended
+            raise FirmwareError("esphome_away") from err
+
+    async def async_find(self, product: str, title: str) -> tuple[str, dict[str, Any] | None]:
+        """Return the YAML file for a product, and its "updates" unless ESPHome can't read it."""
+
+        def rank(device: dict[str, Any]) -> tuple[bool, bool]:
+            # Several files can have the same product
+            return _product_of(device["name"]) != product, device.get("friendly_name") != title
+
+        for device in sorted(await self.async_devices(), key=rank):
+            own = _product_of(device["name"])
+            used = device.get("loaded_integrations")  # empty before the first build
+            if used and COMPONENT not in used:
+                continue
+            file = device["configuration"]
+            try:
+                config = await self._async_get("json-config", configuration=file)
+            except (ClientError, TimeoutError, ValueError):
+                config = None
+            if not isinstance(config, dict):
+                if own == product:
+                    return file, None
+                continue
+            updates = (config.get(COMPONENT) or {}).get("updates") or {}
+            if updates.get("product", own) == product and COMPONENT in config:
+                return file, updates
+        raise FirmwareError("not_in_esphome", product=product)
+
+    async def async_compile(self, file: str, on_line: Callable[[str], None]) -> bool:
+        """Build, and return if that worked."""
+        try:
+            async with self._session.ws_connect(
+                f"{self.url}/compile", headers=self._headers, heartbeat=HEARTBEAT
+            ) as client:
+                await client.send_json({"type": "spawn", "configuration": file})
+                async for message in client:
+                    if message.type is not WSMsgType.TEXT:
+                        break
+                    event = message.json()
+                    if event.get("event") == "exit":
+                        return event.get("code") == 0
+                    if event.get("event") == "line":
+                        on_line(event["data"])
+        except (ClientError, TimeoutError, ValueError) as err:
+            raise FirmwareError("esphome_away") from err
+        raise FirmwareError("esphome_away")  # it stopped in between
+
+    async def async_download(self, file: str) -> bytes:
+        """Return the firmware of the last build."""
+
+        async def ask(name: str) -> dict[str, Any]:
+            return await self._async_ask("firmware/download_token", configuration=file, file=name)
+
+        try:
+            link = await ask(OTA_FILE)
+        except FirmwareError as err:
+            if err.key != "no_file_from_esphome":
+                raise
+            link = await ask(ONLY_FILE)
+        try:
+            async with self._session.get(
+                f"{self.url}/api/firmware/download",
+                params={"token": str(link.get("token"))},
+                timeout=FILE_TIMEOUT,
+            ) as response:
+                response.raise_for_status()
+                return await response.read()
+        except (ClientError, TimeoutError) as err:
+            raise FirmwareError("no_file_from_esphome") from err
+
+
+def percent_of(line: str, most: int) -> tuple[int, int] | None:
+    """Return the percent in a line of the build, and the number of steps.
+
+    The start code of the chip is a small build of its own in between, so a line with fewer steps
+    than "most" says nothing.
+    """
+    if (step := STEP.match(line)) is None:
+        return None
+    done, total = int(step[1]), int(step[2])
+    return (100 * done // total, total) if total and total >= most else None
+
+
+def _last_lines(lines: Iterable[str]) -> str:
+    text = (COLOR.sub("", line).rstrip() for line in lines)
+    return "\n".join([line for line in text if line][-LAST_LINES:])
+
+
+class ESPHomeBuilder:
+    """Lets ESPHome build, for one device or for many at once."""
+
+    def __init__(
+        self, hass: HomeAssistant, options: Mapping[str, Any], changed: Callable[[], None]
+    ) -> None:
+        """Call "changed" when the page has something new to show."""
+        self._hass = hass
+        self._options = options
+        self._changed = changed
+        self._esphome: ESPHome | None = None
+        # Reading a YAML file is work for ESPHome. It has a queue only for its builds.
+        self._reading = asyncio.Lock()
+
+    @property
+    def has_esphome(self) -> bool:
+        """Return if there is an ESPHome that can build."""
+        return esphome_url(self._hass, self._options) is not None
+
+    def get_esphome(self) -> ESPHome:
+        """Return the ESPHome that builds."""
+        if (url := esphome_url(self._hass, self._options)) is None:
+            raise FirmwareError("esphome_away")
+        if self._esphome is None or self._esphome.url != url:
+            self._esphome = ESPHome(self._hass, url, *login_for(self._options, url))
+        return self._esphome
+
+    async def async_build(
+        self, product: str, title: str, build: Build, check: Callable[[dict[str, Any]], None]
+    ) -> bytes:
+        """Return a new firmware for the devices of a product.
+
+        "check" gets the updates of the YAML, to refuse one before the build, which can take
+        minutes.
+        """
+        esphome = self.get_esphome()
+        async with self._reading:
+            await esphome.async_connect()
+            build.file, updates = await esphome.async_find(product, title)
+        self._changed()
+        if updates is not None:
+            check(updates)
+
+        lines: list[str] = []
+        most = 0
+
+        def on_line(line: str) -> None:
+            nonlocal most
+            lines.append(line)
+            if (found := percent_of(line, most)) is None:
+                return
+            percent, most = found
+            if percent != build.percent:
+                build.percent = percent
+                self._changed()
+
+        if not await esphome.async_compile(build.file, on_line):
+            _LOGGER.warning("ESPHome couldn't build %s:\n%s", build.file, _last_lines(lines))
+            raise FirmwareError("build_failed", file=build.file)
+        build.sending = True
+        self._changed()
+        return await esphome.async_download(build.file)

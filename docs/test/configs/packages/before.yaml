@@ -1,0 +1,22 @@
+substitutions:
+  name: hall-sensor
+
+packages:
+  base: !include common.yaml
+
+esphome:
+  name: ${name}
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+wifi:
+  use_address: 192.168.1.60
+
+binary_sensor:
+  - platform: gpio
+    pin: GPIO13
+    name: Motion
+    device_class: motion

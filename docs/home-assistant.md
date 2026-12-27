@@ -28,10 +28,10 @@ The page lists each device that has a problem, and what you can do about it:
 |---|---|
 | No report | The device is silent for longer than its `expire_after`, or for 5 minutes if it never sleeps. Without an `expire_after`: three missed reports for a device that wakes at regular times, and 7 days for the others, such as a button |
 | Low battery | Below 15% |
-| Lost packets | 20% or more |
+| Lost packets | 30% or more for at least half an hour. A weak signal alone is no problem, because each packet is sent up to four times |
 | Failed update | Until the update works |
 
-A device isn't listed as silent while its bridge is offline, because then nobody can hear it.
+A device isn't listed as silent while its bridge is offline, because then nobody can hear it. If a relay is silent, the page lists only the relay and not the silent devices behind it.
 
 **Settings > Repairs** shows the lasting problems too, so you notice them without opening the page: a device that has been silent for an hour longer than in the table, a low battery, and a bridge that has been offline for an hour. If a relay is silent, it shows only the relay and not the devices behind it. Each message goes away by itself when the problem is solved. To turn this off, open **Settings > Devices & services > ESP-NOW**, select the settings of the integration and turn off **Show problems under Repairs**.
 

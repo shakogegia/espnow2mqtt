@@ -141,6 +141,9 @@ void Computer::handle_(uint8_t type, ByteView body) {
       this->answers[request] = text_of(fields.rest());
       break;
     }
+    case UsbToComputer::Channels:
+      this->channels.assign(body.begin(), body.end());
+      break;
     case UsbToComputer::Quiet:
       this->quiet = true;
       break;

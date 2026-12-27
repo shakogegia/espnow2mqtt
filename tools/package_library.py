@@ -23,7 +23,7 @@ is for the devices. They also need an espnow2mqtt bridge, which is an ESP32 with
 ESPHome.
 
 - [Website](https://shakogegia.github.io/espnow2mqtt/)
-- [Make a device](https://shakogegia.github.io/espnow2mqtt/devices)
+- [Connect an Arduino device](https://shakogegia.github.io/espnow2mqtt/arduino)
 - [Source code and issues](https://github.com/shakogegia/espnow2mqtt)
 
 Licensed under the Apache License 2.0.

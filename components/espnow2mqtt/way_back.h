@@ -6,27 +6,30 @@
 #include <nvs.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace esphome::espnow2mqtt {
 
-/// The way back to the firmware for Wi-Fi, for a bridge that has got the one for a USB cable over Wi-Fi. If Home Assistant
-/// doesn't reach it over the cable, nobody could reach it any more.
+/// The way back to the old firmware, for a bridge that changes from Wi-Fi to a USB cable or the other way round. If it
+/// doesn't get to MQTT with the new one, maybe nobody could reach it any more.
 class WayBack {
  public:
   void setup(nvs_handle_t settings, bool on_cable);
   void loop(bool is_connected);
 
-  /// The next firmware is for a cable, and this one is the way back. Returns why it can't, in words for the user, or an
-  /// empty text.
+  /// The next firmware has the other connection, and this one is the way back. Returns why it can't, in words for the
+  /// user, or an empty text.
   std::string leave();
   /// This firmware stays
   void stay();
 
  protected:
   nvs_handle_t settings_{0};
-  const esp_partition_t *old_{nullptr};  ///< Has the firmware for Wi-Fi, until the bridge is connected
+  bool on_cable_{false};
+  const esp_partition_t *old_{nullptr};  ///< Has the old firmware, until the bridge is connected
   uint32_t since_{0};
+  std::optional<uint32_t> connected_since_;
 };
 
 }  // namespace esphome::espnow2mqtt
