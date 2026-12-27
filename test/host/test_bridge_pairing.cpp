@@ -414,6 +414,36 @@ TEST(the_old_key_works_until_the_new_one_is_used) {
   CHECK(receive(bridge, before.report(Report{})).refused == Error::AuthFailed);
 }
 
+TEST(a_new_key_may_not_read_what_the_old_one_could) {
+  Joiner joiner;
+  Bridge bridge = ready_bridge(joiner.device);
+  bridge.on_mqtt_message(may_read_topic(joiner.device.mac),
+                         mark_text(key_mark(joiner.device.key)) + " light.desk", kNow);
+  const auto reads = [&](uint64_t now) {
+    receive(bridge, joiner.device.hello({false, std::nullopt, {"light.desk"}}), now);
+    bridge.on_mqtt_message("statestream/light/desk/state", "on", now);
+    const Effects told =
+        receive(bridge, joiner.device.hello({false, std::nullopt, {"light.desk"}}), now);
+    REQUIRE(told.send.size() == 1);
+    const Result<Packet> packet = open(joiner.device.key, told.send[0].bytes);
+    REQUIRE_OK(packet);
+    const Result<State> state = decode_state(packet->payload);
+    REQUIRE_OK(state);
+    CHECK(state->values == (std::vector<std::optional<std::string>>{
+                               now == kNow ? std::optional<std::string>("on") : std::nullopt}));
+  };
+  reads(kNow);
+
+  // It has moved away, so something can pair under its address
+  bridge.on_mqtt_message(owner_topic(joiner.device.mac), owner_text({{1, 2, 3, 4, 5, 6}, 1, 1}),
+                         kNow);
+  permit(bridge);
+  REQUIRE_OK(joiner.accept(receive(bridge, joiner.request(), kNow + 5000)));
+  joiner.device.counter = 0;
+  describe(bridge, joiner.device, kNow + 5000);
+  reads(kNow + 5000);
+}
+
 TEST(one_candidate_at_a_time) {
   Joiner first;
   Joiner second;

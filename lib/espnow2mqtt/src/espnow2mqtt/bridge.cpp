@@ -640,7 +640,14 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
   const size_t place = static_cast<size_t>(clock - paths.begin());
   const bool wants_time = clock != paths.end();
   if (wants_time) paths.erase(clock);
-  StateCache::Answer states = states_.ask(paths);
+  std::vector<std::string> readable;
+  std::copy_if(paths.begin(), paths.end(), std::back_inserter(readable),
+               [&device = device](const std::string& path) { return may_read(device, path); });
+  StateCache::Answer states = states_.ask(readable);
+  for (size_t i = 0; i < paths.size(); ++i) {
+    // The device can't tell this from a state that nobody shares
+    if (!may_read(device, paths[i])) states.values.insert(states.values.begin() + i, std::nullopt);
+  }
   if (wants_time) states.values.insert(states.values.begin() + place, time_at(now));
   append(out.subscribe, std::move(states.subscribe));
   append(out.unsubscribe, std::move(states.unsubscribe));
@@ -668,6 +675,8 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     on_claim(payload, now, out);
   } else if (std::optional<Mac> owned = parse_owner_topic(topic)) {
     on_owner(*owned, payload, out);
+  } else if (std::optional<Mac> reader = parse_may_read_topic(topic)) {
+    on_may_read(*reader, payload, now, out);
   } else if (std::optional<Mac> known = parse_reachable_topic(topic)) {
     // What was true before a restart, and an echo of our own later
     auto device = devices_.find(*known);
@@ -725,7 +734,8 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
   } else if (std::optional<std::string> path = states_.update(topic, payload)) {
     for (auto& [mac, device] : devices_) {
       const auto& watched = device.watched;
-      if (device.nudge || std::find(watched.begin(), watched.end(), *path) == watched.end()) {
+      if (device.nudge || std::find(watched.begin(), watched.end(), *path) == watched.end() ||
+          !may_read(device, *path)) {
         continue;
       }
       send_nudge(device, now, out);
@@ -839,6 +849,29 @@ std::optional<std::string> Bridge::time_at(uint64_t now) const {
   return std::to_string((*epoch_ms_ + static_cast<int64_t>(now)) / 1000);
 }
 
+bool Bridge::may_read(const Device& device, const std::string& path) {
+  return !device.may_read || std::find(device.may_read->begin(), device.may_read->end(), path) !=
+                                 device.may_read->end();
+}
+
+// An empty message ends the list. Home Assistant sends that if mqtt_statestream shares states,
+// because that is for all devices.
+void Bridge::on_may_read(const Mac& mac, std::string_view text, uint64_t now, Effects& out) {
+  const auto found = devices_.find(mac);
+  if (found == devices_.end()) return;
+  Device& device = found->second;
+  std::vector<std::string> refused;
+  std::copy_if(device.watched.begin(), device.watched.end(), std::back_inserter(refused),
+               [&device = device](const std::string& path) { return !may_read(device, path); });
+  device.may_read.reset();
+  if (!text.empty()) device.may_read = parse_may_read(text, device.key_mark);
+  // The bridge may have the state already, for another device
+  const bool has_more = std::any_of(refused.begin(), refused.end(), [&](const std::string& path) {
+    return may_read(device, path);
+  });
+  if (has_more && !device.nudge) send_nudge(device, now, out);
+}
+
 // A listening device names all of its paths in every Hello. One that sleeps names
 // those that it still has no answer for, so they add up until it boots again.
 void Bridge::tell_watched(const Header& header, Device& device, Effects& out) {
@@ -864,7 +897,9 @@ void Bridge::forget(const Mac& mac, uint64_t now, Effects& out) {
   Device& device = found->second;
   out.unsubscribe.push_back(command_filter(mac));
   out.unsubscribe.push_back(owner_topic(mac));
+  out.unsubscribe.push_back(may_read_topic(mac));
   publish({owner_topic(mac), ""}, true, out);
+  publish({may_read_topic(mac), ""}, true, out);
   publish({discovery_topic(mac), ""}, true, out);
   publish({reachable_topic(mac), ""}, true, out);
   if (device.stored) publish_all(state_removals(mac, device.stored->decode()), true, out);
@@ -1177,9 +1212,11 @@ Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
   Device& device = devices_[mac];
   renewed.stored = std::move(device.stored);
   renewed.to_announce = device.to_announce;
+  if (device.may_read) renewed.may_read.emplace();  // that was for the old key
   renewed.saved_settings = std::move(device.saved_settings);  // for handle() to remove
   device = std::move(renewed);
   out.subscribe.push_back(owner_topic(mac));
+  out.subscribe.push_back(may_read_topic(mac));
   out.save.push_back(
       DeviceRecord{mac, SavedDevice{device.key, device.stored ? device.stored->encoded : Bytes()}});
   set_last_pairing({"Paired " + mac_text(mac), "paired", mac_text(mac)}, out);

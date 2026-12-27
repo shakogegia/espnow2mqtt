@@ -54,7 +54,9 @@ Effects Bridge::on_mqtt_connected(uint64_t now) {
       device.presence->listens_since = now;
     }
     device.reachable.reset();
+    device.may_read.reset();
     out.subscribe.push_back(owner_topic(mac));
+    out.subscribe.push_back(may_read_topic(mac));
     out.subscribe.push_back(reachable_topic(mac));
   }
   out.subscribe.push_back(own_.topic(kClaimPart));
@@ -196,6 +198,7 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
   // Two bridges must never use one key, so this copy goes.
   leave_device(mac, device, out);
   out.unsubscribe.push_back(owner_topic(mac));
+  out.unsubscribe.push_back(may_read_topic(mac));
   out.erase.push_back(mac);
   devices_.erase(found);
   publish_backup(out);
@@ -234,6 +237,7 @@ void Bridge::make_room(Effects& out) {
                             [](const auto& entry) { return entry.second.elsewhere; });
   if (moved == devices_.end()) return;
   out.unsubscribe.push_back(owner_topic(moved->first));
+  out.unsubscribe.push_back(may_read_topic(moved->first));
   out.erase.push_back(moved->first);
   devices_.erase(moved);
 }

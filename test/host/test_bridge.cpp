@@ -649,8 +649,9 @@ TEST(bridge_claims_its_name_and_then_announces_one_device_per_tick) {
   Effects connected = bridge.on_mqtt_connected(kNow);
   CHECK(topics(connected) == std::vector<std::string>{kClaimTopic});
   CHECK(connected.subscribe ==
-        (std::vector<std::string>{owner_topic(device.mac), reachable_topic(device.mac),
-                                  owner_topic(silent.mac), reachable_topic(silent.mac),
+        (std::vector<std::string>{owner_topic(device.mac), may_read_topic(device.mac),
+                                  reachable_topic(device.mac), owner_topic(silent.mac),
+                                  may_read_topic(silent.mac), reachable_topic(silent.mac),
                                   kClaimTopic}));
   CHECK(bridge.tick(kNow).publish.empty());
   Effects claimed = bridge.on_mqtt_message(kClaimTopic, connected.publish[0].payload, kNow);

@@ -15,7 +15,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
 
 from . import panel, websocket
-from .approvals import stored_decisions, stored_keys
+from .approvals import async_forget_who_reads, stored_decisions, stored_keys
 from .const import DOMAIN, SIGNAL_CHANGED
 from .hub import Hub, stored_activity, stored_contacts
 from .upload import FirmwareUploadView
@@ -66,4 +66,5 @@ async def async_remove_entry(hass: HomeAssistant, entry: HubConfigEntry) -> None
     await stored_contacts(hass).async_remove()
     await stored_activity(hass).async_remove()
     await stored_decisions(hass).async_remove()
+    await async_forget_who_reads(hass)
     await stored_keys(hass).async_remove()

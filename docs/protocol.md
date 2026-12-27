@@ -273,6 +273,12 @@ An older bridge takes it for the state of an entity, and never has a value.
 
 The bridge publishes the paths that a device asks for to `espnow2mqtt/<mac>/watch`, as a sorted JSON list such as `["light.desk#brightness","sun.sun"]`. `bridge.time` is not in it. Home Assistant can then offer to share those states. A listening device names all of its paths in each `Hello`, so the list is exact. A device that sleeps names only those that it still lacks, so the bridge adds them up until the device's `epoch` changes. The list has at most 32 paths. It is empty after **Forget device**, and for a listening device that no longer watches anything the payload is empty too.
 
+#### Who may read a state
+
+Home Assistant's integration says in `espnow2mqtt/<mac>/may_read` which paths a device may read, such as `0123456789abcdef light.desk#brightness sun.sun`. The first word is the mark of the device's key, as in its [owner message](#owner-of-a-device). Then come at most 32 paths, each after a space. The bridge has no value for any other path of this device, and sends no nudge when it changes. If the mark is not the one of the key that the device has now, the device may read nothing. `bridge.time` is always allowed.
+
+The integration publishes this for every device as soon as it knows the key, also without any path. Without a message, or with an empty one, a device may read all that is under `statestream`. So a bridge works without the integration, or with an older one. The integration makes the messages empty while Home Assistant has `mqtt_statestream`, because that shares states with all devices, and when somebody removes the integration.
+
 ### Set
 
 | Field | Type | Value |
@@ -840,6 +846,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/reachable` | bridge to Home Assistant, and to itself after a restart | yes | [Whether the device is there](#reachable-devices). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
+| `espnow2mqtt/<mac>/may_read` | Home Assistant's integration to bridge | yes | [Who may read a state](#who-may-read-a-state). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
 | `espnow2mqtt/<mac>/update` | bridge to Home Assistant | yes | [Update message](#update-message), if the device takes updates |
 | `espnow2mqtt/<mac>/download` | bridge to Home Assistant's integration | no | [Download message](#download-message), after a download |
