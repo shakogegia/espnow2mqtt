@@ -628,7 +628,8 @@ def _check_entities(config: ConfigType) -> ConfigType:
     # An action takes the place of an entity, though Home Assistant shows none for it
     actions = config[CONF_ACTIONS]
     if (count := len(entities) + len(actions)) > MAX_ENTITIES:
-        raise cv.Invalid(f"A device can have {MAX_ENTITIES} entities and actions, not {count}")
+        what = "entities and actions" if actions else "entities"
+        raise cv.Invalid(f"A device can have {MAX_ENTITIES} {what}, not {count}")
     if sum(entity.get(CONF_OPTIONAL, False) for _, _, entity in entities) > MAX_OPTIONAL:
         raise cv.Invalid(f"A device can have {MAX_OPTIONAL} optional entities")
     if len(config[CONF_PRESENCE]) > 1:

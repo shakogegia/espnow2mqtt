@@ -134,6 +134,9 @@ Description types() {
   add(EntityKind::Number, "factor", {}, Range{0, 2, 0.0001f});
   add(EntityKind::Button, "main");
   d.entities.back().name = d.name;  // name: None in ESPHome
+  // Home Assistant gets nothing for it
+  add(EntityKind::Action, "show");
+  d.entities.back().options = {"line:string", "seconds:int"};
   return d;
 }
 
