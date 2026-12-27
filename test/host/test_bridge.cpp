@@ -818,6 +818,28 @@ TEST(bridge_says_once_why_a_device_started) {
                    kDiagnostics).find("start") == std::string::npos);
 }
 
+TEST(bridge_keeps_the_start_of_a_device_until_mqtt_is_back) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  uint64_t now = kNow + 5000;
+  bridge.on_mqtt_disconnected();
+  // The bridge answers, so the device has said it and won't say it again
+  Hello hello;
+  hello.start = StartReason::Brownout;
+  const Effects offline = exchange(bridge, device, [&] { return device.hello(hello); }, now);
+  CHECK_EQ(payload_on(offline, kDiagnostics), std::string("(nothing)"));
+  CHECK(!offline.send.empty());
+
+  now += 30000;
+  connect(bridge, now);
+  now += 1000;
+  const Effects next = exchange(bridge, device, [&] { return device.hello(Hello{}); }, now);
+  CHECK(payload_on(next, kDiagnostics).find(R"("start":"brownout")") != std::string::npos);
+  now += 1000;
+  const Effects later = exchange(bridge, device, [&] { return device.hello(Hello{}); }, now);
+  CHECK_EQ(payload_on(later, kDiagnostics), std::string("(nothing)"));
+}
+
 TEST(bridge_says_how_long_a_device_is_awake_and_how_often) {
   Device device = hall_device();
   Bridge bridge = ready_bridge(device);

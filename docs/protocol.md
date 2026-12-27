@@ -1251,7 +1251,7 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 
 `"awake_ms":420,"wakes_every_s":600` is there for a device that sleeps, if it said type 4 in the extras of a [Hello](#hello). It was awake for 420 ms each time on average, and woke every 600 seconds. Both are about the wakes since it said so before. `wakes_every_s` is missing until the bridge has heard it twice. The bridge sends the message right after such a `Hello`, also within the 60 seconds.
 
-`"start":"crash"` is there once, in the message right after a `Hello` in which the device said type 3 in the extras. It is `power`, `reset`, `restart`, `crash`, `watchdog`, `brownout` or `other`. The message is not retained, so who subscribes later doesn't get it.
+`"start":"crash"` is there once, in the message right after a `Hello` in which the device said type 3 in the extras. It is `power`, `reset`, `restart`, `crash`, `watchdog`, `brownout` or `other`. The message is not retained, so who subscribes later doesn't get it. While the bridge has no connection to the MQTT server, it keeps the last reason of each device, and says it with the next packet of that device after the connection is back.
 
 ### Call message
 

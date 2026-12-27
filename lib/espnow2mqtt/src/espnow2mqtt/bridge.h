@@ -336,6 +336,8 @@ class Bridge {
     std::array<RelaySignal, 2> relay_signals{};  // of the last two that said it, the newest first
     std::optional<TwoRelays> two_relays;
     std::optional<ToldWakes> wakes;
+    // The device says it once, so it waits here while MQTT is away
+    StartReason start_to_tell = StartReason::None;
     std::optional<uint64_t> diagnostics_at;
     bool to_announce = true;     // on this MQTT connection
     bool newly_paired = false;  // until it has described itself
@@ -419,8 +421,7 @@ class Bridge {
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
               uint64_t now, Effects& out);
   // start is for the message right after a Hello that said it
-  void publish_diagnostics(const Header& header, Device& device, uint64_t now, Effects& out,
-                           StartReason start = StartReason::None);
+  void publish_diagnostics(const Header& header, Device& device, uint64_t now, Effects& out);
   static void use_wakes(Device& device, const Wakes& total, uint64_t now);
   Route route(const Header& header, const Mac& source) const;
   Result<void> use(Device& device, Incoming& incoming, uint64_t now, Effects& out);

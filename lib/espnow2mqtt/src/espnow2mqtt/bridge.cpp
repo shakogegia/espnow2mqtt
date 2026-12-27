@@ -437,14 +437,16 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
       header.desc_hash == device.stored->hash) {
     tell_presence(mac, device, true, out);
   }
-  if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
+  const bool has_start = device.start_to_tell != StartReason::None;
+  if (has_start || !device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
     publish_diagnostics(header, device, now, out);
   }
 }
 
 void Bridge::publish_diagnostics(const Header& header, Device& device, uint64_t now,
-                                 Effects& out, StartReason start) {
+                                 Effects& out) {
   device.diagnostics_at = now;
+  const StartReason start = std::exchange(device.start_to_tell, StartReason::None);
   std::optional<unsigned> loss;
   if (device.loss.has_enough()) loss = device.loss.percent();
   Route way = route(header, device.contact->source);
@@ -524,10 +526,10 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       device.passes_long_frames = hello->passes_long_frames;
       if (hello->listening) device.wakes.reset();
       if (hello->wakes) use_wakes(device, *hello->wakes, now);
-      if (hello->wakes || hello->start != StartReason::None) {
-        // The next packet can be hours away, and the start is said only here
-        publish_diagnostics(header, device, now, out, hello->start);
-      }
+      if (hello->start != StartReason::None) device.start_to_tell = hello->start;
+      // The next packet can be hours away. Without MQTT, the start waits for a packet with it.
+      const bool has_start = device.start_to_tell != StartReason::None;
+      if ((hello->wakes || has_start) && connected()) publish_diagnostics(header, device, now, out);
       tell_watched(header, device, out);
       if (hello->confirm) device.commands.confirm(*hello->confirm);
       for (const HeardDevice& signal : hello->signals) {
