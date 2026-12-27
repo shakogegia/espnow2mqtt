@@ -39,10 +39,14 @@ constexpr uint32_t kBlockLostMs = 10 * 1000;
 constexpr uint32_t kNextChunkMs = 30;  // they are about 4 ms apart, or 8 through a relay
 constexpr uint8_t kWholeAnswers = 4;   // show that more chunks would get through
 constexpr uint8_t kFetchSends = 2;     // of one that asks for several chunks
-// A faster way to send the data is over when it has more trouble than this. An answer that
-// doesn't come adds 4, and a whole one takes 1 back, so it can lose about one in five.
+// The device gives up a faster way to send the data when it has more trouble than this. An
+// answer that doesn't come adds 3, and a whole one takes 1 back, so it can lose one in four.
+// That is still faster than the slower ways.
 constexpr uint8_t kMaxTrouble = 8;
-constexpr uint8_t kLostAnswerTrouble = 4;
+constexpr uint8_t kLostAnswerTrouble = 3;
+// After so many whole answers in a slower way, it tries the faster ones again. Each time that
+// they fail, it waits twice as long.
+constexpr uint16_t kAnswersToRetry = 16;
 constexpr uint32_t kFirstRetryMs = 2000;  // doubles with every failed search
 constexpr uint8_t kMaxFailedSearches = 3;
 constexpr uint32_t kFirstLateSleepMs = 60 * 1000;
@@ -576,7 +580,9 @@ void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   const std::optional<Attempt> next = attempt(request_->sends);
   if (!next || now - request_->first_sent >= kRequestLifetimeMs) return give_up(now, out);
   tune(next->channel, next->low_power, out);
-  const bool broadcast = request_->sends % 2 == (starts_with_broadcast() ? 0 : 1);
+  // Never for a faster way, which ends at a relay.
+  const bool faster = request_->type == PacketType::Fetch && update_ && update_->asked.ways != 0;
+  const bool broadcast = !faster && request_->sends % 2 == (starts_with_broadcast() ? 0 : 1);
   set_tries(request_->frame, request_->sends);
   out.send = Frame{broadcast ? kBroadcast : link()->bridge, request_->frame};
   request_->next_send = now + next->wait_ms;
@@ -843,8 +849,10 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
       const auto chunks = static_cast<uint8_t>(block->offset);
       update_->max_chunks = std::clamp<uint8_t>(chunks, 1, kMaxChunksPerFetch);
       update_->chunks = update_->max_chunks;
-      update_->ways = block->offset >> 8 & kAllWays;
-      if (!config_.takes_long_frames) update_->ways &= ~kLongChunks;
+      update_->offered = block->offset >> 8 & kAllWays;
+      if (!config_.takes_long_frames) update_->offered &= ~kLongChunks;
+      update_->ways = update_->offered;
+      update_->answers_to_retry = kAnswersToRetry;
     }
   } else if (!block || (block->offset != update_->received && update_->asked.chunks == 1)) {
     problem = UpdateProblem::WrongContent;
@@ -876,6 +884,7 @@ void DeviceSession::on_chunks(bool all_came) {
   if (!update_) return;
   if (!all_came) ++update_->report.lost;
   if (update_->asked.ways != 0) on_faster_answer(all_came);
+  if (all_came) retry_faster();
   if (update_->asked.ways & kLongChunks) return;
   if (!all_came) {
     update_->chunks = std::max<uint8_t>(update_->chunks / 2, 1);
@@ -887,15 +896,27 @@ void DeviceSession::on_chunks(bool all_came) {
 }
 
 // The higher rate reaches less far, and a long frame gets lost more easily. After too much
-// trouble, first the rate goes back to normal and then the length.
+// trouble, first the rate goes back to normal and then the length. That may only be a bad
+// moment, so retry_faster() ends it.
 void DeviceSession::on_faster_answer(bool all_came) {
   uint8_t& trouble = update_->trouble;
   if (all_came) {
     if (trouble > 0) --trouble;
   } else if ((trouble += kLostAnswerTrouble) > kMaxTrouble) {
-    trouble = 0;
+    // The first time, each way gets a full chance. Later, two losses are enough.
+    trouble = update_->answers_to_retry > kAnswersToRetry ? kMaxTrouble - kLostAnswerTrouble : 0;
     update_->ways &= update_->ways & kFastRate ? ~kFastRate : ~kLongChunks;
+    update_->whole_since = 0;
   }
+}
+
+void DeviceSession::retry_faster() {
+  if (relayed_ || update_->ways == update_->offered) return;
+  if (++update_->whole_since < update_->answers_to_retry) return;
+  update_->answers_to_retry *= 2;
+  update_->whole_since = 0;
+  update_->ways = update_->offered;
+  update_->trouble = kMaxTrouble - kLostAnswerTrouble;
 }
 
 std::optional<UpdateProblem> DeviceSession::on_manifest(ByteView encoded) {

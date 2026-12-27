@@ -16,6 +16,11 @@ constexpr uint8_t kMaxTries = 3;
 // A device needs about 50 ms for one, and the broker can take longer for the next.
 constexpr uint32_t kBlocksAhead = 6;
 
+// Two frames that the device's radio doesn't confirm lower the rate, unless this many got
+// through between them. After some at the lower rate, the bridge tries the higher one again.
+constexpr uint32_t kUnconfirmedTrouble = 8;
+constexpr uint32_t kFramesToGoUp = 32;
+
 std::string version_text(const std::string& version, uint32_t build) {
   // Two builds of one version must differ, or Home Assistant shows no update.
   const std::string number = "build " + std::to_string(build);
@@ -111,6 +116,7 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
       end_download(out);
       const Manifest& manifest = *product->second;
       download_ = Download{mac, manifest.product, manifest.build, manifest.size, now};
+      download_->to_go_up = kFramesToGoUp;
       want_blocks(0, out);
       break;
     }
@@ -128,11 +134,13 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
       break;
     }
     case FetchStep::Done:
-      end_download(out);
       if (fetch->value != 0) {
-        Message message = download_message(mac, unpack_report(fetch->value));
+        Delivery delivery = download_ ? download_->delivery : Delivery{};
+        if (download_) delivery.size = download_->size;
+        Message message = download_message(mac, unpack_report(fetch->value), delivery);
         out.publish.push_back({std::move(message.topic), std::move(message.payload), false, false});
       }
+      end_download(out);
       device.update = {};
       device.update.percent = 100;
       device.update.restarted = packet.header.seq.epoch;
@@ -148,7 +156,7 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
   return {};
 }
 
-Bridge::Data Bridge::blocks_for(const Packet& packet, uint8_t ways) const {
+Bridge::Data Bridge::blocks_for(const Packet& packet, uint8_t ways) {
   const Result<Fetch> fetch = decode_fetch(packet.payload);
   if (!fetch || !download_ || download_->device != packet.header.origin) return {};
   if (fetch->step == FetchStep::Manifest) {
@@ -167,13 +175,38 @@ Bridge::Data Bridge::blocks_for(const Packet& packet, uint8_t ways) const {
   const bool is_long = ways & kLongChunks;
   const uint32_t chunk = is_long ? kLongFirmwareChunk : kFirmwareChunk;
   const uint8_t most = is_long ? kMaxLongChunksPerFetch : kMaxChunksPerFetch;
-  Data out{{}, (ways & kFastRate) != 0};
+  Data out{{}, ways & kFastRate ? download_->rate : Rate::Mbit1};
   for (uint32_t i = 0; i < std::min(fetch->chunks, most); ++i) {
     const ByteView data = rest.skip(i * chunk).first(chunk);
     if (data.size() == 0) break;
     out.blocks.push_back({{}, start + i * chunk, Bytes(data.begin(), data.end())});
   }
+  ++download_->delivery.answers[ways];
   return out;
+}
+
+void Bridge::sent(const Mac& to, Rate rate, uint32_t took_us, bool confirmed) {
+  if (!download_ || download_->device != to) return;
+  Download& download = *download_;
+  download.delivery.radio_us += took_us;
+  ++(confirmed ? download.delivery.packets[static_cast<size_t>(rate)]
+               : download.delivery.unconfirmed);
+  if (rate != download.rate) return;  // it was on its way before the rate changed
+  if (confirmed) {
+    if (download.trouble > 0) --download.trouble;
+    if (rate == Rate::Mbit11 || ++download.confirmed < download.to_go_up) return;
+    download.rate = static_cast<Rate>(static_cast<uint8_t>(rate) + 1);
+    download.went_up = true;
+  } else {
+    download.confirmed = 0;
+    download.trouble += kUnconfirmedTrouble;
+    if (rate == Rate::Mbit1 || download.trouble <= kUnconfirmedTrouble) return;
+    download.rate = static_cast<Rate>(static_cast<uint8_t>(rate) - 1);
+    if (download.went_up) download.to_go_up *= 2;
+    download.went_up = false;
+  }
+  download.trouble = 0;
+  download.confirmed = 0;
 }
 
 // The broker

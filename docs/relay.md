@@ -65,14 +65,16 @@ It does what most people want from a mesh, but it is simpler:
 A device looks for the best way by itself, packet by packet:
 
 - **It starts with the bridge.** Only when no answer comes does it send to everyone nearby, and then a relay can help.
-- **After an answer through a relay, it sends to everyone first.** The bridge uses the copy that arrives first. If that is the direct one, the device goes back to the bridge.
+- **After an answer through a relay, it sends to everyone first.** So the bridge and the relay can both hear it, and the bridge uses the copy that arrives first. Only when eight answers in a row came directly from the bridge does the device send to the bridge alone again.
 - **An ESP8266 always sends to everyone,** so for each packet the bridge takes what arrives first.
 
-So a device with a weak signal can change between the two, or stay with a relay next to it for hours, although the bridge hears it now and then. That is good, because fewer packets get lost.
+So a device with a weak signal prefers a good relay by itself, and you don't have to set anything. It uses both ways at the same time, and the page can show either one. That is good, because fewer packets get lost.
+
+For this, the device itself needs version 0.24.0 or later. An older one goes back to the bridge after a single direct answer, so it changes more often and loses more packets.
 
 The **ESP-NOW** page shows the way of one recent packet of each device, about once a minute. If one device shows "via" a second one, and that one "via" a third, these were different packets, and not a chain.
 
-A weak signal alone is no problem. Look at the packet loss on the **ESP-NOW** page: if it is low, leave the device where it is. If it is high, move the device a little. Closer to the bridge, it gets a better signal. Farther away, where the bridge doesn't reach it any more, it stays with the relay.
+A weak signal alone is no problem, even with a good relay right next to the device. As long as almost nothing gets lost, the direct way is the faster one, because a relay sends each packet and each answer again. [Updates](updates.md) also take longer through a relay. Look at the packet loss on the **ESP-NOW** page: if it is low, leave the device where it is. If it is high, move the device a little. Closer to the bridge, it gets a better signal. Farther away, where the bridge doesn't reach it any more, it stays with the relay.
 
 **If the relay is off,** it depends on where the device is:
 

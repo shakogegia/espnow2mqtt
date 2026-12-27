@@ -588,7 +588,7 @@ void Espnow2MqttComponent::drain_queue_() {
       const auto &frame = std::get<e2m::Frame>(next->item);
       if (this->is_away_ || this->sending_ >= MAX_SENDING)
         break;
-      if (this->sending_to_ && (*this->sending_to_ != frame.to || this->sending_fast_ != frame.fast))
+      if (this->sending_to_ && (*this->sending_to_ != frame.to || this->sending_rate_ != frame.rate))
         break;
       this->send_(frame);
     }
@@ -597,10 +597,12 @@ void Espnow2MqttComponent::drain_queue_() {
 }
 
 #ifdef ESP_NOW_MAX_DATA_LEN_V2
-static void set_rate(const e2m::Mac &peer, wifi_phy_mode_t mode, wifi_phy_rate_t rate) {
+static void set_rate(const e2m::Mac &peer, e2m::Rate rate) {
+  // All of 802.11b
+  static constexpr wifi_phy_rate_t RATES[e2m::kRates] = {WIFI_PHY_RATE_1M_L, WIFI_PHY_RATE_5M_L, WIFI_PHY_RATE_11M_L};
   esp_now_rate_config_t config{};
-  config.phymode = mode;
-  config.rate = rate;
+  config.phymode = WIFI_PHY_MODE_11B;
+  config.rate = RATES[static_cast<size_t>(rate)];
   const esp_err_t err = esp_now_set_peer_rate_config(peer.data(), &config);
   if (err != ESP_OK)  // the frames arrive as slowly as all others
     ESP_LOGD(TAG, "Can't change the rate: %s", esp_err_to_name(err));
@@ -617,25 +619,30 @@ void Espnow2MqttComponent::send_(const e2m::Frame &frame) {
     this->peer_added_ = !esp_now_is_peer_exist(frame.to.data());
     if (this->peer_added_)
       err = this->parent_->add_peer(frame.to.data());
-    this->sending_fast_ = frame.fast;
+    this->sending_rate_ = frame.rate;
+    this->on_air_since_ = micros();
 #ifdef ESP_NOW_MAX_DATA_LEN_V2
-    if (frame.fast && err == ESP_OK)
-      set_rate(frame.to, WIFI_PHY_MODE_11G, WIFI_PHY_RATE_12M);
+    if (frame.rate != e2m::Rate::Mbit1 && err == ESP_OK)
+      set_rate(frame.to, frame.rate);
 #endif
   }
   if (err == ESP_OK)
-    err = this->parent_->send(frame.to.data(), frame.bytes, [this](esp_err_t status) { this->finish_send_(); });
+    err = this->parent_->send(frame.to.data(), frame.bytes,
+                              [this](esp_err_t status) { this->finish_send_(status == ESP_OK); });
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "Frame not sent: %s", LOG_STR_ARG(espnow::espnow_error_to_str(err)));
-    this->finish_send_();
+    this->finish_send_(false);
   }
 }
 
-void Espnow2MqttComponent::finish_send_() {
+void Espnow2MqttComponent::finish_send_(bool confirmed) {
+  const uint32_t now = micros();
+  this->bridge_->sent(*this->sending_to_, this->sending_rate_, now - this->on_air_since_, confirmed);
+  this->on_air_since_ = now;
   if (--this->sending_ == 0) {
 #ifdef ESP_NOW_MAX_DATA_LEN_V2
-    if (this->sending_fast_)
-      set_rate(*this->sending_to_, WIFI_PHY_MODE_11B, WIFI_PHY_RATE_1M_L);
+    if (this->sending_rate_ != e2m::Rate::Mbit1)
+      set_rate(*this->sending_to_, e2m::Rate::Mbit1);
 #endif
     if (this->peer_added_)
       this->parent_->del_peer(this->sending_to_->data());

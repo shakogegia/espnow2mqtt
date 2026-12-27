@@ -242,8 +242,11 @@ class DeviceSession {
     uint8_t max_chunks = 1;               // that the bridge can send for one Fetch
     uint8_t chunks = 1;                   // that get through, see on_chunks()
     uint8_t whole_answers = 0;            // in a row
-    uint8_t ways = 0;                     // that the bridge can use and that get through
+    uint8_t offered = 0;                  // ways that the bridge and this device can use
+    uint8_t ways = 0;                     // those that get through
     uint8_t trouble = 0;                  // with them, see on_faster_answer()
+    uint16_t whole_since = 0;             // answers since the device gave up one of them
+    uint16_t answers_to_retry = 0;
     bool storing = false;                 // no Fetch until the caller has stored a part
     DownloadReport report;
     bool told = false;
@@ -285,6 +288,7 @@ class DeviceSession {
   void on_fetch_answer(const Packet& packet, uint64_t now, DeviceEffects& out);
   void on_chunks(bool all_came);
   void on_faster_answer(bool all_came);
+  void retry_faster();
   std::optional<UpdateProblem> on_manifest(ByteView encoded);
   std::optional<UpdateProblem> on_firmware(ByteView data);
   void store_gathered(DeviceEffects& out);

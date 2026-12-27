@@ -560,7 +560,7 @@ TEST(only_chips_that_can_use_long_and_fast_frames) {
           update_with(ways, takes_long_frames, [&](std::vector<Frame>& frames) {
             for (const Frame& frame : frames) {
               longest = std::max(longest, frame.bytes.size());
-              fast += frame.fast;
+              fast += frame.rate != Rate::Mbit1;
             }
           });
       const bool is_long = takes_long_frames && ways & kLongChunks;
@@ -593,7 +593,7 @@ TEST(a_device_goes_back_to_short_and_slow_frames_if_the_others_do_not_arrive) {
   };
 
   // The device is too far away for the higher rate
-  std::map<uint32_t, Fetch> fetches = without([](const Frame& frame) { return frame.fast; });
+  std::map<uint32_t, Fetch> fetches = without([](const Frame& frame) { return frame.rate != Rate::Mbit1; });
   CHECK(count(fetches, kAllWays) <= 6);
   CHECK(count(fetches, kLongChunks) >= 50);
   CHECK_EQ(count(fetches, 0), 0);
@@ -603,10 +603,96 @@ TEST(a_device_goes_back_to_short_and_slow_frames_if_the_others_do_not_arrive) {
   CHECK(count(fetches, kLongChunks) <= 6);
   CHECK(count(fetches, 0) >= 50);
 
+  // A bad moment in the middle, in which hardly anything arrives. After it, most of the rest comes
+  // the fast way again.
+  int answers = 0;
+  fetches = update_with(kAllWays, true, [&](Frames& frames) {
+    if (frames.empty() || frames[0].bytes.size() < 100) return;
+    if (++answers > 10 && answers < 30) frames.clear();
+  });
+  CHECK(count(fetches, kAllWays) < static_cast<long>(fetches.size()));
+  CHECK_EQ(int{fetches.rbegin()->second.ways} & kFastRate, int{kFastRate});
+  CHECK(count(fetches, kAllWays) >= 25);
+
   // One lost frame now and then changes nothing
   int frames = 0;
   fetches = without([&](const Frame&) { return ++frames % 20 == 0; });
   CHECK_EQ(count(fetches, kAllWays), static_cast<long>(fetches.size()));
+}
+
+TEST(the_bridge_says_how_it_sent_a_firmware) {
+  World world;
+  world.chip.takes_long_frames_ = true;
+  world.chip.erase_ms = 100;  // or there is nothing to report
+  world.bridge->can_send(kAllWays);
+  Firmware big = build(2);
+  big.size = 101300;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.change_answer = [&](std::vector<Frame>& frames) {
+    for (const Frame& frame : frames) {
+      if (frame.bytes.size() > kMaxFrame) world.bridge->sent(kDeviceMac, frame.rate, 1500, true);
+    }
+  };
+  world.bridge->sent(kDeviceMac, Rate::Mbit1, 7000, false);  // before the download
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  const auto says = [&](const char* part) { return world.download.find(part) != std::string::npos; };
+  CHECK(says("\"size\":101300,\"long_fast\":51,\"long\":0,\"fast\":0,\"normal\":0,"));
+  CHECK(says("\"mbit_11\":102,\"mbit_5\":0,\"mbit_1\":0,\"unconfirmed\":0,\"packet_us\":1500}"));
+}
+
+// The bridge doesn't get to know the signal at the device, only if its radio confirms a frame
+TEST(the_bridge_sends_a_firmware_at_the_highest_rate_that_gets_through) {
+  const auto update_at = [](std::function<Rate(int)> highest) {
+    World world;
+    world.chip.takes_long_frames_ = true;
+    world.bridge->can_send(kAllWays);
+    Firmware big = build(2);
+    big.size = 600000;
+    world.release(big);
+    world.wake();
+    world.mqtt(kInstall, "INSTALL");
+    std::map<Rate, int> sent;
+    int count = 0;
+    world.change_answer = [&](std::vector<Frame>& frames) {
+      std::vector<Frame> arrive;
+      for (Frame& frame : frames) {
+        if (frame.bytes.size() <= kMaxFrame) {
+          arrive.push_back(std::move(frame));
+          continue;
+        }
+        const bool gets_through = frame.rate <= highest(count++);
+        ++sent[frame.rate];
+        world.bridge->sent(kDeviceMac, frame.rate, 1500, gets_through);
+        if (gets_through) arrive.push_back(std::move(frame));
+      }
+      frames = std::move(arrive);
+    };
+    world.wake();
+    CHECK_EQ(world.running.build, 2u);
+    return sent;
+  };
+
+  std::map<Rate, int> sent = update_at([](int) { return Rate::Mbit11; });
+  CHECK_EQ(sent[Rate::Mbit5] + sent[Rate::Mbit1], 0);
+
+  sent = update_at([](int) { return Rate::Mbit5; });
+  CHECK(sent[Rate::Mbit5] >= 550);
+  CHECK(sent[Rate::Mbit11] <= 12);
+  CHECK_EQ(sent[Rate::Mbit1], 0);
+
+  sent = update_at([](int) { return Rate::Mbit1; });
+  CHECK(sent[Rate::Mbit1] >= 550);
+
+  // Only a bad moment
+  sent = update_at([](int i) { return i > 100 && i < 110 ? Rate::Mbit1 : Rate::Mbit11; });
+  CHECK(sent[Rate::Mbit11] >= 500);
+
+  // One frame now and then says nothing about the rate
+  sent = update_at([](int i) { return i % 20 == 0 ? Rate::Mbit1 : Rate::Mbit11; });
+  CHECK_EQ(sent[Rate::Mbit5] + sent[Rate::Mbit1], 0);
 }
 
 TEST(long_and_fast_frames_get_through_a_bad_radio) {

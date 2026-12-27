@@ -942,7 +942,7 @@ class World {
                                    [&](const Node& node) { return node.config.mac == frame.to; });
       if (to == nodes_.end() || !to->config.takes_long_frames) violated("a long frame for one that can't take it");
     }
-    if (frame.fast) ++g_totals.fast_frames;
+    if (frame.rate != Rate::Mbit1) ++g_totals.fast_frames;
     if (recorded_.size() < 4000) recorded_.push_back(frame);
     if (from != bridge_mac_) {
       const std::string packet = packet_text(frame.bytes);
@@ -960,7 +960,7 @@ class World {
       }
     }
     for (int copies = random_.chance(settings_.twice) ? 2 : 1; copies > 0; --copies) {
-      if (random_.chance(settings_.loss) || (frame.fast && random_.chance(fast_loss_)) ||
+      if (random_.chance(settings_.loss) || (frame.rate != Rate::Mbit1 && random_.chance(fast_loss_)) ||
           (is_long && random_.chance(long_loss_))) {
         ++g_totals.lost;
         continue;

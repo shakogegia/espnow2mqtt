@@ -140,6 +140,11 @@ MAX_GRACE = 24 * 3600
 # those, it counts as silent when it misses a few reports, which is a lot sooner than a week
 KEPT_GAPS = 10
 GAPS_ALIKE = 5  # of those, so that a door that opens in between doesn't matter
+# How a bridge sent a firmware, in its message about a download
+DELIVERY = (
+    *("size", "long_fast", "long", "fast", "normal"),
+    *("mbit_11", "mbit_5", "mbit_1", "unconfirmed", "packet_us"),
+)
 MIN_GAP = 60  # seconds. What comes sooner belongs to the same report, or somebody pressed a button
 MISSED_REPORTS = 3
 MIN_QUIET = 3600
@@ -265,7 +270,7 @@ class Download:
     started: datetime
     seconds: int | None = None
     # What the device says about it: the seconds that went into its flash and into waiting for
-    # data, and how often packets got lost
+    # data, and how often packets got lost. The bridge adds how it sent it.
     report: dict[str, int] | None = None
 
 
@@ -1670,6 +1675,9 @@ class Hub:
                         "waiting": round((_integer(report.get("waiting_ms")) or 0) / 1000),
                         "lost": _integer(report.get("lost")) or 0,
                     }
+                    for key in DELIVERY:
+                        if (number := _integer(report.get(key))) is not None:
+                            download.report[key] = number
             case ["state", key]:
                 component = self._devices[mac].components.get(key, {})
                 if component.get("device_class") == "battery":

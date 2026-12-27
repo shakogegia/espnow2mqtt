@@ -1195,13 +1195,28 @@ Message update_message(const Mac& device, const UpdateStatus& status) {
               .str()};
 }
 
-Message download_message(const Mac& device, const DownloadReport& report) {
-  return {"espnow2mqtt/" + mac_text(device) + "/download",
-          JsonObject()
-              .raw("storing_ms", std::to_string(report.storing_ms))
-              .raw("waiting_ms", std::to_string(report.waiting_ms))
-              .raw("lost", std::to_string(report.lost))
-              .str()};
+Message download_message(const Mac& device, const DownloadReport& report,
+                         const Delivery& delivery) {
+  JsonObject json;
+  json.raw("storing_ms", std::to_string(report.storing_ms))
+      .raw("waiting_ms", std::to_string(report.waiting_ms))
+      .raw("lost", std::to_string(report.lost));
+  if (delivery.size > 0) {
+    json.raw("size", std::to_string(delivery.size))
+        .raw("long_fast", std::to_string(delivery.answers[kLongChunks | kFastRate]))
+        .raw("long", std::to_string(delivery.answers[kLongChunks]))
+        .raw("fast", std::to_string(delivery.answers[kFastRate]))
+        .raw("normal", std::to_string(delivery.answers[0]));
+  }
+  const auto& [mbit_1, mbit_5, mbit_11] = delivery.packets;
+  if (const uint32_t all = mbit_1 + mbit_5 + mbit_11 + delivery.unconfirmed; all > 0) {
+    json.raw("mbit_11", std::to_string(mbit_11))
+        .raw("mbit_5", std::to_string(mbit_5))
+        .raw("mbit_1", std::to_string(mbit_1))
+        .raw("unconfirmed", std::to_string(delivery.unconfirmed))
+        .raw("packet_us", std::to_string(delivery.radio_us / all));
+  }
+  return {"espnow2mqtt/" + mac_text(device) + "/download", json.str()};
 }
 
 Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned> loss_percent,
