@@ -31,12 +31,23 @@ inline std::optional<std::string> unless_empty(std::string_view text) {
   return cut(text);
 }
 
+/// With the name of its sub-device in front, because the bridge has one device for all of them, and several rooms can
+/// have a "Temperature"
+inline std::string full_name(const EntityBase *entity) {
+  char buffer[ENTITY_NAME_BUF_SIZE];
+  const std::string_view name{buffer, entity->write_name_to(buffer, sizeof buffer)};
+#ifdef USE_DEVICES
+  if (Device *device = entity->get_device(); device != nullptr && entity->has_own_name())
+    return cut(std::string(device->get_name()).append(" ").append(name));
+#endif
+  return cut(name);
+}
+
 inline e2m::Entity describe(e2m::EntityKind kind, const char *key, const EntityBase *entity) {
   e2m::Entity described;
   described.kind = kind;
   described.key = key;
-  char name[ENTITY_NAME_BUF_SIZE];
-  described.name = cut({name, entity->write_name_to(name, sizeof name)});
+  described.name = full_name(entity);
   char device_class[MAX_DEVICE_CLASS_LENGTH];
   described.device_class = unless_empty(entity->get_device_class_to(device_class));
   char icon[MAX_ICON_LENGTH];

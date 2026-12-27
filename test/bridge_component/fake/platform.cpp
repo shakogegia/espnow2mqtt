@@ -435,6 +435,7 @@ void Application::safe_reboot() {
   } else {
     mqtt::global_mqtt_client->on_shutdown();
   }
+  chip.restarted_itself = true;
   throw Restart{"safe_reboot"};
 }
 

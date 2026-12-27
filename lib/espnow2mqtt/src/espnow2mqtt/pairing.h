@@ -12,9 +12,6 @@
 namespace e2m {
 
 constexpr size_t kMaxPairingCode = 32;
-// PairResp has a proof that anyone can try codes against at home, so a shorter code is only
-// for CodePairReq, where each try takes another exchange.
-constexpr size_t kMinCodeForPairResp = 16;
 
 using Confirm = std::array<uint8_t, 8>;
 using CodeConfirm = std::array<uint8_t, 16>;

@@ -1,6 +1,7 @@
 """How tools/changelog.py puts the files in changes/ into the changelog."""
 
 from pathlib import Path
+import re
 import sys
 import unittest
 
@@ -8,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import changelog  # noqa: E402
+from version import VERSION, check  # noqa: E402
 
 BEFORE = """# Changelog
 
@@ -76,6 +78,19 @@ class Release(unittest.TestCase):
             changelog.read_files() or {"none": "### Fixed\n\n- None\n"},
             "999.0.0", "2026-02-02",
         )
+
+    def test_this_repo_has_the_text_of_every_release(self):
+        """Each release links to the one before, so a lost one leaves a gap."""
+        text = (ROOT / "CHANGELOG.md").read_text()
+        body, links = text.split("\n[Unreleased]: ", 1)
+        _, *sections = re.split(rf"(?m)^## \[({VERSION})\] - [\d-]+$", body)
+        versions = sections[::2]
+        self.assertEqual(versions[0], check())
+        self.assertEqual(versions[-1], "0.1.0")
+        for name, section in zip(versions, sections[1::2]):
+            self.assertIn("\n- ", section, f"{name} has no changes")
+        compared = re.findall(rf"(?m)^\[({VERSION})\]: .+/compare/v({VERSION})\.\.\.v\1$", links)
+        self.assertEqual(compared, list(zip(versions, versions[1:])))
 
 
 if __name__ == "__main__":
