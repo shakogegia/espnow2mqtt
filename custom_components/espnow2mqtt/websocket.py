@@ -13,6 +13,7 @@ from .backup import valid_key
 from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED, WATCHERS
 from .firmware import FirmwareError
 from .hub import Hub
+from .starter import BOOT_PINS
 
 # Each field is a string that the hub checks
 LINK = {
@@ -38,6 +39,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_remove_bridge,
         ws_backup_key,
         ws_set_backup_key,
+        ws_create_in_esphome,
         ws_create_firmware_key,
         ws_set_firmware_key,
         ws_firmware_key,
@@ -273,6 +275,23 @@ def ws_set_backup_key(
         ) from err
     get_hub(hass).backup_key.async_set(key)
     connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/create_in_esphome",
+        probatio.Required("name"): probatio.All(str, probatio.Length(max=64)),
+        probatio.Required("chip"): probatio.In(BOOT_PINS),
+    }
+)
+@websocket_api.async_response
+async def ws_create_in_esphome(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Make the config of a new device in ESPHome."""
+    file = await get_hub(hass).async_create_in_esphome(msg["name"].strip(), msg["chip"])
+    connection.send_result(msg["id"], {"file": file})
 
 
 @websocket_api.require_admin
