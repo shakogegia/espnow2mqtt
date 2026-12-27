@@ -662,8 +662,7 @@ TEST(a_device_goes_back_to_short_and_slow_frames_if_the_others_do_not_arrive) {
 
   fetches = without([](const Frame& frame) { return frame.bytes.size() > kMaxFrame; });
   CHECK(count(fetches, kAllWays) <= 6);
-  CHECK(count(fetches, kLongChunks) <= 6);
-  CHECK(count(fetches, 0) >= 50);
+  CHECK(count(fetches, kLongChunks) >= 50);  // the bridge sends short ones at the lowest rate
 
   // A bad moment in the middle, in which hardly anything arrives. After it, most of the rest comes
   // the fast way again.
@@ -721,7 +720,7 @@ TEST(the_bridge_sends_a_firmware_at_the_highest_rate_that_gets_through) {
     world.change_answer = [&](std::vector<Frame>& frames) {
       std::vector<Frame> arrive;
       for (Frame& frame : frames) {
-        if (frame.bytes.size() <= kMaxFrame) {
+        if (frame.bytes.size() < kFirmwareChunk) {  // no data
           arrive.push_back(std::move(frame));
           continue;
         }
@@ -755,6 +754,129 @@ TEST(the_bridge_sends_a_firmware_at_the_highest_rate_that_gets_through) {
   // One frame now and then says nothing about the rate
   sent = update_at([](int i) { return i % 20 == 0 ? Rate::Mbit1 : Rate::Mbit11; });
   CHECK_EQ(sent[Rate::Mbit5] + sent[Rate::Mbit1], 0);
+}
+
+// At the lowest rate, a long frame is in the air for 12 ms, and most get lost if some do
+TEST(the_bridge_sends_no_long_frames_at_the_lowest_rate) {
+  World world;
+  world.chip.takes_long_frames_ = true;
+  world.bridge->can_send(kAllWays);
+  Firmware big = build(2);
+  big.size = 101300;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  int slow_and_long = 0;
+  world.change_answer = [&](std::vector<Frame>& frames) {
+    std::vector<Frame> arrive;
+    for (Frame& frame : frames) {
+      const bool gets_through = frame.rate == Rate::Mbit1;
+      if (gets_through && frame.bytes.size() > kMaxFrame) ++slow_and_long;
+      world.bridge->sent(frame.to, frame.rate, 1500, gets_through);
+      if (gets_through) arrive.push_back(std::move(frame));
+    }
+    frames = std::move(arrive);
+  };
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  CHECK(slow_and_long <= 1);  // the end, if less than two chunks are left
+}
+
+// The bridge has heard the device itself before the update, but not since then
+TEST(an_update_does_not_go_back_to_a_way_that_is_gone) {
+  World world;
+  world.add_relay(true);
+  Firmware big = build(2);
+  big.size = 101300;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.direct_loss = 1;
+  int direct = 0;
+  int relayed = 0;
+  world.change_answer = [&](std::vector<Frame>& frames) {
+    for (const Frame& frame : frames) {
+      if (frame.bytes.size() >= kFirmwareChunk) ++(frame.to == kRelayMac ? relayed : direct);
+    }
+    // The relay has trouble too
+    const bool has_data = !frames.empty() && frames[0].bytes.size() >= kFirmwareChunk;
+    if (has_data && world.random() % 3 == 0) frames.clear();
+  };
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  CHECK(relayed >= 500);
+  CHECK_EQ(direct, 0);
+}
+
+// The device hears the bridge itself, and so it would never need the relay
+TEST(an_update_leaves_a_way_that_only_works_at_the_lowest_rate) {
+  World world;
+  world.chip.takes_long_frames_ = true;
+  world.bridge->can_send(kAllWays);
+  world.add_relay(true);
+  Firmware big = build(2);
+  big.size = 401300;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.direct_loss = 0.1;  // so that some packets come only through the relay
+  std::map<Mac, int> sent;
+  world.change_answer = [&](std::vector<Frame>& frames) {
+    std::vector<Frame> arrive;
+    for (Frame& frame : frames) {
+      const bool gets_through = frame.rate == Rate::Mbit1 || frame.to == kRelayMac;
+      world.bridge->sent(frame.to, frame.rate, 1500, gets_through);
+      if (frame.bytes.size() >= kFirmwareChunk) ++sent[frame.to];
+      if (gets_through) arrive.push_back(std::move(frame));
+    }
+    frames = std::move(arrive);
+  };
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  CHECK(sent[kRelayMac] >= 300);  // long ones
+  CHECK(sent[kDeviceMac] <= 200);
+}
+
+TEST(a_device_asks_only_for_what_it_misses) {
+  World world;
+  Firmware big = build(2);
+  big.size = 20000;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  size_t sent = 0;
+  size_t lost = 0;
+  world.change_answer = [&](std::vector<Frame>& frames) {
+    for (const Frame& frame : frames) sent += frame.bytes.size() > kFirmwareChunk;
+    if (frames.size() < 5 || lost > sent / 5) return;
+    frames.erase(frames.begin() + 1, frames.begin() + 3);
+    lost += 2;
+  };
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  CHECK(world.chip.other == big.image());
+  CHECK(lost >= 20);
+  CHECK_EQ(sent, big.size / kFirmwareChunk + lost);
+}
+
+TEST(a_device_can_use_an_answer_that_comes_after_it_asked_again) {
+  World world;
+  Firmware big = build(2);
+  big.size = 20000;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.fetches.clear();
+  // Each answer comes only with the next one
+  std::vector<Frame> late;
+  world.change_answer = [&](std::vector<Frame>& frames) {
+    if (world.fetches.empty() || world.fetches.back().step != FetchStep::Data) return;
+    if (frames.size() < 2) return;
+    std::swap(frames, late);
+  };
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  CHECK(world.chip.other == big.image());
 }
 
 TEST(long_and_fast_frames_get_through_a_bad_radio) {

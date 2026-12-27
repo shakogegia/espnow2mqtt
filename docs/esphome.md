@@ -118,6 +118,38 @@ binary_sensor:
 
 The [examples with a battery](examples.md) have one for a device that sleeps.
 
+## Let it show which one it is {#identify}
+
+With several boards that look the same, it helps if one can blink. Give it a button with the class `identify`, and an LED:
+
+```yaml
+output:
+  - platform: gpio
+    id: led
+    pin: GPIO2   # the pin of your board's LED
+
+button:
+  - platform: template
+    id: identify
+    name: Identify
+    device_class: identify
+    entity_category: config
+    on_press:
+      - repeat:
+          count: 10
+          then:
+            - output.turn_on: led
+            - delay: 250ms
+            - output.turn_off: led
+            - delay: 250ms
+```
+
+The device's page under **ESP-NOW** then has a button **Show which one it is**. The device can also do something else, such as beep.
+
+A device that sleeps blinks when it next wakes. It has to stay awake for that, so put `deep_sleep.prevent: sleeping` before the `repeat` and `deep_sleep.allow: sleeping` after it. `sleeping` is the `id` of your `deep_sleep`.
+
+Without such a button, press any button of the device: [Recent activity](home-assistant.md#recent-activity) shows which one it was.
+
 ## Notice that the bridge is gone {#connected}
 
 A device can do something by itself while the bridge doesn't answer, such as turn a heater off or show it on a display:
@@ -210,7 +242,7 @@ espnow2mqtt_device:
 - With a `pairing_code`, the device pairs only with a bridge that has the same code. [Use a pairing code](pairing.md#code) says how.
 - The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
-- `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts.
+- `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts. `relay_switch` does the same for a [relay](relay.md#set-it-up).
 - An entity in `sensors`, `binary_sensors` or `text_sensors` with `optional: true`, such as `- {id: pressure, optional: true}`, reaches Home Assistant only after its first value. So one firmware fits boards with different sensors. The device remembers what it has found until you pair it again.
 - To reach a bridge that is far away, [use a relay](relay.md).
 - To let the device sleep between its reports, see [Run on a battery](battery.md).

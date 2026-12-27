@@ -22,6 +22,8 @@ const LOW_BATTERY = 15; // percent, also in hub.py
 const HIGH_LOSS = 30; // percent, also in hub.py
 // The first version of a bridge and of a relay that says how well the relay hears other devices
 const RELAY_SIGNAL_SINCE = "0.14.0";
+const FIRST_RELAY_SINCE = "0.21.0"; // on the last of two relays
+const FIRST_RELAY_SIGNAL_SINCE = "0.29.0"; // on the bridge
 
 const icon = (name) => html`<ha-icon icon="mdi:${name}" aria-hidden="true"></ha-icon>`;
 
@@ -233,7 +235,8 @@ const downloadReport = (a) => {
   const { storing, waiting, lost } = a;
   if (storing === undefined) return "";
   const waited = waiting ? `, and it waited ${waiting} s for data` : "";
-  const times = lost === 1 ? "once" : `${lost} times`;
+  // The device stops counting there
+  const times = lost === 1 ? "once" : lost >= 1023 ? "more than 1000 times" : `${lost} times`;
   const losses = lost ? `Packets got lost ${times}` : "No packets got lost";
   return ` The device spent ${storing} s on its flash${waited}. ${losses}.${delivery(a)}`;
 };
@@ -584,6 +587,12 @@ class Espnow2MqttPanel extends LitElement {
     return first ? `${first}, then ${via}` : `${via} (${device.relays} relays)`;
   }
 
+  // The relay that hears the device itself: the only one, or the first one of two. If the last one
+  // hasn't said which that is, there is no name.
+  _nextRelay(device) {
+    return device.relays > 1 ? this._firstRelay(device) : this._via(device);
+  }
+
   // How well its next radio hears a device: the bridge, or the relay that it uses
   _rssi(device) {
     return this._via(device) ? (device.relay_rssi ?? null) : device.rssi;
@@ -591,19 +600,24 @@ class Espnow2MqttPanel extends LitElement {
 
   // Why nobody knows how well a relay hears the devices behind it. what is one or all of them.
   _whyNoSignal(device, what) {
-    const via = this._via(device);
-    const relay = this._relay(device);
+    const via = this._nextRelay(device);
+    if (!via) {
+      return `The bridge doesn't know yet which relay is before ${this._via(device)}. That can take a few reports, and ${this._via(device)} needs espnow2mqtt ${FIRST_RELAY_SINCE} or later.`;
+    }
+    const mac = device.relays > 1 ? device.first_relay : device.relay;
+    const relay = this._data.devices.find((d) => d.mac === mac);
     const bridge = this._bridge(device.bridge);
     if (relay?.model.includes("ESP8266")) {
       return `${via} is an ESP8266, which can't measure how well it hears ${what}.`;
     }
-    const isOld = (version) => !version || isNewer(RELAY_SIGNAL_SINCE, version);
+    const since = device.relays > 1 ? FIRST_RELAY_SIGNAL_SINCE : RELAY_SIGNAL_SINCE;
+    const isOld = (version, first) => !version || isNewer(first, version);
     const old = [
-      bridge && isOld(bridge.health.version) && this._bridgeName(bridge),
-      relay && isOld(relay.library) && via,
+      bridge && isOld(bridge.health.version, since) && this._bridgeName(bridge),
+      relay && isOld(relay.library, RELAY_SIGNAL_SINCE) && via,
     ].filter(Boolean);
     return old.length
-      ? `To see how well ${via} hears ${what}, update ${old.join(" and ")} to espnow2mqtt ${RELAY_SIGNAL_SINCE} or later.`
+      ? `To see how well ${via} hears ${what}, update ${old.join(" and ")} to espnow2mqtt ${since} or later.`
       : `${via} hasn't said yet how well it hears ${what}. That can take a few reports.`;
   }
 
@@ -611,11 +625,12 @@ class Espnow2MqttPanel extends LitElement {
     const rssi = this._rssi(device);
     const isGood = rssi !== null && signal(rssi).tone === "good";
     if (via) {
+      const near = this._nextRelay(device) ?? via;
       const isRelayGood = device.rssi !== null && signal(device.rssi).tone === "good";
       if (rssi === null || isGood === isRelayGood) {
-        return `Move it closer to ${via}, or ${via} closer to the bridge.`;
+        return `Move it closer to ${near}, or ${via} closer to the bridge.`;
       }
-      return isGood ? `Move ${via} closer to the bridge.` : `Move it closer to ${via}.`;
+      return isGood ? `Move ${via} closer to the bridge.` : `Move it closer to ${near}.`;
     }
     if (!isGood) return "Move it closer to the bridge, or put a relay in between.";
     const near = "Its signal is good, so the distance is not the cause.";
@@ -804,6 +819,23 @@ class Espnow2MqttPanel extends LitElement {
       await this.hass.callService("update", "install", { entity_id: bridge.update_entity });
     } catch (error) {
       this._bridgesUpdating = { ...this._bridgesUpdating, [bridge.name]: undefined };
+      this._fire("hass-notification", { message: error.message });
+    }
+  }
+
+  // The button that makes a device blink or beep, if it has one and Home Assistant can press it
+  _identify(device) {
+    const entity = device.entities.find((e) => e.platform === "button" && e.device_class === "identify");
+    const state = this.hass.states[entity?.entity_id];
+    return state && state.state !== "unavailable" ? entity.entity_id : undefined;
+  }
+
+  async _showWhichOne(device) {
+    try {
+      await this.hass.callService("button", "press", { entity_id: this._identify(device) });
+      const when = device.awake ? "now" : "as soon as it is awake";
+      this._fire("hass-notification", { message: `${this._name(device)} shows itself ${when}` });
+    } catch (error) {
       this._fire("hass-notification", { message: error.message });
     }
   }
@@ -1700,7 +1732,7 @@ class Espnow2MqttPanel extends LitElement {
         <span class="signal">
           ${this._renderSignal(device)}
           ${via
-            ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${via}`}
+            ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${this._nextRelay(device)}`}
                 >via ${this._viaText(device)}</small
               >`
             : nothing}
@@ -2392,6 +2424,7 @@ class Espnow2MqttPanel extends LitElement {
     const battery = this._battery(device);
     const bridge = this._bridge(device.bridge);
     const via = this._via(device);
+    const near = this._nextRelay(device);
     const rssi = this._rssi(device);
     const strength = rssi === null ? null : signal(rssi);
     // After its start, a bridge waits for enough packets before it says how many get lost
@@ -2401,7 +2434,7 @@ class Espnow2MqttPanel extends LitElement {
     const direct = manyBridges ? this._bridgeName(bridge) : "Bridge";
     const facts = [
       [
-        via ? `Signal at ${via}` : "Signal",
+        near ? `Signal at ${near}` : "Signal",
         strength ? `${strength.word}, ${rssi} dBm` : via ? "Not measured" : "Unknown",
         strength?.tone === "good" ? "" : strength?.tone,
       ],
@@ -2449,6 +2482,11 @@ class Espnow2MqttPanel extends LitElement {
             </p>
           </div>
           <div class="icons">
+            ${this._identify(device)
+              ? this._renderIconButton("crosshairs-question", "Show which one it is", () =>
+                  this._showWhichOne(device),
+                )
+              : nothing}
             ${device.device_id
               ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
                     this._openRename(device.device_id, this._name(device), device.name),
@@ -2608,7 +2646,7 @@ class Espnow2MqttPanel extends LitElement {
       let text = first
         ? `It starts after the update of ${this._name(first)}.`
         : "It starts when the device next talks to the bridge.";
-      if (percent !== null) text = `${percent}% sent. Keep the device powered and near the bridge.`;
+      if (percent !== null) text = `${percent}% sent. Keep the device powered, and don't move it.`;
       if (percent === 100) {
         text = "The device has it and restarts with it.";
         if (hasNoWayBack(device)) {
