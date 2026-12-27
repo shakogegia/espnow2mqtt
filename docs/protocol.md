@@ -418,7 +418,7 @@ This is not a field of its own, because bridges before 0.32.0 refuse a descripti
 | 30 | `Picture` | |
 | 31 | `Action` | Its options name its values, each as `name:type` |
 
-The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, those from 17 to 30 came after it, and 31 came after 0.32.0. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
+The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, those from 17 to 30 came after it, and 31 came after 0.33.0. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
 
 A `Tag` is a scanner for tags. Like an `Event`, it has no state, and each scan is reported once. The same goes for the [signals](#signals) of an `InfraredReceiver`. An `InfraredEmitter` has no state either.
 
