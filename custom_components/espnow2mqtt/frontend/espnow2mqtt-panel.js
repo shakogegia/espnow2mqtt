@@ -5246,6 +5246,20 @@ class Espnow2MqttPanel extends LitElement {
         display: flex;
       }
     }
+    @media (max-width: 420px) {
+      /* Four icons leave no room for the text beside them */
+      .device .heading {
+        flex-wrap: wrap;
+        row-gap: 0;
+      }
+      .device .heading .grow {
+        flex-basis: 60%;
+      }
+      .device .icons {
+        flex-basis: 100%;
+        justify-content: flex-end;
+      }
+    }
     @media (max-width: 350px) {
       .unit {
         display: none;
