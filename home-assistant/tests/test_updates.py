@@ -272,6 +272,23 @@ async def test_the_activity_says_how_long_the_download_took(hass, entry, broker,
     assert await run((0, None), (0, 40), (60, 100)) is None
 
 
+async def test_the_activity_says_where_the_time_of_a_download_went(hass, entry, broker):
+    for percent in (None, 0, 100):
+        broker.say(latest="1.3.0 (build 5)", in_progress=True, update_percentage=percent)
+        await hass.async_block_till_done()
+        async_fire_mqtt_message(
+            hass,
+            f"espnow2mqtt/{MAC}/download",
+            '{"storing_ms":26300,"waiting_ms":400,"lost":14}',
+        )
+        await hass.async_block_till_done()
+    broker.say("1.3.0 (build 5)", "1.3.0 (build 5)")
+    await hass.async_block_till_done()
+    activity = entry.runtime_data.snapshot()["activity"]
+    updated = next(e for e in activity if e["type"] == "updated")
+    assert (updated["storing"], updated["waiting"], updated["lost"]) == (26, 0, 14)
+
+
 async def test_only_administrators_upload(hass, hass_client, hass_read_only_access_token, broker):
     client = await hass_client(hass_read_only_access_token)
     assert (await client.post(URL, data=b"x")).status == 401

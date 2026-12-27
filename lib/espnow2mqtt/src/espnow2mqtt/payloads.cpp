@@ -210,6 +210,17 @@ Result<Call> decode_call(ByteView payload) {
   return call;
 }
 
+// 12 bits, 10 bits and 10 bits
+uint32_t pack(const DownloadReport& report) {
+  return std::min<uint32_t>(report.storing_ms / 100, 0xfff) << 20 |
+         std::min<uint32_t>(report.waiting_ms / 100, 0x3ff) << 10 |
+         std::min<uint32_t>(report.lost, 0x3ff);
+}
+
+DownloadReport unpack_report(uint32_t packed) {
+  return {(packed >> 20) * 100, (packed >> 10 & 0x3ff) * 100, packed & 0x3ff};
+}
+
 // Without the number of chunks, as older bridges and devices know it
 constexpr size_t kShortFetch = 9;
 

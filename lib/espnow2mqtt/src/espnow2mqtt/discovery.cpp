@@ -1195,6 +1195,15 @@ Message update_message(const Mac& device, const UpdateStatus& status) {
               .str()};
 }
 
+Message download_message(const Mac& device, const DownloadReport& report) {
+  return {"espnow2mqtt/" + mac_text(device) + "/download",
+          JsonObject()
+              .raw("storing_ms", std::to_string(report.storing_ms))
+              .raw("waiting_ms", std::to_string(report.waiting_ms))
+              .raw("lost", std::to_string(report.lost))
+              .str()};
+}
+
 Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned> loss_percent,
                             const Route& route, bool awake) {
   JsonObject json;

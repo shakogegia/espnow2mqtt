@@ -592,7 +592,7 @@ A device sends this after it saw `update_waiting`. See [Firmware updates](#firmw
 |---|---|---|---|
 | 0 | `Manifest` | 0 | `Block` with the manifest |
 | 1 | `Data` | The offset of the next byte that the device needs | Up to `chunks` packets of `Block` |
-| 2 | `Done` | 0 | `Ack`. The device restarts into the new firmware |
+| 2 | `Done` | The [download report](#download-message). 0 from devices before 0.22.0 | `Ack`. The device restarts into the new firmware |
 | 3 | `Failed` | The reason, as `e2m::UpdateProblem` | `Ack` |
 
 The bridge answers with a plain `Ack` if it has no firmware for this device now. The device then stops.
@@ -650,6 +650,7 @@ Most of the time of a download goes into waiting for the next answer, so one `Fe
 - After that, it asks for half as many, and at least for 1. After 4 full answers in a row, it asks for 1 more. If a `Fetch` for several gets no answer after two tries, it asks for 1. So a download also gets through where only single packets do.
 - An older bridge refuses a `Fetch` with `chunks`, and has 0 as the `offset` of the manifest. The device then always asks for 1, and leaves `chunks` out. An older device does so with every bridge.
 - A relay needs nothing for this. It passes on each packet by itself.
+- An ESP8266 can't take packets while it writes to its flash. So it writes only when an answer is complete, and asks for more after that. The time that a write takes doesn't count as waiting for an answer, on any chip.
 
 ## Pairing
 
@@ -793,6 +794,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
 | `espnow2mqtt/<mac>/update` | bridge to Home Assistant | yes | [Update message](#update-message), if the device takes updates |
+| `espnow2mqtt/<mac>/download` | bridge to Home Assistant's integration | no | [Download message](#download-message), after a download |
 | `espnow2mqtt/firmware/<product>` | `tools/ota.py` to bridge | yes | [Manifest](#manifest) |
 | `espnow2mqtt/firmware/<product>/<build>/<index>` | `tools/ota.py` to bridge | yes | Bytes `index` × 2000 and up of the firmware, 2000 bytes or the rest |
 | `espnow2mqtt/<name>/availability` | bridge to Home Assistant | yes | `online` or `offline` |
@@ -1064,6 +1066,16 @@ A device that takes updates has the component `e2m_update` on the platform `upda
 | `in_progress` | `true` from the install until the device has restarted |
 | `update_percentage` | A number, or `null` before the download |
 | `release_summary` | Why the last try failed, or empty. While a firmware is offered to an ESP8266, a warning comes first, in an `<ha-alert>` element. Home Assistant shows it before the install |
+
+### Download message
+
+What a device says about its download, once, when it has the whole firmware. The device packs the three numbers into the `value` of its last [`Fetch`](#fetch).
+
+| Key | Bits in `value` | Value |
+|---|---|---|
+| `storing_ms` | 20 to 31, in steps of 100 ms | The time that its flash took |
+| `waiting_ms` | 10 to 19, in steps of 100 ms | The time that it waited for data that the bridge didn't have yet |
+| `lost` | 0 to 9 | How often it had to ask again, because an answer didn't come or was not complete |
 
 ### Bridge discovery message
 

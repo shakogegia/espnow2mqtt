@@ -106,7 +106,7 @@ Result<Call> decode_call(ByteView payload);
 enum class FetchStep : uint8_t {
   Manifest,  // which firmware is it? The bridge answers with a Block
   Data,      // value is an offset in the firmware. The bridge answers with a Block
-  Done,      // the device now restarts with the new firmware
+  Done,      // the device now restarts with the new firmware. value is a DownloadReport
   Failed,    // value is an UpdateProblem
 };
 
@@ -116,6 +116,17 @@ struct Fetch {
   uint32_t value = 0;
   uint8_t chunks = 1;  // how many Blocks the device wants, only for Data
 };
+
+// Why a download took as long as it did. pack() makes it fit into value, in steps of 100 ms and
+// not above what has room. Older devices say 0.
+struct DownloadReport {
+  uint32_t storing_ms = 0;  // in the flash
+  uint32_t waiting_ms = 0;  // for data that the bridge didn't have yet
+  uint32_t lost = 0;        // answers that didn't come, or not completely
+};
+
+uint32_t pack(const DownloadReport& report);
+DownloadReport unpack_report(uint32_t packed);
 
 Bytes encode(const Fetch& fetch);
 Result<Fetch> decode_fetch(ByteView payload);
