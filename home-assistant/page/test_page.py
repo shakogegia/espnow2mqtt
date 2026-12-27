@@ -1905,7 +1905,7 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     assert [(name, about.get("version")) for name, about in calls] == [
         ("build", None), ("build", "0.99.0"), ("build", "0.99.0"),
     ]  # fmt: skip
-    say(builds={"Desk panel": build}, desk={})
+    say(builds={"Desk panel": build}, desk={"changed_file": None})
     expect(update).to_be_disabled()
     # An ESP8266 can't go back, so the page asks first
     say(builds={}, desk={"model": "ESP8266"})
