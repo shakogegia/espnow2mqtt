@@ -500,7 +500,13 @@ bool Bridge::works_offline(const Device& device, const Packet& packet) const {
   }
   const Result<std::vector<Message>> messages =
       report_messages(header.origin, description, *report);
-  return messages && recent_.size() + messages->size() <= kMaxRecent &&
+  if (!messages) return false;
+  const auto is_new = [this](const Message& m) {
+    return std::none_of(recent_.begin(), recent_.end(),
+                        [&](const Recent& r) { return r.message.topic == m.topic; });
+  };
+  const auto added = std::count_if(messages->begin(), messages->end(), is_new);
+  return recent_.size() + static_cast<size_t>(added) <= kMaxWaitingValues &&
          std::all_of(messages->begin(), messages->end(), [&](const Message& m) {
            return m.is_value && (m.retain || has_value);
          });

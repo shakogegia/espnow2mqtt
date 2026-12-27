@@ -195,6 +195,8 @@ class Bridge {
 
  private:
   static constexpr size_t kMaxRecent = 64;
+  // Without MQTT, there is also room for the devices in links after a lot of values
+  static constexpr size_t kMaxWaitingValues = 128;
 
   enum class Link : uint8_t {
     Away,
@@ -416,6 +418,7 @@ class Bridge {
   std::optional<std::string> time_at(uint64_t now) const;
   void announce(const Mac& mac, Device& device, uint64_t now, Effects& out);
   void remember(const Mac& mac, const Message& value, uint64_t now);
+  bool waits_for_mqtt(const Recent& recent) const;
   void drop_recent(const Mac& mac);
   void drop_old_recent(uint64_t now);
 
