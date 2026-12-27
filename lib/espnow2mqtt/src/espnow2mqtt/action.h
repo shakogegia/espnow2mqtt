@@ -40,6 +40,14 @@ class ActionValues {
   std::vector<ActionValue> values_;
 };
 
+// An Action names its values in the options of its entity, each with its type behind a colon:
+// "line:string", "seconds:int", "bright:bool" or "volume:float". The name has a-z, 0-9 and _.
+bool is_action_variable(std::string_view option);
+
+// BadValue unless each of these variables has a value of its type, and no other value is there.
+// An int is a whole number that fits 32 bits. Without variables, any values pass.
+Result<void> check_action_values(const std::vector<std::string>& variables, const ActionValues& values);
+
 // BadValue for anything else than such an object: a list, an object inside, null, a name
 // twice or more than kMaxActionValues values. The bridge checks it before the device gets it.
 Result<ActionValues> parse_action_values(std::string_view json);

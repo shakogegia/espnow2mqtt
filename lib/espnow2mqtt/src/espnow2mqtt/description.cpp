@@ -7,6 +7,7 @@
 #include <string_view>
 #include <tuple>
 
+#include "espnow2mqtt/action.h"
 #include "espnow2mqtt/alarm.h"
 #include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/date_time.h"
@@ -96,6 +97,10 @@ Result<void> check_rules(const Description& description) {
     }
     if (entity.kind == EntityKind::AlarmPanel &&
         !std::all_of(entity.options.begin(), entity.options.end(), is_alarm_option)) {
+      return Error::BadAttribute;
+    }
+    if (entity.kind == EntityKind::Action &&
+        !std::all_of(entity.options.begin(), entity.options.end(), is_action_variable)) {
       return Error::BadAttribute;
     }
     if (Result<void> checked = check_attributes(entity); !checked) return checked;

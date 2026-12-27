@@ -109,7 +109,7 @@ Description every_kind() {
   Description d;
   d.name = "Fuzz \"node\"";
   d.model = "M";
-  for (uint8_t kind = 1; kind <= 30; ++kind) {
+  for (uint8_t kind = 1; kind <= 31; ++kind) {
     d.entities.push_back(make_entity(kind, static_cast<EntityKind>(kind),
                                      "k" + std::to_string(kind), "K"));
     Entity& e = d.entities.back();
@@ -117,6 +117,7 @@ Description every_kind() {
     if (e.kind == EntityKind::Number) e.range = Range{0, 100, 0.5f};
     if (e.kind == EntityKind::AlarmPanel) e.options = {"arm_away", "code"};
     if (e.kind == EntityKind::Presence) e.range = Range{0, 600, 0};
+    if (e.kind == EntityKind::Action) e.options = {"line:string", "seconds:int"};
     if (e.kind == EntityKind::Light) {
       e.range = Range{153, 500, 1};
       e.attributes = {{Attr::Brightness}, {Attr::ColorTemp}, {Attr::Color}, {Attr::Effect, {"a", "b\"c"}}};

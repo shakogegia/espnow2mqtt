@@ -190,6 +190,41 @@ std::optional<std::string> ActionValues::text(std::string_view name) const {
   return value ? std::optional<std::string>(*value) : std::nullopt;
 }
 
+namespace {
+
+constexpr std::string_view kTypes[] = {"bool", "int", "float", "string"};
+
+}  // namespace
+
+bool is_action_variable(std::string_view option) {
+  const size_t colon = option.find(':');
+  if (colon == std::string_view::npos || colon == 0) return false;
+  for (const char c : option.substr(0, colon)) {
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+  }
+  const std::string_view type = option.substr(colon + 1);
+  for (const std::string_view known : kTypes) {
+    if (type == known) return true;
+  }
+  return false;
+}
+
+Result<void> check_action_values(const std::vector<std::string>& variables, const ActionValues& values) {
+  if (variables.empty()) return {};
+  if (values.all().size() != variables.size()) return Error::BadValue;
+  for (const std::string& variable : variables) {
+    const size_t colon = variable.find(':');
+    const std::string_view name = std::string_view(variable).substr(0, colon);
+    const std::string_view type = std::string_view(variable).substr(colon + 1);
+    const bool fits = type == "bool"    ? values.flag(name).has_value()
+                      : type == "int"   ? values.whole_number(name).has_value()
+                      : type == "float" ? values.number(name).has_value()
+                                        : values.text(name).has_value();
+    if (!fits) return Error::BadValue;
+  }
+  return {};
+}
+
 Result<ActionValues> parse_action_values(std::string_view json) {
   JsonReader reader(json);
   std::vector<ActionValue> values;

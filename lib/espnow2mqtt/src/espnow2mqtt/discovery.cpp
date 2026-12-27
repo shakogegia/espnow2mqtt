@@ -579,7 +579,10 @@ bool same_component(const Entity& a, const Entity& b) {
   return a.key == b.key && platform(a.kind).name == platform(b.kind).name && same_schema;
 }
 
+// If Home Assistant keeps what it has for an entity of the description before. For an entity
+// that it never had, such as an Action, there is nothing to take away.
 bool has_component(const Description& description, const Entity& entity) {
+  if (platform(entity.kind).name.empty()) return true;
   return std::any_of(description.entities.begin(), description.entities.end(),
                      [&](const Entity& e) { return same_component(e, entity); });
 }
@@ -643,7 +646,7 @@ std::string removal_payload(const Mac& device, const BridgeId& bridge, const Des
   // A component with only a platform takes about a fifth of a whole one.
   JsonObject json = open_payload(device, bridge, description, previous.entities.size() / 5);
   for (const Entity& old : previous.entities) {
-    if (platform(old.kind).name.empty() || has_component(description, old)) continue;
+    if (has_component(description, old)) continue;
     json.raw(old.key, JsonObject().string("platform", platform(old.kind).name).str());
   }
   if (loses_updates(description, previous)) {
@@ -1133,7 +1136,9 @@ Result<Value> parse_command(const Entity& entity, std::string_view payload) {
   if (entity.kind == EntityKind::Action) {
     // Half of the values are worse than none, so a long one is refused and not cut
     if (payload.size() > kMaxContent) return Error::TooLarge;
-    if (Result<ActionValues> values = parse_action_values(payload); !values) return values.error();
+    Result<ActionValues> values = parse_action_values(payload);
+    if (!values) return values.error();
+    if (Result<void> checked = check_action_values(entity.options, *values); !checked) return checked.error();
     return Value(Part{0, 1, Bytes(payload.begin(), payload.end())});
   }
   if (entity.kind == EntityKind::AlarmPanel) {
