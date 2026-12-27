@@ -22,6 +22,8 @@ If the window doesn't ask, or you want to change the Wi-Fi later, connect the bo
 
 If the connection fails, the page says what to try and shows the board's log.
 
+The bridge now needs only power. You can unplug it from the computer and plug it into any USB charger, best in the middle of your devices.
+
 ## 2. Add it to Home Assistant
 
 <!--@include: ./parts/add-wifi.md-->

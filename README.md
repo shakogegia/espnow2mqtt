@@ -48,16 +48,12 @@ Instead of Wi-Fi, the bridge can use [a USB cable](https://shakogegia.github.io/
 
 _The page in Home Assistant, with a simulated bridge and made-up devices._
 
-- **New devices appear in Home Assistant by themselves.** A device describes its own entities once, when it pairs. The bridge turns that description into MQTT discovery messages. You never reflash the bridge to add a device.
-- **Many kinds of devices work.** Sensors, motion and door contacts, remotes, relays, lights, blinds, valves, locks, fans and thermostats, each as what it is in Home Assistant. There is [an example for most of them](docs/examples.md).
-- **Devices report values and events.** Values are readings such as temperature, a counter, or battery level. Events are button presses. Both work with devices that deep-sleep between sends.
-- **Devices can run any Home Assistant action by name**, such as `light.turn_on` on `light.living_room`. Home Assistant asks you first, and runs it only if you allowed it for that device.
-- **Devices can read Home Assistant states.** The bridge caches the entity states that devices ask for, and answers from the cache when a device wakes.
-- **Home Assistant can send commands to a sleeping device.** The bridge holds each command and delivers it in its reply to the device's next packet.
+- **No Wi-Fi on your devices.** They talk only to the bridge. One on a battery wakes, sends its values or a button press, and sleeps again.
+- **One bridge for all of them.** A device describes its own entities once, when it pairs, and the bridge turns that description into MQTT discovery messages. You write no MQTT topics, and you never reflash the bridge to add a device. Sensors, motion and door contacts, remotes, relays, lights, blinds, valves, locks, fans and thermostats each show up as what they are, and there is [an example for most of them](docs/examples.md).
 - **Relays extend the range**, a bit like a mesh. Any device on mains power can [be a relay](docs/relay.md) for devices that are too far from the bridge, and they find it by themselves. It works with up to two relays in a row.
-- **ESP32 devices get new firmware over ESP-NOW**, through the bridge, without a cable or Wi-Fi. [Updates (OTA)](docs/updates.md) are signed with your key. ESP8266 devices can do this too, but [with a risk](docs/updates.md#esp8266).
-- **Every packet is encrypted and signed, and replays are refused.** A device pairs only while you allow pairing from Home Assistant.
-- **The bridge keeps a backup of its devices.** If its board breaks, [a new one takes over](docs/backup.md), and you don't pair your devices again.
+- **Updates over ESP-NOW (OTA).** ESP32 devices get new firmware through the bridge, without a cable or Wi-Fi. [Updates](docs/updates.md) are signed with your key. ESP8266 devices can do this too, but [with a risk](docs/updates.md#esp8266).
+- **It works in both directions.** Home Assistant can send commands to a sleeping device: the bridge holds each one and delivers it in its reply to the device's next packet. A device can run a Home Assistant action by name, such as `light.turn_on` on `light.living_room`, if you allowed it for that device. It can also read Home Assistant states, which the bridge answers from a cache. And a button can [switch a light without Home Assistant](docs/direct-control.md).
+- **Keys and a backup.** Every device has its own key. Every packet is encrypted and signed, and replays are refused. A device pairs only while you allow pairing from Home Assistant. If the bridge's board breaks, [a new one takes over](docs/backup.md) from the backup, and you don't pair your devices again.
 
 Devices must use this project's packet format. Other ESP-NOW products don't work unless someone writes a decoder for their format.
 
@@ -101,6 +97,7 @@ Read them as a website at [shakogegia.github.io/espnow2mqtt](https://shakogegia.
 **Control and help**
 
 - [Control things with a device](docs/actions.md) compares [an automation](docs/button-automation.md), [direct control](docs/direct-control.md) without Home Assistant, and [a device that decides itself](docs/device-actions.md).
+- [Common questions](docs/faq.md) has short answers to what people ask first.
 - [Troubleshooting](docs/troubleshooting.md) explains the messages and what to try.
 
 **Advanced**
