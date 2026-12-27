@@ -2206,6 +2206,33 @@ def test_pairing_offers_the_place_of_one_that_went_silent(page, bridge):
     dialog.get_by_role("button", name="Cancel").click()
 
 
+def test_the_top_of_a_device_fits_on_a_phone(page):
+    page.set_viewport_size({"width": 340, "height": 700})
+    open_device(page, "Desk panel")
+    top = page.locator("section.device")
+    height = "(text) => text.clientHeight / parseFloat(getComputedStyle(text).lineHeight)"
+    for text in (top.get_by_role("heading"), top.locator(".status")):
+        assert text.evaluate(height) < 1.5  # one line
+    expect(top.get_by_role("button", name="Forget")).to_be_visible()
+
+
+def test_a_page_starts_at_its_top_and_the_list_where_it_was(page):
+    page.set_viewport_size({"width": 340, "height": 400})
+    row = device_row(page, "Garden sensor")
+    row.scroll_into_view_if_needed()
+    at = page.evaluate("window.scrollY")
+    assert at > 0
+    row.click()
+    expect(page.get_by_role("heading", name="Garden sensor", level=1)).to_be_visible()
+    page.wait_for_function("window.scrollY === 0")
+    page.mouse.wheel(0, 200)
+    page.wait_for_function("window.scrollY > 0")
+    page.go_back()
+    expect(row).to_be_visible()
+    # The text in its rows changes with the time
+    page.wait_for_function("(at) => Math.abs(window.scrollY - at) < 30", arg=at)
+
+
 def test_a_device_can_replace_the_one_that_it_was_on_wifi(page):
     device_row(page, "Garden sensor").click()
     expect(page.get_by_text("Values and controls")).to_be_visible()
