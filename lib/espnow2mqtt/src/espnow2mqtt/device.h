@@ -278,6 +278,7 @@ class DeviceSession {
   bool starts_with_broadcast() const;
   void be_forgotten(DeviceEffects& out);
   void stop_update();
+  void continue_update();
   void give_up(uint64_t now, DeviceEffects& out);
   void release();
 
@@ -349,6 +350,7 @@ class DeviceSession {
 
   std::optional<Pairing> pairing_;
   std::unique_ptr<Update> update_;  // large, and rarely there
+  std::unique_ptr<Update> unfinished_;  // when the connection got lost, see continue_update()
   bool reached_bridge_ = false;
   bool connected_ = false;
   std::unique_ptr<Relay> relay_;  // only if config_.relay, because it is large

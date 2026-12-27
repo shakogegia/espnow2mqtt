@@ -585,12 +585,12 @@ void Espnow2MqttComponent::drain_queue_() {
       }
       this->queued_bytes_ -= size_of(*message);
     } else if (age < e2m::kRequestLifetimeMs) {
-      const auto &frame = std::get<e2m::Frame>(next->item);
+      auto &frame = std::get<e2m::Frame>(next->item);
       if (this->is_away_ || this->sending_ >= MAX_SENDING)
         break;
       if (this->sending_to_ && (*this->sending_to_ != frame.to || this->sending_rate_ != frame.rate))
         break;
-      this->send_(frame);
+      this->send_(std::move(frame));
     }
     next = this->queue_.erase(next);
   }
@@ -611,8 +611,10 @@ static void set_rate(const e2m::Mac &peer, e2m::Rate rate) {
 
 // Only from loop(): a peer added in handle_frame_() would make espnow deliver the frame a second time. One receiver at a
 // time takes at most one peer slot.
-void Espnow2MqttComponent::send_(const e2m::Frame &frame) {
+void Espnow2MqttComponent::send_(e2m::Frame new_frame) {
   this->sending_since_ = millis();
+  this->in_the_air_.push_back(std::move(new_frame));
+  const e2m::Frame &frame = this->in_the_air_.back();
   esp_err_t err = ESP_OK;
   if (this->sending_++ == 0) {
     this->sending_to_ = frame.to;
@@ -628,17 +630,35 @@ void Espnow2MqttComponent::send_(const e2m::Frame &frame) {
   }
   if (err == ESP_OK)
     err = this->parent_->send(frame.to.data(), frame.bytes,
-                              [this](esp_err_t status) { this->finish_send_(status == ESP_OK); });
+                              [this](esp_err_t status) { this->on_sent_(status == ESP_OK); });
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "Frame not sent: %s", LOG_STR_ARG(espnow::espnow_error_to_str(err)));
-    this->finish_send_(false);
+    this->in_the_air_.pop_back();
+    this->finish_send_();
   }
 }
 
-void Espnow2MqttComponent::finish_send_(bool confirmed) {
+void Espnow2MqttComponent::on_sent_(bool confirmed) {
   const uint32_t now = micros();
-  this->bridge_->sent(*this->sending_to_, this->sending_rate_, now - this->on_air_since_, confirmed);
+  e2m::Frame frame = std::move(this->in_the_air_.front());
+  this->in_the_air_.pop_front();
+  frame.rate = this->bridge_->sent(frame.to, frame.rate, now - this->on_air_since_, confirmed);
   this->on_air_since_ = now;
+  // Only the last one, because the device takes the frames of an answer in order. If a later one arrives, it asks again
+  // at once.
+  const auto next = std::find_if(this->queue_.begin(), this->queue_.end(), [](const Outgoing &waiting) {
+    return std::holds_alternative<e2m::Frame>(waiting.item);
+  });
+  const bool is_last = this->in_the_air_.empty() &&
+                       (next == this->queue_.end() || std::get<e2m::Frame>(next->item).to != frame.to);
+  if (!confirmed && frame.repeats > 0 && is_last && !this->is_away_) {
+    --frame.repeats;
+    this->queue_.insert(next, {std::move(frame), millis()});
+  }
+  this->finish_send_();
+}
+
+void Espnow2MqttComponent::finish_send_() {
   if (--this->sending_ == 0) {
 #ifdef ESP_NOW_MAX_DATA_LEN_V2
     if (this->sending_rate_ != e2m::Rate::Mbit1)

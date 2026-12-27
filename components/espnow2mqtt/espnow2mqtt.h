@@ -5,6 +5,7 @@
 #include <nvs.h>
 
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <variant>
@@ -176,8 +177,9 @@ class Espnow2MqttComponent final : public Component,
   void enqueue_message_(e2m::Publish message);
   bool is_queue_full_() const;
   void drain_queue_();
-  void send_(const e2m::Frame &frame);
-  void finish_send_(bool confirmed);
+  void send_(e2m::Frame frame);
+  void on_sent_(bool confirmed);
+  void finish_send_();
   void publish_health_();
   void keep_channel_(uint8_t channel);
   LedSignal led_signal_();
@@ -204,6 +206,7 @@ class Espnow2MqttComponent final : public Component,
   bool mqtt_away_{true};
   std::optional<e2m::Mac> sending_to_;  ///< Where the frames that espnow has go to
   uint8_t sending_{0};                  ///< How many it has
+  std::deque<e2m::Frame> in_the_air_;   ///< These
   uint32_t sending_since_{0};
   bool is_away_{false};  ///< On another channel for a moment
   bool peer_added_{false};

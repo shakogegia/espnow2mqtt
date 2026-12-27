@@ -28,6 +28,7 @@ namespace {
 
 const Mac kDeviceMac = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3};
 const Mac kBridgeMac = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
+const Mac kRelayMac = {0x60, 0x55, 0xf9, 0x01, 0x02, 0x03};
 constexpr uint8_t kHome = 11;
 const std::string kStatus = "espnow2mqtt/246f28a1b2c3/update";
 const std::string kInstall = "espnow2mqtt/246f28a1b2c3/set/e2m_update";
@@ -87,6 +88,7 @@ struct Chip final : DevicePort {
   uint32_t erase_ms = 0;  // for each 4 KB of a new firmware
   bool hears_while_storing_ = true;
   bool takes_long_frames_ = false;
+  int asked_ahead = 0;     // for more, before it stored a part
   size_t heard = SIZE_MAX;  // frames that a chip with one processor has had time to take
 
   // The partitions.
@@ -119,7 +121,8 @@ struct Chip final : DevicePort {
 
   bool can_update() override { return updatable; }
   bool keeps_old_firmware() override { return way_back; }
-  std::optional<UpdateProblem> store_firmware(const FirmwarePart& part) override {
+  std::optional<UpdateProblem> store_firmware(const FirmwarePart& part) override;
+  std::optional<UpdateProblem> keep_part(const FirmwarePart& part) {
     if (broken) return broken;
     if (part.offset == 0) other.clear();
     CHECK_EQ(part.offset, other.size());
@@ -143,7 +146,12 @@ struct World {
   std::map<std::string, std::string> retained;
   std::set<std::string> subscribed;
   std::deque<std::pair<std::string, std::string>> to_bridge;
-  std::deque<Bytes> to_device;
+  std::deque<HeardFrame> to_device;
+  std::deque<std::pair<uint64_t, Bytes>> copies;  // that a relay passes on
+  bool has_relay = false;
+  int strangers = 0;       // radios that send copies of each frame from other addresses
+  double direct_loss = 0;  // between the bridge and the device, but not through the relay
+  int relayed_answers = 0;
   double loss = 0;
   bool in_range = true;
   int frames = 0;
@@ -195,7 +203,11 @@ struct World {
     }
     change_answer(effects.send);
     for (Frame& frame : effects.send) {
-      if (!lost()) to_device.push_back(std::move(frame.bytes));
+      const bool relayed = frame.to == kRelayMac;
+      relayed_answers += relayed;
+      if (!relayed && frame.to != kDeviceMac) continue;  // to a stranger
+      if (lost(loss) || (relayed ? !has_relay : lost(direct_loss))) continue;
+      to_device.push_back({relayed ? kRelayMac : kBridgeMac, std::move(frame.bytes)});
     }
   }
 
@@ -230,7 +242,7 @@ struct World {
     publish(manifest_topic(firmware.product), text(*encode(firmware.manifest(signer))));
   }
 
-  bool lost() { return std::uniform_real_distribution<>(0, 1)(random) < loss; }
+  bool lost(double part) { return std::uniform_real_distribution<>(0, 1)(random) < part; }
 
   void start(WakeReason why = WakeReason::Reset) {
     if (why == WakeReason::Reset) chip.memory = DeviceRtc{};
@@ -282,6 +294,11 @@ struct World {
   void step() {
     if (!to_bridge.empty() && now % 7 == 0) deliver();  // the broker takes a moment
     keep(bridge->tick(now));
+    if (!copies.empty() && copies.front().first <= now) {
+      const Bytes copy = std::move(copies.front().second);
+      copies.pop_front();
+      keep(bridge->receive(copy, RadioInfo{kRelayMac, -40}, now));
+    }
     chip.heard = chip.hears_while_storing_ ? SIZE_MAX : to_device.size();
     driver->loop();
     ++now;
@@ -314,6 +331,10 @@ struct World {
 
 uint64_t Chip::now_ms() { return world.now; }
 void Chip::pass(uint32_t ms) { world.now += ms; }
+std::optional<UpdateProblem> Chip::store_firmware(const FirmwarePart& part) {
+  asked_ahead += world.fetches.back().value > part.offset;
+  return keep_part(part);
+}
 bool Chip::start_radio(bool) { return radio = true; }
 void Chip::send(const Frame& frame) {
   CHECK(radio);
@@ -322,13 +343,21 @@ void Chip::send(const Frame& frame) {
   if (packet && packet->header.type == PacketType::Fetch) {
     world.fetches.push_back(*decode_fetch(packet->payload));
   }
-  if (!world.running.works || !world.in_range || channel != kHome || world.lost()) return;
+  if (!world.running.works || !world.in_range || channel != kHome || world.lost(world.loss)) return;
+  if (world.has_relay && frame.to == kBroadcast) {
+    world.copies.emplace_back(world.now + 5, frame.bytes);
+  }
+  for (int i = 0; i < world.strangers; ++i) {
+    const Mac other{0x66, 1, 2, 3, 4, static_cast<uint8_t>(world.random())};
+    world.keep(world.bridge->receive(frame.bytes, RadioInfo{other, -30}, world.now));
+  }
+  if (world.lost(world.direct_loss)) return;
   world.keep(world.bridge->receive(frame.bytes, RadioInfo{kDeviceMac, -40}, world.now));
 }
 std::optional<HeardFrame> Chip::receive() {
   if (world.to_device.empty() || heard == 0) return std::nullopt;
   --heard;
-  HeardFrame frame{world.bridge->id().mac, std::move(world.to_device.front())};
+  HeardFrame frame = std::move(world.to_device.front());
   world.to_device.pop_front();
   return frame;
 }
@@ -509,6 +538,8 @@ TEST(a_slow_flash_does_not_count_as_lost_frames) {
     world.wake();
     CHECK_EQ(world.running.build, 2u);
     CHECK(world.chip.other == big.image());
+    // An ESP8266 would miss the answer while it writes
+    CHECK(hears ? world.chip.asked_ahead >= 90 : world.chip.asked_ahead == 0);
     std::set<uint32_t> offsets;
     for (const Fetch& fetch : world.fetches) {
       if (fetch.step == FetchStep::Data) {
@@ -714,6 +745,77 @@ TEST(long_and_fast_frames_get_through_a_bad_radio) {
   }
 }
 
+// Runs an update with a relay near the device. Returns how many times the device asked for
+// data, and how many answers went through the relay.
+std::pair<int, int> update_near_a_relay(double direct_loss) {
+  World world;
+  Firmware big = build(2);
+  big.size = 101300;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.fetches.clear();
+  world.has_relay = true;
+  world.direct_loss = direct_loss;
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  return {static_cast<int>(world.fetches.size()), world.relayed_answers};
+}
+
+TEST(an_update_does_not_use_a_relay_that_it_does_not_need) {
+  const auto [fetches, relayed] = update_near_a_relay(0);
+  CHECK(fetches >= 102);
+  CHECK(fetches <= 120);
+  CHECK(relayed <= 5);  // of the packets around the update
+}
+
+// With a weak signal, some packets still take the direct way. If the update went on there each
+// time, it would take much longer.
+TEST(an_update_stays_on_the_relay_if_the_bridge_is_too_far_away) {
+  for (const double loss : {0.8, 0.9, 1.0}) {
+    const auto [fetches, relayed] = update_near_a_relay(loss);
+    CHECK(fetches <= 120);
+    CHECK(relayed <= 540);
+  }
+}
+
+TEST(an_update_gets_through_while_others_send_copies_of_its_packets) {
+  World world;
+  Firmware big = build(2);
+  big.size = 101300;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.has_relay = true;
+  world.direct_loss = 0.5;
+  world.strangers = 20;
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+}
+
+TEST(an_update_goes_on_without_the_relay_if_that_loses_power) {
+  World world;
+  Firmware big = build(2);
+  big.size = 101300;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.fetches.clear();
+  world.has_relay = true;
+  world.direct_loss = 1;
+  world.change_answer = [&](std::vector<Frame>&) {
+    if (world.fetches.empty() || world.fetches.back().value < big.size / 2) return;
+    world.has_relay = false;
+    world.direct_loss = 0;
+  };
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  const auto starts = std::count_if(world.fetches.begin(), world.fetches.end(), [](const Fetch& f) {
+    return f.step == FetchStep::Data && f.value == 0;
+  });
+  CHECK(starts <= 5);  // it didn't start again
+}
+
 // Such as a relay that can't keep up, or two relays that both pass the frames on
 TEST(an_update_gets_through_if_the_frames_of_an_answer_do_not_all_come_in_order) {
   using Frames = std::vector<Frame>;
@@ -869,11 +971,41 @@ TEST(a_device_gives_up_after_three_lost_connections) {
     world.settle();
     world.in_range = true;
   }
-  CHECK(world.status_has("lost the connection 3 times"));
+  CHECK(world.status_has("lost the connection 3 times in a row"));
   CHECK_EQ(world.running.build, 1u);
   world.mqtt(kInstall, "INSTALL");
   for (int i = 0; i < 10 && world.running.build == 1; ++i) world.wake();
   CHECK_EQ(world.running.build, 2u);
+}
+
+TEST(an_update_goes_on_where_it_stopped_when_the_connection_was_lost) {
+  World world;
+  world.stays_awake = true;
+  world.start();
+  world.settle(5000);
+  Firmware big = build(2);
+  big.size = 400000;
+  world.release(big);
+  world.settle(1000);
+  world.fetches.clear();
+  world.mqtt(kInstall, "INSTALL");
+  const auto reached = [&] { return world.fetches.empty() ? 0 : world.fetches.back().value; };
+  for (uint32_t part = 1; part <= 5; ++part) {  // the bridge allows 3 tries without progress
+    for (int i = 0; i < 6000 && reached() < part * 60000; ++i) world.settle(10);
+    CHECK(reached() >= part * 60000);
+    CHECK_EQ(world.running.build, 1u);
+    world.in_range = false;
+    world.settle(5000);
+    world.in_range = true;
+  }
+  world.settle(60000);
+  CHECK_EQ(world.running.build, 2u);
+  uint32_t end = 0;
+  for (const Fetch& fetch : world.fetches) {
+    if (fetch.step != FetchStep::Data) continue;
+    CHECK(fetch.value >= end);
+    end = fetch.value;
+  }
 }
 
 TEST(a_bridge_restart_ends_an_update_without_harm) {
@@ -917,7 +1049,7 @@ TEST(forgetting_a_device_ends_its_update) {
   CHECK_EQ(world.running.build, 1u);
   for (const std::string& topic : world.subscribed) CHECK(!parse_firmware_topic(topic));
 
-  // Paired again, it starts from the beginning.
+  // Paired again, it can still get it.
   world.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
   world.settle(30000);
   CHECK(world.chip.flash.paired);

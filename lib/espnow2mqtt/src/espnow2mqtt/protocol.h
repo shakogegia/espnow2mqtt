@@ -106,6 +106,8 @@ struct Frame {
   Mac to;
   Bytes bytes;
   Rate rate = Rate::Mbit1;
+  // How often to send it again if the receiver's radio doesn't confirm it
+  uint8_t repeats = 0;
 };
 
 // Parses and checks the header without authenticating it.

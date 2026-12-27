@@ -32,8 +32,8 @@ struct Computer {
   }
 
   void take(ByteView bytes, uint64_t now) {
-    for (uint8_t byte : bytes) {
-      const auto content = reader.add(byte);
+    while (!bytes.empty()) {
+      const auto content = reader.add(bytes);
       if (!content) continue;
       Reader fields(*content);
       const auto type = static_cast<UsbFrameType>(fields.u8());

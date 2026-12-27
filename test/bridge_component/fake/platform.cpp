@@ -257,6 +257,13 @@ esp_err_t esp_wifi_scan_get_ap_record(wifi_ap_record_t *network) {
   return ESP_OK;
 }
 
+int uart_read_bytes(int, void *bytes, uint32_t size, uint32_t) {
+  const size_t taken = std::min<size_t>(size, chip.usb_to_bridge.size());
+  std::copy_n(chip.usb_to_bridge.begin(), taken, static_cast<uint8_t *>(bytes));
+  chip.usb_to_bridge.erase(chip.usb_to_bridge.begin(), chip.usb_to_bridge.begin() + taken);
+  return taken;
+}
+
 esp_err_t esp_wifi_clear_ap_list() {
   chip.heard.clear();
   return ESP_OK;
@@ -462,14 +469,6 @@ size_t Logger::console_write(const uint8_t *data, size_t size) {
   return size;
 }
 
-bool Logger::console_read(uint8_t &byte) {
-  if (chip.usb_to_bridge.empty())
-    return false;
-  byte = chip.usb_to_bridge.front();
-  chip.usb_to_bridge.pop_front();
-  return true;
-}
-
 }  // namespace logger
 
 namespace mqtt {
@@ -584,13 +583,14 @@ void ESPNowComponent::loop() {
   if (this->in_the_air_ && chip.send_reports) {
     const Outgoing sent = std::move(*this->in_the_air_);
     this->in_the_air_.reset();
-    sent.callback(chip.arrives(sent.frame.to) ? ESP_OK : ESP_FAIL);
+    sent.callback(sent.arrives ? ESP_OK : ESP_FAIL);
   }
   if (!this->in_the_air_ && !this->queue_.empty()) {
     this->in_the_air_ = std::move(this->queue_.front());
     this->queue_.pop_front();
     chip.effect();
-    if (chip.arrives(this->in_the_air_->frame.to))
+    this->in_the_air_->arrives = chip.arrives(this->in_the_air_->frame);
+    if (this->in_the_air_->arrives)
       chip.transmit(this->in_the_air_->frame);
   }
 }

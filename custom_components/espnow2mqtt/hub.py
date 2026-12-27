@@ -151,7 +151,7 @@ KEPT_GAPS = 10
 GAPS_ALIKE = 5  # of those, so that a door that opens in between doesn't matter
 # How a bridge sent a firmware, in its message about a download
 DELIVERY = (
-    *("size", "long_fast", "long", "fast", "normal"),
+    *("size", "long_fast", "long", "fast", "normal", "again"),
     *("mbit_11", "mbit_5", "mbit_1", "unconfirmed", "packet_us"),
 )
 MIN_GAP = 60  # seconds. What comes sooner belongs to the same report, or somebody pressed a button
@@ -1874,7 +1874,7 @@ class Hub:
     def _time_download(self, mac: str, before: Update, update: Update) -> None:
         if update.percent == before.percent:
             return
-        # It is 0 again if the device lost the connection and starts from the beginning
+        # It is 0 again if the device starts from the beginning, such as after a deep sleep
         if update.percent == 0:
             self._downloads[mac] = Download(dt_util.utcnow())
         elif update.percent == 100 and (download := self._downloads.get(mac)):

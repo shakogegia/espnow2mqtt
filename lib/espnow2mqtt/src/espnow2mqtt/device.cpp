@@ -36,7 +36,8 @@ constexpr uint32_t kAskAgainMs = 150;
 constexpr uint32_t kUnknownStateMs = 700;
 constexpr uint32_t kBlockWaitMs = 30;
 constexpr uint32_t kBlockLostMs = 10 * 1000;
-constexpr uint32_t kNextChunkMs = 30;  // they are about 4 ms apart, or 8 through a relay
+// They are a few ms apart. But the bridge can be busy, or its radio has to repeat one.
+constexpr uint32_t kNextChunkMs = 50;
 constexpr uint8_t kWholeAnswers = 4;   // show that more chunks would get through
 constexpr uint8_t kFetchSends = 2;     // of one that asks for several chunks
 // The device gives up a faster way to send the data when it has more trouble than this. An
@@ -47,6 +48,7 @@ constexpr uint8_t kLostAnswerTrouble = 3;
 // After so many whole answers in a slower way, it tries the faster ones again. Each time that
 // they fail, it waits twice as long.
 constexpr uint16_t kAnswersToRetry = 16;
+constexpr uint32_t kUpdateRetryMs = 500;   // the first time that an update gets interrupted
 constexpr uint32_t kFirstRetryMs = 2000;  // doubles with every failed search
 constexpr uint8_t kMaxFailedSearches = 3;
 constexpr uint32_t kFirstLateSleepMs = 60 * 1000;
@@ -627,7 +629,8 @@ void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
     if (!config_.listening) searches_to_skip_ = static_cast<uint8_t>((1 << failed_searches_) - 1);
   }
   stalled_ = true;
-  resume_at_ = now + (kFirstRetryMs << failed_searches_);
+  const bool hurries = unfinished_ && failed_searches_ == 1;
+  resume_at_ = now + (hurries ? kUpdateRetryMs : kFirstRetryMs << failed_searches_);
   out.notice = Notice::GaveUp;
 }
 
@@ -635,9 +638,24 @@ void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
 void DeviceSession::stop_update() {
   if (update_ && update_->result && update_->result->step == FetchStep::Done) {
     update_->told = true;
-  } else {
-    update_.reset();
+    return;
   }
+  if (update_ && update_->manifest && !update_->result) unfinished_ = std::move(update_);
+  update_.reset();
+}
+
+// The part of the firmware that the device already has is still in its flash, so it only
+// needs the rest.
+void DeviceSession::continue_update() {
+  const std::unique_ptr<Update> before = std::move(unfinished_);
+  if (!before || before->manifest->build != update_->manifest->build ||
+      before->manifest->sha256 != update_->manifest->sha256) {
+    return;
+  }
+  update_->received = before->received;
+  update_->gathered = std::move(before->gathered);
+  update_->hash = std::move(before->hash);
+  update_->report = before->report;
 }
 
 // Ends the request without its answer. Its items go out again unless
@@ -833,7 +851,7 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
   }
   if (update_->result) return;  // the last part could not be stored, which goes out next
   if (packet.header.type != PacketType::Block) {
-    update_.reset();  // the user changed their mind, or another device goes first
+    stop_update();  // the user changed their mind, or another device goes first
     return;
   }
   Result<Block> block = decode_block(packet.payload);
@@ -853,6 +871,7 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
       if (!config_.takes_long_frames) update_->offered &= ~kLongChunks;
       update_->ways = update_->offered;
       update_->answers_to_retry = kAnswersToRetry;
+      continue_update();
     }
   } else if (!block || (block->offset != update_->received && update_->asked.chunks == 1)) {
     problem = UpdateProblem::WrongContent;

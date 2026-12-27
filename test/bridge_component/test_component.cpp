@@ -2583,7 +2583,7 @@ uint64_t update_a_device(bool takes_long_frames, const std::string &report, std:
 
 TEST(the_frames_of_an_update_follow_each_other_without_a_pause) {
   size_t with_data = 0;
-  const uint64_t took = update_a_device(false, R"("fast":100,"normal":0,"mbit_11":4)", [&](const Frame &frame) {
+  const uint64_t took = update_a_device(false, R"("fast":100,"normal":0,"again":0,"mbit_11":4)", [&](const Frame &frame) {
     CHECK(frame.bytes.size() <= kMaxFrame);
     const bool has_data = frame.bytes.size() == kMaxLongFrame - kLongFirmwareChunk + kFirmwareChunk;
     with_data += has_data;
@@ -2619,4 +2619,26 @@ TEST(an_update_goes_at_the_highest_rate_that_gets_through) {
   long_frames.clear();
   update_a_device(true, R"("mbit_11":0,"mbit_5":0,)", count, WIFI_PHY_RATE_1M_L);
   CHECK(long_frames[WIFI_PHY_RATE_1M_L] >= 100);
+}
+
+TEST(the_bridge_repeats_the_last_frame_of_an_answer_that_the_radio_does_not_confirm) {
+  // The first try of each second frame gets lost. So the device never has to ask again.
+  Bytes lost;
+  int long_frames = 0, repeats = 0;
+  const auto lose = [&](const Frame &) {
+    chip.loses = [&](const Frame &frame) {
+      if (frame.bytes.size() <= kMaxFrame)
+        return false;
+      if (frame.bytes == lost) {
+        ++repeats;
+        return false;
+      }
+      if (++long_frames % 2 != 0)
+        return false;
+      lost = frame.bytes;
+      return true;
+    };
+  };
+  update_a_device(true, R"("again":0,)", lose);
+  CHECK(repeats >= 48);
 }

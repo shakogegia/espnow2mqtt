@@ -140,6 +140,7 @@ struct Delivery {
   // That the radio of the device confirmed, by Rate, and those that it didn't
   std::array<uint32_t, kRates> packets{};
   uint32_t unconfirmed = 0;
+  uint32_t again = 0;     // answers with data that the bridge had sent already
   uint64_t radio_us = 0;     // that all packets took
 };
 

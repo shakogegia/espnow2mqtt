@@ -78,9 +78,10 @@ struct Chip {
   std::map<e2m::Mac, int> rates;  // of the peers with a higher one than usual
   int highest_rate = 3;           // that arrives, as in wifi_phy_rate_t
   bool send_reports = true;
-  bool arrives(const e2m::Mac &to) const {
-    const auto rate = this->rates.find(to);
-    return rate == this->rates.end() || rate->second <= this->highest_rate;
+  std::function<bool(const e2m::Frame &)> loses;
+  bool arrives(const e2m::Frame &frame) const {
+    const auto rate = this->rates.find(frame.to);
+    return !(this->loses && this->loses(frame)) && (rate == this->rates.end() || rate->second <= this->highest_rate);
   }
 
   // The broker
@@ -323,6 +324,7 @@ enum { WIFI_EVENT_SCAN_DONE = 1 };
 esp_err_t esp_event_handler_register(const char *base, int32_t id,
                                      void (*handler)(void *arg, const char *base, int32_t id, void *data), void *arg);
 bool esp_now_is_peer_exist(const uint8_t *mac);
+int uart_read_bytes(int uart, void *bytes, uint32_t size, uint32_t ticks_to_wait);
 #define ESP_NOW_MAX_DATA_LEN_V2 1470
 enum wifi_phy_mode_t { WIFI_PHY_MODE_11B = 1 };
 enum wifi_phy_rate_t { WIFI_PHY_RATE_1M_L, WIFI_PHY_RATE_2M_L, WIFI_PHY_RATE_5M_L, WIFI_PHY_RATE_11M_L };
@@ -569,8 +571,8 @@ namespace logger {
 class Logger {
  public:
   size_t console_write(const uint8_t *data, size_t size);
-  bool console_read(uint8_t &byte);
   uint32_t get_baud_rate() const { return 115200; }
+  int get_uart_num() const { return 0; }
 };
 extern Logger *global_logger;
 
@@ -727,6 +729,7 @@ class ESPNowComponent {
   struct Outgoing {
     e2m::Frame frame;
     send_callback_t callback;
+    bool arrives{true};
   };
 
   ESPNowUnknownPeerHandler *unknown_peer_{nullptr};

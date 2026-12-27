@@ -2,8 +2,15 @@
 
 #if defined(USE_ESP32) && defined(USE_ESPNOW2MQTT_USB)
 
+#include <driver/uart.h>
 #include <esp_wifi.h>
 #include <nvs.h>
+#ifdef USE_LOGGER_UART_SELECTION_USB_SERIAL_JTAG
+#include <driver/usb_serial_jtag.h>
+#endif
+#if defined(USE_LOGGER_UART_SELECTION_USB_CDC) && defined(CONFIG_ESP_CONSOLE_USB_CDC)  // not on every chip
+#include <esp_private/usb_console.h>
+#endif
 
 #include <algorithm>
 #include <utility>
@@ -86,6 +93,25 @@ void UsbConnection::describe(e2m::BridgeHealth &health) const { health.channel =
 
 // The port
 
+// Logger::console_read() takes a single byte, which costs as much as taking all. For a part of a firmware, that adds up
+// to more than 5 ms, in which the bridge can't send anything.
+static size_t read_port(uint8_t *bytes, size_t size) {
+#if defined(USE_LOGGER_UART_SELECTION_USB_CDC)
+#ifdef CONFIG_ESP_CONSOLE_USB_CDC
+  const auto taken = esp_usb_console_available_for_read() > 0
+                         ? esp_usb_console_read_buf(reinterpret_cast<char *>(bytes), size)
+                         : 0;
+#else
+  const int taken = 0;
+#endif
+#elif defined(USE_LOGGER_UART_SELECTION_USB_SERIAL_JTAG)
+  const int taken = usb_serial_jtag_read_bytes(bytes, size, 0);
+#else
+  const int taken = uart_read_bytes(logger::global_logger->get_uart_num(), bytes, size, 0);
+#endif
+  return taken > 0 ? taken : 0;
+}
+
 void UsbConnection::loop() {
   this->read_();
   for (const auto &event : this->link_.tick(millis_64()))
@@ -100,14 +126,10 @@ void UsbConnection::loop() {
 
 void UsbConnection::read_() {
   uint8_t bytes[256];
-  size_t size;
-  do {
-    size = 0;
-    while (size < sizeof bytes && logger::global_logger->console_read(bytes[size]))
-      size++;
+  while (const size_t size = read_port(bytes, sizeof bytes)) {
     for (const auto &event : this->link_.receive({bytes, size}, millis_64()))
       this->handle_(event);
-  } while (size == sizeof bytes);
+  }
 }
 
 void UsbConnection::write_() {
@@ -143,9 +165,9 @@ void UsbConnection::on_safe_shutdown() {
   const uint32_t start = millis();
   const auto has_time = [start] { return millis() - start < GOODBYE_TIMEOUT_MS; };
   while (this->link_.waiting() > 0 && has_time()) {
-    uint8_t byte;
-    while (logger::global_logger->console_read(byte))
-      this->link_.receive({&byte, 1}, millis_64());  // only for its confirmations
+    uint8_t bytes[64];
+    while (const size_t size = read_port(bytes, sizeof bytes))
+      this->link_.receive({bytes, size}, millis_64());  // only for its confirmations
     this->write_();
     delay(1);
   }
