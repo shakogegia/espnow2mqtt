@@ -226,6 +226,8 @@ const COMMANDS = {
   STOP: ["Stop", "Stop"],
   BRIGHTER: ["Brighter", "Brighten"],
   DARKER: ["Darker", "Dim"],
+  // "position=40", which has no word of its own
+  POSITION: ["Set position", "Move"],
 };
 const DIMMING = ["BRIGHTER", "DARKER"];
 const LINK_DELAYS = [30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
@@ -300,19 +302,37 @@ const ownDelay = (seconds) => {
   return { own: true, unit, amount: seconds ? seconds / unit : undefined };
 };
 
-// "ON,brightness=51+300" is on with a fifth of its brightness, and off again after 300 seconds
+// A light counts its white in mireds. People know it in kelvin, in steps of 50
+const toKelvin = (mireds) => Math.round(1e6 / mireds / 50) * 50;
+
+// "ON,brightness=51+300" is on with a fifth of its brightness, and off again after 300 seconds.
+// A light can also get color_temp= or color=, a fan speed=, and a cover only position=
 const splitCommand = (text) => {
-  const [, command, level, seconds] = /^(.+?)(?:,brightness=(\d+))?(?:\+(\d+))?$/.exec(text) ?? [, text];
+  const [, body, seconds] = /^(.+?)(?:\+(\d+))?$/.exec(text) ?? [, text];
+  const parts = body.split(",");
+  const command = parts[0].includes("=") ? "POSITION" : parts.shift();
+  const values = Object.fromEntries(parts.map((part) => part.split("=")));
+  const number = (value) => (value === undefined ? undefined : Number(value));
   return {
     command,
-    percent: level === undefined ? undefined : Math.round(level / 2.55),
+    percent: values.brightness === undefined ? undefined : Math.round(values.brightness / 2.55),
+    kelvin: values.color_temp === undefined ? undefined : toKelvin(values.color_temp),
+    color: values.color === undefined ? undefined : `#${values.color}`,
+    speed: number(values.speed),
+    position: number(values.position),
     seconds: seconds === undefined ? null : Number(seconds),
   };
 };
-const joinCommand = ({ command, percent, seconds }) =>
-  command +
-  (percent === undefined ? "" : `,brightness=${Math.max(1, Math.round(percent * 2.55))}`) +
-  (seconds === null ? "" : `+${seconds}`);
+const joinCommand = ({ command, percent, mireds, color, speed, position, seconds }) => {
+  if (command === "POSITION") return `position=${position}`;
+  const values = [
+    percent === undefined ? "" : `,brightness=${Math.max(1, Math.round(percent * 2.55))}`,
+    mireds === undefined ? "" : `,color_temp=${mireds}`,
+    color === undefined ? "" : `,color=${color.slice(1)}`,
+    speed === undefined ? "" : `,speed=${speed}`,
+  ];
+  return command + values.join("") + (seconds === null ? "" : `+${seconds}`);
+};
 
 // "above 60 57" starts above 60 and is over below 57
 const splitLimits = (when) => {
@@ -1739,7 +1759,7 @@ class Espnow2MqttPanel extends LitElement {
         <span class="signal">
           ${this._renderSignal(device)}
           ${via
-            ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${this._nextRelay(device)}`}
+            ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${this._nextRelay(device) ?? "the first relay"}`}
                 >via ${this._viaText(device)}</small
               >`
             : nothing}
@@ -1927,7 +1947,14 @@ class Espnow2MqttPanel extends LitElement {
   _controls(device) {
     return device.entities
       .filter((e) => e.commands?.length)
-      .map((e) => ({ device, key: e.key, commands: e.commands, name: e.name, entity: e }));
+      .map((e) => ({
+        device,
+        key: e.key,
+        commands: [...e.commands, ...(e.values?.position ? ["POSITION"] : [])],
+        values: e.values ?? {},
+        name: e.name,
+        entity: e,
+      }));
   }
 
   _onSameBridge(device) {
@@ -2075,8 +2102,13 @@ class Espnow2MqttPanel extends LitElement {
 
   _renderLinkRow(device, bridge, links) {
     const [link] = links;
-    const { command, percent, seconds } = splitCommand(link.command);
+    const { command, percent, kelvin, color, speed, position, seconds } = splitCommand(link.command);
     const [, does, , again] = COMMANDS[command] ?? [, command];
+    const how = [
+      percent === undefined ? "" : `${percent}%`,
+      kelvin === undefined ? "" : `${kelvin} K`,
+      speed === undefined ? "" : `speed ${speed}`,
+    ].filter(Boolean);
     const find = (mac, key) =>
       this._data.devices.find((d) => d.mac === mac)?.entities.find((e) => e.key === key);
     const source = this._data.devices.find((d) => d.mac === link.source);
@@ -2131,7 +2163,18 @@ class Espnow2MqttPanel extends LitElement {
             ${does}
             ${links.map(
               (l, i) => html`${between(i)}<b>${this._entityName(l.target, l.control, device)}</b>`,
-            )}${percent === undefined ? nothing : ` at ${percent}%`}
+            )}${how.length ? ` at ${how.join(", ")}` : nothing}
+            ${position === undefined ? nothing : `to ${position}%`}
+            ${color === undefined
+              ? nothing
+              : html`in
+                  <span
+                    class="swatch"
+                    role="img"
+                    aria-label="the color ${color}"
+                    title=${color}
+                    style="background: ${color}"
+                  ></span>`}
             ${seconds === null ? nothing : html`<small>${again} ${end}</small>`}
           </span>
         </span>
@@ -2168,10 +2211,14 @@ class Espnow2MqttPanel extends LitElement {
   // The dialog with what the links of a row have. On the first page, it is for no device
   _linkDialog(device, bridge, links) {
     const [link] = links;
-    const { command, percent, seconds } = splitCommand(link.command);
+    const { command, percent, kelvin, color, speed, position, seconds } = splitCommand(link.command);
     const source = this._data.devices.find((d) => d.mac === link.source);
+    let tint;
+    if (kelvin !== undefined) tint = "white";
+    if (color !== undefined) tint = "color";
     const dialog = {
       kind: "link", mac: device?.mac, bridge: bridge.name, links, command, percent, seconds,
+      tint, kelvin, color, speed, position,
       paused: link.paused,
       from: `${link.source} ${link.trigger} ${link.when}`,
       to: links.map((l) => `${l.target} ${l.control}`),
@@ -2221,6 +2268,27 @@ class Espnow2MqttPanel extends LitElement {
     const fits = (c) => chosen.includes(c) || shared([...chosen, c]).length > 0;
     const canDim = command === "ON" && chosen.every((c) => c.commands.includes(DIMMING[0]));
     const percent = canDim ? dialog.percent : undefined;
+    // What all of them can be set to, from the lowest to the highest that every one takes
+    const range = (name) => {
+      const all = chosen.map((c) => c.values[name]);
+      if (!all.length || all.includes(undefined)) return undefined;
+      return [Math.max(...all.map(([low]) => low)), Math.min(...all.map(([, high]) => high))];
+    };
+    const mireds = command === "ON" ? range("color_temp") : undefined;
+    const tints = [
+      undefined,
+      ...(mireds ? ["white"] : []),
+      ...(command === "ON" && range("color") ? ["color"] : []),
+    ];
+    const tint = tints.includes(dialog.tint) ? dialog.tint : undefined;
+    const kelvins = mireds && [Math.ceil(1e6 / mireds[1] / 50) * 50, Math.floor(1e6 / mireds[0] / 50) * 50];
+    const kelvin = tint === "white" ? dialog.kelvin : undefined;
+    const color = tint === "color" ? (dialog.color ?? "#ffffff") : undefined;
+    // Fans count their speeds differently, so one field is only for those that count alike
+    const speeds = command === "ON" ? range("speed") : undefined;
+    const sameSpeeds = speeds && chosen.every((c) => c.values.speed[1] === speeds[1]);
+    const speed = sameSpeeds ? dialog.speed : undefined;
+    const position = command === "POSITION" ? dialog.position : undefined;
 
     const canEnd = Boolean(COMMANDS[command]?.[2]) && version >= 2;
     const isPresence = PRESENCE.includes(trigger.deviceClass) && trigger.when === "on";
@@ -2347,7 +2415,15 @@ class Espnow2MqttPanel extends LitElement {
           when,
           target: control.device.mac,
           control: control.key,
-          command: joinCommand({ command, percent, seconds }),
+          command: joinCommand({
+            command,
+            percent,
+            mireds: kelvin && Math.min(mireds[1], Math.max(mireds[0], Math.round(1e6 / kelvin))),
+            color,
+            speed,
+            position,
+            seconds,
+          }),
         }));
         await this._changeLinks(bridge, dialog.links ?? [], links, dialog.paused);
         return undefined;
@@ -2399,6 +2475,52 @@ class Espnow2MqttPanel extends LitElement {
         ? ask("Brightness (%)", percent, { min: 1, max: 100, optional: "As it was" }, (n) => ({
             percent: n,
           }))
+        : nothing}
+      ${tints.length > 1
+        ? choose(
+            "Light color",
+            tints,
+            tint,
+            (t) => ({ white: "Warm or cold white", color: "A color" })[t] ?? "As it was",
+            (t) =>
+              t === "white"
+                ? { tint: t, kelvin: dialog.kelvin ?? Math.min(kelvins[1], Math.max(kelvins[0], 2700)) }
+                : { tint: t },
+          )
+        : nothing}
+      ${tint === "white"
+        ? html`${ask(
+              "Color temperature (K)",
+              kelvin,
+              { min: kelvins[0], max: kelvins[1], step: 1 },
+              (n) => ({ kelvin: n }),
+            )}
+            <p class="hint">A low number is warm, as a candle with 2000. Daylight has 6500.</p>`
+        : nothing}
+      ${tint === "color"
+        ? html`<label class="field">
+            <span>Pick the color</span>
+            <input
+              type="color"
+              .value=${color}
+              ?disabled=${dialog.busy}
+              @change=${(e) => change({ color: e.target.value })}
+            />
+          </label>`
+        : nothing}
+      ${sameSpeeds
+        ? ask(
+            `Speed (${speeds[0]} to ${speeds[1]})`,
+            speed,
+            { min: speeds[0], max: speeds[1], step: 1, optional: "As it was" },
+            (n) => ({ speed: n }),
+          )
+        : nothing}
+      ${command === "POSITION"
+        ? html`${ask("Position (%)", position, { min: 0, max: 100, step: 1 }, (n) => ({
+              position: n,
+            }))}
+            <p class="hint">0% is closed, and 100% is open.</p>`
         : nothing}
       ${canEnd
         ? chips("And then", "link-end", [null, again], ends ? again : null, (o) => o ?? "Nothing", (o) =>
@@ -5459,6 +5581,14 @@ class Espnow2MqttPanel extends LitElement {
     }
     .paused .side {
       opacity: 0.5;
+    }
+    .swatch {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border: 1px solid var(--divider-color);
+      border-radius: 50%;
+      vertical-align: -2px;
     }
     input.switch {
       appearance: none;

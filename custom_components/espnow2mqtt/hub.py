@@ -6,13 +6,14 @@ retained discovery message for Home Assistant's MQTT integration, which says wha
 
 import asyncio
 from collections import defaultdict, deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta
+from functools import wraps
 import logging
 import math
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Concatenate
 
 from homeassistant.components import mqtt
 from homeassistant.components.update import ATTR_INSTALLED_VERSION, ATTR_LATEST_VERSION
@@ -66,6 +67,7 @@ from .links import (
     needs_version,
     parse_links,
     trigger_kind,
+    values_for,
 )
 from .moved_device import Before, async_find_before, async_find_replaced, async_keep_entities
 from .pictures import Pictures
@@ -401,6 +403,19 @@ def _integers(value: Any) -> list[int]:
     return [v for v in value if _integer(v) is not None] if isinstance(value, list) else []
 
 
+def _one_at_a_time[**P](
+    change: Callable[Concatenate[Hub, P], Coroutine[Any, Any, None]],
+) -> Callable[Concatenate[Hub, P], Coroutine[Any, Any, None]]:
+    """Let a change of the direct control wait for the one before it, which still writes its file."""
+
+    @wraps(change)
+    async def wait_and_change(self: Hub, *args: P.args, **kwargs: P.kwargs) -> None:
+        async with self._links_lock:
+            await change(self, *args, **kwargs)
+
+    return wait_and_change
+
+
 class Hub:
     """Follows every bridge on the broker."""
 
@@ -447,6 +462,7 @@ class Hub:
         self._paused: dict[str, list[Link]] = {}
         self._paused_store = stored_paused_links(hass)
         self._paused_unsaved = False
+        self._links_lock = asyncio.Lock()
         self._save_waits = False
         # From before the restart, by the name of the bridge
         self._offline: dict[str, datetime] = {}
@@ -677,6 +693,7 @@ class Hub:
                     "event_types": event_types(component),
                     "unit": component.get("unit_of_measurement"),
                     "commands": commands_for(component),
+                    "values": values_for(component),
                     "entity_id": entities.async_get_entity_id(
                         _text(component.get("platform")),
                         mqtt.DOMAIN,
@@ -1339,6 +1356,7 @@ class Hub:
         await self._approvals.async_decide(self._device(mac).mac, request, allowed)
         self._changed()
 
+    @_one_at_a_time
     async def async_change_links(
         self,
         name: str,
@@ -1497,6 +1515,7 @@ class Hub:
         await async_keep_entities(self._hass, before, device_id)
         await self._async_move_links(mac, by)
 
+    @_one_at_a_time
     async def _async_move_links(self, mac: str, by: str) -> None:
         name = self._device(by).bridge
         bridge = self._bridge(name)
