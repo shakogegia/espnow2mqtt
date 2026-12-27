@@ -2245,16 +2245,13 @@ class Espnow2MqttPanel extends LitElement {
       endHint = `It happens again only after the value was ${otherSide} ${end}${trigger.unit ? ` ${trigger.unit}` : ""} in between.`;
     }
     // The bridge keeps one answer to the same thing for each control
-    const edited = (dialog.links ?? []).map((l) => `${l.target} ${l.control}`);
+    const placed = (l) => [l.source, l.trigger, l.when, l.target, l.control].join(" ");
+    const edited = (dialog.links ?? []).map(placed);
+    const taken = (bridge.links ?? []).filter((l) => !edited.includes(placed(l))).map(placed);
     const replaced = chosen.filter((c) =>
-      bridge.links.some(
-        (l) =>
-          l.source === trigger.device.mac &&
-          l.trigger === trigger.key &&
-          l.when === when &&
-          placeOf(c) === `${l.target} ${l.control}` &&
-          !(edited.includes(placeOf(c)) && dialog.from === idOf(trigger)),
-      ),
+      taken.includes(placed({
+        source: trigger.device.mac, trigger: trigger.key, when, target: c.device.mac, control: c.key,
+      })),
     );
 
     const save = (submit) => {
@@ -2370,7 +2367,7 @@ class Espnow2MqttPanel extends LitElement {
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
-        <button class="primary" ?disabled=${dialog.busy || !chosen.length}>
+        <button class="primary" ?disabled=${dialog.busy || !command}>
           ${dialog.links ? "Save" : "Add"}
         </button>
       </div>

@@ -803,6 +803,13 @@ def test_a_press_controls_several_lights(page, bridge):
     dialog.get_by_role("button", name="Add").click()
     expect(dialog).to_be_hidden()
     expect(rows).to_have_count(2)
+    # Also if a change moves one to where the other is
+    rows.last.get_by_role("button", name="Change").click()
+    dimmer.check()
+    expect(dialog).not_to_contain_text("already does something else")
+    dialog.get_by_label("When this happens").select_option("Button: press")
+    expect(dialog).to_contain_text("Lamp 1: Dimmer already does something else")
+    dialog.get_by_role("button", name="Cancel").click()
 
     # The bridge ignores them for a new key, until somebody says that it is the same button
     bridge("renew")
