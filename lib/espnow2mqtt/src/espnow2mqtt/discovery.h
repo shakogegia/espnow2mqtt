@@ -60,6 +60,11 @@ inline bool operator==(const Message& a, const Message& b) {
 // publishes them. An empty list deletes the retained message.
 Message watch_message(const Mac& device, const std::vector<std::string>& paths);
 
+// The actions of a device with the names and types of their values, such as
+// {"show":{"line":"string","seconds":"int"}}, for whatever wants to offer them. Home Assistant
+// has no entity for an Action. An empty payload clears the topic of a device without one.
+Message actions_message(const Mac& device, const Description& description);
+
 Message bridge_discovery(const BridgeId& bridge, bool has_led = false, bool has_temperature = false);
 
 // The device's discovery message, with the entities that the library adds. If

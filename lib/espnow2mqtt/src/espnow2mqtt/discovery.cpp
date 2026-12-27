@@ -797,6 +797,31 @@ std::string discovery_payload(const Mac& device, const BridgeId& bridge,
   return close_payload(device, bridge, description, json);
 }
 
+namespace {
+
+bool has_actions(const Description& description) {
+  return std::any_of(description.entities.begin(), description.entities.end(),
+                     [](const Entity& e) { return e.kind == EntityKind::Action; });
+}
+
+}  // namespace
+
+Message actions_message(const Mac& device, const Description& description) {
+  const std::string topic = "espnow2mqtt/" + mac_text(device) + "/actions";
+  if (!has_actions(description)) return {topic, ""};
+  JsonObject actions;
+  for (const Entity& entity : description.entities) {
+    if (entity.kind != EntityKind::Action) continue;
+    JsonObject values;
+    for (const std::string& option : entity.options) {
+      const size_t colon = option.find(':');
+      values.string(option.substr(0, colon), option.substr(colon + 1));
+    }
+    actions.raw(entity.key, values.str());
+  }
+  return {topic, actions.str()};
+}
+
 Message watch_message(const Mac& device, const std::vector<std::string>& paths) {
   return {"espnow2mqtt/" + mac_text(device) + "/watch", paths.empty() ? "" : string_array(paths)};
 }
@@ -896,6 +921,7 @@ std::vector<Message> device_discovery(const Mac& device, const BridgeId& bridge,
     messages.push_back({topic, removal_payload(device, bridge, description, *previous)});
   }
   messages.push_back({topic, discovery_payload(device, bridge, description)});
+  if (has_actions(description)) messages.push_back(actions_message(device, description));
   return messages;
 }
 
@@ -944,6 +970,9 @@ std::vector<Message> state_removals(const Mac& device, const Description& previo
   }
   if (!previous.product.empty() && (!next || next->product.empty())) {
     messages.push_back({update_topic(device), ""});
+  }
+  if (has_actions(previous) && (!next || !has_actions(*next))) {
+    messages.push_back(actions_message(device, Description{}));
   }
   return messages;
 }

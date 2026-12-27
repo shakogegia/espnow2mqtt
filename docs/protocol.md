@@ -568,6 +568,8 @@ The content for an `Action` is a JSON object in UTF-8, as it came over MQTT, suc
 
 The bridge passes it on only if each value that the entity names is there with its type, and no other value is. An `int` is a whole number from -2147483648 to 2147483647. The device checks the same, because it can't know what the bridge checked.
 
+The bridge publishes the actions of a device to `espnow2mqtt/<mac>/actions`, each with the names and types of its values, such as `{"show":{"line":"string","seconds":"int"},"beep":{}}`. So Home Assistant's integration can offer them, although no entity stands for them. A device without actions has no such topic, and the bridge clears it when the last action goes.
+
 ### Hello
 
 | Field | Type | Value |
@@ -878,6 +880,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/reachable` | bridge to Home Assistant, and to itself after a restart | yes | [Whether the device is there](#reachable-devices). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
+| `espnow2mqtt/<mac>/actions` | bridge to Home Assistant's integration | yes | The [actions](#values-of-an-action) of the device, if it has any |
 | `espnow2mqtt/<mac>/may_read` | Home Assistant's integration to bridge | yes | [Who may read a state](#who-may-read-a-state). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
 | `espnow2mqtt/<mac>/update` | bridge to Home Assistant | yes | [Update message](#update-message), if the device takes updates |

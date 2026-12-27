@@ -199,7 +199,41 @@ TEST(home_assistant_gets_no_entity_for_an_action) {
   Description turned = d;
   turned.entities[1].kind = EntityKind::Action;
   const std::vector<Message> messages = device_discovery(device, bridge, turned, &d);
-  REQUIRE(messages.size() == 2);
+  REQUIRE(messages.size() == 3);
   CHECK(messages[0].payload.find("\"light\":{\"platform\":\"switch\"}") != std::string::npos);
   CHECK(messages[1].payload.find("\"light\"") == std::string::npos);
+}
+
+TEST(the_bridge_says_which_actions_a_device_has) {
+  const Mac device = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3};
+  const Mac bridge = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
+  const std::string topic = "espnow2mqtt/246f28a1b2c3/actions";
+  Description d;
+  d.name = "Screen";
+  Entity show = make_entity(1, EntityKind::Action, "show", "show");
+  show.options = {"line:string", "seconds:int"};
+  d.entities = {show, make_entity(2, EntityKind::Switch, "light", "Light"),
+                make_entity(3, EntityKind::Action, "beep", "beep")};
+  const std::vector<Message> messages = device_discovery(device, bridge, d);
+  REQUIRE(messages.size() == 2);
+  CHECK_EQ(messages[1].topic, topic);
+  CHECK_EQ(messages[1].payload, std::string(R"({"show":{"line":"string","seconds":"int"},"beep":{}})"));
+
+  // A device without one has no such topic, and one that had some clears it
+  auto cleared = [&](const Description& previous, const Description* next) {
+    size_t count = 0;
+    for (const Message& message : state_removals(device, previous, next)) {
+      if (message.topic != topic) continue;
+      CHECK(message.payload.empty());
+      ++count;
+    }
+    return count;
+  };
+  Description plain = d;
+  plain.entities = {d.entities[1]};
+  CHECK_EQ(device_discovery(device, bridge, plain).size(), size_t{1});
+  CHECK_EQ(cleared(plain, nullptr), size_t{0});
+  CHECK_EQ(cleared(d, &d), size_t{0});
+  CHECK_EQ(cleared(d, &plain), size_t{1});
+  CHECK_EQ(cleared(d, nullptr), size_t{1});
 }
