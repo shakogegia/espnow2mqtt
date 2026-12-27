@@ -151,6 +151,8 @@ void Bridge::own_device(const Mac& mac, Device& device, Effects& out) {
   device.owned = true;
   retain({owner_topic(mac), owner_text({own_.mac, epoch_, device.key_mark})}, out);
   come_back(mac, device, out);
+  // Without our message, another bridge that once had it could announce it as its own
+  device.to_announce = true;
 }
 
 void Bridge::come_back(const Mac& mac, Device& device, Effects& out) {
@@ -158,6 +160,7 @@ void Bridge::come_back(const Mac& mac, Device& device, Effects& out) {
   device.elsewhere = false;
   device.reachable.reset();
   device.to_announce = true;
+  if (device.stored) save_device(mac, device, device.stored->encoded, out);
   follow_products(out);
   out.news.push_back(mac_text(mac) + " is back from another bridge");
 }
@@ -173,6 +176,12 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
     if (reachable) tell_reachable(mac, device, *reachable, out);
     return;
   }
+  if (text.empty() && device.elsewhere) {
+    // The other bridge forgot it. Our key is an old one, and after our next restart we would
+    // take the device for ours.
+    drop_copy(mac, out);
+    return;
+  }
   const std::optional<Owner> owner = parse_owner(text);
   if (!owner) {
     device.owned = false;  // the next packet from the device puts it right
@@ -186,7 +195,11 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
     return;
   }
   if (!same_key) {
-    if (!device.elsewhere) leave_device(mac, device, out);
+    if (device.elsewhere) return;
+    // In flash, the copy has no description. So if the other bridge forgets the device while this
+    // one is off, nothing here can show it again.
+    if (device.stored) save_device(mac, device, {}, out);
+    leave_device(mac, device, out);
     return;
   }
   // The other bridge and this one share a backup. The epoch jumps when a bridge
@@ -197,9 +210,14 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
   }
   // Two bridges must never use one key, so this copy goes.
   leave_device(mac, device, out);
+  drop_copy(mac, out);
+}
+
+// Of a device that belongs to another bridge
+void Bridge::drop_copy(const Mac& mac, Effects& out) {
   out.unsubscribe.push_back(owner_topic(mac));
   out.erase.push_back(mac);
-  devices_.erase(found);
+  devices_.erase(mac);
   publish_backup(out);
   publish_status(out);
 }

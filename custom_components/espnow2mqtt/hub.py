@@ -211,6 +211,8 @@ class Contact:
     first_relay: str | None = None  # the MAC address of the other one, if there are two
     relay_rssi: int | None = None  # how well the relay, or the first of two, hears it
     awake: bool = False  # it never sleeps
+    awake_ms: int | None = None  # one that sleeps, for each time that it wakes
+    wakes_every: int | None = None  # seconds
     quiet: bool = False  # it should have reported since
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
     low_battery: bool = False
@@ -670,6 +672,8 @@ class Hub:
             "quiet": contact.quiet,
             "low_battery": contact.low_battery,
             "awake": contact.awake,
+            "awake_ms": contact.awake_ms,
+            "wakes_every": contact.wakes_every,
             "update": vars(update) if update else None,
             "build": build.snapshot() if (build := self._builds.get(device.mac)) else None,
             **self._esphome_state(device, update),
@@ -678,7 +682,8 @@ class Hub:
             "entities": [
                 {
                     "key": key,
-                    "name": _text(component.get("name")) or key,
+                    # Without a name, Home Assistant shows it with that of the device
+                    "name": _text(component.get("name")) or device.name,
                     "platform": _text(component.get("platform")),
                     "device_class": component.get("device_class"),
                     "trigger": trigger_kind(component),
@@ -1639,6 +1644,11 @@ class Hub:
         if not isinstance(info, dict) or not isinstance(components, dict):
             self._drop_device(mac)
             return
+        # A component with only a platform is one that the bridge removes. It sends all of those
+        # first, and then what the device has
+        stay = {key: c for key, c in components.items() if isinstance(c, dict) and "unique_id" in c}
+        if components and not stay:
+            return
         sw_version, library = _versions(_text(info.get("sw_version")))
         self._devices[mac] = Device(
             mac=mac,
@@ -1647,14 +1657,10 @@ class Hub:
             model=_text(info.get("model")),
             sw_version=sw_version,
             library=library,
-            # A component with only a platform is one that the bridge removes
-            components={
-                key: c for key, c in components.items() if isinstance(c, dict) and "unique_id" in c
-            },
+            components=stay,
         )
         # New firmware can leave the battery out, and then nothing says that it is good again
-        components = self._devices[mac].components.values()
-        if not any(c.get("device_class") == "battery" for c in components):
+        if not any(c.get("device_class") == "battery" for c in stay.values()):
             if contact := self._contacts.get(mac):
                 contact.low_battery = False
         self._changed()
@@ -1939,6 +1945,11 @@ class Hub:
                 heard_first = "first_relay_rssi" if (contact.relays or 1) > 1 else "relay_rssi"
                 contact.relay_rssi = _integer(diagnostics.get(heard_first))
                 contact.awake = diagnostics.get("awake") is True
+                # A bridge that has just started doesn't know them until the device says them again
+                if contact.awake or "awake_ms" in diagnostics:
+                    contact.awake_ms = _integer(diagnostics.get("awake_ms"))
+                if contact.awake or "wakes_every_s" in diagnostics:
+                    contact.wakes_every = _integer(diagnostics.get("wakes_every_s"))
             case ["download"]:
                 if download := self._downloads.get(mac):
                     report = _json_object(msg.payload)
