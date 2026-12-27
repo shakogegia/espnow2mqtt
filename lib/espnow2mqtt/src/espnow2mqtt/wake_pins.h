@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <optional>
 
+#include "espnow2mqtt/toolchain.h"
+
 namespace e2m {
 
 // GPIOs by the level that wakes the chip, or that woke it. Bit 4 is GPIO 4.

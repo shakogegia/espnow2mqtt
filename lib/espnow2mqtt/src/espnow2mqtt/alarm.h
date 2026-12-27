@@ -5,6 +5,8 @@
 #include <string>
 #include <string_view>
 
+#include "espnow2mqtt/toolchain.h"
+
 namespace e2m {
 
 // The state of an AlarmPanel. Its index is what travels.

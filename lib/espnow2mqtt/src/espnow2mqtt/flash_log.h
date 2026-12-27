@@ -7,6 +7,8 @@
 #include <optional>
 #include <type_traits>
 
+#include "espnow2mqtt/toolchain.h"
+
 namespace e2m {
 
 // One erasable sector of flash. Offsets and sizes are in bytes and multiples
