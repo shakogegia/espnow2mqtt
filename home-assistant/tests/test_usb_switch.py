@@ -204,9 +204,17 @@ async def test_a_bridge_that_stays_on_wifi(hass, entry, wifi_board, monkeypatch)
     assert result["errors"] == {"base": "refused"}
     assert result["description_placeholders"]["detail"] == "No \\[download\\]\\(x\\)"
 
+    def broken():
+        raise RuntimeError
+
+    esphome.answer.success = True
+    esphome.installs = broken
+    result = await confirm(hass, result)
+    assert result["errors"] == {"base": "unknown"}
+    esphome.installs = lambda: None
+
     # It says yes, but never comes
     monkeypatch.setattr(usb_switch, "SWITCH_TIMEOUT", 0.5)
-    esphome.answer.success = True
     result = await confirm(hass, result)
     assert result["errors"] == {"base": "not_switched"}
     assert not entry.subentries
@@ -247,4 +255,5 @@ def test_every_error_has_its_text():
     texts = json.loads(file.read_text())["config_subentries"]["usb_bridge"]["error"]
     assert {
         "wifi_bridge", "wifi_bridge_old", "not_switched", "refused", "no_answer", "no_connection",
+        "unknown",
     } <= set(texts)  # fmt: skip

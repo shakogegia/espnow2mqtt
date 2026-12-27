@@ -312,6 +312,11 @@ class UsbBridgeFlow(ConfigSubentryFlow):
             self._task = None
             self._error = err
             return self.async_show_progress_done(next_step_id="switch")
+        except Exception:
+            _LOGGER.exception("Can't switch the bridge to its cable")
+            self._task = None
+            self._error = HandoverError("unknown")
+            return self.async_show_progress_done(next_step_id="switch")
         return self.async_show_progress_done(next_step_id="switched")
 
     async def async_step_switched(
