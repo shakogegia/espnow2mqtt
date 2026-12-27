@@ -25,6 +25,7 @@ class Computer {
   size_t infos{0};
   e2m::Bytes channels;  // how busy they are
   bool quiet{false};
+  bool takes_filters{true};  // an older integration refuses them
 
  private:
   void send_(e2m::UsbToBridge type, const e2m::Bytes &body);

@@ -57,7 +57,8 @@ static constexpr uint32_t MESSAGE_LIFETIME_MS = 30 * 1000;
 static constexpr size_t MAX_QUEUED = 32;
 static constexpr size_t MAX_QUEUED_BYTES = 8 * 1024;
 
-// Each takes about 150 bytes of RAM. Only a bridge on a cable can reach it, which needs one for each control
+// Each takes about 150 bytes of RAM. Only a bridge on a cable can reach it, and only if Home Assistant's end is too old for
+// filters
 static constexpr size_t MAX_TOPICS = 352;
 
 static constexpr uint32_t HEALTH_INTERVAL_MS = 60 * 1000;
@@ -156,7 +157,7 @@ bool Espnow2MqttComponent::prepare_switch() {
 }
 
 bool Espnow2MqttComponent::leave_channel() {
-  const auto is_frame = [](const Outgoing &waiting) { return std::holds_alternative<e2m::Frame>(waiting.item); };
+  const auto is_frame = [](const Outgoing &waiting) { return std::holds_alternative<Answer>(waiting.item); };
   this->is_away_ = !this->sending_to_ && std::none_of(this->queue_.begin(), this->queue_.end(), is_frame);
   return this->is_away_;
 }
@@ -165,6 +166,12 @@ void Espnow2MqttComponent::return_to_channel() {
   this->is_away_ = false;
   if (!this->queue_.empty())
     App.wake_loop_threadsafe();
+}
+
+void Espnow2MqttComponent::changed_channel() {
+  if (this->power_)
+    this->power_->changed_channel();
+  this->bridge_->changed_channel();
 }
 
 std::string Espnow2MqttComponent::why_stay_on_channel() const {
@@ -196,6 +203,8 @@ void Espnow2MqttComponent::setup() {
   this->bridge_->can_send(WAYS);
   if (this->keys_lost_)
     this->bridge_->lost_all_keys();
+  if (this->connection_->is_cable())
+    this->power_.emplace().setup(this->settings_);
   this->led_.setup(this->settings_);
   this->way_back_.setup(this->settings_, this->connection_->is_cable());
   this->carry_out_(this->bridge_->set_led(this->led_.state()));
@@ -240,6 +249,8 @@ void Espnow2MqttComponent::dump_config() {
                 this->name_->get().c_str(), mac, this->epoch_, this->devices_at_boot_,
                 WAYS & e2m::kLongChunks ? "yes" : "no, they need 'max_payload_size: 1042' under 'espnow'",
                 this->backup_key_ ? "on" : "off, no backup key");
+  if (this->power_)
+    this->power_->dump_config();
   this->led_.dump_config();
 }
 
@@ -324,7 +335,10 @@ bool Espnow2MqttComponent::handle_frame_(const espnow::ESPNowRecvInfo &info, con
   std::copy_n(info.src_addr, radio.source.size(), radio.source.begin());
   e2m::Effects effects = this->bridge_->receive(frame, radio, millis_64());
   this->log_ignored_(info.src_addr, effects);
-  this->carry_out_(std::move(effects));
+  // It is on this channel for a moment only, or it has missed an answer
+  const bool insists = header && (header->type == e2m::PacketType::PairReq ||
+                                  header->type == e2m::PacketType::CodePairReq || header->tries > 0);
+  this->carry_out_(std::move(effects), insists);
   return true;
 }
 
@@ -405,12 +419,19 @@ void Espnow2MqttComponent::on_mqtt_disconnect() {
   this->bridge_->on_mqtt_disconnected();
   this->health_at_.reset();
   // An answer whose messages are stuck must not go out. The later ones have none.
-  std::erase_if(this->queue_, [](const Outgoing &waiting) { return std::holds_alternative<e2m::Frame>(waiting.item); });
+  std::erase_if(this->queue_, [](const Outgoing &waiting) { return std::holds_alternative<Answer>(waiting.item); });
   this->mqtt_away_ = true;
   // ESPHome would subscribe again before subscribe_() can clear a retained message, and the claim topic must come after
   // the topics of the devices
   for (const char *part : {e2m::kPermitJoinPart, e2m::kPairingCodePart, e2m::kLedPart, e2m::kLinksPart, e2m::kClaimPart})
     this->unsubscribe_(this->bridge_->id().topic(part));
+  // The next one may take other topics. The bridge asks for them again when it announces the devices.
+  if (this->connection_->is_cable()) {
+    for (const auto &topic : std::vector<std::string>(this->topics_)) {
+      if (is_command(topic))
+        this->unsubscribe_(topic);
+    }
+  }
 }
 
 void Espnow2MqttComponent::publish_health_() {
@@ -438,7 +459,7 @@ void Espnow2MqttComponent::keep_channel_(uint8_t channel) {
 
 // Effects
 
-void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
+void Espnow2MqttComponent::carry_out_(e2m::Effects effects, bool insists) {
   if (effects.epoch) {
     const esp_err_t err = this->save_setting_(NVS_EPOCH, *effects.epoch);
     if (err != ESP_OK) {
@@ -486,15 +507,14 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
   if (full || !saved)
     return;
   for (auto &frame : effects.send)
-    this->queue_.push_back({std::move(frame), millis()});
+    this->queue_.push_back({Answer{std::move(frame), insists, {}}, millis()});
   // Or the frame waits up to 16 ms for the next loop, while a device on a battery keeps its radio on for it
   if (!effects.send.empty())
     App.wake_loop_threadsafe();
 }
 
 void Espnow2MqttComponent::follow_topics_(const e2m::Effects &effects) {
-  // Home Assistant's end of a cable takes only exact topics, so that the bridge can't listen to more than it should
-  if (this->connection_->is_cable()) {
+  if (!this->connection_->takes_filters()) {
     for (const auto &topic : effects.unsubscribe) {
       if (!is_filter(topic)) {
         this->unsubscribe_(topic);
@@ -588,12 +608,13 @@ void Espnow2MqttComponent::drain_queue_() {
       }
       this->queued_bytes_ -= size_of(*message);
     } else if (age < e2m::kRequestLifetimeMs) {
-      auto &frame = std::get<e2m::Frame>(next->item);
+      auto &answer = std::get<Answer>(next->item);
       if (this->is_away_ || this->sending_ >= MAX_SENDING)
         break;
-      if (this->sending_to_ && (*this->sending_to_ != frame.to || this->sending_rate_ != frame.rate))
+      if (this->sending_to_ && (*this->sending_to_ != answer.frame.to || this->sending_rate_ != answer.frame.rate ||
+                                this->sending_power_ != this->power_of_(answer)))
         break;
-      this->send_(std::move(frame));
+      this->send_(std::move(answer));
     }
     next = this->queue_.erase(next);
   }
@@ -612,12 +633,16 @@ static void set_rate(const e2m::Mac &peer, e2m::Rate rate) {
 }
 #endif
 
+Power Espnow2MqttComponent::power_of_(const Answer &answer) const {
+  return answer.power.value_or(this->power_ ? this->power_->usual() : Power::FULL);
+}
+
 // Only from loop(): a peer added in handle_frame_() would make espnow deliver the frame a second time. One receiver at a
 // time takes at most one peer slot.
-void Espnow2MqttComponent::send_(e2m::Frame new_frame) {
+void Espnow2MqttComponent::send_(Answer answer) {
   this->sending_since_ = millis();
-  this->in_the_air_.push_back(std::move(new_frame));
-  const e2m::Frame &frame = this->in_the_air_.back();
+  this->in_the_air_.push_back(std::move(answer));
+  const e2m::Frame &frame = this->in_the_air_.back().frame;
   esp_err_t err = ESP_OK;
   if (this->sending_++ == 0) {
     this->sending_to_ = frame.to;
@@ -625,6 +650,9 @@ void Espnow2MqttComponent::send_(e2m::Frame new_frame) {
     if (this->peer_added_)
       err = this->parent_->add_peer(frame.to.data());
     this->sending_rate_ = frame.rate;
+    this->sending_power_ = this->power_of_(this->in_the_air_.back());
+    if (this->power_)
+      this->power_->use(this->sending_power_);
     this->on_air_since_ = micros();
 #ifdef ESP_NOW_MAX_DATA_LEN_V2
     if (frame.rate != e2m::Rate::Mbit1 && err == ESP_OK)
@@ -643,20 +671,31 @@ void Espnow2MqttComponent::send_(e2m::Frame new_frame) {
 
 void Espnow2MqttComponent::on_sent_(bool confirmed) {
   const uint32_t now = micros();
-  e2m::Frame frame = std::move(this->in_the_air_.front());
+  Answer answer = std::move(this->in_the_air_.front());
   this->in_the_air_.pop_front();
+  e2m::Frame &frame = answer.frame;
+  // A higher rate fails for other reasons
+  const bool compares = this->power_ && frame.rate == e2m::Rate::Mbit1;
+  if (confirmed && compares)
+    this->power_->confirmed(this->sending_power_);
   frame.rate = this->bridge_->sent(frame.to, frame.rate, now - this->on_air_since_, confirmed);
   this->on_air_since_ = now;
   // Only the last one, because the device takes the frames of an answer in order. If a later one arrives, it asks again
   // at once.
   const auto next = std::find_if(this->queue_.begin(), this->queue_.end(), [](const Outgoing &waiting) {
-    return std::holds_alternative<e2m::Frame>(waiting.item);
+    return std::holds_alternative<Answer>(waiting.item);
   });
   const bool is_last = this->in_the_air_.empty() &&
-                       (next == this->queue_.end() || std::get<e2m::Frame>(next->item).to != frame.to);
-  if (!confirmed && frame.repeats > 0 && is_last && !this->is_away_) {
-    --frame.repeats;
-    this->queue_.insert(next, {std::move(frame), millis()});
+                       (next == this->queue_.end() || std::get<Answer>(next->item).frame.to != frame.to);
+  if (!confirmed && is_last && !this->is_away_) {
+    if (frame.repeats > 0) {
+      --frame.repeats;
+      this->queue_.insert(next, {std::move(answer), millis()});
+    } else if (compares && answer.insists) {
+      answer.insists = false;
+      answer.power = AnswerPower::other(this->sending_power_);
+      this->queue_.insert(next, {std::move(answer), millis()});
+    }
   }
   this->finish_send_();
 }
@@ -669,6 +708,8 @@ void Espnow2MqttComponent::finish_send_() {
 #endif
     if (this->peer_added_)
       this->parent_->del_peer(this->sending_to_->data());
+    if (this->power_)
+      this->power_->use(this->power_->usual());  // also for what the radio sends by itself
     this->sending_to_.reset();
   }
   if (!this->queue_.empty())

@@ -157,3 +157,6 @@ jobs:
 
       - name: Update the PlatformIO registry
         run: gh workflow run platformio.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+      - name: Update the repository for the Arduino Library Manager
+        run: gh workflow run arduino.yml --repo "$GITHUB_REPOSITORY" --ref main
