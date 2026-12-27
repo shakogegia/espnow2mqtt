@@ -144,10 +144,28 @@
       }
     }
   },
+  "entity": {
+    "button": {
+      "check_for_updates": {
+        "name": "Check for updates"
+      }
+    }
+  },
   "issues": {
     "no_discovery": {
       "title": "ESP-NOW devices can't appear in Home Assistant",
       "description": "The options of the MQTT integration keep Home Assistant from finding the ESP-NOW bridge and its devices, so they get no entities.\n\nOpen Settings > Devices & services > MQTT and its options. Turn on discovery, and set the discovery prefix to `homeassistant`. This message then goes away by itself."
+    },
+    "left_in_esphome": {
+      "title": "{name} is in ESPHome too, but no longer uses Wi-Fi",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Remove the old entry of {name}",
+            "description": "The ESP-NOW bridge {name_in_text} works on its USB cable now. ESPHome's integration still has it from its time on Wi-Fi, and shows its firmware and its button as unavailable.\n\nSelect Submit to remove this old entry. The bridge on the cable stays as it is, and so do your devices."
+          }
+        }
+      }
     },
     "bridge_offline": {
       "title": "{name} is offline",
@@ -199,6 +217,9 @@
     },
     "usb_unreachable": {
       "message": "The bridge doesn't answer on its USB port. Try again in a minute"
+    },
+    "no_update_entity": {
+      "message": "The Firmware entity of this bridge is disabled. Enable it first"
     },
     "bridge_online": {
       "message": "This bridge is online, so it stays"

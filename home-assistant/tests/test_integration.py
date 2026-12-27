@@ -743,7 +743,9 @@ async def test_the_name_of_a_device_is_no_markdown_in_repairs(hass, ready, send,
     (issue,) = [i for i in ir.async_get(hass).issues.values() if i.domain == DOMAIN]
     texts = json.loads(TRANSLATIONS.read_text())["issues"]
     for text in texts.values():
-        assert "{name}" not in text["description"]
+        # One with a dialog has its description there
+        dialog = text.get("fix_flow", {}).get("step", {}).get("confirm", text)
+        assert "{name}" not in dialog["description"]
     shown = texts["silent"]["description"].format(**issue.translation_placeholders)
     assert r"\[Fix it\]\(https\:" in shown
     assert r"\!\[\]\(" in shown
