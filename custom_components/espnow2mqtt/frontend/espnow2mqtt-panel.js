@@ -2337,6 +2337,21 @@ class Espnow2MqttPanel extends LitElement {
       <p class="hint" role="status">${text} You can close this page.</p>`;
   }
 
+  // To the editor of a file. For an app of Home Assistant, only the app itself has an address.
+  _renderESPHomeLink(file, text, classes = "") {
+    const page = this._data.esphome_page;
+    const isApp = page.startsWith("/");
+    const path = file.split("/").map(encodeURIComponent).join("/");
+    return html`<a
+      class=${classes}
+      href=${isApp ? page : `${page}/device/${path}`}
+      target=${isApp ? nothing : "_blank"}
+      rel="noreferrer"
+      @click=${(event) => isApp && this._link(event, page)}
+      >${text}</a
+    >`;
+  }
+
   // Firmware from ESPHome or from a file
   _renderFirmware(device, bridge) {
     if (device.update.in_progress) return nothing;
@@ -2414,6 +2429,10 @@ class Espnow2MqttPanel extends LitElement {
                         >the ESP-NOW integration</a
                       >
                       and select the gear.`}
+              ${hasESPHome && this._data.esphome_page && device.esphome_file
+                ? html`Its config is
+                    ${this._renderESPHomeLink(device.esphome_file, device.esphome_file)}.`
+                : nothing}
             </p>
             ${hasNoWayBack(device)
               ? html`<p class="hint">
@@ -2828,7 +2847,6 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _renderCreated({ bridge, file, example }) {
-    const page = this._data.esphome_page;
     return html`
       <h2 id="dialog-title">${file} is in ESPHome</h2>
       <ol class="steps">
@@ -2840,14 +2858,7 @@ class Espnow2MqttPanel extends LitElement {
       </ol>
       <div class="buttons">
         <button class="text" @click=${() => this._openPairing(bridge)}>Pair it</button>
-        <a
-          class="button primary"
-          href=${page}
-          target=${page.startsWith("/") ? nothing : "_blank"}
-          rel="noreferrer"
-          @click=${(event) => page.startsWith("/") && this._link(event, page)}
-          >Open ESPHome</a
-        >
+        ${this._renderESPHomeLink(file, "Open ESPHome", "button primary")}
       </div>
     `;
   }

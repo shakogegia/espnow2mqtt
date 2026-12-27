@@ -456,6 +456,10 @@ def changed_file(hass, entry, later):
     return changed_file
 
 
+def esphome_file(entry):
+    return entry.runtime_data.snapshot()["devices"][0]["esphome_file"]
+
+
 def up_to_date(entry):
     return entry.runtime_data.snapshot()["devices"][0]["up_to_date"]
 
@@ -469,6 +473,7 @@ async def test_the_page_says_what_has_changed_in_esphome(
     assert await changed_file() is None
     assert esphome.asked == asked  # nobody has the page open
     assert not up_to_date(entry)
+    assert esphome_file(entry) is None
 
     hass.data[WATCHERS] = {"somebody"}
     assert await changed_file() is None
@@ -476,6 +481,8 @@ async def test_the_page_says_what_has_changed_in_esphome(
     assert esphome.asked >= asked + 2
     assert esphome.downloads == 1
     assert up_to_date(entry)
+    assert esphome_file(entry) == "garden-sensor.yaml"
+    assert "garden-sensor" not in str(await async_get_config_entry_diagnostics(hass, entry))
 
     # An edit, and then a build that nobody installs
     yaml["has_pending_changes"] = True
@@ -527,10 +534,12 @@ async def test_changes_with_the_same_product_or_another_key(
     del esphome.devices["garden-sensor.yaml"]
     hass.data[WATCHERS] = {"somebody"}
     assert await changed_file() == "b-window.yaml"
+    assert esphome_file(entry) == "b-window.yaml"
     esphome.image = make_image("another", build=6)
     for yaml in esphome.devices.values():
         yaml["device"]["expected_config_hash"] = "22222222"
     assert await changed_file() is None
+    assert esphome_file(entry) is None
 
 
 async def test_an_open_page_asks_esphome_at_once(hass, ws, esphome, broker, public_key):

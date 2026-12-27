@@ -1630,6 +1630,7 @@ def test_it_says_what_has_changed_in_esphome(page):
         page,
         """(data) => {
             data.has_esphome = true;
+            data.esphome_page = window.esphome ?? "http://192.0.2.10:6052";
             data.firmware_key = "key";
             const panel = data.devices.find((d) => d.name === "Desk panel");
             // Without the firmware of the test before
@@ -1670,6 +1671,19 @@ def test_it_says_what_has_changed_in_esphome(page):
     expect(new).not_to_contain_text("Up to date")
     expect(new).not_to_contain_text("Changed in ESPHome")
     expect(new).to_contain_text("ESPHome builds the YAML of this device")
+
+    # Its config
+    expect(new).not_to_contain_text("Its config")
+    say(esphome_file="devices/desk panel.yaml")
+    expect(new).to_contain_text("Its config is devices/desk panel.yaml.")
+    link = new.get_by_role("link", name="devices/desk panel.yaml")
+    expect(link).to_have_attribute(
+        "href", "http://192.0.2.10:6052/device/devices/desk%20panel.yaml"
+    )
+    expect(link).to_have_attribute("target", "_blank")
+    panel.evaluate("(panel) => { window.esphome = '/app/esphome'; panel._receive(panel._data); }")
+    expect(link).to_have_attribute("href", "/app/esphome")
+    expect(link).not_to_have_attribute("target", "_blank")
 
 
 def test_the_lines_for_a_new_device_get_the_key(page):
@@ -1742,7 +1756,7 @@ def test_a_new_device_starts_in_esphome(page):
         "create_in_esphome", {"name": "Garden sensor", "chip": "esp32c3"},
     ]  # fmt: skip
     link = dialog.get_by_role("link", name="Open ESPHome")
-    expect(link).to_have_attribute("href", "http://192.0.2.10:6052")
+    expect(link).to_have_attribute("href", "http://192.0.2.10:6052/device/garden-sensor.yaml")
     expect(link).to_have_attribute("target", "_blank")
     assert link.evaluate("(a) => getComputedStyle(a).color !== getComputedStyle(a).backgroundColor")
     dialog.get_by_role("button", name="Pair it").click()

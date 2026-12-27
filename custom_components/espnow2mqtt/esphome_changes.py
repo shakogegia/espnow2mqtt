@@ -89,6 +89,16 @@ class ESPHomeChanges:
             return name if file.build > build else None
         return None
 
+    def file_of(self, product: str, public_key: str, build: int, title: str) -> str | None:
+        """Return the YAML file that a device was built from, or None."""
+        files = self._files_of(product, public_key)
+        # Several files can have the same product
+        return min(
+            files,
+            key=lambda name: (files[name].build != build, files[name].title != title),
+            default=None,
+        )
+
     def is_up_to_date(self, product: str, public_key: str, build: int) -> bool:
         """Return if ESPHome has just said that there is nothing newer than this build."""
         return self._answered and any(

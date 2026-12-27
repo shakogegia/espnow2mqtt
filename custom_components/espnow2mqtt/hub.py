@@ -1086,13 +1086,14 @@ class Hub:
             self._asks_esphome = False
 
     def _esphome_state(self, device: Device, update: Update | None) -> dict[str, Any]:
-        """Return the YAML file with changes that the device doesn't have yet, or if it has all."""
+        """Return the YAML file of a device, and if it has changes that the device doesn't have."""
         key = self.firmware.public_key
         build = update and _build(update.installed)
         if not (key and build and update.product):
-            return {"changed_file": None, "up_to_date": False}
+            return {"esphome_file": None, "changed_file": None, "up_to_date": False}
         changes = self._esphome_changes
         return {
+            "esphome_file": changes.file_of(update.product, key, build, device.name),
             "changed_file": changes.changed_file(update.product, key, build, device.name),
             "up_to_date": changes.is_up_to_date(update.product, key, build),
         }
