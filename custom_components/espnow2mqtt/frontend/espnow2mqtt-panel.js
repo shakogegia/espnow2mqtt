@@ -690,12 +690,24 @@ class Espnow2MqttPanel extends LitElement {
     return !this._hasUpdate(device) && isOlder ? this._newest() : undefined;
   }
 
+  // Whether ESPHome builds a new version for the device after one click
+  _buildsHere(device) {
+    const { cable, elsewhere } = this._toBuild([device]);
+    return !cable.length && !elsewhere.length;
+  }
+
+  // Whether the card for new firmware is what somebody looks for now. Otherwise the values go first.
+  _needsFirmware(device) {
+    if (this._data.has_esphome && device.changed_file) return true;
+    return Boolean(this._newerVersion(device)) && !this._buildsHere(device);
+  }
+
   // An older device goes on working, so this is no problem
   _renderNewerVersion(device) {
     const newest = this._newerVersion(device);
     if (!newest) return nothing;
-    const { ready, cable, elsewhere } = this._toBuild([device]);
-    if (!cable.length && !elsewhere.length) {
+    if (this._buildsHere(device)) {
+      const { ready } = this._toBuild([device]);
       return html`<div class="newer">
         <p class="hint grow">
           espnow2mqtt ${newest} is out. This device works without it.
@@ -2178,6 +2190,7 @@ class Espnow2MqttPanel extends LitElement {
       manyBridges && (via || !device.route) && ["Bridge", this._bridgeName(bridge)],
     ].filter(Boolean);
     const takesFiles = Boolean(device.update && this._data.firmware_key);
+    const firmwareFirst = takesFiles && this._needsFirmware(device);
     const activity = this._data.activity.filter((a) => a.mac === device.mac);
     let tone = "good";
     if (this._isQuiet(device)) tone = "warn";
@@ -2237,7 +2250,7 @@ class Espnow2MqttPanel extends LitElement {
           : nothing}
         ${this._renderNewerVersion(device)}
       </section>
-      ${takesFiles ? this._renderFirmware(device, bridge) : nothing}
+      ${firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
       <section class="card values">
         <div class="heading"><h2>Values and controls</h2></div>
         ${device.entities.length
@@ -2246,6 +2259,7 @@ class Espnow2MqttPanel extends LitElement {
             </ul>`
           : html`<p class="hint">This device has no values.</p>`}
       </section>
+      ${takesFiles && !firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
       ${this._renderLinks(device, bridge)}
       ${takesFiles ? nothing : this._renderFirmwareSetup(device)} ${this._renderDecisions(device)}
       ${this._renderActivity(activity)}
