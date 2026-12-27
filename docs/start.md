@@ -62,7 +62,7 @@ A board that was paired before doesn't look for a bridge by itself. During the c
 
 ## 6. Connect your own devices {#connect}
 
-- **[With ESPHome](esphome.md):** take a config that you have, replace its Wi-Fi part with a few lines, and install it. This is the easiest way for most devices.
+- **[With ESPHome](esphome.md):** take a config that you have, replace its Wi-Fi part with a few lines, and install it. This is the easiest way for most devices. For a new device, the **ESP-NOW** page [makes the config](esphome.md#first-device).
 - **[With Arduino](arduino.md):** add the library to your own sketch.
 
 Then [pair each device](pairing.md) once, as in step 5. The [examples](examples.md) show how to connect different things. For a simple sensor, there is also a [ready-made one](sensor.md) that needs no config.
