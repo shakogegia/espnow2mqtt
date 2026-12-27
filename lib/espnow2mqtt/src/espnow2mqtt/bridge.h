@@ -259,7 +259,9 @@ class Bridge {
   struct Path {
     Mac radio;
     int8_t rssi = -128;
+    uint64_t heard_at = 0;
     bool takes_long_frames = false;
+    bool is_slow = false;  // it got through only at the lowest rate
     uint32_t failures = 0;   // how often it had too much trouble
     uint32_t successes = 0;  // the last answers that arrived
   };
@@ -548,10 +550,11 @@ class Bridge {
   std::optional<Mac> path_of_copy(Device& device, const Header& header, const RadioInfo& radio,
                                   uint64_t now);
   static Path& path_to(Device& device, const Mac& radio);
-  void note_path(Device& device, const Header& header, const RadioInfo& radio);
+  void note_path(Device& device, const Header& header, const RadioInfo& radio, uint64_t now);
   static bool takes_long_frames(const Device& device, const Mac& mac, const Mac& to);
+  void leave_slow_path(Device& device, uint64_t now);
   static bool is_better(const Path& a, const Path& b);
-  void on_trouble(Device& device, uint32_t trouble);
+  void on_trouble(Device& device, uint32_t trouble, uint64_t now);
   void want_blocks(uint32_t first, Effects& out);
   void on_firmware(const FirmwareTopic& topic, std::string_view payload, Effects& out);
   void on_new_manifest(const std::string& product, Effects& out);

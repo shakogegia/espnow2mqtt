@@ -2428,6 +2428,7 @@ def test_the_activity_says_how_long_a_download_took(page):
                 { ...about, detail: "1.3.0", seconds: null },
                 { ...about, detail: "1.4.0", seconds: 120 },
                 { ...about, detail: "1.5.0", seconds: 118 },
+                { ...about, detail: "1.5.1", seconds: 389, storing: 3, waiting: 0, lost: 1023 },
                 { ...about, detail: "1.6.0", seconds: 41, storing: 26, waiting: 3, lost: 14 },
                 {
                     ...about, detail: "1.7.0", seconds: 13, storing: 2, waiting: 0, lost: 5, size: 975000,
@@ -2449,7 +2450,8 @@ def test_the_activity_says_how_long_a_download_took(page):
     expect(entries.nth(1)).to_contain_text(
         "The device spent 26 s on its flash, and it waited 3 s for data. Packets got lost 14 times."
     )
-    for number, took in enumerate(["41 seconds.", "1 min 58 s.", "2 min."], 1):
+    expect(entries.nth(2)).to_contain_text("Packets got lost more than 1000 times.")
+    for number, took in enumerate(["41 seconds.", "6 min 29 s.", "1 min 58 s.", "2 min."], 1):
         expect(entries.nth(number)).to_contain_text(f"The download took {took}")
     expect(entries.last).not_to_contain_text("The download took")
 
