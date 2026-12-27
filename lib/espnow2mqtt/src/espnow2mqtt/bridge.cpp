@@ -304,20 +304,20 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     device = &admit(mac, out);
   }
 
-  if (const std::optional<Seq> last = device->replay.last();
-      last && header.seq.epoch > last->epoch) {
-    device->commands.device_restarted();
-  }
+  const std::optional<Seq> last = device->replay.last();
+  // An old packet, which anyone can send again, says nothing about the device as it is now:
+  // not that its radio is in range, and not how many of its packets get lost.
+  if (last && header.seq < *last) return Error::Replayed;
+  if (last && header.seq.epoch > last->epoch) device->commands.device_restarted();
   device->commands.drop_expired(now);
   if (radio.source == mac) device->heard_at = now;
   if (!offline) device->loss.add(header.seq, header.tries, radio.source != mac);
   // A device resends its last packet when the answer was lost.
-  if (device->replay.last() == header.seq) {
+  if (last == header.seq) {
     if (device->refused) return *device->refused;
     const std::optional<Mac> path = path_of_copy(*device, header, radio, now);
     return path ? answer(*device, *packet, *path, now, out) : Result<void>();
   }
-  if (device->replay.last() && header.seq < *device->replay.last()) return Error::Replayed;
   const bool described = device->stored && device->stored->hash == header.desc_hash;
   if (!is_recent(header.peer_epoch, now) &&
       (device->elsewhere ||  // else it would take the device back from the other bridge
