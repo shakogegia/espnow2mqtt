@@ -2130,6 +2130,59 @@ def test_it_says_if_an_esp8266_does_not_come_back(page):
     expect(running).to_contain_text("install firmware over USB")
 
 
+def test_a_new_board_takes_the_place_of_a_broken_one(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            const old = data.devices.find((d) => d.name === "Garden sensor");
+            const twin = { ...old, mac: "a90203040506", device_id: null };
+            data.devices = data.devices.filter((d) => !window.gone || d !== old);
+            return { ...data, devices: [...data.devices, twin] };
+        }""",
+    )
+    panel.evaluate(
+        """(panel) => {
+            const call = panel._call.bind(panel);
+            panel._call = async (type, message) => {
+                await call(type, message);
+                if (type === "replacement") {
+                    if (message.by !== "a90203040506") throw new Error("Not this one");
+                    return {
+                        name: "Garden sensor", kept: ["sensor.garden_sensor_temperature"],
+                        gone: ["Status"], users: ["Too hot"],
+                    };
+                }
+                if (type === "replace_device") {
+                    window.gone = true;
+                    panel._receive(panel._data);
+                }
+            };
+        }"""
+    )
+    device_row(page, "Garden sensor").first.click()
+    page.get_by_role("button", name="Replace", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Replace Garden sensor")
+    # The one with the same name is chosen already
+    choice, replace = dialog.get_by_label("New device"), dialog.get_by_role("button", name="Replace")
+    expect(choice).to_have_value("a90203040506")
+    expect(choice.locator("option:checked")).to_have_text("Garden sensor (A9:02:03:04:05:06)")
+    expect(dialog).to_contain_text("One entity takes over the old ID")
+    expect(dialog).to_contain_text("they go away: Status.")
+    choice.select_option(label="Mailbox")
+    expect(dialog.get_by_role("alert")).to_have_text("Not this one")
+    expect(dialog).not_to_contain_text("One entity")
+    expect(replace).to_be_disabled()
+    choice.select_option("a90203040506")
+    replace.click()
+    expect(dialog.get_by_role("heading")).to_have_text("The old device is replaced")
+    expect(dialog.get_by_role("listitem")).to_have_text("Too hot")
+    call, values = panel.evaluate("(panel) => panel.calls.at(-1)")
+    assert call == "replace_device" and values["by"] == "a90203040506" != values["mac"]
+    dialog.get_by_role("button", name="Done").click()
+    assert page.url.endswith("/device/a90203040506")
+
+
 def test_a_device_can_replace_the_one_that_it_was_on_wifi(page):
     device_row(page, "Garden sensor").click()
     expect(page.get_by_text("Values and controls")).to_be_visible()
@@ -2151,7 +2204,7 @@ def test_a_device_can_replace_the_one_that_it_was_on_wifi(page):
     offer.get_by_role("button", name="Replace the old one").click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_role("heading")).to_have_text("Replace the old Garden?")
-    expect(dialog).to_contain_text("2 entities get their old IDs back")
+    expect(dialog).to_contain_text("2 entities take over the old IDs")
     expect(dialog.get_by_role("listitem").first).to_have_text("sensor.garden_temperature")
     expect(dialog).to_contain_text("they go away: WiFi Signal, Status.")
     dialog.get_by_role("button", name="Replace").click()

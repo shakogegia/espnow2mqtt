@@ -1,9 +1,11 @@
-"""Keeps the entities of a device that was on Wi-Fi with ESPHome before.
+"""Keeps the entities of a device that was on Wi-Fi with ESPHome before, or on another board.
 
 Home Assistant then has it twice, and automations, dashboards and the history look at the old one.
-Both are the same board, so they have the same MAC address.
+What was on Wi-Fi before is the same board, so it has the same MAC address. For another board, a
+person says which one it replaces.
 """
 
+import asyncio
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -20,11 +22,14 @@ from .handover import ESPHOME
 SETTINGS = ("aliases", "area_id", "device_class", "hidden_by", "icon", "labels", "name")
 
 
+REMOVE_TIMEOUT = 10  # seconds, until the entities of a forgotten device are gone
+
+
 @dataclass(frozen=True)
 class Before:
-    """What ESPHome's integration still has of a device."""
+    """What Home Assistant still has of the old device."""
 
-    entry: ConfigEntry
+    entry: ConfigEntry | None  # of ESPHome's integration, if it was there
     device: dr.DeviceEntry
     pairs: list[tuple[er.RegistryEntry, er.RegistryEntry]]  # the old entity and the new one
     gone: list[er.RegistryEntry]  # the old ones that the device doesn't have any more
@@ -33,7 +38,9 @@ class Before:
     def snapshot(self, hass: HomeAssistant) -> dict[str, Any]:
         """Return what the page shows."""
         return {
-            "name": self.device.name_by_user or self.device.name or self.entry.title,
+            "name": self.device.name_by_user
+            or self.device.name
+            or (self.entry.title if self.entry else ""),
             "kept": [old.entity_id for old, _ in self.pairs],
             "gone": [old.name or old.original_name or old.entity_id for old in self.gone],
             "users": sorted(
@@ -56,12 +63,32 @@ def async_find_before(hass: HomeAssistant, mac: str, device_id: str | None) -> B
     device = next((d for d in devices if connection in getattr(d, "connections", ())), None)
     if device is None:
         return None
-    entities = er.async_get(hass)
+    olds = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    return _compare(hass, entry, device, devices, olds, device_id)
+
+
+@callback
+def async_find_replaced(hass: HomeAssistant, old_id: str, device_id: str) -> Before:
+    """Return what a device can take over from another one, both by their IDs in the registry."""
+    device = dr.async_get(hass).async_get(old_id)
+    olds = er.async_entries_for_device(er.async_get(hass), old_id, include_disabled_entities=True)
+    return _compare(hass, None, device, [device], olds, device_id)
+
+
+def _compare(
+    hass: HomeAssistant,
+    entry: ConfigEntry | None,
+    device: dr.DeviceEntry,
+    devices: list[dr.DeviceEntry],
+    olds: list[er.RegistryEntry],
+    device_id: str,
+) -> Before:
     new = _by_name(
-        er.async_entries_for_device(entities, device_id, include_disabled_entities=True),
+        er.async_entries_for_device(
+            er.async_get(hass), device_id, include_disabled_entities=True
+        ),
         dr.async_get(hass).async_get(device_id),
     )
-    olds = er.async_entries_for_config_entry(entities, entry.entry_id)
     old = _by_name(olds, device)
     pairs = [(entity, new[name]) for name, entity in old.items() if name in new]
     kept = {entity.entity_id for entity, _ in pairs}
@@ -93,9 +120,32 @@ def _by_name(
     return {name: entity for entity in entities if count[name := name_of(entity)] == 1}
 
 
+async def async_wait_until_gone(hass: HomeAssistant, before: Before) -> None:
+    """Wait until MQTT has removed a forgotten device, and remove what it leaves behind."""
+    entities = er.async_get(hass)
+
+    def rest() -> list[er.RegistryEntry]:
+        return er.async_entries_for_device(
+            entities, before.device.id, include_disabled_entities=True
+        )
+
+    old_ids = [old.entity_id for old, _ in before.pairs]
+    try:
+        async with asyncio.timeout(REMOVE_TIMEOUT):
+            # An ID is free only after its state is gone, too
+            while rest() or any(map(hass.states.get, old_ids)):
+                await asyncio.sleep(0.05)
+    except TimeoutError:
+        for old in rest():
+            entities.async_remove(old.entity_id)
+
+
 async def async_keep_entities(hass: HomeAssistant, before: Before, device_id: str) -> None:
     """Remove the old device, and give its entity IDs and settings to the new one."""
-    await hass.config_entries.async_remove(before.entry.entry_id)
+    if before.entry:
+        await hass.config_entries.async_remove(before.entry.entry_id)
+    else:
+        await async_wait_until_gone(hass, before)
     entities = er.async_get(hass)
     for old, new in before.pairs:
         if new.entity_id in entities.entities:  # or it went meanwhile

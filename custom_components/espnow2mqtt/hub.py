@@ -7,7 +7,7 @@ retained discovery message for Home Assistant's MQTT integration, which says wha
 import asyncio
 from collections import defaultdict, deque
 from collections.abc import Callable
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta
 import json
 import logging
@@ -62,7 +62,7 @@ from .links import (
     parse_links,
     trigger_kind,
 )
-from .moved_device import async_find_before, async_keep_entities
+from .moved_device import Before, async_find_before, async_find_replaced, async_keep_entities
 from .pictures import Pictures
 from .problems import Problem, Problems
 from .updates import FirmwareUpdates
@@ -1207,6 +1207,44 @@ class Hub:
         if (before := async_find_before(self._hass, mac, device_id)) is None:
             raise self._error("nothing_before")
         await async_keep_entities(self._hass, before, device_id)
+
+    def _replaced(self, mac: str, by: str) -> tuple[Before, str]:
+        """Return what one device can take over from another, and its ID in the registry."""
+        old_id, new_id = (self._registry_id(f"{DOMAIN}_{self._device(m).mac}") for m in (mac, by))
+        if mac == by or not old_id or not new_id:
+            raise self._error("not_replaceable")
+        return async_find_replaced(self._hass, old_id, new_id), new_id
+
+    @callback
+    def replacement(self, mac: str, by: str) -> dict[str, Any]:
+        """Return what is kept if another device takes the place of this one."""
+        return self._replaced(mac, by)[0].snapshot(self._hass)
+
+    async def async_replace_device(self, mac: str, by: str) -> None:
+        """Forget a device, and give another one its entity IDs, settings and links."""
+        before, device_id = self._replaced(mac, by)
+        if not await self.async_forget(mac):
+            await self.async_remove_device(mac)  # its bridge doesn't know it any more
+        await async_keep_entities(self._hass, before, device_id)
+        await self._async_move_links(mac, by)
+
+    async def _async_move_links(self, mac: str, by: str) -> None:
+        name = self._device(by).bridge
+        bridge = self._bridge(name)
+        mark = self._approvals.key_mark(by)
+        links: list[Link] = []
+        for link in bridge.links:
+            moved = link
+            if mark and link.source == mac:
+                moved = replace(moved, source=by, key_mark=mark)
+            if link.target == mac:
+                moved = replace(moved, target=by)
+            if moved is not link and not self._works(moved, name):
+                continue
+            if not any(other.same_place(moved) for other in links):
+                links.append(moved)
+        if links != bridge.links:
+            await self._async_publish_links(bridge, links)
 
     async def async_remove_bridge(self, name: str) -> None:
         """Clear the messages of a bridge that is gone or has another name now."""
