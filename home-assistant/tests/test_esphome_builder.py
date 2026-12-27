@@ -12,7 +12,7 @@ from homeassistant import components
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 
-from custom_components.espnow2mqtt import esphome_builder
+from custom_components.espnow2mqtt import esphome_builder, hub as hub_module
 from custom_components.espnow2mqtt.const import WATCHERS
 from custom_components.espnow2mqtt.diagnostics import async_get_config_entry_diagnostics
 from custom_components.espnow2mqtt.esphome_builder import percent_of
@@ -230,6 +230,23 @@ async def build(hass, ws, entry):
 
 def state_of(entry):
     return entry.runtime_data.snapshot()["devices"][0]["build"]
+
+
+async def test_a_build_runs_until_the_installation_starts(
+    hass, ws, entry, esphome, broker, monkeypatch
+):
+    monkeypatch.setattr(hub_module, "START_TIMEOUT", 5)
+    assert (await ws("build", mac=MAC))["success"]
+    async with asyncio.timeout(5):
+        while not broker.installs:
+            await asyncio.sleep(0.01)
+    await asyncio.sleep(0.1)
+    # Without this, the page would ask a person to install it
+    assert state_of(entry)["running"]
+    broker.say(latest="1.3.0 (build 5)", in_progress=True)
+    async with asyncio.timeout(2):
+        while state_of(entry):
+            await asyncio.sleep(0.01)
 
 
 async def test_a_build_goes_to_the_device(hass, ws, entry, esphome, broker, build):
