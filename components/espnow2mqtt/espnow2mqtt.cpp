@@ -59,8 +59,13 @@ static constexpr uint32_t SEND_TIMEOUT_MS = 10 * 1000;
 static constexpr uint32_t RETRY_START_MS[] = {60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000};
 // How many starts in a row have failed. A restart keeps this memory, and a power loss leaves anything in it, so it
 // counts only together with its check and after a restart of our own.
-static RTC_NOINIT_ATTR uint32_t failed_starts;
-static RTC_NOINIT_ATTR uint32_t failed_starts_check;
+#if CONFIG_SOC_RTC_FAST_MEM_SUPPORTED || CONFIG_SOC_RTC_SLOW_MEM_SUPPORTED
+#define E2M_KEPT_OVER_RESTART RTC_NOINIT_ATTR
+#else
+#define E2M_KEPT_OVER_RESTART __NOINIT_ATTR  // the ESP32-C2 has no such memory
+#endif
+static E2M_KEPT_OVER_RESTART uint32_t failed_starts;
+static E2M_KEPT_OVER_RESTART uint32_t failed_starts_check;
 static constexpr uint32_t FAILED_STARTS_CHECK = 0xE2D1FA11;
 // A button press must not act much later
 static constexpr uint32_t MESSAGE_LIFETIME_MS = 30 * 1000;

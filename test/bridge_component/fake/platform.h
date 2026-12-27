@@ -36,6 +36,7 @@ struct Restart {
 };
 
 #define RTC_NOINIT_ATTR
+#define __NOINIT_ATTR
 
 inline constexpr e2m::Mac BRIDGE_MAC = {0x34, 0x85, 0x18, 0x0D, 0x0E, 0x0F};
 
