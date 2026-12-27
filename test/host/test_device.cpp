@@ -782,20 +782,40 @@ struct PairingRig : Rig {
     return c;
   }
 
-  // Answers the PairReq in the last step and takes the new key.
+  // Answers the request in the last step and takes the new key.
   DeviceEffects& respond() {
     Result<Packet> request = open_plain(last.send->bytes);
-    CHECK(request.ok() && request->header.type == PacketType::PairReq);
+    CHECK(request.ok());
     CHECK(last.send->to == kBroadcast);
+    if (request->header.type == PacketType::CodePairReq) {
+      const CodePairReq asked = *decode_code_pair_req(request->payload);
+      const KeyPair own = *code_key_pair(code, asked.session, kDeviceMac);
+      const CodePairingResult result = *derive_code_pairing(
+          *shared_secret(own.private_key, asked.device), asked, own.public_key, kBridgeMac);
+      key = result.key;
+      return answer(PacketType::CodePairResp,
+                    encode(CodePairResp{asked.device, own.public_key, result.confirm}));
+    }
+    CHECK_EQ(request->header.type, PacketType::PairReq);
     PublicKey device_key = *decode_pair_req(request->payload);
     PairingResult result = *derive_pairing(
         *shared_secret(bridge_keys.private_key, device_key),
         PairingTranscript{device_key, bridge_keys.public_key, kDeviceMac, kBridgeMac, code});
     key = result.key;
-    const Header header{PacketType::PairResp, kBridgeMac, Seq{77, bridge_counter++}, flash.epoch,
-                        0, 2};
-    Bytes payload = encode(PairResp{device_key, bridge_keys.public_key, result.confirm});
+    return answer(PacketType::PairResp,
+                  encode(PairResp{device_key, bridge_keys.public_key, result.confirm}));
+  }
+
+  DeviceEffects& answer(PacketType type, const Bytes& payload) {
+    const Header header{type, kBridgeMac, Seq{77, bridge_counter++}, flash.epoch, 0, 2};
     return keep(session.receive(*frame_plain(header, payload), kBridgeMac, ++now));
+  }
+
+  // Goes on until the device sends another request, or gives up.
+  void next_request() {
+    do {
+      tick(20);
+    } while (!last.send && !last.notice);
   }
 };
 
@@ -885,6 +905,57 @@ TEST(device_refuses_a_bridge_without_the_code) {
   while (!rig.last.notice) rig.tick(100);
   CHECK(rig.last.notice == Notice::WrongPairingCode);
   CHECK(rig.flash.key.bytes == kKey.bytes);
+}
+
+TEST(device_with_a_code_also_asks_bridges_that_know_only_the_old_request) {
+  for (const std::string& code : {std::string("204816"), std::string()}) {
+    PairingRig rig(DeviceFlash{}, code);
+    for (int request = 0; request < 4 * 13; ++request) {
+      REQUIRE(rig.last.send.has_value());
+      const Result<Header> header = peek_header(rig.last.send->bytes);
+      REQUIRE_OK(header);
+      const bool old = code.empty() || request / 13 % 2 == 1;
+      CHECK_EQ(header->type, old ? PacketType::PairReq : PacketType::CodePairReq);
+      const CodeSupport support = code.empty() ? CodeSupport::NoCode : CodeSupport::HasCode;
+      CHECK_EQ(header->peer_epoch, old ? static_cast<uint32_t>(support) : 0u);
+      rig.next_request();
+    }
+  }
+}
+
+TEST(device_with_a_code_pairs_with_an_old_bridge) {
+  PairingRig rig(DeviceFlash{}, "204816");
+  rig.code = "204816";
+  while (peek_header(rig.last.send->bytes)->type != PacketType::PairReq) rig.next_request();
+  rig.respond();
+  CHECK_EQ(rig.sent().header.type, PacketType::Describe);
+  rig.hear(flag(rig.sent().header.seq.counter, &Ack::resync));
+  rig.ack();
+  CHECK(rig.last.notice == Notice::Paired);
+}
+
+TEST(device_lets_nobody_try_more_than_three_codes_in_one_search) {
+  for (const bool old : {false, true}) {
+    PairingRig rig(DeviceFlash{}, "204816");
+    std::set<Bytes> requests;
+    int tries = 0;
+    while (!rig.last.notice) {
+      const PacketType wanted = old ? PacketType::PairReq : PacketType::CodePairReq;
+      if (peek_header(rig.last.send->bytes)->type == wanted) {
+        const Bytes payload = open_plain(rig.last.send->bytes)->payload;
+        CHECK(requests.insert(payload).second);  // new keys each time
+        rig.code = "00000" + std::to_string(tries++);
+        rig.respond();
+        CHECK(!rig.last.send.has_value());
+        if (rig.last.notice) break;
+      }
+      rig.next_request();
+      REQUIRE(tries <= 3);
+    }
+    CHECK_EQ(tries, 3);
+    CHECK(rig.last.notice == Notice::WrongPairingCode);
+    CHECK(!rig.session.paired());
+  }
 }
 
 TEST(device_ignores_an_answer_to_another_device) {

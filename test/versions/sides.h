@@ -66,6 +66,7 @@ struct DeviceStart {
   bool stays_awake = false;
   bool from_sleep = false;
   bool has_tag = false;  // a tag reader, which releases before 0.10.0 don't know
+  std::string pairing_code;
 };
 
 class DeviceSide {

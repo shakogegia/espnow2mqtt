@@ -935,6 +935,22 @@ async def test_the_pairing_code_goes_first(ws, mqtt_mock):
     assert (await ws("pair", bridge="nope"))["error"]["translation_key"] == "unknown_bridge"
 
 
+async def test_the_code_can_come_after_the_device_asked(entry, ready, ws, send):
+    pairing = lambda: bridge(entry)["pairing"]  # noqa: E731
+    await send(topic=f"{BRIDGE}/state", payload=state("ON", ""))
+    needs_code = state("ON", "refused", MAC, "NeedsCode")
+    await send(topic=f"{BRIDGE}/state", payload=needs_code)
+    assert (pairing()["status"], pairing()["message"]) == ("open", "NeedsCode")
+
+    entry.runtime_data._bridges["bridge"].pairing.ends_at -= 100
+    assert (await ws("pair", bridge="bridge", code="204816"))["success"]
+    assert PERMIT_JOIN_SECONDS - 2 <= pairing()["ends_in"] <= PERMIT_JOIN_SECONDS
+    # The bridge still says what happened last
+    with_code = {**needs_code, "pairing_code": "set"}
+    await send(topic=f"{BRIDGE}/state", payload=with_code)
+    assert (pairing()["status"], pairing()["message"]) == ("open", None)
+
+
 async def test_nothing_goes_to_a_bridge_that_is_offline(ws, send, mqtt_mock):
     await send(topic=f"{BRIDGE}/availability", payload="offline")
     mqtt_mock.async_publish.reset_mock()

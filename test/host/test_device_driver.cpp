@@ -702,6 +702,35 @@ TEST(driver_on_mains_power_looks_for_a_bridge_until_it_finds_one) {
   CHECK(node.driver->paired());
 }
 
+TEST(driver_waits_longer_after_each_search_with_a_wrong_code) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.code = "204816";
+  node.start();
+  const auto open_with_another_code = [&] {
+    air.mqtt("espnow2mqtt/bridge/set/pairing_code", "204817");
+    node.permit_join();
+  };
+  for (const uint64_t wait_s : {30, 60, 120, 240, 480, 960, 1920, 3600, 3600}) {
+    open_with_another_code();
+    node.notices.clear();
+    while (node.driver->pairing()) node.pass(5);
+    CHECK(node.notices == std::vector<Notice>{Notice::WrongPairingCode});
+    air.now += wait_s * 1000 - 1000;
+    node.pass(500);
+    CHECK(!node.driver->pairing());
+    node.pass(1000);
+    CHECK(node.driver->pairing());
+  }
+
+  open_with_another_code();
+  while (node.driver->pairing()) node.pass(5);
+  // Its button, or a restart, starts over at once
+  node.driver->pair();
+  CHECK(node.driver->pairing());
+}
+
 TEST(driver_on_mains_power_repeats_a_state_before_it_expires) {
   Air air;
   Node node(air);

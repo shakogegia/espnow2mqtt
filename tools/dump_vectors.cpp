@@ -58,6 +58,28 @@ int dump_pairing(const PrivateKey& device_private, const PrivateKey& bridge_priv
   return 0;
 }
 
+// Both sides of a pairing with a code. The keys are new in each run.
+int dump_code_pairing(const SessionId& session, const Mac& device, const Mac& bridge,
+                      const std::string& code) {
+  Result<KeyPair> of_device = code_key_pair(code, session, device);
+  Result<KeyPair> of_bridge = code_key_pair(code, session, device);
+  if (!of_device || !of_bridge) return 1;
+  Result<SharedSecret> shared = shared_secret(of_device->private_key, of_bridge->public_key);
+  if (!shared) return 1;
+  const CodePairReq request{session, of_device->public_key};
+  Result<CodePairingResult> result =
+      derive_code_pairing(*shared, request, of_bridge->public_key, bridge);
+  if (!result) return 1;
+  std::printf("code_pairing device_private=%s bridge_private=%s session=%s device=%s bridge=%s "
+              "code=%s request=%s response=%s key=%s\n",
+              hex(of_device->private_key).c_str(), hex(of_bridge->private_key).c_str(),
+              hex(session).c_str(), hex(device).c_str(), hex(bridge).c_str(),
+              hex(Bytes(code.begin(), code.end())).c_str(), hex(encode(request)).c_str(),
+              hex(encode(CodePairResp{request.device, of_bridge->public_key, result->confirm})).c_str(),
+              hex(result->key.bytes).c_str());
+  return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -73,7 +95,13 @@ int main() {
   }
   const Bytes report = {0x02, 0x01, 0x03, 0x00, 0x00, 0xac, 0x41, 0x02, 0x01, 0x01};
   const Bytes ack = {0x2a, 0x00, 0x00, 0x00, 0x03};
-  return dump_frame(key, Header{PacketType::Report, device, Seq{3, 41}, 7, 0x5a17, 2}, report) |
+  int failed = 0;
+  // Enough for both halves of the map from a code to a point, which a hash chooses
+  for (uint8_t i = 0; i < 16; ++i) {
+    failed |= dump_code_pairing(SessionId{i, 0x5e}, device, bridge,
+                                std::string(i == 0 ? "correct horse 4711" : "204816"));
+  }
+  return failed | dump_frame(key, Header{PacketType::Report, device, Seq{3, 41}, 7, 0x5a17, 2}, report) |
          dump_frame(key, Header{PacketType::Ack, bridge, Seq{0x01000000, 0xfffffffe}, 3, 0x5a17, 0}, ack) |
          dump_pairing(device_private, bridge_private, device, bridge, "") |
          dump_pairing(device_private, bridge_private, device, bridge, "correct horse 4711");

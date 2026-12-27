@@ -134,6 +134,7 @@ struct Rig {
   uint32_t counter = 0;
   uint32_t batch = 0;
   std::vector<ReportItem> commands;  // for the next Hello
+  bool only_old = false;  // the bridge doesn't know CodePairReq
   bool forget = false;
   bool update = false;
   uint8_t sensor = 0, button = 0, light = 0;
@@ -172,14 +173,26 @@ struct Rig {
 
   void answer(PacketType type, uint32_t epoch, const Bytes& payload) {
     const Header header{type, kBridgeMac, Seq{9, counter++}, epoch, 0, kTtl};
-    port.heard.push_back(type == PacketType::PairResp ? *frame_plain(header, payload)
+    const bool plain = packet_info(type).framing == Framing::Plain;
+    port.heard.push_back(plain ? *frame_plain(header, payload)
                                                      : *seal(key, header, payload));
   }
 
   void answer(const Bytes& frame) {
     const Result<Header> header = peek_header(frame);
     REQUIRE_OK(header);
+    if (header->type == PacketType::CodePairReq) {
+      if (only_old) return;
+      const CodePairReq request = *decode_code_pair_req(open_plain(frame)->payload);
+      const KeyPair own = *code_key_pair("kitchen", request.session, kDeviceMac);
+      const CodePairingResult result = *derive_code_pairing(
+          *shared_secret(own.private_key, request.device), request, own.public_key, kBridgeMac);
+      key = result.key;
+      return answer(PacketType::CodePairResp, header->seq.epoch,
+                    encode(CodePairResp{request.device, own.public_key, result.confirm}));
+    }
     if (header->type == PacketType::PairReq) {
+      if (!only_old) return;
       const PublicKey device_key = *decode_pair_req(open_plain(frame)->payload);
       const PairingResult result = *derive_pairing(
           *shared_secret(bridge_keys.private_key, device_key),
@@ -270,6 +283,10 @@ TEST(a_device_fits_on_the_stack_of_an_esp8266) {
   rig.measure("pair() again", [&] { rig.device->pair(); });
   rig.run("loop() while it pairs again");
   CHECK_EQ(rig.paired, 2);
+  rig.only_old = true;
+  rig.device->pair();
+  rig.run("loop() while it pairs with an old bridge", 1000);
+  CHECK_EQ(rig.paired, 3);
 
   rig.update = true;
   rig.device->set(rig.sensor, 2);
