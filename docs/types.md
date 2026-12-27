@@ -31,7 +31,7 @@ This is what a device can be, how it appears in Home Assistant, and the name of 
 | Display or speaker for messages | Notify, which the action `notify.send_message` writes to | [`messages`](#messages) |
 | Tag for keys, a bag or a car | Device tracker, home or away | [`presence`](#presence) |
 | Any text that the device reports | Sensor | `text_sensors` |
-| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](device-actions.md) | `watch` |
+| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](device-actions.md#read-a-state) | `platform: espnow2mqtt_device` of a sensor, or `watch` |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 

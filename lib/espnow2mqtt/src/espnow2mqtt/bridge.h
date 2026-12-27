@@ -534,7 +534,11 @@ class Bridge {
   void close_links(const Mac& target, std::string_view control, std::string_view back,
                    Effects& out);
   void restart_links(const Mac& mac, uint64_t now, Effects& out);
-  static void tell_failure(const ControlLink& link, Error error, Effects& out);
+  void try_link(std::string_view line, uint64_t now, Effects& out);
+  void tell_failure(const ControlLink& link, Error error, Effects& out) const;
+  // For the page, which can't see what the bridge does by itself
+  void tell_result(std::string_view result, std::string_view line, Effects& out) const;
+  bool listens_now(const Mac& mac, uint64_t now) const;
   Result<void> control(const ControlLink& link, std::string_view command, Wanted wanted,
                        uint64_t now, Effects& out);
   bool changes_a_link(const Device& device, Incoming& incoming) const;
@@ -542,6 +546,8 @@ class Bridge {
   void ask_known_states(Effects& out);
   bool hear_known_state(std::string_view topic, std::string_view payload, Effects& out);
   static void note_state(Device& device, const Entity& entity, const Value& value);
+  static void note_cover(KnownState& known, const Value& value);
+  bool knows_enough(const ControlLink& link, const Entity& entity) const;
   bool is_linked(const Mac& mac) const;
   bool works_offline(const Device& device, Incoming& incoming) const;
   static bool can_wait(const Device& device, Incoming& incoming);

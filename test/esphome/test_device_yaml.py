@@ -718,6 +718,17 @@ espnow2mqtt_device:
             ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "efbd1ec2"],
         )
 
+    def test_no_key_starts_as_those_of_the_library(self):
+        names = ("e2m_e2m_light", "💧 e2m_forget 水 水")
+        more = "button:\n" + "".join(f"  - {{platform: template, name: {n}}}\n" for n in names)
+        code, output, main = esphome(
+            ["compile", "--only-generate"], f"{BASE}{more}espnow2mqtt_device:\n"
+        )
+        self.assertEqual(code, 0, output)
+        light, forget = re.findall(r"->add\(\"(\w+)\", \w+\);", main)[-2:]
+        self.assertEqual(light, "light")
+        self.assertRegex(forget, "^forget_[0-9a-f]{8}$")
+
     def test_too_much_for_the_bridge(self):
         # As encode() counts it, without the version
         meter = "{platform: template, name: Phase %02d power, unit_of_measurement: W, %s}"
@@ -890,6 +901,80 @@ class Robots(unittest.TestCase):
             "'DOCK' can't be a fan speed",
         )
         self.refuse(f"vacuums: {{id: v, name: V, {speeds}}}", "fan_speeds")
+
+
+class HomeAssistantStates(unittest.TestCase):
+    """Sensors of the platform espnow2mqtt_device, which follow a state of Home Assistant."""
+
+    STATES = """
+  - {platform: espnow2mqtt_device, id: outside, entity_id: sensor.outside}
+  - {platform: espnow2mqtt_device, id: brightness, entity_id: light.desk, attribute: brightness}
+binary_sensor:
+  - {platform: espnow2mqtt_device, id: door, entity_id: binary_sensor.door, name: Door}
+text_sensor:
+  - {platform: espnow2mqtt_device, id: weather, entity_id: weather.home, name: Weather, internal: false}
+"""
+
+    # After the sensors of BASE
+    CONFIG = BASE.replace("switch:", STATES.strip("\n") + "\nswitch:") + "espnow2mqtt_device: {id: bridge}"
+    ALONE = BASE.split("sensor:")[0] + "sensor:" + STATES.split("binary_sensor:")[0] + "espnow2mqtt_device:"
+
+    def test_they_ask_the_bridge(self):
+        config = self.CONFIG
+        code, output, main = esphome(["compile", "--only-generate"], config)
+        self.assertEqual(code, 0, output)
+        for watch in (
+            '"sensor.outside", outside',
+            '"light.desk#brightness", brightness',
+            '"binary_sensor.door", door',
+            '"weather.home", weather',
+        ):
+            self.assertIn(f"bridge->add_watch({watch});", main)
+
+    def test_they_stay_on_the_device_unless_the_yaml_says_so(self):
+        _, _, main = esphome(["compile", "--only-generate"], self.CONFIG)
+        added = re.findall(r'bridge->add\("\w+", (\w+)\);', main)
+        self.assertEqual(added, ["Temperature", "humidity", "long_" * 7, "weather", "relay"])
+
+    def test_a_device_that_only_reads_has_something_to_do(self):
+        code, output, _ = esphome(["config"], self.ALONE)
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("Nothing on this device has a 'name'", output)
+
+    def test_bad_paths(self):
+        for state, reason in (
+            ("entity_id: light", "must look like light.desk"),
+            ("entity_id: light.desk, attribute: Brightness", "can't be watched"),
+            ("attribute: brightness", "'entity_id' is a required option"),
+        ):
+            with self.subTest(state):
+                sensor = f"sensor: [{{platform: espnow2mqtt_device, id: it, {state}}}]\n"
+                code, output, _ = esphome(["config"], BASE.split("sensor:")[0] + sensor + "espnow2mqtt_device:")
+                self.assertNotEqual(code, 0, "it was accepted")
+                self.assertIn(reason, output)
+
+    def test_all_of_them_fit_into_one_packet(self):
+        def config(count: int) -> str:
+            # Each takes 23 bytes, and a packet has room for 207
+            sensors = "".join(
+                f"  - {{platform: espnow2mqtt_device, id: s{n}, entity_id: sensor.living_room_{n:03}}}\n"
+                for n in range(count)
+            )
+            watch = "{entity_id: sensor.living_room_000, on_value: []}"  # counts once
+            return BASE.split("sensor:")[0] + "sensor:\n" + sensors + f"espnow2mqtt_device: {{watch: [{watch}]}}"
+
+        code, output, _ = esphome(["config"], config(9))
+        self.assertEqual(code, 0, output)
+        code, output, _ = esphome(["config"], config(10))
+        self.assertNotEqual(code, 0, "it was accepted")
+        self.assertIn("reads 10 states of Home Assistant, and their names take 230 bytes", output)
+
+    def test_the_clock_of_the_bridge_counts_too(self):
+        text = BASE.split("sensor:")[0] + "time: [{platform: espnow2mqtt_device}]\n"
+        watches = ", ".join(f"{{entity_id: sensor.living_room_{n:03}, on_value: []}}" for n in range(9))
+        code, output, _ = esphome(["config"], text + f"espnow2mqtt_device: {{watch: [{watches}]}}")
+        self.assertNotEqual(code, 0, "it was accepted")
+        self.assertIn("reads 10 states", output)
 
 
 class Generated(unittest.TestCase):

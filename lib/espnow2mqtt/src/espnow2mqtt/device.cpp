@@ -326,15 +326,15 @@ Result<void> DeviceSession::check_room(size_t events) const {
 }
 
 Result<void> DeviceSession::watch(const std::vector<std::string>& paths) {
-  // Every Hello must have room for all of them and a confirm.
-  if (Result<Bytes> encoded = encode(Hello{true, Seq{}, paths}); !encoded) return encoded.error();
-  watched_.clear();
+  // An answer reaches the first one only, and the second would wait forever.
+  std::vector<std::string> once;
   for (const std::string& path : paths) {
-    // An answer reaches the first one only, and the second would wait forever.
-    const bool twice = std::any_of(watched_.begin(), watched_.end(),
-                                   [&](const Watched& w) { return w.path == path; });
-    if (!twice) watched_.push_back(Watched{path});
+    if (std::find(once.begin(), once.end(), path) == once.end()) once.push_back(path);
   }
+  // Every Hello must have room for all of them and a confirm.
+  if (Result<Bytes> encoded = encode(Hello{true, Seq{}, once}); !encoded) return encoded.error();
+  watched_.clear();
+  for (std::string& path : once) watched_.push_back(Watched{std::move(path)});
   ask_at_ = 0;
   unknown_after_.reset();
   stalled_ = false;

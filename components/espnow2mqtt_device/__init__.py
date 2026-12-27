@@ -185,6 +185,8 @@ MAX_VERSION = 31  # kMaxFirmwareVersion
 PUBLIC_KEY_SIZE = 65  # SigningKey
 MAX_STRING = 63  # kMaxString
 MAX_CALL_DATA = 200  # a call must fit into one packet, together with the names in it
+# What one packet has room for: kMaxSealedPayload less the flags, a confirm and the count of a Hello
+MAX_WATCHED = 207
 
 DOORS = ("door", "garage", "gate")  # opens_a_door()
 
@@ -560,15 +562,20 @@ def _full_name(entity: ConfigType, full_config: ConfigType) -> str:
     return f"{devices[entity[CONF_DEVICE_ID].id][CONF_NAME]} {name}".strip()
 
 
+def _without_prefix(key: str) -> str:
+    return re.sub(f"^({RESERVED_PREFIX})+", "", key)
+
+
 def _automatic_key(entity: ConfigType, name: str, taken: set[str]) -> str:
     # An id that ESPHome made up changes with the order in the file
     id_ = entity[CONF_ID]
     text = id_.id.lower() if id_.is_manual else slugify(name)
-    key = re.sub(r"[^a-z0-9_]", "", text).removeprefix(RESERVED_PREFIX)[:MAX_KEY]
+    key = _without_prefix(re.sub(r"[^a-z0-9_]", "", text))[:MAX_KEY]
     if name and not id_.is_manual and _loses_letters(name, key):
         # Several names could end as the same key, and its number would depend on their order
         end = f"{zlib.crc32(name.encode()):08x}"
-        key = f"{key[: MAX_KEY - len(end) - 1].strip('_')}_{end}".removeprefix("_")
+        start = _without_prefix(key[: MAX_KEY - len(end) - 1].strip("_"))
+        key = f"{start}_{end}".removeprefix("_")
     key = key or "main"
     others = (f"{key[: MAX_KEY - 3]}_{number}" for number in count(2))
     return next(free for free in chain([key], others) if free not in taken)
@@ -584,6 +591,35 @@ def _with_all_entities(config: ConfigType, full_config: ConfigType) -> ConfigTyp
             keys.add(key)
             lists[kind].append({CONF_ID: entity[CONF_ID], CONF_KEY: key})
     return _check_entities({**config, **lists})
+
+
+# The entities of the platform espnow2mqtt_device that follow a state of Home Assistant
+STATE_PLATFORMS = ("sensor", "binary_sensor", "text_sensor")
+TIME_PATH = "bridge.time"  # kTimePath
+
+
+def _watched_paths(config: ConfigType, full_config: ConfigType) -> list[str]:
+    """Return what the device asks the bridge for, each path once."""
+    watched = list(config[CONF_WATCH])
+    for domain in STATE_PLATFORMS:
+        watched += [e for e in full_config.get(domain, []) if e.get(CONF_PLATFORM) == DOMAIN]
+    paths = [
+        f"{watch[CONF_ENTITY_ID]}#{watch[CONF_ATTRIBUTE]}" if CONF_ATTRIBUTE in watch else watch[CONF_ENTITY_ID]
+        for watch in watched
+    ]
+    if any(clock.get(CONF_PLATFORM) == DOMAIN for clock in full_config.get("time", [])):
+        paths.append(TIME_PATH)
+    return list(dict.fromkeys(paths))
+
+
+def _check_watched(config: ConfigType, full_config: ConfigType) -> None:
+    paths = _watched_paths(config, full_config)
+    if (size := sum(1 + len(path) for path in paths)) > MAX_WATCHED:
+        raise cv.Invalid(
+            f"The device reads {len(paths)} states of Home Assistant, and their names take {size} "
+            f"bytes. It names all of them in one packet, which has room for {MAX_WATCHED}. Read "
+            "fewer states, or let Home Assistant put several into one template sensor"
+        )
 
 
 def _title(entity: ConfigType) -> str:
@@ -606,7 +642,8 @@ def _warn_about_the_rest(config: ConfigType, full_config: ConfigType) -> None:
             ", ".join(unknown),
         )
     acts = _has_action(full_config, "call", "tag_scanned")
-    does_more = config[CONF_RELAY] or config[CONF_WATCH] or acts
+    reads = any(path != TIME_PATH for path in _watched_paths(config, full_config))
+    does_more = config[CONF_RELAY] or reads or acts
     if not listed and not others and not does_more:
         _LOGGER.warning(
             "Nothing on this device has a 'name', so Home Assistant only shows how well it is connected. "
@@ -847,6 +884,7 @@ def _final_validate(config: ConfigType) -> ConfigType:
                     path=[name, index],
                 )
     _warn_about_the_rest(config, full_config)
+    _check_watched(config, full_config)
     if (size := _description_size(config, full_config)) > MAX_DESCRIPTION:
         raise cv.Invalid(
             f"The names, units and so on of {len(_entities(config))} entities take {size} bytes or "

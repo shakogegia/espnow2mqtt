@@ -249,7 +249,7 @@ const CALL_RESULTS = {
 
 // What a link does, on a button and in a row. Then the same for the end of it
 const COMMANDS = {
-  TOGGLE: ["Toggle", "Toggle"],
+  TOGGLE: ["Toggle", "Toggle", "Turn off again", "Off again"],
   ON: ["Turn on", "Turn on", "Turn off again", "Off again"],
   OFF: ["Turn off", "Turn off", "Turn on again", "On again"],
   OPEN: ["Open", "Open", "Close again", "Closed again"],
@@ -259,7 +259,33 @@ const COMMANDS = {
   DARKER: ["Darker", "Dim"],
   // "position=40", which has no word of its own
   POSITION: ["Set position", "Move"],
+  // Of a blind: open, stop, close and stop, one with each press
+  NEXT: ["One button", "Open, stop or close"],
 };
+// The bridge needs links_version 3 for a toggle with an end, and for NEXT
+const ONE_BUTTON_VERSION = 3;
+// With 4, it says what it did, and does it for the page
+const RESULTS_VERSION = 4;
+
+// What the bridge says when it could not do it, with the name of what it controls. "waits" is
+// for a device that sleeps or is gone: it gets the command only if it is back within a minute.
+const LINK_FAILURES = {
+  waits: (name) => `${name} was not listening, so this may have done nothing`,
+  UnknownDevice: (name) => `The bridge no longer has ${name}, so this did nothing`,
+  UnknownEntity: (name) => `${name} no longer has this control, so this did nothing`,
+  QueueFull: (name) => `Too much was waiting for ${name}, so this did nothing`,
+};
+const linkFailure = (result, name) =>
+  (LINK_FAILURES[result] ?? ((n) => `${n} could not do this, so it did nothing`))(name);
+// The worst comes first
+const LINK_RESULTS = ["no_answer", "unknown", "failed", "waits", "nothing", "ran", "back"];
+const resultRank = (result) =>
+  LINK_RESULTS.includes(result) ? LINK_RESULTS.indexOf(result) : LINK_RESULTS.indexOf("failed");
+const isLinkFailure = (result) => resultRank(result) <= LINK_RESULTS.indexOf("waits");
+
+const plainLink = ({ source, trigger, when, target, control, command }) => ({
+  source, trigger, when, target, control, command,
+});
 const DIMMING = ["BRIGHTER", "DARKER"];
 const LINK_DELAYS = [30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
 const MAX_LINK_DELAY = 24 * 60 * 60; // seconds, also in links.py
@@ -404,7 +430,7 @@ const AGAIN_TIMES = 3;
 const AGAIN_WHILE = 60 * 60 * 1000;
 
 const isProblem = (a) =>
-  ["offline", "refused", "quiet", "low_battery", "update_failed"].includes(a.type) ||
+  ["offline", "refused", "quiet", "low_battery", "update_failed", "link_failed"].includes(a.type) ||
   (a.type === "started" && ["crash", "watchdog", "brownout"].includes(a.message)) ||
   a.type === "logged" ||
   (a.type === "call" && CALL_PROBLEMS.includes(a.result));
@@ -459,6 +485,11 @@ const ACTIVITY = {
   tag: ["nfc-variant", (a) => `${a.name}: ${a.detail} read a tag`],
   control: ["toggle-switch-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
   sensor: ["eye-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
+  link_failed: [
+    "lightbulb-alert-outline",
+    (a) => linkFailure(a.message, `${a.name}: ${a.detail}`).replace(", so this", ", so direct control"),
+    (a) => a.message === "waits" && "It gets a command only if it is back within a minute.",
+  ],
   call: [
     "play-circle-outline",
     (a) => {
@@ -487,6 +518,7 @@ class Espnow2MqttPanel extends LitElement {
     _found: { state: true },
     _bridgesUpdating: { state: true },
     _checking: { state: true },
+    _trying: { state: true },
     _upload: { state: true },
     _buildError: { state: true },
     _dragging: { state: true },
@@ -2049,15 +2081,47 @@ class Espnow2MqttPanel extends LitElement {
 
   // What is added paused stays in Home Assistant, and the bridge doesn't do it for now
   _changeLinks(bridge, remove, add, paused = false) {
-    const plain = ({ source, trigger, when, target, control, command }) => ({
-      source, trigger, when, target, control, command,
-    });
     return this._call("change_links", {
       bridge: bridge.name,
-      remove: remove.map(plain),
-      add: add.map(plain),
+      remove: remove.map(plainLink),
+      add: add.map(plainLink),
       paused: Boolean(paused),
     });
+  }
+
+  // The bridge does it now, as if the button was pressed. So nobody has to walk there, or
+  // wait for a sensor.
+  async _tryLinks(bridge, links) {
+    const id = JSON.stringify(links.map(plainLink));
+    this._trying = id;
+    let message;
+    try {
+      const { results } = await this._call("try_links", {
+        bridge: bridge.name,
+        links: links.map(plainLink),
+      });
+      message = this._tryMessage(links, results);
+    } catch (error) {
+      message = error.message;
+    }
+    if (this._trying === id) this._trying = undefined;
+    this._fire("hass-notification", { message });
+  }
+
+  _tryMessage(links, results) {
+    const at = results.reduce((worst, r, i) => (resultRank(r) < resultRank(results[worst]) ? i : worst), 0);
+    const [link, result] = [links[at], results[at]];
+    if (result === "no_answer") return "The bridge did not answer. Check that it is online.";
+    if (result === "unknown") {
+      return "The bridge doesn't do this by itself yet. Wait a moment, and try again.";
+    }
+    if (isLinkFailure(result)) {
+      return `${linkFailure(result, this._entityName(link.target, link.control))}.`;
+    }
+    if (result === "nothing") return "There was nothing to do, because the light is off.";
+    return splitCommand(link.command).seconds === null
+      ? "The bridge did this now."
+      : "The bridge did this now, and it ends as it always does.";
   }
 
   async _changeLinksNow(bridge, remove, add, paused = false) {
@@ -2208,7 +2272,17 @@ class Espnow2MqttPanel extends LitElement {
       end = `${limits.side === "above" ? "below" : "above"} ${withUnit(limits.end, entity.unit)}`;
       if (seconds) end += `, ${linkDelay(seconds)} later`;
     }
-    const now = link.works ? this._stateNow(entity, link.when) : "";
+    // What the bridge said last about one of them, and the worst of that
+    const said = links.map((l) => l.last).filter(Boolean);
+    const last = said.reduce((a, b) => (!a || b.at > a.at ? b : a), undefined);
+    const failed = links
+      .filter((l) => l.last && isLinkFailure(l.last.result))
+      .sort((a, b) => resultRank(a.last.result) - resultRank(b.last.result))[0];
+    const ran = { ran: "Ran", back: "Ended", nothing: "Had nothing to do" }[last?.result];
+    // A button says when it was pressed, which is the same once the bridge says that it ran
+    const now = link.works && !(ran && entity?.trigger === "event") ? this._stateNow(entity, link.when) : "";
+    const canTry = link.works && !link.paused && (bridge.health.links_version ?? 1) >= RESULTS_VERSION;
+    const tryId = JSON.stringify(links.map(plainLink));
     let problem = "";
     if (link.new_key) {
       problem = `${source ? this._name(source) : "The device"} was paired again. Is it still the same device?`;
@@ -2221,7 +2295,12 @@ class Espnow2MqttPanel extends LitElement {
       const silent = [link.source, ...links.map((l) => l.target)]
         .map((mac) => this._data.devices.find((d) => d.mac === mac))
         .find((d) => d && this._isQuiet(d));
-      if (silent) problem = `${this._name(silent)} is silent, so this does nothing until it is back.`;
+      if (silent) {
+        problem = `${this._name(silent)} is silent, so this does nothing until it is back.`;
+      } else if (failed) {
+        const name = this._entityName(failed.target, failed.control, device);
+        problem = `${ago(failed.last.at, this._now)}, ${linkFailure(failed.last.result, name)}.`;
+      }
     }
     const between = (i) => (i === 0 ? "" : i === links.length - 1 ? " and " : ", ");
     const turn = (event) => {
@@ -2260,6 +2339,10 @@ class Espnow2MqttPanel extends LitElement {
                     style="background: ${color}"
                   ></span>`}
             ${seconds === null ? nothing : html`<small>${again} ${end}</small>`}
+            ${command === "NEXT" ? html`<small>The next one with each press</small>` : nothing}
+            ${ran && !link.paused && !failed
+              ? html`<small class="last">${ran} ${ago(last.at, this._now).toLowerCase()}</small>`
+              : nothing}
           </span>
         </span>
         ${problem ? html`<small class="problem">${problem}</small>` : nothing}
@@ -2283,6 +2366,15 @@ class Espnow2MqttPanel extends LitElement {
                 .checked=${!link.paused}
                 @change=${turn}
               />
+              ${canTry
+                ? this._renderIconButton(
+                    "play",
+                    "Try it now",
+                    () => this._tryLinks(bridge, links),
+                    "",
+                    this._trying === tryId,
+                  )
+                : nothing}
               ${this._renderIconButton("pencil", "Change", () => {
                 this._dialog = this._linkDialog(device, bridge, links);
               })}`
@@ -2340,8 +2432,9 @@ class Espnow2MqttPanel extends LitElement {
     // Toggling and dimming are for a button. What follows a sensor has to know what it does
     const version = bridge.health.links_version ?? 1;
     const isOffered = (c) =>
-      (trigger.kind === "event" || !["TOGGLE", ...DIMMING].includes(c)) &&
-      (version >= 2 || !DIMMING.includes(c));
+      (trigger.kind === "event" || !["TOGGLE", "NEXT", ...DIMMING].includes(c)) &&
+      (version >= 2 || !DIMMING.includes(c)) &&
+      (version >= ONE_BUTTON_VERSION || c !== "NEXT");
     const shared = (list) =>
       (list[0]?.commands ?? []).filter(
         (c) => isOffered(c) && list.every((other) => other.commands.includes(c)),
@@ -2365,7 +2458,8 @@ class Espnow2MqttPanel extends LitElement {
       ...(command === "ON" && range("color") ? ["color"] : []),
     ];
     const tint = tints.includes(dialog.tint) ? dialog.tint : undefined;
-    const kelvins = mireds && [Math.ceil(1e6 / mireds[1] / 50) * 50, Math.floor(1e6 / mireds[0] / 50) * 50];
+    // Rounded as the values themselves, or the field could refuse what is set already
+    const kelvins = mireds && [toKelvin(mireds[1]), toKelvin(mireds[0])];
     const kelvin = tint === "white" ? dialog.kelvin : undefined;
     const color = tint === "color" ? (dialog.color ?? "#ffffff") : undefined;
     // Fans count their speeds differently, so one field is only for those that count alike
@@ -2374,7 +2468,8 @@ class Espnow2MqttPanel extends LitElement {
     const speed = sameSpeeds ? dialog.speed : undefined;
     const position = command === "POSITION" ? dialog.position : undefined;
 
-    const canEnd = Boolean(COMMANDS[command]?.[2]) && version >= 2;
+    const canEnd =
+      Boolean(COMMANDS[command]?.[2]) && version >= (command === "TOGGLE" ? ONE_BUTTON_VERSION : 2);
     const isPresence = PRESENCE.includes(trigger.deviceClass) && trigger.when === "on";
     let usualSeconds = isPresence ? 300 : null;
     if (trigger.kind === "value") usualSeconds = 0;
@@ -2474,7 +2569,10 @@ class Espnow2MqttPanel extends LitElement {
     let endHint = "";
     if (ends && trigger.kind === "event") {
       const stays = { ON: " What is on already stays on.", OFF: " What is off already stays off." };
-      endHint = `If it happens again, the time starts again.${stays[command] ?? ""}`;
+      endHint =
+        command === "TOGGLE"
+          ? "A press turns it on for this time. A press while it is on turns it off at once."
+          : `If it happens again, the time starts again.${stays[command] ?? ""}`;
     } else if (ends) {
       endHint = "If the sensor falls silent, that counts as the end.";
     } else if (trigger.kind === "value" && end !== undefined) {
@@ -2605,6 +2703,13 @@ class Espnow2MqttPanel extends LitElement {
               position: n,
             }))}
             <p class="hint">0% is closed, and 100% is open.</p>`
+        : nothing}
+      ${command === "NEXT"
+        ? html`<p class="hint">
+            ${commands.includes("STOP")
+              ? "Each press does the next of open, stop, close and stop."
+              : "Each press opens it or closes it, in turn."}
+          </p>`
         : nothing}
       ${canEnd
         ? chips("And then", "link-end", [null, again], ends ? again : null, (o) => o ?? "Nothing", (o) =>
@@ -6014,6 +6119,10 @@ class Espnow2MqttPanel extends LitElement {
       display: flex;
       gap: 8px;
       margin-left: auto;
+    }
+    /* Four of them, so that the text keeps its room */
+    .link:not(.asks) .answers {
+      gap: 0;
     }
     .activity .row {
       min-height: 44px;

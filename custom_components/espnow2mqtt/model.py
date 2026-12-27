@@ -1,0 +1,146 @@
+"""What the hub knows of bridges and devices.
+
+The hub fills these from what the bridges say on MQTT. The page and the other parts read them.
+"""
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from homeassistant.util import dt as dt_util
+
+from .links import Link
+
+LOSSY_AFTER = 1800  # seconds. Somebody can be moving the device, or the Wi-Fi is busy for a while
+GAPS_ALIKE = 5  # of those, so that a door that opens in between doesn't matter
+
+
+def integer(value: Any) -> int | None:
+    """Return a whole number of a message as it is, and nothing for anything else."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+@dataclass
+class Contact:
+    """The last time that a device was heard. Home Assistant remembers it over a restart."""
+
+    last_seen: str | None = None
+    rssi: int | None = None
+    loss: int | None = None
+    route: str | None = None  # the name of a relay, or Bridge
+    relay: str | None = None  # its MAC address, if the bridge says it
+    relays: int | None = None  # how many its packet passed, if the bridge says it
+    first_relay: str | None = None  # the MAC address of the other one, if there are two
+    relay_rssi: int | None = None  # how well the relay, or the first of two, hears it
+    awake: bool = False  # it never sleeps
+    awake_ms: int | None = None  # one that sleeps, for each time that it wakes
+    wakes_every: int | None = None  # seconds
+    battery: dict[str, int] | None = None  # what its user says about it, see async_set_battery()
+    quiet: bool = False  # it should have reported since
+    gaps: list[int] = field(default_factory=list)  # seconds between its last reports
+    low_battery: bool = False
+    lossy_since: str | None = None  # every report since then came with a high packet loss
+
+
+    @property
+    def is_lossy(self) -> bool:
+        """Return if the packet loss has been high for long, and not just in a bad moment."""
+        if not self.lossy_since or not self.last_seen:
+            return False
+        lasted = datetime.fromisoformat(self.last_seen) - datetime.fromisoformat(self.lossy_since)
+        return lasted.total_seconds() >= LOSSY_AFTER
+
+    @property
+    def interval(self) -> int | None:
+        """The seconds between its reports, if it has a timer for them."""
+        for gap in sorted(self.gaps, reverse=True):
+            if sum(abs(other - gap) <= gap / 10 for other in self.gaps) >= GAPS_ALIKE:
+                return gap
+        return None
+
+
+@dataclass
+class Device:
+    """A paired device, as its discovery message describes it."""
+
+    mac: str
+    bridge: str
+    name: str
+    model: str
+    sw_version: str  # of its own firmware
+    library: str  # the version of espnow2mqtt in it, or empty if it is too old to say it
+    components: dict[str, dict[str, Any]]
+
+    @property
+    def expire_after(self) -> int | None:
+        """The seconds after which a silent device counts as gone, if it says so."""
+        times = [integer(c.get("expire_after")) for c in self.components.values()]
+        return min((time for time in times if time and time > 0), default=None)
+
+    @property
+    def comes_and_goes(self) -> bool:
+        """Whether the bridge says if it is home. Then its silence is no problem."""
+        return any(c.get("platform") == "device_tracker" for c in self.components.values())
+
+
+@dataclass
+class Update:
+    """The firmware of a device that takes updates through the bridge."""
+
+    installed: str
+    latest: str
+    in_progress: bool
+    percent: int | None  # none until the download starts, and 100 while the device restarts
+    problem: str  # why the last try failed
+    product: str  # which firmware fits, or empty if the bridge is too old to say it
+
+
+@dataclass
+class Download:
+    """The last time that a device got a firmware from the bridge, from the start to the end."""
+
+    started: datetime
+    seconds: int | None = None
+    # What the device says about it: the seconds that went into its flash and into waiting for
+    # data, and how often packets got lost. The bridge adds how it sent it.
+    report: dict[str, int] | None = None
+
+
+@dataclass
+class Pairing:
+    """The last pairing on a bridge. The device is a MAC address."""
+
+    status: str = "idle"  # open, paired, refused, timeout or cancelled
+    device: str | None = None
+    message: str | None = None
+    ends_at: float | None = None  # on the event loop's clock
+
+
+@dataclass
+class Restore:
+    """How a new bridge got the devices of an earlier one from the backup."""
+
+    at: datetime
+    done_at: datetime | None = None  # when the last device was back
+
+
+@dataclass
+class Bridge:
+    """A bridge, under the name in its topics."""
+
+    name: str
+    online: bool = False
+    since: datetime = field(default_factory=dt_util.utcnow)  # when it went online or offline
+    offline_since: datetime | None = None  # if Home Assistant has seen it go
+    restore: Restore | None = None
+    has_code: bool = False
+    pairing: Pairing = field(default_factory=Pairing)
+    health: dict[str, Any] = field(default_factory=dict)
+    backup: str = ""  # in the bridge's words
+    backup_state: str = ""  # off, none, on, unreadable or failed
+    led_pin: int | None = None  # if Home Assistant has set it
+    led_inverted: bool = False
+    led_color: bool = False
+    antenna_low: list[int] = field(default_factory=list)  # its pins, by their level
+    antenna_high: list[int] = field(default_factory=list)
+    links: list[Link] = field(default_factory=list)
