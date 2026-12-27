@@ -445,8 +445,18 @@ void Espnow2MqttComponent::publish_health_() {
   health.free_heap = esp_get_free_heap_size();
   health.devices = this->bridge_->device_count();
   health.temperature = this->temperature_.read();
+  health.low_power = this->has_low_power_();
   e2m::Message message = e2m::health_message(this->bridge_->id(), health);
   this->enqueue_message_({std::move(message.topic), std::move(message.payload), true, true});
+}
+
+bool Espnow2MqttComponent::has_low_power_() const {
+  // A frame may be on its way with the other power
+  if (this->power_)
+    return this->power_->usual() == Power::LOW;
+  // From WifiPower, or from the YAML
+  int8_t power;
+  return esp_wifi_get_max_tx_power(&power) == ESP_OK && power <= LOW_POWER;
 }
 
 // The devices of a bridge on Wi-Fi are on the router's channel. If it gets the firmware for a USB cable, it stays there,

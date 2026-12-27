@@ -441,4 +441,7 @@ TEST(health_has_what_a_support_question_needs) {
                R"("free_heap":120000,"devices":3,"max_devices":32,"max_links":64,"links_version":2})");
   CHECK(health_message(kBridge, {90, 7, -61, 6, 120000, 3, 42}).payload.find(R"("links_version":2,"temperature":42})") !=
         std::string::npos);
+  BridgeHealth low;
+  low.low_power = true;
+  CHECK(health_message(kBridge, low).payload.find(R"("low_power":true})") != std::string::npos);
 }

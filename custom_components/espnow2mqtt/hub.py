@@ -186,6 +186,7 @@ HEALTH_FIELDS = (
     "max_links",
     "links_version",
     "temperature",
+    "low_power",
 )
 
 
