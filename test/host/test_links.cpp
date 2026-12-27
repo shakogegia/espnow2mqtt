@@ -700,6 +700,28 @@ TEST(what_somebody_wants_meanwhile_counts_more_than_the_end) {
   CHECK(house.lamp_gets() == light(false));
 }
 
+// Somebody wants what comes in the end anyway, only earlier.
+TEST(lamp_that_somebody_turns_off_while_it_is_out_of_reach_goes_off_later) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  for (const bool restart : {false, true}) {
+    house.motion(true);
+    CHECK(house.lamp_gets() == light(true));
+    CHECK(house.lamp_gets().empty());
+    house.note(house.bridge.on_mqtt_message(kSet, "OFF", house.now));
+    CHECK(house.open != links_text({}));
+    if (restart) house.restart();
+    house.wait_without_lamp(60 * kMinute);
+    house.lamp_says_hello();
+    CHECK(house.lamp_gets() == light(false));
+    CHECK(house.lamp_gets().empty());
+    house.wait(1000);
+    CHECK_EQ(house.open, links_text({}));
+    house.motion(false);
+    house.wait(2 * kMinute);
+    CHECK(house.lamp_gets().empty());
+  }
+}
+
 TEST(command_that_the_lamp_has_missed_does_not_undo_a_newer_one) {
   SensorHouse house({{"motion", "on", "light", "ON+60"}});
   house.motion(true);

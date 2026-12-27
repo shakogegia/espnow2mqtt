@@ -359,6 +359,17 @@ void Bridge::close_links(const Mac& target, std::string_view control, std::strin
   }
 }
 
+// Somebody has already sent what they set back in the end.
+void Bridge::end_links(const Mac& target, const Entity& entity, std::string_view back,
+                       Effects& out) {
+  for (RunningLink& running : links_) {
+    if (!running.open || !sets_back(running.link, target, entity.key, back)) continue;
+    running.back_at.reset();
+    running.setting_back = entity.id;
+  }
+  save_open_links(out);
+}
+
 // It has another firmware, so its entities can mean something else.
 void Bridge::restart_links(const Mac& mac, uint64_t now, Effects& out) {
   for (RunningLink& running : links_) {
@@ -388,18 +399,26 @@ Result<void> Bridge::control(const ControlLink& link, std::string_view command, 
   const std::optional<uint64_t> usual =
       command_deadline(description, *entity, target.listening, now);
   CommandQueue::Lifetime life{usual};
-  // A cover would move when nobody expects it, and a siren would sound
-  const bool can_wait =
-      can_toggle(entity->kind) && (command == "OFF" || !acts_now_or_never(*entity));
-  if (wanted != Wanted::Now && can_wait) {
-    life.deadline = now + kPatientLifetimeMs;
-    life.patient = true;
-    // Whoever gives a lamp power at its wall switch wants light
-    if (wanted == Wanted::Back) life.after_restart = usual;
+  if (wanted != Wanted::Now && can_wait(*entity, command)) {
+    life = back_lifetime(usual, now);
+    if (wanted != Wanted::Back) life.after_restart.reset();
   } else if (wanted != Wanted::Back) {
     life.deadline = std::min(usual.value_or(now + kLinkLifetimeMs), now + kLinkLifetimeMs);
   }
   return set_control(link.target, target, *entity, command, life, now, out);
+}
+
+// A cover would move when nobody expects it, and a siren would sound.
+bool Bridge::can_wait(const Entity& entity, std::string_view command) {
+  return can_toggle(entity.kind) && (command == "OFF" || !acts_now_or_never(entity));
+}
+
+CommandQueue::Lifetime Bridge::back_lifetime(std::optional<uint64_t> usual, uint64_t now) {
+  CommandQueue::Lifetime life{now + kPatientLifetimeMs};
+  life.patient = true;
+  // Whoever gives a lamp power at its wall switch wants light
+  life.after_restart = usual;
+  return life;
 }
 
 // An old measurement must not switch anything.

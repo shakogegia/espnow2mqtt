@@ -209,6 +209,7 @@ struct Node {
   float level = 0;
   bool lamp = false;
   bool lamp_is_free = false;  // the user took away what sets it back
+  std::optional<bool> lamp_wanted;  // the user has set it, and that counts more than a link
   bool report_all = true;
 
   // Bookkeeping for the checks.
@@ -377,6 +378,7 @@ class World {
   // started.
   bool lamp_is_right(size_t target) const {
     const Node& node = nodes_[target];
+    if (node.lamp_wanted) return node.lamp == *node.lamp_wanted;
     const bool door = std::any_of(plan_.begin(), plan_.end(), [&](const Plan& plan) {
       return plan.target == target && nodes_[plan.source].door;
     });
@@ -1334,6 +1336,12 @@ class World {
     set_doors(true);
     lamps_follow_ = true;
     settle();
+    const bool only_off = random_.chance(0.5);
+    for (Node& node : nodes_) {
+      if (node.config.listening && random_.chance(0.3)) set_lamp(node, only_off);
+    }
+    // To turn it off is what the link wants in the end, so that waits for the device, too
+    if (!only_off) settle();
     for (Node& node : nodes_) {
       if (node.config.listening) node.busy_until = g_now + 100 * 1000;
     }
@@ -1343,6 +1351,19 @@ class World {
       reboot_bridge();
     }
     settle();
+  }
+
+  // Home Assistant does, some time after the doors have opened.
+  void set_lamp(Node& node, bool only_off) {
+    const std::string topic = command_topic(node.config.mac, "lamp");
+    if (!connected_ || !listens_to(subscriptions_, topic)) return;
+    for (uint32_t i = only_off ? 1 : random_.below(3) + 1; i > 0; --i) {
+      node.lamp_wanted = !only_off && random_.chance(0.5);
+      trace("the user turns the lamp of %02x %s", node.config.mac[5],
+            *node.lamp_wanted ? "on" : "off");
+      tell_bridge(topic, *node.lamp_wanted ? "ON" : "OFF");
+      for (uint32_t wait = random_.below(3000); wait > 0 && g_failures == 0; --wait) step();
+    }
   }
 
   void set_doors(bool open) {
