@@ -339,6 +339,7 @@ class DeviceSession {
   bool hello_due_ = false;
   bool nudged_ = false;
   bool hello_was_last_ = true;
+  std::optional<uint64_t> heard_at_;  // the bridge, by its last answer
   std::optional<uint64_t> last_hello_;
   uint32_t hello_gap_ms_ = kHelloGapMs;
   std::vector<Watched> watched_;

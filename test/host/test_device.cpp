@@ -444,6 +444,31 @@ TEST(device_searches_every_channel_and_then_gives_up) {
   CHECK(rig.report() == (std::vector<ReportItem>{{kDoor, true}, {kTemperature, 1.0f}}));
 }
 
+TEST(device_stays_longer_where_the_bridge_answered_a_moment_ago) {
+  Rig rig(true);
+  const auto stay = [&rig] {
+    const uint64_t start = rig.now;
+    while (rig.last.channel.value_or(kHome) == kHome && rig.now - start < 5000) rig.tick(1);
+    return rig.now - start;
+  };
+  rig.tick();
+  rig.ack();
+
+  // It could be a relay, and the devices behind it need it here
+  REQUIRE_OK(rig.session.set_value(kDoor, true));
+  const uint64_t start = rig.now;
+  rig.tick();
+  CHECK(stay() >= 1200);
+  const std::vector<uint8_t> channels = rig.ignore();
+  CHECK(rig.now - start < kRequestLifetimeMs);
+  CHECK_EQ((std::set<uint8_t>(channels.begin(), channels.end()).size()), 13u);
+
+  // After a search that failed, it doesn't wait again
+  rig.tick(4000);
+  CHECK(rig.last.send.has_value());
+  CHECK(stay() < 400);
+}
+
 TEST(device_remembers_the_channel_where_it_was_answered) {
   Rig rig;
   REQUIRE_OK(rig.session.set_value(kDoor, true));

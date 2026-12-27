@@ -18,6 +18,11 @@ static_assert(std::size(kKnownChannelWaitsMs) == kKnownChannelSends);
 // with an ESP32-C3, distort their own signal at full power, and nobody understands it.
 constexpr size_t kOtherPowerEnds = 2 * kKnownChannelSends;
 constexpr uint8_t kLowPowerWins = 3;  // so many show that a board needs low power
+// After an answer in this time, the bridge is most likely still on its channel, but busy. A relay
+// that searches elsewhere would leave the devices behind it alone.
+constexpr uint32_t kHeardLatelyMs = 10 * 1000;
+constexpr size_t kPatientSends = 10;  // take as long as the round that they replace
+constexpr uint32_t kPatientWaitMs = 100;
 constexpr uint32_t kSearchWaitMs = 40;
 constexpr size_t kSearchSends = 2;  // per channel
 constexpr size_t kSearchRounds = 2;
@@ -540,8 +545,14 @@ std::optional<DeviceSession::Attempt> DeviceSession::attempt(size_t sends) const
     }
     sends -= kKnownChannelSends;
   }
+  size_t round = 0;
+  if (heard_at_ && request_->first_sent - *heard_at_ < kHeardLatelyMs) {
+    if (sends < kPatientSends) return Attempt{flash_.channel, kPatientWaitMs, usual};
+    sends -= kPatientSends;
+    round = 1;
+  }
   const size_t searched = sends / kSearchSends;
-  const size_t round = searched / std::size(kChannels);
+  round += searched / std::size(kChannels);
   if (round >= kSearchRounds) return std::nullopt;
   // The first search is for a bridge that moved to another channel. After that, it may be
   // the power too.
@@ -634,6 +645,7 @@ void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
     // A listening device waits longer before it tries again instead.
     if (!config_.listening) searches_to_skip_ = static_cast<uint8_t>((1 << failed_searches_) - 1);
   }
+  heard_at_.reset();
   stalled_ = true;
   const bool hurries = unfinished_ && failed_searches_ == 1;
   resume_at_ = now + (hurries ? kUpdateRetryMs : kFirstRetryMs << failed_searches_);
@@ -714,6 +726,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   }
 
   reached_bridge_ = true;
+  heard_at_ = now;
   connected_ = !ack->forgotten;
   if (ack->forgotten) return be_forgotten(out);
   bridge_epoch_ = packet.header.seq.epoch;
