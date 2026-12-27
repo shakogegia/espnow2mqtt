@@ -6,6 +6,7 @@ Your devices appear in Home Assistant through its MQTT integration. This project
 - [make the config of a new device](esphome.md#first-device) in ESPHome
 - see the signal, packet loss, battery and last contact of each device
 - [find a good place](range.md#place) for a device, with its signal live
+- let a device [show which one it is](esphome.md#identify), such as with a blinking LED
 - see [what needs attention](#what-needs-attention), and which device connects through which relay
 - look up [what happened](#recent-activity)
 - [allow a device to run an action or read a state](device-actions.md)

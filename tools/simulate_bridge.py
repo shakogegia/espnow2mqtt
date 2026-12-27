@@ -80,6 +80,7 @@ DEVICES = [
         entity("number", "brightness", "Brightness", "60", min=0, max=100, step=1),
         entity("select", "mode", "Mode", "comfort", options=["eco", "comfort"]),
         entity("button", "restart", "Restart"),
+        entity("button", "identify", "Identify", device_class="identify", entity_category="config"),
     ]),
     device("a10203040505", "Bedroom climate", "ESP32-C3", -66, 1,
            [temperature("20.8"), battery("78")], 900),
