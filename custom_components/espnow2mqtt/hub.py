@@ -6,7 +6,7 @@ retained discovery message for Home Assistant's MQTT integration, which says wha
 
 import asyncio
 from collections import defaultdict, deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 import json
@@ -437,6 +437,9 @@ class Hub:
             mqtt.async_subscribe_connection_status(hass, self._on_connection),
             hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
             hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),
+            hass.bus.async_listen(
+                dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_deleted, _is_deletion
+            ),
             async_track_time_interval(hass, self._find_problems, QUIET_CHECK),
             async_track_time_interval(hass, self.async_look_at_esphome, ESPHOME_CHECK),
         ]
@@ -957,9 +960,7 @@ class Hub:
         self._online_bridge(device.bridge)
         done = self._forgetting.setdefault(mac, self._hass.loop.create_future())
         try:
-            await mqtt.async_publish(
-                self._hass, f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}forget", "PRESS", 1
-            )
+            await self._async_press_forget(mac)
             async with asyncio.timeout(FORGET_TIMEOUT):
                 await asyncio.shield(done)
         except TimeoutError:
@@ -967,6 +968,10 @@ class Hub:
         finally:
             self._forgetting.pop(mac, None)
         return True
+
+    async def _async_press_forget(self, mac: str) -> None:
+        topic = f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}forget"
+        await mqtt.async_publish(self._hass, topic, "PRESS", 1)
 
     async def async_install(self, mac: str) -> None:
         """Let the bridge send the newest firmware to a device."""
@@ -1269,6 +1274,23 @@ class Hub:
     def _on_registry(self, event: Event[Any]) -> None:
         if self._devices or self._bridges:
             self._changed()
+
+    @callback
+    def _on_deleted(self, event: Event[Any]) -> None:
+        """Let the bridge forget a device that a person deleted, or it would announce it again."""
+        # Without MQTT all of them go, and nobody has deleted a device
+        if not self._hass.config_entries.async_loaded_entries(mqtt.DOMAIN):
+            return
+        for domain, identifier in event.data["device"]["identifiers"]:
+            if domain == mqtt.DOMAIN and (found := DEVICE_ID.fullmatch(identifier)):
+                # MQTT can be the first to read that the bridge has forgotten it
+                self._hass.loop.call_soon(self._forget_deleted, found[1])
+
+    @callback
+    def _forget_deleted(self, mac: str) -> None:
+        device = self._devices.get(mac)
+        if device and self._bridge(device.bridge).online:
+            self._hass.async_create_task(self._async_press_forget(mac))
 
     @callback
     def _on_discovery(self, msg: mqtt.ReceiveMessage) -> None:
@@ -1664,6 +1686,11 @@ class Hub:
             self._save_waits = True
             self._store.async_delay_save(self._saved, SAVE_DELAY)
             self._activity_store.async_delay_save(self._all_activity, SAVE_DELAY)
+
+
+@callback
+def _is_deletion(data: Mapping[str, Any]) -> bool:
+    return data["action"] == "remove"
 
 
 def _bridge_topics(name: str) -> list[str]:
