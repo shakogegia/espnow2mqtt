@@ -12,7 +12,7 @@ from homeassistant import components
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 
-from custom_components.espnow2mqtt import esphome_builder, hub as hub_module
+from custom_components.espnow2mqtt import esphome_builder, installs
 from custom_components.espnow2mqtt.const import WATCHERS
 from custom_components.espnow2mqtt.diagnostics import async_get_config_entry_diagnostics
 from custom_components.espnow2mqtt.esphome_builder import percent_of
@@ -235,7 +235,7 @@ def state_of(entry):
 async def test_a_build_runs_until_the_installation_starts(
     hass, ws, entry, esphome, broker, monkeypatch
 ):
-    monkeypatch.setattr(hub_module, "START_TIMEOUT", 5)
+    monkeypatch.setattr(installs, "START_TIMEOUT", 5)
     assert (await ws("build", mac=MAC))["success"]
     async with asyncio.timeout(5):
         while not broker.installs:
@@ -406,7 +406,7 @@ async def test_a_build_with_nothing_new_counts_for_each_device_of_a_product(
 ):
     """Each device lets ESPHome build again, and only the last build is there."""
     hass.data[WATCHERS] = {"somebody"}
-    changes, yaml = entry.runtime_data._esphome_changes, old.devices["garden-sensor.yaml"]
+    changes, yaml = entry.runtime_data.installs.changes, old.devices["garden-sensor.yaml"]
     for build, number in ((4, 5), (3, 6)):
         old.image = make_image(public_key, build=number)
         changes.has_nothing_new(find_updates(old.image), build)
@@ -597,7 +597,7 @@ async def test_a_long_name_fits_esphome(ws, entry, esphome):
 @pytest.fixture
 def changed_file(hass, entry, later):
     async def answered():
-        while entry.runtime_data._asks_esphome:
+        while entry.runtime_data.installs._asks_esphome:
             await asyncio.sleep(0)  # the clock stands still
 
     async def changed_file():
@@ -820,7 +820,7 @@ async def test_a_build_hides_no_changes_of_another_device(
     esphome.add("porch", {"public_key": public_key, "product": "porch"})
     esphome.go_on.clear()
     build = asyncio.create_task(
-        entry.runtime_data._builder.async_build(
+        entry.runtime_data.installs.builder.async_build(
             "porch", "Porch", esphome_builder.Build(), lambda updates: None
         )
     )
@@ -864,7 +864,7 @@ async def test_an_esphome_somewhere_else(hass, entry, elsewhere, set_options):
     assert entry.runtime_data.snapshot()["has_esphome"]
     assert entry.runtime_data.snapshot()["esphome_page"] == elsewhere.url
     assert elsewhere.url not in str(await async_get_config_entry_diagnostics(hass, entry))
-    assert await entry.runtime_data._builder.async_build(
+    assert await entry.runtime_data.installs.builder.async_build(
         "garden_sensor", "Garden", esphome_builder.Build(), lambda updates: None
     )
     # Changing something else doesn't need ESPHome
@@ -884,7 +884,7 @@ async def test_an_esphome_with_a_password(hass, entry, elsewhere, set_options, a
     assert not await set_options(url=url, username="me", password="secret")
     logins = elsewhere.logins
     for _ in range(2):
-        assert await entry.runtime_data._builder.async_build(
+        assert await entry.runtime_data.installs.builder.async_build(
             "garden_sensor", "Garden", esphome_builder.Build(), lambda updates: None
         )
     assert elsewhere.logins == logins + 1  # the token stays valid

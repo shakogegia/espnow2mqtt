@@ -150,6 +150,19 @@ test('a state that the bridge can’t read stays', () => {
   assert.match(convert(sensor('    entity_id: ${what}\n')).text, /- platform: espnow2mqtt_device\n    id: x\n    entity_id: \$\{what\}\n/)
 })
 
+test('several things that go from the start of an item', () => {
+  const item = (dash: string, more: string) =>
+    convert(`${ESP}${WIFI}sensor:\n${dash}entity_id: sensor.x\n${more}`).text.split('\nsensor:\n')[1]
+  assert.equal(
+    item('  - ', '    attribute: humidity\n    platform: homeassistant\n    id: x\n'),
+    '  - platform: template\n    id: x\n',
+  )
+  assert.equal(
+    item('-   ', '    attribute: humidity\n    id: x\n    platform: homeassistant\n'),
+    '-   id: x\n    platform: template\n',
+  )
+})
+
 test('several things that go from the end of a line in the short form', () => {
   const line = (text: string) => convert(`${ESP}${WIFI}sensor:\n  - ${text}\n`).text.trim().split('\n').at(-1)!.slice(4)
   assert.equal(

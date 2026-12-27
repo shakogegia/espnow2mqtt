@@ -759,7 +759,9 @@ function apply(source: string, edits: Edit[]): string {
     if (edit.from < at) {
       // The last ones of a {short, form} go together, and the comma in front of them too
       text = text.replace(/,\s*$/, '')
-      at = edit.to
+      // The first ones of a list item are on the line of the dash, and what follows them goes there
+      const isBehindDash = /- +$/.test(text) && source[edit.to - 1] === '\n'
+      at = edit.to + (isBehindDash ? /^ */.exec(source.slice(edit.to))![0].length : 0)
       continue
     }
     text += source.slice(at, edit.from) + edit.text

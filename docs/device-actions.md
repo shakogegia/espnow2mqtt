@@ -8,7 +8,7 @@ A device can also decide itself what happens. It asks to run an action, such as 
 </picture>
 
 - For an action, your answer counts only for that device, that action and that entity. You can change it on the device's page.
-- A state that you share goes to the MQTT broker. From then on, your other paired devices can read it too if they ask for it.
+- For a state, it counts only for that device and that entity or attribute. The state goes to the MQTT broker, and the bridge passes it on only to the devices that you allowed it for. This needs a bridge and an integration that are up to date. With an older one, each of your paired devices gets the state if it asks for it.
 - If something else pairs under the address of a device, its answers are gone, and Home Assistant asks again.
 - An action that you allow runs the next time the device asks for it.
 - For an action without an entity, such as `script.good_night`, the device chooses the details. Allow only actions that can do no harm with any details. Details that name entities, devices or areas are refused.
@@ -92,5 +92,6 @@ mqtt_statestream:
 ```
 
 - The base topic must be `statestream`.
+- Each of your paired devices can read all of these entities, also if you have the integration.
 - `publish_attributes` is only needed for paths such as `light.desk#brightness`.
 - Home Assistant publishes an entity when its state changes, not when it starts. A device gets no value for an entity that hasn't changed since you added this.

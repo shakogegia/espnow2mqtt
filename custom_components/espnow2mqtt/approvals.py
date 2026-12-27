@@ -55,10 +55,14 @@ TARGET_NAME = re.compile(
 
 BLUEPRINT = "device_actions.yaml"
 STATESTREAM = "mqtt_statestream"
+BASE_TOPIC = "statestream/"
 
 MAX_WAITING_ACTIONS = 8  # per device, so that a broken one can't fill the page
 BRIDGE_TIME = "bridge.time"  # a bridge that is too old to tell it asks for it here
 MAX_WATCHED = 32  # per device, as on the bridge
+
+# What tells the bridge which states a device may read
+MAY_READ = f"{DOMAIN}/{{}}/may_read"
 
 
 def stored_decisions(hass: HomeAssistant) -> Store[dict[str, list[list[Any]]]]:
@@ -156,6 +160,8 @@ class Approvals:
         """Drop everything about a device that is gone."""
         self._watched.pop(mac, None)
         if self._keys.pop(mac, None):
+            self._publish(MAY_READ.format(mac), "")
+            self._published.pop(MAY_READ.format(mac), None)
             await self._key_store.async_save(self._keys)
         await self._async_drop_answers(mac)
 
@@ -171,10 +177,14 @@ class Approvals:
         self._hass.async_create_task(self._key_store.async_save(self._keys))
         if known:
             self._hass.async_create_task(self._async_drop_answers(mac))
+        else:
+            self._say_who_reads()
 
     async def _async_drop_answers(self, mac: str) -> None:
         self._waiting.pop(mac, None)
-        if self._decisions.pop(mac, None):
+        had_answers = self._decisions.pop(mac, None)
+        self._say_who_reads()
+        if had_answers:
             await self._async_decided()
 
     async def _async_decided(self) -> None:
@@ -277,6 +287,7 @@ class Approvals:
             if found and path != BRIDGE_TIME:
                 wanted.append((STATE, found[1], found[2] or ""))
         self._watched[mac] = wanted
+        self._say_who_reads()
 
     @callback
     def async_share_again(self) -> None:
@@ -297,6 +308,24 @@ class Approvals:
             if allowed and request[0] == STATE
         }
 
+    def _say_who_reads(self) -> None:
+        """Tell the bridges which states each device may read. One without a list gets all."""
+        if not self._started:
+            return
+        for mac, mark in self._keys.items():
+            text = ""
+            # What that shares is for every device, also for those without an answer here
+            if STATESTREAM not in self._hass.config.components:
+                watched = self._watched.get(mac, [])
+                allowed = [
+                    request
+                    for request, yes in self._decisions.get(mac, {}).items()
+                    if yes and request[0] == STATE
+                ]
+                allowed.sort(key=lambda request: (request not in watched, request))
+                text = " ".join([mark, *map(_path, allowed[:MAX_WATCHED])])
+            self._publish(MAY_READ.format(mac), text)
+
     def _share(self) -> None:
         """Publish what is allowed now, and clear what no longer is."""
         if not self._started:
@@ -304,8 +333,11 @@ class Approvals:
         if self._stop_tracking:
             self._stop_tracking()
             self._stop_tracking = None
+        # First, so that the bridge passes on nothing that a device may no longer read
+        self._say_who_reads()
         shared = self._shared()
-        for topic in self._published.keys() - {_topic(request) for request in shared}:
+        before = {topic for topic in self._published if topic.startswith(BASE_TOPIC)}
+        for topic in before - {_topic(request) for request in shared}:
             # mqtt_statestream may publish the same state for a device without an approval
             if STATESTREAM not in self._hass.config.components:
                 self._publish(topic, "")
@@ -343,7 +375,21 @@ class Approvals:
         self._hass.async_create_task(mqtt.async_publish(self._hass, topic, text, 1, retain=True))
 
 
+async def async_forget_who_reads(hass: HomeAssistant) -> None:
+    """Take the lists back. Without this integration, nobody would change them any more."""
+    if not hass.config_entries.async_loaded_entries(mqtt.DOMAIN) or not mqtt.is_connected(hass):
+        return
+    for mac in await stored_keys(hass).async_load() or {}:
+        await mqtt.async_publish(hass, MAY_READ.format(mac), "", 1, retain=True)
+
+
+def _path(request: Request) -> str:
+    """Return how a device names a state."""
+    _, entity_id, attribute = request
+    return f"{entity_id}#{attribute}" if attribute else entity_id
+
+
 def _topic(request: Request) -> str:
     """Return the topic of a state, as mqtt_statestream names it."""
     _, entity_id, attribute = request
-    return f"statestream/{entity_id.replace('.', '/')}/{attribute or 'state'}"
+    return f"{BASE_TOPIC}{entity_id.replace('.', '/')}/{attribute or 'state'}"
