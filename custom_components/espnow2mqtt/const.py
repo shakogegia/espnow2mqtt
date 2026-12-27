@@ -10,6 +10,10 @@ DOCS: Final = "https://shakogegia.github.io/espnow2mqtt"
 # The bridge doesn't follow the discovery prefix in Home Assistant's MQTT options
 DISCOVERY_TOPIC: Final = "homeassistant/device/{}/config"
 
+# The newest version that has something new for devices. The page offers no other one for them.
+# tools/version.py sets it.
+DEVICE_VERSION: Final = "0.23.0"
+
 # As in lib/espnow2mqtt/src/espnow2mqtt, in bridge.h and pairing.h
 PERMIT_JOIN_SECONDS: Final = 120
 MAX_PAIRING_CODE: Final = 32

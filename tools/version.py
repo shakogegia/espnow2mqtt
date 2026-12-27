@@ -2,7 +2,8 @@
 """The project's version, which several files repeat.
 
   tools/version.py                checks that they agree, and prints it
-  tools/version.py 0.2.0          sets it everywhere
+  tools/version.py 0.2.0          sets it everywhere, and says if it brings devices
+                                  something new since the last release
   tools/version.py --notes        prints the changelog of this version, or fails
                                   if the changelog has no dated section for it
   tools/version.py --to-release   prints it if this commit releases it: the commit sets
@@ -30,6 +31,15 @@ PLACES = {
     "test/host/test_discovery.cpp": rf'"sw_version":"({VERSION})"\}},\)',
 }
 
+# The integration offers a new version for devices only if it changed one of these files
+DEVICE_VERSION = "custom_components/espnow2mqtt/const.py"
+LIBRARY = "lib/espnow2mqtt/src"
+DEVICE_FILES = (LIBRARY, "components/espnow2mqtt_device", "firmware/sensor*", "firmware/test-device*")
+BRIDGE_ONLY = (
+    "backup.*", "bridge*", "channels.*", "command_queue.h", "discovery.*",
+    "links.*", "ownership.*", "usb_link.*",
+)  # fmt: skip
+
 
 def versions() -> dict[str, set[str]]:
     return {
@@ -48,9 +58,29 @@ def check() -> str:
     return version
 
 
+def changes_devices(since: str, root: Path = ROOT) -> bool:
+    """Return if firmware of a device would be different from that of an earlier version."""
+    tag = f"refs/tags/v{since}"
+    known = ["git", "rev-parse", "-q", "--verify", tag]
+    if subprocess.run(known, cwd=root, stdout=subprocess.DEVNULL).returncode:
+        fetch = ["git", "fetch", "-q", "--no-tags", "origin", f"{tag}:{tag}"]
+        if subprocess.run(fetch, cwd=root).returncode:
+            sys.exit(f"Can't get the tag v{since}, to see what changed since then")
+    skip = [f":(exclude,glob){LIBRARY}/espnow2mqtt/{name}" for name in BRIDGE_ONLY]
+    # Each version changes its own number
+    diff = ["git", "diff", "-I", "kLibraryVersion", tag, "--", *DEVICE_FILES, *skip]
+    return bool(subprocess.run(diff, cwd=root, check=True, capture_output=True).stdout)
+
+
 def set_version(version: str) -> None:
     if not re.fullmatch(VERSION, version):
         sys.exit(f"{version} is not a version like 0.2.0")
+    before = check()
+    if version != before and changes_devices(before):
+        path = ROOT / DEVICE_VERSION
+        line = r'(?m)^(DEVICE_VERSION: Final = )".*"$'
+        path.write_text(re.sub(line, rf'\g<1>"{version}"', path.read_text()))
+        print("It has something new for devices")
     for name, pattern in PLACES.items():
         path = ROOT / name
 

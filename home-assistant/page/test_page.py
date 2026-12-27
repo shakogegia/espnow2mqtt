@@ -71,6 +71,23 @@ def test_it_says_when_a_switch_changes(page, bridge, home):
         expect(activity.first).to_contain_text(f"Desk panel: LED, {state}")
 
 
+def test_a_version_without_anything_for_devices_is_not_offered(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            data.bridges[0].health.version = "0.99.0";
+            data.device_version = "0.23.0";
+            const library = window.library ?? "0.22.0";
+            for (const device of data.devices) Object.assign(device, { update: null, library });
+            return data;
+        }""",
+    )
+    devices = card(page, "Devices")
+    expect(devices).to_contain_text("devices can get espnow2mqtt 0.99.0")
+    panel.evaluate("(panel) => { window.library = '0.23.0'; panel.again(); }")
+    expect(devices).not_to_contain_text("can get espnow2mqtt")
+
+
 def test_it_says_how_a_device_gets_a_newer_version(page):
     # The other devices have the newest one
     expect(card(page, "Devices")).not_to_contain_text("can get espnow2mqtt")
@@ -78,7 +95,7 @@ def test_it_says_how_a_device_gets_a_newer_version(page):
         page,
         """(data) => {
             // One build of 0.99.0 is on a bridge already, and a bridge from YAML has ESPHome's version
-            data.bridges[0].health.version = "0.99.0";
+            data.device_version = data.bridges[0].health.version = "0.99.0";
             const old = { update: null, library: "0.12.0", sw_version: "1.0.0" };
             Object.assign(data.devices.find((d) => d.name === "Garden sensor"), old);
             return data;
@@ -1882,7 +1899,7 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     panel = with_data(
         page,
         """(data) => {
-            data.bridges[0].health.version = "0.99.0";
+            data.device_version = data.bridges[0].health.version = "0.99.0";
             data.has_esphome = window.esphome ?? true;
             data.firmware_key = "key";
             for (const device of data.devices) {
@@ -1981,7 +1998,7 @@ def test_devices_that_changed_in_esphome_get_their_firmware_from_the_list(page):
     panel = with_data(
         page,
         """(data) => {
-            data.bridges[0].health.version = "0.99.0";
+            data.device_version = data.bridges[0].health.version = "0.99.0";
             data.has_esphome = window.esphome ?? true;
             data.firmware_key = "key";
             const update = { product: "x", installed: "1", latest: "1", in_progress: false };
