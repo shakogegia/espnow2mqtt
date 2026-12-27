@@ -48,6 +48,9 @@ constexpr uint8_t kMaxFailedSearches = 3;
 constexpr uint32_t kFirstLateSleepMs = 60 * 1000;
 constexpr uint8_t kMaxLateSleeps = 15;  // 22 days, which still fits
 constexpr uint8_t kMaxUnusedAnswers = 5;
+// In a row, until a device that needed a relay sends to the bridge's address first again. A
+// bridge that misses a third of the broadcasts seldom gives so many.
+constexpr uint8_t kDirectAnswers = 8;
 
 constexpr uint32_t kRtcMark = 0xE2D1;
 
@@ -141,6 +144,7 @@ Result<DeviceSession> DeviceSession::wake(const DeviceConfig& config, DeviceRtc&
   session->failed_searches_ = saved.failed_searches;
   session->searches_to_skip_ = saved.searches_to_skip;
   session->relayed_ = saved.relayed != 0;
+  session->relay_first_ = saved.relay_first;
   session->low_power_wins_ = saved.low_power_wins;
   session->late_sleeps_ = saved.late_sleeps;
   return std::move(*session);
@@ -160,6 +164,7 @@ DeviceRtc DeviceSession::sleep() {
   rtc.failed_searches = failed_searches_;
   rtc.searches_to_skip = searches_to_skip_;
   rtc.relayed = relayed_;
+  rtc.relay_first = relay_first_;
   rtc.low_power_wins = low_power_wins_;
   if (late_after_ms()) {
     rtc.late_sleeps = std::min<uint8_t>(late_sleeps_ + 1, kMaxLateSleeps);
@@ -550,12 +555,28 @@ void DeviceSession::compare_powers() {
   }
 }
 
+// A relay can only pick up broadcasts, so they go first if the device needs one. The data of
+// a firmware takes the air many times, so there only the last answer counts.
+bool DeviceSession::starts_with_broadcast() const {
+  return request_->type == PacketType::Fetch ? relayed_ : relay_first_ > 0;
+}
+
+// Call it when the bridge has answered. With a weak signal, some answers come from the bridge
+// itself although the next packet needs the relay again. A broadcast can take both ways, so
+// the device goes on with it until the bridge alone is good enough, or the relay is no help.
+void DeviceSession::learn_way() {
+  if (relayed_) {
+    relay_first_ = kDirectAnswers;
+  } else if (request_->type != PacketType::Fetch && relay_first_ > 0) {
+    relay_first_ = request_->sends > 1 ? 0 : relay_first_ - 1;
+  }
+}
+
 void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   const std::optional<Attempt> next = attempt(request_->sends);
   if (!next || now - request_->first_sent >= kRequestLifetimeMs) return give_up(now, out);
   tune(next->channel, next->low_power, out);
-  // A relay can only pick up broadcasts, so they go first if the device needs one.
-  const bool broadcast = request_->sends % 2 == (relayed_ ? 0 : 1);
+  const bool broadcast = request_->sends % 2 == (starts_with_broadcast() ? 0 : 1);
   set_tries(request_->frame, request_->sends);
   out.send = Frame{broadcast ? kBroadcast : link()->bridge, request_->frame};
   request_->next_send = now + next->wait_ms;
@@ -682,6 +703,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   }
   failed_searches_ = 0;
   searches_to_skip_ = 0;
+  learn_way();
   compare_powers();
 
   if (ack->resync || ack->describe_again) {
@@ -1040,6 +1062,7 @@ void DeviceSession::try_key(const Link& link) {
   // packets that a later boot of the bridge accepts as a replay.
   bridge_epoch_ = 0;
   relayed_ = false;
+  relay_first_ = 0;
   // A bridge is near, even if the last search found none. It may hear only one of the powers.
   stalled_ = false;
   searches_to_skip_ = 0;

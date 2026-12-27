@@ -368,6 +368,7 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 - **No circles.** A relay sends on the same frame at most once per 50 ms, and never one with a `ttl` of 0. It can't drop a frame for longer, because a device sends it again when an answer is lost. A relay in the bridge's range ignores the answers that other relays send on, because it gets its own.
 - **Silent when nobody needs it.** The first try of a device goes to the bridge's address, and no relay hears it. Only a device that gets no answer broadcasts. An [ESP8266](#esp8266-devices) always broadcasts, so a relay near it also passes on what the bridge already heard. The bridge ignores the copy.
 - **No threshold for the signal.** An earlier version of this design ignored frames with a weak signal. But a far device may have only a weak link, and the devices that need no relay rarely broadcast.
+- **Both ways at once for a weak signal.** A device that needed a relay goes on with broadcasts until the bridge itself has answered eight packets in a row. The bridge and the relay can both hear a broadcast, so the device doesn't have to know which way is better, and nobody measures or sets anything. With a single answer as the limit, as it was at first, a device with a weak signal went back and forth. In a simulation where the bridge misses 50% to 70% of its broadcasts, it now has to send again only about a third to half as often, and is awake for up to 40% less time. The price is up to one more frame in the air per packet, because the relay passes on more of them. If the relay is off, one or a few packets are enough to go back.
 - **A device that sleeps is never a relay.**
 
 **Pairing needs the bridge.** A relay doesn't pass on `PairReq` and `PairResp`. The bridge accepts only a device with a strong signal, and through a relay it would measure the relay. Then anybody near a relay could pair. So pair a device next to the bridge, and then take it to its place.
@@ -375,7 +376,7 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 **What it costs**
 
 - Every packet and every answer takes the air twice, or three times with two relays.
-- A device from before version 0.4.0 first tries the bridge's address, so it is awake about 50 ms longer for each packet. A newer one remembers that it needs a relay and starts with a broadcast. Its second try still goes to the bridge's address, so it notices when it is in range again.
+- A device from before version 0.4.0 first tries the bridge's address, so it is awake about 50 ms longer for each packet. A newer one remembers that it needs a relay and starts with a broadcast. The bridge also hears these broadcasts and answers them, so the device notices when it is in range again.
 - A broadcast is not confirmed by the radio, so more packets get lost than on a direct way of the same quality. The device sends them again.
 - When a relay loses its power, the devices behind it can't reach the bridge, unless another relay is in range.
 - When the router changes its Wi-Fi channel, the relay has to find the bridge first, and then the devices behind it can. Until then they give up and try again later.
