@@ -142,6 +142,10 @@ class Bridge {
   // The ways in Fetch::ways that the radio can use. Without a call there is none.
   void can_send(uint8_t ways) { ways_ = ways; }
 
+  // After each frame that has left: how long the radio took, and if the device's radio confirmed
+  // it. The bridge finds the rate for a download with it.
+  void sent(const Mac& to, Rate rate, uint32_t took_us, bool confirmed);
+
   // If a new device can pair now.
   bool is_pairing() const { return permit_join_until_.has_value(); }
   // If a device gets its firmware now.
@@ -250,6 +254,14 @@ class Bridge {
     uint32_t size;
     uint64_t used_at;
     std::map<uint32_t, Bytes> blocks{};
+    Delivery delivery{};
+
+    // The rate for frames that can go faster, and what decides about the next one
+    Rate rate = Rate::Mbit11;
+    uint32_t trouble = 0;
+    uint32_t confirmed = 0;  // in a row, at this rate
+    uint32_t to_go_up = 0;   // that many
+    bool went_up = false;
   };
 
   // Whether a device is home. It is until it has been silent for some time, in which the
@@ -433,9 +445,9 @@ class Bridge {
   // What answers a Fetch, without the ack. Empty if there is nothing to fetch.
   struct Data {
     std::vector<Block> blocks{};
-    bool fast = false;  // see Frame::fast
+    Rate rate = Rate::Mbit1;
   };
-  Data blocks_for(const Packet& packet, uint8_t ways) const;
+  Data blocks_for(const Packet& packet, uint8_t ways);
   void want_blocks(uint32_t first, Effects& out);
   void on_firmware(const FirmwareTopic& topic, std::string_view payload, Effects& out);
   void on_new_manifest(const std::string& product, Effects& out);

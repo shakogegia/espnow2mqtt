@@ -177,7 +177,7 @@ class Espnow2MqttComponent final : public Component,
   bool is_queue_full_() const;
   void drain_queue_();
   void send_(const e2m::Frame &frame);
-  void finish_send_();
+  void finish_send_(bool confirmed);
   void publish_health_();
   void keep_channel_(uint8_t channel);
   LedSignal led_signal_();
@@ -207,7 +207,8 @@ class Espnow2MqttComponent final : public Component,
   uint32_t sending_since_{0};
   bool is_away_{false};  ///< On another channel for a moment
   bool peer_added_{false};
-  bool sending_fast_{false};  ///< See Frame::fast
+  e2m::Rate sending_rate_{};  ///< Of all of them
+  uint32_t on_air_since_{0};  ///< In microseconds, for the first frame that has not left yet
   nvs_handle_t settings_{0};
   nvs_handle_t devices_{0};
   nvs_handle_t waiting_{0};  ///< The settings that wait for a device

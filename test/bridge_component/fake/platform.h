@@ -75,8 +75,13 @@ struct Chip {
   std::function<void(const e2m::Frame &)> transmit;
   std::set<e2m::Mac> peers;
   size_t most_peers = 0;
-  std::set<e2m::Mac> fast_peers;  // that get their frames at a higher rate
+  std::map<e2m::Mac, int> rates;  // of the peers with a higher one than usual
+  int highest_rate = 3;           // that arrives, as in wifi_phy_rate_t
   bool send_reports = true;
+  bool arrives(const e2m::Mac &to) const {
+    const auto rate = this->rates.find(to);
+    return rate == this->rates.end() || rate->second <= this->highest_rate;
+  }
 
   // The broker
   struct Message {
@@ -319,8 +324,8 @@ esp_err_t esp_event_handler_register(const char *base, int32_t id,
                                      void (*handler)(void *arg, const char *base, int32_t id, void *data), void *arg);
 bool esp_now_is_peer_exist(const uint8_t *mac);
 #define ESP_NOW_MAX_DATA_LEN_V2 1470
-enum wifi_phy_mode_t { WIFI_PHY_MODE_11B = 1, WIFI_PHY_MODE_11G };
-enum wifi_phy_rate_t { WIFI_PHY_RATE_1M_L = 0, WIFI_PHY_RATE_12M = 0x0a };
+enum wifi_phy_mode_t { WIFI_PHY_MODE_11B = 1 };
+enum wifi_phy_rate_t { WIFI_PHY_RATE_1M_L, WIFI_PHY_RATE_2M_L, WIFI_PHY_RATE_5M_L, WIFI_PHY_RATE_11M_L };
 struct esp_now_rate_config_t {
   wifi_phy_mode_t phymode;
   wifi_phy_rate_t rate;
@@ -415,6 +420,7 @@ void write_log(char level, const char *format, ...) __attribute__((format(printf
 namespace esphome {
 
 inline uint32_t millis() { return static_cast<uint32_t>(chip.now); }
+inline uint32_t micros() { return static_cast<uint32_t>(chip.now * 1000); }
 inline uint64_t millis_64() { return chip.now; }
 inline void delay(uint32_t ms) {
   for (; ms > 0; ms--) {

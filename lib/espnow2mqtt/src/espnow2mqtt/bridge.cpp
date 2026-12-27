@@ -606,11 +606,11 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
   ack.takes_extras = true;
   if (header.type == PacketType::Fetch) {
     const uint8_t ways = to == header.origin ? ways_ : 0;  // a relay takes no longer frames
-    const auto [blocks, fast] = blocks_for(packet, ways);
+    const auto [blocks, rate] = blocks_for(packet, ways);
     for (Block block : blocks) {
       block.ack = ack;
       if (Result<void> sent = reply(PacketType::Block, encode(block)); !sent) return sent;
-      out.send.back().fast = fast;
+      out.send.back().rate = rate;
     }
     if (!blocks.empty()) return {};
   }

@@ -2530,7 +2530,8 @@ TEST(devices_get_their_answers_at_once) {
 }
 
 // Says how many milliseconds an update of 100 KB takes. hears_bridge gets each frame of it.
-uint64_t update_a_device(bool takes_long_frames, std::function<void(const Frame &)> hears_bridge) {
+uint64_t update_a_device(bool takes_long_frames, const std::string &report, std::function<void(const Frame &)> hears_bridge,
+                         int highest_rate = WIFI_PHY_RATE_11M_L) {
   const Signer owner;
   World world;
   Node &node = world.node(0);
@@ -2563,22 +2564,30 @@ uint64_t update_a_device(bool takes_long_frames, std::function<void(const Frame 
 
   world.from_home(node.topic("set/e2m_update"), "INSTALL");
   world.hears_bridge = std::move(hears_bridge);
+  chip.highest_rate = highest_rate;
   const uint64_t start = chip.now;
   CHECK(world.run_until([&] { return node.updated; }, 60000));
   CHECK(node.firmware == image);
   const uint64_t took = chip.now - start;
   world.run(1000);
-  CHECK(chip.fast_peers.empty());
+  // The fake radio needs a millisecond for each frame
+  const auto says = [&](const std::string &part) {
+    return std::any_of(chip.published.begin(), chip.published.end(), [&](const Chip::Message &message) {
+      return message.topic == node.topic("download") && message.payload.find(part) != std::string::npos;
+    });
+  };
+  CHECK(says(report));
+  CHECK(chip.rates.empty());
   return took;
 }
 
 TEST(the_frames_of_an_update_follow_each_other_without_a_pause) {
   size_t with_data = 0;
-  const uint64_t took = update_a_device(false, [&](const Frame &frame) {
+  const uint64_t took = update_a_device(false, R"("fast":100,"normal":0,"mbit_11":4)", [&](const Frame &frame) {
     CHECK(frame.bytes.size() <= kMaxFrame);
     const bool has_data = frame.bytes.size() == kMaxLongFrame - kLongFirmwareChunk + kFirmwareChunk;
     with_data += has_data;
-    CHECK_EQ(chip.fast_peers.count(frame.to) > 0, has_data);
+    CHECK_EQ(chip.rates.count(frame.to) > 0, has_data);
   });
   CHECK_EQ(with_data, 500u);
   // 500 frames in 100 answers. With a pause between any two, it would take 1000 ms. The blocks come slower over a cable.
@@ -2588,12 +2597,26 @@ TEST(the_frames_of_an_update_follow_each_other_without_a_pause) {
 
 TEST(only_the_data_of_an_update_goes_in_long_frames_and_at_a_high_rate) {
   size_t long_frames = 0;
-  const uint64_t took = update_a_device(true, [&](const Frame &frame) {
+  const uint64_t took = update_a_device(true, R"("long_fast":50,)", [&](const Frame &frame) {
     const bool is_long = frame.bytes.size() > kMaxFrame;
     long_frames += is_long;
-    CHECK_EQ(chip.fast_peers.count(frame.to) > 0, is_long);
+    CHECK_EQ(chip.rates.count(frame.to) > 0, is_long);
   });
   CHECK_EQ(long_frames, 100u);
   if (!OVER_USB)
     CHECK(took < 500);
+}
+
+TEST(an_update_goes_at_the_highest_rate_that_gets_through) {
+  std::map<int, size_t> long_frames;
+  const auto count = [&](const Frame &frame) {
+    if (frame.bytes.size() > kMaxFrame)
+      ++long_frames[chip.rates.count(frame.to) ? chip.rates.at(frame.to) : WIFI_PHY_RATE_1M_L];
+  };
+  update_a_device(true, R"("mbit_11":0,)", count, WIFI_PHY_RATE_5M_L);
+  CHECK(long_frames[WIFI_PHY_RATE_5M_L] >= 90);
+
+  long_frames.clear();
+  update_a_device(true, R"("mbit_11":0,"mbit_5":0,)", count, WIFI_PHY_RATE_1M_L);
+  CHECK(long_frames[WIFI_PHY_RATE_1M_L] >= 100);
 }

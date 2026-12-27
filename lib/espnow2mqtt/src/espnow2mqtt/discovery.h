@@ -113,7 +113,8 @@ struct UpdateStatus {
 
 Message update_message(const Mac& device, const UpdateStatus& status);
 std::string update_topic(const Mac& device);
-Message download_message(const Mac& device, const DownloadReport& report);
+Message download_message(const Mac& device, const DownloadReport& report,
+                         const Delivery& delivery);
 
 // How the packets of a device reach the bridge.
 struct Route {
