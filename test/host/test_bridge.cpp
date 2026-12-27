@@ -818,6 +818,25 @@ TEST(bridge_says_how_long_a_device_is_awake_and_how_often) {
                    kDiagnostics).find("awake_ms") == std::string::npos);
 }
 
+TEST(an_old_packet_that_somebody_sends_again_does_not_count_as_loss) {
+  Device device = hall_device();
+  Bridge bridge = bridge_with({device});
+  describe(bridge, device);
+  auto diagnostics = [&](ByteView frame, uint64_t now) {
+    return payload_on(bridge.receive(frame, RadioInfo{device.mac, -61}, now), kDiagnostics);
+  };
+  const Bytes first = device.report(Report{});
+  diagnostics(first, kNow);
+  for (int i = 0; i < 20; ++i) diagnostics(device.report(Report{}), kNow + 1000);
+  CHECK_EQ(diagnostics(device.report(Report{}), kNow + 60000),
+           std::string(R"({"rssi":-61,"loss":0,"route":"Bridge"})"));
+
+  CHECK(bridge.receive(first, RadioInfo{device.mac, -61}, kNow + 61000).refused == Error::Replayed);
+  // Else the packets between the old one and this one would look lost
+  CHECK_EQ(diagnostics(device.report(Report{}), kNow + 120000),
+           std::string(R"({"rssi":-61,"loss":0,"route":"Bridge"})"));
+}
+
 TEST(a_device_that_sleeps_since_its_last_firmware_no_longer_counts_as_awake) {
   Device device = hall_device();
   Bridge bridge = ready_bridge(device);

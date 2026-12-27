@@ -1509,6 +1509,23 @@ def test_it_installs_an_update_of_the_bridge(page, bridge, home):
     expect(bridge_card).not_to_contain_text("0.9.0 is")
 
 
+def test_a_device_shows_which_one_it_is(page, home):
+    open_device(page, "Hall button")
+    expect(page.get_by_role("button", name="Edit")).to_be_visible()
+    button = page.get_by_role("button", name="Show which one it is")
+    expect(button).to_be_hidden()  # it has nothing for that
+    page.go_back()
+
+    open_device(page, "Desk panel")
+    row = card(page, "Values and controls").get_by_role("button", name="Identify")
+    expect(row).to_be_visible()
+    button.click()
+    expect(page.get_by_text("Desk panel shows itself now").first).to_be_visible()
+    url = f"{home.url}/api/states/button.desk_panel_identify"
+    pressed = home.session.get(url, timeout=60).json()["state"]
+    assert pressed != "unknown"  # Home Assistant keeps the time of the press
+
+
 def test_the_page_looks_for_an_update_of_the_bridge(page, home):
     bridge_card = card(page, "ESP-NOW Bridge")
     button = bridge_card.get_by_role("button", name="Check for updates")
