@@ -966,6 +966,35 @@ async def test_nothing_goes_to_a_bridge_that_is_offline(ws, send, mqtt_mock):
     assert published(mqtt_mock) == []
 
 
+async def test_a_device_deleted_in_home_assistant_is_forgotten(hass, entry, ready, mqtt_mock):
+    forget = (f"{BASE}/set/e2m_forget", "PRESS")
+    registry = dr.async_get(hass)
+    registry.async_remove_device(device(entry)["device_id"])
+    await hass.async_block_till_done()
+    assert published(mqtt_mock).count(forget) == 1
+
+
+async def test_a_device_that_goes_by_itself_is_not_forgotten_again(
+    hass, entry, ready, send, mqtt_mock
+):
+    device_id = device(entry)["device_id"]
+    await send(topic=CONFIG, payload="")
+    assert dr.async_get(hass).async_get(device_id) is None
+
+    # Nor if nobody could tell the bridge, or if MQTT goes with all its devices
+    await send("device")
+    await send(topic=f"{BRIDGE}/availability", payload="offline")
+    dr.async_get(hass).async_remove_device(device(entry)["device_id"])
+    await hass.async_block_till_done()
+    await send("device")
+    await send(topic=f"{BRIDGE}/availability", payload="online")
+    device_id = device(entry)["device_id"]
+    await hass.config_entries.async_remove(hass.config_entries.async_entries("mqtt")[0].entry_id)
+    await hass.async_block_till_done()
+    assert dr.async_get(hass).async_get(device_id) is None
+    assert not [topic for topic, _ in published(mqtt_mock) if topic.endswith("e2m_forget")]
+
+
 async def test_forget_waits_for_the_bridge(hass, entry, ws, mqtt_mock, monkeypatch):
     assert (await ws("forget", mac=MAC))["result"] == {"confirmed": False}
     assert (f"{BASE}/set/e2m_forget", "PRESS") in published(mqtt_mock)
