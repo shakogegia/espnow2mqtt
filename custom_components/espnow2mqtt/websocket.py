@@ -36,6 +36,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_change_links,
         ws_try_links,
         ws_remove_device,
+        ws_find_place,
         ws_keep_entities,
         ws_replacement,
         ws_replace_device,
@@ -249,6 +250,25 @@ async def ws_remove_device(
 ) -> None:
     """Remove a device from Home Assistant without the bridge."""
     await get_hub(hass).async_remove_device(msg["mac"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/find_place", probatio.Required("mac"): str}
+)
+@websocket_api.async_response
+async def ws_find_place(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send how well the bridge hears a device, again and again until the page unsubscribes."""
+
+    @callback
+    def tell(place: dict[str, Any]) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], place))
+
+    stop = await get_hub(hass).async_find_place(msg["mac"], tell)
+    connection.subscriptions[msg["id"]] = stop
     connection.send_result(msg["id"])
 
 

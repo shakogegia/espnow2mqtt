@@ -275,17 +275,17 @@ TEST(bridge_keeps_the_old_description_when_a_new_one_is_invalid) {
 TEST(bridge_limits_what_a_description_can_hold) {
   Device device = hall_device();
   Bridge bridge = bridge_with({device});
-  device.set(description_of_size(2048));
-  REQUIRE(device.description.size() == 2048);
+  device.set(description_of_size(4096));
+  REQUIRE(device.description.size() == 4096);
   CHECK_EQ(describe(bridge, device).save.size(), 1u);
 
-  device.set(description_of_size(2049));
-  REQUIRE(device.description.size() == 2049);
+  device.set(description_of_size(4097));
+  REQUIRE(device.description.size() == 4097);
   CHECK(describe(bridge, device).refused == Error::TooLarge);
 
-  device.set(description_of_size(2300));
+  device.set(description_of_size(4400));
   std::vector<Bytes> parts = device.describe();
-  REQUIRE(parts.size() == 11);
+  REQUIRE(parts.size() == 21);
   CHECK(receive(bridge, parts[0]).refused == Error::TooLarge);
 
   Description reserved = hall_node();
