@@ -27,6 +27,8 @@ constexpr size_t kSearchRounds = 2;
 constexpr uint8_t kChannels[] = {1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13};
 
 constexpr uint32_t kPairReqWaitMs = 120;
+// In one search. Each is a code that somebody could try.
+constexpr size_t kMaxWrongCodes = 3;
 constexpr uint32_t kNudgedHelloGapMs = 1000;
 constexpr uint32_t kAskAgainMs = 150;
 constexpr uint32_t kUnknownStateMs = 700;
@@ -277,11 +279,10 @@ void DeviceSession::poll() {
 
 Result<void> DeviceSession::start_pairing() {
   if (pairing_) return {};
-  Result<KeyPair> keys = generate_key_pair();
-  if (!keys) return keys.error();
   pairing_ = Pairing{};
-  pairing_->keys = *keys;
-  return {};
+  Result<void> made = make_pairing_keys(!config_.pairing_code.empty());
+  if (!made) pairing_.reset();
+  return made;
 }
 
 // Requests
@@ -326,6 +327,8 @@ DeviceEffects DeviceSession::receive(ByteView frame, const Mac& from, uint64_t n
         to && down ? open(to->key, frame) : Result<Packet>(Error::UnknownDevice);
     if (header->type == PacketType::PairResp) {
       on_pair_resp(frame);
+    } else if (header->type == PacketType::CodePairResp) {
+      on_code_pair_resp(frame);
     } else if (mine) {
       on_answer(*mine, from, now, out);
     } else if (to && relay_) {
@@ -533,6 +536,8 @@ void DeviceSession::tune(uint8_t channel, bool low_power, DeviceEffects& out) {
 }
 
 void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
+  // With fewer, the device was only too busy to send
+  if (request_ && request_->sends >= kKnownChannelSends) connected_ = false;
   release();
   wants_signals_ = false;  // an older bridge may have taken over
   unused_answers_ = 0;
@@ -622,6 +627,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   }
 
   reached_bridge_ = true;
+  connected_ = !ack->forgotten;
   if (ack->forgotten) return be_forgotten(out);
   bridge_epoch_ = packet.header.seq.epoch;
   relayed_ = sender != packet.header.origin;
@@ -851,52 +857,114 @@ void DeviceSession::update_failed(UpdateProblem problem) {
 
 // Pairing
 
+Result<void> DeviceSession::make_pairing_keys(bool with_code) {
+  Pairing& p = *pairing_;
+  std::optional<KeyPair>& keys = with_code ? p.code_keys : p.keys;
+  if (keys) return {};
+  if (with_code) {
+    // Any random bytes will do, and a private key is some
+    Result<PrivateKey> random = generate_private_key();
+    if (!random) return random.error();
+    std::copy_n(random->begin(), p.session.size(), p.session.begin());
+  }
+  Result<KeyPair> made = with_code ? code_key_pair(config_.pairing_code, p.session, config_.mac)
+                                   : generate_key_pair();
+  if (!made) return made.error();
+  keys = *made;
+  return {};
+}
+
+Result<void> DeviceSession::make_pairing_frame(bool with_code) {
+  Pairing& p = *pairing_;
+  Bytes& frame = with_code ? p.code_frame : p.frame;
+  if (!frame.empty()) return {};
+  if (Result<void> made = make_pairing_keys(with_code); !made) return made;
+  Result<Seq> seq = seq_.next();
+  if (!seq) return seq.error();
+  const CodeSupport support =
+      config_.pairing_code.empty() ? CodeSupport::NoCode : CodeSupport::HasCode;
+  const Header header{with_code ? PacketType::CodePairReq : PacketType::PairReq, config_.mac, *seq,
+                      with_code ? 0 : static_cast<uint32_t>(support),
+                      description_hash(description_), kTtl};
+  Result<Bytes> made =
+      with_code ? frame_plain(header, encode(CodePairReq{p.session, p.code_keys->public_key}))
+                : frame_plain(header, p.keys->public_key);
+  if (!made) return made.error();
+  frame = std::move(*made);
+  return {};
+}
+
 void DeviceSession::seek_bridge(uint64_t now, DeviceEffects& out) {
   Pairing& p = *pairing_;
-  if (p.frame.empty()) {
-    Result<Seq> seq = seq_.next();
-    Result<Bytes> frame =
-        seq ? frame_plain(Header{PacketType::PairReq, config_.mac, *seq, 0,
-                                 description_hash(description_), kTtl},
-                          p.keys.public_key)
-            : seq.error();
-    if (frame) p.frame = std::move(*frame);
-    p.deadline = now + kPairingMs;
-    p.next_send = now;
-  }
-  if (now >= p.deadline || p.frame.empty()) {
-    out.notice = p.wrong_code ? Notice::WrongPairingCode : Notice::PairingFailed;
+  if (p.deadline == 0) p.deadline = now + kPairingMs;
+  // The powers take turns, a round of all channels each. So do the two requests of a
+  // device with a code, because an older bridge knows only the PairReq.
+  const size_t round = p.sends / std::size(kChannels);
+  const size_t powers = config_.can_lower_power ? 2 : 1;
+  const bool low_power = round % powers == 1;
+  const bool has_code = !config_.pairing_code.empty();
+  const bool with_code = has_code && round / powers % 2 == 0;
+  if (now >= p.deadline || (has_code && p.wrong_codes >= kMaxWrongCodes) ||
+      !make_pairing_frame(with_code)) {
+    out.notice = p.wrong_codes > 0 ? Notice::WrongPairingCode : Notice::PairingFailed;
     pairing_.reset();
     bridge_epoch_ = 0;
     return;
   }
   if (now < p.next_send) return;
-  // The powers take turns, a round of all channels each
-  const bool low_power = config_.can_lower_power && p.sends / std::size(kChannels) % 2 == 1;
+  Bytes& frame = with_code ? p.code_frame : p.frame;
   tune(kChannels[p.sends % std::size(kChannels)], low_power, out);
-  mark_low_power(p.frame, low_power);
-  out.send = Frame{kBroadcast, p.frame};
+  mark_low_power(frame, low_power);
+  out.send = Frame{kBroadcast, frame};
   p.next_send = now + kPairReqWaitMs;
   ++p.sends;
 }
 
 void DeviceSession::on_pair_resp(ByteView frame) {
-  if (!pairing_ || pairing_->trial) return;
+  if (!pairing_ || pairing_->trial || !pairing_->keys) return;
   Result<Packet> packet = open_plain(frame);
   if (!packet) return;
   Result<PairResp> response = decode_pair_resp(packet->payload);
-  if (!response || response->device != pairing_->keys.public_key) return;
-  Result<SharedSecret> shared = shared_secret(pairing_->keys.private_key, response->bridge);
+  if (!response || response->device != pairing_->keys->public_key) return;
+  Result<SharedSecret> shared = shared_secret(pairing_->keys->private_key, response->bridge);
   if (!shared) return;
   const Mac& bridge = packet->header.origin;
   Result<PairingResult> result =
       derive_pairing(*shared, PairingTranscript{response->device, response->bridge, config_.mac,
                                                 bridge, config_.pairing_code});
   if (!result) return;
-  if (!same_confirm(result->confirm, response->confirm)) {
-    pairing_->wrong_code = true;
-    return;
-  }
+  if (!same_confirm(result->confirm, response->confirm)) return on_wrong_code();
+  try_key(Link{result->key, bridge});
+}
+
+void DeviceSession::on_code_pair_resp(ByteView frame) {
+  if (!pairing_ || pairing_->trial || !pairing_->code_keys) return;
+  Result<Packet> packet = open_plain(frame);
+  if (!packet) return;
+  Result<CodePairResp> response = decode_code_pair_resp(packet->payload);
+  if (!response || response->device != pairing_->code_keys->public_key) return;
+  Result<SharedSecret> shared = shared_secret(pairing_->code_keys->private_key, response->bridge);
+  if (!shared) return;
+  const Mac& bridge = packet->header.origin;
+  Result<CodePairingResult> result = derive_code_pairing(
+      *shared, CodePairReq{pairing_->session, response->device}, response->bridge, bridge);
+  if (!result) return;
+  if (!same_confirm(result->confirm, response->confirm)) return on_wrong_code();
+  try_key(Link{result->key, bridge});
+}
+
+// Whoever answered has tried a code. New keys make each answer count once, and CPace
+// needs them for each exchange.
+void DeviceSession::on_wrong_code() {
+  ++pairing_->wrong_codes;
+  if (config_.pairing_code.empty()) return;  // nothing to find out
+  pairing_->keys.reset();
+  pairing_->frame.clear();
+  pairing_->code_keys.reset();
+  pairing_->code_frame.clear();
+}
+
+void DeviceSession::try_key(const Link& link) {
   // The epoch in a plain header is not authenticated. A wrong one would make
   // packets that a later boot of the bridge accepts as a replay.
   bridge_epoch_ = 0;
@@ -907,7 +975,7 @@ void DeviceSession::on_pair_resp(ByteView frame) {
   confirm_.reset();
   flash_.channel = radio_channel_;
   next_part_ = 0;
-  pairing_->trial = Link{result->key, bridge};
+  pairing_->trial = link;
 }
 
 }  // namespace e2m

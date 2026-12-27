@@ -52,6 +52,8 @@ TEST(packet_types_have_the_spec_direction_and_framing) {
       {PacketType::State, Direction::BridgeToDevice, Framing::Sealed},
       {PacketType::Set, Direction::BridgeToDevice, Framing::Sealed},
       {PacketType::Ack, Direction::BridgeToDevice, Framing::Sealed},
+      {PacketType::CodePairReq, Direction::DeviceToBridge, Framing::Plain},
+      {PacketType::CodePairResp, Direction::BridgeToDevice, Framing::Plain},
   };
   for (const Row& row : spec) {
     CHECK_EQ(packet_info(row.type).direction, row.direction);
@@ -171,7 +173,7 @@ TEST(peek_rejects_bad_magic_version_and_type) {
   version[2] = 2;
   CHECK_ERROR(peek_header(version), Error::BadVersion);
 
-  for (uint8_t type : {0, 13, 255}) {
+  for (uint8_t type : {0, 15, 255}) {
     Bytes bad = frame;
     bad[3] = type;
     CHECK_ERROR(peek_header(bad), Error::UnknownType);

@@ -42,7 +42,6 @@ test('what the person still has to do is on the right line', () => {
   const lines = file('doorbell/after.yaml').split('\n')
   const found = convert(file('doorbell/before.yaml')).todos.flatMap(({ line }) => (line ? lines[line - 1].trim() : []))
   assert.deepEqual(found, [
-    'api.connected:',
     '- homeassistant.event:',
     '- homeassistant.action:',
     '- homeassistant.action:',
@@ -128,4 +127,45 @@ test('a state that `watch` can’t read stays', () => {
 
 test('lines from Windows', () => {
   assert.equal(convert(`${ESP}${WIFI}`.replaceAll('\n', '\r\n')).text, convert(`${ESP}${WIFI}`).text)
+})
+
+test('what asked for the network asks for the bridge', () => {
+  const { text, todos: left } = convert(`${ESP}
+wifi:
+  ssid: a
+  on_connect:
+    - logger.log: hello
+api:
+script:
+  - id: ask
+    then:
+      - wait_until: api.connected
+      - if:
+          condition:
+            and: [wifi.connected, {api.connected: {state_subscription_only: true}}]
+          then:
+            - logger.log: a
+      - if:
+          condition:
+            not:
+              - mqtt.connected:
+              - api.connected:
+                  state_subscription_only: true
+          then:
+            - lambda: |-
+                if (global_api_server->is_connected()) return;
+                if (wifi::global_wifi_component->is_connected()) return;
+`)
+  assert.match(text, /- wait_until: espnow2mqtt_device\.connected\n/)
+  assert.match(text, /and: \[espnow2mqtt_device\.connected, \{espnow2mqtt_device\.connected: \{\}\}\]/)
+  assert.match(text, / {14}- espnow2mqtt_device\.connected:\n {14}- espnow2mqtt_device\.connected:\n {10}then:/)
+  const [trigger, ...code] = left
+  assert.match(trigger.text, /`on_connect` or `on_disconnect` of `espnow2mqtt_device`/)
+  assert.deepEqual(
+    code.map(({ line, text: todo }) => [text.split('\n')[line! - 1].trim(), /id\(bridge\)\.is_connected\(\)/.test(todo)]),
+    [
+      ['if (global_api_server->is_connected()) return;', true],
+      ['if (wifi::global_wifi_component->is_connected()) return;', true],
+    ],
+  )
 })

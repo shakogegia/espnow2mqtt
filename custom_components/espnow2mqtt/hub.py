@@ -222,8 +222,8 @@ class Device:
     @property
     def expire_after(self) -> int | None:
         """The seconds after which a silent device counts as gone, if it says so."""
-        times = [c["expire_after"] for c in self.components.values() if c.get("expire_after")]
-        return min(times, default=None)
+        times = [_integer(c.get("expire_after")) for c in self.components.values()]
+        return min((time for time in times if time and time > 0), default=None)
 
     @property
     def comes_and_goes(self) -> bool:
@@ -475,6 +475,7 @@ class Hub:
             "has_backup_key": self.backup_key.key is not None,
             "firmware_key": self.firmware.public_key,
             "has_esphome": self._builder.has_esphome,
+            "esphome_page": self._builder.page,
             "usb": self.usb.snapshot(),
             "version": str(async_get_loaded_integration(self._hass, DOMAIN).version),
         }
@@ -790,6 +791,11 @@ class Hub:
         bridge = self._online_bridge(bridge_name)
         await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/pairing_code", code, 1)
         await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/permit_join", "ON", 1)
+        if bridge.pairing.status == "open":
+            # With the code that a device turned out to need. The two minutes start again
+            ends_at = self._hass.loop.time() + PERMIT_JOIN_SECONDS
+            bridge.pairing = Pairing("open", ends_at=ends_at)
+            self._changed()
 
     async def async_stop_pairing(self, bridge_name: str) -> None:
         """Stop pairing."""
@@ -1038,6 +1044,13 @@ class Hub:
             _LOGGER.exception("Building the firmware of %s failed", device.mac)
             build.error = str(self._error("build_failed", file=build.file or product))
         self._changed()
+
+    async def async_create_in_esphome(self, title: str, chip: str) -> str:
+        """Make the config of a new device in ESPHome, and return the name of its file."""
+        try:
+            return await self._builder.async_create(title, chip, self.firmware.public_key)
+        except FirmwareError as err:
+            raise self._error(err.key, **err.placeholders) from err
 
     @callback
     def async_look_at_esphome(self, now: datetime | None = None) -> None:
@@ -1410,7 +1423,9 @@ class Hub:
                 ends_at = None if msg.retain else self._hass.loop.time() + PERMIT_JOIN_SECONDS
                 bridge.pairing = Pairing("open", ends_at=ends_at)
             elif result == "refused":
-                before.device, before.message = device, error
+                # The bridge has the code now, and the device asks again
+                solved = error == "NeedsCode" and bridge.has_code
+                before.device, before.message = device, None if solved else error
             return
 
         # What a bridge that was here first has to say is history

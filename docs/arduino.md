@@ -119,6 +119,10 @@ device.set(light, Attributes{{Attr::On, true}, {Attr::Brightness, 128}});
 
 New firmware comes over USB, or [over ESP-NOW](updates.md) if you add `updates`. On an ESP8266, that has [a risk](updates.md#esp8266).
 
+## Notice that the bridge is gone
+
+`device.connected()` says if the bridge answered the last packet, so a device can go on by itself while it doesn't. With `stays_awake`, it asks the bridge at least once a minute. The bridge also answers while Home Assistant or the MQTT broker is away.
+
 ## Wake pins
 
 An Arduino device can sleep until one of several pins changes: `device.sleep({.pins = {...}})`. After the wake, `device.woke_on(pin, HIGH)` says if it was this pin, even if a short press is already over. [`examples/remote`](../examples/remote/src/main.cpp) is a remote control with four buttons.

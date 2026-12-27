@@ -25,7 +25,7 @@ EspDevice device({
     .name = "Light example",
     .model = kModel,
     .sw_version = "1.0.0",
-    // .pairing_code = "secret",  // if the bridge has one
+    // .pairing_code = "",  // 6 random digits, which you enter when you pair it
     .stays_awake = true,
 });
 

@@ -39,7 +39,7 @@ ESP8266_CXXFLAGS := -std=gnu++17 -Os -Wall -Wextra -DESP8266 -DMMU_IRAM_SIZE=0x8
 	-mtext-section-literals -fno-exceptions -fno-rtti -fno-builtin -fno-tree-loop-distribute-patterns \
 	-ffunction-sections -fdata-sections
 ESP8266_SRC := $(wildcard test/esp8266/*.S test/esp8266/*.cpp) \
-	$(addprefix test/host/,check.cpp test_crypto.cpp test_protocol.cpp test_pairing.cpp) \
+	$(addprefix test/host/,check.cpp test_crypto.cpp test_cpace.cpp test_protocol.cpp test_pairing.cpp) \
 	$(filter-out %_device.cpp,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
 
 # What test-versions compares with this code. The first one stands for devices that nobody
@@ -157,6 +157,7 @@ test-yaml: $(ESPHOME_INSTALLED)
 	$(ESPHOME_VENV)/bin/python test/esphome/test_device_yaml.py
 	$(ESPHOME_VENV)/bin/python test/esphome/test_bridge_yaml.py
 	$(ESPHOME_VENV)/bin/python test/esphome/test_website_configs.py
+	$(ESPHOME_VENV)/bin/python test/esphome/test_starter.py
 
 # The blueprint and the bridge's messages in Home Assistant itself.
 test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages $(BUILD)/usb_bridge

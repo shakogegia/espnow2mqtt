@@ -98,6 +98,11 @@ const REFUSALS = {
   TooManyDevices: "The bridge is full. Forget a device that you no longer use.",
   AlreadyPaired: "The bridge has this device already. If it lost its key, forget it first.",
   BadVersion: "The device and the bridge have different versions of espnow2mqtt. Update both.",
+  NeedsCode: "The device has a pairing code. Start again and enter it.",
+  HasNoCode: "The device has no pairing code. Start again without one.",
+  TooOldForCode:
+    "The device has no pairing code, or its version of espnow2mqtt is too old for one with less than 16 characters. Start again without a code, or update the device first.",
+  TooManyTries: "There were too many tries with a wrong pairing code. Check the code of the device, then start again.",
 };
 
 // Why a bridge on a USB cable isn't online
@@ -115,6 +120,18 @@ const USB_PROBLEMS = {
     "The bridge changes to Wi-Fi, which takes a few minutes. Leave it plugged in. If it can't get online, it uses its cable again.",
 };
 const SETTINGS = "/config/integrations/integration/espnow2mqtt";
+// starter.py has the same ones
+const NEW_CHIPS = {
+  esp32: "ESP32",
+  esp32s2: "ESP32-S2",
+  esp32s3: "ESP32-S3",
+  esp32c2: "ESP32-C2",
+  esp32c3: "ESP32-C3",
+  esp32c5: "ESP32-C5",
+  esp32c6: "ESP32-C6",
+  esp32c61: "ESP32-C61",
+  esp8266: "ESP8266",
+};
 // Home Assistant's own dialogs for a bridge on a USB cable
 const USB_STEPS = "config/config_entries/subentries/flow";
 // Boards that switch between a built-in antenna and a socket. The pin is high for the socket, and
@@ -2039,8 +2056,11 @@ class Espnow2MqttPanel extends LitElement {
               html`<div><dt>${term}</dt><dd class=${tone || ""}>${value}</dd></div>`,
           )}
         </dl>
-        ${via && rssi === null
-          ? html`<p class="hint">${this._whyNoSignal(device, "this device")}</p>`
+        ${via
+          ? html`<p class="hint">
+              A recent report came through ${via}. The next one can take another way.
+              ${rssi === null ? this._whyNoSignal(device, "this device") : nothing}
+            </p>`
           : nothing}
         ${this._renderNewerVersion(device)}
       </section>
@@ -2506,6 +2526,7 @@ class Espnow2MqttPanel extends LitElement {
     if (!dialog) return nothing;
     const content = {
       pair: () => this._renderPairing(dialog),
+      create: () => (dialog.file ? this._renderCreated(dialog) : this._renderCreate(dialog)),
       prepare: () => this._renderPrepare(dialog),
       rename: () => this._renderRename(dialog),
       forget: () => this._renderForget(dialog),
@@ -2629,9 +2650,12 @@ class Espnow2MqttPanel extends LitElement {
         <button
           type="button"
           class="link"
-          @click=${() => (this._dialog = { kind: "prepare", bridge: bridge.name })}
+          @click=${() => {
+            const kind = this._data.has_esphome ? "create" : "prepare";
+            this._dialog = { kind, bridge: bridge.name, name: "", chip: "esp32" };
+          }}
         >
-          Prepare it in ESPHome</button
+          ${this._data.has_esphome ? "Create it in ESPHome" : "Prepare it in ESPHome"}</button
         >
       </p>
       ${this._renderDialogError(dialog)}
@@ -2642,6 +2666,110 @@ class Espnow2MqttPanel extends LitElement {
         </button>
       </div>
     </form>`;
+  }
+
+  // Makes the YAML of a new device in ESPHome, with all that it needs for the bridge
+  _renderCreate(dialog) {
+    const key = this._data.firmware_key;
+    const change = (fields) => (this._dialog = { ...this._dialog, ...fields, error: undefined });
+    const create = (event) => {
+      event.preventDefault();
+      const { name, chip } = dialog;
+      this._run(() => this._call("create_in_esphome", { name, chip }));
+    };
+    const makeKey = () =>
+      this._run(async () => {
+        await this._call("create_firmware_key");
+        return {};
+      });
+    return html`<form @submit=${create}>
+      <h2 id="dialog-title">Create a device in ESPHome</h2>
+      <p>
+        ESPHome gets a config that works with your bridge and measures something already. You add
+        your own sensors there.
+      </p>
+      <label class="field">
+        <span>Name</span>
+        <input
+          id="new-name"
+          required
+          autofocus
+          maxlength="64"
+          autocomplete="off"
+          placeholder="Garden sensor"
+          ?disabled=${dialog.busy}
+          .value=${dialog.name}
+          @input=${(event) => change({ name: event.target.value })}
+        />
+      </label>
+      <label class="field">
+        <span>Chip</span>
+        <select ?disabled=${dialog.busy} @change=${(event) => change({ chip: event.target.value })}>
+          ${Object.entries(NEW_CHIPS).map(
+            ([chip, name]) =>
+              html`<option value=${chip} ?selected=${chip === dialog.chip}>${name}</option>`,
+          )}
+        </select>
+      </label>
+      ${dialog.chip === "esp8266"
+        ? html`<p class="hint">
+            An ESP8266 gets new versions over USB. They can also come over ESP-NOW, but first
+            <a href="${DOCS}/updates#esp8266" target="_blank" rel="noreferrer">read about the risk</a>.
+          </p>`
+        : key
+          ? nothing
+          : html`<p>
+              Do you want to update it without the cable later? Then make a key first. Everybody who
+              controls this Home Assistant, or has one of its backups, can then install firmware on
+              the device.
+              <a href="${DOCS}/updates" target="_blank" rel="noreferrer">More about it</a>
+              <button type="button" class="link" ?disabled=${dialog.busy} @click=${makeKey}>
+                Make a key
+              </button>
+            </p>`}
+      <p class="hint">
+        Is it in ESPHome already?
+        <button
+          type="button"
+          class="link"
+          @click=${() => (this._dialog = { kind: "prepare", bridge: dialog.bridge })}
+        >
+          Get the lines for its YAML</button
+        >
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._openPairing(dialog.bridge)}>
+          Back
+        </button>
+        <button class="primary" ?disabled=${dialog.busy || !dialog.name.trim()}>
+          ${dialog.busy ? "Creating" : "Create"}
+        </button>
+      </div>
+    </form>`;
+  }
+
+  _renderCreated({ bridge, file }) {
+    const page = this._data.esphome_page;
+    return html`
+      <h2 id="dialog-title">${file} is in ESPHome</h2>
+      <ol class="steps">
+        <li>Open it there and add your own parts. It also works as it is.</li>
+        <li>Connect the board over USB and select <b>Install</b>.</li>
+        <li>Come back here and pair it.</li>
+      </ol>
+      <div class="buttons">
+        <button class="text" @click=${() => this._openPairing(bridge)}>Pair it</button>
+        <a
+          class="button primary"
+          href=${page}
+          target=${page.startsWith("/") ? nothing : "_blank"}
+          rel="noreferrer"
+          @click=${(event) => page.startsWith("/") && this._link(event, page)}
+          >Open ESPHome</a
+        >
+      </div>
+    `;
   }
 
   // The lines for the YAML of a new device. With the key in them, it needs the cable only once.
@@ -2762,12 +2890,15 @@ class Espnow2MqttPanel extends LitElement {
       <p class="center">
         Power the device now, close to the bridge. If it was paired before, start pairing on it.
       </p>
-      ${bridge.pairing.message
-        ? html`<p class="error" role="alert">${this._refusal(bridge, bridge.pairing.message)}</p>`
-        : nothing}
+      ${bridge.pairing.message === "NeedsCode"
+        ? this._renderCodeNeeded()
+        : bridge.pairing.message
+          ? html`<p class="error" role="alert">${this._refusal(bridge, bridge.pairing.message)}</p>`
+          : nothing}
       ${this._renderDialogError(this._dialog)}
       <div class="buttons">
         <button
+          type="button"
           class="text"
           @click=${() =>
             this._run(async () => {
@@ -2782,6 +2913,19 @@ class Espnow2MqttPanel extends LitElement {
     `;
   }
 
+  _renderCodeNeeded() {
+    return html`<form @submit=${(event) => this._startPairing(event)}>
+      <p role="alert">This device has a pairing code. Enter it to go on.</p>
+      <label class="field">
+        <span>Pairing code</span>
+        <input id="code" type="password" maxlength="32" autocomplete="off" required />
+      </label>
+      <div class="buttons">
+        <button class="primary" ?disabled=${this._dialog.busy}>Use this code</button>
+      </div>
+    </form>`;
+  }
+
   _refusal(bridge, reason) {
     return refusal(reason, Boolean(this._bridgeUpdate(bridge)));
   }
@@ -2792,7 +2936,7 @@ class Espnow2MqttPanel extends LitElement {
       return this._renderPairingProblem(
         {
           timeout: mac
-            ? `The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here, then try again.`
+            ? `The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here. Then try again, and take the device's power off and on.`
             : "No device asked to pair within 2 minutes. Check that it has power and is close to the bridge. If it was paired before, it doesn't look for a bridge by itself, so start pairing on it, for example with its BOOT button.",
           refused: this._refusal(bridge, message),
         }[status] ?? "Pairing was stopped.",
@@ -4693,7 +4837,7 @@ class Espnow2MqttPanel extends LitElement {
     .sheet code {
       font-family: var(--ha-font-family-code, monospace);
     }
-    .sheet a {
+    .sheet a:not(.button) {
       color: var(--primary-color);
     }
     .names {

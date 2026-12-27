@@ -23,6 +23,11 @@
 
 namespace e2m {
 
+// How long a device on mains power stops to look for a bridge after answers with a wrong
+// pairing code. The time doubles, until the device restarts or its user calls pair().
+constexpr uint32_t kFirstPairWaitMs = 30 * 1000;
+constexpr uint32_t kLongestPairWaitMs = 60 * 60 * 1000;
+
 // Reset is any start that isn't a wake from deep sleep, and Pin is any wake that
 // isn't the timer's.
 enum class WakeReason : uint8_t { Reset, Timer, Pin };
@@ -114,7 +119,7 @@ struct DeviceOptions {
   std::string name{};
   std::string model{};
   std::string sw_version{};
-  std::string pairing_code{};   // the user types the same one into Home Assistant; may be empty
+  std::string pairing_code{};   // such as 6 random digits, which the user enters to pair it; may be empty
   // Then its values become unavailable; 0 for never. A device that stays_awake repeats
   // the last value of a BinarySensor and a TextSensor before that, but not of a Sensor.
   uint16_t expire_after_s = 0;
@@ -222,6 +227,9 @@ class DeviceDriver {
   void pair();
 
   bool paired() const { return session_ && session_->paired(); }
+  // If the bridge answered the last packet. A device that stays_awake asks it at least once a
+  // minute. Without Home Assistant or MQTT, the bridge still answers.
+  bool connected() const { return session_ && session_->connected(); }
   bool pairing() const { return session_ && pairing_; }
   bool idle() const { return !session_ || session_->idle(); }
   WakeReason wake_reason() const { return port_.wake_reason(); }
@@ -262,6 +270,7 @@ class DeviceDriver {
   void obey(const ReportItem& command);
   void hand_out(const StateValue& state);
   void heed(Notice notice);
+  void seek_bridge();
   void store(const FirmwarePart& part);
   void judge_firmware();
   bool accepted(const char* what, const Result<void>& result);
@@ -286,6 +295,8 @@ class DeviceDriver {
   bool radio_on_ = false;
   bool talked_ = false;  // sent something since begin()
   bool pairing_ = false;
+  std::optional<uint64_t> pair_at_;  // after answers with a wrong code
+  uint32_t pair_wait_ms_ = kFirstPairWaitMs;
   bool low_power_ = false;  // the log says so
   std::optional<Sleep> sleep_;
 

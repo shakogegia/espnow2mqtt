@@ -303,7 +303,9 @@ class Bridge {
   // A device that asked to pair. It becomes a Device with its first Describe.
   struct Candidate {
     Mac mac;
-    PairResp response;
+    PacketType type;   // of the request
+    PublicKey device;  // from the request
+    Bytes response;
     Key key;
     uint64_t since;
   };
@@ -324,6 +326,9 @@ class Bridge {
   void raise_epoch(uint64_t now, Effects& out);
   void drop_old_epochs(uint64_t now, Effects& out);
   Result<void> pair(const Packet& packet, const RadioInfo& radio, uint64_t now, Effects& out);
+  std::optional<Error> refusal_for_code(const Packet& packet) const;
+  Result<Candidate> make_candidate(const Mac& mac, const CodePairReq& request, bool with_code,
+                                   uint64_t now) const;
   void refuse_pairing(const Mac& mac, Error reason, uint64_t now, Effects& out);
   Device& admit(const Mac& mac, Effects& out);
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
@@ -472,6 +477,7 @@ class Bridge {
   std::optional<Faint> faint_;
   std::optional<Candidate> candidate_;
   std::string code_;
+  uint8_t code_answers_ = 0;  // since pairing opened. Each lets the other side try one code
   LastPairing last_pairing_;
   std::optional<BridgeLed> led_;  // none without an LED
   BridgeAntenna antenna_;

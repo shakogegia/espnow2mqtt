@@ -340,8 +340,11 @@ def test_it_says_what_a_device_is_connected_through(page):
     relayed = {"route": "Desk panel", "relay": "a10203040504"}
     say(False, **direct)
     expect(way).to_have_text("Bridge")
+    changes = page.get_by_text("A recent report came through Desk panel. The next one can take another way.")
+    expect(changes).to_be_hidden()
     say(False, **relayed)
     expect(way).to_have_text("Desk panel")
+    expect(changes).to_be_visible()
     expect(own_bridge).to_have_count(0)
     say(False, route=None, relay=None)
     expect(way).to_have_text("Unknown")
@@ -442,6 +445,9 @@ def test_repairs_lead_to_the_device(page, bridge):
         ("TooManyDevices", "Forget a device that you no longer use."),
         ("AlreadyPaired", "If it lost its key, forget it first."),
         ("BadVersion", "different versions of espnow2mqtt. Update both."),
+        ("HasNoCode", "Start again without one."),
+        ("TooOldForCode", "update the device first"),
+        ("TooManyTries", "Check the code of the device"),
         ("PairingBusy", "The bridge refused the device: PairingBusy."),
     ],
 )
@@ -450,6 +456,19 @@ def test_it_says_why_a_device_can_not_pair(page, bridge, reason, text):
     bridge(f"refuse {reason}")
     expect(dialog.get_by_role("alert")).to_contain_text(text)
     # The bridge still looks for a device
+    expect(dialog).to_contain_text("Looking for a device")
+    dialog.get_by_role("button", name="Stop").click()
+    expect(dialog).to_be_hidden()
+
+
+def test_it_asks_for_the_code_of_a_device_that_has_one(page, bridge):
+    dialog = start_pairing(page)
+    bridge("refuse NeedsCode")
+    expect(dialog.get_by_role("alert")).to_contain_text("This device has a pairing code.")
+    dialog.get_by_label("Pairing code").fill("204816")
+    dialog.get_by_role("button", name="Use this code").click()
+    # The bridge has the code now, and the device asks again
+    expect(dialog.get_by_role("alert")).to_have_count(0)
     expect(dialog).to_contain_text("Looking for a device")
     dialog.get_by_role("button", name="Stop").click()
     expect(dialog).to_be_hidden()
@@ -1634,6 +1653,67 @@ def test_the_lines_for_a_new_device_get_the_key(page):
     dialog.get_by_role("button", name="Copy lines").click()
     dialog.get_by_role("button", name="Back").click()
     expect(dialog.get_by_role("button", name="Start pairing")).to_be_visible()
+
+
+def test_a_new_device_starts_in_esphome(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            data.has_esphome = true;
+            data.esphome_page = "http://192.0.2.10:6052";
+            data.firmware_key = window.key ?? null;
+            return data;
+        }""",
+    )
+    panel.evaluate(
+        """(panel) => {
+            const call = panel._call.bind(panel);
+            panel._call = async (type, message) => {
+                await call(type, message);
+                if (type === "create_in_esphome") {
+                    if (message.name === "Porch") throw new Error("ESPHome already has it");
+                    return { file: "garden-sensor.yaml" };
+                }
+            };
+        }"""
+    )
+    page.get_by_role("button", name="Pair new device").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Create it in ESPHome").click()
+    create = dialog.get_by_role("button", name="Create", exact=True)
+    expect(create).to_be_disabled()
+    dialog.get_by_label("Name").fill("Porch")
+    dialog.get_by_label("Chip").select_option("ESP32-C3")
+
+    # What is typed stays
+    dialog.get_by_role("button", name="Make a key").click()
+    assert panel.evaluate("(panel) => panel.calls.at(-1)[0]") == "create_firmware_key"
+    panel.evaluate("(panel) => { window.key = 'BNX6'; panel._receive(panel._data); }")
+    expect(dialog.get_by_role("button", name="Make a key")).to_have_count(0)
+    expect(dialog.get_by_label("Name")).to_have_value("Porch")
+    create.click()
+    expect(dialog.get_by_role("alert")).to_have_text("ESPHome already has it")
+    dialog.get_by_label("Chip").select_option("ESP8266")
+    expect(dialog).to_contain_text("An ESP8266 gets new versions over USB")
+    dialog.get_by_label("Chip").select_option("ESP32-C3")
+    dialog.get_by_label("Name").fill("Garden sensor")
+    dialog.get_by_label("Name").press("Enter")
+
+    expect(dialog.get_by_role("heading")).to_have_text("garden-sensor.yaml is in ESPHome")
+    assert panel.evaluate("(panel) => panel.calls.at(-1)") == [
+        "create_in_esphome", {"name": "Garden sensor", "chip": "esp32c3"},
+    ]  # fmt: skip
+    link = dialog.get_by_role("link", name="Open ESPHome")
+    expect(link).to_have_attribute("href", "http://192.0.2.10:6052")
+    expect(link).to_have_attribute("target", "_blank")
+    assert link.evaluate("(a) => getComputedStyle(a).color !== getComputedStyle(a).backgroundColor")
+    dialog.get_by_role("button", name="Pair it").click()
+    expect(dialog.get_by_role("button", name="Start pairing")).to_be_visible()
+
+    # The lines for a config that is there already
+    dialog.get_by_role("button", name="Create it in ESPHome").click()
+    dialog.get_by_role("button", name="Get the lines for its YAML").click()
+    expect(dialog.get_by_label("For the YAML")).to_have_value(re.compile("BNX6"))
 
 
 def test_the_options_open_from_the_integration(page):

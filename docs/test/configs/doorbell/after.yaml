@@ -32,7 +32,7 @@ binary_sensor:
     on_press:
       - if:
           condition:
-            api.connected:
+            espnow2mqtt_device.connected:
           then:
             - homeassistant.event:
                 event: esphome.doorbell

@@ -221,6 +221,16 @@ async def test_the_page_shows_the_bridge_and_its_device(entry, ready, send):
     assert bridge(entry)["health"] == {"uptime": 5}
 
 
+async def test_a_wrong_message_does_not_break_the_page(entry, ready, send, messages):
+    [payload] = [p for topic, p in messages["device"] if topic == CONFIG]
+    for wrong in ("60", {"seconds": 60}, True, None, 0, -5):
+        config = json.loads(payload)
+        for component in config["components"].values():
+            component["expire_after"] = wrong
+        await send(topic=CONFIG, payload=config)
+        assert device(entry)["expire_after"] is None
+
+
 async def test_a_bridge_gets_the_time_every_minute(entry, ready, send, mqtt_mock, freezer):
     freezer.move_to("2026-12-25T07:30:00.6Z")
     mqtt_mock.async_publish.reset_mock()
@@ -915,6 +925,22 @@ async def test_the_pairing_code_goes_first(ws, mqtt_mock):
     ]
     assert not (await ws("pair", bridge="bridge", code="ä" * 17))["success"]
     assert (await ws("pair", bridge="nope"))["error"]["translation_key"] == "unknown_bridge"
+
+
+async def test_the_code_can_come_after_the_device_asked(entry, ready, ws, send):
+    pairing = lambda: bridge(entry)["pairing"]  # noqa: E731
+    await send(topic=f"{BRIDGE}/state", payload=state("ON", ""))
+    needs_code = state("ON", "refused", MAC, "NeedsCode")
+    await send(topic=f"{BRIDGE}/state", payload=needs_code)
+    assert (pairing()["status"], pairing()["message"]) == ("open", "NeedsCode")
+
+    entry.runtime_data._bridges["bridge"].pairing.ends_at -= 100
+    assert (await ws("pair", bridge="bridge", code="204816"))["success"]
+    assert PERMIT_JOIN_SECONDS - 2 <= pairing()["ends_in"] <= PERMIT_JOIN_SECONDS
+    # The bridge still says what happened last
+    with_code = {**needs_code, "pairing_code": "set"}
+    await send(topic=f"{BRIDGE}/state", payload=with_code)
+    assert (pairing()["status"], pairing()["message"]) == ("open", None)
 
 
 async def test_nothing_goes_to_a_bridge_that_is_offline(ws, send, mqtt_mock):

@@ -44,6 +44,7 @@ from esphome.components.esp32 import (
     request_wifi,
     require_mbedtls_curve25519,
     require_mbedtls_ecp,
+    require_mbedtls_sha512,
     require_mbedtls_tls_extras,
 )
 from esphome.components.esp8266.const import reserve_preferences
@@ -66,6 +67,8 @@ from esphome.const import (
     CONF_MODE,
     CONF_NAME,
     CONF_NUMBER,
+    CONF_ON_CONNECT,
+    CONF_ON_DISCONNECT,
     CONF_ON_VALUE,
     CONF_PIN,
     CONF_PLATFORM,
@@ -152,7 +155,7 @@ LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
 MAX_ENTITIES = 64  # kMaxStoredEntities. The device also counts what a light and the like can do
 MAX_OPTIONAL = 32
 MAX_PAIRING_CODE = 32
-SAFE_PAIRING_CODE = 16
+SAFE_PAIRING_CODE = 6
 MAX_VERSION = 31  # kMaxFirmwareVersion
 PUBLIC_KEY_SIZE = 65  # SigningKey
 MAX_STRING = 63  # kMaxString
@@ -180,6 +183,7 @@ Siren = espnow2mqtt_device_ns.class_("Siren", cg.Component)
 SirenOnTrigger = automation.Trigger.template(cg.std_string, cg.float_)
 StateTrigger = automation.Trigger.template(cg.std_string)
 CallAction = espnow2mqtt_device_ns.class_("CallAction", automation.Action)
+ConnectedCondition = espnow2mqtt_device_ns.class_("ConnectedCondition", automation.Condition)
 PairAction = espnow2mqtt_device_ns.class_("PairAction", automation.Action)
 LawnMower = espnow2mqtt_device_ns.class_("LawnMower")
 LawnMowerStateAction = espnow2mqtt_device_ns.class_("LawnMowerStateAction", automation.Action)
@@ -558,8 +562,7 @@ def _pairing_code(value: Any) -> str:
         raise cv.Invalid(f"The pairing code must have 1 to {MAX_PAIRING_CODE} bytes")
     if len(value) < SAFE_PAIRING_CODE:
         _LOGGER.warning(
-            "The pairing code is short. An attacker who interferes with the pairing can find it "
-            "by trying all short codes. Use %d random characters or more",
+            "The pairing code is short, so an attacker could guess it. Use %d random digits or more",
             SAFE_PAIRING_CODE,
         )
     return value
@@ -647,6 +650,11 @@ WATCH_SCHEMA = cv.Schema(
     }
 )
 
+CONNECTION_AUTOMATION = automation.validate_automation(
+    {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(automation.Trigger.template())}, single=True
+)
+
+
 def _chip_with_wifi(config: ConfigType) -> ConfigType:
     if CORE.is_esp8266:
         return config
@@ -677,6 +685,8 @@ CONFIG_SCHEMA = cv.All(
             cv.OnlyWith(CONF_DEEP_SLEEP_ID, "deep_sleep"): cv.use_id(DeepSleepComponent),
             cv.Optional(CONF_SLEEP_WHEN_DELIVERED, default=False): cv.boolean,
             cv.Optional(CONF_SLEEP_SWITCH): cv.use_id(switch.Switch),
+            cv.Optional(CONF_ON_CONNECT): CONNECTION_AUTOMATION,
+            cv.Optional(CONF_ON_DISCONNECT): CONNECTION_AUTOMATION,
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _check_entities,
@@ -912,6 +922,7 @@ async def to_code(config: ConfigType) -> None:
     else:
         request_wifi()
         require_mbedtls_curve25519()
+        require_mbedtls_sha512()
         require_mbedtls_tls_extras(["CONFIG_MBEDTLS_CCM_C"])
 
     var = cg.new_Pvariable(config[CONF_ID])
@@ -973,6 +984,12 @@ async def to_code(config: ConfigType) -> None:
         await automation.build_automation(
             trigger, [(cg.std_string, "x")], watch[CONF_ON_VALUE]
         )
+
+    for name, setter in ((CONF_ON_CONNECT, var.set_on_connect), (CONF_ON_DISCONNECT, var.set_on_disconnect)):
+        if name in config:
+            trigger = cg.new_Pvariable(config[name][CONF_TRIGGER_ID])
+            cg.add(setter(trigger))
+            await automation.build_automation(trigger, [], config[name])
 
 
 # Actions
@@ -1040,6 +1057,19 @@ async def pair_to_code(
     config: ConfigType, action_id: ID, template_arg: cg.TemplateArguments, args: TemplateArgsType
 ) -> MockObj:
     var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    return var
+
+
+@automation.register_condition(
+    "espnow2mqtt_device.connected",
+    ConnectedCondition,
+    automation.maybe_simple_id({cv.GenerateID(): cv.use_id(Espnow2MqttDevice)}),
+)
+async def connected_to_code(
+    config: ConfigType, condition_id: ID, template_arg: cg.TemplateArguments, args: TemplateArgsType
+) -> MockObj:
+    var = cg.new_Pvariable(condition_id, template_arg)
     await cg.register_parented(var, config[CONF_ID])
     return var
 

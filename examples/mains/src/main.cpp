@@ -33,7 +33,7 @@ EspDevice device({
     .name = "Mains example",
     .model = kModel,
     .sw_version = "1.0.0",
-    // .pairing_code = "secret",  // if the bridge has one
+    // .pairing_code = "",  // 6 random digits, which you enter when you pair it
     .expire_after_s = 60,
     .stays_awake = true,
     // .relay = true,  // pass on the packets of devices that are too far from the bridge

@@ -314,7 +314,7 @@ alarm_control_panel:
             self.assertEqual("has an alarm" in output, warns, output)
 
     def test_a_short_pairing_code_only_warns(self):
-        for size, warns in ((15, True), (16, False)):
+        for size, warns in ((5, True), (6, False)):
             code, output, _ = esphome(
                 ["config"], BASE + f"espnow2mqtt_device: {{pairing_code: {'x' * size}}}"
             )
@@ -698,6 +698,9 @@ espnow2mqtt_device:
   updates: {product: garden, build: 3, version: "1.10", public_key: """
             + PUBLIC_KEY
             + """}
+  on_connect: [logger.log: there]
+  on_disconnect:
+    - if: {condition: {not: {espnow2mqtt_device.connected: }}, then: [logger.log: gone]}
   switches: relay
   sensors:
     - Temperature
@@ -770,6 +773,9 @@ interval:
 
     def test_paths(self):
         self.has('bridge->add_watch("sun.sun", ', 'bridge->add_watch("light.desk#brightness", ')
+
+    def test_automations_for_the_connection(self):
+        self.has("bridge->set_on_connect(trigger", "bridge->set_on_disconnect(trigger", "ConnectedCondition<>")
 
     def test_a_scanned_tag_makes_a_scanner(self):
         self.has("bridge->set_scans_tags(true);", "->set_tag(")

@@ -51,6 +51,8 @@ enum class PacketType : uint8_t {
   Fetch = 10,
   Block = 11,
   Picture = 12,
+  CodePairReq = 13,
+  CodePairResp = 14,
 };
 
 enum class Direction : uint8_t { DeviceToBridge = 1, BridgeToDevice = 2 };
@@ -82,7 +84,8 @@ struct Header {
   uint32_t peer_epoch;  // the receiver's newest epoch that the sender knows, 0 for none
   uint16_t desc_hash;
   uint8_t ttl;
-  // How often a device sent the packet before, at most 15. In a PairReq, 1 for low power.
+  // How often a device sent the packet before, at most 15. In a PairReq or a
+  // CodePairReq, 1 for low power.
   uint8_t tries = 0;
 };
 
@@ -106,7 +109,7 @@ bool is_other_pair_req(ByteView frame);
 // Marks a whole frame as sent that often before. Like the ttl, it isn't signed.
 void set_tries(Bytes& frame, size_t tries);
 void set_ttl(Bytes& frame, uint8_t ttl);
-// Marks a PairReq as sent with kLowPowerDbm at most.
+// Marks a PairReq or a CodePairReq as sent with kLowPowerDbm at most.
 inline void mark_low_power(Bytes& frame, bool low_power) { set_tries(frame, low_power ? 1 : 0); }
 
 Result<Bytes> seal(const Key& key, const Header& header, ByteView payload);
