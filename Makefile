@@ -11,7 +11,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OUT := $(BUILD)/obj/lib
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o cable_power.o channel_scan.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o cable_power.o channel_scan.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o own_channel.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
 ENTITIES := $(BUILD)/entities
@@ -108,10 +108,11 @@ installer: $(ESPHOME_INSTALLED)
 bridge-usb: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../components -s chip $(CHIP) compile firmware/bridge-usb.yaml
 
-# Runs the bridge's ESPHome component on this computer, once with Wi-Fi and once with a USB cable.
+# Runs the bridge's ESPHome component on this computer, with Wi-Fi, with a USB cable and with a network cable.
 bridge-sim: $(BUILD)/bridge_sim
 	$(BUILD)/bridge_sim
 	E2M_USB=1 $(BUILD)/bridge_sim
+	E2M_ETHERNET=1 $(BUILD)/bridge_sim
 
 # Runs the ESPHome component of a device on this computer.
 device-sim: $(BUILD)/device_sim
@@ -342,6 +343,7 @@ $(BUILD)/obj/bridge_sim/color_led.o: components/espnow2mqtt/color_led.cpp
 $(BUILD)/obj/bridge_sim/led.o: components/espnow2mqtt/led.cpp
 $(BUILD)/obj/bridge_sim/mqtt_connection.o: components/espnow2mqtt/mqtt_connection.cpp
 $(BUILD)/obj/bridge_sim/mqtt_login.o: components/espnow2mqtt/mqtt_login.cpp
+$(BUILD)/obj/bridge_sim/own_channel.o: components/espnow2mqtt/own_channel.cpp
 $(BUILD)/obj/bridge_sim/usb_connection.o: components/espnow2mqtt/usb_connection.cpp
 $(BUILD)/obj/bridge_sim/usb_update.o: components/espnow2mqtt/ota/usb_update.cpp
 $(BUILD)/obj/bridge_sim/way_back.o: components/espnow2mqtt/way_back.cpp

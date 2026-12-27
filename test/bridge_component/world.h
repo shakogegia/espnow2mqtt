@@ -12,6 +12,7 @@
 #include "espnow2mqtt/device.h"
 #include "mqtt_connection.h"
 #include "ota/usb_update.h"
+#include "own_channel.h"
 #include "power_choice.h"
 #include "usb_connection.h"
 
@@ -73,6 +74,7 @@ struct Program {
   esphome::espnow::ESPNowComponent radio;
   esphome::mqtt::MQTTClientComponent mqtt;
   esphome::espnow2mqtt::MqttConnection mqtt_connection;
+  esphome::espnow2mqtt::OwnChannel channel;
   esphome::espnow2mqtt::UsbConnection usb;
   esphome::espnow2mqtt::UsbUpdate usb_update;
   esphome::espnow2mqtt::Antenna antenna;
@@ -101,12 +103,13 @@ struct Node {
 
 class World {
  public:
-  inline static bool over_usb = false;
+  inline static bool over_usb = false, over_ethernet = false;
 
   explicit World(size_t devices = 1, bool listening = true, bool installer = false, std::string backup_key = "")
       : backup_key(std::move(backup_key)), installer_(installer) {
     chip = Chip{};
     chip.usb = over_usb;
+    chip.ethernet = over_ethernet;
     chip.transmit = [this](const Frame &frame) { this->bridge_sends_(frame); };
     for (size_t i = 0; i < devices; i++) {
       Node &node = this->nodes_.emplace_back();
@@ -153,14 +156,20 @@ class World {
     this->program_->component.set_name(&this->program_->name);
     this->program_->mqtt_connection.set_reboot_timeout(15 * 60 * 1000);
     esphome::espnow2mqtt::Connection *connection = &this->program_->mqtt_connection;
+    if (chip.usb || chip.ethernet) {
+      this->program_->channel.set_parent(&this->program_->radio);
+      this->program_->channel.set_bridge(&this->program_->component);
+      if (this->chooses_channel)
+        this->program_->channel.set_choose();
+    }
+    if (chip.ethernet)
+      this->program_->mqtt_connection.set_channel(&this->program_->channel);
     if (chip.usb) {
       connection = &this->program_->usb;
-      this->program_->usb.set_parent(&this->program_->radio);
+      this->program_->usb.set_channel(&this->program_->channel);
       this->program_->usb.set_bridge(&this->program_->component, &this->program_->name);
       this->program_->usb_update.set_manifest(MANIFEST);
       this->program_->usb.set_update(&this->program_->usb_update);
-      if (this->chooses_channel)
-        this->program_->usb.set_choose_channel();
       esphome::App.usb_connection = &this->program_->usb;
       chip.millisecond = this->other_end;
     }
@@ -312,6 +321,8 @@ class World {
       program.antenna.loop();
       if (!program.component.is_failed())
         program.component.loop();
+      if (chip.usb || chip.ethernet)
+        program.channel.loop();
       if (chip.usb)
         program.usb.loop();
       // espnow turns its loop off when it has nothing to do, and ESPHome puts one that starts again last

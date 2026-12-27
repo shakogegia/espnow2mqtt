@@ -34,7 +34,7 @@ static constexpr const char *NVS_KEYS = "keys_state";
 static constexpr uint32_t KEYS_NONE = 0;
 static constexpr uint32_t KEYS_RESTORING = 1;  // a part of a backup, not to be used
 static constexpr uint32_t KEYS_OWN = 2;        // they count more than any backup, also if there are none left
-static constexpr const char *NVS_CHANNEL = "channel";  // u32, also in usb_connection.cpp
+static constexpr const char *NVS_CHANNEL = "channel";  // u32, also in own_channel.cpp
 static constexpr const char *NVS_BACKUP_KEY = "backup_key";
 static constexpr const char *NVS_NAME = "name";
 static constexpr const char *NVS_LINKS = "links";
@@ -222,7 +222,7 @@ void Espnow2MqttComponent::setup() {
   this->bridge_->can_send(WAYS);
   if (this->keys_lost_)
     this->bridge_->lost_all_keys();
-  if (this->connection_->is_cable())
+  if (this->connection_->has_own_channel())
     this->power_.emplace().setup(this->settings_);
   this->led_.setup(this->settings_);
   this->way_back_.setup(this->settings_, this->connection_->is_cable());
@@ -492,7 +492,7 @@ bool Espnow2MqttComponent::has_low_power_() const {
   return esp_wifi_get_max_tx_power(&power) == ESP_OK && power <= LOW_POWER;
 }
 
-// The devices of a bridge on Wi-Fi are on the router's channel. If it gets the firmware for a USB cable, it stays there,
+// The devices of a bridge on Wi-Fi are on the router's channel. If it gets the firmware for a cable, it stays there,
 // so that they don't have to search.
 void Espnow2MqttComponent::keep_channel_(uint8_t channel) {
   uint32_t saved = 0;

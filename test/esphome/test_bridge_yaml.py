@@ -75,7 +75,7 @@ class Usb(unittest.TestCase):
         for text, chooses in ((USB, True), (USB.replace("  choose_channel: true\n", ""), False)):
             with self.subTest(chooses=chooses):
                 _, generated = generate(self, text, "esp32c3")
-                self.assertEqual("set_choose_channel()" in generated, chooses)
+                self.assertEqual("set_choose()" in generated, chooses)
 
     def test_where_updates_come_from(self):
         self.assertIn("\n  update_manifest: https://", USB)

@@ -9,14 +9,13 @@
 #include <string>
 #include <vector>
 
-#include "esphome/components/espnow/espnow_component.h"
 #include "esphome/core/component.h"
 #include "esphome/core/helpers.h"
 
-#include "channel_scan.h"
 #include "connection.h"
 #include "espnow2mqtt.h"
 #include "espnow2mqtt/usb_link.h"
+#include "own_channel.h"
 
 namespace esphome::espnow2mqtt {
 
@@ -35,17 +34,15 @@ class UsbUpdater {
   virtual bool is_running() const = 0;
 };
 
-/// A USB cable to a computer that has the MQTT connection, on the port of the log. Without Wi-Fi, the bridge also has to
-/// choose the channel itself.
-class UsbConnection final : public Component, public Connection, public Parented<espnow::ESPNowComponent> {
+/// A USB cable to a computer that has the MQTT connection, on the port of the log
+class UsbConnection final : public Component, public Connection {
  public:
   void set_bridge(Espnow2MqttComponent *bridge, BridgeName *name) {
     this->bridge_ = bridge;
     this->name_ = name;
   }
+  void set_channel(OwnChannel *channel) { this->channel_ = channel; }
   void set_update(UsbUpdater *updater) { this->updater_ = updater; }
-  /// Lets a new bridge take the quietest channel, instead of the one in the YAML
-  void set_choose_channel() { this->choose_channel_ = true; }
   void loop() override;
   void dump_config() override;
   /// Gets the last messages out before a restart
@@ -56,6 +53,7 @@ class UsbConnection final : public Component, public Connection, public Parented
   void start(ConnectionListener *listener) override;
   bool is_connected() const override { return this->connected_; }
   bool is_cable() const override { return true; }
+  bool has_own_channel() const override { return true; }
   bool has_network() const override { return this->link_.is_open(); }
   bool is_private() const override { return true; }
   void describe(e2m::BridgeHealth &health) const override;
@@ -76,15 +74,13 @@ class UsbConnection final : public Component, public Connection, public Parented
   void send_(e2m::UsbToComputer type, const std::string &text);
   void send_info_();
   void answer_(uint16_t request, const std::string &error);
-  std::string set_channel_(uint8_t channel);
-  void scan_();
-  void end_scan_(const std::string &error);
-  void send_channels_();
+  void scan_channels_(uint16_t request);
   std::string update_(e2m::UsbRequest request, e2m::Reader &fields);
   void stay_();
 
   Espnow2MqttComponent *bridge_{nullptr};
   BridgeName *name_{nullptr};
+  OwnChannel *channel_{nullptr};
   UsbUpdater *updater_{nullptr};
   ConnectionListener *listener_{nullptr};
   e2m::UsbLink link_;
@@ -92,10 +88,6 @@ class UsbConnection final : public Component, public Connection, public Parented
   bool connected_{false};
   bool takes_filters_{false};  ///< An older integration refuses them
   bool works_{true};
-  uint8_t channel_{0};
-  ChannelScan channels_;
-  bool choose_channel_{false};            ///< Take the best one after the scan
-  std::optional<uint16_t> scan_request_;  ///< Gets its answer after the scan
   bool is_leaving_{false};  ///< The firmware that arrives is for Wi-Fi
   std::optional<uint16_t> led_request_;  ///< Gets its answer after the LED has blinked
   e2m::Bytes unwritten_;                 ///< The rest of a frame
