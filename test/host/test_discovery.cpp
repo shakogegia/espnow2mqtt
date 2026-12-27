@@ -168,6 +168,63 @@ TEST(discovery_payload_maps_every_kind) {
   CHECK_EQ(discovery_payload(kDevice, kBridge, every_kind()), expected);
 }
 
+TEST(home_assistant_takes_a_sensor_with_the_wrong_unit) {
+  Description d;
+  d.entities.resize(1);
+  Entity& sensor = d.entities[0];
+  sensor.kind = EntityKind::Sensor;
+  sensor.key = "it";
+  struct {
+    const char *device_class, *unit;
+    bool fits;
+  } const cases[] = {
+      {"temperature", "°C", true},
+      {"temperature", "C", false},
+      {"temperature", "", false},
+      {"gas", "ppb", false},  // ESPHome's sfa30 has it
+      {"pm25", "\u00B5g/m³", true},  // the micro sign
+      {"pm25", "\u03BCg/m³", true},  // the Greek letter
+      {"reactive_power", "VAr", true},
+      {"reactive_power", "va", false},
+      {"aqi", "index", false},
+      {"monetary", "EUR", true},
+  };
+  for (const auto& [device_class, unit, fits] : cases) {
+    sensor.device_class = device_class;
+    sensor.unit = unit;
+    const std::string payload = discovery_payload(kDevice, kBridge, d);
+    CHECK(payload.find("\"unit_of_measurement\":\"" + *sensor.unit) != std::string::npos);
+    CHECK_EQ(payload.find("\"device_class\":\"" + *sensor.device_class) != std::string::npos, fits);
+  }
+  sensor.unit.reset();
+  sensor.device_class = "aqi";
+  CHECK(discovery_payload(kDevice, kBridge, d).find("\"device_class\":\"aqi") != std::string::npos);
+}
+
+TEST(home_assistant_takes_a_number_with_a_tiny_step) {
+  Description d;
+  d.entities.resize(1);
+  d.entities[0].kind = EntityKind::Number;
+  d.entities[0].key = "it";
+  d.entities[0].range = Range{0, 2, 0.0001f};
+  CHECK(discovery_payload(kDevice, kBridge, d).find("\"step\":0.001") != std::string::npos);
+}
+
+TEST(an_entity_can_have_the_name_of_its_device) {
+  Description d;
+  d.name = "Lamp";
+  d.entities.resize(1);
+  d.entities[0].kind = EntityKind::Switch;
+  d.entities[0].key = "it";
+  for (const char* name : {"Lamp", ""}) {
+    d.entities[0].name = name;
+    CHECK(discovery_payload(kDevice, kBridge, d).find("\"platform\":\"switch\",\"name\":null,") !=
+          std::string::npos);
+  }
+  d.entities[0].name = "Lamp light";
+  CHECK(discovery_payload(kDevice, kBridge, d).find("\"name\":\"Lamp light\"") != std::string::npos);
+}
+
 TEST(discovery_payload_omits_expire_after_when_zero) {
   Description d = every_kind();
   d.expire_after_s = 0;
@@ -209,7 +266,7 @@ TEST(the_largest_discovery_message_is_built_in_one_buffer) {
   REQUIRE(first.size() == 1 && changed.size() == 2);
   CHECK(first[0].payload.size() > 14000);
   CHECK(alone < 28000);
-  CHECK(with_removal < 58000);
+  CHECK(with_removal < 35000);
 }
 
 TEST(json_strings_escape_quotes_backslashes_and_control_characters) {
@@ -401,6 +458,8 @@ TEST(diagnostics_message_has_signal_and_loss) {
   CHECK_EQ(diagnostics_message(kDevice, -57, 3, {"Plug", relay, -61, Mac{1, 2, 3, 4, 5, 6}, 2}, false).payload,
            std::string(R"({"rssi":-57,"loss":3,"route":"Plug","relay":"246f28a1b2c4",)"
                        R"("relays":2,"first_relay":"010203040506","first_relay_rssi":-61})"));
+  CHECK_EQ(diagnostics_message(kDevice, -57, 3, {}, false, {420, 600}).payload,
+           std::string(R"({"rssi":-57,"loss":3,"route":"Bridge","awake_ms":420,"wakes_every_s":600})"));
 }
 
 TEST(command_topics_cover_the_controls_and_forget) {

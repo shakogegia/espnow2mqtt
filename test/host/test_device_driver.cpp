@@ -84,6 +84,7 @@ struct Chip final : DevicePort {
   PinLevels woken_by;
 
   // What doesn't.
+  uint64_t started = 0;
   bool powered = true;
   bool radio = false;
   uint8_t channel = 0;
@@ -108,6 +109,7 @@ struct Chip final : DevicePort {
 
   void reset(WakeReason why) {
     reason = why;
+    started = air.now;
     powered = true;
     radio = false;
     channel = 0;
@@ -119,7 +121,7 @@ struct Chip final : DevicePort {
   }
 
   Mac mac() override { return kDeviceMac; }
-  uint64_t now_ms() override { return air.now; }
+  uint64_t now_ms() override { return air.now - started; }
   WakeReason wake_reason() override { return reason; }
   PinLevels wake_pins() override { return woken_by; }
   DeviceRtc take_rtc() override { return std::exchange(memory, DeviceRtc{}); }
@@ -516,6 +518,45 @@ TEST(driver_does_not_trust_the_rtc_memory_after_a_reset) {
   node.start(WakeReason::Reset);
   node.run(100);
   CHECK_EQ(node.chip.flash.epoch, epoch + 1);
+}
+
+TEST(driver_says_after_some_wakes_how_long_it_was_awake) {
+  for (const bool has_controls : {false, true}) {
+    Air air;
+    Node node(air);
+    node.has_controls = has_controls;
+    node.pair();
+    const auto told = [&] {
+      std::vector<int> wakes;  // the ones after which Home Assistant got something new
+      size_t before = air.on(kPrefix + "diagnostics").size();
+      for (int i = 1; i <= 48; ++i) {
+        air.now += 10 * 60000;
+        node.start(WakeReason::Timer);
+        node.pass(200);  // a slow sensor
+        node.driver->set(node.temperature, i);
+        node.driver->sleep({10 * 60000, {}});
+        node.run();
+        CHECK(node.chip.asleep.has_value());
+        const size_t after = air.on(kPrefix + "diagnostics").size();
+        if (after - before == 2) wakes.push_back(i);
+        before = after;
+      }
+      return wakes;
+    };
+    // The one that tells it knows only about the wakes before it
+    CHECK(told() == (std::vector<int>{2, 4, 8, 16, 32, 48}));
+    const std::string last = air.on(kPrefix + "diagnostics").back();
+    CHECK(last.find(R"("awake_ms":20)") != std::string::npos);
+    CHECK(last.find(R"("wakes_every_s":600)") != std::string::npos);
+
+    // After a reset it starts again, and leaves out the time until its first sleep
+    node.start(WakeReason::Reset);
+    node.pass(30000);
+    node.driver->sleep({60000, {}});
+    node.run();
+    CHECK(told() == (std::vector<int>{2, 4, 8, 16, 32, 48}));
+    CHECK(air.on(kPrefix + "diagnostics").back().find(R"("awake_ms":20)") != std::string::npos);
+  }
 }
 
 TEST(driver_sleeps_only_when_everything_is_done) {
