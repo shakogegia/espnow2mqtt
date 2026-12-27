@@ -130,8 +130,10 @@ const NEW_CHIPS = {
   esp32c5: "ESP32-C5",
   esp32c6: "ESP32-C6",
   esp32c61: "ESP32-C61",
+  esp32s31: "ESP32-S31",
   esp8266: "ESP8266",
 };
+const NO_EXAMPLES = ["esp8266", "esp32s31"];
 // What a new device can be: the files in examples/esphome of the repo
 const EXAMPLES = {
   "On a battery": {
@@ -2724,7 +2726,7 @@ class Espnow2MqttPanel extends LitElement {
     const create = (event) => {
       event.preventDefault();
       const { name, chip } = dialog;
-      const example = chip !== "esp8266" && dialog.example;
+      const example = !NO_EXAMPLES.includes(chip) && dialog.example;
       const more = example ? { example } : {};
       this._run(async () => ({
         example,
@@ -2765,7 +2767,7 @@ class Espnow2MqttPanel extends LitElement {
           )}
         </select>
       </label>
-      ${dialog.chip === "esp8266"
+      ${NO_EXAMPLES.includes(dialog.chip)
         ? nothing
         : html`<label class="field">
             <span>What it is</span>

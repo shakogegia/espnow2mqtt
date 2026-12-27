@@ -19,7 +19,7 @@ from homeassistant.util import slugify
 from yarl import URL
 
 from .firmware import FirmwareError
-from .starter import ESP8266, MAX_HOST_NAME, example_yaml, starter_yaml
+from .starter import MAX_HOST_NAME, NO_EXAMPLES, example_yaml, starter_yaml
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -323,7 +323,7 @@ class ESPHomeBuilder:
         if name in ("", "unknown") or not title.isprintable():
             raise FirmwareError("no_device_name")
         esphome = self.get_esphome()
-        if example and chip != ESP8266:
+        if example and chip not in NO_EXAMPLES:
             text = await self._async_get_example(example, version)
             try:
                 content = example_yaml(text, name, title, chip, key)

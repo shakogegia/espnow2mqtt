@@ -1779,7 +1779,9 @@ def test_a_new_device_can_start_from_an_example(page):
 
     dialog.get_by_label("Name").fill("Hall door")
     what.select_option("A door or a window")
-    # An example needs an ESP32
+    # The examples don't fit every chip
+    dialog.get_by_label("Chip").select_option("ESP32-S31")
+    expect(what).to_have_count(0)
     dialog.get_by_label("Chip").select_option("ESP8266")
     expect(what).to_have_count(0)
     dialog.get_by_role("button", name="Create", exact=True).click()

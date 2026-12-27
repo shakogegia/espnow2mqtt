@@ -16,8 +16,10 @@ BOOT_PINS: Final = {
     "esp32c5": 28,
     "esp32c6": 9,
     "esp32c61": 9,
+    "esp32s31": 61,
     ESP8266: 0,
 }
+NO_EXAMPLES: Final = (ESP8266, "esp32s31")  # their pins are too different
 NO_RMT: Final = ("esp32c2", "esp32c61")  # what an infrared LED otherwise uses
 MAX_HOST_NAME: Final = 31  # what ESPHome allows
 # The files in examples/esphome of the repo that a new device can start from. The others need more

@@ -420,7 +420,10 @@ async def test_a_new_device_from_an_example(
     # The one that fits this version
     assert asked == [f"/v{entry.runtime_data.snapshot()['version']}/examples/esphome/battery.yaml"]
 
-    # There is no example for this chip
+    # There are no examples for these chips
+    answer = await ws("create_in_esphome", name="Shed", chip="esp32s31", example="battery")
+    assert answer["success"]
+    assert "internal_temperature" in esphome.created["shed.yaml"]
     answer = await ws("create_in_esphome", name="Porch", chip="esp8266", example="battery")
     assert answer["success"]
     assert "platform: uptime" in esphome.created["porch.yaml"]
