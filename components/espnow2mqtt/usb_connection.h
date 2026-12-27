@@ -94,7 +94,6 @@ class UsbConnection final : public Component, public Connection, public Parented
   ChannelScan channels_;
   bool choose_channel_{false};            ///< Take the best one after the scan
   std::optional<uint16_t> scan_request_;  ///< Gets its answer after the scan
-  bool low_power_{false};
   bool is_leaving_{false};  ///< The firmware that arrives is for Wi-Fi
   std::optional<uint16_t> led_request_;  ///< Gets its answer after the LED has blinked
   e2m::Bytes unwritten_;                 ///< The rest of a frame
