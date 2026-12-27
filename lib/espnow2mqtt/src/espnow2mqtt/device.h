@@ -34,6 +34,9 @@ struct DeviceConfig {
   bool relay = false;  // pass on the frames of others. Only with listening
   // The caller does what DeviceEffects::low_power says. Some boards can only be heard then.
   bool can_lower_power = false;
+  // Frames that arrive while the caller stores a part of a firmware reach the session later.
+  // Without it, the session never asks for more before a part is stored.
+  bool hears_while_storing = true;
 };
 
 // What the device keeps in flash. All zero on a new device. Store it as one
@@ -82,9 +85,7 @@ struct FirmwarePart {
   uint32_t offset = 0;
   uint32_t size = 0;  // of the whole firmware
   Bytes data;
-  // The whole firmware was authentic. Let the chip start it from now on, and
-  // call update_stored().
-  bool last = false;
+  bool last = false;  // the whole firmware was authentic, so let the chip start it from now on
 };
 
 // What the caller must do, in the order of the members.
@@ -100,7 +101,7 @@ struct DeviceEffects {
   std::optional<bool> low_power;
   std::optional<Frame> send;
   std::optional<Notice> notice;
-  std::optional<FirmwarePart> firmware;  // call update_failed() if that doesn't work
+  std::optional<FirmwarePart> firmware;  // then call part_stored() or update_failed()
   bool restart = false;                  // with the new firmware
 };
 
@@ -161,7 +162,7 @@ class DeviceSession {
   void poll();
 
   // The answers to DeviceEffects::firmware.
-  void update_stored();
+  void part_stored(uint32_t took_ms = 0);
   void update_failed(UpdateProblem problem);
   bool updating() const { return update_ != nullptr; }
 
@@ -230,6 +231,7 @@ class DeviceSession {
   struct Update {
     std::optional<Manifest> manifest;  // authentic and newer
     uint32_t received = 0;
+    Bytes gathered;                    // the last part of that, which the caller doesn't have yet
     Sha256 hash;
     uint64_t ask_at = 0;
     std::optional<uint64_t> waits_since;  // for a block that the bridge doesn't have yet
@@ -238,7 +240,8 @@ class DeviceSession {
     uint8_t max_chunks = 1;               // that the bridge can send for one Fetch
     uint8_t chunks = 1;                   // that get through, see on_chunks()
     uint8_t whole_answers = 0;            // in a row
-    bool storing = false;                 // until the caller has stored the last part
+    bool storing = false;                 // no Fetch until the caller has stored a part
+    DownloadReport report;
     bool told = false;
   };
 
@@ -275,7 +278,8 @@ class DeviceSession {
   void on_fetch_answer(const Packet& packet, uint64_t now, DeviceEffects& out);
   void on_chunks(bool all_came);
   std::optional<UpdateProblem> on_manifest(ByteView encoded);
-  std::optional<UpdateProblem> on_firmware(Bytes data, DeviceEffects& out);
+  std::optional<UpdateProblem> on_firmware(ByteView data);
+  void store_gathered(DeviceEffects& out);
   Result<void> make_pairing_keys(bool with_code);
   Result<void> make_pairing_frame(bool with_code);
   void on_pair_resp(ByteView frame);

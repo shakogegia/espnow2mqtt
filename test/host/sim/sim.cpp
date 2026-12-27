@@ -247,6 +247,7 @@ class World {
       node.wake_at = random_.below(500);
       node.config.relay = node.config.listening;
       node.config.can_lower_power = random_.chance(0.7);
+      node.config.hears_while_storing = random_.chance(0.5);
       if (node.config.can_lower_power && random_.chance(0.4)) {
         node.lost_at_full_power = random_.chance(0.7) ? 1 : 0.8;
       }
@@ -827,12 +828,12 @@ class World {
     if (random_.chance(0.1 * settings_.crash)) {
       return node.session->update_failed(UpdateProblem::FlashFailed);
     }
-    if (!part.last) return;
+    if (!part.last) return node.session->part_stored();
     for (uint32_t build = 2; build <= newest_build_; ++build) {
       if (release_of(build).image == node.other) node.next_build = build;
     }
     if (node.next_build <= node.build) violated("a device got a wrong or old firmware");
-    node.session->update_stored();
+    node.session->part_stored();
   }
 
   void apply(Node& node, const ReportItem& command) {

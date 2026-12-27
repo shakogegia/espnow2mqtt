@@ -129,6 +129,10 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
     }
     case FetchStep::Done:
       end_download(out);
+      if (fetch->value != 0) {
+        Message message = download_message(mac, unpack_report(fetch->value));
+        out.publish.push_back({std::move(message.topic), std::move(message.payload), false, false});
+      }
       device.update = {};
       device.update.percent = 100;
       device.update.restarted = packet.header.seq.epoch;

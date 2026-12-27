@@ -40,6 +40,8 @@ class Esp8266Port : public DevicePort {
   // the restart, the bootloader copies it over the old one, so there is no way back.
   bool can_update() override { return true; }
   bool keeps_old_firmware() override { return false; }
+  // It has one processor, and nothing else runs on it while the flash is busy.
+  bool hears_while_storing() override { return false; }
   std::optional<UpdateProblem> store_firmware(const FirmwarePart& part) override;
 
   void restart() override;

@@ -94,7 +94,8 @@ void UsbConnection::loop() {
     this->answer_(*std::exchange(this->led_request_, std::nullopt), this->bridge_->led_error());
   this->scan_();
   this->write_();
-  this->fast_loop_.set(this->link_.waiting() > 0 || this->channels_.is_running());
+  // Nothing wakes the main loop when bytes arrive, and a device waits for the next part of its firmware
+  this->fast_loop_.set(this->link_.waiting() > 0 || this->channels_.is_running() || this->bridge_->is_updating());
 }
 
 void UsbConnection::read_() {

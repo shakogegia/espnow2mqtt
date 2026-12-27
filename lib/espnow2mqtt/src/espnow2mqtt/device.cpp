@@ -294,6 +294,7 @@ DeviceEffects DeviceSession::tick(uint64_t now) {
     if (request_->answered) {
       on_chunks(false);  // the last ones got lost
       request_.reset();
+      if (update_) store_gathered(out);
     } else if (request_->type == PacketType::Fetch && request_->sends >= kFetchSends &&
                update_ && update_->asked.chunks > 1) {
       update_->chunks = 1;  // perhaps none of several gets through, but a single one does
@@ -531,7 +532,9 @@ void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   set_tries(request_->frame, request_->sends);
   out.send = Frame{broadcast ? kBroadcast : link()->bridge, request_->frame};
   request_->next_send = now + next->wait_ms;
-  ++request_->sends;
+  if (request_->sends++ > 0 && request_->type == PacketType::Fetch && update_) {
+    ++update_->report.lost;
+  }
 }
 
 void DeviceSession::tune(uint8_t channel, bool low_power, DeviceEffects& out) {
@@ -795,17 +798,22 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
     problem = UpdateProblem::WrongContent;
   } else if (block->offset > update_->received) {
     on_chunks(false);  // the one before it got lost, so ask again from there
+    store_gathered(out);
     return;
   } else {
     // A copy can come through another relay
-    if (block->offset == update_->received) problem = on_firmware(std::move(block->data), out);
+    if (block->offset == update_->received) problem = on_firmware(block->data);
     const Fetch& asked = update_->asked;
     const uint32_t end = std::min(asked.value + asked.chunks * kFirmwareChunk, update_->manifest->size);
     request_->answered = !problem && update_->received < end;
     request_->next_send = now + kNextChunkMs;
     if (!request_->answered) on_chunks(true);
+    if (!problem && (config_.hears_while_storing || !request_->answered)) store_gathered(out);
   }
-  update_->waits_since.reset();
+  if (update_->waits_since) {
+    update_->report.waiting_ms += static_cast<uint32_t>(now - *update_->waits_since);
+    update_->waits_since.reset();
+  }
   if (problem) update_failed(*problem);
 }
 
@@ -814,6 +822,7 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
 void DeviceSession::on_chunks(bool all_came) {
   if (!update_) return;
   if (!all_came) {
+    ++update_->report.lost;
     update_->chunks = std::max<uint8_t>(update_->chunks / 2, 1);
     update_->whole_answers = 0;
   } else if (update_->chunks < update_->max_chunks && ++update_->whole_answers >= kWholeAnswers) {
@@ -833,26 +842,36 @@ std::optional<UpdateProblem> DeviceSession::on_manifest(ByteView encoded) {
   return std::nullopt;
 }
 
-std::optional<UpdateProblem> DeviceSession::on_firmware(Bytes data, DeviceEffects& out) {
+std::optional<UpdateProblem> DeviceSession::on_firmware(ByteView data) {
   const uint32_t size = update_->manifest->size;
   if (data.size() > size - update_->received) return UpdateProblem::WrongContent;
-  FirmwarePart part{update_->received, size, std::move(data), false};
-  update_->hash.add(part.data);
-  update_->received += static_cast<uint32_t>(part.data.size());
-  if (update_->received == size) {
-    const Result<Digest> hash = update_->hash.finish();
-    if (!hash || *hash != update_->manifest->sha256) return UpdateProblem::WrongContent;
-    part.last = true;
-    update_->storing = true;
-  }
-  out.firmware = std::move(part);
+  update_->hash.add(data);
+  update_->received += static_cast<uint32_t>(data.size());
+  update_->gathered.insert(update_->gathered.end(), data.begin(), data.end());
+  if (update_->received < size) return std::nullopt;
+  const Result<Digest> hash = update_->hash.finish();
+  if (!hash || *hash != update_->manifest->sha256) return UpdateProblem::WrongContent;
   return std::nullopt;
 }
 
-void DeviceSession::update_stored() {
-  if (!update_ || !update_->storing) return;
+void DeviceSession::store_gathered(DeviceEffects& out) {
+  if (update_->gathered.empty()) return;
+  const uint32_t size = update_->manifest->size;
+  const auto offset = static_cast<uint32_t>(update_->received - update_->gathered.size());
+  const bool last = update_->received == size;
+  out.firmware = FirmwarePart{offset, size, std::exchange(update_->gathered, {}), last};
+  update_->storing = last || !config_.hears_while_storing;
+}
+
+void DeviceSession::part_stored(uint32_t took_ms) {
+  if (!update_) return;
+  update_->report.storing_ms += took_ms;
+  // The answers wait in the radio, and an ESP8266 hands them over only after this
+  if (request_) request_->next_send += took_ms;
+  if (!update_->storing) return;
   update_->storing = false;
-  update_->result = Fetch{FetchStep::Done, update_->manifest->build, 0};
+  if (update_->received < update_->manifest->size) return;
+  update_->result = Fetch{FetchStep::Done, update_->manifest->build, pack(update_->report)};
 }
 
 void DeviceSession::update_failed(UpdateProblem problem) {

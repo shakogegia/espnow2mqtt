@@ -1990,13 +1990,16 @@ def test_the_activity_says_how_long_a_download_took(page):
                 { ...about, detail: "1.3.0", seconds: null },
                 { ...about, detail: "1.4.0", seconds: 120 },
                 { ...about, detail: "1.5.0", seconds: 118 },
-                { ...about, detail: "1.6.0", seconds: 41 },
+                { ...about, detail: "1.6.0", seconds: 41, storing: 26, waiting: 3, lost: 14 },
             ];
             return data;
         }""",
     )
     entries = card(page, "Recent activity").get_by_role("listitem")
     expect(entries.first).to_contain_text("Desk panel now runs 1.6.0")
+    expect(entries.first).to_contain_text(
+        "The device spent 26 s on its flash, and it waited 3 s for data. Packets got lost 14 times."
+    )
     for number, took in enumerate(["41 seconds.", "1 min 58 s.", "2 min."]):
         expect(entries.nth(number)).to_contain_text(f"The download took {took}")
     expect(entries.last).not_to_contain_text("The download took")
