@@ -22,9 +22,15 @@ Description lamp_description() {
                 make_entity(5, EntityKind::Lock, "door", "Door"),
                 make_entity(6, EntityKind::Switch, "night_mode", "Night mode"),
                 make_entity(7, EntityKind::Valve, "tap", "Tap"),
-                make_entity(8, EntityKind::Siren, "chime", "Chime")};
+                make_entity(8, EntityKind::Siren, "chime", "Chime"),
+                make_entity(9, EntityKind::Fan, "fan", "Fan"),
+                make_entity(10, EntityKind::Light, "spot", "Spot")};
   d.entities[0].attributes = {{Attr::Brightness}, {Attr::Transition}};
-  d.entities[2].attributes = {{Attr::Motion}};
+  d.entities[2].attributes = {{Attr::Position}, {Attr::Motion}};
+  d.entities[8].attributes = {{Attr::Speed}};
+  d.entities[8].range = Range{1, 3, 1};
+  d.entities[9].attributes = {{Attr::Brightness}, {Attr::ColorTemp}, {Attr::Color}};
+  d.entities[9].range = Range{153, 500, 1};
   d.entities[3].device_class = "garage";
   d.entities[5].entity_category = "config";
   return d;
@@ -278,6 +284,38 @@ TEST(link_sets_switches_and_covers) {
   CHECK(blind.obey() == (std::vector<ReportItem>{{3, Attributes{{Attr::Position, 100}}}}));
 }
 
+// The page offers these. They are commands as from MQTT, so every bridge with links runs them.
+TEST(link_sets_a_speed_a_position_and_a_color) {
+  House fan("fan", "ON,speed=2");
+  fan.press();
+  CHECK(fan.obey() == (std::vector<ReportItem>{{9, Attributes{{Attr::On, 1}, {Attr::Speed, 2}}}}));
+
+  House blind("blind", "position=40");
+  blind.press();
+  CHECK(blind.obey() == (std::vector<ReportItem>{{3, Attributes{{Attr::Position, 40}}}}));
+
+  House white("spot", "ON,brightness=51,color_temp=370");
+  white.press();
+  CHECK(white.obey() ==
+        (std::vector<ReportItem>{
+            {10, Attributes{{Attr::On, 1}, {Attr::Brightness, 51}, {Attr::ColorTemp, 370}}}}));
+
+  House orange("spot", "ON,color=ff8000");
+  orange.press();
+  CHECK(orange.obey() ==
+        (std::vector<ReportItem>{{10, Attributes{{Attr::On, 1}, {Attr::Color, 0xFF8000}}}}));
+
+  // What the entity doesn't have is no command. The integration checks the range of a
+  // speed and of a color temperature, as Home Assistant does for a command from MQTT.
+  const char* kRefused[][2] = {
+      {"blind", "position=101"}, {"light", "ON,color=ff8000"}, {"relay", "ON,speed=2"}};
+  for (const auto& [control, command] : kRefused) {
+    House house(control, command);
+    CHECK_EQ(house.press().news.size(), size_t{1});
+    CHECK(house.obey().empty());
+  }
+}
+
 TEST(link_never_opens_a_door_or_changes_a_setting) {
   const char* kRefused[][2] = {{"garage", "OPEN"},   {"door", "UNLOCK"}, {"door", "LOCK"},
                                {"night_mode", "ON"}, {"tap", "OPEN"},    {"blind", "TOGGLE"},
@@ -483,6 +521,15 @@ TEST(fan_follows_the_humidity) {
   house.wait(1000);
   CHECK(house.lamp_gets() ==
         (std::vector<ReportItem>{{2, false}, {3, Attributes{{Attr::Position, 0}}}}));
+}
+
+TEST(fan_runs_at_a_speed_for_some_time) {
+  SensorHouse house({{"button", "press", "fan", "ON,speed=2+60"}});
+  house.say(3, EnumIndex{0});
+  CHECK(house.lamp_gets() ==
+        (std::vector<ReportItem>{{9, Attributes{{Attr::On, 1}, {Attr::Speed, 2}}}}));
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == (std::vector<ReportItem>{{9, Attributes{{Attr::On, 0}}}}));
 }
 
 TEST(what_was_on_already_stays_on) {
@@ -918,14 +965,14 @@ TEST(only_what_loses_nothing_is_answered_without_mqtt) {
   House house;
   Description with_sensor = lamp_description();
   with_sensor.expire_after_s = 300;
-  with_sensor.entities.push_back(make_entity(9, EntityKind::Sensor, "power", "Power"));
+  with_sensor.entities.push_back(make_entity(11, EntityKind::Sensor, "power", "Power"));
   house.lamp.set(with_sensor);
   for (const Bytes& frame : house.lamp.describe()) house.from_lamp(frame);
   house.bridge.on_mqtt_disconnected();
 
   // The event without a link is for Home Assistant
   CHECK(receive(house.bridge, house.event(1)).refused == Error::Offline);
-  const Effects measured = house.from_lamp(house.lamp.report(Report{{{9, 5.0f}}}));
+  const Effects measured = house.from_lamp(house.lamp.report(Report{{{11, 5.0f}}}));
   CHECK(measured.refused == Error::Offline);
   CHECK(puts_off(measured, house.lamp));
   const Call call{"light.turn_on", "light.desk", {}};

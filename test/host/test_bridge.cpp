@@ -40,7 +40,7 @@ std::string hall_only(const std::string& components) {
   return R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node",)"
          R"("model":"HN-1","sw_version":"1.2.0",)"
          R"("via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-         R"("origin":{"name":"espnow2mqtt","sw_version":"0.31.0"},)"
+         R"("origin":{"name":"espnow2mqtt","sw_version":"0.32.0"},)"
          R"("availability":[{"topic":"espnow2mqtt/bridge/availability"},{"topic":)"
          R"("espnow2mqtt/246f28a1b2c3/reachable","value_template":)"
          R"("{{ 'offline' if value == 'offline' else 'online' }}"}],"availability_mode":"all",)"
@@ -224,6 +224,37 @@ TEST(bridge_republishes_an_unchanged_description_without_saving_it) {
   CHECK(again.subscribe.empty());
   CHECK(again.unsubscribe.empty());
   CHECK_EQ(payload_on(again, kHallTopic), hall_payload(kTemperature + "," + kButton));
+}
+
+TEST(bridge_takes_a_description_with_fields_that_it_does_not_know) {
+  Device device = hall_device();
+  // No product, and one extra of a later version with two bytes
+  for (const uint8_t byte : check::hex("00 00000000  05 0200 abcd")) {
+    device.description.push_back(byte);
+  }
+  Bridge bridge(kBridge, kBridgeEpoch, 0);
+  bridge.restore({device.mac, {device.key, {}}});
+  connect(bridge);
+  own(bridge, device);
+
+  Effects effects = describe(bridge, device);
+  CHECK(!effects.refused);
+  REQUIRE(effects.publish.size() == 2);
+  CHECK_EQ(effects.publish[1].payload, hall_payload(kTemperature + "," + kButton));
+  // It keeps the bytes as they came, because their hash is in every packet of the device
+  REQUIRE(effects.save.size() == 1);
+  CHECK_EQ(effects.save[0].saved.description, device.description);
+  CHECK_EQ(payload_on(receive(bridge, device.report(Report{{{1, 1.0f}}})), kState),
+           std::string("1"));
+
+  // And reads them again after a restart
+  Bridge restarted(kBridge, kBridgeEpoch + 1, 0);
+  restarted.restore({device.mac, {device.key, device.description}});
+  connect(restarted);
+  own(restarted, device);
+  device.peer_epoch = kBridgeEpoch + 1;
+  CHECK_EQ(payload_on(receive(restarted, device.report(Report{{{1, 2.0f}}})), kState),
+           std::string("2"));
 }
 
 TEST(bridge_keeps_the_old_description_when_a_new_one_is_invalid) {
@@ -654,8 +685,9 @@ TEST(bridge_claims_its_name_and_then_announces_one_device_per_tick) {
   Effects connected = bridge.on_mqtt_connected(kNow);
   CHECK(topics(connected) == std::vector<std::string>{kClaimTopic});
   CHECK(connected.subscribe ==
-        (std::vector<std::string>{owner_topic(device.mac), reachable_topic(device.mac),
-                                  owner_topic(silent.mac), reachable_topic(silent.mac),
+        (std::vector<std::string>{owner_topic(device.mac), may_read_topic(device.mac),
+                                  reachable_topic(device.mac), owner_topic(silent.mac),
+                                  may_read_topic(silent.mac), reachable_topic(silent.mac),
                                   kClaimTopic}));
   CHECK(bridge.tick(kNow).publish.empty());
   Effects claimed = bridge.on_mqtt_message(kClaimTopic, connected.publish[0].payload, kNow);

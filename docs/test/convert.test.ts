@@ -182,6 +182,21 @@ test('what controls Home Assistant does it through the bridge', () => {
   assert.match(left(light), /controlled `light.desk`.*A `switch` with the platform `espnow2mqtt_device`/)
 })
 
+test('several things that go from the start of an item', () => {
+  const item = (dash: string, more: string) =>
+    convert(`${ESP}${WIFI}sensor:\n${dash}state_topic: a/b\n${more}`).text.split('\nsensor:\n')[1]
+  assert.equal(item('  - ', '    qos: 1\n    platform: adc\n    pin: 3\n'), '  - platform: adc\n    pin: 3\n')
+  assert.equal(item('-   ', '    qos: 1\n    pin: 3\n    platform: adc\n'), '-   pin: 3\n    platform: adc\n')
+})
+
+test('a state of Home Assistant with its name in front of the platform', () => {
+  const sensor = '  - entity_id: sensor.x\n    attribute: humidity\n    platform: homeassistant\n    id: x\n'
+  assert.equal(
+    convert(`${ESP}${WIFI}sensor:\n${sensor}`).text.split('\nsensor:\n')[1],
+    sensor.replace('homeassistant', 'espnow2mqtt_device'),
+  )
+})
+
 test('several things that go from the end of a line in the short form', () => {
   const line = (text: string) => convert(`${ESP}${WIFI}sensor:\n  - ${text}\n`).text.trim().split('\n').at(-1)!.slice(4)
   assert.equal(
