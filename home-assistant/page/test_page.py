@@ -573,6 +573,36 @@ def test_it_shows_the_live_log_of_a_device(page, bridge):
     expect(lines).to_have_count(4)
 
 
+def test_a_device_that_keeps_crashing_needs_attention(page):
+    with_data(
+        page,
+        """(data) => {
+            const { times, minutes, message } = (window.starts ??= { times: 2, minutes: 5, message: "crash" });
+            const mac = data.devices.find((d) => d.name === "Desk panel").mac;
+            const time = new Date(Date.now() - minutes * 60000).toISOString();
+            const since = new Date(Date.now() - 90 * 60000).toISOString();
+            data.activity.push({ type: "started", mac, name: "Desk panel", time, since, message, times });
+            return data;
+        }""",
+    )
+
+    def after(times, minutes=5, message="crash"):
+        starts = {"times": times, "minutes": minutes, "message": message}
+        page.evaluate("(starts) => { window.starts = starts; }", starts)
+        page.locator("espnow2mqtt-panel").evaluate("(panel) => panel.again()")
+        return card(page, "Needs attention").get_by_role("listitem").filter(has_text="Desk panel")
+
+    expect(card(page, "Recent activity")).to_contain_text("Desk panel crashed and started again")
+    expect(after(2)).to_have_count(0)
+    problem = after(4)
+    expect(problem).to_contain_text(re.compile(r"It crashed 4 times since \d.*\. If it happens"))
+    expect(problem).to_contain_text("Its log says where it crashed.")
+    expect(after(3, message="brownout")).to_contain_text("Its voltage fell too low 3 times since")
+    # Not when it is over, or when it was meant
+    expect(after(4, minutes=61)).to_have_count(0)
+    expect(after(4, message="restart")).to_have_count(0)
+
+
 def test_it_says_when_home_assistant_finds_no_devices(page, home):
     alert = page.get_by_role("alert").filter(has_text="Devices get no entities")
     expect(alert).to_be_hidden()

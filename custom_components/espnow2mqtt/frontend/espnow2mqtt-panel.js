@@ -395,6 +395,10 @@ const STARTS = {
   ],
   other: [(name) => `${name} started again`],
 };
+// A device that starts like this again and again needs attention, for as long as it goes on
+const AGAIN = { crash: "It crashed", watchdog: "It hung", brownout: "Its voltage fell too low" };
+const AGAIN_TIMES = 3;
+const AGAIN_WHILE = 60 * 60 * 1000;
 
 const isProblem = (a) =>
   ["offline", "refused", "quiet", "low_battery", "update_failed"].includes(a.type) ||
@@ -772,6 +776,14 @@ class Espnow2MqttPanel extends LitElement {
         text: `${isWeak ? "Its signal is weak, and " : ""}${device.loss}% of its packets get lost. ${this._lossAdvice(device, via)}`,
       });
     }
+    const starts = this._startsAgain(device);
+    if (starts) {
+      problems.push({
+        symbol: "restart-alert",
+        tone: "bad",
+        text: `${AGAIN[starts.message]} ${starts.times} times since ${this._when(starts.since)}. ${STARTS[starts.message][1]}`,
+      });
+    }
     if (device.update?.problem && this._waitsForInstall(device)) {
       problems.push({
         symbol: "package-variant-remove",
@@ -781,6 +793,13 @@ class Espnow2MqttPanel extends LitElement {
       });
     }
     return problems;
+  }
+
+  // The line of the activity for a device that crashed again and again, and not long ago
+  _startsAgain(device) {
+    const last = this._data.activity.findLast((a) => a.mac === device.mac && a.type === "started");
+    const isLoop = last && last.message in AGAIN && last.times >= AGAIN_TIMES;
+    return isLoop && this._now - Date.parse(last.time) < AGAIN_WHILE ? last : null;
   }
 
   // ESPHome numbers a build by its time if the YAML has no number, and a date is easier to read
