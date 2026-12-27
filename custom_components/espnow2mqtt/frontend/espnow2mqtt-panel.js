@@ -152,6 +152,9 @@ const EXAMPLES = {
     button: "A button",
   },
   "On mains power": {
+    "pulse-meter": "An electricity meter",
+    "tank-level": "How full a tank is",
+    "room-presence": "Somebody in a room",
     light: "A light, such as an LED strip",
     cover: "A roller blind",
     timer: "Something that starts at a set time",

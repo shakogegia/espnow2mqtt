@@ -21,6 +21,8 @@ These two install from your browser, to try the bridge quickly:
 |---|---|---|
 | Temperature and humidity | Battery | [ESPHome](../examples/esphome/climate-sensor.yaml) |
 | The moisture of a plant's soil | Battery | [ESPHome](../examples/esphome/soil-moisture.yaml) |
+| The electricity that your home uses, from the light on the meter | Mains | [ESPHome](../examples/esphome/pulse-meter.yaml) |
+| How full a tank is | Mains | [ESPHome](../examples/esphome/tank-level.yaml) |
 | A picture every hour, such as of a water meter | Mains | [ESPHome](../examples/esphome/camera.yaml) |
 
 ## Notice something
@@ -29,6 +31,7 @@ These two install from your browser, to try the bridge quickly:
 |---|---|---|
 | A door or a window | Battery | [ESPHome](../examples/esphome/battery.yaml), [Arduino](../examples/battery/src/main.cpp) |
 | Motion | Battery | [ESPHome](../examples/esphome/motion.yaml) |
+| Somebody in a room, also if they sit still | Mains | [ESPHome](../examples/esphome/room-presence.yaml) |
 | A water leak | Battery | [ESPHome](../examples/esphome/leak.yaml) |
 | Your keys, your bag or your car at home | Battery | [ESPHome](../examples/esphome/presence.yaml) |
 | An NFC or RFID card at the door | Mains | [ESPHome](../examples/esphome/tag-reader.yaml) |
@@ -47,6 +50,7 @@ These two install from your browser, to try the bridge quickly:
 |---|---|---|
 | A light, such as an LED strip | Mains | [ESPHome](../examples/esphome/light.yaml), [Arduino](../examples/light/src/main.cpp) |
 | A roller blind | Mains | [ESPHome](../examples/esphome/cover.yaml) |
+| A garage door with an opener | Mains | [ESPHome](../examples/esphome/garage-door.yaml) |
 | A door with an electric strike | Mains | [ESPHome](../examples/esphome/lock.yaml) |
 | A pump or a feeder that starts at a set time | Mains | [ESPHome](../examples/esphome/timer.yaml) |
 | A robot vacuum | Mains | [ESPHome](../examples/esphome/vacuum.yaml) |

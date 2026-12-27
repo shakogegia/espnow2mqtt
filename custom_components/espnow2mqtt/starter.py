@@ -25,8 +25,8 @@ MAX_HOST_NAME: Final = 31  # what ESPHome allows
 # The files in examples/esphome of the repo that a new device can start from. The others need more
 # than pins, such as a certain board or a secret.
 EXAMPLES: Final = (
-    *("climate-sensor", "soil-moisture"),
-    *("battery", "motion", "leak", "tag-reader", "presence"),
+    *("climate-sensor", "soil-moisture", "pulse-meter", "tank-level"),
+    *("battery", "motion", "room-presence", "leak", "tag-reader", "presence"),
     *("button", "infrared"),
     *("light", "cover", "timer"),
     *("thermostat", "water-heater", "fan", "humidifier"),
