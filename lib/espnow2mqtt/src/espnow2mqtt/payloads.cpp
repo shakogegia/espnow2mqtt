@@ -16,7 +16,9 @@ constexpr uint8_t kHasConfirm = 1 << 1;
 constexpr uint8_t kHasSignals = 1 << 2;
 constexpr uint8_t kHasExtras = 1 << 3;
 
-constexpr uint8_t kFirstRelay = 1;  // the type of an extra
+// The types of the extras
+constexpr uint8_t kFirstRelay = 1;
+constexpr uint8_t kPassesLong = 2;
 
 constexpr uint8_t kUnknownYet = 0;
 constexpr uint8_t kHasValue = 1;
@@ -136,7 +138,8 @@ Result<Bytes> encode(const Hello& hello) {
   if (hello.paths.size() > 255 || hello.signals.size() > 255) return Error::TooLarge;
   Writer w(kMaxSealedPayload);
   w.u8((hello.listening ? kListening : 0) | (hello.confirm ? kHasConfirm : 0) |
-       (hello.signals.empty() ? 0 : kHasSignals) | (hello.first_relays.empty() ? 0 : kHasExtras));
+       (hello.signals.empty() ? 0 : kHasSignals) |
+       (hello.first_relays.empty() && !hello.passes_long_frames ? 0 : kHasExtras));
   if (hello.confirm) write_seq(w, *hello.confirm);
   w.u8(static_cast<uint8_t>(hello.paths.size()));
   for (const std::string& path : hello.paths) {
@@ -155,6 +158,10 @@ Result<Bytes> encode(const Hello& hello) {
     w.u8(static_cast<uint8_t>(first.device.size() + first.relay.size()));
     w.bytes(first.device);
     w.bytes(first.relay);
+  }
+  if (hello.passes_long_frames) {
+    w.u8(kPassesLong);
+    w.u8(0);
   }
   return std::move(w).finish();
 }
@@ -179,6 +186,7 @@ Result<Hello> decode_hello(ByteView payload) {
     const uint8_t type = r.u8();
     const uint8_t size = r.u8();
     Reader extra(r.bytes(size));
+    if (type == kPassesLong) hello.passes_long_frames = true;
     if (type != kFirstRelay) continue;  // from a newer device
     const Mac device = extra.array<6>();
     const Mac relay = extra.array<6>();

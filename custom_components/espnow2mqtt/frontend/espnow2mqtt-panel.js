@@ -246,6 +246,7 @@ const delivery = (a) => {
     [a.normal, "normal"],
   ]);
   const again = a.again ? `, and ${a.again} of them again` : "";
+  const relayed = a.relayed ? ` ${a.relayed} answers went through a relay.` : "";
   const packets = list([
     [a.mbit_11, "at 11 Mbit/s"],
     [a.mbit_5, "at 5.5 Mbit/s"],
@@ -253,7 +254,7 @@ const delivery = (a) => {
     [a.unconfirmed, "not confirmed"],
   ]);
   const each = a.packet_us ? `, ${(a.packet_us / 1000).toFixed(1)} ms each` : "";
-  return `${answers && ` Answers from the bridge: ${answers}${again}.`}${packets && ` Packets: ${packets}${each}.`}`;
+  return `${answers && ` Answers from the bridge: ${answers}${again}.${relayed}`}${packets && ` Packets: ${packets}${each}.`}`;
 };
 
 const speed = ({ size, seconds }) => (size && seconds ? `, ${Math.round(size / 1000 / seconds)} KB/s` : "");

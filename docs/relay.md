@@ -53,7 +53,7 @@ It does what most people want from a mesh, but it is simpler:
 | | With relays here |
 |---|---|
 | Devices find their way by themselves | Yes |
-| Commands and [updates](updates.md) work through a relay | Yes, but updates take longer |
+| Commands and [updates](updates.md) work through a relay | Yes, but updates can take longer |
 | If a relay is off, another one in range takes over | Yes |
 | A relay can read what it passes on | No, each device has its own key |
 | Relays in a row | Two at most. To go farther, [add another bridge](another-bridge.md) |
@@ -74,7 +74,7 @@ For this, the device itself needs version 0.24.0 or later. An older one goes bac
 
 The **ESP-NOW** page shows the way of one recent packet of each device, about once a minute. If one device shows "via" a second one, and that one "via" a third, these were different packets, and not a chain.
 
-A weak signal alone is no problem, even with a good relay right next to the device. As long as almost nothing gets lost, the direct way is the faster one, because a relay sends each packet and each answer again. [Updates](updates.md) also take longer through a relay. So the bridge begins each one on the direct way, and moves to a relay only if too much gets lost there. Look at the packet loss on the **ESP-NOW** page: if it is low, leave the device where it is. If it is high, move the device a little. Closer to the bridge, it gets a better signal. Farther away, where the bridge doesn't reach it any more, it stays with the relay.
+A weak signal alone is no problem, even with a good relay right next to the device. As long as almost nothing gets lost, the direct way is the faster one, because a relay sends each packet and each answer again. [Updates](updates.md) also take a little longer through a relay, and much longer if the bridge, the relay or the device has version 0.26.0 or older, or if the relay is an ESP8266. So the bridge begins each one on the direct way, and moves to a relay only if too much gets lost there. Look at the packet loss on the **ESP-NOW** page: if it is low, leave the device where it is. If it is high, move the device a little. Closer to the bridge, it gets a better signal. Farther away, where the bridge doesn't reach it any more, it stays with the relay.
 
 **If the relay is off,** it depends on where the device is:
 

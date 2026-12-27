@@ -29,6 +29,8 @@ constexpr uint32_t kDirectLapsesMs = 2 * 60 * 1000;  // most devices send every 
 constexpr uint32_t kMaxTrouble = 8;
 constexpr uint32_t kLostAnswerTrouble = 3;
 constexpr uint32_t kMaxSuccesses = 64;
+constexpr uint32_t kSuccessesToRetry = 16;  // for each failure of a faster relay
+constexpr uint32_t kFastRelayChances = 3;
 constexpr size_t kMaxPaths = 8;  // anyone can send copies from any address
 
 std::string version_text(const std::string& version, uint32_t build) {
@@ -126,7 +128,6 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
       end_download(out);
       const Manifest& manifest = *product->second;
       download_ = Download{mac, manifest.product, manifest.build, manifest.size, now};
-      download_->to_go_up = kFramesToGoUp;
       want_blocks(0, out);
       break;
     }
@@ -170,7 +171,7 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
   return {};
 }
 
-Bridge::Data Bridge::blocks_for(const Packet& packet, uint8_t ways) {
+Bridge::Data Bridge::blocks_for(const Packet& packet, const Mac& to) {
   const Result<Fetch> fetch = decode_fetch(packet.payload);
   if (!fetch || !download_ || download_->device != packet.header.origin) return {};
   if (fetch->step == FetchStep::Manifest) {
@@ -178,6 +179,7 @@ Bridge::Data Bridge::blocks_for(const Packet& packet, uint8_t ways) {
     if (product == products_.end() || !product->second) return {};
     Result<Bytes> manifest = encode(*product->second);
     if (!manifest) return {};
+    const uint8_t ways = ways_ == 0 ? 0 : ways_ | kThroughRelay;
     return {{Block{{}, offer(kMaxChunksPerFetch, ways), std::move(*manifest)}}};
   }
   if (fetch->step != FetchStep::Data || fetch->build != download_->build) return {};
@@ -185,17 +187,33 @@ Bridge::Data Bridge::blocks_for(const Packet& packet, uint8_t ways) {
   auto found = download_->blocks.find(start / kFirmwareBlock);
   if (found == download_->blocks.end() || found->second.empty()) return {{Block{{}, start, {}}}};
   const ByteView rest = ByteView(found->second).skip(start % kFirmwareBlock);
-  ways &= fetch->ways;
-  const bool is_long = ways & kLongChunks;
-  const uint32_t chunk = is_long ? kLongFirmwareChunk : kFirmwareChunk;
-  const uint8_t most = is_long ? kMaxLongChunksPerFetch : kMaxChunksPerFetch;
-  Data out{{}, ways & kFastRate ? download_->rate : Rate::Mbit1};
-  for (uint32_t i = 0; i < std::min(fetch->chunks, most); ++i) {
+  const Mac& mac = packet.header.origin;
+  uint8_t ways = ways_ & fetch->ways;
+  const bool wants_long = ways & kLongChunks;
+  uint32_t chunk = wants_long ? kLongFirmwareChunk : kFirmwareChunk;
+  const uint8_t most = wants_long ? kMaxLongChunksPerFetch : kMaxChunksPerFetch;
+  uint32_t count = std::min(fetch->chunks, most);
+  if (wants_long && !takes_long_frames(devices_.at(mac), mac, to)) {
+    // The device takes the same data in short ones too, unless it asked for a single one. Then
+    // it asks again after an empty block, and not for a long one, as that came from a relay.
+    if (count < 2) return {{Block{{}, start, {}}}};
+    ways &= ~kLongChunks;
+    count *= kLongFirmwareChunk / kFirmwareChunk;
+    chunk = kFirmwareChunk;
+  }
+  const bool relayed = to != mac;
+  if (download_->to != to) start_rate(to);
+  // The way to a relay can always be fast, because its radio confirms each packet
+  Data out{};
+  if ((relayed ? ways_ : ways) & kFastRate) out.rate = download_->rate;
+  if (ways & kFastRate) out.relay_rate = Rate::Mbit11;
+  for (uint32_t i = 0; i < count; ++i) {
     const ByteView data = rest.skip(i * chunk).first(chunk);
     if (data.size() == 0) break;
     out.blocks.push_back({{}, start + i * chunk, Bytes(data.begin(), data.end())});
   }
   ++download_->delivery.answers[ways];
+  download_->delivery.relayed += relayed;
   if (start < download_->sent_to) ++download_->delivery.again;
   if (!out.blocks.empty()) {
     const Block& last = out.blocks.back();
@@ -204,8 +222,18 @@ Bridge::Data Bridge::blocks_for(const Packet& packet, uint8_t ways) {
   return out;
 }
 
+void Bridge::start_rate(const Mac& to) {
+  Download& download = *download_;
+  download.to = to;
+  download.rate = Rate::Mbit11;
+  download.trouble = 0;
+  download.confirmed = 0;
+  download.to_go_up = kFramesToGoUp;
+  download.went_up = false;
+}
+
 Rate Bridge::sent(const Mac& to, Rate rate, uint32_t took_us, bool confirmed) {
-  if (!download_ || download_->device != to) return rate;
+  if (!download_ || download_->to != to) return rate;
   Download& download = *download_;
   download.delivery.radio_us += took_us;
   ++(confirmed ? download.delivery.packets[static_cast<size_t>(rate)]
@@ -242,7 +270,7 @@ Mac Bridge::path_of(Device& device, const Packet& packet, const RadioInfo& radio
     const bool direct = device.heard_at && now - *device.heard_at < kDirectLapsesMs;
     update.path = direct ? mac : radio.source;
   }
-  note_path(device, radio.source).rssi = radio.rssi;
+  note_path(device, packet.header, radio);
   update.answered_at = now;
   update.repeated = false;
   if (packet.header.type != PacketType::Fetch) return *update.path;
@@ -250,7 +278,7 @@ Mac Bridge::path_of(Device& device, const Packet& packet, const RadioInfo& radio
   if (!fetch || fetch->step != FetchStep::Data || !download_) return *update.path;
   if (fetch->value > update.asked_for) {
     if (update.trouble > 0) --update.trouble;
-    Path& path = note_path(device, *update.path);
+    Path& path = path_to(device, *update.path);
     path.successes = std::min(path.successes + 1, kMaxSuccesses);
   } else if (fetch->value < download_->sent_to) {
     on_trouble(device, fetch->ways != 0 ? 1 : kLostAnswerTrouble);  // it can still slow down
@@ -261,22 +289,25 @@ Mac Bridge::path_of(Device& device, const Packet& packet, const RadioInfo& radio
 
 // For a copy of the last packet, or nullopt if it needs no answer. Relays send some at once.
 // The device sends one later if the answer got lost, and that gets an answer on each path that
-// it comes on, because an update ends if a packet gets lost too often.
-std::optional<Mac> Bridge::path_of_copy(Device& device, const RadioInfo& radio, uint64_t now) {
+// it comes on, because an update ends if a packet gets lost too often. The first one still gets
+// it on the path of the update, and later ones also if they come that way.
+std::optional<Mac> Bridge::path_of_copy(Device& device, const Header& header,
+                                        const RadioInfo& radio, uint64_t now) {
   Update& update = device.update;
   if (update.target == 0 || !update.path) return radio.source;
-  note_path(device, radio.source).rssi = radio.rssi;
+  note_path(device, header, radio);
   if (now - update.answered_at < kCopyMs) {
-    const bool is_extra = update.repeated && radio.source != *update.path;
+    const bool is_extra = update.repeated && radio.source != update.answered_on;
     return is_extra ? std::optional(radio.source) : std::nullopt;
   }
   update.answered_at = now;
-  update.repeated = true;
+  const bool path_failed = std::exchange(update.repeated, true);
   on_trouble(device, kLostAnswerTrouble);
-  return update.path;
+  update.answered_on = path_failed ? radio.source : *update.path;
+  return update.answered_on;
 }
 
-Bridge::Path& Bridge::note_path(Device& device, const Mac& radio) {
+Bridge::Path& Bridge::path_to(Device& device, const Mac& radio) {
   std::vector<Path>& paths = device.update.paths;
   for (Path& path : paths) {
     if (path.radio == radio) return path;
@@ -290,11 +321,43 @@ Bridge::Path& Bridge::note_path(Device& device, const Mac& radio) {
   return *worst = Path{radio};
 }
 
+void Bridge::note_path(Device& device, const Header& header, const RadioInfo& radio) {
+  const bool direct = radio.source == header.origin;
+  const auto relay = devices_.find(radio.source);
+  // Of two relays, only the second one could say what it passes on
+  const bool one_relay = header.ttl + 1 == kTtl;
+  Path& path = path_to(device, radio.source);
+  path.rssi = radio.rssi;
+  path.takes_long_frames =
+      direct || (one_relay && relay != devices_.end() && relay->second.passes_long_frames);
+  // Such a relay is faster in every way than one that can't, so it gets a chance, and another
+  // one later if that was only a bad moment
+  Update& update = device.update;
+  if (direct || !path.takes_long_frames) return;
+  if (takes_long_frames(device, header.origin, *update.path)) return;
+  if (const uint32_t failures = path.failures; failures > 0) {
+    Path& slow = path_to(device, *update.path);
+    if (failures >= kFastRelayChances || slow.successes < kSuccessesToRetry * failures) return;
+    slow.successes = 0;
+  }
+  update.path = radio.source;
+  update.trouble = 0;
+}
+
+bool Bridge::takes_long_frames(const Device& device, const Mac& mac, const Mac& to) {
+  const std::vector<Path>& paths = device.update.paths;
+  return to == mac || std::any_of(paths.begin(), paths.end(), [&](const Path& path) {
+           return path.radio == to && path.takes_long_frames;
+         });
+}
+
 // With the least trouble for its successes
 bool Bridge::is_better(const Path& a, const Path& b) {
   const uint32_t left = (a.failures + 1) * (b.successes + 1);
   const uint32_t right = (b.failures + 1) * (a.successes + 1);
-  return left != right ? left < right : a.rssi > b.rssi;
+  if (left != right) return left < right;
+  if (a.takes_long_frames != b.takes_long_frames) return a.takes_long_frames;
+  return a.rssi > b.rssi;
 }
 
 // Takes the best path, which can be the same one again. It soon forgets the successes of one
@@ -303,7 +366,7 @@ void Bridge::on_trouble(Device& device, uint32_t trouble) {
   Update& update = device.update;
   if ((update.trouble += trouble) <= kMaxTrouble) return;
   update.trouble = 0;
-  Path& failed = note_path(device, *update.path);
+  Path& failed = path_to(device, *update.path);
   ++failed.failures;
   failed.successes /= 4;
   update.path = std::min_element(update.paths.begin(), update.paths.end(), is_better)->radio;

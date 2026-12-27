@@ -241,6 +241,7 @@ class Bridge {
   struct Path {
     Mac radio;
     int8_t rssi = -128;
+    bool takes_long_frames = false;
     uint32_t failures = 0;   // how often it had too much trouble
     uint32_t successes = 0;  // the last answers that arrived
   };
@@ -258,6 +259,7 @@ class Bridge {
     uint32_t asked_for = 0;     // where the data of the last Fetch started
     uint64_t answered_at = 0;   // the last packet
     bool repeated = false;      // the device sent it again
+    Mac answered_on{};          // the path of the last answer to that
   };
 
   // The one firmware that is on its way to a device. A block is empty until it
@@ -270,6 +272,7 @@ class Bridge {
     uint64_t used_at;
     std::map<uint32_t, Bytes> blocks{};
     Delivery delivery{};
+    std::optional<Mac> to{};  // the radio that the data goes to
 
     // The rate for frames that can go faster, and what decides about the next one
     Rate rate = Rate::Mbit11;
@@ -309,6 +312,7 @@ class Bridge {
     uint32_t expires_after_ms = 0;  // as its description says, 0 for never
     std::optional<Reachable> reachable;  // what the broker has, on this connection
     uint64_t listened_at = 0;  // when it last said so
+    bool passes_long_frames = false;  // as a relay
     std::optional<uint64_t> heard_at;  // its own radio, not through a relay
     std::vector<std::string> watched;  // the paths of the last Hello
     // What Home Assistant knows about them, sorted. nullopt until a Hello has paths.
@@ -477,11 +481,16 @@ class Bridge {
   struct Data {
     std::vector<Block> blocks{};
     Rate rate = Rate::Mbit1;
+    Rate relay_rate = Rate::Mbit1;  // for a relay to pass them on
   };
-  Data blocks_for(const Packet& packet, uint8_t ways);
+  Data blocks_for(const Packet& packet, const Mac& to);
+  void start_rate(const Mac& to);
   Mac path_of(Device& device, const Packet& packet, const RadioInfo& radio, uint64_t now);
-  std::optional<Mac> path_of_copy(Device& device, const RadioInfo& radio, uint64_t now);
-  static Path& note_path(Device& device, const Mac& radio);
+  std::optional<Mac> path_of_copy(Device& device, const Header& header, const RadioInfo& radio,
+                                  uint64_t now);
+  static Path& path_to(Device& device, const Mac& radio);
+  void note_path(Device& device, const Header& header, const RadioInfo& radio);
+  static bool takes_long_frames(const Device& device, const Mac& mac, const Mac& to);
   static bool is_better(const Path& a, const Path& b);
   void on_trouble(Device& device, uint32_t trouble);
   void want_blocks(uint32_t first, Effects& out);

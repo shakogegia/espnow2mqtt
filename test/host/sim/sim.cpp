@@ -494,7 +494,7 @@ class World {
       for (const Publish& p : effects.publish) at_home(p);
     }
     if (stop > kSend) {
-      for (const Frame& frame : effects.send) transmit(bridge_mac_, bridge_channel_, frame);
+      for (Frame& frame : effects.send) send_from_bridge(frame, &frame == &effects.send.back());
     }
     if (stop != kDone) {
       trace("bridge crashes");
@@ -1125,7 +1125,8 @@ class World {
     transmit(node.config.mac, node.channel, frame);
   }
 
-  void transmit(const Mac& from, uint8_t channel, const Frame& frame) {
+  // Returns true if it doesn't get lost on the way
+  bool transmit(const Mac& from, uint8_t channel, const Frame& frame) {
     ++g_totals.frames;
     const bool is_long = frame.bytes.size() > kMaxFrame;
     if (is_long) {
@@ -1139,7 +1140,7 @@ class World {
     if (from != bridge_mac_) {
       const std::string packet = packet_text(frame.bytes);
       first_sent_.emplace(packet, g_now);
-      if (held_.count(packet) > 0 || g_now < silenced_until_[from]) return;
+      if (held_.count(packet) > 0 || g_now < silenced_until_[from]) return false;
       // The attacker drowns out every copy of the packet, and sends the last one itself
       if (random_.chance(settings_.hold)) {
         ++g_totals.held;
@@ -1148,9 +1149,10 @@ class World {
         air_.push_back(Air{at, channel, kAttacker, frame.to, frame.bytes});
         // Nothing newer must arrive before it
         if (random_.chance(0.5)) silenced_until_[from] = at + 1;
-        return;
+        return false;
       }
     }
+    bool arrives = false;
     for (int copies = random_.chance(settings_.twice) ? 2 : 1; copies > 0; --copies) {
       if (random_.chance(settings_.loss) || (frame.rate != Rate::Mbit1 && random_.chance(fast_loss_)) ||
           (is_long && random_.chance(long_loss_))) {
@@ -1160,7 +1162,25 @@ class World {
       uint32_t delay = random_.between(1, settings_.delay_ms);
       if (random_.chance(settings_.slow)) delay += random_.below(4000);
       air_.push_back(Air{g_now + delay, channel, from, frame.to, frame.bytes});
+      arrives = true;
     }
+    return arrives;
+  }
+
+  // Like the component, sends the last frame of an answer again if the radio doesn't confirm it
+  void send_from_bridge(Frame& frame, bool is_last) {
+    for (;;) {
+      const bool arrived = transmit(bridge_mac_, bridge_channel_, frame) && hears_bridge(frame.to);
+      frame.rate = bridge_->sent(frame.to, frame.rate, 0, arrived);
+      if (arrived || !is_last || frame.repeats == 0) return;
+      --frame.repeats;
+    }
+  }
+
+  bool hears_bridge(const Mac& mac) const {
+    return std::any_of(nodes_.begin(), nodes_.end(), [&](const Node& node) {
+      return node.config.mac == mac && node.channel == bridge_channel_ && in_range(bridge_mac_, place_of(node));
+    });
   }
 
   void deliver() {

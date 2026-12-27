@@ -29,6 +29,7 @@ namespace {
 const Mac kDeviceMac = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3};
 const Mac kBridgeMac = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
 const Mac kRelayMac = {0x60, 0x55, 0xf9, 0x01, 0x02, 0x03};
+const Mac kSlowRelayMac = {0x60, 0x55, 0xf9, 0x01, 0x02, 0x04};
 constexpr uint8_t kHome = 11;
 const std::string kStatus = "espnow2mqtt/246f28a1b2c3/update";
 const std::string kInstall = "espnow2mqtt/246f28a1b2c3/set/e2m_update";
@@ -147,11 +148,19 @@ struct World {
   std::set<std::string> subscribed;
   std::deque<std::pair<std::string, std::string>> to_bridge;
   std::deque<HeardFrame> to_device;
-  std::deque<std::pair<uint64_t, Bytes>> copies;  // that a relay passes on
+  struct Copy {
+    uint64_t at;
+    Mac relay;
+    Bytes frame;
+  };
+  std::deque<Copy> copies;  // that a relay passes on
   bool has_relay = false;
+  bool relay_is_old = false;  // passes on no long frames
   int strangers = 0;       // radios that send copies of each frame from other addresses
   double direct_loss = 0;  // between the bridge and the device, but not through the relay
   int relayed_answers = 0;
+  bool has_slow_relay = false;  // passes on no long frames, but is the first one each time
+  int slow_answers = 0;
   double loss = 0;
   bool in_range = true;
   int frames = 0;
@@ -203,16 +212,35 @@ struct World {
     }
     change_answer(effects.send);
     for (Frame& frame : effects.send) {
-      const bool relayed = frame.to == kRelayMac;
+      const bool relayed = frame.to == kRelayMac || frame.to == kSlowRelayMac;
       relayed_answers += relayed;
+      slow_answers += frame.to == kSlowRelayMac;
       if (!relayed && frame.to != kDeviceMac) continue;  // to a stranger
-      if (lost(loss) || (relayed ? !has_relay : lost(direct_loss))) continue;
-      to_device.push_back({relayed ? kRelayMac : kBridgeMac, std::move(frame.bytes)});
+      const bool only_short = frame.to == kSlowRelayMac || (relayed && relay_is_old);
+      if (only_short && frame.bytes.size() > kMaxFrame) continue;
+      if (lost(loss) || (frame.to == kRelayMac ? !has_relay : !relayed && lost(direct_loss))) continue;
+      to_device.push_back({relayed ? frame.to : kBridgeMac, std::move(frame.bytes)});
     }
   }
 
   void mqtt(const std::string& topic, const std::string& payload) {
     keep(bridge->on_mqtt_message(topic, payload, now));
+  }
+
+  // It is a device of the bridge too, and says there what it can do.
+  void add_relay(bool passes_long_frames) {
+    has_relay = true;
+    rig::Device relay{kRelayMac, {{9, 8, 7}}, 1, 0, bridge_epoch};
+    relay.set(rig::hall_node());
+    bridge->restore({kRelayMac, {relay.key, {}}});
+    mqtt(owner_topic(kRelayMac), owner_text({kBridgeMac, 1, key_mark(relay.key)}));
+    std::vector<Bytes> frames = relay.describe();
+    Hello hello;
+    hello.listening = true;
+    hello.passes_long_frames = passes_long_frames;
+    frames.push_back(relay.hello(hello));
+    for (const Bytes& frame : frames) keep(bridge->receive(frame, RadioInfo{kRelayMac, -40}, now));
+    to_device.clear();
   }
 
   void disconnect() {
@@ -294,10 +322,10 @@ struct World {
   void step() {
     if (!to_bridge.empty() && now % 7 == 0) deliver();  // the broker takes a moment
     keep(bridge->tick(now));
-    if (!copies.empty() && copies.front().first <= now) {
-      const Bytes copy = std::move(copies.front().second);
+    if (!copies.empty() && copies.front().at <= now) {
+      const Copy copy = std::move(copies.front());
       copies.pop_front();
-      keep(bridge->receive(copy, RadioInfo{kRelayMac, -40}, now));
+      keep(bridge->receive(copy.frame, RadioInfo{copy.relay, -40}, now));
     }
     chip.heard = chip.hears_while_storing_ ? SIZE_MAX : to_device.size();
     driver->loop();
@@ -344,8 +372,11 @@ void Chip::send(const Frame& frame) {
     world.fetches.push_back(*decode_fetch(packet->payload));
   }
   if (!world.running.works || !world.in_range || channel != kHome || world.lost(world.loss)) return;
-  if (world.has_relay && frame.to == kBroadcast) {
-    world.copies.emplace_back(world.now + 5, frame.bytes);
+  if (frame.to == kBroadcast) {
+    Bytes copy = frame.bytes;
+    set_ttl(copy, kTtl - 1);
+    if (world.has_slow_relay) world.copies.push_back({world.now + 4, kSlowRelayMac, copy});
+    if (world.has_relay) world.copies.push_back({world.now + 5, kRelayMac, copy});
   }
   for (int i = 0; i < world.strangers; ++i) {
     const Mac other{0x66, 1, 2, 3, 4, static_cast<uint8_t>(world.random())};
@@ -791,6 +822,110 @@ TEST(an_update_gets_through_while_others_send_copies_of_its_packets) {
   world.strangers = 20;
   world.wake();
   CHECK_EQ(world.running.build, 2u);
+}
+
+TEST(a_relay_passes_on_long_and_fast_frames) {
+  struct Case {
+    bool says_so;   // that it passes on long frames
+    bool does_so;
+  };
+  for (const Case relay : {Case{true, true}, Case{false, false}, Case{true, false}}) {
+    World world;
+    world.chip.takes_long_frames_ = true;
+    world.bridge->can_send(kAllWays);
+    Firmware big = build(2);
+    big.size = 401300;
+    world.release(big);
+    world.wake();
+    world.mqtt(kInstall, "INSTALL");
+    world.add_relay(relay.says_so);
+    world.relay_is_old = !relay.does_so;
+    world.direct_loss = 1;
+    bool all_fast = true;
+    bool any_long = false;
+    world.change_answer = [&](std::vector<Frame>& frames) {
+      for (const Frame& frame : frames) {
+        const Header header = *peek_header(frame.bytes);
+        if (header.type != PacketType::Block || frame.to != kRelayMac) continue;
+        if (frame.bytes.size() < 200) continue;  // no data in it yet
+        any_long = any_long || frame.bytes.size() > kMaxFrame;
+        all_fast = all_fast && frame.rate == Rate::Mbit11 && relay_rate(header) == Rate::Mbit11;
+      }
+    };
+    world.fetches.clear();
+    world.wake();
+    CHECK_EQ(world.running.build, 2u);
+    CHECK(all_fast);
+    CHECK_EQ(any_long, relay.says_so);
+    const auto count = [&](uint8_t ways) {
+      return std::count_if(world.fetches.begin(), world.fetches.end(), [&](const Fetch& fetch) {
+        return fetch.step == FetchStep::Data && fetch.ways == ways;
+      });
+    };
+    if (relay.says_so && !relay.does_so) {
+      CHECK(count(kAllWays) <= 30);
+      CHECK(count(kFastRate) >= 350);
+    } else {
+      CHECK(count(kAllWays) >= 200);
+      CHECK(count(kFastRate) <= 20);
+    }
+    CHECK_EQ(count(kLongChunks), 0);
+    CHECK_EQ(count(0), 0);
+  }
+}
+
+TEST(an_update_takes_a_relay_that_passes_on_long_frames_if_there_is_one) {
+  World world;
+  world.chip.takes_long_frames_ = true;
+  world.bridge->can_send(kAllWays);
+  Firmware big = build(2);
+  big.size = 201300;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.add_relay(true);
+  world.has_slow_relay = true;
+  world.direct_loss = 1;
+  world.fetches.clear();
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  CHECK(world.slow_answers <= 5);
+  CHECK(world.fetches.size() <= 140);
+
+  // But not if nothing gets through it
+  Firmware next = build(3);
+  next.size = 201300;
+  world.release(next);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.change_answer = [](std::vector<Frame>& frames) {
+    for (Frame& frame : frames) {
+      if (frame.to == kRelayMac) frame.to = kBridgeMac;
+    }
+  };
+  world.wake();
+  CHECK_EQ(world.running.build, 3u);
+}
+
+// The device doesn't know that the relay can't pass on the long frames that it asks for
+TEST(an_update_gets_through_a_bad_relay_that_passes_on_no_long_frames) {
+  for (const unsigned seed : {1, 2, 3}) {
+    World world;
+    world.random.seed(seed);
+    world.chip.takes_long_frames_ = true;
+    world.bridge->can_send(kAllWays);
+    Firmware big = build(2);
+    big.size = 101300;
+    world.release(big);
+    world.wake();
+    world.mqtt(kInstall, "INSTALL");
+    world.add_relay(false);
+    world.relay_is_old = true;
+    world.direct_loss = 1;
+    world.loss = 0.1;
+    world.wake();
+    CHECK_EQ(world.running.build, 2u);
+  }
 }
 
 TEST(an_update_goes_on_without_the_relay_if_that_loses_power) {
