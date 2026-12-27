@@ -20,16 +20,12 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
-#include "power_choice.h"
-
 namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt.usb";
 
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
 static constexpr const char *NVS_CHANNEL = "channel";  // u32, from Home Assistant, or from the time on Wi-Fi
-
-static constexpr const char *NVS_POWER = "wifi_power";  // u8, a Power, from the time on Wi-Fi
 
 // Every country allows these
 static constexpr uint8_t MAX_CHANNEL = 11;
@@ -68,10 +64,6 @@ void UsbConnection::start(ConnectionListener *listener) {
       this->parent_->set_channel_from_action(channel);
       is_new = false;
     }
-    uint8_t power;
-    // A board that garbles what it sends at full power does so without Wi-Fi too
-    if (nvs_get_u8(settings, NVS_POWER, &power) == ESP_OK && power == static_cast<uint8_t>(Power::LOW))
-      this->low_power_ = esp_wifi_set_max_tx_power(LOW_POWER) == ESP_OK;
     nvs_close(settings);
   }
   this->channel_ = this->parent_->get_wifi_channel();
@@ -84,9 +76,8 @@ void UsbConnection::start(ConnectionListener *listener) {
 void UsbConnection::dump_config() {
   ESP_LOGCONFIG(TAG,
                 "Connection: USB\n"
-                "  Channel: %u\n"
-                "  Transmit power: %s",
-                this->channel_, this->low_power_ ? "low" : "full");
+                "  Channel: %u",
+                this->channel_);
 }
 
 void UsbConnection::describe(e2m::BridgeHealth &health) const { health.channel = this->channel_; }
