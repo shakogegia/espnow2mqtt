@@ -99,6 +99,7 @@ FORGET_TIMEOUT = 10  # seconds
 # How long the bridge has to stay reachable with another antenna. It tries one for 60 seconds.
 ANTENNA_TEST = 10
 OFFER_TIMEOUT = 10  # seconds
+START_TIMEOUT = 5  # seconds
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
 SAVE_DELAY = 5 * 60  # seconds
 MAX_ACTIVITY = 100
@@ -400,7 +401,8 @@ class Hub:
         self._changes: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
-        self._offers: dict[str, tuple[int, asyncio.Future[None]]] = {}  # the build that has to come
+        # What the bridge has to say about the firmware of a device before the next step
+        self._awaited: dict[str, tuple[Callable[[Update], bool], asyncio.Future[None]]] = {}
         self._builds: dict[str, Build] = {}
         self._builder = ESPHomeBuilder(hass, entry.options, self._changed)
         self._esphome_changes = ESPHomeChanges(self._builder)
@@ -1010,17 +1012,30 @@ class Hub:
     async def _async_install_build(self, mac: str, build: int) -> None:
         """Install a firmware that is on the MQTT server."""
         # The bridge reads it, too, and ignores the user before that
-        offer = self._hass.loop.create_future()
-        self._offers[mac] = build, offer
-        self._find_offer(mac)
-        try:
-            async with asyncio.timeout(OFFER_TIMEOUT):
-                await offer
-        except TimeoutError as err:
-            raise self._error("firmware_not_offered") from err
-        finally:
-            self._offers.pop(mac, None)
+        if not await self._async_await(mac, lambda u: _build(u.latest) == build, OFFER_TIMEOUT):
+            raise self._error("firmware_not_offered")
+        offered = self._updates.get(mac)
         await self.async_install(mac)
+        # Until it starts, the page would ask a person to install it. A problem can be an old one.
+        await self._async_await(
+            mac, lambda u: u.in_progress or (u is not offered and bool(u.problem)), START_TIMEOUT
+        )
+
+    async def _async_await(
+        self, mac: str, is_it: Callable[[Update], bool], seconds: float
+    ) -> bool:
+        """Wait until the bridge says something about the firmware of a device. Returns if it did."""
+        said = self._hass.loop.create_future()
+        self._awaited[mac] = is_it, said
+        self._find_awaited(mac)
+        try:
+            async with asyncio.timeout(seconds):
+                await said
+        except TimeoutError:
+            return False
+        finally:
+            self._awaited.pop(mac, None)
+        return True
 
     @callback
     def async_build(self, mac: str, version: str | None = None) -> None:
@@ -1181,11 +1196,11 @@ class Hub:
         if (installed := _build(now.installed)) >= updates.build:
             raise self._error("old_build", build=str(updates.build), installed=str(installed))
 
-    def _find_offer(self, mac: str) -> None:
-        if mac in self._offers and mac in self._updates:
-            build, offer = self._offers[mac]
-            if _build(self._updates[mac].latest) == build and not offer.done():
-                offer.set_result(None)
+    def _find_awaited(self, mac: str) -> None:
+        if mac in self._awaited and mac in self._updates:
+            is_it, said = self._awaited[mac]
+            if not said.done() and is_it(self._updates[mac]):
+                said.set_result(None)
 
     async def async_decide(self, mac: str, request: Request, allowed: bool | None) -> None:
         """Answer what a device asked for."""
@@ -1745,7 +1760,7 @@ class Hub:
                 problem=_text(status.get("release_summary")).rpartition("</ha-alert>")[2],
                 product=_text(status.get("title")),
             )
-            self._find_offer(mac)
+            self._find_awaited(mac)
             if before and not retained:
                 self._time_download(mac, before, update)
                 if before.installed != installed:

@@ -6,6 +6,18 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-27
+
+Update the Home Assistant integration for this. The bridge, your devices and relays need no update.
+
+### Changed
+
+- The page offers devices a new version of espnow2mqtt only if something for devices changed in it. Before, it offered every release, even one for the bridge alone ([#463](https://github.com/shakogegia/espnow2mqtt/issues/463)).
+
+### Fixed
+
+- After **Install from ESPHome** or **Choose file**, the page goes straight to the progress of the installation. Before, it asked for a moment to press **Install**, though the installation starts by itself ([#465](https://github.com/shakogegia/espnow2mqtt/issues/465)).
+
 ## [0.23.0] - 2026-12-27
 
 An ESP32 gets new firmware over ESP-NOW much faster. The ESP-NOW page asks for the area of a new device, and there are more [examples](https://shakogegia.github.io/espnow2mqtt/examples) to start from, such as an electricity meter or the level of a tank.
@@ -655,7 +667,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.23.1...HEAD
+[0.23.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.20.0...v0.21.0

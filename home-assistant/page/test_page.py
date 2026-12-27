@@ -1574,7 +1574,9 @@ def test_a_firmware_from_a_file_is_signed_and_installed(page):
     files = card(page, "Install new firmware")
     choose = files.get_by_label("Firmware file")
     choose.set_input_files(make_firmware(public_key, "garden_sensor"))
-    expect(files.get_by_role("alert")).to_contain_text("is for garden_sensor, and this device takes desk_panel")
+    alert = files.get_by_role("alert")
+    expect(alert).to_contain_text("is for garden_sensor, and this device takes desk_panel")
+    expect(alert).to_contain_text("garden_sensor.ota.bin:")
 
     # As a file that comes from outside the browser
     file = make_firmware(public_key)
@@ -1588,12 +1590,23 @@ def test_a_firmware_from_a_file_is_signed_and_installed(page):
         }""",
         [file["name"], len(file["buffer"]), base64.b64encode(file["buffer"][:600]).decode()],
     )
+    # It is installed without another click, so nothing asks for one, not even for a moment
+    page.locator("espnow2mqtt-panel").evaluate(
+        """(panel) => {
+            const root = panel.renderRoot;
+            window.asked = 0;
+            new MutationObserver(() => {
+                window.asked += root.textContent.includes("Firmware to install");
+            }).observe(root, { childList: true, subtree: true, characterData: true });
+        }"""
+    )
     files.dispatch_event("dragenter", {"dataTransfer": data})
     expect(files).to_have_class(re.compile("dragging"))
     files.dispatch_event("drop", {"dataTransfer": data})
     expect(page.get_by_role("heading", name="Installing build from")).to_be_visible(timeout=20_000)
     expect(files).to_be_hidden()
     expect(page.get_by_text("% sent. Keep the device powered")).to_be_visible()
+    assert page.evaluate("() => window.asked") == 0
     # The last 20 seconds of the update are always the same, so nobody has to wait for them
 
 
@@ -1605,7 +1618,8 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
             data.firmware_key = "key";
             const panel = data.devices.find((d) => d.name === "Desk panel");
             // The firmware of the test before may still be on its way
-            Object.assign(panel, { build: window.build ?? null, update: { ...panel.update, in_progress: false } });
+            const update = { ...panel.update, in_progress: false, problem: "", ...window.update };
+            Object.assign(panel, { build: window.build ?? null, update });
             return data;
         }""",
     )
@@ -1636,11 +1650,17 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
     expect(building.get_by_role("progressbar")).to_have_js_property("value", 40)
     esphome_says(file="desk-panel.yaml", percent=100, sending=True)
     expect(building.get_by_role("status")).to_contain_text("handing it to the bridge")
+    # The bridge has it, and gets the word to send it. A person has to do that only if this fails.
+    install = page.get_by_role("heading", name="Firmware to install: 9.0.0")
+    panel.evaluate("(panel) => { window.update = { latest: '9.0.0' }; panel.again(); }")
+    expect(building).to_be_visible()
+    expect(install).to_be_hidden()
     esphome_says(running=False, error="ESPHome couldn't build desk-panel.yaml")
     expect(failed.get_by_role("alert")).to_have_text("ESPHome couldn't build desk-panel.yaml.")
     expect(build).to_be_enabled()
-
     expect(building).to_be_hidden()
+    expect(install).to_be_visible()
+    panel.evaluate("(panel) => { window.update = {}; panel.again(); }")
 
     # What Home Assistant refuses at once
     panel.evaluate(
