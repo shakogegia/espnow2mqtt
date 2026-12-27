@@ -173,6 +173,7 @@ class Bridge {
 
   const BridgeId& id() const { return own_; }
   // On this connection, so that messages to the bridge's own topics are in order.
+  bool has_links() const { return !links_.empty(); }
   bool has_name() const { return link_ == Link::Settled; }
   size_t device_count() const;  // without those that have moved to another bridge
 

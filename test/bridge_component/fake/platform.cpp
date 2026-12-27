@@ -507,6 +507,10 @@ void MQTTClientComponent::send_last_will() {
 void MQTTClientComponent::loop() {
   const bool reachable =
       this->enabled_ && server_answer(this->host, this->port, this->username, this->password) == MQTT_CONNECTION_ACCEPTED;
+  if (reachable || !this->enabled_ || this->last_connected_ == 0)
+    this->last_connected_ = chip.now;
+  if (this->reboot_timeout_ != 0 && chip.now - this->last_connected_ > this->reboot_timeout_)
+    App.safe_reboot();
   if (this->connected_ != reachable) {
     this->connected_ = reachable;
     if (!this->connected_) {

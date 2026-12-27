@@ -544,6 +544,37 @@ TEST(a_link_works_every_time_while_home_assistant_is_away) {
   }
 }
 
+TEST(a_bridge_with_links_does_not_restart_while_the_broker_is_away) {
+  if (OVER_USB)
+    return;  // the computer has the client
+  constexpr uint32_t MINUTE = 60 * 1000;
+  World world(2);
+  REQUIRE(world.pair(world.node(0)));
+  REQUIRE(world.pair(world.node(1)));
+  chip.broker_up = false;
+  world.run(16 * MINUTE);
+  CHECK_EQ(world.restarts, 1);  // without a link, it may help and costs nothing
+  chip.broker_up = true;
+  world.run(MINUTE);
+
+  world.from_home(LINKS, link_nodes(world), true);
+  world.run(1000);
+  chip.broker_up = false;
+  world.run(MINUTE);
+  CHECK(press(world) == true);
+  world.run(60 * MINUTE);
+  CHECK_EQ(world.restarts, 1);
+  CHECK(press(world) == false);
+  chip.broker_up = true;
+  world.run(MINUTE);
+  CHECK_EQ(chip.retained[world.node(1).topic("state/relay")], "OFF");
+
+  chip.broker_up = false;
+  world.start();  // it knows the links from its flash
+  world.run(60 * MINUTE);
+  CHECK_EQ(world.restarts, 1);
+}
+
 TEST(messages_that_are_stuck_do_not_hold_up_a_link) {
   if (OVER_USB)
     return;  // the computer takes every message

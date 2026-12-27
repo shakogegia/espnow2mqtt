@@ -210,6 +210,7 @@ void Espnow2MqttComponent::setup() {
   }
 
   this->load_links_();
+  this->connection_->set_has_other_work(this->bridge_->has_links());
   this->load_backup_key_();
   if (this->backup_key_)
     this->bridge_->enable_backup(*this->backup_key_, this->keys_ != KEYS_OWN);
@@ -461,8 +462,10 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects) {
     ESP_LOGI(TAG, "%s", news.c_str());
   if (effects.led)
     this->led_.turn(*effects.led);
-  if (effects.links)
+  if (effects.links) {
     this->save_links_(NVS_LINKS, *effects.links);
+    this->connection_->set_has_other_work(this->bridge_->has_links());
+  }
   if (effects.open_links)
     this->save_links_(NVS_OPEN_LINKS, *effects.open_links);
   if (effects.rename && this->save_name_(*effects.rename)) {
