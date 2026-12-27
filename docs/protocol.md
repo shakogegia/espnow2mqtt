@@ -366,13 +366,13 @@ An `options` field with a count of 0 means no options. A `Sensor` has no options
 - The bridge skips an extra with a type below 128 that it doesn't know. The device works then, without what that field is for.
 - The bridge refuses a description with an extra from type 128 on that it doesn't know, with `Unsupported`. Those are for a field that a device can't do without.
 
-A bridge before 0.31.0 refuses every extra with `TrailingBytes`. So a device sends an extra only for something that its user has set, and never one for all devices. The guide of what the field is for says which bridge it needs.
+A bridge before 0.32.0 refuses every extra with `TrailingBytes`. So a device sends an extra only for something that its user has set, and never one for all devices. The guide of what the field is for says which bridge it needs.
 
 #### Firmware version
 
 The device library adds its own version to that of the firmware, such as `1.2.0 (espnow2mqtt 0.8.1)`, or only `espnow2mqtt 0.8.1` if the firmware has none. In ESPHome, the version of the firmware is that of the `project`, or else `ESPHome 2026.12.2`. If the text would be longer than 63 bytes, the library leaves its version out. The bridge passes the text on as it is, except in the [update message](#update-message), where it leaves out the library.
 
-This is not a field of its own, because bridges before 0.31.0 refuse a description with bytes that they don't know.
+This is not a field of its own, because bridges before 0.32.0 refuse a description with bytes that they don't know.
 
 ### Entity kinds
 

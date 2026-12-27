@@ -124,7 +124,7 @@ Result<Description> decode_description(ByteView encoded);
 // these bytes. That is the room for the fields of later versions. A bridge skips a type that it
 // doesn't know, so the device still works without what the field is for. From this type on it
 // refuses the description instead, for a field that a device can't do without.
-// A bridge before 0.31.0 refuses every extra, so a device sends one only for what its user has
+// A bridge before 0.32.0 refuses every extra, so a device sends one only for what its user has
 // set, and never one for all devices.
 constexpr uint8_t kFirstNeededExtra = 128;
 
