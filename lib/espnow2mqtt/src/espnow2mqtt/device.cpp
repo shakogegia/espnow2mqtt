@@ -43,6 +43,7 @@ constexpr uint32_t kBlockWaitMs = 30;
 constexpr uint32_t kBlockLostMs = 10 * 1000;
 // They are a few ms apart. But the bridge can be busy, or its radio has to repeat one.
 constexpr uint32_t kNextChunkMs = 50;
+constexpr uint32_t kRelayedAnswerMs = 100;  // for the first one, if each goes two ways or more
 // With a weak signal, the radios repeat each one many times
 constexpr uint32_t kPacesToWait = 3;
 constexpr uint32_t kMaxChunkMs = 250;
@@ -619,7 +620,9 @@ void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   if (!next || now - request_->first_sent >= kRequestLifetimeMs) return give_up(now, out);
   tune(next->channel, next->low_power, out);
   bool broadcast = request_->sends % 2 == (starts_with_broadcast() ? 0 : 1);
-  if (request_->type == PacketType::Fetch && update_ && update_->asked.ways != 0 && !relayed_) {
+  if (request_->type == PacketType::Fetch && relayed_) {
+    broadcast = request_->sends % 4 != 3;  // the bridge can hear those too, if at all
+  } else if (request_->type == PacketType::Fetch && update_ && update_->asked.ways != 0) {
     // Not for a faster way without a relay. But a few show the bridge which relays there are.
     broadcast = request_->sends == 0 && request_->counter % kFetchesPerBroadcast == 0;
   }
@@ -627,7 +630,8 @@ void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   out.send = Frame{broadcast ? kBroadcast : link()->bridge, request_->frame};
   request_->next_send = now + next->wait_ms;
   if (request_->type == PacketType::Fetch && update_) {
-    request_->next_send = now + std::max(next->wait_ms, wait_for_chunk());
+    const uint32_t least = relayed_ ? kRelayedAnswerMs : next->wait_ms;
+    request_->next_send = now + std::max(least, wait_for_chunk());
     update_->came_at = now;
   }
   if (request_->sends++ > 0 && request_->type == PacketType::Fetch && update_) {

@@ -662,8 +662,7 @@ TEST(a_device_goes_back_to_short_and_slow_frames_if_the_others_do_not_arrive) {
 
   fetches = without([](const Frame& frame) { return frame.bytes.size() > kMaxFrame; });
   CHECK(count(fetches, kAllWays) <= 6);
-  CHECK(count(fetches, kLongChunks) <= 6);
-  CHECK(count(fetches, 0) >= 50);
+  CHECK(count(fetches, kLongChunks) >= 50);  // the bridge sends short ones at the lowest rate
 
   // A bad moment in the middle, in which hardly anything arrives. After it, most of the rest comes
   // the fast way again.
@@ -781,6 +780,32 @@ TEST(the_bridge_sends_no_long_frames_at_the_lowest_rate) {
   world.wake();
   CHECK_EQ(world.running.build, 2u);
   CHECK(slow_and_long <= 1);  // the end, if less than two chunks are left
+}
+
+// The bridge has heard the device itself before the update, but not since then
+TEST(an_update_does_not_go_back_to_a_way_that_is_gone) {
+  World world;
+  world.add_relay(true);
+  Firmware big = build(2);
+  big.size = 101300;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.direct_loss = 1;
+  int direct = 0;
+  int relayed = 0;
+  world.change_answer = [&](std::vector<Frame>& frames) {
+    for (const Frame& frame : frames) {
+      if (frame.bytes.size() >= kFirmwareChunk) ++(frame.to == kRelayMac ? relayed : direct);
+    }
+    // The relay has trouble too
+    const bool has_data = !frames.empty() && frames[0].bytes.size() >= kFirmwareChunk;
+    if (has_data && world.random() % 3 == 0) frames.clear();
+  };
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
+  CHECK(relayed >= 500);
+  CHECK_EQ(direct, 0);
 }
 
 // The device hears the bridge itself, and so it would never need the relay
