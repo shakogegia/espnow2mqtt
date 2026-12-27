@@ -143,8 +143,8 @@ class Bridge {
   void can_send(uint8_t ways) { ways_ = ways; }
 
   // After each frame that has left: how long the radio took, and if the device's radio confirmed
-  // it. The bridge finds the rate for a download with it.
-  void sent(const Mac& to, Rate rate, uint32_t took_us, bool confirmed);
+  // it. The bridge finds the rate for a download with it. Returns the rate for a repetition.
+  Rate sent(const Mac& to, Rate rate, uint32_t took_us, bool confirmed);
 
   // If a new device can pair now.
   bool is_pairing() const { return permit_join_until_.has_value(); }
@@ -237,12 +237,25 @@ class Bridge {
     uint64_t next;
   };
 
+  // A radio that a device's packets came from during an update: its own, or a relay
+  struct Path {
+    Mac radio;
+    int8_t rssi = -128;
+    uint32_t failures = 0;   // how often it had too much trouble
+    uint32_t successes = 0;  // the last answers that arrived
+  };
+
   struct Update {
     uint32_t target = 0;  // the build that the user wants on it, 0 for none
     uint8_t tries = 0;
     std::optional<unsigned> percent;
     std::optional<uint32_t> restarted;  // it had this epoch when it left to start the new firmware
     std::string note;
+    std::vector<Path> paths{};
+    std::optional<Mac> path{};  // the one that all answers take
+    uint32_t trouble = 0;       // on it
+    uint32_t asked_for = 0;     // where the data of the last Fetch started
+    uint64_t answered_at = 0;   // the last packet
   };
 
   // The one firmware that is on its way to a device. A block is empty until it
@@ -262,6 +275,8 @@ class Bridge {
     uint32_t confirmed = 0;  // in a row, at this rate
     uint32_t to_go_up = 0;   // that many
     bool went_up = false;
+
+    uint32_t sent_to = 0;  // the end of the data that went out
   };
 
   // Whether a device is home. It is until it has been silent for some time, in which the
@@ -291,6 +306,7 @@ class Bridge {
     uint32_t expires_after_ms = 0;  // as its description says, 0 for never
     std::optional<Reachable> reachable;  // what the broker has, on this connection
     uint64_t listened_at = 0;  // when it last said so
+    std::optional<uint64_t> heard_at;  // its own radio, not through a relay
     std::vector<std::string> watched;  // the paths of the last Hello
     // What Home Assistant knows about them, sorted. nullopt until a Hello has paths.
     std::optional<std::vector<std::string>> told;
@@ -448,6 +464,10 @@ class Bridge {
     Rate rate = Rate::Mbit1;
   };
   Data blocks_for(const Packet& packet, uint8_t ways);
+  Mac path_of(Device& device, const Packet& packet, const RadioInfo& radio, uint64_t now);
+  bool is_spare_copy(Device& device, const RadioInfo& radio, uint64_t now);
+  static Path& note_path(Device& device, const Mac& radio);
+  void on_trouble(Device& device, uint32_t trouble);
   void want_blocks(uint32_t first, Effects& out);
   void on_firmware(const FirmwareTopic& topic, std::string_view payload, Effects& out);
   void on_new_manifest(const std::string& product, Effects& out);

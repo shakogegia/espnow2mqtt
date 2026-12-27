@@ -14,6 +14,9 @@
 namespace e2m {
 namespace {
 
+// Of a frame with the data of a firmware. Without them, the device waits for it and asks again.
+constexpr uint8_t kRepeats = 2;
+
 constexpr uint32_t kDiagnosticsMs = 60 * 1000;
 constexpr uint32_t kFirstRelayLapsesMs = 2 * 60 * 1000;  // a relay says it every 50 seconds
 constexpr uint32_t kListeningLapsesMs = 3 * 60 * 1000;
@@ -312,11 +315,13 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   }
 
   device->commands.drop_expired(now);
+  if (radio.source == mac) device->heard_at = now;
   if (!offline) device->loss.add(header.seq, header.tries, radio.source != mac);
   // A device resends its last packet when the answer was lost.
   if (device->replay.last() == header.seq) {
     if (device->refused) return *device->refused;
-    return answer(*device, *packet, radio.source, now, out);
+    if (is_spare_copy(*device, radio, now)) return {};
+    return answer(*device, *packet, path_of(*device, *packet, radio, now), now, out);
   }
   if (device->replay.last() && header.seq < *device->replay.last()) return Error::Replayed;
   const bool described = device->stored && device->stored->hash == header.desc_hash;
@@ -335,7 +340,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     device->refused = used.error();
     return used;
   }
-  return answer(*device, *packet, radio.source, now, out);
+  return answer(*device, *packet, path_of(*device, *packet, radio, now), now, out);
 }
 
 // The bridge did not use the packet. The device seals its content again, and with that
@@ -611,6 +616,7 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
       block.ack = ack;
       if (Result<void> sent = reply(PacketType::Block, encode(block)); !sent) return sent;
       out.send.back().rate = rate;
+      out.send.back().repeats = kRepeats;
     }
     if (!blocks.empty()) return {};
   }

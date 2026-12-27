@@ -4,11 +4,13 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <utility>
 
 #include "espnow2mqtt/random.h"
@@ -53,29 +55,48 @@ _ssize_t _read_r(_reent*, int, void*, size_t) { return 0; }
 
 constexpr size_t kStackRoom = 0x4000;
 
-// The tests are short, so only the newest block is ever given back, such as BearSSL's stack.
-static char* newest = nullptr;
+// A freed block waits in the list of its size for the next one of that size.
+struct alignas(16) FreeBlock {
+  size_t size;
+  FreeBlock* next;
+};
+static FreeBlock* free_blocks[1024];  // by their size in 16 bytes
 static char* next_block = __heap;
+
+static FreeBlock*& free_blocks_of(size_t size) {
+  const size_t sixteens = size / 16;
+  return free_blocks[sixteens < std::size(free_blocks) ? sixteens : 0];  // 0 is never taken
+}
+
 void* _malloc_r(_reent*, size_t size) {
-  if (next_block + size + kStackRoom > __stack) {
+  size = size == 0 ? 16 : (size + 15) & ~size_t{15};
+  FreeBlock*& first = free_blocks_of(size);
+  if (first && first->size == size) return std::exchange(first, first->next) + 1;
+  if (next_block + sizeof(FreeBlock) + size + kStackRoom > __stack) {
     qemu_write("out of memory\n", 14);
     _exit(1);
   }
-  newest = next_block;
-  next_block += (size + 15) & ~size_t{15};
-  return newest;
+  auto* block = reinterpret_cast<FreeBlock*>(next_block);
+  block->size = size;
+  next_block += sizeof(FreeBlock) + size;
+  return block + 1;
 }
 void* malloc(size_t size) { return _malloc_r(_REENT, size); }
-void* _calloc_r(_reent*, size_t count, size_t size) { return _malloc_r(_REENT, count * size); }
-void* _realloc_r(_reent*, void* block, size_t size) {
+void* _calloc_r(_reent*, size_t count, size_t size) {
+  return memset(_malloc_r(_REENT, count * size), 0, count * size);
+}
+void free(void* data) {
+  if (!data) return;
+  auto* block = static_cast<FreeBlock*>(data) - 1;
+  block->next = std::exchange(free_blocks_of(block->size), block);
+}
+void* _realloc_r(_reent*, void* data, size_t size) {
   void* larger = _malloc_r(_REENT, size);
-  if (block) memcpy(larger, block, size);  // reads too far, which does no harm here
+  if (data) memcpy(larger, data, std::min(size, (static_cast<FreeBlock*>(data) - 1)->size));
+  free(data);
   return larger;
 }
-void free(void* block) {
-  if (block && block == newest) next_block = std::exchange(newest, nullptr);
-}
-void _free_r(_reent*, void* block) { free(block); }
+void _free_r(_reent*, void* data) { free(data); }
 
 [[noreturn]] void abort() {
   qemu_write("aborted\n", 8);

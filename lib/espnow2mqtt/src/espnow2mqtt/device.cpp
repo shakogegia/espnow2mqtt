@@ -36,7 +36,8 @@ constexpr uint32_t kAskAgainMs = 150;
 constexpr uint32_t kUnknownStateMs = 700;
 constexpr uint32_t kBlockWaitMs = 30;
 constexpr uint32_t kBlockLostMs = 10 * 1000;
-constexpr uint32_t kNextChunkMs = 30;  // they are about 4 ms apart, or 8 through a relay
+// They are a few ms apart. But the bridge can be busy, or its radio has to repeat one.
+constexpr uint32_t kNextChunkMs = 50;
 constexpr uint8_t kWholeAnswers = 4;   // show that more chunks would get through
 constexpr uint8_t kFetchSends = 2;     // of one that asks for several chunks
 // The device gives up a faster way to send the data when it has more trouble than this. An

@@ -409,7 +409,11 @@ void DeviceDriver::carry_out(const DeviceEffects& effects) {
                    : "back to full power");
   }
   if (effects.notice) heed(*effects.notice);
-  if (effects.firmware) store(*effects.firmware);
+  if (effects.firmware) {
+    // The bridge can already work on the next part in that time. Its answer waits in the radio.
+    if (port_.hears_while_storing()) carry_out(session_->tick(port_.now_ms()));
+    store(*effects.firmware);
+  }
   if (effects.restart && session_) {
     log("the new firmware is ready, restarting");
     suspend();

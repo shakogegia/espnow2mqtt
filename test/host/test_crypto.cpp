@@ -34,6 +34,40 @@ TEST(ccm_open_matches_rfc3610_packet_vector_1) {
   CHECK_EQ(*plaintext, kRfcPlaintext);
 }
 
+// Long messages take another way through mbedTLS. Python's cryptography package made these.
+TEST(ccm_seals_and_opens_long_messages) {
+  const std::pair<size_t, const char*> examples[] = {
+      {255, "abe9febf784147ec3d613e0822160d63ef8672c20b9698b118191cabd78e7dd6"},
+      {256, "71b29486943e584f1aa831cede7464b677d5a0ff5e0bcee0a5b5c2502a2076a0"},
+      {1000, "90740b081ddc653811f58eb144430cf55162d24028d98f6ba55ede0c77d2d29a"},
+      {1010, "9fe36fabb7c61d0d0a1ae95fb186b10f2e3a7ea0eebd78be05fedb7a53b39956"},
+  };
+  Bytes aad(24);
+  for (size_t i = 0; i < aad.size(); ++i) aad[i] = static_cast<uint8_t>(i + 1);
+  for (const auto& [size, hash_of_sealed] : examples) {
+    Bytes plaintext(size);
+    for (size_t i = 0; i < size; ++i) plaintext[i] = static_cast<uint8_t>(i * 7);
+    const Result<Bytes> sealed = ccm_seal(kRfcKey, kRfcNonce, aad, plaintext);
+    REQUIRE_OK(sealed);
+    Sha256 hash;
+    hash.add(*sealed);
+    const Digest digest = *hash.finish();
+    CHECK_EQ(Bytes(digest.begin(), digest.end()), check::hex(hash_of_sealed));
+    const Result<Bytes> opened = ccm_open(kRfcKey, kRfcNonce, aad, *sealed);
+    REQUIRE_OK(opened);
+    CHECK_EQ(*opened, plaintext);
+    // One changed bit anywhere, also in each byte of the tag
+    for (size_t at = 0; at < sealed->size(); at += at + kTagSize < size ? 31 : 1) {
+      Bytes changed = *sealed;
+      changed[at] ^= 0x80;
+      CHECK_ERROR(ccm_open(kRfcKey, kRfcNonce, aad, changed), Error::AuthFailed);
+    }
+    Bytes other_aad = aad;
+    other_aad[23] ^= 1;
+    CHECK_ERROR(ccm_open(kRfcKey, kRfcNonce, other_aad, *sealed), Error::AuthFailed);
+  }
+}
+
 TEST(ccm_open_rejects_a_changed_tag_or_aad) {
   Bytes bad_tag = kRfcSealed;
   bad_tag.back() ^= 0x01;

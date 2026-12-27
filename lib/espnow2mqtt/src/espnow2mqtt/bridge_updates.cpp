@@ -21,6 +21,15 @@ constexpr uint32_t kBlocksAhead = 6;
 constexpr uint32_t kUnconfirmedTrouble = 8;
 constexpr uint32_t kFramesToGoUp = 32;
 
+// A relay passes a Fetch on within this time, and a device waits longer before it asks again
+constexpr uint32_t kCopyMs = 40;
+constexpr uint32_t kDirectLapsesMs = 2 * 60 * 1000;  // most devices send every 50 seconds
+// An update takes another path after more trouble than this. A lost answer adds 3, and one that
+// arrives takes 1 back.
+constexpr uint32_t kMaxTrouble = 8;
+constexpr uint32_t kLostAnswerTrouble = 3;
+constexpr uint32_t kMaxSuccesses = 64;
+
 std::string version_text(const std::string& version, uint32_t build) {
   // Two builds of one version must differ, or Home Assistant shows no update.
   const std::string number = "build " + std::to_string(build);
@@ -107,7 +116,7 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
       if (device.update.tries++ >= kMaxTries) {
         end_update(mac, device,
                    "The device lost the connection " + std::to_string(kMaxTries) +
-                       " times. Bring it closer to the bridge and try again",
+                       " times. Bring it closer to the bridge or to a relay and try again",
                    out);
         return {};
       }
@@ -182,31 +191,101 @@ Bridge::Data Bridge::blocks_for(const Packet& packet, uint8_t ways) {
     out.blocks.push_back({{}, start + i * chunk, Bytes(data.begin(), data.end())});
   }
   ++download_->delivery.answers[ways];
+  if (start < download_->sent_to) ++download_->delivery.again;
+  if (!out.blocks.empty()) {
+    const Block& last = out.blocks.back();
+    download_->sent_to = std::max<uint32_t>(download_->sent_to, last.offset + last.data.size());
+  }
   return out;
 }
 
-void Bridge::sent(const Mac& to, Rate rate, uint32_t took_us, bool confirmed) {
-  if (!download_ || download_->device != to) return;
+Rate Bridge::sent(const Mac& to, Rate rate, uint32_t took_us, bool confirmed) {
+  if (!download_ || download_->device != to) return rate;
   Download& download = *download_;
   download.delivery.radio_us += took_us;
   ++(confirmed ? download.delivery.packets[static_cast<size_t>(rate)]
                : download.delivery.unconfirmed);
-  if (rate != download.rate) return;  // it was on its way before the rate changed
+  // It was on its way before the rate changed
+  if (rate != download.rate) return std::min(rate, download.rate);
   if (confirmed) {
     if (download.trouble > 0) --download.trouble;
-    if (rate == Rate::Mbit11 || ++download.confirmed < download.to_go_up) return;
+    if (rate == Rate::Mbit11 || ++download.confirmed < download.to_go_up) return rate;
     download.rate = static_cast<Rate>(static_cast<uint8_t>(rate) + 1);
     download.went_up = true;
   } else {
     download.confirmed = 0;
     download.trouble += kUnconfirmedTrouble;
-    if (rate == Rate::Mbit1 || download.trouble <= kUnconfirmedTrouble) return;
+    if (rate == Rate::Mbit1 || download.trouble <= kUnconfirmedTrouble) return rate;
     download.rate = static_cast<Rate>(static_cast<uint8_t>(rate) - 1);
     if (download.went_up) download.to_go_up *= 2;
     download.went_up = false;
   }
   download.trouble = 0;
   download.confirmed = 0;
+  return download.rate;
+}
+
+// During an update, all answers to the device take one path, and only trouble changes it. Else
+// each packet that came directly by luck would end the good way through a relay, and each
+// relay that passes a packet on would get an answer of several frames. The direct way comes
+// first, because only it is fast.
+Mac Bridge::path_of(Device& device, const Packet& packet, const RadioInfo& radio, uint64_t now) {
+  Update& update = device.update;
+  if (update.target == 0) return radio.source;
+  const Mac& mac = packet.header.origin;
+  if (!update.path) {
+    const bool direct = device.heard_at && now - *device.heard_at < kDirectLapsesMs;
+    update.path = direct ? mac : radio.source;
+  }
+  note_path(device, radio.source).rssi = radio.rssi;
+  update.answered_at = now;
+  if (packet.header.type != PacketType::Fetch) return *update.path;
+  const Result<Fetch> fetch = decode_fetch(packet.payload);
+  if (!fetch || fetch->step != FetchStep::Data || !download_) return *update.path;
+  if (fetch->value > update.asked_for) {
+    if (update.trouble > 0) --update.trouble;
+    Path& path = note_path(device, *update.path);
+    path.successes = std::min(path.successes + 1, kMaxSuccesses);
+  } else if (fetch->value < download_->sent_to) {
+    on_trouble(device, fetch->ways != 0 ? 1 : kLostAnswerTrouble);  // it can still slow down
+  }
+  update.asked_for = fetch->value;
+  return *update.path;
+}
+
+// Call it for each copy of the last packet. Relays send some at once, and the device later.
+bool Bridge::is_spare_copy(Device& device, const RadioInfo& radio, uint64_t now) {
+  Update& update = device.update;
+  if (update.target == 0 || !update.path) return false;
+  note_path(device, radio.source).rssi = radio.rssi;
+  if (now - update.answered_at < kCopyMs) return true;
+  on_trouble(device, kLostAnswerTrouble);
+  return false;
+}
+
+Bridge::Path& Bridge::note_path(Device& device, const Mac& radio) {
+  std::vector<Path>& paths = device.update.paths;
+  for (Path& path : paths) {
+    if (path.radio == radio) return path;
+  }
+  return paths.emplace_back(Path{radio});
+}
+
+// Takes the path with the least trouble for its successes, which can be the same one again. It
+// soon forgets the successes of one that fails.
+void Bridge::on_trouble(Device& device, uint32_t trouble) {
+  Update& update = device.update;
+  if ((update.trouble += trouble) <= kMaxTrouble) return;
+  update.trouble = 0;
+  Path& failed = note_path(device, *update.path);
+  ++failed.failures;
+  failed.successes /= 4;
+  const auto is_better = [](const Path& a, const Path& b) {
+    const uint32_t left = (a.failures + 1) * (b.successes + 1);
+    const uint32_t right = (b.failures + 1) * (a.successes + 1);
+    return left != right ? left < right : a.rssi > b.rssi;
+  };
+  update.path = std::min_element(update.paths.begin(), update.paths.end(), is_better)->radio;
 }
 
 // The broker

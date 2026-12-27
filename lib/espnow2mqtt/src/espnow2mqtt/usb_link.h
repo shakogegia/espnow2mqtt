@@ -90,8 +90,9 @@ Bytes usb_frame(ByteView content);
 // Finds the frames in what arrives.
 class UsbFrameReader {
  public:
-  // Returns the content of a frame when its last byte came and its CRC is right.
-  std::optional<Bytes> add(uint8_t byte);
+  // Takes bytes from the front, up to the end of a frame or all of them. Returns the content of
+  // the frame if its CRC is right, so call it until no bytes are left.
+  std::optional<Bytes> add(ByteView& bytes);
 
  private:
   Bytes encoded_;

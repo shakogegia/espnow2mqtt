@@ -189,7 +189,7 @@ It then sends the frame with a `ttl` that is one lower, and at most 1. All other
 | Device to bridge | The bridge's MAC address if the relay is direct, otherwise broadcast |
 | Bridge to device | Broadcast |
 
-The bridge sends an answer to the radio that the packet came from, and a nudge to the one that the last accepted packet came from. It answers each copy of a packet, also when copies come through several relays.
+The bridge sends an answer to the radio that the packet came from, and a nudge to the one that the last accepted packet came from. It answers each copy of a packet, also when copies come through several relays. During an update, all answers take [one path](#update-path) instead.
 
 A relay changes nothing about the checks of the bridge and the device. Both ignore from which radio a frame came, except that a device takes from it whether it needs a relay.
 
@@ -648,11 +648,22 @@ A device that loses the connection starts from the beginning. After 3 tries, the
 
 Most of the time of a download goes into waiting for the next answer, so one `Fetch` can get several `Block` packets. All have the same `in_reply_to`, and the `offset` rises by 200 from one to the next. They end early at the end of a block of 2000 bytes or of the firmware.
 
-- The device takes them only in order. If one is missing, or if the next one doesn't come within 30 ms, it asks again from the first byte that it doesn't have.
+- The device takes them only in order. If one is missing, or if the next one doesn't come within 50 ms, it asks again from the first byte that it doesn't have.
 - After that, it asks for half as many, and at least for 1. After 4 full answers in a row, it asks for 1 more. If a `Fetch` for several gets no answer after two tries, it asks for 1. So a download also gets through where only single packets do.
 - An older bridge refuses a `Fetch` with `chunks`, and has 0 as the `offset` of the manifest. The device then always asks for 1, and leaves `chunks` out. An older device does so with every bridge.
+- If the device's radio doesn't confirm the last packet of an answer, the bridge sends it again, up to twice. It doesn't do this for the others, because the device notices the gap with the next packet.
 - A relay needs nothing for this. It passes on each packet by itself.
-- An ESP8266 can't take packets while it writes to its flash. So it writes only when an answer is complete, and asks for more after that. The time that a write takes doesn't count as waiting for an answer, on any chip.
+- An ESP8266 can't take packets while it writes to its flash. So it writes only when an answer is complete, and asks for more after that. An ESP32 asks first and then writes, so the bridge can work on the next answer in that time. The time that a write takes doesn't count as waiting for an answer, on any chip.
+
+### One path for an update {#update-path}
+
+With relays, a packet can reach the bridge in several ways. From the moment that the user starts an update, the bridge sends all its answers to the device on one path: directly, or through one relay.
+
+- It begins directly if it has heard the device's own radio in the last 2 minutes, and otherwise with the radio that the first packet came from.
+- It ignores copies of a packet that come within 40 ms after it has answered the first one. A later one means that the answer got lost.
+- A lost answer counts 3, and a `Fetch` that asks for later data takes back 1. A `Fetch` that asks for the same data again also counts 3, or 1 if it asks for [long or fast frames](#long-and-fast), because the device can still give those up. Above 8, the path has failed.
+- The bridge then takes the path with the fewest failures for its successes, which can be the same one again. If two are equal, it takes the one with the stronger signal at the bridge. It counts at most 64 successes, and a failure takes away three quarters of them. So a relay that has worked well stays after a bad moment, but not if it loses power.
+- The device needs to know nothing about this. It takes from the answers whether it needs a relay.
 
 ### Long and fast frames {#long-and-fast}
 
@@ -1105,6 +1116,7 @@ The bridge adds how it sent the firmware. Older bridges leave this out.
 | `long_fast`, `long`, `fast`, `normal` | How many `Fetch` packets it answered with data in each of the [ways](#long-and-fast) |
 | `mbit_11`, `mbit_5`, `mbit_1` | How many packets the radio of the device confirmed at 11, 5.5 and 1 Mbit/s |
 | `unconfirmed` | How many it didn't |
+| `again` | How many of these it had sent before, because the device asked again or the bridge answered a copy |
 | `packet_us` | How long the bridge's radio needed for a packet on average, in microseconds, with all repetitions |
 
 ### Bridge discovery message

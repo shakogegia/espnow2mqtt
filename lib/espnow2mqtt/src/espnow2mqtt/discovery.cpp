@@ -1206,7 +1206,8 @@ Message download_message(const Mac& device, const DownloadReport& report,
         .raw("long_fast", std::to_string(delivery.answers[kLongChunks | kFastRate]))
         .raw("long", std::to_string(delivery.answers[kLongChunks]))
         .raw("fast", std::to_string(delivery.answers[kFastRate]))
-        .raw("normal", std::to_string(delivery.answers[0]));
+        .raw("normal", std::to_string(delivery.answers[0]))
+        .raw("again", std::to_string(delivery.again));
   }
   const auto& [mbit_1, mbit_5, mbit_11] = delivery.packets;
   if (const uint32_t all = mbit_1 + mbit_5 + mbit_11 + delivery.unconfirmed; all > 0) {
