@@ -636,6 +636,14 @@ async def test_only_a_device_that_never_sleeps_has_to_report_often(entry, ready,
     await send(topic=f"espnow2mqtt/{button}/diagnostics", payload={**named, "relay_rssi": -72})
     assert signals() == (-50, -72)
 
+    # Only a newer bridge says how many relays there are
+    def relays():
+        return {d["mac"]: d["relays"] for d in entry.runtime_data.snapshot()["devices"]}[button]
+
+    assert relays() is None
+    await send(topic=f"espnow2mqtt/{button}/diagnostics", payload={**named, "relays": 2})
+    assert relays() == 2
+
 
 async def test_a_device_that_wakes_at_regular_times_is_missed_sooner(entry, ready, send, later):
     async def report(hours):

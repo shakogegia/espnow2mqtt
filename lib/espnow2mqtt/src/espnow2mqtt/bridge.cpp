@@ -419,7 +419,7 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
     device.diagnostics_at = now;
     std::optional<unsigned> loss;
     if (device.loss.has_enough()) loss = device.loss.percent();
-    Route way = route(mac, radio.source);
+    Route way = route(header, radio.source);
     // With two relays in a row, the signal is from the other one
     if (device.relay_signal && way.relay == device.relay_signal->relay) {
       way.relay_rssi = device.relay_signal->rssi;
@@ -429,12 +429,14 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   }
 }
 
-Route Bridge::route(const Mac& device, const Mac& source) const {
-  if (source == device) return {};
+Route Bridge::route(const Header& header, const Mac& source) const {
+  if (source == header.origin) return {};
   const auto relay = devices_.find(source);
   const bool described = relay != devices_.end() && relay->second.stored;
   const std::string name = described ? relay->second.stored->decode().name : "";
-  return {name.empty() ? mac_text(source) : name, source, std::nullopt};
+  // Each of them lowers the ttl
+  const unsigned relays = header.ttl < kTtl ? kTtl - header.ttl : 1;
+  return {name.empty() ? mac_text(source) : name, source, std::nullopt, relays};
 }
 
 Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Effects& out) {
