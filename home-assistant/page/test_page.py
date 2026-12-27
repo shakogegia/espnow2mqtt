@@ -1594,20 +1594,26 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
     build.click()
     assert [call[0] for call in panel.evaluate("(panel) => panel.calls")] == ["build"]
 
+    # In the place where the installation shows up next
+    building = card(page, "Building new firmware")
+    failed = card(page, "Nothing was installed")
+    expect(building).to_be_hidden()
     esphome_says()
-    expect(new.get_by_role("status")).to_contain_text("Looking for the device in ESPHome")
+    expect(building.get_by_role("status")).to_contain_text("Looking for the device in ESPHome")
     expect(build).to_be_disabled()
     expect(choose).to_be_disabled()
     esphome_says(file="desk-panel.yaml")
-    expect(new.get_by_role("status")).to_contain_text("The first time takes several minutes")
+    expect(building.get_by_role("status")).to_contain_text("The first time takes several minutes")
     esphome_says(file="desk-panel.yaml", percent=40)
-    expect(new.get_by_role("status")).to_contain_text("ESPHome builds desk-panel.yaml: 40%. You can close")
-    expect(new.get_by_role("progressbar")).to_have_js_property("value", 40)
+    expect(building.get_by_role("status")).to_contain_text("ESPHome builds desk-panel.yaml: 40%. You can close")
+    expect(building.get_by_role("progressbar")).to_have_js_property("value", 40)
     esphome_says(file="desk-panel.yaml", percent=100, sending=True)
-    expect(new.get_by_role("status")).to_contain_text("handing it to the bridge")
+    expect(building.get_by_role("status")).to_contain_text("handing it to the bridge")
     esphome_says(running=False, error="ESPHome couldn't build desk-panel.yaml")
-    expect(new.get_by_role("alert")).to_have_text("ESPHome couldn't build desk-panel.yaml.")
+    expect(failed.get_by_role("alert")).to_have_text("ESPHome couldn't build desk-panel.yaml.")
     expect(build).to_be_enabled()
+
+    expect(building).to_be_hidden()
 
     # What Home Assistant refuses at once
     panel.evaluate(
@@ -1617,12 +1623,45 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
     )
     panel.evaluate("(panel) => { window.build = null; panel._receive(panel._data); }")
     build.click()
-    expect(new.get_by_role("alert")).to_have_text("The bridge is offline.")
+    expect(failed.get_by_role("alert")).to_have_text("The bridge is offline.")
 
     panel.evaluate("(panel) => { window.esphome = false; panel._receive(panel._data); }")
     expect(build).to_be_hidden()
     settings = new.get_by_role("link", name="the ESP-NOW integration")
     expect(settings).to_have_attribute("href", "/config/integrations/integration/espnow2mqtt")
+
+
+def test_the_progress_comes_into_view_on_a_phone(page):
+    page.set_viewport_size({"width": 390, "height": 600})
+    panel = with_data(
+        page,
+        """(data) => {
+            data.has_esphome = true;
+            data.firmware_key = "key";
+            const panel = data.devices.find((d) => d.name === "Desk panel");
+            const update = { ...panel.update, latest: panel.update.installed, in_progress: false };
+            Object.assign(panel, { build: window.build ?? null, update, library: "0.1.0" });
+            return data;
+        }""",
+    )
+
+    def esphome_says(**build):
+        state = {"file": "", "percent": None, "sending": False, "running": True, "error": "", **build}
+        panel.evaluate("(panel, build) => { window.build = build; panel._receive(panel._data); }", state)
+
+    open_device(page, "Desk panel")
+    building = card(page, "Building new firmware")
+    for name in ("Update", "Install from ESPHome"):
+        panel.evaluate("(panel) => { window.build = null; panel._receive(panel._data); }")
+        page.get_by_role("button", name=name, exact=True).click()
+        esphome_says()
+        expect(building).to_be_in_viewport(ratio=1)
+        # Only once. Then the person can look at something else.
+        page.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
+        expect(building).not_to_be_in_viewport()
+        esphome_says(file="desk-panel.yaml", percent=40)
+        expect(building).to_contain_text("40%")
+        expect(building).not_to_be_in_viewport()
 
 
 def test_it_says_what_has_changed_in_esphome(page):
