@@ -7,7 +7,7 @@ retained discovery message for Home Assistant's MQTT integration, which says wha
 import asyncio
 from collections import deque
 from collections.abc import Callable, Coroutine, Mapping
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import fields, replace
 from datetime import datetime, timedelta
 from functools import wraps
 import logging
@@ -68,6 +68,7 @@ from .links import (
     trigger_kind,
     values_for,
 )
+from .model import Bridge, Contact, Device, Download, Pairing, Restore, Update, integer
 from .moved_device import Before, async_find_before, async_find_replaced, async_keep_entities
 from .pictures import Pictures
 from .problems import Problem, Problems
@@ -142,7 +143,7 @@ MAX_GRACE = 24 * 3600
 # A device that wakes by a timer reports at the same distance again and again. After some of
 # those, it counts as silent when it misses a few reports, which is a lot sooner than a week
 KEPT_GAPS = 10
-GAPS_ALIKE = 5  # of those, so that a door that opens in between doesn't matter
+
 # How a bridge sent a firmware, in its message about a download
 DELIVERY = (
     *("size", "long_fast", "long", "fast", "normal", "again", "relayed"),
@@ -157,7 +158,6 @@ REPORT_AFTER = 3600
 
 # Each packet is sent up to four times, so a device works well with less than this
 HIGH_LOSS = 30  # percent, also in the page
-LOSSY_AFTER = 1800  # seconds. Somebody can be moving the device, or the Wi-Fi is busy for a while
 
 LOW_BATTERY = 15  # percent, also in the page
 GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
@@ -182,132 +182,6 @@ HEALTH_FIELDS = (
     "temperature",
     "low_power",
 )
-
-
-@dataclass
-class Contact:
-    """The last time that a device was heard. Home Assistant remembers it over a restart."""
-
-    last_seen: str | None = None
-    rssi: int | None = None
-    loss: int | None = None
-    route: str | None = None  # the name of a relay, or Bridge
-    relay: str | None = None  # its MAC address, if the bridge says it
-    relays: int | None = None  # how many its packet passed, if the bridge says it
-    first_relay: str | None = None  # the MAC address of the other one, if there are two
-    relay_rssi: int | None = None  # how well the relay, or the first of two, hears it
-    awake: bool = False  # it never sleeps
-    awake_ms: int | None = None  # one that sleeps, for each time that it wakes
-    wakes_every: int | None = None  # seconds
-    battery: dict[str, int] | None = None  # what its user says about it, see async_set_battery()
-    quiet: bool = False  # it should have reported since
-    gaps: list[int] = field(default_factory=list)  # seconds between its last reports
-    low_battery: bool = False
-    lossy_since: str | None = None  # every report since then came with a high packet loss
-
-
-    @property
-    def is_lossy(self) -> bool:
-        """Return if the packet loss has been high for long, and not just in a bad moment."""
-        if not self.lossy_since or not self.last_seen:
-            return False
-        lasted = datetime.fromisoformat(self.last_seen) - datetime.fromisoformat(self.lossy_since)
-        return lasted.total_seconds() >= LOSSY_AFTER
-
-    @property
-    def interval(self) -> int | None:
-        """The seconds between its reports, if it has a timer for them."""
-        for gap in sorted(self.gaps, reverse=True):
-            if sum(abs(other - gap) <= gap / 10 for other in self.gaps) >= GAPS_ALIKE:
-                return gap
-        return None
-
-
-@dataclass
-class Device:
-    """A paired device, as its discovery message describes it."""
-
-    mac: str
-    bridge: str
-    name: str
-    model: str
-    sw_version: str  # of its own firmware
-    library: str  # the version of espnow2mqtt in it, or empty if it is too old to say it
-    components: dict[str, dict[str, Any]]
-
-    @property
-    def expire_after(self) -> int | None:
-        """The seconds after which a silent device counts as gone, if it says so."""
-        times = [_integer(c.get("expire_after")) for c in self.components.values()]
-        return min((time for time in times if time and time > 0), default=None)
-
-    @property
-    def comes_and_goes(self) -> bool:
-        """Whether the bridge says if it is home. Then its silence is no problem."""
-        return any(c.get("platform") == "device_tracker" for c in self.components.values())
-
-
-@dataclass
-class Update:
-    """The firmware of a device that takes updates through the bridge."""
-
-    installed: str
-    latest: str
-    in_progress: bool
-    percent: int | None  # none until the download starts, and 100 while the device restarts
-    problem: str  # why the last try failed
-    product: str  # which firmware fits, or empty if the bridge is too old to say it
-
-
-@dataclass
-class Download:
-    """The last time that a device got a firmware from the bridge, from the start to the end."""
-
-    started: datetime
-    seconds: int | None = None
-    # What the device says about it: the seconds that went into its flash and into waiting for
-    # data, and how often packets got lost. The bridge adds how it sent it.
-    report: dict[str, int] | None = None
-
-
-@dataclass
-class Pairing:
-    """The last pairing on a bridge. The device is a MAC address."""
-
-    status: str = "idle"  # open, paired, refused, timeout or cancelled
-    device: str | None = None
-    message: str | None = None
-    ends_at: float | None = None  # on the event loop's clock
-
-
-@dataclass
-class Restore:
-    """How a new bridge got the devices of an earlier one from the backup."""
-
-    at: datetime
-    done_at: datetime | None = None  # when the last device was back
-
-
-@dataclass
-class Bridge:
-    """A bridge, under the name in its topics."""
-
-    name: str
-    online: bool = False
-    since: datetime = field(default_factory=dt_util.utcnow)  # when it went online or offline
-    offline_since: datetime | None = None  # if Home Assistant has seen it go
-    restore: Restore | None = None
-    has_code: bool = False
-    pairing: Pairing = field(default_factory=Pairing)
-    health: dict[str, Any] = field(default_factory=dict)
-    backup: str = ""  # in the bridge's words
-    backup_state: str = ""  # off, none, on, unreadable or failed
-    led_pin: int | None = None  # if Home Assistant has set it
-    led_inverted: bool = False
-    led_color: bool = False
-    antenna_low: list[int] = field(default_factory=list)  # its pins, by their level
-    antenna_high: list[int] = field(default_factory=list)
-    links: list[Link] = field(default_factory=list)
 
 
 def stored_contacts(hass: HomeAssistant) -> Store[dict[str, dict[str, Any]]]:
@@ -372,25 +246,21 @@ def _setting(component: dict[str, Any], payload: str) -> str | None:
 
 def _signal(diagnostics: Mapping[str, Any]) -> dict[str, Any]:
     """Return how well a bridge heard a device, and on which way."""
-    relays = _integer(diagnostics.get("relays"))
+    relays = integer(diagnostics.get("relays"))
     # With two relays, older bridges say it of the last one, which the packet didn't go to first
     heard_first = "first_relay_rssi" if (relays or 1) > 1 else "relay_rssi"
     return {
-        "rssi": _integer(diagnostics.get("rssi")),
+        "rssi": integer(diagnostics.get("rssi")),
         "route": _text(diagnostics.get("route")) or None,
         "relay": _text(diagnostics.get("relay")) or None,
         "relays": relays,
         "first_relay": _text(diagnostics.get("first_relay")) or None,
-        "relay_rssi": _integer(diagnostics.get(heard_first)),
+        "relay_rssi": integer(diagnostics.get(heard_first)),
     }
 
 
-def _integer(value: Any) -> int | None:
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
 def _integers(value: Any) -> list[int]:
-    return [v for v in value if _integer(v) is not None] if isinstance(value, list) else []
+    return [v for v in value if integer(v) is not None] if isinstance(value, list) else []
 
 
 def _one_at_a_time[**P](
@@ -1262,8 +1132,8 @@ class Hub:
             tell(
                 {
                     "heard": _signal(heard) if isinstance(heard, dict) else None,
-                    "asked": _integer(place.get("asked")) or 0,
-                    "answers": _integer(place.get("answers")) or 0,
+                    "asked": integer(place.get("asked")) or 0,
+                    "answers": integer(place.get("answers")) or 0,
                 }
             )
 
@@ -1570,7 +1440,7 @@ class Hub:
         bridge.has_code = bool(state.get("pairing_code"))
         bridge.backup = _text(state.get("backup"))
         backup_before, bridge.backup_state = bridge.backup_state, _text(state.get("backup_state"))
-        bridge.led_pin = _integer(state.get("led_pin"))
+        bridge.led_pin = integer(state.get("led_pin"))
         bridge.led_inverted = state.get("led_inverted") is True
         bridge.led_color = state.get("led_color") is True
         bridge.antenna_low = _integers(state.get("antenna_low"))
@@ -1679,7 +1549,7 @@ class Hub:
                 diagnostics = _json_object(msg.payload)
                 for name, value in _signal(diagnostics).items():
                     setattr(contact, name, value)
-                contact.loss = _integer(diagnostics.get("loss"))
+                contact.loss = integer(diagnostics.get("loss"))
                 if contact.loss is None or contact.loss < HIGH_LOSS:
                     contact.lossy_since = None
                 elif contact.lossy_since is None:
@@ -1687,19 +1557,19 @@ class Hub:
                 contact.awake = diagnostics.get("awake") is True
                 # A bridge that has just started doesn't know them until the device says them again
                 if contact.awake or "awake_ms" in diagnostics:
-                    contact.awake_ms = _integer(diagnostics.get("awake_ms"))
+                    contact.awake_ms = integer(diagnostics.get("awake_ms"))
                 if contact.awake or "wakes_every_s" in diagnostics:
-                    contact.wakes_every = _integer(diagnostics.get("wakes_every_s"))
+                    contact.wakes_every = integer(diagnostics.get("wakes_every_s"))
             case ["download"]:
                 if download := self._downloads.get(mac):
                     report = _json_object(msg.payload)
                     download.report = {
-                        "storing": round((_integer(report.get("storing_ms")) or 0) / 1000),
-                        "waiting": round((_integer(report.get("waiting_ms")) or 0) / 1000),
-                        "lost": _integer(report.get("lost")) or 0,
+                        "storing": round((integer(report.get("storing_ms")) or 0) / 1000),
+                        "waiting": round((integer(report.get("waiting_ms")) or 0) / 1000),
+                        "lost": integer(report.get("lost")) or 0,
                     }
                     for key in DELIVERY:
-                        if (number := _integer(report.get(key))) is not None:
+                        if (number := integer(report.get(key))) is not None:
                             download.report[key] = number
             case ["state", key]:
                 component = self._devices[mac].components.get(key, {})
@@ -1778,7 +1648,7 @@ class Hub:
                 installed=installed,
                 latest=_text(status.get("latest_version")) or installed,
                 in_progress=status.get("in_progress") is True,
-                percent=_integer(status.get("update_percentage")),
+                percent=integer(status.get("update_percentage")),
                 # Behind the warning that an ESP8266 has
                 problem=_text(status.get("release_summary")).rpartition("</ha-alert>")[2],
                 product=_text(status.get("title")),

@@ -39,6 +39,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.espnow2mqtt import (
     hub as hub_module,
+    model,
     update as update_module,
     usb_bridge,
     usb_broker,
@@ -338,10 +339,10 @@ async def test_it_suggests_a_channel(hass, entry, bridge, hass_ws_client):
 
     # What a device experiences counts more
     hub = entry.runtime_data
-    hub._devices["020000000001"] = hub_module.Device(
+    hub._devices["020000000001"] = model.Device(
         "020000000001", "bridge", "Plug", "ESP32-C3", "", "", {}
     )
-    contact = hub._contacts["020000000001"] = hub_module.Contact(rssi=-50, loss=40)
+    contact = hub._contacts["020000000001"] = model.Contact(rssi=-50, loss=40)
     assert (await ask("set_channel", channel=6))["success"]
     assert contact.loss is None  # that was on channel 1
     contact.loss = 50
