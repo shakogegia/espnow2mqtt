@@ -27,7 +27,7 @@ from .firmware import FirmwareError, Updates, chip, versions
 from .updates import FirmwareUpdates
 
 if TYPE_CHECKING:
-    from .hub import Device, Update
+    from .model import Device, Update
 
 _LOGGER = logging.getLogger(__name__)
 
