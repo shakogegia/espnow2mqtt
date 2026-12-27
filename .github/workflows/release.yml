@@ -166,3 +166,40 @@ jobs:
       - name: Move the branch "stable" to this release
         if: always() && steps.publish.outcome == 'success'
         run: gh workflow run stable.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  # CI stopped the CI runs of branches for this release, so that it got the runners. This
+  # runs also when CI or the release failed. It leaves a run alone if its branch got a
+  # newer commit, or if someone started it again already.
+  resume:
+    name: Start the runs of branches again
+    needs: [check, package, release]
+    if: >-
+      always() &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_commit.message, 'Release ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true  # the release is out by now
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        continue-on-error: true  # there is none if CI stopped before it got that far
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          name: paused-runs
+          path: paused
+      - name: Start them again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f paused/paused-runs.txt ]; then
+            xargs tools/ci_runs.py resume < paused/paused-runs.txt
+          fi
