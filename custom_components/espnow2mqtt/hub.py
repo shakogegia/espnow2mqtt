@@ -665,7 +665,8 @@ class Hub:
             "entities": [
                 {
                     "key": key,
-                    "name": _text(component.get("name")) or key,
+                    # Without a name, Home Assistant shows it with that of the device
+                    "name": _text(component.get("name")) or device.name,
                     "platform": _text(component.get("platform")),
                     "device_class": component.get("device_class"),
                     "trigger": trigger_kind(component),

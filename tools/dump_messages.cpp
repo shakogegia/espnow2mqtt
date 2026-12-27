@@ -127,6 +127,13 @@ Description types() {
   add(EntityKind::LawnMower, "mower", {{Attr::Task, {"start", "pause", "stop", "dock"}}});
   add(EntityKind::LawnMower, "goat", {{Attr::Task, {"start"}}});
   add(EntityKind::Picture, "camera");
+  // As ESPHome's sfa30 describes it. Home Assistant has other units for a gas
+  add(EntityKind::Sensor, "formaldehyde");
+  d.entities.back().device_class = "gas";
+  d.entities.back().unit = "ppb";
+  add(EntityKind::Number, "factor", {}, Range{0, 2, 0.0001f});
+  add(EntityKind::Button, "main");
+  d.entities.back().name = d.name;  // name: None in ESPHome
   return d;
 }
 
@@ -164,6 +171,8 @@ Report types_state() {
       {31, Attributes{{Attr::Action, RobotState::Error}}},
       {32, Attributes{{Attr::Action, RobotState::Working}}},
       {33, Attributes{{Attr::Action, RobotState::Returning}}},
+      {35, 12.0f},
+      {36, 1.5f},
   }};
 }
 

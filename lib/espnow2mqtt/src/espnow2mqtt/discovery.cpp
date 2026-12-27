@@ -17,6 +17,7 @@
 #include "espnow2mqtt/links.h"
 #include "espnow2mqtt/pairing.h"
 #include "espnow2mqtt/state_cache.h"
+#include "espnow2mqtt/units.h"
 
 namespace e2m {
 namespace {
@@ -442,8 +443,10 @@ std::string component(const Mac& device, const BridgeId& bridge, const Descripti
                       const Entity& entity) {
   const Platform& p = platform(entity.kind);
   JsonObject c;
+  // Home Assistant puts the name of the device in front of it, and would show "Lamp Lamp"
+  const bool is_the_device = entity.name.empty() || entity.name == description.name;
   c.string("platform", p.name)
-      .string("name", entity.name)
+      .raw("name", is_the_device ? "null" : quote(entity.name))
       .string("unique_id", device_id(device) + "_" + entity.key);
   switch (p.feed) {
     case Feed::State:
@@ -492,12 +495,18 @@ std::string component(const Mac& device, const BridgeId& bridge, const Descripti
   } else if (p.range && entity.range) {
     c.raw("min", number(entity.range->min))
         .raw("max", number(entity.range->max))
-        .raw("step", number(entity.range->step));
+        // Home Assistant refuses a number with a smaller one
+        .raw("step", number(std::max(entity.range->step, 0.001f)));
   }
   if (has_attributes(entity.kind)) add_attributes(c, device, entity);
   for (const OptionalField& field : kOptionalFields) {
     const bool has_unit = p.feed == Feed::Other;  // among its attributes
     if (field.member == &Entity::unit && has_unit) continue;
+    // Better a sensor without its class than none
+    if (field.member == &Entity::device_class && entity.kind == EntityKind::Sensor && entity.unit &&
+        entity.device_class && !unit_fits(*entity.device_class, *entity.unit)) {
+      continue;
+    }
     if (entity.*field.member) c.string(field.key, *(entity.*field.member));
   }
   if (entity.decimals) {
