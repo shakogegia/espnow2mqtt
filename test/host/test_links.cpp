@@ -801,6 +801,43 @@ TEST(sensor_works_while_mqtt_is_away) {
   CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, false}}));
 }
 
+TEST(sensor_works_without_mqtt_after_many_values_of_others) {
+  SensorHouse house({{"motion", "on", "relay", "ON+60"}});
+  Description d;
+  d.name = "Meter";
+  for (uint8_t id = 1; id <= 10; ++id) {
+    const std::string key = "value_" + std::to_string(id);
+    d.entities.push_back(make_entity(id, EntityKind::Sensor, key.c_str(), key.c_str()));
+  }
+  for (uint8_t number = 1; number <= 7; ++number) {
+    Device meter;
+    meter.mac = {0x24, 0x6F, 0x28, 1, 2, number};
+    meter.key.bytes.fill(number);
+    meter.set(d);
+    house.bridge.restore({meter.mac, {meter.key, meter.description}});
+    own(house.bridge, meter);
+    Report report;
+    for (const Entity& entity : d.entities) report.items.push_back({entity.id, 1.0f});
+    CHECK(!exchange(house.bridge, meter, [&] { return meter.report(report); }, house.now).refused);
+  }
+
+  house.bridge.on_mqtt_disconnected();
+  for (const bool on : {true, false}) {
+    house.motion(on);
+    house.wait(kMinute);
+    CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, on}}));
+  }
+  // The broker gets what may have been lost with the connection, and what came after that
+  size_t others = 0;
+  size_t motions = 0;
+  for (const Publish& p : connect(house.bridge, house.now + 5000).publish) {
+    others += p.topic.find("/state/value_") != p.topic.npos;
+    motions += p.topic == "espnow2mqtt/" + mac_text(house.button.mac) + "/state/motion";
+  }
+  CHECK_EQ(others, 64u);
+  CHECK_EQ(motions, 1u);
+}
+
 TEST(only_what_has_an_opposite_ends_by_itself) {
   for (const char* command : {"TOGGLE+60", "STOP+60", "ON+", "ON+x", "ON+-1", "ON+86401", "+60"}) {
     SensorHouse house({{"button", "press", "light", command}});

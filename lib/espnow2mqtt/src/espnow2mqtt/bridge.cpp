@@ -940,8 +940,16 @@ void Bridge::remember(const Mac& mac, const Message& value, uint64_t now) {
   recent_.erase(std::remove_if(recent_.begin(), recent_.end(),
                                [&](const Recent& r) { return r.message.topic == value.topic; }),
                 recent_.end());
-  if (recent_.size() >= kMaxRecent) recent_.erase(recent_.begin());
+  // Those that MQTT has not got yet are not dropped so soon
+  if (recent_.size() >= kMaxRecent &&
+      (recent_.size() >= kMaxWaitingValues || !waits_for_mqtt(recent_.front()))) {
+    recent_.erase(recent_.begin());
+  }
   recent_.push_back(Recent{mac, value, now});
+}
+
+bool Bridge::waits_for_mqtt(const Recent& recent) const {
+  return link_ == Link::Away || devices_.at(recent.device).to_announce;
 }
 
 void Bridge::drop_recent(const Mac& mac) {
