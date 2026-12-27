@@ -34,6 +34,7 @@ constexpr uint32_t kBlockWaitMs = 30;
 constexpr uint32_t kBlockLostMs = 10 * 1000;
 constexpr uint32_t kNextChunkMs = 30;  // they are about 4 ms apart, or 8 through a relay
 constexpr uint8_t kWholeAnswers = 4;   // show that more chunks would get through
+constexpr uint8_t kFetchSends = 2;     // of one that asks for several chunks
 constexpr uint32_t kFirstRetryMs = 2000;  // doubles with every failed search
 constexpr uint8_t kMaxFailedSearches = 3;
 constexpr uint32_t kFirstLateSleepMs = 60 * 1000;
@@ -291,6 +292,11 @@ DeviceEffects DeviceSession::tick(uint64_t now) {
   if (request_ && now >= request_->next_send) {
     if (request_->answered) {
       on_chunks(false);  // the last ones got lost
+      request_.reset();
+    } else if (request_->type == PacketType::Fetch && request_->sends >= kFetchSends &&
+               update_ && update_->asked.chunks > 1) {
+      update_->chunks = 1;  // perhaps none of several gets through, but a single one does
+      update_->whole_answers = 0;
       request_.reset();
     } else {
       transmit(now, out);

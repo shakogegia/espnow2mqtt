@@ -638,7 +638,7 @@ A device that loses the connection starts from the beginning. After 3 tries, the
 Most of the time of a download goes into waiting for the next answer, so one `Fetch` can get several `Block` packets. All have the same `in_reply_to`, and the `offset` rises by 200 from one to the next. They end early at the end of a block of 2000 bytes or of the firmware.
 
 - The device takes them only in order. If one is missing, or if the next one doesn't come within 30 ms, it asks again from the first byte that it doesn't have.
-- After that, it asks for half as many, and at least for 1. After 4 full answers in a row, it asks for 1 more. So a download also gets through where only single packets do.
+- After that, it asks for half as many, and at least for 1. After 4 full answers in a row, it asks for 1 more. If a `Fetch` for several gets no answer after two tries, it asks for 1. So a download also gets through where only single packets do.
 - An older bridge refuses a `Fetch` with `chunks`, and has 0 as the `offset` of the manifest. The device then always asks for 1, and leaves `chunks` out. An older device does so with every bridge.
 - A relay needs nothing for this. It passes on each packet by itself.
 

@@ -511,6 +511,8 @@ TEST(an_update_gets_through_if_the_frames_of_an_answer_do_not_all_come_in_order)
     CHECK(static_cast<size_t>(too_many) < fetches.size() / 3);
   }
   update([&](Frames& frames) { if (frames.size() > 1) drop(frames, 0); });
+  // Not even the first one of several
+  update([](Frames& frames) { if (frames.size() > 1) frames.clear(); });
   update([&](Frames& frames) { drop(frames, 2); });
   update([](Frames& frames) {
     const Frames copies = frames;
