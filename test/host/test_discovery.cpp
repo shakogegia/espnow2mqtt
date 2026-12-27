@@ -168,6 +168,48 @@ TEST(discovery_payload_maps_every_kind) {
   CHECK_EQ(discovery_payload(kDevice, kBridge, every_kind()), expected);
 }
 
+TEST(home_assistant_takes_a_sensor_with_the_wrong_unit) {
+  Description d;
+  d.entities.resize(1);
+  Entity& sensor = d.entities[0];
+  sensor.kind = EntityKind::Sensor;
+  sensor.key = "it";
+  struct {
+    const char *device_class, *unit;
+    bool fits;
+  } const cases[] = {
+      {"temperature", "°C", true},
+      {"temperature", "C", false},
+      {"temperature", "", false},
+      {"gas", "ppb", false},  // ESPHome's sfa30 has it
+      {"pm25", "\u00B5g/m³", true},  // the micro sign
+      {"pm25", "\u03BCg/m³", true},  // the Greek letter
+      {"reactive_power", "VAr", true},
+      {"reactive_power", "va", false},
+      {"aqi", "index", false},
+      {"monetary", "EUR", true},
+  };
+  for (const auto& [device_class, unit, fits] : cases) {
+    sensor.device_class = device_class;
+    sensor.unit = unit;
+    const std::string payload = discovery_payload(kDevice, kBridge, d);
+    CHECK(payload.find("\"unit_of_measurement\":\"" + *sensor.unit) != std::string::npos);
+    CHECK_EQ(payload.find("\"device_class\":\"" + *sensor.device_class) != std::string::npos, fits);
+  }
+  sensor.unit.reset();
+  sensor.device_class = "aqi";
+  CHECK(discovery_payload(kDevice, kBridge, d).find("\"device_class\":\"aqi") != std::string::npos);
+}
+
+TEST(home_assistant_takes_a_number_with_a_tiny_step) {
+  Description d;
+  d.entities.resize(1);
+  d.entities[0].kind = EntityKind::Number;
+  d.entities[0].key = "it";
+  d.entities[0].range = Range{0, 2, 0.0001f};
+  CHECK(discovery_payload(kDevice, kBridge, d).find("\"step\":0.001") != std::string::npos);
+}
+
 TEST(discovery_payload_omits_expire_after_when_zero) {
   Description d = every_kind();
   d.expire_after_s = 0;

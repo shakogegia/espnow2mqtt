@@ -1090,9 +1090,9 @@ Every component has these keys, in this order, when they apply.
 | `availability` | Only the topic of the bridge, or the state topic of a `Presence` | `Event` and `Presence` |
 | `command_topic` | `espnow2mqtt/<mac>/set/<key>` | When the kind table says yes |
 | `options` | Entity `options` | `Select` |
-| `min`, `max`, `step` | Entity `range` | `Number` |
+| `min`, `max`, `step` | Entity `range`, with a `step` of at least 0.001 | `Number` |
 | `unit_of_measurement` | Entity `unit` | When present |
-| `device_class` | Entity `device_class` | When present |
+| `device_class` | Entity `device_class` | When present. A `Sensor` with a `unit` that Home Assistant doesn't take for this class goes without it |
 | `state_class` | Entity `state_class` | When present |
 | `entity_category` | Entity `entity_category` | When present |
 | `icon` | Entity `icon` | When present |
@@ -1100,7 +1100,7 @@ Every component has these keys, in this order, when they apply.
 | `expire_after` | `expire_after_s` | When the kind table says yes and `expire_after_s` is above 0 |
 
 - Only the `sensor` and `binary_sensor` platforms accept `expire_after`.
-- The optional entity fields pass through unchanged. Home Assistant drops keys that a platform does not support.
+- All other optional entity fields pass through unchanged. Home Assistant drops keys that a platform does not support.
 
 ### Update message
 
