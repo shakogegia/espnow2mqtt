@@ -486,6 +486,16 @@ def _kind(entity: ConfigType) -> str | None:
     return next(kinds, None)
 
 
+def _acts_in_home_assistant(value: Any) -> bool:
+    """Return if an automation in the configuration scans tags or runs actions there."""
+    if isinstance(value, list):
+        return any(_acts_in_home_assistant(item) for item in value)
+    return isinstance(value, dict) and any(
+        name in (f"{DOMAIN}.call", f"{DOMAIN}.tag_scanned") or _acts_in_home_assistant(item)
+        for name, item in value.items()
+    )
+
+
 def _others(full_config: ConfigType) -> list[ConfigType]:
     return [
         entity
@@ -538,6 +548,12 @@ def _warn_about_the_rest(config: ConfigType, full_config: ConfigType) -> None:
         _LOGGER.warning(
             "espnow2mqtt_device can't show this kind of entity in Home Assistant: %s",
             ", ".join(unknown),
+        )
+    does_more = config[CONF_RELAY] or config[CONF_WATCH] or _acts_in_home_assistant(full_config)
+    if not listed and not others and not does_more:
+        _LOGGER.warning(
+            "Nothing on this device has a 'name', so Home Assistant only shows how well it is connected. "
+            "Give a 'name' to each sensor, switch or the like that you want to see there"
         )
 
 
