@@ -21,7 +21,7 @@ namespace esphome::espnow2mqtt {
 static const char *const TAG = "espnow2mqtt";
 
 // NVS layout: "epoch", "boots", "keys_state", "led", "led_pin" and "way_back" are u32, "antenna", "backup_key", "links" and "open_links" are blobs and "name" is a string. In the other namespace, each
-// device has a blob under its MAC address: the key, then the encoded description. 32 devices with 2 KB each need 2144 entries, or 76 KB with the page that NVS keeps free.
+// device has a blob under its MAC address: the key, then the encoded description. 32 devices with 4 KB each need 4256 entries, or 140 KB with the page that NVS keeps free.
 // ESPHome's partition has 448 KB. In a third namespace, a device has a small blob while settings wait for it.
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
 static constexpr const char *NVS_DEVICES = "e2m_devices";
