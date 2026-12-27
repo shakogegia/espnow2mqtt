@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 import json
 import logging
+from pathlib import PurePosixPath
 import re
 from typing import Any
 
@@ -30,6 +31,7 @@ EXAMPLES_URL = "https://raw.githubusercontent.com/shakogegia/espnow2mqtt"
 EXAMPLE_TIMEOUT = 20  # seconds
 OTA_FILE = "firmware.ota.bin"
 ONLY_FILE = "firmware.bin"  # of an ESP8266, if ESPHome makes no other
+FETCH_FILE = "espnow2mqtt.yaml"  # which doesn't exist
 ANSWER_TIMEOUT = 30  # seconds
 FETCH_TIMEOUT = 120  # it may get the whole repo
 READ_TIMEOUT = ClientTimeout(total=60)  # it checks the whole YAML file
@@ -224,10 +226,13 @@ class ESPHome:
         ]
         if not sources:
             return
+        # For each name that ESPHome checks, it keeps a process in memory for 10 minutes. The folder
+        # says where its copy is.
+        name = str(PurePosixPath(file).with_name(FETCH_FILE))
         text = json.dumps({"esphome": {"name": "fetch"}, "external_components": sources})
         try:
             await self._async_ask(
-                "editor/validate_yaml", timeout=FETCH_TIMEOUT, configuration=file, content=text
+                "editor/validate_yaml", timeout=FETCH_TIMEOUT, configuration=name, content=text
             )
         except FirmwareError:
             # The build shows if it matters

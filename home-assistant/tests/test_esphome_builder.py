@@ -337,7 +337,7 @@ async def test_an_update_gets_the_newest_code_first(old, build, broker):
     """ESPHome uses its copy of the code for a day, unless the YAML says "refresh: 0s"."""
     assert await build(version="0.21.0") is None
     file, text = old.fetched[0]
-    assert file == "garden-sensor.yaml"
+    assert file == "espnow2mqtt.yaml"  # one for all devices
     part = {**old.source(), "refresh": "0s"}
     assert json.loads(text)["external_components"] == [part]
     assert broker.installs == ["INSTALL"]
