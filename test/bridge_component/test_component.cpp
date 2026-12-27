@@ -1205,8 +1205,10 @@ TEST(a_stalled_broker_repeats_no_event_and_loses_none_in_silence) {
   }
 }
 
-TEST(a_full_bridge_listens_to_as_much_as_it_can) {
-  World world;
+namespace {
+
+// 32 devices with 64 switches each
+void fill_bridge() {
   Description large;
   large.name = "n";
   for (uint8_t id = 0; id < kMaxStoredEntities; id++) {
@@ -1223,17 +1225,58 @@ TEST(a_full_bridge_listens_to_as_much_as_it_can) {
     record.insert(record.end(), encoded.begin(), encoded.end());
     chip.flash["e2m_devices/" + mac_text({2, 0, 0, 0, 1, i})] = record;
   }
+}
+
+}  // namespace
+
+TEST(a_full_bridge_listens_to_all_controls) {
+  World world;
+  fill_bridge();
+  // None of these may run, and each has to go before the bridge listens
+  for (uint8_t id = 0; id < kMaxStoredEntities; id++)
+    chip.retained["espnow2mqtt/" + mac_text({2, 0, 0, 0, 1, 0}) + "/set/k" + std::to_string(id)] = "ON";
   world.start();
   world.run(60000);
   CHECK(chip.client_topics.count(PERMIT_JOIN) == 1);
-  if (OVER_USB) {
-    CHECK_EQ(chip.client_topics.size(), 352u);
-    CHECK(count_log("352 topics are the limit") > 0);
-    return;
-  }
   CHECK(chip.client_topics.size() < 4 * kMaxDevices);
+  for (const auto &[topic, payload] : chip.retained)
+    CHECK(topic.find("/set/k") == std::string::npos);
   for (uint8_t i = 0; i < kMaxDevices; i++)
     CHECK(listens_to(chip.client_topics, "espnow2mqtt/" + mac_text({2, 0, 0, 0, 1, i}) + "/set/k63"));
+}
+
+TEST(a_bridge_on_a_cable_listens_to_as_much_as_it_can_with_an_older_integration) {
+  if (!OVER_USB)
+    return;
+  World world;
+  world.computer.takes_filters = false;
+  fill_bridge();
+  world.start();
+  world.run(60000);
+  CHECK(chip.client_topics.count(PERMIT_JOIN) == 1);
+  CHECK_EQ(chip.client_topics.size(), 352u);
+  CHECK(count_log("352 topics are the limit") > 0);
+}
+
+TEST(a_bridge_on_a_cable_follows_an_update_of_the_integration_and_back) {
+  if (!OVER_USB)
+    return;
+  World world;
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  const std::string all = node.topic("set/+"), one = node.topic("set/relay");
+  for (const bool takes_filters : {false, true, false, true}) {
+    world.computer.hang_up();
+    chip.client_topics.clear();
+    world.computer.takes_filters = takes_filters;
+    chip.retained[one] = "ON";
+    node.commands.clear();
+    world.run(30000);
+    CHECK_EQ(chip.client_topics.count(all), takes_filters ? 1u : 0u);
+    CHECK_EQ(chip.client_topics.count(one), takes_filters ? 0u : 1u);
+    CHECK(node.commands.empty());
+    CHECK(is_useful(world, node));
+  }
 }
 
 TEST(a_radio_that_stops_reporting_restarts_the_bridge) {
@@ -1893,6 +1936,86 @@ TEST(a_bridge_that_needed_low_power_on_wifi_keeps_it_on_a_cable) {
     world.start();
     CHECK_EQ(int{chip.max_tx_power}, power);
   }
+}
+
+TEST(a_new_bridge_on_a_cable_finds_out_that_its_board_needs_low_power) {
+  if (!OVER_USB)
+    return;
+  World world(2);
+  int answers = 0;
+  world.hears_bridge = [&](const Frame &) { answers++; };
+  chip.loses = [](const Frame &) { return chip.max_tx_power > 34; };
+  CHECK(world.pair(world.node(0)));
+  CHECK(world.pair(world.node(1)));
+  CHECK_EQ(int{chip.max_tx_power}, 34);
+  CHECK(count_log("only at low power") == 1);
+  CHECK(chip.flash["espnow2mqtt/wifi_power"] == Bytes{2});
+
+  // From now on, the first answer arrives
+  world.start();
+  CHECK_EQ(int{chip.max_tx_power}, 34);
+  world.run(5000);
+  int lost = 0;
+  chip.loses = [&](const Frame &) {
+    lost += chip.max_tx_power > 34;
+    return chip.max_tx_power > 34;
+  };
+  answers = 0;
+  world.run(60000);
+  CHECK(answers > 0);
+  CHECK_EQ(lost, 0);
+}
+
+TEST(a_bridge_on_a_cable_with_a_good_board_stays_at_full_power) {
+  if (!OVER_USB)
+    return;
+  World world;
+  CHECK(world.pair(world.node()));
+  Node &node = world.node();
+  // Now and then something disturbs the radio for a moment, and some answers are lost for longer
+  int low = 0;
+  uint32_t random = 1;
+  chip.loses = [&](const Frame &) {
+    low += chip.max_tx_power < 80;
+    random = random * 1103515245 + 12345;
+    return (random >> 16) % 4 == 0;
+  };
+  for (int i = 0; i < 200; i++) {
+    REQUIRE(node.session->set_value(LEVEL, static_cast<float>(i)).ok());
+    world.run(1000);
+  }
+  CHECK(low > 0);
+  CHECK_EQ(int{chip.max_tx_power}, 80);
+  CHECK(chip.flash.count("espnow2mqtt/wifi_power") == 0);
+}
+
+TEST(a_bridge_on_a_cable_tries_full_power_again_on_another_channel) {
+  if (!OVER_USB)
+    return;
+  World world;
+  CHECK(world.pair(world.node()));
+  chip.flash["espnow2mqtt/wifi_power"] = {2};
+  world.start();
+  CHECK_EQ(int{chip.max_tx_power}, 34);
+  world.program().component.changed_channel();
+  CHECK_EQ(int{chip.max_tx_power}, 80);
+  CHECK(chip.flash["espnow2mqtt/wifi_power"] == Bytes{0});
+}
+
+TEST(the_other_power_has_to_win_more_often) {
+  using esphome::espnow2mqtt::Power;
+  esphome::espnow2mqtt::AnswerPower power;
+  CHECK(!power.confirmed(Power::LOW));
+  CHECK(!power.confirmed(Power::LOW));
+  CHECK(!power.confirmed(Power::FULL));
+  CHECK(!power.confirmed(Power::LOW));
+  CHECK(power.confirmed(Power::LOW));
+  CHECK(power.usual() == Power::LOW);
+  // And back
+  CHECK(!power.confirmed(Power::FULL));
+  CHECK(!power.confirmed(Power::FULL));
+  CHECK(power.confirmed(Power::FULL));
+  CHECK(power.usual() == Power::FULL);
 }
 
 TEST(a_bridge_on_wifi_writes_its_channel_only_when_it_changes) {

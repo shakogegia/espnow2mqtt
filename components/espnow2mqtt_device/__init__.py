@@ -142,6 +142,7 @@ CONF_PRODUCT = "product"
 CONF_PUBLIC_KEY = "public_key"
 CONF_RECEIVER = "receiver"
 CONF_RELAY = "relay"
+CONF_RELAY_SWITCH = "relay_switch"
 CONF_SELECTS = "selects"
 CONF_RUNNING = "running"
 CONF_SIRENS = "sirens"
@@ -705,6 +706,7 @@ CONFIG_SCHEMA = cv.All(
                 for name, schema in OWN_ENTITY_LISTS.items()
             },
             cv.Optional(CONF_RELAY, default=False): cv.boolean,
+            cv.Optional(CONF_RELAY_SWITCH): cv.use_id(switch.Switch),
             cv.Optional(CONF_UPDATES): cv.All(UPDATES_SCHEMA, _accept_risk),
             cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
             cv.OnlyWith(CONF_DEEP_SLEEP_ID, "deep_sleep"): cv.use_id(DeepSleepComponent),
@@ -795,6 +797,17 @@ def _final_validate(config: ConfigType) -> ConfigType:
         raise cv.Invalid(
             "A relay must always be on, so it can't have 'deep_sleep'", path=[CONF_RELAY]
         )
+    if CONF_RELAY_SWITCH in config:
+        if config[CONF_RELAY]:
+            raise cv.Invalid(
+                "With 'relay: true' the device is always a relay. Remove one of the two",
+                path=[CONF_RELAY_SWITCH],
+            )
+        if CONF_DEEP_SLEEP_ID in config and CONF_SLEEP_SWITCH not in config:
+            raise cv.Invalid(
+                "A relay must always be on, so with 'deep_sleep' it also needs a 'sleep_switch'",
+                path=[CONF_RELAY_SWITCH],
+            )
 
     sleep = full_config.get("deep_sleep", {}).get(CONF_SLEEP_DURATION)
     expire_after = config.get(CONF_EXPIRE_AFTER)
@@ -971,6 +984,8 @@ async def to_code(config: ConfigType) -> None:
 
     if config[CONF_RELAY]:
         cg.add(var.set_relay(True))
+    if CONF_RELAY_SWITCH in config:
+        cg.add(var.set_relay_switch(await cg.get_variable(config[CONF_RELAY_SWITCH])))
 
     if CONF_UPDATES in config:
         _add_updates(var, config[CONF_UPDATES])

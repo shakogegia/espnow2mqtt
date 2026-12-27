@@ -387,6 +387,11 @@ alarm_control_panel:
         self.assertNotEqual(code, 0)
         self.assertIn("This needs the 'deep_sleep' component", output)
 
+    def test_a_switch_for_the_relay(self):
+        self.refuse("espnow2mqtt_device: {relay: true, relay_switch: relay}", "Remove one of the two")
+        sleeps = "deep_sleep: {run_duration: 10s, sleep_duration: 1min}\n"
+        self.refuse(sleeps + "espnow2mqtt_device: {relay_switch: relay}", "also needs a 'sleep_switch'")
+
     def test_only_a_reading_can_be_optional(self):
         code, output, _ = esphome(
             ["config"], BASE + "espnow2mqtt_device: {switches: [{id: relay, optional: true}]}"
@@ -758,6 +763,7 @@ espnow2mqtt_device:
   expire_after: 2h
   sleep_when_delivered: true
   sleep_switch: relay
+  relay_switch: relay
   updates: {product: garden, build: 3, version: "1.10", public_key: """
             + PUBLIC_KEY
             + """}
@@ -802,6 +808,7 @@ interval:
             "bridge->set_deep_sleep(deep_sleep_deepsleepcomponent_id, 60000);",
             "bridge->set_sleep_when_delivered(true);",
             "bridge->set_sleep_switch(relay);",
+            "bridge->set_relay_switch(relay);",
         )
 
     def test_updates(self):

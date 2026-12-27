@@ -15,6 +15,7 @@ struct Boot {
   sensor::Sensor temperature;
   binary_sensor::BinarySensor contact;
   switch_::Switch relay;
+  switch_::Switch saves_battery;
   number::Number level;
   event::Event button;
   deep_sleep::DeepSleepComponent sleep;
@@ -366,6 +367,48 @@ TEST(a_switch_decides_if_the_device_sleeps) {
   CHECK(!boot.sleep.sleeps);
   CHECK(boot.shut_down());
   CHECK_EQ(world->state("relay"), std::string("OFF"));
+}
+
+TEST(a_switch_decides_if_the_device_is_a_relay) {
+  Test test;
+  const auto start = [](Boot &boot, bool relays, bool sleeps) {
+    boot.device.add("relay", &boot.relay);
+    boot.sleep_when_delivered();
+    boot.device.set_sleep_switch(&boot.saves_battery);
+    boot.device.set_relay_switch(&boot.relay);
+    boot.relay.publish_state(relays);
+    boot.saves_battery.publish_state(sleeps);
+    boot.device.setup();
+    logged.clear();
+    boot.device.dump_config();
+    return std::count(logged.begin(), logged.end(), "  Relay: YES") == 1;
+  };
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  {
+    Boot boot;
+    CHECK(!start(boot, false, false));
+    boot.run(5000);
+    // Somebody changes both, and one of them back before the restart
+    world->mqtt(PREFIX + "set/relay", "ON");
+    for (int i = 0; i < 3000 && !boot.relay.state; i++)
+      boot.run(1);
+    CHECK(boot.relay.state);
+    boot.saves_battery.publish_state(true);
+    boot.saves_battery.publish_state(false);
+    CHECK(!App.restarts);
+    boot.run(3000);
+    CHECK(App.restarts);
+    CHECK(boot.shut_down());
+  }
+  {
+    Boot boot;
+    CHECK(start(boot, true, false));
+    CHECK_EQ(boot.run(20000), 20000u);
+    CHECK(!App.restarts);
+    CHECK(boot.shut_down());
+  }
+  Boot boot;
+  CHECK(!start(boot, true, true));  // it has to be on all the time
 }
 
 TEST(a_press_from_before_the_start_does_not_wait_for_the_readings) {

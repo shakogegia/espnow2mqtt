@@ -1,0 +1,69 @@
+name: Arduino
+
+# Copies the newest release's device library to its own repository, from which Arduino's
+# Library Manager takes it: that wants library.properties at the top. release.yml starts
+# it. It does nothing without the secret ARDUINO_DEPLOY_KEY, which is the private part of
+# a deploy key that can write to that repository.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arduino
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      LIBRARY: ${{ github.repository }}-arduino
+    steps:
+      - name: Look for the secret
+        id: secret
+        env:
+          ARDUINO_DEPLOY_KEY: ${{ secrets.ARDUINO_DEPLOY_KEY }}
+        run: |
+          if [ -n "$ARDUINO_DEPLOY_KEY" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Not published, because the secret ARDUINO_DEPLOY_KEY is missing."
+          fi
+      - name: Get the library
+        if: steps.secret.outputs.found
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq 'map(select(.draft | not))[0].tag_name')
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'espnow2mqtt-arduino-*.zip'
+          unzip -q espnow2mqtt-arduino-*.zip -d new
+          grep -qx "version=${tag#v}" new/espnow2mqtt/library.properties
+          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
+      - name: Publish the library
+        if: steps.secret.outputs.found
+        env:
+          ARDUINO_DEPLOY_KEY: ${{ secrets.ARDUINO_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          printf '%s\n' "$ARDUINO_DEPLOY_KEY" > "$RUNNER_TEMP/key"
+          trap 'rm -f "$RUNNER_TEMP/key"' EXIT
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/hosts"
+          git clone -q "git@github.com:$LIBRARY.git" library
+          cd library
+          # The Library Manager never takes a changed version, so a tag stays as it is
+          if git rev-parse -q --verify "refs/tags/$VERSION" > /dev/null; then
+            echo "::notice::$VERSION is there already."
+            exit 0
+          fi
+          git rm -rq --ignore-unmatch .
+          cp -R ../new/espnow2mqtt/. .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -qm "Version $VERSION"
+          git tag "$VERSION"
+          git push -q --atomic origin HEAD:refs/heads/main "refs/tags/$VERSION"

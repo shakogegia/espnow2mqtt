@@ -173,6 +173,8 @@ Some boards distort their own signal at full power, and nobody understands it. A
 
 Step 3 uses the usual power. If the last search failed too, the second round uses the other power. The count survives deep sleep, but not a reset.
 
+A bridge on a USB cable has the same two powers, and learns from what the radio of the receiver confirms. When it gets no confirmation for the last frame of an answer, it sends that frame once more with the other power, if it answers a request to pair or a packet with `tries` above 0. Each confirmation of the other power counts for it, and each one of the usual power against it. With 3 more, the other power becomes the usual one. The bridge keeps that in its flash until it gets another channel, where it starts with full power again. On Wi-Fi, a bridge finds its power when it joins the network.
+
 ## Relays
 
 A relay is a paired device that also passes on frames of others. For each frame that arrives and that its own key doesn't open, it makes these checks, in this order. It drops the frame if one is true.
@@ -862,7 +864,7 @@ All messages of the bridge use QoS 0, because an MQTT client may send a message 
 
 After every connect, the bridge publishes discovery and its own state again. It also publishes again the values that it published in the last 45 seconds before the connection ended, at most 64, each after the discovery of its device. A value that can expire is left out if it is older than 30 seconds. Events and calls are never published again.
 
-The bridge subscribes to `espnow2mqtt/<mac>/set/+` for each of its devices, and otherwise to exact topics only. Before that, it clears a retained message on each command topic of the device, because a retained command would run again at every connect. On a USB cable, it subscribes only to exact topics, because Home Assistant passes on nothing else.
+The bridge subscribes to `espnow2mqtt/<mac>/set/+` for each of its devices, and otherwise to exact topics only. Before that, it clears a retained message on each command topic of the device, because a retained command would run again at every connect. On a USB cable, Home Assistant allows no other wildcard, and its `Connected` message says that it takes this one. With an older version of the integration, which refuses it, the bridge subscribes to each command topic by itself.
 
 ### Bridge names
 

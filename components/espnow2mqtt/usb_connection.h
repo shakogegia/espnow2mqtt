@@ -62,6 +62,7 @@ class UsbConnection final : public Component, public Connection, public Parented
   bool publish(const std::string &topic, const std::string &payload, bool retain) override;
   void subscribe(const std::string &topic) override;
   void unsubscribe(const std::string &topic) override;
+  bool takes_filters() const override { return this->takes_filters_; }
   void give_up() override { this->works_ = false; }
   void leave_quietly() override { this->link_.send(e2m::UsbToComputer::Quiet, {}); }
 
@@ -89,12 +90,12 @@ class UsbConnection final : public Component, public Connection, public Parented
   e2m::UsbLink link_;
   std::vector<std::string> topics_;
   bool connected_{false};
+  bool takes_filters_{false};  ///< An older integration refuses them
   bool works_{true};
   uint8_t channel_{0};
   ChannelScan channels_;
   bool choose_channel_{false};            ///< Take the best one after the scan
   std::optional<uint16_t> scan_request_;  ///< Gets its answer after the scan
-  bool low_power_{false};
   bool is_leaving_{false};  ///< The firmware that arrives is for Wi-Fi
   std::optional<uint16_t> led_request_;  ///< Gets its answer after the LED has blinked
   e2m::Bytes unwritten_;                 ///< The rest of a frame

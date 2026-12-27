@@ -103,7 +103,7 @@ The bridge writes what it does into its log. These lines tell you about a proble
 |---|---|
 | `Lost a message for …, MQTT was away for too long` | The broker was unreachable, so the bridge dropped an old event or action instead of running it late |
 | `Lost a command on …, the queue is full` | Commands arrived faster than the bridge could take them |
-| `Can't listen to …` | The bridge is on a USB cable and reached its limit of 352 topics. Move some devices to [another bridge](another-bridge.md) |
+| `Can't listen to …` | The bridge is on a USB cable and reached its limit of 352 topics. Update the integration and the bridge, and it needs far fewer |
 | `Another bridge has the name …, so this one is now …` | You have more than one bridge, and this one [found a free name](another-bridge.md). Nothing to do |
 | `Another bridge on this MQTT broker has the name …` | Two bridges have the same `name` in their YAML. Change one of them |
 | `… now belongs to another bridge` | You paired the device with another bridge |

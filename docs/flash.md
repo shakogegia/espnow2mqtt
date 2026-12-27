@@ -26,7 +26,7 @@ If the connection fails, the page says what to try and shows the board's log.
 
 <!--@include: ./parts/add-wifi.md-->
 
-Home Assistant may list the same bridge under **ESPHome** too. Don't ignore it there. Adding it under **ESP-NOW** also adds it to ESPHome, which brings the bridge its updates and backup key. Your devices themselves always come [through MQTT](integration.md#mqtt-or-esphome).
+Home Assistant may list the same bridge as discovered under **ESPHome** too. Leave that entry as it is, and don't select **Ignore**. When you add the bridge under **ESP-NOW**, it is added to ESPHome too, which brings the bridge its updates and backup key. Your devices themselves always come [through MQTT](integration.md#mqtt-or-esphome).
 
 Do you want it on a USB cable later? It can [switch](switch-connection.md) without pairing your devices again.
 
