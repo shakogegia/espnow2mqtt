@@ -2092,6 +2092,9 @@ class Espnow2MqttPanel extends LitElement {
                   )}
                   ${this._renderDeviceLink(device.device_id)}`
               : nothing}
+            ${this._renderIconButton("swap-horizontal", "Replace", () =>
+              this._openReplaceDevice(device.mac),
+            )}
             ${this._renderIconButton(
               "delete-outline",
               "Forget",
@@ -2337,6 +2340,21 @@ class Espnow2MqttPanel extends LitElement {
       <p class="hint" role="status">${text} You can close this page.</p>`;
   }
 
+  // To the editor of a file. For an app of Home Assistant, only the app itself has an address.
+  _renderESPHomeLink(file, text, classes = "") {
+    const page = this._data.esphome_page;
+    const isApp = page.startsWith("/");
+    const path = file.split("/").map(encodeURIComponent).join("/");
+    return html`<a
+      class=${classes}
+      href=${isApp ? page : `${page}/device/${path}`}
+      target=${isApp ? nothing : "_blank"}
+      rel="noreferrer"
+      @click=${(event) => isApp && this._link(event, page)}
+      >${text}</a
+    >`;
+  }
+
   // Firmware from ESPHome or from a file
   _renderFirmware(device, bridge) {
     if (device.update.in_progress) return nothing;
@@ -2414,6 +2432,10 @@ class Espnow2MqttPanel extends LitElement {
                         >the ESP-NOW integration</a
                       >
                       and select the gear.`}
+              ${hasESPHome && this._data.esphome_page && device.esphome_file
+                ? html`Its config is
+                    ${this._renderESPHomeLink(device.esphome_file, device.esphome_file)}.`
+                : nothing}
             </p>
             ${hasNoWayBack(device)
               ? html`<p class="hint">
@@ -2582,6 +2604,7 @@ class Espnow2MqttPanel extends LitElement {
       rename: () => this._renderRename(dialog),
       forget: () => this._renderForget(dialog),
       before: () => this._renderReplaceOld(dialog),
+      "replace-device": () => this._renderReplaceDevice(dialog),
       build: () => this._renderBuildAll(dialog),
       risk: () => this._renderRiskDialog(dialog),
       "remove-bridge": () => this._renderRemoveBridge(dialog),
@@ -2828,7 +2851,6 @@ class Espnow2MqttPanel extends LitElement {
   }
 
   _renderCreated({ bridge, file, example }) {
-    const page = this._data.esphome_page;
     return html`
       <h2 id="dialog-title">${file} is in ESPHome</h2>
       <ol class="steps">
@@ -2840,14 +2862,7 @@ class Espnow2MqttPanel extends LitElement {
       </ol>
       <div class="buttons">
         <button class="text" @click=${() => this._openPairing(bridge)}>Pair it</button>
-        <a
-          class="button primary"
-          href=${page}
-          target=${page.startsWith("/") ? nothing : "_blank"}
-          rel="noreferrer"
-          @click=${(event) => page.startsWith("/") && this._link(event, page)}
-          >Open ESPHome</a
-        >
+        ${this._renderESPHomeLink(file, "Open ESPHome", "button primary")}
       </div>
     `;
   }
@@ -3063,6 +3078,11 @@ class Espnow2MqttPanel extends LitElement {
         this._go(`${HOME}/device/${mac}`);
       });
     };
+    // Perhaps this is the new board of one that broke
+    const silent = this._data.devices.filter(
+      (d) => d.mac !== mac && d.name === device.name && this._isQuiet(d),
+    );
+    const broken = silent.length === 1 && !device.before && silent[0];
     return html`<form @submit=${show}>
       <div class="success">${icon("check-circle")}</div>
       <h2 id="dialog-title" class="center">${this._name(device)} is paired</h2>
@@ -3076,6 +3096,19 @@ class Espnow2MqttPanel extends LitElement {
       ${device.before
         ? html`<p class="hint">
             It was on Wi-Fi with ESPHome before. Its page lets it keep its entity IDs and history.
+          </p>`
+        : nothing}
+      ${broken
+        ? html`<p class="hint">
+            You have another ${device.name}, and nothing comes from it any more. If this is its new
+            board, it can
+            <button
+              type="button"
+              class="link"
+              @click=${() => this._openReplaceDevice(broken.mac, device.mac)}
+            >
+              take its place</button
+            >.
           </p>`
         : nothing}
       ${this._renderDialogError(this._dialog)}
@@ -3161,43 +3194,11 @@ class Espnow2MqttPanel extends LitElement {
   _renderReplaceOld(dialog) {
     const before = dialog.done ?? this._dialogDevice(dialog)?.before;
     if (!before) return this._renderGone();
-    const { name, kept, gone, users } = before;
-    if (dialog.done) {
-      return html`
-        <h2 id="dialog-title">The old device is replaced</h2>
-        <p>
-          These use the device itself and not its entities. Open them and choose the device again:
-        </p>
-        <ul class="names">
-          ${users.map((user) => html`<li>${user}</li>`)}
-        </ul>
-        <div class="buttons">
-          <button class="primary" @click=${() => this._close()}>Done</button>
-        </div>
-      `;
-    }
+    if (dialog.done) return this._renderReplaced(before);
+    const { name, users } = before;
     return html`
       <h2 id="dialog-title">Replace the old ${name}?</h2>
-      ${kept.length
-        ? html`<p>
-            ${kept.length === 1
-              ? "One entity gets its old ID back, with its history and settings:"
-              : `${kept.length} entities get their old IDs back, with their history and settings:`}
-          </p>
-          <ul class="names">
-            ${kept.map((id) => html`<li>${id}</li>`)}
-          </ul>`
-        : html`<p>None of its entities has the same name as before, so they all stay as they are.</p>`}
-      <p>The device also gets its old name, area and labels.</p>
-      ${gone.length
-        ? html`<p>This device doesn't have these, so they go away: ${gone.join(", ")}.</p>`
-        : nothing}
-      ${users.length
-        ? html`<p>
-            These use the device itself and not its entities. Choose the device in them again
-            afterwards: ${users.join(", ")}.
-          </p>`
-        : nothing}
+      ${this._renderTakenOver(before)}
       <p>The old device leaves Home Assistant's ESPHome integration. You can't undo this.</p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
@@ -3209,6 +3210,130 @@ class Espnow2MqttPanel extends LitElement {
             this._run(async () => {
               await this._call("keep_entities", { mac: dialog.mac });
               return users.length ? { done: before } : undefined;
+            })}
+        >
+          ${dialog.busy ? "Replacing" : "Replace"}
+        </button>
+      </div>
+    `;
+  }
+
+  // What the user has to do after a device was replaced
+  _renderReplaced({ users }) {
+    return html`
+      <h2 id="dialog-title">The old device is replaced</h2>
+      <p>These use the device itself and not its entities. Open them and choose the device again:</p>
+      <ul class="names">
+        ${users.map((user) => html`<li>${user}</li>`)}
+      </ul>
+      <div class="buttons">
+        <button class="primary" @click=${() => this._close()}>Done</button>
+      </div>
+    `;
+  }
+
+  // What one device gets from another
+  _renderTakenOver({ kept, gone, users }) {
+    return html`
+      ${kept.length
+        ? html`<p>
+            ${kept.length === 1
+              ? "One entity takes over the old ID, with its history and settings:"
+              : `${kept.length} entities take over the old IDs, with their history and settings:`}
+          </p>
+          <ul class="names">
+            ${kept.map((id) => html`<li>${id}</li>`)}
+          </ul>`
+        : html`<p>None of its entities has the same name as before, so they all stay as they are.</p>`}
+      <p>The device also gets the old name, area and labels.</p>
+      ${gone.length
+        ? html`<p>Nothing takes the place of these, so they go away: ${gone.join(", ")}.</p>`
+        : nothing}
+      ${users.length
+        ? html`<p>
+            These use the device itself and not its entities. Choose the device in them again
+            afterwards: ${users.join(", ")}.
+          </p>`
+        : nothing}
+    `;
+  }
+
+  // One with the same firmware is the first choice
+  _openReplaceDevice(mac, by) {
+    const old = this._data.devices.find((d) => d.mac === mac);
+    const twins = this._data.devices.filter((d) => d.mac !== mac && d.name === old.name);
+    this._dialog = { kind: "replace-device", old };
+    this._chooseReplacement(by ?? (twins.length === 1 ? twins[0].mac : ""));
+  }
+
+  async _chooseReplacement(by) {
+    const opened = this._closed;
+    const { old } = this._dialog;
+    this._dialog = { kind: "replace-device", old, by };
+    if (!by) return;
+    let next;
+    try {
+      next = { before: await this._call("replacement", { mac: old.mac, by }) };
+    } catch (error) {
+      next = { error: error.message };
+    }
+    if (this._closed !== opened || this._dialog?.by !== by) return;
+    this._dialog = { ...this._dialog, ...next };
+  }
+
+  _renderReplaceDevice(dialog) {
+    const { old, by, before } = dialog;
+    if (dialog.done) return this._renderReplaced(before);
+    const { devices } = this._data;
+    // It goes away while this is busy
+    if (!dialog.busy && !devices.some((d) => d.mac === old.mac)) return this._renderGone();
+    const others = devices
+      .filter((d) => d.mac !== old.mac)
+      .sort((a, b) => this._name(a).localeCompare(this._name(b)));
+    // Two boards with the same firmware have the same name
+    const label = (d) =>
+      others.some((other) => other !== d && this._name(other) === this._name(d)) ||
+      this._name(d) === this._name(old)
+        ? `${this._name(d)} (${macWithColons(d.mac)})`
+        : this._name(d);
+    return html`
+      <h2 id="dialog-title">Replace ${this._name(old)}</h2>
+      <p>
+        If its board broke, another one can take its place. Install the same firmware on it and pair
+        it, and then choose it here.
+      </p>
+      ${others.length
+        ? html`<label class="field">
+            <span>New device</span>
+            <select
+              id="replacement"
+              ?disabled=${dialog.busy}
+              @change=${(event) => this._chooseReplacement(event.target.value)}
+            >
+              <option value="" ?selected=${!by}>Choose</option>
+              ${others.map(
+                (d) => html`<option value=${d.mac} ?selected=${d.mac === by}>${label(d)}</option>`,
+              )}
+            </select>
+          </label>`
+        : nothing}
+      ${before
+        ? html`${this._renderTakenOver(before)}
+            <p>
+              The bridge forgets the old one, ${macWithColons(old.mac)}. You can't undo this.
+            </p>`
+        : nothing}
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Cancel</button>
+        <button
+          class="primary"
+          ?disabled=${dialog.busy || !before}
+          @click=${() =>
+            this._run(async () => {
+              await this._call("replace_device", { mac: old.mac, by });
+              this._go(`${HOME}/device/${by}`);
+              return before.users.length ? { done: true } : undefined;
             })}
         >
           ${dialog.busy ? "Replacing" : "Replace"}
