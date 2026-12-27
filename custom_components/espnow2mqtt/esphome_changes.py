@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .esphome_builder import COMPONENT, ESPHome, ESPHomeBuilder
+from .esphome_builder import COMPONENT, ESPHome, ESPHomeBuilder, product_of
 from .firmware import FirmwareError, Updates, find_updates
 
 LOGIN_ERRORS = ("esphome_needs_login", "esphome_login_refused")
@@ -39,6 +39,8 @@ class ESPHomeChanges:
         self._files: dict[str, _File] = {}
         # The builds that nobody has to install, for a device with an older one
         self._same: dict[tuple[str, str, int], int] = {}
+        # The products of files that were never built, as far as their names say
+        self._unbuilt: set[str] = set()
         self._stopped = False
         self._answered = False  # the last time
 
@@ -48,11 +50,14 @@ class ESPHomeChanges:
             return
         try:
             esphome = self._builder.get_esphome()
-            files = {}
+            files, unbuilt = {}, set()
             for device in await esphome.async_devices():
+                uses = device.get("loaded_integrations")
                 # Older versions of ESPHome don't say it
                 edited = device.get("has_pending_changes")
-                if edited is None or COMPONENT not in (device.get("loaded_integrations") or ()):
+                if not uses or (edited is None and COMPONENT in uses):
+                    unbuilt.add(product_of(device["name"]))
+                if edited is None or COMPONENT not in (uses or ()):
                     continue
                 name = device["configuration"]
                 state = bool(edited), str(device.get("expected_config_hash"))
@@ -62,7 +67,7 @@ class ESPHomeChanges:
                     file = _File(state, device.get("friendly_name") or "", newest)
                     await self._async_read(esphome, name, file)
                 files[name] = file
-            self._files = files
+            self._files, self._unbuilt = files, unbuilt
             self._answered = True
         except FirmwareError as err:
             self._answered = False
@@ -82,7 +87,10 @@ class ESPHomeChanges:
 
     def has_nothing_new(self, updates: Updates, build: int) -> None:
         """Remember that a new build is the same as the one on a device, except for its number."""
-        self._same[updates.product, updates.public_key, build] = updates.build
+        yaml = (updates.product, updates.public_key)
+        self._same[*yaml, build] = updates.build
+        # Neither has it for the devices that an earlier build had nothing for
+        self._same.update({key: updates.build for key in self._same if key[:2] == yaml})
 
     def changed_file(self, product: str, public_key: str, build: int, title: str) -> str | None:
         """Return the YAML file that has more than this build of a device, or None."""
@@ -114,6 +122,12 @@ class ESPHomeChanges:
             file.build == build and not file.is_edited
             for file in self._files_of(product, public_key).values()
         )
+
+    def is_missing(self, product: str) -> bool:
+        """Return if ESPHome surely has no YAML for a product, such as one from Arduino."""
+        products = {file.product for file in self._files.values()}
+        # One without a product can be of any, because its build is gone
+        return self._answered and not {"", product} & products and product not in self._unbuilt
 
     def _files_of(self, product: str, public_key: str) -> dict[str, _File]:
         return {

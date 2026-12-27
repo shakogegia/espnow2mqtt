@@ -643,8 +643,8 @@ class Espnow2MqttPanel extends LitElement {
   _renderNewerVersion(device) {
     const newest = this._newerVersion(device);
     if (!newest) return nothing;
-    const { ready, cable } = this._toBuild([device]);
-    if (!cable.length) {
+    const { ready, cable, elsewhere } = this._toBuild([device]);
+    if (!cable.length && !elsewhere.length) {
       return html`<div class="newer">
         <p class="hint grow">
           espnow2mqtt ${newest} is out. This device works without it.
@@ -1399,9 +1399,9 @@ class Espnow2MqttPanel extends LitElement {
     let text = `${who} can get ${version}. ${one ? "It works" : "They work"} without it.`;
     if (!older.length) text = `${who} ${one ? "was" : "were"} changed in ESPHome.`;
     else if (changed.length) text = `${who} can get your changes from ESPHome and ${version}.`;
-    const { ready, waiting, cable } = this._toBuild(all);
+    const { ready, waiting, cable, elsewhere } = this._toBuild(all);
     // How to update matters only for what the button leaves out
-    const [page, link] = cable.length
+    const [page, link] = cable.length || elsewhere.length
       ? ["updates#new-version", "Show how"]
       : ["changelog", "What's new"];
     return html`<div class="version">
@@ -1422,15 +1422,16 @@ class Espnow2MqttPanel extends LitElement {
     </div>`;
   }
 
-  // Which of these devices ESPHome can build for now, which ones are not ready for that, and which
-  // ones need a cable
+  // Which of these devices ESPHome can build for now, which ones are not ready for that, which ones
+  // it doesn't have, such as those from Arduino, and which ones need a cable
   _toBuild(devices) {
-    const groups = { ready: [], waiting: [], cable: [] };
+    const groups = { ready: [], waiting: [], elsewhere: [], cable: [] };
     for (const device of this._byName(devices)) {
       const takes = this._data.has_esphome && this._data.firmware_key && device.update;
       const busy = device.build?.running || device.update?.in_progress;
       const online = this._bridge(device.bridge)?.online;
-      groups[!takes ? "cable" : busy || !online ? "waiting" : "ready"].push(device);
+      const group = device.not_in_esphome ? "elsewhere" : busy || !online ? "waiting" : "ready";
+      groups[takes ? group : "cable"].push(device);
     }
     return groups;
   }
@@ -1438,7 +1439,7 @@ class Espnow2MqttPanel extends LitElement {
   // Builds for all devices that were changed in ESPHome or have an older version of espnow2mqtt
   _renderBuildAll(dialog) {
     const { devices } = this._data;
-    const { ready, cable } = this._toBuild(
+    const { ready, cable, elsewhere } = this._toBuild(
       devices.filter((d) => this._isChanged(d) || this._newerVersion(d)),
     );
     const version = `espnow2mqtt ${this._newest()}`;
@@ -1472,6 +1473,12 @@ class Espnow2MqttPanel extends LitElement {
         Each build can take several minutes. It uses the YAML as it is now, with your latest
         changes. You can close this page.
       </p>
+      ${elsewhere.length
+        ? html`<p>
+            ESPHome doesn't have these, so build them as before and choose the file on their pages:
+            ${names(elsewhere)}.
+          </p>`
+        : nothing}
       ${cable.length
         ? html`<p>You can update these only over USB: ${names(cable)}.</p>`
         : nothing}
@@ -2454,6 +2461,12 @@ class Espnow2MqttPanel extends LitElement {
         : html`<p class="hint">
               ${hasESPHome && device.changed_file
                 ? html`<b>Changed in ESPHome.</b> Your latest changes aren't on this device yet.`
+                : hasESPHome && device.not_in_esphome
+                  ? html`ESPHome has no device with the product
+                      <b>${device.update.product}</b>. If you build this one in the Arduino IDE or
+                      PlatformIO, do that again and drop
+                      <a href="${DOCS}/updates#arduino" target="_blank" rel="noreferrer">the file</a>
+                      here. If you renamed it in ESPHome, set <b>product</b> to its old name there.`
                 : hasESPHome
                   ? device.up_to_date && !this._newerVersion(device)
                     ? "Up to date with ESPHome."

@@ -16,6 +16,7 @@ from custom_components.espnow2mqtt import esphome_builder
 from custom_components.espnow2mqtt.const import WATCHERS
 from custom_components.espnow2mqtt.diagnostics import async_get_config_entry_diagnostics
 from custom_components.espnow2mqtt.esphome_builder import percent_of
+from custom_components.espnow2mqtt.firmware import find_updates
 
 # pytest finds the fixtures of the other files by their names here
 from test_integration import (  # noqa: F401
@@ -383,6 +384,22 @@ async def test_the_same_version_again_is_no_change_for_the_device(
     assert await changed_file() == "garden-sensor.yaml"
 
 
+async def test_a_build_with_nothing_new_counts_for_each_device_of_a_product(
+    hass, entry, old, changed_file, public_key
+):
+    """Each device lets ESPHome build again, and only the last build is there."""
+    hass.data[WATCHERS] = {"somebody"}
+    changes, yaml = entry.runtime_data._esphome_changes, old.devices["garden-sensor.yaml"]
+    for build, number in ((4, 5), (3, 6)):
+        old.image = make_image(public_key, build=number)
+        changes.has_nothing_new(find_updates(old.image), build)
+    yaml["device"]["expected_config_hash"] = "22222222"
+    assert await changed_file() is None
+    old.image = make_image(public_key, build=7)  # by somebody in ESPHome
+    yaml["device"]["expected_config_hash"] = "33333333"
+    assert await changed_file() == "garden-sensor.yaml"
+
+
 async def test_a_config_with_a_fixed_version_is_not_built(old, build, broker):
     old.source(ref="v0.20.0")
     error = await build(version="0.21.0")
@@ -642,6 +659,36 @@ async def test_up_to_date_only_while_esphome_answers(
     await esphome.server.close()
     await changed_file()
     assert not up_to_date(entry)
+
+
+async def test_a_device_that_esphome_does_not_have(
+    hass, entry, esphome, broker, public_key, changed_file
+):
+    def is_missing():
+        return entry.runtime_data.snapshot()["devices"][0]["not_in_esphome"]
+
+    yaml = esphome.devices["garden-sensor.yaml"]["device"]
+    esphome.image = make_image(public_key, product="porch")
+    assert not is_missing()  # nobody has asked ESPHome
+    hass.data[WATCHERS] = {"somebody"}
+    await changed_file()
+    assert is_missing()
+
+    # Its build is gone, so it can be of any product
+    esphome.files = []
+    yaml["expected_config_hash"] = "22222222"
+    await changed_file()
+    assert not is_missing()
+    # Never built, but the name says it
+    yaml["loaded_integrations"] = []
+    await changed_file()
+    assert not is_missing()
+    yaml["name"] = "porch"
+    await changed_file()
+    assert is_missing()
+    await esphome.server.close()
+    await changed_file()
+    assert not is_missing()
 
 
 async def test_changes_with_the_same_product_or_another_key(
