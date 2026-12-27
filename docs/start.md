@@ -25,7 +25,7 @@ MQTT is how the bridge and Home Assistant talk to each other. The messages go th
 1. Open **Settings > Devices & services**, select **Add integration** and search for MQTT.
 2. Choose **Use the official Mosquitto Mqtt Broker app**. Home Assistant installs it and makes its own login.
 
-If Home Assistant runs in a container, it has no apps. Run a broker such as [Mosquitto](https://mosquitto.org/download/) yourself, and enter its address and login instead.
+If Home Assistant runs in a container, it has no apps. Run a broker such as [Mosquitto](https://mosquitto.org/download/) yourself, and enter its address and login instead. Set `persistence true` in its `mosquitto.conf`, and keep its data folder outside the container. Otherwise it forgets the last value of every device when it restarts.
 
 ## 2. Install the bridge
 
