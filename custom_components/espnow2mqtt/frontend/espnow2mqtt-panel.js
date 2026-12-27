@@ -242,7 +242,8 @@ const downloadReport = (a) => {
   const { storing, waiting, lost } = a;
   if (storing === undefined) return "";
   const waited = waiting ? `, and it waited ${waiting} s for data` : "";
-  const times = lost === 1 ? "once" : `${lost} times`;
+  // The device stops counting there
+  const times = lost === 1 ? "once" : lost >= 1023 ? "more than 1000 times" : `${lost} times`;
   const losses = lost ? `Packets got lost ${times}` : "No packets got lost";
   return ` The device spent ${storing} s on its flash${waited}. ${losses}.${delivery(a)}`;
 };

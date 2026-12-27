@@ -2790,21 +2790,26 @@ TEST(only_the_data_of_an_update_goes_in_long_frames_and_at_a_high_rate) {
 }
 
 TEST(an_update_goes_at_the_highest_rate_that_gets_through) {
-  std::map<int, size_t> long_frames;
+  std::map<int, size_t> long_frames, short_frames;
   const auto count = [&](const Frame &frame) {
-    if (frame.bytes.size() > kMaxFrame)
-      ++long_frames[chip.rates.count(frame.to) ? chip.rates.at(frame.to) : WIFI_PHY_RATE_1M_L];
+    const bool is_long = frame.bytes.size() > kMaxFrame;
+    if (is_long || frame.bytes.size() == kMaxLongFrame - kLongFirmwareChunk + kFirmwareChunk)
+      ++(is_long ? long_frames : short_frames)[chip.rates.count(frame.to) ? chip.rates.at(frame.to) : WIFI_PHY_RATE_1M_L];
   };
   update_a_device(true, R"("mbit_11":0,)", count, WIFI_PHY_RATE_5M_L);
   CHECK(long_frames[WIFI_PHY_RATE_5M_L] >= 90);
 
+  // At the lowest rate, a long frame only goes to a device that asks for a single one
   long_frames.clear();
+  short_frames.clear();
   update_a_device(true, R"("mbit_11":0,"mbit_5":0,)", count, WIFI_PHY_RATE_1M_L);
-  CHECK(long_frames[WIFI_PHY_RATE_1M_L] >= 100);
+  CHECK(long_frames[WIFI_PHY_RATE_1M_L] < 10);
+  CHECK(short_frames[WIFI_PHY_RATE_1M_L] >= 450);
 }
 
 TEST(the_bridge_repeats_the_last_frame_of_an_answer_that_the_radio_does_not_confirm) {
-  // The first try of each second frame gets lost. So the device never has to ask again.
+  // The first try of the last frame of each fifth answer gets lost. So the device never has to ask
+  // again, and the rate stays.
   Bytes lost;
   int long_frames = 0, repeats = 0;
   const auto lose = [&](const Frame &) {
@@ -2815,12 +2820,12 @@ TEST(the_bridge_repeats_the_last_frame_of_an_answer_that_the_radio_does_not_conf
         ++repeats;
         return false;
       }
-      if (++long_frames % 2 != 0)
+      if (++long_frames % 10 != 0)
         return false;
       lost = frame.bytes;
       return true;
     };
   };
   update_a_device(true, R"("again":0,)", lose);
-  CHECK(repeats >= 48);
+  CHECK_EQ(repeats, 10);
 }
