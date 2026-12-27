@@ -42,6 +42,7 @@ Effects Bridge::on_mqtt_connected(uint64_t now) {
   Effects out;
   link_ = Link::Asking;
   heard_links_.reset();
+  asked_states_.clear();
   asked_first_ = now;
   listens_since_ = now;
   // The echo of the claim comes after the retained messages of the topics before it
