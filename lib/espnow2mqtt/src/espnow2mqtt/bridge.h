@@ -460,6 +460,10 @@ class Bridge {
   bool still_sets_back(const RunningLink& running) const;
   bool is_open(const Mac& target, std::string_view control, std::string_view back) const;
   void close(RunningLink& running, Effects& out) const;
+  void end_links(const Mac& target, const Entity& entity, std::string_view back, Effects& out);
+  static std::string_view turned_to(const Entity& entity, std::string_view command);
+  static bool can_wait(const Entity& entity, std::string_view command);
+  static CommandQueue::Lifetime back_lifetime(std::optional<uint64_t> usual, uint64_t now);
   void close_links(const Mac& target, std::string_view control, std::string_view back,
                    Effects& out);
   void restart_links(const Mac& mac, uint64_t now, Effects& out);
