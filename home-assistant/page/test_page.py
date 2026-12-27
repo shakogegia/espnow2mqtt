@@ -2080,16 +2080,27 @@ def test_the_activity_says_how_long_a_download_took(page):
                 { ...about, detail: "1.4.0", seconds: 120 },
                 { ...about, detail: "1.5.0", seconds: 118 },
                 { ...about, detail: "1.6.0", seconds: 41, storing: 26, waiting: 3, lost: 14 },
+                {
+                    ...about, detail: "1.7.0", seconds: 13, storing: 2, waiting: 0, lost: 5, size: 975000,
+                    long_fast: 480, long: 0, fast: 6, normal: 12, mbit_11: 960, mbit_5: 0, mbit_1: 90,
+                    unconfirmed: 3, packet_us: 1940,
+                },
             ];
             return data;
         }""",
     )
     entries = card(page, "Recent activity").get_by_role("listitem")
-    expect(entries.first).to_contain_text("Desk panel now runs 1.6.0")
+    expect(entries.first).to_contain_text("Desk panel now runs 1.7.0")
+    expect(entries.first).to_contain_text("The download took 13 seconds, 75 KB/s.")
     expect(entries.first).to_contain_text(
+        "Answers from the bridge: 480 long and fast, 6 fast, 12 normal. "
+        "Packets: 960 at 11 Mbit/s, 90 at 1 Mbit/s, 3 not confirmed, 1.9 ms each."
+    )
+    expect(entries.nth(1)).to_contain_text("Desk panel now runs 1.6.0")
+    expect(entries.nth(1)).to_contain_text(
         "The device spent 26 s on its flash, and it waited 3 s for data. Packets got lost 14 times."
     )
-    for number, took in enumerate(["41 seconds.", "1 min 58 s.", "2 min."]):
+    for number, took in enumerate(["41 seconds.", "1 min 58 s.", "2 min."], 1):
         expect(entries.nth(number)).to_contain_text(f"The download took {took}")
     expect(entries.last).not_to_contain_text("The download took")
 

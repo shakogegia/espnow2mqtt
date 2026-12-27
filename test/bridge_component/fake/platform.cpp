@@ -267,8 +267,11 @@ bool esp_now_is_peer_exist(const uint8_t *mac) { return chip.peers.count(mac_of(
 esp_err_t esp_now_set_peer_rate_config(const uint8_t *mac, esp_now_rate_config_t *config) {
   if (!esp_now_is_peer_exist(mac))
     return ESP_FAIL;
-  config->rate == WIFI_PHY_RATE_1M_L ? chip.fast_peers.erase(mac_of(mac))
-                                     : chip.fast_peers.insert(mac_of(mac)).second;
+  if (config->rate == WIFI_PHY_RATE_1M_L) {
+    chip.rates.erase(mac_of(mac));
+  } else {
+    chip.rates[mac_of(mac)] = config->rate;
+  }
   return ESP_OK;
 }
 
@@ -546,7 +549,7 @@ esp_err_t ESPNowComponent::add_peer(const uint8_t *mac) {
 
 esp_err_t ESPNowComponent::del_peer(const uint8_t *mac) {
   chip.peers.erase(mac_of(mac));
-  chip.fast_peers.erase(mac_of(mac));
+  chip.rates.erase(mac_of(mac));
   return ESP_OK;
 }
 
@@ -581,13 +584,14 @@ void ESPNowComponent::loop() {
   if (this->in_the_air_ && chip.send_reports) {
     const Outgoing sent = std::move(*this->in_the_air_);
     this->in_the_air_.reset();
-    sent.callback(ESP_OK);
+    sent.callback(chip.arrives(sent.frame.to) ? ESP_OK : ESP_FAIL);
   }
   if (!this->in_the_air_ && !this->queue_.empty()) {
     this->in_the_air_ = std::move(this->queue_.front());
     this->queue_.pop_front();
     chip.effect();
-    chip.transmit(this->in_the_air_->frame);
+    if (chip.arrives(this->in_the_air_->frame.to))
+      chip.transmit(this->in_the_air_->frame);
   }
 }
 

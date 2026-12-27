@@ -98,11 +98,14 @@ struct Packet {
 };
 
 // A frame to send, and the MAC address of the radio that it goes to.
+// How fast a frame goes out. A lower rate reaches farther, and the lowest is the usual one.
+enum class Rate : uint8_t { Mbit1, Mbit5, Mbit11 };
+inline constexpr size_t kRates = 3;
+
 struct Frame {
   Mac to;
   Bytes bytes;
-  // Can go at 12 Mbit/s instead of 1 Mbit/s, which doesn't reach as far
-  bool fast = false;
+  Rate rate = Rate::Mbit1;
 };
 
 // Parses and checks the header without authenticating it.

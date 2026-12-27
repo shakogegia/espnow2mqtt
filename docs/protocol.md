@@ -661,10 +661,13 @@ ESP-NOW sends at 1 Mbit/s, so a frame of 250 bytes is in the air for more than 2
 | Bit | Way | Who can use it |
 |---|---|---|
 | 0 | Chunks of 1000 bytes in ESP-NOW v2 frames, up to 2 for one `Fetch` | A bridge and a device on an ESP32 with ESP-IDF 5.4 or later. The bridge also needs `max_payload_size: 1042` or more under `espnow` |
-| 1 | At 12 Mbit/s | Every device, also an ESP8266, because all of them receive at any rate |
+| 1 | At up to 11 Mbit/s | Every device, also an ESP8266, because all of them receive at any rate |
 
 - Only `Block` packets with data use them. All others stay at 250 bytes and 1 Mbit/s, which reaches farthest.
-- **The device goes back by itself if they don't get through.** An answer that doesn't come in full counts 4, and a full one takes back 1. Above 8, the device gives up the higher rate for the rest of the download, and later in the same way the long frames.
+- **The bridge looks for the highest rate that gets through**: 11, 5.5 or 1 Mbit/s, all of 802.11b. It starts with the highest, and goes one down when the radio of the device doesn't confirm two frames that are fewer than 8 others apart. After 32 confirmed frames, it tries the next higher rate again, and then after twice as many each time that it fails. Version 0.23.0 sends at 12 Mbit/s, and doesn't look for another rate.
+- **The device goes back by itself if they don't get through.** An answer that doesn't come in full counts 3, and a full one takes back 1. Above 8, the device gives up the higher rate, and later in the same way the long frames.
+- **It tries them again**, because it may only have been a bad moment. That is after 16 full answers in the slower way, and then after twice as many each time that they fail. Two losses in a row are enough then to give them up.
+- The device asks again only directly, and not through a relay, as long as it asks for one of these ways.
 - Through a relay, neither is used. A relay never passes on a long frame.
 - A device that has less than 1000 bytes left in a block of 2000 asks for chunks of 200 there.
 - A bridge refuses a `Fetch` with a bit that it doesn't know. An older one refuses `ways` as a whole, so a device never sends it without the offer.
@@ -1093,6 +1096,16 @@ What a device says about its download, once, when it has the whole firmware. The
 | `storing_ms` | 20 to 31, in steps of 100 ms | The time that its flash took |
 | `waiting_ms` | 10 to 19, in steps of 100 ms | The time that it waited for data that the bridge didn't have yet |
 | `lost` | 0 to 9 | How often it had to ask again, because an answer didn't come or was not complete |
+
+The bridge adds how it sent the firmware. Older bridges leave this out.
+
+| Key | Value |
+|---|---|
+| `size` | Of the firmware, in bytes |
+| `long_fast`, `long`, `fast`, `normal` | How many `Fetch` packets it answered with data in each of the [ways](#long-and-fast) |
+| `mbit_11`, `mbit_5`, `mbit_1` | How many packets the radio of the device confirmed at 11, 5.5 and 1 Mbit/s |
+| `unconfirmed` | How many it didn't |
+| `packet_us` | How long the bridge's radio needed for a packet on average, in microseconds, with all repetitions |
 
 ### Bridge discovery message
 

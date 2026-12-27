@@ -222,13 +222,40 @@ const LINK_DELAYS = [30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
 const PRESENCE = ["motion", "occupancy", "presence", "moving"];
 
 // Where the time of a download went. Devices with an older firmware don't say it.
-const downloadReport = ({ storing, waiting, lost }) => {
+const downloadReport = (a) => {
+  const { storing, waiting, lost } = a;
   if (storing === undefined) return "";
   const waited = waiting ? `, and it waited ${waiting} s for data` : "";
   const times = lost === 1 ? "once" : `${lost} times`;
   const losses = lost ? `Packets got lost ${times}` : "No packets got lost";
-  return ` The device spent ${storing} s on its flash${waited}. ${losses}.`;
+  return ` The device spent ${storing} s on its flash${waited}. ${losses}.${delivery(a)}`;
 };
+
+// How the bridge sent the firmware, which it says since 0.24. A device with a weak signal gets
+// some of it in shorter packets or at the normal rate.
+const delivery = (a) => {
+  const list = (counts) =>
+    counts
+      .filter(([count]) => count)
+      .map(([count, name]) => `${count} ${name}`)
+      .join(", ");
+  const answers = list([
+    [a.long_fast, "long and fast"],
+    [a.long, "long"],
+    [a.fast, "fast"],
+    [a.normal, "normal"],
+  ]);
+  const packets = list([
+    [a.mbit_11, "at 11 Mbit/s"],
+    [a.mbit_5, "at 5.5 Mbit/s"],
+    [a.mbit_1, "at 1 Mbit/s"],
+    [a.unconfirmed, "not confirmed"],
+  ]);
+  const each = a.packet_us ? `, ${(a.packet_us / 1000).toFixed(1)} ms each` : "";
+  return `${answers && ` Answers from the bridge: ${answers}.`}${packets && ` Packets: ${packets}${each}.`}`;
+};
+
+const speed = ({ size, seconds }) => (size && seconds ? `, ${Math.round(size / 1000 / seconds)} KB/s` : "");
 
 const linkDelay = (seconds) => (seconds < 60 ? `${seconds} seconds` : duration(seconds));
 
@@ -290,7 +317,7 @@ const ACTIVITY = {
   updated: [
     "package-up",
     (a) => `${a.name} now runs ${a.detail}`,
-    (a) => a.seconds && `The download took ${stopwatch(a.seconds)}.${downloadReport(a)}`,
+    (a) => a.seconds && `The download took ${stopwatch(a.seconds)}${speed(a)}.${downloadReport(a)}`,
   ],
   update_failed: [
     "package-variant-remove",

@@ -279,7 +279,9 @@ async def test_the_activity_says_where_the_time_of_a_download_went(hass, entry, 
         async_fire_mqtt_message(
             hass,
             f"espnow2mqtt/{MAC}/download",
-            '{"storing_ms":26300,"waiting_ms":400,"lost":14}',
+            '{"storing_ms":26300,"waiting_ms":400,"lost":14,"size":430000,"long_fast":0,'
+            '"long":0,"fast":400,"normal":30,"mbit_11":1900,"mbit_5":0,"mbit_1":150,'
+            '"unconfirmed":2,"packet_us":1900}',
         )
         await hass.async_block_till_done()
     broker.say("1.3.0 (build 5)", "1.3.0 (build 5)")
@@ -287,6 +289,7 @@ async def test_the_activity_says_where_the_time_of_a_download_went(hass, entry, 
     activity = entry.runtime_data.snapshot()["activity"]
     updated = next(e for e in activity if e["type"] == "updated")
     assert (updated["storing"], updated["waiting"], updated["lost"]) == (26, 0, 14)
+    assert (updated["size"], updated["fast"], updated["mbit_11"]) == (430000, 400, 1900)
 
 
 async def test_only_administrators_upload(hass, hass_client, hass_read_only_access_token, broker):

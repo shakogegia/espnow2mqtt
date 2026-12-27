@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -130,6 +131,16 @@ struct DownloadReport {
   uint32_t storing_ms = 0;  // in the flash
   uint32_t waiting_ms = 0;  // for data that the bridge didn't have yet
   uint32_t lost = 0;        // answers that didn't come, or not completely
+};
+
+// How the bridge sent a firmware. It counts this itself.
+struct Delivery {
+  uint32_t size = 0;                        // of the firmware
+  std::array<uint32_t, kAllWays + 1> answers{};  // with data, by Fetch::ways
+  // That the radio of the device confirmed, by Rate, and those that it didn't
+  std::array<uint32_t, kRates> packets{};
+  uint32_t unconfirmed = 0;
+  uint64_t radio_us = 0;     // that all packets took
 };
 
 uint32_t pack(const DownloadReport& report);
