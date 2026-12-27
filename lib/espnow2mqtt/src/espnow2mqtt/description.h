@@ -136,7 +136,7 @@ std::string without_library_version(std::string sw_version);
 
 // What the bridge stores at most for one device, so that a device can't fill
 // its memory. A device checks the same limits before it sends anything.
-constexpr size_t kMaxStoredDescription = 2048;
+constexpr size_t kMaxStoredDescription = 4096;  // 64 usual sensors. It was 2048 before 0.33.0
 constexpr size_t kMaxStoredEntities = 64;  // where each attribute counts as one more
 
 // Keys that start with this belong to the entities that the library adds.

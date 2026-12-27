@@ -157,6 +157,7 @@ void Bridge::save_open_links(Effects& out) const {
 
 // The value can be a report or a command that the device is going to follow.
 void Bridge::note_state(Device& device, const Entity& entity, const Value& value) {
+  if (entity.kind == EntityKind::Cover) return note_cover(device.known[entity.id], value);
   if (!can_toggle(entity.kind)) return;
   KnownState& known = device.known[entity.id];
   if (std::exchange(known.from_broker, false)) known.on.reset();
@@ -166,6 +167,30 @@ void Bridge::note_state(Device& device, const Entity& entity, const Value& value
     if (const std::optional<float> on = all->get(Attr::On)) known.on = *on > 0;
     if (const auto brightness = all->get(Attr::Brightness)) known.brightness = brightness;
   }
+}
+
+// Where a cover goes, or where it went the last time. A cover that stopped on its way keeps
+// that, so the next press sends it back.
+void Bridge::note_cover(KnownState& known, const Value& value) {
+  const Attributes* all = std::get_if<Attributes>(&value);
+  if (!all) return;
+  known.from_broker = false;
+  if (const std::optional<float> motion = all->get(Attr::Motion)) {
+    known.moving = *motion > 0;
+    if (known.moving) known.up = *motion == static_cast<float>(Motion::Opening);
+  }
+  if (const std::optional<float> position = all->get(Attr::Position)) {
+    if (*position >= 100 || *position <= 0 || !known.up) known.up = *position > 0;
+  }
+}
+
+// What the bridge has to know of a control before it can run this link.
+bool Bridge::knows_enough(const ControlLink& link, const Entity& entity) const {
+  const KnownState known = known_state(link);
+  if (entity.kind == EntityKind::Cover) {
+    return parse_action(link.command).command != kNext || known.up.has_value();
+  }
+  return !can_toggle(entity.kind) || known.on.has_value();
 }
 
 KnownState Bridge::known_state(const ControlLink& link) const {
@@ -194,7 +219,7 @@ void Bridge::ask_known_states(Effects& out) {
     if (target == devices_.end() || !target->second.stored) continue;
     const Description description = target->second.stored->decode();
     const Entity* entity = find_entity(description, running.link.control);
-    if (!entity || !can_toggle(entity->kind) || known_state(running.link).on) continue;
+    if (!entity || knows_enough(running.link, *entity)) continue;
     std::string topic = state_topic(running.link.target, entity->key);
     if (std::find(asked_states_.begin(), asked_states_.end(), topic) != asked_states_.end()) {
       continue;
@@ -210,10 +235,12 @@ bool Bridge::hear_known_state(std::string_view topic, std::string_view payload, 
   for (const RunningLink& running : links_) {
     if (state_topic(running.link.target, running.link.control) != topic) continue;
     const auto target = devices_.find(running.link.target);
-    // What the device has said since then is newer
-    if (target == devices_.end() || !target->second.stored || known_state(running.link).on) break;
+    if (target == devices_.end() || !target->second.stored) break;
     const Description description = target->second.stored->decode();
-    if (const Entity* entity = find_entity(description, running.link.control)) {
+    const Entity* entity = find_entity(description, running.link.control);
+    // What the device has said since then is newer. Another link can still need it
+    if (entity && knows_enough(running.link, *entity)) continue;
+    if (entity) {
       KnownState known = parse_known_state(payload);
       known.from_broker = true;
       target->second.known[entity->id] = known;
@@ -266,12 +293,14 @@ void Bridge::follow_value(RunningLink& running, const Entity& entity, const Valu
 void Bridge::begin(RunningLink& running, Wanted wanted, uint64_t now, Effects& out) {
   const ControlLink& link = running.link;
   const LinkAction action = parse_action(link.command);
-  // Without one, nothing sets it back
-  const std::string_view back = action.back_after_s ? opposite(action.command) : "";
   const KnownState known = known_state(link);
   const std::string command = command_for(action.command, known);
   if (command.empty()) return;
-  const Result<void> done = action.back_after_s && back.empty()
+  const bool can_end = !opposite(action.command).empty();
+  // Without one, nothing sets it back. A toggle that turns it off has nothing to undo
+  const bool ends = action.back_after_s && !(action.command == kToggle && command == "OFF");
+  const std::string_view back = ends ? opposite(action.command) : "";
+  const Result<void> done = action.back_after_s && !can_end
                                 ? Result<void>(Error::BadValue)
                                 : control(link, command, wanted, now, out);
   if (!done) return tell_failure(link, done.error(), out);
@@ -408,7 +437,9 @@ Result<void> Bridge::control(const ControlLink& link, std::string_view command, 
   if (!entity) return Error::UnknownEntity;
   // Whoever can write to the broker could do it anyway, but then it is no mistake
   if (!can_be_linked(*entity)) return Error::Unsupported;
-  if (link.command == kToggle && !can_toggle(entity->kind)) return Error::BadValue;
+  const std::string_view word = parse_action(link.command).command;
+  if (word == kToggle && !can_toggle(entity->kind)) return Error::BadValue;
+  if (word == kNext && entity->kind != EntityKind::Cover) return Error::BadValue;
   const std::optional<uint64_t> usual =
       command_deadline(description, *entity, target.listening, now);
   CommandQueue::Lifetime life{usual};

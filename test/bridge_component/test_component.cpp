@@ -908,7 +908,43 @@ TEST(all_devices_with_the_largest_descriptions_fit_the_flash) {
   for (uint8_t i = 0; i < kMaxDevices; i++)
     chip.flash["e2m_devices/" + mac_text({2, 0, 0, 0, 0, i})] = Bytes(16 + kMaxStoredDescription);
   chip.written = chip.flash;
-  CHECK(chip.used_entries() < chip.flash_entries / 4);
+  CHECK(chip.used_entries() < chip.flash_entries / 3);
+}
+
+TEST(a_device_with_64_usual_sensors_works) {
+  World world(0);
+  Description meter = describe("Energy meter");
+  for (uint8_t i = meter.entities.size(); i < kMaxStoredEntities; i++) {
+    Entity sensor;
+    sensor.id = i + 1;
+    sensor.kind = EntityKind::Sensor;
+    sensor.name = "Phase " + std::to_string(i) + " power";
+    sensor.key = "phase_" + std::to_string(i) + "_power";
+    sensor.unit = "W";
+    sensor.device_class = "power";
+    sensor.state_class = "measurement";
+    meter.entities.push_back(sensor);
+  }
+  const Result<Bytes> encoded = encode(meter);
+  REQUIRE(encoded.ok());
+  CHECK(encoded->size() > 3000);
+  Node &node = world.add(meter);
+  REQUIRE(world.pair(node));
+  world.run(3000);
+  const auto shows_all = [&] {
+    const std::string &shown = chip.retained[node.discovery()];
+    size_t found = 0;
+    for (const Entity &entity : meter.entities)
+      found += shown.find("\"" + entity.name + "\"") != std::string::npos;
+    return found == meter.entities.size();
+  };
+  CHECK(shows_all());
+  // The bridge has it in flash
+  chip.retained.erase(node.discovery());
+  world.start();
+  world.run(8000);
+  CHECK(shows_all());
+  CHECK(is_useful(world, node));
 }
 
 // Backup
