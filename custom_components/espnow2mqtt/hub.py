@@ -247,9 +247,17 @@ class Update:
     installed: str
     latest: str
     in_progress: bool
-    percent: int | None  # none until the download starts
+    percent: int | None  # none until the download starts, and 100 while the device restarts
     problem: str  # why the last try failed
     product: str  # which firmware fits, or empty if the bridge is too old to say it
+
+
+@dataclass
+class Download:
+    """The last time that a device got a firmware from the bridge, from the start to the end."""
+
+    started: datetime
+    seconds: int | None = None
 
 
 @dataclass
@@ -372,6 +380,7 @@ class Hub:
         self._devices: dict[str, Device] = {}
         self._contacts: dict[str, Contact] = {}
         self._updates: dict[str, Update] = {}
+        self._downloads: dict[str, Download] = {}
         self._bridge_ids: dict[str, tuple[str, str]] = {}  # bridge name to its MAC and title
         self._activity: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._doings: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
@@ -1581,15 +1590,28 @@ class Hub:
             )
             self._find_offer(mac)
             if before and not retained:
+                self._time_download(mac, before, update)
                 if before.installed != installed:
-                    self._log("updated", device=mac, detail=installed)
+                    download = self._downloads.pop(mac, None)
+                    seconds = download.seconds if download else None
+                    self._log("updated", device=mac, detail=installed, seconds=seconds)
                 elif update.problem and before.in_progress and not update.in_progress:
                     self._log(
                         "update_failed", device=mac, detail=update.latest, message=update.problem
                     )
         else:
             self._updates.pop(mac, None)
+            self._downloads.pop(mac, None)
         self._changed()
+
+    def _time_download(self, mac: str, before: Update, update: Update) -> None:
+        if update.percent == before.percent:
+            return
+        # It is 0 again if the device lost the connection and starts from the beginning
+        if update.percent == 0:
+            self._downloads[mac] = Download(dt_util.utcnow())
+        elif update.percent == 100 and (download := self._downloads.get(mac)):
+            download.seconds = round((dt_util.utcnow() - download.started).total_seconds())
 
     async def _async_call(self, mac: str, call: dict[str, Any]) -> None:
         result = await self._approvals.async_call(mac, call)

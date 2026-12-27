@@ -1796,6 +1796,25 @@ def test_devices_that_changed_in_esphome_get_their_firmware_from_the_list(page):
     expect(line).to_be_hidden()
 
 
+def test_the_activity_says_how_long_a_download_took(page):
+    with_data(
+        page,
+        """(data) => {
+            const { mac, name } = data.devices.find((d) => d.name === "Desk panel");
+            const about = { type: "updated", mac, name, time: new Date().toISOString() };
+            data.activity = [
+                { ...about, detail: "1.3.0", seconds: null },
+                { ...about, detail: "1.4.0", seconds: 118 },
+            ];
+            return data;
+        }""",
+    )
+    entries = card(page, "Recent activity").get_by_role("listitem")
+    expect(entries.first).to_contain_text("Desk panel now runs 1.4.0")
+    expect(entries.first).to_contain_text("The download took 1:58 minutes.")
+    expect(entries.last).not_to_contain_text("The download took")
+
+
 def test_a_key_from_the_command_line(page):
     pem = firmware.make_key()
     open_device(page, "Mailbox")
