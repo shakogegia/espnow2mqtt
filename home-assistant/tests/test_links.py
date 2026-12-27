@@ -5,6 +5,7 @@ import os
 import subprocess
 
 import pytest
+from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_mqtt_message
 
 from custom_components.espnow2mqtt.const import DOMAIN
@@ -261,6 +262,50 @@ async def test_one_place_has_one_link_also_if_it_is_off(entry, add, change_links
     assert await change_links(add=[{**on, "control": "door"}], paused=True) == "invalid_link"
     assert await change_links(remove=[on]) is None
     assert shown(entry) == []
+
+
+async def test_nothing_is_lost_if_the_broker_fails(hass, entry, add, mqtt_mock, hass_storage):
+    assert await add("ON") is None
+    link = {**LINK, "command": "ON"}
+    line = f"{BUTTON} {MARK} button {LAMP} light ON long press"
+    hub, saved = entry.runtime_data, lambda: hass_storage[f"{DOMAIN}.paused_links"]["data"]
+    state = lambda: [(k["command"], k["paused"]) for k in shown(entry)]
+
+    # Turning it off: the bridge still runs it, and the page says so
+    mqtt_mock.async_publish.side_effect = HomeAssistantError("The broker doesn't answer")
+    with pytest.raises(HomeAssistantError):
+        await hub.async_change_links("bridge", [link], [link], paused=True)
+    assert state() == [("ON", False)]
+    # The same again works, and is still there after a restart
+    mqtt_mock.async_publish.side_effect = None
+    await hub.async_change_links("bridge", [link], [link], paused=True)
+    assert state() == [("ON", True)]
+    assert last_list(mqtt_mock) == FORMAT
+    assert saved() == {"bridge": f"{FORMAT}\n{line}"}
+
+    # Turning it on: it stays off, here and in the file
+    mqtt_mock.async_publish.side_effect = HomeAssistantError("The broker doesn't answer")
+    with pytest.raises(HomeAssistantError):
+        await hub.async_change_links("bridge", [link], [link])
+    assert state() == [("ON", True)]
+    assert saved() == {"bridge": f"{FORMAT}\n{line}"}
+    mqtt_mock.async_publish.side_effect = None
+    await hub.async_change_links("bridge", [link], [link])
+    assert state() == [("ON", False)]
+    assert line in last_list(mqtt_mock)
+    assert saved() == {}
+
+
+async def test_what_the_bridge_runs_is_not_off(hass, entry, add, change_links, hass_storage):
+    link = {**LINK, "command": "ON"}
+    assert await change_links(add=[link], paused=True) is None
+    # Somebody else writes the list of the bridge
+    line = f"{BUTTON} {MARK} button {LAMP} light OFF long press"
+    await send(hass, f"{BRIDGE}/links", f"{FORMAT}\n{line}")
+    assert [(k["command"], k["paused"]) for k in shown(entry)] == [("OFF", False)]
+    # The next change forgets the one that nobody sees
+    assert await add("ON", control="relay") is None
+    assert hass_storage[f"{DOMAIN}.paused_links"]["data"] == {}
 
 
 async def test_what_is_off_stays_off_after_a_restart(hass, entry, change_links, mqtt_mock):

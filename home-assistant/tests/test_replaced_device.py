@@ -145,6 +145,18 @@ async def test_what_is_turned_off_goes_to_the_new_device_too(hass, entry, new, w
     assert [(k["paused"], k["new_key"]) for k in shown(entry)] == [(False, False)]
 
 
+async def test_what_the_new_device_does_already_wins(hass, entry, new, ws, change_links):
+    link = {"source": BUTTON, "trigger": "button", "when": "long press", "target": LAMP}
+    link = {**link, "control": "light", "command": "ON"}
+    assert await change_links(add=[link], paused=True) is None
+    assert await change_links(add=[{**link, "source": NEW, "command": "OFF"}]) is None
+    assert (await ws("replace_device", mac=BUTTON, by=NEW))["success"]
+    # One press and one light have one entry, and the bridge goes on with its own
+    assert [(k["source"], k["command"], k["paused"]) for k in shown(entry)] == [(NEW, "OFF", False)]
+    assert await change_links(remove=[{**link, "source": NEW, "command": "OFF"}]) is None
+    assert shown(entry) == []
+
+
 async def test_a_link_that_the_new_one_cannot_have_goes(hass, entry, new, ws, add, mqtt_mock):
     assert await add("TOGGLE") is None
     other = "a40203040506"

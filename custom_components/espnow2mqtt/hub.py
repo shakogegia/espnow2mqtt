@@ -444,6 +444,7 @@ class Hub:
         # hears of them, so they are also off after its restart.
         self._paused: dict[str, list[Link]] = {}
         self._paused_store = stored_paused_links(hass)
+        self._paused_unsaved = False
         self._save_waits = False
         # From before the restart, by the name of the bridge
         self._offline: dict[str, datetime] = {}
@@ -501,6 +502,7 @@ class Hub:
         """Save the contacts and the activity now."""
         await self._store.async_save(self._saved())
         await self._activity_store.async_save(self._all_activity())
+        await self._async_save_paused()
 
     # What the page shows
 
@@ -583,7 +585,7 @@ class Hub:
             },
             "links": [
                 self._link_snapshot(link, bridge.name, paused=paused)
-                for paused, links in enumerate((bridge.links, self._paused.get(bridge.name, [])))
+                for paused, links in enumerate((bridge.links, self._paused_now(bridge)))
                 for link in links
                 if self._has_devices(link)
             ],
@@ -1348,7 +1350,7 @@ class Hub:
                 if {k: v for k, v in vars(link).items() if k != "key_mark"} not in remove
             ]
 
-        links, waiting = kept(bridge.links), kept(self._paused.get(name, []))
+        links, waiting = kept(bridge.links), kept(self._paused_now(bridge))
         for link in map(link_of, add):
             if not self._works(link, name):
                 raise self._error("invalid_link")
@@ -1362,27 +1364,57 @@ class Hub:
             links = [link for link in links if self._has_devices(link)]
         if add and len(links) > bridge.health["max_links"]:
             raise self._error("too_many_links", max=str(bridge.health["max_links"]))
-        # Before the bridge gets its list, so that the page never has a link twice or not at all
-        save = self._set_paused(name, waiting)
-        await self._async_publish_links(bridge, links)
-        if save:
-            await self._async_save_paused()
+        # What is turned off is in the file before the bridge loses it, and what is turned on
+        # leaves the file after the bridge has it. So nothing is lost if the broker fails.
+        turned_on = [
+            link
+            for link in self._paused.get(name, [])
+            if link not in waiting and any(other.same_place(link) for other in links)
+        ]
+        before = bridge.links
+        self._set_paused(name, waiting + turned_on)
+        await self._async_save_paused()
+        try:
+            await self._async_publish_links(bridge, links)
+        except HomeAssistantError:
+            # The bridge still has its old list, unless somebody changed it meanwhile
+            if bridge.links is links:
+                bridge.links = before
+                self._changed()
+            raise
+        self._set_paused(name, waiting)
+        await self._async_save_paused()
 
-    def _set_paused(self, name: str, links: list[Link]) -> bool:
-        """Let these be the links of a bridge that are off. Return if the file needs them."""
+    def _paused_now(self, bridge: Bridge) -> list[Link]:
+        """Return the links of a bridge that are off, without those that it runs after all."""
+        return [
+            link
+            for link in self._paused.get(bridge.name, [])
+            if not any(other.same_place(link) for other in bridge.links)
+        ]
+
+    def _set_paused(self, name: str, links: list[Link]) -> None:
         # Only those of forgotten devices can pile up, because the page doesn't show them
         if len(links) > MAX_PAUSED_LINKS:
             links = [link for link in links if self._has_devices(link)]
-        if links == self._paused.get(name, []):
-            return False
-        self._paused[name] = links
-        self._changed()
-        return True
+        if links != self._paused.get(name, []):
+            self._paused[name] = links
+            self._paused_unsaved = True
+            self._changed()
 
     async def _async_save_paused(self) -> None:
-        await self._paused_store.async_save(
-            {name: links_text(links) for name, links in self._paused.items() if links}
-        )
+        """Write what is off to its file, if that has changed since it was written."""
+        if not self._paused_unsaved:
+            return
+        # Before the file, so that a change during the writing is written after it
+        self._paused_unsaved = False
+        try:
+            await self._paused_store.async_save(
+                {name: links_text(links) for name, links in self._paused.items() if links}
+            )
+        except BaseException:
+            self._paused_unsaved = True
+            raise
 
     async def _async_publish_links(self, bridge: Bridge, links: list[Link]) -> None:
         # At once, because the next change can come before the broker returns this one
@@ -1464,12 +1496,17 @@ class Hub:
                     links.append(moved)
             return links
 
-        save = self._set_paused(name, moved_to_new(self._paused.get(name, [])))
         links = moved_to_new(bridge.links)
+        # The bridge goes on with what it does, also if the other device had that turned off
+        paused = [
+            link
+            for link in moved_to_new(self._paused.get(name, []))
+            if not any(other.same_place(link) for other in links)
+        ]
+        self._set_paused(name, paused)
+        await self._async_save_paused()
         if links != bridge.links:
             await self._async_publish_links(bridge, links)
-        if save:
-            await self._async_save_paused()
 
     async def async_remove_bridge(self, name: str) -> None:
         """Clear the messages of a bridge that is gone or has another name now."""
@@ -1479,8 +1516,8 @@ class Hub:
         if self._bridges[name].online:
             raise self._error("bridge_online")
         mac, _ = self._bridge_ids.get(name, (None, None))
-        if self._set_paused(name, []):
-            await self._async_save_paused()
+        self._set_paused(name, [])
+        await self._async_save_paused()
         await self._clear(*_bridge_topics(name))
         if mac:
             await self._clear(DISCOVERY_TOPIC.format(f"{DOMAIN}_bridge_{mac}"))
