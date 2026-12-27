@@ -530,10 +530,8 @@ TEST(lamp_that_was_out_of_reach_at_the_end_goes_off_later) {
     house.motion(false);
     house.wait_without_lamp(2 * kMinute);
     CHECK(house.open != links_text({}));
-    if (restart) {
-      house.restart();
-      house.motion(false);
-    }
+    // The sensor has nothing new to say after a restart of the bridge
+    if (restart) house.restart();
     house.wait_without_lamp(3 * 60 * kMinute);
     house.lamp_says_hello();
     CHECK(house.lamp_gets() == light(false));
@@ -585,6 +583,34 @@ TEST(what_somebody_wants_meanwhile_counts_more_than_the_end) {
   CHECK(house.lamp_gets() == light(true));
   CHECK(house.lamp_gets().empty());
   house.motion(false);
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(command_that_the_lamp_has_missed_does_not_undo_a_newer_one) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  // The lamp asks once, and misses the answers from then on
+  house.wait(kMinute);
+  house.bridge.on_mqtt_message(kSet, "ON", house.now);
+  house.wait_without_lamp(10 * kMinute);
+  house.lamp_says_hello();
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(restart_after_the_motion_does_not_leave_a_light_on) {
+  SensorHouse house({{"motion", "on", "light", "ON+300"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  house.wait(kMinute);
+  house.restart();
+  house.wait(4 * kMinute);
+  CHECK(house.lamp_gets().empty());
   house.wait(kMinute);
   CHECK(house.lamp_gets() == light(false));
 }

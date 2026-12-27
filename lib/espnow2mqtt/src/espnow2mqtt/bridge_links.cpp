@@ -21,6 +21,8 @@ constexpr uint64_t kLinkLifetimeMs = 60 * 1000;
 // But a pump must not run on because it was out of reach when its time was over.
 constexpr uint64_t kPatientLifetimeMs = 24 * 60 * 60 * 1000;
 
+constexpr std::string_view kGap = "\n\n";  // an older version skips it and what follows
+
 bool can_toggle(EntityKind kind) {
   return kind == EntityKind::Light || kind == EntityKind::Switch || kind == EntityKind::Fan ||
          kind == EntityKind::Siren || kind == EntityKind::Humidifier;
@@ -46,16 +48,27 @@ void Bridge::restore_links(std::string_view links, std::string_view open_links) 
   if (!list) return;
   links_.clear();
   for (ControlLink& link : *list) links_.push_back(RunningLink{std::move(link)});
-  Result<std::vector<ControlLink>> open = parse_links(open_links);
-  if (!open) return;
+  auto finder = [](std::string_view text) {
+    Result<std::vector<ControlLink>> list = parse_links(text);
+    if (!list) list = std::vector<ControlLink>();
+    return [list = std::move(*list)](const ControlLink& link) {
+      return std::find(list.begin(), list.end(), link) != list.end();
+    };
+  };
+  const size_t gap = open_links.find(kGap);
+  const auto was_open = finder(open_links.substr(0, gap));
+  const auto was_over =
+      finder(gap == open_links.npos ? "" : open_links.substr(gap + kGap.size()));
   for (RunningLink& running : links_) {
-    running.open = std::find(open->begin(), open->end(), running.link) != open->end();
-    // Of a sensor, the next value says if it is over
+    running.open = was_open(running.link);
+    if (!running.open) continue;
+    if (was_over(running.link)) start_countdown(running, booted_);
+    // Of a sensor, the next value says if it is over. An older version didn't save the end
     const auto source = devices_.find(running.link.source);
     if (source == devices_.end() || !source->second.stored) continue;
     const Description description = source->second.stored->decode();
     const Entity* entity = find_entity(description, running.link.trigger);
-    if (entity && entity->kind == EntityKind::Event) end(running, booted_);
+    if (entity && entity->kind == EntityKind::Event) start_countdown(running, booted_);
   }
 }
 
@@ -113,12 +126,17 @@ void Bridge::settle_links(Effects& out) {
   take_links(out);
 }
 
+// Those that are open, and then once more those that only have to set something back.
 void Bridge::save_open_links(Effects& out) const {
   std::vector<ControlLink> open;
+  std::vector<ControlLink> over;
   for (const RunningLink& running : links_) {
-    if (running.open) open.push_back(running.link);
+    if (!running.open) continue;
+    open.push_back(running.link);
+    if (running.over()) over.push_back(running.link);
   }
   out.open_links = links_text(open);
+  if (!over.empty()) *out.open_links += std::string(kGap) + links_text(over);
 }
 
 // What happens
@@ -157,7 +175,7 @@ void Bridge::follow_links(const Mac& mac, Device& device, const Description& des
       if (!is_from(running.link, mac, device, entity)) continue;
       if (is_event(running.link, entity, item.value)) {
         begin(running, Wanted::Now, now, out);
-        end(running, now);
+        end(running, now, out);
       } else {
         follow_value(running, entity, item.value, now, out);
       }
@@ -169,14 +187,14 @@ void Bridge::follow_value(RunningLink& running, const Entity& entity, const Valu
                           uint64_t now, Effects& out) {
   if (std::holds_alternative<Unknown>(value)) {
     running.met.reset();
-    return end(running, now);
+    return end(running, now, out);
   }
   // Between the limits, it stays what it was
   const bool met = is_met(entity, running.link.when, value)
                        .value_or(running.met.value_or(running.open));
   const std::optional<bool> before = std::exchange(running.met, met);
   if (before == met) return;
-  if (!met) return end(running, now);
+  if (!met) return end(running, now, out);
   // The first value after a restart is no change. But what follows the sensor has to be
   // as it says.
   const bool sets_back = parse_action(running.link.command).back_after_s.has_value();
@@ -198,16 +216,23 @@ void Bridge::begin(RunningLink& running, Wanted wanted, uint64_t now, Effects& o
   // What was on already stays on, unless that was a link too
   const bool was_so = known.on && *known.on != (back == "ON") && !is_open(link.target, link.control, back);
   close_links(link.target, link.control, back, out);
+  const bool was_over = running.open && running.over();
   running.back_at.reset();
   running.setting_back.reset();
-  if (running.open || back.empty() || was_so) return;
+  if (!running.open && (back.empty() || was_so)) return;
+  if (running.open && !was_over) return;
   running.open = true;
   save_open_links(out);
 }
 
 // What started it is over.
-void Bridge::end(RunningLink& running, uint64_t now) {
-  if (!running.open || running.back_at || running.setting_back) return;
+void Bridge::end(RunningLink& running, uint64_t now, Effects& out) {
+  if (!running.open || running.over()) return;
+  start_countdown(running, now);
+  save_open_links(out);
+}
+
+void Bridge::start_countdown(RunningLink& running, uint64_t now) {
   const uint32_t seconds = parse_action(running.link.command).back_after_s.value_or(0);
   running.back_at = now + uint64_t{seconds} * 1000;
 }
@@ -224,7 +249,7 @@ void Bridge::set_back(uint64_t now, Effects& out) {
     if (source == devices_.end() || source->second.key_mark != link.key_mark ||
         source->second.elsewhere || is_silent(source->second, booted_, now)) {
       running.met.reset();
-      end(running, now);
+      end(running, now, out);
     }
     if (running.back_at && now >= *running.back_at) set_back(running, now, out);
   }
@@ -283,11 +308,11 @@ void Bridge::close_links(const Mac& target, std::string_view control, std::strin
 }
 
 // It has another firmware, so its entities can mean something else.
-void Bridge::restart_links(const Mac& mac, uint64_t now) {
+void Bridge::restart_links(const Mac& mac, uint64_t now, Effects& out) {
   for (RunningLink& running : links_) {
     if (running.link.source != mac) continue;
     running.met.reset();
-    end(running, now);
+    end(running, now, out);
   }
 }
 
@@ -310,18 +335,19 @@ Result<void> Bridge::control(const ControlLink& link, std::string_view command, 
   if (link.command == kToggle && !can_toggle(entity->kind)) return Error::BadValue;
   const std::optional<uint64_t> usual =
       command_deadline(description, *entity, target.listening, now);
-  CommandTime time{usual, std::nullopt};
+  CommandQueue::Lifetime life{usual};
   // A cover would move when nobody expects it, and a siren would sound
   const bool can_wait =
       can_toggle(entity->kind) && (command == "OFF" || !acts_now_or_never(*entity));
   if (wanted != Wanted::Now && can_wait) {
-    time.deadline = now + kPatientLifetimeMs;
+    life.deadline = now + kPatientLifetimeMs;
+    life.patient = true;
     // Whoever gives a lamp power at its wall switch wants light
-    if (wanted == Wanted::Back) time.after_restart = usual;
+    if (wanted == Wanted::Back) life.after_restart = usual;
   } else if (wanted != Wanted::Back) {
-    time.deadline = std::min(usual.value_or(now + kLinkLifetimeMs), now + kLinkLifetimeMs);
+    life.deadline = std::min(usual.value_or(now + kLinkLifetimeMs), now + kLinkLifetimeMs);
   }
-  return set_control(link.target, target, *entity, command, time, now, out);
+  return set_control(link.target, target, *entity, command, life, now, out);
 }
 
 // An old measurement must not switch anything.

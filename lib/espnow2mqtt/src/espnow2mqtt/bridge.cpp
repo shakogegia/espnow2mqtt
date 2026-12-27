@@ -154,7 +154,7 @@ void Bridge::restore(const DeviceRecord& record, const Bytes& settings) {
     for (ReportItem& item : decode_settings(settings, device.stored->hash)) {
       const Entity* entity = find_entity(*description, item.entity_id);
       if (entity && is_setting(*entity)) {
-        device.commands.push(entity->kind, std::move(item), std::nullopt);
+        device.commands.push(entity->kind, std::move(item), {std::nullopt});
       }
     }
   }
@@ -579,7 +579,7 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   drop_recent(mac);
   device.commands.keep_same_controls(previous, *description);
   device.known.clear();
-  restart_links(mac, now);
+  restart_links(mac, now, out);
   device.stored = Stored{std::move(encoded), packet.header.desc_hash};
   out.save.push_back(DeviceRecord{mac, SavedDevice{device.key, device.stored->encoded}});
   if (description->build >= device.update.target) device.update = {};
@@ -747,9 +747,8 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   const Description description = device.stored->decode();
   const Entity* entity = find_entity(description, target.key);
   if (!entity) return Error::UnknownEntity;
-  const CommandTime time{command_deadline(description, *entity, device.listening, now),
-                         std::nullopt};
-  Result<void> done = set_control(target.device, device, *entity, payload, time, now, out);
+  const CommandQueue::Lifetime life{command_deadline(description, *entity, device.listening, now)};
+  Result<void> done = set_control(target.device, device, *entity, payload, life, now, out);
   // Now it is as somebody wants it, and no link sets it back
   if (done) close_links(target.device, target.key, {}, out);
   return done;
@@ -766,17 +765,16 @@ std::optional<uint64_t> Bridge::command_deadline(const Description& description,
 }
 
 Result<void> Bridge::set_control(const Mac& mac, Device& device, const Entity& entity,
-                                 std::string_view command, CommandTime time, uint64_t now,
-                                 Effects& out) {
+                                 std::string_view command, const CommandQueue::Lifetime& life,
+                                 uint64_t now, Effects& out) {
   Result<Value> value = parse_command(entity, command);
   if (!value) return value.error();
   note_state(device, entity, *value);
   if (const Part* whole = std::get_if<Part>(&*value)) {
-    Result<void> pushed = push_parts(device, entity, *whole, time.deadline);
+    Result<void> pushed = push_parts(device, entity, *whole, life.deadline);
     if (!pushed) return pushed;
   } else {
-    device.commands.push(entity.kind, ReportItem{entity.id, std::move(*value)}, time.deadline,
-                         time.after_restart);
+    device.commands.push(entity.kind, ReportItem{entity.id, std::move(*value)}, life);
   }
   save_settings(mac, device, out);
   device.nudge.reset();
@@ -795,7 +793,7 @@ Result<void> Bridge::push_parts(Device& device, const Entity& entity, const Part
     }
   }
   for (Part& part : *parts) {
-    device.commands.push(entity.kind, ReportItem{entity.id, std::move(part)}, deadline);
+    device.commands.push(entity.kind, ReportItem{entity.id, std::move(part)}, {deadline});
   }
   return {};
 }

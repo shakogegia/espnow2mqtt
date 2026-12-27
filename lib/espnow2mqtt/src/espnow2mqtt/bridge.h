@@ -332,6 +332,7 @@ class Bridge {
     std::optional<bool> met{};  // what the last value of its sensor said
     // It has set something that it has to set back, after the end of what started it
     bool open = false;
+    bool over() const { return back_at || setting_back; }
     std::optional<uint64_t> back_at{};  // since that end
     std::optional<uint8_t> setting_back{};  // the control, until its device has the command
   };
@@ -401,13 +402,9 @@ class Bridge {
   static std::optional<uint64_t> command_deadline(const Description& description,
                                                   const Entity& entity, bool listening,
                                                   uint64_t now);
-  struct CommandTime {
-    std::optional<uint64_t> deadline;
-    std::optional<uint64_t> after_restart;  // of the device, if that changes the deadline
-  };
   Result<void> set_control(const Mac& mac, Device& device, const Entity& entity,
-                           std::string_view command, CommandTime time, uint64_t now,
-                           Effects& out);
+                           std::string_view command, const CommandQueue::Lifetime& life,
+                           uint64_t now, Effects& out);
   void save_settings(const Mac& mac, Device& device, Effects& out);
   void forget(const Mac& mac, uint64_t now, Effects& out);
   void tell_watched(const Header& header, Device& device, Effects& out);
@@ -452,7 +449,8 @@ class Bridge {
   // Why a link sets something, which says for how long a device can be out of reach
   enum class Wanted { Now, WhileMet, Back };
   void begin(RunningLink& running, Wanted wanted, uint64_t now, Effects& out);
-  static void end(RunningLink& running, uint64_t now);
+  void end(RunningLink& running, uint64_t now, Effects& out);
+  static void start_countdown(RunningLink& running, uint64_t now);
   void set_back(uint64_t now, Effects& out);
   void set_back(RunningLink& running, uint64_t now, Effects& out);
   bool still_sets_back(const RunningLink& running) const;
@@ -460,7 +458,7 @@ class Bridge {
   void close(RunningLink& running, Effects& out) const;
   void close_links(const Mac& target, std::string_view control, std::string_view back,
                    Effects& out);
-  void restart_links(const Mac& mac, uint64_t now);
+  void restart_links(const Mac& mac, uint64_t now, Effects& out);
   static void tell_failure(const ControlLink& link, Error error, Effects& out);
   Result<void> control(const ControlLink& link, std::string_view command, Wanted wanted,
                        uint64_t now, Effects& out);

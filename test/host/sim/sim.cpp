@@ -1203,6 +1203,10 @@ class World {
       if (node.config.listening) node.busy_until = g_now + 100 * 1000;
     }
     set_doors(false);
+    if (random_.chance(0.5)) {
+      while (g_now < nodes_[1].busy_until - 10000 && g_failures == 0) step();
+      reboot_bridge();
+    }
     settle();
   }
 
