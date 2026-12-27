@@ -1590,6 +1590,18 @@ TEST(a_bridge_does_not_leave_its_channel_during_a_pairing_or_an_update) {
   CHECK(is_useful(world, node));
 }
 
+TEST(a_bridge_is_there_for_a_computer_that_was_off_for_a_month) {
+  if (!OVER_USB)
+    return;
+  World world;
+  chip.cable = false;
+  world.run(15 * 1000);
+  chip.now += uint64_t{30} * 24 * 60 * 60 * 1000;
+  chip.cable = true;
+  world.run(5000);
+  CHECK(world.program().usb.is_connected());
+}
+
 TEST(a_radio_that_can_not_listen_stays_on_its_channel) {
   if (!OVER_USB)
     return;

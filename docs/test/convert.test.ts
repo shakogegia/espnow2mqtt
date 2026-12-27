@@ -154,6 +154,11 @@ test('several things that go from the end of a line in the short form', () => {
   assert.equal(line('{platform: adc, qos: 1, pin: 3, retain: false, state_topic: a/b }'), '{platform: adc, pin: 3 }')
 })
 
+test('levels for the log of the network', () => {
+  const logger = 'logger:\n  logs:\n    mqtt.component: WARN\n    api.service: ERROR\n    http_request.arduino: NONE\n'
+  assert.deepEqual(todos(`${ESP}${WIFI}${logger}`), [])
+})
+
 test('lines from Windows', () => {
   assert.equal(convert(`${ESP}${WIFI}`.replaceAll('\n', '\r\n')).text, convert(`${ESP}${WIFI}`).text)
 })

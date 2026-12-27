@@ -6,6 +6,27 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-27
+
+Updates through [a relay](https://shakogegia.github.io/espnow2mqtt/relay) take much less time. [Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) turns a light or a pump off again even if it was out of reach at that moment or the bridge restarted.
+
+Update the Home Assistant integration first, then the bridge, then your relays, and then your other devices. Updates through a relay are at their fastest once the bridge, the relay and the device all have this version. What you don't update keeps working.
+
+The faster updates have passed all automatic tests, but nobody has tried them on real boards yet.
+
+### Changed
+
+- Updates through a relay take much less time ([#492](https://github.com/shakogegia/espnow2mqtt/issues/492)). A relay passes on long and fast packets too, and sends them straight to the device, so that nothing gets lost without notice. The bridge, the relay and the device need this version for all of it. A new bridge or relay alone already helps a little. If a device reaches several relays, its updates now go through an ESP32 and not an ESP8266, because an ESP8266 can only pass on short packets.
+- A device's page shows **Values and controls** above **Install new firmware**, unless the device was changed in ESPHome or needs a file for a new version ([#490](https://github.com/shakogegia/espnow2mqtt/issues/490)).
+
+### Fixed
+
+- [Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) turns a light, a pump or a fan off again even if it was out of reach when its time was over, or if the bridge restarted at that moment. A fan that follows a sensor also starts once it is back ([#498](https://github.com/shakogegia/espnow2mqtt/issues/498)).
+- After a restart of the bridge, a device that is always on gets commands at once again. Before, the first one could take up to 50 seconds ([#499](https://github.com/shakogegia/espnow2mqtt/issues/499)).
+- An update no longer stops for a while when all its data goes to a relay that has just lost its power ([#495](https://github.com/shakogegia/espnow2mqtt/issues/495)).
+- One odd message on the MQTT broker, such as half an emoji in a device's name, can no longer stop the whole **ESP-NOW** page ([#507](https://github.com/shakogegia/espnow2mqtt/issues/507)).
+- After a restart of the bridge, the first press of a button with [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) turns a light off if it is on. Before, only the second press did ([#505](https://github.com/shakogegia/espnow2mqtt/issues/505)).
+
 ## [0.26.0] - 2026-12-27
 
 [Updates over ESP-NOW](https://shakogegia.github.io/espnow2mqtt/updates) no longer take many minutes or fail when a relay is near the device. They are faster on an ESP32, and go on where they stopped after a lost connection.
@@ -724,7 +745,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.23.1...v0.24.0

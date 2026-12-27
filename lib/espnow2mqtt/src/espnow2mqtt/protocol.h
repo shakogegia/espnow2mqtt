@@ -9,7 +9,7 @@
 
 namespace e2m {
 
-inline constexpr char kLibraryVersion[] = "0.26.0";
+inline constexpr char kLibraryVersion[] = "0.27.0";
 
 constexpr uint8_t kProtocolVersion = 1;
 constexpr size_t kMaxFrame = 250;

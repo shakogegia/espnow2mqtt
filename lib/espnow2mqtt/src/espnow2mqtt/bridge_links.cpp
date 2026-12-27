@@ -112,6 +112,7 @@ void Bridge::take_links(Effects& out) {
   };
   const bool same_open = count_open(links) == count_open(links_);
   links_ = std::move(links);
+  ask_known_states(out);
   if (!same_open) save_open_links(out);
   out.links = links_text(heard);
   out.news.push_back("Links between devices: " + std::to_string(links_.size()));
@@ -124,6 +125,7 @@ void Bridge::settle_links(Effects& out) {
         Publish{own_.topic(kLinksPart), links_text(control_links()), true, true});
   }
   take_links(out);
+  ask_known_states(out);
 }
 
 // Those that are open, and then once more those that only have to set something back.
@@ -145,6 +147,7 @@ void Bridge::save_open_links(Effects& out) const {
 void Bridge::note_state(Device& device, const Entity& entity, const Value& value) {
   if (!can_toggle(entity.kind)) return;
   KnownState& known = device.known[entity.id];
+  if (std::exchange(known.from_broker, false)) known.on.reset();
   if (const bool* on = std::get_if<bool>(&value)) {
     known.on = *on;
   } else if (const Attributes* all = std::get_if<Attributes>(&value)) {
@@ -161,6 +164,53 @@ KnownState Bridge::known_state(const ControlLink& link) const {
   if (!entity) return {};
   const auto known = target->second.known.find(entity->id);
   return known == target->second.known.end() ? KnownState{} : known->second;
+}
+
+// A bridge that has just started doesn't know if a light is on, but the broker does.
+void Bridge::ask_known_states(Effects& out) {
+  if (!connected()) return;
+  const auto unused = std::stable_partition(
+      asked_states_.begin(), asked_states_.end(), [&](const std::string& topic) {
+        return std::any_of(links_.begin(), links_.end(), [&](const RunningLink& r) {
+          return state_topic(r.link.target, r.link.control) == topic;
+        });
+      });
+  std::move(unused, asked_states_.end(), std::back_inserter(out.unsubscribe));
+  asked_states_.erase(unused, asked_states_.end());
+  for (const RunningLink& running : links_) {
+    const auto target = devices_.find(running.link.target);
+    if (target == devices_.end() || !target->second.stored) continue;
+    const Description description = target->second.stored->decode();
+    const Entity* entity = find_entity(description, running.link.control);
+    if (!entity || !can_toggle(entity->kind) || known_state(running.link).on) continue;
+    std::string topic = state_topic(running.link.target, entity->key);
+    if (std::find(asked_states_.begin(), asked_states_.end(), topic) != asked_states_.end()) {
+      continue;
+    }
+    out.subscribe.push_back(topic);
+    asked_states_.push_back(std::move(topic));
+  }
+}
+
+bool Bridge::hear_known_state(std::string_view topic, std::string_view payload, Effects& out) {
+  const auto asked = std::find(asked_states_.begin(), asked_states_.end(), topic);
+  if (asked == asked_states_.end()) return false;
+  for (const RunningLink& running : links_) {
+    if (state_topic(running.link.target, running.link.control) != topic) continue;
+    const auto target = devices_.find(running.link.target);
+    // What the device has said since then is newer
+    if (target == devices_.end() || !target->second.stored || known_state(running.link).on) break;
+    const Description description = target->second.stored->decode();
+    if (const Entity* entity = find_entity(description, running.link.control)) {
+      KnownState known = parse_known_state(payload);
+      known.from_broker = true;
+      target->second.known[entity->id] = known;
+    }
+    break;
+  }
+  out.unsubscribe.push_back(std::move(*asked));
+  asked_states_.erase(asked);
+  return true;
 }
 
 void Bridge::follow_links(const Mac& mac, Device& device, const Description& description,
@@ -213,8 +263,10 @@ void Bridge::begin(RunningLink& running, Wanted wanted, uint64_t now, Effects& o
                                 ? Result<void>(Error::BadValue)
                                 : control(link, command, wanted, now, out);
   if (!done) return tell_failure(link, done.error(), out);
-  // What was on already stays on, unless that was a link too
-  const bool was_so = known.on && *known.on != (back == "ON") && !is_open(link.target, link.control, back);
+  // What was on already stays on, unless that was a link too. After a power cut, the broker
+  // can be wrong, and then nothing would turn it off.
+  const bool was_so = known.on && !known.from_broker && *known.on != (back == "ON") &&
+                      !is_open(link.target, link.control, back);
   close_links(link.target, link.control, back, out);
   const bool was_over = running.open && running.over();
   running.back_at.reset();
