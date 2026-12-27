@@ -66,7 +66,9 @@ from esphome.const import (
     CONF_DATA,
     CONF_DEVICE,
     CONF_DEVICE_CLASS,
+    CONF_ENTITY_CATEGORY,
     CONF_ENTITY_ID,
+    CONF_EVENT_TYPES,
     CONF_EXPIRE_AFTER,
     CONF_HUMIDITY,
     CONF_ICON,
@@ -79,12 +81,14 @@ from esphome.const import (
     CONF_ON_CONNECT,
     CONF_ON_DISCONNECT,
     CONF_ON_VALUE,
+    CONF_OPTIONS,
     CONF_PIN,
     CONF_PLATFORM,
     CONF_RUN_DURATION,
     CONF_SENSORS,
     CONF_SLEEP_DURATION,
     CONF_STATE,
+    CONF_STATE_CLASS,
     CONF_STOP_ACTION,
     CONF_SWITCHES,
     CONF_SWITCH,
@@ -93,6 +97,7 @@ from esphome.const import (
     CONF_TRIGGER_ID,
     CONF_TURN_OFF_ACTION,
     CONF_TURN_ON_ACTION,
+    CONF_UNIT_OF_MEASUREMENT,
     CONF_VERSION,
     CONF_VOLUME,
     PLATFORM_ESP32,
@@ -163,6 +168,7 @@ LIBRARY = Path(__file__).resolve().parents[2] / "lib" / "espnow2mqtt"
 
 # Limits of the library
 MAX_ENTITIES = 64  # kMaxStoredEntities. The device also counts what a light and the like can do
+MAX_DESCRIPTION = 2048  # kMaxStoredDescription
 MAX_OPTIONAL = 32
 MAX_PAIRING_CODE = 32
 SAFE_PAIRING_CODE = 6
@@ -227,6 +233,19 @@ ENTITY_LISTS = {
     CONF_CAMERAS: esp32_camera.ESP32Camera,
 }
 
+
+# What the device tells about each entity, for _description_size()
+HEADER_SIZE = 30  # the version, the chip and the count
+DESCRIBED = (
+    CONF_UNIT_OF_MEASUREMENT,
+    CONF_DEVICE_CLASS,
+    CONF_STATE_CLASS,
+    CONF_ENTITY_CATEGORY,
+    CONF_ICON,
+)
+CHOICES = {CONF_SELECTS: CONF_OPTIONS, CONF_EVENTS: CONF_EVENT_TYPES}
+# The decimals, the range, and the count of the choices
+FIXED_SIZES = {CONF_SENSORS: 3, CONF_NUMBERS: 12, CONF_TEXTS: 12, CONF_SELECTS: 1, CONF_EVENTS: 1}
 
 # Only these have no value until something measures it
 READING_LISTS = (CONF_SENSORS, CONF_BINARY_SENSORS, CONF_TEXT_SENSORS)
@@ -460,25 +479,27 @@ OWN_ENTITY_LISTS = {
 }
 
 
-def _shown_entities(value: Any) -> Iterator[ConfigType]:
-    """Yield every entity of a configuration that ESPHome would show, also those in a sensor's."""
+def _all_entities(value: Any) -> Iterator[ConfigType]:
+    """Yield every entity of a configuration, also those in a sensor's."""
     if isinstance(value, list):
         for item in value:
-            yield from _shown_entities(item)
+            yield from _all_entities(item)
     elif isinstance(value, dict):
         id_ = value.get(CONF_ID)
-        # ESPHome makes an entity without a name internal
         if (
             isinstance(id_, ID)
             and id_.is_declaration
             and isinstance(id_.type, MockObjClass)
             and id_.type.inherits_from(cg.EntityBase)
-            and CONF_NAME in value
-            and not value.get(CONF_INTERNAL)
         ):
             yield value
         for item in value.values():
-            yield from _shown_entities(item)
+            yield from _all_entities(item)
+
+
+def _is_shown(entity: ConfigType) -> bool:
+    # ESPHome makes an entity without a name internal
+    return CONF_NAME in entity and not entity.get(CONF_INTERNAL)
 
 
 def _kind(entity: ConfigType) -> str | None:
@@ -502,7 +523,8 @@ def _others(full_config: ConfigType) -> list[ConfigType]:
         entity
         for name, component in full_config.items()
         if name != DOMAIN
-        for entity in _shown_entities(component)
+        for entity in _all_entities(component)
+        if _is_shown(entity)
     ]
 
 
@@ -580,6 +602,30 @@ def _check_entities(config: ConfigType) -> ConfigType:
             raise cv.Invalid(f"Two entities have the key '{key}'", path=[name, index])
         seen.add(key)
     return config
+
+
+def _wire_size(text: Any) -> int:
+    """Return how many bytes a text takes, with its length in front of it."""
+    cut = str(text or "").encode()[:MAX_STRING].decode(errors="ignore")
+    return 1 + len(cut.encode())
+
+
+def _description_size(config: ConfigType, full_config: ConfigType) -> int:
+    """Return how many bytes the device needs at least to describe itself, as encode() does it.
+
+    What a light and the like can do is missing, because only the device knows that.
+    """
+    configs = {entity[CONF_ID].id: entity for entity in _all_entities(full_config)}
+    size = HEADER_SIZE + _wire_size(CORE.friendly_name or CORE.name)
+    for name, _, listed in _entities(config):
+        if listed.get(CONF_OPTIONAL):
+            continue
+        entity = {**configs.get(listed[CONF_ID].id, {}), **listed}
+        size += 3 + _wire_size(entity[CONF_KEY]) + _wire_size(entity.get(CONF_NAME))
+        size += sum(_wire_size(entity[field]) for field in DESCRIBED if entity.get(field))
+        size += FIXED_SIZES.get(name, 0)
+        size += sum(_wire_size(choice) for choice in entity.get(CHOICES.get(name), ()))
+    return size
 
 
 def _pairing_code(value: Any) -> str:
@@ -757,6 +803,12 @@ def _final_validate(config: ConfigType) -> ConfigType:
     if _is_automatic(config):
         config = _with_all_entities(config, full_config)
     _warn_about_the_rest(config, full_config)
+    if (size := _description_size(config, full_config)) > MAX_DESCRIPTION:
+        raise cv.Invalid(
+            f"The names, units and so on of {len(_entities(config))} entities take {size} bytes or "
+            f"more, but a bridge keeps only {MAX_DESCRIPTION} for each device. Give 'internal: true' "
+            "to entities that you don't need in Home Assistant, or use shorter names and ids"
+        )
 
     if CONF_PAIRING_CODE not in config and _opens_a_door(config, full_config):
         _LOGGER.warning(

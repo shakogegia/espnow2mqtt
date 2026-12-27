@@ -511,6 +511,20 @@ TEST(a_humidifier_from_other_entities) {
            string(R"({"state":"ON","humidity":45,"current_humidity":62,"mode":"Fast","action":"drying"})"));
 }
 
+TEST(a_select_with_a_long_option) {
+  Select mode;
+  std::string option = "x";
+  for (int i = 0; i < 40; ++i)
+    option += "\u0416";
+  mode.traits.set_options({"Off", option.c_str()});
+  Device device(&mode);
+  // Without half a letter at the end
+  const std::string cut = option.substr(0, 63);
+  CHECK(device.describes(R"("options":["Off",")" + cut + R"("])"));
+  CHECK_EQ(device.set(cut), cut);
+  CHECK_EQ(mode.active_index().value_or(0), size_t{1});
+}
+
 TEST(a_siren) {
   struct On : Trigger<std::string, float> {
   } on;

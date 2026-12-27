@@ -650,6 +650,19 @@ espnow2mqtt_device:
             ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "main"],
         )
 
+    def test_too_much_for_the_bridge(self):
+        # As encode() counts it, without the version
+        meter = "{platform: template, name: Phase %02d power, unit_of_measurement: W, %s}"
+        kind = "device_class: power, state_class: measurement"
+        chip = BASE.split("sensor:")[0].replace("{name: test}", "{name: test, friendly_name: Panel}")
+        for count, internal, size in ((35, "", None), (36, "", 2052), (36, ", internal: true", None)):
+            with self.subTest(count=count, internal=internal):
+                sensors = [meter % (i, kind + internal * (i > 9)) for i in range(count)]
+                text = f"{chip}sensor: [{', '.join(sensors)}]\nespnow2mqtt_device:\n"
+                code, output, _ = esphome(["config"], text)
+                self.assertEqual(code != 0, size is not None, output)
+                self.assertEqual(f"of 36 entities take {size} bytes" in output, size is not None)
+
     def test_too_many(self):
         more = "button:\n" + "".join(
             f"  - {{platform: template, name: Button {i}}}\n" for i in range(61)
