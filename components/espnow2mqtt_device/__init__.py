@@ -63,6 +63,7 @@ from esphome.components.wifi import NO_WIFI_VARIANTS
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_ACTION,
+    CONF_ACTIONS,
     CONF_ATTRIBUTE,
     CONF_BINARY_SENSORS,
     CONF_DATA,
@@ -103,6 +104,7 @@ from esphome.const import (
     CONF_TURN_OFF_ACTION,
     CONF_TURN_ON_ACTION,
     CONF_UNIT_OF_MEASUREMENT,
+    CONF_VARIABLES,
     CONF_VERSION,
     CONF_VOLUME,
     PLATFORM_ESP32,
@@ -181,6 +183,7 @@ MAX_VERSION = 31  # kMaxFirmwareVersion
 PUBLIC_KEY_SIZE = 65  # SigningKey
 MAX_STRING = 63  # kMaxString
 MAX_CALL_DATA = 200  # a call must fit into one packet, together with the names in it
+MAX_ACTION_VALUES = 16  # kMaxActionValues
 
 DOORS = ("door", "garage", "gate")  # opens_a_door()
 
@@ -197,6 +200,7 @@ FOUND_BYTES = 4  # which optional entities had a value
 
 espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
 Espnow2MqttDevice = espnow2mqtt_device_ns.class_("Espnow2MqttDevice", cg.Component)
+ActionTrigger = espnow2mqtt_device_ns.class_("ActionTrigger", automation.Trigger)
 Humidifier = espnow2mqtt_device_ns.class_("Humidifier")
 Infrared = espnow2mqtt_device_ns.class_("Infrared", remote_base.RemoteReceiverListener)
 Notifier = espnow2mqtt_device_ns.class_("Notifier")
@@ -574,6 +578,7 @@ def _with_all_entities(config: ConfigType, full_config: ConfigType) -> ConfigTyp
     """Fill the lists with everything that has a name, because the user made none."""
     lists: ConfigType = {name: [] for name in ENTITY_LISTS}
     keys = {TAG_SCANNER} if _has_action(full_config, "tag_scanned") else set()
+    keys |= {action[CONF_ACTION] for action in config[CONF_ACTIONS]}
     for entity in _others(full_config):
         if kind := _kind(entity):
             key = _automatic_key(entity, _full_name(entity, full_config), keys)
@@ -602,7 +607,7 @@ def _warn_about_the_rest(config: ConfigType, full_config: ConfigType) -> None:
             ", ".join(unknown),
         )
     acts = _has_action(full_config, "call", "tag_scanned")
-    does_more = config[CONF_RELAY] or config[CONF_WATCH] or acts
+    does_more = config[CONF_RELAY] or config[CONF_WATCH] or config[CONF_ACTIONS] or acts
     if not listed and not others and not does_more:
         _LOGGER.warning(
             "Nothing on this device has a 'name', so Home Assistant only shows how well it is connected. "
@@ -620,8 +625,10 @@ def _entities(config: ConfigType) -> list[tuple[str, int, ConfigType]]:
 
 def _check_entities(config: ConfigType) -> ConfigType:
     entities = _entities(config)
-    if len(entities) > MAX_ENTITIES:
-        raise cv.Invalid(f"A device can have {MAX_ENTITIES} entities, not {len(entities)}")
+    # An action takes the place of an entity, though Home Assistant shows none for it
+    actions = config[CONF_ACTIONS]
+    if (count := len(entities) + len(actions)) > MAX_ENTITIES:
+        raise cv.Invalid(f"A device can have {MAX_ENTITIES} entities and actions, not {count}")
     if sum(entity.get(CONF_OPTIONAL, False) for _, _, entity in entities) > MAX_OPTIONAL:
         raise cv.Invalid(f"A device can have {MAX_OPTIONAL} optional entities")
     if len(config[CONF_PRESENCE]) > 1:
@@ -630,6 +637,13 @@ def _check_entities(config: ConfigType) -> ConfigType:
     for name, index, entity in entities:
         if (key := entity[CONF_KEY]) in seen:
             raise cv.Invalid(f"Two entities have the key '{key}'", path=[name, index])
+        seen.add(key)
+    for index, action in enumerate(actions):
+        if (key := action[CONF_ACTION]) in seen:
+            raise cv.Invalid(
+                f"'{key}' is the key of an entity or the name of another action already",
+                path=[CONF_ACTIONS, index, CONF_ACTION],
+            )
         seen.add(key)
     return config
 
@@ -655,6 +669,10 @@ def _description_size(config: ConfigType, full_config: ConfigType) -> int:
         size += sum(_wire_size(entity[field]) for field in DESCRIBED if entity.get(field))
         size += FIXED_SIZES.get(name, 0)
         size += sum(_wire_size(choice) for choice in entity.get(CHOICES.get(name), ()))
+    for action in config[CONF_ACTIONS]:
+        # The name of an action is its key
+        size += 3 + 2 * _wire_size(action[CONF_ACTION]) + 1
+        size += sum(_wire_size(f"{name}:{kind}") for name, kind in action[CONF_VARIABLES].items())
     return size
 
 
@@ -752,6 +770,29 @@ WATCH_SCHEMA = cv.Schema(
     }
 )
 
+# What Home Assistant can give an action, as under `api:`. A list can't come through the bridge
+ACTION_TYPES = {"bool": cg.bool_, "int": cg.int32, "float": cg.float_, "string": cg.std_string}
+
+
+def _action_variables(value: Any) -> dict[str, str]:
+    value = cv.Schema({cv.validate_id_name: cv.one_of(*ACTION_TYPES, lower=True)})(value)
+    if len(value) > MAX_ACTION_VALUES:
+        raise cv.Invalid(f"An action can have {MAX_ACTION_VALUES} variables, not {len(value)}")
+    for name, kind in value.items():
+        # The device names each one to the bridge as name:type
+        if len(f"{name}:{kind}") > MAX_STRING:
+            raise cv.Invalid(f"The name '{name}' is too long", path=[name])
+    return value
+
+
+ACTIONS_SCHEMA = automation.validate_automation(
+    {
+        cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(ActionTrigger),
+        cv.Required(CONF_ACTION): _key,
+        cv.Optional(CONF_VARIABLES, default={}): _action_variables,
+    }
+)
+
 CONNECTION_AUTOMATION = automation.validate_automation(
     {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(automation.Trigger.template())}, single=True
 )
@@ -785,6 +826,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_RELAY_SWITCH): cv.use_id(switch.Switch),
             cv.Optional(CONF_UPDATES): cv.All(UPDATES_SCHEMA, _accept_risk),
             cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
+            cv.Optional(CONF_ACTIONS, default=[]): ACTIONS_SCHEMA,
             cv.OnlyWith(CONF_DEEP_SLEEP_ID, "deep_sleep"): cv.use_id(DeepSleepComponent),
             cv.Optional(CONF_SLEEP_WHEN_DELIVERED, default=False): cv.boolean,
             cv.Optional(CONF_SLEEP_SWITCH): cv.use_id(switch.Switch),
@@ -1104,6 +1146,15 @@ async def to_code(config: ConfigType) -> None:
         cg.add(var.add(entity[CONF_KEY], await cg.get_variable(entity[CONF_ID])))
         if entity.get(CONF_OPTIONAL):
             cg.add(var.make_optional())
+
+    for action in config[CONF_ACTIONS]:
+        variables = action[CONF_VARIABLES]
+        types = [ACTION_TYPES[kind] for kind in variables.values()]
+        trigger = cg.new_Pvariable(
+            action[CONF_TRIGGER_ID], cg.TemplateArguments(*types), list(variables)
+        )
+        await automation.build_automation(trigger, list(zip(types, variables)), action)
+        cg.add(var.add(action[CONF_ACTION], trigger))
 
     for watch in config[CONF_WATCH]:
         path = watch[CONF_ENTITY_ID]

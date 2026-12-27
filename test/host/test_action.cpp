@@ -117,8 +117,8 @@ TEST(what_is_not_such_an_object_is_refused) {
 
 TEST(an_action_names_its_values_and_their_types) {
   CHECK(is_action_variable("line:string") && is_action_variable("seconds_2:int"));
-  CHECK(is_action_variable("on:bool") && is_action_variable("volume:float"));
-  for (const char* option : {"", "line", ":int", "line:", "line:text", "Line:string", "a b:int", "a:int[]"}) {
+  CHECK(is_action_variable("on:bool") && is_action_variable("Volume:float"));
+  for (const char* option : {"", "line", ":int", "line:", "line:text", "lin\xC3\xA9:string", "a b:int", "a:int[]"}) {
     CHECK(!is_action_variable(option));
   }
 

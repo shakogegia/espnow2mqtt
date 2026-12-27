@@ -41,7 +41,7 @@ class ActionValues {
 };
 
 // An Action names its values in the options of its entity, each with its type behind a colon:
-// "line:string", "seconds:int", "bright:bool" or "volume:float". The name has a-z, 0-9 and _.
+// "line:string", "seconds:int", "bright:bool" or "volume:float". The name has letters from a to z, digits and _.
 bool is_action_variable(std::string_view option);
 
 // BadValue unless each of these variables has a value of its type, and no other value is there.

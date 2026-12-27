@@ -4,9 +4,11 @@
 
 #if defined(USE_ESP32) || defined(USE_ESP8266) || defined(USE_HOST)
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -16,6 +18,7 @@
 #include "esphome/core/entity_base.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/preferences.h"
+#include "espnow2mqtt/action.h"
 #include "espnow2mqtt/esp_device.h"
 
 #ifdef USE_ALARM_CONTROL_PANEL
@@ -231,6 +234,59 @@ class Infrared final : public remote_base::RemoteReceiverListener {
 };
 #endif
 
+/// Something that Home Assistant runs on the device with values, as an action of ESPHome's API
+class ActionEntity {
+ public:
+  /// Each value with its type, as the description of the device names them
+  virtual std::vector<std::string> variables() const = 0;
+  /// False if a value is missing or of another type than the YAML says
+  virtual bool run(const e2m::ActionValues &values) = 0;
+
+ protected:
+  static constexpr const char *type_of_(bool * /*unused*/) { return "bool"; }
+  static constexpr const char *type_of_(int32_t * /*unused*/) { return "int"; }
+  static constexpr const char *type_of_(float * /*unused*/) { return "float"; }
+  static constexpr const char *type_of_(std::string * /*unused*/) { return "string"; }
+  static void read_(const e2m::ActionValues &values, const char *name, std::optional<bool> &to) {
+    to = values.flag(name);
+  }
+  static void read_(const e2m::ActionValues &values, const char *name, std::optional<int32_t> &to) {
+    to = values.whole_number(name);
+  }
+  static void read_(const e2m::ActionValues &values, const char *name, std::optional<float> &to) {
+    if (const std::optional<double> number = values.number(name))
+      to = static_cast<float>(*number);
+  }
+  static void read_(const e2m::ActionValues &values, const char *name, std::optional<std::string> &to) {
+    to = values.text(name);
+  }
+};
+
+template<typename... Ts> class ActionTrigger final : public ActionEntity, public Trigger<Ts...> {
+ public:
+  explicit ActionTrigger(std::array<const char *, sizeof...(Ts)> names) : names_(names) {}
+
+  std::vector<std::string> variables() const override {
+    return this->variables_(std::index_sequence_for<Ts...>{});
+  }
+  bool run(const e2m::ActionValues &values) override { return this->run_(values, std::index_sequence_for<Ts...>{}); }
+
+ protected:
+  template<size_t... I> std::vector<std::string> variables_(std::index_sequence<I...> /*unused*/) const {
+    return {(std::string(this->names_[I]) + ":" + ActionEntity::type_of_(static_cast<Ts *>(nullptr)))...};
+  }
+  template<size_t... I> bool run_(const e2m::ActionValues &values, std::index_sequence<I...> /*unused*/) {
+    std::tuple<std::optional<Ts>...> found;
+    (ActionEntity::read_(values, this->names_[I], std::get<I>(found)), ...);
+    if (!(std::get<I>(found).has_value() && ...))
+      return false;
+    this->trigger(*std::get<I>(found)...);
+    return true;
+  }
+
+  std::array<const char *, sizeof...(Ts)> names_;
+};
+
 /// Gets the messages that Home Assistant sends to people
 class Notifier final {
  public:
@@ -361,6 +417,7 @@ class Espnow2MqttDevice final : public Component {
   /// The entity of the last add() stays out of Home Assistant until it has had a value
   void make_optional() { this->entries_.back().is_optional = true; }
   void add(const char *key, Notifier *notifier);
+  void add(const char *key, ActionEntity *action);
   void add(const char *key, Presence *presence);
   void add(const char *key, Robot *robot);
   void add(const char *key, Siren *siren);

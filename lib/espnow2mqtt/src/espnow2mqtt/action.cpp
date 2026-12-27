@@ -200,7 +200,8 @@ bool is_action_variable(std::string_view option) {
   const size_t colon = option.find(':');
   if (colon == std::string_view::npos || colon == 0) return false;
   for (const char c : option.substr(0, colon)) {
-    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+    const bool is_letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    if (!is_letter && !(c >= '0' && c <= '9') && c != '_') return false;
   }
   const std::string_view type = option.substr(colon + 1);
   for (const std::string_view known : kTypes) {
