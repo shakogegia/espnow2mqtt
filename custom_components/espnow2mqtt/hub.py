@@ -52,6 +52,7 @@ from .handover import (
     async_give_login,
     bridge_with_action,
     broker_for_bridge,
+    is_in_esphome,
     update_of_bridge,
 )
 from .leftovers import TOPIC as LEFTOVERS_TOPIC, Leftovers
@@ -766,13 +767,19 @@ class Hub:
             return
         self._find_quiet(now)
         self._entry.async_create_task(
-            self._hass, self._leftovers.async_clear(self._has_left_wifi), eager_start=True
+            self._hass, self._leftovers.async_clear(self._needs_no_offer), eager_start=True
         )
         if self._reports_problems:
             self._problems.async_show(self._lasting_problems(now))
 
-    def _has_left_wifi(self, mac: str, since: datetime) -> bool:
-        """Return if a board has talked in another way since. Neither one has Wi-Fi as well."""
+    def _needs_no_offer(self, mac: str, since: datetime) -> bool:
+        """Return if a message for ESPHome's integration about a board has no use any more."""
+        if any(mac == known for known, _ in self._bridge_ids.values()) and is_in_esphome(
+            self._hass, mac
+        ):
+            # The message would bring back an old IP address when Home Assistant restarts
+            return True
+        # Or the board has talked in another way since. Neither one has Wi-Fi as well.
         if self.usb.async_get(mac):
             return True
         contact = self._contacts.get(mac)

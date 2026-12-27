@@ -540,8 +540,8 @@ async def test_the_entry_from_its_time_on_wifi(hass, entry, bridge):
 
     assert issue() is None  # ESPHome reaches it
     # What it left on MQTT goes too. See test_a_board_that_became_a_device
-    assert hub._has_left_wifi(MAC, dt_util.utcnow())
-    assert not hub._has_left_wifi("348518999999", dt_util.utcnow())
+    assert hub._needs_no_offer(MAC, dt_util.utcnow())
+    assert not hub._needs_no_offer("348518999999", dt_util.utcnow())
     old.runtime_data.available = False
     assert issue().is_fixable
     assert issue().translation_placeholders["name"] == "ESP-NOW Bridge 0d0e0f"

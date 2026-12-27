@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from aioesphomeapi import APIConnectionError
 from homeassistant.config_entries import ConfigFlow
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -282,6 +283,18 @@ async def test_the_page_finds_the_update_of_the_bridge(hass, entry):
     # It was on a USB cable before, and that entity never works again
     entities.async_get_or_create("update", DOMAIN, MAC, config_entry=entry)
     assert update_entity() == own.entity_id
+
+
+async def test_what_a_bridge_said_for_esphome_goes_once_it_is_there(hass, entry):
+    """It could only bring back an old IP address. See test_a_board_that_became_a_device."""
+    hub = entry.runtime_data
+    now = dt_util.utcnow()
+    assert not hub._needs_no_offer(MAC, now)  # somebody may want to add it
+    await Bridge("b1:02:03:04:05:07").add(hass)
+    assert not hub._needs_no_offer(MAC, now)
+    assert not hub._needs_no_offer("b10203040507", now)  # none of ours
+    await Bridge(MAC_TEXT).add(hass)
+    assert hub._needs_no_offer(MAC, now)
 
 
 # A new bridge that takes the place of a dead one

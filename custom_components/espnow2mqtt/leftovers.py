@@ -2,7 +2,8 @@
 
 ESPHome's MQTT client keeps a message with the board's IP address on the broker. ESPHome's
 integration offers the board because of it, also when it is a bridge on a USB cable or an ESP-NOW
-device by now, and again after each restart of Home Assistant.
+device by now, and again after each restart of Home Assistant. For a bridge on Wi-Fi that it has already, the
+message can only bring back an old IP address.
 """
 
 from collections.abc import Callable
@@ -44,10 +45,10 @@ class Leftovers:
         if data.get("network") == "wifi" and isinstance(mac, str) and MAC.fullmatch(mac):
             self._found[msg.topic] = (mac, dt_util.utcnow())
 
-    async def async_clear(self, has_left: Callable[[str, datetime], bool]) -> None:
-        """Clear the messages of the boards that have left Wi-Fi since they came."""
+    async def async_clear(self, is_useless: Callable[[str, datetime], bool]) -> None:
+        """Clear the messages that have no use any more. A board can have more than one."""
         for topic, (mac, since) in list(self._found.items()):
-            if not has_left(mac, since):
+            if not is_useless(mac, since):
                 continue
             del self._found[topic]
             await mqtt.async_publish(self._hass, topic, "", 1, retain=True)
