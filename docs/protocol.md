@@ -900,6 +900,8 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<name>/set/time` | Home Assistant to bridge | no | The time in seconds since 1970, in UTC, for devices that ask for `bridge.time` |
 | `espnow2mqtt/<name>/health` | bridge to Home Assistant | yes | [Health message](#health-message) |
 | `espnow2mqtt/<name>/links` | Home Assistant to bridge, and back if the broker lost it | yes | [Links](#links) |
+| `espnow2mqtt/<name>/set/try_link` | Home Assistant to bridge | no | A line of the links, which the bridge [runs now](#result-of-a-link) |
+| `espnow2mqtt/<name>/link_result` | bridge to Home Assistant | no | [What a link did](#result-of-a-link) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | [Claim](#bridge-names) |
 | `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | [Owner](#owner-of-a-device), also for Home Assistant's integration, which ends all permissions when the key changes. Empty after **Forget device** |
 | `statestream/<domain>/<object>/state` | Home Assistant to bridge | yes | The state of an entity, from `mqtt_statestream` |
@@ -1034,7 +1036,7 @@ e2m-links-1
 - `NEXT` is for a `Cover`. It sends `STOP` to one that moves, by its last report. Otherwise it sends `CLOSE` to one that is open or that opened last, and `OPEN` to any other. A cover that stopped on its way goes back to where it came from. A cover that never reports `Motion` opens and closes in turn. After a start, the bridge takes `open`, `opening`, `closed` and `closing` from the state of the cover at the broker, until the cover reports.
 - Both devices must belong to this bridge.
 - A `Report` with a value that passes a limit of a link must be as recent as one with an event, see [freshness](#freshness).
-- A bridge with `links_version` 3 in its [health message](#health-message) does all of this. One with 2 knows no `NEXT` and no `TOGGLE` with a `+`. An older one knows only events, no `BRIGHTER` and `DARKER` and nothing with a `+`. A bridge does nothing for a line that it doesn't know.
+- A bridge with `links_version` 4 in its [health message](#health-message) does all of this. One with 3 doesn't say [what a link did](#result-of-a-link), and can't run one for Home Assistant. One with 2 also knows no `NEXT` and no `TOGGLE` with a `+`. An older one knows only events, no `BRIGHTER` and `DARKER` and nothing with a `+`. A bridge does nothing for a line that it doesn't know.
 
 #### End of a link
 
@@ -1051,6 +1053,27 @@ A `TOGGLE` with `+` that turns the control on sends `OFF` after the seconds. One
 - A link does not open if the control was as it wants it already, except because of another open link.
 - A command from MQTT or from another link for the control closes the link, and nothing sets it back. A link that sets it back to the same is an exception: the last one that ends does it.
 - The bridge keeps the open links in flash. After a start, the seconds of an event start again, and a sensor has to say that it is over.
+
+#### Result of a link
+
+Each time a link has something to do, the bridge says what came of it on `espnow2mqtt/<name>/link_result`: a word, a space and the line of the link as it is in the list. Home Assistant can't see otherwise what the bridge does by itself.
+
+```text
+ran 246f28a1b2c3 9f86d081884c7d65 button 246f28ffffff light TOGGLE single
+```
+
+| Word | What happened |
+|---|---|
+| `ran` | The bridge has the command for the device, which listens |
+| `waits` | The same, but the device sleeps or has been silent for as long as it takes to be [gone](#reachable-devices). It gets the command only if it asks before the command expires |
+| `back` | The bridge has the command that sets the control back, at the [end of the link](#end-of-a-link) |
+| `nothing` | There was nothing to do, such as `DARKER` for a light that is off |
+| `UnknownDevice`, `UnknownEntity`, `Unsupported`, `BadValue`, `QueueFull` | Why the bridge could not do it: the device is not paired with it, the device has no such entity, a link may not control the entity, the command doesn't fit the entity, or too much waits for the device |
+| `unknown` | The answer to a line on `set/try_link` that is not in the list. The rest is that line as it came |
+
+The message is not retained, and the bridge sends none while MQTT is disconnected or before it [has its name](#bridge-names). Any other word is the name of an error, so a word that a reader doesn't know means that the link did nothing.
+
+A line on `espnow2mqtt/<name>/set/try_link` makes the bridge run that link as if its event had come or its sensor had passed its limit. So the user sees what a link does without a walk to the button. The link must be in the list, with the same key mark and command. All rules of a link hold: a control that is as wanted already stays so, and a link with `+` sets it back after its seconds. They start at once, unless the last value of the sensor says that its condition holds. Then they start when the sensor says that it is over.
 
 #### Without MQTT
 
@@ -1244,7 +1267,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 ### Health message
 
-The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"links_version":3,"temperature":42}`.
+The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"links_version":4,"temperature":42}`.
 
 `uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
 

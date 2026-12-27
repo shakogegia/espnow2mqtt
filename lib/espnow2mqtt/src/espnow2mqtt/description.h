@@ -101,7 +101,7 @@ struct Entity {
   // of a Presence is for how many seconds the device can be silent and still be home.
   std::optional<Range> range{};
   std::vector<AttrSpec> attributes{};
-  uint8_t hints{};  // such as kHintPassword. They need a bridge from 0.33.0 on
+  uint8_t hints{};  // such as kHintPassword. They need a bridge from 0.34.0 on
 
   bool has_option(std::string_view option) const {
     return std::find(options.begin(), options.end(), option) != options.end();

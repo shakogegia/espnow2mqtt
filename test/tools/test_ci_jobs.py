@@ -33,7 +33,8 @@ class Jobs(unittest.TestCase):
 
     def test_the_small_tests_run_as_one_job(self):
         rows = ci_jobs.pick(ci_jobs.TESTS, LIBRARY, False)
-        self.assertEqual(rows[0]["target"], "test bridge-sim device-sim test-entities test-versions")
+        self.assertEqual(rows[0]["target"],
+                         "test bridge-sim device-sim test-entities test-versions test-esp8266-flash")
         self.assertEqual(rows[0]["pip"], "cryptography")
         self.assertEqual(rows[0]["venv"], "esphome")
         self.assertEqual([row["target"] for row in rows[1:]], ["test-ha"])

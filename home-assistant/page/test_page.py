@@ -134,7 +134,8 @@ def test_it_says_that_a_bridge_sends_with_low_power(page):
     expect(card(page, "ESP-NOW Bridge")).to_contain_text("Low, so its range is shorter")
 
 
-def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page):
+def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page, bridge):
+    bridge("report")  # or Home Assistant may not have the signals yet
     with_data(
         page,
         """(data) => {
@@ -1012,6 +1013,16 @@ def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
     rows.get_by_role("button", name="Change").click()
     expect(chosen_option(tint)).to_have_text("Warm or cold white")
     expect(white).to_have_value("4000")
+    # The coldest one has to pass the form again, too
+    white.fill("6550")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_contain_text("at 20%, 6550 K")
+    rows.get_by_role("button", name="Change").click()
+    expect(white).to_have_value("6550")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    rows.get_by_role("button", name="Change").click()
     tint.select_option("A color")
     expect(white).to_be_hidden()
     dialog.get_by_label("Pick the color").fill("#ff8000")
@@ -1089,6 +1100,50 @@ def test_one_button_runs_a_light_for_the_stairs_and_a_blind(page, bridge):
     expect(do.get_by_role("button")).to_have_text(["Open", "Close", "Stop", "Set position"])
     dialog.get_by_role("button", name="Cancel").click()
     bridge("fewer")
+
+
+def test_a_row_can_be_tried_and_says_what_the_bridge_did(page, bridge):
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    rows = links.get_by_role("listitem")
+
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Desk panel: LED").check()
+    dialog.get_by_role("group", name="Do this").get_by_role("button", name="Turn on").click()
+    dialog.get_by_role("group", name="And then").get_by_role("button", name="Turn off again").click()
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_count(1)
+    expect(rows).not_to_contain_text("Ran")
+
+    rows.get_by_role("button", name="Try it now").click()
+    done = "The bridge did this now, and it ends as it always does."
+    expect(page.get_by_text(done).first).to_be_visible()
+    expect(rows).to_contain_text("Ran just now")
+
+    # A light that doesn't listen may get nothing
+    bridge("answer waits")
+    rows.get_by_role("button", name="Try it now").click()
+    problem = "Desk panel: LED was not listening, so this may have done nothing"
+    expect(page.get_by_text(f"{problem}.", exact=True).first).to_be_visible()
+    expect(rows).to_contain_text(f"Just now, {problem}.")
+    expect(rows).not_to_contain_text("Ran")
+    bridge("answer ran")
+
+    # Nothing to try while it is off, and with a bridge that has older firmware
+    rows.get_by_role("switch", name="On").click()
+    expect(rows.get_by_role("switch", name="On")).not_to_be_checked()
+    expect(rows.get_by_role("button", name="Try it now")).to_be_hidden()
+    rows.get_by_role("switch", name="On").click()
+    expect(rows.get_by_role("button", name="Try it now")).to_be_visible()
+    with_data(page, "(data) => { data.bridges[0].health.links_version = 3; return data; }")
+    expect(rows.get_by_role("button", name="Try it now")).to_be_hidden()
+    expect(rows.get_by_role("button", name="Change")).to_be_visible()
+    page.reload()
+    expect(rows).to_have_count(1)
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
 
 
 def test_the_first_page_lists_all_direct_control(page):

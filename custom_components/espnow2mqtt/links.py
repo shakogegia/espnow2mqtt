@@ -19,6 +19,13 @@ LIMITS = re.compile(rf"(?P<side>above|below) (?P<begin>{NUMBER}) (?P<end>{NUMBER
 # With the seconds until the bridge undoes it
 ACTION = re.compile(r"(?P<command>.+?)(?:\+(?P<seconds>[0-9]{1,5}))?")
 MAX_SECONDS = 24 * 60 * 60
+# What a bridge says after a link: a word, and the line of the link
+RESULT = re.compile(r"(?P<result>[A-Za-z_]+) (?P<line>.+)")
+# The words for a link that did what it is for, or that had nothing to do. "waits" is for a
+# device that doesn't listen now, and every other word is why the bridge could not do it.
+RAN: Final = ("ran", "back", "nothing")
+# The bridge says what a link did, and runs one for the page
+RESULTS_VERSION: Final = 4
 
 DOORS = ("door", "garage", "gate")
 CAN_END = ("ON", "OFF", "OPEN", "CLOSE")
@@ -55,13 +62,21 @@ def parse_links(text: str) -> list[Link]:
     return [Link(**found.groupdict()) for line in lines if (found := LINE.fullmatch(line))]
 
 
+def link_line(k: Link) -> str:
+    """Return the line of a link in the message."""
+    return f"{k.source} {k.key_mark} {k.trigger} {k.target} {k.control} {k.command} {k.when}"
+
+
 def links_text(links: Iterable[Link]) -> str:
     """Return the message with these links. An empty list is a message too."""
-    lines = [
-        f"{k.source} {k.key_mark} {k.trigger} {k.target} {k.control} {k.command} {k.when}"
-        for k in links
-    ]
-    return "\n".join([FORMAT, *lines])
+    return "\n".join([FORMAT, *(link_line(link) for link in links)])
+
+
+def parse_result(text: str) -> tuple[str, Link] | None:
+    """Return what a bridge says that a link did, and the link."""
+    if (found := RESULT.fullmatch(text)) and (line := LINE.fullmatch(found["line"])):
+        return found["result"], Link(**line.groupdict())
+    return None
 
 
 def commands_for(component: dict[str, Any]) -> list[str]:

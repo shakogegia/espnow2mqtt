@@ -8,7 +8,7 @@ from custom_components.espnow2mqtt.channels import (
     parse_loads,
     suggest,
 )
-from custom_components.espnow2mqtt.hub import Contact
+from custom_components.espnow2mqtt.model import Contact
 
 LOADS = [Load(1, 9, 400), Load(6, 2, 100), Load(11, 4, 200)]
 

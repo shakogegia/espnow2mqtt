@@ -5,7 +5,10 @@
 #include "esphome/components/light/light_effect.h"
 #include "esphome/components/light/light_output.h"
 #include "esphome/core/application.h"
+#include "binary_sensor/home_assistant_binary_sensor.h"
 #include "espnow2mqtt_device.h"
+#include "sensor/home_assistant_sensor.h"
+#include "text_sensor/home_assistant_text_sensor.h"
 
 #include "../device_component/world.h"
 
@@ -159,18 +162,27 @@ struct Board {
   Espnow2MqttDevice device;
   std::function<void()> loop = [] {};
 
-  template<typename E> explicit Board(E *entity) {
-    world = &this->here;
-    host::setup_preferences();
-    new (&App) Application();  // as the code that ESPHome generates
+  template<typename E> explicit Board(E *entity) : Board() {
     this->device.add("it", entity);
     if constexpr (requires { entity->light::LightState::loop(); })
       this->loop = [entity] { entity->loop(); };
+    this->pair();
+  }
+  ~Board() { world = nullptr; }
+
+ protected:
+  Board() {
+    world = &this->here;
+    host::setup_preferences();
+    new (&App) Application();  // as the code that ESPHome generates
+  }
+  void pair() {
     world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
     this->device.setup();
     this->run(4000);
   }
-  ~Board() { world = nullptr; }
+
+ public:
 
   void run(uint32_t ms) {
     for (; ms > 0; --ms) {
@@ -193,6 +205,21 @@ struct Board {
   bool describes(const std::string &json) const {
     const Strings all = world->on("homeassistant/device/espnow2mqtt_246f28a1b2c3/config");
     return !all.empty() && all.back().find(json) != std::string::npos;
+  }
+};
+
+/// A device that is always on, with nothing to show, which follows states of Home Assistant
+struct Follower : Board {
+  using Watched = std::pair<const char *, espnow2mqtt_device::StateListener *>;
+  explicit Follower(std::initializer_list<Watched> watched) {
+    for (const auto &[path, listener] : watched)
+      this->device.add_watch(path, listener);
+    this->pair();
+  }
+  /// What Home Assistant shares with mqtt_statestream
+  void share(const std::string &topic, const std::string &state) {
+    world->mqtt("statestream/" + topic, state);
+    this->run(2000);
   }
 };
 
@@ -651,4 +678,59 @@ TEST(settings_that_home_assistant_shows) {
   Board device(&rare);
   CHECK(device.describes(R"("enabled_by_default":false)"));
   CHECK(!device.describes("optimistic"));
+}
+
+TEST(a_sensor_that_follows_home_assistant) {
+  espnow2mqtt_device::HomeAssistantSensor outside;
+  espnow2mqtt_device::HomeAssistantSensor brightness;
+  Follower panel{{"sensor.outside", &outside}, {"light.desk#brightness", &brightness}};
+  CHECK(outside.has_state() && std::isnan(outside.state));  // nobody shares it yet
+
+  panel.share("sensor/outside/state", "21.5");
+  panel.share("light/desk/brightness", "128");
+  CHECK_EQ(outside.state, 21.5f);
+  CHECK_EQ(brightness.state, 128.0f);
+
+  panel.share("sensor/outside/state", "unavailable");
+  CHECK(std::isnan(outside.state));
+  CHECK_EQ(brightness.state, 128.0f);
+}
+
+TEST(a_binary_sensor_that_follows_home_assistant) {
+  espnow2mqtt_device::HomeAssistantBinarySensor door;
+  espnow2mqtt_device::HomeAssistantBinarySensor muted;
+  Follower panel{{"binary_sensor.door", &door}, {"media_player.radio#is_volume_muted", &muted}};
+  CHECK(!door.has_state());
+
+  panel.share("binary_sensor/door/state", "on");
+  panel.share("media_player/radio/is_volume_muted", "false");
+  CHECK(door.has_state() && door.state);
+  CHECK(muted.has_state() && !muted.state);
+
+  panel.share("binary_sensor/door/state", "off");
+  panel.share("media_player/radio/is_volume_muted", "true");
+  CHECK(door.has_state() && !door.state);
+  CHECK(muted.has_state() && muted.state);
+
+  panel.share("binary_sensor/door/state", "unavailable");
+  CHECK(!door.has_state());
+}
+
+TEST(a_text_sensor_that_follows_home_assistant) {
+  espnow2mqtt_device::HomeAssistantTextSensor weather;
+  Follower panel{{"weather.home", &weather}};
+  CHECK_EQ(weather.state, string("unknown"));
+
+  panel.share("weather/home/state", "sunny");
+  CHECK_EQ(weather.state, string("sunny"));
+}
+
+TEST(two_entities_that_follow_the_same_state) {
+  espnow2mqtt_device::HomeAssistantSensor number;
+  espnow2mqtt_device::HomeAssistantTextSensor text;
+  Follower panel{{"sensor.outside", &number}, {"sensor.outside", &text}};
+
+  panel.share("sensor/outside/state", "3");
+  CHECK_EQ(number.state, 3.0f);
+  CHECK_EQ(text.state, string("3"));
 }

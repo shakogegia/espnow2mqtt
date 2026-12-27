@@ -18,31 +18,6 @@ external_components:
     components: [espnow2mqtt_device]
 
 espnow2mqtt_device:
-  watch:
-    - entity_id: sensor.balcony_temperature
-      on_value:
-        - lambda: id(outside).publish_state(parse_number<float>(x).value_or(NAN));
-    - entity_id: light.living_room
-      attribute: brightness
-      on_value:
-        - lambda: id(ha_living_room).publish_state(parse_number<float>(x).value_or(NAN));
-    - entity_id: sensor.power
-      on_value:
-        - lambda: id(ha_power).publish_state(parse_number<float>(x).value_or(NAN));
-    - entity_id: weather.home
-      on_value:
-        - lambda: id(weather).publish_state(x);
-    - entity_id: climate.hall
-      attribute: hvac_action
-      on_value:
-        - lambda: id(hall_mode).publish_state(x);
-    - entity_id: binary_sensor.window
-      on_value:
-        - lambda: if (x == "on" || x == "off") id(window).publish_state(x == "on");
-    - entity_id: media_player.kitchen
-      attribute: is_volume_muted
-      on_value:
-        - lambda: if (x == "true" || x == "false") id(playing).publish_state(x == "true");
 
 i2c:
   sda: GPIO8
@@ -58,30 +33,36 @@ time:
     id: now_time
 
 sensor:
-  - platform: template
+  - platform: espnow2mqtt_device
     id: outside
+    entity_id: sensor.balcony_temperature
     unit_of_measurement: "°C"
     on_value:
       - component.update: screen
-  - platform: template
-    id: ha_living_room
+  - platform: espnow2mqtt_device
     name: Brightness of the lamp
+    entity_id: light.living_room
+    attribute: brightness
     internal: true
-  - platform: template
-    id: ha_power
-    internal: true
+  - platform: espnow2mqtt_device
     name: Power
+    entity_id: sensor.power
 
 text_sensor:
-  - {platform: template, id: weather}
-  - platform: template
+  - {platform: espnow2mqtt_device, id: weather, entity_id: weather.home}
+  - platform: espnow2mqtt_device
+    entity_id: climate.hall
     id: hall_mode
+    attribute: hvac_action
 
 binary_sensor:
-  - platform: template
+  - platform: espnow2mqtt_device
     id: window
-  - platform: template
+    entity_id: binary_sensor.window
+  - platform: espnow2mqtt_device
     id: playing
+    entity_id: media_player.kitchen
+    attribute: is_volume_muted
 
 display:
   - platform: ssd1306_i2c
