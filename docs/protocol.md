@@ -154,7 +154,7 @@ ESP-NOW works on one Wi-Fi channel at a time, and the bridge uses the channel of
 
 1. It sends the frame four times on the channel where the bridge last answered. It waits 50, 60, 80 and 100 ms for the answer.
 2. A chip that can lower its [transmit power](#transmit-power) does the same again with the other power.
-3. It then tries every channel in the order 1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13. It sends the frame twice per channel and waits 40 ms each time. It goes through the list twice.
+3. It then tries every channel in the order 1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13. It sends the frame twice per channel and waits 40 ms each time. It goes through the list twice. After an answer in the last 10 seconds, it stays on the known channel for another second first, and sends the frame there every 100 ms. Then it goes through the list only once. The bridge is most likely still there, but busy. A [relay](#relays) that searches elsewhere would leave the devices behind it alone.
 4. It gives up. This is about 2.7 seconds after the first try, or 2.4 seconds without step 2.
 
 It sends the first frame to the bridge's MAC address and the second one as a broadcast, and so on in turn. After an answer through a [relay](#relays), it begins with the broadcast instead, because relays can hear only broadcasts. It goes on like that until eight answers in a row came from the bridge's own radio, or until one of those took more than one frame. It remembers that in deep sleep. For a `Fetch`, only the last answer counts. An ESP8266 sends every frame as a broadcast.
