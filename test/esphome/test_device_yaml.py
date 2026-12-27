@@ -689,19 +689,21 @@ espnow2mqtt_device:
         meter = "{platform: template, name: Phase %02d power, unit_of_measurement: W, %s}"
         kind = "device_class: power, state_class: measurement"
         chip = BASE.split("sensor:")[0].replace("{name: test}", "{name: test, friendly_name: Panel}")
-        off = ", disabled_by_default: true"
-        for count, more, size in (
-            (35, "", None),
-            (36, "", 2052),
-            (36, ", internal: true", None),
-            (36, off, 2112),
+        for more, internal, size, warns in (
+            ("", "", None, True),
+            (" of the heat pump", "", 4266, None),
+            (" of the heat pump", ", disabled_by_default: true", 4348, None),
+            (" of the heat pump", ", internal: true", None, False),
         ):
-            with self.subTest(count=count, more=more):
-                sensors = [meter % (i, kind + more * (i > 9)) for i in range(count)]
+            with self.subTest(more=more, internal=internal):
+                named = meter.replace(" power,", f" power{more},", 1)
+                sensors = [named % (i, kind + internal * (i > 9)) for i in range(47)]
                 text = f"{chip}sensor: [{', '.join(sensors)}]\nespnow2mqtt_device:\n"
                 code, output, _ = esphome(["config"], text)
                 self.assertEqual(code != 0, size is not None, output)
-                self.assertEqual(f"of 36 entities take {size} bytes" in output, size is not None)
+                self.assertEqual(f"of 47 entities take {size} bytes" in output, size is not None, output)
+                if warns is not None:
+                    self.assertEqual("needs a bridge with version 0.33.0 or later" in output, warns)
 
     def test_the_order_of_names_in_another_alphabet_does_not_matter(self):
         names = [
