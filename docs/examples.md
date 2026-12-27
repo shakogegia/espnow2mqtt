@@ -2,7 +2,8 @@
 
 These show how to connect different things to the bridge. Copy one, or take the part that you need for your own device. They are only a start: anything that ESPHome or an Arduino library supports can connect.
 
-- **ESPHome:** copy the file into a new device in ESPHome. Set the chip of your board and the pins at the places that the file names. [Connect an ESPHome device](esphome.md) has the steps.
+- **ESPHome, the short way:** the **ESP-NOW** page [makes a new device](esphome.md#first-device) from most of these examples, with your name and chip already in it.
+- **ESPHome, by hand:** copy the file into a new device in ESPHome. Set the chip of your board and the pins at the places that the file names. [Connect an ESPHome device](esphome.md) has the steps.
 - **Arduino:** the examples are in the menu of the Arduino IDE, and [work with PlatformIO](arduino.md#try-the-examples) too.
 
 Then [pair the device](pairing.md). [Device types](types.md) lists everything that Home Assistant can show.

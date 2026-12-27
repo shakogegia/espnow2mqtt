@@ -168,7 +168,7 @@ A code can be as short as 6 digits. The device and the bridge use it in [CPace](
 
 The code never goes back to Home Assistant, into the log, or over the radio.
 
-The **Forget device** button on a device's page removes it. The bridge deletes the device record and removes the device from Home Assistant. If you delete the device only in Home Assistant, the bridge doesn't notice and announces it again after the next reconnect.
+The **Forget device** button on a device's page removes it. The bridge deletes the device record and removes the device from Home Assistant. If you delete the device in Home Assistant, the integration tells the bridge to forget it. Without the integration, or while the bridge is offline, the bridge doesn't notice and announces the device again after the next reconnect.
 
 ### Backup
 

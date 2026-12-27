@@ -2,10 +2,11 @@
 
 Start with the **ESP-NOW** page or the bridge's page in Home Assistant. **Connection** says if the bridge is online, and **Last pairing result** what happened to the last device that tried to pair.
 
-Three problems have their own pages:
+These problems have their own pages:
 
 - [A device doesn't pair](pairing.md#a-device-doesn-t-pair)
 - [A device has to pair again](pairing.md#pair-a-device-again), for example after you erased the bridge
+- [A device is broken](pairing.md#replace), and you have a new board for it
 - [The bridge is broken](backup.md#replace-a-broken-bridge), and you want to use another board
 
 ## The bridge doesn't appear in Home Assistant
@@ -79,7 +80,7 @@ With the integration, check on the device's page that you allowed it. With `mqtt
 
 ## An update from ESPHome changes nothing
 
-ESPHome keeps a copy of the code from `@main` and uses it for a day, also if it has a mistake that is fixed by now. Add `refresh: 0s` to your config, and install again:
+ESPHome keeps a copy of the code from `@main` and uses it for a day, also if it has a mistake that is fixed by now. **Update** and **Update them** on the **ESP-NOW** page get the newest code first, from version 0.22.0 of the integration. For **Install** in ESPHome and for **Install from ESPHome**, add `refresh: 0s` to your config, and install again:
 
 ```diff
  external_components:

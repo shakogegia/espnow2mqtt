@@ -65,6 +65,19 @@ Your own device needs [a button or another way to start pairing](esphome.md#pair
 
 If a device has neither, connect it over USB, erase it with `esptool erase-flash` and install its firmware again. It then starts as a new device.
 
+## Replace a broken device {#replace}
+
+If the board of a device breaks, a new one can take its place. Your automations, dashboards and the history then go on as before.
+
+1. Install the same firmware on the new board, and pair it as above. In Home Assistant it is a second device at first.
+2. On the **ESP-NOW** page, open the old device and select **Replace**, the icon with two arrows.
+3. Choose the new device. The page shows which entities take over the old IDs, and which ones go away because the new device doesn't have them.
+4. Select **Replace**. The bridge forgets the old device.
+
+The new device also gets the name, the area and the labels of the old one, and [what it controls without Home Assistant](direct-control.md) moves with it. Its entities need the same names as the old ones, so this also works with another chip or a changed config. If the old device was allowed to run actions in Home Assistant, the page asks you again for the new one.
+
+This needs version 0.22.0 of the integration.
+
 ## A device doesn't pair
 
 **Last pairing result** on the bridge's page says what happened:

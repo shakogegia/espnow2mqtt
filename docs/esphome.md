@@ -143,9 +143,11 @@ The **ESP-NOW** page makes the config for you:
 
 1. Select **Pair new device** and then **Create it in ESPHome**.
 2. Enter a name and choose [the chip of your board](boards.md). Do you want to [update it without the cable](updates.md) later? Then also select **Make a key**, if the page offers it.
-3. Select **Create**. Your device is now in ESPHome, with everything for the bridge, a button to [pair it again](#pair-button) and a first sensor.
+3. Say what it is, such as **A door or a window** or **A button**. The page then starts from [an example](examples.md). With **Something else**, you get a config with a first sensor, and add your own parts.
+4. Select **Create**. Your device is now in ESPHome, with everything for the bridge and a button to [pair it again](#pair-button).
+5. Open it in ESPHome. The first lines of an example say what to connect, and which pins to set.
 
-This needs version 0.21.0 of the integration, and an ESPHome that Home Assistant knows: its own app, or one whose address is in the [options](updates.md#esphome-address) of the integration. It never replaces a config that is there.
+This needs version 0.21.0 of the integration (0.22.0 for the examples), and an ESPHome that Home Assistant knows: its own app, or one whose address is in the [options](updates.md#esphome-address) of the integration. It never replaces a config that is there.
 
 Or do it by hand: create a new device in ESPHome and replace its config with this. Set `variant` to [the chip of your board](boards.md), in lowercase and without the dash, such as `esp32s3`.
 

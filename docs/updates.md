@@ -58,7 +58,7 @@ You need [the setup](#set-it-up-once) for both ways. Leave the `name` and the `p
 
 ### Install from ESPHome {#build}
 
-1. Change the device's YAML in ESPHome and save it.
+1. Change the device's YAML in ESPHome and save it. The device's page has a link to it under **Install new firmware**, from version 0.22.0 of the integration.
 2. On the **ESP-NOW** page, open the device and select **Install from ESPHome**.
 
 ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so, and ESPHome shows why when you open the device there.
@@ -91,7 +91,7 @@ Say you have five identical window sensors, all with the same firmware. You inst
 
 The page says when a newer version of espnow2mqtt is out than the one in a device, such as **3 devices can get espnow2mqtt 0.14.0** below the list. An older device goes on working with a newer bridge, so you need it only if the [changelog](changelog.md) has something that you want.
 
-- **ESPHome:** the examples always take the newest code. Select **Update them** below the list, and ESPHome builds the firmware of one device after the other. For a single device, open it and select **Update**. A device without [this setup](#set-it-up-once) needs USB. If your YAML has a version such as `@v0.12.0` instead of `@main`, change it first.
+- **ESPHome:** the examples always take the newest code. Select **Update them** below the list, and ESPHome builds the firmware of one device after the other. For a single device, open it and select **Update**. A device without [this setup](#set-it-up-once) needs USB. If your YAML has a version such as `@v0.12.0` instead of `@main`, change it first. The page tells you if that is why a device can't get a newer version.
 - **PlatformIO:** set `lib_deps` to the version [in this guide](arduino.md#get-the-library), and build again.
 - **Arduino IDE:** add the ZIP file of [the latest release](https://github.com/shakogegia/espnow2mqtt/releases/latest) as [the first time](arduino.md#get-the-library), and build again.
 - **The ready-made [sensor](sensor.md#update) or [test device](test-device.md):** connect the board over USB and install it from your browser again. Don't choose to erase the board, and it stays paired.
