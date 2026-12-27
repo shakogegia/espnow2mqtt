@@ -11,6 +11,9 @@ constexpr uint32_t kSameFrameMs = 50;
 
 constexpr size_t kMaxNew = 32;
 
+// A device that updates sends the next Fetch much sooner.
+constexpr uint32_t kFetchLapsesMs = 1000;
+
 // Puts what is newest about a device at the end.
 template <typename T>
 void renew(std::vector<T>& list, const T& item) {
@@ -37,7 +40,6 @@ std::vector<T> take_first(std::vector<T>& list, size_t max) {
 std::optional<Frame> Relay::pass_on(ByteView frame, const Mac& from, const Mac& own,
                                     const Mac& bridge, bool direct, uint64_t now) {
   const Result<Header> header = peek_header(frame);
-  if (frame.size() > kMaxFrame) return std::nullopt;
   if (!header || header->ttl == 0 || header->origin == own) return std::nullopt;
   const PacketInfo& info = packet_info(header->type);
   // A device has to be near the bridge to pair, and the bridge would measure the relay's signal.
@@ -46,13 +48,22 @@ std::optional<Frame> Relay::pass_on(ByteView frame, const Mac& from, const Mac& 
   // The bridge answers each relay that it hears, so one that is in its range doesn't
   // need the answers that others send on.
   if (!up && direct && from != bridge) return std::nullopt;
+  // One device updates at a time, so the data of a firmware is for the last one that asked.
+  const bool asked = !up && header->type == PacketType::Block && fetched_ &&
+                     now - fetched_->at < kFetchLapsesMs;
+  // Not each radio takes a long one
+  if (frame.size() > kMaxFrame && !(asked && fetched_->from == fetched_->device)) {
+    return std::nullopt;
+  }
   if (passed_already(frame, header->tries, now)) return std::nullopt;
   if (up && from != header->origin) renew(new_first_relays_, {header->origin, from});
+  if (header->type == PacketType::Fetch) fetched_ = Fetched{header->origin, from, now};
   Bytes copy(frame.begin(), frame.end());
   // Anyone can write a high ttl, because it isn't signed.
   set_ttl(copy, static_cast<uint8_t>(std::min(header->ttl, kTtl) - 1));
   // Radios confirm a frame to one address and repeat it if it gets lost, unlike a broadcast.
-  // The answer has to be one, because only its receiver can tell for whom it is.
+  // Any other answer has to be one, because only its receiver can tell for whom it is.
+  if (asked) return Frame{fetched_->from, std::move(copy), relay_rate(*header)};
   return Frame{up && direct ? bridge : kBroadcast, std::move(copy)};
 }
 

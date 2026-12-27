@@ -109,6 +109,13 @@ void set_tries(Bytes& frame, size_t tries) {
   frame[kTtlOffset] = static_cast<uint8_t>(capped << 4 | (frame[kTtlOffset] & 0x0F));
 }
 
+void set_relay_rate(Bytes& frame, Rate rate) { set_tries(frame, static_cast<size_t>(rate)); }
+
+Rate relay_rate(const Header& header) {
+  if (header.type != PacketType::Block) return Rate::Mbit1;
+  return static_cast<Rate>(std::min<size_t>(header.tries, kRates - 1));
+}
+
 void set_ttl(Bytes& frame, uint8_t ttl) {
   frame[kTtlOffset] = static_cast<uint8_t>((frame[kTtlOffset] & 0xF0) | (ttl & 0x0F));
 }

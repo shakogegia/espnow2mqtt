@@ -151,7 +151,7 @@ KEPT_GAPS = 10
 GAPS_ALIKE = 5  # of those, so that a door that opens in between doesn't matter
 # How a bridge sent a firmware, in its message about a download
 DELIVERY = (
-    *("size", "long_fast", "long", "fast", "normal", "again"),
+    *("size", "long_fast", "long", "fast", "normal", "again", "relayed"),
     *("mbit_11", "mbit_5", "mbit_1", "unconfirmed", "packet_us"),
 )
 MIN_GAP = 60  # seconds. What comes sooner belongs to the same report, or somebody pressed a button

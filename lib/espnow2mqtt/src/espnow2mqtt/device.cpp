@@ -465,7 +465,11 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
   Result<Bytes> payload = encode(hello);
   // Few devices need two relays, so they come first
   if (relay_ && takes_extras_ && payload) {
-    const size_t room = kMaxSealedPayload - payload->size();
+    size_t room = kMaxSealedPayload - payload->size();
+    if (config_.takes_long_frames && room >= kPassesLongSize) {
+      hello.passes_long_frames = true;
+      room -= kPassesLongSize;
+    }
     hello.first_relays = relay_->take_first_relays(room / kFirstRelaySize);
     payload = encode(hello);
   }
@@ -497,9 +501,10 @@ void DeviceSession::start_fetch(uint64_t now, DeviceEffects& out) {
   } else if (update_->manifest) {
     const uint32_t received = update_->received;
     const uint32_t left = kFirmwareBlock - received % kFirmwareBlock;
-    uint8_t ways = relayed_ ? 0 : update_->ways;
+    uint8_t ways = can_be_faster() ? update_->ways : 0;
     uint32_t chunks = std::min<uint32_t>(update_->chunks, left / kFirmwareChunk);
-    if (left < kLongFirmwareChunk) ways &= ~kLongChunks;
+    // Through a relay, only for a whole block, because the bridge may have to send short ones
+    if (left < (relayed_ ? kFirmwareBlock : kLongFirmwareChunk)) ways &= ~kLongChunks;
     if (ways & kLongChunks) chunks = left / kLongFirmwareChunk;
     fetch = Fetch{FetchStep::Data, update_->manifest->build, received,
                   static_cast<uint8_t>(chunks), ways};
@@ -582,8 +587,9 @@ void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   const std::optional<Attempt> next = attempt(request_->sends);
   if (!next || now - request_->first_sent >= kRequestLifetimeMs) return give_up(now, out);
   tune(next->channel, next->low_power, out);
-  // Never for a faster way, which ends at a relay.
-  const bool faster = request_->type == PacketType::Fetch && update_ && update_->asked.ways != 0;
+  // Not for a faster way without a relay
+  const bool faster = request_->type == PacketType::Fetch && update_ &&
+                      update_->asked.ways != 0 && !relayed_;
   const bool broadcast = !faster && request_->sends % 2 == (starts_with_broadcast() ? 0 : 1);
   set_tries(request_->frame, request_->sends);
   out.send = Frame{broadcast ? kBroadcast : link()->bridge, request_->frame};
@@ -711,7 +717,10 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   connected_ = !ack->forgotten;
   if (ack->forgotten) return be_forgotten(out);
   bridge_epoch_ = packet.header.seq.epoch;
-  relayed_ = sender != packet.header.origin;
+  if (const bool relayed = sender != packet.header.origin; relayed_ != relayed) {
+    relayed_ = relayed;
+    restart_ways();  // what got through on the other path says nothing about this one
+  }
   wants_signals_ = ack->wants_signals;
   takes_extras_ = ack->takes_extras;
   if (flash_.channel != radio_channel_) {
@@ -868,6 +877,7 @@ void DeviceSession::on_fetch_answer(const Packet& packet, uint64_t now, DeviceEf
       update_->max_chunks = std::clamp<uint8_t>(chunks, 1, kMaxChunksPerFetch);
       update_->chunks = update_->max_chunks;
       update_->offered = block->offset >> 8 & kAllWays;
+      update_->relays_can = block->offset >> 8 & kThroughRelay;
       if (!config_.takes_long_frames) update_->offered &= ~kLongChunks;
       update_->ways = update_->offered;
       update_->answers_to_retry = kAnswersToRetry;
@@ -924,13 +934,25 @@ void DeviceSession::on_faster_answer(bool all_came) {
   } else if ((trouble += kLostAnswerTrouble) > kMaxTrouble) {
     // The first time, each way gets a full chance. Later, two losses are enough.
     trouble = update_->answers_to_retry > kAnswersToRetry ? kMaxTrouble - kLostAnswerTrouble : 0;
-    update_->ways &= update_->ways & kFastRate ? ~kFastRate : ~kLongChunks;
+    // Not each relay can pass on long frames, but they can all be fast on the way to it
+    const uint8_t first = relayed_ ? kLongChunks : kFastRate;
+    update_->ways &= update_->ways & first ? ~first : 0;
     update_->whole_since = 0;
   }
 }
 
+bool DeviceSession::can_be_faster() const { return !relayed_ || update_->relays_can; }
+
+void DeviceSession::restart_ways() {
+  if (!update_ || !update_->relays_can) return;
+  update_->ways = update_->offered;
+  update_->trouble = 0;
+  update_->whole_since = 0;
+  update_->answers_to_retry = kAnswersToRetry;
+}
+
 void DeviceSession::retry_faster() {
-  if (relayed_ || update_->ways == update_->offered) return;
+  if (!can_be_faster() || update_->ways == update_->offered) return;
   if (++update_->whole_since < update_->answers_to_retry) return;
   update_->answers_to_retry *= 2;
   update_->whole_since = 0;

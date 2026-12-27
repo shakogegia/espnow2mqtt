@@ -320,7 +320,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   // A device resends its last packet when the answer was lost.
   if (device->replay.last() == header.seq) {
     if (device->refused) return *device->refused;
-    const std::optional<Mac> path = path_of_copy(*device, radio, now);
+    const std::optional<Mac> path = path_of_copy(*device, header, radio, now);
     return path ? answer(*device, *packet, *path, now, out) : Result<void>();
   }
   if (device->replay.last() && header.seq < *device->replay.last()) return Error::Replayed;
@@ -484,6 +484,7 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
       tell_heard(header.origin, device, out);
       device.listened_at = now;
       device.watched = std::move(hello->paths);
+      device.passes_long_frames = hello->passes_long_frames;
       tell_watched(header, device, out);
       if (hello->confirm) device.commands.confirm(*hello->confirm);
       for (const HeardDevice& signal : hello->signals) {
@@ -610,13 +611,13 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
   ack.wants_signals = true;
   ack.takes_extras = true;
   if (header.type == PacketType::Fetch) {
-    const uint8_t ways = to == header.origin ? ways_ : 0;  // a relay takes no longer frames
-    const auto [blocks, rate] = blocks_for(packet, ways);
+    const auto [blocks, rate, relay_rate] = blocks_for(packet, to);
     for (Block block : blocks) {
       block.ack = ack;
       if (Result<void> sent = reply(PacketType::Block, encode(block)); !sent) return sent;
       out.send.back().rate = rate;
       out.send.back().repeats = kRepeats;
+      if (to != header.origin) set_relay_rate(out.send.back().bytes, relay_rate);
     }
     if (!blocks.empty()) return {};
   }

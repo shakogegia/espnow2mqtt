@@ -119,6 +119,9 @@ bool is_other_pair_req(ByteView frame);
 // Marks a whole frame as sent that often before. Like the ttl, it isn't signed.
 void set_tries(Bytes& frame, size_t tries);
 void set_ttl(Bytes& frame, uint8_t ttl);
+// For a Block. It has no tries, so the rate for the relays is in their place.
+void set_relay_rate(Bytes& frame, Rate rate);
+Rate relay_rate(const Header& header);
 // Marks a PairReq or a CodePairReq as sent with kLowPowerDbm at most.
 inline void mark_low_power(Bytes& frame, bool low_power) { set_tries(frame, low_power ? 1 : 0); }
 

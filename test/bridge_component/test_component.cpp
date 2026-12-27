@@ -2583,7 +2583,7 @@ uint64_t update_a_device(bool takes_long_frames, const std::string &report, std:
 
 TEST(the_frames_of_an_update_follow_each_other_without_a_pause) {
   size_t with_data = 0;
-  const uint64_t took = update_a_device(false, R"("fast":100,"normal":0,"again":0,"mbit_11":4)", [&](const Frame &frame) {
+  const uint64_t took = update_a_device(false, R"("fast":100,"normal":0,"again":0,"relayed":0,"mbit_11":4)", [&](const Frame &frame) {
     CHECK(frame.bytes.size() <= kMaxFrame);
     const bool has_data = frame.bytes.size() == kMaxLongFrame - kLongFirmwareChunk + kFirmwareChunk;
     with_data += has_data;

@@ -244,6 +244,7 @@ class DeviceSession {
     uint8_t whole_answers = 0;            // in a row
     uint8_t offered = 0;                  // ways that the bridge and this device can use
     uint8_t ways = 0;                     // those that get through
+    bool relays_can = false;              // the bridge can use them through a relay
     uint8_t trouble = 0;                  // with them, see on_faster_answer()
     uint16_t whole_since = 0;             // answers since the device gave up one of them
     uint16_t answers_to_retry = 0;
@@ -290,6 +291,8 @@ class DeviceSession {
   void on_chunks(bool all_came);
   void on_faster_answer(bool all_came);
   void retry_faster();
+  bool can_be_faster() const;
+  void restart_ways();
   std::optional<UpdateProblem> on_manifest(ByteView encoded);
   std::optional<UpdateProblem> on_firmware(ByteView data);
   void store_gathered(DeviceEffects& out);

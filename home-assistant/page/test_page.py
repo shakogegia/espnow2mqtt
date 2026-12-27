@@ -2179,7 +2179,7 @@ def test_the_activity_says_how_long_a_download_took(page):
                 { ...about, detail: "1.6.0", seconds: 41, storing: 26, waiting: 3, lost: 14 },
                 {
                     ...about, detail: "1.7.0", seconds: 13, storing: 2, waiting: 0, lost: 5, size: 975000,
-                    long_fast: 480, long: 0, fast: 6, normal: 12, again: 4, mbit_11: 960, mbit_5: 0, mbit_1: 90,
+                    long_fast: 480, long: 0, fast: 6, normal: 12, again: 4, relayed: 18, mbit_11: 960, mbit_5: 0, mbit_1: 90,
                     unconfirmed: 3, packet_us: 1940,
                 },
             ];
@@ -2190,7 +2190,7 @@ def test_the_activity_says_how_long_a_download_took(page):
     expect(entries.first).to_contain_text("Desk panel now runs 1.7.0")
     expect(entries.first).to_contain_text("The download took 13 seconds, 75 KB/s.")
     expect(entries.first).to_contain_text(
-        "Answers from the bridge: 480 long and fast, 6 fast, 12 normal, and 4 of them again. "
+        "Answers from the bridge: 480 long and fast, 6 fast, 12 normal, and 4 of them again. 18 answers went through a relay. "
         "Packets: 960 at 11 Mbit/s, 90 at 1 Mbit/s, 3 not confirmed, 1.9 ms each."
     )
     expect(entries.nth(1)).to_contain_text("Desk panel now runs 1.6.0")

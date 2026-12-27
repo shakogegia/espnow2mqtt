@@ -183,8 +183,34 @@ TEST(relay_lets_no_frame_circle) {
   CHECK(up(relay, report, true, kNow + 49 + 50).has_value());
 }
 
+// Of a firmware, straight to the device that asked, so that its radio confirms it
+TEST(relay_hands_a_block_to_the_device_that_asked) {
+  const auto block = [](size_t size, Rate rate) {
+    const Header header{PacketType::Block, kBridge, Seq{1, 1}, 1, 0, kTtl};
+    Bytes sealed = *seal(Key{{1}}, header, Bytes(size - kHeaderSize - kTagSize));
+    set_relay_rate(sealed, rate);
+    return sealed;
+  };
+  Relay relay;
+  CHECK(up(relay, frame(PacketType::Fetch, kFar)).has_value());
+  const std::optional<Frame> passed =
+      relay.pass_on(block(kMaxLongFrame, Rate::Mbit11), kBridge, kPlug, kBridge, true, kNow + 5);
+  REQUIRE(passed.has_value());
+  CHECK(passed->to == kFar);
+  CHECK(passed->rate == Rate::Mbit11);
+  CHECK(open(Key{{1}}, passed->bytes).ok());
+  const Bytes short_one = block(kMaxFrame, Rate::Mbit1);
+  CHECK(relay.pass_on(short_one, kBridge, kPlug, kBridge, true, kNow + 6)->rate == Rate::Mbit1);
+
+  // The device may be near another relay by now
+  const uint64_t later = kNow + 1000;
+  CHECK(relay.pass_on(short_one, kBridge, kPlug, kBridge, true, later)->to == kBroadcast);
+  const Bytes ack = frame(PacketType::Ack, kBridge);
+  CHECK(relay.pass_on(ack, kBridge, kPlug, kBridge, true, kNow + 7)->to == kBroadcast);
+}
+
 // An ESP8266 or an older version behind it could not take it
-TEST(relay_passes_on_no_long_frame) {
+TEST(relay_broadcasts_no_long_frame) {
   Relay relay;
   const auto block = [](size_t size) {
     const Header header{PacketType::Block, kBridge, Seq{1, 1}, 1, 0, kTtl};

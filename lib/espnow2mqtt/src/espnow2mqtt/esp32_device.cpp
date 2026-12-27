@@ -26,6 +26,7 @@
 #include <nvs_flash.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <type_traits>
 #include <utility>
@@ -52,7 +53,7 @@ namespace {
 constexpr char kTag[] = "espnow2mqtt";
 constexpr char kNamespace[] = "e2m_device";
 constexpr char kState[] = "state";
-constexpr UBaseType_t kQueuedFrames = 8;
+constexpr UBaseType_t kQueuedFrames = 12;  // a block of a firmware in short ones has 10
 constexpr uint32_t kRestartDelayMs = 1000;
 constexpr uint64_t kSleepWithoutPinMs = 60000;
 
@@ -195,7 +196,7 @@ class Esp32Port final : public DevicePort {
           xQueueCreateStatic(kQueuedFrames, sizeof(RadioFrame*), queue_memory, &queue_state);
     }
     while (RadioFrame* old = next_radio_frame()) std::free(old);
-    peer_.reset();
+    peers_ = {};
 
     // The Wi-Fi driver posts events, but it needs no network stack.
     const esp_err_t loop = esp_event_loop_create_default();
@@ -242,12 +243,7 @@ class Esp32Port final : public DevicePort {
 
   // The session sends again if this fails.
   void send(const Frame& frame) override {
-    if (frame.to != kBroadcast && frame.to != peer_) {
-      if (peer_) worked("esp_now_del_peer", esp_now_del_peer(peer_->data()));
-      peer_.reset();
-      if (!add_peer(frame.to)) return;
-      peer_ = frame.to;
-    }
+    if (frame.to != kBroadcast && !use_peer(frame.to, frame.rate)) return;
     worked("esp_now_send", esp_now_send(frame.to.data(), frame.bytes.data(), frame.bytes.size()));
   }
 
@@ -340,6 +336,34 @@ class Esp32Port final : public DevicePort {
     }
     return worked("open flash", error) &&
            worked("open flash", nvs_open(kNamespace, NVS_READWRITE, &nvs_));
+  }
+
+  // Frames to one can still wait when a relay sends the first one to the other.
+  bool use_peer(const Mac& mac, Rate rate) {
+    if (peers_[0].mac != mac) std::swap(peers_[0], peers_[1]);  // the one used last is the first
+    Peer& peer = peers_[0];
+    if (peer.mac != mac) {
+      if (peer.mac) worked("esp_now_del_peer", esp_now_del_peer(peer.mac->data()));
+      peer = {};
+      if (!add_peer(mac)) return false;
+      peer.mac = mac;
+    }
+    if (peer.rate != rate) set_rate(mac, rate);
+    peer.rate = rate;
+    return true;
+  }
+
+  // Without it, the frames only take longer.
+  static void set_rate(const Mac& mac, Rate rate) {
+#ifdef ESP_NOW_MAX_DATA_LEN_V2
+    // All of 802.11b
+    constexpr wifi_phy_rate_t kPhyRates[kRates] = {WIFI_PHY_RATE_1M_L, WIFI_PHY_RATE_5M_L,
+                                                   WIFI_PHY_RATE_11M_L};
+    esp_now_rate_config_t config{};
+    config.phymode = WIFI_PHY_MODE_11B;
+    config.rate = kPhyRates[static_cast<size_t>(rate)];
+    worked("esp_now_set_peer_rate_config", esp_now_set_peer_rate_config(mac.data(), &config));
+#endif
   }
 
   static bool add_peer(const Mac& mac) {
@@ -465,7 +489,11 @@ class Esp32Port final : public DevicePort {
   nvs_handle_t nvs_ = 0;
   esp_ota_handle_t update_ = 0;
   const esp_partition_t* target_ = nullptr;
-  std::optional<Mac> peer_;
+  struct Peer {
+    std::optional<Mac> mac;
+    Rate rate = Rate::Mbit1;
+  };
+  std::array<Peer, 2> peers_;
   int8_t full_power_ = 0;  // in quarters of a dBm, from the last switch to low power
 };
 

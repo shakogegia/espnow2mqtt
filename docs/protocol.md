@@ -26,7 +26,7 @@ Every frame starts with a 25-byte header.
 | 14 | 4 | `counter` | `u32` | Sender's packet count within the epoch |
 | 18 | 4 | `peer_epoch` | `u32` | The newest epoch that the sender knows of the receiver, or 0 if it knows none |
 | 22 | 2 | `desc_hash` | `u16` | [Description hash](#description-hash) of the device |
-| 24 | 1 | `ttl`, `tries` | `u8` | Low 4 bits: hops left, which relays lower. High 4 bits: how often the device has already sent this packet, at most 15 |
+| 24 | 1 | `ttl`, `tries` | `u8` | Low 4 bits: hops left, which relays lower. High 4 bits: how often the device has already sent this packet, at most 15. In a `Block` through a relay, they are the [rate for the relay](#relays-and-updates) |
 
 In a packet from the bridge, `origin` is the bridge's MAC address, and `epoch` and `counter` are the bridge's own. `peer_epoch` is the epoch of the packet that it answers. `desc_hash` is the hash of the description that the bridge has stored for the device, or 0 if it has none. `ttl` is 2 in every new packet. `tries` is 0 in a packet from the bridge.
 
@@ -180,14 +180,15 @@ A relay is a paired device that also passes on frames of others. For each frame 
 1. `ttl` is 0, or `origin` is the relay itself.
 2. The type is one of the four for pairing.
 3. The frame is an answer, another radio than the bridge sent it, and the relay is *direct*. A relay is direct if the last answer to one of its own packets came from the bridge's own radio.
-4. It passed on a frame with the same `tag` and the same `tries` less than 50 ms ago.
+4. The frame is longer than 250 bytes, and isn't for a device that has [asked it for data](#relays-and-updates) without another relay in between.
+5. It passed on a frame with the same `tag` and the same `tries` less than 50 ms ago.
 
 It then sends the frame with a `ttl` that is one lower, and at most 1. All other bytes stay.
 
 | Frame | Goes to |
 |---|---|
 | Device to bridge | The bridge's MAC address if the relay is direct, otherwise broadcast |
-| Bridge to device | Broadcast |
+| Bridge to device | Broadcast, except for the [data of a firmware](#relays-and-updates) |
 
 The bridge sends an answer to the radio that the packet came from, and a nudge to the one that the last accepted packet came from. It answers each copy of a packet, also when copies come through several relays. During an update, all answers take [one path](#update-path) instead.
 
@@ -567,6 +568,7 @@ A [relay](#relays) says in `signals` how well it hears other devices. It names a
 | Type | Bytes | Meaning |
 |---|---|---|
 | 1 | MAC address of a device, MAC address of a relay | This relay passed on a packet of the device to the bridge since the last `Hello`, and got it from that other relay |
+| 2 | None | This relay can [pass on long frames](#relays-and-updates) |
 
 ### Call
 
@@ -660,9 +662,10 @@ Most of the time of a download goes into waiting for the next answer, so one `Fe
 With relays, a packet can reach the bridge in several ways. From the moment that the user starts an update, the bridge sends all its answers to the device on one path: directly, or through one relay.
 
 - It begins directly if it has heard the device's own radio in the last 2 minutes, and otherwise with the radio that the first packet came from.
-- It ignores copies of a packet that come within 40 ms after it has answered the first one. A later one means that the answer got lost. The bridge then answers on its path again, and also on each other one that a copy of this try comes on.
+- It ignores copies of a packet that come within 40 ms after it has answered the first one. A later one means that the answer got lost. The bridge then answers on its path again, and also on each other one that a copy of this try comes on. If yet another one comes later, the path doesn't work at the moment, so the bridge begins with the way that this one came.
 - A lost answer counts 3, and a `Fetch` that asks for later data takes back 1. A `Fetch` that asks for the same data again also counts 3, or 1 if it asks for [long or fast frames](#long-and-fast), because the device can still give those up. Above 8, the path has failed.
 - The bridge then takes the path with the fewest failures for its successes, which can be the same one again. If two are equal, it takes the one with the stronger signal at the bridge. It counts at most 64 successes, and a failure takes away three quarters of them. So a relay that has worked well stays after a bad moment, but not if it loses power.
+- If the path is a relay that can't [pass on long frames](#relays-and-updates), and a packet comes through one that can, the bridge moves there. If that one has failed before, it does so only after 16 answers got through on the slower way, then after 32 more, and then never again.
 - The device needs to know nothing about this. It takes from the answers whether it needs a relay.
 
 ### Long and fast frames {#long-and-fast}
@@ -678,10 +681,21 @@ ESP-NOW sends at 1 Mbit/s, so a frame of 250 bytes is in the air for more than 2
 - **The bridge looks for the highest rate that gets through**: 11, 5.5 or 1 Mbit/s, all of 802.11b. It starts with the highest, and goes one down when the radio of the device doesn't confirm two frames that are fewer than 8 others apart. After 32 confirmed frames, it tries the next higher rate again, and then after twice as many each time that it fails. Versions 0.23.0 and 0.23.1 send at 12 Mbit/s, and don't look for another rate.
 - **The device goes back by itself if they don't get through.** An answer that doesn't come in full counts 3, and a full one takes back 1. Above 8, the device gives up the higher rate, and later in the same way the long frames.
 - **It tries them again**, because it may only have been a bad moment. That is after 16 full answers in the slower way, and then after twice as many each time that they fail. Two losses in a row are enough then to give them up.
-- The device asks again only directly, and not through a relay, as long as it asks for one of these ways.
-- Through a relay, neither is used. A relay never passes on a long frame.
+- Without a relay, the device sends a `Fetch` for one of these ways only to the bridge's address, and never as a broadcast.
 - A device that has less than 1000 bytes left in a block of 2000 asks for chunks of 200 there.
 - A bridge refuses a `Fetch` with a bit that it doesn't know. An older one refuses `ways` as a whole, so a device never sends it without the offer.
+
+### Through a relay {#relays-and-updates}
+
+Up to version 0.26.0, all data through a relay goes in chunks of 200 bytes at 1 Mbit/s, and the relay broadcasts it. Now:
+
+- The bridge sends `Block` packets with data to a relay at the highest rate that gets through, also if the device didn't ask for it. Between them, it doesn't matter what the device can do.
+- A relay remembers from which radio the last `Fetch` came that it passed on. For 1 second, it sends each `Block` to that address instead of as a broadcast. Only one device updates at a time, so it is for that one. The radio at that address confirms the frame, and the relay's radio repeats it if not.
+- Bit 2 in the offer with the manifest says that the bridge can use the ways through a relay too. It is never in a `Fetch`. Without it, a device asks for neither way as long as its answers come through a relay.
+- If the device asks for the higher rate, the bridge writes 2 into the upper 4 bits of the last header byte of each `Block`, where a packet of a device has `tries`. The relay then also sends at 11 Mbit/s. 1 would mean 5.5 Mbit/s, and 0 is 1 Mbit/s.
+- A relay that can pass on long frames says so in the [extras](#hello) of its `Hello`. An ESP8266 and older relays can't. Through those, and through two relays in a row, the bridge sends the same data in chunks of 200 bytes, even if the device asked for long ones. A `Fetch` for a single long one gets an empty `Block` there, because the device would take a gap or a copy in several short ones for a damaged firmware. Through a relay, a device therefore asks for long ones only at the start of a block of 2000 bytes.
+- Through a relay, a device that has too much trouble gives up the long frames first, and then the rate. An ESP8266 and older relays ignore the rate, so there the second part of the way stays at 1 Mbit/s.
+- When the answers change between directly and through a relay, the device tries both ways again.
 
 ## Pairing
 
@@ -1114,9 +1128,10 @@ The bridge adds how it sent the firmware. Older bridges leave this out.
 |---|---|
 | `size` | Of the firmware, in bytes |
 | `long_fast`, `long`, `fast`, `normal` | How many `Fetch` packets it answered with data in each of the [ways](#long-and-fast) |
-| `mbit_11`, `mbit_5`, `mbit_1` | How many packets the radio of the device confirmed at 11, 5.5 and 1 Mbit/s |
+| `mbit_11`, `mbit_5`, `mbit_1` | How many packets the radio of the device or the relay confirmed at 11, 5.5 and 1 Mbit/s |
 | `unconfirmed` | How many it didn't |
 | `again` | How many of these it had sent before, because the device asked again or the bridge answered a copy |
+| `relayed` | How many of the answers went through a relay |
 | `packet_us` | How long the bridge's radio needed for a packet on average, in microseconds, with all repetitions |
 
 ### Bridge discovery message
