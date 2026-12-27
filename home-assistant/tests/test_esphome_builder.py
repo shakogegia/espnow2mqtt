@@ -219,7 +219,7 @@ async def build(hass, ws, entry):
         assert answer["success"], answer
         async with asyncio.timeout(5):
             while (state := state_of(entry)) and state["running"]:
-                await asyncio.sleep(0.01)
+                await asyncio.sleep(0)  # the clock can stand still
         return state and state["error"]
 
     return build
@@ -360,6 +360,27 @@ async def test_the_same_version_again_is_not_installed(old, build, broker, caplo
     assert broker.installs == []
     assert await build() is None  # on purpose
     assert broker.installs == ["INSTALL"]
+
+
+async def test_the_same_version_again_is_no_change_for_the_device(
+    hass, old, build, broker, changed_file, public_key, entry
+):
+    """ESPHome has a newer build then, but "Update" must not install it the next time."""
+    hass.data[WATCHERS] = {"somebody"}
+    yaml = old.devices["garden-sensor.yaml"]["device"]
+    old.new_image = None
+    texts = old.image[4321:]
+    old.image = make_image(public_key, build=4) + texts  # as on the device
+    assert await changed_file() is None
+    for number in (5, 6):
+        old.image = make_image(public_key, build=number) + texts
+        assert "ESPHome built espnow2mqtt 0.20.0 again" in await build(version="0.21.0")
+        yaml["expected_config_hash"] = str(number)  # so its last build is read again
+        assert await changed_file() is None
+        assert up_to_date(entry)
+    assert broker.installs == []
+    yaml["has_pending_changes"] = True
+    assert await changed_file() == "garden-sensor.yaml"
 
 
 async def test_a_config_with_a_fixed_version_is_not_built(old, build, broker):

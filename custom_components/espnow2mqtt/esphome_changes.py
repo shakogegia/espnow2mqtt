@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .esphome_builder import COMPONENT, ESPHome, ESPHomeBuilder
-from .firmware import FirmwareError, find_updates
+from .firmware import FirmwareError, Updates, find_updates
 
 LOGIN_ERRORS = ("esphome_needs_login", "esphome_login_refused")
 
@@ -37,6 +37,8 @@ class ESPHomeChanges:
         """Start without knowing a file."""
         self._builder = builder
         self._files: dict[str, _File] = {}
+        # The builds that nobody has to install, for a device with an older one
+        self._same: dict[tuple[str, str, int], int] = {}
         self._stopped = False
         self._answered = False  # the last time
 
@@ -78,9 +80,14 @@ class ESPHomeChanges:
         file.public_key = updates.public_key
         file.build = updates.build
 
+    def has_nothing_new(self, updates: Updates, build: int) -> None:
+        """Remember that a new build is the same as the one on a device, except for its number."""
+        self._same[updates.product, updates.public_key, build] = updates.build
+
     def changed_file(self, product: str, public_key: str, build: int, title: str) -> str | None:
         """Return the YAML file that has more than this build of a device, or None."""
         files = self._files_of(product, public_key)
+        build = self._same.get((product, public_key, build), build)
         for name, file in files.items():
             if file.build == build:
                 return name if file.is_edited else None
@@ -92,6 +99,7 @@ class ESPHomeChanges:
     def file_of(self, product: str, public_key: str, build: int, title: str) -> str | None:
         """Return the YAML file that a device was built from, or None."""
         files = self._files_of(product, public_key)
+        build = self._same.get((product, public_key, build), build)
         # Several files can have the same product
         return min(
             files,
@@ -101,6 +109,7 @@ class ESPHomeChanges:
 
     def is_up_to_date(self, product: str, public_key: str, build: int) -> bool:
         """Return if ESPHome has just said that there is nothing newer than this build."""
+        build = self._same.get((product, public_key, build), build)
         return self._answered and any(
             file.build == build and not file.is_edited
             for file in self._files_of(product, public_key).values()

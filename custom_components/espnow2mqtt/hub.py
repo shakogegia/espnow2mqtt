@@ -1037,7 +1037,8 @@ class Hub:
     async def _async_build(
         self, device: Device, product: str, build: Build, version: str | None
     ) -> None:
-        changed = self._esphome_state(device, self._updates.get(device.mac))["changed_file"]
+        update = self._updates[device.mac]
+        changed = self._esphome_state(device, update)["changed_file"]
         installed = device.library if version and not changed else ""
 
         def check(updates: dict[str, Any]) -> None:
@@ -1046,8 +1047,10 @@ class Hub:
             if updates["public_key"] != self.firmware.public_key:
                 raise FirmwareError("other_firmware_key")
 
-        def check_versions(file: str, found: frozenset[str]) -> None:
+        def check_versions(file: str, found: frozenset[str], updates: Updates) -> None:
             if installed in found and version not in found:
+                # Otherwise this build counts as a change that the device doesn't have
+                self._esphome_changes.has_nothing_new(updates, _build(update.installed))
                 raise FirmwareError("same_version", file=file, version=installed)
 
         asked_at = self._hass.loop.time()
@@ -1065,17 +1068,18 @@ class Hub:
                         installed=installed,
                     )
                     found = versions(image)
-                    check_versions(build.file, found)
+                    updates = self.firmware.check(image)
+                    check_versions(build.file, found, updates)
                     await self.async_update(device.mac, image)
                     self._built[product] = Built(
                         self._hass.loop.time(),
-                        self.firmware.check(image),
+                        updates,
                         chip(image),
                         build.file,
                         found,
                     )
                 else:
-                    check_versions(built.file, built.versions)
+                    check_versions(built.file, built.versions, built.updates)
                     self._check_firmware(device, built.updates, built.chip)
                     await self._async_install_build(device.mac, built.updates.build)
             self._builds.pop(device.mac, None)
