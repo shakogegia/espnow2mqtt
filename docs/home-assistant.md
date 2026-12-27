@@ -3,6 +3,7 @@
 Your devices appear in Home Assistant through its MQTT integration. This project's own integration adds an **ESP-NOW** page to the sidebar. If you don't have it yet, [install it](integration.md). On the page you can:
 
 - pair, rename and forget devices, and rename bridges
+- [make the config of a new device](esphome.md#first-device) in ESPHome
 - see the signal, packet loss, battery and last contact of each device
 - see [what needs attention](#what-needs-attention), and which device connects through which relay
 - look up [what happened](#recent-activity)
