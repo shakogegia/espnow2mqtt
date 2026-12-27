@@ -590,7 +590,9 @@ async def test_a_device_can_not_be_heard_without_its_bridge(entry, ready, send, 
     assert device(entry)["quiet"]
 
 
-async def test_only_a_device_that_never_sleeps_has_to_report_often(entry, ready, send, later):
+async def test_only_a_device_that_never_sleeps_has_to_report_often(
+    hass, entry, ready, send, later
+):
     """Both have no expire_after. One is behind the other, as an older bridge says it."""
     plug, button = "a10203040511", "a10203040512"
     await send(topic=f"homeassistant/device/espnow2mqtt_{plug}/config", payload=config("Plug"))
@@ -646,6 +648,8 @@ async def test_only_a_device_that_never_sleeps_has_to_report_often(entry, ready,
         two = {**named, "relays": 2, **first}
         await send(topic=f"espnow2mqtt/{button}/diagnostics", payload=two)
         assert relays() == (2, known)
+        text = json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry))
+        assert MAC not in text and button not in text
 
 
 async def test_a_device_that_wakes_at_regular_times_is_missed_sooner(entry, ready, send, later):

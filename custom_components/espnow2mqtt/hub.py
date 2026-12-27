@@ -463,7 +463,10 @@ class Hub:
 
     @callback
     def snapshot(self) -> dict[str, Any]:
-        """Return everything that the page shows, ready for JSON."""
+        """Return everything that the page shows, ready for JSON.
+
+        diagnostics.py lists what is private. Add a new address or name there.
+        """
         return {
             "mqtt_connected": mqtt.is_connected(self._hass),
             "finds_devices": self._finds_devices(),
