@@ -94,8 +94,6 @@ If Home Assistant had this device over Wi-Fi before, it now has it twice. Open t
 
 An automation can also use the device itself and not one of its entities. The page names those before you confirm. Open them afterwards and choose the device again.
 
-This needs version 0.16.0 of the integration.
-
 ## Add a button to pair it again {#pair-button}
 
 A paired device stays with its bridge. To [pair it again](pairing.md#pair-a-device-again), for example with another bridge, it needs a way to start that. Most boards have a **BOOT** button that you can use. This is for a device that is always on:
@@ -179,7 +177,7 @@ The **ESP-NOW** page makes the config for you:
 4. Select **Create**. Your device is now in ESPHome, with everything for the bridge and a button to [pair it again](#pair-button).
 5. Open it in ESPHome. The first lines of an example say what to connect, and which pins to set.
 
-This needs version 0.21.0 of the integration (0.22.0 for the examples), and an ESPHome that Home Assistant knows: its own app, or one whose address is in the [options](updates.md#esphome-address) of the integration. It never replaces a config that is there.
+This needs an ESPHome that Home Assistant knows: its own app, or one whose address is in the [options](updates.md#esphome-address) of the integration. It never replaces a config that is there.
 
 Or do it by hand: create a new device in ESPHome and replace its config with this. Set `variant` to [the chip of your board](boards.md), in lowercase and without the dash, such as `esp32s3`.
 

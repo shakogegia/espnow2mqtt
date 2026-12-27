@@ -128,6 +128,13 @@ Description types() {
   add(EntityKind::LawnMower, "mower", {{Attr::Task, {"start", "pause", "stop", "dock"}}});
   add(EntityKind::LawnMower, "goat", {{Attr::Task, {"start"}}});
   add(EntityKind::Picture, "camera");
+  // As ESPHome's sfa30 describes it. Home Assistant has other units for a gas
+  add(EntityKind::Sensor, "formaldehyde");
+  d.entities.back().device_class = "gas";
+  d.entities.back().unit = "ppb";
+  add(EntityKind::Number, "factor", {}, Range{0, 2, 0.0001f});
+  add(EntityKind::Button, "main");
+  d.entities.back().name = d.name;  // name: None in ESPHome
   return d;
 }
 
@@ -165,6 +172,8 @@ Report types_state() {
       {31, Attributes{{Attr::Action, RobotState::Error}}},
       {32, Attributes{{Attr::Action, RobotState::Working}}},
       {33, Attributes{{Attr::Action, RobotState::Returning}}},
+      {35, 12.0f},
+      {36, 1.5f},
   }};
 }
 
@@ -244,10 +253,10 @@ int main(int argc, char** argv) {
   if (argc == 3) return obey(argv[1], argv[2]);
 
   const Description all = every_kind();
-  Description changed = all;  // without temp, and door is a plain sensor now
-  changed.entities.erase(changed.entities.begin());
-  changed.entities[0].kind = EntityKind::Sensor;
-  changed.entities[0].device_class.reset();
+  Description changed = all;  // since instead of temp, and door is a plain sensor now
+  changed.entities[0] = entity(9, EntityKind::Date, "since");
+  changed.entities[1].kind = EntityKind::Sensor;
+  changed.entities[1].device_class.reset();
 
   print("bridge", bridge_discovery(kBridge));
   print("bridge_led", bridge_discovery(kBridge, true));

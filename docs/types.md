@@ -50,7 +50,7 @@ These settings of ESPHome's entities work, too:
 | `mode: box` or `mode: slider` of a `number` | A field to type in, or a slider |
 | `assumed_state: true` of a `switch` | One button for on and one for off, because the device can't know if the switch is on |
 
-- They need a bridge with version 0.32.0 or newer. One with 0.31.0 shows the device without them, and **an older one refuses the whole device**. So update the bridge first.
+- They need a bridge with version 0.32.0 or newer. **An older one refuses the whole device**, so update the bridge first.
 - `disabled_by_default` counts only when Home Assistant sees the entity for the first time.
 - `mode: password` hides the text only on the screen. Everyone who can read your MQTT broker can still read it, and so can Home Assistant's automations and its history.
 

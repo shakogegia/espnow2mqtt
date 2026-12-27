@@ -17,7 +17,7 @@ from homeassistant.helpers.typing import ConfigType
 from . import panel, websocket
 from .approvals import stored_decisions, stored_keys
 from .const import DOMAIN, SIGNAL_CHANGED
-from .hub import Hub, stored_activity, stored_contacts
+from .hub import Hub, stored_activity, stored_contacts, stored_paused_links
 from .upload import FirmwareUploadView
 from .visit import async_add_links
 
@@ -65,5 +65,6 @@ async def async_remove_entry(hass: HomeAssistant, entry: HubConfigEntry) -> None
     """Delete what the integration saved. The bridge keeps its devices."""
     await stored_contacts(hass).async_remove()
     await stored_activity(hass).async_remove()
+    await stored_paused_links(hass).async_remove()
     await stored_decisions(hass).async_remove()
     await stored_keys(hass).async_remove()

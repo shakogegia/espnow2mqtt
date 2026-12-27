@@ -2,12 +2,14 @@
 
 #ifdef USE_ESP32
 
+#include <esp_attr.h>
 #include <esp_now.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
 
 #include <algorithm>
 #include <cinttypes>
+#include <iterator>
 #include <utility>
 
 #include "esphome/core/application.h"
@@ -50,6 +52,21 @@ static constexpr uint8_t WAYS =
 static constexpr uint8_t WAYS = 0;  // ESP-IDF before 5.4
 #endif
 static constexpr uint32_t SEND_TIMEOUT_MS = 10 * 1000;
+
+// A start can fail once for a reason that is gone a minute later, such as a flash that isn't ready right after a power
+// cut. So the bridge starts again by itself, a few times and later each time. Then it stays as it is until its power
+// is off and on, because a broken board must not restart forever.
+static constexpr uint32_t RETRY_START_MS[] = {60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000};
+// How many starts in a row have failed. A restart keeps this memory, and a power loss leaves anything in it, so it
+// counts only together with its check and after a restart of our own.
+#if CONFIG_SOC_RTC_FAST_MEM_SUPPORTED || CONFIG_SOC_RTC_SLOW_MEM_SUPPORTED
+#define E2M_KEPT_OVER_RESTART RTC_NOINIT_ATTR
+#else
+#define E2M_KEPT_OVER_RESTART __NOINIT_ATTR  // the ESP32-C2 has no such memory
+#endif
+static E2M_KEPT_OVER_RESTART uint32_t failed_starts;
+static E2M_KEPT_OVER_RESTART uint32_t failed_starts_check;
+static constexpr uint32_t FAILED_STARTS_CHECK = 0xE2D1FA11;
 // A button press must not act much later
 static constexpr uint32_t MESSAGE_LIFETIME_MS = 30 * 1000;
 
@@ -195,8 +212,10 @@ void Espnow2MqttComponent::setup() {
     // Otherwise Home Assistant shows a bridge that is online and does nothing
     this->connection_->give_up();
     this->mark_failed();
+    this->retry_start_();
     return;
   }
+  failed_starts_check = 0;
 
   this->bridge_.emplace(e2m::BridgeId(this->own_mac_, this->name_->get()), this->epoch_, millis_64(),
                         !this->name_->is_fixed());
@@ -233,6 +252,20 @@ void Espnow2MqttComponent::setup() {
   if (this->login_)
     this->login_->setup(this->settings_);
 #endif
+}
+
+void Espnow2MqttComponent::retry_start_() {
+  const bool counts = esp_reset_reason() == ESP_RST_SW && failed_starts_check == (failed_starts ^ FAILED_STARTS_CHECK);
+  const uint32_t failed = counts ? failed_starts : 0;
+  if (failed >= std::size(RETRY_START_MS)) {
+    ESP_LOGE(TAG, "The start failed %" PRIu32 " times in a row. Turn the power off and on to try again", failed + 1);
+    return;
+  }
+  failed_starts = failed + 1;
+  failed_starts_check = failed_starts ^ FAILED_STARTS_CHECK;
+  ESP_LOGW(TAG, "Starting again in %" PRIu32 " minutes", RETRY_START_MS[failed] / 60000);
+  // Not a timer of this component: ESPHome drops those of one that has failed
+  App.scheduler.set_timeout(this, RETRY_START_MS[failed], [] { App.safe_reboot(); });
 }
 
 void Espnow2MqttComponent::dump_config() {
