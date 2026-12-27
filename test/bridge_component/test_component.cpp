@@ -1229,6 +1229,33 @@ void fill_bridge() {
 
 }  // namespace
 
+// The power comes back for the whole home in the same second. Over USB the bridge's queue is full then,
+// and the devices send again what it dropped.
+TEST(a_full_bridge_and_its_devices_come_back_after_a_power_cut) {
+  World world(kMaxDevices);
+  for (size_t i = 0; i < kMaxDevices; i++)
+    REQUIRE(world.pair(world.node(i)));
+  world.run(60 * 1000);
+
+  world.start();
+  for (size_t i = 0; i < kMaxDevices; i++) {
+    Node &node = world.node(i);
+    node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+  }
+  const auto all_work = [&] {
+    for (size_t i = 0; i < kMaxDevices; i++) {
+      if (!world.works(world.node(i)))
+        return false;
+    }
+    return true;
+  };
+  CHECK(world.run_until(all_work, 60 * 1000));
+  for (size_t i = 0; i < kMaxDevices; i++)
+    CHECK(is_useful(world, world.node(i)));
+  CHECK_EQ(count_log("Lost a command"), 0u);
+  CHECK_EQ(world.restarts, 0);
+}
+
 TEST(a_full_bridge_listens_to_all_controls) {
   World world;
   fill_bridge();
