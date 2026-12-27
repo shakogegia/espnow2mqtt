@@ -235,7 +235,7 @@ espnow2mqtt_device:
 
 [Device types](types.md) has all the lists.
 
-- A device can have 64 entities, and each thing that a light, a cover, a fan, a siren, a robot, a humidifier, a water heater or a thermostat can do counts as one more. The names, units and icons of all of them together can have 2,048 bytes, which is enough for about 35 sensors.
+- A device can have 64 entities, and each thing that a light, a cover, a fan, a siren, a robot, a humidifier, a water heater or a thermostat can do counts as one more. The names, units and icons of all of them together can have 4,096 bytes, which is enough for about 64 sensors. A bridge with a version before 0.33.0 takes only half of that, or about 35 sensors, so [update the bridge](bridge.md#updates) before you install such a device.
 - A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, the away mode and the two targets of a water heater, and everything after the first 63 bytes of a text.
 - With a `pairing_code`, the device pairs only with a bridge that has the same code. [Use a pairing code](pairing.md#code) says how.
 - `watch` gives a state of Home Assistant to an automation. A sensor can also [have that state](device-actions.md#read-a-state).

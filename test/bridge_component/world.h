@@ -108,13 +108,8 @@ class World {
     chip = Chip{};
     chip.usb = over_usb;
     chip.transmit = [this](const Frame &frame) { this->bridge_sends_(frame); };
-    for (size_t i = 0; i < devices; i++) {
-      Node &node = this->nodes_.emplace_back();
-      node.config.mac = {0x02, 0, 0, 0, 0, static_cast<uint8_t>(i + 1)};
-      node.config.description = describe("Node " + std::to_string(i + 1));
-      node.config.listening = listening;
-      node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
-    }
+    for (size_t i = 0; i < devices; i++)
+      this->add(describe("Node " + std::to_string(i + 1)), listening);
     this->start();
     this->run(4000);  // the bridge ignores every frame for 3 s, and then it knows that it can keep its name
   }
@@ -139,6 +134,15 @@ class World {
     }
     CHECK(chip.most_peers <= 1);
     CHECK_EQ(chip.double_subscriptions, 0u);
+  }
+
+  Node &add(Description description, bool listening = true) {
+    Node &node = this->nodes_.emplace_back();
+    node.config.mac = {0x02, 0, 0, 0, 0, static_cast<uint8_t>(this->nodes_.size())};
+    node.config.description = std::move(description);
+    node.config.listening = listening;
+    node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+    return node;
   }
 
   Node &node(size_t i = 0) { return this->nodes_[i]; }
