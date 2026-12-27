@@ -894,9 +894,11 @@ A bridge publishes its state and its backup, looks for a backup, and takes over 
 
 A bridge publishes it with the first packet that it accepts from a device after a connect, unless the topic already has its own. When it sees the message of another bridge for one of its devices:
 
-- **Another mark:** the device was paired there. The bridge stops announcing it and unsubscribes from its commands, but keeps the key. If a packet arrives that this key opens, the bridge publishes itself as the owner and announces the device again. It also announces the device again when its own message arrives after the other one. That happens right after a pairing, because the broker first sends the owner that it had.
+- **Another mark:** the device was paired there. The bridge stops announcing it and unsubscribes from its commands, but keeps the key. If a packet arrives that this key opens, the bridge publishes itself as the owner and announces the device again. It also announces the device again when its own message arrives after the other one. That happens right after a pairing, because the broker first sends the owner that it had. If the message goes away, the other bridge forgot the device, and this one erases its key.
 - **The same mark and a higher epoch than its own** (or the same epoch and a lower MAC address): the other bridge has restored a backup. This one deletes the key.
 - **The same mark otherwise:** this bridge publishes itself as the owner.
+
+A bridge that becomes the owner while the topic has no message, or another bridge's, sends the discovery message again, because another bridge could have sent one.
 
 A bridge that loses a device after it announced it publishes `announce` on the owner topic, not retained. The owner then sends the discovery message again, because the two may have crossed.
 
