@@ -605,6 +605,20 @@ binary_sensor:
         self.assertNotIn("Home Assistant gets only", output)
         self.assertIn("can't show this kind of entity in Home Assistant: 'Remote control'", output)
 
+    def test_a_device_with_nothing_to_show_says_so(self):
+        chip = self.CONFIG.split("\nsensor:")[0]
+        text = f"{chip}\nsensor: [{{platform: internal_temperature, id: inside%s}}]\nespnow2mqtt_device: {{%s}}\n"
+        for name, options, warned in (
+            ("", "", True),
+            (", name: Inside", "", False),
+            ("", "relay: true", False),
+            ("", "sensors: [{id: inside, key: a}]", False),
+        ):
+            with self.subTest(name=name, options=options):
+                code, output, _ = esphome(["config"], text % (name, options))
+                self.assertEqual(code, 0, output)
+                self.assertEqual("Nothing on this device has a 'name'" in output, warned)
+
     def test_with_a_list_it_names_the_others(self):
         code, output, _ = esphome(
             ["config"], self.CONFIG + "espnow2mqtt_device: {sensors: [humidity, wet]}"
