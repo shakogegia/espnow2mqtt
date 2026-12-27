@@ -499,7 +499,8 @@ TEST(a_light_goes_off_again_after_a_power_cut_of_the_bridge) {
   CHECK(world.run_until([&] { return !relay.commands.empty(); }, 20 * 1000));
   CHECK(relay.commands[0].value == Value(false));
 
-  // It is done, so the next start has nothing to do
+  // Once the relay has confirmed it, the next start has nothing to do
+  world.run(1000);
   relay.commands.clear();
   world.start();
   world.run(150 * 1000);

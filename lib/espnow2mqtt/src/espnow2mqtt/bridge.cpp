@@ -95,16 +95,6 @@ bool is_setting(const Entity& entity) {
          entity.entity_category == "config";
 }
 
-// When a command is too old to act. A setting has no such time.
-std::optional<uint64_t> command_deadline(const Description& description, const Entity& entity,
-                                         bool listening, uint64_t now) {
-  if (acts_now_or_never(entity)) return now + kPromptCommandLifetimeMs;
-  if (is_setting(entity)) return std::nullopt;
-  const uint64_t expiry = uint64_t{description.expire_after_s} * 1000;
-  const uint64_t lifetime = expiry > 0 ? expiry : kCommandLifetimeMs;
-  return now + (listening ? std::min(lifetime, kPromptCommandLifetimeMs) : lifetime);
-}
-
 // An old press of a button would still open something, and an old state could too. An
 // old measurement can't do much, and a sensor saves battery without another exchange.
 bool must_be_recent(const Description& description, const Packet& packet) {
@@ -164,7 +154,7 @@ void Bridge::restore(const DeviceRecord& record, const Bytes& settings) {
     for (ReportItem& item : decode_settings(settings, device.stored->hash)) {
       const Entity* entity = find_entity(*description, item.entity_id);
       if (entity && is_setting(*entity)) {
-        device.commands.push(entity->kind, std::move(item), std::nullopt);
+        device.commands.push(entity->kind, std::move(item), {std::nullopt});
       }
     }
   }
@@ -314,6 +304,10 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     device = &admit(mac, out);
   }
 
+  if (const std::optional<Seq> last = device->replay.last();
+      last && header.seq.epoch > last->epoch) {
+    device->commands.device_restarted();
+  }
   device->commands.drop_expired(now);
   if (radio.source == mac) device->heard_at = now;
   if (!offline) device->loss.add(header.seq, header.tries, radio.source != mac);
@@ -479,6 +473,7 @@ Result<void> Bridge::use(Device& device, const Packet& packet, uint64_t now, Eff
     case PacketType::Hello: {
       Result<Hello> hello = decode_hello(packet.payload);
       if (!hello) return hello.error();
+      device.said_hello = true;
       device.listening = hello->listening;
       device.stays_awake = hello->listening;
       tell_heard(header.origin, device, out);
@@ -585,7 +580,7 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   drop_recent(mac);
   device.commands.keep_same_controls(previous, *description);
   device.known.clear();
-  restart_links(mac, now);
+  restart_links(mac, now, out);
   device.stored = Stored{std::move(encoded), packet.header.desc_hash};
   out.save.push_back(DeviceRecord{mac, SavedDevice{device.key, device.stored->encoded}});
   if (description->build >= device.update.target) device.update = {};
@@ -604,7 +599,9 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
 
   Ack ack;
   ack.in_reply_to = header.seq.counter;
-  ack.commands_waiting = !device.commands.empty();
+  // Without a Hello, a bridge that has just started doesn't know that the device listens, and
+  // its commands would wait for the next heartbeat
+  ack.commands_waiting = !device.commands.empty() || !device.said_hello;
   ack.describe_again = needs_description(header.type) &&
                        (!device.stored || device.stored->hash != header.desc_hash);
   ack.update_waiting = connected() && may_fetch(header.origin, device);
@@ -751,27 +748,34 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   const Description description = device.stored->decode();
   const Entity* entity = find_entity(description, target.key);
   if (!entity) return Error::UnknownEntity;
-  Result<void> done =
-      set_control(target.device, device, description, *entity, payload, std::nullopt, now, out);
+  const CommandQueue::Lifetime life{command_deadline(description, *entity, device.listening, now)};
+  Result<void> done = set_control(target.device, device, *entity, payload, life, now, out);
   // Now it is as somebody wants it, and no link sets it back
   if (done) close_links(target.device, target.key, {}, out);
   return done;
 }
 
-// latest is when it must be too old at the latest.
-Result<void> Bridge::set_control(const Mac& mac, Device& device, const Description& description,
-                                 const Entity& entity, std::string_view command,
-                                 std::optional<uint64_t> latest, uint64_t now, Effects& out) {
+std::optional<uint64_t> Bridge::command_deadline(const Description& description,
+                                                 const Entity& entity, bool listening,
+                                                 uint64_t now) {
+  if (acts_now_or_never(entity)) return now + kPromptCommandLifetimeMs;
+  if (is_setting(entity)) return std::nullopt;
+  const uint64_t expiry = uint64_t{description.expire_after_s} * 1000;
+  const uint64_t lifetime = expiry > 0 ? expiry : kCommandLifetimeMs;
+  return now + (listening ? std::min(lifetime, kPromptCommandLifetimeMs) : lifetime);
+}
+
+Result<void> Bridge::set_control(const Mac& mac, Device& device, const Entity& entity,
+                                 std::string_view command, const CommandQueue::Lifetime& life,
+                                 uint64_t now, Effects& out) {
   Result<Value> value = parse_command(entity, command);
   if (!value) return value.error();
-  std::optional<uint64_t> deadline =
-      command_deadline(description, entity, device.listening, now);
-  if (latest) deadline = std::min(deadline.value_or(*latest), *latest);
   note_state(device, entity, *value);
   if (const Part* whole = std::get_if<Part>(&*value)) {
-    if (Result<void> pushed = push_parts(device, entity, *whole, deadline); !pushed) return pushed;
+    Result<void> pushed = push_parts(device, entity, *whole, life.deadline);
+    if (!pushed) return pushed;
   } else {
-    device.commands.push(entity.kind, ReportItem{entity.id, std::move(*value)}, deadline);
+    device.commands.push(entity.kind, ReportItem{entity.id, std::move(*value)}, life);
   }
   save_settings(mac, device, out);
   device.nudge.reset();
@@ -790,7 +794,7 @@ Result<void> Bridge::push_parts(Device& device, const Entity& entity, const Part
     }
   }
   for (Part& part : *parts) {
-    device.commands.push(entity.kind, ReportItem{entity.id, std::move(part)}, deadline);
+    device.commands.push(entity.kind, ReportItem{entity.id, std::move(part)}, {deadline});
   }
   return {};
 }

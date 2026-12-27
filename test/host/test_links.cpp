@@ -10,6 +10,7 @@ using namespace rig;
 namespace {
 
 const std::string kLinksTopic = "espnow2mqtt/bridge/links";
+const std::string kSet = "espnow2mqtt/246f28ffffff/set/light";
 
 Description lamp_description() {
   Description d;
@@ -227,10 +228,9 @@ struct SensorHouse : House {
 
   // The lamp follows the bridge's epoch, as after every answer.
   void lamp_says_hello() {
-    Effects effects = from_lamp(lamp.hello(kListening), now);
-    if (effects.refused != Error::OtherEpoch) return;
+    const Effects effects = from_lamp(lamp.hello(kListening), now);
     lamp.peer_epoch = opened(lamp, effects)->header.seq.epoch;
-    from_lamp(lamp.hello(kListening), now);
+    if (effects.refused == Error::OtherEpoch) from_lamp(lamp.hello(kListening), now);
   }
 
   // Time passes, and the lamp is there all the time.
@@ -239,6 +239,14 @@ struct SensorHouse : House {
       now = std::min(until, now + 10 * 1000);
       note(bridge.tick(now));
       lamp_says_hello();
+    }
+  }
+
+  // Time passes, and the lamp hears nothing of it.
+  void wait_without_lamp(uint64_t ms) {
+    for (const uint64_t until = now + ms; now < until;) {
+      now = std::min(until, now + 10 * 1000);
+      note(bridge.tick(now));
     }
   }
 
@@ -375,7 +383,6 @@ TEST(what_was_on_already_stays_on) {
 }
 
 TEST(light_that_somebody_else_sets_is_not_set_back) {
-  const std::string kSet = "espnow2mqtt/246f28ffffff/set/light";
   SensorHouse house({{"motion", "on", "light", "ON+60"}, {"button", "press", "light", "ON"}});
   for (const bool by_button : {false, true}) {
     house.light_is(false, house.now);
@@ -508,8 +515,116 @@ TEST(restart_does_not_leave_a_light_on) {
   house.motion(false);
   house.wait(kMinute);
   CHECK(house.lamp_gets() == light(false));
-  // Nothing is left for the next restart
+  // The next Hello says that the lamp has it, and then nothing is left for the next restart
+  CHECK(house.lamp_gets().empty());
+  house.wait(1000);
   CHECK_EQ(house.open, links_text({}));
+}
+
+TEST(lamp_that_was_out_of_reach_at_the_end_goes_off_later) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  for (const bool restart : {false, true}) {
+    house.motion(true);
+    CHECK(house.lamp_gets() == light(true));
+    CHECK(house.lamp_gets().empty());
+    house.motion(false);
+    house.wait_without_lamp(2 * kMinute);
+    CHECK(house.open != links_text({}));
+    // The sensor has nothing new to say after a restart of the bridge
+    if (restart) house.restart();
+    house.wait_without_lamp(3 * 60 * kMinute);
+    house.lamp_says_hello();
+    CHECK(house.lamp_gets() == light(false));
+    CHECK(house.lamp_gets().empty());
+    house.wait(1000);
+    CHECK_EQ(house.open, links_text({}));
+  }
+}
+
+TEST(lamp_that_got_power_again_does_not_go_off) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  house.motion(false);
+  house.wait_without_lamp(60 * kMinute);
+  // Somebody uses the switch at the wall
+  ++house.lamp.epoch;
+  house.lamp.counter = 0;
+  house.applied.reset();
+  house.lamp_says_hello();
+  CHECK(house.lamp_gets().empty());
+  house.wait(kMinute);
+  CHECK(house.lamp_gets().empty());
+  CHECK_EQ(house.open, links_text({}));
+}
+
+TEST(what_somebody_wants_meanwhile_counts_more_than_the_end) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  house.wait_without_lamp(2 * kMinute);
+  house.note(house.bridge.on_mqtt_message(kSet, "ON", house.now));
+  CHECK_EQ(house.open, links_text({}));
+  CHECK(house.lamp_gets() == light(true));
+  house.wait(2 * kMinute);
+  CHECK(house.lamp_gets().empty());
+
+  // The motion too
+  house.bridge.on_mqtt_message(kSet, "OFF", house.now);
+  CHECK(house.lamp_gets() == light(false));
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  house.wait_without_lamp(2 * kMinute);
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(command_that_the_lamp_has_missed_does_not_undo_a_newer_one) {
+  SensorHouse house({{"motion", "on", "light", "ON+60"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  // The lamp asks once, and misses the answers from then on
+  house.wait(kMinute);
+  house.bridge.on_mqtt_message(kSet, "ON", house.now);
+  house.wait_without_lamp(10 * kMinute);
+  house.lamp_says_hello();
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(restart_after_the_motion_does_not_leave_a_light_on) {
+  SensorHouse house({{"motion", "on", "light", "ON+300"}});
+  house.motion(true);
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.lamp_gets().empty());
+  house.motion(false);
+  house.wait(kMinute);
+  house.restart();
+  house.wait(4 * kMinute);
+  CHECK(house.lamp_gets().empty());
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(what_follows_a_sensor_waits_for_a_target_out_of_reach) {
+  SensorHouse house({{"humidity", "above 60 57", "relay", "ON+0"},
+                     {"motion", "on", "chime", "ON+60"},
+                     {"button", "press", "blind", "OPEN+60"}});
+  house.humidity(70);
+  house.motion(true);
+  house.say(3, EnumIndex{0});
+  house.wait_without_lamp(30 * kMinute);
+  // But nothing sounds or moves so late
+  CHECK(house.lamp_gets() == (std::vector<ReportItem>{{2, true}}));
 }
 
 TEST(change_of_the_list_keeps_what_is_on) {
