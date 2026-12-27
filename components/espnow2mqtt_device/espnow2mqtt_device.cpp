@@ -29,7 +29,7 @@ static constexpr uint32_t FIND_MS = 6000;
 static constexpr uint32_t FIND_MORE_MS = 2500;
 static constexpr size_t MAX_OPTIONAL = 32;
 /// On an ESP8266, __init__.py reserves that much of ESPHome's preferences: FLASH_BYTES and RTC_BYTES
-static_assert(sizeof(e2m::DeviceFlash) == 36 && sizeof(e2m::DeviceRtc) == 52, "change __init__.py too");
+static_assert(sizeof(e2m::DeviceFlash) == 36 && sizeof(e2m::DeviceRtc) == 56, "change __init__.py too");
 
 #ifdef ESPHOME_PROJECT_VERSION
 static constexpr const char *SW_VERSION = ESPHOME_PROJECT_VERSION;

@@ -181,7 +181,7 @@ RESERVED_PREFIX = "e2m_"
 # What the ESP8266 keeps in ESPHome's preferences, which check their own size. The component
 # doesn't compile if these are not the sizes
 FLASH_BYTES = 36  # DeviceFlash
-RTC_BYTES = 52  # DeviceRtc
+RTC_BYTES = 56  # DeviceRtc
 FOUND_BYTES = 4  # which optional entities had a value
 
 espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
