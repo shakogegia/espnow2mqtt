@@ -17,7 +17,7 @@ from pytest_homeassistant_custom_component.common import (
     mock_platform,
 )
 
-from custom_components.espnow2mqtt import handover, hub as hub_module
+from custom_components.espnow2mqtt import handover, hub as hub_module, usb_update
 from custom_components.espnow2mqtt.const import DOMAIN
 
 MAC = "b10203040506"
@@ -389,3 +389,54 @@ async def test_a_bridge_gets_the_login_again(hass, entry, hass_ws_client, monkey
 
     monkeypatch.setattr(hub_module, "broker_for_bridge", refuse)
     assert (await connect())["error"]["translation_key"] == "mqtt_unsupported"
+
+
+# The button that looks for an update
+
+
+async def test_look_for_an_update(hass, entry, hass_ws_client, aioclient_mock, monkeypatch):
+    monkeypatch.setattr(hub_module, "LOOK_TIMEOUT", 0.1)
+    monkeypatch.setattr(hub_module, "LOOK_POLL", 0)
+    client = await hass_ws_client(hass)
+
+    async def look():
+        await client.send_json_auto_id({"type": f"{DOMAIN}/check_for_update", "bridge": "bridge"})
+        return await client.receive_json()
+
+    def website(**answer):
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(usb_update.WIFI_MANIFEST, **answer)
+
+    def firmware(latest):
+        versions = {"installed_version": "1.2.0", "latest_version": latest}
+        hass.states.async_set(own.entity_id, "on" if latest != "1.2.0" else "off", versions)
+
+    asked = []
+
+    async def ask_bridge(hass, entity_id):
+        asked.append(entity_id)
+        if finds:
+            firmware(finds)
+
+    monkeypatch.setattr(hub_module, "async_update_entity", ask_bridge)
+    website(json={"version": "1.2.0"})
+    assert (await look())["error"]["translation_key"] == "no_update_entity"
+    bridge = await Bridge(MAC_TEXT).add(hass)
+    own = er.async_get(hass).async_get_or_create(
+        "update", "esphome", f"{MAC_TEXT}-update-firmware", config_entry=bridge.entry
+    )
+    firmware("1.2.0")
+    assert (await look())["result"] == {"version": "1.2.0", "is_new": False}
+
+    website(json={"version": "1.3.0"})
+    finds = None
+    answer = await look()
+    assert answer["error"]["translation_key"] == "bridge_cant_look"
+    assert "1.3.0" in answer["error"]["message"]
+    finds = "1.3.0"
+    assert (await look())["result"] == {"version": "1.3.0", "is_new": True}
+    assert asked == [own.entity_id] * 2
+
+    for wrong in ({"status": 404}, {"text": "<html>"}, {"json": {}}):
+        website(**wrong)
+        assert usb_update.WIFI_MANIFEST in (await look())["error"]["message"]

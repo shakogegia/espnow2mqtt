@@ -51,6 +51,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_suggest_channel,
         ws_take_over,
         ws_connect_bridge,
+        ws_check_for_update,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -479,3 +480,17 @@ async def ws_connect_bridge(
     """Give a bridge that is not on MQTT the login of Home Assistant."""
     await get_hub(hass).async_connect_bridge(msg["bridge"])
     connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/check_for_update", probatio.Required("bridge"): str}
+)
+@websocket_api.async_response
+async def ws_check_for_update(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Look for new firmware of a bridge, and return what there is."""
+    connection.send_result(
+        msg["id"], await get_hub(hass).async_check_for_update(msg["bridge"])
+    )
