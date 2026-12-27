@@ -10,6 +10,7 @@
 #define USE_BINARY_SENSOR
 #define USE_CLIMATE
 #define USE_COVER
+#define USE_DEVICES
 #define USE_FAN
 #define USE_LIGHT
 #define USE_LIGHT_EFFECTS
@@ -24,6 +25,7 @@
 
 // The size of the lists for ESPHome's own API, which nothing here fills
 #define ESPHOME_COMPONENT_COUNT 1
+#define ESPHOME_DEVICE_COUNT 1
 #define ESPHOME_ENTITY_BINARY_SENSOR_COUNT 1
 #define ESPHOME_ENTITY_CLIMATE_COUNT 1
 #define ESPHOME_ENTITY_COVER_COUNT 1

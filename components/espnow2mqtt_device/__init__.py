@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import time
 from typing import Any
+import unicodedata
+import zlib
 
 from esphome.const import __version__ as ESPHOME_VERSION
 from esphome.core import EsphomeError
@@ -66,8 +68,11 @@ from esphome.const import (
     CONF_DATA,
     CONF_DEVICE,
     CONF_DEVICE_CLASS,
+    CONF_DEVICE_ID,
+    CONF_DEVICES,
     CONF_ENTITY_CATEGORY,
     CONF_ENTITY_ID,
+    CONF_ESPHOME,
     CONF_EVENT_TYPES,
     CONF_EXPIRE_AFTER,
     CONF_HUMIDITY,
@@ -183,6 +188,7 @@ MAX_KEY = 32
 KEY_PATTERN = re.compile(rf"[a-z0-9_]{{1,{MAX_KEY}}}")
 NAME_PATTERN = re.compile(r"[a-z0-9_]+")
 RESERVED_PREFIX = "e2m_"
+TAG_SCANNER = "tag_scanner"  # the key of the entity that a device with a tag reader adds
 
 # What the ESP8266 keeps in ESPHome's preferences, which check their own size
 FLASH_BYTES = 36  # DeviceFlash
@@ -508,12 +514,12 @@ def _kind(entity: ConfigType) -> str | None:
     return next(kinds, None)
 
 
-def _acts_in_home_assistant(value: Any) -> bool:
-    """Return if an automation in the configuration scans tags or runs actions there."""
+def _has_action(value: Any, *actions: str) -> bool:
+    """Return if an automation in the configuration has one of our actions."""
     if isinstance(value, list):
-        return any(_acts_in_home_assistant(item) for item in value)
+        return any(_has_action(item, *actions) for item in value)
     return isinstance(value, dict) and any(
-        name in (f"{DOMAIN}.call", f"{DOMAIN}.tag_scanned") or _acts_in_home_assistant(item)
+        name in [f"{DOMAIN}.{action}" for action in actions] or _has_action(item, *actions)
         for name, item in value.items()
     )
 
@@ -532,11 +538,34 @@ def _is_automatic(config: ConfigType) -> bool:
     return not _entities(config)
 
 
-def _automatic_key(entity: ConfigType, taken: set[str]) -> str:
+def _loses_letters(name: str, key: str) -> bool:
+    """Return if a name is in another alphabet, so that its key doesn't say what it is."""
+    # A single one is often part of a unit, such as µg
+    lost = sum(
+        char.isalpha() and not unicodedata.name(char, "").startswith("LATIN") for char in name
+    )
+    return lost > 1 or not key.strip("_") or (lost > 0 and not re.search("[a-z]", key))
+
+
+def _full_name(entity: ConfigType, full_config: ConfigType) -> str:
+    """Return the name with that of its sub-device, as describe() makes it."""
+    name = entity.get(CONF_NAME) or ""
+    if CONF_DEVICE_ID not in entity:
+        return name
+    devices = {device[CONF_ID].id: device for device in full_config[CONF_ESPHOME][CONF_DEVICES]}
+    return f"{devices[entity[CONF_DEVICE_ID].id][CONF_NAME]} {name}".strip()
+
+
+def _automatic_key(entity: ConfigType, name: str, taken: set[str]) -> str:
     # An id that ESPHome made up changes with the order in the file
     id_ = entity[CONF_ID]
-    text = id_.id.lower() if id_.is_manual else slugify(entity[CONF_NAME])
-    key = re.sub(r"[^a-z0-9_]", "", text).removeprefix(RESERVED_PREFIX)[:MAX_KEY] or "main"
+    text = id_.id.lower() if id_.is_manual else slugify(name)
+    key = re.sub(r"[^a-z0-9_]", "", text).removeprefix(RESERVED_PREFIX)[:MAX_KEY]
+    if name and not id_.is_manual and _loses_letters(name, key):
+        # Several names could end as the same key, and its number would depend on their order
+        end = f"{zlib.crc32(name.encode()):08x}"
+        key = f"{key[: MAX_KEY - len(end) - 1].strip('_')}_{end}".removeprefix("_")
+    key = key or "main"
     others = (f"{key[: MAX_KEY - 3]}_{number}" for number in count(2))
     return next(free for free in chain([key], others) if free not in taken)
 
@@ -544,10 +573,10 @@ def _automatic_key(entity: ConfigType, taken: set[str]) -> str:
 def _with_all_entities(config: ConfigType, full_config: ConfigType) -> ConfigType:
     """Fill the lists with everything that has a name, because the user made none."""
     lists: ConfigType = {name: [] for name in ENTITY_LISTS}
-    keys: set[str] = set()
+    keys = {TAG_SCANNER} if _has_action(full_config, "tag_scanned") else set()
     for entity in _others(full_config):
         if kind := _kind(entity):
-            key = _automatic_key(entity, keys)
+            key = _automatic_key(entity, _full_name(entity, full_config), keys)
             keys.add(key)
             lists[kind].append({CONF_ID: entity[CONF_ID], CONF_KEY: key})
     return _check_entities({**config, **lists})
@@ -572,7 +601,8 @@ def _warn_about_the_rest(config: ConfigType, full_config: ConfigType) -> None:
             "espnow2mqtt_device can't show this kind of entity in Home Assistant: %s",
             ", ".join(unknown),
         )
-    does_more = config[CONF_RELAY] or config[CONF_WATCH] or _acts_in_home_assistant(full_config)
+    acts = _has_action(full_config, "call", "tag_scanned")
+    does_more = config[CONF_RELAY] or config[CONF_WATCH] or acts
     if not listed and not others and not does_more:
         _LOGGER.warning(
             "Nothing on this device has a 'name', so Home Assistant only shows how well it is connected. "
@@ -621,7 +651,7 @@ def _description_size(config: ConfigType, full_config: ConfigType) -> int:
         if listed.get(CONF_OPTIONAL):
             continue
         entity = {**configs.get(listed[CONF_ID].id, {}), **listed}
-        size += 3 + _wire_size(entity[CONF_KEY]) + _wire_size(entity.get(CONF_NAME))
+        size += 3 + _wire_size(entity[CONF_KEY]) + _wire_size(_full_name(entity, full_config))
         size += sum(_wire_size(entity[field]) for field in DESCRIBED if entity.get(field))
         size += FIXED_SIZES.get(name, 0)
         size += sum(_wire_size(choice) for choice in entity.get(CHOICES.get(name), ()))
@@ -802,6 +832,14 @@ def _final_validate(config: ConfigType) -> ConfigType:
     full_config = fv.full_config.get()
     if _is_automatic(config):
         config = _with_all_entities(config, full_config)
+    elif _has_action(full_config, "tag_scanned"):
+        for name, index, entity in _entities(config):
+            if entity[CONF_KEY] == TAG_SCANNER:
+                raise cv.Invalid(
+                    f"The tag scanner of this device has the key '{TAG_SCANNER}' already. "
+                    "Give this entity another one with 'key:'",
+                    path=[name, index],
+                )
     _warn_about_the_rest(config, full_config)
     if (size := _description_size(config, full_config)) > MAX_DESCRIPTION:
         raise cv.Invalid(

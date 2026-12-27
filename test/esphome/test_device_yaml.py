@@ -672,7 +672,7 @@ espnow2mqtt_device:
         cut = "long_long_long_long_long_long_lo"
         self.assertEqual(
             keys,
-            ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "main"],
+            ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "efbd1ec2"],
         )
 
     def test_too_much_for_the_bridge(self):
@@ -687,6 +687,61 @@ espnow2mqtt_device:
                 code, output, _ = esphome(["config"], text)
                 self.assertEqual(code != 0, size is not None, output)
                 self.assertEqual(f"of 36 entities take {size} bytes" in output, size is not None)
+
+    def test_the_order_of_names_in_another_alphabet_does_not_matter(self):
+        names = [
+            "Температура",
+            "Влажность",
+            "Температура CPU",
+            "Комната 2",
+            "Кухня 2",
+            "温 1",
+            "湿 1",
+            "💧",
+        ]
+        found = []
+        for order in (names, names[::-1]):
+            more = "button:\n" + "".join(f"  - {{platform: template, name: {n}}}\n" for n in order)
+            more += '  - {platform: template, name: "Dust in µg"}\nespnow2mqtt_device:\n'
+            code, output, main = esphome(["compile", "--only-generate"], BASE + more)
+            self.assertEqual(code, 0, output)
+            keys = re.findall(r"->add\(\"(\w+)\", \w+\);", main)[-len(names) - 1 :]
+            self.assertEqual(keys.pop(), "dust_in_g")
+            found.append(dict(zip(order, keys)))
+        self.assertEqual(found[0], found[1])
+        self.assertEqual(len(set(found[0].values())), len(names))
+        self.assertRegex(found[0]["Температура CPU"], "^cpu_[0-9a-f]{8}$")
+
+    def test_sub_devices(self):
+        rooms = "{name: test, friendly_name: House, devices: [{id: bath, name: Bath, relation: child}, {id: hall, name: Hall, relation: child}]}"
+        more = """
+button:
+  - {platform: template, name: Fan, device_id: bath}
+  - {platform: template, name: Fan, device_id: hall}
+  - {platform: template, name: None, device_id: hall}
+  - {platform: template, name: Light, device_id: hall, id: mine}
+espnow2mqtt_device:
+"""
+        text = BASE.replace("{name: test}", rooms) + more
+        code, output, main = esphome(["compile", "--only-generate"], text)
+        self.assertEqual(code, 0, output)
+        keys = re.findall(r"->add\(\"(\w+)\", \w+\);", main)
+        self.assertEqual(keys[-4:], ["bath_fan", "hall_fan", "hall", "mine"])
+
+    def test_a_tag_scanner_keeps_its_key(self):
+        more = """
+text_sensor: {platform: template, name: Tag scanner}
+interval: [{interval: 1h, then: [espnow2mqtt_device.tag_scanned: 04-A2-B3]}]
+espnow2mqtt_device:
+"""
+        code, output, main = esphome(["compile", "--only-generate"], BASE + more)
+        self.assertEqual(code, 0, output)
+        self.assertIn('->add("tag_scanner_2", ', main)
+
+        more = more.replace("name: Tag scanner", "id: tag_scanner")
+        code, output, _ = esphome(["config"], BASE + more + "  text_sensors: tag_scanner\n")
+        self.assertNotEqual(code, 0)
+        self.assertIn("The tag scanner of this device has the key 'tag_scanner' already", output)
 
     def test_too_many(self):
         more = "button:\n" + "".join(
