@@ -200,6 +200,13 @@ bool DeviceDriver::begin() {
   config.can_lower_power = port_.can_lower_power();
   config.hears_while_storing = port_.hears_while_storing();
   config.takes_long_frames = port_.takes_long_frames();
+  if (!woke) config.start = port_.start_reason();
+  // A button at the reset pin is how somebody wakes a sleeping device by hand, above all on an
+  // ESP8266, where no other pin can. And a timer or a latch that cuts the power gives it power
+  // for every report. Neither is news, and not worth a packet from a battery.
+  if (!stays_awake_ && (config.start == StartReason::Reset || config.start == StartReason::Power)) {
+    config.start = StartReason::None;
+  }
   DeviceRtc rtc = port_.take_rtc();
   if (!woke) rtc = DeviceRtc{};
   {

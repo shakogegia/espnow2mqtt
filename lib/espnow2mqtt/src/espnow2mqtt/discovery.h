@@ -133,8 +133,13 @@ struct Wake {
 
 // The loss is nullopt while the bridge has heard too little to say. awake says that the
 // device never sleeps, as far as the bridge knows.
+// start is why the device has just started. It is in one message only, like an event.
 Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned> loss_percent,
-                            const Route& route, bool awake, const Wake& wake = {});
+                            const Route& route, bool awake, const Wake& wake = {},
+                            StartReason start = StartReason::None);
+
+// As the diagnostics message and the entity "Start" name it. nullptr for None.
+const char* start_name(StartReason start);
 
 // The text is for people. Programs read the other fields.
 struct LastPairing {

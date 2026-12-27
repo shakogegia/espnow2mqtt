@@ -443,7 +443,7 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
 }
 
 void Bridge::publish_diagnostics(const Header& header, Device& device, uint64_t now,
-                                 Effects& out) {
+                                 Effects& out, StartReason start) {
   device.diagnostics_at = now;
   std::optional<unsigned> loss;
   if (device.loss.has_enough()) loss = device.loss.percent();
@@ -458,7 +458,7 @@ void Bridge::publish_diagnostics(const Header& header, Device& device, uint64_t 
     if (hears_it == signal.relay) way.relay_rssi = signal.rssi;
   }
   publish(diagnostics_message(header.origin, device.contact->rssi, loss, way, device.listening,
-                              device.wakes ? device.wakes->usual : Wake{}),
+                              device.wakes ? device.wakes->usual : Wake{}, start),
           false, out);
 }
 
@@ -523,9 +523,10 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       device.watched = std::move(hello->paths);
       device.passes_long_frames = hello->passes_long_frames;
       if (hello->listening) device.wakes.reset();
-      if (hello->wakes) {
-        use_wakes(device, *hello->wakes, now);
-        publish_diagnostics(header, device, now, out);  // the next packet can be hours away
+      if (hello->wakes) use_wakes(device, *hello->wakes, now);
+      if (hello->wakes || hello->start != StartReason::None) {
+        // The next packet can be hours away, and the start is said only here
+        publish_diagnostics(header, device, now, out, hello->start);
       }
       tell_watched(header, device, out);
       if (hello->confirm) device.commands.confirm(*hello->confirm);

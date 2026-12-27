@@ -142,6 +142,26 @@ WakeReason Esp8266Port::wake_reason() {
   return woke ? WakeReason::Timer : WakeReason::Reset;
 }
 
+StartReason Esp8266Port::start_reason() {
+  switch (ESP.getResetInfoPtr()->reason) {
+    case REASON_DEFAULT_RST:
+      return StartReason::Power;
+    case REASON_EXT_SYS_RST:
+      return StartReason::Reset;
+    case REASON_SOFT_RESTART:
+      return StartReason::Restart;
+    case REASON_EXCEPTION_RST:
+      return StartReason::Crash;
+    case REASON_WDT_RST:
+    case REASON_SOFT_WDT_RST:
+      return StartReason::Watchdog;
+    case REASON_DEEP_SLEEP_AWAKE:
+      return StartReason::None;
+    default:
+      return StartReason::Other;
+  }
+}
+
 DeviceRtc Esp8266Port::take_rtc() {
   RtcWords words{};
   ESP.rtcUserMemoryRead(kRtcOffset, words.data(), sizeof words);

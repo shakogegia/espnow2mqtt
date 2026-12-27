@@ -81,6 +81,7 @@ struct Chip final : DevicePort {
   DeviceFlash flash;
   DeviceRtc memory;
   WakeReason reason = WakeReason::Reset;
+  StartReason start = StartReason::None;  // of a real chip, after a reset
   PinLevels woken_by;
 
   // What doesn't.
@@ -123,6 +124,7 @@ struct Chip final : DevicePort {
   Mac mac() override { return kDeviceMac; }
   uint64_t now_ms() override { return air.now - started; }
   WakeReason wake_reason() override { return reason; }
+  StartReason start_reason() override { return start; }
   PinLevels wake_pins() override { return woken_by; }
   DeviceRtc take_rtc() override { return std::exchange(memory, DeviceRtc{}); }
   void keep_rtc(const DeviceRtc& rtc) override { memory = rtc; }
@@ -518,6 +520,96 @@ TEST(driver_does_not_trust_the_rtc_memory_after_a_reset) {
   node.start(WakeReason::Reset);
   node.run(100);
   CHECK_EQ(node.chip.flash.epoch, epoch + 1);
+}
+
+// What Home Assistant heard about the starts of the device, in order
+std::vector<std::string> starts(const Air& air) {
+  std::vector<std::string> all;
+  for (const std::string& message : air.on(kPrefix + "diagnostics")) {
+    const size_t at = message.find("\"start\":\"");
+    if (at != std::string::npos) all.push_back(message.substr(at + 9, message.find('"', at + 9) - at - 9));
+  }
+  return all;
+}
+
+TEST(driver_says_once_why_a_sleeping_device_started) {
+  Air air;
+  Node node(air);
+  node.pair();
+  const auto wake = [&](WakeReason why, StartReason start) {
+    air.now += 10 * 60000;
+    node.chip.start = start;
+    node.start(why);
+    node.driver->set(node.temperature, 20);
+    node.driver->sleep({10 * 60000, {}});
+    node.run();
+    CHECK(node.chip.asleep.has_value());
+  };
+  // It crashed in its sleep or while it was awake, and says so in the same wake
+  wake(WakeReason::Reset, StartReason::Crash);
+  CHECK(starts(air) == (std::vector<std::string>{"crash"}));
+  // A wake from deep sleep is no start, whatever the chip says
+  wake(WakeReason::Timer, StartReason::Crash);
+  wake(WakeReason::Pin, StartReason::Power);
+  CHECK(starts(air) == (std::vector<std::string>{"crash"}));
+
+  // A new battery, or a timer that gives it power for every report
+  wake(WakeReason::Reset, StartReason::Power);
+  // Its reset button is how somebody wakes it by hand
+  wake(WakeReason::Reset, StartReason::Reset);
+  // A chip that doesn't know
+  wake(WakeReason::Reset, StartReason::None);
+  CHECK(starts(air) == (std::vector<std::string>{"crash"}));
+  wake(WakeReason::Reset, StartReason::Brownout);
+  CHECK(starts(air) == (std::vector<std::string>{"crash", "brownout"}));
+}
+
+TEST(driver_keeps_the_reason_for_a_start_until_the_bridge_has_heard_it) {
+  Air air;
+  Node node(air);
+  node.pair();
+  // The bridge is out of reach when the device comes back from a watchdog reset
+  node.chip.start = StartReason::Watchdog;
+  air.answers = false;
+  node.start(WakeReason::Reset);
+  node.driver->set(node.temperature, 20);
+  node.driver->sleep({60000, {}});
+  node.run();
+  REQUIRE(node.chip.asleep.has_value());
+  CHECK(starts(air).empty());
+
+  // It says so after its next wake, which is no start itself
+  air.answers = true;
+  node.chip.start = StartReason::None;
+  for (int i = 0; i < 2; ++i) {
+    air.now += 60000;
+    node.start(WakeReason::Timer);
+    node.driver->set(node.temperature, 21 + i);
+    node.driver->sleep({60000, {}});
+    node.run();
+    REQUIRE(node.chip.asleep.has_value());
+    CHECK(starts(air) == (std::vector<std::string>{"watchdog"}));
+  }
+}
+
+TEST(driver_says_why_a_device_that_is_always_on_started) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.permit_join();
+  node.start();
+  node.run();
+  CHECK(starts(air).empty());  // the chip of this test gave no reason
+  const size_t before = air.on(kPrefix + "diagnostics").size();
+  node.chip.start = StartReason::Reset;
+  node.start(WakeReason::Reset);
+  node.run();
+  node.pass(1000);
+  // Right after the first answer, and not with the Hello a minute later
+  CHECK(starts(air) == (std::vector<std::string>{"reset"}));
+  node.pass(3 * 60000);
+  CHECK(starts(air) == (std::vector<std::string>{"reset"}));
+  CHECK(air.on(kPrefix + "diagnostics").size() > before + 1);
 }
 
 TEST(driver_says_after_some_wakes_how_long_it_was_awake) {

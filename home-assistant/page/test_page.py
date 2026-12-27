@@ -530,6 +530,15 @@ def test_it_says_what_needs_attention(page, bridge):
     expect(activity).not_to_contain_text("Hall button: Button, press")
 
 
+def test_it_says_why_a_device_started(page, bridge):
+    bridge("crash")
+    activity = card(page, "Recent activity")
+    expect(activity).to_contain_text("Desk panel crashed and started again")
+    expect(activity).to_contain_text("Its log says where it crashed.")
+    activity.get_by_role("button", name="Problems").click()
+    expect(activity).to_contain_text("Desk panel crashed and started again")
+
+
 def test_it_says_when_home_assistant_finds_no_devices(page, home):
     alert = page.get_by_role("alert").filter(has_text="Devices get no entities")
     expect(alert).to_be_hidden()

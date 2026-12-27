@@ -539,7 +539,15 @@ constexpr LibraryEntity kLibraryEntities[] = {
      "diagnostic"},
     {"e2m_last_seen", "sensor", "Last seen", "{{ now().isoformat() }}", "timestamp", nullptr,
      "diagnostic"},
+    // Home Assistant ignores the empty text that the other diagnostics messages give
+    {"e2m_start", "event", "Start",
+     "{% if value_json.start is defined %}{{ {'event_type': value_json.start} | tojson }}{% endif %}",
+     nullptr, nullptr, "diagnostic"},
 };
+
+// What start_name() can give
+constexpr char kStartNames[] =
+    R"(["power","reset","restart","crash","watchdog","brownout","other"])";
 
 // The bridge and the device must both be there.
 std::string device_availability(const Mac& device, const BridgeId& bridge) {
@@ -566,6 +574,7 @@ std::string library_component(const Mac& device, const BridgeId& bridge,
   }
   if (entity.unit) c.string("unit_of_measurement", entity.unit).string("state_class", "measurement");
   if (entity.device_class) c.string("device_class", entity.device_class);
+  if (std::string_view(entity.platform) == "event") c.raw("event_types", kStartNames);
   return c.string("entity_category", entity.category).str();
 }
 
@@ -1222,8 +1231,30 @@ Message download_message(const Mac& device, const DownloadReport& report,
   return {"espnow2mqtt/" + mac_text(device) + "/download", json.str()};
 }
 
+const char* start_name(StartReason start) {
+  switch (start) {
+    case StartReason::None:
+      return nullptr;
+    case StartReason::Power:
+      return "power";
+    case StartReason::Reset:
+      return "reset";
+    case StartReason::Restart:
+      return "restart";
+    case StartReason::Crash:
+      return "crash";
+    case StartReason::Watchdog:
+      return "watchdog";
+    case StartReason::Brownout:
+      return "brownout";
+    case StartReason::Other:
+      break;
+  }
+  return "other";
+}
+
 Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned> loss_percent,
-                            const Route& route, bool awake, const Wake& wake) {
+                            const Route& route, bool awake, const Wake& wake, StartReason start) {
   JsonObject json;
   json.raw("rssi", std::to_string(rssi))
       .raw("loss", loss_percent ? std::to_string(*loss_percent) : "null")
@@ -1240,6 +1271,7 @@ Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned>
   if (awake) json.raw("awake", "true");
   if (wake.awake_ms) json.raw("awake_ms", std::to_string(*wake.awake_ms));
   if (wake.every_s) json.raw("wakes_every_s", std::to_string(*wake.every_s));
+  if (const char* name = start_name(start)) json.string("start", name);
   return {diagnostics_topic(device), json.str()};
 }
 

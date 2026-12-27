@@ -64,5 +64,6 @@ The page lists what happened: buttons, scanned tags, actions, controls and on/of
 - If the same control or sensor changes more than 3 times in an hour, its last line counts on.
 - A scanned tag is listed without its id. Home Assistant shows it under **Settings**, **Tags**.
 - Readings such as a temperature or a voltage are not listed. Home Assistant's own history has them.
+- A device says why it started: it got power, somebody reset it, it restarted itself, or it [crashed, hung or lost voltage](troubleshooting.md#restarts). A wake from sleep is not a start, and a device that sleeps says only what went wrong. This needs a bridge and a device with code from version 0.33.0 or later.
 
 The list survives a restart of Home Assistant. It keeps the last 100 changes, the last 100 buttons, tags and actions, and the last 100 of the rest.

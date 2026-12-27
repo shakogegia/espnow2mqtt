@@ -39,6 +39,8 @@ struct DeviceConfig {
   // Without it, the session never asks for more before a part is stored.
   bool hears_while_storing = true;
   bool takes_long_frames = false;  // up to kMaxLongFrame
+  // Why the chip started, for a session that doesn't follow a deep sleep. The bridge hears it once.
+  StartReason start = StartReason::None;
 };
 
 // What the device keeps in flash. All zero on a new device. Store it as one
@@ -74,6 +76,8 @@ struct DeviceRtc {
   uint8_t tell_after = 0;
   uint32_t wakes = 0;
   uint32_t awake_ms = 0;
+  uint8_t start = 0;  // a StartReason that the bridge hasn't heard yet
+  uint8_t unused[3] = {};
 };
 
 enum class Notice : uint8_t {
@@ -211,6 +215,7 @@ class DeviceSession {
     size_t items = 0;                // how many of outbox_ are in it
     std::vector<std::string> asked;  // the paths in a Hello
     bool answered = false;           // but more Blocks of the answer are on their way
+    bool tells_start = false;        // a Hello with the reason for the start
   };
 
   struct Attempt {
@@ -289,6 +294,7 @@ class DeviceSession {
   bool only_measurements() const;
   bool wants_hello(uint64_t now) const;
   bool has_news() const;
+  bool has_wakes_to_tell() const;
   void start_picture(uint64_t now, DeviceEffects& out);
   void start_fetch(uint64_t now, DeviceEffects& out);
   void begin(PacketType type, ByteView payload, uint64_t now, DeviceEffects& out);
@@ -386,6 +392,7 @@ class DeviceSession {
   Wakes wakes_;        // before this one
   uint8_t untold_wakes_ = 0;
   uint8_t tell_after_ = 1;
+  StartReason start_ = StartReason::None;  // until the bridge has heard it
   uint8_t searches_to_skip_ = 0;
 
   std::optional<Pairing> pairing_;

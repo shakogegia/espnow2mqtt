@@ -674,6 +674,22 @@ async def test_only_a_device_that_never_sleeps_has_to_report_often(
         assert signals() == (-50, signal)
 
 
+async def test_a_start_of_a_device_is_in_the_activity(entry, ready, send):
+    async def starts(**said):
+        await send(topic=f"espnow2mqtt/{MAC}/diagnostics", payload={"rssi": -50, **said})
+        log = entry.runtime_data.snapshot()["activity"]
+        return [(a["name"], a["message"]) for a in log if a["type"] == "started"]
+
+    assert await starts() == []
+    assert await starts(start="crash") == [("Test", "crash")]
+    # The bridge says it once, so the next message is no second start
+    assert await starts() == [("Test", "crash")]
+    assert await starts(start="power") == [("Test", "crash"), ("Test", "power")]
+    # From a bridge that is newer than this integration
+    assert len(await starts(start="moon")) == 2
+    assert len(await starts(start=7)) == 2
+
+
 async def test_it_knows_how_long_a_device_is_awake(entry, ready, send):
     async def after(**said):
         await send(topic=f"espnow2mqtt/{MAC}/diagnostics", payload={"rssi": -50, **said})

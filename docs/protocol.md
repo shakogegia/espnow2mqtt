@@ -571,9 +571,10 @@ A [relay](#relays) says in `signals` how well it hears other devices. It names a
 |---|---|---|
 | 1 | MAC address of a device, MAC address of a relay | This relay passed on a packet of the device to the bridge since the last `Hello`, and got it from that other relay |
 | 2 | None | This relay can [pass on long frames](#relays-and-updates) |
+| 3 | `u8` | Why the device started: 1 power, 2 reset, 3 restart by its program, 4 crash, 5 watchdog, 6 brownout, 7 another reason |
 | 4 | `u32`, `u32` | How often the device has woken from deep sleep since it got power, and for how many milliseconds it was awake in all of these wakes |
 
-Type 3 is kept for the reason of the last start.
+A device says type 3 once after a start that was not a wake from deep sleep. With `takes_extras` in an answer, it sends a `Hello` for it right away, and it says it again in every `Hello` until the bridge has answered one. A device that sleeps keeps it over its sleeps until then. Such a device says neither 1 nor 2, because a reset button is how somebody wakes it by hand, and a timer that cuts its power starts it for every report. The bridge takes a number that it doesn't know as 7. If a `Hello` has no room for it, the device drops it.
 
 A device that sleeps often needs no `Hello`. With `takes_extras` in an answer, it sends one in the same wake to say type 4, after 1, 2, 4 and 8 wakes, and then after every 16. It names only the wakes that are over. The time counts from the start of its program, so the start of the chip before that is missing. The time after a reset, such as for pairing, doesn't count.
 
@@ -821,7 +822,7 @@ A device that listens hears this at once, because the bridge nudges it. If the b
 | Flash | Key, bridge MAC | Committed when pairing succeeds. The MAC also when a bridge with the same key answers from another one, after a [restore](#backup-message) |
 | Flash | Id of the last batch | Committed before its commands are applied |
 | Flash | Wi-Fi channel | When the bridge answered on another one |
-| RTC memory | `counter`, bridge epoch, search backoff, wins of low power, sleeps with late values, number and time of the wakes, and a copy of the above | Written before deep sleep, cleared on wake |
+| RTC memory | `counter`, bridge epoch, search backoff, wins of low power, sleeps with late values, number and time of the wakes, the reason for the start if no bridge has heard it, and a copy of the above | Written before deep sleep, cleared on wake |
 
 If a commit fails, the device must not send or apply anything. It restarts.
 
@@ -1238,6 +1239,7 @@ Every device gets these entities in addition to those in its description.
 | `e2m_loss` | `sensor` | Packet loss | `loss` of the diagnostics message |
 | `e2m_route` | `sensor` | Connected through | `route` of the diagnostics message |
 | `e2m_last_seen` | `sensor` | Last seen | `{{ now().isoformat() }}`. Home Assistant evaluates it when a diagnostics message arrives, and only then |
+| `e2m_start` | `event` | Start | An event with `start` of the diagnostics message as its type, only if the message has it |
 
 ### Diagnostics message
 
@@ -1248,6 +1250,8 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 `"awake":true` is there if the device said `listening` in its last [Hello](#hello). Such a device talks to the bridge at least every 60 seconds, so somebody who doesn't hear from it for longer knows that it is gone. After a restart of the bridge, it is missing until the device's next `Hello`.
 
 `"awake_ms":420,"wakes_every_s":600` is there for a device that sleeps, if it said type 4 in the extras of a [Hello](#hello). It was awake for 420 ms each time on average, and woke every 600 seconds. Both are about the wakes since it said so before. `wakes_every_s` is missing until the bridge has heard it twice. The bridge sends the message right after such a `Hello`, also within the 60 seconds.
+
+`"start":"crash"` is there once, in the message right after a `Hello` in which the device said type 3 in the extras. It is `power`, `reset`, `restart`, `crash`, `watchdog`, `brownout` or `other`. The message is not retained, so who subscribes later doesn't get it.
 
 ### Call message
 

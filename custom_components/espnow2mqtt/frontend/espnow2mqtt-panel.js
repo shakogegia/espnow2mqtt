@@ -376,8 +376,29 @@ const usualEnd = (side, begin, unit) => {
 
 const CALL_PROBLEMS = ["refused", "failed", "missing", "invalid"];
 
+// Why a device started: what happened, and what to do if it wasn't meant to
+const STARTS = {
+  power: [(name) => `${name} got power and started`],
+  reset: [(name) => `${name} started after a reset`],
+  restart: [(name) => `${name} restarted itself`],
+  crash: [
+    (name) => `${name} crashed and started again`,
+    "If it happens again, connect it over USB. Its log says where it crashed.",
+  ],
+  watchdog: [
+    (name) => `${name} hung and started again`,
+    "Its program was stuck for too long, often in a sensor that doesn't answer.",
+  ],
+  brownout: [
+    (name) => `${name} started again, because its voltage fell too low`,
+    "Its battery or power supply is too weak for the moments when it sends.",
+  ],
+  other: [(name) => `${name} started again`],
+};
+
 const isProblem = (a) =>
   ["offline", "refused", "quiet", "low_battery", "update_failed"].includes(a.type) ||
+  (a.type === "started" && ["crash", "watchdog", "brownout"].includes(a.message)) ||
   (a.type === "call" && CALL_PROBLEMS.includes(a.result));
 
 const changes = (a) => a.times && `${a.times} changes since ${a.since}`;
@@ -402,6 +423,11 @@ const ACTIVITY = {
     () => "Its battery can be empty, or it is out of range.",
   ],
   back: ["clock-check-outline", (a) => `${a.name} reports again, after ${duration(a.seconds)}`],
+  started: [
+    "restart",
+    (a) => (STARTS[a.message] ?? STARTS.other)[0](a.name),
+    (a) => STARTS[a.message]?.[1],
+  ],
   low_battery: ["battery-alert-variant-outline", (a) => `${a.name} has a low battery${a.message ? `, ${a.message}%` : ""}`],
   updated: [
     "package-up",

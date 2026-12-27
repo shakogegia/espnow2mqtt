@@ -32,6 +32,13 @@ const std::string kLibraryEntities =
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)" kBridgeThere
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ now().isoformat() }}","device_class":"timestamp",)"
+    R"("entity_category":"diagnostic"},)"
+    R"("e2m_start":{"platform":"event","name":"Start",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_start",)" kBridgeThere
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{% if value_json.start is defined %})"
+    R"({{ {'event_type': value_json.start} | tojson }}{% endif %}",)"
+    R"("event_types":["power","reset","restart","crash","watchdog","brownout","other"],)"
     R"("entity_category":"diagnostic"})";
 
 // The payload Home Assistant gets for a device named like hall_node().
@@ -787,6 +794,28 @@ TEST(bridge_publishes_diagnostics_once_a_minute) {
   for (int i = 5; i < 20; ++i) diagnostics(kNow + 61000, -70);
   CHECK_EQ(diagnostics(kNow + 120000, -70),
            std::string(R"({"rssi":-70,"loss":58,"route":"Bridge"})"));  // 28 of 48
+}
+
+TEST(bridge_says_once_why_a_device_started) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  uint64_t now = kNow;
+  const auto diagnostics = [&](const Hello& hello) {
+    return payload_on(exchange(bridge, device, [&] { return device.hello(hello); }, now), kDiagnostics);
+  };
+  Hello hello;
+  hello.start = StartReason::Crash;
+  CHECK(diagnostics(hello).find(R"("start":"crash")") != std::string::npos);
+  // At once also within the minute, because it says it only once
+  now += 1000;
+  hello.start = StartReason::Power;
+  CHECK(diagnostics(hello).find(R"("start":"power")") != std::string::npos);
+  // The messages after it don't repeat it
+  now += 60000;
+  CHECK(diagnostics(Hello{}).find("start") == std::string::npos);
+  now += 60000;
+  CHECK(payload_on(exchange(bridge, device, [&] { return device.report(Report{}); }, now),
+                   kDiagnostics).find("start") == std::string::npos);
 }
 
 TEST(bridge_says_how_long_a_device_is_awake_and_how_often) {

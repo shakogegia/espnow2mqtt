@@ -106,6 +106,9 @@ SAVE_DELAY = 5 * 60  # seconds
 MAX_ACTIVITY = 100
 MAX_PAUSED_LINKS = 64  # of a bridge, before those of forgotten devices go
 
+# Why a device started, as the bridge names it
+STARTS = ("power", "reset", "restart", "crash", "watchdog", "brownout", "other")
+
 # A button would soon push everything else out, so what devices do has its own list
 DOINGS = ("event", "tag", "call")
 
@@ -1642,6 +1645,9 @@ class Hub:
                     contact.awake_ms = _integer(diagnostics.get("awake_ms"))
                 if contact.awake or "wakes_every_s" in diagnostics:
                     contact.wakes_every = _integer(diagnostics.get("wakes_every_s"))
+                # Only in the message right after the start
+                if (start := _text(diagnostics.get("start"))) in STARTS:
+                    self._log("started", device=mac, message=start)
             case ["download"]:
                 if download := self._downloads.get(mac):
                     report = _json_object(msg.payload)

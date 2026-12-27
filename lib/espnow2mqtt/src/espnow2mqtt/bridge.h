@@ -418,7 +418,9 @@ class Bridge {
   Device& admit(const Mac& mac, Effects& out);
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
               uint64_t now, Effects& out);
-  void publish_diagnostics(const Header& header, Device& device, uint64_t now, Effects& out);
+  // start is for the message right after a Hello that said it
+  void publish_diagnostics(const Header& header, Device& device, uint64_t now, Effects& out,
+                           StartReason start = StartReason::None);
   static void use_wakes(Device& device, const Wakes& total, uint64_t now);
   Route route(const Header& header, const Mac& source) const;
   Result<void> use(Device& device, Incoming& incoming, uint64_t now, Effects& out);

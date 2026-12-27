@@ -65,6 +65,8 @@ class DevicePort {
   virtual Mac mac() = 0;
   virtual uint64_t now_ms() = 0;
   virtual WakeReason wake_reason() = 0;
+  // Why the chip started, if wake_reason() is Reset. The bridge passes it on to Home Assistant.
+  virtual StartReason start_reason() { return StartReason::None; }
   // The pins that ended the deep sleep, with the level that did it.
   virtual PinLevels wake_pins() { return {}; }
 

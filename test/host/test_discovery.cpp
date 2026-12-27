@@ -115,6 +115,13 @@ const std::string kLibraryEntities =
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)" kBridgeThere
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ now().isoformat() }}","device_class":"timestamp",)"
+    R"("entity_category":"diagnostic"},)"
+    R"("e2m_start":{"platform":"event","name":"Start",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_start",)" kBridgeThere
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{% if value_json.start is defined %})"
+    R"({{ {'event_type': value_json.start} | tojson }}{% endif %}",)"
+    R"("event_types":["power","reset","restart","crash","watchdog","brownout","other"],)"
     R"("entity_category":"diagnostic"})";
 
 }  // namespace
@@ -460,6 +467,15 @@ TEST(diagnostics_message_has_signal_and_loss) {
                        R"("relays":2,"first_relay":"010203040506","first_relay_rssi":-61})"));
   CHECK_EQ(diagnostics_message(kDevice, -57, 3, {}, false, {420, 600}).payload,
            std::string(R"({"rssi":-57,"loss":3,"route":"Bridge","awake_ms":420,"wakes_every_s":600})"));
+  CHECK_EQ(diagnostics_message(kDevice, -57, 3, {}, true, {}, StartReason::Watchdog).payload,
+           std::string(R"({"rssi":-57,"loss":3,"route":"Bridge","awake":true,"start":"watchdog"})"));
+  // Each of them is an event type of the entity "Start"
+  for (uint8_t reason = 1; reason <= 7; ++reason) {
+    const std::string name = start_name(StartReason{reason});
+    CHECK(discovery_payload(kDevice, kBridge, every_kind()).find("\"" + name + "\"") !=
+          std::string::npos);
+  }
+  CHECK(start_name(StartReason::None) == nullptr);
 }
 
 TEST(command_topics_cover_the_controls_and_forget) {

@@ -148,6 +148,7 @@ Result<DeviceSession> DeviceSession::boot(const DeviceConfig& config, const Devi
   const std::unique_ptr<DeviceSession> session(
       new DeviceSession(config, std::move(*description), raised, Seq{raised.epoch, 0}));
   session->unsaved_ = true;
+  session->start_ = config.start;
   return std::move(*session);
 }
 
@@ -170,6 +171,9 @@ Result<DeviceSession> DeviceSession::wake(const DeviceConfig& config, DeviceRtc&
   session->wakes_ = Wakes{saved.wakes, saved.awake_ms};
   session->untold_wakes_ = saved.untold_wakes;
   session->tell_after_ = saved.tell_after;
+  // From a newer firmware, before the old one came back
+  const bool known = saved.start <= static_cast<uint8_t>(StartReason::Other);
+  session->start_ = known ? StartReason{saved.start} : StartReason::Other;
   return std::move(*session);
 }
 
@@ -195,6 +199,7 @@ DeviceRtc DeviceSession::sleep(uint32_t awake_ms) {
   rtc.awake_ms = wakes_.awake_ms + (counts ? awake_ms : 0);
   rtc.untold_wakes = std::min<uint8_t>(untold_wakes_ + (counts ? 1 : 0), kMaxUntoldWakes);
   rtc.tell_after = tell_after_;
+  rtc.start = static_cast<uint8_t>(start_);
   if (late_after_ms()) {
     rtc.late_sleeps = std::min<uint8_t>(late_sleeps_ + 1, kMaxLateSleeps);
   }
@@ -482,6 +487,10 @@ bool DeviceSession::wants_hello(uint64_t now) const {
 
 // Something that only a Hello can say, and that is worth one more packet. Older bridges refuse it.
 bool DeviceSession::has_news() const {
+  return has_wakes_to_tell() || (takes_extras_ && start_ != StartReason::None);
+}
+
+bool DeviceSession::has_wakes_to_tell() const {
   return takes_extras_ && !config_.listening && untold_wakes_ >= tell_after_;
 }
 
@@ -501,6 +510,17 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
     if (w.answered && config_.listening) hello.paths.push_back(w.path);
   }
   Result<Bytes> payload = encode(hello);
+  // The reason for the start comes before what a relay adds, which takes the room that is left
+  bool tells_start = false;
+  if (takes_extras_ && start_ != StartReason::None) {
+    if (payload && payload->size() + kStartSize <= kMaxSealedPayload) {
+      hello.start = start_;
+      payload = encode(hello);
+      tells_start = true;
+    } else {
+      start_ = StartReason::None;  // no room next to the paths, and not worth a Hello after each answer
+    }
+  }
   // Few devices need two relays, so they come first
   if (relay_ && takes_extras_ && payload) {
     size_t room = kMaxSealedPayload - payload->size();
@@ -516,7 +536,7 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
     hello.signals = relay_->take_signals(room / kSignalSize);
     payload = encode(hello);
   }
-  if (has_news()) {
+  if (has_wakes_to_tell()) {
     if (payload && payload->size() + kWakesSize <= kMaxSealedPayload) {
       hello.wakes = wakes_;
       payload = encode(hello);
@@ -530,7 +550,10 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
   last_hello_ = now;
   if (!unknown_after_) unknown_after_ = now + kUnknownStateMs;
   begin(PacketType::Hello, payload ? *payload : Bytes(), now, out);
-  if (request_) request_->asked = std::move(hello.paths);
+  if (request_) {
+    request_->asked = std::move(hello.paths);
+    request_->tells_start = tells_start && payload;
+  }
 }
 
 void DeviceSession::start_picture(uint64_t now, DeviceEffects& out) {
@@ -830,6 +853,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   }
 
   if (request_->type == PacketType::Hello) {
+    if (request_->tells_start) start_ = StartReason::None;
     on_hello_answer(packet, now, out);
   } else {
     hello_due_ = hello_due_ || ack->commands_waiting;
