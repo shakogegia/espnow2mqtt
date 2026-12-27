@@ -16,6 +16,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import mqtt
+from homeassistant.components.update import ATTR_INSTALLED_VERSION, ATTR_LATEST_VERSION
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_DISCOVERY
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
@@ -23,6 +24,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.entity_component import async_update_entity
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_loaded_integration
@@ -71,7 +73,7 @@ from .updates import FirmwareUpdates
 from .usb_bridge import UsbBridge
 from .usb_bridges import UsbBridges, async_ask
 from .usb_switch import ACTION as CABLE_ACTION
-from .usb_update import Release, async_install, usb_update_entity
+from .usb_update import Release, async_install, async_newest_version, usb_update_entity
 
 if TYPE_CHECKING:
     from .update import BridgeUpdate
@@ -103,6 +105,8 @@ FORGET_TIMEOUT = 10  # seconds
 # How long the bridge has to stay reachable with another antenna. It tries one for 60 seconds.
 ANTENNA_TEST = 10
 OFFER_TIMEOUT = 10  # seconds
+LOOK_TIMEOUT = 30  # seconds, for a bridge that looks on the website
+LOOK_POLL = 0.25  # seconds
 START_TIMEOUT = 5  # seconds
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
 SAVE_DELAY = 5 * 60  # seconds
@@ -969,6 +973,47 @@ class Hub:
             if err.detail:
                 raise self._error("bridge_refused", reason=err.detail) from err
             raise self._error("usb_unreachable") from err
+
+    async def async_check_for_update(self, name: str) -> dict[str, Any]:
+        """Look for new firmware of a bridge now, and return the newest version."""
+        bridge = self._online_bridge(name)
+        mac, _ = self._bridge_ids.get(name, (None, None))
+        if mac and self.usb.async_get(mac):
+            await self.async_check_bridge_update(mac)
+        entity_id = self._update_entity(mac, on_usb=self._usb(bridge) is not None)
+        if entity_id is None or (state := self._hass.states.get(entity_id)) is None:
+            raise self._error("no_update_entity")
+        newest = state.attributes.get(ATTR_LATEST_VERSION)
+        installed = state.attributes.get(ATTR_INSTALLED_VERSION)
+        if self._usb(bridge) is None:
+            newest = await self._async_look_on_wifi(entity_id, installed)
+        return {"version": newest, "is_new": newest != installed}
+
+    async def _async_look_on_wifi(self, entity_id: str, installed: str | None) -> str:
+        """Let the bridge look, and return the newest version.
+
+        The bridge doesn't say if it failed, or that there is nothing new. So Home Assistant looks
+        on the website as well, and waits until the bridge knows the same.
+        """
+        try:
+            newest = await async_newest_version(self._hass)
+        except HandoverError as err:
+            raise self._error("bridge_refused", reason=err.detail) from err
+
+        def knows() -> bool:
+            state = self._hass.states.get(entity_id)
+            return state is not None and state.attributes.get(ATTR_LATEST_VERSION) == newest
+
+        if newest == installed or knows():
+            return newest
+        await async_update_entity(self._hass, entity_id)
+        try:
+            async with asyncio.timeout(LOOK_TIMEOUT):
+                while not knows():
+                    await asyncio.sleep(LOOK_POLL)
+        except TimeoutError as err:
+            raise self._error("bridge_cant_look", version=newest) from err
+        return newest
 
     async def async_check_bridge_update(self, mac: str) -> None:
         """Look for new firmware of a bridge on a USB cable now, and not only every 6 hours."""

@@ -218,6 +218,9 @@
     "usb_unreachable": {
       "message": "The bridge doesn't answer on its USB port. Try again in a minute"
     },
+    "bridge_cant_look": {
+      "message": "Version {version} is available, but the bridge couldn't look for it. Check that it reaches the internet, then try again"
+    },
     "no_update_entity": {
       "message": "The Firmware entity of this bridge is disabled. Enable it first"
     },

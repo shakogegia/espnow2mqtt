@@ -1269,6 +1269,43 @@ def test_it_installs_an_update_of_the_bridge(page, bridge, home):
     expect(bridge_card).not_to_contain_text("0.9.0 is")
 
 
+def test_the_page_looks_for_an_update_of_the_bridge(page, home):
+    bridge_card = card(page, "ESP-NOW Bridge")
+    button = bridge_card.get_by_role("button", name="Check for updates")
+    expect(bridge_card.get_by_role("button", name="Edit")).to_be_visible()
+    expect(button).to_be_hidden()  # somebody built this one from YAML
+    home.post("/api/states/update.bridge", json={"state": "off", "attributes": {}})
+    panel = with_data(
+        page, "(data) => { data.bridges[0].update_entity = 'update.bridge'; return data; }"
+    )
+    panel.evaluate(
+        """(panel) => {
+            panel.said = [];
+            panel.addEventListener("hass-notification", (event) => panel.said.push(event.detail.message));
+            panel._call = (...call) => {
+                panel.calls.push(call);
+                return new Promise((resolve, reject) => Object.assign(panel, { resolve, reject }));
+            };
+        }"""
+    )
+
+    def look(answer):
+        panel.evaluate("(panel) => { panel.said = []; }")
+        button.click()
+        expect(bridge_card.get_by_role("button", name="Checking for updates")).to_be_disabled()
+        panel.evaluate(f"(panel) => {answer}")
+        expect(button).to_be_enabled()
+        return panel.evaluate("(panel) => panel.said")
+
+    said = look("panel.resolve({ version: '0.9.0', is_new: false })")
+    assert said == ["The bridge is up to date with version 0.9.0"]
+    assert panel.evaluate("(panel) => panel.calls") == [["check_for_update", {"bridge": "bridge"}]]
+    said = look("panel.resolve({ version: '1.0.0', is_new: true })")
+    assert said == ["Version 1.0.0 of the bridge's firmware is available"]
+    said = look("panel.reject(new Error('Too slow'))")
+    assert said == ["Can't check for updates. Too slow"]
+
+
 def test_a_newer_device_leads_to_the_update_of_the_bridge(page, bridge, home):
     home.post("/api/states/update.bridge", json={"state": "on", "attributes": {}})
     with_data(page, "(data) => { data.bridges[0].update_entity = 'update.bridge'; return data; }")
