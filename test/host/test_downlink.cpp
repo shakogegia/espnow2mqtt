@@ -541,6 +541,80 @@ TEST(state_cache_forgets_the_path_that_nobody_asked_for_longest) {
   CHECK_EQ(cache.topics().size(), 64u);
 }
 
+// A good place for a device
+
+const std::string kPlaceTopic = "espnow2mqtt/246f28a1b2c3/place";
+
+TEST(the_bridge_asks_a_device_again_and_again_while_somebody_looks_for_a_place) {
+  Lamp lamp;
+  lamp.say(kListening);
+  CHECK_EQ(payload_on(lamp.command(kPlaceKey, "ON"), kPlaceTopic),
+           std::string(R"({"diagnostics":null,"asked":0,"answers":0})"));
+
+  uint64_t now = kNow;
+  CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
+  CHECK_EQ(payload_on(lamp.say(kListening, now), kPlaceTopic),
+           std::string(R"({"diagnostics":{"rssi":-50,"loss":null,"route":"Bridge","awake":true},)"
+                       R"("asked":1,"answers":1})"));
+  // Only once each time, so an answer that gets lost counts
+  for (int i = 0; i < 2; ++i) {
+    CHECK(lamp.bridge.tick(now + 1249).send.empty());
+    now += 1250;
+    CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
+  }
+  const auto count = [&] {
+    const std::string text = payload_on(lamp.say(kListening, now), kPlaceTopic);
+    return text.substr(text.find("\"asked\""));
+  };
+  CHECK_EQ(count(), std::string(R"("asked":3,"answers":2})"));
+  CHECK_EQ(count(), std::string(R"("asked":3,"answers":2})"));  // two answers count as one
+  CHECK_EQ(payload_on(lamp.command(kPlaceKey, "ON", now), kPlaceTopic),  // it goes on
+           std::string(R"({"diagnostics":null,"asked":3,"answers":2})"));
+  for (int i = 0; i < 9; ++i) {
+    now += 1250;
+    CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
+    count();
+  }
+  CHECK_EQ(count(), std::string(R"("asked":10,"answers":10})"));  // the first two are too old
+
+  // Nobody looks any more
+  CHECK(lamp.bridge.tick(kNow + 2500 + 20000).send.empty());
+  CHECK_EQ(payload_on(lamp.say(kListening, now), kPlaceTopic), std::string("(nothing)"));
+  CHECK(lamp.command(kPlaceKey, "PRESS").refused == Error::BadValue);
+}
+
+TEST(a_device_that_sleeps_shows_its_signal_at_each_wake) {
+  Lamp lamp;
+  lamp.command(kPlaceKey, "ON");
+  CHECK(lamp.bridge.tick(kNow).send.empty());
+  for (int i = 0; i < 2; ++i) {
+    CHECK_EQ(payload_on(receive(lamp.bridge, lamp.device.report(Report{})), kPlaceTopic),
+             std::string(R"({"diagnostics":{"rssi":-50,"loss":null,"route":"Bridge"},)"
+                         R"("asked":0,"answers":0})"));
+  }
+}
+
+TEST(a_relay_says_how_well_it_hears_the_device_that_needs_a_place) {
+  Device lamp = hall_device();
+  Device relay = other_device();
+  Bridge bridge = bridge_with({lamp, relay});
+  connect(bridge);
+  for (Device* device : {&lamp, &relay}) {
+    describe(bridge, *device);
+    receive(bridge, device->hello(kListening));
+  }
+  const RadioInfo through{relay.mac, -40};
+  bridge.receive(lamp.hello(kListening), through, kNow);
+  bridge.on_mqtt_message(command_topic(lamp.mac, kPlaceKey), "ON", kNow);
+  const Effects asked = bridge.tick(kNow);
+  CHECK_EQ(asked.send.size(), 2u);
+  receive(bridge, relay.hello({true, std::nullopt, {}, {{lamp.mac, -71}}}));
+  const std::string text =
+      payload_on(bridge.receive(lamp.hello(kListening), through, kNow), kPlaceTopic);
+  CHECK(text.find(R"("rssi":-40)") != std::string::npos);
+  CHECK(text.find(R"("relay_rssi":-71)") != std::string::npos);
+}
+
 // Forget
 
 TEST(forget_deletes_the_device_and_its_entities) {

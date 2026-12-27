@@ -4,6 +4,7 @@
 #ifndef ESP8266
 
 #include <algorithm>
+#include <bitset>
 #include <charconv>
 #include <iterator>
 #include <utility>
@@ -28,6 +29,9 @@ constexpr uint64_t kCommandLifetimeMs = 60 * 60 * 1000;  // for a device without
 // For what opens a door, and for a device that listens: it gets a command at once or
 // something is wrong.
 constexpr uint64_t kPromptCommandLifetimeMs = 60 * 1000;
+constexpr uint32_t kPlaceLapsesMs = 20 * 1000;  // so that it ends when nobody looks any more
+constexpr uint32_t kPlaceGapMs = 1250;          // a device says at most one Hello in a second
+constexpr uint8_t kPlaceAsks = 10;              // the last ones count
 constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the second nudge
 
 // A packet that can make something happen must be sealed for an epoch that is at most
@@ -440,11 +444,19 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
     publish_diagnostics(header, device, now, out);
   }
+  if (device.place) {
+    if (header.type == PacketType::Hello) device.place->answers |= 1;
+    tell_place(mac, *device.place, diagnostics(header, device, now), out);
+  }
 }
 
 void Bridge::publish_diagnostics(const Header& header, Device& device, uint64_t now,
                                  Effects& out) {
   device.diagnostics_at = now;
+  publish(diagnostics(header, device, now), false, out);
+}
+
+Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t now) const {
   std::optional<unsigned> loss;
   if (device.loss.has_enough()) loss = device.loss.percent();
   Route way = route(header, device.contact->source);
@@ -457,9 +469,44 @@ void Bridge::publish_diagnostics(const Header& header, Device& device, uint64_t 
   for (const RelaySignal& signal : device.relay_signals) {
     if (hears_it == signal.relay) way.relay_rssi = signal.rssi;
   }
-  publish(diagnostics_message(header.origin, device.contact->rssi, loss, way, device.listening,
-                              device.wakes ? device.wakes->usual : Wake{}),
-          false, out);
+  return diagnostics_message(header.origin, device.contact->rssi, loss, way, device.listening,
+                             device.wakes ? device.wakes->usual : Wake{});
+}
+
+// A place for a device
+
+// Home Assistant says it again and again while somebody looks at the signal. The answer tells it
+// that this bridge can do it, long before a device that sleeps says something.
+void Bridge::find_place(const Mac& mac, Device& device, uint64_t now, Effects& out) {
+  if (!device.place) device.place = Place{};
+  device.place->until = now + kPlaceLapsesMs;
+  tell_place(mac, *device.place, std::nullopt, out);
+}
+
+// One that sleeps says something only when it wakes, such as after a press of its button.
+void Bridge::ask_from_place(Device& device, uint64_t now, Effects& out) {
+  Place& place = *device.place;
+  if (now >= place.until) {
+    device.place.reset();
+    return;
+  }
+  if (!device.listening || now < place.next) return;
+  place.next = now + kPlaceGapMs;
+  if (!nudge(device, now, out)) return;
+  place.answers = static_cast<uint16_t>(place.answers << 1 & ((1 << kPlaceAsks) - 1));
+  place.asked = std::min<uint8_t>(place.asked + 1, kPlaceAsks);
+  // A relay says in its Hello how well it hears the device, and the last of two which one is first
+  const Mac last = device.contact->source;
+  const Mac first = device.two_relays ? device.two_relays->first : last;
+  for (const auto& [mac, relay] : devices_) {
+    if (&relay != &device && (mac == last || mac == first)) nudge(relay, now, out);
+  }
+}
+
+void Bridge::tell_place(const Mac& mac, const Place& place, const std::optional<Message>& heard,
+                        Effects& out) {
+  const size_t answers = std::bitset<kPlaceAsks>(place.answers).count();
+  publish(place_message(mac, heard, place.asked, answers), false, out);
 }
 
 // The device says totals since it got power. What changed since the last time tells what it
@@ -814,6 +861,11 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   if (target.key == kUpdateKey) {
     return payload == "INSTALL" ? install(target.device, device, now, out) : Error::BadValue;
   }
+  if (target.key == kPlaceKey) {
+    if (payload != "ON") return Error::BadValue;
+    find_place(target.device, device, now, out);
+    return {};
+  }
   const Description description = device.stored->decode();
   const Entity* entity = find_entity(description, target.key);
   if (!entity) return Error::UnknownEntity;
@@ -1112,6 +1164,7 @@ Effects Bridge::tick(uint64_t now) {
   }
   for (auto& [mac, device] : devices_) {
     if (device.nudge && now >= device.nudge->next) send_nudge(device, now, out);
+    if (device.place) ask_from_place(device, now, out);
   }
   if (download_ && now - download_->used_at >= kDownloadLapsesMs) end_download(out);
   tick_link(now, out);
@@ -1132,18 +1185,20 @@ Effects Bridge::tick(uint64_t now) {
 void Bridge::send_nudge(Device& device, uint64_t now, Effects& out) {
   const uint8_t sent = device.nudge ? device.nudge->sent : 0;
   device.nudge.reset();
-  if (!device.listening || !device.contact) return;
-  if (now - device.contact->at > kListeningLapsesMs) return;
-  if (sent > std::size(kNudgeGapsMs)) return;
+  if (sent > std::size(kNudgeGapsMs) || !nudge(device, now, out)) return;
+  const uint32_t gap = sent < std::size(kNudgeGapsMs) ? kNudgeGapsMs[sent] : 0;
+  device.nudge = Nudge{static_cast<uint8_t>(sent + 1), now + gap};
+}
+
+bool Bridge::nudge(const Device& device, uint64_t now, Effects& out) {
+  if (!device.listening || !device.contact) return false;
+  if (now - device.contact->at > kListeningLapsesMs) return false;
   Ack ack;
   ack.nudge = true;
   const uint16_t desc_hash = device.stored ? device.stored->hash : 0;
-  if (!send(PacketType::Ack, device.key, device.contact->epoch, desc_hash, encode(ack),
-            device.contact->source, out)) {
-    return;
-  }
-  const uint32_t gap = sent < std::size(kNudgeGapsMs) ? kNudgeGapsMs[sent] : 0;
-  device.nudge = Nudge{static_cast<uint8_t>(sent + 1), now + gap};
+  return send(PacketType::Ack, device.key, device.contact->epoch, desc_hash, encode(ack),
+              device.contact->source, out)
+      .ok();
 }
 
 // Pairing
