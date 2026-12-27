@@ -647,8 +647,32 @@ espnow2mqtt_device:
         cut = "long_long_long_long_long_long_lo"
         self.assertEqual(
             keys,
-            ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "main"],
+            ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "efbd1ec2"],
         )
+
+    def test_the_order_of_names_in_another_alphabet_does_not_matter(self):
+        names = [
+            "Температура",
+            "Влажность",
+            "Температура CPU",
+            "Комната 2",
+            "Кухня 2",
+            "温 1",
+            "湿 1",
+            "💧",
+        ]
+        found = []
+        for order in (names, names[::-1]):
+            more = "button:\n" + "".join(f"  - {{platform: template, name: {n}}}\n" for n in order)
+            more += '  - {platform: template, name: "Dust in µg"}\nespnow2mqtt_device:\n'
+            code, output, main = esphome(["compile", "--only-generate"], BASE + more)
+            self.assertEqual(code, 0, output)
+            keys = re.findall(r"->add\(\"(\w+)\", \w+\);", main)[-len(names) - 1 :]
+            self.assertEqual(keys.pop(), "dust_in_g")
+            found.append(dict(zip(order, keys)))
+        self.assertEqual(found[0], found[1])
+        self.assertEqual(len(set(found[0].values())), len(names))
+        self.assertRegex(found[0]["Температура CPU"], "^cpu_[0-9a-f]{8}$")
 
     def test_too_many(self):
         more = "button:\n" + "".join(

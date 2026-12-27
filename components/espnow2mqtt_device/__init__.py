@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import time
 from typing import Any
+import unicodedata
+import zlib
 
 from esphome.const import __version__ as ESPHOME_VERSION
 from esphome.core import EsphomeError
@@ -510,11 +512,25 @@ def _is_automatic(config: ConfigType) -> bool:
     return not _entities(config)
 
 
+def _loses_letters(name: str, key: str) -> bool:
+    """Return if a name is in another alphabet, so that its key doesn't say what it is."""
+    # A single one is often part of a unit, such as µg
+    lost = sum(
+        char.isalpha() and not unicodedata.name(char, "").startswith("LATIN") for char in name
+    )
+    return lost > 1 or not key.strip("_") or (lost > 0 and not re.search("[a-z]", key))
+
+
 def _automatic_key(entity: ConfigType, taken: set[str]) -> str:
     # An id that ESPHome made up changes with the order in the file
-    id_ = entity[CONF_ID]
-    text = id_.id.lower() if id_.is_manual else slugify(entity[CONF_NAME])
-    key = re.sub(r"[^a-z0-9_]", "", text).removeprefix(RESERVED_PREFIX)[:MAX_KEY] or "main"
+    id_, name = entity[CONF_ID], entity[CONF_NAME]
+    text = id_.id.lower() if id_.is_manual else slugify(name)
+    key = re.sub(r"[^a-z0-9_]", "", text).removeprefix(RESERVED_PREFIX)[:MAX_KEY]
+    if name and not id_.is_manual and _loses_letters(name, key):
+        # Several names could end as the same key, and its number would depend on their order
+        end = f"{zlib.crc32(name.encode()):08x}"
+        key = f"{key[: MAX_KEY - len(end) - 1].strip('_')}_{end}".removeprefix("_")
+    key = key or "main"
     others = (f"{key[: MAX_KEY - 3]}_{number}" for number in count(2))
     return next(free for free in chain([key], others) if free not in taken)
 
