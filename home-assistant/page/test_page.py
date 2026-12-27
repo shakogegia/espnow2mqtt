@@ -269,6 +269,26 @@ def test_a_button_says_that_nobody_pressed_it_yet(page):
     expect(values.get_by_role("button", name="Remote")).to_contain_text("Nothing yet")
 
 
+def test_a_password_is_not_on_the_screen(page):
+    open_device(page, "Desk panel")
+    page.locator("espnow2mqtt-panel").evaluate(
+        """(panel) => {
+            const text = (key, name, state) => {
+                const entity_id = `text.${key}`;
+                panel.hass.states[entity_id] = { entity_id, state, attributes: { mode: "password" } };
+                return { key, name, entity_id, platform: "text", commands: [], event_types: [] };
+            };
+            const texts = [text("code", "Code", "hunter2"), text("pin", "PIN", "unknown")];
+            const devices = panel._data.devices.map((d) => ({ ...d, entities: [...d.entities, ...texts] }));
+            panel._data = { ...panel._data, devices };
+        }"""
+    )
+    values = card(page, "Values and controls")
+    expect(values.get_by_role("button", name="Code")).to_contain_text("••••••••")
+    expect(values.get_by_role("button", name="PIN")).to_contain_text("Unknown")
+    expect(page.get_by_text("hunter2")).to_have_count(0)
+
+
 def test_without_devices_it_offers_to_pair_one(page):
     # In one step, because the next message from the bridge brings its devices back
     text = page.locator("espnow2mqtt-panel").evaluate(

@@ -193,7 +193,12 @@ void Espnow2MqttDevice::add(const char *key, text_sensor::TextSensor *sensor) {
 #ifdef USE_SWITCH
 void Espnow2MqttDevice::add(const char *key, switch_::Switch *a_switch) {
   Entry entry{};
-  entry.describe = [key, a_switch] { return describe(e2m::EntityKind::Switch, key, a_switch); };
+  entry.describe = [key, a_switch] {
+    e2m::Entity described = describe(e2m::EntityKind::Switch, key, a_switch);
+    if (a_switch->assumed_state())
+      described.hints |= e2m::kHintAssumed;
+    return described;
+  };
   entry.obey = [a_switch](const e2m::Value &value) { a_switch->control(std::get<bool>(value)); };
   this->add_stateful_(key, a_switch, std::move(entry));
 }
@@ -207,6 +212,10 @@ void Espnow2MqttDevice::add(const char *key, number::Number *number) {
     described.unit = unless_empty(view(number->get_unit_of_measurement_ref()));
     described.range = e2m::Range{number->traits.get_min_value(), number->traits.get_max_value(),
                                  number->traits.get_step()};
+    if (number->traits.get_mode() == number::NUMBER_MODE_BOX)
+      described.hints |= e2m::kHintBox;
+    if (number->traits.get_mode() == number::NUMBER_MODE_SLIDER)
+      described.hints |= e2m::kHintSlider;
     return described;
   };
   entry.obey = [number](const e2m::Value &value) {
@@ -241,6 +250,8 @@ void Espnow2MqttDevice::add(const char *key, text::Text *text) {
     const int max = std::min<int>(text->traits.get_max_length(), e2m::kMaxString);
     const int min = std::clamp(text->traits.get_min_length(), 0, max);
     described.range = e2m::Range{static_cast<float>(min), static_cast<float>(max), 1};
+    if (text->traits.get_mode() == text::TEXT_MODE_PASSWORD)
+      described.hints |= e2m::kHintPassword;
     return described;
   };
   entry.obey = [text](const e2m::Value &value) {

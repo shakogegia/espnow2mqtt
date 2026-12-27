@@ -680,9 +680,15 @@ espnow2mqtt_device:
         meter = "{platform: template, name: Phase %02d power, unit_of_measurement: W, %s}"
         kind = "device_class: power, state_class: measurement"
         chip = BASE.split("sensor:")[0].replace("{name: test}", "{name: test, friendly_name: Panel}")
-        for count, internal, size in ((35, "", None), (36, "", 2052), (36, ", internal: true", None)):
-            with self.subTest(count=count, internal=internal):
-                sensors = [meter % (i, kind + internal * (i > 9)) for i in range(count)]
+        off = ", disabled_by_default: true"
+        for count, more, size in (
+            (35, "", None),
+            (36, "", 2052),
+            (36, ", internal: true", None),
+            (36, off, 2112),
+        ):
+            with self.subTest(count=count, more=more):
+                sensors = [meter % (i, kind + more * (i > 9)) for i in range(count)]
                 text = f"{chip}sensor: [{', '.join(sensors)}]\nespnow2mqtt_device:\n"
                 code, output, _ = esphome(["config"], text)
                 self.assertEqual(code != 0, size is not None, output)

@@ -19,6 +19,8 @@ namespace {
 
 /// The entity that setup() gives its name, because only the setup() of a real build can do that
 EntityBase *unnamed;
+/// Its settings besides the name, as ESPHome packs them
+uint32_t settings = 0;
 /// Its sub-device, if it has one
 Device *room = nullptr;
 
@@ -133,7 +135,12 @@ struct Heater : Named<water_heater::WaterHeater> {
 };
 
 struct Switch : Named<switch_::Switch> {
+  bool assumed = false;
+  bool assumed_state() override { return this->assumed; }
   void write_state(bool state) override { this->publish_state(state); }
+};
+struct Text : Named<text::Text> {
+  void control(const std::string &value) override { this->publish_state(value); }
 };
 struct Number : Named<number::Number> {
   void control(float value) override { this->publish_state(value); }
@@ -194,7 +201,7 @@ struct Board {
 void setup() {
   if (room != nullptr)
     unnamed->set_device_(room);
-  unnamed->configure_entity_("It", fnv1_hash("It"), 0);
+  unnamed->configure_entity_("It", fnv1_hash("It"), settings);
 }
 
 uint32_t esphome::millis() { return static_cast<uint32_t>(world ? world->now : 0); }
@@ -608,4 +615,40 @@ TEST(a_binary_sensor_that_becomes_unknown) {
   CHECK_EQ(device.state(), string("None"));
   motion.publish_state(true);
   CHECK_EQ(device.state(), string("ON"));
+}
+
+TEST(settings_that_home_assistant_shows) {
+  Text secret;
+  secret.traits.set_max_length(20);
+  secret.traits.set_mode(text::TEXT_MODE_PASSWORD);
+  {
+    Board device(&secret);
+    CHECK(device.describes(R"("max":20,"mode":"password")"));
+    CHECK_EQ(device.set("a b"), string("a b"));
+  }
+  Number number;
+  for (const auto &[mode, json] : {std::pair{number::NUMBER_MODE_BOX, R"("mode":"box")"},
+                                   std::pair{number::NUMBER_MODE_SLIDER, R"("mode":"slider")"}}) {
+    number.traits.set_mode(mode);
+    Board device(&number);
+    CHECK(device.describes(json));
+  }
+  number.traits.set_mode(number::NUMBER_MODE_AUTO);
+  {
+    Board device(&number);
+    CHECK(!device.describes(R"("mode")"));
+  }
+  Switch blind;
+  blind.assumed = true;
+  {
+    Board device(&blind);
+    CHECK(device.describes(R"("optimistic":true)"));
+    CHECK_EQ(device.set("ON"), string("ON"));
+  }
+  settings = 1 << 25;  // _DISABLED_BY_DEFAULT_SHIFT
+  Switch rare;
+  settings = 0;
+  Board device(&rare);
+  CHECK(device.describes(R"("enabled_by_default":false)"));
+  CHECK(!device.describes("optimistic"));
 }
