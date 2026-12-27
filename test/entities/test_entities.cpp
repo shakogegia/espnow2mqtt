@@ -139,6 +139,10 @@ struct Number : Named<number::Number> {
 struct Select : Named<select::Select> {
   void control(size_t index) override { this->publish_state(index); }
 };
+struct BinarySensor : Named<binary_sensor::BinarySensor> {
+  // ESPHome sets it for every one whose YAML doesn't ask for something else
+  BinarySensor() { this->set_trigger_on_initial_state(false); }
+};
 
 /// A device that is always on, with one entity. Its key is "it"
 struct Device {
@@ -493,7 +497,7 @@ TEST(a_humidifier_from_other_entities) {
   Select mode;
   mode.traits.set_options({"None", "Quiet", "Fast"});
   Named<sensor::Sensor> humidity;
-  Named<binary_sensor::BinarySensor> running;
+  BinarySensor running;
   Humidifier humidifier("It", "", true, &on, &target);
   humidifier.set_humidity(&humidity);
   humidifier.set_mode(&mode);
@@ -505,6 +509,7 @@ TEST(a_humidifier_from_other_entities) {
   CHECK_EQ(device.state(), string(R"({"state":"OFF","humidity":55,"current_humidity":62,"action":"off"})"));
   CHECK_EQ(device.set("ON"), string(R"({"state":"ON","humidity":55,"current_humidity":62,"action":"idle"})"));
   running.publish_state(true);
+  CHECK_EQ(device.state(), string(R"({"state":"ON","humidity":55,"current_humidity":62,"action":"drying"})"));
   CHECK_EQ(device.set("mode=Fast"),
            string(R"({"state":"ON","humidity":55,"current_humidity":62,"mode":"Fast","action":"drying"})"));
   CHECK_EQ(device.set("humidity=45"),
@@ -566,4 +571,25 @@ TEST(a_siren) {
   device.set("ON,tone=Fire");
   device.run(5000);
   CHECK_EQ(device.state(), string(R"({"state":"ON","tone":"Fire","volume":40})"));
+}
+
+TEST(a_binary_sensor_that_finds_out_its_first_state_late) {
+  BinarySensor motion;
+  Device device(&motion);
+  CHECK_EQ(device.state(), string("(none)"));
+  motion.publish_state(true);
+  CHECK_EQ(device.state(), string("ON"));
+  motion.publish_state(false);
+  CHECK_EQ(device.state(), string("OFF"));
+}
+
+TEST(a_binary_sensor_that_becomes_unknown) {
+  BinarySensor motion;
+  motion.publish_state(true);
+  Device device(&motion);
+  CHECK_EQ(device.state(), string("ON"));
+  motion.invalidate_state();
+  CHECK_EQ(device.state(), string("None"));
+  motion.publish_state(true);
+  CHECK_EQ(device.state(), string("ON"));
 }

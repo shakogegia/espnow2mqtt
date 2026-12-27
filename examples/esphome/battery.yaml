@@ -23,7 +23,7 @@ substitutions:
   board: *board  # so that the BOOT button gets the pin that it has on this chip
   boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
   # Where ESPHome gets the code. `make esphome-examples` uses the local copy.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-battery

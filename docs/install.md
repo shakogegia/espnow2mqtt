@@ -7,7 +7,7 @@ You need [what every setup needs](start.md#what-you-need), with MQTT in Home Ass
 ## 1. Install the bridge {#flash-the-bridge}
 
 1. In ESPHome, create a new device. Skip the installation, open its config and copy the `key` under `api` somewhere. You need it in step 4.
-2. Replace the whole config with [`bridge.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/main/firmware/bridge.yaml). GitHub has a copy button at the top right of the file.
+2. Replace the whole config with [`bridge.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/stable/firmware/bridge.yaml). GitHub has a copy button at the top right of the file.
 3. Set `variant`, under `esp32:`, to the chip of your board, in lowercase and without the dash. An ESP32-S3 is `esp32s3`, and a plain ESP32 is `esp32`. The name is printed on the metal cover of the chip. If you pick the wrong one, the installation stops and names the right one.
 4. Open ESPHome's **Secrets** and add these lines. `wifi_ssid` and `wifi_password` are often there already.
 

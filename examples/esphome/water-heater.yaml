@@ -22,7 +22,7 @@ substitutions:
   relay_pin: GPIO4  # must stay low while the board starts. Not every pin does
   sensor_pin: GPIO5  # with a resistor of 4.7 kΩ to 3.3 V
   # Where ESPHome gets the code.
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
 
 esphome:
   name: espnow-water-heater
