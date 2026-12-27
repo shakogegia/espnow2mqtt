@@ -7,7 +7,7 @@ A device that is too far from the bridge can reach it through another device. Th
   <img src="./images/relay-light.svg" alt="A device that is too far for the bridge sends to a relay, and the relay passes it on to the bridge.">
 </picture>
 
-Devices find a relay by themselves, and there are no routes to set up. A device uses one only when the bridge doesn't answer. For a place with many devices, [another bridge](range.md#relay-or-bridge) is better.
+Devices find a relay by themselves, and there are no routes to set up. A device uses one only when the bridge doesn't hear it well. For a place with many devices, [another bridge](range.md#relay-or-bridge) is better.
 
 ## Set it up
 
@@ -60,7 +60,15 @@ It does what most people want from a mesh, but it is simpler:
 
 ## When a device uses the relay {#when}
 
-**A device uses the bridge directly whenever the bridge answers it,** even if the signal is weak and a relay is closer. It goes through the relay only when no answer comes. So a device at the edge of the bridge's range can change between the two.
+A device looks for the best way by itself, packet by packet:
+
+- **It starts with the bridge.** Only when no answer comes does it send to everyone nearby, and then a relay can help.
+- **After an answer through a relay, it sends to everyone first.** The bridge uses the copy that arrives first. If that is the direct one, the device goes back to the bridge.
+- **An ESP8266 always sends to everyone,** so for each packet the bridge takes what arrives first.
+
+So a device with a weak signal can change between the two, or stay with a relay next to it for hours, although the bridge hears it now and then. That is good, because fewer packets get lost.
+
+The **ESP-NOW** page shows the way of one recent packet of each device, about once a minute. If one device shows "via" a second one, and that one "via" a third, these were different packets, and not a chain.
 
 A weak signal alone is no problem. Look at the packet loss on the **ESP-NOW** page: if it is low, leave the device where it is. If it is high, move the device a little. Closer to the bridge, it gets a better signal. Farther away, where the bridge doesn't reach it any more, it stays with the relay.
 

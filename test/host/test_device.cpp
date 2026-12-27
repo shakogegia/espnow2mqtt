@@ -969,6 +969,43 @@ TEST(device_ignores_an_answer_to_another_device) {
   CHECK(!rig.keep(rig.session.receive(*frame_plain(header, payload), kBridgeMac, ++rig.now)).send);
 }
 
+TEST(a_device_knows_if_the_bridge_answers) {
+  for (bool listening : {false, true}) {
+    Rig rig(listening);
+    CHECK(!rig.session.connected());
+    REQUIRE_OK(rig.session.set_value(kDoor, true));
+    while (!rig.last.send) rig.tick(1);
+    rig.ack();
+    CHECK(rig.session.connected());
+
+    // One lost packet means nothing yet
+    REQUIRE_OK(rig.session.set_value(kDoor, false));
+    while (!rig.last.send) rig.tick(1);
+    rig.tick(100);
+    CHECK(rig.session.connected());
+    rig.ignore();
+    CHECK(!rig.session.connected());
+
+    // A bridge without MQTT is there, too
+    REQUIRE_OK(rig.session.set_value(kDoor, true));
+    while (!rig.last.send) rig.tick(1);
+    rig.hear(flag(rig.sent().header.seq.counter, &Ack::resync));
+    CHECK(rig.session.connected());
+  }
+}
+
+TEST(a_busy_device_does_not_think_that_the_bridge_is_gone) {
+  Rig rig;
+  REQUIRE_OK(rig.session.set_value(kDoor, true));
+  rig.tick();
+  rig.ack();
+  REQUIRE_OK(rig.session.set_value(kDoor, false));
+  rig.tick();
+  rig.tick(kRequestLifetimeMs);
+  CHECK(rig.last.notice == Notice::GaveUp);
+  CHECK(rig.session.connected());
+}
+
 TEST(a_forgotten_device_drops_its_key_and_what_waits) {
   for (bool listening : {false, true}) {
     Rig rig(listening);
@@ -987,6 +1024,7 @@ TEST(a_forgotten_device_drops_its_key_and_what_waits) {
     rig.hear(forgotten);
     CHECK(rig.last.notice == Notice::Forgotten);
     CHECK(!rig.session.paired());
+    CHECK(!rig.session.connected());
     CHECK(rig.session.idle());
     REQUIRE(rig.last.save.has_value());
     CHECK_EQ(rig.flash.paired, 0);

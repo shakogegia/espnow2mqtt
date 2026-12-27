@@ -168,6 +168,9 @@ class DeviceSession {
   // True once a bridge has answered with the device's key.
   bool reached_bridge() const { return reached_bridge_; }
 
+  // The same, until the bridge doesn't answer any more. It can answer without MQTT.
+  bool connected() const { return connected_; }
+
   // True while the bridge hears the device better at low power than at full power.
   bool prefers_low_power() const;
 
@@ -322,6 +325,7 @@ class DeviceSession {
   std::optional<Pairing> pairing_;
   std::unique_ptr<Update> update_;  // large, and rarely there
   bool reached_bridge_ = false;
+  bool connected_ = false;
   std::unique_ptr<Relay> relay_;  // only if config_.relay, because it is large
 };
 

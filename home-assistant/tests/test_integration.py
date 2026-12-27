@@ -221,6 +221,16 @@ async def test_the_page_shows_the_bridge_and_its_device(entry, ready, send):
     assert bridge(entry)["health"] == {"uptime": 5}
 
 
+async def test_a_wrong_message_does_not_break_the_page(entry, ready, send, messages):
+    [payload] = [p for topic, p in messages["device"] if topic == CONFIG]
+    for wrong in ("60", {"seconds": 60}, True, None, 0, -5):
+        config = json.loads(payload)
+        for component in config["components"].values():
+            component["expire_after"] = wrong
+        await send(topic=CONFIG, payload=config)
+        assert device(entry)["expire_after"] is None
+
+
 async def test_a_bridge_gets_the_time_every_minute(entry, ready, send, mqtt_mock, freezer):
     freezer.move_to("2026-12-25T07:30:00.6Z")
     mqtt_mock.async_publish.reset_mock()

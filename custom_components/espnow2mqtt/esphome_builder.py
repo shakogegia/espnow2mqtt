@@ -15,9 +15,11 @@ from aiohttp import ClientError, ClientTimeout, WSMsgType, WSServerHandshakeErro
 from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import slugify
 from yarl import URL
 
 from .firmware import FirmwareError
+from .starter import MAX_HOST_NAME, starter_yaml
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,14 +58,29 @@ class Build:
 
 
 @callback
+def _app(hass: HomeAssistant) -> Any | None:
+    """Return the ESPHome that Home Assistant found, which is one of its apps, or None."""
+    # While ESPHome's integration starts, something else is there
+    get = getattr(hass.data.get(MANAGER), "async_get", None)
+    return get() if get else None
+
+
+@callback
 def esphome_url(hass: HomeAssistant, options: Mapping[str, Any]) -> str | None:
     """Return where ESPHome is, from the options or as Home Assistant found it, or None."""
     if url := options.get(CONF_URL):
         return url
-    # While ESPHome's integration starts, something else is there
-    get = getattr(hass.data.get(MANAGER), "async_get", None)
-    found = get() if get else None
-    return found.url if found else None
+    app = _app(hass)
+    return app.url if app else None
+
+
+@callback
+def esphome_page(hass: HomeAssistant, options: Mapping[str, Any]) -> str | None:
+    """Return where a browser finds ESPHome. For an app it is a path in Home Assistant."""
+    if url := options.get(CONF_URL):
+        return url
+    app = _app(hass)
+    return f"/app/{app.addon_slug}" if app else None
 
 
 def login_for(options: Mapping[str, Any], url: str) -> tuple[str, str]:
@@ -137,6 +154,8 @@ class ESPHome:
         except (ClientError, TimeoutError) as err:
             raise FirmwareError("esphome_away") from err
         result = answer.get("result")
+        if answer.get("error_code") == "already_exists":
+            raise FirmwareError("already_in_esphome")
         if not isinstance(result, dict):
             _LOGGER.warning("ESPHome refused %s: %s", command, answer.get("details"))
             raise FirmwareError("no_file_from_esphome")
@@ -184,6 +203,20 @@ class ESPHome:
             if updates.get("product", own) == product and COMPONENT in config:
                 return file, updates
         raise FirmwareError("not_in_esphome", product=product)
+
+    async def async_create(self, name: str, title: str, content: str) -> str:
+        """Make a YAML file for a new device, and return its name. Never replaces one."""
+        try:
+            answer = await self._async_ask(
+                "devices/create", name=name, friendly_name=title, file_content=content
+            )
+        except FirmwareError as err:
+            if err.key == "no_file_from_esphome":
+                raise FirmwareError("not_created_in_esphome") from err
+            if err.key == "already_in_esphome":
+                raise FirmwareError(err.key, file=f"{name}.yaml") from err
+            raise
+        return str(answer.get("configuration") or f"{name}.yaml")
 
     async def async_compile(self, file: str, on_line: Callable[[str], None]) -> bool:
         """Build, and return if that worked."""
@@ -271,6 +304,19 @@ class ESPHomeBuilder:
         if self._esphome is None or self._esphome.url != url:
             self._esphome = ESPHome(self._hass, url, *login_for(self._options, url))
         return self._esphome
+
+    @property
+    def page(self) -> str | None:
+        """Return where a browser finds ESPHome."""
+        return esphome_page(self._hass, self._options)
+
+    async def async_create(self, title: str, chip: str, key: str | None) -> str:
+        """Make the config of a new device in ESPHome, and return the name of its file."""
+        name = slugify(title, separator="-")[:MAX_HOST_NAME].strip("-")
+        if name in ("", "unknown") or not title.isprintable():
+            raise FirmwareError("no_device_name")
+        content = starter_yaml(name, title, chip, key)
+        return await self.get_esphome().async_create(name, title, content)
 
     async def async_build(
         self, product: str, title: str, build: Build, check: Callable[[dict[str, Any]], None]

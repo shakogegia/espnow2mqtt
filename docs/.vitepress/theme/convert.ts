@@ -67,7 +67,6 @@ const LEFT_ACTIONS: [RegExp, string, Link?][] = [
     'A device can’t send its own events to Home Assistant. Give it an `event` entity, and let an automation start from that.',
     { text: 'Start an automation', page: 'button-automation' },
   ],
-  [/^(wifi|network|ethernet|api|mqtt|voice_assistant)\.(is_)?connected$/, 'There is no such check with the bridge. Remove it, and decide what happens without it.'],
   [/^mqtt\./, 'The device can’t send MQTT messages. A sensor or a text sensor with a name reaches Home Assistant by itself.', OPTIONS],
   [/^http_request\./, 'The device can’t reach the internet. Home Assistant can do it, and the device can ask for that with an action.', OPTIONS],
   [/^espnow\./, 'The bridge needs the radio for itself, so ESPHome’s own ESP-NOW can’t run next to it.', DIRECT],
@@ -75,7 +74,9 @@ const LEFT_ACTIONS: [RegExp, string, Link?][] = [
 ]
 const NETWORK_ACTION =
   /^(api|bluetooth_proxy|espnow|ethernet|homeassistant|http_request|modem|mqtt|online_image|safe_mode|sendspin|udp|voice_assistant|wifi|wireguard)\.[a-z_.]+$/
-const NETWORK_CODE = /\b(?:(?:wifi|api|mqtt|network|ethernet|http_request|web_server|udp)::\w+|WiFi\.\w+|HTTPClient|WiFiClient)/
+/** Conditions that ask for the network, which ask for the bridge from now on */
+const CONNECTED = /^(wifi|ethernet|api|mqtt)\.connected$/
+const NETWORK_CODE = /\b(?:(?:\w+::)?global_(?:api_server|wifi_component|eth_component|mqtt_client)(?:->is_connected)?|(?:wifi|api|mqtt|network|ethernet|http_request|web_server|udp)::\w+|WiFi\.\w+|HTTPClient|WiFiClient)/g
 
 type MapPair = Pair<Node, Node | null>
 interface Edit {
@@ -190,7 +191,9 @@ export function convert(input: string): Result {
     lost.push(
       name === 'mqtt' && triggers.some((trigger) => /message/.test(trigger))
         ? { text: `\`mqtt\` had actions under ${list(triggers)}, and they are gone too. For a state from Home Assistant, use \`watch\`.`, link: OPTIONS }
-        : { text: `\`${name}\` had actions under ${list(triggers)}, and they are gone too. If the device still needs them, put them under \`on_boot\` or another trigger.` },
+        : triggers.every((trigger) => /connect/.test(trigger))
+          ? { text: `\`${name}\` had actions under ${list(triggers)}, and they are gone too. If the device still needs them, put them under \`on_connect\` or \`on_disconnect\` of \`${DEVICE}\`.`, link: OPTIONS }
+          : { text: `\`${name}\` had actions under ${list(triggers)}, and they are gone too. If the device still needs them, put them under \`on_boot\` or another trigger.` },
     )
   }
 
@@ -388,11 +391,20 @@ export function convert(input: string): Result {
 
   // Actions
 
-  walk(root, (node) => {
+  const askBridge = (node: Node) => {
+    replace(node, `${DEVICE}.connected`)
+    change('Conditions that asked for the network ask if the bridge answers.')
+  }
+  walk(root, (node, key) => {
     if (removedNodes.has(node)) return false
+    if (isScalar(node) && CONNECTED.test(textOf(node)) && !/name$/.test(key ?? '')) askBridge(node)
     if (!isMap(node)) return
     for (const pair of pairsOf(node)) {
-      if (keyOf(pair) === 'homeassistant.tag_scanned') {
+      if (CONNECTED.test(keyOf(pair))) {
+        askBridge(pair.key)
+        // Its options are about the network too
+        if (isMap(pair.value)) pairsOf(pair.value).forEach((option) => edits.push(cutPair(source, option, pair.value as YAMLMap)))
+      } else if (keyOf(pair) === 'homeassistant.tag_scanned') {
         replace(pair.key, `${DEVICE}.tag_scanned`)
         change('The device tells the bridge about a scanned tag.')
       } else if (isCall(pair) && !whyNoCall(pair.value)) {
@@ -571,9 +583,13 @@ function leftovers(source: string, root: Node, lineOf: (at: number) => number, r
     if (key === 'platform' && isPart && text === 'homeassistant') {
       add(node, 'This reads something from Home Assistant over Wi-Fi. Paste it together with its section, such as `sensor:`, and this page can change it.')
     }
-    const code = NETWORK_CODE.exec(text)
-    if (code && !/^(name|friendly_name|comment|ssid)$/.test(key ?? '')) {
-      add(node, `The code uses \`${code[0]}\`, which needs a network. Remove that part.`, undefined, code[0])
+    if (!/^(name|friendly_name|comment|ssid)$/.test(key ?? '')) {
+      for (const [code] of text.matchAll(NETWORK_CODE)) {
+        const instead = code.endsWith('is_connected')
+          ? `Remove that part, or give \`${DEVICE}\` an \`id\` such as \`bridge\` and use \`id(bridge).is_connected()\`.`
+          : 'Remove that part.'
+        add(node, `The code uses \`${code}\`, which needs a network. ${instead}`, undefined, code)
+      }
     }
     for (const id of ids) {
       const inCode = new RegExp(`\\bid\\(\\s*${escape(id)}\\s*\\)`).exec(text)?.[0]
