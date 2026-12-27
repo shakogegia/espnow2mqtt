@@ -13,7 +13,7 @@ A button or a sensor can control a light, a fan or a blind directly. A press of 
 2. Under **Direct control**, select **Add**.
 3. Choose what has to happen, tick what it controls, and select what it does.
 4. Under **And then**, choose if it ends by itself, and after what time.
-5. Press the button to try it, or let the sensor notice something.
+5. Press the button to try it, or select **Try it now** on the new row, the arrow next to its switch. The bridge then does what it does after a press, so you see if it works without a walk to the button or a wait for the sensor.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-direct-control-dialog-dark.webp">
@@ -30,6 +30,13 @@ Each row then has what starts it on the left and what it does on the right. Belo
 The pencil changes a row, and the cross removes it. If that was a mistake, select **Undo** in the message at the bottom.
 
 The switch turns a row off for a while, such as when a light should not follow its motion sensor during a party. The row stays in the list, and the switch turns it on again. Home Assistant keeps what is turned off, so it is still off after a restart of Home Assistant or of the bridge.
+
+Below what a row does, it says when the bridge last ran it, such as **Ran 2 min ago**. If the bridge could not do it, the row says why:
+
+- The light **was not listening**. It sleeps, or it is off or out of range. It gets the command only if it is back within a minute.
+- The bridge **no longer has** the light, or the light **no longer has this control**. Pair it again, or remove the row.
+
+The same is in **Recent activity**, so you also see it later. Home Assistant keeps this until it restarts. **Try it now** and these lines need the newest firmware on the bridge.
 
 Once there is some direct control, the first page of **ESP-NOW** lists all of it below the devices, and you can add more there.
 
