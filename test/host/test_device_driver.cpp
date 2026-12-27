@@ -98,6 +98,7 @@ struct Chip final : DevicePort {
   bool readable = true;
   bool keeps_rtc = true;
   int radio_starts = 0;
+  bool radio_works = true;
   bool distorts = false;  // nobody understands what it sends at full power
   int distorted = 0;
 
@@ -140,7 +141,7 @@ struct Chip final : DevicePort {
   bool start_radio(bool) override {
     if (!step()) return false;
     ++radio_starts;
-    return radio = true;
+    return radio = radio_works;
   }
   void stop_radio() override { radio = false; }
   void set_channel(uint8_t next) override {
@@ -407,23 +408,91 @@ TEST(driver_says_that_an_entity_comes_too_late) {
   CHECK(!node.driver->set(late, 1));
 }
 
-TEST(driver_sends_nothing_and_restarts_when_the_flash_fails) {
+// How long a device that sleeps waits for its next try, in ms. 0 if it doesn't.
+uint64_t pause_of(const Node& node) {
+  if (node.chip.restarting || !node.chip.asleep) return 0;
+  return node.chip.asleep->ms;
+}
+
+TEST(driver_sends_nothing_and_starts_again_when_the_flash_fails) {
+  for (const bool stays_awake : {true, false}) {
+    Air air;
+    Node node(air);
+    node.stays_awake = stays_awake;
+    node.chip.failing_save = 0;
+    node.permit_join();
+    node.start();
+    node.run();
+    CHECK(stays_awake ? node.chip.restarting : pause_of(node) == 1000);
+    CHECK(stays_awake || !node.chip.radio);
+    CHECK(air.sent.empty());
+
+    // A flash that can't be read must not look like a new device.
+    Node unreadable(air);
+    unreadable.stays_awake = stays_awake;
+    unreadable.chip.readable = false;
+    unreadable.start();
+    unreadable.run();
+    CHECK(stays_awake ? unreadable.chip.restarting : pause_of(unreadable) == 1000);
+    CHECK(air.sent.empty());
+  }
+}
+
+// It would otherwise be awake until its battery is empty.
+TEST(driver_on_a_battery_waits_longer_after_each_start_that_fails) {
   Air air;
   Node node(air);
-  node.chip.failing_save = 0;
-  node.permit_join();
+  node.chip.readable = false;
   node.start();
-  node.run();
-  CHECK(node.chip.restarting);
-  CHECK(air.sent.empty());
+  CHECK_EQ(pause_of(node), 1000u);
+  const uint64_t pauses[] = {1000, 1000, 60 * 1000, 10 * 60 * 1000, 60 * 60 * 1000, 60 * 60 * 1000};
+  for (const uint64_t pause : pauses) {
+    node.start(WakeReason::Timer);
+    CHECK_EQ(pause_of(node), pause);
+  }
+  // A reset or the power gives it the short waits again
+  node.start();
+  CHECK_EQ(pause_of(node), 1000u);
 
-  // A flash that can't be read must not look like a new device.
-  Node unreadable(air);
-  unreadable.chip.readable = false;
-  unreadable.start();
-  unreadable.run();
-  CHECK(unreadable.chip.restarting);
-  CHECK(air.sent.empty());
+  // When the flash works again, the device goes on like after a restart: a new one pairs
+  node.chip.readable = true;
+  node.permit_join();
+  node.start(WakeReason::Timer);
+  node.driver->set(node.temperature, 20);
+  node.driver->sleep({60000, {}});
+  node.run();
+  CHECK(node.chip.flash.paired != 0);
+  CHECK_EQ(pause_of(node), 60000u);
+  CHECK_EQ(air.state("temperature"), "20");
+
+  // And the count starts over. Here the radio fails, with a pin that also wakes the device
+  node.chip.radio_works = false;
+  for (const uint64_t pause : {1000, 1000, 1000, 60 * 1000}) {
+    node.start(WakeReason::Timer);
+    node.driver->sleep({60000, {WakePin{4, Pull::Up}}});
+    node.driver->set(node.temperature, 21);
+    node.run();
+    CHECK_EQ(pause_of(node), uint64_t(pause));
+    CHECK_EQ(node.chip.asleep->pins.size(), size_t{1});
+  }
+  node.chip.radio_works = true;
+  node.start(WakeReason::Pin);
+  node.driver->sleep({60000, {}});
+  node.driver->set(node.temperature, 22);
+  node.run();
+  CHECK_EQ(air.state("temperature"), "22");
+  CHECK_EQ(pause_of(node), 60000u);
+}
+
+TEST(driver_without_rtc_memory_waits_a_minute_after_a_start_that_fails) {
+  Air air;
+  Node node(air);
+  node.chip.keeps_rtc = false;
+  node.chip.readable = false;
+  node.start();
+  CHECK_EQ(pause_of(node), 60000u);
+  node.start(WakeReason::Timer);
+  CHECK_EQ(pause_of(node), 60000u);
 }
 
 TEST(driver_does_not_obey_a_command_that_it_could_not_save) {
@@ -435,7 +504,7 @@ TEST(driver_does_not_obey_a_command_that_it_could_not_save) {
   node.start(WakeReason::Timer);
   node.driver->sleep({60000, {}});
   node.run();
-  CHECK(node.chip.restarting);
+  CHECK_EQ(pause_of(node), 1000u);
   CHECK(node.relay_commands.empty());
 
   node.start();

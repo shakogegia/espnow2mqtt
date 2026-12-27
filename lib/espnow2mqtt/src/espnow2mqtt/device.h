@@ -70,8 +70,15 @@ struct DeviceRtc {
   uint8_t low_power_wins = 0;
   uint8_t late_sleeps = 0;  // in a row, each with values that didn't arrive
   uint8_t relay_first = 0;  // see DeviceSession::learn_way()
-  uint8_t unused[2] = {};
+  uint8_t failed_starts = 0;  // see failed_start()
+  uint8_t unused[1] = {};
 };
+
+// What a device that sleeps keeps while it waits after a start that failed, because its
+// flash or its radio didn't work: how many of them there were in a row, and no session.
+DeviceRtc failed_start(uint8_t count);
+// That count, or 0 for anything else.
+uint8_t failed_starts(const DeviceRtc& rtc);
 
 enum class Notice : uint8_t {
   // The bridge did not answer. Queued events and calls are dropped, and the
