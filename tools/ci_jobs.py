@@ -42,6 +42,8 @@ TESTS = [
     Job("test-entities", "", (LIBRARY, "components/espnow2mqtt_device/*", "test/entities/*",
                              "test/device_component/world.h", "test/host/check.*")),
     Job("test-versions", "", (LIBRARY, "test/versions/*", "test/host/check.*")),
+    Job("test-esp8266-flash", "", (LIBRARY, "components/espnow2mqtt_device/preferences_port.h",
+                                  "test/esp8266_flash/*", "test/host/check.*")),
     # It also tries the config of each guide.
     Job("test-yaml", "", ("components/*", "firmware/*.yaml", "examples/esphome/*", "test/esphome/*",
                          "docs/esphome.md", "docs/sensor.md", "docs/test/configs/*",
