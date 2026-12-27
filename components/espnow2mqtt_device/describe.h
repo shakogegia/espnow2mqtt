@@ -54,6 +54,16 @@ inline e2m::Entity describe(e2m::EntityKind kind, const char *key, const EntityB
   return described;
 }
 
+/// A binary sensor doesn't tell its usual callbacks about its first state, nor that it became unknown
+template<typename E, typename F> void on_change(E *entity, F callback) {
+  auto changed = [callback](const auto &...) { callback(); };
+  if constexpr (requires { entity->add_full_state_callback(changed); }) {
+    entity->add_full_state_callback(changed);
+  } else {
+    entity->add_on_state_callback(changed);
+  }
+}
+
 }  // namespace esphome::espnow2mqtt_device
 
 #endif  // USE_ESP32 || USE_ESP8266 || USE_HOST

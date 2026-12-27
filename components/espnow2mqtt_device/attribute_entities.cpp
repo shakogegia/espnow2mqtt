@@ -701,7 +701,7 @@ void Humidifier::add_on_state_callback(const std::function<void()> &callback) {
 #endif
 #ifdef USE_BINARY_SENSOR
   if (this->running_ != nullptr)
-    this->running_->add_on_state_callback(changed);
+    on_change(this->running_, callback);
 #endif
 }
 
