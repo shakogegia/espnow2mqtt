@@ -39,6 +39,7 @@ For more than one light, select **Control one more**. Each gets an entry of its 
 - If two motion sensors turn on the same light, it goes off after the last of them.
 - If the sensor falls silent, that counts as the end. So a fan stops if the battery of its sensor is empty.
 - If the bridge restarts in the meantime, it still turns the light off.
+- If the light is out of reach at the end, the bridge turns it off as soon as it is back, for up to a day. A light that got its power back in the meantime, such as at the switch on the wall, stays on.
 
 A measurement starts something once, when it passes the limit. It has to pass the second limit before it can start it again, so a value that goes up and down a little switches nothing all the time.
 
@@ -46,11 +47,11 @@ A measurement starts something once, when it passes the limit. It has to pass th
 
 - If an automation already does the same, turn it off. Otherwise both act, and a light that toggles twice stays as it was.
 - Both devices have to be paired with the same bridge. It runs up to 64 of these. Only the bridge needs an update for this, not the devices.
-- What you control should be always on. A device that sleeps does it only if it wakes up within a minute.
+- What you control should be always on. A device that sleeps does it after a press only if it wakes up within a minute.
 - Locks, valves, and covers that are a door, a garage door or a gate can't be controlled this way, and neither can settings.
 - If something else pairs under the address of the button, it gets nothing of this. If you forget the button and pair it again, the page asks if it is still the same device. Select **Use again**, and everything is as before.
 - If you [replace the bridge](backup.md#replace-a-broken-bridge), the new one goes on with all of this.
-- After a restart, the bridge doesn't know if a light is on, so the first press turns it on. The first value of a sensor starts only what also ends by itself.
+- After a restart, the bridge reads from the MQTT broker if a light is on. If it can't, because the broker is off or the values of the light expire, the first press turns it on. The first value of a sensor starts only what also ends by itself.
 - A bridge on Wi-Fi still needs the router. If that is off, nothing works.
 
 Home Assistant still gets every press, so you can use the same button in automations for other things.

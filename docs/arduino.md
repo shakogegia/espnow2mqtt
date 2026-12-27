@@ -24,7 +24,7 @@ platform = espressif32@9.0.0
 board = esp32dev
 framework = arduino
 monitor_speed = 115200
-lib_deps = shakogegia/espnow2mqtt@^0.26.0
+lib_deps = shakogegia/espnow2mqtt@^0.27.0
 ```
 
 Set `board` to [the name of yours](https://docs.platformio.org/en/latest/boards/index.html#espressif-32). Keep `shakogegia/` in front of the library, because another one has the same name. For an ESP8266, use `platform = espressif8266@4.2.1`.
