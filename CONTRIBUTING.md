@@ -39,7 +39,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 - `test/host` has the tests and a simulation with a bad radio, power losses and an attacker. Every week, GitHub runs that simulation for much longer.
 - [`docs/protocol.md`](docs/protocol.md) is the reference for every byte. Change it together with the code.
 
-A change to the packet format breaks devices that people already use, so it needs a good reason and a file in `changes/`.
+Users have [a promise](docs/bridge.md#devices-keep-working): a paired device with firmware from version 0.6.0 or later keeps working with every newer bridge. So a change to the packet format, to pairing or to what a device keeps in its flash has to leave those devices working. `make test-versions` runs the new bridge with old devices, and the other way around. Only a security fix that can't be made in another way may break the promise, and then the changelog says so at the top.
 
 ## Make a release
 
