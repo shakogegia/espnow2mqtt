@@ -173,6 +173,20 @@ TEST(bridge_names_can_not_be_mistaken_for_other_topics) {
   CHECK(valid_bridge_name(bridge_name_from(kBridge)));
 }
 
+TEST(a_bridge_knows_the_part_of_its_own_topics) {
+  const BridgeId garage(kBridge, "garage");
+  for (const char* part : {kClaimPart, kPermitJoinPart, kBackupPart}) {
+    CHECK_EQ(std::string(garage.part_of(garage.topic(part))), std::string(part));
+  }
+  // Of another bridge, of one whose name only starts or ends the same, of a device, and no part
+  for (const char* topic : {"espnow2mqtt/bridge/claim", "espnow2mqtt/garage_2/claim",
+                            "espnow2mqtt/gar/age/claim", "espnow2mqtt/246f28a1b2c3/owner",
+                            "espnow2mqtt/garage/", "espnow2mqtt/garage", "espnow2mqtt/garageXclaim",
+                            "homeassistant/garage/claim", "garage/claim", ""}) {
+    CHECK(garage.part_of(topic).empty());
+  }
+}
+
 TEST(claims_and_owners_survive_the_trip_and_garbage_does_not) {
   const std::optional<Claim> claim = parse_claim(claim_text({kBridge, true}));
   REQUIRE(claim.has_value());
