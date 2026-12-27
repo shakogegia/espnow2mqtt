@@ -1770,9 +1770,14 @@ class Hub:
             )
         await asyncio.wait(waiters, timeout=TRY_TIMEOUT)
         for link, waiter in zip(links, waiters, strict=True):
-            if not waiter.done():
-                waiter.cancel()
-                self._link_waiters.get((name, link), []).remove(waiter)
+            if waiter.done():
+                continue
+            waiter.cancel()
+            others = self._link_waiters.get((name, link), [])
+            if waiter in others:
+                others.remove(waiter)
+            if not others:
+                self._link_waiters.pop((name, link), None)
         return [waiter.result() if not waiter.cancelled() else "no_answer" for waiter in waiters]
 
     def _send_time(self, name: str) -> None:
