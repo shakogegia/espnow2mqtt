@@ -833,8 +833,9 @@ TEST(an_update_leaves_a_way_that_only_works_at_the_lowest_rate) {
   };
   world.wake();
   CHECK_EQ(world.running.build, 2u);
-  CHECK(sent[kRelayMac] >= 300);  // long ones
-  CHECK(sent[kDeviceMac] <= 200);
+  // 330 to 400 long ones, and 30 to 430. If it stays on its first way, 0 to 140 and 1500 to 2300
+  CHECK(sent[kRelayMac] >= 250);
+  CHECK(sent[kDeviceMac] <= 800);
 }
 
 TEST(a_device_asks_only_for_what_it_misses) {

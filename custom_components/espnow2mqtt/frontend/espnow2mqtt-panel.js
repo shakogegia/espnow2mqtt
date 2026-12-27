@@ -69,6 +69,13 @@ function ago(iso, now) {
   return `${duration(seconds).split(" ").slice(0, 2).join(" ")} ago`;
 }
 
+// How long a device on a battery is awake, and how often
+function awakeText({ awake_ms: ms, wakes_every: every }) {
+  const seconds = `${Number((ms / 1000).toPrecision(2))} s`;
+  if (!every) return `${seconds} each time`;
+  return `${seconds} every ${every < 60 ? `${every} s` : duration(every)}`;
+}
+
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // How a phone sorts, where the column headings don't fit. The worst comes first.
@@ -2475,6 +2482,7 @@ class Espnow2MqttPanel extends LitElement {
       ["Packet loss", loss, lossTone(device.loss)],
       ["Connected through", this._viaText(device) ?? (device.route ? direct : "Unknown")],
       battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
+      device.awake_ms && ["Awake", awakeText(device)],
       (device.update || device.sw_version) && [
         "Firmware",
         device.update ? this._version(device.update.installed) : device.sw_version,

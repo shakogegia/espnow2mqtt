@@ -87,6 +87,7 @@ class SameLimits(unittest.TestCase):
         "MAX_PAIRING_CODE": ("lib/espnow2mqtt/src/espnow2mqtt/pairing.h", r"kMaxPairingCode = (\d+)"),
         "PUBLIC_KEY_SIZE": ("lib/espnow2mqtt/src/espnow2mqtt/crypto.h", r"SigningKey = std::array<uint8_t, (\d+)>"),
         "FLASH_BYTES": ("lib/espnow2mqtt/src/espnow2mqtt/device.h", r"sizeof\(DeviceFlash\) == (\d+)"),
+        "RTC_BYTES": ("components/espnow2mqtt_device/espnow2mqtt_device.cpp", r"sizeof\(e2m::DeviceRtc\) == (\d+)"),
         "MAX_OPTIONAL": ("components/espnow2mqtt_device/espnow2mqtt_device.cpp", r"MAX_OPTIONAL = (\d+)"),
     }
 
