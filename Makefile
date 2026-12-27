@@ -129,6 +129,7 @@ examples:
 	$(PIO) run -d examples/mains $(BOARDS:%=-e %)
 	$(PIO) run -d examples/battery $(BOARDS:%=-e %)
 	$(PIO) run -d examples/remote $(BOARDS:%=-e %)
+	$(PIO) run -d examples/climate $(BOARDS:%=-e %)
 	$(PIO) run -d examples/light $(BOARDS:%=-e %)
 
 # Apart from the others, because it installs another compiler.
