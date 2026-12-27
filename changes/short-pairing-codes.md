@@ -1,6 +1,6 @@
 ### Security
 
-- A pairing code can now be as short as 6 random digits. Before, an attacker near you could find a short code while you paired a device. Update the bridge and the device for it ([#390](https://github.com/shakogegia/espnow2mqtt/issues/390)).
+- A pairing code can now be as short as 6 random digits. Before, an attacker near you could find a short code while you paired a device. Update the bridge and the device for it. All its tests pass, but nobody has tried it on real boards yet ([#390](https://github.com/shakogegia/espnow2mqtt/issues/390)).
 
 ### Added
 
