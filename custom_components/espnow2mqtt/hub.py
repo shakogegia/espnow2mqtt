@@ -206,6 +206,7 @@ class Contact:
     awake: bool = False  # it never sleeps
     awake_ms: int | None = None  # one that sleeps, for each time that it wakes
     wakes_every: int | None = None  # seconds
+    battery: dict[str, int] | None = None  # what its user says about it, see async_set_battery()
     quiet: bool = False  # it should have reported since
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
     low_battery: bool = False
@@ -661,6 +662,7 @@ class Hub:
             "awake": contact.awake,
             "awake_ms": contact.awake_ms,
             "wakes_every": contact.wakes_every,
+            "battery": contact.battery,
             "update": vars(update) if update else None,
             "build": build.snapshot() if (build := self._builds.get(device.mac)) else None,
             **self._esphome_state(device, update),
@@ -1077,6 +1079,13 @@ class Hub:
                 raise self._error("bridge_refused", reason=err.detail) from err
             raise self._error("usb_unreachable" if usb else "bridge_unreachable") from err
 
+    def set_battery(self, mac: str, capacity: int, sleep_current: int) -> None:
+        """Remember what the page needs to estimate how long a battery lasts, in mAh and µA."""
+        contact = self._contacts.setdefault(self._device(mac).mac, Contact())
+        contact.battery = {"capacity": capacity, "sleep_current": sleep_current}
+        self._save_later()
+        self._changed()
+
     async def async_forget(self, mac: str) -> bool:
         """Make the bridge delete a device. Returns if it did so in time.
 
@@ -1457,6 +1466,8 @@ class Hub:
     async def async_replace_device(self, mac: str, by: str) -> None:
         """Forget a device, and give another one its entity IDs, settings and links."""
         before, device_id = self._replaced(mac, by)
+        if (old := self._contacts.get(mac)) and old.battery:
+            self._contacts.setdefault(by, Contact()).battery = old.battery
         if not await self.async_forget(mac):
             await self.async_remove_device(mac)  # its bridge doesn't know it any more
         await async_keep_entities(self._hass, before, device_id)
