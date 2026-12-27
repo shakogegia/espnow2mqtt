@@ -1108,3 +1108,30 @@ TEST(a_forgotten_device_drops_its_key_and_what_waits) {
     CHECK_ERROR(rig.session.add_event(kButton, 0), Error::NotPaired);
   }
 }
+
+// An ESP8266 with ESPHome has moved its pairing out of ESPHome's preferences.
+TEST(old_flash_counts_until_it_has_moved_and_if_an_older_version_ran_again) {
+  DeviceFlash old;
+  old.paired = 1;
+  old.epoch = 7;
+  old.key.bytes.fill(1);
+  CHECK(old_flash_counts(old, nullptr));
+  CHECK(old_flash_counts(DeviceFlash{}, nullptr));
+
+  // It has moved. Until the old place is empty, the device may have gone on.
+  DeviceFlash moved = old;
+  CHECK(!old_flash_counts(old, &moved));
+  moved.epoch = 9;
+  CHECK(!old_flash_counts(old, &moved));
+  CHECK(!old_flash_counts(DeviceFlash{}, &moved));
+
+  // An older version went on from where it was
+  old.epoch = 10;
+  CHECK(old_flash_counts(old, &moved));
+  // or found nothing and was paired again
+  old.epoch = 1;
+  old.key.bytes.fill(2);
+  CHECK(old_flash_counts(old, &moved));
+  moved = DeviceFlash{};
+  CHECK(old_flash_counts(old, &moved));
+}

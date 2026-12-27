@@ -114,4 +114,9 @@ def test_pictures(page, bridge):
     save(page, "page-direct-control-dialog", around(page, dialog), radius=28)
     dialog.get_by_role("button", name="Add").click()
     expect(links.get_by_role("listitem")).to_have_count(3)
+    # The bridge says what it did with the first one, in the row and in a message that goes
+    first = links.get_by_role("listitem").first
+    first.get_by_role("button", name="Try it now").click()
+    expect(first).to_contain_text("Ran just now")
+    expect(page.get_by_text("The bridge did this now.")).to_have_count(0, timeout=15_000)
     save(page, "page-direct-control", around(page, links))

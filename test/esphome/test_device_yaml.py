@@ -630,11 +630,45 @@ binary_sensor:
             keys,
             [
                 *("bath", "wet", "temperature", "humidity", "rain", "tur_kuche", "main", "relay"),
-                *("lamp", "alarm"),
+                *("lamp", "alarm", "remote_control"),
             ],
         )
         self.assertNotIn("Home Assistant gets only", output)
-        self.assertIn("can't show this kind of entity in Home Assistant: 'Remote control'", output)
+        self.assertNotIn("can't show this kind of entity", output)
+        # ESPHome's own infrared entity is for its API, so the one of this component takes its LED
+        made = r'Infrared\("Remote control", ""\);\n\s*\w+_through_the_bridge->set_transmitter\(led\);'
+        self.assertRegex(main, made)
+
+    def test_infrared_of_esphome(self):
+        chip = BASE.split("\nsensor:")[0]
+        parts = """
+remote_transmitter: {id: led, pin: 6, carrier_duty_percent: 50%}
+remote_receiver: {id: eye, pin: 7}
+infrared:
+  - {platform: ir_rf_proxy, name: Eye, id: heard, icon: "mdi:eye", remote_receiver_id: eye}
+  - {platform: ir_rf_proxy, name: Hidden, internal: true, remote_transmitter_id: led}
+  - {platform: ir_rf_proxy, name: Radio, frequency: 433MHz, remote_transmitter_id: led}
+"""
+        code, output, main = esphome(
+            ["compile", "--only-generate"], chip + parts + "espnow2mqtt_device:\n"
+        )
+        self.assertEqual(code, 0, output)
+        self.assertIn('Infrared("Eye", "mdi:eye");', main)
+        self.assertRegex(main, r"eye->register_listener\(heard_through_the_bridge\);")
+        self.assertEqual(re.findall(r"->add\(\"(\w+)\", \w+\);", main), ["heard"])
+        # A radio isn't infrared
+        self.assertIn("can't show this kind of entity in Home Assistant: 'Radio'", output)
+        self.assertNotIn("Hidden", output.split("Configuration is valid")[-1])
+
+    def test_with_a_list_it_names_the_infrared_of_esphome(self):
+        own = "espnow2mqtt_device: {infrared: [{id: mine, name: Mine, %s}]}\n"
+        for part, warned in (("transmitter: led", False), ("receiver: eye", True)):
+            with self.subTest(part=part):
+                more = "remote_receiver: {id: eye, pin: 8}\n" + own % part
+                code, output, _ = esphome(["config"], self.CONFIG + more)
+                self.assertEqual(code, 0, output)
+                self.assertEqual("the transmitter of 'Remote control' to 'infrared'" in output, warned)
+                self.assertNotIn("can't show this kind of entity", output)
 
     def test_a_device_with_nothing_to_show_says_so(self):
         chip = self.CONFIG.split("\nsensor:")[0]
@@ -675,6 +709,17 @@ espnow2mqtt_device:
             keys,
             ["temperature", "humidity", cut, "relay", "humidity_2", f"{cut[:-3]}_2", "efbd1ec2"],
         )
+
+    def test_no_key_starts_as_those_of_the_library(self):
+        names = ("e2m_e2m_light", "💧 e2m_forget 水 水")
+        more = "button:\n" + "".join(f"  - {{platform: template, name: {n}}}\n" for n in names)
+        code, output, main = esphome(
+            ["compile", "--only-generate"], f"{BASE}{more}espnow2mqtt_device:\n"
+        )
+        self.assertEqual(code, 0, output)
+        light, forget = re.findall(r"->add\(\"(\w+)\", \w+\);", main)[-2:]
+        self.assertEqual(light, "light")
+        self.assertRegex(forget, "^forget_[0-9a-f]{8}$")
 
     def test_too_much_for_the_bridge(self):
         # As encode() counts it, without the version
