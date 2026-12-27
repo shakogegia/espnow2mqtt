@@ -31,7 +31,7 @@ This is what a device can be, how it appears in Home Assistant, and the name of 
 | Display or speaker for messages | Notify, which the action `notify.send_message` writes to | [`messages`](#messages) |
 | Tag for keys, a bag or a car | Device tracker, home or away | [`presence`](#presence) |
 | Any text that the device reports | Sensor | `text_sensors` |
-| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](device-actions.md) | `watch` |
+| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](device-actions.md#read-a-state) | `platform: espnow2mqtt_device` of a sensor, or `watch` |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
@@ -160,6 +160,7 @@ espnow2mqtt_device:
 - You need no codes. Add the integration for your brand in Home Assistant, such as **LG Infrared**, and choose this device in it. Home Assistant [lists them all](https://www.home-assistant.io/integrations/infrared/).
 - Signals go out one after the other, in the order in which Home Assistant sent them. One that can't go out within a minute is dropped.
 - The device itself can still use both, such as with `on_nec`.
+- ESPHome's own `infrared` entity, with the platform `ir_rf_proxy`, works too. Without lists it goes to Home Assistant like everything that has a name. With lists, name its transmitter or receiver here. One with a `frequency` is a radio, which Home Assistant can't get through a bridge yet.
 - `icon` and `key` work as for other entities.
 
 In Arduino, add an entity of the kind `EntityKind::InfraredEmitter`. Its handler gets what to send with `signal_of(value)`: a frequency, and times in microseconds that are negative while the light is off. For an `EntityKind::InfraredReceiver`, call `device.hear(receiver, signal)`.

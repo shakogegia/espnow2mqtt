@@ -176,6 +176,8 @@ fan:
     preset_modes: [Night, Turbo]
 
 sensor:
+  - {platform: espnow2mqtt_device, id: outside, entity_id: sensor.outside_temperature}
+  - {platform: espnow2mqtt_device, id: desk_brightness, entity_id: light.desk, attribute: brightness}
   - platform: template
     id: room_temperature
     name: Room
@@ -201,6 +203,10 @@ select:
 
 binary_sensor:
   - {platform: template, id: humidifier_runs, lambda: return true;}
+  - {platform: espnow2mqtt_device, id: front_door, entity_id: binary_sensor.front_door}
+
+text_sensor:
+  - {platform: espnow2mqtt_device, id: weather, entity_id: weather.home}
 
 climate:
   - platform: thermostat

@@ -321,7 +321,7 @@ void Bridge::begin(RunningLink& running, Wanted wanted, uint64_t now, Effects& o
   if (target != devices_.end()) drop_expired(target->second, now);
   const KnownState known = known_state(link);
   const std::string command = command_for(action.command, known);
-  if (command.empty()) return;
+  if (command.empty()) return tell_result("nothing", link_line(link), out);
   const bool can_end = !opposite(action.command).empty();
   // Without one, nothing sets it back. A toggle that turns it off has nothing to undo
   const bool ends = action.back_after_s && !(action.command == kToggle && command == "OFF");
@@ -337,6 +337,7 @@ void Bridge::begin(RunningLink& running, Wanted wanted, uint64_t now, Effects& o
           ? Result<void>(Error::BadValue)
           : control(link, command, ends_others ? Wanted::Back : wanted, now, out);
   if (!done) return tell_failure(link, done.error(), out);
+  tell_result(listens_now(link.target, now) ? "ran" : "waits", link_line(link), out);
   if (ends_others) return end_links(link.target, *entity, command, out);
   // What was on already stays on, unless that was a link too. After a power cut, the broker
   // can be wrong, and then nothing would turn it off.
@@ -398,6 +399,7 @@ void Bridge::set_back(RunningLink& running, uint64_t now, Effects& out) {
     tell_failure(link, done.error(), out);
     return close(running, out);
   }
+  tell_result("back", link_line(link), out);
   const Description description = devices_.at(link.target).stored->decode();
   running.back_at.reset();
   running.setting_back = find_entity(description, link.control)->id;
@@ -463,9 +465,38 @@ void Bridge::restart_links(const Mac& mac, uint64_t now, Effects& out) {
   }
 }
 
-void Bridge::tell_failure(const ControlLink& link, Error error, Effects& out) {
+void Bridge::tell_failure(const ControlLink& link, Error error, Effects& out) const {
   out.news.push_back("The link to " + link.control + " of " + mac_text(link.target) +
                      " did nothing: " + error_text(error));
+  tell_result(error_name(error), link_line(link), out);
+}
+
+// Not retained: it says what happened now. With another bridge's name, it would be that one's.
+void Bridge::tell_result(std::string_view result, std::string_view line, Effects& out) const {
+  if (link_ != Link::Settled) return;
+  std::string text(result);
+  text.append(" ").append(line);
+  out.publish.push_back(Publish{own_.topic(kLinkResultPart), std::move(text), false, false});
+}
+
+// A device that sleeps or that is gone gets the command when it is back, if that is in time.
+bool Bridge::listens_now(const Mac& mac, uint64_t now) const {
+  const auto device = devices_.find(mac);
+  return device != devices_.end() && device->second.listening &&
+         !is_silent(device->second, listens_since_, now);
+}
+
+// The user wants to see what a link does, without a walk to its button. The bridge acts as if
+// that was pressed. A sensor that says now that its condition holds also says when it is over.
+void Bridge::try_link(std::string_view line, uint64_t now, Effects& out) {
+  if (link_ != Link::Settled) return;
+  const std::optional<ControlLink> link = parse_link(line);
+  const auto running = std::find_if(links_.begin(), links_.end(), [&](const RunningLink& r) {
+    return link && r.link == *link;
+  });
+  if (running == links_.end()) return tell_result("unknown", line, out);
+  begin(*running, Wanted::Now, now, out);
+  if (!running->met.value_or(false)) end(*running, now, out);
 }
 
 Result<void> Bridge::control(const ControlLink& link, std::string_view command, Wanted wanted,
