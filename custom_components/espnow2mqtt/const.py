@@ -12,7 +12,7 @@ DISCOVERY_TOPIC: Final = "homeassistant/device/{}/config"
 
 # The newest version that has something new for devices. The page offers no other one for them.
 # tools/version.py sets it.
-DEVICE_VERSION: Final = "0.30.0"
+DEVICE_VERSION: Final = "0.31.0"
 
 # As in lib/espnow2mqtt/src/espnow2mqtt, in bridge.h and pairing.h
 PERMIT_JOIN_SECONDS: Final = 120
