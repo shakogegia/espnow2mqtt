@@ -698,6 +698,9 @@ espnow2mqtt_device:
   updates: {product: garden, build: 3, version: "1.10", public_key: """
             + PUBLIC_KEY
             + """}
+  on_connect: [logger.log: there]
+  on_disconnect:
+    - if: {condition: {not: {espnow2mqtt_device.connected: }}, then: [logger.log: gone]}
   switches: relay
   sensors:
     - Temperature
@@ -770,6 +773,9 @@ interval:
 
     def test_paths(self):
         self.has('bridge->add_watch("sun.sun", ', 'bridge->add_watch("light.desk#brightness", ')
+
+    def test_automations_for_the_connection(self):
+        self.has("bridge->set_on_connect(trigger", "bridge->set_on_disconnect(trigger", "ConnectedCondition<>")
 
     def test_a_scanned_tag_makes_a_scanner(self):
         self.has("bridge->set_scans_tags(true);", "->set_tag(")
