@@ -98,6 +98,18 @@ enum class StartReason : uint8_t {
   Other = 7,     // the chip gives a reason that isn't one of these
 };
 
+// How bad a line of the device's log is
+enum class LogLevel : uint8_t { Error = 1, Warning = 2, Info = 3, Debug = 4 };
+
+// A line of the device's log, for somebody who can't connect a cable to it
+struct LogLine {
+  LogLevel level = LogLevel::Warning;
+  std::string text{};  // UTF-8, 1 to kMaxLogText bytes
+};
+
+constexpr size_t kMaxLogText = 120;
+constexpr size_t kLogLineSize = 3;  // in a Hello, without its text
+
 // Bytes in a Hello, as one of its extras
 constexpr size_t kFirstRelaySize = 14;
 constexpr size_t kStartSize = 3;
@@ -113,6 +125,7 @@ struct Hello {
   bool passes_long_frames = false;         // the same. A relay can pass them on
   std::optional<Wakes> wakes{};            // the same
   StartReason start = StartReason::None;   // the same. Why the device started, said once
+  std::vector<LogLine> lines{};            // the same. Warnings and errors of its log
 };
 
 Result<Bytes> encode(const Hello& hello);

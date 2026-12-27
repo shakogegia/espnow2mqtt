@@ -840,6 +840,31 @@ TEST(bridge_keeps_the_start_of_a_device_until_mqtt_is_back) {
   CHECK_EQ(payload_on(later, kDiagnostics), std::string("(nothing)"));
 }
 
+TEST(bridge_passes_on_the_lines_of_a_log) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  Hello hello;
+  // With a color for a terminal, and a text that was cut in the middle of a character
+  hello.lines = {{LogLevel::Warning, "[sht4x] No answer at 21 \xC2\xB0""C"},
+                 {LogLevel::Error, "\x1b[0;31m\"Tür\" kl\xC3"},
+                 {LogLevel::Debug, "\xED\xA0\x80\xC0\x80\xE0\x80\x80\xF4\x90\x80\x80\xFF ok \xF0\x9F\x94\x8B"}};
+  const Effects effects = exchange(bridge, device, [&] { return device.hello(hello); }, kNow);
+  std::vector<std::string> lines;
+  for (const Publish& p : effects.publish) {
+    if (p.topic != "espnow2mqtt/246f28a1b2c3/log") continue;
+    CHECK(!p.retain);
+    lines.push_back(p.payload);
+  }
+  CHECK(lines == (std::vector<std::string>{
+                     R"({"level":"warning","text":"[sht4x] No answer at 21 °C"})",
+                     R"({"level":"error","text":"[0;31m\"Tür\" kl"})",
+                     R"({"level":"debug","text":" ok 🔋"})",
+                 }));
+  // A Hello without lines says nothing
+  const Effects quiet = exchange(bridge, device, [&] { return device.hello(Hello{}); }, kNow + 1000);
+  CHECK_EQ(payload_on(quiet, "espnow2mqtt/246f28a1b2c3/log"), std::string("(nothing)"));
+}
+
 TEST(bridge_says_how_long_a_device_is_awake_and_how_often) {
   Device device = hall_device();
   Bridge bridge = ready_bridge(device);

@@ -141,6 +141,10 @@ Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned>
 // As the diagnostics message and the entity "Start" name it. nullptr for None.
 const char* start_name(StartReason start);
 
+// A line of the device's log, for whoever listens at that moment. Nobody keeps it. What is
+// not UTF-8 or can't be printed is left out of the text.
+Message log_message(const Mac& device, const LogLine& line);
+
 // The text is for people. Programs read the other fields.
 struct LastPairing {
   std::string text = "None since the bridge started";

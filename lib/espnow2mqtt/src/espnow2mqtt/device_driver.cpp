@@ -238,6 +238,10 @@ bool DeviceDriver::begin() {
 }
 
 void DeviceDriver::loop() {
+  if (session_ && !early_lines_.empty()) {
+    for (const LogLine& line : early_lines_) session_->add_log(line.level, line.text, port_.now_ms());
+    early_lines_.clear();
+  }
   for (size_t i = 0; session_ && radio_on_ && i < kFramesPerLoop; ++i) {
     const std::optional<HeardFrame> frame = port_.receive();
     if (!frame) break;
@@ -350,6 +354,11 @@ bool DeviceDriver::send_picture(uint8_t camera, std::shared_ptr<const uint8_t> d
 bool DeviceDriver::call(const Call& call) {
   if (!session_) return accepted("call", Error::NotStarted);
   return accepted("call", session_->add_call(call));
+}
+
+void DeviceDriver::log(LogLevel level, std::string_view text) {
+  if (session_) return session_->add_log(level, text, port_.now_ms());
+  if (early_lines_.size() < kMaxLogLines) early_lines_.push_back({level, std::string(text)});
 }
 
 void DeviceDriver::pair() {

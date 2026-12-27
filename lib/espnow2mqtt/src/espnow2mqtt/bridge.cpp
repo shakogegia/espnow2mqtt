@@ -530,6 +530,7 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       // The next packet can be hours away. Without MQTT, the start waits for a packet with it.
       const bool has_start = device.start_to_tell != StartReason::None;
       if ((hello->wakes || has_start) && connected()) publish_diagnostics(header, device, now, out);
+      for (const LogLine& line : hello->lines) publish(log_message(header.origin, line), false, out);
       tell_watched(header, device, out);
       if (hello->confirm) device.commands.confirm(*hello->confirm);
       for (const HeardDevice& signal : hello->signals) {

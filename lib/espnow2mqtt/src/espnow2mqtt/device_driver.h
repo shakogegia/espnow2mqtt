@@ -227,6 +227,14 @@ class DeviceDriver {
   bool sending_picture() const { return session_ && session_->sending_picture(); }
   bool call(const Call& call);
 
+  // A warning or an error for the owner, who reads it on the device's page in Home Assistant
+  // without a cable. Up to 120 bytes of text, also before begin(). A device that sleeps sends
+  // one more packet for it before it sleeps, but not for a line that it already said in its
+  // last wake. A device that is always on says a line again after an hour at the earliest.
+  void warn(std::string_view text) { log(LogLevel::Warning, text); }
+  void error(std::string_view text) { log(LogLevel::Error, text); }
+  void log(LogLevel level, std::string_view text);
+
   // Looks for a bridge that permits joining, for a minute. An old pairing
   // stays until the new one works.
   void pair();
@@ -298,6 +306,7 @@ class DeviceDriver {
   LogHandler on_log_;
 
   std::optional<DeviceSession> session_;  // from begin() to suspend() or fail()
+  std::vector<LogLine> early_lines_;      // from before that
   bool radio_on_ = false;
   bool talked_ = false;  // sent something since begin()
   bool pairing_ = false;

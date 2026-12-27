@@ -1275,6 +1275,65 @@ Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned>
   return {diagnostics_topic(device), json.str()};
 }
 
+namespace {
+
+const char* level_name(LogLevel level) {
+  switch (level) {
+    case LogLevel::Error:
+      return "error";
+    case LogLevel::Warning:
+      return "warning";
+    case LogLevel::Info:
+      return "info";
+    case LogLevel::Debug:
+      break;
+  }
+  return "debug";
+}
+
+// The bytes of the UTF-8 character at the start of text, or 0 if there is none
+size_t utf8_size(std::string_view text) {
+  const auto byte = [&](size_t i) { return static_cast<uint8_t>(text[i]); };
+  const auto follows = [&](size_t i, uint8_t low = 0x80, uint8_t high = 0xBF) {
+    return i < text.size() && byte(i) >= low && byte(i) <= high;
+  };
+  const uint8_t first = byte(0);
+  if (first < 0x80) return 1;
+  if (first >= 0xC2 && first <= 0xDF) return follows(1) ? 2 : 0;
+  if (first >= 0xE0 && first <= 0xEF) {
+    // Not a longer form of a shorter one, and not half of a UTF-16 pair
+    const bool second = follows(1, first == 0xE0 ? 0xA0 : 0x80, first == 0xED ? 0x9F : 0xBF);
+    return second && follows(2) ? 3 : 0;
+  }
+  if (first >= 0xF0 && first <= 0xF4) {
+    const bool second = follows(1, first == 0xF0 ? 0x90 : 0x80, first == 0xF4 ? 0x8F : 0xBF);
+    return second && follows(2) && follows(3) ? 4 : 0;
+  }
+  return 0;
+}
+
+// Home Assistant drops a whole message with one wrong byte, and a color code of a terminal
+// says nothing on a page
+std::string printable(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  while (!text.empty()) {
+    const size_t size = utf8_size(text);
+    const bool control = static_cast<uint8_t>(text[0]) < 0x20 || text[0] == 0x7F;
+    if (size && !control) out.append(text.substr(0, size));
+    text.remove_prefix(std::max<size_t>(size, 1));
+  }
+  return out;
+}
+
+}  // namespace
+
+Message log_message(const Mac& device, const LogLine& line) {
+  JsonObject json;
+  json.string("level", level_name(line.level)).string("text", printable(line.text));
+  return {"espnow2mqtt/" + mac_text(device) + "/log", json.str()};
+}
+
 static std::string numbers(const std::vector<uint8_t>& list) {
   std::string json = "[";
   for (const uint8_t number : list) {
