@@ -118,6 +118,38 @@ binary_sensor:
 
 The [examples with a battery](examples.md) have one for a device that sleeps.
 
+## Let it show which one it is {#identify}
+
+With several boards that look the same, it helps if one can blink. Give it a button with the class `identify`, and an LED:
+
+```yaml
+output:
+  - platform: gpio
+    id: led
+    pin: GPIO2   # the pin of your board's LED
+
+button:
+  - platform: template
+    id: identify
+    name: Identify
+    device_class: identify
+    entity_category: config
+    on_press:
+      - repeat:
+          count: 10
+          then:
+            - output.turn_on: led
+            - delay: 250ms
+            - output.turn_off: led
+            - delay: 250ms
+```
+
+The device's page under **ESP-NOW** then has a button **Show which one it is**. The device can also do something else, such as beep.
+
+A device that sleeps blinks when it next wakes. It has to stay awake for that, so put `deep_sleep.prevent: sleeping` before the `repeat` and `deep_sleep.allow: sleeping` after it. `sleeping` is the `id` of your `deep_sleep`.
+
+Without such a button, press any button of the device: [Recent activity](home-assistant.md#recent-activity) shows which one it was.
+
 ## Notice that the bridge is gone {#connected}
 
 A device can do something by itself while the bridge doesn't answer, such as turn a heater off or show it on a display:

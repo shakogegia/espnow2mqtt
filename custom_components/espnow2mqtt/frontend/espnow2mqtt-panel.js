@@ -778,6 +778,23 @@ class Espnow2MqttPanel extends LitElement {
     }
   }
 
+  // The button that makes a device blink or beep, if it has one and Home Assistant can press it
+  _identify(device) {
+    const entity = device.entities.find((e) => e.platform === "button" && e.device_class === "identify");
+    const state = this.hass.states[entity?.entity_id];
+    return state && state.state !== "unavailable" ? entity.entity_id : undefined;
+  }
+
+  async _showWhichOne(device) {
+    try {
+      await this.hass.callService("button", "press", { entity_id: this._identify(device) });
+      const when = device.awake ? "now" : "as soon as it is awake";
+      this._fire("hass-notification", { message: `${this._name(device)} shows itself ${when}` });
+    } catch (error) {
+      this._fire("hass-notification", { message: error.message });
+    }
+  }
+
   async _checkForUpdate(bridge) {
     this._checking = bridge.name;
     try {
@@ -2212,6 +2229,11 @@ class Espnow2MqttPanel extends LitElement {
             </p>
           </div>
           <div class="icons">
+            ${this._identify(device)
+              ? this._renderIconButton("crosshairs-question", "Show which one it is", () =>
+                  this._showWhichOne(device),
+                )
+              : nothing}
             ${device.device_id
               ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
                     this._openRename(device.device_id, this._name(device), device.name),
