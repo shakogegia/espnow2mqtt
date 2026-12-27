@@ -12,7 +12,7 @@ substitutions:
   # Any ESP32 with Wi-Fi
   chip: esp32
   # A path here is relative to this file
-  source: github://shakogegia/espnow2mqtt@main
+  source: github://shakogegia/espnow2mqtt@stable
   # Written by the release workflow, in the format of ESP Web Tools
   update_manifest: https://shakogegia.github.io/espnow2mqtt/firmware/bridge/manifest.json
   # The firmware for a USB cable, for the same kind of USB port

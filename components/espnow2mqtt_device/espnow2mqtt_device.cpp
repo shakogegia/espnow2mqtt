@@ -107,7 +107,7 @@ template<typename E> void Espnow2MqttDevice::add_stateful_(const char *key, E *e
       this->device_->set(id, value());
   };
   entry.subscribe = [entity, report = entry.report](uint8_t id) {
-    entity->add_on_state_callback([report, id](const auto &...) { report(id); });
+    on_change(entity, [report, id] { report(id); });
     if (entity->has_state())
       report(id);
   };

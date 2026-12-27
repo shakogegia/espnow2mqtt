@@ -5,7 +5,7 @@
 It answers "Pair new devices", "Forget" and updates as the firmware does. Type "refuse", "offline",
 "online", "pair", "report" or "press" and Enter to make that happen. "refuse BadVersion" gives
 another reason. After "quiet", the bedroom climate stops reporting, and after "talk" it goes on.
-"more" adds four lamps, and "fewer" removes them. "renew" gives the button a new key, as if it had
+"more" adds four lamps, one of them with a blind, and "fewer" removes them. "renew" gives the button a new key, as if it had
 paired again.
 Needs paho-mqtt.
 """
@@ -80,6 +80,7 @@ DEVICES = [
         entity("number", "brightness", "Brightness", "60", min=0, max=100, step=1),
         entity("select", "mode", "Mode", "comfort", options=["eco", "comfort"]),
         entity("button", "restart", "Restart"),
+        entity("button", "identify", "Identify", device_class="identify", entity_category="config"),
     ]),
     device("a10203040505", "Bedroom climate", "ESP32-C3", -66, 1,
            [temperature("20.8"), battery("78")], 900),
@@ -93,6 +94,7 @@ LAMPS = [
 LAMPS[0]["entities"].append(
     entity("binary_sensor", "battery", "Battery", "ON", device_class="battery")
 )
+LAMPS[3]["entities"].append(entity("cover", "blind", "Blind", "open"))
 LAMPS[1]["entities"].append(
     entity("light", "dimmer", "Dimmer", schema="template", command_on_template="ON",
            command_off_template="OFF", brightness_template="{{ value_json.get('brightness', '') }}")
@@ -196,7 +198,7 @@ class Simulation:
                 fields["value_template"] = "{{ value_json['tag'] }}"
             elif e["platform"] != "button":
                 fields["state_topic"] = f"{base}/state/{e['key']}"
-            if e["platform"] in ("switch", "number", "select", "button", "light"):
+            if e["platform"] in ("switch", "number", "select", "button", "light", "cover"):
                 fields["command_topic"] = f"{base}/set/{e['key']}"
             if known["expire_after"] and "sensor" in e["platform"]:
                 fields["expire_after"] = known["expire_after"]
