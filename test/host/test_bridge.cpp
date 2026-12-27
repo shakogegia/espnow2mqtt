@@ -35,16 +35,21 @@ const std::string kLibraryEntities =
     R"("entity_category":"diagnostic"})";
 
 // The payload Home Assistant gets for a device named like hall_node().
-std::string hall_payload(const std::string& components) {
+// Without the entities that the library adds
+std::string hall_only(const std::string& components) {
   return R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node",)"
          R"("model":"HN-1","sw_version":"1.2.0",)"
          R"("via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-         R"("origin":{"name":"espnow2mqtt","sw_version":"0.30.0"},)"
+         R"("origin":{"name":"espnow2mqtt","sw_version":"0.31.0"},)"
          R"("availability":[{"topic":"espnow2mqtt/bridge/availability"},{"topic":)"
          R"("espnow2mqtt/246f28a1b2c3/reachable","value_template":)"
          R"("{{ 'offline' if value == 'offline' else 'online' }}"}],"availability_mode":"all",)"
          R"("components":{)" +
-         components + "," + kLibraryEntities + "}}";
+         components + "}}";
+}
+
+std::string hall_payload(const std::string& components) {
+  return hall_only(components + "," + kLibraryEntities);
 }
 
 const std::string kTemperature =
@@ -269,7 +274,7 @@ TEST(bridge_removes_an_entity_that_a_new_description_lacks) {
   CHECK_EQ(effects.save.size(), 1u);
   REQUIRE(effects.publish.size() == 2);
   CHECK_EQ(effects.publish[0].payload,
-           hall_payload(kTemperature + R"(,"button":{"platform":"event"})"));
+           hall_only(R"("button":{"platform":"event"})"));
   CHECK_EQ(effects.publish[1].payload, hall_payload(kTemperature));
 
   CHECK(receive(bridge, device.report(Report{{{2, EnumIndex{0}}}})).refused ==
@@ -286,7 +291,7 @@ TEST(bridge_removes_a_component_before_it_changes_platform) {
   Effects effects = describe(bridge, device);
   REQUIRE(effects.publish.size() == 2);
   CHECK_EQ(effects.publish[0].payload,
-           hall_payload(kTemperature + R"(,"button":{"platform":"event"})"));
+           hall_only(R"("button":{"platform":"event"})"));
   CHECK_EQ(effects.publish[1].payload,
            hall_payload(kTemperature +
                         R"(,"button":{"platform":"binary_sensor","name":"Button",)"

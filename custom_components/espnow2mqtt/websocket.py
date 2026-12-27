@@ -206,6 +206,8 @@ async def ws_decide(
         probatio.Required("bridge"): str,
         probatio.Optional("remove", default=[]): [LINK],
         probatio.Optional("add", default=[]): [LINK],
+        # What is added is turned off for now
+        probatio.Optional("paused", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -213,7 +215,9 @@ async def ws_change_links(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Change what devices do to each other without Home Assistant."""
-    await get_hub(hass).async_change_links(msg["bridge"], msg["remove"], msg["add"])
+    await get_hub(hass).async_change_links(
+        msg["bridge"], msg["remove"], msg["add"], paused=msg["paused"]
+    )
     connection.send_result(msg["id"])
 
 
