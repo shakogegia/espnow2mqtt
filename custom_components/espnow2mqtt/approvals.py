@@ -50,7 +50,7 @@ TARGETS = {"entity_id", "device_id", "area_id", "floor_id", "label_id", "target"
 # Without an entity, no approval says what the action may reach. So names of targets are refused
 # at any depth, as in the blueprint.
 TARGET_NAME = re.compile(
-    r"(.*_)?(entity|device|area|floor|label)_ids?|entities|targets?", re.DOTALL
+    r"(.*_)?((entity|device|area|floor|label)_ids?|entities|targets?)", re.DOTALL
 )
 
 BLUEPRINT = "device_actions.yaml"
