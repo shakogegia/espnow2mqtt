@@ -149,6 +149,7 @@ struct World {
   std::deque<HeardFrame> to_device;
   std::deque<std::pair<uint64_t, Bytes>> copies;  // that a relay passes on
   bool has_relay = false;
+  int strangers = 0;       // radios that send copies of each frame from other addresses
   double direct_loss = 0;  // between the bridge and the device, but not through the relay
   int relayed_answers = 0;
   double loss = 0;
@@ -204,6 +205,7 @@ struct World {
     for (Frame& frame : effects.send) {
       const bool relayed = frame.to == kRelayMac;
       relayed_answers += relayed;
+      if (!relayed && frame.to != kDeviceMac) continue;  // to a stranger
       if (lost(loss) || (relayed ? !has_relay : lost(direct_loss))) continue;
       to_device.push_back({relayed ? kRelayMac : kBridgeMac, std::move(frame.bytes)});
     }
@@ -344,6 +346,10 @@ void Chip::send(const Frame& frame) {
   if (!world.running.works || !world.in_range || channel != kHome || world.lost(world.loss)) return;
   if (world.has_relay && frame.to == kBroadcast) {
     world.copies.emplace_back(world.now + 5, frame.bytes);
+  }
+  for (int i = 0; i < world.strangers; ++i) {
+    const Mac other{0x66, 1, 2, 3, 4, static_cast<uint8_t>(world.random())};
+    world.keep(world.bridge->receive(frame.bytes, RadioInfo{other, -30}, world.now));
   }
   if (world.lost(world.direct_loss)) return;
   world.keep(world.bridge->receive(frame.bytes, RadioInfo{kDeviceMac, -40}, world.now));
@@ -771,6 +777,20 @@ TEST(an_update_stays_on_the_relay_if_the_bridge_is_too_far_away) {
     CHECK(fetches <= 120);
     CHECK(relayed <= 540);
   }
+}
+
+TEST(an_update_gets_through_while_others_send_copies_of_its_packets) {
+  World world;
+  Firmware big = build(2);
+  big.size = 101300;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.has_relay = true;
+  world.direct_loss = 0.5;
+  world.strangers = 20;
+  world.wake();
+  CHECK_EQ(world.running.build, 2u);
 }
 
 TEST(an_update_goes_on_without_the_relay_if_that_loses_power) {

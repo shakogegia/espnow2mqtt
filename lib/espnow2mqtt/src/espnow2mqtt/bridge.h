@@ -468,6 +468,7 @@ class Bridge {
   Mac path_of(Device& device, const Packet& packet, const RadioInfo& radio, uint64_t now);
   std::optional<Mac> path_of_copy(Device& device, const RadioInfo& radio, uint64_t now);
   static Path& note_path(Device& device, const Mac& radio);
+  static bool is_better(const Path& a, const Path& b);
   void on_trouble(Device& device, uint32_t trouble);
   void want_blocks(uint32_t first, Effects& out);
   void on_firmware(const FirmwareTopic& topic, std::string_view payload, Effects& out);

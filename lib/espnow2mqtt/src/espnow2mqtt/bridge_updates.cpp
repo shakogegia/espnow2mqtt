@@ -29,6 +29,7 @@ constexpr uint32_t kDirectLapsesMs = 2 * 60 * 1000;  // most devices send every 
 constexpr uint32_t kMaxTrouble = 8;
 constexpr uint32_t kLostAnswerTrouble = 3;
 constexpr uint32_t kMaxSuccesses = 64;
+constexpr size_t kMaxPaths = 8;  // anyone can send copies from any address
 
 std::string version_text(const std::string& version, uint32_t build) {
   // Two builds of one version must differ, or Home Assistant shows no update.
@@ -276,11 +277,24 @@ Bridge::Path& Bridge::note_path(Device& device, const Mac& radio) {
   for (Path& path : paths) {
     if (path.radio == radio) return path;
   }
-  return paths.emplace_back(Path{radio});
+  if (paths.size() < kMaxPaths) return paths.emplace_back(Path{radio});
+  // The path that the update uses always stays
+  Path* worst = nullptr;
+  for (Path& path : paths) {
+    if (path.radio != *device.update.path && (!worst || is_better(*worst, path))) worst = &path;
+  }
+  return *worst = Path{radio};
 }
 
-// Takes the path with the least trouble for its successes, which can be the same one again. It
-// soon forgets the successes of one that fails.
+// With the least trouble for its successes
+bool Bridge::is_better(const Path& a, const Path& b) {
+  const uint32_t left = (a.failures + 1) * (b.successes + 1);
+  const uint32_t right = (b.failures + 1) * (a.successes + 1);
+  return left != right ? left < right : a.rssi > b.rssi;
+}
+
+// Takes the best path, which can be the same one again. It soon forgets the successes of one
+// that fails.
 void Bridge::on_trouble(Device& device, uint32_t trouble) {
   Update& update = device.update;
   if ((update.trouble += trouble) <= kMaxTrouble) return;
@@ -288,11 +302,6 @@ void Bridge::on_trouble(Device& device, uint32_t trouble) {
   Path& failed = note_path(device, *update.path);
   ++failed.failures;
   failed.successes /= 4;
-  const auto is_better = [](const Path& a, const Path& b) {
-    const uint32_t left = (a.failures + 1) * (b.successes + 1);
-    const uint32_t right = (b.failures + 1) * (a.successes + 1);
-    return left != right ? left < right : a.rssi > b.rssi;
-  };
   update.path = std::min_element(update.paths.begin(), update.paths.end(), is_better)->radio;
 }
 
