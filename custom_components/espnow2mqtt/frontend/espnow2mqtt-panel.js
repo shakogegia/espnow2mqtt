@@ -643,10 +643,10 @@ class Espnow2MqttPanel extends LitElement {
       .reduce((a, b) => (a && !isNewer(b, a) ? a : b), undefined);
   }
 
-  // The version that a device could be built with now, if that is newer than its own
+  // The version that a device could be built with now, if that brings it something new
   _newerVersion(device) {
-    const newest = this._newest();
-    return !this._hasUpdate(device) && isNewer(newest, device.library) ? newest : undefined;
+    const isOlder = isNewer(this._data.device_version, device.library);
+    return !this._hasUpdate(device) && isOlder ? this._newest() : undefined;
   }
 
   // An older device goes on working, so this is no problem

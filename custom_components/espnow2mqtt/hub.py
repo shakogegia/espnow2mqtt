@@ -33,6 +33,7 @@ from .backup import BackupKey
 from .channels import Experience, experience, suggest
 from .const import (
     CONF_REPORT_PROBLEMS,
+    DEVICE_VERSION,
     DISCOVERY_TOPIC,
     DOMAIN,
     PERMIT_JOIN_SECONDS,
@@ -491,6 +492,7 @@ class Hub:
             "esphome_page": self._builder.page,
             "usb": self.usb.snapshot(),
             "version": str(async_get_loaded_integration(self._hass, DOMAIN).version),
+            "device_version": DEVICE_VERSION,
         }
 
     def _finds_devices(self) -> bool:
