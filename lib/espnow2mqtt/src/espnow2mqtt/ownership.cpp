@@ -13,8 +13,10 @@ namespace {
 constexpr std::string_view kPrefix = "espnow2mqtt/";
 constexpr std::string_view kOwner = "/owner";
 constexpr std::string_view kReachable = "/reachable";
+constexpr std::string_view kMayRead = "/may_read";
 constexpr const char* kReachableTexts[] = {"online", "awake", "offline"};
 constexpr size_t kMacDigits = 12;
+constexpr size_t kMaxReadable = 32;  // as many as a device can watch
 
 // All digits of the text, or nothing.
 template <class Number>
@@ -145,6 +147,19 @@ std::optional<Reachable> parse_reachable(std::string_view text) {
   const auto found = std::find(std::begin(kReachableTexts), std::end(kReachableTexts), text);
   if (found == std::end(kReachableTexts)) return std::nullopt;
   return static_cast<Reachable>(found - std::begin(kReachableTexts));
+}
+
+std::string may_read_topic(const Mac& device) { return device_topic(device, kMayRead); }
+
+std::optional<Mac> parse_may_read_topic(std::string_view topic) {
+  return parse_device_topic(topic, kMayRead);
+}
+
+std::vector<std::string> parse_may_read(std::string_view text, uint64_t key_mark) {
+  std::vector<std::string> paths;
+  if (parse_mark(next_word(text)) != key_mark) return paths;
+  while (!text.empty() && paths.size() < kMaxReadable) paths.emplace_back(next_word(text));
+  return paths;
 }
 
 uint64_t key_mark(const Key& key) {

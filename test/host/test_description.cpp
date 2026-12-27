@@ -202,8 +202,41 @@ TEST(decode_rejects_trailing_bytes) {
   REQUIRE_OK(updates);
   CHECK(updates->product == "a" && updates->build == 9u);
   CHECK(*encode(*updates) == firmware);
+  // What follows the firmware is an extra, and this one has no size
   firmware.push_back(0);
-  CHECK_ERROR(decode_description(firmware), Error::TrailingBytes);
+  CHECK_ERROR(decode_description(firmware), Error::Truncated);
+}
+
+TEST(decode_skips_the_extras_of_a_newer_device) {
+  const Bytes plain = description_with({entity(1, 1, "a")});
+  const auto with = [&](const char* tail) {
+    Bytes bytes = plain;
+    for (const uint8_t byte : check::hex(tail)) bytes.push_back(byte);
+    return bytes;
+  };
+  const Result<Description> known = decode_description(plain);
+  REQUIRE_OK(known);
+
+  // Two extras behind a firmware: type 1 with three bytes, type 127 with none
+  const Result<Description> updates =
+      decode_description(with("01 61 09000000  01 0300 aabbcc  7f 0000"));
+  REQUIRE_OK(updates);
+  CHECK(updates->product == "a" && updates->build == 9u);
+  CHECK(updates->entities == known->entities);
+
+  // A device without updates leaves the product empty and the build 0 in front of them
+  const Result<Description> no_updates = decode_description(with("00 00000000  01 0100 ff"));
+  REQUIRE_OK(no_updates);
+  CHECK(*no_updates == *known);
+  CHECK_ERROR(decode_description(with("00 09000000  01 0100 ff")), Error::TrailingBytes);
+
+  // An extra that is longer than the rest
+  CHECK_ERROR(decode_description(with("01 61 09000000  01 0400 aabbcc")), Error::Truncated);
+  CHECK_ERROR(decode_description(with("01 61 09000000  01 03")), Error::Truncated);
+  // One that the device can't do without
+  CHECK_ERROR(decode_description(with("01 61 09000000  80 0000")), Error::Unsupported);
+  CHECK_ERROR(decode_description(with("01 61 09000000  01 0000  ff 0100 00")), Error::Unsupported);
+  CHECK_ERROR(decode_description(with("01 61 09000000  80 0100")), Error::Truncated);
 }
 
 TEST(decode_rejects_every_truncation) {
