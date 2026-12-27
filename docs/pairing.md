@@ -38,7 +38,7 @@ Without a code, a new device takes the first bridge that answers, and that could
 2. Install its firmware again.
 3. Pair the device as above. The page asks for the code when the device needs it. You can also enter it before you start, under **The device has a pairing code**.
 
-Nobody can find the code by listening, and an attacker near you gets only 10 tries while pairing is on. This needs version 0.20.0 or later on the bridge and on the device. With an older one, use at least 16 random characters. An older device with a shorter code can't pair with a newer bridge until you update it, but it stays paired if it already is.
+Nobody can find the code by listening, and an attacker near you gets only 10 tries while pairing is on. This needs version 0.21.0 or later on the bridge and on the device. With an older one, use at least 16 random characters. An older device with a shorter code can't pair with a newer bridge until you update it, but it stays paired if it already is.
 
 ## Pair a device again
 
