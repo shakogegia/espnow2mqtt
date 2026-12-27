@@ -539,6 +539,30 @@ class Relay(unittest.TestCase):
         self.assertIn("bridge->set_relay(true);", main)
 
 
+class Warnings(unittest.TestCase):
+    def generated(self, config: str, base: str = BASE) -> str:
+        code, output, main = esphome(["compile", "--only-generate"], base + config)
+        self.assertEqual(code, 0, output)
+        return main
+
+    def test_go_to_home_assistant(self):
+        main = self.generated("espnow2mqtt_device: {id: bridge}")
+        self.assertIn("#define USE_ESPNOW2MQTT_WARNINGS", main)
+        self.assertIn("#define USE_LOG_LISTENERS", main)
+        # Before the setup() of any component, so that it also hears what goes wrong there
+        self.assertLess(main.index("bridge->send_warnings();"), main.index("App.setup();"))
+
+    def test_can_be_turned_off(self):
+        main = self.generated("espnow2mqtt_device: {id: bridge, send_warnings: false}")
+        self.assertNotIn("USE_ESPNOW2MQTT_WARNINGS", main)
+        self.assertNotIn("send_warnings()", main)
+
+    def test_need_a_log(self):
+        main = self.generated("espnow2mqtt_device: {id: bridge}", BASE.replace("\nlogger:\n", "\n"))
+        self.assertNotIn("USE_ESPNOW2MQTT_WARNINGS", main)
+        self.assertNotIn("send_warnings()", main)
+
+
 class Examples(unittest.TestCase):
     CHIPS = ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61")
 

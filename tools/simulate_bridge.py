@@ -8,6 +8,7 @@ another reason. After "quiet", the bedroom climate stops reporting, and after "t
 "more" adds four lamps, with a blind, a fan and a color light among them, and "fewer" removes
 them. "renew" gives the button a new key, as if it had paired again.
 "crash" lets the desk panel say that it started after a crash.
+"warn" lets the bedroom climate say a warning of its log.
 Needs paho-mqtt.
 """
 
@@ -347,6 +348,10 @@ class Simulation:
             self.publish("espnow2mqtt/a10203040502/owner", f"{BRIDGE_MAC} 5 a1020304050200ff", True)
         elif line == "report":
             self.report()
+        elif line == "warn":
+            self.publish(f"espnow2mqtt/{QUIET_MAC}/log", {
+                "level": "warning", "text": "sht4x: Communication with the sensor failed",
+            })  # fmt: skip
         elif line == "crash":
             known = self.devices[UPDATED_MAC]
             self.publish(f"espnow2mqtt/{UPDATED_MAC}/diagnostics", {

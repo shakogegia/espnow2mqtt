@@ -674,6 +674,30 @@ async def test_only_a_device_that_never_sleeps_has_to_report_often(
         assert signals() == (-50, signal)
 
 
+async def test_a_line_of_the_log_of_a_device_is_in_the_activity(entry, ready, send):
+    async def lines(**said):
+        await send(topic=f"espnow2mqtt/{MAC}/log", payload=said)
+        log = entry.runtime_data.snapshot()["activity"]
+        return [(a["name"], a["level"], a["message"]) for a in log if a["type"] == "logged"]
+
+    assert await lines(level="warning", text="sht4x: No answer") == [
+        ("Test", "warning", "sht4x: No answer")
+    ]
+    assert len(await lines(level="error", text="sht4x: No answer")) == 2
+    # What is for somebody with a cable, or from a bridge that is newer than this integration
+    assert len(await lines(level="info", text="Started")) == 2
+    assert len(await lines(level="warning")) == 2
+    assert len(await lines(level="warning", text=7)) == 2
+
+    # A device says a line that stays true once an hour, and its line counts on
+    first = entry.runtime_data.snapshot()["activity"][-2]
+    assert first["level"] == "warning" and "times" not in first
+    assert len(await lines(level="warning", text="sht4x: No answer")) == 2
+    assert len(await lines(level="warning", text="sht4x: No answer")) == 2
+    last = entry.runtime_data.snapshot()["activity"][-1]
+    assert (last["level"], last["times"], last["since"]) == ("warning", 3, first["time"])
+
+
 async def test_a_start_of_a_device_is_in_the_activity(entry, ready, send):
     async def starts(**said):
         await send(topic=f"espnow2mqtt/{MAC}/diagnostics", payload={"rssi": -50, **said})

@@ -541,6 +541,17 @@ def test_it_says_why_a_device_started(page, bridge):
     expect(activity.get_by_text("Desk panel crashed and started again")).to_have_count(1)
 
 
+def test_it_lists_the_warnings_of_the_log_of_a_device(page, bridge):
+    bridge("warn")
+    activity = card(page, "Recent activity")
+    expect(activity).to_contain_text("Bedroom climate has a warning in its log")
+    expect(activity).to_contain_text("sht4x: Communication with the sensor failed")
+    # The same line again counts on
+    bridge("warn")
+    expect(activity).to_contain_text("(2 times since")
+    expect(activity.get_by_text("Bedroom climate has a warning in its log")).to_have_count(1)
+
+
 def test_it_says_when_home_assistant_finds_no_devices(page, home):
     alert = page.get_by_role("alert").filter(has_text="Devices get no entities")
     expect(alert).to_be_hidden()

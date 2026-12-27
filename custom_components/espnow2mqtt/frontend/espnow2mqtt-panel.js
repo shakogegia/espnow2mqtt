@@ -399,6 +399,7 @@ const STARTS = {
 const isProblem = (a) =>
   ["offline", "refused", "quiet", "low_battery", "update_failed"].includes(a.type) ||
   (a.type === "started" && ["crash", "watchdog", "brownout"].includes(a.message)) ||
+  a.type === "logged" ||
   (a.type === "call" && CALL_PROBLEMS.includes(a.result));
 
 const changes = (a) => a.times && `${a.times} changes since ${a.since}`;
@@ -427,6 +428,11 @@ const ACTIVITY = {
     "restart",
     (a) => (STARTS[a.message] ?? STARTS.other)[0](a.name),
     (a) => [a.times && `${a.times} times since ${a.since}.`, STARTS[a.message]?.[1]].filter(Boolean).join(" "),
+  ],
+  logged: [
+    "text-box-outline",
+    (a) => `${a.name} has ${a.level === "error" ? "an error" : "a warning"} in its log`,
+    (a) => `${a.message}${a.times ? ` (${a.times} times since ${a.since})` : ""}`,
   ],
   low_battery: ["battery-alert-variant-outline", (a) => `${a.name} has a low battery${a.message ? `, ${a.message}%` : ""}`],
   updated: [

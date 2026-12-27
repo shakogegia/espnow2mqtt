@@ -109,6 +109,10 @@ MAX_PAUSED_LINKS = 64  # of a bridge, before those of forgotten devices go
 # Why a device started, as the bridge names it
 STARTS = ("power", "reset", "restart", "crash", "watchdog", "brownout", "other")
 
+# What a device has in its log, as the bridge names it. The page lists these two
+LEVELS = ("error", "warning")
+LINE_WHILE = timedelta(days=1)
+
 # A button would soon push everything else out, so what devices do has its own list
 DOINGS = ("event", "tag", "call")
 
@@ -168,6 +172,7 @@ GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
 TOPICS = (
     *("availability", "state", "health", "links"),
     *("state/+", "event/+", "diagnostics", "call", "watch", "update", "download", "owner"),
+    "log",
 )
 
 HEALTH_FIELDS = (
@@ -409,6 +414,7 @@ class Hub:
         self._activity: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._doings: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._changes: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
+        self._lines: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)  # of the logs of devices
         self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
         # By the MAC address of the bridge, those that its devices had trouble with
@@ -720,6 +726,8 @@ class Hub:
             self._doings.append(entry)
         elif entry["type"] in CHANGES:
             self._changes.append(entry)
+        elif entry["type"] == "logged":
+            self._lines.append(entry)
         else:
             self._activity.append(entry)
 
@@ -738,7 +746,7 @@ class Hub:
                     restore.done_at = at
 
     def _all_activity(self) -> list[dict[str, Any]]:
-        entries = [*self._activity, *self._doings, *self._changes]
+        entries = [*self._activity, *self._doings, *self._changes, *self._lines]
         return sorted(entries, key=lambda entry: entry["time"])
 
     # Who connects how, and who is quiet
@@ -1432,7 +1440,7 @@ class Hub:
             return
         self._log("forgotten", device=mac)
         # A device has no name yet when it pairs, and nobody can look it up after this
-        for entry in (*self._activity, *self._doings, *self._changes):
+        for entry in (*self._activity, *self._doings, *self._changes, *self._lines):
             if entry["mac"] == mac:
                 entry["name"] = self._devices[mac].name
         del self._devices[mac]
@@ -1675,6 +1683,9 @@ class Hub:
                     self._log("event", device=mac, detail=detail, message=event_type)
             case ["call"]:
                 self._hass.async_create_task(self._async_call(mac, _json_object(msg.payload)))
+            case ["log"]:
+                line = _json_object(msg.payload)
+                self._on_line(mac, _text(line.get("level")), _text(line.get("text")))
         self._save_later()
         self._changed()
 
@@ -1706,6 +1717,20 @@ class Hub:
             message=state,
             **more,
         )
+
+    def _on_line(self, mac: str, level: str, text: str) -> None:
+        if level not in LEVELS or not text:
+            return
+        # A device says a line that stays true once an hour, so its line counts on
+        more: dict[str, Any] = {}
+        for last in reversed(self._lines):
+            if (last["mac"], last["level"], last["message"]) != (mac, level, text):
+                continue
+            if dt_util.utcnow() - datetime.fromisoformat(last["time"]) < LINE_WHILE:
+                self._lines.remove(last)
+                more = {"times": last.get("times", 1) + 1, "since": last.get("since", last["time"])}
+            break
+        self._log("logged", device=mac, level=level, message=text, **more)
 
     def _on_start(self, mac: str, reason: str) -> None:
         # A device that crashes at every start would soon push everything else out

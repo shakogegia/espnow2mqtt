@@ -66,4 +66,6 @@ The page lists what happened: buttons, scanned tags, actions, controls and on/of
 - Readings such as a temperature or a voltage are not listed. Home Assistant's own history has them.
 - A device says why it started: it got power, somebody reset it, it restarted itself, or it [crashed, hung or lost voltage](troubleshooting.md#restarts). A wake from sleep is not a start, and a device that sleeps says only what went wrong. If it starts again for the same reason within an hour, its line counts on. This needs a bridge and a device with code from version 0.33.0 or later.
 
-The list survives a restart of Home Assistant. It keeps the last 100 changes, the last 100 buttons, tags and actions, and the last 100 of the rest.
+- A device sends the warnings and errors of its log, such as a sensor that doesn't answer. The line is as the device wrote it. A device says the same line again after an hour at the earliest, and one that sleeps only after a wake without it. The same line within a day counts on. This needs a bridge and a device with code from version 0.33.0 or later. [ESPHome devices](esphome.md) do it by themselves, and an [Arduino sketch](arduino.md#warnings) calls `device.warn()`.
+
+The list survives a restart of Home Assistant. It keeps the last 100 changes, the last 100 buttons, tags and actions, the last 100 lines of logs, and the last 100 of the rest.

@@ -59,6 +59,10 @@ The [activity](home-assistant.md#recent-activity) on the ESP-NOW page says why a
 
 A device with older code says nothing. Then the list shows at most that it stopped reporting and reports again.
 
+## A sensor of a device has no value {#no-value}
+
+Look at the [activity](home-assistant.md#recent-activity) on the device's page. A device with code from version 0.33.0 or later sends the warnings and errors of its log, such as `sht4x: Communication with the sensor failed`. That usually means a loose wire, a wrong pin or a wrong address in the YAML. With older code, connect the device over USB and read its log.
+
 ## A device paired but has no values
 
 - **Home Assistant can't find it.** Open the options of the MQTT integration. Discovery must be on, with the prefix `homeassistant`. The **ESP-NOW** page says if it isn't.
