@@ -93,7 +93,7 @@ class SameLimits(unittest.TestCase):
 
     def test_the_component_has_the_limits_of_the_code(self):
         sys.path.insert(0, str(ROOT / "components"))
-        import espnow2mqtt_device as component
+        import espnow2mqtt_device as component  # noqa: PLC0415
 
         for name, (file, pattern) in self.PLACES.items():
             with self.subTest(name):
