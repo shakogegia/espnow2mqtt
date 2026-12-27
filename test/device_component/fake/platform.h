@@ -264,7 +264,28 @@ class Sensor : public StatefulEntity<float> {
 }  // namespace sensor
 
 namespace binary_sensor {
-class BinarySensor : public StatefulEntity<bool> {};
+class BinarySensor : public StatefulEntity<bool> {
+ public:
+  void publish_state(bool value) {
+    if (this->has_state_ && this->state == value)
+      return;
+    // As in ESPHome, unless the YAML has trigger_on_initial_state
+    const bool is_first = !this->has_state_;
+    const std::optional<bool> before = is_first ? std::nullopt : std::optional<bool>(this->state);
+    this->has_state_ = true;
+    this->state = value;
+    for (const auto &callback : this->full_callbacks_)
+      callback(before, value);
+    if (!is_first)
+      StatefulEntity::publish_state(value);
+  }
+  void add_full_state_callback(std::function<void(std::optional<bool>, std::optional<bool>)> &&callback) {
+    this->full_callbacks_.push_back(std::move(callback));
+  }
+
+ protected:
+  std::vector<std::function<void(std::optional<bool>, std::optional<bool>)>> full_callbacks_;
+};
 }  // namespace binary_sensor
 
 namespace switch_ {

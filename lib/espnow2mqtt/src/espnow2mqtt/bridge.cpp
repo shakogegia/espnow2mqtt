@@ -324,20 +324,20 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     incoming = Incoming(*packet, device);  // nothing has read the old device's description
   }
 
-  if (const std::optional<Seq> last = device->replay.last();
-      last && header.seq.epoch > last->epoch) {
-    device->commands.device_restarted();
-  }
+  const std::optional<Seq> last = device->replay.last();
+  // An old packet, which anyone can send again, says nothing about the device as it is now:
+  // not that its radio is in range, and not how many of its packets get lost.
+  if (last && header.seq < *last) return Error::Replayed;
+  if (last && header.seq.epoch > last->epoch) device->commands.device_restarted();
   device->commands.drop_expired(now);
   if (radio.source == mac) device->heard_at = now;
   if (!offline) device->loss.add(header.seq, header.tries, radio.source != mac);
   // A device resends its last packet when the answer was lost.
-  if (device->replay.last() == header.seq) {
+  if (last == header.seq) {
     if (device->refused) return *device->refused;
     const std::optional<Mac> path = path_of_copy(*device, header, radio, now);
     return path ? answer(*device, *packet, *path, now, out) : Result<void>();
   }
-  if (device->replay.last() && header.seq < *device->replay.last()) return Error::Replayed;
   if (!is_recent(header.peer_epoch, now) &&
       (device->elsewhere ||  // else it would take the device back from the other bridge
        must_be_recent(incoming) ||
@@ -442,13 +442,14 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
     std::optional<unsigned> loss;
     if (device.loss.has_enough()) loss = device.loss.percent();
     Route way = route(header, radio.source);
-    // With two relays in a row, the signal is from the other one
-    if (device.relay_signal && way.relay == device.relay_signal->relay) {
-      way.relay_rssi = device.relay_signal->rssi;
-    }
     if (const std::optional<TwoRelays>& two = device.two_relays;
         two && way.relays == 2 && way.relay == two->last && now - two->at <= kFirstRelayLapsesMs) {
       way.first_relay = two->first;
+    }
+    // The last of two relays can hear the device too, but the packet didn't come that way
+    const std::optional<Mac>& hears_it = way.relays == 2 ? way.first_relay : way.relay;
+    for (const RelaySignal& signal : device.relay_signals) {
+      if (hears_it == signal.relay) way.relay_rssi = signal.rssi;
     }
     publish(diagnostics_message(mac, radio.rssi, loss, way, device.listening),
             false, out);
@@ -505,7 +506,10 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       if (hello->confirm) device.commands.confirm(*hello->confirm);
       for (const HeardDevice& signal : hello->signals) {
         const auto heard = devices_.find(signal.device);
-        if (heard != devices_.end()) heard->second.relay_signal = {header.origin, signal.rssi};
+        if (heard == devices_.end()) continue;
+        auto& [newest, other] = heard->second.relay_signals;
+        if (newest.relay != header.origin) other = newest;
+        newest = {header.origin, signal.rssi};
       }
       for (const FirstRelay& first : hello->first_relays) {
         const auto far = devices_.find(first.device);

@@ -40,16 +40,23 @@ class Relay {
 
   bool passed_already(ByteView frame, uint8_t tries, uint64_t now_ms);
 
-  // The last Fetch of a device that it passed on
+  static constexpr uint8_t kFirstAvoid = 4;
+
+  // The last Fetch of a device that it passed on, and what it knows about the way back
   struct Fetched {
     Header header;
     Mac from;  // the device, or another relay
     uint64_t at;
-    std::optional<uint64_t> several_at{};  // it also came from another radio
+    std::optional<uint64_t> direct_at{};   // the last one from the device's own radio
+    std::optional<uint64_t> relayed_at{};  // the last one through another relay
+    std::optional<uint64_t> several_at{};  // that came through two of them
+    bool went_direct = false;              // the answer went to the device's own radio
+    uint8_t to_avoid = 0;                  // how many answers should not
+    uint8_t next_avoid = kFirstAvoid;      // after the next one that gets lost
   };
 
   void note_fetch(const Header& fetch, const Mac& from, uint64_t now_ms);
-  const Fetched* asked_for(const Header& block, uint64_t now_ms) const;
+  std::optional<Mac> way_of(const Header& block, bool is_long, uint64_t now_ms);
 
   std::array<Passed, 16> passed_;
   size_t oldest_ = 0;
