@@ -91,7 +91,7 @@ const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-const duration = (seconds) => {
+const stopwatch = (seconds) => {
   if (seconds < 60) return count(seconds, "second");
   const rest = seconds % 60;
   return `${Math.floor(seconds / 60)} min${rest ? ` ${rest} s` : ""}`;
@@ -278,7 +278,7 @@ const ACTIVITY = {
   updated: [
     "package-up",
     (a) => `${a.name} now runs ${a.detail}`,
-    (a) => a.seconds && `The download took ${duration(a.seconds)}.`,
+    (a) => a.seconds && `The download took ${stopwatch(a.seconds)}.`,
   ],
   update_failed: [
     "package-variant-remove",
