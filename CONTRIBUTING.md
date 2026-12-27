@@ -49,7 +49,7 @@ If there is new firmware since the last release, first run the CI workflow by ha
 2. Run `tools/changelog.py 0.2.0`. It moves the files in `changes/` to `CHANGELOG.md`. Start the new section there with what the version brings and what people have to update.
 3. Merge that to `main`.
 
-When CI has passed on `main`, the release workflow creates the tag and the GitHub release, and updates the website and the PlatformIO registry. The registry needs the secret `PLATFORMIO_AUTH_TOKEN`, which is what `pio account token` prints. Only the commit that sets the version is released, and only if the changelog has a dated section for it. If CI fails on that commit and running it again doesn't help, fix the problem and release the next version.
+When CI has passed on `main`, the release workflow creates the tag and the GitHub release, and updates the website and the PlatformIO registry. The registry needs the secret `PLATFORMIO_AUTH_TOKEN`, which is what `pio account token` prints. The device library also goes to the repository `espnow2mqtt-arduino`, for the Arduino Library Manager. That needs a deploy key with write access there, and its private part as the secret `ARDUINO_DEPLOY_KEY` here. Without a secret, its step does nothing. Only the commit that sets the version is released, and only if the changelog has a dated section for it. If CI fails on that commit and running it again doesn't help, fix the problem and release the next version.
 
 ## License
 
