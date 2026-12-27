@@ -23,16 +23,19 @@ struct ControlLink {
   std::string when;        // an event type, "on", "off", "above 60 57" or "below 18 19"
   Mac target{};
   std::string control;  // the key of the entity
-  // As in MQTT, or one of the words above. ON+300 is OFF again 300 seconds after the end of what started it.
+  // As in MQTT, or one of the words below. ON+300 is OFF again 300 seconds after the end of what started it.
   std::string command;
 };
 
 bool operator==(const ControlLink& a, const ControlLink& b);
 
 constexpr size_t kMaxLinks = 64;
-// Version 1 starts only with events, and never sets anything back.
-constexpr int kLinksVersion = 2;
+// Version 1 starts only with events, and never sets anything back. Version 2 has no NEXT, and
+// no TOGGLE that sets something back.
+constexpr int kLinksVersion = 3;
 inline constexpr char kToggle[] = "TOGGLE";
+// Of a cover: open, stop, close and stop, one after the other
+inline constexpr char kNext[] = "NEXT";
 inline constexpr char kBrighter[] = "BRIGHTER";
 inline constexpr char kDarker[] = "DARKER";
 
@@ -57,15 +60,19 @@ LinkAction parse_action(std::string_view command);
 struct KnownState {
   std::optional<bool> on;
   std::optional<float> brightness;  // also of a light that is off
-  bool from_broker = false;         // so it can be old
+  // Of a cover: whether it opens or is open, or did so the last time that it moved
+  std::optional<bool> up;
+  bool moving = false;       // never from the broker, where it can be old
+  bool from_broker = false;  // so it can be old
 };
-// From the message on the state topic of a control that can be on or off.
+// From the message on the state topic of a control that can be on or off, or of a cover.
 KnownState parse_known_state(std::string_view payload);
 // The command for the device, with which the words above depend on how it is. Empty if there
 // is nothing to do.
 std::string command_for(std::string_view command, const KnownState& known);
 
-// OFF for ON and for ON,brightness=20. Empty if nothing undoes the command.
+// OFF for ON and for ON,brightness=20, and for TOGGLE, which only has to undo that it turned
+// something on. Empty if nothing undoes the command.
 std::string_view opposite(std::string_view command);
 
 // Whether a link may set it: a light, a switch, a fan, or a cover that is no door.

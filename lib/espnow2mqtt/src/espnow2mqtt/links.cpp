@@ -146,6 +146,9 @@ KnownState parse_known_state(std::string_view payload) {
     state = state.substr(0, state.find('"'));
   }
   if (state == "ON" || state == "OFF") known.on = state == "ON";
+  // A cover that stopped on its way counts as open, as its state says
+  if (state == "open" || state == "opening") known.up = true;
+  if (state == "closed" || state == "closing") known.up = false;
   if (const size_t at = payload.find(kBrightness); at != payload.npos) {
     std::string_view number = payload.substr(at + kBrightness.size());
     known.brightness = parse_limit(number.substr(0, number.find_first_of(",}")));
@@ -156,6 +159,10 @@ KnownState parse_known_state(std::string_view payload) {
 std::string command_for(std::string_view command, const KnownState& known) {
   const bool on = known.on.value_or(false);
   if (command == kToggle) return on ? "OFF" : "ON";
+  if (command == kNext) {
+    if (known.moving) return "STOP";
+    return known.up.value_or(false) ? "CLOSE" : "OPEN";
+  }
   const bool brighter = command == kBrighter;
   if (!brighter && command != kDarker) return std::string(command);
   float brightness = kStep;
@@ -172,7 +179,7 @@ std::string command_for(std::string_view command, const KnownState& known) {
 
 std::string_view opposite(std::string_view command) {
   command = command.substr(0, command.find(','));
-  if (command == "ON") return "OFF";
+  if (command == "ON" || command == kToggle) return "OFF";
   if (command == "OFF") return "ON";
   if (command == "OPEN") return "CLOSE";
   if (command == "CLOSE") return "OPEN";

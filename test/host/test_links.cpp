@@ -316,6 +316,95 @@ TEST(link_sets_a_speed_a_position_and_a_color) {
   }
 }
 
+// One button for a blind: open, stop, close and stop.
+TEST(press_does_the_next_step_of_a_blind) {
+  House house("blind", kNext);
+  const std::vector<ReportItem> open{{3, Attributes{{Attr::Position, 100}}}};
+  const std::vector<ReportItem> close{{3, Attributes{{Attr::Position, 0}}}};
+  const std::vector<ReportItem> stop{{3, Attributes{{Attr::Motion, 0}}}};
+  auto blind_says = [&](Attributes state) {
+    house.from_lamp(house.lamp.report(Report{{{3, std::move(state)}}}));
+  };
+  house.press();
+  CHECK(house.obey() == open);
+  blind_says({{Attr::Motion, Motion::Opening}, {Attr::Position, 10}});
+  house.press();
+  CHECK(house.obey() == stop);
+  blind_says({{Attr::Motion, Motion::Stopped}, {Attr::Position, 40}});
+  // Back to where it came from
+  house.press();
+  CHECK(house.obey() == close);
+  blind_says({{Attr::Motion, Motion::Closing}, {Attr::Position, 30}});
+  house.press();
+  CHECK(house.obey() == stop);
+  blind_says({{Attr::Motion, Motion::Stopped}, {Attr::Position, 20}});
+  house.press();
+  CHECK(house.obey() == open);
+  // One that is open all the way closes
+  blind_says({{Attr::Motion, Motion::Stopped}, {Attr::Position, 100}});
+  house.press();
+  CHECK(house.obey() == close);
+  blind_says({{Attr::Position, 0}});
+  house.press();
+  CHECK(house.obey() == open);
+}
+
+TEST(blind_that_says_nothing_opens_and_closes_in_turn) {
+  House house("blind", kNext);
+  house.press();
+  CHECK(house.obey() == (std::vector<ReportItem>{{3, Attributes{{Attr::Position, 100}}}}));
+  house.press();
+  CHECK(house.obey() == (std::vector<ReportItem>{{3, Attributes{{Attr::Position, 0}}}}));
+  house.press();
+  CHECK(house.obey() == (std::vector<ReportItem>{{3, Attributes{{Attr::Position, 100}}}}));
+}
+
+TEST(next_step_after_a_restart_knows_from_the_broker_that_the_blind_is_open) {
+  House house("blind", kNext);
+  const std::string kState = "espnow2mqtt/246f28ffffff/state/blind";
+  auto starts = [&](const char* state) {
+    Bridge fresh(kBridge, kBridgeEpoch, kBooted);
+    for (const Device* d : {&house.button, &house.lamp}) {
+      fresh.restore({d->mac, {d->key, d->description}});
+    }
+    // The other link needs nothing from the broker
+    fresh.restore_links(links_text({house.to("blind", kNext), house.to("garage", "OPEN")}));
+    house.bridge = std::move(fresh);
+    const Effects connected = connect(house.bridge);
+    CHECK_EQ(std::count(connected.subscribe.begin(), connected.subscribe.end(), kState), 1);
+    CHECK_EQ(std::count(connected.subscribe.begin(), connected.subscribe.end(),
+                        "espnow2mqtt/246f28ffffff/state/garage"),
+             0);
+    for (const Device* d : {&house.button, &house.lamp}) own(house.bridge, *d);
+    const Effects heard = house.bridge.on_mqtt_message(kState, state, kNow);
+    CHECK(heard.unsubscribe == std::vector<std::string>{kState});
+    house.applied.reset();
+    house.from_lamp(house.lamp.hello(kListening));
+  };
+  starts(R"({"state":"open","position":40})");
+  house.press();
+  CHECK(house.obey() == (std::vector<ReportItem>{{3, Attributes{{Attr::Position, 0}}}}));
+  starts(R"({"state":"closed","position":0})");
+  house.press();
+  CHECK(house.obey() == (std::vector<ReportItem>{{3, Attributes{{Attr::Position, 100}}}}));
+  // It was on its way when the bridge stopped, and nobody knows if it still is
+  starts(R"({"state":"closing","position":40})");
+  house.press();
+  CHECK(house.obey() == (std::vector<ReportItem>{{3, Attributes{{Attr::Position, 100}}}}));
+}
+
+TEST(next_step_is_only_for_a_blind) {
+  for (const char* control : {"light", "relay", "garage", "tap"}) {
+    House house(control, kNext);
+    CHECK_EQ(house.press().news.size(), size_t{1});
+    CHECK(house.obey().empty());
+  }
+  // And nothing sets it back
+  House house("blind", "NEXT+60");
+  CHECK_EQ(house.press().news.size(), size_t{1});
+  CHECK(house.obey().empty());
+}
+
 TEST(link_never_opens_a_door_or_changes_a_setting) {
   const char* kRefused[][2] = {{"garage", "OPEN"},   {"door", "UNLOCK"}, {"door", "LOCK"},
                                {"night_mode", "ON"}, {"tap", "OPEN"},    {"blind", "TOGGLE"},
@@ -504,6 +593,56 @@ TEST(press_turns_a_light_on_for_some_time) {
   house.wait(kMinute / 2);
   CHECK(house.lamp_gets().empty());
   house.wait(kMinute / 2);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+// A light for the stairs: on for a while, and off at once for whoever is through already.
+TEST(press_turns_a_light_on_for_some_time_or_off_at_once) {
+  SensorHouse house({{"button", "press", "light", "TOGGLE+60"}});
+  house.say(3, EnumIndex{0});
+  CHECK(house.lamp_gets() == light(true));
+  house.wait(kMinute / 2);
+  house.say(3, EnumIndex{0});
+  CHECK(house.lamp_gets() == light(false));
+  // Nothing is left to set back
+  CHECK_EQ(house.open, links_text({}));
+  house.wait(2 * kMinute);
+  CHECK(house.lamp_gets().empty());
+
+  house.say(3, EnumIndex{0});
+  CHECK(house.lamp_gets() == light(true));
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+
+  // One that somebody else turned on goes off too, and stays off
+  CHECK(!house.bridge.on_mqtt_message(kSet, "ON", house.now).refused);
+  CHECK(house.lamp_gets() == light(true));
+  house.say(3, EnumIndex{0});
+  CHECK(house.lamp_gets() == light(false));
+  house.wait(2 * kMinute);
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(light_for_the_stairs_goes_off_after_a_restart_too) {
+  SensorHouse house({{"button", "press", "light", "TOGGLE+60"}});
+  house.say(3, EnumIndex{0});
+  CHECK(house.lamp_gets() == light(true));
+  house.restart();
+  house.lamp_says_hello();
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(light_of_a_toggle_and_a_motion_sensor_goes_off_after_the_last_one) {
+  SensorHouse house({{"button", "press", "light", "TOGGLE+60"}, {"motion", "on", "light", "ON+60"}});
+  house.say(3, EnumIndex{0});
+  CHECK(house.lamp_gets() == light(true));
+  house.motion(true);
+  house.lamp_gets();
+  house.wait(2 * kMinute);
+  CHECK(house.lamp_gets().empty());  // somebody is still there
+  house.motion(false);
+  house.wait(kMinute);
   CHECK(house.lamp_gets() == light(false));
 }
 
@@ -910,7 +1049,7 @@ TEST(sensor_works_without_mqtt_after_many_values_of_others) {
 }
 
 TEST(only_what_has_an_opposite_ends_by_itself) {
-  for (const char* command : {"TOGGLE+60", "STOP+60", "ON+", "ON+x", "ON+-1", "ON+86401", "+60"}) {
+  for (const char* command : {"BRIGHTER+60", "STOP+60", "ON+", "ON+x", "ON+-1", "ON+86401", "+60"}) {
     SensorHouse house({{"button", "press", "light", command}});
     CHECK_EQ(house.say(3, EnumIndex{0}).news.size(), size_t{1});
     CHECK(house.lamp_gets().empty());

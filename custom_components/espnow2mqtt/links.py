@@ -23,6 +23,8 @@ MAX_SECONDS = 24 * 60 * 60
 DOORS = ("door", "garage", "gate")
 CAN_END = ("ON", "OFF", "OPEN", "CLOSE")
 CAN_DIM = ("BRIGHTER", "DARKER")
+# Of a cover: open, stop, close and stop, one after the other
+NEXT = "NEXT"
 # A value in a command, such as the 51 in ON,brightness=51. A color is rrggbb
 VALUE = re.compile(r"(?P<name>[a-z_]+)=(?P<value>[0-9]{1,5}|[0-9a-f]{6})")
 MAX_COLOR = 0xFFFFFF
@@ -74,7 +76,7 @@ def commands_for(component: dict[str, Any]) -> list[str]:
         case "cover" if component.get("device_class") not in DOORS:
             # Null says that it can't stop
             can_stop = component.get("payload_stop", "STOP") is not None
-            return ["OPEN", "CLOSE", *(["STOP"] if can_stop else [])]
+            return ["OPEN", "CLOSE", *(["STOP"] if can_stop else []), NEXT]
     return []
 
 
@@ -133,8 +135,9 @@ def can_do(component: dict[str, Any], command: str) -> bool:
         return False
     if plain not in commands_for(component):
         return False
+    # A toggle with an end turns it on for that time, or off at once
     return action["seconds"] is None or (
-        plain in CAN_END and int(action["seconds"]) <= MAX_SECONDS
+        plain in (*CAN_END, "TOGGLE") and int(action["seconds"]) <= MAX_SECONDS
     )
 
 
@@ -176,5 +179,7 @@ def can_start(component: dict[str, Any], when: str) -> bool:
 
 def needs_version(link: Link, trigger: dict[str, Any]) -> int:
     """Return the links_version that a bridge needs for a link."""
+    if link.command == NEXT or link.command.startswith("TOGGLE+"):
+        return 3
     is_old = trigger_kind(trigger) == "event" and "+" not in link.command
     return 1 if is_old and link.command not in CAN_DIM else 2
