@@ -1140,12 +1140,18 @@ class Hub:
         key = self.firmware.public_key
         build = update and _build(update.installed)
         if not (key and build and update.product):
-            return {"esphome_file": None, "changed_file": None, "up_to_date": False}
+            return {
+                "esphome_file": None,
+                "changed_file": None,
+                "up_to_date": False,
+                "not_in_esphome": False,
+            }
         changes = self._esphome_changes
         return {
             "esphome_file": changes.file_of(update.product, key, build, device.name),
             "changed_file": changes.changed_file(update.product, key, build, device.name),
             "up_to_date": changes.is_up_to_date(update.product, key, build),
+            "not_in_esphome": changes.is_missing(update.product),
         }
 
     def _takes_firmware(self, device: Device) -> Update:

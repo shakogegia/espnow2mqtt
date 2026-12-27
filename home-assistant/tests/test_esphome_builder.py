@@ -661,6 +661,36 @@ async def test_up_to_date_only_while_esphome_answers(
     assert not up_to_date(entry)
 
 
+async def test_a_device_that_esphome_does_not_have(
+    hass, entry, esphome, broker, public_key, changed_file
+):
+    def is_missing():
+        return entry.runtime_data.snapshot()["devices"][0]["not_in_esphome"]
+
+    yaml = esphome.devices["garden-sensor.yaml"]["device"]
+    esphome.image = make_image(public_key, product="porch")
+    assert not is_missing()  # nobody has asked ESPHome
+    hass.data[WATCHERS] = {"somebody"}
+    await changed_file()
+    assert is_missing()
+
+    # Its build is gone, so it can be of any product
+    esphome.files = []
+    yaml["expected_config_hash"] = "22222222"
+    await changed_file()
+    assert not is_missing()
+    # Never built, but the name says it
+    yaml["loaded_integrations"] = []
+    await changed_file()
+    assert not is_missing()
+    yaml["name"] = "porch"
+    await changed_file()
+    assert is_missing()
+    await esphome.server.close()
+    await changed_file()
+    assert not is_missing()
+
+
 async def test_changes_with_the_same_product_or_another_key(
     hass, entry, esphome, broker, public_key, changed_file
 ):

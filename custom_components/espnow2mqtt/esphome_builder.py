@@ -110,7 +110,7 @@ def full_url(address: str) -> str:
     return str(url.with_path(url.path.split("/device/")[0])).rstrip("/")
 
 
-def _product_of(name: str) -> str:
+def product_of(name: str) -> str:
     """Return the product of a device that has none in its YAML, as the component does it."""
     return name.replace("-", "_")
 
@@ -192,10 +192,10 @@ class ESPHome:
 
         def rank(device: dict[str, Any]) -> tuple[bool, bool]:
             # Several files can have the same product
-            return _product_of(device["name"]) != product, device.get("friendly_name") != title
+            return product_of(device["name"]) != product, device.get("friendly_name") != title
 
         for device in sorted(await self.async_devices(), key=rank):
-            own = _product_of(device["name"])
+            own = product_of(device["name"])
             used = device.get("loaded_integrations")  # empty before the first build
             if used and COMPONENT not in used:
                 continue

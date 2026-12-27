@@ -1672,6 +1672,16 @@ def test_it_says_what_has_changed_in_esphome(page):
     expect(new).not_to_contain_text("Changed in ESPHome")
     expect(new).to_contain_text("ESPHome builds the YAML of this device")
 
+    # One from Arduino, or one that has another name in ESPHome now
+    say(changed_file=None, not_in_esphome=True, library="0.1.0")
+    expect(new).to_contain_text("ESPHome has no device with the product desk_panel.")
+    expect(new).to_contain_text("If you renamed it in ESPHome, set product to its old name there.")
+    expect(install).to_be_enabled()
+    expect(page.get_by_text("is out. This device works without it")).to_contain_text(
+        "To update, build its firmware again and install it below."
+    )
+    expect(page.get_by_role("button", name="Update", exact=True)).to_be_hidden()
+
     # Its config
     expect(new).not_to_contain_text("Its config")
     say(esphome_file="devices/desk panel.yaml")
@@ -1927,7 +1937,7 @@ def test_devices_that_changed_in_esphome_get_their_firmware_from_the_list(page):
             data.firmware_key = "key";
             const update = { product: "x", installed: "1", latest: "1", in_progress: false };
             for (const device of data.devices) {
-                Object.assign(device, { build: null, library: "0.99.0", update: null, changed_file: null });
+                Object.assign(device, { build: null, library: "0.99.0", update: null, changed_file: null, not_in_esphome: false });
                 Object.assign(device, window.about?.[device.name] && { update, ...window.about[device.name] });
             }
             return data;
@@ -1956,6 +1966,19 @@ def test_devices_that_changed_in_esphome_get_their_firmware_from_the_list(page):
     expect(line.locator("p")).to_have_text("2 devices were changed in ESPHome.")
     line.get_by_role("button", name="Update them").click()
     expect(dialog.get_by_role("alert")).to_contain_text("This is about Mailbox.")
+    dialog.get_by_role("button", name="Cancel").click()
+
+    # ESPHome can't build this one
+    arduino = {"library": "0.12.0", "not_in_esphome": True}
+    say(about={"Desk panel": arduino})
+    expect(line.locator("p")).to_contain_text("Desk panel can get espnow2mqtt 0.99.0.")
+    expect(line.get_by_role("link", name="Show how")).to_be_visible()
+    expect(line.get_by_role("button")).to_be_hidden()
+    say(about={"Desk panel": arduino, "Mailbox": changed})
+    line.get_by_role("button", name="Update them").click()
+    expect(dialog.get_by_role("listitem")).to_have_text(["Mailbox"])
+    expect(dialog).to_contain_text("ESPHome doesn't have these")
+    expect(dialog).to_contain_text("choose the file on their pages: Desk panel.")
     dialog.get_by_role("button", name="Cancel").click()
 
     # One line and one button for both reasons
