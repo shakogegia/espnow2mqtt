@@ -15,6 +15,7 @@ struct Case {
 
 std::vector<Case>& cases();
 void fail(const char* file, int line, const std::string& what);
+int failures();  // of the test that runs
 
 e2m::Bytes hex(const char* text);
 e2m::Bytes text(std::string_view s);

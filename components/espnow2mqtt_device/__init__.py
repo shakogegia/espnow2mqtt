@@ -193,7 +193,7 @@ TAG_SCANNER = "tag_scanner"  # the key of the entity that a device with a tag re
 
 # What the ESP8266 keeps in ESPHome's preferences, which check their own size
 FLASH_BYTES = 36  # DeviceFlash
-RTC_BYTES = 64  # DeviceRtc
+RTC_BYTES = 68  # DeviceRtc
 FOUND_BYTES = 4  # which optional entities had a value
 
 espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")

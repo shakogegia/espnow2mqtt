@@ -266,7 +266,17 @@ Result<Description> decode_description(ByteView encoded) {
   if (!r.failed() && !r.at_end()) {
     description.product = r.str();
     description.build = r.u32();
-    if (!r.failed() && description.product.empty()) return Error::TrailingBytes;
+    // Without a product, the two only hold the place in front of extras
+    const bool is_empty = description.product.empty();
+    if (!r.failed() && is_empty && (description.build != 0 || r.at_end())) {
+      return Error::TrailingBytes;
+    }
+  }
+  // What a later version adds. None has a meaning yet, so all of them are from a newer device.
+  while (!r.failed() && !r.at_end()) {
+    const uint8_t type = r.u8();
+    r.bytes(r.u16());
+    if (!r.failed() && type >= kFirstNeededExtra) return Error::Unsupported;
   }
   if (Result<void> status = r.finish(); !status) return status.error();
   if (Result<void> rules = check_rules(description); !rules) return rules.error();
