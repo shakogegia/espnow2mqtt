@@ -13,7 +13,7 @@ import json
 import logging
 import math
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
@@ -71,6 +71,9 @@ from .usb_bridge import UsbBridge
 from .usb_bridges import UsbBridges, async_ask
 from .usb_switch import ACTION as CABLE_ACTION
 from .usb_update import Release, async_install, usb_update_entity
+
+if TYPE_CHECKING:
+    from .update import BridgeUpdate
 
 MAC = re.compile(r"[0-9a-f]{12}")
 DEVICE_ID = re.compile(rf"{DOMAIN}_({MAC.pattern})")
@@ -419,6 +422,7 @@ class Hub:
         self._reports_problems = entry.options.get(CONF_REPORT_PROBLEMS, True)
         self.firmware = FirmwareUpdates(hass, entry, self._changed)
         self.usb = UsbBridges(hass, entry, self._changed, lambda: self.backup_key.async_send())
+        self.usb_updates: dict[str, BridgeUpdate] = {}  # by the MAC address of the bridge
         self.backup_key = BackupKey(hass, entry, self.usb, self._changed)
         self._store = stored_contacts(hass)
         self._activity_store = stored_activity(hass)
@@ -788,6 +792,10 @@ class Hub:
         ]
         if not self._finds_devices():
             found.append(Problem("no_discovery", mqtt.DOMAIN))
+        found.extend(
+            Problem("left_in_esphome", mac, name=old.title, fix={"mac": mac})
+            for mac, old in self.usb.async_leftovers()
+        )
         relays = self._relays()
         silent = set()
         for mac, device in self._devices.items():
@@ -945,6 +953,18 @@ class Hub:
             if err.detail:
                 raise self._error("bridge_refused", reason=err.detail) from err
             raise self._error("usb_unreachable") from err
+
+    async def async_check_bridge_update(self, mac: str) -> None:
+        """Look for new firmware of a bridge on a USB cable now, and not only every 6 hours."""
+        if self.usb.async_get(mac) is None:
+            raise self._error("usb_unreachable")
+        if (update := self.usb_updates.get(mac)) is None:
+            raise self._error("no_update_entity")
+        try:
+            await update.async_look()
+        except HandoverError as err:
+            raise self._error("bridge_refused", reason=err.detail) from err
+        update.async_write_ha_state()
 
     async def _async_ask_bridge(self, bridge: Bridge, action: str, values: dict[str, Any]) -> None:
         mac, _ = self._bridge_ids.get(bridge.name, (None, None))

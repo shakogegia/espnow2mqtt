@@ -134,6 +134,17 @@ def _with_mac(entries: list[ConfigEntry], mac: str | None) -> ConfigEntry | None
 
 
 @callback
+def leftover_entry(hass: HomeAssistant, mac: str) -> ConfigEntry | None:
+    """Return the entry in ESPHome's integration with this MAC address, if it can't reach it."""
+    entries = hass.config_entries.async_entries(
+        ESPHOME, include_ignore=False, include_disabled=False
+    )
+    entry = _with_mac(entries, mac)
+    data = getattr(entry, "runtime_data", None)
+    return None if getattr(data, "available", False) else entry
+
+
+@callback
 def wifi_bridge(hass: HomeAssistant, mac_end: str) -> ConfigEntry | None:
     """Return the bridge in ESPHome's integration whose MAC address ends like this."""
     return next(

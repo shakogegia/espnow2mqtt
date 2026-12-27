@@ -43,6 +43,11 @@ def usb_update_entity(hass: HomeAssistant, mac: str | None) -> str | None:
     return er.async_get(hass).async_get_entity_id(UPDATE_DOMAIN, DOMAIN, mac) if mac else None
 
 
+def check_button_id(mac: str) -> str:
+    """Return the unique ID of the button that looks for updates of a bridge on a USB cable."""
+    return f"{mac}-check-for-updates"
+
+
 async def async_find_release(hass: HomeAssistant, manifest: str, chip: str) -> Release:
     """Return what a manifest of ESP Web Tools has for a chip. Raises HandoverError."""
     text = await _async_download(hass, manifest, MANIFEST_TIMEOUT)

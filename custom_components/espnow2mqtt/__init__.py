@@ -1,7 +1,7 @@
 """The ESP-NOW page for an espnow2mqtt bridge.
 
 The bridge's devices and entities come from Home Assistant's MQTT integration. This
-integration listens to the same messages and shows them on one page. It adds only one entity,
+integration listens to the same messages and shows them on one page. It adds only two entities,
 for the updates of a bridge on a USB cable, which has no other way to get them.
 """
 
@@ -21,7 +21,7 @@ from .hub import Hub, stored_activity, stored_contacts
 from .upload import FirmwareUploadView
 from .visit import async_add_links
 
-PLATFORMS = [Platform.UPDATE]
+PLATFORMS = [Platform.BUTTON, Platform.UPDATE]
 
 type HubConfigEntry = ConfigEntry[Hub]
 
