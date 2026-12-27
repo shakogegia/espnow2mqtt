@@ -393,8 +393,8 @@ bool Bridge::is_better(const Path& a, const Path& b) {
   return a.rssi > b.rssi;
 }
 
-// Takes the best path that still works, which can be the same one again. It soon forgets the successes of one
-// that fails.
+// Takes the best path that still works, which can be the same one again. It soon forgets the
+// successes of one that fails.
 void Bridge::on_trouble(Device& device, uint32_t trouble, uint64_t now) {
   Update& update = device.update;
   if ((update.trouble += trouble) <= kMaxTrouble) return;
