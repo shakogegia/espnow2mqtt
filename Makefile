@@ -199,17 +199,20 @@ pictures: $(PAGE_VENV)/.installed
 # The STL files of the case. They are in the repo, so that nobody needs OpenSCAD
 # to print one. Run this after a change to bridge.scad: make -j4 enclosure
 CASE_BOARDS := c3_supermini xiao devkitc_v4 devkit_v1 s3_devkitc
-CASE_STLS := $(foreach board,$(CASE_BOARDS),enclosure/stl/$(board)-base.stl enclosure/stl/$(board)-lid.stl)
+# Each board also has a case for an external antenna, such as xiao-antenna
+CASES := $(CASE_BOARDS) $(CASE_BOARDS:%=%-antenna)
+CASE_STLS := $(foreach case,$(CASES),enclosure/stl/$(case)-base.stl enclosure/stl/$(case)-lid.stl)
 enclosure: $(CASE_STLS)
 
+$(CASE_STLS): CASE_WORDS = $(subst -, ,$(basename $(@F)))
 $(CASE_STLS): enclosure/bridge.scad
 	@mkdir -p $(@D)
-	$(OPENSCAD) -q --export-format binstl -D 'board="$(word 1,$(subst -, ,$(basename $(@F))))"' \
-		-D 'part="$(word 2,$(subst -, ,$(basename $(@F))))"' -o $@ $<
+	$(OPENSCAD) -q --export-format binstl -D 'board="$(firstword $(CASE_WORDS))"' -D 'part="$(lastword $(CASE_WORDS))"' \
+		-D 'antenna="$(if $(filter antenna,$(CASE_WORDS)),yes,no)"' -o $@ $<
 
 # Nothing overlaps, the parts are solid, and the STL files match bridge.scad.
 test-enclosure:
-	OPENSCAD=$(OPENSCAD) python3 test/enclosure/test_case.py $(CASE_BOARDS)
+	OPENSCAD=$(OPENSCAD) python3 test/enclosure/test_case.py $(CASES)
 
 # Plays a bridge on an MQTT broker, to work on the page in Home Assistant.
 # make simulate-bridge ARGS="--host 192.0.2.1"
