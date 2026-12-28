@@ -1267,6 +1267,7 @@ def test_a_row_can_be_off_for_a_while(page):
     dialog.get_by_role("button", name="Add").click()
     expect(dialog).to_be_hidden()
     rows = links.get_by_role("listitem")
+    expect(rows).to_have_count(2)  # the new one goes above the other, which moves its switch
     held, pressed = rows.filter(has_text="hold"), rows.filter(has_text="press")
     switch = pressed.get_by_role("switch", name="On")
     expect(switch).to_be_checked()
