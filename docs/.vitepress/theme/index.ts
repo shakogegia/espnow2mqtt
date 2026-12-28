@@ -3,6 +3,7 @@ import { onContentUpdated, useData, useRouter, withBase } from 'vitepress'
 import type { Theme } from 'vitepress'
 import { onMounted, watch } from 'vue'
 import './style.css'
+import BoardCurrents from './BoardCurrents.vue'
 import ConvertConfig from './ConvertConfig.vue'
 import FlashButton from './FlashButton.vue'
 import WifiButton from './WifiButton.vue'
@@ -28,6 +29,7 @@ export default {
     watch(isDark, update)
   },
   enhanceApp({ app }) {
+    app.component('BoardCurrents', BoardCurrents)
     app.component('ConvertConfig', ConvertConfig)
     app.component('FlashButton', FlashButton)
     app.component('WifiButton', WifiButton)

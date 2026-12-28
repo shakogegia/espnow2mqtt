@@ -798,10 +798,14 @@ class Hub:
 
     # What the page does
 
-    def set_battery(self, mac: str, capacity: int, sleep_current: int) -> None:
+    def set_battery(
+        self, mac: str, capacity: int, sleep_current: int, board: str | None = None
+    ) -> None:
         """Remember what the page needs to estimate how long a battery lasts, in mAh and µA."""
         contact = self._contacts.setdefault(self._device(mac).mac, Contact())
         contact.battery = {"capacity": capacity, "sleep_current": sleep_current}
+        if board:
+            contact.battery["board"] = board
         self._save_later()
         self._changed()
 

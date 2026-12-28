@@ -53,9 +53,11 @@ def test_every_import_is_there():
 
 def test_each_file_imports_the_words_that_it_uses():
     words = exports(FILES / "words.js")
-    # Not the CSS, where a class can have the name of a word
+    # Not the CSS, where a class can have the name of a word, and not the list of boards
     files = [
-        file for file in FILES.glob("*.js") if file.name not in ("words.js", "lit.js", "styles.js")
+        file
+        for file in FILES.glob("*.js")
+        if file.name not in ("words.js", "lit.js", "styles.js", "boards.js")
     ]
     assert len(files) >= 3
     for file in files:

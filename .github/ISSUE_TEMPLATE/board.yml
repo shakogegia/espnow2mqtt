@@ -33,6 +33,11 @@ body:
     validations:
       required: true
   - type: input
+    id: sleep_current
+    attributes:
+      label: Current in deep sleep
+      description: If you measured it or know it from the maker. Such as "20 µA, with a battery at its connector", and a link if you have one.
+  - type: input
     id: version
     attributes:
       label: Version of espnow2mqtt
