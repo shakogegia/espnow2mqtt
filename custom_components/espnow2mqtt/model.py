@@ -107,7 +107,8 @@ class Contact:
         """The seconds between two wakes, and how long each takes in ms, as far as it is clear."""
         if len(self.totals) > 2:
             # Not from the first one, because people try a device when they have just set it up
-            (begin, wakes, awake_ms), (end, all_wakes, all_awake_ms) = self.totals[1], self.totals[-1]
+            begin, wakes, awake_ms = self.totals[1]
+            end, all_wakes, all_awake_ms = self.totals[-1]
             if end - begin >= TOTALS_NEEDED:
                 count = all_wakes - wakes
                 return round((end - begin) / count), round((all_awake_ms - awake_ms) / count)
