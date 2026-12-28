@@ -1193,7 +1193,8 @@ async def test_removing_a_device_clears_its_messages(ws, mqtt_mock):
     assert cleared[0] == (CONFIG, "")
     assert (f"{BASE}/state/level", "") in cleared
     others = {topic for topic, _ in cleared if not topic.startswith(f"{BASE}/state/")}
-    assert others == {CONFIG, *(f"{BASE}/{key}" for key in ("update", "watch", "owner", "reachable"))}
+    keys = ("update", "watch", "owner", "reachable", "actions")
+    assert others == {CONFIG, *(f"{BASE}/{key}" for key in keys)}
 
 
 @pytest.mark.parametrize(

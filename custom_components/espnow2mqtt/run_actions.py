@@ -9,6 +9,7 @@ ESPHome does for a device on Wi-Fi.
 from collections.abc import Callable
 import json
 import logging
+import math
 import re
 from typing import Any
 
@@ -21,6 +22,7 @@ from homeassistant.util.json import json_loads
 import voluptuous as vol
 
 from .const import DOMAIN
+from .errors import error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,6 +30,7 @@ TOPIC = re.compile(rf"{DOMAIN}/([0-9a-f]{{12}})/actions")
 NAME = re.compile(r"[a-z0-9_]{1,32}")
 VARIABLE = re.compile(r"[A-Za-z0-9_]+")
 MAX_INT = 2**31 - 1
+MAX_BYTES = 1980  # of all values together, kMaxContent of the library
 
 
 def _whole_number(value: Any) -> int:
@@ -43,11 +46,18 @@ def _whole_number(value: Any) -> int:
     return int(number)
 
 
+def _number(value: Any) -> float:
+    number: float = vol.Coerce(float)(value)
+    if not math.isfinite(number):
+        raise vol.Invalid("expected a number")
+    return number
+
+
 # The types of the bridge, with what checks a value and what the editor shows for it
 TYPES: dict[str, tuple[Callable[[Any], Any], dict[str, Any]]] = {
     "bool": (cv.boolean, {"boolean": {}}),
     "int": (_whole_number, {"number": {"mode": "box", "step": 1}}),
-    "float": (vol.Coerce(float), {"number": {"mode": "box", "step": "any"}}),
+    "float": (_number, {"number": {"mode": "box", "step": "any"}}),
     "string": (cv.string, {"text": {}}),
 }
 
@@ -74,9 +84,10 @@ def _actions(payload: str) -> dict[str, Variables]:
 class RunActions:
     """The actions of all devices, each as an action of Home Assistant."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
-        """Start with nothing."""
+    def __init__(self, hass: HomeAssistant, need_bridge: Callable[[str], object]) -> None:
+        """Start with nothing. need_bridge raises if the bridge of a device can't take anything."""
         self._hass = hass
+        self._need_bridge = need_bridge
         self._actions: dict[str, dict[str, Variables]] = {}  # by the address of the device
         self._registered: dict[str, tuple[str, str]] = {}  # the device and its action, by service
 
@@ -162,4 +173,9 @@ class RunActions:
         mac, action = self._registered[call.service]
         # The bridge wants each value with its type, and nothing else
         values = {name: call.data[name] for name in self._actions[mac][action]}
-        await mqtt.async_publish(self._hass, f"{DOMAIN}/{mac}/set/{action}", json.dumps(values), qos=1)
+        # As short as it can be, because the bridge passes it on as it is
+        text = json.dumps(values, ensure_ascii=False, separators=(",", ":"))
+        if (size := len(text.encode())) > MAX_BYTES:
+            raise error("values_too_long", size=str(size), most=str(MAX_BYTES))
+        self._need_bridge(mac)
+        await mqtt.async_publish(self._hass, f"{DOMAIN}/{mac}/set/{action}", text, qos=1)

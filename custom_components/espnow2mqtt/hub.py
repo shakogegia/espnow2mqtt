@@ -372,7 +372,7 @@ class Hub:
                 for topic in TOPICS
             ],
             await Pictures(hass).async_subscribe(),
-            await RunActions(hass).async_subscribe(),
+            await RunActions(hass, self._online_bridge_of).async_subscribe(),
             await mqtt.async_subscribe(
                 hass, LEFTOVERS_TOPIC, self._leftovers.async_on_message, qos=1
             ),
@@ -1193,7 +1193,7 @@ class Hub:
         await self._clear(
             DISCOVERY_TOPIC.format(f"{DOMAIN}_{mac}"),
             *(topic for topic in topics if topic.startswith(prefix)),
-            *(f"{DOMAIN}/{mac}/{key}" for key in ("update", "watch", "owner", "reachable")),
+            *(f"{DOMAIN}/{mac}/{key}" for key in ("update", "watch", "owner", "reachable", "actions")),
         )
 
     async def async_find_place(
@@ -1204,7 +1204,7 @@ class Hub:
         The bridge asks a device that is always on about once a second. One that sleeps sends a
         packet when it wakes.
         """
-        self._online_bridge(self._device(mac).bridge)
+        self._online_bridge_of(mac)
         ask = f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}place"
 
         @callback
@@ -1388,6 +1388,9 @@ class Hub:
             raise self._error("bridge_offline")
         return bridge
 
+    def _online_bridge_of(self, mac: str) -> Bridge:
+        return self._online_bridge(self._device(mac).bridge)
+
     def _need_mqtt(self) -> None:
         if not mqtt.is_connected(self._hass):
             raise self._error("mqtt_disconnected")
@@ -1402,6 +1405,11 @@ class Hub:
             self._approvals.async_share_again()
             for bridge in self._bridges.values():
                 bridge.since = dt_util.utcnow()
+                if text := connections_text(bridge.connections):
+                    # The broker may have lost them, and then the bridge takes them as removed
+                    topic = f"{DOMAIN}/{bridge.name}/connections"
+                    publish = mqtt.async_publish(self._hass, topic, text, 1, retain=True)
+                    self._hass.async_create_task(publish)
         self._changed()
 
     @callback

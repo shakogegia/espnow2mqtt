@@ -1,6 +1,8 @@
 """How a device reaches the bridge, if the user chooses it."""
 
+from homeassistant.components.mqtt.const import MQTT_CONNECTION_STATE
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 import pytest
 
 from custom_components.espnow2mqtt.connections import connections_text, parse_connections
@@ -112,3 +114,14 @@ async def test_a_new_relay_takes_the_place_of_the_old_one(entry, choose, new, ws
     assert devices(entry)[LAMP]["connection"] == NEW
     assert devices(entry)[NEW]["connection"] is None
     assert published(mqtt_mock)[-1] == f"{LAMP}={NEW}"
+
+
+async def test_a_broker_that_lost_the_choices_gets_them_again(hass, entry, choose, mqtt_mock):
+    async_dispatcher_send(hass, MQTT_CONNECTION_STATE, True)
+    await hass.async_block_till_done()
+    assert published(mqtt_mock) == []  # nobody chose anything
+    assert await choose(BUTTON, LAMP) is None
+    async_dispatcher_send(hass, MQTT_CONNECTION_STATE, False)
+    async_dispatcher_send(hass, MQTT_CONNECTION_STATE, True)
+    await hass.async_block_till_done()
+    assert published(mqtt_mock) == [f"{BUTTON}={LAMP}"] * 2

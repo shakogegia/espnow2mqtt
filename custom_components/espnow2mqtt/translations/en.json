@@ -191,6 +191,9 @@
     "bridge_offline": {
       "message": "The bridge is offline, so it can't do this now"
     },
+    "values_too_long": {
+      "message": "The values have {size} bytes together, and {most} are the limit. Use a shorter text"
+    },
     "unknown_device": {
       "message": "There is no paired device with the address {mac}"
     },
