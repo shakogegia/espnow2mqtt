@@ -769,6 +769,13 @@ export const styles = css`
     grid-column: 1 / -1;
     padding-left: 40px;
   }
+  .same {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+  .same > span:not(.answers) {
+    flex: 1 1 200px;
+  }
   .paused .side {
     opacity: 0.5;
   }

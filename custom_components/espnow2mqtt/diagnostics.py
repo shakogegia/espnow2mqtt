@@ -31,6 +31,7 @@ TO_REDACT = {
         "device",
         "update_entity",
     ),
+    "hidden",  # links again, next to an automation
     *("product", "firmware_key", "missing", "before", "esphome_page"),
     *("file", "esphome_file", "changed_file", "error"),  # of a build in ESPHome
 }

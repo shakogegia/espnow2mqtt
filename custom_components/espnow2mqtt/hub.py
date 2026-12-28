@@ -27,6 +27,7 @@ from homeassistant.loader import async_get_loaded_integration
 from homeassistant.util import dt as dt_util
 
 from .approvals import Approvals, Request
+from .automations import Automations
 from .backup import BackupKey
 from .bridge_actions import (
     ANTENNA_ACTION,
@@ -340,6 +341,7 @@ class Hub:
         )
         self._store = stored_contacts(hass)
         self._activity_store = stored_activity(hass)
+        self.automations = Automations(hass, self._changed)
         self._save_waits = False
         # From before the restart, by the name of the bridge
         self._offline: dict[str, datetime] = {}
@@ -379,6 +381,7 @@ class Hub:
             async_track_time_interval(hass, self.installs.async_look_at_esphome, ESPHOME_CHECK),
         ]
         self.backup_key.async_start()
+        await self.automations.async_start()
         await self.usb.async_start()
 
     async def async_stop(self) -> None:
@@ -388,6 +391,7 @@ class Hub:
         if self._notify_timer:
             self._notify_timer.cancel()
         self._approvals.async_stop()
+        self.automations.async_stop()
         self._problems.async_show([])
         self.backup_key.async_stop()
         await self.usb.async_stop()
@@ -480,6 +484,7 @@ class Hub:
                 "high": bridge.antenna_high,
             },
             "links": self.direct.snapshot(bridge),
+            "automations": self._automations_snapshot(bridge),
             # It can still get the name of another one, with its devices
             "can_take_over": self.bridge_actions.has_action(mac, NAME_ACTION),
             # Wi-Fi gives a bridge the channel of the router
@@ -495,6 +500,23 @@ class Hub:
             },
         }
 
+    def _automations_snapshot(self, bridge: Bridge) -> list[dict[str, Any]]:
+        if not bridge.health.get("max_links"):
+            return []
+        components = {
+            (device.mac, key): component
+            for device in self._devices.values()
+            if device.bridge == bridge.name
+            for key, component in device.components.items()
+        }
+        entities = {
+            entity_id: place
+            for place, component in components.items()
+            if (entity_id := self._entity_id(component))
+        }
+        version = bridge.health.get("links_version", 1)
+        return self.automations.snapshot(entities, components, version)
+
     def _restore_snapshot(self, bridge: Bridge) -> dict[str, Any] | None:
         if not (restore := bridge.restore):
             return None
@@ -505,7 +527,6 @@ class Hub:
         }
 
     def _device_snapshot(self, device: Device) -> dict[str, Any]:
-        entities = er.async_get(self._hass)
         contact = self._contacts.get(device.mac, Contact())
         update = self._updates.get(device.mac)
         device_id = self._registry_id(f"{DOMAIN}_{device.mac}")
@@ -559,17 +580,19 @@ class Hub:
                     "unit": component.get("unit_of_measurement"),
                     "commands": commands_for(component),
                     "values": values_for(component),
-                    "entity_id": entities.async_get_entity_id(
-                        _text(component.get("platform")),
-                        # MQTT has no radios, so those are from here
-                        DOMAIN if component.get("platform") == RADIO_FREQUENCY else mqtt.DOMAIN,
-                        _text(component.get("unique_id")),
-                    ),
+                    "entity_id": self._entity_id(component),
                 }
                 for key, component in (device.components | self.radios.configs(device.mac)).items()
                 if not key.startswith(LIBRARY_KEY_PREFIX)
             ],
         }
+
+    def _entity_id(self, component: dict[str, Any]) -> str | None:
+        # MQTT has no radios, so those are from here
+        of = DOMAIN if component.get("platform") == RADIO_FREQUENCY else mqtt.DOMAIN
+        return er.async_get(self._hass).async_get_entity_id(
+            _text(component.get("platform")), of, _text(component.get("unique_id"))
+        )
 
     def _live_log(self, device: Device) -> dict[str, Any] | None:
         """What a device with the switch "Live log" wrote while it was on."""
@@ -1099,6 +1122,7 @@ class Hub:
 
     @callback
     def _on_registry(self, event: Event[Any]) -> None:
+        self.automations.async_forget()
         if self._devices or self._bridges:
             self._changed()
 
