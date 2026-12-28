@@ -6,6 +6,23 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-28
+
+[Find a good place](https://shakogegia.github.io/espnow2mqtt/range) checks the signal twice a second, and can beep for each answer, so you can look at the device and not at your phone.
+
+Update the Home Assistant integration first, and then the bridge. For a check twice a second, the device needs this version too. An older device answers about once a second and keeps working without an update.
+
+This has passed all automatic tests, but nobody has tried it on real boards or a phone yet.
+
+### Added
+
+- **Find a good place** can beep for each answer of the device. The beep gets higher with a better signal, so you can look at the device and not at the phone ([#729](https://github.com/shakogegia/espnow2mqtt/issues/729)).
+
+### Changed
+
+- **Find a good place** checks the signal twice a second, or once if you choose that. Before, it was every 1.25 seconds. For twice a second, the bridge and the device need this version. An older device answers about once a second ([#729](https://github.com/shakogegia/espnow2mqtt/issues/729)).
+- A device that is always on gets the next command or state sooner when several follow each other within a second ([#729](https://github.com/shakogegia/espnow2mqtt/issues/729)).
+
 ## [0.37.0] - 2026-12-28
 
 After a power cut, devices behind relays come back within half a minute, also when there are many. A bridge on a network cable can be [installed from the browser](https://shakogegia.github.io/espnow2mqtt/ethernet-browser). A device that is far away can use [Long Range mode](https://shakogegia.github.io/espnow2mqtt/range#long-range-mode), which is an experiment and off until you turn it on. And the area of an ESPHome device comes to Home Assistant.
@@ -1029,7 +1046,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.34.0...v0.35.0
