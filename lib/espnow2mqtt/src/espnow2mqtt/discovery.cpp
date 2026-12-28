@@ -1374,6 +1374,7 @@ Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned>
     json.raw(route.relays == 2 ? "first_relay_rssi" : "relay_rssi", std::to_string(*route.relay_rssi));
   }
   if (route.is_relay) json.raw("is_relay", "true");
+  if (route.long_range) json.raw("long_range", "true");
   if (route.choice_failed) json.raw("choice_failed", "true");
   if (cant_show) json.string("problem", description_problem(*cant_show));
   if (awake) json.raw("awake", "true");
@@ -1500,6 +1501,7 @@ Message health_message(const BridgeId& bridge, const BridgeHealth& health) {
       .raw("connections", "true");
   if (health.temperature) json.raw("temperature", std::to_string(*health.temperature));
   if (health.low_power) json.raw("low_power", "true");
+  if (health.long_range) json.raw("long_range", *health.long_range ? "true" : "false");
   return {bridge.topic(kHealthPart), json.str()};
 }
 

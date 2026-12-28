@@ -92,6 +92,7 @@ Each of these is separate, so pick what you need.
 | [Replace the bridge](backup.md#replace-a-broken-bridge) with another board | All devices come back without pairing |
 | [Add a second bridge](another-bridge.md) and pair a device with it | The device moves, and its entities stay the same |
 | Make a mains device a [relay](relay.md), and take a paired device out of the bridge's range | **Connected through** shows the relay within a few minutes, and values and commands still arrive |
+| Turn on [Long Range mode](range.md#long-range-mode) for the bridge and for one device, and take that device away until it is lost. Do the same without the mode | The bridge comes back within a minute. **Connected through** says **Bridge, in Long Range mode**, the device gets farther than without it, and the other devices work as before |
 | Unplug that relay | The device can't be reached. It comes back when the relay does |
 | Flash `examples/remote` and press each button | The device wakes and the right event fires |
 

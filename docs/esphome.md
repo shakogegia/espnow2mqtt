@@ -58,7 +58,7 @@ Everything that has a `name` shows up in Home Assistant, with its unit and icon.
 | `platform: homeassistant` under `sensor`, `text_sensor` or `binary_sensor` | Change it to `platform: espnow2mqtt_device`, which [reads the state](device-actions.md#read-a-state) through the bridge |
 | `platform: homeassistant` under `switch`, `number`, `select`, `button` or `text` | Change it to `platform: espnow2mqtt_device`, which [controls the entity](device-actions.md#control-an-entity) through the bridge. A select also needs its `options` |
 | `platform: homeassistant` under `light` | Remove it. A `switch` as above turns the light on and off |
-| `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options). It takes one entity, so an action for several entities becomes one for each |
+| `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options). It takes one entity, so an action for several entities becomes one for each. `data_template` and `variables` [stay as they are](device-actions.md#templates) |
 | `homeassistant.event` | Use [`espnow2mqtt_device.event`](device-actions.md#fire-an-event), which fires the same event |
 | `actions` under `api` | Move them to the [`actions`](types.md#actions) of `espnow2mqtt_device`. In Home Assistant they get a new name |
 | `api.connected` or `wifi.connected` in a condition | Ask [if the bridge answers](#connected) with `espnow2mqtt_device.connected` |
@@ -250,5 +250,5 @@ espnow2mqtt_device:
 - `flash_lights: true` lets an automation in Home Assistant [flash a light](types.md#flash).
 - The device sends the warnings and errors of its log to Home Assistant, where the [ESP-NOW page](home-assistant.md#recent-activity) lists them. So you see without a cable that a sensor doesn't answer. Each line takes up to 120 bytes of a packet that the device sends anyway. A device that sleeps sends one more packet in a wake with a new line. `send_warnings: false` turns it off.
 - `live_log: true` gives a device that is always on the switch **Live log**. While it is on, the device sends every line that ESPHome's `logger` writes, and [the device's page](home-assistant.md#log) shows them as they arrive. So you can read the log of a device in a wall or on a roof. The device sends up to four packets a second for it, and it turns the switch off after 10 minutes. A device with `deep_sleep` has no live log, unless it has a `sleep_switch`.
-- To reach a bridge that is far away, [use a relay](relay.md).
+- To reach a bridge that is far away, [use a relay](relay.md). `long_range: true` lets the device use the ESP32's [Long Range mode](range.md#long-range-mode).
 - To let the device sleep between its reports, see [Run on a battery](battery.md).

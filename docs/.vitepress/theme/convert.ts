@@ -69,6 +69,7 @@ const CONTROLS: Record<string, string[]> = {
   switch: ['automation', 'fan', 'group', 'humidifier', 'input_boolean', 'light', 'remote', 'script', 'siren', 'switch'],
   text: ['input_text', 'text'],
 }
+const TEMPLATES = 'Home Assistant still fills in the templates of an action or an event, with the variables of the device.'
 const EVENTS: Link = { text: 'Fire an event', page: 'device-actions#fire-an-event' }
 const DIRECT: Link = { text: 'Control without Home Assistant', page: 'direct-control' }
 
@@ -434,6 +435,7 @@ export function convert(input: string, key?: string): Result {
       } else if (isEvent(pair) && !whyNoEvent(pair.value)) {
         replace(pair.key, `${DEVICE}.event`)
         change('Events in Home Assistant go through the bridge. The automations that start from them stay as they are.')
+        if (hasTemplates(pair.value as YAMLMap)) change(TEMPLATES)
         result.asks = true
       }
     }
@@ -484,6 +486,7 @@ export function convert(input: string, key?: string): Result {
       edits.push({ from, to, text: several.map((entity) => item.replace(ONE_ENTITY, entity)).join(dash) })
     }
     change('Actions in Home Assistant run through the bridge.')
+    if (hasTemplates(call)) change(TEMPLATES)
     if (several) change('An action for several entities is one action for each of them now, because the bridge takes one entity at a time.')
     result.asks = true
   }
@@ -707,13 +710,12 @@ function whyNoCall(call: Node | null, canRepeat = false): string | undefined {
   const by = `Use \`${DEVICE}.call\`.`
   if (!isMap(call)) return by
   const keys = pairsOf(call).map(keyOf)
-  if (keys.some((key) => /^(data_template|variables)$/.test(key))) {
-    return `The bridge passes on no templates. ${by} Use a lambda for the value, or a script in Home Assistant with the template in it.`
-  }
   if (keys.some((key) => /^(capture_response|response_template|on_success|on_error)$/.test(key))) {
     return `The device gets no answer from an action. ${by} Use \`watch\` to see what happened.`
   }
-  if (keys.some((key) => !/^(action|service|data)$/.test(key))) return by
+  if (keys.some((key) => !/^(action|service|data|data_template|variables)$/.test(key))) return by
+  const templates = whyNoTemplates(call, by, 'a script in Home Assistant with the template in it')
+  if (templates) return templates
   const action = pairOf(call, 'action') ?? pairOf(call, 'service')
   if (!isDotted(action?.value)) return by
   const data = pairOf(call, 'data')
@@ -727,6 +729,28 @@ function whyNoCall(call: Node | null, canRepeat = false): string | undefined {
   }
 }
 
+/** What a template can’t use through the bridge, because it reads from Home Assistant */
+const READS_STATES = /\b(states|state_attr|is_state|is_state_attr|has_value|expand)\b/
+
+const hasTemplates = (action: YAMLMap) => isMap(pairOf(action, 'data_template')?.value)
+
+/** Says why the templates of an action or an event can’t stay as they are. Home Assistant still fills them in. */
+function whyNoTemplates(action: YAMLMap, by: string, other: string): string | undefined {
+  const templates = pairOf(action, 'data_template')
+  const variables = pairOf(action, 'variables')
+  if (variables && !isEmpty(variables.value) && !isMap(variables.value)) return by
+  if (!templates || isEmpty(templates.value)) return
+  if (!isMap(templates.value)) return by
+  const pairs = pairsOf(templates.value)
+  if (pairs.some((pair) => !isScalar(pair.value))) return by
+  if (pairs.some((pair) => TARGETS.includes(keyOf(pair)) || keyOf(pair) === 'entity_id')) {
+    return `Through the bridge, a template can’t say what the action is for. ${by} Give \`entity_id\` a value or a lambda.`
+  }
+  if (pairs.some((pair) => tagOf(pair.value) !== '!lambda' && READS_STATES.test(textOf(pair.value as Scalar)))) {
+    return `Through the bridge, a template can use the variables, but it can’t read states of Home Assistant. ${by} Read the state on the device with \`platform: espnow2mqtt_device\`, or ${other}.`
+  }
+}
+
 const isEvent = (pair: MapPair) => keyOf(pair) === 'homeassistant.event'
 const EVENT_NAME = /^esphome\.[a-z0-9_]+$/
 
@@ -735,10 +759,9 @@ function whyNoEvent(event: Node | null): string | undefined {
   const by = `Use \`${DEVICE}.event\`.`
   if (!isMap(event)) return by
   const keys = pairsOf(event).map(keyOf)
-  if (keys.some((key) => /^(data_template|variables)$/.test(key))) {
-    return `The bridge passes on no templates. ${by} Use a lambda for the value, or let the automation in Home Assistant work it out.`
-  }
-  if (keys.some((key) => !/^(event|data)$/.test(key))) return by
+  if (keys.some((key) => !/^(event|data|data_template|variables)$/.test(key))) return by
+  const templates = whyNoTemplates(event, by, 'let the automation in Home Assistant work it out')
+  if (templates) return templates
   const name = pairOf(event, 'event')?.value
   if (!isScalar(name)) return by
   // A lambda or a substitution has its name only later

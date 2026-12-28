@@ -1,6 +1,6 @@
 # Extend the range
 
-If a device is too far from the bridge, first look for a better place. If that isn't enough, add a relay or another bridge.
+If a device is too far from the bridge, first look for a better place. If that isn't enough, add a relay or another bridge. For a device far outside, there is also [Long Range mode](#long-range-mode).
 
 ## Find a better place first {#place}
 
@@ -35,3 +35,48 @@ A relay is one of your normal devices that also helps others, such as a smart pl
 | Room for more devices | No, it counts as one of the 32 | 32 more |
 
 **Not sure? Take [a relay](relay.md).** A spare board becomes one [from the browser](relay.md#browser). If two relays in a row don't reach far enough, add another bridge. You can use both together, and each bridge can have relays of its own.
+
+## Long Range mode {#long-range-mode}
+
+Most ESP32s have a slow radio mode that reaches farther, which Espressif calls Long Range. In the open, that is about twice as far. So a device at the end of the garden may reach the bridge without a relay in between.
+
+This is new in version 0.37.0 and still an experiment. If you try it, [tell us](https://github.com/shakogegia/espnow2mqtt/issues/542) how far it reaches.
+
+| | Long Range mode | [A relay](relay.md) |
+|---|---|---|
+| It needs | Nothing more | A device with mains power, halfway |
+| Works with | An ESP32 on both sides, but not the ESP32-C2 | Any ESP32 or ESP8266 |
+| Walls | Helps a little | Goes around them |
+| Battery of the far device | Each packet takes about four times as long to send | Almost as without it |
+| An update of the far device | Takes several times as long | Almost as fast as without it |
+
+To use it:
+
+1. [Update the bridge](bridge.md#updates) and the integration to version 0.37.0 or later.
+2. On the **ESP-NOW** page, click the pencil on the bridge's card, and then **Turn on** next to **Long Range mode**. The bridge restarts. It still hears all your other devices, and they don't change.
+3. Add the option to the device that is far away, and install it:
+
+<!-- tabs -->
+
+```diff [ESPHome]
+ espnow2mqtt_device:
++  long_range: true
+```
+
+```diff cpp [Arduino]
+ e2m::Esp32Device device({
+     .name = "Garden",
++    .long_range = true,
+ });
+```
+
+<!-- /tabs -->
+
+4. Pair the device next to the bridge, if you haven't yet, and take it to its place.
+
+**Connected through** on the device's page then says **Bridge, in Long Range mode**. If it doesn't, the device hasn't got an answer in this mode. It goes on in the normal one, and looks again now and then.
+
+- An Arduino device needs version 3.2 or later of the ESP32 boards. With an older one, it stays in the normal mode, and its log says so.
+- If **Long Range mode** isn't in the bridge's settings, the bridge has an older firmware or an ESP32-C2.
+- If the bridge can't connect to your router or your MQTT broker after you turn it on, it turns the mode off again after 5 minutes.
+- A relay can use it too, with the same option. Then the way between the relay and the bridge can be longer. A device behind it can use the mode if the relay has the option.

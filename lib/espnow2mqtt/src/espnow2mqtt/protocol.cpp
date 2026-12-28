@@ -10,6 +10,7 @@ namespace e2m {
 namespace {
 
 constexpr size_t kTtlOffset = kHeaderSize - 1;  // the ttl in the low 4 bits, the tries above
+constexpr uint8_t kLongRangeBit = 0x08;         // the highest one of the ttl, which is at most 2
 constexpr uint8_t kMaxTries = 15;
 
 constexpr std::array<uint8_t, 2> kMagic = {'E', '2'};
@@ -69,7 +70,7 @@ void write_header(Writer& w, const Header& header) {
   w.u32(header.seq.counter);
   w.u32(header.peer_epoch);
   w.u16(header.desc_hash);
-  w.u8(static_cast<uint8_t>(header.tries << 4 | header.ttl));
+  w.u8(static_cast<uint8_t>(header.tries << 4 | (header.long_range ? kLongRangeBit : 0) | header.ttl));
 }
 
 }  // namespace
@@ -89,7 +90,8 @@ Result<Header> peek_header(ByteView frame) {
   if (frame.size() > max_frame(*type)) return Error::TooLarge;
   Header header{*type, r.array<6>(), {r.u32(), r.u32()}, r.u32(), r.u16(), 0};
   const uint8_t hops = r.u8();
-  header.ttl = hops & 0x0F;
+  header.ttl = hops & (kLongRangeBit - 1);
+  header.long_range = hops & kLongRangeBit;
   header.tries = hops >> 4;
   if (framing(header.type) == Framing::Sealed && frame.size() < kHeaderSize + kTagSize) {
     return Error::Truncated;
@@ -117,7 +119,15 @@ Rate relay_rate(const Header& header) {
 }
 
 void set_ttl(Bytes& frame, uint8_t ttl) {
-  frame[kTtlOffset] = static_cast<uint8_t>((frame[kTtlOffset] & 0xF0) | (ttl & 0x0F));
+  const uint8_t others = frame[kTtlOffset] & ~(kLongRangeBit - 1);
+  frame[kTtlOffset] = static_cast<uint8_t>(others | (ttl & (kLongRangeBit - 1)));
+}
+
+void set_long_range(Frame& frame, bool long_range) {
+  frame.long_range = long_range;
+  if (long_range) frame.rate = Rate::Mbit1;  // the mode has a rate of its own
+  uint8_t& hops = frame.bytes[kTtlOffset];
+  hops = static_cast<uint8_t>(long_range ? hops | kLongRangeBit : hops & ~kLongRangeBit);
 }
 
 Result<Bytes> seal(const Key& key, const Header& header, ByteView payload) {

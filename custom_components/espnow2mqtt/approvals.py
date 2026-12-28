@@ -22,11 +22,13 @@ from homeassistant.core import (
     State,
     callback,
 )
+from homeassistant.exceptions import TemplateError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.json import JSONEncoder
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.template import Template
 from homeassistant.util.json import json_loads
 
 from .const import DOMAIN
@@ -63,6 +65,10 @@ BASE_TOPIC = "statestream/"
 EVENT = "homeassistant.event"
 # A device on Wi-Fi can fire only events of ESPHome, and so can one here
 EVENT_NAME = re.compile(r"esphome\.[a-z0-9_]+")
+# In the data of a call: the values that are templates, then the variables for them, as
+# `data_template` and `variables` of ESPHome on Wi-Fi. No action has a field with that name,
+# because it is Home Assistant's old word for the data itself
+TEMPLATES = "data_template"
 
 MAX_WAITING_ACTIONS = 8  # per device, so that a broken one can't fill the page
 BRIDGE_TIME = "bridge.time"  # a bridge that is too old to tell it asks for it here
@@ -90,6 +96,18 @@ def valid_request(value: Any) -> Request:
         if kind in (ACTION, STATE) and NAME.fullmatch(name) and rest_ok:
             return kind, name, rest
     raise ValueError("not a request")
+
+
+def _are_templates(value: Any) -> bool:
+    """Return if this is what a device sends for the templates of a call."""
+    return (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(isinstance(part, dict) for part in value)
+        and all(isinstance(text, str) for text in value[0].values())
+        # What the call is for is a part of what the person allowed
+        and not TARGETS & value[0].keys()
+    )
 
 
 def _names_target(value: Any) -> bool:
@@ -239,6 +257,9 @@ class Approvals:
             return "invalid"
         if not isinstance(data, dict):
             return "invalid"
+        templates = data.pop(TEMPLATES, None)
+        if templates is not None and not _are_templates(templates):
+            return "invalid"
         if fires := action == EVENT:
             if not EVENT_NAME.fullmatch(entity_id):
                 return "invalid"
@@ -259,6 +280,12 @@ class Approvals:
             return "asked"
         if not allowed:
             return "refused"
+        if templates:
+            try:
+                data |= self._rendered(*templates)
+            except TemplateError as err:
+                _LOGGER.warning("%s asked for %s with a template that failed: %s", mac, action, err)
+                return "failed"
         if fires:
             # As ESPHome's integration does it, so that an automation can ask which device it was
             self._hass.bus.async_fire(
@@ -275,6 +302,17 @@ class Approvals:
             _LOGGER.warning("%s asked for %s, which failed: %s", mac, action, err)
             return "failed"
         return "ran"
+
+    def _rendered(self, templates: dict[str, str], variables: dict[str, Any]) -> dict[str, Any]:
+        """Fill in the templates of a call, as ESPHome's integration does it.
+
+        They see the variables of the device and no states: a device reads only what a person
+        allowed, and a template could hand any state to an action that the device can watch.
+        """
+        return {
+            key: Template(text, self._hass).async_render(variables, limited=True)
+            for key, text in templates.items()
+        }
 
     def _device_id(self, mac: str) -> str | None:
         """Return the id that Home Assistant has for a device, which belongs to its MQTT integration."""

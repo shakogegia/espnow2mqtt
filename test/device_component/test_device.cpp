@@ -384,6 +384,20 @@ TEST(a_switch_decides_if_the_device_sleeps) {
   CHECK_EQ(world->state("relay"), std::string("OFF"));
 }
 
+TEST(a_device_can_send_in_long_range_mode) {
+  Test test;
+  pair(false);
+  for (const bool long_range : {false, true}) {
+    Boot boot;
+    boot.add_all();
+    boot.device.set_long_range(long_range);
+    boot.device.setup();
+    boot.run(2000);
+    CHECK_EQ(world->long_range, long_range);
+    CHECK_EQ(world->sent_long_range, long_range);
+  }
+}
+
 TEST(a_switch_decides_if_the_device_is_a_relay) {
   Test test;
   const auto start = [](Boot &boot, bool relays, bool sleeps) {
@@ -636,6 +650,37 @@ TEST(an_action_from_before_the_start_still_runs) {
   REQUIRE(calls.size() == 1);
   CHECK(calls[0].find("light.toggle") != std::string::npos);
   CHECK(calls[0].find("light.desk") != std::string::npos);
+}
+
+TEST(an_action_takes_its_data_and_its_templates_along) {
+  Test test;
+  pair(false);
+  Boot boot;
+  boot.add_all();
+  boot.device.setup();
+  boot.run(2000);
+  espnow2mqtt_device::CallAction<> action;
+  action.set_parent(&boot.device);
+  action.set_action("notify.phone");
+  action.add_json("title", "\"Air\"");
+  action.add_data("level", [] { return 3; });
+  action.add_template("message", "It is {{ humidity }} % in the {{ room }}");
+  action.add_template("lambda", [] { return std::string("{{ room }}"); });
+  action.add_variable("humidity", [] { return 45.5f; });
+  action.add_variable("room", [] { return "hall"; });
+  action.play();
+  boot.run(2000);
+  const Strings calls = world->on(PREFIX + "call");
+  REQUIRE(calls.size() == 1);
+  // The data is a text inside the message, so its quotes have a backslash
+  std::string data;
+  for (const char c : calls[0]) {
+    if (c != '\\')
+      data += c;
+  }
+  const std::string templates = R"("data_template":[{"message":"It is {{ humidity }} % in the {{ room }}",)"
+                                R"("lambda":"{{ room }}"},{"humidity":45.5,"room":"hall"}])";
+  CHECK(data.find(R"({"title":"Air","level":3,)" + templates + "}") != std::string::npos);
 }
 
 TEST(a_siren_sounds_as_long_as_it_should) {

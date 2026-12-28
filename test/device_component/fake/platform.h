@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -210,11 +212,18 @@ template<typename T> class Parented {
 template<typename T, typename... Ts> class TemplatableValue {
  public:
   TemplatableValue() = default;
-  TemplatableValue(T value) : value_(std::move(value)) {}
-  T value(const Ts &...) const { return this->value_; }
+  /// A fixed value, or code that works it out
+  template<typename V> TemplatableValue(V value) {
+    if constexpr (std::is_invocable_v<V, Ts...>) {
+      this->get_ = [value](const Ts &...x) { return T(value(x...)); };
+    } else {
+      this->get_ = [fixed = T(std::move(value))](const Ts &...) { return fixed; };
+    }
+  }
+  T value(const Ts &...x) const { return this->get_ ? this->get_(x...) : T{}; }
 
  protected:
-  T value_{};
+  std::function<T(const Ts &...)> get_;
 };
 #define TEMPLATABLE_VALUE(type, name) \
  protected: \
@@ -223,16 +232,75 @@ template<typename T, typename... Ts> class TemplatableValue {
  public: \
   void set_##name(type value) { this->name##_ = std::move(value); }
 
-// No test gives an action more data, so nothing builds JSON
-struct JsonObject {
-  struct Member {
-    template<typename T> void operator=(const T &) {}
-  };
-  Member operator[](const char *) { return {}; }
+// Instead of ArduinoJson: what an action builds for its data
+struct JsonNode {
+  char kind{'v'};  // a value, an object or a list
+  std::string text{"null"};
+  std::vector<std::pair<std::string, std::shared_ptr<JsonNode>>> parts;
+
+  static std::string quote(const std::string &text) {
+    std::string json = "\"";
+    for (const char c : text) {
+      if (c == '"' || c == '\\')
+        json += '\\';
+      json += c;
+    }
+    return json + '"';
+  }
+  std::string str() const {
+    if (this->kind == 'v')
+      return this->text;
+    std::string json;
+    for (const auto &[key, part] : this->parts)
+      json += (json.empty() ? "" : ",") + (this->kind == 'o' ? quote(key) + ":" : "") + part->str();
+    return this->kind == 'o' ? "{" + json + "}" : "[" + json + "]";
+  }
+  JsonNode *add(const std::string &key = "") {
+    this->parts.emplace_back(key, std::make_shared<JsonNode>());
+    return this->parts.back().second.get();
+  }
 };
-inline const char *serialized(const char *json) { return json; }
+struct JsonRaw {
+  const char *json;
+};
+inline JsonRaw serialized(const char *json) { return {json}; }
+struct JsonObject {
+  static constexpr char KIND = 'o';
+  struct Member {
+    JsonNode *node;
+    void operator=(JsonRaw raw) { this->node->text = raw.json; }
+    void operator=(bool value) { this->node->text = value ? "true" : "false"; }
+    void operator=(const char *text) { this->node->text = JsonNode::quote(text); }
+    void operator=(const std::string &text) { this->node->text = JsonNode::quote(text); }
+    template<typename T> requires std::is_arithmetic_v<T> void operator=(T number) {
+      char text[32];
+      snprintf(text, sizeof(text), "%g", static_cast<double>(number));
+      this->node->text = text;
+    }
+    template<typename T> T to() {
+      this->node->kind = T::KIND;
+      return T{this->node};
+    }
+  };
+  JsonNode *node;
+  Member operator[](const char *key) { return {this->node->add(key)}; }
+};
+struct JsonArray {
+  static constexpr char KIND = 'a';
+  JsonNode *node;
+  template<typename T> T add() {
+    JsonNode *item = this->node->add();
+    item->kind = T::KIND;
+    return T{item};
+  }
+};
 namespace json {
-inline std::string build_json(const std::function<void(JsonObject)> &) { return "{}"; }
+inline std::string build_json(const std::function<void(JsonObject)> &fill) {
+  JsonNode root;
+  root.kind = JsonObject::KIND;
+  fill(JsonObject{&root});
+  return root.str();
+}
 }  // namespace json
 
 // Entities
