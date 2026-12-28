@@ -227,8 +227,12 @@ template<typename T, typename... Ts> class TemplatableValue {
 struct JsonObject {
   struct Member {
     template<typename T> void operator=(const T &) {}
+    template<typename T> T to() { return {}; }
   };
   Member operator[](const char *) { return {}; }
+};
+struct JsonArray {
+  template<typename T> T add() { return {}; }
 };
 inline const char *serialized(const char *json) { return json; }
 namespace json {
