@@ -3,7 +3,7 @@
 
 import { html, nothing } from "./lit.js";
 import {
-  DOMAIN, PLACE_ANSWER_MS, PLACE_SILENT_MS, PLACE_READINGS, PLACE_TWICE_SINCE, isNewer, signal,
+  DIRECT, DOMAIN, PLACE_ANSWER_MS, PLACE_SILENT_MS, PLACE_READINGS, PLACE_TWICE_SINCE, isNewer, signal,
 } from "./words.js";
 
 // From the weakest signal to the best one, in dBm and in Hz
@@ -19,15 +19,16 @@ export const Place = (Base) => class extends Base {
   _openPlace(mac) {
     this._now = Date.now();
     this._dialog = { kind: "place", mac, opened: this._now, readings: [] };
-    this._askPlace(mac, false);
+    this._askPlace();
   }
 
-  _askPlace(mac, slow) {
+  _askPlace() {
     this._stopAsking();
+    const { mac, slow = false, way } = this._dialog;
     // The one before can still hear the first answers to this one
     const placing = this.hass.connection.subscribeMessage(
       (place) => this._placing === placing && this._receivePlace(place),
-      { type: `${DOMAIN}/find_place`, mac, slow },
+      { type: `${DOMAIN}/find_place`, mac, slow, ...(way === undefined ? {} : { way: way || "auto" }) },
     );
     this._placing = placing;
     placing.catch((error) => {
@@ -45,9 +46,9 @@ export const Place = (Base) => class extends Base {
     this._setSound(false);
   }
 
-  _receivePlace({ heard, asked, answers, per_second }) {
+  _receivePlace({ heard, asked, answers, per_second, can_try }) {
     this._now = Date.now();
-    const next = { ...this._dialog, asked, answers, works: true, perSecond: per_second };
+    const next = { ...this._dialog, asked, answers, works: true, perSecond: per_second, canTry: can_try };
     if (heard) {
       this._beep(heard);
       next.heardAt = this._now;
@@ -89,7 +90,8 @@ export const Place = (Base) => class extends Base {
     tone.stop(start + BEEP_SECONDS);
   }
 
-  _renderPlace({ mac, opened, works, perSecond, slow, readings, heardAt, asked, answers, error }) {
+  _renderPlace(dialog) {
+    const { mac, opened, works, perSecond, readings, heardAt, asked, answers, error } = dialog;
     const device = this._data.devices.find((d) => d.mac === mac);
     if (!device) return this._renderGone();
     const name = this._name(device);
@@ -102,6 +104,9 @@ export const Place = (Base) => class extends Base {
     } else {
       content = html`<p class="hint center">
         ${device.awake ? "Waiting for the first answer" : "Waiting until it wakes"}
+        ${!device.awake && dialog.way
+          ? html`<br />If you just woke it, it doesn't reach the bridge this way.`
+          : nothing}
       </p>`;
     }
     const silent = this._now - (heardAt ?? opened);
@@ -114,9 +119,10 @@ export const Place = (Base) => class extends Base {
       </p>
       ${content}
       ${device.awake && works && silent > PLACE_SILENT_MS
-        ? this._renderAlert("warn", "It doesn't answer now. It may be out of range here.")
+        ? this._renderAlert("warn", this._whySilent(device, dialog))
         : nothing}
-      ${device.awake && perSecond ? this._renderPlaceSpeed(device, slow) : nothing}
+      ${this._renderPlaceWay(device, dialog)}
+      ${device.awake && perSecond ? this._renderPlaceSpeed(device, dialog) : nothing}
       ${works
         ? html`<label class="setting">
             <span>
@@ -137,13 +143,41 @@ export const Place = (Base) => class extends Base {
     `;
   }
 
-  _renderPlaceSpeed(device, slow) {
+  _whySilent(device, { way }) {
+    if (!way) return "It doesn't answer now. It may be out of range here.";
+    if (way === DIRECT) return "It doesn't reach the bridge without a relay here.";
+    const relay = this._data.devices.find((d) => d.mac === way);
+    return `It doesn't reach the bridge through ${relay ? this._name(relay) : "that relay"} here.`;
+  }
+
+  // Only to compare them. What the user saved for the device stays.
+  _renderPlaceWay(device, { canTry, way = device.connection ?? "" }) {
+    const ways = this._waysFor(device);
+    if (!canTry || (ways.length < 3 && !device.connection)) return nothing;
+    const choose = (event) => {
+      // The readings of another way would only confuse
+      const fresh = { readings: [], heardAt: undefined, opened: Date.now(), asked: 0 };
+      this._dialog = { ...this._dialog, ...fresh, way: event.target.value };
+      this._askPlace();
+    };
+    return html`<label class="field">
+        <span>Try a connection</span>
+        <select @change=${choose}>
+          ${ways.map(
+            ([value, text]) => html`<option value=${value} .selected=${value === way}>${text}</option>`,
+          )}
+        </select>
+      </label>
+      <p class="hint">Only for this test. Nothing is saved.</p>`;
+  }
+
+  _renderPlaceSpeed(device, { slow }) {
     // Without its version, it may be able to
     const isOld = Boolean(device.library) && isNewer(PLACE_TWICE_SINCE, device.library);
     const choose = (event) => {
       const once = event.target.value === "1";
       this._dialog = { ...this._dialog, slow: once };
-      this._askPlace(device.mac, once);
+      this._askPlace();
     };
     return html`<label class="field">
         <span>Check the signal</span>

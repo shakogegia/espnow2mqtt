@@ -260,6 +260,16 @@ class Bridge {
     uint64_t next;
   };
 
+  // The way that somebody tries for a device while they look for a good place. Without it, what
+  // somebody saved for the device counts.
+  struct PlaceWay {
+    bool is_chosen = false;
+    std::optional<Mac> radio{};  // a relay, or the device itself. nullopt for any way
+    friend bool operator==(const PlaceWay& a, const PlaceWay& b) {
+      return a.is_chosen == b.is_chosen && a.radio == b.radio;
+    }
+  };
+
   // Somebody looks for a good place for the device, and sees how well the bridge hears it
   struct Place {
     uint64_t until = 0;
@@ -267,6 +277,7 @@ class Bridge {
     uint16_t answers = 0;  // a bit per question, the last one at the end
     uint8_t asked = 0;     // how many of those bits count
     uint8_t per_second = 2;
+    PlaceWay way;
   };
 
   // A radio that a device's packets came from during an update: its own, or a relay
@@ -467,8 +478,10 @@ class Bridge {
   void publish_diagnostics(const Header& header, Device& device, uint64_t now, Effects& out);
   Message diagnostics(const Header& header, const Device& device, uint64_t now,
                       StartReason start = StartReason::None) const;
-  void find_place(const Mac& mac, Device& device, uint8_t per_second, uint64_t now, Effects& out);
-  void ask_from_place(Device& device, uint64_t now, Effects& out);
+  Result<void> find_place(const Mac& mac, Device& device, std::string_view order, uint64_t now,
+                          Effects& out);
+  void ask_from_place(const Mac& mac, Device& device, uint64_t now, Effects& out);
+  void hear_in_place(const Header& header, Device& device, uint64_t now, Effects& out);
   void tell_place(const Mac& mac, const Place& place, const std::optional<Message>& heard,
                   Effects& out);
   static void use_wakes(Device& device, const Wakes& total, uint64_t now);
@@ -520,6 +533,8 @@ class Bridge {
   void note_chosen_way(Device& device, const Header& header, const RadioInfo& radio, uint64_t now,
                        Effects& out);
   bool choice_failed(const Mac& mac, uint64_t now) const;
+  // Where its packets should come from now. nullopt if any way will do.
+  std::optional<Mac> chosen_radio(const Mac& mac, const Device& device, uint64_t now) const;
 
   // More than one bridge on a broker, in bridge_neighbors.cpp
   bool connected() const { return link_ != Link::Away && link_ != Link::Asking; }
@@ -541,6 +556,7 @@ class Bridge {
   void make_room(Effects& out);
   void send_nudge(Device& device, uint64_t now, Effects& out);
   bool nudge(const Device& device, uint64_t now, Effects& out);  // false if it can't
+  bool nudge(const Device& device, const Mac& through, uint64_t now, Effects& out);
 
   void start_backup(Effects& out);
   void publish_backup(Effects& out);

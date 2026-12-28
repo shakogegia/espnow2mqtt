@@ -278,6 +278,7 @@ async def ws_remove_device(
         probatio.Required("type"): f"{DOMAIN}/find_place",
         probatio.Required("mac"): str,
         probatio.Optional("slow", default=False): bool,
+        probatio.Optional("way"): str,
     }
 )
 @websocket_api.async_response
@@ -290,7 +291,7 @@ async def ws_find_place(
     def tell(place: dict[str, Any]) -> None:
         connection.send_message(websocket_api.event_message(msg["id"], place))
 
-    stop = await get_hub(hass).async_find_place(msg["mac"], tell, msg["slow"])
+    stop = await get_hub(hass).async_find_place(msg["mac"], tell, msg["slow"], msg.get("way"))
     connection.subscriptions[msg["id"]] = stop
     connection.send_result(msg["id"])
 

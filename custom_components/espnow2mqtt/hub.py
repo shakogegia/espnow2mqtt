@@ -36,7 +36,7 @@ from .bridge_actions import (
     NAME_ACTION,
     BridgeActions,
 )
-from .connections import DIRECT, connections_text, parse_connections
+from .connections import AUTOMATIC, DIRECT, connections_text, parse_connections
 from .const import (
     CONF_REPORT_PROBLEMS,
     DEVICE_VERSION,
@@ -797,17 +797,27 @@ class Hub:
         )
 
     async def async_find_place(
-        self, mac: str, tell: Callable[[dict[str, Any]], None], slow: bool = False
+        self,
+        mac: str,
+        tell: Callable[[dict[str, Any]], None],
+        slow: bool = False,
+        way: str | None = None,
     ) -> CALLBACK_TYPE:
         """Tell how well the bridge hears a device, for each of its packets, until it is stopped.
 
         The bridge asks a device that is always on twice a second, or once if it should be slow.
         One that sleeps sends a packet when it wakes. Only a bridge that says how often it asks
         can be slow.
+
+        The way is AUTOMATIC, DIRECT or a relay, and then only what comes that way counts. It
+        changes nothing that the user has saved, and the bridge forgets it when nobody asks any
+        more. Only a bridge that names a way in what it says can do that.
         """
         self._online_bridge_of(mac)
+        if way and way not in {AUTOMATIC, DIRECT, *self._devices}:
+            raise self._error("invalid_connection")
         ask = f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}place"
-        payload = "SLOW" if slow else "ON"
+        payload = " ".join(filter(None, ("SLOW" if slow else "ON", way)))
 
         @callback
         def on_message(msg: mqtt.ReceiveMessage) -> None:
@@ -819,6 +829,8 @@ class Hub:
                     "asked": integer(place.get("asked")) or 0,
                     "answers": integer(place.get("answers")) or 0,
                     "per_second": integer(place.get("per_second")),
+                    "way": place.get("way"),
+                    "can_try": "way" in place,
                 }
             )
 

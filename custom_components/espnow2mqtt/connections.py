@@ -6,6 +6,7 @@ A bridge has the list in a retained message, so it also knows it after a restart
 import re
 
 DIRECT = "direct"
+AUTOMATIC = "auto"  # only to try it, because a device without a choice isn't in the list
 
 # As the bridge reads it. See docs/protocol.md, "Connections"
 CONNECTION = re.compile(rf"([0-9a-f]{{12}})=([0-9a-f]{{12}}|{DIRECT})")

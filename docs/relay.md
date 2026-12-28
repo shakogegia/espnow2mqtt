@@ -99,6 +99,8 @@ A weak signal alone is no problem, even with a good relay right next to the devi
 1. Open the device on the **ESP-NOW** page, and select **Change connection**. The button is there when the bridge has a relay. It knows an ESP8266 as a relay only after that one has passed something on.
 2. Choose **Straight to the bridge**, or the relay.
 
+To see first which one is better, open **Find a good place** on the same page, and [try them there](range.md#place).
+
 The device keeps to that from its next reports on. The bridge needs version 0.35.0 or later. The device and the relay need no new firmware.
 
 If the way doesn't work, such as when the relay is off, nothing gets lost: the device uses another way, and the **ESP-NOW** page says so. The bridge tries your choice again after 10 minutes, and later once an hour. An [update](updates.md) always takes the best way.

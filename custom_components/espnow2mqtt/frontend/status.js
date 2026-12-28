@@ -136,6 +136,15 @@ export const Status = (Base) => class extends Base {
     );
   }
 
+  // The ways that a device can go, and how to say them
+  _waysFor(device) {
+    return [
+      ["", "Automatic"],
+      [DIRECT, "Straight to the bridge"],
+      ...this._relaysFor(device).map((relay) => [relay.mac, `Through ${this._name(relay)}`]),
+    ];
+  }
+
   // What the user chose, or how it is without that
   _connectionText(device) {
     if (!device.connection) return "Automatic";
