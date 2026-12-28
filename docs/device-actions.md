@@ -110,6 +110,7 @@ On Wi-Fi, `homeassistant.event` fires an event that automations start from. Thro
 binary_sensor:
   - platform: gpio
     pin: GPIO9
+    id: doorbell
     on_press:
       - espnow2mqtt_device.event:
           event: esphome.doorbell
