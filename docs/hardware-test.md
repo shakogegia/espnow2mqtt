@@ -16,6 +16,7 @@ As of December 28, 2026, with the versions 0.12.0 to 0.14.0 unless noted:
 | The bridge's LED, for a normal LED | ESP32-C3 |
 | Pairing, values, a button and an LED switch | ESP8266 (from 0.4.1 on), ESP32-C3 |
 | 0% lost packets over 41 minutes, at -63 dBm (0.8.0) | ESP8266 |
+| The [battery example](examples.md) for ESPHome, with a battery level. It paired without a reset, is awake for 0.18 seconds each time, and wakes from a pin. **Contact** was right also with several changes within two seconds (0.44.0) | ESP32-S3 |
 | Two devices behind a relay | ESP32-S3 as the relay |
 | An ESP32-C3 behind a relay | ESP8266 as the relay |
 | New firmware over ESP-NOW, directly and through the relay, in about 2 minutes | ESP32-C3 |

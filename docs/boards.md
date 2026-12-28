@@ -69,7 +69,7 @@ To try a board, install the [bridge](flash.md) or the [test device](test-device.
 |---|---|
 | ESP32-C3 SuperMini | A bridge, over Wi-Fi and over USB. A device with values, a button, an LED, and updates over ESP-NOW |
 | ESP32-C6, with an external antenna | A bridge that took over from another one, with all its devices |
-| ESP32-S3, LilyGO T7-S3 | A relay, with two LEDs and its battery level |
+| ESP32-S3, LilyGO T7-S3 | A relay, with two LEDs and its battery level. A device on a battery that sleeps, and wakes from a pin |
 | ESP8266, NodeMCU from AZ-Delivery | A device with values, a button, an LED, and updates over ESP-NOW. A relay |
 
 [What we tested on them](hardware-test.md) has the details. **Did yours work, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml)**, and we add it here.
