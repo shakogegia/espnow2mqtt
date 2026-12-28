@@ -74,3 +74,10 @@ def test_the_page_has_every_part():
     assert len(names) >= 10
     for name, file in parts.items():
         assert imports(FILES / panel.SCRIPT)[file] == {name}
+
+
+def test_lists_show_what_is_chosen():
+    """After somebody has used a list, its attribute "selected" does nothing, but the property does."""
+    for file in FILES.glob("*.js"):
+        text = file.read_text()
+        assert "?selected=" not in text and "?checked=" not in text, file.name
