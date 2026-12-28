@@ -20,6 +20,10 @@ espnow2mqtt_device:
         times: int
       then:
         - switch.turn_on: chime
+  on_connect:
+    - switch.turn_off: chime
+  on_disconnect:
+    - logger.log: "No Wi-Fi"
 
 time:
   - platform: espnow2mqtt_device

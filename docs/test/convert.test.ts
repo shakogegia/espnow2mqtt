@@ -281,6 +281,37 @@ test('an action for several entities is one action for each of them', () => {
   }
 })
 
+test('what the device did when the network came or went, it does for the bridge', () => {
+  const device = (text: string) => text.split('espnow2mqtt_device:\n')[1].split('\n\n')[0]
+  const light = 'light:\n  - platform: status_led\n    id: led\n    pin: 2\n'
+  // The lists of `wifi` and `api` become one, with the network first
+  const both = convert(
+    `${ESP}api:\n  on_client_connected:\n    - light.turn_on:\n        id: led\n        brightness: 50%\n  on_client_disconnected:\n    - if:\n        condition: wifi.connected\n        then:\n          - light.turn_off: led\n` +
+      `wifi:\n  ssid: a\n  on_connect:\n    then:\n      - light.turn_on: led\n  on_disconnect:\n    - logger.log: "gone"\n${light}`,
+  )
+  assert.equal(
+    device(both.text),
+    '  on_connect:\n    - light.turn_on: led\n    - light.turn_on:\n        id: led\n        brightness: 50%\n' +
+      '  on_disconnect:\n    - logger.log: "gone"\n    - if:\n        condition: espnow2mqtt_device.connected\n        then:\n          - light.turn_off: led',
+  )
+  assert.deepEqual(both.todos, [])
+  assert.ok(both.changes.includes('What the device did when the network came or went, it does for the bridge now. It is under `on_connect` and `on_disconnect` of `espnow2mqtt_device`.'))
+  // One action without a list moves as it is, next to the actions that Home Assistant can call
+  const one = convert(`${ESP}${WIFI}  on_disconnect:\n    lambda: |-\n      id(led).turn_off();\napi:\n  services:\n    - service: go\n      then:\n        - light.toggle: led\n${light}`)
+  assert.equal(device(one.text), '  actions:\n    - action: go\n      then:\n        - light.toggle: led\n  on_disconnect:\n    lambda: |-\n      id(led).turn_off();')
+  // The bridge doesn't say who connected, and a list in brackets stays where it is
+  const left = convert(
+    `${ESP}${WIFI}api:\n  on_client_connected:\n    - if:\n        condition:\n          lambda: return client_info.find("Home") == 0;\n        then:\n          - light.turn_on: led\n  on_client_disconnected: [{light.turn_off: led}]\n${light}`,
+  )
+  assert.doesNotMatch(left.text, /on_connect|on_disconnect|client_info/)
+  assert.match(left.todos[0].text, /^`api` had actions under `on_client_connected`, `on_client_disconnected`/)
+  // Two that are no lists can't become one, and a config that has the section of the device keeps its own
+  const two = convert(`${ESP}${WIFI}  on_connect:\n    lambda: id(led).turn_on();\napi:\n  on_client_connected:\n    lambda: id(led).turn_on();\n${light}`)
+  assert.equal(two.todos.length, 2)
+  const own = convert(`${ESP}${WIFI}  on_connect:\n    - light.turn_on: led\nespnow2mqtt_device:\n${light}`)
+  assert.match(own.todos[0].text, /^`wifi` had actions under `on_connect`/)
+})
+
 test('a device that opens a door or belongs to an alarm gets a to-do for a pairing code', () => {
   const config = (more: string) => `${ESP}${WIFI}api:\n${more}`
   const code = /^(\d+): This device (can open a door|belongs to an alarm)\. On Wi-Fi, the password kept strangers out\. Here, give it a `pairing_code`/
@@ -429,8 +460,8 @@ script:
   assert.match(text, /- wait_until: espnow2mqtt_device\.connected\n/)
   assert.match(text, /and: \[espnow2mqtt_device\.connected, \{espnow2mqtt_device\.connected: \{\}\}\]/)
   assert.match(text, / {14}- espnow2mqtt_device\.connected:\n {14}- espnow2mqtt_device\.connected:\n {10}then:/)
-  const [trigger, ...code] = left
-  assert.match(trigger.text, /`on_connect` or `on_disconnect` of `espnow2mqtt_device`/)
+  assert.match(text, /\nespnow2mqtt_device:\n {2}on_connect:\n {4}- logger\.log: hello\n/)
+  const code = left
   assert.deepEqual(
     code.map(({ line, text: todo }) => [text.split('\n')[line! - 1].trim(), /id\(bridge\)\.is_connected\(\)/.test(todo)]),
     [

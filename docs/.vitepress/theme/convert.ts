@@ -15,6 +15,12 @@ export interface Todo {
   text: string
   link?: Link
 }
+/** A trigger of a network section that moves to the device: as a whole, or as the actions of a list */
+interface Carried {
+  pair: MapPair
+  to: string
+  items?: Node[]
+}
 export interface Link {
   text: string
   /** A page of the docs */
@@ -51,6 +57,15 @@ const ENTITIES = [
 const MAX_ENTITIES = 64
 // The kinds of cover that let someone in
 const DOORS = /^(door|garage|gate)$/
+
+// The sections that say when the network comes or goes, in the order in which that happens, and their triggers
+const LINKS = ['wifi', 'ethernet', 'api', 'mqtt']
+const LINK_TRIGGERS: Record<string, string> = {
+  on_connect: 'on_connect',
+  on_client_connected: 'on_connect',
+  on_disconnect: 'on_disconnect',
+  on_client_disconnected: 'on_disconnect',
+}
 
 const CHIPS = ['esp32', 'esp8266']
 // `libretuya` is how older configs name `libretiny`
@@ -182,14 +197,48 @@ export function convert(input: string, key?: string): Result {
   const only = (kind: Kind) => gone.map(keyOf).filter((name) => PARTS[name] === kind)
   if (only('network').length) change(`${sentence(only('network'))} gone, because the device has no Wi-Fi anymore.`)
   if (only('update').length) change(`${sentence(only('update'))} gone, because it waits for an update over Wi-Fi.`)
+  // What a config does when the network comes or goes, it does for the bridge from now on, if this page writes its section
+  const carried: Carried[] = []
+  if (!device && !isPart) {
+    for (const name of LINKS) {
+      const section = gone.find((pair) => keyOf(pair) === name)?.value
+      if (!isMap(section) || section.flow) continue
+      for (const pair of pairsOf(section)) {
+        const to = LINK_TRIGGERS[keyOf(pair)]
+        // The API says who connected, and the bridge has no such thing
+        if (!to || !pair.value || /\bclient_(info|address)\b/.test(rawOf(source, pair.value))) continue
+        const value = pair.value
+        const actions = isSeq(value) ? value : isMap(value) && value.items.length === 1 ? pairOf(value, 'then')?.value : undefined
+        if (isSeq(actions) && !actions.flow && actions.items.length && actions.items.every((item) => isMap(item) || isScalar(item))) {
+          carried.push({ pair, to, items: actions.items as Node[] })
+        } else if (isMap(value) && !value.flow && value.items.length) {
+          carried.push({ pair, to })
+        }
+      }
+    }
+    // Only lists of actions can become one list
+    for (const to of ['on_connect', 'on_disconnect']) {
+      const these = carried.filter((one) => one.to === to)
+      if (these.length > 1 && these.some((one) => !one.items)) these.forEach((one) => carried.splice(carried.indexOf(one), 1))
+    }
+  }
+  const stays = (pair: MapPair) => pair === moved || carried.some((one) => one.pair === pair)
+
   for (const pair of gone) {
     drop(pair, root as YAMLMap)
     describeSection(keyOf(pair), pair.value)
   }
+  if (carried.length) {
+    const names = [...new Set(carried.map((one) => one.to))].map((name) => `\`${name}\``).join(' and ')
+    change(`What the device did when the network came or went, it does for the bridge now. It is under ${names} of \`${DEVICE}\`.`)
+  }
+  for (const section of gone) {
+    // The rest of the section is gone, but these stay, so the page still changes what is inside them
+    if (!isMap(section.value) || !pairsOf(section.value).some(stays)) continue
+    removedNodes.delete(section.value)
+    for (const pair of pairsOf(section.value)) if (!stays(pair) && pair.value) removedNodes.add(pair.value)
+  }
   if (moved && isMap(api)) {
-    // The rest of `api` is gone, but these stay, so the page still changes what is inside them
-    removedNodes.delete(api)
-    for (const pair of pairsOf(api)) if (pair !== moved && pair.value) removedNodes.add(pair.value)
     idsIn(moved.value).forEach((id) => removedIds.delete(id))
     for (const pair of pairsOf(api)) if (pair !== moved) idsIn(pair.value).forEach((id) => removedIds.add(id))
   }
@@ -222,7 +271,7 @@ export function convert(input: string, key?: string): Result {
       }
     }
     if (['ota', 'safe_mode'].includes(name)) return
-    const triggers = pairsOf(value).map(keyOf).filter((key) => key.startsWith('on_'))
+    const triggers = pairsOf(value).filter((pair) => !stays(pair)).map(keyOf).filter((key) => key.startsWith('on_'))
     if (!triggers.length) return
     lost.push(
       name === 'mqtt' && triggers.some((trigger) => /message/.test(trigger))
@@ -313,7 +362,11 @@ export function convert(input: string, key?: string): Result {
       change(
         platform === 'safe_mode'
           ? 'The restart in safe mode is gone, because it waits for an update over Wi-Fi.'
-          : `\`${platform}\` is gone. The ESP-NOW page shows the signal, and if the device is there.`,
+          : platform === 'wifi_signal'
+            ? '`wifi_signal` is gone. In Home Assistant, the bridge gives each device the sensors “Signal strength”, “Packet loss” and “Last seen”.'
+            : platform === 'status'
+              ? '`status` is gone. In Home Assistant, the entities of a device are unavailable while it is away, and “Last seen” says since when.'
+              : `\`${platform}\` is gone, because the device is in no network anymore.`,
       )
     } else if (kind === 'update') {
       entity.remove()
@@ -546,13 +599,37 @@ export function convert(input: string, key?: string): Result {
       const service = pairOf(item as YAMLMap, 'service')
       if (service) replace(service.key, 'action')
     }
-    const from = start(pair.key)
-    const to = lineEnd(source, pairEnd(source, pair))
+    return movedLines(start(pair.key), lineEnd(source, pairEnd(source, pair)), 2)
+  }
+
+  /** The lines of the triggers for the network, as they go under the device */
+  function movedTriggers(): string[] {
+    const lines: string[] = []
+    for (const to of ['on_connect', 'on_disconnect']) {
+      const these = carried.filter((one) => one.to === to)
+      if (!these.length) continue
+      if (!these[0].items) {
+        const { pair } = these[0]
+        replace(pair.key, to)
+        lines.push(...movedLines(start(pair.key), lineEnd(source, pairEnd(source, pair)), 2))
+        continue
+      }
+      lines.push(`  ${to}:`)
+      for (const item of these.flatMap((one) => one.items!)) {
+        const from = lineStart(source, start(item)) + dashOf(source, item)
+        lines.push(...movedLines(from, lineEnd(source, end(source, item)), 4))
+      }
+    }
+    return lines
+  }
+
+  /** A part of the config at another place, with all that this page changed in it */
+  function movedLines(from: number, to: number, column: number): string[] {
     const inner = edits
       .filter((edit) => from <= edit.from && edit.to <= to)
       .map((edit) => ({ ...edit, from: edit.from - from, to: edit.to - from }))
-    const text = shift(apply(source.slice(from, to), inner), 2 - columnOf(source, from))
-    return text.split('\n').map((line, index) => (index ? line : `  ${line}`))
+    const text = shift(apply(source.slice(from, to), inner), column - columnOf(source, from))
+    return text.split('\n').map((line, index) => (index ? line : ' '.repeat(column) + line))
   }
 
   function replace(node: Node, text: string) {
@@ -595,7 +672,7 @@ export function convert(input: string, key?: string): Result {
     // An ESP8266 can't go back to its old firmware, so its owner has to decide that
     const updates = key && !isPart && find('esp32') ? ['  updates:', `    public_key: "${key}"`] : []
     if (updates.length) change('`updates` is new. With the key of your Home Assistant, new versions come over ESP-NOW and need no cable.')
-    block.push(`${DEVICE}:`, ...updates, ...(moved ? movedActions(moved) : []), '')
+    block.push(`${DEVICE}:`, ...updates, ...(moved ? movedActions(moved) : []), ...movedTriggers(), '')
   }
   if (packages.length) {
     const own = top.filter((pair) => !PARTS[keyOf(pair)] || removes(pair.value)).map(keyOf)

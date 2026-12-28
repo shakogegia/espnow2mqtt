@@ -54,7 +54,7 @@ Everything that has a `name` shows up in Home Assistant, with its unit and icon.
 |---|---|
 | `captive_portal`, `mqtt`, `web_server`, `http_request`, `improv_serial`, `bluetooth_proxy` | Remove it, because it needs a network |
 | `safe_mode`, also as a button or a switch | Remove it, because it waits for an update over Wi-Fi |
-| The sensors `wifi_signal` and `wifi_info`, and the binary sensor `status` | Remove them. The [ESP-NOW page](home-assistant.md) shows the signal, and if the device is there |
+| The sensors `wifi_signal` and `wifi_info`, and the binary sensor `status` | Remove them. In Home Assistant, the bridge gives each device the sensors **Signal strength**, **Packet loss** and **Last seen**, and the entities of a device are unavailable while it is away. The [ESP-NOW page](home-assistant.md) shows the same |
 | `platform: homeassistant` under `sensor`, `text_sensor` or `binary_sensor` | Change it to `platform: espnow2mqtt_device`, which [reads the state](device-actions.md#read-a-state) through the bridge |
 | `platform: homeassistant` under `switch`, `number`, `select`, `button` or `text` | Change it to `platform: espnow2mqtt_device`, which [controls the entity](device-actions.md#control-an-entity) through the bridge. A select also needs its `options` |
 | `platform: homeassistant` under `light` | Remove it. A `switch` as above turns the light on and off |
@@ -62,6 +62,7 @@ Everything that has a `name` shows up in Home Assistant, with its unit and icon.
 | `homeassistant.event` | Use [`espnow2mqtt_device.event`](device-actions.md#fire-an-event), which fires the same event |
 | `actions` under `api` | Move them to the [`actions`](types.md#actions) of `espnow2mqtt_device`. In Home Assistant they get a new name |
 | `api.connected` or `wifi.connected` in a condition | Ask [if the bridge answers](#connected) with `espnow2mqtt_device.connected` |
+| `on_connect` and `on_disconnect` under `wifi`, `on_client_connected` and `on_client_disconnected` under `api` | Move their actions to [`on_connect` and `on_disconnect`](#connected) of `espnow2mqtt_device`. They run when the bridge answers, and when it stops |
 | `platform: homeassistant` or `sntp` under `time` | [Take the time from the bridge](types.md#dates-and-times) with `platform: espnow2mqtt_device` |
 
 Does the device send video, sound or other large data? Then leave it on Wi-Fi. ESP-NOW is for short messages.
