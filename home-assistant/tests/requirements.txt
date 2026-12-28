@@ -6,5 +6,6 @@ aioesphomeapi==46.6.0
 esphome-dashboard-api==1.4.0  # as in the manifest of esphome
 playwright==1.66.1
 infrared-protocols==10.1.0  # as in the manifest of infrared
+rf-protocols==4.3.0  # as in the manifest of radio_frequency
 aiousbwatcher==1.1.2
 serialx==1.11.0

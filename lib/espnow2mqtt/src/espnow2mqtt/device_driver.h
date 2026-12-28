@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,6 +17,7 @@
 #include "espnow2mqtt/device.h"
 #include "espnow2mqtt/firmware.h"
 #include "espnow2mqtt/infrared.h"
+#include "espnow2mqtt/radio.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 #include "espnow2mqtt/report.h"
@@ -197,7 +199,8 @@ class DeviceDriver {
   //
   // on_command gets the bool of a Switch, the float of a Number, the EnumIndex
   // of a Select, the text of a Text, a Date, a Time or a DateTime, or true for a Button. For an
-  // InfraredEmitter, signal_of() has what to send. For an AlarmPanel, it gets a text, and
+  // InfraredEmitter, signal_of() has what to send, and for a RadioTransmitter, radio_signal_of().
+  // For an AlarmPanel, it gets a text, and
   // parse_alarm_command() has the action and the code in it: check the code. For a Notify,
   // it gets the message, which can be longer than any other text. For an Action, it gets the
   // values as JSON, and parse_action_values() reads them. For a light and the other kinds with
@@ -238,6 +241,9 @@ class DeviceDriver {
   bool scan(uint8_t scanner, std::string_view tag);
   // For an InfraredReceiver, with what it has just heard.
   bool hear(uint8_t receiver, const Signal& signal);
+  // The same for a RadioReceiver. Call it for all that the receiver hears: this leaves out noise,
+  // and the repeats that a remote sends for one press. It returns false for what it leaves out.
+  bool hear_radio(uint8_t receiver, const RadioSignal& signal);
   // For a Picture, with a whole JPEG file of up to 64 KB, which stays in memory until it has
   // left. False while the last one is still on its way.
   bool send_picture(uint8_t camera, std::shared_ptr<const uint8_t> data, size_t size);
@@ -298,6 +304,7 @@ class DeviceDriver {
 
   bool open_session(bool& woke, const std::optional<SigningKey>& update_key);
   bool queue_value(uint8_t entity, Value value);
+  bool is_a(uint8_t id, EntityKind kind) const;
   void keep_repeating(ReportItem item);
   void repeat_values();
   bool expires(const Entity& entity) const;
@@ -324,6 +331,7 @@ class DeviceDriver {
   std::vector<CommandHandler> on_command_;  // in the order of the entities
   std::vector<Attributes> attributes_;      // in the same order
   std::vector<Watch> watches_;
+  std::map<uint8_t, RadioFilter> radio_filters_;  // by the id of the receiver
   std::vector<ReportItem> repeated_;  // the last values, to report them again
   uint64_t repeat_at_ = 0;
   uint64_t repeat_expiring_at_ = 0;

@@ -194,6 +194,12 @@
     "values_too_long": {
       "message": "The values have {size} bytes together, and {most} are the limit. Use a shorter text"
     },
+    "radio_too_long": {
+      "message": "This radio signal has {count} times, which is more than a device can send"
+    },
+    "radio_modulation": {
+      "message": "The devices can't send a radio signal with the modulation {modulation}"
+    },
     "unknown_device": {
       "message": "There is no paired device with the address {mac}"
     },

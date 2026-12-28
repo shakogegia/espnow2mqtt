@@ -44,6 +44,7 @@ These two install from your browser, to try the bridge quickly:
 | One button, with a single, a double and a long press | Mains | [ESPHome](button-automation.md#double) |
 | A remote control with four buttons | Battery | [Arduino](../examples/remote/src/main.cpp) |
 | An infrared remote for the television or the air conditioner | Mains | [ESPHome](../examples/esphome/infrared.yaml) |
+| A radio remote for sockets, blinds or a cooker hood on 433 MHz | Mains | [ESPHome](../examples/esphome/radio.yaml) |
 
 ## Switch and move things
 

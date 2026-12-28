@@ -18,7 +18,8 @@ constexpr uint32_t kTrialMs = 5 * 60 * 1000;
 bool is_control(EntityKind kind) {
   return kind == EntityKind::Number || kind == EntityKind::Switch || kind == EntityKind::Select ||
          kind == EntityKind::Button || kind == EntityKind::Text || is_date_or_time(kind) ||
-         kind == EntityKind::InfraredEmitter || kind == EntityKind::AlarmPanel ||
+         kind == EntityKind::InfraredEmitter || kind == EntityKind::RadioTransmitter ||
+         kind == EntityKind::AlarmPanel ||
          // It controls nothing, but the bridge has to hear of the device now and then
          kind == EntityKind::Notify || kind == EntityKind::Presence || has_attributes(kind) ||
          kind == EntityKind::Action;
@@ -63,6 +64,8 @@ bool fits(EntityKind kind, const Value& value) {
       return std::holds_alternative<Part>(value);
     case EntityKind::InfraredEmitter:
       return signal_of(value).has_value();
+    case EntityKind::RadioTransmitter:
+      return radio_signal_of(value).has_value();
     default:
       return has_attributes(kind) && std::holds_alternative<Attributes>(value);
   }
@@ -383,8 +386,25 @@ bool DeviceDriver::scan(uint8_t scanner, std::string_view tag) {
 
 bool DeviceDriver::hear(uint8_t receiver, const Signal& signal) {
   if (!session_) return accepted("hear", Error::NotStarted);
+  if (!is_a(receiver, EntityKind::InfraredReceiver)) return accepted("hear", Error::BadValue);
   const Result<Bytes> content = encode(signal);
   return accepted("hear", content ? session_->add_content(receiver, *content) : content.error());
+}
+
+bool DeviceDriver::hear_radio(uint8_t receiver, const RadioSignal& signal) {
+  if (!session_) return accepted("hear_radio", Error::NotStarted);
+  if (!is_a(receiver, EntityKind::RadioReceiver)) return accepted("hear_radio", Error::BadValue);
+  const Result<Bytes> content = encode(signal);
+  // Too long for a remote, or nothing at all. That is no fault, so the log stays quiet
+  if (!content) return false;
+  const size_t parts = (content->size() + kPartSize - 1) / kPartSize;
+  if (!radio_filters_[receiver].passes(signal, parts, port_.now_ms())) return false;
+  return accepted("hear_radio", session_->add_content(receiver, *content));
+}
+
+bool DeviceDriver::is_a(uint8_t id, EntityKind kind) const {
+  const Entity* entity = find_entity(description_, id);
+  return entity && entity->kind == kind;
 }
 
 bool DeviceDriver::send_picture(uint8_t camera, std::shared_ptr<const uint8_t> data, size_t size) {

@@ -51,18 +51,27 @@ enum class EntityKind : uint8_t {
   // Runs something on the device with the values that Home Assistant gives it. It has no state
   // and no entity in Home Assistant. Its values are in action.h
   Action = 31,
+  // They have no state. A signal is a Part or several, see radio.h
+  RadioTransmitter = 32,
+  RadioReceiver = 33,
 };
 
 // What happens on such an entity is reported once and never again.
 inline bool happens_once(EntityKind kind) {
   return kind == EntityKind::Event || kind == EntityKind::Tag ||
-         kind == EntityKind::InfraredReceiver || kind == EntityKind::Picture;
+         kind == EntityKind::InfraredReceiver || kind == EntityKind::Picture ||
+         kind == EntityKind::RadioReceiver;
 }
 
 // What goes to it or comes from it can be too long for one packet. No later one replaces it.
 inline bool comes_in_parts(EntityKind kind) {
   return kind == EntityKind::InfraredEmitter || kind == EntityKind::InfraredReceiver ||
-         kind == EntityKind::Notify || kind == EntityKind::Action;
+         kind == EntityKind::Notify || kind == EntityKind::Action ||
+         kind == EntityKind::RadioTransmitter || kind == EntityKind::RadioReceiver;
+}
+
+inline bool is_radio(EntityKind kind) {
+  return kind == EntityKind::RadioTransmitter || kind == EntityKind::RadioReceiver;
 }
 
 struct Range {
@@ -102,7 +111,8 @@ struct Entity {
   std::vector<std::string> options{};
   // Of a Number, a color temperature in mireds, a fan's speeds (only max counts), the
   // target temperatures of a thermostat or a water heater, or the length of a Text. The max
-  // of a Presence is for how many seconds the device can be silent and still be home.
+  // of a Presence is for how many seconds the device can be silent and still be home. Of a
+  // radio, the frequencies that it can use, in kHz. Without it, that is any.
   std::optional<Range> range{};
   std::vector<AttrSpec> attributes{};
   uint8_t hints{};  // such as kHintPassword. They need a bridge from 0.34.0 on

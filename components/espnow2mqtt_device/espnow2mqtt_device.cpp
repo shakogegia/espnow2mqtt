@@ -402,6 +402,49 @@ void Espnow2MqttDevice::add(const char *key, Infrared *infrared) {
 }
 #endif
 
+#ifdef USE_RADIO_FREQUENCY
+void Espnow2MqttDevice::add(const char *key, radio_frequency::RadioFrequency *radio) {
+  using namespace radio_frequency;
+  static_assert(RADIO_FREQUENCY_MODULATION_OOK == static_cast<int>(e2m::Modulation::OnOff));
+  Entry entry{};
+  entry.entity = radio;
+  entry.describe = [key, radio] {
+    // Those of ESPHome do one of the two. One that does both can only send here
+    const bool hears = !radio->get_supports_transmitter();
+    e2m::Entity described =
+        describe(hears ? e2m::EntityKind::RadioReceiver : e2m::EntityKind::RadioTransmitter, key, radio);
+    const RadioFrequencyTraits &traits = radio->get_traits();
+    // Whole kHz, because a float has no room for all of the Hz. Home Assistant refuses a frequency
+    // that is outside, so the range is never smaller than that of the radio
+    const uint32_t min = traits.get_frequency_min_hz() / 1000;
+    const uint32_t max = traits.get_frequency_max_hz() / 1000 + (traits.get_frequency_max_hz() % 1000 != 0);
+    if (min > 0 && max >= min)
+      described.range = e2m::Range{static_cast<float>(min), static_cast<float>(max), 0};
+    return described;
+  };
+  entry.subscribe = [this, radio](uint8_t id) {
+    radio->add_on_receive_callback([this, id](remote_base::RemoteReceiveData data) {
+      if (!this->usable_())
+        return;
+      const auto timings = data.get_raw_data();
+      if (this->device_->hear_radio(id, {0, e2m::Modulation::OnOff, 1, {timings.begin(), timings.end()}}))
+        this->urgent_ = true;
+    });
+  };
+  entry.obey = [radio](const e2m::Value &value) {
+    if (const auto signal = e2m::radio_signal_of(value)) {
+      radio->make_call()
+          .set_frequency(signal->frequency)
+          .set_modulation(static_cast<RadioFrequencyModulation>(signal->modulation))
+          .set_repeat_count(signal->times)
+          .set_raw_timings(signal->timings)
+          .perform();
+    }
+  };
+  this->entries_.push_back(std::move(entry));
+}
+#endif
+
 #ifdef USE_CAMERA
 void Espnow2MqttDevice::add(const char *key, camera::Camera *camera) {
   this->photographers_.push_back(std::make_unique<Photographer>(this, camera));

@@ -208,6 +208,7 @@ export const EXAMPLES = {
     fan: "A fan",
     humidifier: "A humidifier",
     infrared: "An infrared remote",
+    radio: "A radio remote for 433 MHz",
     "tag-reader": "A reader for NFC cards",
     "state-display": "A display for states",
     "message-display": "A display for messages",

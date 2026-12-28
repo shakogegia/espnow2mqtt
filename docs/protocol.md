@@ -305,7 +305,7 @@ A list stays valid over a reconnect to the broker. If the broker hasn't sent it 
 - The device saves the id of the batch to flash and then applies the commands. It ignores a batch with the id that it saved last, and confirms it again.
 - A `Set` with `commands_waiting` means that more commands follow after this batch.
 - When a new description changes the kind, key, options, range or attributes of an entity, the bridge drops the waiting commands for it.
-- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A command for a `Lock`, a `Siren`, an `InfraredEmitter`, an `AlarmPanel`, a `Vacuum`, a `LawnMower`, or a `Cover` with the `device_class` `door`, `garage` or `gate`, expires after 60 seconds, so that no door opens, no siren sounds and no blade turns long after somebody asked for it. So does every command for a device that listens, because it normally gets one at once. A command for an entity with the `entity_category` `config` never expires, except for a `Button`, a `Cover`, a `Valve`, a `Lock`, a `Siren`, an `InfraredEmitter`, an `AlarmPanel`, a `Vacuum` or a `LawnMower`. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
+- A command expires after the `expire_after_s` of the description, or after 1 hour if that is 0. A command for a `Lock`, a `Siren`, an `InfraredEmitter`, a `RadioTransmitter`, an `AlarmPanel`, a `Vacuum`, a `LawnMower`, or a `Cover` with the `device_class` `door`, `garage` or `gate`, expires after 60 seconds, so that no door opens, no siren sounds and no blade turns long after somebody asked for it. So does every command for a device that listens, because it normally gets one at once. A command for an entity with the `entity_category` `config` never expires, except for a `Button`, a `Cover`, a `Valve`, a `Lock`, a `Siren`, an `InfraredEmitter`, a `RadioTransmitter`, an `AlarmPanel`, a `Vacuum` or a `LawnMower`. The bridge drops an expired command, also from a frozen batch. The rest of the batch keeps its id.
 - Commands live in the bridge's RAM, and a reboot of the bridge drops them. Settings, the ones that never expire, are also in flash until the device confirms them. After a reboot they go out in a batch with a new id, so a device can get a setting twice if its confirm got lost before the reboot.
 
 ### Block
@@ -444,10 +444,12 @@ This is not a field of its own, because bridges before 0.32.0 refuse a descripti
 | 29 | `LawnMower` | The attribute `Task` |
 | 30 | `Picture` | |
 | 31 | `Action` | Its options name its values, each as `name:type` |
+| 32 | `RadioTransmitter` | `range` in kHz if it can't use every frequency, from more than 0 to 4290000 |
+| 33 | `RadioReceiver` | The same |
 
-The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, those from 17 to 30 came after it, and 31 came after 0.34.0. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
+The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, those from 17 to 30 came after it, 31 came after 0.34.0, and 32 and 33 came after 0.43.1. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
 
-A `Tag` is a scanner for tags. Like an `Event`, it has no state, and each scan is reported once. The same goes for the [signals](#signals) of an `InfraredReceiver`. An `InfraredEmitter` has no state either.
+A `Tag` is a scanner for tags. Like an `Event`, it has no state, and each scan is reported once. The same goes for the [signals](#signals) of an `InfraredReceiver`. An `InfraredEmitter` has no state either. A `RadioReceiver` and a `RadioTransmitter` are the same for [radio signals](#radio-signals).
 
 The options of an `AlarmPanel` say what it can do: `arm_home`, `arm_away`, `arm_night`, `arm_vacation`, `arm_custom_bypass` and `trigger`. It can always be disarmed. The option `code` means that disarming needs a code of digits, `code_text` a code of any characters, and `code_to_arm` that arming needs it, too. The description never has the code itself.
 
@@ -585,6 +587,21 @@ The content for an `InfraredEmitter` and an `InfraredReceiver` is a list of numb
 2. The times in microseconds, each from 1 to 1000000. The light is on for the first one, off for the second, and so on.
 
 A television's signal has about 70 times and fits one packet. That of an air conditioner can have several hundred.
+
+#### Radio signals
+
+The content for a `RadioTransmitter` and a `RadioReceiver`:
+
+| Field | Type | Value |
+|---|---|---|
+| `modulation` | `u8` | 0: the radio wave is on or off. Any other value fails with `BadValue` |
+| `times` | `u8` | How many times to send the signal, one right after the other. At least 1, and always 1 from a receiver |
+| `frequency` | number | In Hz, or 0 if it isn't known. A transmitter always gets one |
+| times | numbers | In microseconds, each from 1 to 1000000. The radio wave is on for the first one, off for the second, and so on |
+
+The numbers have 7 bits a byte, as those of [signals](#signals).
+
+A receiver on 433 MHz hears noise and the neighbors all the time. So a device sends only a signal with at least 16 times. The same signal again within 250 ms is the same press of a button, and the device leaves it out. It sends at most 12 parts in a row, and then one more every 500 ms.
 
 #### Messages
 
@@ -929,6 +946,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/log` | bridge to Home Assistant's integration | no | [Log message](#log-message) |
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
 | `espnow2mqtt/<mac>/actions` | bridge to Home Assistant's integration | yes | The [actions](#values-of-an-action) of the device, if it has any |
+| `espnow2mqtt/<mac>/radio` | bridge to Home Assistant's integration | yes | The [radios](#radios) of the device, if it has any |
 | `espnow2mqtt/<mac>/place` | bridge to Home Assistant's integration | no | [Place message](#place-message), while somebody looks for a good place |
 | `espnow2mqtt/<mac>/may_read` | Home Assistant's integration to bridge | yes | [Who may read a state](#who-may-read-a-state). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
@@ -1039,6 +1057,7 @@ The device notices that its bridge doesn't answer and [searches](#finding-the-br
 | `Time` | A time such as `07:30:00` or `07:30`. Parts of a second are dropped | `Str` |
 | `DateTime` | Both, with a time zone, such as `2026-12-25T08:30:00+01:00`. The bridge changes it to UTC | `Str` |
 | `InfraredEmitter` | The frequency in Hz and the times in microseconds, with commas between them, such as `38000,9000,-4500,560`. The light is off for a negative time. Times in a row with the same sign are added up, and what comes before the first light is left out | One `Part` or several |
+| `RadioTransmitter` | `OOK`, the frequency in Hz, how many times to send it, from 1 to 255, and the times in microseconds, with commas between them, such as `OOK,433920000,10,350,-10850,1050,-350`. The rest is as for an `InfraredEmitter` | One `Part` or several |
 | `AlarmPanel` | `DISARM`, or `ARM_HOME`, `ARM_AWAY`, `ARM_NIGHT`, `ARM_VACATION`, `ARM_CUSTOM_BYPASS` or `TRIGGER` if its options have it. After a space, the code that somebody typed, if any. At most 63 bytes in all | `Str`, the same text. The device checks the code |
 | `Notify` | Any text that isn't empty | One `Part` or several |
 | `Action` | A JSON object with the [values](#values-of-an-action) that the entity names, of up to 1980 bytes | One `Part` or several |
@@ -1235,6 +1254,7 @@ Each entity kind maps to one platform.
 | `Button` | `button` | none | yes | | no |
 | `InfraredEmitter` | `infrared` | none | yes | `schema` is `emitter`, and `command_template` | no |
 | `InfraredReceiver` | `infrared` | event topic of the entity | no | `schema` is `receiver` | no |
+| `RadioTransmitter`, `RadioReceiver` | none: they are no components, but have a [message of their own](#radios) | | | | |
 | `Text` | `text` | state topic | yes | `min`, `max` from `range`, or 0 and 63 | no |
 | `Light` | `light` | state topic | yes | `schema` is `template` | no |
 | `Cover`, `Valve`, `Lock`, `Fan` | `cover`, `valve`, `lock`, `fan` | state topic | yes | One topic key and one template key per attribute | no |
@@ -1281,6 +1301,21 @@ Every component has these keys, in this order, when they apply.
 
 - Only the `sensor` and `binary_sensor` platforms accept `expire_after`.
 - All other optional entity fields pass through unchanged. Home Assistant drops keys that a platform does not support.
+
+### Radios
+
+Home Assistant's MQTT integration has no radios, and it refuses a device with a component that it doesn't know. So the bridge publishes the `RadioTransmitter` and `RadioReceiver` entities of a device to `espnow2mqtt/<mac>/radio`, and Home Assistant's integration makes an entity of each, on the device that MQTT has made. The payload has them by their `key`, as `components` in the [discovery payload](#discovery-payload):
+
+| Key | Value | Present |
+|---|---|---|
+| `platform` | `radio_frequency` | Always |
+| `name`, `unique_id`, `entity_category`, `icon`, `enabled_by_default` | As for every component | As for every component |
+| `schema` | `transmitter` or `receiver` | Always |
+| `command_topic` | `espnow2mqtt/<mac>/set/<key>` | `RadioTransmitter` |
+| `state_topic` | `espnow2mqtt/<mac>/event/<key>` | `RadioReceiver` |
+| `min_frequency`, `max_frequency` | The `range` in Hz | With a `range` |
+
+A device without radios has no such topic, and the bridge clears it when the last radio goes, and after **Forget device**.
 
 ### Update message
 
@@ -1490,7 +1525,7 @@ An attribute that is unknown is missing from the object, and `Unknown` makes it 
 
 After **Forget device**, or when a new description drops an entity, changes its kind or gives it an `expire_after`, the bridge publishes an empty retained message on the state topic. That removes the old value from the broker. Home Assistant ignores it.
 
-An event message goes to `espnow2mqtt/<mac>/event/<key>` for each `Event` item with an `Enum` tag. Its payload is `{"event_type":"<option>"}`. For a `Tag` item with a `Str` tag, it is `{"tag":"<id>"}`. An item of either kind with the `Unknown` tag sends nothing. For a signal, it is such as `{"modulation":38000,"timings":[9000,-4500,560]}`, without `modulation` if the frequency is 0.
+An event message goes to `espnow2mqtt/<mac>/event/<key>` for each `Event` item with an `Enum` tag. Its payload is `{"event_type":"<option>"}`. For a `Tag` item with a `Str` tag, it is `{"tag":"<id>"}`. An item of either kind with the `Unknown` tag sends nothing. For a signal, it is such as `{"modulation":38000,"timings":[9000,-4500,560]}`, without `modulation` if the frequency is 0. For a [radio signal](#radio-signals), it is such as `{"frequency":433920000,"modulation":"OOK","timings":[350,-1050]}`, without `frequency` if that is 0.
 
 Items for `Button` entities are ignored. Mapping fails with `UnknownEntity` when an item's `entity_id` is not in the description. It fails with `BadValue` when an `Enum` index is outside the options, when an `Event` item has a tag other than `Enum` or `Unknown`, or when a `Tag` item has one other than `Str` or `Unknown`.
 

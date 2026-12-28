@@ -110,7 +110,7 @@ inline const char* error_text(Error error) {
     case Error::MissingOptions:
       return "an event, a select, an effect, a mode or a preset needs options, and a thermostat needs modes";
     case Error::MissingRange:
-      return "a number, a color temperature, a fan's speed or a target temperature needs a range that makes sense";
+      return "a number, a color temperature, a fan's speed, a target temperature or a radio needs a range that makes sense";
     case Error::BadValue:
       return "the value does not fit the entity";
     case Error::UnknownEntity:

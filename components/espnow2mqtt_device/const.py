@@ -18,6 +18,7 @@ from esphome.components import (
     light,
     lock,
     number,
+    radio_frequency,
     remote_base,
     select,
     sensor,
@@ -79,6 +80,7 @@ CONF_PRESENCE = "presence"
 CONF_PRODUCT = "product"
 CONF_PUBLIC_KEY = "public_key"
 CONF_RECEIVER = "receiver"
+CONF_RADIO_FREQUENCIES = "radio_frequencies"
 CONF_RELAY = "relay"
 CONF_RELAY_SWITCH = "relay_switch"
 CONF_REMOTE_RECEIVER_ID = "remote_receiver_id"
@@ -178,6 +180,7 @@ ENTITY_LISTS = {
     CONF_WATER_HEATERS: water_heater.WaterHeater,
     CONF_ALARM_CONTROL_PANELS: alarm_control_panel.AlarmControlPanel,
     CONF_CAMERAS: esp32_camera.ESP32Camera,
+    CONF_RADIO_FREQUENCIES: radio_frequency.RadioFrequency,
 }
 
 
@@ -193,7 +196,14 @@ DESCRIBED = (
 CHOICES = {CONF_SELECTS: CONF_OPTIONS, CONF_EVENTS: CONF_EVENT_TYPES}
 MAX_CHOICES = 255  # their count is one byte
 # The decimals, the range, and the count of the choices
-FIXED_SIZES = {CONF_SENSORS: 3, CONF_NUMBERS: 12, CONF_TEXTS: 12, CONF_SELECTS: 1, CONF_EVENTS: 1}
+FIXED_SIZES = {
+    CONF_SENSORS: 3,
+    CONF_NUMBERS: 12,
+    CONF_TEXTS: 12,
+    CONF_RADIO_FREQUENCIES: 12,
+    CONF_SELECTS: 1,
+    CONF_EVENTS: 1,
+}
 
 HINTS = {CONF_NUMBERS: ("BOX", "SLIDER"), CONF_TEXTS: ("PASSWORD",)}  # the modes that take a hint
 HINTS_SIZE = 8  # what is in front of all hints

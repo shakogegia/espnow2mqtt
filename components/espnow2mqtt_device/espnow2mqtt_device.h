@@ -87,6 +87,9 @@
 #ifdef USE_WATER_HEATER
 #include "esphome/components/water_heater/water_heater.h"
 #endif
+#ifdef USE_RADIO_FREQUENCY
+#include "esphome/components/radio_frequency/radio_frequency.h"
+#endif
 
 #ifdef USE_ESPNOW2MQTT_INFRARED
 #include "esphome/components/remote_base/remote_base.h"
@@ -424,6 +427,9 @@ class Espnow2MqttDevice final : public Component {
 #endif
 #ifdef USE_ESPNOW2MQTT_INFRARED
   void add(const char *key, Infrared *infrared);
+#endif
+#ifdef USE_RADIO_FREQUENCY
+  void add(const char *key, radio_frequency::RadioFrequency *radio);
 #endif
 #ifdef USE_ALARM_CONTROL_PANEL
   void add(const char *key, alarm_control_panel::AlarmControlPanel *alarm);

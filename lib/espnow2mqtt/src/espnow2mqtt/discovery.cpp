@@ -17,11 +17,14 @@
 #include "espnow2mqtt/infrared.h"
 #include "espnow2mqtt/links.h"
 #include "espnow2mqtt/pairing.h"
+#include "espnow2mqtt/radio.h"
 #include "espnow2mqtt/state_cache.h"
 #include "espnow2mqtt/units.h"
 
 namespace e2m {
 namespace {
+
+constexpr std::string_view kOnOffKeying = "OOK";  // as Home Assistant calls it
 
 // Other: it has a state, but Home Assistant has no state_topic for it.
 enum class Feed : uint8_t { None, State, Event, Other };
@@ -71,6 +74,8 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::Picture,      "image",         Feed::None,  false,  false,  false, false},
     // Home Assistant has no entity for it, so it gets a topic for its values and nothing else
     {EntityKind::Action,       "",              Feed::None,  true,   false,  false, false},
+    {EntityKind::RadioTransmitter, "radio_frequency", Feed::None,  true,  false, false, false},
+    {EntityKind::RadioReceiver,    "radio_frequency", Feed::Event, false, false, false, false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -82,6 +87,10 @@ constexpr bool rows_follow_kind_values() {
 static_assert(rows_follow_kind_values());
 
 const Platform& platform(EntityKind kind) { return kPlatforms[static_cast<size_t>(kind) - 1]; }
+
+// Home Assistant's MQTT integration has no radio, and refuses a device with a component that it
+// doesn't know. The integration of this project makes these entities: see radio_message()
+bool is_in_discovery(EntityKind kind) { return !platform(kind).name.empty() && !is_radio(kind); }
 
 struct OptionalField {
   std::optional<std::string> Entity::*member;
@@ -487,6 +496,8 @@ std::string bridge_availability(const BridgeId& bridge) {
   return JsonObject().string("topic", bridge.topic(kAvailabilityPart)).str();
 }
 
+std::string hertz(float khz) { return std::to_string(std::llround(double{khz} * 1000)); }
+
 std::string component(const Mac& device, const BridgeId& bridge, const Description& description,
                       const Entity& entity) {
   const Platform& p = platform(entity.kind);
@@ -504,7 +515,8 @@ std::string component(const Mac& device, const BridgeId& bridge, const Descripti
       if (entity.kind == EntityKind::Tag) {
         c.string("topic", event_topic(device, entity.key))
             .string("value_template", "{{ value_json['tag'] }}");
-      } else if (entity.kind == EntityKind::InfraredReceiver) {
+      } else if (entity.kind == EntityKind::InfraredReceiver ||
+                 entity.kind == EntityKind::RadioReceiver) {
         c.string("state_topic", event_topic(device, entity.key)).string("schema", "receiver");
       } else {
         c.string("state_topic", event_topic(device, entity.key))
@@ -522,6 +534,10 @@ std::string component(const Mac& device, const BridgeId& bridge, const Descripti
     // Not as JSON, which is longer. The timings contain the repeats
     c.string("schema", "emitter")
         .string("command_template", "{{ ([modulation or 0] + timings) | join(',') }}");
+  }
+  if (entity.kind == EntityKind::RadioTransmitter) c.string("schema", "transmitter");
+  if (is_radio(entity.kind) && entity.range) {
+    c.raw("min_frequency", hertz(entity.range->min)).raw("max_frequency", hertz(entity.range->max));
   }
   if (entity.kind == EntityKind::AlarmPanel) add_alarm(c, entity);
   if (entity.kind == EntityKind::Picture) {
@@ -637,7 +653,7 @@ bool same_component(const Entity& a, const Entity& b) {
 // If Home Assistant keeps what it has for an entity of the description before. For an entity
 // that it never had, such as an Action, there is nothing to take away.
 bool has_component(const Description& description, const Entity& entity) {
-  if (platform(entity.kind).name.empty()) return true;
+  if (!is_in_discovery(entity.kind)) return true;
   return std::any_of(description.entities.begin(), description.entities.end(),
                      [&](const Entity& e) { return same_component(e, entity); });
 }
@@ -780,35 +796,85 @@ std::string state_text(const Entity& entity, const Value& value) {
   return "None";  // unknown, for every platform of Home Assistant that has a state
 }
 
-std::string signal_text(const Signal& signal) {
-  std::string timings;
-  for (const int32_t timing : signal.timings) {
-    if (!timings.empty()) timings += ',';
-    timings += std::to_string(timing);
+std::string timings_array(const std::vector<int32_t>& timings) {
+  std::string text = "[";
+  for (const int32_t timing : timings) {
+    if (text.size() > 1) text += ',';
+    text += std::to_string(timing);
   }
+  return text + "]";
+}
+
+std::string signal_text(const Signal& signal) {
   JsonObject json;
   if (signal.frequency > 0) json.raw("modulation", std::to_string(signal.frequency));
-  return json.raw("timings", "[" + timings + "]").str();
+  return json.raw("timings", timings_array(signal.timings)).str();
+}
+
+std::string radio_text(const RadioSignal& signal) {
+  JsonObject json;
+  if (signal.frequency > 0) json.raw("frequency", std::to_string(signal.frequency));
+  return json.string("modulation", kOnOffKeying)
+      .raw("timings", timings_array(signal.timings))
+      .str();
+}
+
+// Reads numbers with commas between them.
+class Numbers {
+ public:
+  explicit Numbers(std::string_view text) : at_(text.data()), end_(text.data() + text.size()) {}
+
+  template <class T>
+  bool first(T& number) {
+    const std::from_chars_result parsed = std::from_chars(at_, end_, number);
+    at_ = parsed.ptr;
+    return parsed.ec == std::errc();
+  }
+
+  template <class T>
+  bool next(T& number) {
+    return at_ != end_ && *at_++ == ',' && first(number);
+  }
+
+  bool rest(std::vector<int32_t>& timings) {
+    while (at_ != end_) {
+      int32_t timing = 0;
+      if (!next(timing)) return false;
+      timings.push_back(timing);
+    }
+    return true;
+  }
+
+ private:
+  const char* at_;
+  const char* end_;
+};
+
+template <class S>
+Result<Value> signal_value(const S& signal) {
+  Result<Bytes> content = encode(signal);
+  return content ? Result<Value>(Part{0, 1, std::move(*content)}) : content.error();
 }
 
 // The frequency and the timings, with commas between them.
 Result<Value> parse_signal(std::string_view text) {
   Signal signal;
-  const char* at = text.data();
-  const char* const end = at + text.size();
-  auto next = [&](auto& number) {
-    const std::from_chars_result parsed = std::from_chars(at, end, number);
-    at = parsed.ptr;
-    return parsed.ec == std::errc();
-  };
-  if (!next(signal.frequency)) return Error::BadValue;
-  while (at != end) {
-    int32_t timing = 0;
-    if (*at++ != ',' || !next(timing)) return Error::BadValue;
-    signal.timings.push_back(timing);
+  Numbers numbers(text);
+  if (!numbers.first(signal.frequency) || !numbers.rest(signal.timings)) return Error::BadValue;
+  return signal_value(signal);
+}
+
+// The modulation, the frequency, how often to send it, and the timings.
+Result<Value> parse_radio_signal(std::string_view text) {
+  const size_t comma = text.find(',');
+  if (comma == text.npos || text.substr(0, comma) != kOnOffKeying) return Error::BadValue;
+  RadioSignal signal;
+  Numbers numbers(text.substr(comma + 1));
+  if (!numbers.first(signal.frequency) || signal.frequency == 0 || !numbers.next(signal.times) ||
+      !numbers.rest(signal.timings)) {
+    return Error::BadValue;
   }
-  Result<Bytes> content = encode(signal);
-  return content ? Result<Value>(Part{0, 1, std::move(*content)}) : content.error();
+  return signal_value(signal);
 }
 
 }  // namespace
@@ -848,7 +914,7 @@ std::string discovery_payload(const Mac& device, const BridgeId& bridge,
                               const Description& description) {
   JsonObject json = open_payload(device, bridge, description, description.entities.size());
   for (const Entity& entity : description.entities) {
-    if (platform(entity.kind).name.empty()) continue;
+    if (!is_in_discovery(entity.kind)) continue;
     json.raw(entity.key, component(device, bridge, description, entity));
   }
   return close_payload(device, bridge, description, json);
@@ -859,6 +925,21 @@ namespace {
 bool has_actions(const Description& description) {
   return std::any_of(description.entities.begin(), description.entities.end(),
                      [](const Entity& e) { return e.kind == EntityKind::Action; });
+}
+
+bool has_radio(const Description& description) {
+  return std::any_of(description.entities.begin(), description.entities.end(),
+                     [](const Entity& e) { return is_radio(e.kind); });
+}
+
+std::string radio_topic(const Mac& device) { return "espnow2mqtt/" + mac_text(device) + "/radio"; }
+
+Message radio_message(const Mac& device, const BridgeId& bridge, const Description& description) {
+  JsonObject radios;
+  for (const Entity& entity : description.entities) {
+    if (is_radio(entity.kind)) radios.raw(entity.key, component(device, bridge, description, entity));
+  }
+  return {radio_topic(device), radios.str()};
 }
 
 }  // namespace
@@ -979,6 +1060,7 @@ std::vector<Message> device_discovery(const Mac& device, const BridgeId& bridge,
   }
   messages.push_back({topic, discovery_payload(device, bridge, description)});
   if (has_actions(description)) messages.push_back(actions_message(device, description));
+  if (has_radio(description)) messages.push_back(radio_message(device, bridge, description));
   return messages;
 }
 
@@ -995,6 +1077,13 @@ Result<std::vector<Message>> report_messages(const Mac& device, const Descriptio
       const std::optional<Signal> signal = signal_of(item.value);
       if (!signal) return Error::BadValue;
       events.push_back({event_topic(device, entity.key), signal_text(*signal)});
+      continue;
+    }
+    if (entity.kind == EntityKind::RadioReceiver) {
+      if (std::get<Part>(item.value).count > 1) continue;
+      const std::optional<RadioSignal> signal = radio_signal_of(item.value);
+      if (!signal) return Error::BadValue;
+      events.push_back({event_topic(device, entity.key), radio_text(*signal)});
       continue;
     }
     if (entity.kind == EntityKind::AlarmPanel && std::holds_alternative<std::string>(item.value)) {
@@ -1030,6 +1119,9 @@ std::vector<Message> state_removals(const Mac& device, const Description& previo
   }
   if (has_actions(previous) && (!next || !has_actions(*next))) {
     messages.push_back(actions_message(device, Description{}));
+  }
+  if (has_radio(previous) && (!next || !has_radio(*next))) {
+    messages.push_back({radio_topic(device), ""});
   }
   return messages;
 }
@@ -1216,6 +1308,7 @@ Result<Value> parse_command(const Entity& entity, std::string_view payload) {
     return text ? Result<Value>(Value(std::move(*text))) : Error::BadValue;
   }
   if (entity.kind == EntityKind::InfraredEmitter) return parse_signal(payload);
+  if (entity.kind == EntityKind::RadioTransmitter) return parse_radio_signal(payload);
   if (entity.kind == EntityKind::Notify) {
     if (payload.empty()) return Error::BadValue;
     payload = cut(payload, kMaxContent);  // the start of a long message is better than nothing

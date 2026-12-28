@@ -830,6 +830,28 @@ infrared:
                 )
                 self.assertNotIn("can't show this kind of entity", output)
 
+    def test_radios(self):
+        chip = BASE.split("\nsensor:")[0]
+        parts = """
+remote_transmitter: {id: sender, pin: 6, carrier_duty_percent: 100%}
+remote_receiver: {id: ear, pin: 7}
+radio_frequency:
+  - {platform: ir_rf_proxy, name: Radio, frequency: 433.92MHz, remote_transmitter_id: sender}
+  - {platform: ir_rf_proxy, name: Old remotes, id: remotes, remote_receiver_id: ear}
+"""
+        for options, keys in (
+            ("", ["radio", "remotes"]),
+            (" {radio_frequencies: [remotes]}", ["remotes"]),
+        ):
+            with self.subTest(options=options):
+                code, output, main = esphome(
+                    ["compile", "--only-generate"], f"{chip}{parts}espnow2mqtt_device:{options}\n"
+                )
+                self.assertEqual(code, 0, output)
+                self.assertEqual(re.findall(r"->add\(\"(\w+)\", \w+\);", main), keys)
+                self.assertNotIn("can't show this kind of entity", output)
+                self.assertEqual("add 'Radio' to 'radio_frequencies'" in output, bool(options))
+
     def test_a_device_with_nothing_to_show_says_so(self):
         chip = self.CONFIG.split("\nsensor:")[0]
         text = f"{chip}\nsensor: [{{platform: internal_temperature, id: inside%s}}]\nespnow2mqtt_device: {{%s}}\n"
