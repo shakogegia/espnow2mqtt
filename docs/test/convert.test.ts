@@ -281,6 +281,25 @@ test('an action for several entities is one action for each of them', () => {
   }
 })
 
+test('a device that opens a door or belongs to an alarm gets a to-do for a pairing code', () => {
+  const config = (more: string) => `${ESP}${WIFI}api:\n${more}`
+  const code = /^(\d+): This device (can open a door|belongs to an alarm)\. On Wi-Fi, the password kept strangers out\. Here, give it a `pairing_code`/
+  const lock = 'lock:\n  - platform: template\n    name: Front door\n    optimistic: true\n'
+  const door = convert(config(lock))
+  assert.match(todos(config(lock))[0], code)
+  assert.equal(door.text.split('\n')[door.todos[0].line! - 1], '  - platform: template')
+  assert.equal(door.todos[0].link?.page, 'pairing#code')
+  const garage = (kind: string) => `cover:\n  - platform: template\n    name: Garage\n    device_class: ${kind}\n    optimistic: true\n`
+  assert.match(todos(config(garage('garage')))[0], /can open a door/)
+  assert.match(todos(config('alarm_control_panel:\n  platform: template\n  name: Alarm\n  codes: ["1234"]\n'))[0], /belongs to an alarm/)
+  // A blind lets nobody in, and neither does what Home Assistant doesn't see
+  assert.deepEqual(todos(config(garage('blind'))), [])
+  assert.deepEqual(todos(config(lock.replace('name: Front door', 'id: front_door'))), [])
+  // With a code, nothing is left
+  const done = door.text.replace('espnow2mqtt_device:\n', 'espnow2mqtt_device:\n  pairing_code: "481516"\n')
+  assert.deepEqual(todos(done), [])
+})
+
 test('a config with more entities than a device can have says so', () => {
   const relays = (count: number) => Array.from({ length: count }, (_, i) => `  - platform: gpio\n    pin: ${i}\n    name: Relay ${i}\n`).join('')
   // Without a name, or internal, an entity doesn't count. Nor does a name in an automation
