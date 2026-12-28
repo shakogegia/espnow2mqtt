@@ -122,7 +122,7 @@ async def ws_pair(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Let one device pair during the next two minutes."""
-    await get_hub(hass).async_pair(msg["bridge"], msg["code"])
+    await get_hub(hass).bridge_actions.async_pair(msg["bridge"], msg["code"])
     connection.send_result(msg["id"])
 
 
@@ -135,7 +135,7 @@ async def ws_stop_pairing(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Stop pairing before the time is up."""
-    await get_hub(hass).async_stop_pairing(msg["bridge"])
+    await get_hub(hass).bridge_actions.async_stop_pairing(msg["bridge"])
     connection.send_result(msg["id"])
 
 
@@ -436,7 +436,7 @@ async def ws_set_led(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Set the pin of the LED on the bridge's board."""
-    await get_hub(hass).async_set_led(
+    await get_hub(hass).bridge_actions.async_set_led(
         msg["bridge"], msg["pin"], inverted=msg["inverted"], color=msg["color"]
     )
     connection.send_result(msg["id"])
@@ -460,7 +460,7 @@ async def ws_set_antenna(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Choose the antenna of a bridge whose board has more than one."""
-    await get_hub(hass).async_set_antenna(msg["bridge"], msg["low"], msg["high"])
+    await get_hub(hass).bridge_actions.async_set_antenna(msg["bridge"], msg["low"], msg["high"])
     connection.send_result(msg["id"])
 
 
@@ -477,7 +477,7 @@ async def ws_set_channel(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Set the Wi-Fi channel of a bridge that has no Wi-Fi."""
-    await get_hub(hass).async_set_channel(msg["bridge"], msg["channel"])
+    await get_hub(hass).bridge_actions.async_set_channel(msg["bridge"], msg["channel"])
     connection.send_result(msg["id"])
 
 
@@ -493,7 +493,9 @@ async def ws_suggest_channel(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Return which channel is good for a bridge that has no Wi-Fi. That takes some seconds."""
-    connection.send_result(msg["id"], await get_hub(hass).async_suggest_channel(msg["bridge"]))
+    connection.send_result(
+        msg["id"], await get_hub(hass).bridge_actions.async_suggest_channel(msg["bridge"])
+    )
 
 
 @websocket_api.require_admin
@@ -509,7 +511,7 @@ async def ws_take_over(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Let a new bridge take the place of one that is gone."""
-    await get_hub(hass).async_take_over(msg["bridge"], msg["old"])
+    await get_hub(hass).bridge_actions.async_take_over(msg["bridge"], msg["old"])
     connection.send_result(msg["id"])
 
 
@@ -522,7 +524,7 @@ async def ws_connect_bridge(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Give a bridge that is not on MQTT the login of Home Assistant."""
-    await get_hub(hass).async_connect_bridge(msg["bridge"])
+    await get_hub(hass).bridge_actions.async_connect_bridge(msg["bridge"])
     connection.send_result(msg["id"])
 
 
@@ -535,7 +537,9 @@ async def ws_check_for_update(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Look for new firmware of a bridge, and return what there is."""
-    connection.send_result(msg["id"], await get_hub(hass).async_check_for_update(msg["bridge"]))
+    connection.send_result(
+        msg["id"], await get_hub(hass).bridge_actions.async_check_for_update(msg["bridge"])
+    )
 
 
 @websocket_api.require_admin

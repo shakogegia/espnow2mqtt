@@ -12,26 +12,30 @@ from datetime import datetime, timedelta
 import logging
 import math
 import re
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from homeassistant.components import mqtt
-from homeassistant.components.update import ATTR_INSTALLED_VERSION, ATTR_LATEST_VERSION
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_DISCOVERY
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.entity_component import async_update_entity
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_loaded_integration
 from homeassistant.util import dt as dt_util
-from homeassistant.util.json import json_loads_object
 
 from .approvals import Approvals, Request
 from .backup import BackupKey
-from .channels import Experience, experience, loads_from, suggest
+from .bridge_actions import (
+    ANTENNA_ACTION,
+    CHANNEL_ACTION,
+    COLOR_LED_ACTION,
+    LED_ACTION,
+    NAME_ACTION,
+    BridgeActions,
+)
 from .connections import DIRECT, connections_text, parse_connections
 from .const import (
     CONF_REPORT_PROBLEMS,
@@ -45,14 +49,8 @@ from .const import (
 from .direct_control import DirectControl
 from .errors import error, need_mqtt
 from .handover import (
-    ACTION as LOGIN_ACTION,
-    HandoverError,
-    async_call_bridge,
-    async_give_login,
     bridge_with_action,
-    broker_for_bridge,
     is_in_esphome,
-    update_of_bridge,
 )
 from .installs import Installs
 from .leftovers import TOPIC as LEFTOVERS_TOPIC, Leftovers
@@ -64,19 +62,24 @@ from .links import (
     trigger_kind,
     values_for,
 )
-from .model import Bridge, Contact, Device, Download, Pairing, Restore, Update, integer
+from .model import (
+    Bridge,
+    Contact,
+    Device,
+    Download,
+    Pairing,
+    Restore,
+    Update,
+    integer,
+    json_object,
+)
 from .moved_device import Before, async_find_before, async_find_replaced, async_keep_entities
 from .pictures import Pictures
 from .problems import Problem, Problems
 from .run_actions import RunActions
 from .updates import FirmwareUpdates
-from .usb_bridge import UsbBridge
-from .usb_bridges import UsbBridges, async_ask
+from .usb_bridges import UsbBridges
 from .usb_switch import ACTION as CABLE_ACTION
-from .usb_update import Release, async_install, async_newest_version, usb_update_entity
-
-if TYPE_CHECKING:
-    from .update import BridgeUpdate
 
 MAC = re.compile(r"[0-9a-f]{12}")
 DEVICE_ID = re.compile(rf"{DOMAIN}_({MAC.pattern})")
@@ -85,21 +88,10 @@ BRIDGE_ID = re.compile(rf"{DOMAIN}_bridge_({MAC.pattern})")
 # How a device says its own version and that of the library in it
 VERSIONS = re.compile(r"(?:(?P<own>.*) \()?espnow2mqtt (?P<library>[^ ()]+)\)?")
 
-ANTENNA_ACTION = "set_antenna"
-CHANNEL_ACTION = "set_channel"
-SCAN_ACTION = "scan_channels"
-LED_ACTION = "set_led"
-COLOR_LED_ACTION = "set_color_led"
-NAME_ACTION = "set_name"
-
 _LOGGER = logging.getLogger(__name__)
 
 FORGET_TIMEOUT = 10  # seconds
 PLACE_AGAIN = timedelta(seconds=5)  # the bridge stops after 20 seconds without it
-# How long the bridge has to stay reachable with another antenna. It tries one for 60 seconds.
-ANTENNA_TEST = 10
-LOOK_TIMEOUT = 30  # seconds, for a bridge that looks on the website
-LOOK_POLL = 0.25  # seconds
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
 SAVE_DELAY = 5 * 60  # seconds
 MAX_ACTIVITY = 100
@@ -204,14 +196,6 @@ def stored_activity(hass: HomeAssistant) -> Store[list[dict[str, Any]]]:
     return Store(hass, 1, f"{DOMAIN}.activity")
 
 
-def _json_object(payload: Any) -> dict[str, Any]:
-    # Unlike Python's own, it takes nothing that Home Assistant can't send to the page
-    try:
-        return json_loads_object(payload)
-    except ValueError:
-        return {}
-
-
 def _text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
@@ -229,16 +213,16 @@ def _setting(component: dict[str, Any], payload: str) -> str | None:
         case "binary_sensor" | "switch":
             state = payload.lower()
         case "light" | "fan" | "cover" | "valve" | "lock" | "siren" | "humidifier":
-            state = _text(_json_object(payload).get("state")).lower()
+            state = _text(json_object(payload).get("state")).lower()
         case "alarm_control_panel":
             return payload if payload in ALARM_SETTLED or payload.startswith("armed_") else None
         case "vacuum" | "lawn_mower":
-            state = _text(_json_object(payload).get("state"))
+            state = _text(json_object(payload).get("state"))
             return state if state in ROBOT_SETTLED else None
         case "device_tracker":
             return payload if payload in ("home", "not_home") else None
         case "climate" | "water_heater":
-            return _text(_json_object(payload).get("mode")) or None
+            return _text(json_object(payload).get("mode")) or None
         case "datetime":
             moment = dt_util.parse_datetime(payload)
             return f"{dt_util.as_local(moment):%Y-%m-%d %H:%M:%S}" if moment else None
@@ -288,8 +272,6 @@ class Hub:
         self._live: dict[str, deque[dict[str, str]]] = {}  # gone after a restart of Home Assistant
         self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
-        # By the MAC address of the bridge, those that its devices had trouble with
-        self._failed_channels: dict[str, set[int]] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._notify_timer: asyncio.TimerHandle | None = None
         self._approvals = Approvals(hass)
@@ -310,7 +292,16 @@ class Hub:
             hass, entry, self.firmware, self._updates, self._online_device, self._changed
         )
         self.usb = UsbBridges(hass, entry, self._changed, lambda: self.backup_key.async_send())
-        self.usb_updates: dict[str, BridgeUpdate] = {}  # by the MAC address of the bridge
+        self.bridge_actions = BridgeActions(
+            hass,
+            self._bridges,
+            self._bridge_ids,
+            self._devices,
+            self._contacts,
+            self.usb,
+            self._online_bridge,
+            self._changed,
+        )
         self.backup_key = BackupKey(
             hass,
             entry,
@@ -440,29 +431,29 @@ class Hub:
             "has_code": bridge.has_code,
             # It reports its health once a minute, but a new channel at once
             "health": {**bridge.health, "channel": usb.info["channel"]} if usb else bridge.health,
-            "update_entity": self._update_entity(mac, on_usb=usb is not None),
+            "update_entity": self.bridge_actions.update_entity(mac, on_usb=usb is not None),
             "backup": bridge.backup,
             "backup_state": bridge.backup_state,
             "backup_error": self.backup_key.error(mac),
             "led": {
                 # Not for a bridge that has the pin in its YAML
-                "can_set": self._has_action(mac, LED_ACTION),
-                "can_set_color": self._has_action(mac, COLOR_LED_ACTION),
+                "can_set": self.bridge_actions.has_action(mac, LED_ACTION),
+                "can_set_color": self.bridge_actions.has_action(mac, COLOR_LED_ACTION),
                 "pin": bridge.led_pin,
                 "inverted": bridge.led_inverted,
                 "color": bridge.led_color,
             },
             "antenna": {
-                "can_set": self._has_action(mac, ANTENNA_ACTION),
+                "can_set": self.bridge_actions.has_action(mac, ANTENNA_ACTION),
                 "low": bridge.antenna_low,
                 "high": bridge.antenna_high,
             },
             "links": self.direct.snapshot(bridge),
             # It can still get the name of another one, with its devices
-            "can_take_over": self._has_action(mac, NAME_ACTION),
+            "can_take_over": self.bridge_actions.has_action(mac, NAME_ACTION),
             # Wi-Fi gives a bridge the channel of the router
             "port": usb.port if usb else None,
-            "can_set_channel": self._has_action(mac, CHANNEL_ACTION),
+            "can_set_channel": self.bridge_actions.has_action(mac, CHANNEL_ACTION),
             # Over Wi-Fi, if it can install the other firmware by itself
             "can_use_cable": bridge_with_action(self._hass, mac, CABLE_ACTION) is not None,
             "pairing": {
@@ -746,225 +737,6 @@ class Hub:
 
     # What the page does
 
-    async def async_pair(self, bridge_name: str, code: str) -> None:
-        """Let one device pair. The code goes first, because the bridge drops it afterwards."""
-        bridge = self._online_bridge(bridge_name)
-        await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/pairing_code", code, 1)
-        await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/permit_join", "ON", 1)
-        if bridge.pairing.status == "open":
-            # With the code that a device turned out to need. The two minutes start again
-            ends_at = self._hass.loop.time() + PERMIT_JOIN_SECONDS
-            bridge.pairing = Pairing("open", ends_at=ends_at)
-            self._changed()
-
-    async def async_stop_pairing(self, bridge_name: str) -> None:
-        """Stop pairing."""
-        bridge = self._online_bridge(bridge_name)
-        await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/permit_join", "OFF", 1)
-
-    async def async_set_led(
-        self, bridge_name: str, pin: int | None, *, inverted: bool, color: bool
-    ) -> None:
-        """Tell the bridge which pin its LED is on. It blinks the LED before it answers."""
-        bridge = self._online_bridge(bridge_name)
-        if color and pin is not None:
-            await self._async_ask_bridge(bridge, COLOR_LED_ACTION, {"pin": pin})
-        else:
-            values = {"pin": -1 if pin is None else pin, "inverted": inverted}
-            await self._async_ask_bridge(bridge, LED_ACTION, values)
-
-    async def async_set_antenna(self, bridge_name: str, low: list[int], high: list[int]) -> None:
-        """Switch the bridge to another antenna, and keep it only if the bridge is still there."""
-        bridge = self._online_bridge(bridge_name)
-        values = {"low": low, "high": high}
-        await self._async_ask_bridge(bridge, ANTENNA_ACTION, values)
-        await asyncio.sleep(ANTENNA_TEST)
-        try:
-            # The second time tells the bridge to keep it
-            await self._async_ask_bridge(bridge, ANTENNA_ACTION, values)
-        except HomeAssistantError as err:
-            if err.translation_key == "bridge_refused":
-                raise
-            raise self._error("antenna_lost") from err
-
-    async def async_take_over(self, new_name: str, old_name: str) -> None:
-        """Give a bridge without devices the name of a dead one. It restarts and restores its backup."""
-        new = self._online_bridge(new_name)
-        if old_name not in self._bridges:
-            raise self._error("unknown_bridge", name=old_name)
-        if self._bridges[old_name].online:
-            raise self._error("old_bridge_online")
-        # The bridge refuses it if it has a device
-        await self._async_ask_bridge(new, NAME_ACTION, {"name": old_name})
-
-    async def async_connect_bridge(self, name: str) -> None:
-        """Give a bridge the MQTT login of Home Assistant again, if it only can't reach the broker."""
-        self._need_mqtt()
-        if name not in self._bridges:
-            raise self._error("unknown_bridge", name=name)
-        try:
-            login = broker_for_bridge(self._hass)
-        except HandoverError as err:
-            raise self._error(err.key) from err
-        await self._async_ask_bridge(self._bridges[name], LOGIN_ACTION, login)
-
-    async def async_set_channel(self, bridge_name: str, channel: int) -> None:
-        """Move a bridge without Wi-Fi to another channel. Its devices look for it and follow."""
-        bridge = self._online_bridge(bridge_name)
-        mac, old = self._channel_of(bridge)
-        if old and old != channel:
-            self._judge_channel(mac, old, bridge)
-        await self._async_ask_bridge(bridge, CHANNEL_ACTION, {"channel": channel})
-        if old != channel:
-            for contact in self._contacts_of(bridge):
-                contact.loss = None  # that was on the old one
-            self._changed()
-
-    async def async_suggest_channel(self, bridge_name: str) -> dict[str, Any]:
-        """Let a bridge without Wi-Fi listen for some seconds, and return which channel is good."""
-        bridge = self._online_bridge(bridge_name)
-        answer = await self._async_ask_bridge(bridge, SCAN_ACTION, {}, has_answer=True)
-        mac, current = self._channel_of(bridge)
-        if current is None:
-            raise self._error("bridge_unreachable")
-        usb = self._usb(bridge)
-        loads = usb.channels if usb else loads_from(_json_object(answer))
-        suggestion = suggest(
-            current,
-            loads,
-            self._judge_channel(mac, current, bridge),
-            has_devices=bool(self._contacts_of(bridge)),
-            failed=self._failed_channels.get(mac, ()),
-        )
-        return {
-            "channel": suggestion and suggestion.channel,
-            "reason": suggestion and suggestion.reason,
-            "current": current,
-            "networks": {load.channel: load.networks for load in loads},
-        }
-
-    def _channel_of(self, bridge: Bridge) -> tuple[str | None, int | None]:
-        """Return the MAC address of a bridge, and the channel that it uses."""
-        mac, _ = self._bridge_ids.get(bridge.name, (None, None))
-        usb = self.usb.async_get(mac)
-        return mac, usb.info["channel"] if usb else integer(bridge.health.get("channel"))
-
-    def _judge_channel(self, mac: str, channel: int, bridge: Bridge) -> Experience:
-        """Return how the devices get along with the channel, and remember it if it is bad."""
-        devices = experience(self._contacts_of(bridge))
-        failed = self._failed_channels.setdefault(mac, set())
-        if devices is Experience.WORKS:
-            failed.discard(channel)
-        elif devices is not Experience.UNKNOWN:
-            failed.add(channel)
-        return devices
-
-    def _contacts_of(self, bridge: Bridge) -> list[Contact]:
-        return [
-            self._contacts.get(device.mac, Contact())
-            for device in self._devices.values()
-            if device.bridge == bridge.name
-        ]
-
-    def _usb(self, bridge: Bridge) -> UsbBridge | None:
-        mac, _ = self._bridge_ids.get(bridge.name, (None, None))
-        return self.usb.async_get(mac)
-
-    def _has_action(self, mac: str | None, action: str) -> bool:
-        return (
-            self.usb.async_get(mac) is not None
-            or bridge_with_action(self._hass, mac, action) is not None
-        )
-
-    async def async_install_on_bridge(
-        self, mac: str, release: Release, progress: Callable[[float], None]
-    ) -> None:
-        """Update the firmware of a bridge on a USB cable."""
-        if (bridge := self.usb.async_get(mac)) is None:
-            raise self._error("usb_unreachable")
-        try:
-            await async_install(self._hass, bridge, release, progress)
-        except HandoverError as err:
-            if err.detail:
-                raise self._error("bridge_refused", reason=err.detail) from err
-            raise self._error("usb_unreachable") from err
-
-    async def async_check_for_update(self, name: str) -> dict[str, Any]:
-        """Look for new firmware of a bridge now, and return the newest version."""
-        bridge = self._online_bridge(name)
-        mac, _ = self._bridge_ids.get(name, (None, None))
-        if mac and self.usb.async_get(mac):
-            await self.async_check_bridge_update(mac)
-        entity_id = self._update_entity(mac, on_usb=self._usb(bridge) is not None)
-        if entity_id is None or (state := self._hass.states.get(entity_id)) is None:
-            raise self._error("no_update_entity")
-        newest = state.attributes.get(ATTR_LATEST_VERSION)
-        installed = state.attributes.get(ATTR_INSTALLED_VERSION)
-        if self._usb(bridge) is None:
-            newest = await self._async_look_on_wifi(entity_id, installed)
-        return {"version": newest, "is_new": newest != installed}
-
-    async def _async_look_on_wifi(self, entity_id: str, installed: str | None) -> str:
-        """Let the bridge look, and return the newest version.
-
-        The bridge doesn't say if it failed, or that there is nothing new. So Home Assistant looks
-        on the website as well, and waits until the bridge knows the same.
-        """
-        try:
-            newest = await async_newest_version(self._hass)
-        except HandoverError as err:
-            raise self._error("bridge_refused", reason=err.detail) from err
-
-        def knows() -> bool:
-            state = self._hass.states.get(entity_id)
-            return state is not None and state.attributes.get(ATTR_LATEST_VERSION) == newest
-
-        if newest == installed or knows():
-            return newest
-        await async_update_entity(self._hass, entity_id)
-        try:
-            async with asyncio.timeout(LOOK_TIMEOUT):
-                while not knows():
-                    await asyncio.sleep(LOOK_POLL)
-        except TimeoutError as err:
-            raise self._error("bridge_cant_look", version=newest) from err
-        return newest
-
-    async def async_check_bridge_update(self, mac: str) -> None:
-        """Look for new firmware of a bridge on a USB cable now, and not only every 6 hours."""
-        if self.usb.async_get(mac) is None:
-            raise self._error("usb_unreachable")
-        if (update := self.usb_updates.get(mac)) is None:
-            raise self._error("no_update_entity")
-        try:
-            await update.async_look()
-        except HandoverError as err:
-            raise self._error("bridge_refused", reason=err.detail) from err
-        update.async_write_ha_state()
-
-    async def _async_ask_bridge(
-        self, bridge: Bridge, action: str, values: dict[str, Any], *, has_answer: bool = False
-    ) -> bytes:
-        mac, _ = self._bridge_ids.get(bridge.name, (None, None))
-        usb = self.usb.async_get(mac)
-        entry = bridge_with_action(self._hass, mac, action)
-        if usb is None and entry is None:
-            raise self._error("bridge_unreachable")
-        try:
-            if usb:
-                await async_ask(usb, action, values)
-            elif action == LOGIN_ACTION:
-                await async_give_login(self._hass, entry, values)
-            else:
-                return await async_call_bridge(
-                    self._hass, entry, action, values, has_answer=has_answer
-                )
-        except HandoverError as err:
-            if err.key == "refused":
-                raise self._error("bridge_refused", reason=err.detail) from err
-            raise self._error("usb_unreachable" if usb else "bridge_unreachable") from err
-        return b""
-
     def set_battery(self, mac: str, capacity: int, sleep_current: int) -> None:
         """Remember what the page needs to estimate how long a battery lasts, in mAh and µA."""
         contact = self._contacts.setdefault(self._device(mac).mac, Contact())
@@ -1029,7 +801,7 @@ class Hub:
 
         @callback
         def on_message(msg: mqtt.ReceiveMessage) -> None:
-            place = _json_object(msg.payload)
+            place = json_object(msg.payload)
             heard = place.get("diagnostics")
             tell(
                 {
@@ -1151,11 +923,6 @@ class Hub:
         for topic in topics:
             await mqtt.async_publish(self._hass, topic, "", 1, retain=True)
 
-    def _update_entity(self, mac: str | None, *, on_usb: bool) -> str | None:
-        """Return the entity for the bridge's firmware. A bridge that moved can have both."""
-        usb, wifi = usb_update_entity(self._hass, mac), update_of_bridge(self._hass, mac)
-        return usb or wifi if on_usb else wifi or usb
-
     def _device(self, mac: str) -> Device:
         if mac not in self._devices:
             raise self._error("unknown_device", mac=mac)
@@ -1224,9 +991,9 @@ class Hub:
     def _on_discovery(self, msg: mqtt.ReceiveMessage) -> None:
         identifier = msg.topic.split("/")[2]
         if found := BRIDGE_ID.fullmatch(identifier):
-            self._on_bridge_discovery(found[1], _json_object(msg.payload))
+            self._on_bridge_discovery(found[1], json_object(msg.payload))
         elif found := DEVICE_ID.fullmatch(identifier):
-            self._on_device_discovery(found[1], _json_object(msg.payload))
+            self._on_device_discovery(found[1], json_object(msg.payload))
 
     def _on_bridge_discovery(self, mac: str, config: dict[str, Any]) -> None:
         before = [n for n, (known, _) in self._bridge_ids.items() if known == mac]
@@ -1317,7 +1084,7 @@ class Hub:
         elif key == "state" and msg.payload:
             self._on_bridge_state(self._bridge(name), msg)
         elif key == "health" and msg.payload:
-            health = _json_object(msg.payload)
+            health = json_object(msg.payload)
             self._bridge(name).health = {
                 f: health[f] for f in HEALTH_FIELDS if isinstance(health.get(f), int | str)
             }
@@ -1376,7 +1143,7 @@ class Hub:
             bridge.pairing = Pairing("cancelled")
 
     def _on_bridge_state(self, bridge: Bridge, msg: mqtt.ReceiveMessage) -> None:
-        state = _json_object(msg.payload)
+        state = json_object(msg.payload)
         bridge.has_code = bool(state.get("pairing_code"))
         bridge.backup = _text(state.get("backup"))
         backup_before, bridge.backup_state = bridge.backup_state, _text(state.get("backup_state"))
@@ -1456,7 +1223,7 @@ class Hub:
             self._changed()
             return
         if rest == ["update"]:
-            self._on_update(mac, _json_object(msg.payload), msg.retain)
+            self._on_update(mac, json_object(msg.payload), msg.retain)
             return
         if msg.retain and rest[0] == "state" and len(rest) == 2:
             # What changes is told by comparing with this. The description can come later
@@ -1485,7 +1252,7 @@ class Hub:
         self._check_restores()
         match rest:
             case ["diagnostics"]:
-                diagnostics = _json_object(msg.payload)
+                diagnostics = json_object(msg.payload)
                 for name, value in _signal(diagnostics).items():
                     setattr(contact, name, value)
                 contact.loss = integer(diagnostics.get("loss"))
@@ -1506,7 +1273,7 @@ class Hub:
                     self._on_start(mac, start)
             case ["download"]:
                 if download := self._downloads.get(mac):
-                    report = _json_object(msg.payload)
+                    report = json_object(msg.payload)
                     download.report = {
                         "storing": round((integer(report.get("storing_ms")) or 0) / 1000),
                         "waiting": round((integer(report.get("waiting_ms")) or 0) / 1000),
@@ -1529,12 +1296,12 @@ class Hub:
                         "tag", device=mac, detail=detail
                     )  # without its id, which can be a key
                 elif component.get("platform") == "event":  # an infrared receiver hears too much
-                    event_type = _text(_json_object(msg.payload).get("event_type"))
+                    event_type = _text(json_object(msg.payload).get("event_type"))
                     self._log("event", device=mac, detail=detail, message=event_type)
             case ["call"]:
-                self._hass.async_create_task(self._async_call(mac, _json_object(msg.payload)))
+                self._hass.async_create_task(self._async_call(mac, json_object(msg.payload)))
             case ["log"]:
-                line = _json_object(msg.payload)
+                line = json_object(msg.payload)
                 self._on_line(mac, _text(line.get("level")), _text(line.get("text")))
         self._save_later()
         self._changed()
