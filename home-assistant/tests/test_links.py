@@ -363,6 +363,22 @@ async def test_two_can_be_turned_off_at_once(hass, entry, add):
     assert {k["control"]: k["paused"] for k in shown(entry)} == {"light": True, "dimmer": True}
 
 
+async def test_an_older_list_from_the_broker_changes_nothing(hass, entry, add, mqtt_mock):
+    assert await add("ON") is None  # the mock returns the first one by itself
+    lists = []
+    for command in ("ON", "OFF", "TOGGLE"):
+        assert await add(command, control="dimmer") is None
+        lists.append(last_list(mqtt_mock))
+    now = shown(entry)
+    # The broker returns each one, and the first two only after the last change
+    for text in lists:
+        await send(hass, "espnow2mqtt/bridge/links", text)
+        assert shown(entry) == now
+    # A change of somebody else counts, also if it is the same as an earlier one
+    await send(hass, "espnow2mqtt/bridge/links", lists[0])
+    assert [k["command"] for k in shown(entry)] == ["ON", "ON"]
+
+
 async def test_nothing_is_lost_if_the_broker_fails(hass, entry, add, mqtt_mock, hass_storage):
     assert await add("ON") is None
     link = {**LINK, "command": "ON"}

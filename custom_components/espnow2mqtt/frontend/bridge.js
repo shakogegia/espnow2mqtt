@@ -149,7 +149,7 @@ export const Bridge = (Base) => class extends Base {
       successor
         ? nothing
         : html`<button
-            @click=${() => (this._dialog = { kind: "replace", bridge: bridge.name, mac: bridge.mac })}
+            @click=${() => this._openReplaceBridge(bridge)}
           >
             Replace
           </button>`,

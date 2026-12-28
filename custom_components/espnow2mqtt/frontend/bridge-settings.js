@@ -297,6 +297,22 @@ export const BridgeSettings = (Base) => class extends Base {
     `;
   }
 
+  _openReplaceBridge({ name, mac, online }) {
+    this._dialog = { kind: "replace", bridge: name, mac, works: online };
+  }
+
+  // The card has a button for it only while the bridge is offline
+  _renderReplaceSetting(bridge) {
+    if (!bridge || !this._deviceCount(bridge)) return nothing;
+    return html`<p class="setting">
+      <span>
+        Another board
+        <span class="secondary">A new bridge takes over the devices, such as on a better board</span>
+      </span>
+      <button type="button" class="text" @click=${() => this._openReplaceBridge(bridge)}>Replace</button>
+    </p>`;
+  }
+
   // Also for a bridge that is offline, because a broken one is a reason to want the key
   _renderBackupSetting() {
     return html`<p class="setting">
