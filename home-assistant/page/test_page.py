@@ -202,7 +202,8 @@ def test_long_range_mode_of_a_bridge(page):
     ]
 
 
-def test_it_says_that_a_device_uses_long_range_mode(page):
+def test_it_says_that_a_device_uses_long_range_mode(page, bridge):
+    bridge("report")  # or Home Assistant may not have the signals yet
     with_data(
         page,
         """(data) => {
@@ -2135,18 +2136,34 @@ def test_the_page_checks_the_signal_as_often_as_you_choose(page):
     change = "data.devices.forEach((d) => Object.assign(d, { library, awake: true })); return data;"
     page.evaluate("window.library = '99.0.0'")
     panel = with_data(page, f"(data) => {{ {change} }}")
+    panel.evaluate(
+        """(panel) => {
+            const { connection } = panel.hass;
+            const subscribe = connection.subscribeMessage.bind(connection);
+            panel.asked = [];
+            connection.subscribeMessage = (tell, message) => {
+                if (message.type.endsWith("find_place")) panel.asked.push([tell, message.slow]);
+                return subscribe(tell, message);
+            };
+        }"""
+    )
 
     open_device(page, "Desk panel")
     page.get_by_role("button", name="Find a good place").click()
     dialog = page.get_by_role("dialog")
     choice = dialog.get_by_label("Check the signal")
     expect(choice).to_have_value("2")
-    bars = dialog.locator(".readings i")
-    expect(bars).to_have_count(1)
     choice.select_option("Once a second")
-    expect(bars).to_have_count(2)  # it asked again, and kept what it had
     expect(choice).to_have_value("1")
-    assert panel.evaluate("(panel) => panel._dialog.perSecond") == 1
+    assert panel.evaluate("(panel) => panel.asked.map(([tell, slow]) => slow)") == [False, True]
+    page.wait_for_function("(panel) => panel._dialog.perSecond === 1", arg=panel.element_handle())
+    # The first question can still get an answer, which the second one gets too
+    late = """(panel) => {
+        const { readings } = panel._dialog;
+        panel.asked[0][0]({ heard: { rssi: -50 }, asked: 1, answers: 1, per_second: 2 });
+        return panel._dialog.readings === readings;
+    }"""
+    assert panel.evaluate(late)
 
     panel.evaluate("(panel) => { window.library = '0.37.0'; panel.again(); }")
     expect(choice).to_be_disabled()

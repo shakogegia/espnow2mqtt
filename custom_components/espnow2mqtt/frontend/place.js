@@ -24,13 +24,14 @@ export const Place = (Base) => class extends Base {
 
   _askPlace(mac, slow) {
     this._stopAsking();
-    const opened = this._closed;
-    this._placing = this.hass.connection.subscribeMessage(
-      (place) => this._closed === opened && this._receivePlace(place),
+    // The one before can still hear the first answers to this one
+    const placing = this.hass.connection.subscribeMessage(
+      (place) => this._placing === placing && this._receivePlace(place),
       { type: `${DOMAIN}/find_place`, mac, slow },
     );
-    this._placing.catch((error) => {
-      if (this._closed === opened) this._dialog = { ...this._dialog, error: error.message };
+    this._placing = placing;
+    placing.catch((error) => {
+      if (this._placing === placing) this._dialog = { ...this._dialog, error: error.message };
     });
   }
 
