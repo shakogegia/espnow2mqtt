@@ -467,9 +467,11 @@ def test_it_says_how_long_a_device_is_awake(page):
     fact = page.locator(".facts div").filter(has_text="Awake")
     expect(fact).to_have_count(0)  # its firmware is too old to say it
     for wakes, text in (
-        ({"awake_ms": 423, "wakes_every": None}, "0.42 s each time"),
-        ({"awake_ms": 423, "wakes_every": 600}, "0.42 s every 10 min"),
-        ({"awake_ms": 21400, "wakes_every": 45}, "21 s every 45 s"),
+        ({"awake_ms": 423, "wakes_every": None, "interval": None}, "0.42 s each time"),
+        ({"awake_ms": 423, "wakes_every": 600, "interval": None}, "0.42 s every 10 min"),
+        # Somebody has just tried the button that wakes it
+        ({"awake_ms": 21400, "wakes_every": 2, "interval": None}, "21 s each time"),
+        ({"awake_ms": 21400, "wakes_every": 2, "interval": 597}, "21 s every 10 min"),
     ):
         panel.evaluate("(panel, wakes) => { window.wakes = wakes; panel.again(); }", wakes)
         expect(fact).to_contain_text(text)
@@ -511,7 +513,8 @@ def test_it_estimates_how_long_a_battery_lasts(page):
         page,
         """(data) => {
             const wakes = { awake_ms: 400, wakes_every: 600, battery: window.battery ?? null };
-            Object.assign(data.devices.find((d) => d.name === "Garden sensor"), wakes);
+            const garden = data.devices.find((d) => d.name === "Garden sensor");
+            Object.assign(garden, wakes, { interval: null }, window.now);
             return data;
         }""",
     )
@@ -536,6 +539,16 @@ def test_it_estimates_how_long_a_battery_lasts(page):
     shows(battery, "about 10 months", 81)
     shows({**battery, "sleep_current": 5000}, "about 13 days", 2)
     shows({"capacity": 100, "sleep_current": 90000}, "about 1 hour", 0)
+
+    # Somebody pressed the button that wakes it again and again
+    panel.evaluate("() => { window.now = { wakes_every: 2 }; }")
+    panel.evaluate("(panel, b) => { window.battery = b; panel.again(); }", battery)
+    unclear = card(page, "How long does its battery last?")
+    expect(unclear).to_contain_text("It isn't clear yet how often the device wakes")
+    expect(unclear.get_by_role("button", name="Change")).to_be_visible()
+    # But it also reports regularly
+    panel.evaluate("() => { window.now = { wakes_every: 2, interval: 600 }; }")
+    shows(battery, "about 10 months", 81)
 
 
 def test_a_device_gets_the_connection_that_somebody_chooses(page):
