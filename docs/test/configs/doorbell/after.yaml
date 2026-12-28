@@ -50,7 +50,7 @@ binary_sensor:
                   door: front
           else:
             - switch.turn_on: chime
-      - homeassistant.action:
+      - espnow2mqtt_device.call:
           action: notify.phone
           data_template:
             message: "Someone is at the {{ door }}"
