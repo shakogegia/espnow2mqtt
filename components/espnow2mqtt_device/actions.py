@@ -131,7 +131,7 @@ async def event_to_code(
     """Fire an event in Home Assistant, as `homeassistant.event` does on Wi-Fi."""
     var = cg.new_Pvariable(action_id, template_arg)
     await cg.register_parented(var, config[CONF_ID])
-    cg.add(var.set_action(EVENT_CALL))
+    cg.add(var.set_action(await cg.templatable(EVENT_CALL, args, cg.std_string)))
     cg.add(var.set_entity_id(await cg.templatable(config[CONF_EVENT], args, cg.std_string)))
     await _add_data(var, config, args)
     return var

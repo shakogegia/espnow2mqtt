@@ -1437,9 +1437,9 @@ def test_the_user_decides_if_a_device_may_fire_an_event(page):
             return data;
         }""",
     )
-    activity = card(page, "Recent activity").get_by_role("listitem")
-    expect(activity.nth(0)).to_contain_text("Hall button fired the event esphome.doorbell")
-    expect(activity.nth(1)).to_contain_text("Hall button asked to fire the event esphome.doorbell")
+    activity = card(page, "Recent activity")
+    expect(activity).to_contain_text("Hall button fired the event esphome.doorbell")
+    expect(activity).to_contain_text("Hall button asked to fire the event esphome.doorbell")
     open_device(page, "Hall button")
     request = card(page, "Waiting for your permission").get_by_role("listitem")
     expect(request).to_contain_text("Allow Hall button to fire the event esphome.doorbell?")

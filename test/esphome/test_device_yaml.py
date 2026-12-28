@@ -1094,7 +1094,7 @@ class Events(unittest.TestCase):
         )
         self.assertEqual(code, 0, output)
         for line in (
-            '->set_action("homeassistant.event");',
+            '->set_action(ESPHOME_F("homeassistant.event"));',
             '->set_entity_id(ESPHOME_F("esphome.doorbell"));',
             '->add_json("door", "\\042front\\042");',
             '->add_json("times", "2");',
