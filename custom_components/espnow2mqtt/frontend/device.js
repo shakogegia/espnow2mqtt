@@ -246,6 +246,15 @@ export const Device = (Base) => class extends Base {
             </button>
           </p>`
         : nothing}
+      ${this._data.bridges.length > 1
+        ? html`<p class="setting">
+            <span>
+              Bridge
+              <span class="secondary">${this._bridgeName(this._bridge(device.bridge))}</span>
+            </span>
+            <button class="text" @click=${() => this._openMove(device)}>Move</button>
+          </p>`
+        : nothing}
       <p class="setting">
         <span>
           Another board

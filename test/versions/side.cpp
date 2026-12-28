@@ -28,6 +28,7 @@ using namespace e2m;
 namespace {
 
 constexpr Mac kBridge = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x0f};
+constexpr Mac kGarage = {0x34, 0x85, 0x18, 0x0d, 0x0e, 0x10};
 constexpr Mac kDevice = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc3};
 constexpr uint8_t kChannel = 6;
 
@@ -44,7 +45,7 @@ Raw to_raw(const Mac& mac) { return Raw(mac.begin(), mac.end()); }
 class Bridge final : public BridgeSide {
  public:
   Bridge(BridgeFlash& flash, uint64_t now)
-      : flash_(flash), bridge_(BridgeId(kBridge), flash.epoch += 1000, now) {
+      : flash_(flash), bridge_(flash.is_garage ? BridgeId(kGarage, "garage") : BridgeId(kBridge), flash.epoch += 1000, now) {
     const bool is_new = flash.devices.empty();
     for (const BridgeFlash::Device& saved : flash.devices) {
       DeviceRecord record;
@@ -92,6 +93,7 @@ class Bridge final : public BridgeSide {
       flash_.epoch = *epoch_after_restore(effects.restore->epoch, flash_.epoch, 77);
       output.restart = true;
     }
+    if (effects.epoch) flash_.epoch = std::max(flash_.epoch, *effects.epoch);
     for (const DeviceRecord& record : effects.save) {
       BridgeFlash::Device& device = saved(record.mac);
       device.key.assign(record.saved.key.bytes.begin(), record.saved.key.bytes.end());
@@ -104,6 +106,7 @@ class Bridge final : public BridgeSide {
 #if E2M_RELEASE >= 1000
     if (effects.links) flash_.links = *effects.links;
 #endif
+    output.unsubscribe = effects.unsubscribe;
     output.subscribe = effects.subscribe;
     for (const Publish& message : effects.publish) {
       output.publish.push_back({message.topic, message.payload, message.retain});
@@ -262,7 +265,8 @@ class Device final : public DeviceSide, private DevicePort {
   }
   std::optional<HeardFrame> receive() override {
     if (world_.to_device.empty()) return std::nullopt;
-    HeardFrame frame{kBridge, world_.to_device.front()};
+    const Result<Header> header = peek_header(world_.to_device.front());
+    HeardFrame frame{header ? header->origin : kBridge, world_.to_device.front()};
     world_.to_device.erase(world_.to_device.begin());
     return frame;
   }

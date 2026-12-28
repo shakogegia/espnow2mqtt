@@ -187,7 +187,7 @@ Somebody who can write to the broker can replace the message with an older one, 
 
 ### More than one bridge
 
-Several bridges can use one MQTT server, for example one for the house and one for the garage. A device belongs to one of them, the one that paired it last. To move it, pair it with the other bridge. Bridges don't talk to each other over the radio, and a device doesn't change its bridge by itself.
+Several bridges can use one MQTT server, for example one for the house and one for the garage. A device belongs to one of them, the one that paired it, until the user [moves it](#move-a-device). Bridges don't talk to each other over the radio, and a device doesn't change its bridge by itself.
 
 **Names.** Each bridge has a name, which is a part of its topics. The first one is `bridge`. After every connect, a bridge asks on its claim topic whether another one has its name. If one answers, the new one takes the name `bridge_` plus the end of its MAC address and restarts. Names from the YAML never change. If two bridges have the same, the second one logs an error, can't pair devices and makes no backup.
 
@@ -200,6 +200,26 @@ Several bridges can use one MQTT server, for example one for the house and one f
 - If the other bridge has the same key, it got it from a backup. Two bridges with one key could repeat nonces, so the one with the lower epoch deletes its copy. The epoch jumps with a restore, so that is always the old board.
 
 The owner message has a mark that differs for each key. It is a part of an HMAC with the device key, which is random, so the mark tells nothing about the key.
+
+#### Move a device to another bridge {#move-a-device}
+
+The bridge of the device gives the key to the other one over the broker, encrypted with the [backup key](#backup) that both have from Home Assistant. For the device, it is as if a new board had restored a backup: it searches for the bridge that answers with its key. So a device needs no new firmware for it, and nobody has to press its button. The [protocol reference](protocol.md#move-to-another-bridge) has the messages.
+
+A new pairing would also move it, and the page could start one on both sides. But then a stranger nearby could take part for as long as pairing is on, a device with a pairing code would need it again, and a device that sleeps or whose firmware is older would need its button. A device that doesn't reach the new bridge would then have none.
+
+- **Only the bridge of the device can start it.** Its key is nowhere else. The other bridge takes a device only if it has just said that it is ready.
+- **Who reads the broker learns nothing new.** The message is encrypted as the backup is, and the broker has the same keys in there. It has another prefix, so neither one can be taken for the other.
+- **An old message is of no use.** Each one has the random number that the new bridge has just sent, counts once, and is too old after 15 seconds. A repeated one can't bring back a device that you forgot.
+- **Who writes to the broker can move devices, but only between your own bridges.** A bridge without the backup key can't read the message. That is less than such a person can do already, such as control or forget every device.
+- **Nonces don't repeat.** The old bridge is silent for the device before it gives the key away. If it doesn't hear that the move worked, it goes on, while the new bridge may have the key too. So the new one starts at least 2^20 epochs higher. The old one saves that epoch before it gives the key away, and the backup has it too. So if you then move the device to a third bridge, that one starts above both, and the last move wins. The old one deletes its copy as soon as it hears of the other. A move back works in the same way, so the epoch only goes up. There is room for at least 2000 moves of the devices of one bridge.
+- **The distance is large, but not endless.** An epoch lasts at least 3 seconds, also if somebody repeats old packets to use them up. So the old bridge needs more than 36 days or 4000 restarts without the broker to come to the epoch of the new one.
+- **The bridges trust only each other.** Both messages with the epochs are encrypted, so nobody else can use the epochs up with a high number. Only the first answer counts, and the old bridge is silent for at most 9 seconds, so nobody can keep it silent with more of them.
+- **A bridge that can't open its backup takes no device.** The first one would replace that backup, and the devices in it would be lost for somebody who still finds the key.
+- **An event counts once.** The old bridge waits until every packet that it has accepted is too old for the new one.
+- **It fails to the safe side.** The old bridge deletes its key only after the new one has saved it and says so. A power cut or a lost message at any moment leaves the device with one of them.
+- **A device that doesn't reach the new bridge goes back.** Its search passes the channel of the old bridge first. That one still has the key in RAM for this, hears that the device finds nobody, and asks for it. The new bridge agrees only if it has never heard the device, so a message from somebody else can't take it away.
+
+The key stays the same, and so does what you allowed the device in Home Assistant. If somebody else may know the key, pair the device again instead. Commands that wait for the device are lost with a move, but settings go along.
 
 ### Firmware updates
 
@@ -288,6 +308,7 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<name>/connections` | HA to bridge | yes | Which devices should use one relay or none, see [Relays](#relays) |
 | `espnow2mqtt/<name>/links` | HA to bridge | yes | What the bridge does by itself after an event or a measurement, see [Links between devices](#links-between-devices) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | Whether the [name](#more-than-one-bridge) is taken |
+| `espnow2mqtt/<name>/move`, `…/move_result` | bridge to bridges, bridge to HA | no | [A device that moves](#move-a-device) to another bridge, and what came of it |
 | `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | Which bridge has the device |
 | `statestream/<domain>/<object_id>/…` | HA to bridge | yes | Entity states from `mqtt_statestream` |
 

@@ -35,6 +35,8 @@ constexpr int kMinPairingRssiLowPower = -75;
 // each reservation is a write to flash.
 constexpr uint32_t kEpochBlock = 256;
 
+constexpr size_t kUsualDescription = 700;  // about 10 sensors
+
 // What the bridge keeps about a device across a reboot.
 struct SavedDevice {
   Key key;
@@ -78,6 +80,8 @@ struct Effects {
   // The highest epoch that the bridge may use from now on. If it can't be saved, the
   // caller must restart without sending anything: the bridge's nonces could repeat.
   std::optional<uint32_t> epoch;
+  // For Bridge::set_given_epoch() after the next start. The same goes for this one.
+  std::optional<uint32_t> given_epoch;
   std::vector<SettingsRecord> settings;
   std::vector<DeviceRecord> save;
   std::vector<Mac> erase;  // with their settings
@@ -124,6 +128,9 @@ class Bridge {
         half_since_(now_ms),
         booted_(now_ms),
         seq_(Seq{epoch, 0}) {}
+
+  // The last given_epoch, if there was one. Call it right after the constructor.
+  void set_given_epoch(uint32_t epoch) { given_epoch_ = epoch; }
 
   // Call once per saved device after the constructor. A saved description
   // that is no longer valid is dropped, and the device describes itself again.
@@ -343,6 +350,8 @@ class Bridge {
     uint64_t key_mark = 0;
     bool owned = false;      // the broker says on this connection that it is ours
     bool elsewhere = false;  // another bridge has paired it
+    uint32_t first_epoch = 0;  // of this bridge with its key, if it came from another bridge
+    uint64_t joined_at = 0;    // the same
     std::optional<Stored> stored;
     ReplayGuard replay;
     std::optional<Error> refused;  // why the packet at replay.last() got no answer
@@ -450,6 +459,38 @@ class Bridge {
     uint64_t since;
   };
 
+  // A device that goes to another bridge.
+  struct Move {
+    Mac mac;
+    std::string to;
+    uint64_t until;
+    uint64_t next;  // when to say it again
+    // From the other bridge, once it is ready. From then on, this one is silent for the device.
+    std::optional<Challenge> challenge{};
+    uint32_t epoch = 0;         // with which the other one begins
+    uint32_t given_before = 0;  // given_epoch_ without this move
+  };
+
+  // A device that another bridge wants to give to this one.
+  struct Expected {
+    Mac mac;
+    std::string from;
+    Challenge challenge;
+    uint64_t since;
+  };
+
+  // A device that has moved away. Its new bridge may be out of its reach.
+  struct Moved {
+    Key key;
+    std::string to;
+    uint32_t epoch;           // the last one that the device can have from this bridge
+    std::optional<Seq> last;  // that this bridge has used
+    std::optional<Seq> heard{};  // the first packet since
+    uint64_t heard_at = 0;
+    uint64_t asked_at = 0;
+    uint8_t asked = 0;  // how often
+  };
+
   // A device whose requests to pair have all been too weak so far.
   struct Faint {
     Mac mac;
@@ -549,6 +590,22 @@ class Bridge {
   void own_device(const Mac& mac, Device& device, Effects& out);
   void leave_device(const Mac& mac, Device& device, Effects& out);
   void drop_copy(const Mac& mac, Effects& out);
+
+  // A device that moves to another bridge, in bridge_moves.cpp
+  void move(const Mac& mac, const Device& device, std::string_view order, uint64_t now,
+            Effects& out);
+  void on_move(std::string_view text, uint64_t now, Effects& out);
+  void on_move_asked(const Mac& mac, const std::string& by, uint64_t now, Effects& out);
+  void on_move_ready(std::string_view text, uint64_t now, Effects& out);
+  void on_handover(const std::string& by, std::string_view text, uint64_t now, Effects& out);
+  void take_device(const Handover& handover, uint32_t epoch, uint64_t now, Effects& out);
+  void continue_move(uint64_t now, Effects& out);
+  Result<std::string> handover_of(const Mac& mac, const Device& device) const;
+  void end_move(const char* result, Effects& out);
+  void device_left(const Mac& mac, const Device& device, uint32_t new_epoch, Effects& out);
+  bool is_silent_for(const Key& key) const;
+  bool expects_device(uint64_t now) const;
+  bool hear_moved(const Mac& mac, ByteView frame, uint64_t now, Effects& out);
   bool has_room_for(size_t description) const;
   void say_what_shows(Device& device, const Header& header, const Result<void>& described,
                       uint64_t now, Effects& out);
@@ -660,6 +717,9 @@ class Bridge {
   uint64_t epoch_since_;
   std::optional<uint64_t> last_epoch_since_;  // of epoch_ - 1, nullopt if it was another boot's
   uint32_t reserved_epoch_;  // the highest that is in flash
+  // Another bridge may have the key of a device that this one still has, with an epoch up to this
+  // one: this bridge gave it away, and never heard whether that worked. 0 if there is none.
+  uint32_t given_epoch_ = 0;
   uint32_t oldest_epoch_;    // that a packet may name
   uint32_t half_epoch_;      // takes its place at the next step
   uint64_t half_since_;
@@ -675,6 +735,9 @@ class Bridge {
   std::map<Mac, Device> devices_;
   // The keys of deleted devices, only to tell them. A restart drops them.
   std::map<Mac, Key> forgotten_;
+  std::optional<Move> move_;
+  std::optional<Expected> expected_;
+  std::map<Mac, Moved> moved_;  // a restart drops them
   std::map<Mac, Choice> choices_;  // also for devices that aren't paired yet
   bool heard_choices_ = false;  // on this connection
   StateCache states_;

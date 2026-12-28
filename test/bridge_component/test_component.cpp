@@ -1035,6 +1035,129 @@ TEST(a_restore_that_can_not_be_saved_starts_over) {
   CHECK(is_useful(world, world.node(1)));
 }
 
+// Moves to another bridge
+
+namespace {
+
+std::string last_said(const std::string &topic) {
+  for (auto message = chip.published.rbegin(); message != chip.published.rend(); ++message) {
+    if (message->topic == topic)
+      return message->payload;
+  }
+  return "";
+}
+
+const std::string MOVE = "espnow2mqtt/bridge/move";
+
+}  // namespace
+
+TEST(a_device_leaves_for_another_bridge) {
+  World world(2, true, false, BACKUP_KEY);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  REQUIRE(world.pair(world.node(1)));
+  world.from_home(node.topic("set/e2m_move"), "garage");
+  world.run(100);
+  CHECK_EQ(last_said("espnow2mqtt/garage/move"), "ask bridge " + node.id());
+  // Its epoch would be too close, and its message about it may never come
+  const Offer offer{{1, 2, 3}, node.config.mac, 9000, 9500};
+  const std::string backup = chip.retained[BACKUP];
+  world.from_home(MOVE, "ready garage " + node.id() + " " + *seal_offer(*parse_backup_key(BACKUP_KEY), offer));
+  world.run(4500);
+  const Result<Backup> with_epoch = open_backup(*parse_backup_key(BACKUP_KEY), chip.retained[BACKUP]);
+  REQUIRE(with_epoch.ok());
+  const std::string given = last_said("espnow2mqtt/garage/move");
+  const std::string start = "give bridge ";
+  REQUIRE(given.compare(0, start.size(), start) == 0);
+  const Result<Handover> handover = open_handover(*parse_backup_key(BACKUP_KEY), given.substr(start.size()));
+  REQUIRE(handover.ok());
+  CHECK(handover->mac == node.config.mac);
+  CHECK(handover->key.bytes == node.flash.key.bytes);
+  CHECK(handover->challenge == offer.challenge);
+  CHECK(handover->epoch >= offer.highest + (1u << 20));
+  CHECK(with_epoch->epoch == handover->epoch);
+  CHECK(chip.flash.count(node.record()) == 1);  // until the other one has it
+
+  std::optional<Owner> owner = parse_owner(chip.retained[node.topic("owner")]);
+  REQUIRE(owner.has_value());
+  owner->bridge = NEW_BOARD;
+  owner->epoch = handover->epoch;
+  world.from_home(node.topic("owner"), owner_text(*owner), true);
+  world.run(200);
+  CHECK_EQ(last_said("espnow2mqtt/bridge/move_result"), node.id() + " garage moved");
+  CHECK(chip.flash.count(node.record()) == 0);
+  CHECK(chip.client_topics.count(node.topic("set/+")) == 0);
+  CHECK(is_useful(world, world.node(1)));
+}
+
+TEST(the_epoch_of_a_move_without_an_answer_survives_a_restart) {
+  World world(1, true, false, BACKUP_KEY);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  const BackupKey key = *parse_backup_key(BACKUP_KEY);
+  uint32_t before = 0;
+  for (int i = 0; i < 2; i++) {
+    world.from_home(node.topic("set/e2m_move"), "garage");
+    world.run(100);
+    world.from_home(MOVE, "ready garage " + node.id() + " " + *seal_offer(key, Offer{{1}, node.config.mac, 1, 9}));
+    world.run(10000);
+    CHECK_EQ(last_said("espnow2mqtt/bridge/move_result"), node.id() + " garage NoAnswer");
+    const std::string given = last_said("espnow2mqtt/garage/move");
+    const Result<Handover> handover = open_handover(key, given.substr(given.rfind(' ') + 1));
+    REQUIRE(handover.ok());
+    CHECK(handover->epoch >= before + (1u << 20));
+    before = handover->epoch;
+    world.start();
+    world.run(7000);
+  }
+  CHECK(is_useful(world, node));
+}
+
+TEST(a_device_of_another_bridge_arrives) {
+  World world(2, true, false, BACKUP_KEY);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  REQUIRE(world.pair(world.node(1)));
+  // What its bridge would say, which is this one with another flash
+  Handover handover;
+  handover.mac = node.config.mac;
+  handover.key = node.flash.key;
+  handover.stays_awake = true;
+  handover.description = *encode(node.config.description);
+  DeviceFlash flash = node.flash;
+  flash.bridge = NEW_BOARD;
+  world.forget(node);
+  CHECK(chip.flash.count(node.record()) == 0);
+  world.start();  // so that it doesn't tell the device that it forgot it
+  world.run(4000);
+  node.flash = flash;
+  node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+
+  world.from_home(MOVE, "ask garage " + node.id());
+  world.run(100);
+  const std::string ready = last_said("espnow2mqtt/garage/move");
+  REQUIRE(ready.find("ready bridge " + node.id()) == 0);
+  const Result<Offer> offer = open_offer(*parse_backup_key(BACKUP_KEY), ready.substr(ready.rfind(' ') + 1));
+  REQUIRE(offer.ok());
+  CHECK(offer->mac == node.config.mac);
+  CHECK(offer->highest >= offer->epoch);
+  handover.challenge = offer->challenge;
+  handover.epoch = offer->highest + (1u << 20);
+  world.from_home(MOVE, "give garage " + *seal_handover(*parse_backup_key(BACKUP_KEY), handover));
+  world.run(200);
+  REQUIRE(chip.flash.count(node.record()) == 1);
+  const std::optional<Owner> owner = parse_owner(chip.retained[node.topic("owner")]);
+  REQUIRE(owner.has_value());
+  CHECK(owner->bridge == BRIDGE_MAC);
+  CHECK(owner->epoch == handover.epoch);
+  CHECK(is_useful(world, node));
+  CHECK(is_useful(world, world.node(1)));
+  // Everything is in the flash
+  world.start();
+  world.run(7000);
+  CHECK(is_useful(world, node));
+}
+
 TEST(a_forgotten_device_does_not_come_back_with_the_backup) {
   World world(1, true, false, BACKUP_KEY);
   Node &node = world.node();

@@ -30,9 +30,11 @@ struct BridgeFlash {
   std::vector<Device> devices;
   std::string links;
   uint32_t epoch = 0;
+  bool is_garage = false;  // the second bridge of a home
 };
 
 struct Output {
+  std::vector<std::string> unsubscribe;
   std::vector<std::string> subscribe;
   std::vector<Message> publish;
   std::vector<Raw> send;

@@ -57,6 +57,12 @@ class Contact:
     low_battery: bool = False
     lossy_since: str | None = None  # every report since then came with a high packet loss
 
+    def forget_signal(self) -> None:
+        """Forget how its bridge heard it, because it has another bridge now."""
+        self.rssi = self.loss = self.route = self.relay = self.relays = None
+        self.first_relay = self.relay_rssi = self.lossy_since = None
+        self.long_range = self.choice_failed = False
+
     @property
     def is_lossy(self) -> bool:
         """Return if the packet loss has been high for long, and not just in a bad moment."""

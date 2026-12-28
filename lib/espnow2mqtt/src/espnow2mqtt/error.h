@@ -59,6 +59,11 @@ enum class Error : uint8_t {
   TooOldForCode,
   TooManyTries,
   NoMemory,
+  NoBackupKey,
+  NoAnswer,
+  Updating,
+  Busy,
+  UnreadableBackup,
 };
 
 inline const char* error_name(Error error) {
@@ -75,9 +80,10 @@ inline const char* error_name(Error error) {
       "TooManyDevices", "NotPaired",     "QueueFull",    "NoSavedState",
       "NotStarted",     "BadAttribute", "AlreadyPaired",
       "NeedsCode",      "HasNoCode",     "TooOldForCode", "TooManyTries",
-      "NoMemory",
+      "NoMemory",       "NoBackupKey",   "NoAnswer",     "Updating",
+      "Busy",           "UnreadableBackup",
   };
-  static_assert(std::size(kNames) == static_cast<size_t>(Error::NoMemory) + 1);
+  static_assert(std::size(kNames) == static_cast<size_t>(Error::UnreadableBackup) + 1);
   return kNames[static_cast<size_t>(error)];
 }
 
@@ -147,6 +153,14 @@ inline const char* error_text(Error error) {
       return "the bridge is full, forget another device first";
     case Error::NoMemory:
       return "the bridge has too little free memory left for it, use another bridge";
+    case Error::NoBackupKey:
+      return "the bridge has no backup key";
+    case Error::NoAnswer:
+      return "the other bridge doesn't answer";
+    case Error::Updating:
+      return "the device gets its new firmware now";
+    case Error::Busy:
+      return "a device is moving to another bridge";
     case Error::NotPaired:
       return "the device is not paired yet";
     case Error::QueueFull:

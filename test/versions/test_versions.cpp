@@ -1,5 +1,6 @@
 // An old release and the code as it is now: every bridge has to work with every device,
 // and an update or the way back must not lose a pairing.
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <string>
@@ -39,7 +40,7 @@ bool covers(std::string_view filter, std::string_view topic) {
   }
 }
 
-// One bridge, one device, and the MQTT broker between the bridge and Home Assistant.
+// One bridge or two, one device, and the MQTT broker between the bridges and Home Assistant.
 class Home {
  public:
   Home(Version bridge, Version device, bool stays_awake, const std::string& code = "") {
@@ -47,7 +48,12 @@ class Home {
     start_.pairing_code = code;
     start_.has_tag = old_release::kKnowsTags || (bridge == New && device == New);
     world_.now = 100000;
-    world_.to_bridge = [this](const Raw& frame) { use(bridge_->receive(frame, world_.now)); };
+    world_.to_bridge = [this](const Raw& frame) {
+      for (Connected* bridge : {&house_, &garage_}) {
+        if (bridge->side) use(*bridge, bridge->side->receive(frame, world_.now));
+      }
+    };
+    garage_.flash.is_garage = true;
     start_bridge(bridge);
     if (!code.empty()) publish({"espnow2mqtt/bridge/set/pairing_code", code});
     publish({"espnow2mqtt/bridge/set/permit_join", "ON"});
@@ -55,18 +61,19 @@ class Home {
   }
 
   // With what it has in its flash, as after an update.
-  void start_bridge(Version version) {
-    bridge_ = version == Old ? old_release::make_bridge(bridge_flash_, world_.now)
-                             : this_code::make_bridge(bridge_flash_, world_.now);
-    to_bridge_.clear();
-    subscriptions_.clear();
-    use(bridge_->connect(world_.now));
-    run(11000);
-    if (std::exchange(restart_, false)) start_bridge(version);
+  void start_bridge(Version version) { start(house_, version); }
+
+  // A second one, and the device moves there.
+  void move_to_garage() {
+    start(garage_, New);
+    publish({kDevice + "set/e2m_move", "garage"});
+    run(8000);
+    CHECK_EQ(house_.flash.devices.size(), size_t{0});
+    CHECK_EQ(garage_.flash.devices.size(), size_t{1});
   }
 
   void replace_bridge(Version version) {
-    bridge_flash_ = BridgeFlash{};
+    house_.flash = BridgeFlash{};
     start_bridge(version);
   }
 
@@ -78,7 +85,7 @@ class Home {
     run(1000);
   }
 
-  size_t saved_devices() const { return bridge_flash_.devices.size(); }
+  size_t saved_devices() const { return house_.flash.devices.size(); }
 
   // Everything that the device reports arrives.
   void check_report() {
@@ -154,6 +161,24 @@ class Home {
   }
 
  private:
+  struct Connected {
+    BridgeFlash flash;
+    std::unique_ptr<BridgeSide> side;
+    std::vector<std::string> subscriptions;
+    std::deque<Message> inbox;
+    bool restart = false;
+  };
+
+  void start(Connected& bridge, Version version) {
+    bridge.side = version == Old ? old_release::make_bridge(bridge.flash, world_.now)
+                                 : this_code::make_bridge(bridge.flash, world_.now);
+    bridge.inbox.clear();
+    bridge.subscriptions.clear();
+    use(bridge, bridge.side->connect(world_.now));
+    run(11000);
+    if (std::exchange(bridge.restart, false)) start(bridge, version);
+  }
+
   void release(const Raw& image) {
     e2m::Manifest manifest;
     manifest.product = "everything";
@@ -202,18 +227,21 @@ class Home {
 
   void publish(const Message& message) {
     if (message.retain) retained_[message.topic] = message;
-    for (const std::string& filter : subscriptions_) {
-      if (!covers(filter, message.topic)) continue;
-      to_bridge_.push_back(message);
-      return;
+    for (Connected* bridge : {&house_, &garage_}) {
+      const auto& filters = bridge->subscriptions;
+      if (std::any_of(filters.begin(), filters.end(),
+                      [&](const std::string& filter) { return covers(filter, message.topic); })) {
+        bridge->inbox.push_back(message);
+      }
     }
   }
 
-  void use(const Output& output) {
+  void use(Connected& bridge, const Output& output) {
+    for (const std::string& topic : output.unsubscribe) std::erase(bridge.subscriptions, topic);
     for (const std::string& filter : output.subscribe) {
-      subscriptions_.push_back(filter);
+      bridge.subscriptions.push_back(filter);
       for (const auto& [topic, message] : retained_) {
-        if (covers(filter, topic)) to_bridge_.push_back(message);
+        if (covers(filter, topic)) bridge.inbox.push_back(message);
       }
     }
     for (const Message& message : output.publish) {
@@ -221,16 +249,18 @@ class Home {
       publish(message);
     }
     for (const Raw& frame : output.send) world_.to_device.push_back(frame);
-    restart_ |= output.restart;
+    bridge.restart |= output.restart;
   }
 
   void run(int ms) {
-    for (; ms > 0 && !restart_; --ms, ++world_.now) {
-      use(bridge_->tick(world_.now));
-      if (!to_bridge_.empty()) {
-        const Message message = to_bridge_.front();
-        to_bridge_.pop_front();
-        use(bridge_->message(message, world_.now));
+    for (; ms > 0 && !house_.restart && !garage_.restart; --ms, ++world_.now) {
+      for (Connected* bridge : {&house_, &garage_}) {
+        if (!bridge->side) continue;
+        use(*bridge, bridge->side->tick(world_.now));
+        if (bridge->inbox.empty()) continue;
+        const Message message = bridge->inbox.front();
+        bridge->inbox.pop_front();
+        use(*bridge, bridge->side->message(message, world_.now));
       }
       if (device_ && !device_->is_asleep()) device_->loop();
     }
@@ -257,18 +287,15 @@ class Home {
                 "round " + std::to_string(round_) + ": the device never heard " + start + all);
   }
 
-  BridgeFlash bridge_flash_;
+  Connected house_;
+  Connected garage_;
   DeviceMemory memory_;
   DeviceWorld world_;
   DeviceStart start_;
   Version version_ = New;
-  std::unique_ptr<BridgeSide> bridge_;
   std::unique_ptr<DeviceSide> device_;
-  std::vector<std::string> subscriptions_;
   std::map<std::string, Message> retained_;
-  std::deque<Message> to_bridge_;
   std::vector<Message> published_;
-  bool restart_ = false;
   int round_ = 0;
 };
 
@@ -336,6 +363,19 @@ TEST(firmware_gets_through_between_an_old_and_a_new_one) {
     for (bool stays_awake : {true, false}) {
       Home home(bridge, device, stays_awake);
       home.check_update();
+    }
+  }
+}
+
+// Only the two bridges need to know how to do that
+TEST(an_old_device_moves_to_another_bridge) {
+  for (Version device : {Old, New}) {
+    for (bool stays_awake : {true, false}) {
+      Home home(New, device, stays_awake);
+      home.check_round();
+      home.move_to_garage();
+      home.check_round();
+      home.check_round();
     }
   }
 }

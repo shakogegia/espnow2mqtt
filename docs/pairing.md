@@ -45,7 +45,7 @@ Nobody can find the code by listening, and an attacker near you gets only 10 tri
 A paired device keeps the key of its bridge and talks to that bridge only. It doesn't look for another one by itself, or anyone nearby could take it over. So you have to tell the device to pair again if:
 
 - you erased the bridge or replaced it, and there was no [backup](backup.md#backup-of-the-bridge) to restore. With a backup, the devices come back by themselves.
-- you want to move the device to another bridge.
+- you want to use the device with another bridge that can't [take it over](another-bridge.md#move), such as one in another home.
 
 This is how:
 
@@ -98,7 +98,7 @@ The new device also gets the name, the area and the labels of the old one, and [
 
 If nothing happens at all:
 
-- A device that was paired with another bridge doesn't look for a new one by itself. [Pair it again](#pair-a-device-again) with its button.
+- A device that was paired with another bridge doesn't look for a new one by itself. If you have both bridges, [move it](another-bridge.md#move). Otherwise, [pair it again](#pair-a-device-again) with its button.
 - After **Forget device**, a device on a battery looks for a bridge only when its power comes on, or on an ESP32 also after a reset. If the bridge restarted before the device sent something, the device doesn't know that it was forgotten. Start pairing on the device then too.
 - A device on a battery looks for a bridge for only a minute. Turn on **Pair new devices** first, then take its power off and on. On an ESP32 you can also press reset, but a sleeping ESP8266 takes that for a normal wake.
 - If the bridge is on a USB cable, its channel may work badly where you are. [Try another one](troubleshooting.md#usb-channel).

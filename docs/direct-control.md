@@ -34,6 +34,7 @@ The switch turns a row off for a while, such as when a light should not follow i
 Below what a row does, it says when the bridge last ran it, such as **Ran 2 min ago**. If the bridge could not do it, the row says why:
 
 - The light **was not listening**. It sleeps, or it is off or out of range. It gets the command only if it is back within a minute. One that turns off what direct control has turned on waits for up to a day.
+- It **waits until both devices have the same bridge**. [Move](another-bridge.md#move) one of them.
 - The bridge **no longer has** the light, or the light **no longer has this control**. Pair it again, or remove the row.
 
 The same is in **Recent activity**, so you also see it later. Home Assistant keeps this until it restarts. **Try it now** and these lines need the newest firmware on the bridge.

@@ -9,6 +9,8 @@
 
 #include <algorithm>
 
+#include "espnow2mqtt/random.h"
+
 namespace e2m {
 namespace {
 
@@ -182,10 +184,7 @@ Result<Bytes> ccm_open(const Key& key, const Nonce& nonce, ByteView aad, ByteVie
 
 Result<PrivateKey> generate_private_key() {
   PrivateKey key;
-  if (psa_crypto_init() != PSA_SUCCESS ||
-      psa_generate_random(key.data(), key.size()) != PSA_SUCCESS) {
-    return Error::CryptoFailed;
-  }
+  if (!fill_random(key.data(), key.size())) return Error::CryptoFailed;
   return key;
 }
 

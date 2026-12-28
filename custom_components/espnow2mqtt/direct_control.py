@@ -278,6 +278,49 @@ class DirectControl:
         if links != bridge.links:
             await self._async_publish(bridge, links)
 
+    @_one_at_a_time
+    async def async_follow(self, mac: str) -> None:
+        """Take the links of a device to the bridge that it has now.
+
+        A link whose other device is on the old bridge stays there and waits, for that one to
+        follow or for this one to come back.
+        """
+        device = self._devices.get(mac)
+        new = self._bridges.get(device.bridge) if device else None
+        if new is None:
+            return
+
+        def follows(link: Link) -> bool:
+            if mac not in (link.source, link.target) or not self._works(link, new.name):
+                return False
+            trigger = self._devices[link.source].components[link.trigger]
+            return (
+                link.key_mark == self._approvals.key_mark(link.source)
+                and needs_version(link, trigger) <= new.health.get("links_version", 1)
+                and not any(
+                    other.same_place(link)
+                    for other in (*new.links, *self._paused.get(new.name, []))
+                )
+            )
+
+        for old in list(self._bridges.values()):
+            if old is new:
+                continue
+            room = max(0, new.health.get("max_links", 0) - len(new.links))
+            links = [link for link in old.links if follows(link)][:room]
+            paused = [link for link in self._paused.get(old.name, []) if follows(link)]
+            if not links and not paused:
+                continue
+            # The new bridge gets them first, so that nothing is lost if the broker fails
+            self._set_paused(new.name, [*self._paused.get(new.name, []), *paused])
+            self._set_paused(
+                old.name, [link for link in self._paused.get(old.name, []) if link not in paused]
+            )
+            await self.async_save()
+            if links:
+                await self._async_publish(new, [*new.links, *links])
+                await self._async_publish(old, [link for link in old.links if link not in links])
+
     async def async_forget_bridge(self, name: str) -> None:
         """Drop the links that are turned off of a bridge that is gone."""
         self._set_paused(name, [])

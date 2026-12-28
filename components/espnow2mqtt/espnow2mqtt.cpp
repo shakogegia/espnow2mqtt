@@ -225,6 +225,9 @@ void Espnow2MqttComponent::setup() {
 
   this->bridge_.emplace(e2m::BridgeId(this->own_mac_, this->name_->get()), this->epoch_, millis_64(),
                         !this->name_->is_fixed());
+  uint32_t given_epoch = 0;
+  if (nvs_get_u32(this->settings_, NVS_GIVEN_EPOCH, &given_epoch) == ESP_OK)
+    this->bridge_->set_given_epoch(given_epoch);
   this->bridge_->can_send(WAYS);
   this->bridge_->set_free_memory([] { return static_cast<size_t>(esp_get_free_heap_size()); });
   if (this->keys_lost_)
@@ -471,7 +474,7 @@ void Espnow2MqttComponent::on_mqtt_disconnect() {
   // ESPHome would subscribe again before subscribe_() can clear a retained message, and the claim topic must come after
   // the topics of the devices
   for (const char *part : {e2m::kPermitJoinPart, e2m::kPairingCodePart, e2m::kLedPart, e2m::kLongRangePart,
-                           e2m::kLinksPart, e2m::kConnectionsPart, e2m::kClaimPart})
+                           e2m::kLinksPart, e2m::kConnectionsPart, e2m::kMovePart, e2m::kClaimPart})
     this->unsubscribe_(this->bridge_->id().topic(part));
   // The next one may take other topics. The bridge asks for them again when it announces the devices.
   if (this->connection_->is_cable()) {
@@ -529,6 +532,14 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects, bool insists) {
       return;
     }
     this->reserved_epoch_ = *effects.epoch;
+  }
+  if (effects.given_epoch) {
+    const esp_err_t err = this->save_setting_(NVS_GIVEN_EPOCH, *effects.given_epoch);
+    if (err != ESP_OK) {
+      ESP_LOGE(TAG, "Can't save the epoch of a move, restarting: %s", esp_err_to_name(err));
+      App.safe_reboot();
+      return;
+    }
   }
   if (effects.restore) {
     // Without it, the bridge stays as empty as it was and tries again after the next connect

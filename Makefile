@@ -371,9 +371,9 @@ $(FLASH_OUT)/preferences.o: $(ESPHOME_INSTALLED) $(wildcard test/esp8266_flash/e
 	$(CXX) $(FLASH_CXXFLAGS) $(FLASH_ESPHOME) -w -include esphome/core/defines.h '-D_SPIFFS_end=(*chip_fs_end())' \
 		-c $(ESPHOME_VENV)/lib/python3*/site-packages/esphome/components/esp8266/preferences.cpp -o $@
 
-# Only crypto.cpp and the tests' signer see the mbedTLS headers.
-$(LIB_OUT)/crypto.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/include
-$(LIB_OUT)/crypto.o: | $(MBEDTLS_EXTRACTED)
+# Only crypto.cpp, random.cpp and the tests' signer see the mbedTLS headers.
+$(LIB_OUT)/crypto.o $(LIB_OUT)/random.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/include
+$(LIB_OUT)/crypto.o $(LIB_OUT)/random.o: | $(MBEDTLS_EXTRACTED)
 
 $(BUILD)/obj/test/signer.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/include
 $(BUILD)/obj/test/signer.o: | $(MBEDTLS_EXTRACTED)

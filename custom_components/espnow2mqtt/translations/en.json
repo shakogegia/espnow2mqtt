@@ -242,6 +242,33 @@
     "invalid_connection": {
       "message": "This device can't be a relay for the other one"
     },
+    "move_unsupported": {
+      "message": "{name} can't do this yet. Install its update first"
+    },
+    "move_no_answer": {
+      "message": "{name} didn't answer, so the device stays where it is. Check that both bridges are online, then try again"
+    },
+    "move_other_key": {
+      "message": "Both bridges need the same backup key for this. Home Assistant gives them its own, unless a bridge has another one in its YAML. The device stays where it is"
+    },
+    "move_full": {
+      "message": "{name} has no room for another device, so this one stays where it is"
+    },
+    "move_elsewhere": {
+      "message": "Another bridge has this device now. Look which one, then move it from there"
+    },
+    "move_unreadable_backup": {
+      "message": "{name} found a backup of earlier devices that it can't open. Enter the key of that backup first. The device stays where it is"
+    },
+    "move_running": {
+      "message": "The bridge is moving a device already. Try again in a few seconds"
+    },
+    "move_failed": {
+      "message": "The bridge couldn't move the device, so it stays where it is. The reason is {reason}"
+    },
+    "move_unconfirmed": {
+      "message": "The bridge didn't say if the device has moved. Look again in a minute"
+    },
     "invalid_link": {
       "message": "This can't control that. Both devices need the same bridge, and it must be a light, a switch, a fan or a cover that is no door"
     },

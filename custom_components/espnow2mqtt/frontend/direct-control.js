@@ -298,7 +298,11 @@ export const DirectControl = (Base) => class extends Base {
     if (link.new_key) {
       problem = `${source ? this._name(source) : "The device"} was paired again. Is it still the same device?`;
     } else if (!link.works) {
-      problem = "This doesn't work any more. One of the devices has changed.";
+      const target = this._data.devices.find((d) => d.mac === link.target);
+      problem =
+        source && target && source.bridge !== target.bridge
+          ? "This waits until both devices have the same bridge."
+          : "This doesn't work any more. One of the devices has changed.";
     } else if (link.paused) {
       problem = "Turned off for now";
     } else {

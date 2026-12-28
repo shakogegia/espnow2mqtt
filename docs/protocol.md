@@ -951,6 +951,8 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<name>/set/try_link` | Home Assistant to bridge | no | A line of the links, which the bridge [runs now](#result-of-a-link) |
 | `espnow2mqtt/<name>/link_result` | bridge to Home Assistant | no | [What a link did](#result-of-a-link) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | [Claim](#bridge-names) |
+| `espnow2mqtt/<name>/move` | another bridge to this one | no | [A device that moves](#move-to-another-bridge) |
+| `espnow2mqtt/<name>/move_result` | bridge to Home Assistant's integration | no | [What came of a move](#move-to-another-bridge) |
 | `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | [Owner](#owner-of-a-device), also for Home Assistant's integration, which ends all permissions when the key changes. Empty after **Forget device** |
 | `statestream/<domain>/<object>/state` | Home Assistant to bridge | yes | The state of an entity, from `mqtt_statestream` |
 | `statestream/<domain>/<object>/<attribute>` | Home Assistant to bridge | yes | An attribute as JSON, from `mqtt_statestream` |
@@ -985,12 +987,44 @@ A bridge publishes its state and its backup, looks for a backup, and takes over 
 A bridge publishes it with the first packet that it accepts from a device after a connect, unless the topic already has its own. When it sees the message of another bridge for one of its devices:
 
 - **Another mark:** the device was paired there. The bridge stops announcing it and unsubscribes from its commands, but keeps the key. If a packet arrives that this key opens, the bridge publishes itself as the owner and announces the device again. It also announces the device again when its own message arrives after the other one. That happens right after a pairing, because the broker first sends the owner that it had. If the message goes away, the other bridge forgot the device, and this one erases its key.
-- **The same mark and a higher epoch than its own** (or the same epoch and a lower MAC address): the other bridge has restored a backup. This one deletes the key.
+- **The same mark and a higher epoch than its own** (or the same epoch and a lower MAC address): the other bridge has restored a backup, or the device [moved](#move-to-another-bridge) there. This one deletes the key.
 - **The same mark otherwise:** this bridge publishes itself as the owner.
 
 A bridge that becomes the owner while the topic has no message, or another bridge's, sends the discovery message again, because another bridge could have sent one.
 
 A bridge that loses a device after it announced it publishes `announce` on the owner topic, not retained. The owner then sends the discovery message again, because the two may have crossed.
+
+### Move to another bridge
+
+A device moves without a new pairing when its bridge gives its key to another one that has the same backup key. The integration publishes the name of the new bridge to `espnow2mqtt/<mac>/set/e2m_move`. The two bridges then talk on each other's `move` topic. `<from>` is the name of the bridge that sends the message. None of the messages is retained.
+
+| Sent by | Message | Meaning |
+|---|---|---|
+| Old bridge | `ask <from> <mac>` | Can you take this device? Every second, for at most 5 seconds |
+| New bridge | `ready <from> <mac> <text>` | Yes, with its challenge and its epochs |
+| New bridge | `refused <from> <mac> <error>` | No, with the name of the error, such as `TooManyDevices`, `Busy` while it waits for the device of another bridge or gives one away itself, or `UnreadableBackup` while there is a backup under its name that it can't open |
+| Old bridge | `give <from> <text>` | The device. Every second, for at most 6 seconds |
+
+The texts of `ready` and `give` are encrypted like a [backup](#backup-message), with `e2m-ready-1:` and `e2m-move-1:` as the prefixes.
+
+1. The new bridge makes a challenge of 8 random bytes. It counts once, and only for 15 seconds, however often the old bridge asks. The plaintext of `ready` is the challenge, the device's MAC address (6), the `epoch` that the new bridge uses now (`u32`), and the highest one that it has reserved or knows from an earlier move (`u32`).
+2. Only the first `ready` counts. The old bridge chooses the `epoch` with which the new one has to begin, as described below. It saves this epoch and publishes its own backup with it before it gives the key away.
+3. The old bridge sends the device a [`Nudge`](#nudge) and is silent for it from then on, for at most 9 seconds: it sends the device nothing and accepts nothing from it. It waits until 3 seconds have passed since the last packet that it accepted, so that the new bridge can't accept the same one again.
+4. The plaintext of `give` is the challenge (8 bytes), the `epoch` for the new bridge (`u32`), the device's MAC address (6) and key (16), a byte with bit 0 set if the device is always on, the length of the settings that wait for it (`u16`), these settings, and its description if the bridge has one.
+5. The new bridge checks the challenge and the MAC address. If the epoch in the message is higher than its own, it goes on with that one for all of its devices. It refuses one that isn't at least 524288 above all that it has reserved or knows, with `BadValue`. It saves the epoch, then the device, and then publishes itself as the [owner](#owner-of-a-device) and announces the device.
+6. The old bridge sees the same mark with the epoch that it chose, or a higher one, deletes the key and publishes `<mac> <new bridge> moved` to `espnow2mqtt/<name>/move_result`. If the move doesn't work, it publishes the name of the error in place of `moved`, such as `NoAnswer`, `NoBackupKey` or `AuthFailed`.
+
+**The epoch.** If the old bridge hears no owner in time, it serves the device again, while the new one may have the key too. The user may then move the device to a third bridge. So each bridge that gets the key begins far above all that may have had it before. The old bridge knows the highest `epoch` of those: the higher one of what it has reserved and what it saved in an earlier move that got no answer. If the new bridge already uses an epoch that is at least 1048576 higher, it keeps that one. Otherwise, it gets the highest `epoch` that either of the two knows, plus 1048576, plus a random number of 20 bits. When the old bridge hears that the move worked, it saves the value from before this move again, because it has deleted its own copy of the key.
+
+A bridge gives no device away while it waits for one, because its epochs would then be other than it said in `ready`.
+
+A bridge from an earlier move without an answer can come back during the next move. Its epoch is lower than the one that the old bridge has just chosen. The old bridge then deletes the key too, but it reports `UnknownDevice` and keeps the saved epoch.
+
+The message of the new owner can still come later. The one with the highest epoch keeps the device, and that is the one of the last move.
+
+The device notices that its bridge doesn't answer and [searches](#finding-the-bridge) for it. Half of its tries are broadcasts, and the new bridge answers one with the device's key, as after a restore. So this works with every device that can follow a restored backup.
+
+**Back again.** The old bridge keeps the key of up to 16 devices that moved in its RAM. If it hears new packets of such a device over at least 6 seconds that still name an old `peer_epoch`, the device has not found the new bridge. The old one then publishes `<its own name> if_silent` to `espnow2mqtt/<mac>/set/e2m_move`, at most three times. The new bridge gives the device back in the same way, but only if it has never heard it.
 
 ### Commands
 
@@ -1337,9 +1371,9 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 ### Health message
 
-The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":64,"max_links":64,"links_version":4,"connections":true,"temperature":42}`.
+The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":64,"max_links":64,"links_version":4,"connections":true,"moves":true,"temperature":42}`.
 
-`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `connections` is `true` if the bridge follows the [connections](#connections) that somebody chose, and missing in older ones. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `long_range` says if [Long Range mode](#long-range-mode) is on, and is missing if the chip or the firmware doesn't have it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
+`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `connections` is `true` if the bridge follows the [connections](#connections) that somebody chose, and missing in older ones. `moves` is `true` if the bridge can [give a device to another one](#move-to-another-bridge) and take one, and missing in older ones. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `long_range` says if [Long Range mode](#long-range-mode) is on, and is missing if the chip or the firmware doesn't have it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
 
 ### Backup message
 
@@ -1349,7 +1383,7 @@ A bridge with a backup key publishes this text, retained, after every connect an
 "e2m-backup-1:" | base64(salt | ciphertext | tag)
 ```
 
-The plaintext is the bridge's MAC address (6 bytes), the highest `epoch` that it has reserved (`u32`), the number of devices (`u8`), and for each device its MAC address (6) and key (16).
+The plaintext is the bridge's MAC address (6 bytes), the highest `epoch` that it has reserved or knows from an earlier [move](#move-to-another-bridge) (`u32`), the number of devices (`u8`), and for each device its MAC address (6) and key (16).
 
 ```
 prefix = "e2m-backup-1:"

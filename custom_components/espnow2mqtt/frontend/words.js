@@ -499,6 +499,12 @@ export const ACTIVITY = {
     (a) => `${a.message}.`,
   ],
   paired: ["link-variant", (a) => `${a.name ?? "A new device"} paired`],
+  moved: ["swap-horizontal", (a) => `${a.name} moved to ${a.bridge}`],
+  moved_back: [
+    "swap-horizontal",
+    (a) => `${a.name} went back to ${a.bridge}`,
+    () => "It couldn't reach the other bridge.",
+  ],
   refused: ["link-variant-off", (a) => refusal(a.message)],
   forgotten: ["delete-outline", (a) => `${a.name} was forgotten`],
   event: ["gesture-tap-button", (a) => `${a.name}: ${a.detail}, ${a.message}`],
