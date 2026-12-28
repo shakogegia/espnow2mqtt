@@ -1345,8 +1345,21 @@ const char* start_name(StartReason start) {
   return "other";
 }
 
+const char* description_problem(Error error) {
+  switch (error) {
+    // A device checks its own description, so these come from one that is newer than the bridge
+    case Error::BadAttribute:
+    case Error::Unsupported:
+    case Error::TrailingBytes:
+      return "it has something that this version of the bridge doesn't know, update the bridge";
+    default:
+      return error_text(error);
+  }
+}
+
 Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned> loss_percent,
-                            const Route& route, bool awake, const Wake& wake, StartReason start) {
+                            const Route& route, bool awake, const Wake& wake, StartReason start,
+                            std::optional<Error> cant_show) {
   JsonObject json;
   json.raw("rssi", std::to_string(rssi))
       .raw("loss", loss_percent ? std::to_string(*loss_percent) : "null")
@@ -1362,6 +1375,7 @@ Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned>
   }
   if (route.is_relay) json.raw("is_relay", "true");
   if (route.choice_failed) json.raw("choice_failed", "true");
+  if (cant_show) json.string("problem", description_problem(*cant_show));
   if (awake) json.raw("awake", "true");
   if (wake.awake_ms) json.raw("awake_ms", std::to_string(*wake.awake_ms));
   if (wake.every_s) json.raw("wakes_every_s", std::to_string(*wake.every_s));

@@ -312,7 +312,7 @@ espnow2mqtt_device:
     - id: robot
       name: Robot
       start_action: [button.press: clean]
-      pause_action: [button.press: pause]
+      pause_action: [button.press: wait]
       dock_action: [button.press: home]
   lawn_mowers:
     - id: mower

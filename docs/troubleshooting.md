@@ -69,6 +69,12 @@ Look at the [activity](home-assistant.md#recent-activity) on the device's page. 
 - **It has no entities.** In ESPHome, every sensor and switch needs a `name` or an entry in the lists of `espnow2mqtt_device:`. ESPHome names the ones that are missing when it checks the config.
 - **The sensor doesn't work.** Most measure for the first time a few seconds after the start. If a value stays **Unknown**, the log of the device over USB often says why, such as a wrong pin or address.
 
+## A device has no new values after an update {#no-values-after-update}
+
+Its new firmware can have something that the bridge doesn't know yet, such as a new kind of entity. Then Home Assistant keeps the entities from before, and they get no values. Update the bridge to the same version as the device, or a newer one. The values come back by themselves, and you don't have to pair again.
+
+From version 0.36.0 of the bridge and the integration, the device's page says why the bridge can't use what the device sends. With an older bridge, look at its log.
+
 ## A command arrives late or never
 
 - **The device sleeps.** It gets its commands when it next wakes.

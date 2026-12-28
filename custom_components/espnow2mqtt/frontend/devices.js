@@ -208,7 +208,10 @@ export const Devices = (Base) => class extends Base {
         Update
         ${changed ? (ready.length === 1 ? names(ready) : `${ready.length} devices`) : `to ${version}`}
       </h2>
-      <p>ESPHome builds new firmware for these, and the bridge sends it to them:</p>
+      <p>
+        ${this._bridgeFirst(older ? ready : [])}
+        ESPHome builds new firmware for these, and the bridge sends it to them:
+      </p>
       <ul class="names">
         ${ready.map(
           (d) => html`<li>${this._name(d)}${changed && older ? `: ${gets(d)}` : nothing}</li>`,
