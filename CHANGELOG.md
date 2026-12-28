@@ -6,6 +6,16 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-28
+
+A device can be a radio remote on 433 MHz: it [sends and hears the signals](https://shakogegia.github.io/espnow2mqtt/types#radio) of remotes for sockets, blinds and cooker hoods.
+
+Update the Home Assistant integration first, then the bridge, and then the device that gets the radio. An older bridge can't show a device with a radio. Your other devices need no update.
+
+### Added
+
+- A device can send and hear the signals of radio remotes, such as those for sockets, blinds and cooker hoods on 433 MHz. ESPHome's `radio_frequency` entities work, with a simple module or a CC1101, and Home Assistant's own integrations have the codes. Update the bridge and the integration first ([#653](https://github.com/shakogegia/espnow2mqtt/issues/653)).
+
 ## [0.43.1] - 2026-12-28
 
 A small change to the ESP-NOW page. You only need to update the Home Assistant integration. The bridge and your devices do the same as in 0.43.0.
@@ -1139,7 +1149,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.43.1...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.44.0...HEAD
+[0.44.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.43.1...v0.44.0
 [0.43.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.43.0...v0.43.1
 [0.43.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.41.0...v0.42.0
