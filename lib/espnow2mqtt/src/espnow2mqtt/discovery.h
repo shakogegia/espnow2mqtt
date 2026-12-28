@@ -138,10 +138,12 @@ struct Route {
 // Why the bridge refused the description of a device, for a person.
 const char* description_problem(Error error);
 
-// What a device on a battery does on average, as far as the bridge knows
+// What a device on a battery does on average, as far as the bridge knows, and all that it did
+// since it got power. From that, somebody with more memory can take the average over days.
 struct Wake {
   std::optional<uint32_t> awake_ms{};
   std::optional<uint32_t> every_s{};
+  std::optional<Wakes> total{};
 };
 
 // The loss is nullopt while the bridge has heard too little to say. awake says that the

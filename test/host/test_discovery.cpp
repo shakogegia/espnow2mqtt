@@ -502,8 +502,9 @@ TEST(diagnostics_message_has_signal_and_loss) {
   CHECK_EQ(diagnostics_message(kDevice, -57, 3, {"Plug", relay, -61, Mac{1, 2, 3, 4, 5, 6}, 2}, false).payload,
            std::string(R"({"rssi":-57,"loss":3,"route":"Plug","relay":"246f28a1b2c4",)"
                        R"("relays":2,"first_relay":"010203040506","first_relay_rssi":-61})"));
-  CHECK_EQ(diagnostics_message(kDevice, -57, 3, {}, false, {420, 600}).payload,
-           std::string(R"({"rssi":-57,"loss":3,"route":"Bridge","awake_ms":420,"wakes_every_s":600})"));
+  CHECK_EQ(diagnostics_message(kDevice, -57, 3, {}, false, {420, 600, Wakes{117, 57020}}).payload,
+           std::string(R"({"rssi":-57,"loss":3,"route":"Bridge","awake_ms":420,"wakes_every_s":600,)"
+                       R"("wakes":117,"wakes_awake_ms":57020})"));
   CHECK_EQ(diagnostics_message(kDevice, -57, 3, {}, true, {}, StartReason::Watchdog).payload,
            std::string(R"({"rssi":-57,"loss":3,"route":"Bridge","awake":true,"start":"watchdog"})"));
   // Each of them is an event type of the entity "Start"

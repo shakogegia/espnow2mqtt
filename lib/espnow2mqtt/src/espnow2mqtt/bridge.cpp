@@ -589,7 +589,7 @@ void Bridge::use_wakes(Device& device, const Wakes& total, uint64_t now) {
   const uint32_t wakes = total.count - (goes_on ? last->total.count : 0);
   if (wakes == 0) return;
   const uint32_t awake_ms = total.awake_ms - (goes_on ? last->total.awake_ms : 0);
-  device.wakes = ToldWakes{total, now, {awake_ms / wakes, std::nullopt}};
+  device.wakes = ToldWakes{total, now, {awake_ms / wakes, std::nullopt, total}};
   if (goes_on) {
     device.wakes->usual.every_s = static_cast<uint32_t>((now - last->at) / wakes / 1000);
   }
