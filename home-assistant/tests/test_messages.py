@@ -19,11 +19,6 @@ BEFORE = {
 }
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 @pytest.fixture(scope="session")
 def messages():
     out = subprocess.run(
@@ -307,3 +302,22 @@ async def test_the_chip_temperature_that_somebody_enabled(hass, send):
     # The bridge can't read it, or the message is from before an update
     await send("bridge_health_cold")
     assert hass.states.get(sensor).state == "unknown"
+
+
+async def test_settings_of_an_entity(hass, send):
+    await send("hints")
+    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
+    await hass.async_block_till_done()
+    assert hass.states.get("text.hints_secret").attributes["mode"] == "password"
+    assert hass.states.get("number.hints_box").attributes["mode"] == "box"
+    assert hass.states.get("number.hints_slider").attributes["mode"] == "slider"
+    rare = er.async_get(hass).async_get("sensor.hints_rare")
+    assert rare.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    # It says what it was told to do, and still takes what the device says
+    blind = "switch.hints_blind"
+    assert hass.states.get(blind).attributes["assumed_state"]
+    await hass.services.async_call("switch", "turn_on", {"entity_id": blind}, blocking=True)
+    assert hass.states.get(blind).state == "on"
+    async_fire_mqtt_message(hass, "espnow2mqtt/a30203040506/state/blind", "OFF")
+    await hass.async_block_till_done()
+    assert hass.states.get(blind).state == "off"

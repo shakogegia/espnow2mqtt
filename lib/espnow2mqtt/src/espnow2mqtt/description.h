@@ -74,6 +74,14 @@ struct AttrSpec {
   std::vector<std::string> options{};  // of an effect, a mode, a preset or a tone
 };
 
+// How Home Assistant shows an entity, for Entity::hints. The bridge ignores a hint that doesn't
+// fit the kind of the entity, or that it doesn't know.
+inline constexpr uint8_t kHintPassword = 1 << 0;  // of a Text: dots instead of what it is
+inline constexpr uint8_t kHintDisabled = 1 << 1;  // the user has to enable the entity first
+inline constexpr uint8_t kHintBox = 1 << 2;       // of a Number: a field to type in
+inline constexpr uint8_t kHintSlider = 1 << 3;    // of a Number
+inline constexpr uint8_t kHintAssumed = 1 << 4;   // of a Switch: it can't know its state for sure
+
 struct Entity {
   uint8_t id = 0;
   EntityKind kind = EntityKind::Sensor;
@@ -93,6 +101,7 @@ struct Entity {
   // of a Presence is for how many seconds the device can be silent and still be home.
   std::optional<Range> range{};
   std::vector<AttrSpec> attributes{};
+  uint8_t hints{};  // such as kHintPassword. They need a bridge from 0.34.0 on
 
   bool has_option(std::string_view option) const {
     return std::find(options.begin(), options.end(), option) != options.end();
@@ -127,6 +136,7 @@ Result<Description> decode_description(ByteView encoded);
 // A bridge before 0.32.0 refuses every extra, so a device sends one only for what its user has
 // set, and never one for all devices.
 constexpr uint8_t kFirstNeededExtra = 128;
+constexpr uint8_t kHintsExtra = 1;  // for each entity with hints, its id and Entity::hints
 
 // The version of a device's firmware with that of this library behind it, such as
 // "1.2.0 (espnow2mqtt 0.8.1)". It has no field of its own, because an older bridge

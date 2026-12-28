@@ -772,6 +772,7 @@ espnow2mqtt_device:
         for more, internal, size, warns in (
             ("", "", None, True),
             (" of the heat pump", "", 4266, None),
+            (" of the heat pump", ", disabled_by_default: true", 4348, None),
             (" of the heat pump", ", internal: true", None, False),
         ):
             with self.subTest(more=more, internal=internal):
@@ -1010,6 +1011,115 @@ text_sensor:
         code, output, _ = esphome(["config"], text + f"espnow2mqtt_device: {{watch: [{watches}]}}")
         self.assertNotEqual(code, 0, "it was accepted")
         self.assertIn("reads 10 states", output)
+
+
+class HomeAssistantControls(unittest.TestCase):
+    """Switches and the like of the platform espnow2mqtt_device, which set something in Home Assistant."""
+
+    START = BASE.split("sensor:")[0]
+    CONTROLS = """
+switch:
+  - {platform: espnow2mqtt_device, id: desk, entity_id: light.desk}
+number:
+  - {platform: espnow2mqtt_device, id: target, entity_id: input_number.target}
+  - {platform: espnow2mqtt_device, id: volume, entity_id: number.volume, min_value: 0, max_value: 10, step: 0.5}
+select:
+  - {platform: espnow2mqtt_device, id: mode, entity_id: input_select.mode, options: [Day, Night]}
+button:
+  - {platform: espnow2mqtt_device, id: bell, entity_id: input_button.bell}
+  - {platform: espnow2mqtt_device, id: movie, entity_id: scene.movie}
+text:
+  - {platform: espnow2mqtt_device, id: note, entity_id: input_text.note}
+"""
+
+    @classmethod
+    def setUpClass(cls):
+        config = cls.START + cls.CONTROLS + "espnow2mqtt_device: {id: bridge}"
+        code, cls.output, cls.main = esphome(["compile", "--only-generate"], config)
+        if code != 0:
+            raise AssertionError(cls.output)
+
+    def test_each_has_its_action(self):
+        actions = dict(re.findall(r'(\w+)->set_action\("([\w.]+)"\);', self.main))
+        self.assertEqual(
+            actions,
+            {
+                "target": "input_number.set_value",
+                "volume": "number.set_value",
+                "mode": "input_select.select_option",
+                "bell": "input_button.press",
+                "movie": "scene.turn_on",
+                "note": "input_text.set_value",
+            },
+        )
+        for name, entity in (("desk", "light.desk"), ("bell", "input_button.bell")):
+            self.assertIn(f'{name}->set_entity_id("{entity}");', self.main)
+            self.assertIn(f"{name}->set_parent(bridge);", self.main)
+
+    def test_all_but_a_button_show_the_state(self):
+        watched = re.findall(r'bridge->add_watch\("([\w.]+)", (\w+)\);', self.main)
+        self.assertEqual(
+            watched,
+            [
+                ("light.desk", "desk"),
+                ("input_number.target", "target"),
+                ("number.volume", "volume"),
+                ("input_select.mode", "mode"),
+                ("input_text.note", "note"),
+            ],
+        )
+
+    def test_they_stay_on_the_device(self):
+        self.assertNotIn("bridge->add(", self.main)
+        self.assertNotIn("Nothing on this device has a 'name'", self.output)
+
+    def test_a_number_without_a_range_takes_any_value(self):
+        ranges = re.findall(r"number_range\w*\[\] PROGMEM = \{\{(.*?)\}\};", self.main)
+        self.assertEqual(ranges, ["NAN, NAN, NAN", "0.0f, 10.0f, 0.5f"])
+
+    def test_a_button_alone_is_something_to_do(self):
+        button = "button: [{platform: espnow2mqtt_device, id: bell, entity_id: input_button.bell}]\n"
+        code, output, _ = esphome(["config"], self.START + button + "espnow2mqtt_device:")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("Nothing on this device has a 'name'", output)
+
+    def test_other_kinds_of_entities_are_refused(self):
+        for domain, entity, takes in (
+            ("switch", "cover.blind", "It takes automation, fan,"),
+            ("number", "sensor.outside", "It takes input_number or number"),
+            ("select", "light.desk, options: [a]", "It takes input_select or select"),
+            ("button", "light.desk", "It takes button, input_button, scene or script"),
+            ("text", "sensor.outside", "It takes input_text or text"),
+            ("switch", "Light.Desk", "must look like light.desk"),
+        ):
+            with self.subTest(domain=domain, entity=entity):
+                control = f"{domain}: [{{platform: espnow2mqtt_device, id: it, entity_id: {entity}}}]\n"
+                code, output, _ = esphome(["config"], self.START + control + "espnow2mqtt_device:")
+                self.assertNotEqual(code, 0, "it was accepted")
+                self.assertIn(takes, output)
+
+    def test_a_number_that_home_assistant_shows_needs_a_range(self):
+        number = "{platform: espnow2mqtt_device, id: it, name: It, internal: false, entity_id: number.volume%s}"
+        for more, accepted in (("", False), (", min_value: 0, max_value: 10, step: 1", True)):
+            config = self.START + f"number: [{number % more}]\n" + "espnow2mqtt_device:"
+            code, output, _ = esphome(["config"], config)
+            self.assertEqual(code == 0, accepted, output)
+            self.assertEqual("needs its 'min_value', 'max_value' and 'step'" in output, not accepted)
+
+    def test_a_select_needs_its_options(self):
+        select = "select: [{platform: espnow2mqtt_device, id: it, entity_id: select.mode}]\n"
+        code, output, _ = esphome(["config"], self.START + select + "espnow2mqtt_device:")
+        self.assertNotEqual(code, 0, "it was accepted")
+        self.assertIn("'options' is a required option", output)
+
+    def test_their_states_take_room_in_the_packet(self):
+        switches = "".join(
+            f"  - {{platform: espnow2mqtt_device, id: s{n}, entity_id: switch.living_room_{n:03}}}\n"
+            for n in range(10)
+        )
+        code, output, _ = esphome(["config"], self.START + "switch:\n" + switches + "espnow2mqtt_device:")
+        self.assertNotEqual(code, 0, "it was accepted")
+        self.assertIn("reads 10 states of Home Assistant", output)
 
 
 class Generated(unittest.TestCase):
