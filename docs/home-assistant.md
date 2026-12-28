@@ -74,7 +74,7 @@ The list survives a restart of Home Assistant. It keeps the last 100 changes, th
 
 ## Warnings of a device {#warnings}
 
-A device sends the warnings and errors of its log, such as a sensor that doesn't answer. Its page lists them under **Warnings in its log**, as the device wrote them. Before version 0.40.0, they are in the activity.
+A device sends the warnings and errors of its log, such as a sensor that doesn't answer. Its page lists them under **Warnings in its log**, as the device wrote them. Before version 0.41.0, they are in the activity.
 
 A device says the same line again after an hour at the earliest, and one that sleeps only after a wake without it. The same line within a day counts on. This needs a bridge and a device with code from version 0.34.0 or later. [ESPHome devices](esphome.md) do it by themselves, and an [Arduino sketch](arduino.md#warnings) calls `device.warn()`.
 
