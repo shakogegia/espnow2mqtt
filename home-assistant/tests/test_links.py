@@ -22,11 +22,6 @@ LINK = {
 }  # fmt: skip
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 def dump(*args):
     return subprocess.run([os.environ["DUMP_MESSAGES"], *args], capture_output=True, text=True).stdout
 

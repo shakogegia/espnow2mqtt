@@ -22,11 +22,6 @@ def hass_config_dir(tmp_path):
     return str(tmp_path)
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 WITHOUT_ENTITY = {"allowed_actions_without_entity": ["script.good_night", "notify.phone"]}
 
 

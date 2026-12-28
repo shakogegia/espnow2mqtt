@@ -41,11 +41,6 @@ FOUND = ZeroconfServiceInfo(
 LOGIN = {"broker": "core-mosquitto", "port": 1883, "username": "ha", "password": "s3cret"}
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 @pytest.fixture(autouse=True)
 def fast(monkeypatch, enable_custom_integrations):
     monkeypatch.setattr(handover, "POLL", 0)
