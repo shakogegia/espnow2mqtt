@@ -832,8 +832,50 @@ async def test_it_knows_how_long_a_device_is_awake(entry, ready, send):
     # A bridge that has just started doesn't know it for some time
     assert await after() == (420, 600)
     assert await after(awake_ms=500) == (500, 600)
+    # Somebody tries the button that wakes it, which says nothing about its usual day
+    assert await after(awake_ms=180, wakes_every_s=2) == (180, None)
     # Its new firmware never sleeps
     assert await after(awake=True) == (None, None)
+
+
+async def test_it_knows_how_often_a_device_wakes_over_days(entry, ready, send, later):
+    wakes = awake_ms = 0
+
+    async def told(count, each=400, **more):
+        nonlocal wakes, awake_ms
+        wakes, awake_ms = wakes + count, awake_ms + count * each
+        said = {"awake_ms": each, "wakes": wakes, "wakes_awake_ms": awake_ms, **more}
+        await send(topic=f"{BASE}/diagnostics", payload={"rssi": -50, **said})
+        return device(entry)["wakes_every"], device(entry)["awake_ms"]
+
+    # Right after the setup, somebody presses its button again and again
+    assert await told(1) == (None, 400)
+    assert await told(200, wakes_every_s=1) == (None, 400)
+    # Then it is a door that opens now and then, next to a timer of an hour
+    for _ in range(3):
+        await later(hours=8)
+        assert await told(12, 500) == (None, 500)
+    await later(hours=8)
+    assert await told(12, 500) == (8 * 3600 / 12, 500)
+    # The bridge says it again after a minute, and one that has just started doesn't know it
+    await later(hours=3)
+    assert await told(0) == (2400, 500)
+    await send(topic=f"{BASE}/diagnostics", payload={"rssi": -50})
+    assert device(entry)["wakes_every"] == 2400
+    # A busy hour counts, but not for much
+    assert await told(16, 500, wakes_every_s=2) == (round(27 * 3600 / 52), 500)
+
+    # After some days, it counts only the last week, and keeps no more than it needs
+    for _ in range(40):
+        await later(hours=6)
+        every, _ = await told(3)
+    assert every == 7200
+    (contact,) = entry.runtime_data._contacts.values()
+    assert len(contact.totals) < 35
+
+    # A new battery starts from zero, so only the time between its reports is known
+    wakes = awake_ms = 0
+    assert await told(1) == (6 * 3600, 400)
 
 
 async def test_a_device_that_wakes_at_regular_times_is_missed_sooner(entry, ready, send, later):

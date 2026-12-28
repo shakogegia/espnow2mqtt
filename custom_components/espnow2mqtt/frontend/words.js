@@ -119,6 +119,12 @@ export function lifeText(days) {
   return `about ${count(Math.round((days * 24) / HOURS_PER_MONTH), "month")}`;
 }
 
+// How long the rest of its battery lasts. Empty as long as nobody knows that
+export function leftText(device, level) {
+  const life = level === null ? null : batteryLife(device);
+  return life ? `${lifeText((life.days * level) / 100)} left` : "";
+}
+
 export const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // How a phone sorts, where the column headings don't fit. The worst comes first.

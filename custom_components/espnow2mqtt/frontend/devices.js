@@ -3,7 +3,8 @@
 
 import { html, nothing } from "./lit.js";
 import {
-  DOCS, SEARCH_FROM, LOW_BATTERY, icon, signal, lossTone, batteryIcon, ago, SORTS, hasNoWayBack, changes,
+  DOCS, SEARCH_FROM, LOW_BATTERY, icon, signal, lossTone, batteryIcon, ago, leftText, SORTS, hasNoWayBack,
+  changes,
 } from "./words.js";
 
 export const Devices = (Base) => class extends Base {
@@ -308,6 +309,7 @@ export const Devices = (Base) => class extends Base {
 
   _renderRow(device, showBridge) {
     const battery = this._battery(device);
+    const left = leftText(device, battery);
     const bridge = showBridge && this._bridge(device.bridge);
     const about = [
       device.model,
@@ -346,6 +348,7 @@ export const Devices = (Base) => class extends Base {
         </span>
         <span class="battery ${battery !== null && battery < LOW_BATTERY ? "bad" : ""}">
           ${battery === null ? "" : html`${icon(batteryIcon(battery))}${battery}%`}
+          ${left ? html`<small title="An estimate">${left.replace("about ", "")}</small>` : nothing}
         </span>
         <span class="seen ${this._isQuiet(device) ? "warn" : ""}">
           ${this._isQuiet(device) ? icon("alert-outline") : nothing}${ago(

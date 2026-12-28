@@ -43,7 +43,9 @@ On the [ready-made sensor](sensor.md#battery), turn on **Save battery** on its p
 
 ## How long the battery lasts {#battery-life}
 
-The page of the device under **ESP-NOW** shows how long it is awake, such as **0.42 s every 10 min**. How often comes after the first few wakes, or after about six regular reports if you try its button or contact a lot at first. From version 0.45.0, the page also says next to **Seen** that such a device sleeps between its reports, and how often it reports once it has done that regularly. Then press **Estimate** there, and enter the capacity of the battery and the current of your board in deep sleep. The page says for how many months that is enough, and if the time awake or deep sleep uses more.
+The page of the device under **ESP-NOW** shows how long it is awake, such as **0.42 s every 10 min**. How often comes after the first few wakes, or after about six regular reports if you try its button or contact a lot at first. From version 0.46.0 of the bridge and the integration, it is an average over the last week, as soon as the device has run for one or two days. From version 0.45.0, the page also says next to **Seen** that such a device sleeps between its reports, and how often it reports once it has done that regularly. Then press **Estimate** there, and enter the capacity of the battery and the current of your board in deep sleep. The page says for how many months that is enough, and if the time awake or deep sleep uses more.
+
+If the device also reports its battery level in percent, the page says how long the rest lasts, such as **about 10 months left** at 90%. From version 0.46.0 of the integration, that is in the list of devices too, under the level.
 
 It is only an estimate. It counts on 100 mA while the device is awake, 80% of the battery's capacity, and 4% that a lithium battery loses by itself in a month. Sensors that need power all the time come on top, so add their current to that of the board.
 

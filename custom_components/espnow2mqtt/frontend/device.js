@@ -4,7 +4,7 @@
 import { html, nothing } from "./lit.js";
 import {
   HOME, DOCS, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, sleepText, batteryLife, lifeText,
-  macWithColons,
+  leftText, macWithColons,
 } from "./words.js";
 
 export const Device = (Base) => class extends Base {
@@ -144,6 +144,7 @@ export const Device = (Base) => class extends Base {
     const life = batteryLife(device);
     const { capacity, sleep_current: current } = device.battery ?? {};
     const awake = life && Math.round(life.awake * 100);
+    const left = leftText(device, this._battery(device));
     const missing = device.battery
       ? "It isn't clear yet how often the device wakes. The estimate appears after a few more regular reports."
       : "Say which battery the device has, to see about how many months that is.";
@@ -164,6 +165,7 @@ export const Device = (Base) => class extends Base {
           ? html`This is an estimate for a full lithium battery with ${capacity} mAh and ${current} µA
               in deep sleep. The device uses ${awake}% of its power while it is awake, and
               ${100 - awake}% in deep sleep.
+              ${left ? `The battery is at ${this._battery(device)}%, so it has ${left}.` : nothing}
               ${awake >= 50
                 ? "To make it last longer, let the device sleep for longer or wake for a shorter time."
                 : "To make it last longer, use a board that needs less in deep sleep."}

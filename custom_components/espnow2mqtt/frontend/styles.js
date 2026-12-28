@@ -335,7 +335,7 @@ export const styles = css`
   .columns,
   .devices .row:has(.loss) {
     display: grid;
-    grid-template-columns: minmax(0, 2.4fr) 1.2fr 1fr 0.9fr 1.1fr;
+    grid-template-columns: minmax(0, 2.2fr) 1.2fr 1fr minmax(0, 1.1fr) 1.1fr;
     align-items: center;
     gap: 16px;
     padding: 0 16px;
@@ -397,6 +397,7 @@ export const styles = css`
   }
   .name small,
   .signal small,
+  .battery small,
   .activity small,
   .unknown {
     color: var(--secondary-text-color);
@@ -409,6 +410,15 @@ export const styles = css`
     align-items: center;
     gap: 6px;
     white-space: nowrap;
+  }
+  .battery {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .battery small {
+    flex-basis: 100%;
+    font-weight: 400;
+    white-space: normal;
   }
   .battery ha-icon,
   .seen ha-icon {
@@ -1277,7 +1287,7 @@ export const styles = css`
     }
     .devices li > .row:has(.loss) {
       grid-template-columns: auto auto auto 1fr;
-      grid-template-areas: "name name name seen" "signal loss battery .";
+      grid-template-areas: "name name name seen" "signal loss battery battery";
       gap: 6px 16px;
       padding: 12px 16px;
     }
