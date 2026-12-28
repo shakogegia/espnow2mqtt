@@ -73,15 +73,6 @@ export const Bridge = (Base) => class extends Base {
             ${status}
           </p>
         </div>
-        ${bridge.online && this.hass.states[bridge.update_entity] && !this._bridgeUpdate(bridge)?.running
-          ? this._renderIconButton(
-              "update",
-              this._checking === bridge.name ? "Checking for updates" : "Check for updates",
-              () => this._checkForUpdate(bridge),
-              this._checking === bridge.name ? "busy" : "",
-              Boolean(this._checking),
-            )
-          : nothing}
         ${bridge.device_id
           ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
                 this._openRename(bridge.device_id, this._bridgeOwnName(bridge), bridge.title),

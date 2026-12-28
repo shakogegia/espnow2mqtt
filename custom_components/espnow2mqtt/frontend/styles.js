@@ -151,19 +151,6 @@ export const styles = css`
     background: none;
     color: inherit;
   }
-  .icon.busy ha-icon {
-    animation: turn 1.5s linear infinite;
-  }
-  @keyframes turn {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .icon.busy ha-icon {
-      animation: none;
-    }
-  }
   .icons {
     display: contents;
   }

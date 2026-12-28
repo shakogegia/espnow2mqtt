@@ -388,55 +388,68 @@ async def test_a_bridge_gets_the_login_again(hass, entry, hass_ws_client, monkey
     assert (await connect())["error"]["translation_key"] == "mqtt_unsupported"
 
 
-# The button that looks for an update
+# New firmware for the bridge
 
 
-async def test_look_for_an_update(hass, entry, hass_ws_client, aioclient_mock, monkeypatch):
-    monkeypatch.setattr(bridge_actions, "LOOK_TIMEOUT", 0.1)
-    monkeypatch.setattr(bridge_actions, "LOOK_POLL", 0)
-    client = await hass_ws_client(hass)
+async def test_look_for_updates_when_the_page_opens(
+    hass, entry, hass_ws_client, aioclient_mock, monkeypatch
+):
+    monkeypatch.setattr(bridge_actions, "LOOK_EVERY", 0)
+    asked = []
 
-    async def look():
-        await client.send_json_auto_id({"type": f"{DOMAIN}/check_for_update", "bridge": "bridge"})
-        return await client.receive_json()
+    async def ask_bridge(hass, entity_id):
+        asked.append(entity_id)
+
+    async def open_page():
+        """Return how often it asked the website, and the bridge."""
+        asked.clear()
+        aioclient_mock.mock_calls.clear()
+        client = await hass_ws_client(hass)
+        await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
+        assert (await client.receive_json())["success"]
+        await client.receive_json()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        await client.close()
+        return len(aioclient_mock.mock_calls), len(asked)
 
     def website(**answer):
         aioclient_mock.clear_requests()
         aioclient_mock.get(usb_update.WIFI_MANIFEST, **answer)
 
-    def firmware(latest):
-        versions = {"installed_version": "1.2.0", "latest_version": latest}
+    def firmware(latest, **more):
+        versions = {"installed_version": "1.2.0", "latest_version": latest, **more}
         hass.states.async_set(own.entity_id, "on" if latest != "1.2.0" else "off", versions)
 
-    asked = []
-
-    async def ask_bridge(hass, entity_id):
-        asked.append(entity_id)
-        if finds:
-            firmware(finds)
-
     monkeypatch.setattr(bridge_actions, "async_update_entity", ask_bridge)
-    website(json={"version": "1.2.0"})
-    assert (await look())["error"]["translation_key"] == "no_update_entity"
+    website(json={"version": "1.3.0"})
+    assert await open_page() == (0, 0)  # somebody built this one in ESPHome
     bridge = await Bridge(MAC_TEXT).add(hass)
     own = er.async_get(hass).async_get_or_create(
         "update", "esphome", f"{MAC_TEXT}-update-firmware", config_entry=bridge.entry
     )
     firmware("1.2.0")
-    assert (await look())["result"] == {"version": "1.2.0", "is_new": False}
+    assert await open_page() == (1, 1)
+    assert asked == [own.entity_id]
+    firmware("1.3.0")
+    assert await open_page() == (1, 0)  # the bridge knows it already
+    firmware("1.2.0", in_progress=True)
+    assert await open_page() == (0, 0)
+    firmware("1.2.0")
+    website(json={"version": "1.2.0"})
+    assert await open_page() == (1, 0)
 
-    website(json={"version": "1.3.0"})
-    finds = None
-    answer = await look()
-    assert answer["error"]["translation_key"] == "bridge_cant_look"
-    assert "1.3.0" in answer["error"]["message"]
-    finds = "1.3.0"
-    assert (await look())["result"] == {"version": "1.3.0", "is_new": True}
-    assert asked == [own.entity_id] * 2
-
+    # The next one looks again if this one couldn't
+    monkeypatch.setattr(bridge_actions, "LOOK_EVERY", 600)
     for wrong in ({"status": 404}, {"text": "<html>"}, {"json": {}}):
         website(**wrong)
-        assert usb_update.WIFI_MANIFEST in (await look())["error"]["message"]
+        assert await open_page() == (1, 0)
+    website(json={"version": "1.3.0"})
+    assert await open_page() == (1, 1)
+    assert await open_page() == (0, 0)  # that was only a moment ago
+
+    entry.runtime_data.bridge_actions._look_again.clear()
+    async_fire_mqtt_message(hass, f"{DOMAIN}/bridge/availability", "offline")
+    assert await open_page() == (0, 0)
 
 
 async def test_choose_the_channel_of_a_bridge_on_a_network_cable(hass, entry, hass_ws_client):

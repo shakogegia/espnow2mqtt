@@ -17,7 +17,7 @@ The bridge needs little care. If something is wrong, its card on the **ESP-NOW**
 
 When there is a new version, Home Assistant offers it on the **ESP-NOW** page and on the bridge's own page. The bridge downloads it from this website. It keeps its Wi-Fi, its login and its devices. [What's new](changelog.md) lists what changed.
 
-The bridge looks for a new version when it starts and every 6 hours. To look now, select **Check for updates** at the top right of the bridge's card on the **ESP-NOW** page. It says if the bridge is up to date, which new version there is, or why it couldn't look.
+The bridge looks for a new version when it starts and every 6 hours. Home Assistant also looks when you open the **ESP-NOW** page, but not again within 10 minutes. So a new version shows up there soon after it is out. For that, Home Assistant and a bridge on Wi-Fi or a network cable have to reach the internet. Before version 0.42.0, the page looks only when you select **Check for updates** on the bridge's card.
 
 **On a USB cable**, Home Assistant downloads the new version and sends it over the cable, which takes a few minutes. The bridge works during that time, and then restarts.
 

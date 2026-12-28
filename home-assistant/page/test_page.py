@@ -2175,6 +2175,8 @@ def test_it_installs_an_update_of_the_bridge(page, bridge, home):
     )
     bridge_card = card(page, "ESP-NOW Bridge")
     expect(bridge_card.get_by_role("button", name="Install")).to_be_hidden()
+    # Home Assistant looks when the page opens, so nobody has to ask for it
+    expect(bridge_card.get_by_role("button", name=re.compile("updates"))).to_have_count(0)
     firmware("on")
     expect(bridge_card).to_contain_text("Version 0.9.0 is available")
 
@@ -2355,43 +2357,6 @@ def test_a_device_shows_which_one_it_is(page, home):
     url = f"{home.url}/api/states/button.desk_panel_identify"
     pressed = home.session.get(url, timeout=60).json()["state"]
     assert pressed != "unknown"  # Home Assistant keeps the time of the press
-
-
-def test_the_page_looks_for_an_update_of_the_bridge(page, home):
-    bridge_card = card(page, "ESP-NOW Bridge")
-    button = bridge_card.get_by_role("button", name="Check for updates")
-    expect(bridge_card.get_by_role("button", name="Edit")).to_be_visible()
-    expect(button).to_be_hidden()  # somebody built this one from YAML
-    home.post("/api/states/update.bridge", json={"state": "off", "attributes": {}})
-    panel = with_data(
-        page, "(data) => { data.bridges[0].update_entity = 'update.bridge'; return data; }"
-    )
-    panel.evaluate(
-        """(panel) => {
-            panel.said = [];
-            panel.addEventListener("hass-notification", (event) => panel.said.push(event.detail.message));
-            panel._call = (...call) => {
-                panel.calls.push(call);
-                return new Promise((resolve, reject) => Object.assign(panel, { resolve, reject }));
-            };
-        }"""
-    )
-
-    def look(answer):
-        panel.evaluate("(panel) => { panel.said = []; }")
-        button.click()
-        expect(bridge_card.get_by_role("button", name="Checking for updates")).to_be_disabled()
-        panel.evaluate(f"(panel) => {answer}")
-        expect(button).to_be_enabled()
-        return panel.evaluate("(panel) => panel.said")
-
-    said = look("panel.resolve({ version: '0.9.0', is_new: false })")
-    assert said == ["The bridge is up to date with version 0.9.0"]
-    assert panel.evaluate("(panel) => panel.calls") == [["check_for_update", {"bridge": "bridge"}]]
-    said = look("panel.resolve({ version: '1.0.0', is_new: true })")
-    assert said == ["Version 1.0.0 of the bridge's firmware is available"]
-    said = look("panel.reject(new Error('Too slow'))")
-    assert said == ["Can't check for updates. Too slow"]
 
 
 def test_a_newer_device_leads_to_the_update_of_the_bridge(page, bridge, home):

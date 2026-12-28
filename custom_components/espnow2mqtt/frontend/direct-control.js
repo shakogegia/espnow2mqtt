@@ -382,7 +382,6 @@ export const DirectControl = (Base) => class extends Base {
                     "play",
                     "Try it now",
                     () => this._tryLinks(bridge, links),
-                    "",
                     this._trying === tryId,
                   )
                 : nothing}

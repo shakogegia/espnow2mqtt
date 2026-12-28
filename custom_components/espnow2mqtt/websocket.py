@@ -54,7 +54,6 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_suggest_channel,
         ws_take_over,
         ws_connect_bridge,
-        ws_check_for_update,
         ws_set_battery,
         ws_set_connection,
     ):
@@ -108,6 +107,11 @@ def ws_subscribe(
     send()
     for entry in hass.config_entries.async_loaded_entries(DOMAIN):
         entry.runtime_data.installs.async_look_at_esphome()
+        entry.async_create_background_task(
+            hass,
+            entry.runtime_data.bridge_actions.async_look_for_updates(),
+            "ESP-NOW updates of the bridges",
+        )
 
 
 @websocket_api.require_admin
@@ -549,20 +553,6 @@ async def ws_connect_bridge(
     """Give a bridge that is not on MQTT the login of Home Assistant."""
     await get_hub(hass).bridge_actions.async_connect_bridge(msg["bridge"])
     connection.send_result(msg["id"])
-
-
-@websocket_api.require_admin
-@websocket_api.websocket_command(
-    {probatio.Required("type"): f"{DOMAIN}/check_for_update", probatio.Required("bridge"): str}
-)
-@websocket_api.async_response
-async def ws_check_for_update(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Look for new firmware of a bridge, and return what there is."""
-    connection.send_result(
-        msg["id"], await get_hub(hass).bridge_actions.async_check_for_update(msg["bridge"])
-    )
 
 
 @websocket_api.require_admin
