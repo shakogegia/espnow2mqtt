@@ -182,10 +182,6 @@ Result<Bytes> ccm_open(const Key& key, const Nonce& nonce, ByteView aad, ByteVie
   return out;
 }
 
-bool fill_random(uint8_t* out, size_t size) {
-  return psa_crypto_init() == PSA_SUCCESS && psa_generate_random(out, size) == PSA_SUCCESS;
-}
-
 Result<PrivateKey> generate_private_key() {
   PrivateKey key;
   if (!fill_random(key.data(), key.size())) return Error::CryptoFailed;
