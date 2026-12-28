@@ -721,12 +721,39 @@ def test_it_says_why_a_device_started(page, bridge):
 def test_it_lists_the_warnings_of_the_log_of_a_device(page, bridge):
     bridge("warn")
     activity = card(page, "Recent activity")
-    expect(activity).to_contain_text("Bedroom climate has a warning in its log")
-    expect(activity).to_contain_text("sht4x: Communication with the sensor failed")
+    found = activity.get_by_text("Bedroom climate has a warning in its log")
+    expect(found).to_be_visible()
+    # The line itself is only on the page of the device
+    expect(activity).not_to_contain_text("sht4x")
+    found.click()
+    lines = card(page, "Warnings in its log").get_by_role("listitem")
+    expect(lines).to_have_count(1)
+    expect(lines).to_contain_text("sht4x: Communication with the sensor failed")
     # The same line again counts on
     bridge("warn")
-    expect(activity).to_contain_text("(2 times since")
-    expect(activity.get_by_text("Bedroom climate has a warning in its log")).to_have_count(1)
+    expect(lines).to_contain_text("2 times since")
+    expect(lines).to_have_count(1)
+
+
+def test_many_warnings_of_a_device_are_one_line_of_the_activity(page):
+    with_data(
+        page,
+        """(data) => {
+            const { mac, name } = data.devices.find((d) => d.name === "Mailbox");
+            const line = (minutes, level, message) => ({
+                type: "logged", mac, name, level, message, time: new Date(Date.now() - minutes * 6e4).toISOString(),
+            });
+            data.activity = [line(3, "error", "one"), line(2, "warning", "two"), line(1, "warning", "three")];
+            return data;
+        }""",
+    )
+    entries = card(page, "Recent activity").get_by_role("listitem")
+    expect(entries).to_have_count(1)
+    expect(entries).to_contain_text("Mailbox has 3 warnings in its log")
+    entries.get_by_role("link").click()
+    lines = card(page, "Warnings in its log").get_by_role("listitem")
+    expect(lines).to_have_text([re.compile("three"), re.compile("two"), re.compile("one")])
+    expect(card(page, "Recent activity")).to_be_hidden()
 
 
 def test_it_shows_the_live_log_of_a_device(page, bridge):

@@ -68,10 +68,15 @@ The page lists what happened: buttons, scanned tags, actions, controls and on/of
 - A scanned tag is listed without its id. Home Assistant shows it under **Settings**, **Tags**.
 - Readings such as a temperature or a voltage are not listed. Home Assistant's own history has them.
 - A device says why it started: it got power, somebody reset it, it restarted itself, or it [crashed, hung or lost voltage](troubleshooting.md#restarts). A wake from sleep is not a start, and a device that sleeps says only what went wrong. If it starts again for the same reason within an hour, its line counts on. This needs a bridge and a device with code from version 0.34.0 or later.
-
-- A device sends the warnings and errors of its log, such as a sensor that doesn't answer. The line is as the device wrote it. A device says the same line again after an hour at the earliest, and one that sleeps only after a wake without it. The same line within a day counts on. This needs a bridge and a device with code from version 0.34.0 or later. [ESPHome devices](esphome.md) do it by themselves, and an [Arduino sketch](arduino.md#warnings) calls `device.warn()`.
+- If a device wrote warnings or errors to its log, the list says so once and leads to the device. [Its page has the lines](#warnings).
 
 The list survives a restart of Home Assistant. It keeps the last 100 changes, the last 100 buttons, tags and actions, the last 100 lines of logs, and the last 100 of the rest.
+
+## Warnings of a device {#warnings}
+
+A device sends the warnings and errors of its log, such as a sensor that doesn't answer. Its page lists them under **Warnings in its log**, as the device wrote them. Before version 0.41.0, they are in the activity.
+
+A device says the same line again after an hour at the earliest, and one that sleeps only after a wake without it. The same line within a day counts on. This needs a bridge and a device with code from version 0.34.0 or later. [ESPHome devices](esphome.md) do it by themselves, and an [Arduino sketch](arduino.md#warnings) calls `device.warn()`.
 
 ## The log of a device {#log}
 
@@ -86,4 +91,4 @@ The page of a device that is always on can show its log as it is written, so you
 
 The lines pass through your MQTT broker like the values of the device. Whoever can read the broker can read them while the switch is on.
 
-A device that sleeps has no live log. It sends [the warnings and errors of its log](#recent-activity) to the activity.
+A device that sleeps has no live log. It sends only [the warnings and errors of its log](#warnings).

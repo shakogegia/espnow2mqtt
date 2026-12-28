@@ -70,7 +70,7 @@ A device with older code says nothing. Then the list shows at most that it stopp
 
 ## A sensor of a device has no value {#no-value}
 
-Look at the [activity](home-assistant.md#recent-activity) on the device's page. A device with code from version 0.34.0 or later sends the warnings and errors of its log, such as `sht4x: Communication with the sensor failed`. That usually means a loose wire, a wrong pin or a wrong address in the YAML. With older code, connect the device over USB and read its log. A device that is always on can also show [its whole log](home-assistant.md#log) on its page.
+Look at [**Warnings in its log**](home-assistant.md#warnings) on the device's page. A device with code from version 0.34.0 or later sends the warnings and errors of its log, such as `sht4x: Communication with the sensor failed`. That usually means a loose wire, a wrong pin or a wrong address in the YAML. With older code, connect the device over USB and read its log. A device that is always on can also show [its whole log](home-assistant.md#log) on its page.
 
 ## A device paired but has no values
 

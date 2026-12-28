@@ -187,7 +187,7 @@ New firmware comes over USB, or [over ESP-NOW](updates.md) if you add `updates`.
 
 ## Tell the owner what is wrong {#warnings}
 
-`device.warn("No answer from the sensor")` and `device.error(...)` send a line to the [activity](home-assistant.md#recent-activity) of the ESP-NOW page, so nobody needs a cable to see it. A line has up to 120 bytes. It leaves with a packet that the device sends anyway, and a device that sleeps sends one more packet before it sleeps. The same line again says nothing new: a device that is always on repeats it after an hour at the earliest, and one that sleeps after a wake without it. So call it wherever the problem shows, also in every wake.
+`device.warn("No answer from the sensor")` and `device.error(...)` send a line to [the page of the device](home-assistant.md#warnings) in Home Assistant, so nobody needs a cable to see it. A line has up to 120 bytes. It leaves with a packet that the device sends anyway, and a device that sleeps sends one more packet before it sleeps. The same line again says nothing new: a device that is always on repeats it after an hour at the earliest, and one that sleeps after a wake without it. So call it wherever the problem shows, also in every wake.
 
 A device with `stays_awake` can also have a live log:
 

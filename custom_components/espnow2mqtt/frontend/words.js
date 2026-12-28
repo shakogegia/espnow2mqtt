@@ -484,8 +484,8 @@ export const ACTIVITY = {
   ],
   logged: [
     "text-box-outline",
-    (a) => `${a.name} has ${a.level === "error" ? "an error" : "a warning"} in its log`,
-    (a) => `${a.message}${a.times ? ` (${a.times} times since ${a.since})` : ""}`,
+    (a) => `${a.name} has ${a.lines > 1 ? `${a.lines} warnings` : a.level === "error" ? "an error" : "a warning"} in its log`,
+    () => "Its page shows what the device wrote.",
   ],
   low_battery: ["battery-alert-variant-outline", (a) => `${a.name} has a low battery${a.message ? `, ${a.message}%` : ""}`],
   updated: [
