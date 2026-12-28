@@ -1,0 +1,271 @@
+// The page of one device.
+// A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
+
+import { html, nothing } from "./lit.js";
+import {
+  DOCS, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, batteryLife, lifeText, macWithColons,
+} from "./words.js";
+
+export const Device = (Base) => class extends Base {
+  // One device
+
+  _renderDevice(device) {
+    const battery = this._battery(device);
+    const bridge = this._bridge(device.bridge);
+    const via = this._via(device);
+    const near = this._nextRelay(device);
+    const rssi = this._rssi(device);
+    const strength = rssi === null ? null : signal(rssi);
+    // After its start, a bridge waits for enough packets before it says how many get lost
+    const missing = device.rssi === null ? "Unknown" : "Measuring";
+    const loss = device.loss === null ? missing : `${device.loss}%`;
+    const manyBridges = this._data.bridges.length > 1 && bridge;
+    const direct = manyBridges ? this._bridgeName(bridge) : "Bridge";
+    const facts = [
+      [
+        near ? `Signal at ${near}` : "Signal",
+        strength ? `${strength.word}, ${rssi} dBm` : via ? "Not measured" : "Unknown",
+        strength?.tone === "good" ? "" : strength?.tone,
+      ],
+      ["Packet loss", loss, lossTone(device.loss)],
+      ["Connected through", this._viaText(device) ?? (device.route ? direct : "Unknown")],
+      battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
+      device.awake_ms && ["Awake", awakeText(device)],
+      (device.update || device.sw_version) && [
+        "Firmware",
+        device.update ? this._version(device.update.installed) : device.sw_version,
+      ],
+      ["espnow2mqtt", device.library || "Unknown"],
+      ["Address", macWithColons(device.mac)],
+      manyBridges && (via || !device.route) && ["Bridge", this._bridgeName(bridge)],
+    ].filter(Boolean);
+    const takesFiles = Boolean(device.update && this._data.firmware_key);
+    const firmwareFirst = takesFiles && this._needsFirmware(device);
+    const activity = this._data.activity.filter((a) => a.mac === device.mac);
+    let tone = "good";
+    if (this._isQuiet(device)) tone = "warn";
+    else if (!device.last_seen || !bridge?.online) tone = "idle";
+    return html`
+      ${bridge && !bridge.online
+        ? this._renderAlert("bad", "The bridge is offline, so nothing new arrives from this device.")
+        : nothing}
+      ${this._problems(device)
+        .filter(({ update }) => !update) // the card for the update says it
+        .map(({ tone, text, symbol }) => this._renderAlert(tone, text, symbol))}
+      ${this._renderRequests([device])} ${this._renderBefore(device)}
+      ${this._renderBuild(device)} ${this._renderUpdate(device, bridge)}
+      <section class="card device">
+        <div class="heading">
+          <span class="badge ${tone}">${icon("chip")}</span>
+          <div class="grow">
+            <h2>${device.model || "Device"}</h2>
+            <p class="status">
+              <span class="dot ${tone}"></span>
+              ${[
+                device.last_seen
+                  ? `Seen ${ago(device.last_seen, this._now).toLowerCase()}`
+                  : "Not seen yet",
+                this._area(device),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          </div>
+          <div class="icons">
+            ${this._identify(device)
+              ? this._renderIconButton("crosshairs-question", "Show which one it is", () =>
+                  this._showWhichOne(device),
+                )
+              : nothing}
+            ${device.device_id
+              ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
+                    this._openRename(device.device_id, this._name(device), device.name),
+                  )}
+                  ${this._renderDeviceLink(device.device_id)}`
+              : nothing}
+            ${this._renderIconButton("swap-horizontal", "Replace", () =>
+              this._openReplaceDevice(device.mac),
+            )}
+            ${this._renderIconButton(
+              "delete-outline",
+              "Forget",
+              () => (this._dialog = { kind: "forget", mac: device.mac, phase: "ask" }),
+              "danger",
+            )}
+          </div>
+        </div>
+        <dl class="facts">
+          ${facts.map(
+            ([term, value, tone]) =>
+              html`<div><dt>${term}</dt><dd class=${tone || ""}>${value}</dd></div>`,
+          )}
+        </dl>
+        ${via && rssi === null
+          ? html`<p class="hint">${this._whyNoSignal(device, "this device")}</p>`
+          : nothing}
+        ${bridge?.online
+          ? html`<div class="buttons">
+              <button class="text" @click=${() => this._openPlace(device.mac)}>
+                Find a good place
+              </button>
+            </div>`
+          : nothing}
+        ${this._renderNewerVersion(device)}
+      </section>
+      ${firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
+      <section class="card values">
+        <div class="heading"><h2>Values and controls</h2></div>
+        ${device.entities.length
+          ? html`<ul>
+              ${device.entities.map((entity) => this._renderEntity(entity))}
+            </ul>`
+          : html`<p class="hint">This device has no values.</p>`}
+      </section>
+      ${takesFiles && !firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
+      ${this._renderBatteryLife(device)} ${this._renderLinks(device, bridge)}
+      ${takesFiles ? nothing : this._renderFirmwareSetup(device)} ${this._renderDecisions(device)}
+      ${this._renderLog(device)} ${this._renderActivity(activity)}
+    `;
+  }
+
+  _renderBatteryLife(device) {
+    if (!device.awake_ms || !(device.wakes_every || device.interval)) return nothing;
+    const life = batteryLife(device);
+    const { capacity, sleep_current: current } = device.battery ?? {};
+    const awake = life && Math.round(life.awake * 100);
+    return html`<section class="card">
+      <div class="heading">
+        <h2 class="grow">
+          ${life ? `Its battery lasts ${lifeText(life.days)}` : "How long does its battery last?"}
+        </h2>
+        <button
+          class=${life ? "text" : "primary"}
+          @click=${() => (this._dialog = { kind: "battery", mac: device.mac })}
+        >
+          ${life ? "Change" : "Estimate"}
+        </button>
+      </div>
+      <p class="hint">
+        ${life
+          ? html`This is an estimate for a full lithium battery with ${capacity} mAh and ${current} µA
+              in deep sleep. The device uses ${awake}% of its power while it is awake, and
+              ${100 - awake}% in deep sleep.
+              ${awake >= 50
+                ? "To make it last longer, let the device sleep for longer or wake for a shorter time."
+                : "To make it last longer, use a board that needs less in deep sleep."}
+              <a href="${DOCS}/battery#make-the-battery-last" target="_blank" rel="noreferrer"
+                >More about it</a
+              >`
+          : "Say which battery the device has, to see about how many months that is."}
+      </p>
+    </section>`;
+  }
+
+  _renderBatteryDialog(dialog) {
+    const device = this._dialogDevice(dialog);
+    if (!device) return this._renderGone();
+    const save = (event) => {
+      event.preventDefault();
+      const [capacity, sleepCurrent] = ["#capacity", "#sleep-current"].map(
+        (id) => this.renderRoot.querySelector(id).valueAsNumber,
+      );
+      this._run(async () => {
+        await this._call("set_battery", { mac: device.mac, capacity, sleep_current: sleepCurrent });
+        return undefined;
+      });
+    };
+    const { capacity, sleep_current: current } = device.battery ?? {};
+    return html`<form @submit=${save}>
+      <h2 id="dialog-title">Battery of ${this._name(device)}</h2>
+      <label class="field">
+        <span>Capacity (mAh)</span>
+        <input
+          id="capacity"
+          type="number"
+          min="1"
+          max="1000000"
+          required
+          .defaultValue=${capacity ?? ""}
+          autofocus
+        />
+      </label>
+      <label class="field">
+        <span>Current in deep sleep (µA)</span>
+        <input
+          id="sleep-current"
+          type="number"
+          min="1"
+          max="1000000"
+          required
+          .defaultValue=${current ?? ""}
+        />
+      </label>
+      <p class="hint">
+        If you can't measure the current: a board that is made for a battery needs about 10 to 150 µA, and
+        one with a power LED 5000 to 10000 µA.
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
+        <button class="primary" ?disabled=${dialog.busy}>Save</button>
+      </div>
+    </form>`;
+  }
+
+  // A device that ESPHome's integration had over Wi-Fi is in Home Assistant twice
+  _renderBefore({ mac, before }) {
+    if (!before) return nothing;
+    return html`<section class="card">
+      <div class="heading">
+        <h2 class="grow">This device was on Wi-Fi before</h2>
+        <button class="primary" @click=${() => (this._dialog = { kind: "before", mac })}>
+          Replace the old one
+        </button>
+      </div>
+      <p class="hint">
+        Home Assistant still has ${before.name} under ESPHome. This device can take over its entity
+        IDs and its history, so your automations and dashboards work again.
+      </p>
+    </section>`;
+  }
+
+  _renderEntity(entity) {
+    // It has no state, because Home Assistant has a page for all tags
+    if (entity.platform === "tag") {
+      return html`<li>
+        <button class="row entity" @click=${() => this._go("/config/tags")}>
+          ${icon("nfc-variant")}
+          <span class="grow">${entity.name}</span>
+          <span class="value">Tags</span>
+        </button>
+      </li>`;
+    }
+    const state = this.hass.states[entity.entity_id];
+    let text = "Disabled";
+    if (state) {
+      const isTime = /^\d{4}-\d\d-\d\dT/.test(state.state);
+      const isKnown = !["unknown", "unavailable"].includes(state.state);
+      if (state.entity_id.startsWith("button.")) text = "Button";
+      else if (state.attributes.mode === "password" && isKnown) text = "••••••••";
+      else if (isTime) text = ago(state.state, this._now);
+      else if (state.entity_id.startsWith("event.") && state.state === "unknown") {
+        const isPressed = ["button", "doorbell"].includes(state.attributes.device_class);
+        text = isPressed ? "Not pressed yet" : "Nothing yet";
+      }
+      else text = this.hass.formatEntityState(state);
+    }
+    return html`<li>
+      <button
+        class="row entity"
+        ?disabled=${!state}
+        @click=${() => this._fire("hass-more-info", { entityId: entity.entity_id })}
+      >
+        ${state
+          ? html`<ha-state-icon .hass=${this.hass} .stateObj=${state}></ha-state-icon>`
+          : icon("eye-off-outline")}
+        <span class="grow">${entity.name}</span>
+        <span class="value">${text}</span>
+      </button>
+    </li>`;
+  }
+};
