@@ -152,8 +152,7 @@ export const Place = (Base) => class extends Base {
 
   // Only to compare them. What the user saved for the device stays.
   _renderPlaceWay(device, { canTry, way = device.connection ?? "" }) {
-    const ways = this._waysFor(device);
-    if (!canTry || (ways.length < 3 && !device.connection)) return nothing;
+    if (!canTry || !this._canChooseConnection(device)) return nothing;
     const choose = (event) => {
       // The readings of another way would only confuse
       const fresh = { readings: [], heardAt: undefined, opened: Date.now(), asked: 0 };
@@ -163,7 +162,7 @@ export const Place = (Base) => class extends Base {
     return html`<label class="field">
         <span>Try a connection</span>
         <select @change=${choose}>
-          ${ways.map(
+          ${this._waysFor(device).map(
             ([value, text]) => html`<option value=${value} .selected=${value === way}>${text}</option>`,
           )}
         </select>

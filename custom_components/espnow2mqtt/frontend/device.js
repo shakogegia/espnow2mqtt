@@ -3,7 +3,7 @@
 
 import { html, nothing } from "./lit.js";
 import {
-  DOCS, DIRECT, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, batteryLife, lifeText, macWithColons,
+  DOCS, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, batteryLife, lifeText, macWithColons,
 } from "./words.js";
 
 export const Device = (Base) => class extends Base {
@@ -268,11 +268,6 @@ export const Device = (Base) => class extends Base {
         return undefined;
       });
     };
-    const ways = [
-      ["", "Automatic"],
-      [DIRECT, "Straight to the bridge"],
-      ...this._relaysFor(device).map((relay) => [relay.mac, `Through ${this._name(relay)}`]),
-    ];
     return html`<form @submit=${save}>
       <h2 id="dialog-title">Connection of ${this._name(device)}</h2>
       <p>
@@ -282,7 +277,7 @@ export const Device = (Base) => class extends Base {
       <label class="field">
         <span>Connection</span>
         <select id="connection" ?disabled=${dialog.busy || !canSet} autofocus>
-          ${ways.map(
+          ${this._waysFor(device).map(
             ([way, text]) => html`<option value=${way} .selected=${way === (device.connection ?? "")}>
               ${text}
             </option>`,
