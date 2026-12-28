@@ -21,7 +21,7 @@ Any ESP32 with Wi-Fi works. What makes the difference is the antenna, because al
 | 2 | Full size, printed on the board | Good for most homes | Most development boards of normal size, with an ESP32, an ESP32-S3 or an ESP32-C6 |
 | 3 | A tiny one on a very small board | Works, but reaches less far, and [some send badly at full power](#small-boards). Better for a device | An ESP32-C3 SuperMini |
 
-An external antenna has to be made for 2.4 GHz and fit the socket.
+An external antenna has to be made for 2.4 GHz and fit the socket. You can [print a case](enclosure.md#external-antenna) that holds it.
 
 If you have a small board already and all your devices have a good signal on the **ESP-NOW** page, keep it. You can [move to another board](backup.md#replace-a-broken-bridge) later without pairing your devices again.
 
