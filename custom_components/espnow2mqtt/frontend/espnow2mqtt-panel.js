@@ -26,6 +26,7 @@ const HIGH_LOSS = 30; // percent, also in hub.py
 // The first version of a bridge and of a relay that says how well the relay hears other devices
 const RELAY_SIGNAL_SINCE = "0.14.0";
 const FIRST_RELAY_SINCE = "0.21.0"; // on the last of two relays
+const DIRECT = "direct"; // the choice of a device that should use no relay
 const FIRST_RELAY_SIGNAL_SINCE = "0.29.0"; // on the bridge
 
 const icon = (name) => html`<ha-icon icon="mdi:${name}" aria-hidden="true"></ha-icon>`;
@@ -749,6 +750,27 @@ class Espnow2MqttPanel extends LitElement {
       : `${via} hasn't said yet how well it hears ${what}. That can take a few reports.`;
   }
 
+  // The relays that a device can use: those that pass something on, or could
+  _relaysFor(device) {
+    const { devices } = this._data;
+    const used = new Set(devices.flatMap((d) => [d.relay, d.first_relay]));
+    return this._byName(
+      devices.filter(
+        (d) =>
+          d !== device &&
+          d.bridge === device.bridge &&
+          (d.is_relay || used.has(d.mac) || d.mac === device.connection),
+      ),
+    );
+  }
+
+  // What the user chose, or how it is without that
+  _connectionText(device) {
+    if (!device.connection) return "Automatic";
+    if (device.connection === DIRECT) return "Straight to the bridge";
+    return `Through ${this._name(this._data.devices.find((d) => d.mac === device.connection))}`;
+  }
+
   _lossAdvice(device, via) {
     const rssi = this._rssi(device);
     const isGood = rssi !== null && signal(rssi).tone === "good";
@@ -795,6 +817,15 @@ class Espnow2MqttPanel extends LitElement {
         advice,
       ];
       problems.push({ symbol: "clock-alert-outline", tone: "warn", text: texts.filter(Boolean).join(" ") });
+    }
+    if (!isQuiet && device.connection && device.choice_failed) {
+      const isDirect = device.connection === DIRECT;
+      const way = isDirect ? "without a relay" : this._connectionText(device).replace("Through", "through");
+      problems.push({
+        symbol: "transit-connection-variant",
+        tone: "warn",
+        text: `It doesn't reach the bridge ${way}, so it uses another way for now. The bridge tries again by itself.`,
+      });
     }
     if (!isQuiet && this._isBatteryLow(device)) {
       const battery = this._battery(device);
@@ -2781,6 +2812,8 @@ class Espnow2MqttPanel extends LitElement {
     const strength = rssi === null ? null : signal(rssi);
     // After its start, a bridge waits for enough packets before it says how many get lost
     const missing = device.rssi === null ? "Unknown" : "Measuring";
+    // Without a relay, there is only one way
+    const canChoose = device.connection || this._relaysFor(device).length > 0;
     const loss = device.loss === null ? missing : `${device.loss}%`;
     const manyBridges = this._data.bridges.length > 1 && bridge;
     const direct = manyBridges ? this._bridgeName(bridge) : "Bridge";
@@ -2792,6 +2825,7 @@ class Espnow2MqttPanel extends LitElement {
       ],
       ["Packet loss", loss, lossTone(device.loss)],
       ["Connected through", this._viaText(device) ?? (device.route ? direct : "Unknown")],
+      canChoose && ["Connection", this._connectionText(device)],
       battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
       device.awake_ms && ["Awake", awakeText(device)],
       (device.update || device.sw_version) && [
@@ -2871,6 +2905,14 @@ class Espnow2MqttPanel extends LitElement {
               <button class="text" @click=${() => this._openPlace(device.mac)}>
                 Find a good place
               </button>
+              ${canChoose
+                ? html`<button
+                    class="text"
+                    @click=${() => (this._dialog = { kind: "connection", mac: device.mac })}
+                  >
+                    Change connection
+                  </button>`
+                : nothing}
             </div>`
           : nothing}
         ${this._renderNewerVersion(device)}
@@ -3531,6 +3573,7 @@ class Espnow2MqttPanel extends LitElement {
       cable: () => this._renderCable(dialog),
       wifi: () => this._renderWifi(dialog),
       channel: () => this._renderChannel(dialog),
+      connection: () => this._renderConnection(dialog),
       "take-over": () => this._renderTakeOver(dialog),
       replace: () => this._renderReplace(dialog),
       connect: () => this._renderConnect(dialog),
@@ -4911,6 +4954,55 @@ class Espnow2MqttPanel extends LitElement {
 
   _openBackupKey(phase) {
     this._dialog = { kind: "backup-key", phase };
+  }
+
+  _renderConnection(dialog) {
+    const device = this._dialogDevice(dialog);
+    if (!device) return this._renderGone();
+    const bridge = this._bridge(device.bridge);
+    const canSet = Boolean(bridge?.health.connections);
+    const save = (event) => {
+      event.preventDefault();
+      const connection = this.renderRoot.querySelector("#connection").value || null;
+      this._run(async () => {
+        await this._call("set_connection", { mac: device.mac, connection });
+        return undefined;
+      });
+    };
+    const ways = [
+      ["", "Automatic"],
+      [DIRECT, "Straight to the bridge"],
+      ...this._relaysFor(device).map((relay) => [relay.mac, `Through ${this._name(relay)}`]),
+    ];
+    return html`<form @submit=${save}>
+      <h2 id="dialog-title">Connection of ${this._name(device)}</h2>
+      <p>
+        With <strong>Automatic</strong>, the device finds the best way by itself. That is right for
+        almost every device.
+      </p>
+      <label class="field">
+        <span>Connection</span>
+        <select id="connection" ?disabled=${dialog.busy || !canSet} autofocus>
+          ${ways.map(
+            ([way, text]) => html`<option value=${way} .selected=${way === (device.connection ?? "")}>
+              ${text}
+            </option>`,
+          )}
+        </select>
+      </label>
+      <p class="hint">
+        ${canSet
+          ? `If the way that you choose doesn't work, the device uses another one until it does. ${
+              device.awake ? "The change" : "The device sleeps, so the change"
+            } shows after its next reports. An update always takes the best way.`
+          : `To choose, ${bridge ? this._bridgeName(bridge) : "the bridge"} needs a newer version. Install its update first.`}
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
+        <button class="primary" ?disabled=${dialog.busy || !canSet}>Save</button>
+      </div>
+    </form>`;
   }
 
   async _openChannel(bridge, channel) {

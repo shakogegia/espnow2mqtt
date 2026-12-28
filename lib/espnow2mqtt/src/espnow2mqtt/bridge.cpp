@@ -332,9 +332,16 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   // An old packet, which anyone can send again, says nothing about the device as it is now:
   // not that its radio is in range, and not how many of its packets get lost.
   if (last && header.seq < *last) return Error::Replayed;
-  if (last && header.seq.epoch > last->epoch) device->commands.device_restarted();
+  if (last && header.seq.epoch > last->epoch) {
+    device->commands.device_restarted();
+    device->is_relay = false;  // a switch can turn that off, and the device restarts then
+  }
   device->commands.drop_expired(now);
-  if (radio.source == mac) device->heard_at = now;
+  if (radio.source == mac) {
+    device->heard_at = now;
+  } else if (const auto relay = devices_.find(radio.source); relay != devices_.end()) {
+    relay->second.is_relay = true;
+  }
   if (!offline) device->loss.add(header.seq, header.tries, radio.source != mac);
   // A device resends its last packet when the answer was lost.
   if (last == header.seq) {
@@ -471,6 +478,7 @@ Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t
       two && way.relays == 2 && way.relay == two->last && now - two->at <= kFirstRelayLapsesMs) {
     way.first_relay = two->first;
   }
+  way.is_relay = device.is_relay;
   way.choice_failed = choice_failed(header.origin, now);
   // The last of two relays can hear the device too, but the packet didn't come that way
   const std::optional<Mac>& hears_it = way.relays == 2 ? way.first_relay : way.relay;
@@ -577,6 +585,7 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       device.listened_at = now;
       device.watched = std::move(hello->paths);
       device.passes_long_frames = hello->passes_long_frames;
+      if (hello->passes_long_frames) device.is_relay = true;
       if (hello->listening) device.wakes.reset();
       if (hello->wakes) use_wakes(device, *hello->wakes, now);
       if (hello->start != StartReason::None) device.start_to_tell = hello->start;
@@ -596,7 +605,9 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       for (const FirstRelay& first : hello->first_relays) {
         const auto far = devices_.find(first.device);
         // No frame is authenticated for a relay, so it can name a radio that isn't one
-        if (far == devices_.end() || devices_.count(first.relay) == 0) continue;
+        const auto relay = devices_.find(first.relay);
+        if (far == devices_.end() || relay == devices_.end()) continue;
+        relay->second.is_relay = true;
         far->second.two_relays = {header.origin, first.relay, now};
       }
       return {};

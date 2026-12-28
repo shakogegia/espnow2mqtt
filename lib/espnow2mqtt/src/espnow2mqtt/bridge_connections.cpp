@@ -37,7 +37,8 @@ bool Bridge::should_answer(Device& device, const Header& header, const RadioInfo
   const auto found = choices_.find(header.origin);
   if (found == choices_.end() || device.update.target != 0) return true;
   Choice& choice = found->second;
-  if (now < choice.paused_until) return true;
+  const bool is_direct = choice.radio == header.origin;
+  if (now < choice.paused_until || (!is_direct && devices_.count(choice.radio) == 0)) return true;
   const bool counts = !(choice.judged == header.seq);
   if (radio.source == choice.radio && header.tries < kTriesForChoice) {
     if (counts) {

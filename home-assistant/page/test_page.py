@@ -421,6 +421,68 @@ def test_it_estimates_how_long_a_battery_lasts(page):
     shows({"capacity": 100, "sleep_current": 90000}, "about 1 hour", 0)
 
 
+def test_a_device_gets_the_connection_that_somebody_chooses(page):
+    plug = "a10203040504"
+    panel = with_data(
+        page,
+        """(data) => {
+            const named = (name) => data.devices.find((d) => d.name === name);
+            named("Desk panel").is_relay = window.relay ?? false;
+            Object.assign(named("Garden sensor"), window.choice);
+            data.bridges[0].health.connections = window.can;
+            return data;
+        }""",
+    )
+
+    def shows(**known):
+        panel.evaluate("(panel, known) => { Object.assign(window, known); panel.again(); }", known)
+
+    change = page.get_by_role("button", name="Change connection")
+    fact = page.locator(".facts div").filter(has=page.get_by_text("Connection", exact=True))
+    device_row(page, "Garden sensor").click()
+    # Without a relay, there is nothing to choose
+    expect(page.get_by_role("button", name="Find a good place")).to_be_visible()
+    expect(change).to_have_count(0)
+    expect(fact).to_have_count(0)
+
+    shows(relay=True)
+    expect(fact).to_contain_text("Automatic")
+    change.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("needs a newer version")
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    dialog.get_by_role("button", name="Cancel").click()
+
+    shows(can=True)
+    change.click()
+    choice = dialog.get_by_label("Connection")
+    ways = ["Automatic", "Straight to the bridge", "Through Desk panel"]
+    expect(choice.get_by_role("option")).to_have_text(ways)
+    expect(choice).to_have_value("")
+    choice.select_option("Through Desk panel")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_have_count(0)
+
+    shows(choice={"connection": plug})
+    expect(fact).to_contain_text("Through Desk panel")
+    warning = page.get_by_text("reach the bridge")
+    expect(warning).to_have_count(0)
+    shows(choice={"connection": plug, "choice_failed": True})
+    expect(warning).to_contain_text("It doesn't reach the bridge through Desk panel, so")
+    shows(choice={"connection": "direct", "choice_failed": True})
+    expect(warning).to_contain_text("It doesn't reach the bridge without a relay, so")
+    change.click()
+    expect(choice).to_have_value("direct")
+    choice.select_option("Automatic")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_have_count(0)
+    garden = "a10203040501"
+    assert panel.evaluate("(panel) => panel.calls") == [
+        ["set_connection", {"mac": garden, "connection": plug}],
+        ["set_connection", {"mac": garden, "connection": None}],
+    ]
+
+
 def test_it_says_why_the_signal_at_a_relay_is_missing(page):
     reason = "To see how well Desk panel hears {}, update {} to espnow2mqtt 0.14.0 or later."
     change = """(data) => {

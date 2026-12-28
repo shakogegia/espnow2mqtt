@@ -333,6 +333,7 @@ class Bridge {
     std::optional<Reachable> reachable;  // what the broker has, on this connection
     uint64_t listened_at = 0;  // when it last said so
     bool passes_long_frames = false;  // as a relay
+    bool is_relay = false;            // it has said so, or passed something on
     std::optional<uint64_t> heard_at;  // its own radio, not through a relay
     std::vector<std::string> watched;  // the paths of the last Hello
     // The states that it may read. nullopt if Home Assistant doesn't say it, and then it is all

@@ -444,6 +444,9 @@ TEST(a_device_uses_the_relay_that_somebody_chose) {
     CHECK(way_of(line, kFar).find("choice_failed") == std::string::npos);
   }
 
+  CHECK(way_of(line, kPlug).find(R"("is_relay":true)") != std::string::npos);
+  CHECK(way_of(line, kFar).find("is_relay") == std::string::npos);
+
   // Without a choice, it takes the shortest way again
   choose(line, "");
   for (int i = 0; i < 8; ++i) CHECK(tries_of_a_report(line, 3, 50 + i) == broadcast);
@@ -518,6 +521,17 @@ TEST(a_nudge_takes_the_way_that_somebody_chose) {
   CHECK(line.sent[0].frame.to == kPlug);
   line.run(300);
   CHECK(line.nodes[1].commands == (std::vector<ReportItem>{{2, true}}));
+}
+
+TEST(a_relay_that_is_forgotten_is_no_choice) {
+  Line line({kPlug, kLamp, kFar}, {true, true, false});
+  line.reach = 3;
+  for (int i = 0; i < 10; ++i) tries_of_a_report(line, 3, i);
+  choose(line, mac_text(kFar) + "=" + mac_text(kPlug));
+  line.keep(line.bridge.on_mqtt_message(command_topic(kPlug, kForgetKey), "PRESS",
+                                        line.now));
+  line.off = {1};
+  CHECK_EQ(tries_of_a_report(line, 3, 20).size(), 1u);
 }
 
 // Two relays that should go through each other reach the bridge anyway

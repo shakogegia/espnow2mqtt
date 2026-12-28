@@ -1284,6 +1284,7 @@ Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned>
     // Up to 0.28.1, relay_rssi was from the last one of two relays
     json.raw(route.relays == 2 ? "first_relay_rssi" : "relay_rssi", std::to_string(*route.relay_rssi));
   }
+  if (route.is_relay) json.raw("is_relay", "true");
   if (route.choice_failed) json.raw("choice_failed", "true");
   if (awake) json.raw("awake", "true");
   if (wake.awake_ms) json.raw("awake_ms", std::to_string(*wake.awake_ms));
