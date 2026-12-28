@@ -2,7 +2,16 @@
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
 import { html, nothing } from "./lit.js";
-import { DOMAIN, PLACE_ANSWER_MS, PLACE_SILENT_MS, PLACE_READINGS, signal } from "./words.js";
+import {
+  DOMAIN, PLACE_ANSWER_MS, PLACE_SILENT_MS, PLACE_READINGS, PLACE_TWICE_SINCE, isNewer, signal,
+} from "./words.js";
+
+// From the weakest signal to the best one, in dBm and in Hz
+const WEAKEST = -95;
+const BEST = -45;
+const LOWEST = 300;
+const HIGHEST = 1500;
+const BEEP_SECONDS = 0.12;
 
 export const Place = (Base) => class extends Base {
   // A good place for a device. The bridge measures for as long as this is open.
@@ -10,32 +19,77 @@ export const Place = (Base) => class extends Base {
   _openPlace(mac) {
     this._now = Date.now();
     this._dialog = { kind: "place", mac, opened: this._now, readings: [] };
-    const opened = this._closed;
-    this._placing = this.hass.connection.subscribeMessage(
-      (place) => this._closed === opened && this._receivePlace(place),
-      { type: `${DOMAIN}/find_place`, mac },
+    this._askPlace(mac, false);
+  }
+
+  _askPlace(mac, slow) {
+    this._stopAsking();
+    // The one before can still hear the first answers to this one
+    const placing = this.hass.connection.subscribeMessage(
+      (place) => this._placing === placing && this._receivePlace(place),
+      { type: `${DOMAIN}/find_place`, mac, slow },
     );
-    this._placing.catch((error) => {
-      if (this._closed === opened) this._dialog = { ...this._dialog, error: error.message };
+    this._placing = placing;
+    placing.catch((error) => {
+      if (this._placing === placing) this._dialog = { ...this._dialog, error: error.message };
     });
   }
 
-  _stopPlace() {
+  _stopAsking() {
     this._placing?.then((stop) => stop()).catch(() => {});
     this._placing = undefined;
   }
 
-  _receivePlace({ heard, asked, answers }) {
+  _stopPlace() {
+    this._stopAsking();
+    this._setSound(false);
+  }
+
+  _receivePlace({ heard, asked, answers, per_second }) {
     this._now = Date.now();
-    const next = { ...this._dialog, asked, answers, works: true };
+    const next = { ...this._dialog, asked, answers, works: true, perSecond: per_second };
     if (heard) {
+      this._beep(heard);
       next.heardAt = this._now;
       next.readings = [...next.readings, heard].slice(-PLACE_READINGS);
     }
     this._dialog = next;
   }
 
-  _renderPlace({ mac, opened, works, readings, heardAt, asked, answers, error }) {
+  // A phone allows sound only after a tap, so this starts with the one on the switch
+
+  _setSound(on) {
+    this._audio?.close().catch(() => {});
+    this._audio = on ? new AudioContext() : undefined;
+    this._beeped = undefined;
+  }
+
+  // The better the signal, the higher it sounds, so nobody has to look at the page
+  _beep(heard) {
+    const audio = this._audio;
+    if (!audio) return;
+    if (audio.state !== "running") {
+      // Such as after a phone call. Until then its time stands still, and beeps would pile up.
+      audio.resume().catch(() => {});
+      return;
+    }
+    const start = audio.currentTime;
+    if (start - this._beeped < BEEP_SECONDS) return; // one packet can bring two messages
+    this._beeped = start;
+    const device = this._data.devices.find((d) => d.mac === this._dialog.mac);
+    const rssi = this._rssi({ ...device, ...heard }) ?? WEAKEST;
+    const quality = Math.min(1, Math.max(0, (rssi - WEAKEST) / (BEST - WEAKEST)));
+    const tone = audio.createOscillator();
+    const volume = audio.createGain();
+    tone.frequency.value = LOWEST * (HIGHEST / LOWEST) ** quality;
+    volume.gain.setValueAtTime(0.4, start);
+    volume.gain.exponentialRampToValueAtTime(0.001, start + BEEP_SECONDS);
+    tone.connect(volume).connect(audio.destination);
+    tone.start(start);
+    tone.stop(start + BEEP_SECONDS);
+  }
+
+  _renderPlace({ mac, opened, works, perSecond, slow, readings, heardAt, asked, answers, error }) {
     const device = this._data.devices.find((d) => d.mac === mac);
     if (!device) return this._renderGone();
     const name = this._name(device);
@@ -55,17 +109,54 @@ export const Place = (Base) => class extends Base {
       <h2 id="dialog-title">Find a good place</h2>
       <p>
         ${device.awake
-          ? `Take ${name} to another place, and wait a few seconds there. The bridge asks it about once a second.`
+          ? `Take ${name} to another place, and wait a few seconds there.`
           : `${name} sleeps, so it sends something only when it wakes. At each place, press its button or its reset button.`}
       </p>
       ${content}
       ${device.awake && works && silent > PLACE_SILENT_MS
         ? this._renderAlert("warn", "It doesn't answer now. It may be out of range here.")
         : nothing}
+      ${device.awake && perSecond ? this._renderPlaceSpeed(device, slow) : nothing}
+      ${works
+        ? html`<label class="setting">
+            <span>
+              Sound
+              <span class="secondary">A beep for each answer. It gets higher with a better signal.</span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              class="switch"
+              @change=${(event) => this._setSound(event.target.checked)}
+            />
+          </label>`
+        : nothing}
       <div class="buttons">
         <button class="primary" @click=${() => this._close()}>Done</button>
       </div>
     `;
+  }
+
+  _renderPlaceSpeed(device, slow) {
+    // Without its version, it may be able to
+    const isOld = Boolean(device.library) && isNewer(PLACE_TWICE_SINCE, device.library);
+    const choose = (event) => {
+      const once = event.target.value === "1";
+      this._dialog = { ...this._dialog, slow: once };
+      this._askPlace(device.mac, once);
+    };
+    return html`<label class="field">
+        <span>Check the signal</span>
+        <select ?disabled=${isOld} @change=${choose}>
+          <option value="2" .selected=${!isOld && !slow}>Twice a second</option>
+          <option value="1" .selected=${isOld || slow}>Once a second</option>
+        </select>
+      </label>
+      ${isOld
+        ? html`<p class="hint">
+            To answer twice a second, the device needs espnow2mqtt ${PLACE_TWICE_SINCE} or later.
+          </p>`
+        : nothing}`;
   }
 
   _renderReadings(device, readings, answered) {
@@ -82,8 +173,7 @@ export const Place = (Base) => class extends Base {
         ${readings.map((reading) => {
           const value = this._rssi({ ...device, ...reading });
           if (value === null) return html`<i></i>`;
-          // From -95 to -45 dBm
-          const height = Math.min(100, Math.max(6, (value + 95) * 2));
+          const height = Math.min(100, Math.max(6, ((value - WEAKEST) / (BEST - WEAKEST)) * 100));
           return html`<i class=${signal(value).tone} style="height: ${height}%"></i>`;
         })}
       </div>

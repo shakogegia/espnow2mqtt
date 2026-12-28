@@ -488,13 +488,13 @@ export const styles = css`
   .readings {
     display: flex;
     align-items: flex-end;
-    gap: 3px;
+    gap: 2px;
     height: 72px;
     margin: 12px 0;
     border-bottom: 1px solid var(--line);
   }
   .readings i {
-    flex: 0 1 calc(100% / 24 - 3px);
+    flex: 0 1 calc(100% / 40 - 2px);
     border-radius: 2px 2px 0 0;
     background: var(--tone);
   }
