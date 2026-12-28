@@ -10,7 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_mqtt_message
 
-from custom_components.espnow2mqtt import hub
+from custom_components.espnow2mqtt import direct_control
 from custom_components.espnow2mqtt.const import DOMAIN
 from custom_components.espnow2mqtt.links import CAN_DIM, FORMAT, commands_for
 
@@ -357,15 +357,15 @@ async def test_two_can_be_turned_off_at_once(hass, entry, add):
     for link in links:
         assert await add("ON", control=link["control"]) is None
     hub = entry.runtime_data
-    save = hub._paused_store.async_save
+    save = hub.direct._paused_store.async_save
 
     async def slow(data):
         await asyncio.sleep(0.01)
         await save(data)
 
-    with patch.object(hub._paused_store, "async_save", slow):
+    with patch.object(hub.direct._paused_store, "async_save", slow):
         await asyncio.gather(
-            *(hub.async_change_links("bridge", [link], [link], paused=True) for link in links)
+            *(hub.direct.async_change("bridge", [link], [link], paused=True) for link in links)
         )
     assert {k["control"]: k["paused"] for k in shown(entry)} == {"light": True, "dimmer": True}
 
@@ -396,11 +396,11 @@ async def test_nothing_is_lost_if_the_broker_fails(hass, entry, add, mqtt_mock, 
     # Turning it off: the bridge still runs it, and the page says so
     mqtt_mock.async_publish.side_effect = HomeAssistantError("The broker doesn't answer")
     with pytest.raises(HomeAssistantError):
-        await hub.async_change_links("bridge", [link], [link], paused=True)
+        await hub.direct.async_change("bridge", [link], [link], paused=True)
     assert state() == [("ON", False)]
     # The same again works, and is still there after a restart
     mqtt_mock.async_publish.side_effect = None
-    await hub.async_change_links("bridge", [link], [link], paused=True)
+    await hub.direct.async_change("bridge", [link], [link], paused=True)
     assert state() == [("ON", True)]
     assert last_list(mqtt_mock) == FORMAT
     assert saved() == {"bridge": f"{FORMAT}\n{line}"}
@@ -408,11 +408,11 @@ async def test_nothing_is_lost_if_the_broker_fails(hass, entry, add, mqtt_mock, 
     # Turning it on: it stays off, here and in the file
     mqtt_mock.async_publish.side_effect = HomeAssistantError("The broker doesn't answer")
     with pytest.raises(HomeAssistantError):
-        await hub.async_change_links("bridge", [link], [link])
+        await hub.direct.async_change("bridge", [link], [link])
     assert state() == [("ON", True)]
     assert saved() == {"bridge": f"{FORMAT}\n{line}"}
     mqtt_mock.async_publish.side_effect = None
-    await hub.async_change_links("bridge", [link], [link])
+    await hub.direct.async_change("bridge", [link], [link])
     assert state() == [("ON", False)]
     assert line in last_list(mqtt_mock)
     assert saved() == {}
@@ -574,7 +574,7 @@ async def test_the_page_tries_a_link(hass, entry, add, start_try, mqtt_mock):
 
 
 async def test_a_bridge_that_says_nothing_about_a_try(hass, entry, add, start_try, monkeypatch):
-    monkeypatch.setattr(hub, "TRY_TIMEOUT", 0.05)
+    monkeypatch.setattr(direct_control, "TRY_TIMEOUT", 0.05)
     assert await add("ON+300") is None
     answer = await start_try({**LINK, "command": "ON+300"})
     assert await answer() == ["no_answer"]

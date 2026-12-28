@@ -17,7 +17,8 @@ from homeassistant.helpers.typing import ConfigType
 from . import panel, websocket
 from .approvals import async_forget_who_reads, stored_decisions, stored_keys
 from .const import DOMAIN, SIGNAL_CHANGED
-from .hub import Hub, stored_activity, stored_contacts, stored_paused_links
+from .direct_control import stored_paused_links
+from .hub import Hub, stored_activity, stored_contacts
 from .upload import FirmwareUploadView
 from .visit import async_add_links
 

@@ -218,7 +218,7 @@ async def ws_change_links(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Change what devices do to each other without Home Assistant."""
-    await get_hub(hass).async_change_links(
+    await get_hub(hass).direct.async_change(
         msg["bridge"], msg["remove"], msg["add"], paused=msg["paused"]
     )
     connection.send_result(msg["id"])
@@ -237,7 +237,7 @@ async def ws_try_links(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Let a bridge do now what it does by itself after a press, and say what came of it."""
-    results = await get_hub(hass).async_try_links(msg["bridge"], msg["links"])
+    results = await get_hub(hass).direct.async_try(msg["bridge"], msg["links"])
     connection.send_result(msg["id"], {"results": results})
 
 
