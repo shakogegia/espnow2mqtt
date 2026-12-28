@@ -462,7 +462,7 @@ export const ACTIVITY = {
   broker_gone: [
     "lan-disconnect",
     () => "Home Assistant lost the MQTT broker",
-    () => "Nothing could arrive until it was back. It may only have restarted.",
+    () => "Nothing arrives without it. It may only have restarted.",
   ],
   broker_back: ["lan-connect", () => "The MQTT broker is back"],
   restored: [

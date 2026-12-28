@@ -62,7 +62,7 @@ export const Bridge = (Base) => class extends Base {
     const tone = bridge.online ? "good" : unknown || restarts ? "idle" : "bad";
     const since = bridge.offline_since && (this._now - Date.parse(bridge.offline_since)) / 1000;
     const gone = since > 0 && !restarts ? ` for ${duration(since)}` : "";
-    const status = bridge.online ? "Online" : unknown ? "Waiting for the MQTT broker" : `Offline${gone}`;
+    const status = bridge.online ? "Online" : unknown ? "Waiting for MQTT" : `Offline${gone}`;
     return html`<section class="card bridge">
       <div class="heading">
         <span class="badge ${tone}">${icon("access-point")}</span>

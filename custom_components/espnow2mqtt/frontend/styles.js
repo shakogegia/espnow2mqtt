@@ -233,6 +233,7 @@ export const styles = css`
   }
   .notice p a,
   .hint a,
+  .alert a,
   .offer p a {
     color: var(--primary-color);
   }
@@ -302,6 +303,7 @@ export const styles = css`
     color: var(--secondary-text-color);
   }
   .dot {
+    flex: none;
     width: 8px;
     height: 8px;
     border-radius: 50%;

@@ -805,7 +805,7 @@ def test_without_the_broker_it_leads_to_mqtt_and_not_to_a_new_bridge(page):
         }}""",
     )
     bridge_card = card(page, "ESP-NOW Bridge")
-    expect(bridge_card).to_contain_text("Waiting for the MQTT broker")
+    expect(bridge_card).to_contain_text("Waiting for MQTT")
     expect(bridge_card.get_by_role("button", name="Replace")).to_have_count(0)
     expect(bridge_card).not_to_contain_text("Offline")
     open_device(page, "Mailbox")
