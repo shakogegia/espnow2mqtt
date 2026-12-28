@@ -1393,6 +1393,11 @@ class Hub:
             self._approvals.async_share_again()
             for bridge in self._bridges.values():
                 bridge.since = dt_util.utcnow()
+                if text := connections_text(bridge.connections):
+                    # The broker may have lost them, and then the bridge takes them as removed
+                    topic = f"{DOMAIN}/{bridge.name}/connections"
+                    publish = mqtt.async_publish(self._hass, topic, text, 1, retain=True)
+                    self._hass.async_create_task(publish)
         self._changed()
 
     @callback
