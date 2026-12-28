@@ -108,6 +108,7 @@ TESTS = [
             "test/esphome/*",
             "docs/battery.md",
             "docs/boards.md",
+            "docs/button-automation.md",
             "docs/device-actions.md",
             "docs/esphome.md",
             "docs/relay.md",

@@ -18,6 +18,30 @@ Think twice about locks, alarms and garage doors. A stolen device could use them
 
 [`state-display.yaml`](../examples/esphome/state-display.yaml) is a display that shows two states. An action is [`espnow2mqtt_device.call`](esphome.md#options) in ESPHome, and the [Arduino examples](arduino.md#try-the-examples) have both.
 
+## Toggle a light with a button {#toggle-a-light}
+
+In ESPHome, this button toggles a light each time you press it. It is wired between the pin and GND:
+
+```yaml
+binary_sensor:
+  - platform: gpio
+    id: wall_button
+    pin:
+      number: GPIO4
+      inverted: true
+      mode: INPUT_PULLUP
+    on_press:
+      - espnow2mqtt_device.call:
+          action: light.toggle
+          entity_id: light.desk
+```
+
+- **`light.toggle`** is an action that Home Assistant has built in. It turns a light off if it is on, and on if it is off. Others are `light.turn_on`, `switch.toggle`, `cover.open_cover` and `scene.turn_on`. To see all of them, open **Developer tools > Actions** in Home Assistant, and switch to YAML mode there for the exact name.
+- **`light.desk`** stands for your own light. To find its name, open **Developer tools > States** and search for it. It works for every light in Home Assistant, and not only for ESP-NOW devices.
+- **For several things at once**, make a script or a scene in Home Assistant, and let the button run it with `script.turn_on` or `scene.turn_on`, and the script or the scene as the `entity_id`. Then you change what the button does in Home Assistant, without new firmware.
+
+Press the button once, and allow it on the **ESP-NOW** page. From the next press on, it works. One button can also do [different things for a single, a double and a long press](button-automation.md#double).
+
 ## Read a state {#read-a-state}
 
 In ESPHome, a sensor with the platform `espnow2mqtt_device` has the state of an entity in Home Assistant. It is what the platform `homeassistant` is for a device on Wi-Fi, and it takes the same options:

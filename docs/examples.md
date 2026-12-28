@@ -41,6 +41,7 @@ These two install from your browser, to try the bridge quickly:
 | What you connect | Power | Example |
 |---|---|---|
 | One button, for a light or a doorbell | Battery | [ESPHome](../examples/esphome/button.yaml) |
+| One button, with a single, a double and a long press | Mains | [ESPHome](button-automation.md#double) |
 | A remote control with four buttons | Battery | [Arduino](../examples/remote/src/main.cpp) |
 | An infrared remote for the television or the air conditioner | Mains | [ESPHome](../examples/esphome/infrared.yaml) |
 
