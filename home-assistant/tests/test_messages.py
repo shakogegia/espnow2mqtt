@@ -134,6 +134,7 @@ async def test_a_device_that_is_gone_is_unavailable(hass, send):
     stays = {
         "button.test_forget_device",
         "event.test_button",
+        "event.test_start",
         "sensor.test_connected_through",
         "sensor.test_last_seen",
         "sensor.test_packet_loss",
@@ -250,6 +251,21 @@ async def test_diagnostics_and_bridge_state(hass, send):
     await send("diagnostics_early")
     assert hass.states.get("sensor.test_packet_loss").state == "unknown"
     assert hass.states.get("sensor.test_signal_strength").state == "-61"
+
+
+async def test_a_start_of_a_device_is_an_event_with_its_reason(hass, send):
+    # The usual diagnostics messages are no event, and no warning in the log
+    await send("diagnostics")
+    assert hass.states.get("event.test_start").state == "unknown"
+
+    await send("diagnostics_start")
+    start = hass.states.get("event.test_start")
+    assert start.attributes["event_type"] == "crash"
+    assert start.state not in ("unknown", "unavailable")
+    assert hass.states.get("sensor.test_signal_strength").state == "-61"
+
+    await send("diagnostics")
+    assert hass.states.get("event.test_start").state == start.state
 
 
 async def test_the_led_of_the_bridge_is_a_switch_and_goes_with_its_pin(hass, send, mqtt_mock):

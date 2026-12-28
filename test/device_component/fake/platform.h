@@ -22,11 +22,16 @@
 #define USE_EVENT
 #define USE_CAMERA
 #define USE_DEEP_SLEEP
+#define USE_LOGGER
+#define USE_ESPNOW2MQTT_LOG
 #define ESPHOME_VARIANT "ESP32"
 #define ESPHOME_VERSION "2026.12.2"
 
 #define ESPHOME_LOG_TAG(name, text) [[maybe_unused]] static constexpr const char *name = text
-#define ESP_LOGW(tag, ...) esphome::log(__VA_ARGS__)
+#define ESPHOME_LOG_LEVEL_ERROR 1
+#define ESPHOME_LOG_LEVEL_WARN 2
+#define ESPHOME_LOG_LEVEL_DEBUG 5
+#define ESP_LOGW(tag, ...) esphome::warn(tag, __VA_ARGS__)
 #define ESP_LOGI(tag, ...) esphome::log(__VA_ARGS__)
 #define ESP_LOGD(tag, ...) esphome::log(__VA_ARGS__)
 #define ESP_LOGCONFIG(tag, ...) esphome::log(__VA_ARGS__)
@@ -38,6 +43,31 @@ namespace esphome {
 /// Each line of the log since the start
 inline std::vector<std::string> logged;
 [[gnu::format(printf, 1, 2)]] void log(const char *format, ...);
+
+/// A warning, which also goes to those who listen to the logger
+[[gnu::format(printf, 2, 3)]] void warn(const char *tag, const char *format, ...);
+
+namespace logger {
+
+class Logger {
+ public:
+  using Listener = void (*)(void *, uint8_t, const char *, const char *, size_t);
+  void add_log_callback(void *instance, Listener listener) { this->listeners_.emplace_back(instance, listener); }
+  /// A line as ESPHome writes it, with the color for a terminal
+  void write(uint8_t level, const char *tag, const std::string &text) {
+    static constexpr const char *LEVELS[] = {"", "1m[E]", "3m[W]", "2m[I]", "5m[C]", "6m[D]", "7m[V]", "8m[VV]"};
+    const std::string line = std::string("\033[0;3") + LEVELS[level] + "[" + tag + ":123]: " + text + "\033[0m";
+    for (const auto &[instance, listener] : this->listeners_)
+      listener(instance, level, tag, line.c_str(), line.size());
+  }
+
+ protected:
+  std::vector<std::pair<void *, Listener>> listeners_;
+};
+
+inline Logger *global_logger = nullptr;
+
+}  // namespace logger
 
 /// The time since the start of the chip
 uint32_t millis();

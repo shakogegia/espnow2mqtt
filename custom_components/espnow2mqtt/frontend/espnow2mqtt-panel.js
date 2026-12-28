@@ -405,8 +405,34 @@ const usualEnd = (side, begin, unit) => {
 
 const CALL_PROBLEMS = ["refused", "failed", "missing", "invalid"];
 
+// Why a device started: what happened, and what to do if it wasn't meant to
+const STARTS = {
+  power: [(name) => `${name} got power and started`],
+  reset: [(name) => `${name} started after a reset`],
+  restart: [(name) => `${name} restarted itself`],
+  crash: [
+    (name) => `${name} crashed and started again`,
+    "If it happens again, connect it over USB. Its log says where it crashed.",
+  ],
+  watchdog: [
+    (name) => `${name} hung and started again`,
+    "Its program was stuck for too long, often in a sensor that doesn't answer.",
+  ],
+  brownout: [
+    (name) => `${name} started again, because its voltage fell too low`,
+    "Its battery or power supply is too weak for the moments when it sends.",
+  ],
+  other: [(name) => `${name} started again`],
+};
+// A device that starts like this again and again needs attention, for as long as it goes on
+const AGAIN = { crash: "It crashed", watchdog: "It hung", brownout: "Its voltage fell too low" };
+const AGAIN_TIMES = 3;
+const AGAIN_WHILE = 60 * 60 * 1000;
+
 const isProblem = (a) =>
   ["offline", "refused", "quiet", "low_battery", "update_failed", "link_failed"].includes(a.type) ||
+  (a.type === "started" && ["crash", "watchdog", "brownout"].includes(a.message)) ||
+  a.type === "logged" ||
   (a.type === "call" && CALL_PROBLEMS.includes(a.result));
 
 const changes = (a) => a.times && `${a.times} changes since ${a.since}`;
@@ -431,6 +457,16 @@ const ACTIVITY = {
     () => "Its battery can be empty, or it is out of range.",
   ],
   back: ["clock-check-outline", (a) => `${a.name} reports again, after ${duration(a.seconds)}`],
+  started: [
+    "restart",
+    (a) => (STARTS[a.message] ?? STARTS.other)[0](a.name),
+    (a) => [a.times && `${a.times} times since ${a.since}.`, STARTS[a.message]?.[1]].filter(Boolean).join(" "),
+  ],
+  logged: [
+    "text-box-outline",
+    (a) => `${a.name} has ${a.level === "error" ? "an error" : "a warning"} in its log`,
+    (a) => `${a.message}${a.times ? ` (${a.times} times since ${a.since})` : ""}`,
+  ],
   low_battery: ["battery-alert-variant-outline", (a) => `${a.name} has a low battery${a.message ? `, ${a.message}%` : ""}`],
   updated: [
     "package-up",
@@ -777,6 +813,14 @@ class Espnow2MqttPanel extends LitElement {
         text: `${isWeak ? "Its signal is weak, and " : ""}${device.loss}% of its packets get lost. ${this._lossAdvice(device, via)}`,
       });
     }
+    const starts = this._startsAgain(device);
+    if (starts) {
+      problems.push({
+        symbol: "restart-alert",
+        tone: "bad",
+        text: `${AGAIN[starts.message]} ${starts.times} times since ${this._when(starts.since)}. ${STARTS[starts.message][1]}`,
+      });
+    }
     if (device.update?.problem && this._waitsForInstall(device)) {
       problems.push({
         symbol: "package-variant-remove",
@@ -786,6 +830,13 @@ class Espnow2MqttPanel extends LitElement {
       });
     }
     return problems;
+  }
+
+  // The line of the activity for a device that crashed again and again, and not long ago
+  _startsAgain(device) {
+    const last = this._data.activity.findLast((a) => a.mac === device.mac && a.type === "started");
+    const isLoop = last && last.message in AGAIN && last.times >= AGAIN_TIMES;
+    return isLoop && this._now - Date.parse(last.time) < AGAIN_WHILE ? last : null;
   }
 
   // ESPHome numbers a build by its time if the YAML has no number, and a date is easier to read
@@ -2836,7 +2887,7 @@ class Espnow2MqttPanel extends LitElement {
       ${takesFiles && !firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
       ${this._renderBatteryLife(device)} ${this._renderLinks(device, bridge)}
       ${takesFiles ? nothing : this._renderFirmwareSetup(device)} ${this._renderDecisions(device)}
-      ${this._renderActivity(activity)}
+      ${this._renderLog(device)} ${this._renderActivity(activity)}
     `;
   }
 
@@ -3347,6 +3398,46 @@ class Espnow2MqttPanel extends LitElement {
       minute: "2-digit",
       ...({ 12: { hour12: true }, 24: { hour12: false } }[format] ?? {}),
     });
+  }
+
+  // What a device that is always on writes to its log, while its switch "Live log" is on
+  _renderLog(device) {
+    const log = device.live_log;
+    const entity = device.entities.find((e) => e.key === "live_log" && e.platform === "switch");
+    if (!log || !entity?.entity_id) return nothing;
+    // Home Assistant drops a command for a switch that it can't reach
+    const state = this.hass.states[entity.entity_id]?.state;
+    const ready = state === "on" || state === "off";
+    const turn = async (on) => {
+      try {
+        const action = on ? "turn_on" : "turn_off";
+        await this.hass.callService("switch", action, { entity_id: entity.entity_id });
+      } catch (error) {
+        this._fire("hass-notification", { message: error.message });
+      }
+    };
+    const clock = (time) =>
+      new Date(time).toLocaleTimeString(this.hass.locale.language, { hour12: false });
+    return html`<section class="card log">
+      <div class="heading">
+        <h2 class="grow">Log</h2>
+        <button class=${log.on ? "" : "primary"} ?disabled=${!ready} @click=${() => turn(!log.on)}>
+          ${log.on ? "Stop" : "Show the log"}
+        </button>
+      </div>
+      ${log.lines.length
+        ? html`<ol>
+            ${log.lines.map(
+              (line) => html`<li data-level=${line.level}><time>${clock(line.time)}</time> ${line.text}</li>`,
+            )}
+          </ol>`
+        : nothing}
+      <p class="hint">
+        ${log.on
+          ? "Every line that the device writes arrives here. It stops by itself after 10 minutes."
+          : "Read what the device writes to its log, without a cable. Each line is cut after 120 characters."}
+      </p>
+    </section>`;
   }
 
   _renderActivity(activity, linked = false) {
@@ -5869,6 +5960,36 @@ class Espnow2MqttPanel extends LitElement {
     .problems li:first-child,
     .activity li:first-child {
       border-top: 1px solid var(--line);
+    }
+    .log ol {
+      max-height: 420px;
+      margin: 0 16px 12px;
+      padding: 8px 12px;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      list-style: none;
+      font-family: var(--ha-font-family-code, monospace);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+    .log ol li {
+      display: block;
+      padding: 0;
+      border: 0;
+    }
+    .log time {
+      color: var(--secondary-text-color);
+    }
+    .log li[data-level="warning"] {
+      color: var(--warning-color, #b26a00);
+    }
+    .log li[data-level="error"] {
+      color: var(--error-color, #b3261e);
+    }
+    .log li[data-level="debug"] {
+      color: var(--secondary-text-color);
     }
     button.entity {
       justify-content: flex-start;

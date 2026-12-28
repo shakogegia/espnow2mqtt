@@ -185,6 +185,18 @@ New firmware comes over USB, or [over ESP-NOW](updates.md) if you add `updates`.
 
 `device.connected()` says if the bridge answered the last packet, so a device can go on by itself while it doesn't. With `stays_awake`, it asks the bridge at least once a minute. The bridge also answers while Home Assistant or the MQTT broker is away.
 
+## Tell the owner what is wrong {#warnings}
+
+`device.warn("No answer from the sensor")` and `device.error(...)` send a line to the [activity](home-assistant.md#recent-activity) of the ESP-NOW page, so nobody needs a cable to see it. A line has up to 120 bytes. It leaves with a packet that the device sends anyway, and a device that sleeps sends one more packet before it sleeps. The same line again says nothing new: a device that is always on repeats it after an hour at the earliest, and one that sleeps after a wake without it. So call it wherever the problem shows, also in every wake.
+
+A device with `stays_awake` can also have a live log:
+
+```cpp
+e2m::Esp32Device device({.name = "Balcony", .stays_awake = true, .live_log = true});
+```
+
+It gets the switch **Live log**. While the switch is on, every line of `device.error()`, `device.warn()`, `device.info()` and `device.debug()` arrives on [the device's page](home-assistant.md#log), also the same line again and again. While it is off, `info()` and `debug()` cost nothing. The device turns the switch off after 10 minutes. More than about ten lines a second don't fit, and the log then says how many lines it left out.
+
 ## Wake pins
 
 An Arduino device can sleep until one of several pins changes: `device.sleep({.pins = {...}})`. After the wake, `device.woke_on(pin, HIGH)` says if it was this pin, even if a short press is already over. [`examples/remote`](../examples/remote/src/main.cpp) is a remote control with four buttons.

@@ -1,0 +1,28 @@
+name: Room for a release
+
+# The commit of a new version checks everything in its own run of CI. An older run of CI
+# on main would only keep runners from it, and the release would have to wait for a runner
+# before it could stop that run itself. This workflow needs no runner for it: for a
+# commit whose title starts with "Release", it joins the group of the runs of CI on main,
+# which cancels the one that runs and the one that waits. The next run on main checks what
+# they left out. A run of CI for a new version has a group of its own, so it goes on.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# The group is what ci.yml gives to its runs on main. test/tools/test_workflows.py compares them.
+concurrency:
+  group: ${{ startsWith(github.event.head_commit.message, 'Release ') && 'CI-push-refs/heads/main' || format('room-{0}', github.sha) }}
+  cancel-in-progress: true
+
+jobs:
+  room:
+    name: Stop the older run of CI on main
+    if: startsWith(github.event.head_commit.message, 'Release ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "The group of this run stopped the older run of CI on main."
