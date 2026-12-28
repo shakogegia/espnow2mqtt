@@ -12,10 +12,11 @@ The **ESP-NOW** page shows the signal and the packet loss of each device. Often 
 
 To try places, open the device on the **ESP-NOW** page and select **Find a good place**. While that is open, the page shows live how well the bridge or the relay hears the device. Take your phone along, and look for a place with **Good** or **Excellent**.
 
-- A device that is always on answers about once a second. **Last answers** says how many of the last 10 questions it answered.
+- The bridge asks a device that is always on twice a second. **Last answers** says how many of the last 10 questions it answered. Under **Check the signal**, you can choose once a second.
 - A device on a battery sends something only when it wakes. At each place, press its button or its reset button.
+- Turn on **Sound** to look at the device and not at the phone. You hear a beep for each answer, and it gets higher with a better signal. If you hear nothing, see if the phone is on silent.
 
-It ends when you close it, so it costs no battery and no radio time afterwards. The bridge needs the newest version for it.
+It ends when you close it, so it costs no battery and no radio time afterwards. To choose how often it checks, and to get two answers a second, the bridge and the device need version 0.37.0 or later. An older device answers about once a second.
 
 ## A relay or another bridge? {#relay-or-bridge}
 

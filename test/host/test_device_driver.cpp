@@ -1318,7 +1318,7 @@ TEST(driver_on_mains_power_repeats_every_state_for_a_new_bridge) {
   }
 }
 
-TEST(driver_on_mains_power_answers_every_second_while_somebody_looks_for_a_place) {
+TEST(driver_on_mains_power_answers_twice_a_second_while_somebody_looks_for_a_place) {
   Air air;
   Node node(air);
   node.stays_awake = true;
@@ -1332,16 +1332,19 @@ TEST(driver_on_mains_power_answers_every_second_while_somebody_looks_for_a_place
   };
   CHECK_EQ(heard(20000), 0u);
   air.mqtt(kPrefix + "set/e2m_place", "ON");
-  const size_t messages = heard(12500);
-  CHECK(messages >= 9 && messages <= 11);
+  const size_t messages = heard(10000);
+  CHECK(messages >= 18 && messages <= 21);
   CHECK(air.on(kPrefix + "place").back().find(R"("asked":10,"answers":10)") != std::string::npos);
+  air.mqtt(kPrefix + "set/e2m_place", "SLOW");
+  const size_t slow = heard(10000);
+  CHECK(slow >= 9 && slow <= 11);
 
   // It walks out of range, and comes back
   air.answers = false;
   heard(5000);
   air.answers = true;
   air.mqtt(kPrefix + "set/e2m_place", "ON");
-  CHECK(heard(5000) >= 3);
+  CHECK(heard(3000) >= 3);
   CHECK(air.on(kPrefix + "place").back().find(R"("asked":10,"answers":10)") == std::string::npos);
   heard(20000);
   CHECK_EQ(heard(20000), 0u);  // nobody looks any more

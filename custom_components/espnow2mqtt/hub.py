@@ -792,15 +792,17 @@ class Hub:
         )
 
     async def async_find_place(
-        self, mac: str, tell: Callable[[dict[str, Any]], None]
+        self, mac: str, tell: Callable[[dict[str, Any]], None], slow: bool = False
     ) -> CALLBACK_TYPE:
         """Tell how well the bridge hears a device, for each of its packets, until it is stopped.
 
-        The bridge asks a device that is always on about once a second. One that sleeps sends a
-        packet when it wakes.
+        The bridge asks a device that is always on twice a second, or once if it should be slow.
+        One that sleeps sends a packet when it wakes. Only a bridge that says how often it asks
+        can be slow.
         """
         self._online_bridge_of(mac)
         ask = f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}place"
+        payload = "SLOW" if slow else "ON"
 
         @callback
         def on_message(msg: mqtt.ReceiveMessage) -> None:
@@ -811,15 +813,16 @@ class Hub:
                     "heard": _signal(heard) if isinstance(heard, dict) else None,
                     "asked": integer(place.get("asked")) or 0,
                     "answers": integer(place.get("answers")) or 0,
+                    "per_second": integer(place.get("per_second")),
                 }
             )
 
         async def go_on(_now: datetime) -> None:
             if mqtt.is_connected(self._hass):
-                await mqtt.async_publish(self._hass, ask, "ON", 1)
+                await mqtt.async_publish(self._hass, ask, payload, 1)
 
         unsubscribe = await mqtt.async_subscribe(self._hass, f"{DOMAIN}/{mac}/place", on_message)
-        await mqtt.async_publish(self._hass, ask, "ON", 1)
+        await mqtt.async_publish(self._hass, ask, payload, 1)
         stop_asking = async_track_time_interval(self._hass, go_on, PLACE_AGAIN)
 
         @callback

@@ -35,7 +35,7 @@ constexpr uint8_t kChannels[] = {1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13};
 constexpr uint32_t kPairReqWaitMs = 120;
 // In one search. Each is a code that somebody could try.
 constexpr size_t kMaxWrongCodes = 3;
-constexpr uint32_t kNudgedHelloGapMs = 1000;
+constexpr uint32_t kNudgedHelloGapMs = 500;
 // A sensor can have a new value many times per second, and all devices share the radio.
 constexpr uint32_t kMeasurementGapMs = 250;
 constexpr uint32_t kAskAgainMs = 150;

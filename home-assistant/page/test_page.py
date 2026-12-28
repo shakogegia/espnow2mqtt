@@ -2127,6 +2127,74 @@ def test_the_page_helps_to_find_a_good_place(page):
     expect(dialog).to_contain_text("press its button")
     expect(dialog.locator(".reading")).to_contain_text("Good")
     expect(dialog).not_to_contain_text("Last answers")
+    expect(dialog.get_by_label("Check the signal")).to_have_count(0)  # nobody asks it
+
+
+def test_the_page_checks_the_signal_as_often_as_you_choose(page):
+    change = "data.devices.forEach((d) => Object.assign(d, { library, awake: true })); return data;"
+    page.evaluate("window.library = '99.0.0'")
+    panel = with_data(page, f"(data) => {{ {change} }}")
+
+    open_device(page, "Desk panel")
+    page.get_by_role("button", name="Find a good place").click()
+    dialog = page.get_by_role("dialog")
+    choice = dialog.get_by_label("Check the signal")
+    expect(choice).to_have_value("2")
+    bars = dialog.locator(".readings i")
+    expect(bars).to_have_count(1)
+    choice.select_option("Once a second")
+    expect(bars).to_have_count(2)  # it asked again, and kept what it had
+    expect(choice).to_have_value("1")
+    assert panel.evaluate("(panel) => panel._dialog.perSecond") == 1
+
+    panel.evaluate("(panel) => { window.library = '0.36.0'; panel.again(); }")
+    expect(choice).to_be_disabled()
+    expect(choice).to_have_value("1")
+    expect(dialog).to_contain_text("To answer twice a second, the device needs")
+
+
+def test_a_better_signal_sounds_higher(page):
+    open_device(page, "Desk panel")
+    page.evaluate(
+        """() => {
+            window.tones = [];
+            const start = OscillatorNode.prototype.start;
+            OscillatorNode.prototype.start = function (...when) {
+                window.tones.push(this.frequency.value);
+                return start.apply(this, when);
+            };
+        }"""
+    )
+    page.get_by_role("button", name="Find a good place").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator(".reading")).to_be_visible()
+    panel = page.locator("espnow2mqtt-panel")
+
+    def hear(rssi):
+        heard = {"rssi": rssi, "route": "Bridge", "relay": None}
+        place = {"heard": heard, "asked": 10, "answers": 9, "per_second": 2}
+        panel.evaluate("(panel, place) => panel._receivePlace(place)", place)
+        page.wait_for_timeout(200)
+
+    hear(-60)
+    assert page.evaluate("tones") == []  # off until somebody turns it on
+    sound = dialog.get_by_role("switch", name="Sound")
+    expect(sound).not_to_be_checked()
+    sound.click()
+    panel.evaluate(
+        """(panel) => panel._audio.state === "running"
+            || new Promise((resolve) => (panel._audio.onstatechange = resolve))"""
+    )
+    for rssi in (-90, -70, -50):
+        hear(rssi)
+    weak, fair, good = page.evaluate("tones")
+    assert weak < fair < good
+    sound.click()
+    hear(-50)
+    assert len(page.evaluate("tones")) == 3
+    sound.click()
+    dialog.get_by_role("button", name="Done").click()
+    assert panel.evaluate("(panel) => panel._audio === undefined")  # it ends with the dialog
 
 
 def test_a_device_shows_which_one_it_is(page, home):

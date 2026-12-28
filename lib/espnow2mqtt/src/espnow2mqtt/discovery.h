@@ -159,9 +159,9 @@ const char* start_name(StartReason start);
 Message log_message(const Mac& device, const LogLine& line);
 
 // For somebody who looks for a good place for the device: its latest diagnostics message, and how
-// many of the last questions it answered.
+// many of the last questions it answered. per_second is how often the bridge asks at most.
 Message place_message(const Mac& device, const std::optional<Message>& diagnostics, size_t asked,
-                      size_t answers);
+                      size_t answers, unsigned per_second);
 
 // The text is for people. Programs read the other fields.
 struct LastPairing {

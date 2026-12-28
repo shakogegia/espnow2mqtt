@@ -255,9 +255,10 @@ class Bridge {
   // Somebody looks for a good place for the device, and sees how well the bridge hears it
   struct Place {
     uint64_t until = 0;
-    uint64_t next = 0;     // when to ask it
+    std::optional<uint64_t> asked_at;  // the last time
     uint16_t answers = 0;  // a bit per question, the last one at the end
     uint8_t asked = 0;     // how many of those bits count
+    uint8_t per_second = 2;
   };
 
   // A radio that a device's packets came from during an update: its own, or a relay
@@ -458,7 +459,7 @@ class Bridge {
   void publish_diagnostics(const Header& header, Device& device, uint64_t now, Effects& out);
   Message diagnostics(const Header& header, const Device& device, uint64_t now,
                       StartReason start = StartReason::None) const;
-  void find_place(const Mac& mac, Device& device, uint64_t now, Effects& out);
+  void find_place(const Mac& mac, Device& device, uint8_t per_second, uint64_t now, Effects& out);
   void ask_from_place(Device& device, uint64_t now, Effects& out);
   void tell_place(const Mac& mac, const Place& place, const std::optional<Message>& heard,
                   Effects& out);

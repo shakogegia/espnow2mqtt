@@ -745,7 +745,7 @@ TEST(a_listening_device_with_a_short_presence_says_hello_more_often) {
   CHECK(quiet <= 10000);
 }
 
-TEST(a_nudge_asks_for_one_hello_per_second) {
+TEST(a_nudge_asks_for_two_hellos_per_second_at_most) {
   Rig rig(true);
   rig.tick();
   // Arrives before the answer, which may be older than the news.
@@ -756,7 +756,7 @@ TEST(a_nudge_asks_for_one_hello_per_second) {
   CHECK(!rig.last.send.has_value());
   uint64_t waited = 0;
   while (!rig.tick(10).send && waited < 5000) waited += 10;
-  CHECK(waited >= 970 && waited <= 1000);
+  CHECK(waited >= 470 && waited <= 500);
   rig.ack();
   CHECK(!rig.tick(5000).send.has_value());
   rig.hear(flag(0, &Ack::nudge));
