@@ -12,19 +12,20 @@ A button or a sensor can control a light, a fan or a blind directly. A press of 
 1. Open the button or the light on the **ESP-NOW** page.
 2. Under **Direct control**, select **Add**.
 3. Choose what has to happen, tick what it controls, and select what it does.
-4. Under **And then**, choose if it ends by itself, and after what time.
-5. Press the button to try it, or select **Try it now** on the new row, the arrow next to its switch. The bridge then does what it does after a press, so you see if it works without a walk to the button or a wait for the sensor.
+4. Under **Only if**, choose if something else has to be true, such as [that it is dark](#only-if).
+5. Under **And then**, choose if it ends by itself, and after what time.
+6. Press the button to try it, or select **Try it now** on the new row, the arrow next to its switch. The bridge then does what it does after a press, so you see if it works without a walk to the button or a wait for the sensor.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-direct-control-dialog-dark.webp">
   <img width="340" src="./images/page-direct-control-dialog-light.webp" alt="The dialog: when the soil moisture goes below 30%, turn the LED on, and turn it off again 10 minutes after it is above 33%.">
 </picture>
 
-Each row then has what starts it on the left and what it does on the right. Below a sensor is its value now, and below a button when it was last pressed.
+Each row then has what starts it on the left and what it does on the right. Below a sensor is its value now, and below a button when it was last pressed. If the row looks at something else first, that is there too.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-direct-control-dark.webp">
-  <img width="560" src="./images/page-direct-control-light.webp" alt="Direct control on the page of the desk panel: a press of the hall button toggles its LED, and the lid of the mailbox and the soil moisture turn it on for a while. Each row has a switch and buttons to try it, change it and remove it. The first row says that it ran just now.">
+  <img width="560" src="./images/page-direct-control-light.webp" alt="Direct control on the page of the desk panel: a press of the hall button toggles its LED, and the lid of the mailbox, only when it is dark, and the soil moisture turn it on for a while. Each row has a switch and buttons to try it, change it and remove it. The first row says that it ran just now.">
 </picture>
 
 The pencil changes a row, and the cross removes it. If that was a mistake, select **Undo** in the message at the bottom.
@@ -77,7 +78,29 @@ Both need the newest firmware on the bridge. The dialog doesn't offer them to a 
 
 For more than one light, tick all of them. They share a row, and you change them together. A light and a blind can't share one, because nothing fits both.
 
-The time can be anything up to a day: select **Another time**. For anything with conditions, such as only at night, make an automation.
+The time can be anything up to a day: select **Another time**.
+
+## Only if
+
+A row can look at something else before it does anything. So a motion sensor turns on the light in the evening, and leaves it off during the day. Under **Only if**, choose what has to be true at the moment of the press or the motion:
+
+| Only if | What the bridge looks at |
+|---|---|
+| It is dark | A light level sensor, and a limit in lux |
+| At certain times | The time of the day, such as from 22:00 until 06:00 |
+| Something is on or off | A light, a switch, a fan, or a sensor for a door or a window |
+| A value is… | Any other sensor, above or below a limit |
+
+The dialog shows how it is now, and if the row would do something. When a press or a motion did nothing, the row says why, such as **Did nothing just now, because Light level was not below 40 lx**.
+
+- **What it looks at has the same bridge too.** So this also works while Home Assistant is off.
+- **A light that is on stays on for who is still there**, although its own light makes the room bright. As long as the row has it on, every new motion starts the time again.
+- **If the bridge doesn't know, it does it.** A light that is on for nothing is better than none. That is so when a sensor is silent, and when it has said nothing since the bridge started.
+- **The bridge has the time from Home Assistant**, and keeps it while that is off. After a power cut, a row with a time runs at any hour until Home Assistant is back.
+- **For the same press and the same light, you can have several rows** if each one needs something else. So a motion turns on a bright light in the evening, and a dim one at night.
+- It needs the newest firmware on the bridge. The dialog doesn't offer it to a bridge that is older, so [update the bridge](bridge.md#updates) if it is missing. A bridge that gets older firmware again does nothing for these rows.
+
+For more than one condition, make an automation.
 
 ## How it ends
 
@@ -92,7 +115,7 @@ A measurement starts something once, when it passes the limit. It has to pass th
 
 ## Automations that do the same
 
-If an automation already does the same, both act, and a light that toggles twice stays as it was. The page finds many of these automations and names them, in the row and in the dialog. Select **Turn the automation off**, or **Keep both** if you want that.
+If an automation already does the same, both act, and a light that toggles twice stays as it was. The page finds many of these automations and names them, in the row and in the dialog. Select **Turn the automation off**, or **Keep both** if you want that. Next to a row with [Only if](#only-if), such an automation also acts when that isn't true.
 
 Some automations use only ESP-NOW devices, such as one that toggles a light after a press of a button. Then the bridge can do it, and it also works while Home Assistant is off. The page lists them under **Direct control**:
 
@@ -105,7 +128,8 @@ The page offers only automations that the bridge can do in exactly the same way:
 
 ## Good to know
 
-- A light does one thing after the same press. If you add something else for the same press and the same light, it takes the place of what was there, and the dialog says so.
+- A light does one thing after the same press, unless each row needs [something else](#only-if). If you add something else for the same press and the same light, it takes the place of what was there, and the dialog says so.
+- If you forget the device that a row looks at, the row does nothing any more, and says so.
 - Both devices have to be paired with the same bridge. It runs up to 64 of these. Only the bridge needs an update for this, not the devices.
 - What you control should be always on. A device that sleeps does it after a press only if it wakes up within a minute.
 - Locks, valves, and covers that are a door, a garage door or a gate can't be controlled this way, and neither can settings.

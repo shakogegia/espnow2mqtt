@@ -962,7 +962,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<name>/set/pairing_code` | Home Assistant to bridge | no | The pairing code, at most 32 bytes |
 | `espnow2mqtt/<name>/set/led` | Home Assistant to bridge | no | `ON` or `OFF`, only if the bridge has an LED to switch |
 | `espnow2mqtt/<name>/set/long_range` | Home Assistant to bridge | no | `ON` or `OFF`, for [Long Range mode](#long-range-mode). Only if the bridge's chip has it. The bridge restarts after a change |
-| `espnow2mqtt/<name>/set/time` | Home Assistant to bridge | no | The time in seconds since 1970, in UTC, for devices that ask for `bridge.time` |
+| `espnow2mqtt/<name>/set/time` | Home Assistant to bridge | no | The time in seconds since 1970, in UTC, for devices that ask for `bridge.time`. For a bridge with `links_version` 5, more words can follow: the seconds to add for the time in Home Assistant's time zone, and if that changes soon, when it does and the seconds from then on, such as `1774700000 3600 1774746000 7200` |
 | `espnow2mqtt/<name>/health` | bridge to Home Assistant | yes | [Health message](#health-message) |
 | `espnow2mqtt/<name>/links` | Home Assistant to bridge, and back if the broker lost it | yes | [Links](#links) |
 | `espnow2mqtt/<name>/connections` | Home Assistant to bridge | yes | [Connections](#connections) that somebody chose |
@@ -1109,6 +1109,7 @@ e2m-links-1
 246f28a1b2c3 9f86d081884c7d65 button 246f28ffffff light TOGGLE single
 246f28a1b2c4 1b4f0e9851971998 motion 246f28ffffff light ON+300 on
 246f28a1b2c4 1b4f0e9851971998 humidity 246f28eeeeee fan ON+0 above 60 57
+246f28a1b2c4 1b4f0e9851971998 motion 246f28ffffff spot ON+300 on | if 246f28a1b2c5 lux below 40
 ```
 
 | Word | Value |
@@ -1119,7 +1120,7 @@ e2m-links-1
 | 4 | MAC address of the device to control |
 | 5 | Key of the entity to control |
 | 6 | A [command](#commands) without spaces, or `TOGGLE`, `BRIGHTER`, `DARKER` or `NEXT`. After `ON`, `OFF`, `OPEN`, `CLOSE` and `TOGGLE`, also with more behind a comma, `+` and a number of seconds up to 86400 say that the bridge [sets it back](#end-of-a-link) |
-| Rest of the line | What starts it, see below. It can have spaces |
+| Rest of the line | What starts it, see below. It can have spaces. At the end, ` \| if ` and [a condition](#condition-of-a-link) can follow |
 
 | Entity | What starts it |
 |---|---|
@@ -1139,7 +1140,26 @@ e2m-links-1
 - `NEXT` is for a `Cover`. It sends `STOP` to one that moves, by its last report. Otherwise it sends `CLOSE` to one that is open or that opened last, and `OPEN` to any other. A cover that stopped on its way goes back to where it came from. A cover that never reports `Motion` opens and closes in turn. After a start, the bridge takes `open`, `opening`, `closed` and `closing` from the state of the cover at the broker, until the cover reports.
 - Both devices must belong to this bridge.
 - A `Report` with a value that passes a limit of a link must be as recent as one with an event, see [freshness](#freshness).
-- A bridge with `links_version` 4 in its [health message](#health-message) does all of this. One with 3 doesn't say [what a link did](#result-of-a-link), and can't run one for Home Assistant. One with 2 also knows no `NEXT` and no `TOGGLE` with a `+`. An older one knows only events, no `BRIGHTER` and `DARKER` and nothing with a `+`. A bridge does nothing for a line that it doesn't know.
+- A bridge with `links_version` 5 in its [health message](#health-message) does all of this. One with 4 never starts a link with a [condition](#condition-of-a-link). One with 3 also doesn't say [what a link did](#result-of-a-link), and can't run one for Home Assistant. One with 2 also knows no `NEXT` and no `TOGGLE` with a `+`. An older one knows only events, no `BRIGHTER` and `DARKER` and nothing with a `+`. A bridge does nothing for a line that it doesn't know.
+
+#### Condition of a link
+
+With ` | if ` and one of these at the end of its line, a link starts only if that is true at that moment:
+
+| Condition | True if |
+|---|---|
+| `246f28a1b2c5 lux below 40` | The last value of this `Sensor` is below the limit. `above` is the other way round |
+| `246f28ffffff light on` | This `Light`, `Switch`, `Fan`, `Siren`, `Humidifier` or `BinarySensor` is on. `off` is the other way round |
+| `time 22:00 06:00` | It is 22:00 or later, or before 06:00. If the first time is the earlier one, both have to hold. The two differ |
+
+- The bridge looks at the last report of the device, and for a control also at the last command. After a start, it reads the state from the broker, if that has one.
+- The condition is true if nobody knows: without a value since the start, after an unknown value, if the device is silent for as long as it takes to be [gone](#reachable-devices), and without the time.
+- The time of the day is that of Home Assistant, which comes with the [time](#topics).
+- If the device is not paired with this bridge, or has no such entity, the link does nothing.
+- The bridge looks before it runs any link of a report. So of two links for the same event, one for a light that is on and one for the same light if it is off, one runs.
+- A link with `+` doesn't look again while it is [open](#end-of-a-link), or while another one with the same condition is open that sets the same control back to the same.
+- A `Report` that changes whether a condition is true must be as recent as one with an event, see [freshness](#freshness).
+- Anything else behind ` | if ` is a part of what starts the link. No event has that name, so a bridge does nothing for a condition that it doesn't know. An older bridge reads all of them like that.
 
 #### End of a link
 
@@ -1171,20 +1191,22 @@ ran 246f28a1b2c3 9f86d081884c7d65 button 246f28ffffff light TOGGLE single
 | `ran` | The bridge has the command for the device, which listens |
 | `waits` | The same, but the device sleeps or has been silent for as long as it takes to be [gone](#reachable-devices). It gets the command only if it asks before the command expires |
 | `back` | The bridge has the command that sets the control back, at the [end of the link](#end-of-a-link) |
+| `unmet` | The [condition](#condition-of-a-link) was not true |
+| `unchecked` | The bridge doesn't have what the condition looks at |
 | `nothing` | There was nothing to do, such as `DARKER` for a light that is off |
 | `UnknownDevice`, `UnknownEntity`, `Unsupported`, `BadValue`, `QueueFull` | Why the bridge could not do it: the device is not paired with it, the device has no such entity, a link may not control the entity, the command doesn't fit the entity, or too much waits for the device |
 | `unknown` | The answer to a line on `set/try_link` that is not in the list. The rest is that line as it came |
 
 The message is not retained, and the bridge sends none while MQTT is disconnected or before it [has its name](#bridge-names). Any other word is the name of an error, so a word that a reader doesn't know means that the link did nothing.
 
-A line on `espnow2mqtt/<name>/set/try_link` makes the bridge run that link as if its event had come or its sensor had passed its limit. So the user sees what a link does without a walk to the button. The link must be in the list, with the same key mark and command. All rules of a link hold: a control that is as wanted already stays so, and a link with `+` sets it back after its seconds. They start at once, unless the last value of the sensor says that its condition holds. Then they start when the sensor says that it is over.
+A line on `espnow2mqtt/<name>/set/try_link` makes the bridge run that link as if its event had come or its sensor had passed its limit. So the user sees what a link does without a walk to the button. The link must be in the list, with the same key mark and command. All rules of a link hold: its condition has to be true, a control that is as wanted already stays so, and a link with `+` sets it back after its seconds. They start at once, unless the last value of the sensor says that its condition holds. Then they start when the sensor says that it is over.
 
 #### Without MQTT
 
 While MQTT is disconnected, the bridge uses a `Hello` from every device that it knows, if the `desc_hash` is that of the stored description. From a device that is in a link, it also uses these packets:
 
 - `Report` with an event that starts a link
-- `Report` in which every item is a value, if one of them is of a sensor that can start a link
+- `Report` in which every item is a value, if one of them is of a sensor that can start a link, or of an entity in a condition
 - `Report` in which every item is a value that never expires
 
 The bridge publishes the newest values after the next connect, for at most 64 entities.
@@ -1406,7 +1428,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 ### Health message
 
-The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":64,"max_links":64,"links_version":4,"connections":true,"moves":true,"temperature":42}`.
+The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":64,"max_links":64,"links_version":5,"connections":true,"moves":true,"temperature":42}`.
 
 `uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `connections` is `true` if the bridge follows the [connections](#connections) that somebody chose, and missing in older ones. `moves` is `true` if the bridge can [give a device to another one](#move-to-another-bridge) and take one, and missing in older ones. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `long_range` says if [Long Range mode](#long-range-mode) is on, and is missing if the chip or the firmware doesn't have it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
 

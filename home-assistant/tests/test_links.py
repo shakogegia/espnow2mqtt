@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from homeassistant.exceptions import HomeAssistantError
 import pytest
@@ -12,7 +13,14 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 
 from custom_components.espnow2mqtt import direct_control
 from custom_components.espnow2mqtt.const import DOMAIN
-from custom_components.espnow2mqtt.links import CAN_DIM, FORMAT, commands_for
+from custom_components.espnow2mqtt.links import (
+    CAN_DIM,
+    FORMAT,
+    commands_for,
+    link_line,
+    local_time,
+    parse_link,
+)
 
 BUTTON, LAMP = "a10203040506", "a20203040506"
 MARK, OTHER_MARK = "0123456789abcdef", "fedcba9876543210"
@@ -629,3 +637,170 @@ async def test_the_page_learns_what_a_link_did(hass, entry, add, remove):
     await send(hass, f"{BRIDGE}/links", FORMAT)
     await send(hass, f"{BRIDGE}/links", f"{FORMAT}\n{LINE}")
     assert shown(entry)[0]["last"] is None
+
+
+# Only if
+
+WINDOW = "a30203040506"
+DARK = f"{WINDOW} lux below 40"
+
+
+@pytest.fixture
+async def window(hass, entry):
+    """Add a third device, with what a condition can look at."""
+    await send(hass, f"{BRIDGE}/health", {"max_links": 4, "links_version": 5})
+    components = {
+        "lux": {"platform": "sensor", "unit_of_measurement": "lx"},
+        "open": {"platform": "binary_sensor"},
+        "guests": {"platform": "switch", "entity_category": "config"},
+        "rssi": {
+            "platform": "sensor",
+            "unit_of_measurement": "dBm",
+            "entity_category": "diagnostic",
+        },
+        "text": {"platform": "sensor"},
+        "door": {"platform": "lock"},
+    }
+    await describe(hass, WINDOW, "Window", components)
+    await own(hass, WINDOW, OTHER_MARK)
+
+
+async def test_a_link_with_a_condition_reaches_the_bridge(
+    entry, add, change_links, mqtt_mock, window
+):
+    assert await add("ON+300", only_if=DARK) is None
+    line = f"{BUTTON} {MARK} button {LAMP} light ON+300 long press | if {DARK}"
+    assert last_list(mqtt_mock) == f"{FORMAT}\n{line}"
+    # The bridge reads the same
+    assert dump("links", last_list(mqtt_mock)) == last_list(mqtt_mock)
+    (link,) = shown(entry)
+    assert (link["when"], link["only_if"], link["works"]) == ("long press", DARK, True)
+    # The one without it is another one
+    assert await change_links(remove=[{**LINK, "command": "ON+300"}]) is None
+    assert len(shown(entry)) == 1
+    assert await change_links(remove=[{**LINK, "command": "ON+300", "only_if": DARK}]) is None
+    assert shown(entry) == []
+
+
+@pytest.mark.parametrize(
+    "only_if",
+    [f"{WINDOW} open on", f"{WINDOW} guests off", f"{LAMP} light on", f"{WINDOW} lux above -1.5"],
+)
+async def test_what_a_condition_can_look_at(add, window, only_if):
+    assert await add("ON", only_if=only_if) is None
+
+
+@pytest.mark.parametrize(
+    "only_if",
+    [
+        "away",
+        "time 22:00 22:00",
+        "time 24:00 06:00",
+        f"{WINDOW} lux on",
+        f"{WINDOW} open below 1",
+        f"{WINDOW} rssi below 1",
+        f"{WINDOW} text on",
+        f"{WINDOW} door on",
+        f"{WINDOW} nothing on",
+        f"{WINDOW} lux below 40\n",
+        f"{WINDOW} lux below nan",
+        "a90203040506 lux below 40",
+    ],
+)
+async def test_what_a_condition_can_not_look_at(entry, add, window, only_if):
+    assert await add("ON", only_if=only_if) == "invalid_link"
+    assert shown(entry) == []
+
+
+async def test_a_condition_needs_the_newest_bridge(hass, entry, add, window):
+    await send(hass, f"{BRIDGE}/health", {"max_links": 4, "links_version": 4})
+    assert await add("ON", only_if="time 22:00 06:00") == "links_unsupported"
+    assert await add("ON") is None
+
+
+async def test_links_with_other_conditions_share_a_place(entry, add, window):
+    dim, bright = "time 22:00 06:00", "time 06:00 22:00"
+    assert await add("ON", only_if=dim) is None
+    assert await add("OFF", only_if=bright) is None
+    assert await add("TOGGLE", only_if=dim) is None
+    assert [(k["command"], k["only_if"]) for k in shown(entry)] == [
+        ("OFF", bright),
+        ("TOGGLE", dim),
+    ]
+    # One that always runs would run with each of them
+    assert await add("ON") is None
+    assert [(k["command"], k["only_if"]) for k in shown(entry)] == [("ON", "")]
+    assert await add("ON", only_if=dim) is None
+    assert [k["only_if"] for k in shown(entry)] == [dim]
+
+
+async def test_a_link_without_what_it_looks_at(hass, entry, add, window):
+    assert await add("ON", only_if=DARK) is None
+    assert [k["works"] for k in shown(entry)] == [True]
+    # The bridge no longer runs it, so the page has to show it
+    await send(hass, f"homeassistant/device/espnow2mqtt_{WINDOW}/config", "")
+    assert [k["works"] for k in shown(entry)] == [False]
+
+
+async def test_a_new_sensor_takes_the_place_of_the_old_one(hass, entry, add, window):
+    new = "a40203040506"
+    assert await add("ON", only_if=DARK) is None
+    await describe(hass, new, "New", {"lux": {"platform": "sensor", "unit_of_measurement": "lx"}})
+    await own(hass, new, MARK)
+    await entry.runtime_data.direct.async_move(WINDOW, new)
+    assert [(k["only_if"], k["works"]) for k in shown(entry)] == [(f"{new} lux below 40", True)]
+
+
+async def test_a_condition_that_is_not_true_is_no_failure(hass, entry, add, window):
+    assert await add("ON+300", only_if=DARK) is None
+    line = f"{LINE} | if {DARK}"
+    await send(hass, f"{BRIDGE}/link_result", f"unmet {line}")
+    assert shown(entry)[0]["last"]["result"] == "unmet"
+    assert activity(entry) == []
+    await send(hass, f"{BRIDGE}/link_result", f"unchecked {line}")
+    assert [a["message"] for a in activity(entry)] == ["unchecked"]
+
+
+async def test_a_long_list_fits_through_a_cable(hass, entry, add, window):
+    await send(hass, f"{BRIDGE}/health", {"max_links": 64, "links_version": 5})
+    key = "k" * 1000
+    await describe(hass, WINDOW, "Window", {key: {"platform": "binary_sensor"}})
+    results = [
+        await add("ON", only_if=f"{WINDOW} {key} {is_on}", control=control)
+        for control in ("light", "dimmer", "relay", "spot")
+        for is_on in ("on", "off")
+    ]
+    assert results == [None] * 7 + ["too_many_links"]
+    assert len(shown(entry)) == 7
+
+
+@pytest.mark.parametrize(
+    "when", ["single", "a | b", "single | if away", "x | if y", f"single | if {DARK} and more"]
+)
+def test_an_unknown_condition_is_a_part_of_what_starts_a_link(when):
+    for only_if in ("", DARK):
+        line = f"{BUTTON} {MARK} button {LAMP} light ON {when}" + (
+            f" | if {only_if}" if only_if else ""
+        )
+        link = parse_link(line)
+        assert (link.when, link.only_if, link_line(link)) == (when, only_if, line)
+        assert dump("links", f"{FORMAT}\n{line}") == f"{FORMAT}\n{line}"
+
+
+@pytest.mark.parametrize(
+    ("zone", "text"),
+    [
+        ("Europe/Amsterdam", "3600 1806195600 7200"),
+        ("America/Los_Angeles", "-28800 1805018400 -25200"),
+        ("Australia/Lord_Howe", "39600 1806764400 37800"),
+        ("Asia/Tbilisi", "14400"),
+    ],
+)
+async def test_the_clock_on_the_wall(hass, entry, mqtt_mock, freezer, zone, text):
+    now = 1798183801
+    assert local_time(now, ZoneInfo(zone)) == text
+    freezer.move_to("2026-12-25T07:30:01Z")
+    await hass.config.async_set_time_zone(zone)
+    for version, sent in ((4, f"{now}"), (5, f"{now} {text}")):
+        await send(hass, f"{BRIDGE}/health", {"max_links": 4, "links_version": version})
+        assert mqtt_mock.async_publish.call_args.args[:2] == (f"{BRIDGE}/set/time", sent)

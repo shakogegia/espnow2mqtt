@@ -69,6 +69,8 @@ DEVICES = [
         temperature("4.5"),
         entity("sensor", "moisture", "Soil moisture", "38", unit_of_measurement="%",
                device_class="moisture"),
+        entity("sensor", "light_level", "Light level", "12", unit_of_measurement="lx",
+               device_class="illuminance"),
         battery("9"),
     ], 1800),
     device("a10203040502", "Hall button", "ESP32-C6", -58, 0, [
@@ -192,7 +194,7 @@ class Simulation:
         self.publish(f"{BRIDGE}/health", {
             "version": VERSION, "uptime": int(time.time() - self.started) + 273840, "boots": 4,
             "wifi_rssi": -57, "channel": 6, "free_heap": 148480, "devices": len(self.devices),
-            "max_devices": 64, "max_links": 64, "links_version": 4, "temperature": 42,
+            "max_devices": 64, "max_links": 64, "links_version": 5, "temperature": 42,
         }, True)  # fmt: skip
 
     def publish_update(self, percent=None, running=False, problem=""):
