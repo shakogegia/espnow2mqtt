@@ -45,5 +45,6 @@ combine-as-imports = true
 known-first-party = ["custom_components"]
 
 [lint.per-file-ignores]
-# These tests import their fixtures from each other, until conftest.py has them all
+# These tests import their fixtures from each other. They come in three families, each with its own
+# "entry" and "send" for another setup, so conftest.py has only what all of them share.
 "home-assistant/tests/*" = ["F811"]
