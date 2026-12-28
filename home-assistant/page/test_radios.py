@@ -65,8 +65,13 @@ def test_an_integration_of_home_assistant_sends_with_a_radio(home, mqtt):
 def test_a_receiver_says_when_it_heard_something(home, mqtt):
     assert home.state(EAR) == "unknown"
     signal = {"modulation": "OOK", "timings": [350, -1050] * 12 + [350, -10850]}
-    mqtt.publish(f"{BASE}/event/remotes", json.dumps(signal), qos=1)
-    wait_until(lambda: home.state(EAR) != "unknown", "The signal")
+
+    def heard() -> bool:
+        # Again each time, because the entity is there before Home Assistant listens for it
+        mqtt.publish(f"{BASE}/event/remotes", json.dumps(signal), qos=1)
+        return home.state(EAR) != "unknown"
+
+    wait_until(heard, "The signal")
 
 
 @pytest.mark.parametrize(
