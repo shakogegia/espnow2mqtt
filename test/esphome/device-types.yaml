@@ -189,6 +189,7 @@ sensor:
 
 switch:
   - {platform: template, id: humidifier_on, optimistic: true}
+  - {platform: espnow2mqtt_device, id: desk_light, entity_id: light.desk}
 
 number:
   - platform: template
@@ -197,9 +198,14 @@ number:
     max_value: 80
     step: 1
     optimistic: true
+  - {platform: espnow2mqtt_device, id: wanted_temperature, entity_id: input_number.wanted_temperature}
 
 select:
   - {platform: template, id: humidifier_mode, options: [Normal, Quiet], optimistic: true}
+  - {platform: espnow2mqtt_device, id: house_mode, entity_id: input_select.house_mode, options: [Day, Night]}
+
+button:
+  - {platform: espnow2mqtt_device, id: movie_scene, entity_id: scene.movie}
 
 binary_sensor:
   - {platform: template, id: humidifier_runs, lambda: return true;}
@@ -289,3 +295,4 @@ text:
     mode: text
     optimistic: true
     max_length: 100
+  - {platform: espnow2mqtt_device, id: door_note, entity_id: input_text.door_note}

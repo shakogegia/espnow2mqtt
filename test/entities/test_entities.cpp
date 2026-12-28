@@ -6,8 +6,13 @@
 #include "esphome/components/light/light_output.h"
 #include "esphome/core/application.h"
 #include "binary_sensor/home_assistant_binary_sensor.h"
+#include "button/home_assistant_button.h"
 #include "espnow2mqtt_device.h"
+#include "number/home_assistant_number.h"
+#include "select/home_assistant_select.h"
 #include "sensor/home_assistant_sensor.h"
+#include "switch/home_assistant_switch.h"
+#include "text/home_assistant_text.h"
 #include "text_sensor/home_assistant_text_sensor.h"
 
 #include "../device_component/world.h"
@@ -214,6 +219,29 @@ struct Follower : Board {
     world->mqtt("statestream/" + topic, state);
     this->run(2000);
   }
+  /// The actions that the device has asked Home Assistant for
+  Strings calls() {
+    this->run(2000);
+    return world->on(PREFIX + "call");
+  }
+};
+
+/// An entity that controls something in Home Assistant, on a device that is paired
+template<typename E> struct Control {
+  E entity;
+  Follower panel;
+  explicit Control(const char *entity_id, const char *action = nullptr) : panel{{entity_id, &this->entity}} {
+    this->entity.set_parent(&this->panel.device);
+    this->entity.set_entity_id(entity_id);
+    if constexpr (requires { this->entity.set_action(action); })
+      this->entity.set_action(action);
+  }
+  /// The last action that the device has asked Home Assistant for
+  std::string asked() {
+    const Strings calls = this->panel.calls();
+    return calls.empty() ? "(none)" : calls.back();
+  }
+  void share(const std::string &topic, const std::string &state) { this->panel.share(topic, state); }
 };
 
 }  // namespace
@@ -690,4 +718,76 @@ TEST(two_entities_that_follow_the_same_state) {
   panel.share("sensor/outside/state", "3");
   CHECK_EQ(number.state, 3.0f);
   CHECK_EQ(text.state, string("3"));
+}
+
+TEST(a_switch_that_controls_home_assistant) {
+  Control<espnow2mqtt_device::HomeAssistantSwitch> desk("light.desk");
+  desk.entity.turn_on();
+  CHECK_EQ(desk.asked(), string(R"({"action":"homeassistant.turn_on","entity_id":"light.desk","data":""})"));
+  CHECK(!desk.entity.state);  // it shows what Home Assistant says, and that hasn't changed
+
+  desk.share("light/desk/state", "on");
+  CHECK(desk.entity.state);
+  desk.share("light/desk/state", "unavailable");
+  CHECK(desk.entity.state);
+
+  desk.entity.turn_off();
+  CHECK_EQ(desk.asked(), string(R"({"action":"homeassistant.turn_off","entity_id":"light.desk","data":""})"));
+  desk.share("light/desk/state", "off");
+  CHECK(!desk.entity.state);
+}
+
+TEST(a_number_that_controls_home_assistant) {
+  Control<espnow2mqtt_device::HomeAssistantNumber> target("input_number.target", "input_number.set_value");
+  target.entity.traits.set_min_value(NAN);  // as without a range in the YAML
+  target.entity.traits.set_max_value(NAN);
+  CHECK(std::isnan(target.entity.state));
+
+  target.entity.make_call().set_value(21.5f).perform();
+  CHECK_EQ(target.asked(), string(R"({"action":"input_number.set_value","entity_id":"input_number.target",)"
+                                  R"("data":"{\"value\":21.5}"})"));
+  CHECK(std::isnan(target.entity.state));
+
+  target.share("input_number/target/state", "21.5");
+  CHECK_EQ(target.entity.state, 21.5f);
+  target.share("input_number/target/state", "unavailable");
+  CHECK(std::isnan(target.entity.state));
+}
+
+TEST(a_select_that_controls_home_assistant) {
+  Control<espnow2mqtt_device::HomeAssistantSelect> mode("input_select.mode", "input_select.select_option");
+  mode.entity.traits.set_options({"Day", "Night"});
+  CHECK(!mode.entity.has_state());
+
+  mode.entity.make_call().set_option("Night").perform();
+  CHECK_EQ(mode.asked(), string(R"({"action":"input_select.select_option","entity_id":"input_select.mode",)"
+                                R"("data":"{\"option\":\"Night\"}"})"));
+  CHECK(!mode.entity.has_state());
+
+  mode.share("input_select/mode/state", "Night");
+  CHECK_EQ(string(mode.entity.current_option()), string("Night"));
+  mode.share("input_select/mode/state", "Party");  // the YAML doesn't have it
+  CHECK_EQ(string(mode.entity.current_option()), string("Night"));
+}
+
+TEST(a_button_that_controls_home_assistant) {
+  espnow2mqtt_device::HomeAssistantButton movie;
+  Follower panel{};
+  movie.set_parent(&panel.device);
+  movie.set_entity_id("scene.movie");
+  movie.set_action("scene.turn_on");
+  movie.press();
+  CHECK(panel.calls() == Strings{R"({"action":"scene.turn_on","entity_id":"scene.movie","data":""})"});
+}
+
+TEST(a_text_that_controls_home_assistant) {
+  Control<espnow2mqtt_device::HomeAssistantText> note("input_text.note", "input_text.set_value");
+  note.entity.traits.set_max_length(150);
+  note.entity.make_call().set_value("Back \"soon\"").perform();
+  CHECK_EQ(note.asked(), string(R"({"action":"input_text.set_value","entity_id":"input_text.note",)"
+                                R"("data":"{\"value\":\"Back \\\"soon\\\"\"}"})"));
+  CHECK(note.entity.state.empty());
+
+  note.share("input_text/note/state", "Back soon");
+  CHECK_EQ(note.entity.state, string("Back soon"));
 }

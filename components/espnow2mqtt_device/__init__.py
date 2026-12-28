@@ -624,7 +624,7 @@ def _with_all_entities(config: ConfigType, full_config: ConfigType) -> ConfigTyp
 
 
 # The entities of the platform espnow2mqtt_device that follow a state of Home Assistant
-STATE_PLATFORMS = ("sensor", "binary_sensor", "text_sensor")
+STATE_PLATFORMS = ("sensor", "binary_sensor", "text_sensor", "switch", "number", "select", "text")
 TIME_PATH = "bridge.time"  # kTimePath
 
 
@@ -683,7 +683,8 @@ def _warn_about_the_rest(config: ConfigType, full_config: ConfigType) -> None:
             "espnow2mqtt_device can't show this kind of entity in Home Assistant: %s",
             ", ".join(unknown),
         )
-    acts = _has_action(full_config, "call", "tag_scanned")
+    presses = any(e.get(CONF_PLATFORM) == DOMAIN for e in full_config.get("button", []))
+    acts = _has_action(full_config, "call", "tag_scanned") or presses
     reads = any(path != TIME_PATH for path in _watched_paths(config, full_config))
     does_more = config[CONF_RELAY] or reads or acts
     if not listed and not others and not does_more:
