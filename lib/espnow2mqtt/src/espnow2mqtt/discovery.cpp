@@ -1475,6 +1475,10 @@ Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned>
   if (awake) json.raw("awake", "true");
   if (wake.awake_ms) json.raw("awake_ms", std::to_string(*wake.awake_ms));
   if (wake.every_s) json.raw("wakes_every_s", std::to_string(*wake.every_s));
+  if (wake.total) {
+    json.raw("wakes", std::to_string(wake.total->count));
+    json.raw("wakes_awake_ms", std::to_string(wake.total->awake_ms));
+  }
   if (const char* name = start_name(start)) json.string("start", name);
   return {diagnostics_topic(device), json.str()};
 }

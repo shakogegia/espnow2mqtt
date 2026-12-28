@@ -14,6 +14,13 @@ from .links import Link
 
 LOSSY_AFTER = 1800  # seconds. Somebody can be moving the device, or the Wi-Fi is busy for a while
 GAPS_ALIKE = 5  # of those, so that a door that opens in between doesn't matter
+# A bridge says the average of the last wakes, which are at most 16. If they took less than an hour
+# in all, somebody may just have tried the button or the contact that wakes the device.
+QUICK_WAKES = 3600 // 16  # seconds for each
+# How often a device wakes is an average over the last days, from its totals at some moments
+TOTALS_APART = 6 * 3600
+TOTALS_LAST = 7 * 86400
+TOTALS_NEEDED = 86400
 
 
 def integer(value: Any) -> int | None:
@@ -50,7 +57,9 @@ class Contact:
     problem: str = ""  # why the bridge can't show what the device has now
     awake: bool = False  # it never sleeps
     awake_ms: int | None = None  # one that sleeps, for each time that it wakes
-    wakes_every: int | None = None  # seconds
+    wakes_every: int | None = None  # seconds, for its last few wakes
+    # A time, and how often it had woken by then and for how long in all, in ms, since it got power
+    totals: list[list[int]] = field(default_factory=list)
     battery: dict[str, int] | None = None  # what its user says about it, see async_set_battery()
     quiet: bool = False  # it should have reported since
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
@@ -78,6 +87,33 @@ class Contact:
             if sum(abs(other - gap) <= gap / 10 for other in self.gaps) >= GAPS_ALIKE:
                 return gap
         return None
+
+    def add_total(self, now: int, wakes: int, awake_ms: int) -> None:
+        """Take how often it has woken since it got power, and for how long in all."""
+        if self.totals:
+            _, wakes_before, awake_before = self.totals[-1]
+            if wakes == wakes_before:
+                return  # The bridge says it again, but the device said it earlier
+            if wakes < wakes_before or awake_ms < awake_before:
+                self.totals = []  # Somebody changed the battery
+        if len(self.totals) > 1 and self.totals[-1][0] - self.totals[-2][0] < TOTALS_APART:
+            self.totals.pop()
+        self.totals.append([now, wakes, awake_ms])
+        while len(self.totals) > 3 and self.totals[2][0] <= now - TOTALS_LAST:
+            del self.totals[0]
+
+    @property
+    def usual_wakes(self) -> tuple[int | None, int | None]:
+        """The seconds between two wakes, and how long each takes in ms, as far as it is clear."""
+        if len(self.totals) > 2:
+            # Not from the first one, because people try a device when they have just set it up
+            begin, wakes, awake_ms = self.totals[1]
+            end, all_wakes, all_awake_ms = self.totals[-1]
+            if end - begin >= TOTALS_NEEDED:
+                count = all_wakes - wakes
+                return round((end - begin) / count), round((all_awake_ms - awake_ms) / count)
+        every = self.wakes_every if (self.wakes_every or 0) >= QUICK_WAKES else None
+        return self.interval or every, self.awake_ms
 
 
 @dataclass

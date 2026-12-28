@@ -74,23 +74,14 @@ export function ago(iso, now) {
   return `${duration(seconds).split(" ").slice(0, 2).join(" ")} ago`;
 }
 
-// The bridge says the average of the last wakes, which are at most 16. If they took less than an hour
-// in all, somebody may just have tried the button or the contact that wakes the device.
-const QUICK_WAKES = 3600 / 16;
-
-// About how many seconds are between two wakes of a device. Null as long as that isn't clear
-export function wakesEvery({ interval, wakes_every: every }) {
-  return interval || (every >= QUICK_WAKES ? every : null);
-}
-
 // The clock of a chip that sleeps isn't exact
 const minutes = (seconds) => duration(Math.round(seconds / 60) * 60);
 
 // How long a device on a battery is awake, and how often
-export function awakeText(device) {
-  const seconds = `${Number((device.awake_ms / 1000).toPrecision(2))} s`;
-  const every = wakesEvery(device);
-  return every ? `${seconds} every ${minutes(every)}` : `${seconds} each time`;
+export function awakeText({ awake_ms: ms, wakes_every: every }) {
+  const seconds = `${Number((ms / 1000).toPrecision(2))} s`;
+  if (!every) return `${seconds} each time`;
+  return `${seconds} every ${every < 60 ? `${every} s` : minutes(every)}`;
 }
 
 // What kind of device it is, because nobody knows if it sleeps at this moment. Only one that woke from
@@ -111,10 +102,21 @@ export const SELF_DISCHARGE = 0.04;
 export const USABLE = 0.8; // the last part has a voltage that is too low
 export const HOURS_PER_MONTH = 730;
 
+// The usual current of boards in deep sleep, in µA. docs/battery.md says where the numbers are from.
+export const SLEEP_CURRENTS = [
+  ["Adafruit ESP32-C6 Feather", 72],
+  ["LilyGO T7-S3", 35],
+  ["Seeed Studio XIAO ESP32-C3", 44],
+  ["Seeed Studio XIAO ESP32-C5", 15],
+  ["Seeed Studio XIAO ESP32-C6", 15],
+  ["Seeed Studio XIAO ESP32-S3", 14],
+  ["WEMOS LOLIN32", 130],
+  ["Another board that is made for a battery", 100],
+  ["Another board, with a power LED that stays on", 5000],
+];
+
 // How long the battery of a device lasts, and how much of it the time awake takes
-export function batteryLife(device) {
-  const { awake_ms: awake, battery } = device;
-  const every = wakesEvery(device);
+export function batteryLife({ awake_ms: awake, wakes_every: every, battery }) {
   if (!awake || !every || !battery) return null;
   const awakeCurrent = (AWAKE_CURRENT * (awake + START_MS)) / 1000 / every;
   const sleepCurrent = battery.sleep_current / 1000;
@@ -128,6 +130,12 @@ export function lifeText(days) {
   if (days < 2) return `about ${count(Math.max(1, Math.round(days * 24)), "hour")}`;
   if (days < 60) return `about ${count(Math.round(days), "day")}`;
   return `about ${count(Math.round((days * 24) / HOURS_PER_MONTH), "month")}`;
+}
+
+// How long the rest of its battery lasts. Empty as long as nobody knows that
+export function leftText(device, level) {
+  const life = level === null ? null : batteryLife(device);
+  return life ? `${lifeText((life.days * level) / 100)} left` : "";
 }
 
 export const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);

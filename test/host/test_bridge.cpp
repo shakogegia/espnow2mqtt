@@ -913,19 +913,20 @@ TEST(bridge_says_how_long_a_device_is_awake_and_how_often) {
     return at == std::string::npos ? message : message.substr(at);
   };
   // All since it got power, because the bridge has just started
-  CHECK_EQ(told(100, 50000), std::string(R"(,"awake_ms":500})"));
+  CHECK_EQ(told(100, 50000), std::string(R"(,"awake_ms":500,"wakes":100,"wakes_awake_ms":50000})"));
   // Not more often than a minute otherwise, but the next packet can be hours away
   now += 1000;
-  CHECK_EQ(told(101, 50300), std::string(R"(,"awake_ms":300,"wakes_every_s":1})"));
+  CHECK_EQ(told(101, 50300), std::string(R"(,"awake_ms":300,"wakes_every_s":1,"wakes":101,"wakes_awake_ms":50300})"));
   now += 16 * 600 * 1000;
-  CHECK_EQ(told(117, 50300 + 16 * 420), std::string(R"(,"awake_ms":420,"wakes_every_s":600})"));
+  CHECK_EQ(told(117, 50300 + 16 * 420),
+           std::string(R"(,"awake_ms":420,"wakes_every_s":600,"wakes":117,"wakes_awake_ms":57020})"));
   now += 60000;
   CHECK(payload_on(exchange(bridge, device, [&] { return device.report(Report{}); }, now),
                    kDiagnostics).find(R"("awake_ms":420,"wakes_every_s":600)") != std::string::npos);
 
   // Somebody changed the battery
   now += 600 * 1000;
-  CHECK_EQ(told(1, 700), std::string(R"(,"awake_ms":700})"));
+  CHECK_EQ(told(1, 700), std::string(R"(,"awake_ms":700,"wakes":1,"wakes_awake_ms":700})"));
 
   // Its new firmware never sleeps
   exchange(bridge, device, [&] { return device.hello({true, {}, {}}); }, now);
