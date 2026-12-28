@@ -208,9 +208,39 @@ test('several things that go from the end of a line in the short form', () => {
 })
 
 test('actions of the API go under the device', () => {
-  const api = (more: string) => `${ESP}${WIFI}api:\n  actions:\n    - action: show\n      then:\n        - logger.log: x\n${more}`
-  assert.match(todos(api('')).join(), /could call `show` on this device. Put it under `actions` of `espnow2mqtt_device`/)
-  const two = api('    - service: beep\n      then:\n        - logger.log: y\n')
+  const api = (actions: string, more = '') => `${ESP}${WIFI}api:\n  encryption:\n    key: abc\n  services:\n${actions}${more}`
+  const show = '    - service: show\n      variables:\n        line: string\n        seconds: int\n      then:\n        - logger.log: x\n'
+  const beep = '    # twice\n    - action: beep\n      then:\n        - if:\n            condition: api.connected\n            then:\n              - homeassistant.service:\n                  service: light.turn_on\n                  data:\n                    entity_id: light.hall\n'
+  const { text, changes, todos: left } = convert(api(show + beep))
+  assert.match(
+    text,
+    /\nespnow2mqtt_device:\n  actions:\n    - action: show\n      variables:\n        line: string\n        seconds: int\n      then:\n        - logger.log: x\n    # twice\n    - action: beep\n      then:\n        - if:\n            condition: espnow2mqtt_device.connected\n            then:\n              - espnow2mqtt_device.call:\n                  action: light.turn_on\n                  entity_id: light.hall\n/,
+  )
+  assert.doesNotMatch(text, /api:|services:|encryption/)
+  assert.match(changes.join(), /can still call `show`, `beep`. They are under `actions` of `espnow2mqtt_device` now/)
+  assert.deepEqual(left.map((todo) => todo.text), ['In Home Assistant, `show`, `beep` have new names. Change the automations that use them.'])
+  assert.match(convert(api(show)).todos[0].text, /`show` has a new name. Change the automations that use it/)
+})
+
+test('actions of the API that the device can’t take stay a thing to do', () => {
+  const api = (actions: string, more = '') => `${ESP}${WIFI}api:\n  actions:\n${actions}${more}`
+  const item = (more: string) => `    - action: show\n${more}      then:\n        - logger.log: x\n`
+  const advice = /could call `show`(, `show`)? on this device. Put (it|them) under `actions` of `espnow2mqtt_device`/i
+  for (const actions of [
+    item('      variables:\n        codes: int[]\n'),
+    item('      supports_response: only\n'),
+    item('') + item(''),
+    '    - action: Show\n      then:\n        - logger.log: x\n',
+  ]) {
+    const { text, todos: left } = convert(api(actions))
+    assert.match(left.map((todo) => todo.text).join(), advice, actions)
+    assert.doesNotMatch(text, /actions:|logger\.log/, actions)
+  }
+  // A section that is there already stays as its owner wrote it
+  const own = convert(api(item(''), 'espnow2mqtt_device:\n  id: bridge\n'))
+  assert.match(own.todos.map((todo) => todo.text).join(), advice)
+  assert.doesNotMatch(own.text, /actions:/)
+  const two = api(item('') + '    - service: beep\n      variables:\n        codes: int[]\n      then:\n        - logger.log: y\n')
   assert.match(todos(two).join(), /could call `show`, `beep` on this device. Put them under `actions`/)
 })
 
