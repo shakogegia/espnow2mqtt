@@ -80,7 +80,7 @@ ESPHome can show the device as offline or unknown afterwards. That is normal, be
 ## 3. Pair it
 
 1. In Home Assistant, select **Pair new device** on the **ESP-NOW** page. You have 2 minutes.
-2. Hold the device within about a meter of the bridge, and wait a few seconds.
+2. Hold the device within about a meter of the bridge, and wait a few seconds. If nothing happens, press its reset button (**RST** or **EN**).
 
 You do this once for each device. The device appears in Home Assistant with everything that has a name:
 

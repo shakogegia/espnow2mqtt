@@ -33,8 +33,11 @@ def open_device(page: Page, name: str) -> None:
 def start_pairing(page: Page):
     page.get_by_role("button", name="Pair new device").click()
     dialog = page.get_by_role("dialog")
+    # A board that got its firmware over USB is on already
+    expect(dialog).to_contain_text("or press its reset button (RST or EN) if it is already on")
     dialog.get_by_role("button", name="Start pairing").click()
     expect(dialog).to_contain_text("Looking for a device")
+    expect(dialog).to_contain_text("or press its reset button (RST or EN) if it is already on")
     return dialog
 
 
