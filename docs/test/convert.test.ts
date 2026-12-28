@@ -61,7 +61,6 @@ test('what the person still has to do is on the right line', () => {
   const lines = file('doorbell/after.yaml').split('\n')
   const found = convert(file('doorbell/before.yaml')).todos.flatMap(({ line }) => (line ? lines[line - 1].trim() : []))
   assert.deepEqual(found, [
-    '- homeassistant.event:',
     '- homeassistant.action:',
     '- homeassistant.action:',
     'ESP_LOGI("bell", "Signal: %.0f", id(signal_db).state);',
@@ -242,6 +241,30 @@ test('actions of the API that the device can’t take stay a thing to do', () =>
   assert.doesNotMatch(own.text, /actions:/)
   const two = api(item('') + '    - service: beep\n      variables:\n        codes: int[]\n      then:\n        - logger.log: y\n')
   assert.match(todos(two).join(), /could call `show`, `beep` on this device. Put them under `actions`/)
+})
+
+test('an event in Home Assistant goes through the bridge', () => {
+  const press = (event: string) => `${ESP}${WIFI}api:\nbinary_sensor:\n  - platform: gpio\n    pin: GPIO4\n    on_press:\n      - homeassistant.event:\n${event}`
+  const fine = convert(press('          event: esphome.doorbell\n          data:\n            door: front\n            level: !lambda return 1;\n'))
+  assert.match(fine.text, /      - espnow2mqtt_device\.event:\n          event: esphome\.doorbell\n          data:\n            door: front\n            level: !lambda return 1;\n/)
+  assert.deepEqual(fine.todos, [])
+  assert.equal(fine.asks, true)
+  assert.match(fine.changes.join(), /Events in Home Assistant go through the bridge/)
+  // A name that comes later is for ESPHome to check
+  assert.deepEqual(todos(press('          event: esphome.${name}\n')), [])
+
+  for (const [event, said] of [
+    ['          event: esphome.doorbell\n          data_template:\n            x: "{{ now() }}"\n', /`homeassistant.event`: The bridge passes on no templates. Use `espnow2mqtt_device.event`/],
+    ['          event: esphome.doorbell\n          variables:\n            x: return 1;\n', /passes on no templates/],
+    ['          event: esphome.front-door\n', /only small letters, digits and `_` after `esphome.`/],
+    ['          data:\n            door: front\n', /`homeassistant.event`: Use `espnow2mqtt_device.event`\.$/],
+  ] as const) {
+    const { text, todos: left } = convert(press(event))
+    assert.match(text, /- homeassistant\.event:/, event)
+    assert.equal(left.length, 1, event)
+    assert.match(left[0].text, said, event)
+    assert.equal(left[0].link?.page, 'device-actions#fire-an-event')
+  }
 })
 
 test('levels for the log of the network', () => {

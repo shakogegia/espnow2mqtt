@@ -248,6 +248,15 @@ export const CALL_RESULTS = {
   blueprint: (action) => `asked for ${action}, which its automation handles`,
 };
 
+// A device fires an event with a call that has this in place of an action
+export const EVENT_CALL = "homeassistant.event";
+const EVENT_RESULTS = {
+  ran: (event) => `fired the event ${event}`,
+  asked: (event) => `asked to fire the event ${event}`,
+  refused: (event) => `wanted to fire the event ${event}, which is not allowed`,
+  invalid: (event) => `wanted to fire ${event || "an event without a name"}. Only names like esphome.doorbell work`,
+};
+
 // What a link does, on a button and in a row. Then the same for the end of it
 export const COMMANDS = {
   TOGGLE: ["Toggle", "Toggle", "Turn off again", "Off again"],
@@ -494,6 +503,8 @@ export const ACTIVITY = {
   call: [
     "play-circle-outline",
     (a) => {
+      const fired = a.detail === EVENT_CALL && EVENT_RESULTS[a.result];
+      if (fired) return `${a.name} ${fired(a.message)}`;
       const action = `${a.detail}${a.message ? ` on ${a.message}` : ""}`;
       return `${a.name} ${CALL_RESULTS[a.result](action)}`;
     },

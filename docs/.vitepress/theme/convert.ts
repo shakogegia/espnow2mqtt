@@ -69,14 +69,10 @@ const CONTROLS: Record<string, string[]> = {
   switch: ['automation', 'fan', 'group', 'humidifier', 'input_boolean', 'light', 'remote', 'script', 'siren', 'switch'],
   text: ['input_text', 'text'],
 }
+const EVENTS: Link = { text: 'Fire an event', page: 'device-actions#fire-an-event' }
 const DIRECT: Link = { text: 'Control without Home Assistant', page: 'direct-control' }
 
 const LEFT_ACTIONS: [RegExp, string, Link?][] = [
-  [
-    /^homeassistant\.event$/,
-    'A device can’t send its own events to Home Assistant. Give it an `event` entity, and let an automation start from that.',
-    { text: 'Start an automation', page: 'button-automation' },
-  ],
   [/^mqtt\./, 'The device can’t send MQTT messages. A sensor or a text sensor with a name reaches Home Assistant by itself.', OPTIONS],
   [/^http_request\./, 'The device can’t reach the internet. Home Assistant can do it, and the device can ask for that with an action.', OPTIONS],
   [/^espnow\./, 'The bridge needs the radio for itself, so ESPHome’s own ESP-NOW can’t run next to it.', DIRECT],
@@ -435,6 +431,10 @@ export function convert(input: string, key?: string): Result {
         change('The device tells the bridge about a scanned tag.')
       } else if (isCall(pair) && !whyNoCall(pair.value)) {
         convertCall(pair, pair.value as YAMLMap)
+      } else if (isEvent(pair) && !whyNoEvent(pair.value)) {
+        replace(pair.key, `${DEVICE}.event`)
+        change('Events in Home Assistant go through the bridge. The automations that start from them stay as they are.')
+        result.asks = true
       }
     }
   })
@@ -617,6 +617,7 @@ function leftovers(source: string, root: Node, lineOf: (at: number) => number, r
     if (isMap(node)) {
       for (const pair of pairsOf(node)) {
         if (isCall(pair)) add(pair.key, `\`${keyOf(pair)}\`: ${whyNoCall(pair.value)}`, OPTIONS)
+        else if (isEvent(pair)) add(pair.key, `\`${keyOf(pair)}\`: ${whyNoEvent(pair.value)}`, EVENTS)
         else action(pair.key, keyOf(pair))
       }
     }
@@ -690,6 +691,29 @@ function whyNoCall(call: Node | null): string | undefined {
   if (names.some((name) => TARGETS.includes(name))) return `The bridge takes one entity, and no areas, labels or devices. ${by}`
   const entity = pairOf(data.value, 'entity_id')
   if (entity && !isDotted(entity.value)) return `The bridge takes one entity at a time. ${by} Do it once for each entity.`
+}
+
+const isEvent = (pair: MapPair) => keyOf(pair) === 'homeassistant.event'
+const EVENT_NAME = /^esphome\.[a-z0-9_]+$/
+
+/** Says why an event can't go through the bridge as it is. */
+function whyNoEvent(event: Node | null): string | undefined {
+  const by = `Use \`${DEVICE}.event\`.`
+  if (!isMap(event)) return by
+  const keys = pairsOf(event).map(keyOf)
+  if (keys.some((key) => /^(data_template|variables)$/.test(key))) {
+    return `The bridge passes on no templates. ${by} Use a lambda for the value, or let the automation in Home Assistant work it out.`
+  }
+  if (keys.some((key) => !/^(event|data)$/.test(key))) return by
+  const name = pairOf(event, 'event')?.value
+  if (!isScalar(name)) return by
+  // A lambda or a substitution has its name only later
+  const known = tagOf(name) !== '!lambda' && !/\$/.test(textOf(name))
+  if (known && !EVENT_NAME.test(textOf(name))) {
+    return `Through the bridge, the name of an event has only small letters, digits and \`_\` after \`esphome.\`. ${by} Give it such a name, and change the automations that start from it.`
+  }
+  const data = pairOf(event, 'data')
+  if (data && !isEmpty(data.value) && !isMap(data.value)) return by
 }
 
 /** True for `light.desk`, a lambda or something with a substitution */
