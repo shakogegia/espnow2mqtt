@@ -38,6 +38,7 @@ class LongRange final : public Component {
 
   Setting setting_{OFF};
   bool is_on_{false};
+  uint32_t since_{0};
 };
 
 }  // namespace esphome::espnow2mqtt

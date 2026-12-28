@@ -169,6 +169,51 @@ def test_it_says_that_a_bridge_sends_with_low_power(page):
     expect(card(page, "ESP-NOW Bridge")).to_contain_text("Low, so its range is shorter")
 
 
+def test_long_range_mode_of_a_bridge(page):
+    dialog = page.get_by_role("dialog")
+    panel = with_data(
+        page,
+        "(data) => { data.bridges[0].health.long_range = panel.longRange; return data; }",
+    )
+
+    def open_settings(long_range=None):
+        panel.evaluate(
+            "(panel, on) => { panel.longRange = on ?? undefined; panel.again(); }", long_range
+        )
+        card(page, "ESP-NOW Bridge").get_by_role("button", name="Edit").click()
+        return dialog.locator(".setting", has_text="Long Range mode")
+
+    # A bridge with an ESP32-C2 or an old firmware
+    expect(open_settings()).to_be_hidden()
+    page.keyboard.press("Escape")
+
+    open_settings(False).get_by_role("button", name="Turn on").click()
+    expect(dialog).to_contain_text("The bridge restarts")
+    dialog.get_by_role("button", name="Turn on").click()
+    expect(dialog).to_be_hidden()
+    expect(card(page, "ESP-NOW Bridge")).not_to_contain_text("Long Range mode")
+
+    open_settings(True).get_by_role("button", name="Turn off").click()
+    dialog.get_by_role("button", name="Turn off").click()
+    expect(dialog).to_be_hidden()
+    expect(card(page, "ESP-NOW Bridge")).to_contain_text("Long Range mode")
+    assert panel.evaluate("(panel) => panel.calls") == [
+        ["set_long_range", {"bridge": "bridge", "on": on}] for on in (True, False)
+    ]
+
+
+def test_it_says_that_a_device_uses_long_range_mode(page):
+    with_data(
+        page,
+        """(data) => {
+            data.devices.find((d) => d.name === "Mailbox").long_range = true;
+            return data;
+        }""",
+    )
+    device_row(page, "Mailbox").click()
+    expect(page.get_by_text("in Long Range mode")).to_have_text("Bridge, in Long Range mode")
+
+
 def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page, bridge):
     bridge("report")  # or Home Assistant may not have the signals yet
     with_data(

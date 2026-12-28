@@ -33,6 +33,7 @@ static esp_err_t add_mode() {
 }
 
 void LongRange::setup() {
+  this->since_ = millis();
   nvs_handle_t settings;
   uint8_t setting = OFF;
   if (nvs_open(NVS_SETTINGS, NVS_READONLY, &settings) == ESP_OK) {
@@ -56,7 +57,7 @@ void LongRange::start() {
 void LongRange::dump_config() { ESP_LOGCONFIG(TAG, "Long Range mode: %s", ONOFF(this->is_on_)); }
 
 void LongRange::loop() {
-  if (this->setting_ != ON_TRIAL || millis() < TRIAL_MS)
+  if (this->setting_ != ON_TRIAL || millis() - this->since_ < TRIAL_MS)
     return;
   ESP_LOGE(TAG, "The bridge didn't get to MQTT with Long Range mode, so it turns that off and restarts");
   if (this->save_(OFF))

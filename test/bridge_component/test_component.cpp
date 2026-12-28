@@ -2048,25 +2048,25 @@ TEST(a_bridge_turns_long_range_mode_off_again_if_it_does_not_get_to_mqtt) {
   constexpr uint32_t MINUTE = 60 * 1000;
   const std::string topic = PREFIX + kLongRangePart;
   World world;
-  chip.broker_up = true;
+  bool &reaches_mqtt = OVER_USB ? chip.cable : chip.broker_up;
   world.run_until([&] { return chip.client_topics.count(topic) > 0; }, 5000);
   world.from_home(topic, "ON");
   CHECK(world.run_until([&] { return world.restarts == 1; }, 5000));
-  chip.broker_up = false;
+  reaches_mqtt = false;
   world.start();
   world.run(4 * MINUTE);
   CHECK(chip.has_long_range());
   world.run(2 * MINUTE);
   CHECK_EQ(world.restarts, 2);
   CHECK(!chip.has_long_range());
-  chip.broker_up = true;
+  reaches_mqtt = true;
   world.run(MINUTE);
 
   // Once it worked, a broker that is away changes nothing
   world.from_home(topic, "ON");
   world.run(MINUTE);
   CHECK_EQ(world.restarts, 3);
-  chip.broker_up = false;
+  reaches_mqtt = false;
   world.start();
   world.run(10 * MINUTE);
   CHECK(chip.has_long_range());
