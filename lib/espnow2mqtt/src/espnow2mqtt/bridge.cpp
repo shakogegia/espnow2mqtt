@@ -766,6 +766,7 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   device.commands.keep_same_controls(previous, *description);
   device.known.clear();
   device.known_before.clear();
+  device.values.clear();
   restart_links(mac, now, out);
   encoded.shrink_to_fit();  // it stays in RAM, and it grew piece by piece
   device.stored = Stored{std::move(encoded), packet.header.desc_hash, description->product};
@@ -1075,10 +1076,16 @@ Result<void> Bridge::on_time(std::string_view payload, uint64_t now) {
   constexpr int64_t kYear2020 = 1577836800;
   constexpr int64_t kYear2100 = 4102444800;
   int64_t seconds = 0;
-  const char* end = payload.data() + payload.size();
-  const std::from_chars_result parsed = std::from_chars(payload.data(), end, seconds);
+  const std::string_view first = next_word(payload);
+  const char* end = first.data() + first.size();
+  const std::from_chars_result parsed = std::from_chars(first.data(), end, seconds);
   if (parsed.ec != std::errc() || parsed.ptr != end || seconds < kYear2020 || seconds >= kYear2100) {
     return Error::BadValue;
+  }
+  if (!payload.empty()) {
+    const std::optional<LocalTime> local = parse_local_time(payload);
+    if (!local) return Error::BadValue;
+    local_time_ = local;
   }
   epoch_ms_ = seconds * 1000 - static_cast<int64_t>(now);
   return {};

@@ -281,6 +281,8 @@ export const COMMANDS = {
 export const ONE_BUTTON_VERSION = 3;
 // With 4, it says what it did, and does it for the page
 export const RESULTS_VERSION = 4;
+// With 5, it can look at something before it does it
+export const ONLY_IF_VERSION = 5;
 
 // What the bridge says when it could not do it, with the name of what it controls. "waits" is
 // for a device that sleeps or is gone: most commands wait for it for a minute only.
@@ -288,19 +290,25 @@ export const LINK_FAILURES = {
   waits: (name) => `${name} was not listening, so this may have done nothing`,
   UnknownDevice: (name) => `The bridge no longer has ${name}, so this did nothing`,
   UnknownEntity: (name) => `${name} no longer has this control, so this did nothing`,
+  unchecked: (name) => `${name} depends on something that the bridge no longer has, so this did nothing`,
   QueueFull: (name) => `Too much was waiting for ${name}, so this did nothing`,
 };
 export const linkFailure = (result, name) =>
   (LINK_FAILURES[result] ?? ((n) => `${n} could not do this, so it did nothing`))(name);
 // The worst comes first
-export const LINK_RESULTS = ["no_answer", "unknown", "failed", "waits", "nothing", "ran", "back"];
+export const LINK_RESULTS = ["no_answer", "unknown", "failed", "waits", "unmet", "nothing", "ran", "back"];
 export const resultRank = (result) =>
   LINK_RESULTS.includes(result) ? LINK_RESULTS.indexOf(result) : LINK_RESULTS.indexOf("failed");
 export const isLinkFailure = (result) => resultRank(result) <= LINK_RESULTS.indexOf("waits");
 
-export const plainLink = ({ source, trigger, when, target, control, command }) => ({
-  source, trigger, when, target, control, command,
+export const plainLink = ({ source, trigger, when, target, control, command, only_if = "" }) => ({
+  source, trigger, when, target, control, command, only_if,
 });
+// If one takes the place of the other, as in links.py: one that always runs would run with every
+// other one, and two that need something else can share a place
+export const samePlace = (a, b) =>
+  ["source", "trigger", "when", "target", "control"].every((field) => a[field] === b[field]) &&
+  (!a.only_if || !b.only_if || a.only_if === b.only_if);
 export const DIMMING = ["BRIGHTER", "DARKER"];
 export const LINK_DELAYS = [30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
 export const MAX_LINK_DELAY = 24 * 60 * 60; // seconds, also in links.py
@@ -410,6 +418,15 @@ export const joinCommand = ({ command, percent, mireds, color, speed, position, 
 export const splitLimits = (when) => {
   const [side, begin, end] = when.split(" ");
   return { side, begin: Number(begin), end: Number(end) };
+};
+
+// "time 22:00 06:00", "a10203040506 lux below 40" or "a10203040506 light on"
+export const splitOnlyIf = (text) => {
+  if (!text) return undefined;
+  const [mac, key, how, limit] = text.split(" ");
+  if (mac === "time") return { kind: "time", start: key, stop: how };
+  if (limit === undefined) return { kind: "state", mac, key, is: how };
+  return { kind: "value", mac, key, side: how, limit: Number(limit) };
 };
 
 // How far a value has to go back, so that one that swings around the limit switches only once

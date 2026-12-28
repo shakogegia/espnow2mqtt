@@ -9,6 +9,7 @@
 #include "check.h"
 #include "espnow2mqtt/base64.h"
 #include "espnow2mqtt/firmware.h"
+#include "espnow2mqtt/ownership.h"
 #include "sides.h"
 #include "signer.h"
 
@@ -136,6 +137,22 @@ class Home {
     check_published("state/mode", "fast");
     check_published("state/lamp", "\"brightness\":7");
     check_published("state/heating", "\"temperature\":22.5");
+  }
+
+  // The device's button opens its own blind, if this is true. Returns whether that worked.
+  bool press_opens_blind(const std::string& only_if) {
+    e2m::Key key;
+    const Raw& saved = house_.flash.devices.at(0).key;
+    std::copy(saved.begin(), saved.end(), key.bytes.begin());
+    std::string links = "e2m-links-1";
+    for (const char* press : {"single", "double"}) {
+      links += "\n246f28a1b2c3 " + e2m::mark_text(e2m::key_mark(key)) + " press 246f28a1b2c3 blind OPEN " + press + only_if;
+    }
+    publish({"espnow2mqtt/bridge/links", links, true});
+    run(1000);
+    check_report();
+    return std::any_of(world_.heard.begin(), world_.heard.end(),
+                       [](const std::string& line) { return line.starts_with("blind "); });
   }
 
   // The device gets a new firmware through the bridge.
@@ -342,6 +359,21 @@ TEST(an_update_of_the_bridge_and_the_way_back_keep_the_device) {
     home.start_bridge(Old);
     home.check_round();
   }
+}
+
+// An old bridge doesn't know what "if" means. It must not take the link for one that always runs.
+TEST(an_old_bridge_never_runs_a_link_with_a_condition) {
+  if (!old_release::kHasLinks) return;
+  const std::string only_if = " | if time 00:00 23:59";
+  Home home(Old, New, true);
+  CHECK(home.press_opens_blind(""));
+  CHECK(!home.press_opens_blind(only_if));
+  // It still has the link after the update
+  home.start_bridge(New);
+  home.check_report();
+  CHECK(home.press_opens_blind(only_if));
+  home.start_bridge(Old);
+  CHECK(!home.press_opens_blind(only_if));
 }
 
 TEST(an_update_of_the_device_and_the_way_back_keep_the_pairing) {

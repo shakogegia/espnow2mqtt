@@ -19,7 +19,7 @@ from .starter import BOOT_PINS, EXAMPLES
 LINK = {
     probatio.Required(field): str
     for field in ("source", "trigger", "when", "target", "control", "command")
-}
+} | {probatio.Optional("only_if", default=""): str}
 
 
 @callback

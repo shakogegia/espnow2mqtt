@@ -384,6 +384,9 @@ class Bridge {
     std::map<uint8_t, KnownState> known;  // by entity id, only what can be toggled
     // How it was before the commands that the device may not have followed yet
     std::map<uint8_t, KnownState> known_before;
+    // The last value of each sensor, by entity id, for the links that look at one. A pair is
+    // smaller than a node of a map
+    std::vector<std::pair<uint8_t, float>> values;
     LossMeter loss;
     std::array<RelaySignal, 2> relay_signals{};  // of the last two that said it, the newest first
     std::optional<TwoRelays> two_relays;
@@ -629,11 +632,24 @@ class Bridge {
                       const Entity& entity);
   void follow_links(const Mac& mac, Device& device, const Description& description,
                     const Report& report, uint64_t now, Effects& out);
-  void follow_value(RunningLink& running, const Entity& entity, const Value& value, uint64_t now,
-                    Effects& out);
+  // Whether what a link has as its OnlyIf is true
+  enum class Check : uint8_t {
+    True,  // also if nobody knows, because a light that is on for nothing is better than none
+    False,
+    Gone,  // the bridge no longer has what the link looks at
+  };
+  Check check(const ControlLink& link, uint64_t now);
+  void follow_value(RunningLink& running, const Entity& entity, const Value& value, Check checked,
+                    uint64_t now, Effects& out);
   // Why a link sets something, which says for how long a device can be out of reach
   enum class Wanted { Now, WhileMet, Back };
-  void begin(RunningLink& running, Wanted wanted, uint64_t now, Effects& out);
+  // As the last value says, or as this one does. nullopt if nobody knows.
+  static std::optional<bool> says(const OnlyIf& only_if, const Device& device,
+                                  const Entity& entity);
+  static std::optional<bool> says(const OnlyIf& only_if, const Entity& entity, const Value& value);
+  static void note_number(Device& device, uint8_t entity, std::optional<float> number);
+  bool goes_on(const ControlLink& link) const;
+  void begin(RunningLink& running, Wanted wanted, Check checked, uint64_t now, Effects& out);
   void end(RunningLink& running, uint64_t now, Effects& out);
   static void start_countdown(RunningLink& running, uint64_t now);
   void set_back(uint64_t now, Effects& out);
@@ -660,12 +676,14 @@ class Bridge {
   KnownState known_state(const ControlLink& link) const;
   void ask_known_states(Effects& out);
   bool hear_known_state(std::string_view topic, std::string_view payload, Effects& out);
+  void take_known_state(const ControlLink& link, const Mac& mac, std::string_view key,
+                        std::string_view payload);
   static void note_state(Device& device, const Entity& entity, const Value& value);
   static void note_command(Device& device, const Entity& entity, const Value& value);
   static void drop_expired(Device& device, uint64_t now);
   static void note_cover(KnownState& known, const Value& value);
   static KnownState& said_state(Device& device, uint8_t entity);
-  bool knows_enough(const ControlLink& link, const Entity& entity);
+  bool knows_enough(const ControlLink& link, const Mac& mac, const Entity& entity);
   bool is_linked(const Mac& mac) const;
   bool works_offline(const Device& device, Incoming& incoming) const;
   static bool can_wait(const Device& device, Incoming& incoming);
@@ -743,6 +761,7 @@ class Bridge {
   StateCache states_;
   uint64_t listens_since_ = 0;  // since the last connect
   std::optional<int64_t> epoch_ms_;  // the time when now_ms was 0
+  std::optional<LocalTime> local_time_;
   std::vector<Recent> recent_;  // oldest first, one per topic
   std::vector<RunningLink> links_;
   // From the broker on this connection, until it is sure that they are for this bridge

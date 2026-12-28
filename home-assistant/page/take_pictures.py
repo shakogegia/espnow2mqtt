@@ -121,6 +121,8 @@ def test_pictures(page, bridge):
     expect(links.get_by_role("listitem")).to_have_count(1)
     add.click()
     dialog.get_by_label("When this happens").select_option("Lid: open")
+    only_if = dialog.get_by_role("group", name="Only if")
+    only_if.get_by_role("button", name="It is dark").click()
     then.get_by_role("button", name="Turn off again").click()
     dialog.get_by_label("After that ends").select_option("5 min")
     dialog.get_by_role("button", name="Add").click()

@@ -305,6 +305,7 @@ class Device final : public DeviceSide, private DevicePort {
 
 #if E2M_RELEASE < 999999
 const bool kKnowsTags = E2M_RELEASE >= 1000;
+const bool kHasLinks = E2M_RELEASE >= 1000;
 const bool kHidesShortCodes = E2M_RELEASE >= 2100;
 #endif
 

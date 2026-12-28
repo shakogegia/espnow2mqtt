@@ -1467,6 +1467,145 @@ def test_a_row_can_be_tried_and_says_what_the_bridge_did(page, bridge):
     expect(rows).to_have_count(0)
 
 
+def test_a_row_looks_at_something_first(page, bridge):
+    bridge("report")  # so that the sensors have a value
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    rows = links.get_by_role("listitem")
+    only_if = dialog.get_by_role("group", name="Only if")
+    add = links.get_by_role("button", name="Add")
+
+    add.click()
+    dialog.get_by_label("Desk panel: LED").check()
+    dialog.get_by_role("group", name="Do this").get_by_role("button", name="Turn on").click()
+    expect(only_if.get_by_role("button", name="Always")).to_have_attribute("aria-pressed", "true")
+    only_if.get_by_role("button", name="It is dark").click()
+    expect(chosen_option(dialog.get_by_label("Look at"))).to_have_text("Garden sensor: Light level")
+    limit = dialog.get_by_label("Below (lx)")
+    expect(limit).to_have_value("40")
+    expect(dialog).to_contain_text("Now 12 lx, so this would happen.")
+    limit.fill("10")
+    limit.press("Tab")
+    expect(dialog).to_contain_text("Now 12 lx, so nothing would happen.")
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    dark = r"Only if Garden sensor: Light level is below 10 lx\. Now 12\slx"
+    expect(rows).to_have_text([re.compile(rf"press\s+{LAST_TIME}{dark}\s+Turn on")])
+
+    # The bridge says that it was not dark
+    bridge("answer unmet")
+    rows.get_by_role("button", name="Try it now").click()
+    because = "because Garden sensor: Light level was not below 10 lx"
+    expect(page.get_by_text(f"Nothing happened, {because}.").first).to_be_visible()
+    expect(rows).to_contain_text(f"Did nothing just now, {because}")
+    bridge("answer ran")
+
+    # Another one for the same press, but for another time of the day
+    add.click()
+    dialog.get_by_label("Desk panel: LED").check()
+    takes_place = "already does something else when this happens"
+    expect(dialog).to_contain_text(takes_place)
+    only_if.get_by_role("button", name="At certain times").click()
+    expect(dialog).not_to_contain_text(takes_place)
+    expect(dialog.get_by_label("From")).to_have_value("22:00")
+    dialog.get_by_label("From").fill("06:00")
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog.get_by_role("alert")).to_have_text("Choose two different times.")
+    dialog.get_by_label("Until").fill("22:30")
+    expect(dialog).to_contain_text(
+        re.compile(r"It is \d+:\d\d\s[AP]M now, so (this|nothing) would happen")
+    )
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_count(2)
+    timed = rows.filter(has_text=re.compile(r"Only if it is between 6:00\sAM and 10:30\sPM"))
+    expect(timed).to_have_count(1)
+
+    timed.get_by_role("button", name="Change").click()
+    expect(dialog.get_by_label("Until")).to_have_value("22:30")
+    only_if.get_by_role("button", name="Something is on or off").click()
+    dialog.get_by_label("Look at").select_option("Mailbox: Lid")
+    # Home Assistant's own words for an opening
+    dialog.get_by_label("It is").select_option("Closed")
+    expect(dialog).to_contain_text("Now closed, so this would happen.")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    lid = rows.filter(has_text="Only if Mailbox: Lid is closed")
+    expect(lid).to_have_count(1)
+
+    lid.get_by_role("button", name="Change").click()
+    expect(chosen_option(dialog.get_by_label("Look at"))).to_have_text("Mailbox: Lid")
+    only_if.get_by_role("button", name="A value is").click()
+    dialog.get_by_label("Look at").select_option("Garden sensor: Soil moisture")
+    expect(dialog).to_contain_text("Now 38%.")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_visible()  # it needs a number
+    dialog.get_by_label("Limit (%)").fill("50")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    moist = rows.filter(has_text="Only if Garden sensor: Soil moisture is above 50%")
+    expect(moist).to_have_count(1)
+
+    # What it looks at has it on its page, too
+    page.get_by_role("button", name="Back").click()
+    open_device(page, "Garden sensor")
+    expect(rows).to_have_count(2)
+    expect(links).to_contain_text("Only if Light level is below 10 lx")
+
+    # One that always runs takes the place of both
+    page.get_by_role("button", name="Back").click()
+    open_device(page, "Hall button")
+    add.click()
+    dialog.get_by_label("Desk panel: LED").check()
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_count(1)
+    expect(links).not_to_contain_text("Only if")
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+
+    # A bridge with older firmware can't do it
+    with_data(page, "(data) => { data.bridges[0].health.links_version = 4; return data; }")
+    add.click()
+    dialog.get_by_label("Desk panel: LED").check()
+    expect(dialog.get_by_role("group", name="Do this")).to_be_visible()
+    expect(only_if).to_be_hidden()
+    dialog.get_by_role("button", name="Cancel").click()
+
+
+def test_a_row_says_if_it_can_not_look(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            const named = (name) => data.devices.find((d) => d.name === name);
+            const [source, target] = [named("Hall button").mac, named("Desk panel").mac];
+            const garden = named("Garden sensor");
+            const link = {
+                source, trigger: "button", when: "press", target, control: "led", command: "ON",
+                only_if: `${garden.mac} light_level below 40`, works: true, new_key: false,
+            };
+            data.bridges[0].links = [link];
+            const how = window.lookAt;
+            if (how === "silent") garden.quiet = true;
+            if (how === "gone") {
+                link.works = false;
+                data.devices = data.devices.filter((d) => d !== garden);
+            }
+            if (how === "old") data.bridges[0].health.links_version = 4;
+            return data;
+        }""",
+    )
+    row = card(page, "Direct control").get_by_role("listitem")
+    for state, text in (
+        ("silent", "Garden sensor is silent, so this happens in any case until it is back."),
+        ("gone", "What this looks at is gone, so it does nothing. Remove it, and add it again."),
+        ("old", "The firmware of the bridge is too old for this, so it does nothing."),
+    ):
+        panel.evaluate("(panel, state) => { window.lookAt = state; panel.again(); }", state)
+        expect(row).to_contain_text(text)
+
+
 def test_the_first_page_lists_all_direct_control(page):
     links = card(page, "Direct control")
     expect(card(page, "Devices")).to_be_visible()

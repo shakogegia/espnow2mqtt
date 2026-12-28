@@ -11,6 +11,7 @@ import { Bridge } from "./bridge.js";
 import { Overview } from "./overview.js";
 import { Devices } from "./devices.js";
 import { Permissions } from "./permissions.js";
+import { OnlyIf } from "./only-if.js";
 import { DirectControl } from "./direct-control.js";
 import { Device } from "./device.js";
 import { Activity } from "./activity.js";
@@ -22,8 +23,8 @@ import { BridgeSettings } from "./bridge-settings.js";
 
 // Each part adds its methods to the class before it
 const PARTS = [
-  Status, Firmware, Bridge, Overview, Devices, Permissions, DirectControl, Device, Activity, Place, Move,
-  Pairing, RenameAndReplace, BridgeSettings,
+  Status, Firmware, Bridge, Overview, Devices, Permissions, OnlyIf, DirectControl, Device, Activity, Place,
+  Move, Pairing, RenameAndReplace, BridgeSettings,
 ];
 
 class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitElement) {
