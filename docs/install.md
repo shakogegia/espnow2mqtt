@@ -6,10 +6,10 @@ You need [what every setup needs](start.md#what-you-need), with MQTT in Home Ass
 
 ## 1. Install the bridge {#flash-the-bridge}
 
-1. In ESPHome, create a new device. Skip the installation, open its config and copy the `key` under `api` somewhere. You need it in step 4.
+1. In ESPHome, select **Create device** and **Create new project**. Choose your board, or the generic one for its chip, such as **Generic ESP32 Board**. Enter a name and your Wi-Fi. ESPHome then shows the config. Select the eye above it, so that you see the `key` under `api`, and copy the key somewhere. You need it in step 4.
 2. Replace the whole config with [`bridge.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/stable/firmware/bridge.yaml). GitHub has a copy button at the top right of the file.
 3. Set `variant`, under `esp32:`, to the chip of your board, in lowercase and without the dash. An ESP32-S3 is `esp32s3`, and a plain ESP32 is `esp32`. The name is printed on the metal cover of the chip. If you pick the wrong one, the installation stops and names the right one.
-4. Open ESPHome's **Secrets** and add these lines. `wifi_ssid` and `wifi_password` are often there already.
+4. Save it. Open **Secrets** in ESPHome's menu with the three dots, and add these lines. `wifi_ssid` and `wifi_password` are there already if you entered your Wi-Fi in step 1.
 
    ```yaml
    wifi_ssid: "your Wi-Fi name"
@@ -22,7 +22,7 @@ You need [what every setup needs](start.md#what-you-need), with MQTT in Home Ass
 
    `mqtt_broker` is the IP address of your broker. With the Mosquitto app, that is the address of Home Assistant, and any Home Assistant user can log in.
 
-5. Connect the board over USB and choose **Install**. Later updates go over Wi-Fi.
+5. Connect the board to your computer over USB, select **Install** and then **Plug into this computer**. Later updates go over Wi-Fi.
 
 ## 2. Add it to Home Assistant
 

@@ -52,7 +52,7 @@ You need [the setup](#set-it-up-once) for both ways. Leave the `name` and the `p
 ### Upload a file {#file}
 
 1. Build the firmware and get its file:
-   - **ESPHome:** select **Install** and **Download firmware binary**, and take the **OTA format**. The factory format doesn't work here. For an ESP8266, take the **Standard format**.
+   - **ESPHome:** select **Install**, **Advanced options** and **Download firmware binary**, and take the **OTA format**. The factory format doesn't work here. For an ESP8266, take the **Standard format**.
    - **Arduino:** see [where the file is](#arduino).
 2. On the **ESP-NOW** page, open the device and drop the file on **Install new firmware**.
 

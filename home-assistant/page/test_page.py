@@ -2987,6 +2987,10 @@ def test_the_lines_for_a_new_device_get_the_key(page):
     dialog.get_by_role("button", name="Prepare it in ESPHome").click()
     lines = dialog.get_by_label("For the YAML")
     expect(lines).to_have_value(re.compile(r"external_components:[^!]+\n\nespnow2mqtt_device:$"))
+    # ESPHome's own assistant puts all four into a config
+    expect(dialog).to_contain_text("remove wifi, api, ota and captive_portal")
+    address = dialog.get_by_role("link", name="enter the address of your ESPHome")
+    expect(address).to_have_attribute("href", re.compile("/updates#esphome-address$"))
     converter = dialog.get_by_role("link", name="the website does that for you")
     expect(converter).to_have_attribute("href", re.compile("/convert$"))
     dialog.get_by_role("button", name="Make a key").click()
@@ -3048,6 +3052,7 @@ def test_a_new_device_starts_in_esphome(page):
 
     expect(dialog.get_by_role("heading")).to_have_text("garden-sensor.yaml is in ESPHome")
     expect(dialog).to_contain_text("add your own parts")
+    expect(dialog).to_contain_text("Plug into this computer")
     assert panel.evaluate("(panel) => panel.calls.at(-1)") == [
         "create_in_esphome", {"name": "Garden sensor", "chip": "esp32c3"},
     ]  # fmt: skip
@@ -3062,6 +3067,7 @@ def test_a_new_device_starts_in_esphome(page):
     dialog.get_by_role("button", name="Create it in ESPHome").click()
     dialog.get_by_role("button", name="Get the lines for its YAML").click()
     expect(dialog.get_by_label("For the YAML")).to_have_value(re.compile("BNX6"))
+    expect(dialog).not_to_contain_text("enter the address of your ESPHome")
 
 
 def test_a_new_device_can_start_from_an_example(page):

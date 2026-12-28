@@ -29,6 +29,8 @@ Or do it by hand. Take the config that you have. Remove the lines with a minus, 
 -ota:
 -  - platform: esphome
 -
+-captive_portal:
+-
 +external_components:
 +  - source: github://shakogegia/espnow2mqtt@stable
 +    refresh: 0s
@@ -69,11 +71,11 @@ Does the device send video, sound or other large data? Then leave it on Wi-Fi. E
 
 ## 2. Install it
 
-Connect the board over USB and choose **Install** in ESPHome. The first time needs the cable. Later, a new version can [come over ESP-NOW](updates.md).
+Connect the board to your computer over USB, select **Install** and then **Plug into this computer**. ESPHome also offers **On the network**, but a device without Wi-Fi can't get anything that way. Later, a new version can [come over ESP-NOW](updates.md) instead.
 
 If you want that, add your key before you install, so you need the cable only once. On the **ESP-NOW** page, select **Pair new device**, **Create it in ESPHome** and **Get the lines for its YAML**, and copy the lines with the key. Without an ESPHome that Home Assistant knows, the page has **Prepare it in ESPHome** instead. An ESP8266 needs [one more line](updates.md#esp8266), and for it such an update has a risk.
 
-ESPHome then shows the device as offline. That is normal, because it has no Wi-Fi.
+ESPHome can show the device as offline or unknown afterwards. That is normal, because it has no Wi-Fi.
 
 ## 3. Pair it
 
@@ -184,7 +186,7 @@ The **ESP-NOW** page makes the config for you:
 
 This needs an ESPHome that Home Assistant knows: its own app, or one whose address is in the [options](updates.md#esphome-address) of the integration. It never replaces a config that is there.
 
-Or do it by hand: create a new device in ESPHome and replace its config with this. Set `variant` to [the chip of your board](boards.md), in lowercase and without the dash, such as `esp32s3`.
+Or do it by hand: in ESPHome, select **Create device**, **Advanced set up options** and **Empty Configuration**. Enter a name, and replace the config that you see with this. Set `variant` to [the chip of your board](boards.md), in lowercase and without the dash, such as `esp32s3`.
 
 ```yaml
 esphome:

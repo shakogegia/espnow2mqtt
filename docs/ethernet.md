@@ -9,11 +9,11 @@ You need [what every setup needs](start.md#what-you-need), with MQTT in Home Ass
 
 ## 1. Install the bridge
 
-1. In ESPHome, create a new device. Skip the installation, open its config and copy the `key` under `api` somewhere. You need it in step 5.
+1. In ESPHome, select **Create device** and **Create new project**, and choose your board. If it isn't listed, take the generic one for its chip, such as **Generic ESP32 Board**. ESPHome then asks for your Wi-Fi, which this bridge doesn't use. When ESPHome shows the config, select the eye above it, so that you see the `key` under `api`. Copy the key somewhere. You need it in step 5.
 2. Replace the whole config with [`bridge-ethernet.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/stable/firmware/bridge-ethernet.yaml). GitHub has a copy button at the top right of the file.
 3. Set `variant`, under `esp32:`, to the chip of your board, in lowercase and without the dash. An ESP32-S3 is `esp32s3`, and a plain ESP32 is `esp32`.
 4. If your board isn't a WT32-ETH01, replace the lines under `ethernet:` with [those of your board](#boards).
-5. Open ESPHome's **Secrets** and add these lines:
+5. Save it. Open **Secrets** in ESPHome's menu with the three dots, and add these lines:
 
    ```yaml
    api_encryption_key: "the key from step 1"
@@ -24,7 +24,7 @@ You need [what every setup needs](start.md#what-you-need), with MQTT in Home Ass
 
    `mqtt_broker` is the IP address of your broker. With the Mosquitto app, that is the address of Home Assistant, and any Home Assistant user can log in.
 
-6. Connect the board over USB and choose **Install**. Some of these boards, such as the WT32-ETH01, have no USB port, and need a USB serial adapter the first time. Later updates go over the network cable.
+6. Connect the board to your computer over USB, select **Install** and then **Plug into this computer**. Some of these boards, such as the WT32-ETH01, have no USB port, and need a USB serial adapter the first time. Later updates go over the network cable.
 7. Plug in the network cable.
 
 ## 2. Add it to Home Assistant

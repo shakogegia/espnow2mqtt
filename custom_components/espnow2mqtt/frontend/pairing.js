@@ -217,7 +217,7 @@ export const Pairing = (Base) => class extends Base {
         ${example
           ? html`<li>Open it there. The first lines say what you need, and which pins to set.</li>`
           : html`<li>Open it there and add your own parts. It also works as it is.</li>`}
-        <li>Connect the board over USB and select <b>Install</b>.</li>
+        <li>Connect the board over USB. Select <b>Install</b> and then <b>Plug into this computer</b>.</li>
         <li>Come back here and pair it.</li>
       </ol>
       <div class="buttons">
@@ -250,8 +250,8 @@ export const Pairing = (Base) => class extends Base {
       <h2 id="dialog-title">Prepare a device in ESPHome</h2>
       <ol class="steps">
         <li>
-          Add these lines to its YAML, and remove <code>wifi</code>, <code>api</code> and
-          <code>ota</code>. For a device that is on Wi-Fi so far,
+          Add these lines to its YAML, and remove <code>wifi</code>, <code>api</code>,
+          <code>ota</code> and <code>captive_portal</code>. For a device that is on Wi-Fi so far,
           <a href=${converter} target="_blank" rel="noreferrer">the website does that for you</a>.
         </li>
         <li>Install it over USB.${key ? " Later updates need no cable." : nothing}</li>
@@ -271,6 +271,13 @@ export const Pairing = (Base) => class extends Base {
             get it. Everybody who controls this Home Assistant, or has one of its backups, can then
             install firmware on the device.
             <a href="${DOCS}/updates" target="_blank" rel="noreferrer">More about it</a>
+          </p>`}
+      ${this._data.has_esphome
+        ? nothing
+        : html`<p class="hint">
+            If you
+            <a href="${DOCS}/updates#esphome-address" target="_blank" rel="noreferrer">enter the address of your ESPHome</a>,
+            this page can make the whole config for a new device.
           </p>`}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
