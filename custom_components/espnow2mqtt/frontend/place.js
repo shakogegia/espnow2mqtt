@@ -68,12 +68,12 @@ export const Place = (Base) => class extends Base {
     const audio = this._audio;
     if (!audio) return;
     if (audio.state !== "running") {
-      // Such as after a phone call. Until then its clock stands still, and beeps would pile up.
+      // Such as after a phone call. Until then its time stands still, and beeps would pile up.
       audio.resume().catch(() => {});
       return;
     }
     const start = audio.currentTime;
-    if (start - this._beeped < BEEP_SECONDS) return; // a packet can count twice
+    if (start - this._beeped < BEEP_SECONDS) return; // one packet can bring two messages
     this._beeped = start;
     const device = this._data.devices.find((d) => d.mac === this._dialog.mac);
     const rssi = this._rssi({ ...device, ...heard }) ?? WEAKEST;
