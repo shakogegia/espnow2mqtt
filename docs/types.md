@@ -228,7 +228,16 @@ espnow2mqtt_device:
         - lambda: id(screen).show(line, seconds);
 ```
 
-An automation gives it the values over MQTT. The topic has the address of the device, which its page in Home Assistant shows, and the name of the action:
+With the [integration](integration.md), Home Assistant gets an action for it, named after the device. The editor of an automation shows a field for each value:
+
+```yaml
+action: espnow2mqtt.hall_display_show
+data:
+  line: The washing machine is done
+  seconds: 30
+```
+
+Without the integration, an automation gives it the values over MQTT. The topic has the address of the device, which its page in Home Assistant shows, and the name of the action:
 
 ```yaml
 action: mqtt.publish
@@ -238,7 +247,8 @@ data:
 ```
 
 - A variable is a `bool`, an `int`, a `float` or a `string`. A list can't come through the bridge.
-- The action runs only when every variable has a value of its type, and nothing else is in the payload. The bridge refuses anything else and writes that to its log.
+- The action runs only when every variable has a value of its type, and nothing else is in the payload. The bridge refuses anything else and writes that to its log. The action of the integration says what is wrong right away.
+- If you rename the device in Home Assistant, the action of the integration gets the new name, so change the automations that use it.
 - Each one runs, in the order in which they came. A battery device gets them when it next wakes, unless they waited for longer than an hour or its expiry time.
 - All values together can have 1980 bytes.
 - The name has small letters, digits and `_`, and no entity can have it as its key. Home Assistant shows no entity for an action, and it counts as one of the 64 that a device can have.
