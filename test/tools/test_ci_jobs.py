@@ -3,7 +3,9 @@
 python3 test/tools/test_ci_jobs.py
 """
 
+import ast
 from pathlib import Path
+import re
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -36,6 +38,13 @@ class Jobs(unittest.TestCase):
         self.assertEqual(targets(ci_jobs.TESTS, files), [])
         self.assertEqual(targets(ci_jobs.FIRMWARE, files, main=True), [])
         self.assertEqual(builds(files, main=True), [])
+
+    def test_a_guide_with_examples_runs_the_test_that_reads_it(self):
+        test = (ROOT / "test/esphome/test_guides.py").read_text()
+        guides = re.search(r"^GUIDES = (\(.*?\))$", test, re.MULTILINE)[1]
+        for guide in ast.literal_eval(guides):
+            with self.subTest(guide):
+                self.assertEqual(targets(ci_jobs.TESTS, [f"docs/{guide}.md"]), ["test-yaml"])
 
     def test_the_small_tests_run_as_one_job(self):
         rows = ci_jobs.pick(ci_jobs.TESTS, LIBRARY, False)
