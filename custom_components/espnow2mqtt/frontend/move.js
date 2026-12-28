@@ -1,17 +1,29 @@
 // Moving a device to another bridge. The bridges pass its key on, so nobody pairs it again.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
-import { count, signal } from "./words.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
+import { signal } from "./words.js";
+import { say, listOf } from "./language.js";
 
 export const Move = (Base) => class extends Base {
-  // Why a device can't move to a bridge now, in the list
+  // Why a device can't move to a bridge now
   _moveObstacle(bridge) {
     const { moves, devices, max_devices: most } = bridge.health;
     if (!bridge.online) return "offline";
-    if (!moves) return "needs its update";
-    if (bridge.backup_state === "unreadable") return "needs its backup key";
+    if (!moves) return "update";
+    if (bridge.backup_state === "unreadable") return "key";
     return most && devices >= most ? "full" : "";
+  }
+
+  _bridgeInList(bridge) {
+    const name = this._bridgeName(bridge);
+    return {
+      offline: say`${name} (offline)`,
+      update: say`${name} (needs its update)`,
+      key: say`${name} (needs its backup key)`,
+      full: say`${name} (full)`,
+    }[this._moveObstacle(bridge)] ?? name;
   }
 
   _openMove({ mac, bridge: from }) {
@@ -30,13 +42,13 @@ export const Move = (Base) => class extends Base {
       (d) => d !== device && d.bridge !== to.name && partners.includes(d.mac),
     );
     return [
-      !device.awake && "It sleeps, so it uses the new bridge after it next wakes.",
-      behind.length &&
-        `${count(behind.length, "device")} ${behind.length === 1 ? "reaches" : "reach"} ${this._bridgeName(from)} through it, and will look for another way.`,
+      !device.awake && say`It sleeps, so it uses the new bridge after it next wakes.`,
+      behind.length === 1 &&
+        say`1 device reaches ${this._bridgeName(from)} through it, and will look for another way.`,
+      behind.length > 1 &&
+        say`${behind.length} devices reach ${this._bridgeName(from)} through it, and will look for another way.`,
       left.length &&
-        `Its direct control with ${this._byName(left)
-          .map((d) => this._name(d))
-          .join(" and ")} stops until both have the same bridge.`,
+        say`Its direct control with ${listOf(this._byName(left).map((d) => this._name(d)))} stops until both have the same bridge.`,
     ].filter(Boolean);
   }
 
@@ -47,7 +59,7 @@ export const Move = (Base) => class extends Base {
     if (!device || !from || !to) return this._renderGone();
     if (dialog.moved) return this._renderMoved(device, from, to);
     const others = this._data.bridges.filter((b) => b !== from);
-    const own = !from.online ? "offline" : from.health.moves ? "" : "needs its update";
+    const own = !from.online ? "offline" : from.health.moves ? "" : "update";
     const canMove = !own && !this._moveObstacle(to);
     const save = (event) => {
       event.preventDefault();
@@ -56,17 +68,17 @@ export const Move = (Base) => class extends Base {
         return { moved: true };
       });
     };
-    let hint = "If it doesn't reach the new bridge, it goes back by itself.";
+    let hint = say`If it doesn't reach the new bridge, it goes back by itself.`;
     if (own === "offline") {
-      hint = `${this._bridgeName(from)} is offline, and only that bridge can pass the device on. Turn it on first, or pair the device with the other bridge.`;
+      hint = say`${this._bridgeName(from)} is offline, and only that bridge can pass the device on. Turn it on first, or pair the device with the other bridge.`;
     } else if (own) {
-      hint = `${this._bridgeName(from)} needs a newer version for this. Install its update first.`;
+      hint = say`${this._bridgeName(from)} needs a newer version for this. Install its update first.`;
     } else if (!canMove) {
       hint = {
-        offline: `${this._bridgeName(to)} is offline.`,
-        full: `${this._bridgeName(to)} has no room for another device.`,
-        "needs its backup key": `${this._bridgeName(to)} found a backup of earlier devices that it can't open. Enter the key of that backup on its page first.`,
-      }[this._moveObstacle(to)] ?? `${this._bridgeName(to)} needs a newer version for this. Install its update first.`;
+        offline: say`${this._bridgeName(to)} is offline.`,
+        full: say`${this._bridgeName(to)} has no room for another device.`,
+        key: say`${this._bridgeName(to)} found a backup of earlier devices that it can't open. Enter the key of that backup on its page first.`,
+      }[this._moveObstacle(to)] ?? say`${this._bridgeName(to)} needs a newer version for this. Install its update first.`;
     }
     return html`<form @submit=${save}>
       <h2 id="dialog-title">Move ${this._name(device)}</h2>
@@ -81,12 +93,9 @@ export const Move = (Base) => class extends Base {
           autofocus
           @change=${(event) => (this._dialog = { ...dialog, to: event.target.value, error: undefined })}
         >
-          ${others.map((b) => {
-            const obstacle = this._moveObstacle(b);
-            return html`<option value=${b.name} .selected=${b === to}>
-              ${this._bridgeName(b)}${obstacle ? ` (${obstacle})` : ""}
-            </option>`;
-          })}
+          ${others.map(
+            (b) => html`<option value=${b.name} .selected=${b === to}>${this._bridgeInList(b)}</option>`,
+          )}
         </select>
       </label>
       ${canMove ? this._moveNotes(device, from, to).map((note) => html`<p class="hint">${note}</p>`) : nothing}
@@ -94,7 +103,7 @@ export const Move = (Base) => class extends Base {
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
-        <button class="primary" ?disabled=${dialog.busy || !canMove}>${dialog.busy ? "Moving" : "Move"}</button>
+        <button class="primary" ?disabled=${dialog.busy || !canMove}>${dialog.busy ? say`Moving` : say`Move`}</button>
       </div>
     </form>`;
   }
@@ -103,20 +112,20 @@ export const Move = (Base) => class extends Base {
   _renderMoved(device, from, to) {
     const name = this._name(device);
     const [old, now] = [from, to].map((b) => this._bridgeName(b));
-    let title = `${name} moved to ${now}`;
+    let title = say`${name} moved to ${now}`;
     let text;
     if (device.bridge !== to.name) {
-      title = `${name} is back at ${this._bridgeName(this._bridge(device.bridge))}`;
-      text = `It didn't reach ${now}. Put it closer to that bridge, or put a relay in between, and then move it again.`;
+      title = say`${name} is back at ${this._bridgeName(this._bridge(device.bridge))}`;
+      text = say`It didn't reach ${now}. Put it closer to that bridge, or put a relay in between, and then move it again.`;
     } else if (device.route) {
       const rssi = this._rssi(device);
       const via = this._viaText(device);
-      const strength = rssi === null ? "" : ` The signal is ${signal(rssi).word.toLowerCase()}, ${rssi} dBm.`;
-      text = `${now} hears it${via ? ` through ${via}` : ""}.${strength}`;
+      text = via ? say`${now} hears it through ${via}.` : say`${now} hears it.`;
+      if (rssi !== null) text += ` ${say`The signal is ${signal(rssi).word.toLowerCase()}, ${rssi} dBm.`}`;
     } else if (device.awake) {
-      text = `${now} waits for its first report, which can take a minute. If the device doesn't reach that bridge, it goes back to ${old}.`;
+      text = say`${now} waits for its first report, which can take a minute. If the device doesn't reach that bridge, it goes back to ${old}.`;
     } else {
-      text = `The device sleeps, and uses ${now} after it next wakes. If it doesn't reach that bridge, it goes back to ${old}.`;
+      text = say`The device sleeps, and uses ${now} after it next wakes. If it doesn't reach that bridge, it goes back to ${old}.`;
     }
     return html`
       <h2 id="dialog-title">${title}</h2>

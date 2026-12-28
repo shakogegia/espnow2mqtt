@@ -1,11 +1,14 @@
 // The dialogs that add a device or a bridge.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
 import {
-  HOME, DOCS, PERMIT_JOIN_SECONDS, ANSWER_MS, icon, count, clock, macWithColons, NEW_CHIPS, NO_EXAMPLES, EXAMPLES,
+  HOME, DOCS, PERMIT_JOIN_SECONDS, ANSWER_MS, icon, clock, macWithColons, NEW_CHIPS, NO_EXAMPLES, EXAMPLES,
   refusal, changes,
 } from "./words.js";
+import { say, sayMarked } from "./language.js";
+import { sayBridge } from "./bridge-texts.js";
 
 export const Pairing = (Base) => class extends Base {
   // Pairing
@@ -27,7 +30,7 @@ export const Pairing = (Base) => class extends Base {
       clearTimeout(this._answerTimer);
       this._answerTimer = setTimeout(() => {
         if (this._dialog?.phase !== "waiting") return;
-        this._dialog = { ...this._dialog, phase: "start", error: "The bridge didn't answer. Try again." };
+        this._dialog = { ...this._dialog, phase: "start", error: say`The bridge didn't answer. Try again.` };
       }, ANSWER_MS);
       // The bridge can open pairing before this answer arrives
       const open = this._bridge(bridge)?.pairing.status === "open";
@@ -37,7 +40,7 @@ export const Pairing = (Base) => class extends Base {
 
   _renderPairing(dialog) {
     const bridge = this._bridge(dialog.bridge);
-    if (!bridge) return this._renderPairingProblem("The bridge is gone.");
+    if (!bridge) return this._renderPairingProblem(say`The bridge is gone.`);
     if (dialog.phase === "open") return this._renderPairingOpen(bridge);
     if (dialog.phase === "result") return this._renderPairingResult(bridge);
     const warning = dialog.sure ? undefined : this._renderPairingWarning(bridge);
@@ -87,14 +90,14 @@ export const Pairing = (Base) => class extends Base {
             this._dialog = { kind, bridge: bridge.name, name: "", chip: "esp32", example: "" };
           }}
         >
-          ${this._data.has_esphome ? "Create it in ESPHome" : "Prepare it in ESPHome"}</button
+          ${this._data.has_esphome ? say`Create it in ESPHome` : say`Prepare it in ESPHome`}</button
         >
       </p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
         <button class="primary" ?disabled=${waiting || !bridge.online}>
-          ${waiting ? "Starting" : "Start pairing"}
+          ${waiting ? say`Starting` : say`Start pairing`}
         </button>
       </div>
     </form>`;
@@ -159,11 +162,11 @@ export const Pairing = (Base) => class extends Base {
               <option value="" .selected=${!dialog.example}>Something else</option>
               ${Object.entries(EXAMPLES).map(
                 ([power, examples]) =>
-                  html`<optgroup label=${power}>
+                  html`<optgroup label=${sayMarked(power)}>
                     ${Object.entries(examples).map(
                       ([example, text]) =>
                         html`<option value=${example} .selected=${example === dialog.example}>
-                          ${text}
+                          ${sayMarked(text)}
                         </option>`,
                     )}
                   </optgroup>`,
@@ -204,7 +207,7 @@ export const Pairing = (Base) => class extends Base {
           Back
         </button>
         <button class="primary" ?disabled=${dialog.busy || !dialog.name.trim()}>
-          ${dialog.busy ? "Creating" : "Create"}
+          ${dialog.busy ? say`Creating` : say`Create`}
         </button>
       </div>
     </form>`;
@@ -222,7 +225,7 @@ export const Pairing = (Base) => class extends Base {
       </ol>
       <div class="buttons">
         <button class="text" @click=${() => this._openPairing(bridge)}>Pair it</button>
-        ${this._renderESPHomeLink(file, "Open ESPHome", "button primary")}
+        ${this._renderESPHomeLink(file, say`Open ESPHome`, "button primary")}
       </div>
     `;
   }
@@ -254,7 +257,7 @@ export const Pairing = (Base) => class extends Base {
           <code>ota</code> and <code>captive_portal</code>. For a device that is on Wi-Fi so far,
           <a href=${converter} target="_blank" rel="noreferrer">the website does that for you</a>.
         </li>
-        <li>Install it over USB.${key ? " Later updates need no cable." : nothing}</li>
+        <li>${key ? say`Install it over USB. Later updates need no cable.` : say`Install it over USB.`}</li>
         <li>Come back here and pair it.</li>
       </ol>
       <label class="field">
@@ -291,7 +294,7 @@ export const Pairing = (Base) => class extends Base {
           ?disabled=${dialog.busy}
           @click=${() => this._copyLines(lines.join("\n"))}
         >
-          ${dialog.copied ? "Copied" : "Copy lines"}
+          ${dialog.copied ? say`Copied` : say`Copy lines`}
         </button>
       </div>
     `;
@@ -312,9 +315,9 @@ export const Pairing = (Base) => class extends Base {
   _renderPairingWarning(bridge) {
     if (bridge.backup_state === "unreadable") {
       return this._renderPairingChoice(
-        "Do you have the backup key?",
-        "This bridge found a backup of earlier devices that it can't open. With the key, they all come back, but only if you enter it before you pair a device.",
-        "Enter the key",
+        say`Do you have the backup key?`,
+        say`This bridge found a backup of earlier devices that it can't open. With the key, they all come back, but only if you enter it before you pair a device.`,
+        say`Enter the key`,
         () => this._openBackupKey("enter"),
       );
     }
@@ -322,10 +325,13 @@ export const Pairing = (Base) => class extends Base {
       (b) => !b.online && this._deviceCount(b) && this._successors(b).includes(bridge),
     );
     if (!old) return undefined;
+    const [name, devices] = [this._bridgeName(bridge), this._deviceCount(old)];
     return this._renderPairingChoice(
-      `Does this bridge replace ${this._bridgeName(old)}?`,
-      `That one is offline. ${this._bridgeName(bridge)} can take over its ${count(this._deviceCount(old), "device")}, but only before you pair a device with it.`,
-      "Replace",
+      say`Does this bridge replace ${this._bridgeName(old)}?`,
+      devices === 1
+        ? say`That one is offline. ${name} can take over its 1 device, but only before you pair a device with it.`
+        : say`That one is offline. ${name} can take over its ${devices} devices, but only before you pair a device with it.`,
+      say`Replace`,
       () => (this._dialog = { kind: "take-over", old: old.name, bridge: bridge.name }),
     );
   }
@@ -401,16 +407,16 @@ export const Pairing = (Base) => class extends Base {
       return this._renderPairingProblem(
         {
           timeout: mac
-            ? `The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here. Then try again, and take the device's power off and on.`
-            : "No device asked to pair within 2 minutes. Check that it has power and is close to the bridge. If it was paired before, it doesn't look for a bridge by itself, so start pairing on it, for example with its BOOT button.",
+            ? say`The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here. Then try again, and take the device's power off and on.`
+            : say`No device asked to pair within 2 minutes. Check that it has power and is close to the bridge. If it was paired before, it doesn't look for a bridge by itself, so start pairing on it, for example with its BOOT button.`,
           refused: this._refusal(bridge, message),
-        }[status] ?? "Pairing was stopped.",
+        }[status] ?? say`Pairing was stopped.`,
       );
     }
     if (message) {
       return this._renderPairingProblem(
-        `The device paired, but the bridge can't use its description: ${message}. Update the device's firmware, then pair it again.`,
-        "Paired, but not ready",
+        say`The device paired, but the bridge can't use its description: ${sayBridge(message)}. Update the device's firmware, then pair it again.`,
+        say`Paired, but not ready`,
       );
     }
     const device = this._data.devices.find((d) => d.mac === mac);
@@ -493,7 +499,7 @@ export const Pairing = (Base) => class extends Base {
     </form>`;
   }
 
-  _renderPairingProblem(text, title = "No device paired") {
+  _renderPairingProblem(text, title = say`No device paired`) {
     return html`
       <h2 id="dialog-title">${title}</h2>
       <p>${text}</p>

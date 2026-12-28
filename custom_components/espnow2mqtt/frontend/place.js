@@ -1,10 +1,12 @@
 // The dialog that helps to find a good place for a device.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
 import {
   DIRECT, DOMAIN, PLACE_ANSWER_MS, PLACE_SILENT_MS, PLACE_READINGS, PLACE_TWICE_SINCE, isNewer, signal,
 } from "./words.js";
+import { say } from "./language.js";
 
 // From the weakest signal to the best one, in dBm and in Hz
 const WEAKEST = -95;
@@ -32,7 +34,7 @@ export const Place = (Base) => class extends Base {
     );
     this._placing = placing;
     placing.catch((error) => {
-      if (this._placing === placing) this._dialog = { ...this._dialog, error: error.message };
+      if (this._placing === placing) this._dialog = { ...this._dialog, error: this._errorText(error) };
     });
   }
 
@@ -98,12 +100,12 @@ export const Place = (Base) => class extends Base {
     let content;
     if (error) content = html`<p class="error" role="alert">${error}</p>`;
     else if (readings.length) {
-      content = this._renderReadings(device, readings, asked && `${answers} of ${asked}`);
+      content = this._renderReadings(device, readings, asked && say`${answers} of ${asked}`);
     } else if (!works && this._now - opened > PLACE_ANSWER_MS) {
-      content = this._renderAlert("warn", "The bridge doesn't answer. It may need newer firmware.");
+      content = this._renderAlert("warn", say`The bridge doesn't answer. It may need newer firmware.`);
     } else {
       content = html`<p class="hint center">
-        ${device.awake ? "Waiting for the first answer" : "Waiting until it wakes"}
+        ${device.awake ? say`Waiting for the first answer` : say`Waiting until it wakes`}
         ${!device.awake && dialog.way
           ? html`<br />If you just woke it, it doesn't reach the bridge this way.`
           : nothing}
@@ -114,8 +116,8 @@ export const Place = (Base) => class extends Base {
       <h2 id="dialog-title">Find a good place</h2>
       <p>
         ${device.awake
-          ? `Take ${name} to another place, and wait a few seconds there.`
-          : `${name} sleeps, so it sends something only when it wakes. At each place, press its button or its reset button.`}
+          ? say`Take ${name} to another place, and wait a few seconds there.`
+          : say`${name} sleeps, so it sends something only when it wakes. At each place, press its button or its reset button.`}
       </p>
       ${content}
       ${device.awake && works && silent > PLACE_SILENT_MS
@@ -144,10 +146,12 @@ export const Place = (Base) => class extends Base {
   }
 
   _whySilent(device, { way }) {
-    if (!way) return "It doesn't answer now. It may be out of range here.";
-    if (way === DIRECT) return "It doesn't reach the bridge without a relay here.";
+    if (!way) return say`It doesn't answer now. It may be out of range here.`;
+    if (way === DIRECT) return say`It doesn't reach the bridge without a relay here.`;
     const relay = this._data.devices.find((d) => d.mac === way);
-    return `It doesn't reach the bridge through ${relay ? this._name(relay) : "that relay"} here.`;
+    return relay
+      ? say`It doesn't reach the bridge through ${this._name(relay)} here.`
+      : say`It doesn't reach the bridge through that relay here.`;
   }
 
   // Only to compare them. What the user saved for the device stays.
@@ -199,7 +203,7 @@ export const Place = (Base) => class extends Base {
     const strength = rssi === null ? undefined : signal(rssi);
     return html`
       <div class="reading ${strength?.tone ?? ""}">
-        <strong>${strength?.word ?? "Not measured"}</strong>
+        <strong>${strength?.word ?? say`Not measured`}</strong>
         <span>${rssi === null ? nothing : `${rssi} dBm`}</span>
       </div>
       <div class="readings" role="img" aria-label="The last readings, the newest one on the right">
@@ -211,14 +215,14 @@ export const Place = (Base) => class extends Base {
         })}
       </div>
       <dl class="facts few">
-        <div><dt>Connected through</dt><dd>${this._viaText(last) ?? "Bridge"}</dd></div>
+        <div><dt>Connected through</dt><dd>${this._viaText(last) ?? say`Bridge`}</dd></div>
         ${answered ? html`<div><dt>Last answers</dt><dd>${answered}</dd></div>` : nothing}
       </dl>
       <p class="hint">
         ${via && rssi === null
-          ? this._whyNoSignal(last, "this device")
+          ? this._whyNoSignal(last)
           : html`Good or Excellent is what you want. Each bar is a reading, and a higher one is
-            better${via ? html`. This is how well ${via} hears it` : nothing}.`}
+            better. ${via ? say`This is how well ${via} hears it.` : nothing}`}
       </p>
     `;
   }

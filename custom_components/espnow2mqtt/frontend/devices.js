@@ -1,10 +1,12 @@
 // The list of devices, as a table and as a picture of who connects through whom.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
 import {
-  DOCS, SEARCH_FROM, LOW_BATTERY, icon, signal, lossTone, batteryIcon, ago, SORTS, hasNoWayBack, changes,
+  DOCS, SEARCH_FROM, LOW_BATTERY, icon, signal, lossTone, batteryIcon, ago, SORTS, hasNoWayBack, changes, percentText,
 } from "./words.js";
+import { say, sayMarked } from "./language.js";
 
 export const Devices = (Base) => class extends Base {
   // Devices
@@ -43,8 +45,8 @@ export const Devices = (Base) => class extends Base {
     if (!devices.length) {
       return this._renderNotice(
         "devices",
-        "No devices yet",
-        "Pair a device, and it shows up here and under the MQTT integration.",
+        say`No devices yet`,
+        say`Pair a device, and it shows up here and under the MQTT integration.`,
         html`${this._renderPairButton(data, "primary")}
           <p>
             Nothing to pair yet?
@@ -64,7 +66,7 @@ export const Devices = (Base) => class extends Base {
       ${text}
     </button>`;
     const tabs = hasPaths
-      ? html`<div class="tabs">${tab("list", "List")} ${tab("connections", "Connections")}</div>`
+      ? html`<div class="tabs">${tab("list", say`List`)} ${tab("connections", say`Connections`)}</div>`
       : nothing;
     if (showPaths) {
       return html`<section class="card devices">
@@ -114,7 +116,7 @@ export const Devices = (Base) => class extends Base {
                 >
                   ${SORTS.map(
                     ([by, text]) =>
-                      html`<option .selected=${this._sort.by === by}>${text}</option>`,
+                      html`<option .selected=${this._sort.by === by}>${sayMarked(text)}</option>`,
                   )}
                 </select>
               </label>`
@@ -122,8 +124,8 @@ export const Devices = (Base) => class extends Base {
         ${tabs}
       </div>
       <div class="columns">
-        ${heading("name", "Name")} ${heading("signal", "Signal")} ${heading("loss", "Packet loss")}
-        ${heading("battery", "Battery")} ${heading("seen", "Last seen")}
+        ${heading("name", say`Name`)} ${heading("signal", say`Signal`)} ${heading("loss", say`Packet loss`)}
+        ${heading("battery", say`Battery`)} ${heading("seen", say`Last seen`)}
       </div>
       ${found.length
         ? html`<ul>
@@ -147,16 +149,25 @@ export const Devices = (Base) => class extends Base {
     const all = devices.filter((d) => older.includes(d) || changed.includes(d));
     if (!all.length) return nothing;
     const one = all.length === 1;
-    const who = one ? this._name(all[0]) : `${all.length} devices`;
-    const version = `espnow2mqtt ${this._newest()}`;
-    let text = `${who} can get ${version}. ${one ? "It works" : "They work"} without it.`;
-    if (!older.length) text = `${who} ${one ? "was" : "were"} changed in ESPHome.`;
-    else if (changed.length) text = `${who} can get your changes from ESPHome and ${version}.`;
+    const [name, number] = [this._name(all[0]), all.length];
+    const version = this._newest();
+    let text = one
+      ? say`${name} can get espnow2mqtt ${version}. It works without it.`
+      : say`${number} devices can get espnow2mqtt ${version}. They work without it.`;
+    if (!older.length) {
+      text = one
+        ? say`${name} was changed in ESPHome.`
+        : say`${number} devices were changed in ESPHome.`;
+    } else if (changed.length) {
+      text = one
+        ? say`${name} can get your changes from ESPHome and espnow2mqtt ${version}.`
+        : say`${number} devices can get your changes from ESPHome and espnow2mqtt ${version}.`;
+    }
     const { ready, waiting, cable, elsewhere } = this._toBuild(all);
     // How to update matters only for what the button leaves out
     const [page, link] = cable.length || elsewhere.length
-      ? ["updates#new-version", "Show how"]
-      : ["changelog", "What's new"];
+      ? ["updates#new-version", say`Show how`]
+      : ["changelog", say`What's new`];
     return html`<div class="version">
       <p class="hint grow">
         ${text}
@@ -169,7 +180,7 @@ export const Devices = (Base) => class extends Base {
             ?disabled=${!ready.length}
             @click=${() => (this._dialog = { kind: "build" })}
           >
-            ${one ? "Update it" : "Update them"}
+            ${one ? say`Update it` : say`Update them`}
           </button>`
         : nothing}
     </div>`;
@@ -195,13 +206,18 @@ export const Devices = (Base) => class extends Base {
     const { ready, cable, elsewhere } = this._toBuild(
       devices.filter((d) => this._isChanged(d) || this._newerVersion(d)),
     );
-    const version = `espnow2mqtt ${this._newest()}`;
+    const version = this._newest();
     const changed = ready.some((d) => this._isChanged(d));
     const older = ready.some((d) => this._newerVersion(d));
-    const gets = (device) =>
-      [this._isChanged(device) && "your changes", this._newerVersion(device) && version]
-        .filter(Boolean)
-        .join(" and ");
+    // For the devices of a list in which not all get the same
+    const line = (device) => {
+      const name = this._name(device);
+      if (!changed || !older) return name;
+      if (!this._newerVersion(device)) return say`${name}: your changes`;
+      return this._isChanged(device)
+        ? say`${name}: your changes and espnow2mqtt ${version}`
+        : say`${name}: espnow2mqtt ${version}`;
+    };
     const names = (devices) => devices.map((d) => this._name(d)).join(", ");
     const risky = ready.filter(hasNoWayBack);
     const start = async () => {
@@ -211,19 +227,18 @@ export const Devices = (Base) => class extends Base {
       const failed = (await Promise.allSettled(calls)).find((c) => c.status === "rejected");
       if (failed) throw failed.reason;
     };
+    let title = say`Update to espnow2mqtt ${version}`;
+    if (changed) {
+      title = ready.length === 1 ? say`Update ${names(ready)}` : say`Update ${ready.length} devices`;
+    }
     return html`
-      <h2 id="dialog-title">
-        Update
-        ${changed ? (ready.length === 1 ? names(ready) : `${ready.length} devices`) : `to ${version}`}
-      </h2>
+      <h2 id="dialog-title">${title}</h2>
       <p>
         ${this._bridgeFirst(older ? ready : [])}
         ESPHome builds new firmware for these, and the bridge sends it to them:
       </p>
       <ul class="names">
-        ${ready.map(
-          (d) => html`<li>${this._name(d)}${changed && older ? `: ${gets(d)}` : nothing}</li>`,
-        )}
+        ${ready.map((d) => html`<li>${line(d)}</li>`)}
       </ul>
       <p>
         Each build can take several minutes. It uses the YAML as it is now, with your latest
@@ -247,7 +262,7 @@ export const Devices = (Base) => class extends Base {
           ?disabled=${dialog.busy || !ready.length}
           @click=${() => this._run(start)}
         >
-          Install from ESPHome${risky.length ? " anyway" : ""}
+          ${risky.length ? say`Install from ESPHome anyway` : say`Install from ESPHome`}
         </button>
       </div>
     `;
@@ -259,7 +274,7 @@ export const Devices = (Base) => class extends Base {
     const reasons = new Set(
       devices
         .filter((d) => this._via(d) && this._rssi(d) === null)
-        .map((d) => this._whyNoSignal(d, "the devices behind it")),
+        .map((d) => this._whyNoSignal(d, true)),
     );
     const nodes = (found) => found.map((d) => html`<li>${this._renderNode(d)}</li>`);
     return html`<div class="tree">
@@ -334,18 +349,18 @@ export const Devices = (Base) => class extends Base {
         <span class="signal">
           ${this._renderSignal(device)}
           ${via
-            ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device, "it") : `Its signal at ${this._nextRelay(device) ?? "the first relay"}`}
+            ? html`<small title=${this._rssi(device) === null ? this._whyNoSignal(device) : this._signalPlace(device)}
                 >via ${this._viaText(device)}</small
               >`
             : nothing}
         </span>
         <span class="loss ${lossTone(device.loss)}">
           ${device.loss === null
-            ? html`<span class="unknown">${device.rssi === null ? "" : "Measuring"}</span>`
-            : html`${device.loss}%<span class="unit"> lost</span>`}
+            ? html`<span class="unknown">${device.rssi === null ? "" : say`Measuring`}</span>`
+            : html`${percentText(device.loss)}<span class="unit"> lost</span>`}
         </span>
         <span class="battery ${battery !== null && battery < LOW_BATTERY ? "bad" : ""}">
-          ${battery === null ? "" : html`${icon(batteryIcon(battery))}${battery}%`}
+          ${battery === null ? "" : html`${icon(batteryIcon(battery))}${percentText(battery)}`}
         </span>
         <span class="seen ${this._isQuiet(device) ? "warn" : ""}">
           ${this._isQuiet(device) ? icon("alert-outline") : nothing}${ago(
@@ -355,6 +370,11 @@ export const Devices = (Base) => class extends Base {
         </span>`,
       )}
     </li>`;
+  }
+
+  _signalPlace(device) {
+    const relay = this._nextRelay(device);
+    return relay ? say`Its signal at ${relay}` : say`Its signal at the first relay`;
   }
 
   _renderSignal(device) {

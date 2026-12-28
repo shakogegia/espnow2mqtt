@@ -1,7 +1,10 @@
 // What the ESP-NOW page says: its limits, its tables of texts, and how it writes times and values.
 // The page itself is in espnow2mqtt-panel.js.
 
-import { html, nothing } from "./lit.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
+import { say, mark, sayMarked, numberText } from "./language.js";
+import { sayBridge } from "./bridge-texts.js";
 
 export const DOMAIN = "espnow2mqtt";
 export const HOME = `/${DOMAIN}`;
@@ -35,10 +38,10 @@ export const icon = (name) => html`<ha-icon icon="mdi:${name}" aria-hidden="true
 export const number = (value) => (typeof value === "number" ? value : null);
 
 export function signal(rssi) {
-  if (rssi >= -60) return { bars: 4, word: "Excellent", tone: "good" };
-  if (rssi >= -70) return { bars: 3, word: "Good", tone: "good" };
-  if (rssi >= -80) return { bars: 2, word: "Fair", tone: "warn" };
-  return { bars: 1, word: "Weak", tone: "bad" };
+  if (rssi >= -60) return { bars: 4, word: say`Excellent`, tone: "good" };
+  if (rssi >= -70) return { bars: 3, word: say`Good`, tone: "good" };
+  if (rssi >= -80) return { bars: 2, word: say`Fair`, tone: "warn" };
+  return { bars: 1, word: say`Weak`, tone: "bad" };
 }
 
 export function lossTone(loss) {
@@ -53,32 +56,36 @@ export function batteryIcon(level) {
 }
 
 export function duration(seconds) {
+  return durationParts(seconds).slice(0, 2).join(" ") || say`less than a minute`;
+}
+
+function durationParts(seconds) {
   const units = [
-    ["d", 86400],
-    ["h", 3600],
-    ["min", 60],
+    [(n) => say`${n} d`, 86400],
+    [(n) => say`${n} h`, 3600],
+    [(n) => say`${n} min`, 60],
   ];
   const parts = [];
   let left = seconds;
-  for (const [unit, size] of units) {
-    if (left >= size) parts.push(`${Math.floor(left / size)} ${unit}`);
+  for (const [text, size] of units) {
+    if (left >= size) parts.push(text(Math.floor(left / size)));
     left %= size;
   }
-  return parts.slice(0, 2).join(" ") || "less than a minute";
+  return parts;
 }
 
 export function ago(iso, now) {
-  if (!iso) return "Not yet";
+  if (!iso) return say`Not yet`;
   const seconds = Math.max(0, (now - Date.parse(iso)) / 1000);
-  if (seconds < 60) return "Just now";
-  return `${duration(seconds).split(" ").slice(0, 2).join(" ")} ago`;
+  if (seconds < 60) return say`Just now`;
+  return say`${durationParts(seconds)[0]} ago`;
 }
 
 // How long a device on a battery is awake, and how often
 export function awakeText({ awake_ms: ms, wakes_every: every }) {
-  const seconds = `${Number((ms / 1000).toPrecision(2))} s`;
-  if (!every) return `${seconds} each time`;
-  return `${seconds} every ${every < 60 ? `${every} s` : duration(every)}`;
+  const seconds = say`${numberText(Number((ms / 1000).toPrecision(2)))} s`;
+  if (!every) return say`${seconds} each time`;
+  return say`${seconds} every ${every < 60 ? say`${every} s` : duration(every)}`;
 }
 
 // Of the chip and its radio, in mA. The data sheets say 84 for an ESP32-C3 that listens, and
@@ -103,21 +110,23 @@ export function batteryLife({ awake_ms: awake, wakes_every, interval, battery })
 }
 
 export function lifeText(days) {
-  const count = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"}`;
-  if (days < 2) return `about ${count(Math.max(1, Math.round(days * 24)), "hour")}`;
-  if (days < 60) return `about ${count(Math.round(days), "day")}`;
-  return `about ${count(Math.round((days * 24) / HOURS_PER_MONTH), "month")}`;
+  if (days < 2) {
+    const hours = Math.max(1, Math.round(days * 24));
+    return hours === 1 ? say`about 1 hour` : say`about ${hours} hours`;
+  }
+  if (days < 60) return say`about ${Math.round(days)} days`;
+  return say`about ${Math.round((days * 24) / HOURS_PER_MONTH)} months`;
 }
 
 export const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // How a phone sorts, where the column headings don't fit. The worst comes first.
 export const SORTS = [
-  ["name", "Name", false],
-  ["signal", "Weak signal", false],
-  ["loss", "Lost packets", true],
-  ["battery", "Low battery", false],
-  ["seen", "Last seen", false],
+  ["name", mark`Name`, false],
+  ["signal", mark`Weak signal`, false],
+  ["loss", mark`Lost packets`, true],
+  ["battery", mark`Low battery`, false],
+  ["seen", mark`Last seen`, false],
 ];
 
 // Such as 0.12.0. Undefined for any other text
@@ -130,44 +139,42 @@ export const isNewer = (one, other) => {
 // An ESP8266 copies new firmware over the old one
 export const hasNoWayBack = ({ model }) => model.includes("ESP8266");
 
-export const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
-
 export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 export const stopwatch = (seconds) => {
-  if (seconds < 60) return count(seconds, "second");
-  const rest = seconds % 60;
-  return `${Math.floor(seconds / 60)} min${rest ? ` ${rest} s` : ""}`;
+  if (seconds < 60) return seconds === 1 ? say`1 second` : say`${seconds} seconds`;
+  const minutes = say`${Math.floor(seconds / 60)} min`;
+  return seconds % 60 ? `${minutes} ${say`${seconds % 60} s`}` : minutes;
 };
 
 export const macWithColons = (mac) => mac.toUpperCase().match(/../g).join(":");
 
 export const REFUSALS = {
-  TooFarAway: "The device is too far away. Hold it within about a meter of the bridge.",
-  TooManyDevices: "The bridge is full. Forget a device that you no longer use.",
-  NoMemory: "The bridge has too little free memory for another device. Add another bridge for it.",
-  AlreadyPaired: "The bridge has this device already. If it lost its key, forget it first.",
-  BadVersion: "The device and the bridge have different versions of espnow2mqtt. Update both.",
-  NeedsCode: "The device has a pairing code. Start again and enter it.",
-  HasNoCode: "The device has no pairing code. Start again without one.",
+  TooFarAway: mark`The device is too far away. Hold it within about a meter of the bridge.`,
+  TooManyDevices: mark`The bridge is full. Forget a device that you no longer use.`,
+  NoMemory: mark`The bridge has too little free memory for another device. Add another bridge for it.`,
+  AlreadyPaired: mark`The bridge has this device already. If it lost its key, forget it first.`,
+  BadVersion: mark`The device and the bridge have different versions of espnow2mqtt. Update both.`,
+  NeedsCode: mark`The device has a pairing code. Start again and enter it.`,
+  HasNoCode: mark`The device has no pairing code. Start again without one.`,
   TooOldForCode:
-    "The device has no pairing code, or its version of espnow2mqtt is from before 0.21.0 and too old for one. Start again without a code, or update the device first.",
-  TooManyTries: "There were too many tries with a wrong pairing code. Check the code of the device, then start again.",
+    mark`The device has no pairing code, or its version of espnow2mqtt is from before 0.21.0 and too old for one. Start again without a code, or update the device first.`,
+  TooManyTries: mark`There were too many tries with a wrong pairing code. Check the code of the device, then start again.`,
 };
 
 // Why a bridge on a USB cable isn't online
 export const USB_PROBLEMS = {
-  connecting: "Home Assistant is looking for the bridge on its USB port.",
-  no_port: "Home Assistant can't open its USB port. Check the cable.",
+  connecting: mark`Home Assistant is looking for the bridge on its USB port.`,
+  no_port: mark`Home Assistant can't open its USB port. Check the cable.`,
   no_bridge:
-    "The bridge doesn't answer on its USB port. Unplug it and plug it in again. If that doesn't help, install its firmware again.",
+    mark`The bridge doesn't answer on its USB port. Unplug it and plug it in again. If that doesn't help, install its firmware again.`,
   other_version:
-    "The bridge and Home Assistant's ESP-NOW integration don't fit together. Update both to the newest version.",
-  broken: "The bridge can't start. Unplug it and plug it in again.",
-  no_broker: "The bridge is there, but Home Assistant can't connect it to your MQTT broker.",
-  connected: "The bridge is there. It should be online in a moment.",
+    mark`The bridge and Home Assistant's ESP-NOW integration don't fit together. Update both to the newest version.`,
+  broken: mark`The bridge can't start. Unplug it and plug it in again.`,
+  no_broker: mark`The bridge is there, but Home Assistant can't connect it to your MQTT broker.`,
+  connected: mark`The bridge is there. It should be online in a moment.`,
   switching:
-    "The bridge changes to Wi-Fi, which takes a few minutes. Leave it plugged in. If it can't get online, it uses its cable again.",
+    mark`The bridge changes to Wi-Fi, which takes a few minutes. Leave it plugged in. If it can't get online, it uses its cable again.`,
 };
 export const MQTT_SETTINGS = "/config/integrations/integration/mqtt";
 export const SETTINGS = "/config/integrations/integration/espnow2mqtt";
@@ -187,32 +194,32 @@ export const NEW_CHIPS = {
 export const NO_EXAMPLES = ["esp8266", "esp32s31"];
 // What a new device can be: the files in examples/esphome of the repo
 export const EXAMPLES = {
-  "On a battery": {
-    "climate-sensor": "Temperature and humidity",
-    "soil-moisture": "The moisture of a plant's soil",
-    battery: "A door or a window",
-    motion: "Motion",
-    leak: "A water leak",
-    presence: "A tag for your keys, bag or car",
-    button: "A button",
+  [mark`On a battery`]: {
+    "climate-sensor": mark`Temperature and humidity`,
+    "soil-moisture": mark`The moisture of a plant's soil`,
+    battery: mark`A door or a window`,
+    motion: mark`Motion`,
+    leak: mark`A water leak`,
+    presence: mark`A tag for your keys, bag or car`,
+    button: mark`A button`,
   },
-  "On mains power": {
-    "pulse-meter": "An electricity meter",
-    "tank-level": "How full a tank is",
-    "room-presence": "Somebody in a room",
-    light: "A light, such as an LED strip",
-    cover: "A roller blind",
-    timer: "Something that starts at a set time",
-    thermostat: "A thermostat",
-    "water-heater": "A water heater",
-    fan: "A fan",
-    humidifier: "A humidifier",
-    infrared: "An infrared remote",
-    "tag-reader": "A reader for NFC cards",
-    "state-display": "A display for states",
-    "message-display": "A display for messages",
-    "alarm-panel": "An alarm panel",
-    siren: "A siren or a chime",
+  [mark`On mains power`]: {
+    "pulse-meter": mark`An electricity meter`,
+    "tank-level": mark`How full a tank is`,
+    "room-presence": mark`Somebody in a room`,
+    light: mark`A light, such as an LED strip`,
+    cover: mark`A roller blind`,
+    timer: mark`Something that starts at a set time`,
+    thermostat: mark`A thermostat`,
+    "water-heater": mark`A water heater`,
+    fan: mark`A fan`,
+    humidifier: mark`A humidifier`,
+    infrared: mark`An infrared remote`,
+    "tag-reader": mark`A reader for NFC cards`,
+    "state-display": mark`A display for states`,
+    "message-display": mark`A display for messages`,
+    "alarm-panel": mark`An alarm panel`,
+    siren: mark`A siren or a chime`,
   },
 };
 // Home Assistant's own dialogs for a bridge on a USB cable
@@ -220,77 +227,99 @@ export const USB_STEPS = "config/config_entries/subentries/flow";
 // Boards that switch between a built-in antenna and a socket. The pin is high for the socket, and
 // the pins in low turn on the switch itself.
 export const ANTENNA_BOARDS = [
-  { name: "Seeed Studio XIAO ESP32-C6", low: [3], pin: 14 },
-  { name: "Waveshare ESP32-C5-Zero", low: [], pin: 26 },
+  { name: "Seeed Studio XIAO ESP32-C6", low: [3], pin: 14 }, // not translated
+  { name: "Waveshare ESP32-C5-Zero", low: [], pin: 26 }, // not translated
 ];
 export const CHANNELS = Array.from({ length: 11 }, (_, i) => i + 1);
 
 // Why a USB bridge should use a channel, in the words of channels.py. old is the one that it uses now.
 export const CHANNEL_REASONS = {
-  works: (channel) => `Your devices get through well on channel ${channel}, so stay on it.`,
-  similar: (channel) => `No channel is much quieter than ${channel}, so stay on it.`,
-  quietest: (channel, old) => `Channel ${channel} is the quietest one here${channel === old ? ", so stay on it" : ""}.`,
-  lossy: (channel, old) => `Many packets get lost on channel ${old}. Of the others, ${channel} is the quietest.`,
-  silent: (channel, old) => `No device reaches the bridge on channel ${old}. Of the others, ${channel} is the quietest.`,
+  works: (channel) => say`Your devices get through well on channel ${channel}, so stay on it.`,
+  similar: (channel) => say`No channel is much quieter than ${channel}, so stay on it.`,
+  quietest: (channel, old) =>
+    channel === old
+      ? say`Channel ${channel} is the quietest one here, so stay on it.`
+      : say`Channel ${channel} is the quietest one here.`,
+  lossy: (channel, old) => say`Many packets get lost on channel ${old}. Of the others, ${channel} is the quietest.`,
+  silent: (channel, old) => say`No device reaches the bridge on channel ${old}. Of the others, ${channel} is the quietest.`,
 };
 
 export const refusal = (error, bridgeHasUpdate = false) => {
-  if (error === "BadVersion" && bridgeHasUpdate) {
-    return "The device and the bridge have different versions of espnow2mqtt. Install the bridge's update, which is on this page, and then try again.";
+  if (error === "BadVersion" && bridgeHasUpdate) { // not translated
+    return say`The device and the bridge have different versions of espnow2mqtt. Install the bridge's update, which is on this page, and then try again.`;
   }
-  return REFUSALS[error] ?? `The bridge refused the device${error ? `: ${error}` : ""}.`;
+  if (REFUSALS[error]) return sayMarked(REFUSALS[error]);
+  return error ? say`The bridge refused the device: ${error}.` : say`The bridge refused the device.`;
 };
 
 export const CALL_RESULTS = {
-  ran: (action) => `ran ${action}`,
-  asked: (action) => `asked to run ${action}`,
-  refused: (action) => `wanted ${action}, which is not allowed`,
-  failed: (action) => `ran ${action}, which failed. The log says why`,
-  missing: (action) => `wanted ${action}, which doesn't exist here`,
-  invalid: () => "sent an action that can't be used",
-  blueprint: (action) => `asked for ${action}, which its automation handles`,
+  ran: (name, action) => say`${name} ran ${action}`,
+  asked: (name, action) => say`${name} asked to run ${action}`,
+  refused: (name, action) => say`${name} wanted ${action}, which is not allowed`,
+  failed: (name, action) => say`${name} ran ${action}, which failed. The log says why`,
+  missing: (name, action) => say`${name} wanted ${action}, which doesn't exist here`,
+  invalid: (name) => say`${name} sent an action that can't be used`,
+  blueprint: (name, action) => say`${name} asked for ${action}, which its automation handles`,
 };
 
 // A device fires an event with a call that has this in place of an action
 export const EVENT_CALL = "homeassistant.event";
 const EVENT_RESULTS = {
-  ran: (event) => `fired the event ${event}`,
-  asked: (event) => `asked to fire the event ${event}`,
-  refused: (event) => `wanted to fire the event ${event}, which is not allowed`,
-  failed: (event) => `wanted to fire the event ${event}, but a template in it failed. The log says why`,
-  invalid: (event) => `wanted to fire ${event || "an event without a name"}. Only names like esphome.doorbell work`,
+  ran: (name, event) => say`${name} fired the event ${event}`,
+  asked: (name, event) => say`${name} asked to fire the event ${event}`,
+  refused: (name, event) => say`${name} wanted to fire the event ${event}, which is not allowed`,
+  failed: (name, event) =>
+    say`${name} wanted to fire the event ${event}, but a template in it failed. The log says why`,
+  invalid: (name, event) =>
+    event
+      ? say`${name} wanted to fire ${event}. Only names like esphome.doorbell work`
+      : say`${name} wanted to fire an event without a name. Only names like esphome.doorbell work`,
 };
 
 // What a link does, on a button and in a row. Then the same for the end of it
 export const COMMANDS = {
-  TOGGLE: ["Toggle", "Toggle", "Turn off again", "Off again"],
-  ON: ["Turn on", "Turn on", "Turn off again", "Off again"],
-  OFF: ["Turn off", "Turn off", "Turn on again", "On again"],
-  OPEN: ["Open", "Open", "Close again", "Closed again"],
-  CLOSE: ["Close", "Close", "Open again", "Open again"],
-  STOP: ["Stop", "Stop"],
-  BRIGHTER: ["Brighter", "Brighten"],
-  DARKER: ["Darker", "Dim"],
+  TOGGLE: [mark`Toggle`, (what) => html`Toggle ${what}`, mark`Turn off again`, mark`Off again`],
+  ON: [mark`Turn on`, (what) => html`Turn on ${what}`, mark`Turn off again`, mark`Off again`],
+  OFF: [mark`Turn off`, (what) => html`Turn off ${what}`, mark`Turn on again`, mark`On again`],
+  OPEN: [mark`Open`, (what) => html`Open ${what}`, mark`Close again`, mark`Closed again`],
+  CLOSE: [mark`Close`, (what) => html`Close ${what}`, mark`Open again`, mark`Open again`],
+  STOP: [mark`Stop`, (what) => html`Stop ${what}`],
+  BRIGHTER: [mark`Brighter`, (what) => html`Brighten ${what}`],
+  DARKER: [mark`Darker`, (what) => html`Dim ${what}`],
   // "position=40", which has no word of its own
-  POSITION: ["Set position", "Move"],
+  POSITION: [mark`Set position`, (what, position) => html`Move ${what} to ${position}%`],
   // Of a blind: open, stop, close and stop, one with each press
-  NEXT: ["One button", "Open, stop or close"],
+  NEXT: [mark`One button`, (what) => html`Open, stop or close ${what}`],
 };
 // The bridge needs links_version 3 for a toggle with an end, and for NEXT
 export const ONE_BUTTON_VERSION = 3;
 // With 4, it says what it did, and does it for the page
 export const RESULTS_VERSION = 4;
 
-// What the bridge says when it could not do it, with the name of what it controls. "waits" is
-// for a device that sleeps or is gone: most commands wait for it for a minute only.
-export const LINK_FAILURES = {
-  waits: (name) => `${name} was not listening, so this may have done nothing`,
-  UnknownDevice: (name) => `The bridge no longer has ${name}, so this did nothing`,
-  UnknownEntity: (name) => `${name} no longer has this control, so this did nothing`,
-  QueueFull: (name) => `Too much was waiting for ${name}, so this did nothing`,
+// What the bridge says when it could not do it, with the name of what it controls, for the row of the
+// link and for the activity. "waits" is for a device that sleeps or is gone: most commands wait for it
+// for a minute only.
+const LINK_FAILURES = {
+  waits: [
+    (name) => say`${name} was not listening, so this may have done nothing`,
+    (name) => say`${name} was not listening, so direct control may have done nothing`,
+  ],
+  UnknownDevice: [
+    (name) => say`The bridge no longer has ${name}, so this did nothing`,
+    (name) => say`The bridge no longer has ${name}, so direct control did nothing`,
+  ],
+  UnknownEntity: [
+    (name) => say`${name} no longer has this control, so this did nothing`,
+    (name) => say`${name} no longer has this control, so direct control did nothing`,
+  ],
+  QueueFull: [
+    (name) => say`Too much was waiting for ${name}, so this did nothing`,
+    (name) => say`Too much was waiting for ${name}, so direct control did nothing`,
+  ],
+  other: [(name) => say`${name} could not do this, so it did nothing`],
 };
-export const linkFailure = (result, name) =>
-  (LINK_FAILURES[result] ?? ((n) => `${n} could not do this, so it did nothing`))(name);
+export const linkFailure = (result, name) => (LINK_FAILURES[result] ?? LINK_FAILURES.other)[0](name);
+const failureInActivity = (result, name) => (LINK_FAILURES[result] ?? LINK_FAILURES.other).at(-1)(name);
 // The worst comes first
 export const LINK_RESULTS = ["no_answer", "unknown", "failed", "waits", "nothing", "ran", "back"];
 export const resultRank = (result) =>
@@ -304,9 +333,9 @@ export const DIMMING = ["BRIGHTER", "DARKER"];
 export const LINK_DELAYS = [30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
 export const MAX_LINK_DELAY = 24 * 60 * 60; // seconds, also in links.py
 export const LINK_UNITS = [
-  [1, "seconds"],
-  [60, "minutes"],
-  [3600, "hours"],
+  [1, mark`Seconds`],
+  [60, mark`Minutes`],
+  [3600, mark`Hours`],
 ];
 export const PRESENCE = ["motion", "occupancy", "presence", "moving"];
 
@@ -314,11 +343,15 @@ export const PRESENCE = ["motion", "occupancy", "presence", "moving"];
 export const downloadReport = (a) => {
   const { storing, waiting, lost } = a;
   if (storing === undefined) return "";
-  const waited = waiting ? `, and it waited ${waiting} s for data` : "";
+  const flash = waiting
+    ? say`The device spent ${storing} s on its flash, and it waited ${waiting} s for data.`
+    : say`The device spent ${storing} s on its flash.`;
+  let losses = say`No packets got lost.`;
+  if (lost === 1) losses = say`Packets got lost once.`;
   // The device stops counting there
-  const times = lost === 1 ? "once" : lost >= 1023 ? "more than 1000 times" : `${lost} times`;
-  const losses = lost ? `Packets got lost ${times}` : "No packets got lost";
-  return ` The device spent ${storing} s on its flash${waited}. ${losses}.${delivery(a)}`;
+  else if (lost >= 1023) losses = say`Packets got lost more than 1000 times.`;
+  else if (lost) losses = say`Packets got lost ${lost} times.`;
+  return ` ${flash} ${losses}${delivery(a)}`;
 };
 
 // How the bridge sent the firmware, if it is new enough to say so. A device with a weak signal gets
@@ -327,44 +360,61 @@ export const delivery = (a) => {
   const list = (counts) =>
     counts
       .filter(([count]) => count)
-      .map(([count, name]) => `${count} ${name}`)
+      .map(([count, text]) => text(count))
       .join(", ");
   const answers = list([
-    [a.long_fast, "long and fast"],
-    [a.long, "long"],
-    [a.fast, "fast"],
-    [a.normal, "normal"],
+    [a.long_fast, (n) => say`${n} long and fast`],
+    [a.long, (n) => say`${n} long`],
+    [a.fast, (n) => say`${n} fast`],
+    [a.normal, (n) => say`${n} normal`],
   ]);
-  const again = a.again ? `, and ${a.again} of them again` : "";
-  const relayed = a.relayed ? ` ${a.relayed} answers went through a relay.` : "";
   const packets = list([
-    [a.mbit_11, "at 11 Mbit/s"],
-    [a.mbit_5, "at 5.5 Mbit/s"],
-    [a.mbit_1, "at 1 Mbit/s"],
-    [a.unconfirmed, "not confirmed"],
+    [a.mbit_11, (n) => say`${n} at 11 Mbit/s`],
+    [a.mbit_5, (n) => say`${n} at 5.5 Mbit/s`],
+    [a.mbit_1, (n) => say`${n} at 1 Mbit/s`],
+    [a.unconfirmed, (n) => say`${n} not confirmed`],
   ]);
-  const each = a.packet_us ? `, ${(a.packet_us / 1000).toFixed(1)} ms each` : "";
-  return `${answers && ` Answers from the bridge: ${answers}${again}.${relayed}`}${packets && ` Packets: ${packets}${each}.`}`;
+  const said = [];
+  if (answers) {
+    said.push(
+      a.again
+        ? say`Answers from the bridge: ${answers}, and ${a.again} of them again.`
+        : say`Answers from the bridge: ${answers}.`,
+    );
+    if (a.relayed) said.push(say`${a.relayed} answers went through a relay.`);
+  }
+  if (packets) {
+    const each = a.packet_us && numberText(a.packet_us / 1000, 1);
+    said.push(each ? say`Packets: ${packets}, ${each} ms each.` : say`Packets: ${packets}.`);
+  }
+  return said.map((text) => ` ${text}`).join("");
 };
 
-export const speed = ({ size, seconds }) => (size && seconds ? `, ${Math.round(size / 1000 / seconds)} KB/s` : "");
+const downloadTime = ({ size, seconds }) =>
+  size && seconds
+    ? say`The download took ${stopwatch(seconds)}, ${Math.round(size / 1000 / seconds)} KB/s.`
+    : say`The download took ${stopwatch(seconds)}.`;
 
 // Up to a day, and to the second: 90 is "1 min 30 s"
 export const linkDelay = (seconds) => {
-  if (seconds < 60) return `${seconds} seconds`;
+  if (seconds < 60) return seconds === 1 ? say`1 second` : say`${seconds} seconds`;
   const parts = [
-    [Math.floor(seconds / 3600), "h"],
-    [Math.floor(seconds / 60) % 60, "min"],
-    [seconds % 60, "s"],
+    [Math.floor(seconds / 3600), (n) => say`${n} h`],
+    [Math.floor(seconds / 60) % 60, (n) => say`${n} min`],
+    [seconds % 60, (n) => say`${n} s`],
   ];
   return parts
     .filter(([count]) => count)
-    .map(([count, unit]) => `${count} ${unit}`)
+    .map(([count, text]) => text(count))
     .join(" ");
 };
 
-// As Home Assistant writes it in English: 30% and 21 °C
-export const withUnit = (value, unit) => (unit ? `${value}${unit === "%" ? "" : " "}${unit}` : `${value}`);
+// 30% in English, and 30 % in German
+export const percentText = (value) => say`${value}%`;
+export const withUnit = (value, unit) => {
+  if (unit === "%") return percentText(value);
+  return unit ? `${value} ${unit}` : `${value}`;
+};
 
 // A time that is not in the list, in the largest unit that fits it
 export const ownDelay = (seconds) => {
@@ -421,25 +471,29 @@ export const CALL_PROBLEMS = ["refused", "failed", "missing", "invalid"];
 
 // Why a device started: what happened, and what to do if it wasn't meant to
 export const STARTS = {
-  power: [(name) => `${name} got power and started`],
-  reset: [(name) => `${name} started after a reset`],
-  restart: [(name) => `${name} restarted itself`],
+  power: [(name) => say`${name} got power and started`],
+  reset: [(name) => say`${name} started after a reset`],
+  restart: [(name) => say`${name} restarted itself`],
   crash: [
-    (name) => `${name} crashed and started again`,
-    "If it happens again, connect it over USB. Its log says where it crashed.",
+    (name) => say`${name} crashed and started again`,
+    () => say`If it happens again, connect it over USB. Its log says where it crashed.`,
   ],
   watchdog: [
-    (name) => `${name} hung and started again`,
-    "Its program was stuck for too long, often in a sensor that doesn't answer.",
+    (name) => say`${name} hung and started again`,
+    () => say`Its program was stuck for too long, often in a sensor that doesn't answer.`,
   ],
   brownout: [
-    (name) => `${name} started again, because its voltage fell too low`,
-    "Its battery or power supply is too weak for the moments when it sends.",
+    (name) => say`${name} started again, because its voltage fell too low`,
+    () => say`Its battery or power supply is too weak for the moments when it sends.`,
   ],
-  other: [(name) => `${name} started again`],
+  other: [(name) => say`${name} started again`],
 };
 // A device that starts like this again and again needs attention, for as long as it goes on
-export const AGAIN = { crash: "It crashed", watchdog: "It hung", brownout: "Its voltage fell too low" };
+export const AGAIN = {
+  crash: (times, since) => say`It crashed ${times} times since ${since}.`,
+  watchdog: (times, since) => say`It hung ${times} times since ${since}.`,
+  brownout: (times, since) => say`Its voltage fell too low ${times} times since ${since}.`,
+};
 export const AGAIN_TIMES = 3;
 export const AGAIN_WHILE = 60 * 60 * 1000;
 
@@ -449,80 +503,89 @@ export const isProblem = (a) =>
   a.type === "logged" ||
   (a.type === "call" && CALL_PROBLEMS.includes(a.result));
 
-export const changes = (a) => a.times && `${a.times} changes since ${a.since}`;
+export const changes = (a) => a.times && say`${a.times} changes since ${a.since}`;
 
 // An icon, what happened, and sometimes what to do about it or how often
 export const ACTIVITY = {
-  online: ["check-network-outline", (a) => `${a.bridge} connected`],
+  online: ["check-network-outline", (a) => say`${a.bridge} connected`],
   offline: [
     "close-network-outline",
-    (a) => `${a.bridge} went offline`,
-    () => "No device can report without it. Check its power and Wi-Fi.",
+    (a) => say`${a.bridge} went offline`,
+    () => say`No device can report without it. Check its power and Wi-Fi.`,
   ],
   broker_gone: [
     "lan-disconnect",
-    () => "Home Assistant lost the MQTT broker",
-    () => "Nothing arrives without it. It may only have restarted.",
+    () => say`Home Assistant lost the MQTT broker`,
+    () => say`Nothing arrives without it. It may only have restarted.`,
   ],
-  broker_back: ["lan-connect", () => "The MQTT broker is back"],
+  broker_back: ["lan-connect", () => say`The MQTT broker is back`],
   restored: [
     "backup-restore",
-    (a) => `${a.bridge} got its devices from the backup`,
-    () => "They come back by themselves.",
+    (a) => say`${a.bridge} got its devices from the backup`,
+    () => say`They come back by themselves.`,
   ],
-  all_back: ["check-all", (a) => `${a.bridge === "Bridge" ? "All devices" : `All devices of ${a.bridge}`} are back`],
+  all_back: ["check-all", (a) => (a.isOnlyBridge ? say`All devices are back` : say`All devices of ${a.bridge} are back`)],
   quiet: [
     "clock-alert-outline",
-    (a) => `${a.name} stopped reporting`,
-    () => "Its battery can be empty, or it is out of range.",
+    (a) => say`${a.name} stopped reporting`,
+    () => say`Its battery can be empty, or it is out of range.`,
   ],
-  back: ["clock-check-outline", (a) => `${a.name} reports again, after ${duration(a.seconds)}`],
+  back: ["clock-check-outline", (a) => say`${a.name} reports again, after ${duration(a.seconds)}`],
   started: [
     "restart",
     (a) => (STARTS[a.message] ?? STARTS.other)[0](a.name),
-    (a) => [a.times && `${a.times} times since ${a.since}.`, STARTS[a.message]?.[1]].filter(Boolean).join(" "),
+    (a) => [a.times && say`${a.times} times since ${a.since}.`, STARTS[a.message]?.[1]?.()].filter(Boolean).join(" "),
   ],
   logged: [
     "text-box-outline",
-    (a) => `${a.name} has ${a.lines > 1 ? `${a.lines} warnings` : a.level === "error" ? "an error" : "a warning"} in its log`,
-    () => "Its page shows what the device wrote.",
+    (a) => {
+      if (a.lines > 1) return say`${a.name} has ${a.lines} warnings in its log`;
+      return a.level === "error" ? say`${a.name} has an error in its log` : say`${a.name} has a warning in its log`;
+    },
+    () => say`Its page shows what the device wrote.`,
   ],
-  low_battery: ["battery-alert-variant-outline", (a) => `${a.name} has a low battery${a.message ? `, ${a.message}%` : ""}`],
+  low_battery: [
+    "battery-alert-variant-outline",
+    (a) =>
+      a.message
+        ? say`${a.name} has a low battery, ${percentText(a.message)}`
+        : say`${a.name} has a low battery`,
+  ],
   updated: [
     "package-up",
-    (a) => `${a.name} now runs ${a.detail}`,
-    (a) => a.seconds && `The download took ${stopwatch(a.seconds)}${speed(a)}.${downloadReport(a)}`,
+    (a) => say`${a.name} now runs ${a.detail}`,
+    (a) => a.seconds && `${downloadTime(a)}${downloadReport(a)}`,
   ],
   update_failed: [
     "package-variant-remove",
-    (a) => `${a.name} could not update to ${a.detail}`,
-    (a) => `${a.message}.`,
+    (a) => say`${a.name} could not update to ${a.detail}`,
+    (a) => `${sayBridge(a.message)}.`,
   ],
-  paired: ["link-variant", (a) => `${a.name ?? "A new device"} paired`],
-  moved: ["swap-horizontal", (a) => `${a.name} moved to ${a.bridge}`],
+  paired: ["link-variant", (a) => (a.name ? say`${a.name} paired` : say`A new device paired`)],
+  moved: ["swap-horizontal", (a) => say`${a.name} moved to ${a.bridge}`],
   moved_back: [
     "swap-horizontal",
-    (a) => `${a.name} went back to ${a.bridge}`,
-    () => "It couldn't reach the other bridge.",
+    (a) => say`${a.name} went back to ${a.bridge}`,
+    () => say`It couldn't reach the other bridge.`,
   ],
   refused: ["link-variant-off", (a) => refusal(a.message)],
-  forgotten: ["delete-outline", (a) => `${a.name} was forgotten`],
+  forgotten: ["delete-outline", (a) => say`${a.name} was forgotten`],
   event: ["gesture-tap-button", (a) => `${a.name}: ${a.detail}, ${a.message}`],
-  tag: ["nfc-variant", (a) => `${a.name}: ${a.detail} read a tag`],
+  tag: ["nfc-variant", (a) => say`${a.name}: ${a.detail} read a tag`],
   control: ["toggle-switch-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
   sensor: ["eye-outline", (a) => `${a.name}: ${a.detail}, ${a.state}`, changes],
   link_failed: [
     "lightbulb-alert-outline",
-    (a) => linkFailure(a.message, `${a.name}: ${a.detail}`).replace(", so this", ", so direct control"),
-    (a) => a.message === "waits" && "Most commands wait for it for a minute only.",
+    (a) => failureInActivity(a.message, `${a.name}: ${a.detail}`),
+    (a) => a.message === "waits" && say`Most commands wait for it for a minute only.`,
   ],
   call: [
     "play-circle-outline",
     (a) => {
       const fired = a.detail === EVENT_CALL && EVENT_RESULTS[a.result];
-      if (fired) return `${a.name} ${fired(a.message)}`;
-      const action = `${a.detail}${a.message ? ` on ${a.message}` : ""}`;
-      return `${a.name} ${CALL_RESULTS[a.result](action)}`;
+      if (fired) return fired(a.name, a.message);
+      const action = a.message ? say`${a.detail} on ${a.message}` : a.detail;
+      return CALL_RESULTS[a.result](a.name, action);
     },
   ],
 };

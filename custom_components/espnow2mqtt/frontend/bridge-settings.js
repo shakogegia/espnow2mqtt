@@ -1,10 +1,12 @@
 // The settings of a bridge: its LED, antenna, channel, connection and keys.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
 import {
-  DOCS, number, hasNoWayBack, count, SETTINGS, USB_STEPS, ANTENNA_BOARDS, CHANNELS, CHANNEL_REASONS,
+  DOCS, number, hasNoWayBack, SETTINGS, USB_STEPS, ANTENNA_BOARDS, CHANNELS, CHANNEL_REASONS,
 } from "./words.js";
+import { say } from "./language.js";
 
 export const BridgeSettings = (Base) => class extends Base {
   // Only what this bridge can do. Without anything, its card has no button for them
@@ -40,13 +42,15 @@ export const BridgeSettings = (Base) => class extends Base {
   _renderLedSetting(bridge) {
     if (!bridge.online || !bridge.led?.can_set) return nothing;
     const { pin, color } = bridge.led;
+    let text = say`Not set up`;
+    if (pin !== null) text = color ? say`Pin ${pin}, color LED` : say`Pin ${pin}`;
     return html`<p class="setting">
       <span>
         Built-in LED
-        <span class="secondary">${pin === null ? "Not set up" : `Pin ${pin}${color ? ", color LED" : ""}`}</span>
+        <span class="secondary">${text}</span>
       </span>
       <button type="button" class="text" @click=${() => this._openLed(bridge)}>
-        ${pin === null ? "Set up" : "Change"}
+        ${pin === null ? say`Set up` : say`Change`}
       </button>
     </p>`;
   }
@@ -71,16 +75,16 @@ export const BridgeSettings = (Base) => class extends Base {
   _renderAntennaSetting(bridge) {
     if (!bridge.online || !bridge.antenna?.can_set) return nothing;
     const { board, external, pin, isHigh, isSet } = this._antennaChoice(bridge.antenna);
-    let text = "Only for boards with a built-in antenna and a socket";
-    if (isSet && board >= 0) text = external ? "External, in the socket" : "Built-in";
-    else if (isSet) text = `Pin ${pin} is ${isHigh ? "high" : "low"}`;
+    let text = say`Only for boards with a built-in antenna and a socket`;
+    if (isSet && board >= 0) text = external ? say`External, in the socket` : say`Built-in`;
+    else if (isSet) text = isHigh ? say`Pin ${pin} is high` : say`Pin ${pin} is low`;
     return html`<p class="setting">
       <span>
         Antenna
         <span class="secondary">${text}</span>
       </span>
       <button type="button" class="text" @click=${() => this._openAntenna(bridge)}>
-        ${isSet ? "Change" : "Set up"}
+        ${isSet ? say`Change` : say`Set up`}
       </button>
     </p>`;
   }
@@ -133,8 +137,8 @@ export const BridgeSettings = (Base) => class extends Base {
         </select>
       </label>
       ${board
-        ? html`${choice("External antenna, in the socket", dialog.external, () => change({ external: true }))}
-          ${choice("Built-in antenna", !dialog.external, () => change({ external: false }))}`
+        ? html`${choice(say`External antenna, in the socket`, dialog.external, () => change({ external: true }))}
+          ${choice(say`Built-in antenna`, !dialog.external, () => change({ external: false }))}`
         : html`<label class="field">
               <span>Pin that chooses the antenna (GPIO number)</span>
               <input
@@ -148,8 +152,8 @@ export const BridgeSettings = (Base) => class extends Base {
                 ?disabled=${dialog.busy}
               />
             </label>
-            ${choice("High for the antenna that you want", dialog.isHigh, () => change({ isHigh: true }))}
-            ${choice("Low for the antenna that you want", !dialog.isHigh, () => change({ isHigh: false }))}`}
+            ${choice(say`High for the antenna that you want`, dialog.isHigh, () => change({ isHigh: true }))}
+            ${choice(say`Low for the antenna that you want`, !dialog.isHigh, () => change({ isHigh: false }))}`}
       <p class="hint">
         The bridge tries the antenna for a few seconds. If Home Assistant can't reach the bridge
         with it, the bridge goes back.
@@ -168,7 +172,7 @@ export const BridgeSettings = (Base) => class extends Base {
           : nothing}
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
         <button class="primary" ?disabled=${dialog.busy}>
-          ${dialog.busy ? "Trying" : "Try and save"}
+          ${dialog.busy ? say`Trying` : say`Try and save`}
         </button>
       </div>
     </form>`;
@@ -199,14 +203,14 @@ export const BridgeSettings = (Base) => class extends Base {
     return html`<p class="setting">
       <span>
         Long Range mode
-        <span class="secondary">${isOn ? "On" : "Off. For devices that are far away"}</span>
+        <span class="secondary">${isOn ? say`On` : say`Off. For devices that are far away`}</span>
       </span>
       <button
         type="button"
         class="text"
         @click=${() => (this._dialog = { kind: "long-range", bridge: bridge.name, turnOn: !isOn })}
       >
-        ${isOn ? "Turn off" : "Turn on"}
+        ${isOn ? say`Turn off` : say`Turn on`}
       </button>
     </p>`;
   }
@@ -218,7 +222,7 @@ export const BridgeSettings = (Base) => class extends Base {
         return undefined;
       });
     return html`
-      <h2 id="dialog-title">Turn Long Range mode ${turnOn ? "on" : "off"}?</h2>
+      <h2 id="dialog-title">${turnOn ? say`Turn Long Range mode on?` : say`Turn Long Range mode off?`}</h2>
       ${turnOn
         ? html`<p>
               Most ESP32s have a slow radio mode that reaches about twice as far. The bridge then
@@ -234,13 +238,13 @@ export const BridgeSettings = (Base) => class extends Base {
           </p>`}
       <p class="hint">
         The bridge restarts, which takes about a minute.
-        ${turnOn ? "If it can't connect again with this mode, it turns the mode off after 5 minutes." : nothing}
+        ${turnOn ? say`If it can't connect again with this mode, it turns the mode off after 5 minutes.` : nothing}
       </p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
         <button class="primary" ?disabled=${dialog.busy} @click=${set}>
-          ${turnOn ? "Turn on" : "Turn off"}
+          ${turnOn ? say`Turn on` : say`Turn off`}
         </button>
       </div>
     `;
@@ -287,7 +291,7 @@ export const BridgeSettings = (Base) => class extends Base {
       try {
         return await this.hass.callApi(method, USB_STEPS + path, data);
       } catch (error) {
-        throw new Error(error.body?.message ?? "Home Assistant doesn't answer. Look at the bridge again later.");
+        throw new Error(error.body?.message ?? say`Home Assistant doesn't answer. Look at the bridge again later.`);
       }
     };
     const { flow_id: flow } = await send("POST", "", {
@@ -304,7 +308,7 @@ export const BridgeSettings = (Base) => class extends Base {
     await send("DELETE", `/${flow}`);
     const localize = await this.hass.loadBackendTranslation("config_subentries", "espnow2mqtt");
     const key = `component.espnow2mqtt.config_subentries.usb_bridge.error.${step.errors.base}`;
-    return { error: localize(key, step.description_placeholders) || "Something went wrong." };
+    return { error: localize(key, step.description_placeholders) || say`Something went wrong.` };
   }
 
   _renderWifi(dialog) {
@@ -350,7 +354,7 @@ export const BridgeSettings = (Base) => class extends Base {
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>
-          ${dialog.busy ? "Close" : "Cancel"}
+          ${dialog.busy ? say`Close` : say`Cancel`}
         </button>
         <button class="primary" ?disabled=${dialog.busy}>Use Wi-Fi</button>
       </div>
@@ -422,9 +426,17 @@ export const BridgeSettings = (Base) => class extends Base {
   }
 
   _channelAdvice({ listens, suggestion, noSuggestion }) {
-    if (listens) return "The bridge listens which channels are busy. That takes a few seconds.";
-    if (noSuggestion) return `No suggestion now. ${noSuggestion}`;
+    if (listens) return say`The bridge listens which channels are busy. That takes a few seconds.`;
+    if (noSuggestion) return say`No suggestion now. ${noSuggestion}`;
     return CHANNEL_REASONS[suggestion?.reason]?.(suggestion.channel, suggestion.current);
+  }
+
+  _channelText(channel, networks) {
+    if (networks === undefined) return channel;
+    // As a string, so that the number of networks picks the form of the word
+    return networks === 1
+      ? say`${String(channel)} (1 network nearby)`
+      : say`${String(channel)} (${networks} networks nearby)`;
   }
 
   _renderChannel(dialog) {
@@ -458,7 +470,7 @@ export const BridgeSettings = (Base) => class extends Base {
         >
           ${CHANNELS.map(
             (number) => html`<option value=${number} .selected=${number === dialog.channel}>
-              ${number}${number in networks ? ` (${count(networks[number], "network")} nearby)` : ""}
+              ${this._channelText(number, networks[number])}
             </option>`,
           )}
         </select>
@@ -490,12 +502,13 @@ export const BridgeSettings = (Base) => class extends Base {
         phase: "start",
         pin: null,
         inverted: false,
-        error: dialog.color
-          ? "Your board uses another number, or its LED is not a color LED."
-          : `Your board uses another number, or it has ${
-              dialog.can_set_color ? "a color LED" : "no LED that the chip can switch"
-            }.`,
+        error: say`Your board uses another number, or it has no LED that the chip can switch.`,
       };
+      if (dialog.color) {
+        didNotBlink.error = say`Your board uses another number, or its LED is not a color LED.`;
+      } else if (dialog.can_set_color) {
+        didNotBlink.error = say`Your board uses another number, or it has a color LED.`;
+      }
       return html`
         <h2 id="dialog-title">Is the LED off now?</h2>
         <p>
@@ -577,7 +590,7 @@ export const BridgeSettings = (Base) => class extends Base {
             </button>`}
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
         <button class="primary" ?disabled=${dialog.busy}>
-          ${dialog.busy ? "Trying" : "Blink and save"}
+          ${dialog.busy ? say`Trying` : say`Blink and save`}
         </button>
       </div>
     </form>`;
@@ -648,7 +661,7 @@ export const BridgeSettings = (Base) => class extends Base {
         ${dialog.key
           ? nothing
           : html`<button class="primary" ?disabled=${dialog.busy} @click=${copy}>
-              ${dialog.copied ? "Copied" : "Copy key"}
+              ${dialog.copied ? say`Copied` : say`Copy key`}
             </button>`}
       </div>
     `;
@@ -679,7 +692,7 @@ export const BridgeSettings = (Base) => class extends Base {
           This is the file <code>firmware-key.pem</code>, from the command line tool or from another
           Home Assistant.
           ${key
-            ? "It replaces the present key. Devices with the present key then take no firmware from here."
+            ? say`It replaces the present key. Devices with the present key then take no firmware from here.`
             : nothing}
         </p>
         <label class="field">
@@ -736,7 +749,7 @@ export const BridgeSettings = (Base) => class extends Base {
         return {};
       });
     return html`
-      <h2 id="dialog-title">${device?.update ? "Key for firmware" : "Set up the device"}</h2>
+      <h2 id="dialog-title">${device?.update ? say`Key for firmware` : say`Set up the device`}</h2>
       ${device?.update
         ? html`<p>A device takes firmware from this page if it has these lines in its YAML.</p>`
         : html`<ol class="steps">
@@ -764,7 +777,7 @@ export const BridgeSettings = (Base) => class extends Base {
         <button class="text" ?disabled=${dialog.busy} @click=${save}>Save key</button>
         <button class="text" @click=${() => this._close()}>Close</button>
         <button class="primary" autofocus ?disabled=${dialog.busy} @click=${() => this._copyLines(lines)}>
-          ${dialog.copied ? "Copied" : "Copy lines"}
+          ${dialog.copied ? say`Copied` : say`Copy lines`}
         </button>
       </div>
     `;

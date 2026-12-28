@@ -1,8 +1,10 @@
 // What a device asked to do in Home Assistant, and what it may do.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
 import { EVENT_CALL, icon } from "./words.js";
+import { say } from "./language.js";
 
 export const Permissions = (Base) => class extends Base {
   // What devices may do
@@ -12,14 +14,16 @@ export const Permissions = (Base) => class extends Base {
     return name ? html`<b>${name}</b> <small>${id}</small>` : html`<b>${id}</b>`;
   }
 
+  // The end of a sentence such as "Allow Garden sensor to"
   _renderRequest([kind, name, rest]) {
     if (kind === "state") {
-      return html`read ${rest ? html`<b>${rest}</b> of ` : nothing}${this._renderEntityName(name)}`;
+      const entity = this._renderEntityName(name);
+      return rest ? html`read <b>${rest}</b> of ${entity}` : html`read ${entity}`;
     }
     if (name === EVENT_CALL) return html`fire the event <b>${rest}</b>`;
-    return html`run <b>${name}</b>${rest
-        ? html` on ${this._renderEntityName(rest)}`
-        : ", with its own choice of details"}`;
+    return rest
+      ? html`run <b>${name}</b> on ${this._renderEntityName(rest)}`
+      : html`run <b>${name}</b>, with its own choice of details`;
   }
 
   async _decide(device, request, allowed) {
@@ -70,11 +74,13 @@ export const Permissions = (Base) => class extends Base {
           ([request, allowed]) => html`<li>
             ${icon(allowed ? "check" : "cancel")}
             <span class="grow">
-              ${allowed ? "May" : "May not"} ${this._renderRequest(request)}
+              ${allowed
+                ? html`May ${this._renderRequest(request)}`
+                : html`May not ${this._renderRequest(request)}`}
             </span>
             <span class="answers">
               <button class="text" @click=${() => this._decide(device, request, !allowed)}>
-                ${allowed ? "Don't allow" : "Allow"}
+                ${allowed ? say`Don't allow` : say`Allow`}
               </button>
               <button
                 class="icon"

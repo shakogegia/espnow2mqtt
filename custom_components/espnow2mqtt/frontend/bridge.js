@@ -1,11 +1,14 @@
 // The card of a bridge on the first page, with its backup and what to do when it is gone.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
 import {
   DOCS, RECONNECT_MS, SHORT_BREAK_MS, RETURN_MS, RETURNED_MS, MISSING_NAMES, RESTART_MS, icon, number, signal, duration,
-  capital, count, clock,
+  capital, clock,
 } from "./words.js";
+import { say } from "./language.js";
+import { sayBridge } from "./bridge-texts.js";
 
 export const Bridge = (Base) => class extends Base {
   // How Home Assistant reaches the bridge, if it is on a USB cable
@@ -44,16 +47,16 @@ export const Bridge = (Base) => class extends Base {
     const health = bridge.online ? bridge.health : { version: bridge.health.version };
     const wifi = number(health.wifi_rssi);
     const facts = [
-      ["Devices", health.max_devices ? `${count} of ${health.max_devices}` : count],
-      ["Wi-Fi signal", wifi !== null && `${signal(wifi).word}, ${wifi} dBm`],
-      ["Connection", bridge.port && "USB"],
-      ["Channel", health.channel],
-      ["Long Range mode", health.long_range && "On"],
-      ["Transmit power", health.low_power && "Low, so its range is shorter"],
-      ["Running for", number(health.uptime) !== null && capital(duration(health.uptime))],
-      ["Free memory", number(health.free_heap) !== null && `${Math.round(health.free_heap / 1024)} KB`],
-      ["Firmware", health.version],
-      ["Backup", bridge.online && bridge.backup],
+      [say`Devices`, health.max_devices ? say`${count} of ${health.max_devices}` : count],
+      [say`Wi-Fi signal`, wifi !== null && `${signal(wifi).word}, ${wifi} dBm`],
+      [say`Connection`, bridge.port && "USB"],
+      [say`Channel`, health.channel],
+      [say`Long Range mode`, health.long_range && say`On`],
+      [say`Transmit power`, health.low_power && say`Low, so its range is shorter`],
+      [say`Running for`, number(health.uptime) !== null && capital(duration(health.uptime))],
+      [say`Free memory`, number(health.free_heap) !== null && `${Math.round(health.free_heap / 1024)} KB`],
+      [say`Firmware`, health.version],
+      [say`Backup`, bridge.online && bridge.backup],
     ].filter(([, value]) => value || value === 0);
     const left = this._secondsLeft(bridge);
     const restarts = this._restartsWithUpdate(bridge) || this._isShortBreak(bridge);
@@ -61,8 +64,9 @@ export const Bridge = (Base) => class extends Base {
     const unknown = !this._data.mqtt_connected;
     const tone = bridge.online ? "good" : unknown || restarts ? "idle" : "bad";
     const since = bridge.offline_since && (this._now - Date.parse(bridge.offline_since)) / 1000;
-    const gone = since > 0 && !restarts ? ` for ${duration(since)}` : "";
-    const status = bridge.online ? "Online" : unknown ? "Waiting for MQTT" : `Offline${gone}`;
+    let status = since > 0 && !restarts ? say`Offline for ${duration(since)}` : say`Offline`;
+    if (bridge.online) status = say`Online`;
+    else if (unknown) status = say`Waiting for MQTT`;
     return html`<section class="card bridge">
       <div class="heading">
         <span class="badge ${tone}">${icon("access-point")}</span>
@@ -74,7 +78,7 @@ export const Bridge = (Base) => class extends Base {
           </p>
         </div>
         ${bridge.device_id
-          ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
+          ? html`${this._renderIconButton("pencil-outline", say`Edit`, () =>
                 this._openRename(bridge.device_id, this._bridgeOwnName(bridge), bridge.title),
               )}
               ${this._renderDeviceLink(bridge.device_id)}`
@@ -114,8 +118,8 @@ export const Bridge = (Base) => class extends Base {
     }
     if (this._missesOnlyMqtt(bridge)) {
       return this._renderOffer(
-        "The bridge can't connect to MQTT",
-        "It has power and Wi-Fi. If the login or the address of your MQTT broker has changed, the bridge needs the new one.",
+        say`The bridge can't connect to MQTT`,
+        say`It has power and Wi-Fi. If the login or the address of your MQTT broker has changed, the bridge needs the new one.`,
         html`<button
           class="primary"
           @click=${() => (this._dialog = { kind: "connect", bridge: bridge.name })}
@@ -127,10 +131,10 @@ export const Bridge = (Base) => class extends Base {
     const usb = this._usb(bridge);
     const advice = usb
       ? this._usbProblem(usb)
-      : "Check its power and Wi-Fi. It can help to unplug it for a moment.";
+      : say`Check its power and Wi-Fi. It can help to unplug it for a moment.`;
     if (!devices) {
       return this._renderOffer(
-        "No device uses this bridge",
+        say`No device uses this bridge`,
         advice,
         html`<button @click=${() => (this._dialog = { kind: "remove-bridge", bridge: bridge.name })}>
           Remove
@@ -139,13 +143,15 @@ export const Bridge = (Base) => class extends Base {
     }
     const [successor] = this._successors(bridge);
     return html`${this._renderOffer(
-      `${count(devices, "device")} can't report until the bridge is back`,
+      devices === 1
+        ? say`1 device can't report until the bridge is back`
+        : say`${devices} devices can't report until the bridge is back`,
       html`${advice}
       ${successor
         ? nothing
         : this._hasBackup(bridge)
-          ? "If it is broken, a new bridge gets its devices back from the backup."
-          : "If it is broken, you need a new one."}`,
+          ? say`If it is broken, a new bridge gets its devices back from the backup.`
+          : say`If it is broken, you need a new one.`}`,
       successor
         ? nothing
         : html`<button
@@ -156,8 +162,10 @@ export const Bridge = (Base) => class extends Base {
     )}
     ${successor
       ? this._renderOffer(
-          "Do you want to replace this bridge?",
-          `${this._bridgeName(successor)} is new and can take over its ${count(devices, "device")}.`,
+          say`Do you want to replace this bridge?`,
+          devices === 1
+            ? say`${this._bridgeName(successor)} is new and can take over its 1 device.`
+            : say`${this._bridgeName(successor)} is new and can take over its ${devices} devices.`,
           html`<button
             class="primary"
             @click=${() =>
@@ -190,13 +198,13 @@ export const Bridge = (Base) => class extends Base {
   }
 
   _return({ missing, done_at: done }) {
-    if (done) return ["All devices are back", "The new bridge has taken over."];
+    if (done) return [say`All devices are back`, say`The new bridge has taken over.`];
     const names = missing.map((mac) => this._data.devices.find((d) => d.mac === mac)).map((d) => this._name(d));
     const shown = names.slice(0, MISSING_NAMES).join(", ");
     const more = names.length - MISSING_NAMES;
     return [
-      `${names.length === 1 ? "1 device isn't" : `${names.length} devices aren't`} back yet`,
-      `${shown}${more > 0 ? ` and ${more} more` : ""}. They find the new bridge by themselves. One that sleeps does it when it next wakes.`,
+      names.length === 1 ? say`1 device isn't back yet` : say`${names.length} devices aren't back yet`,
+      say`${more > 0 ? say`${shown} and ${more} more` : shown}. They find the new bridge by themselves. One that sleeps does it when it next wakes.`,
     ];
   }
 
@@ -235,7 +243,7 @@ export const Bridge = (Base) => class extends Base {
               return { phase: "started" };
             })}
         >
-          ${dialog.busy ? "Connecting" : "Connect"}
+          ${dialog.busy ? say`Connecting` : say`Connect`}
         </button>
       </div>
     `;
@@ -283,8 +291,8 @@ export const Bridge = (Base) => class extends Base {
     const { backup_state: state, backup_error: error } = bridge;
     if (state === "unreadable") {
       return this._renderOffer(
-        "This bridge can't open the backup",
-        "It found a backup of earlier devices, but that has another key. If you saved the key, enter it before you pair a device, and they all come back. Without it, pair them again.",
+        say`This bridge can't open the backup`,
+        say`It found a backup of earlier devices, but that has another key. If you saved the key, enter it before you pair a device, and they all come back. Without it, pair them again.`,
         html`<button @click=${() => this._openBackupKey("enter")}>Enter the key</button>`,
       );
     }
@@ -292,8 +300,10 @@ export const Bridge = (Base) => class extends Base {
     if (!devices || this._now - Date.parse(bridge.since) < SHORT_BREAK_MS) return nothing;
     if (bridge.health.devices === 0 && ["none", "off"].includes(state)) {
       return this._renderOffer(
-        `This bridge doesn't know your ${count(devices, "device")}`,
-        "It is new and found no backup. Pair them again, and they keep their names and their history.",
+        devices === 1
+          ? say`This bridge doesn't know your 1 device`
+          : say`This bridge doesn't know your ${devices} devices`,
+        say`It is new and found no backup. Pair them again, and they keep their names and their history.`,
         html`<button @click=${() => this._openPairing(bridge.name)}>Pair</button>`,
       );
     }
@@ -303,15 +313,17 @@ export const Bridge = (Base) => class extends Base {
     >`;
     if (state === "failed" || (error && state !== "on")) {
       return this._renderOffer(
-        "The backup doesn't work",
-        error ? `${error}.` : "If this bridge breaks, you have to pair its devices again.",
+        say`The backup doesn't work`,
+        error ? `${sayBridge(error)}.` : say`If this bridge breaks, you have to pair its devices again.`,
         guide,
       );
     }
     if (state !== "off") return nothing;
     return this._renderOffer(
-      "This bridge has no backup",
-      `If it breaks, you have to pair its ${count(devices, "device")} again.`,
+      say`This bridge has no backup`,
+      devices === 1
+        ? say`If it breaks, you have to pair its 1 device again.`
+        : say`If it breaks, you have to pair its ${devices} devices again.`,
       guide,
     );
   }

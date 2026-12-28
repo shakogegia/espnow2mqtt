@@ -1,13 +1,16 @@
 // New firmware for devices and bridges: what is new, builds, installs and uploads.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
-import { DOMAIN, DOCS, BACK_AFTER, number, release, isNewer, hasNoWayBack, count, SETTINGS, changes } from "./words.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
+import { DOMAIN, DOCS, BACK_AFTER, number, release, isNewer, hasNoWayBack, SETTINGS, changes, percentText } from "./words.js";
+import { say } from "./language.js";
+import { sayBridge } from "./bridge-texts.js";
 
 export const Firmware = (Base) => class extends Base {
   // ESPHome numbers a build by its time if the YAML has no number, and a date is easier to read
   _version(text) {
-    return text.replace(/build (\d{10})\b/, (_, time) => `build from ${this._when(time * 1000)}`);
+    return text.replace(/build (\d{10})\b/, (_, time) => say`build from ${this._when(time * 1000)}`);
   }
 
   _hasUpdate({ update }) {
@@ -48,7 +51,7 @@ export const Firmware = (Base) => class extends Base {
   // A bridge refuses a device with something that came after its own version
   _bridgeFirst(devices) {
     const isOlder = ({ bridge }) => isNewer(this._newest(), this._bridge(bridge)?.health.version);
-    return devices.some(isOlder) ? "Update the bridge first." : nothing;
+    return devices.some(isOlder) ? say`Update the bridge first.` : nothing;
   }
 
   // Whether ESPHome builds a new version for the device after one click
@@ -84,14 +87,17 @@ export const Firmware = (Base) => class extends Base {
         </button>
       </div>`;
     }
-    let how = "build its firmware again and install it over USB";
-    if (device.sw_version === device.library) how = "install it from your browser again, over USB";
-    else if (device.update) {
-      how = `build its firmware again and install it ${this._data.firmware_key ? "below" : "over ESP-NOW"}`;
+    let how = say`To update, build its firmware again and install it over USB.`;
+    if (device.sw_version === device.library) {
+      how = say`To update, install it from your browser again, over USB.`;
+    } else if (device.update) {
+      how = this._data.firmware_key
+        ? say`To update, build its firmware again and install it below.`
+        : say`To update, build its firmware again and install it over ESP-NOW.`;
     }
     return html`<p class="hint">
       espnow2mqtt ${newest} is out. This device works without it. ${this._bridgeFirst([device])}
-      To update, ${how}.
+      ${how}
       <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">Show how</a>
     </p>`;
   }
@@ -108,14 +114,14 @@ export const Firmware = (Base) => class extends Base {
   }
 
   _buildHint({ running, percent }) {
-    if (!running) return "Its update failed";
-    return percent === null ? "Waiting for its new firmware" : `Building its firmware: ${percent}%`;
+    if (!running) return say`Its update failed`;
+    return percent === null ? say`Waiting for its new firmware` : say`Building its firmware: ${percentText(percent)}`;
   }
 
   _firmwareHint(device) {
-    if (device.update.in_progress) return "Updating";
+    if (device.update.in_progress) return say`Updating`;
     const other = this._sameFirmware(device);
-    return other ? `Can take the new firmware of ${this._name(other)}` : "Firmware to install";
+    return other ? say`Can take the new firmware of ${this._name(other)}` : say`Firmware to install`;
   }
 
   _canInstall(device) {
@@ -151,8 +157,12 @@ export const Firmware = (Base) => class extends Base {
   async _showWhichOne(device) {
     try {
       await this.hass.callService("button", "press", { entity_id: this._identify(device) });
-      const when = device.awake ? "now" : "as soon as it is awake";
-      this._fire("hass-notification", { message: `${this._name(device)} shows itself ${when}` });
+      const name = this._name(device);
+      this._fire("hass-notification", {
+        message: device.awake
+          ? say`${name} shows itself now`
+          : say`${name} shows itself as soon as it is awake`,
+      });
     } catch (error) {
       this._fire("hass-notification", { message: error.message });
     }
@@ -189,9 +199,12 @@ export const Firmware = (Base) => class extends Base {
     const devices = this._data.devices.filter((d) => macs.includes(d.mac));
     const risky = devices.filter(hasNoWayBack);
     if (!risky.length) return this._renderGone();
-    const where = devices.length === 1 ? this._name(devices[0]) : `${devices.length} devices`;
+    const title =
+      devices.length === 1
+        ? say`Install new firmware on ${this._name(devices[0])}?`
+        : say`Install new firmware on ${devices.length} devices?`;
     return html`
-      <h2 id="dialog-title">Install new firmware on ${where}?</h2>
+      <h2 id="dialog-title">${title}</h2>
       ${this._renderRisk(risky, devices.length > 1)}
       <div class="buttons">
         <button class="text" autofocus @click=${() => this._close()}>Cancel</button>
@@ -227,8 +240,8 @@ export const Firmware = (Base) => class extends Base {
       <div class="heading">
         <h2 class="grow">
           ${isSame
-            ? `Same firmware as ${this._name(other)}: install it on ${found.length} more?`
-            : `Firmware to install on ${found.length} devices`}
+            ? say`Same firmware as ${this._name(other)}: install it on ${found.length} more?`
+            : say`Firmware to install on ${found.length} devices`}
         </h2>
         <button class="primary" @click=${() => this._askFirst(found, () => this._install(found))}>
           Install all
@@ -254,15 +267,15 @@ export const Firmware = (Base) => class extends Base {
     if (running) {
       const first = this._updatesBefore(device);
       let text = first
-        ? `It starts after the update of ${this._name(first)}.`
-        : "It starts when the device next talks to the bridge.";
-      if (percent !== null) text = `${percent}% sent. Keep the device powered, and don't move it.`;
+        ? say`It starts after the update of ${this._name(first)}.`
+        : say`It starts when the device next talks to the bridge.`;
+      if (percent !== null) text = say`${percentText(percent)} sent. Keep the device powered, and don't move it.`;
       if (percent === 100) {
-        text = "The device has it and restarts with it.";
+        text = say`The device has it and restarts with it.`;
         if (hasNoWayBack(device)) {
           text = this._now - Date.parse(device.last_seen) < BACK_AFTER
-            ? "The device has it and installs it now. Don't turn its power off."
-            : "The device has not come back since it got the firmware. If it stays away, install firmware over USB.";
+            ? say`The device has it and installs it now. Don't turn its power off.`
+            : say`The device has not come back since it got the firmware. If it stays away, install firmware over USB.`;
         }
       }
       return html`<section class="card progress">
@@ -273,24 +286,24 @@ export const Firmware = (Base) => class extends Base {
     }
     if (!this._waitsForInstall(device)) return nothing;
     const other = this._sameFirmware(device);
-    let text = "It is signed for this device. The bridge sends it, and the device then restarts.";
+    let text = say`It is signed for this device. The bridge sends it, and the device then restarts.`;
     if (other) {
-      text = `${this._name(other)} already has the new version, ${this._version(latest)}. The bridge sends it to this device too, which then restarts.`;
+      text = say`${this._name(other)} already has the new version, ${this._version(latest)}. The bridge sends it to this device too, which then restarts.`;
     }
-    if (problem) text = `The last try failed. ${problem}. The device still runs ${this._version(device.update.installed)}.`;
+    if (problem) text = say`The last try failed. ${sayBridge(problem)}. The device still runs ${this._version(device.update.installed)}.`;
     return html`<section class="card">
       <div class="heading">
         <h2 class="grow">
           ${other
-            ? `Same firmware as ${this._name(other)}: install it here too?`
-            : `Firmware to install: ${this._version(latest)}`}
+            ? say`Same firmware as ${this._name(other)}: install it here too?`
+            : say`Firmware to install: ${this._version(latest)}`}
         </h2>
         <button
           class="primary"
           ?disabled=${!bridge?.online}
           @click=${() => this._askFirst([device], () => this._install([device]))}
         >
-          ${problem ? "Try again" : "Install"}
+          ${problem ? say`Try again` : say`Install`}
         </button>
       </div>
       <p class="hint">${text}</p>
@@ -309,8 +322,8 @@ export const Firmware = (Base) => class extends Base {
       </div>
       <p class="hint">
         ${device.update
-          ? "Home Assistant needs the key of this device to send it new firmware from this page."
-          : "Send new firmware to this device from here. That needs one last install over USB."}
+          ? say`Home Assistant needs the key of this device to send it new firmware from this page.`
+          : say`Send new firmware to this device from here. That needs one last install over USB.`}
         ${hasNoWayBack(device)
           ? html`<b>On an ESP8266, this is risky:</b> it can't go back to its old firmware, so an
               update that goes wrong needs the cable again.`
@@ -348,16 +361,16 @@ export const Firmware = (Base) => class extends Base {
         <div class="heading">
           <h2 class="grow">Nothing was installed</h2>
           ${file && this._data.esphome_page
-            ? this._renderESPHomeLink(file, "Open in ESPHome", "button")
+            ? this._renderESPHomeLink(file, say`Open in ESPHome`, "button")
             : nothing}
         </div>
-        <p class="error" role="alert">${refused || error}.</p>
+        <p class="error" role="alert">${refused || this._errorText(error)}.</p>
       </section>`;
     }
-    let text = "Looking for the device in ESPHome.";
-    if (file) text = `ESPHome builds ${file}. The first time takes several minutes.`;
-    if (percent !== null) text = `ESPHome builds ${file}: ${percent}%.`;
-    if (sending) text = `Checking the firmware from ${file} and handing it to the bridge.`;
+    let text = say`Looking for the device in ESPHome.`;
+    if (file) text = say`ESPHome builds ${file}. The first time takes several minutes.`;
+    if (percent !== null) text = say`ESPHome builds ${file}: ${percentText(percent)}.`;
+    if (sending) text = say`Checking the firmware from ${file} and handing it to the bridge.`;
     return html`<section class="card progress">
       <div class="heading"><h2>Building new firmware</h2></div>
       <progress
@@ -397,7 +410,7 @@ export const Firmware = (Base) => class extends Base {
       file && this._askFirst([device], () => this._sendFirmware(device, file));
     // Files over the card count for the card, whatever is under the pointer
     const over = (event) => {
-      if (!event.dataTransfer.types.includes("Files")) return;
+      if (!event.dataTransfer.types.includes("Files")) return; // not translated
       event.preventDefault();
       this._dragging = Boolean(bridge?.online) && !busy;
       event.dataTransfer.dropEffect = this._dragging ? "copy" : "none";
@@ -407,6 +420,7 @@ export const Firmware = (Base) => class extends Base {
       if (this._dragging) send(event.dataTransfer.files[0]);
       this._dragging = false;
     };
+    const format = hasNoWayBack(device) ? "Standard" : "OTA"; // not translated, as ESPHome is in English
     return html`<section
       class="card firmware ${this._dragging ? "dragging" : ""}"
       @dragenter=${over}
@@ -459,13 +473,13 @@ export const Firmware = (Base) => class extends Base {
                       <a href="${DOCS}/updates#arduino" target="_blank" rel="noreferrer">the file</a>
                       here. If you renamed it in ESPHome, set <b>product</b> to its old name there.`
                 : hasESPHome && this._data.esphome_problem
-                  ? html`<b>Can't see what has changed in ESPHome.</b> ${this._data.esphome_problem}.`
+                  ? html`<b>Can't see what has changed in ESPHome.</b> ${this._errorText(this._data.esphome_problem)}.`
                 : hasESPHome
                   ? device.up_to_date && !this._newerVersion(device)
-                    ? "Up to date with ESPHome."
-                    : "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also choose a file, or drop it here."
+                    ? say`Up to date with ESPHome.`
+                    : say`ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also choose a file, or drop it here.`
                   : html`In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>,
-                      and take the <b>${hasNoWayBack(device) ? "Standard" : "OTA"} format</b>. Then
+                      and take the <b>${format} format</b>. Then
                       drop the file here. For one button that does all of this, tell Home Assistant
                       where your ESPHome is: open
                       <a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}
@@ -497,10 +511,10 @@ export const Firmware = (Base) => class extends Base {
     try {
       const url = `/api/${DOMAIN}/firmware/${mac}`;
       const response = await this.hass.fetchWithAuth(url, { method: "POST", body: file });
-      if (response.status === 413) error = "The file is too big for a device";
-      else if (!response.ok) error = (await response.json()).message;
+      if (response.status === 413) error = say`The file is too big for a device`;
+      else if (!response.ok) error = this._errorText(await response.json());
     } catch {
-      error = "Home Assistant didn't answer. Try again";
+      error = say`Home Assistant didn't answer. Try again`;
     }
     if (error) {
       this._upload = { mac, file: file.name, error };

@@ -1,12 +1,14 @@
 // Direct control: what a bridge does by itself when a device says something.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
 import {
-  DOCS, LINK_ROWS, icon, number, duration, ago, capital, count, macWithColons, COMMANDS, ONE_BUTTON_VERSION,
+  DOCS, LINK_ROWS, icon, number, duration, ago, macWithColons, COMMANDS, ONE_BUTTON_VERSION,
   RESULTS_VERSION, linkFailure, resultRank, isLinkFailure, plainLink, DIMMING, LINK_DELAYS, MAX_LINK_DELAY, LINK_UNITS,
-  PRESENCE, speed, linkDelay, withUnit, ownDelay, toKelvin, splitCommand, joinCommand, splitLimits, usualEnd,
+  PRESENCE, linkDelay, percentText, withUnit, ownDelay, toKelvin, splitCommand, joinCommand, splitLimits, usualEnd,
 } from "./words.js";
+import { say, sayMarked, listParts } from "./language.js";
 
 export const DirectControl = (Base) => class extends Base {
   // What a device controls without Home Assistant
@@ -39,7 +41,10 @@ export const DirectControl = (Base) => class extends Base {
         }));
       }
       if (e.trigger === "value") {
-        return ["above", "below"].map((when) => ({ ...from, when, name: `${e.name} goes ${when}` }));
+        return [
+          { ...from, when: "above", name: say`${e.name} goes above` },
+          { ...from, when: "below", name: say`${e.name} goes below` },
+        ];
       }
       return [];
     });
@@ -58,10 +63,10 @@ export const DirectControl = (Base) => class extends Base {
     if (!state || ["unknown", "unavailable"].includes(state.state)) return "";
     if (entity.trigger === "event") {
       if (state.attributes.event_type !== when) return "";
-      return `Last time ${ago(state.state, this._now).toLowerCase()}`;
+      return say`Last time ${ago(state.state, this._now).toLowerCase()}`;
     }
     const now = this.hass.formatEntityState(state);
-    return `Now ${now.charAt(0).toLowerCase()}${now.slice(1)}`; // but not the C of °C
+    return say`Now ${now.charAt(0).toLowerCase() + now.slice(1)}`; // but not the C of °C
   }
 
   _renderStateIcon(entity, other) {
@@ -122,17 +127,17 @@ export const DirectControl = (Base) => class extends Base {
   _tryMessage(links, results) {
     const at = results.reduce((worst, r, i) => (resultRank(r) < resultRank(results[worst]) ? i : worst), 0);
     const [link, result] = [links[at], results[at]];
-    if (result === "no_answer") return "The bridge did not answer. Check that it is online.";
+    if (result === "no_answer") return say`The bridge did not answer. Check that it is online.`;
     if (result === "unknown") {
-      return "The bridge doesn't do this by itself yet. Wait a moment, and try again.";
+      return say`The bridge doesn't do this by itself yet. Wait a moment, and try again.`;
     }
     if (isLinkFailure(result)) {
       return `${linkFailure(result, this._entityName(link.target, link.control))}.`;
     }
-    if (result === "nothing") return "There was nothing to do, because the light is off.";
+    if (result === "nothing") return say`There was nothing to do, because the light is off.`;
     return splitCommand(link.command).seconds === null
-      ? "The bridge did this now."
-      : "The bridge did this now, and it ends as it always does.";
+      ? say`The bridge did this now.`
+      : say`The bridge did this now, and it ends as it always does.`;
   }
 
   async _changeLinksNow(bridge, remove, add, paused = false) {
@@ -151,9 +156,9 @@ export const DirectControl = (Base) => class extends Base {
     const canUndo = links.every((link) => !link.new_key);
     const undo = () => this._changeLinksNow(bridge, [], links, links[0].paused);
     this._fire("hass-notification", {
-      message: "Removed from direct control",
+      message: say`Removed from direct control`,
       duration: 8000,
-      ...(canUndo ? { action: { text: "Undo", action: undo } } : {}),
+      ...(canUndo ? { action: { text: say`Undo`, action: undo } } : {}),
     });
   }
 
@@ -188,11 +193,11 @@ export const DirectControl = (Base) => class extends Base {
   _renderAllLinks(bridge) {
     const rows = this._linkRows(undefined, bridge);
     if (!rows.length) return nothing;
-    const of = this._data.bridges.length > 1 ? ` of ${this._bridgeName(bridge)}` : "";
+    const hasMore = this._data.bridges.length > 1;
     const shown = this._allLinks ? rows : rows.slice(0, LINK_ROWS);
     return html`<section class="card requests">
       <div class="heading">
-        <h2 class="grow">Direct control${of}</h2>
+        <h2 class="grow">${hasMore ? say`Direct control of ${this._bridgeName(bridge)}` : say`Direct control`}</h2>
         ${bridge.health.max_links
           ? html`<button @click=${() => (this._dialog = { kind: "link", bridge: bridge.name })}>
               ${icon("plus")} Add
@@ -224,14 +229,14 @@ export const DirectControl = (Base) => class extends Base {
     if (!canAdd && !hasEvents && !rows.length) return nothing;
     let hint = nothing;
     if (!bridge?.health.max_links) {
-      hint = "Update the bridge to let this device control a light without Home Assistant.";
+      hint = say`Update the bridge to let this device control a light without Home Assistant.`;
     } else if (hasEvents && !canAdd) {
       hint =
-        "This device could control a light, a switch, a fan or a blind without Home Assistant. No other device on its bridge has one yet.";
+        say`This device could control a light, a switch, a fan or a blind without Home Assistant. No other device on its bridge has one yet.`;
     } else if (!rows.length) {
       hint = starts
-        ? "Let this device control a light, a switch, a fan or a blind without Home Assistant."
-        : "Let a button or a sensor control this device without Home Assistant.";
+        ? say`Let this device control a light, a switch, a fan or a blind without Home Assistant.`
+        : say`Let a button or a sensor control this device without Home Assistant.`;
     }
     return html`<section class="card requests">
       <div class="heading">
@@ -253,7 +258,7 @@ export const DirectControl = (Base) => class extends Base {
         ? nothing
         : html`<p class="hint">
             ${hint}
-            ${canAdd ? "The bridge does it, so it also works while Home Assistant restarts." : nothing}
+            ${canAdd ? say`The bridge does it, so it also works while Home Assistant restarts.` : nothing}
             <a href="${DOCS}/direct-control" target="_blank" rel="noreferrer">More about it</a>
           </p>`}
     </section>`;
@@ -262,26 +267,30 @@ export const DirectControl = (Base) => class extends Base {
   _renderLinkRow(device, bridge, links) {
     const [link] = links;
     const { command, percent, kelvin, color, speed, position, seconds } = splitCommand(link.command);
-    const [, does, , again] = COMMANDS[command] ?? [, command];
+    const [, does, , endText] = COMMANDS[command] ?? [, (what) => html`${command} ${what}`];
     const how = [
-      percent === undefined ? "" : `${percent}%`,
+      percent === undefined ? "" : percentText(percent),
       kelvin === undefined ? "" : `${kelvin} K`,
-      speed === undefined ? "" : `speed ${speed}`,
+      speed === undefined ? "" : say`speed ${speed}`,
     ].filter(Boolean);
     const find = (mac, key) =>
       this._data.devices.find((d) => d.mac === mac)?.entities.find((e) => e.key === key);
     const source = this._data.devices.find((d) => d.mac === link.source);
     const entity = find(link.source, link.trigger);
+    const again = endText && sayMarked(endText);
+    const later = seconds ? linkDelay(seconds) : "";
     let when = link.when;
-    let end = seconds ? `after ${linkDelay(seconds)}` : "when that ends";
+    let end = later ? say`${again} after ${later}` : say`${again} when that ends`;
     if (entity?.trigger === "state") {
       when = this._stateName(entity, link.when);
-      if (seconds) end = `${linkDelay(seconds)} after that ends`;
+      if (later) end = say`${again} ${later} after that ends`;
     } else if (entity?.trigger === "value") {
       const limits = splitLimits(link.when);
-      when = `${limits.side} ${withUnit(limits.begin, entity.unit)}`;
-      end = `${limits.side === "above" ? "below" : "above"} ${withUnit(limits.end, entity.unit)}`;
-      if (seconds) end += `, ${linkDelay(seconds)} later`;
+      const [first, last] = [limits.begin, limits.end].map((n) => withUnit(n, entity.unit));
+      const isAbove = limits.side === "above";
+      when = isAbove ? say`above ${first}` : say`below ${first}`;
+      end = isAbove ? say`${again} below ${last}` : say`${again} above ${last}`;
+      if (later) end = say`${end}, ${later} later`;
     }
     // What the bridge said last about one of them, and the worst of that
     const said = links.map((l) => l.last).filter(Boolean);
@@ -289,35 +298,55 @@ export const DirectControl = (Base) => class extends Base {
     const failed = links
       .filter((l) => l.last && isLinkFailure(l.last.result))
       .sort((a, b) => resultRank(a.last.result) - resultRank(b.last.result))[0];
-    const ran = { ran: "Ran", back: "Ended", nothing: "Had nothing to do" }[last?.result];
+    const ran = {
+      ran: (time) => say`Ran ${time}`,
+      back: (time) => say`Ended ${time}`,
+      nothing: (time) => say`Had nothing to do ${time}`,
+    }[last?.result];
     // A button says when it was pressed, which is the same once the bridge says that it ran
     const now = link.works && !(ran && entity?.trigger === "event") ? this._stateNow(entity, link.when) : "";
     const canTry = link.works && !link.paused && (bridge.health.links_version ?? 1) >= RESULTS_VERSION;
     const tryId = JSON.stringify(links.map(plainLink));
     let problem = "";
     if (link.new_key) {
-      problem = `${source ? this._name(source) : "The device"} was paired again. Is it still the same device?`;
+      problem = source
+        ? say`${this._name(source)} was paired again. Is it still the same device?`
+        : say`The device was paired again. Is it still the same device?`;
     } else if (!link.works) {
       const target = this._data.devices.find((d) => d.mac === link.target);
       problem =
         source && target && source.bridge !== target.bridge
-          ? "This waits until both devices have the same bridge."
-          : "This doesn't work any more. One of the devices has changed.";
+          ? say`This waits until both devices have the same bridge.`
+          : say`This doesn't work any more. One of the devices has changed.`;
     } else if (link.paused) {
-      problem = "Turned off for now";
+      problem = say`Turned off for now`;
     } else {
       // Then nothing starts it, or the light doesn't hear of it
       const silent = [link.source, ...links.map((l) => l.target)]
         .map((mac) => this._data.devices.find((d) => d.mac === mac))
         .find((d) => d && this._isQuiet(d));
       if (silent) {
-        problem = `${this._name(silent)} is silent, so this does nothing until it is back.`;
+        problem = say`${this._name(silent)} is silent, so this does nothing until it is back.`;
       } else if (failed) {
         const name = this._entityName(failed.target, failed.control, device);
-        problem = `${ago(failed.last.at, this._now)}, ${linkFailure(failed.last.result, name)}.`;
+        problem = say`${ago(failed.last.at, this._now)}, ${linkFailure(failed.last.result, name)}.`;
       }
     }
-    const between = (i) => (i === 0 ? "" : i === links.length - 1 ? " and " : ", ");
+    const targets = listParts(
+      links.map((l) => html`<b>${this._entityName(l.target, l.control, device)}</b>`),
+    );
+    let rule = does(targets, position);
+    if (how.length) rule = html`${rule} at ${how.join(", ")}`;
+    if (color !== undefined) {
+      rule = html`${rule} in
+        <span
+          class="swatch"
+          role="img"
+          aria-label="the color ${color}"
+          title=${color}
+          style="background: ${color}"
+        ></span>`;
+    }
     const turn = (event) => {
       // Back to what Lit knows, so that it sees every change
       event.target.checked = !link.paused;
@@ -338,25 +367,11 @@ export const DirectControl = (Base) => class extends Base {
         <span class="side">
           ${this._renderStateIcon(find(link.target, link.control), "lightbulb-outline")}
           <span>
-            ${does}
-            ${links.map(
-              (l, i) => html`${between(i)}<b>${this._entityName(l.target, l.control, device)}</b>`,
-            )}${how.length ? ` at ${how.join(", ")}` : nothing}
-            ${position === undefined ? nothing : `to ${position}%`}
-            ${color === undefined
-              ? nothing
-              : html`in
-                  <span
-                    class="swatch"
-                    role="img"
-                    aria-label="the color ${color}"
-                    title=${color}
-                    style="background: ${color}"
-                  ></span>`}
-            ${seconds === null ? nothing : html`<small>${again} ${end}</small>`}
+            ${rule}
+            ${seconds === null ? nothing : html`<small>${end}</small>`}
             ${command === "NEXT" ? html`<small>The next one with each press</small>` : nothing}
             ${ran && !link.paused && !failed
-              ? html`<small class="last">${ran} ${ago(last.at, this._now).toLowerCase()}</small>`
+              ? html`<small class="last">${ran(ago(last.at, this._now).toLowerCase())}</small>`
               : nothing}
           </span>
         </span>
@@ -377,23 +392,23 @@ export const DirectControl = (Base) => class extends Base {
                 role="switch"
                 class="switch"
                 aria-label="On"
-                title=${link.paused ? "Turn on again" : "Turn off for now"}
+                title=${link.paused ? say`Turn on again` : say`Turn off for now`}
                 .checked=${!link.paused}
                 @change=${turn}
               />
               ${canTry
                 ? this._renderIconButton(
                     "play",
-                    "Try it now",
+                    say`Try it now`,
                     () => this._tryLinks(bridge, links),
                     this._trying === tryId,
                   )
                 : nothing}
-              ${this._renderIconButton("pencil", "Change", () => {
+              ${this._renderIconButton("pencil", say`Change`, () => {
                 this._dialog = this._linkDialog(device, bridge, links);
               })}`
           : nothing}
-        ${this._renderIconButton("close", "Remove", () => this._removeLinks(bridge, links))}
+        ${this._renderIconButton("close", say`Remove`, () => this._removeLinks(bridge, links))}
       </span>
     </li>`;
   }
@@ -571,10 +586,14 @@ export const DirectControl = (Base) => class extends Base {
       });
 
     const delays = trigger.kind === "event" ? LINK_DELAYS : [0, ...LINK_DELAYS];
-    const delayLabel = { event: "After", state: "After that ends", value: "After that" }[trigger.kind];
+    const delayLabel = {
+      event: say`After`,
+      state: say`After that ends`,
+      value: say`After that`,
+    }[trigger.kind];
     const delayText = (s) => {
-      if (s === "own") return "Another time";
-      return s ? linkDelay(s) : "At once";
+      if (s === "own") return say`Another time`;
+      return s ? linkDelay(s) : say`At once`;
     };
     const pickDelay = (s) =>
       s === "own" ? { own: true, ...ownDelay(seconds) } : { own: false, seconds: s };
@@ -583,19 +602,26 @@ export const DirectControl = (Base) => class extends Base {
       if (ends) return {};
       return { seconds: trigger.kind === "event" ? 300 : (usualSeconds ?? 0), own: false };
     };
-    const otherSide = trigger.when === "above" ? "below" : "above";
+    const isAbove = trigger.when === "above";
     const now = trigger.kind === "value" ? this._stateNow(trigger.entity) : "";
     let endHint = "";
     if (ends && trigger.kind === "event") {
-      const stays = { ON: " What is on already stays on.", OFF: " What is off already stays off." };
+      const again = say`If it happens again, the time starts again.`;
+      const stays = {
+        ON: say`What is on already stays on.`,
+        OFF: say`What is off already stays off.`,
+      }[command];
       endHint =
         command === "TOGGLE"
-          ? "A press turns it on for this time. A press while it is on turns it off at once."
-          : `If it happens again, the time starts again.${stays[command] ?? ""}`;
+          ? say`A press turns it on for this time. A press while it is on turns it off at once.`
+          : [again, stays].filter(Boolean).join(" ");
     } else if (ends) {
-      endHint = "If the sensor falls silent, that counts as the end.";
+      endHint = say`If the sensor falls silent, that counts as the end.`;
     } else if (trigger.kind === "value" && end !== undefined) {
-      endHint = `It happens again only after the value was ${otherSide} ${withUnit(end, trigger.unit)} in between.`;
+      const limit = withUnit(end, trigger.unit);
+      endHint = isAbove
+        ? say`It happens again only after the value was below ${limit} in between.`
+        : say`It happens again only after the value was above ${limit} in between.`;
     }
     // The bridge keeps one answer to the same thing for each control
     const placed = (l) => [l.source, l.trigger, l.when, l.target, l.control].join(" ");
@@ -643,7 +669,7 @@ export const DirectControl = (Base) => class extends Base {
         </select>
       </label>
       ${trigger.kind === "value"
-        ? html`${ask(`${capital(trigger.when)}${unit}`, begin, {}, (n) => ({
+        ? html`${ask(`${isAbove ? say`Above` : say`Below`}${unit}`, begin, {}, (n) => ({
               begin: n,
               end: undefined,
             }))}
@@ -654,7 +680,7 @@ export const DirectControl = (Base) => class extends Base {
         <div class="picks" role="group" aria-labelledby="link-controls">
           ${controls.map(
             (c) =>
-              html`<label class="pick" title=${fits(c) ? "" : "It can't do the same as the others"}>
+              html`<label class="pick" title=${fits(c) ? "" : say`It can't do the same as the others`}>
                 <input
                   type="checkbox"
                   .checked=${chosen.includes(c)}
@@ -668,21 +694,21 @@ export const DirectControl = (Base) => class extends Base {
         </div>
       </div>
       ${chosen.length
-        ? chips("Do this", "link-command", commands, command, (c) => COMMANDS[c]?.[0] ?? c, (c) => ({
+        ? chips(say`Do this`, "link-command", commands, command, (c) => (COMMANDS[c] ? sayMarked(COMMANDS[c][0]) : c), (c) => ({
             command: c,
           }))
         : nothing}
       ${canDim
-        ? ask("Brightness (%)", percent, { min: 1, max: 100, optional: "As it was" }, (n) => ({
+        ? ask(say`Brightness (%)`, percent, { min: 1, max: 100, optional: say`As it was` }, (n) => ({
             percent: n,
           }))
         : nothing}
       ${tints.length > 1
         ? choose(
-            "Light color",
+            say`Light color`,
             tints,
             tint,
-            (t) => ({ white: "Warm or cold white", color: "A color" })[t] ?? "As it was",
+            (t) => ({ white: say`Warm or cold white`, color: say`A color` })[t] ?? say`As it was`,
             (t) =>
               t === "white"
                 ? { tint: t, kelvin: dialog.kelvin ?? Math.min(kelvins[1], Math.max(kelvins[0], 2700)) }
@@ -691,7 +717,7 @@ export const DirectControl = (Base) => class extends Base {
         : nothing}
       ${tint === "white"
         ? html`${ask(
-              "Color temperature (K)",
+              say`Color temperature (K)`,
               kelvin,
               { min: kelvins[0], max: kelvins[1], step: 1 },
               (n) => ({ kelvin: n }),
@@ -711,14 +737,14 @@ export const DirectControl = (Base) => class extends Base {
         : nothing}
       ${sameSpeeds
         ? ask(
-            `Speed (${speeds[0]} to ${speeds[1]})`,
+            say`Speed (${speeds[0]} to ${speeds[1]})`,
             speed,
-            { min: speeds[0], max: speeds[1], step: 1, optional: "As it was" },
+            { min: speeds[0], max: speeds[1], step: 1, optional: say`As it was` },
             (n) => ({ speed: n }),
           )
         : nothing}
       ${command === "POSITION"
-        ? html`${ask("Position (%)", position, { min: 0, max: 100, step: 1 }, (n) => ({
+        ? html`${ask(say`Position (%)`, position, { min: 0, max: 100, step: 1 }, (n) => ({
               position: n,
             }))}
             <p class="hint">0% is closed, and 100% is open.</p>`
@@ -726,18 +752,18 @@ export const DirectControl = (Base) => class extends Base {
       ${command === "NEXT"
         ? html`<p class="hint">
             ${commands.includes("STOP")
-              ? "Each press does the next of open, stop, close and stop."
-              : "Each press opens it or closes it, in turn."}
+              ? say`Each press does the next of open, stop, close and stop.`
+              : say`Each press opens it or closes it, in turn.`}
           </p>`
         : nothing}
       ${canEnd
-        ? chips("And then", "link-end", [null, again], ends ? again : null, (o) => o ?? "Nothing", (o) =>
+        ? chips(say`And then`, "link-end", [null, again], ends ? again : null, (o) => (o ? sayMarked(o) : say`Nothing`), (o) =>
             o ? startEnd() : { seconds: null, own: false },
           )
         : nothing}
       ${ends && trigger.kind === "value"
         ? ask(
-            `${capital(otherSide)}${unit}`,
+            `${isAbove ? say`Below` : say`Above`}${unit}`,
             end,
             trigger.when === "above" ? { max: begin } : { min: begin },
             (n) => ({ end: n }),
@@ -747,16 +773,16 @@ export const DirectControl = (Base) => class extends Base {
       ${isOwn
         ? html`<div class="pair">
             ${ask(
-              "How long",
+              say`How long`,
               dialog.amount,
               { min: 1, max: Math.floor(MAX_LINK_DELAY / unitSize), step: 1 },
               (n) => ({ amount: n }),
             )}
             ${choose(
-              "Unit",
+              say`Unit`,
               LINK_UNITS,
               LINK_UNITS.find(([size]) => size === unitSize),
-              ([, name]) => capital(name),
+              ([, name]) => sayMarked(name),
               ([size]) => ({ unit: size }),
             )}
           </div>`
@@ -776,14 +802,14 @@ export const DirectControl = (Base) => class extends Base {
         )}
       <p class="hint">
         ${dialog.paused
-          ? "This is turned off for now, and stays off."
-          : "The bridge does this by itself. If an automation already does the same, turn it off, or both will act."}
+          ? say`This is turned off for now, and stays off.`
+          : say`The bridge does this by itself. If an automation already does the same, turn it off, or both will act.`}
       </p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
         <button class="primary" ?disabled=${dialog.busy || !command}>
-          ${dialog.links ? "Save" : "Add"}
+          ${dialog.links ? say`Save` : say`Add`}
         </button>
       </div>
     </form>`;

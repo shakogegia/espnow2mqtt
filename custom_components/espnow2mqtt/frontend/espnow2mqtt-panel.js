@@ -2,9 +2,12 @@
 // It gets its data from websocket.py and takes colors and sizes from Home Assistant's theme.
 // Each part of the page has a file of its own, and this one puts them together.
 
-import { LitElement, html, nothing } from "./lit.js";
+import { LitElement, nothing } from "./lit.js";
+import { html } from "./html.js";
 import { styles } from "./styles.js";
 import { DOMAIN, HOME, DOCS, MQTT_SETTINGS, icon, changes } from "./words.js";
+import { languageFor, loadLanguage, setTexts, say } from "./language.js";
+import { sayBridge } from "./bridge-texts.js";
 import { Status } from "./status.js";
 import { Firmware } from "./firmware.js";
 import { Bridge } from "./bridge.js";
@@ -34,6 +37,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
     panel: { attribute: false },
     _data: { state: true },
     _error: { state: true },
+    _language: { state: true },
     _dialog: { state: true },
     _query: { state: true },
     _sort: { state: true },
@@ -78,7 +82,10 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
   }
 
   willUpdate(changed) {
-    if (changed.has("hass") && this.isConnected) this._subscribe();
+    if (changed.has("hass") && this.isConnected) {
+      this._subscribe();
+      this._loadLanguage();
+    }
     const from = changed.get("route")?.path;
     // Before the new page is there, because a shorter one moves the window by itself
     if (from !== undefined && this._macIn(from) === undefined) this._listAt = window.scrollY;
@@ -124,7 +131,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
       type: `${DOMAIN}/subscribe`,
     });
     this._unsubscribe.catch((error) => {
-      this._error = error.message;
+      this._error = this._errorText(error);
     });
     this._unsubscribeFlows = this.hass.connection.subscribeMessage(
       (changes) => this._receiveFlows(changes),
@@ -167,8 +174,39 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
 
   // Data
 
-  _call(type, message = {}) {
-    return this.hass.callWS({ type: `${DOMAIN}/${type}`, ...message });
+  async _call(type, message = {}) {
+    try {
+      return await this.hass.callWS({ type: `${DOMAIN}/${type}`, ...message });
+    } catch (error) {
+      throw new Error(this._errorText(error));
+    }
+  }
+
+  // The texts of the page, and those of the integration's errors
+  async _loadLanguage() {
+    const code = languageFor(this.hass.language);
+    if (code === this._asked) return;
+    this._asked = code;
+    const errors =
+      code === "en" ? undefined : this.hass.loadBackendTranslation("exceptions", DOMAIN).catch(() => undefined);
+    const [texts, localize] = await Promise.all([loadLanguage(code), errors]);
+    if (this._asked !== code) return;
+    setTexts(code, texts);
+    this._localizeError = localize;
+    this._language = code;
+  }
+
+  // An error of the integration, which has its English text and the key of its translation
+  _errorText(error) {
+    if (typeof error === "string") return error;
+    const { message, translation_key: key, translation_placeholders: values } = error;
+    if (!key || !this._localizeError) return message;
+    const own = Object.entries(values ?? {}).map(([name, value]) => [name, sayBridge(String(value))]);
+    const text = this._localizeError(
+      `component.${DOMAIN}.exceptions.${key}.message`,
+      Object.fromEntries(own),
+    );
+    return text || message;
   }
 
   // Navigation
@@ -191,7 +229,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
   // The page
 
   render() {
-    if (!this.hass) return nothing;
+    if (!this.hass || !this._language) return nothing;
     const mac = this._macIn(this.route?.path);
     const device = mac && this._data?.devices?.find((d) => d.mac === mac);
     return html`
@@ -219,7 +257,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
     }
     return html`<header>
       ${button}
-      <h1 tabindex="-1">${mac ? (device ? this._name(device) : "Device") : "ESP-NOW"}</h1>
+      <h1 tabindex="-1">${mac ? (device ? this._name(device) : say`Device`) : "ESP-NOW"}</h1>
       <a class="icon" href=${DOCS} target="_blank" rel="noreferrer" aria-label="Help">
         ${icon("help-circle-outline")}
       </a>
@@ -228,20 +266,20 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
 
   _renderBody(mac, device) {
     const data = this._data;
-    if (this._error) return this._renderNotice("alert-circle-outline", "The page can't load", this._error);
+    if (this._error) return this._renderNotice("alert-circle-outline", say`The page can't load`, this._error);
     if (!data) return html`<div class="loading" role="status">Loading</div>`;
     if (!data.loaded) {
       return this._renderNotice(
         "alert-circle-outline",
-        "ESP-NOW is not running",
-        "Check the ESP-NOW integration under Settings, Devices & services.",
+        say`ESP-NOW is not running`,
+        say`Check the ESP-NOW integration under Settings, Devices & services.`,
       );
     }
     if (mac && !device) {
       return this._renderNotice(
         "help-network-outline",
-        "This device is not paired",
-        "It was forgotten, or it has another address.",
+        say`This device is not paired`,
+        say`It was forgotten, or it has another address.`,
         html`<button class="primary" @click=${() => this._go(HOME)}>Show all devices</button>`,
       );
     }

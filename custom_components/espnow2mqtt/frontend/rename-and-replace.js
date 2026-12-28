@@ -1,8 +1,10 @@
 // The dialogs that rename, replace, forget and remove devices and bridges.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
 import { HOME, DOCS, macWithColons, SETTINGS, changes } from "./words.js";
+import { say } from "./language.js";
 
 export const RenameAndReplace = (Base) => class extends Base {
   // The other dialogs
@@ -100,7 +102,7 @@ export const RenameAndReplace = (Base) => class extends Base {
               return users.length ? { done: before } : undefined;
             })}
         >
-          ${dialog.busy ? "Replacing" : "Replace"}
+          ${dialog.busy ? say`Replacing` : say`Replace`}
         </button>
       </div>
     `;
@@ -126,8 +128,8 @@ export const RenameAndReplace = (Base) => class extends Base {
       ${kept.length
         ? html`<p>
             ${kept.length === 1
-              ? "One entity takes over the old ID, with its history and settings:"
-              : `${kept.length} entities take over the old IDs, with their history and settings:`}
+              ? say`One entity takes over the old ID, with its history and settings:`
+              : say`${kept.length} entities take over the old IDs, with their history and settings:`}
           </p>
           <ul class="names">
             ${kept.map((id) => html`<li>${id}</li>`)}
@@ -224,7 +226,7 @@ export const RenameAndReplace = (Base) => class extends Base {
               return before.users.length ? { done: true } : undefined;
             })}
         >
-          ${dialog.busy ? "Replacing" : "Replace"}
+          ${dialog.busy ? say`Replacing` : say`Replace`}
         </button>
       </div>
     `;
@@ -246,8 +248,8 @@ export const RenameAndReplace = (Base) => class extends Base {
         <h2 id="dialog-title">Remove ${name} from Home Assistant?</h2>
         <p>
           ${online
-            ? "The bridge didn't confirm that it forgot the device. It may not know the device any more."
-            : "The bridge is offline, so it can't forget the device now."}
+            ? say`The bridge didn't confirm that it forgot the device. It may not know the device any more.`
+            : say`The bridge is offline, so it can't forget the device now.`}
           You can remove the device from Home Assistant only. If the bridge still knows it, the
           device comes back when the bridge reconnects.
         </p>
@@ -288,7 +290,7 @@ export const RenameAndReplace = (Base) => class extends Base {
               return undefined;
             })}
         >
-          ${dialog.busy ? "Forgetting" : "Forget"}
+          ${dialog.busy ? say`Forgetting` : say`Forget`}
         </button>
       </div>
     `;
@@ -324,7 +326,7 @@ export const RenameAndReplace = (Base) => class extends Base {
     const [title, text] = this._return(restore);
     return html`
       <h2 id="dialog-title">${title}</h2>
-      <p role="status">${text} ${restore.done_at ? nothing : "You don't have to pair them."}</p>
+      <p role="status">${text} ${restore.done_at ? nothing : say`You don't have to pair them.`}</p>
       <div class="buttons">
         <button class="primary" @click=${() => this._close()}>Done</button>
       </div>
@@ -350,8 +352,8 @@ export const RenameAndReplace = (Base) => class extends Base {
       return html`<h2 id="dialog-title">The new bridge is connected</h2>
         <p role="status">
           ${this._hasBackup(bridge) || bridge.backup_state === "none"
-            ? "It takes the devices from the backup, which takes about a minute."
-            : "It looks for the backup of your devices. Its card says if something is missing."}
+            ? say`It takes the devices from the backup, which takes about a minute.`
+            : say`It looks for the backup of your devices. Its card says if something is missing.`}
         </p>
         ${close}`;
     }
@@ -366,7 +368,7 @@ export const RenameAndReplace = (Base) => class extends Base {
           Unplug the old bridge, and don't use it as a bridge again.
           ${dialog.works
             ? html`<span role="status">
-                ${bridge.online ? "It is still on. This window shows when it is off." : "It is off now."}
+                ${bridge.online ? say`It is still on. This window shows when it is off.` : say`It is off now.`}
               </span>`
             : nothing}
         </li>
@@ -376,20 +378,20 @@ export const RenameAndReplace = (Base) => class extends Base {
         </li>
         <li>
           ${usb
-            ? "Plug it into the computer with Home Assistant, and select its port. If the port has the same name as before, there is nothing to select."
+            ? say`Plug it into the computer with Home Assistant, and select its port. If the port has the same name as before, there is nothing to select.`
             : found.length
               ? html`Home Assistant has found <strong>${found.map(({ name }) => name).join(", ")}</strong>.`
-              : "Add it when Home Assistant finds it. This window shows when it does."}
+              : say`Add it when Home Assistant finds it. This window shows when it does.`}
           ${usb || found.length
             ? html`<a href=${path} @click=${(event) => this._link(event, path)}>
-                ${usb ? "Select the port" : "Add"}
+                ${usb ? say`Select the port` : say`Add`}
               </a>`
             : nothing}
         </li>
         <li>
           ${this._hasBackup(bridge)
-            ? "Wait about a minute. Its devices come back by themselves, and you don't have to pair them."
-            : "Pair the devices again, because this bridge has no backup. They keep their names."}
+            ? say`Wait about a minute. Its devices come back by themselves, and you don't have to pair them.`
+            : say`Pair the devices again, because this bridge has no backup. They keep their names.`}
         </li>
       </ol>
       ${others && this._hasBackup(bridge)

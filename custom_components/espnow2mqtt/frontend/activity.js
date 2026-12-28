@@ -1,8 +1,10 @@
 // What happened lately.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
 import { ACTIVITY_ROWS, DOCS, icon, clock, isProblem, ACTIVITY } from "./words.js";
+import { say } from "./language.js";
 
 export const Activity = (Base) => class extends Base {
   // In Home Assistant's words, such as "open" for a door that is on
@@ -48,7 +50,7 @@ export const Activity = (Base) => class extends Base {
       <div class="heading">
         <h2 class="grow">Log</h2>
         <button class=${log.on ? "" : "primary"} ?disabled=${!ready} @click=${() => turn(!log.on)}>
-          ${log.on ? "Stop" : "Show the log"}
+          ${log.on ? say`Stop` : say`Show the log`}
         </button>
       </div>
       ${log.lines.length
@@ -60,8 +62,8 @@ export const Activity = (Base) => class extends Base {
         : nothing}
       <p class="hint">
         ${log.on
-          ? "Every line that the device writes arrives here. It stops by itself after 10 minutes."
-          : "Read what the device writes to its log, without a cable. Each line is cut after 120 characters."}
+          ? say`Every line that the device writes arrives here. It stops by itself after 10 minutes.`
+          : say`Read what the device writes to its log, without a cable. Each line is cut after 120 characters.`}
       </p>
     </section>`;
   }
@@ -137,7 +139,8 @@ export const Activity = (Base) => class extends Base {
     const named = {
       ...entry,
       name: device ? this._name(device) : entry.name,
-      bridge: bridge ? this._bridgeName(bridge) : "Bridge",
+      bridge: bridge ? this._bridgeName(bridge) : say`Bridge`,
+      isOnlyBridge: !bridge,
       state: this._stateThen(device, entry),
       detail: entry.type.startsWith("update") ? this._version(entry.detail) : entry.detail,
       since: entry.since && this._when(entry.since),

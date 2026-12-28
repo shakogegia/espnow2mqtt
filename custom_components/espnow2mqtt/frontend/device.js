@@ -1,10 +1,13 @@
 // The page of one device.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
 import {
   HOME, DOCS, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, batteryLife, lifeText, macWithColons,
+  percentText,
 } from "./words.js";
+import { say } from "./language.js";
 
 export const Device = (Base) => class extends Base {
   // One device
@@ -17,29 +20,29 @@ export const Device = (Base) => class extends Base {
     const rssi = this._rssi(device);
     const strength = rssi === null ? null : signal(rssi);
     // After its start, a bridge waits for enough packets before it says how many get lost
-    const missing = device.rssi === null ? "Unknown" : "Measuring";
-    const loss = device.loss === null ? missing : `${device.loss}%`;
+    const missing = device.rssi === null ? say`Unknown` : say`Measuring`;
+    const loss = device.loss === null ? missing : percentText(device.loss);
     const manyBridges = this._data.bridges.length > 1 && bridge;
-    const receiver = manyBridges ? this._bridgeName(bridge) : "Bridge";
-    const direct = device.long_range ? `${receiver}, in Long Range mode` : receiver;
+    const receiver = manyBridges ? this._bridgeName(bridge) : say`Bridge`;
+    const direct = device.long_range ? say`${receiver}, in Long Range mode` : receiver;
     const facts = [
       [
-        near ? `Signal at ${near}` : "Signal",
-        strength ? `${strength.word}, ${rssi} dBm` : via ? "Not measured" : "Unknown",
+        near ? say`Signal at ${near}` : say`Signal`,
+        strength ? `${strength.word}, ${rssi} dBm` : via ? say`Not measured` : say`Unknown`,
         strength?.tone === "good" ? "" : strength?.tone,
       ],
-      ["Packet loss", loss, lossTone(device.loss)],
-      ["Connected through", this._viaText(device) ?? (device.route ? direct : "Unknown")],
-      this._canChooseConnection(device) && ["Connection", this._connectionText(device)],
-      battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
-      device.awake_ms && ["Awake", awakeText(device)],
+      [say`Packet loss`, loss, lossTone(device.loss)],
+      [say`Connected through`, this._viaText(device) ?? (device.route ? direct : say`Unknown`)],
+      this._canChooseConnection(device) && [say`Connection`, this._connectionText(device)],
+      battery !== null && [say`Battery`, percentText(battery), battery < LOW_BATTERY ? "bad" : ""],
+      device.awake_ms && [say`Awake`, awakeText(device)],
       (device.update || device.sw_version) && [
-        "Firmware",
+        say`Firmware`,
         device.update ? this._version(device.update.installed) : device.sw_version,
       ],
-      ["espnow2mqtt", device.library || "Unknown"],
-      ["Address", macWithColons(device.mac)],
-      manyBridges && (via || !device.route) && ["Bridge", this._bridgeName(bridge)],
+      ["espnow2mqtt", device.library || say`Unknown`],
+      [say`Address`, macWithColons(device.mac)],
+      manyBridges && (via || !device.route) && [say`Bridge`, this._bridgeName(bridge)],
     ].filter(Boolean);
     const takesFiles = Boolean(device.update && this._data.firmware_key);
     const firmwareFirst = takesFiles && this._needsFirmware(device);
@@ -64,13 +67,13 @@ export const Device = (Base) => class extends Base {
         <div class="heading">
           <span class="badge ${tone}">${icon("chip")}</span>
           <div class="grow">
-            <h2>${device.model || "Device"}</h2>
+            <h2>${device.model || say`Device`}</h2>
             <p class="status">
               <span class="dot ${tone}"></span>
               ${[
                 device.last_seen
-                  ? `Seen ${ago(device.last_seen, this._now).toLowerCase()}`
-                  : "Not seen yet",
+                  ? say`Seen ${ago(device.last_seen, this._now).toLowerCase()}`
+                  : say`Not seen yet`,
                 this._area(device),
               ]
                 .filter(Boolean)
@@ -79,12 +82,12 @@ export const Device = (Base) => class extends Base {
           </div>
           <div class="icons">
             ${this._identify(device)
-              ? this._renderIconButton("crosshairs-question", "Show which one it is", () =>
+              ? this._renderIconButton("crosshairs-question", say`Show which one it is`, () =>
                   this._showWhichOne(device),
                 )
               : nothing}
             ${device.device_id
-              ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
+              ? html`${this._renderIconButton("pencil-outline", say`Edit`, () =>
                     this._openRename(device.device_id, this._name(device), device.name),
                   )}
                   ${this._renderDeviceLink(device.device_id)}`
@@ -98,7 +101,7 @@ export const Device = (Base) => class extends Base {
           )}
         </dl>
         ${via && rssi === null
-          ? html`<p class="hint">${this._whyNoSignal(device, "this device")}</p>`
+          ? html`<p class="hint">${this._whyNoSignal(device)}</p>`
           : nothing}
         <div class="buttons">
           ${bridge?.online
@@ -145,27 +148,27 @@ export const Device = (Base) => class extends Base {
     return html`<section class="card">
       <div class="heading">
         <h2 class="grow">
-          ${life ? `Its battery lasts ${lifeText(life.days)}` : "How long does its battery last?"}
+          ${life ? say`Its battery lasts ${lifeText(life.days)}` : say`How long does its battery last?`}
         </h2>
         <button
           class=${life ? "text" : ""}
           @click=${() => (this._dialog = { kind: "battery", mac: device.mac })}
         >
-          ${life ? "Change" : "Estimate"}
+          ${life ? say`Change` : say`Estimate`}
         </button>
       </div>
       <p class="hint">
         ${life
           ? html`This is an estimate for a full lithium battery with ${capacity} mAh and ${current} µA
-              in deep sleep. The device uses ${awake}% of its power while it is awake, and
-              ${100 - awake}% in deep sleep.
+              in deep sleep. The device uses ${percentText(awake)} of its power while it is awake, and
+              ${percentText(100 - awake)} in deep sleep.
               ${awake >= 50
-                ? "To make it last longer, let the device sleep for longer or wake for a shorter time."
-                : "To make it last longer, use a board that needs less in deep sleep."}
+                ? say`To make it last longer, let the device sleep for longer or wake for a shorter time.`
+                : say`To make it last longer, use a board that needs less in deep sleep.`}
               <a href="${DOCS}/battery#make-the-battery-last" target="_blank" rel="noreferrer"
                 >More about it</a
               >`
-          : "Say which battery the device has, to see about how many months that is."}
+          : say`Say which battery the device has, to see about how many months that is.`}
       </p>
     </section>`;
   }
@@ -308,10 +311,12 @@ export const Device = (Base) => class extends Base {
       </label>
       <p class="hint">
         ${canSet
-          ? `If the way that you choose doesn't work, the device uses another one until it does. ${
-              device.awake ? "The change" : "The device sleeps, so the change"
-            } shows after its next reports. An update always takes the best way.`
-          : `To choose, ${bridge ? this._bridgeName(bridge) : "the bridge"} needs a newer version. Install its update first.`}
+          ? device.awake
+            ? say`If the way that you choose doesn't work, the device uses another one until it does. The change shows after its next reports. An update always takes the best way.`
+            : say`If the way that you choose doesn't work, the device uses another one until it does. The device sleeps, so the change shows after its next reports. An update always takes the best way.`
+          : bridge
+            ? say`To choose, ${this._bridgeName(bridge)} needs a newer version. Install its update first.`
+            : say`To choose, the bridge needs a newer version. Install its update first.`}
       </p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
@@ -350,16 +355,16 @@ export const Device = (Base) => class extends Base {
       </li>`;
     }
     const state = this.hass.states[entity.entity_id];
-    let text = "Disabled";
+    let text = say`Disabled`;
     if (state) {
       const isTime = /^\d{4}-\d\d-\d\dT/.test(state.state);
       const isKnown = !["unknown", "unavailable"].includes(state.state);
-      if (state.entity_id.startsWith("button.")) text = "Button";
+      if (state.entity_id.startsWith("button.")) text = say`Button`;
       else if (state.attributes.mode === "password" && isKnown) text = "••••••••";
       else if (isTime) text = ago(state.state, this._now);
       else if (state.entity_id.startsWith("event.") && state.state === "unknown") {
         const isPressed = ["button", "doorbell"].includes(state.attributes.device_class);
-        text = isPressed ? "Not pressed yet" : "Nothing yet";
+        text = isPressed ? say`Not pressed yet` : say`Nothing yet`;
       }
       else text = this.hass.formatEntityState(state);
     }

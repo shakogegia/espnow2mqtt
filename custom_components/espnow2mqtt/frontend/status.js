@@ -3,8 +3,10 @@
 
 import {
   LOW_BATTERY, RELAY_SIGNAL_SINCE, FIRST_RELAY_SINCE, DIRECT, FIRST_RELAY_SIGNAL_SINCE, icon, signal, duration, ago,
-  isNewer, count, clock, STARTS, AGAIN, AGAIN_TIMES, AGAIN_WHILE, changes,
+  isNewer, clock, percentText, STARTS, AGAIN, AGAIN_TIMES, AGAIN_WHILE, changes,
 } from "./words.js";
+import { say, listOf } from "./language.js";
+import { sayBridge } from "./bridge-texts.js";
 
 export const Status = (Base) => class extends Base {
   _bridge(name) {
@@ -70,7 +72,7 @@ export const Status = (Base) => class extends Base {
   _via(device) {
     const relay = this._relay(device);
     if (relay) return this._name(relay);
-    return device.route && device.route !== "Bridge" ? device.route : undefined;
+    return device.route && device.route !== "Bridge" ? device.route : undefined; // not translated
   }
 
   // The name of the relay before that one, if there are two and the last one said it
@@ -85,7 +87,7 @@ export const Status = (Base) => class extends Base {
     const via = this._via(device);
     if (!via || !(device.relays > 1)) return via;
     const first = this._firstRelay(device);
-    return first ? `${first}, then ${via}` : `${via} (${device.relays} relays)`;
+    return first ? say`${first}, then ${via}` : say`${via} (${device.relays} relays)`;
   }
 
   // The relay that hears the device itself: the only one, or the first one of two. If the last one
@@ -99,17 +101,18 @@ export const Status = (Base) => class extends Base {
     return this._via(device) ? (device.relay_rssi ?? null) : device.rssi;
   }
 
-  // Why nobody knows how well a relay hears the devices behind it. what is one or all of them.
-  _whyNoSignal(device, what) {
+  // Why nobody knows how well a relay hears the devices behind it, or this one
+  _whyNoSignal(device, isForAll = false) {
+    const what = isForAll ? say`the devices behind it` : say`this device`;
     const via = this._nextRelay(device);
     if (!via) {
-      return `The bridge doesn't know yet which relay is before ${this._via(device)}. That can take a few reports, and ${this._via(device)} needs espnow2mqtt ${FIRST_RELAY_SINCE} or later.`;
+      return say`The bridge doesn't know yet which relay is before ${this._via(device)}. That can take a few reports, and ${this._via(device)} needs espnow2mqtt ${FIRST_RELAY_SINCE} or later.`;
     }
     const mac = device.relays > 1 ? device.first_relay : device.relay;
     const relay = this._data.devices.find((d) => d.mac === mac);
     const bridge = this._bridge(device.bridge);
     if (relay?.model.includes("ESP8266")) {
-      return `${via} is an ESP8266, which can't measure how well it hears ${what}.`;
+      return say`${via} is an ESP8266, which can't measure how well it hears ${what}.`;
     }
     const since = device.relays > 1 ? FIRST_RELAY_SIGNAL_SINCE : RELAY_SIGNAL_SINCE;
     const isOld = (version, first) => !version || isNewer(first, version);
@@ -118,8 +121,8 @@ export const Status = (Base) => class extends Base {
       relay && isOld(relay.library, RELAY_SIGNAL_SINCE) && via,
     ].filter(Boolean);
     return old.length
-      ? `To see how well ${via} hears ${what}, update ${old.join(" and ")} to espnow2mqtt ${since} or later.`
-      : `${via} hasn't said yet how well it hears ${what}. That can take a few reports.`;
+      ? say`To see how well ${via} hears ${what}, update ${listOf(old)} to espnow2mqtt ${since} or later.`
+      : say`${via} hasn't said yet how well it hears ${what}. That can take a few reports.`;
   }
 
   // The relays that a device can use: those that pass something on, or could
@@ -139,17 +142,17 @@ export const Status = (Base) => class extends Base {
   // The ways that a device can go, and how to say them
   _waysFor(device) {
     return [
-      ["", "Automatic"],
-      [DIRECT, "Straight to the bridge"],
-      ...this._relaysFor(device).map((relay) => [relay.mac, `Through ${this._name(relay)}`]),
+      ["", say`Automatic`],
+      [DIRECT, say`Straight to the bridge`],
+      ...this._relaysFor(device).map((relay) => [relay.mac, say`Through ${this._name(relay)}`]),
     ];
   }
 
   // What the user chose, or how it is without that
   _connectionText(device) {
-    if (!device.connection) return "Automatic";
-    if (device.connection === DIRECT) return "Straight to the bridge";
-    return `Through ${this._name(this._data.devices.find((d) => d.mac === device.connection))}`;
+    if (!device.connection) return say`Automatic`;
+    if (device.connection === DIRECT) return say`Straight to the bridge`;
+    return say`Through ${this._name(this._data.devices.find((d) => d.mac === device.connection))}`;
   }
 
   _lossAdvice(device, via) {
@@ -159,18 +162,20 @@ export const Status = (Base) => class extends Base {
       const near = this._nextRelay(device) ?? via;
       const isRelayGood = device.rssi !== null && signal(device.rssi).tone === "good";
       if (rssi === null || isGood === isRelayGood) {
-        return `Move it closer to ${near}, or ${via} closer to the bridge.`;
+        return say`Move it closer to ${near}, or ${via} closer to the bridge.`;
       }
-      return isGood ? `Move ${via} closer to the bridge.` : `Move it closer to ${near}.`;
+      return isGood ? say`Move ${via} closer to the bridge.` : say`Move it closer to ${near}.`;
     }
-    if (!isGood) return "Move it closer to the bridge, or put a relay in between.";
-    const near = "Its signal is good, so the distance is not the cause.";
+    if (!isGood) return say`Move it closer to the bridge, or put a relay in between.`;
+    const near = say`Its signal is good, so the distance is not the cause.`;
     // Only firmware that is newer than that says its version of espnow2mqtt
-    return device.model.includes("ESP8266") && !device.library
-      ? `${near} Firmware with espnow2mqtt before 0.6.0 loses about half of them on an ESP8266, so update it if yours is older.`
-      : `${near} It can be other Wi-Fi traffic on the same channel. Try another channel ${
-          this._bridge(device.bridge)?.can_set_channel ? "in the settings of the bridge" : "on the router"
-        }.`;
+    let advice = say`It can be other Wi-Fi traffic on the same channel. Try another channel on the router.`;
+    if (device.model.includes("ESP8266") && !device.library) {
+      advice = say`Firmware with espnow2mqtt before 0.6.0 loses about half of them on an ESP8266, so update it if yours is older.`;
+    } else if (this._bridge(device.bridge)?.can_set_channel) {
+      advice = say`It can be other Wi-Fi traffic on the same channel. Try another channel in the settings of the bridge.`;
+    }
+    return `${near} ${advice}`;
   }
 
   // What is wrong with a device, each with an icon and what to do about it
@@ -182,21 +187,24 @@ export const Status = (Base) => class extends Base {
       // Its entities can be unavailable, so the battery is also what the integration remembers
       const silence = duration((this._now - Date.parse(device.last_seen)) / 1000);
       const behind = this._data.devices.filter((d) => d.relay === device.mac).length;
-      let advice = "Check its power or battery, and if it is still in range.";
+      let advice = say`Check its power or battery, and if it is still in range.`;
       if (this._isBehindQuiet(device)) {
-        advice = `It connects through ${via}, which is silent too, so check that one first.`;
+        advice = say`It connects through ${via}, which is silent too, so check that one first.`;
       } else if (behind) {
-        advice = `${count(behind, "device")} connected through it. Check its power.`;
+        advice =
+          behind === 1
+            ? say`1 device connected through it. Check its power.`
+            : say`${behind} devices connected through it. Check its power.`;
       } else if (this._isBatteryLow(device) || device.low_battery) {
-        advice = "Its battery was low, so it is probably empty. Replace or charge it.";
+        advice = say`Its battery was low, so it is probably empty. Replace or charge it.`;
       }
       const texts = [
-        `No report for ${silence}.`,
+        say`No report for ${silence}.`,
         device.expire_after
           ? device.expire_after < 60
-            ? "It should report more than once a minute."
-            : `It should report at least every ${duration(device.expire_after)}.`
-          : device.interval && !device.awake && `Before that, it reported every ${duration(device.interval)}.`,
+            ? say`It should report more than once a minute.`
+            : say`It should report at least every ${duration(device.expire_after)}.`
+          : device.interval && !device.awake && say`Before that, it reported every ${duration(device.interval)}.`,
         advice,
       ];
       problems.push({ symbol: "clock-alert-outline", tone: "warn", text: texts.filter(Boolean).join(" ") });
@@ -205,16 +213,17 @@ export const Status = (Base) => class extends Base {
       problems.push({
         symbol: "shape-outline",
         tone: "bad",
-        text: `The bridge can't use what this device sends, because ${device.problem}.`,
+        text: say`The bridge can't use what this device sends, because ${sayBridge(device.problem)}.`,
       });
     }
     if (!isQuiet && device.connection && device.choice_failed) {
-      const isDirect = device.connection === DIRECT;
-      const way = isDirect ? "without a relay" : this._connectionText(device).replace("Through", "through");
+      const relay = this._data.devices.find((d) => d.mac === device.connection);
       problems.push({
         symbol: "transit-connection-variant",
         tone: "warn",
-        text: `It doesn't reach the bridge ${way}, so it uses another way for now. The bridge tries again by itself.`,
+        text: relay
+          ? say`It doesn't reach the bridge through ${this._name(relay)}, so it uses another way for now. The bridge tries again by itself.`
+          : say`It doesn't reach the bridge without a relay, so it uses another way for now. The bridge tries again by itself.`,
       });
     }
     if (!isQuiet && this._isBatteryLow(device)) {
@@ -222,16 +231,23 @@ export const Status = (Base) => class extends Base {
       problems.push({
         symbol: "battery-alert-variant-outline",
         tone: "bad",
-        text: `${battery === null ? "The battery is low." : `The battery is at ${battery}%.`} Replace or charge it soon.`,
+        text:
+          battery === null
+            ? say`The battery is low. Replace or charge it soon.`
+            : say`The battery is at ${percentText(battery)}. Replace or charge it soon.`,
       });
     }
     if (device.lossy && !isQuiet) {
       const rssi = this._rssi(device);
-      const isWeak = rssi !== null && signal(rssi).word === "Weak";
+      const isWeak = rssi !== null && signal(rssi).tone === "bad";
+      const loss = percentText(device.loss);
+      const lost = isWeak
+        ? say`Its signal is weak, and ${loss} of its packets get lost.`
+        : say`${loss} of its packets get lost.`;
       problems.push({
         symbol: "signal-off",
         tone: "warn",
-        text: `${isWeak ? "Its signal is weak, and " : ""}${device.loss}% of its packets get lost. ${this._lossAdvice(device, via)}`,
+        text: `${lost} ${this._lossAdvice(device, via)}`,
       });
     }
     const starts = this._startsAgain(device);
@@ -239,14 +255,14 @@ export const Status = (Base) => class extends Base {
       problems.push({
         symbol: "restart-alert",
         tone: "bad",
-        text: `${AGAIN[starts.message]} ${starts.times} times since ${this._when(starts.since)}. ${STARTS[starts.message][1]}`,
+        text: `${AGAIN[starts.message](starts.times, this._when(starts.since))} ${STARTS[starts.message][1]()}`,
       });
     }
     if (device.update?.problem && this._waitsForInstall(device)) {
       problems.push({
         symbol: "package-variant-remove",
         tone: "warn",
-        text: `The update to ${this._version(device.update.latest)} failed. ${device.update.problem}.`,
+        text: say`The update to ${this._version(device.update.latest)} failed. ${sayBridge(device.update.problem)}.`,
         update: true,
       });
     }

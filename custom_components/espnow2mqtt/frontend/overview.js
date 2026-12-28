@@ -1,8 +1,10 @@
 // The top of the first page: what was found, what is wrong and what needs a look.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
-import { html, nothing } from "./lit.js";
+import { nothing } from "./lit.js";
+import { html } from "./html.js";
 import { HOME, DOCS, icon, USB_PROBLEMS, SETTINGS } from "./words.js";
+import { say, sayMarked } from "./language.js";
 
 export const Overview = (Base) => class extends Base {
   _newBridges() {
@@ -17,7 +19,7 @@ export const Overview = (Base) => class extends Base {
     const path = "/config/integrations/dashboard";
     return html`<section class="card">
       <div class="heading">
-        <h2 class="grow">${names.length > 1 ? "New bridges" : "New bridge"} on your network</h2>
+        <h2 class="grow">${names.length > 1 ? say`New bridges on your network` : say`New bridge on your network`}</h2>
         <a class="button primary" href=${path} @click=${(event) => this._link(event, path)}>Add</a>
       </div>
       <p class="hint">
@@ -48,7 +50,7 @@ export const Overview = (Base) => class extends Base {
   }
 
   _usbProblem({ state, detail }) {
-    return html`${USB_PROBLEMS[state]}
+    return html`${sayMarked(USB_PROBLEMS[state])}
     ${detail ? html`<span class="detail">${detail}.</span>` : nothing}
     ${state === "no_port" || state === "no_bridge"
       ? html`<a href=${SETTINGS} @click=${(event) => this._link(event, SETTINGS)}>Change the port</a>.`
@@ -61,8 +63,8 @@ export const Overview = (Base) => class extends Base {
         return html`${this._renderFound()} ${this._renderStranded()}`;
       return this._renderNotice(
         "access-point-off",
-        "No bridge yet",
-        "A bridge is a small board that connects your ESP-NOW devices to Home Assistant. You can install it from your browser. When it runs, it shows up here.",
+        say`No bridge yet`,
+        say`A bridge is a small board that connects your ESP-NOW devices to Home Assistant. You can install it from your browser. When it runs, it shows up here.`,
         html`<a class="button primary" href="${DOCS}/bridges" target="_blank" rel="noreferrer">
             Set up a bridge
           </a>
