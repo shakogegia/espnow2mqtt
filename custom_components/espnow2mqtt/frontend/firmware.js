@@ -160,7 +160,10 @@ export const Firmware = (Base) => class extends Base {
 
   // What can go wrong on an ESP8266, before every install on one
   _renderRisk(devices, withNames) {
-    const names = devices.map((d) => this._name(d)).join(", ");
+    const names = devices
+      .map((d) => this._name(d))
+      .sort((a, b) => a.localeCompare(b))
+      .join(", ");
     return html`${this._renderAlert(
         "bad",
         html`<b>An ESP8266 can't go back to its old firmware.</b> ${withNames

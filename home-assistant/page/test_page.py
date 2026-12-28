@@ -3826,6 +3826,8 @@ ESP8266 = """(data) => {
         const now = window.updates === undefined ? update : window.updates && { ...update, ...window.updates };
         Object.assign(data.devices.find((d) => d.name === name), { model, update: now, build: null });
     }
+    // They come in the order in which Home Assistant heard of them
+    data.devices.sort((a, b) => (a.name < b.name ? 1 : -1));
     return data;
 }"""
 
