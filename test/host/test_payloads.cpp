@@ -179,6 +179,63 @@ TEST(hello_says_how_long_a_device_was_awake) {
   CHECK(!decode_hello(check::hex("08 00 04 04 02010000"))->wakes.has_value());
 }
 
+TEST(hello_says_why_a_device_started) {
+  Hello hello;
+  hello.start = StartReason::Crash;
+  Result<Bytes> encoded = encode(hello);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::hex("08 00 03 01 04"));
+  CHECK_EQ(encoded->size(), encode(Hello{})->size() + kStartSize);
+  CHECK(decode_hello(*encoded)->start == StartReason::Crash);
+  CHECK(decode_hello(*encode(Hello{}))->start == StartReason::None);
+
+  // A newer device can know more reasons, and say more about one
+  CHECK(decode_hello(check::hex("08 00 03 01 2a"))->start == StartReason::Other);
+  CHECK(decode_hello(check::hex("08 00 03 02 06 99"))->start == StartReason::Brownout);
+  CHECK(decode_hello(check::hex("08 00 03 00"))->start == StartReason::None);
+  // Next to the other extras
+  hello.wakes = Wakes{3, 900};
+  hello.passes_long_frames = true;
+  const Result<Hello> all = decode_hello(*encode(hello));
+  REQUIRE_OK(all);
+  CHECK(all->start == StartReason::Crash && all->wakes && all->passes_long_frames);
+}
+
+TEST(hello_carries_lines_of_the_log) {
+  Hello hello;
+  hello.lines = {{LogLevel::Warning, "hot"}, {LogLevel::Error, "no sensor"}};
+  Result<Bytes> encoded = encode(hello);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::hex("08 00 05 04 02 68 6f 74 05 0a 01 6e 6f 20 73 65 6e 73 6f 72"));
+  CHECK_EQ(encoded->size(), encode(Hello{})->size() + 2 * kLogLineSize + 3 + 9);
+  const Result<Hello> decoded = decode_hello(*encoded);
+  REQUIRE_OK(decoded);
+  REQUIRE(decoded->lines.size() == 2);
+  CHECK(decoded->lines[0].level == LogLevel::Warning && decoded->lines[0].text == "hot");
+  CHECK(decoded->lines[1].level == LogLevel::Error && decoded->lines[1].text == "no sensor");
+  CHECK(decode_hello(*encode(Hello{}))->lines.empty());
+
+  // A line has a text, of a length that the bridge can keep
+  hello.lines = {{LogLevel::Warning, ""}};
+  CHECK(!encode(hello));
+  hello.lines = {{LogLevel::Warning, std::string(kMaxLogText + 1, 'a')}};
+  CHECK(!encode(hello));
+  hello.lines = {{LogLevel::Warning, std::string(kMaxLogText, 'a')}};
+  REQUIRE_OK(encode(hello));
+  CHECK(decode_hello(*encode(hello))->lines[0].text.size() == kMaxLogText);
+  CHECK(decode_hello(check::hex("08 00 05 01 02"))->lines.empty());
+  CHECK(decode_hello(check::hex("08 00 05 00"))->lines.empty());
+  // A newer device can know more levels
+  CHECK(decode_hello(check::hex("08 00 05 02 09 61"))->lines[0].level == LogLevel::Debug);
+  CHECK(decode_hello(check::hex("08 00 05 02 00 61"))->lines[0].level == LogLevel::Debug);
+  // Next to the other extras
+  hello.start = StartReason::Watchdog;
+  hello.wakes = Wakes{3, 900};
+  const Result<Hello> all = decode_hello(*encode(hello));
+  REQUIRE_OK(all);
+  CHECK(all->lines.size() == 1 && all->start == StartReason::Watchdog && all->wakes);
+}
+
 TEST(hello_refuses_a_path_that_could_change_an_mqtt_topic) {
   for (const char* path : {"light.desk", "light.desk#brightness", "a.b", "sensor.0_x#y_1"}) {
     CHECK(valid_path(path));

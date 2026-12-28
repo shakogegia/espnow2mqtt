@@ -59,6 +59,7 @@ from esphome.components.esp32 import (
     require_mbedtls_tls_extras,
 )
 from esphome.components.esp8266.const import reserve_preferences
+from esphome.components.logger import request_log_listener
 from esphome.components.wifi import NO_WIFI_VARIANTS
 import esphome.config_validation as cv
 from esphome.const import (
@@ -161,6 +162,8 @@ CONF_RUNNING = "running"
 CONF_SIRENS = "sirens"
 CONF_SLEEP_SWITCH = "sleep_switch"
 CONF_SLEEP_WHEN_DELIVERED = "sleep_when_delivered"
+CONF_SEND_WARNINGS = "send_warnings"
+CONF_LIVE_LOG = "live_log"
 CONF_START_ACTION = "start_action"
 CONF_TARGET_HUMIDITY = "target_humidity"
 CONF_TEXTS = "texts"
@@ -198,7 +201,7 @@ TAG_SCANNER = "tag_scanner"  # the key of the entity that a device with a tag re
 
 # What the ESP8266 keeps in ESPHome's preferences, which check their own size
 FLASH_BYTES = 36  # DeviceFlash
-RTC_BYTES = 68  # DeviceRtc
+RTC_BYTES = 72  # DeviceRtc
 FOUND_BYTES = 4  # which optional entities had a value
 
 espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
@@ -868,6 +871,8 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
             cv.OnlyWith(CONF_DEEP_SLEEP_ID, "deep_sleep"): cv.use_id(DeepSleepComponent),
             cv.Optional(CONF_SLEEP_WHEN_DELIVERED, default=False): cv.boolean,
+            cv.Optional(CONF_SEND_WARNINGS, default=True): cv.boolean,
+            cv.Optional(CONF_LIVE_LOG, default=False): cv.boolean,
             cv.Optional(CONF_SLEEP_SWITCH): cv.use_id(switch.Switch),
             cv.Optional(CONF_ON_CONNECT): CONNECTION_AUTOMATION,
             cv.Optional(CONF_ON_DISCONNECT): CONNECTION_AUTOMATION,
@@ -970,6 +975,15 @@ def _final_validate(config: ConfigType) -> ConfigType:
                 presence[CONF_AWAY_AFTER],
             )
 
+    if config[CONF_LIVE_LOG]:
+        if "logger" not in full_config:
+            raise cv.Invalid("A live log needs ESPHome's 'logger'", path=[CONF_LIVE_LOG])
+        if CONF_DEEP_SLEEP_ID in config and CONF_SLEEP_SWITCH not in config:
+            raise cv.Invalid(
+                "Only a device that is always on has a live log, so with 'deep_sleep' it also "
+                "needs a 'sleep_switch'",
+                path=[CONF_LIVE_LOG],
+            )
     if config[CONF_RELAY] and CONF_DEEP_SLEEP_ID in config:
         raise cv.Invalid(
             "A relay must always be on, so it can't have 'deep_sleep'", path=[CONF_RELAY]
@@ -1158,6 +1172,12 @@ async def to_code(config: ConfigType) -> None:
             add_idf_sdkconfig_option("CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP", True)
     if CONF_SLEEP_SWITCH in config:
         cg.add(var.set_sleep_switch(await cg.get_variable(config[CONF_SLEEP_SWITCH])))
+
+    if (config[CONF_SEND_WARNINGS] or config[CONF_LIVE_LOG]) and "logger" in CORE.config:
+        # This line runs before any setup(), so Home Assistant also gets what goes wrong there
+        request_log_listener()
+        cg.add_define("USE_ESPNOW2MQTT_LOG")
+        cg.add(var.listen_to_log(config[CONF_SEND_WARNINGS], config[CONF_LIVE_LOG]))
 
     if config[CONF_RELAY]:
         cg.add(var.set_relay(True))

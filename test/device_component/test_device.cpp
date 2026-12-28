@@ -19,9 +19,10 @@ struct Boot {
   number::Number level;
   event::Event button;
   deep_sleep::DeepSleepComponent sleep;
+  logger::Logger log;
   Espnow2MqttDevice device;
 
-  explicit Boot(e2m::WakeReason reason = e2m::WakeReason::Reset) {
+  explicit Boot(e2m::WakeReason reason = e2m::WakeReason::Reset, bool live_log = false) {
     world->started_at = world->now;
     world->reason = reason;
     world->radio = false;
@@ -29,7 +30,10 @@ struct Boot {
     logged.clear();
     App.restarts = false;
     this->button.types = {"press", "hold"};
+    logger::global_logger = &this->log;
+    this->device.listen_to_log(true, live_log);
   }
+  ~Boot() { logger::global_logger = nullptr; }
 
   void add_all() {
     this->device.add("temperature", &this->temperature);
@@ -99,6 +103,17 @@ void esphome::log(const char *format, ...) {
   vsnprintf(line, sizeof line, format, args);
   va_end(args);
   logged.emplace_back(line);
+}
+
+void esphome::warn(const char *tag, const char *format, ...) {
+  char line[256];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(line, sizeof line, format, args);
+  va_end(args);
+  logged.emplace_back(line);
+  if (logger::global_logger != nullptr)
+    logger::global_logger->write(ESPHOME_LOG_LEVEL_WARN, tag, line);
 }
 
 TEST(states_from_before_and_after_the_start_arrive) {
@@ -462,6 +477,87 @@ TEST(a_broken_sensor_does_not_hold_back_the_others) {
   CHECK(boot.shut_down());
   CHECK(world->states("contact") == Strings{"ON"});
   CHECK(world->states("temperature").empty());
+}
+
+TEST(home_assistant_gets_the_warnings_and_errors_of_the_log) {
+  Test test;
+  pair(false);
+  Boot boot;
+  // A sensor that fails in its setup(), which runs before the one of the device
+  boot.log.write(ESPHOME_LOG_LEVEL_ERROR, "component", "sht4x was marked as failed");
+  boot.add_all();
+  boot.device.setup();
+  boot.run(5000);
+  // ESPHome says this after every slow step, and nobody needs it without a cable
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "component", "sht4x took a long time for an operation (63 ms), max is 30 ms");
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "sht4x", "No answer");
+  boot.log.write(3, "sht4x", "For the cable only");
+  boot.run(70000);
+  CHECK(world->on(PREFIX + "log") == (Strings{R"({"level":"error","text":"component: sht4x was marked as failed"})",
+                                             R"({"level":"warning","text":"sht4x: No answer"})"}));
+
+  // What the device says about a bridge that doesn't answer is no reason for another packet
+  world->in_range = false;
+  const size_t before = logged.size();
+  boot.temperature.publish_state(21);
+  boot.run(3 * 60000);
+  CHECK(logged.size() > before);
+  world->in_range = true;
+  boot.run(3 * 60000);
+  CHECK_EQ(world->on(PREFIX + "log").size(), size_t{2});
+}
+
+TEST(the_whole_log_arrives_while_its_switch_is_on) {
+  Test test;
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  Boot boot(e2m::WakeReason::Reset, true);
+  boot.add_all();
+  boot.device.setup();
+  boot.temperature.publish_state(20);
+  boot.run(5000);
+  CHECK(world->states("live_log") == Strings{"OFF"});
+  boot.log.write(ESPHOME_LOG_LEVEL_DEBUG, "sensor", "'Temperature': Sending state 20.0");
+  boot.run(61000);
+  CHECK(world->on(PREFIX + "log").empty());
+
+  world->mqtt(PREFIX + "set/live_log", "ON");
+  boot.run(3000);
+  boot.log.write(3, "app", "Running");
+  boot.log.write(4, "sht4x", "Address: 0x44");
+  boot.log.write(ESPHOME_LOG_LEVEL_DEBUG, "sensor", "'Temperature': Sending state 20.0");
+  boot.log.write(6, "i2c", "Too much for anybody");
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "component", "sht4x took a long time for an operation (63 ms), max is 30 ms");
+  boot.run(2000);
+  CHECK(world->on(PREFIX + "log") ==
+        (Strings{R"({"level":"info","text":"app: Running"})", R"({"level":"info","text":"sht4x: Address: 0x44"})",
+                 R"({"level":"debug","text":"sensor: 'Temperature': Sending state 20.0"})",
+                 R"({"level":"warning","text":"component: sht4x took a long time for an operation (63 ms), max is 30 ms"})"}));
+
+  world->mqtt(PREFIX + "set/live_log", "OFF");
+  boot.run(3000);
+  boot.log.write(3, "app", "Running");
+  boot.run(61000);
+  CHECK_EQ(world->on(PREFIX + "log").size(), size_t{4});
+}
+
+TEST(a_sleeping_device_says_a_warning_before_it_sleeps) {
+  Test test;
+  pair(true);
+  for (int wake = 0; wake < 3; ++wake) {
+    Boot boot(e2m::WakeReason::Timer);
+    boot.log.write(ESPHOME_LOG_LEVEL_WARN, "sht4x", "No answer");
+    boot.add_all();
+    boot.sleep_when_delivered();
+    boot.device.setup();
+    boot.temperature.publish_state(20 + wake);
+    boot.contact.publish_state(false);
+    boot.run(60000);
+    CHECK(boot.sleep.sleeps);
+    CHECK(boot.shut_down());
+    // Once, and not after every wake
+    CHECK(world->on(PREFIX + "log") == Strings{R"({"level":"warning","text":"sht4x: No answer"})"});
+    world->now += 60000;
+  }
 }
 
 TEST(a_device_without_an_answer_sleeps_anyway) {

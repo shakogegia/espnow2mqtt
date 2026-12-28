@@ -441,7 +441,8 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
       header.desc_hash == device.stored->hash) {
     tell_presence(mac, device, true, out);
   }
-  if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
+  const bool has_start = device.start_to_tell != StartReason::None;
+  if (has_start || !device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
     publish_diagnostics(header, device, now, out);
   }
   if (device.place) {
@@ -453,10 +454,13 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
 void Bridge::publish_diagnostics(const Header& header, Device& device, uint64_t now,
                                  Effects& out) {
   device.diagnostics_at = now;
-  publish(diagnostics(header, device, now), false, out);
+  // The device says it once, so only this message has it
+  const StartReason start = std::exchange(device.start_to_tell, StartReason::None);
+  publish(diagnostics(header, device, now, start), false, out);
 }
 
-Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t now) const {
+Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t now,
+                            StartReason start) const {
   std::optional<unsigned> loss;
   if (device.loss.has_enough()) loss = device.loss.percent();
   Route way = route(header, device.contact->source);
@@ -470,7 +474,7 @@ Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t
     if (hears_it == signal.relay) way.relay_rssi = signal.rssi;
   }
   return diagnostics_message(header.origin, device.contact->rssi, loss, way, device.listening,
-                             device.wakes ? device.wakes->usual : Wake{});
+                             device.wakes ? device.wakes->usual : Wake{}, start);
 }
 
 // A place for a device
@@ -570,10 +574,12 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       device.watched = std::move(hello->paths);
       device.passes_long_frames = hello->passes_long_frames;
       if (hello->listening) device.wakes.reset();
-      if (hello->wakes) {
-        use_wakes(device, *hello->wakes, now);
-        publish_diagnostics(header, device, now, out);  // the next packet can be hours away
-      }
+      if (hello->wakes) use_wakes(device, *hello->wakes, now);
+      if (hello->start != StartReason::None) device.start_to_tell = hello->start;
+      // The next packet can be hours away. Without MQTT, the start waits for a packet with it.
+      const bool has_start = device.start_to_tell != StartReason::None;
+      if ((hello->wakes || has_start) && connected()) publish_diagnostics(header, device, now, out);
+      for (const LogLine& line : hello->lines) publish(log_message(header.origin, line), false, out);
       tell_watched(header, device, out);
       if (hello->confirm) device.commands.confirm(*hello->confirm);
       for (const HeardDevice& signal : hello->signals) {
