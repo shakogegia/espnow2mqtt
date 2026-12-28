@@ -103,10 +103,11 @@ TEST(a_backup_shows_nothing_of_what_it_holds) {
   CHECK(text.substr(start + 24, 8) != later.substr(start + 24, 8));
 }
 
-TEST(the_largest_backup_fits_the_mqtt_buffer) {
+// Over Wi-Fi it can come in parts, but over USB it has to fit the buffer with the topic
+TEST(the_largest_backup_fits_a_message_over_usb) {
   Backup backup = example();
   backup.devices.resize(kMaxDevices);
-  CHECK(sealed(backup).size() < 1024);
+  CHECK(sealed(backup).size() < 2048);
 }
 
 TEST(a_restored_epoch_is_far_above_both_and_never_wraps) {

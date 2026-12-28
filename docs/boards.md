@@ -103,15 +103,15 @@ Less power means less range. Our board arrived at the bridge with -71 dBm from o
 
 ## Limits of one bridge
 
-One bridge holds up to 32 devices, with up to 64 values and controls each. It caches up to 64 Home Assistant states for them. For more devices, or for places that one bridge can't reach, [add another bridge](another-bridge.md). A [relay](relay.md) also extends the range, but it counts as one of the 32.
+One bridge holds up to 64 devices, or 32 before version 0.40.0, with up to 64 values and controls each. It caches up to 64 Home Assistant states for them. For more devices, or for places that one bridge can't reach, [add another bridge](another-bridge.md). A [relay](relay.md) also extends the range, but it counts as one of them.
 
-One bridge is enough for 32 devices if most of them have about 10 sensors. This comes from a simulation with the bridge's own code, not from 32 real devices:
+How many really fit depends on the memory of the bridge's chip. These numbers come from a simulation with the bridge's own code, not from 64 real devices:
 
 - **Radio:** Values arrived in less than a second, also through relays and with new values every 2 seconds.
-- **Power cut:** All 32 devices were back within 30 seconds after the MQTT broker, also behind relays. The devices need version 0.37.0 for that. Older ones can take minutes behind relays.
+- **Power cut:** 32 devices were back within 30 seconds after the MQTT broker, also behind relays. 64 were too, but with many of them behind relays it took a bit more than a minute. The devices need version 0.37.0 for that. Older ones can take minutes behind relays.
 - **Memory:** This is the real limit. A device with 10 sensors takes about 2 KB on the bridge, and one with 64 sensors about 5 KB.
 
-How much memory there is depends on the chip. The bridge's card on the [ESP-NOW page](home-assistant.md) shows its **Free memory**. From version 0.37.0, the bridge refuses a new device that would leave it too little. It needs about 26 KB of free memory for a device with 10 sensors, and about 50 KB for one with 64. Your other devices keep working. If you plan many devices with a lot of sensors, use two bridges.
+The bridge's card on the [ESP-NOW page](home-assistant.md) shows its **Free memory**. From version 0.37.0, the bridge refuses a new device that would leave it too little. It needs about 34 KB of free memory for a device with 10 sensors, and about 60 KB for one with 64. Your other devices keep working. If you plan many devices with a lot of sensors, use two bridges.
 
 ## Pins
 

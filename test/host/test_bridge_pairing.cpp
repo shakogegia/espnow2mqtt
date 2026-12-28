@@ -481,9 +481,9 @@ TEST(one_candidate_at_a_time) {
   CHECK(describe(bridge, first.device, kNow + 5001).refused == Error::UnknownDevice);
 }
 
-TEST(bridge_stops_at_32_devices) {
-  std::vector<Device> devices(32, hall_device());
-  for (size_t i = 0; i < devices.size(); ++i) devices[i].mac[0] = static_cast<uint8_t>(i);
+TEST(a_full_bridge_takes_no_more_devices) {
+  std::vector<Device> devices(kMaxDevices, hall_device());
+  for (size_t i = 0; i < devices.size(); ++i) devices[i].mac[0] = static_cast<uint8_t>(100 + i);
   Bridge bridge = bridge_with(devices);
   permit(bridge);
   Joiner extra;
@@ -506,7 +506,7 @@ TEST(a_bridge_with_little_memory_refuses_what_would_not_fit) {
   const std::string topic = std::string("espnow2mqtt/") + kMac + "/diagnostics";
 
   // It keeps what it has, and says why it takes no more
-  free = 28 * 1024;
+  free = 36 * 1024;
   const Effects refused = describe(bridge, big);
   CHECK(refused.refused == Error::NoMemory);
   CHECK(refused.save.empty());
@@ -545,18 +545,18 @@ TEST(a_bridge_starts_without_the_descriptions_that_do_not_fit) {
 }
 
 TEST(a_device_that_moved_to_another_bridge_makes_room) {
-  std::vector<Device> devices(32, hall_device());
-  for (size_t i = 0; i < devices.size(); ++i) devices[i].mac[0] = static_cast<uint8_t>(i);
+  std::vector<Device> devices(kMaxDevices, hall_device());
+  for (size_t i = 0; i < devices.size(); ++i) devices[i].mac[0] = static_cast<uint8_t>(100 + i);
   Bridge bridge = bridge_with(devices);
   bridge.on_mqtt_message(owner_topic(devices[7].mac), owner_text({{1, 2, 3, 4, 5, 6}, 1, 1}), kNow);
-  CHECK_EQ(bridge.device_count(), 31u);
+  CHECK_EQ(bridge.device_count(), kMaxDevices - 1);
   permit(bridge);
   Joiner extra;
   REQUIRE_OK(extra.accept(receive(bridge, extra.request())));
   const Effects paired = describe(bridge, extra.device);
   CHECK(!paired.refused);
   CHECK(paired.erase == std::vector<Mac>{devices[7].mac});
-  CHECK_EQ(bridge.device_count(), 32u);
+  CHECK_EQ(bridge.device_count(), kMaxDevices);
 }
 
 TEST(a_refused_description_shows_up_as_the_pairing_result) {
