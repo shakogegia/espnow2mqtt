@@ -174,9 +174,7 @@ def home(broker, bridge, tmp_path_factory) -> HomeAssistant:
     """Home Assistant with the integration and the devices of the simulated bridge."""
     folder, port = tmp_path_factory.mktemp("home"), free_port()
     (folder / "custom_components").symlink_to(ROOT / "custom_components")
-    (folder / "configuration.yaml").write_text(
-        "frontend:\nautomation: !include automations.yaml\n"
-    )
+    (folder / "configuration.yaml").write_text("frontend:\nautomation: !include automations.yaml\n")
     (folder / "automations.yaml").write_text("[]\n")
     home = HomeAssistant(f"http://127.0.0.1:{port}")
     command = [sys.executable, "-m", "homeassistant", "--config", folder]

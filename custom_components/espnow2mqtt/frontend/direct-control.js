@@ -158,6 +158,25 @@ export const DirectControl = (Base) => class extends Base {
     });
   }
 
+  // Does something, says what it was, and can undo it
+  async _doWithUndo(message, act, undo) {
+    const run = async (action) => {
+      try {
+        await action();
+        return true;
+      } catch (error) {
+        this._fire("hass-notification", { message: error.message });
+        return false;
+      }
+    };
+    if (!(await run(act))) return;
+    this._fire("hass-notification", {
+      message,
+      duration: 8000,
+      action: { text: "Undo", action: () => run(undo) },
+    });
+  }
+
   // One row for everything that does the same after the same thing has happened
   _linkRows(device, bridge) {
     const rows = new Map();

@@ -35,8 +35,10 @@ async def send(hass, topic, payload):
 async def describe(hass, mac, components):
     named = {
         key: {
-            **{"name": key, "unique_id": f"{mac}_{key}"},
-            **{"default_entity_id": f"{component['platform']}.{key}", **component},
+            "name": key,
+            "unique_id": f"{mac}_{key}",
+            "default_entity_id": f"{component['platform']}.{key}",
+            **component,
         }
         for key, component in components.items()
     }
@@ -108,8 +110,12 @@ def seen(entry):
 
 def link(when="press", command="TOGGLE", trigger="button", control="lamp"):
     return {
-        **{"source": BUTTON, "trigger": trigger, "when": when},
-        **{"target": LAMP, "control": control, "command": command},
+        "source": BUTTON,
+        "trigger": trigger,
+        "when": when,
+        "target": LAMP,
+        "control": control,
+        "command": command,
     }
 
 
@@ -182,8 +188,10 @@ NIGHT = {"condition": "sun", "after": "sunset"}
         # Not for a second press
         {
             "triggers": {
-                **{"trigger": "state", "entity_id": "event.button"},
-                **{"attribute": "event_type", "to": "press"},
+                "trigger": "state",
+                "entity_id": "event.button",
+                "attribute": "event_type",
+                "to": "press",
             }
         },
         {"actions": [action(), {"delay": 5}, action("light.turn_off")]},
@@ -232,13 +240,18 @@ async def test_what_was_chosen_under_a_device(hass, automate):
         {
             "triggers": {
                 **trigger,
-                **{"domain": "binary_sensor", "type": "motion", "entity_id": motion.id},
+                "domain": "binary_sensor",
+                "type": "motion",
+                "entity_id": motion.id,
             },
             "actions": {**turn_on, "type": "turn_on"},
         },
         {
             "triggers": {
-                **{**trigger, "domain": "sensor", "type": "humidity", "above": 60},
+                **trigger,
+                "domain": "sensor",
+                "type": "humidity",
+                "above": 60,
                 "entity_id": humidity.id,
             },
             "actions": {"action": "light.turn_on", "target": {"device_id": lamp.device_id}},

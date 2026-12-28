@@ -1546,8 +1546,10 @@ def test_an_automation_moves_to_direct_control(page, hall_automation):
     expect(rows).not_to_contain_text("also acts on Desk panel: LED then")
     # Then both act
     page.get_by_role("button", name="Undo").click()
-    expect(rows).to_contain_text("The automation LED with the button also acts on Desk panel: LED then.")
-    expect(rows).to_contain_text("What toggles twice stays as it was.")
+    expect(rows).to_contain_text(
+        "The automation LED with the button also acts on Desk panel: LED then."
+    )
+    expect(rows).to_contain_text("Both toggle, so nothing happens.")
     rows.get_by_role("button", name="Remove").click()
     expect(rows.get_by_role("button", name="Move to direct control")).to_be_visible()
 

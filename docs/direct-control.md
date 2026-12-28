@@ -101,7 +101,7 @@ Some automations use only ESP-NOW devices, such as one that toggles a light afte
 
 **Not now** takes the automation off this list.
 
-The page offers only automations that the bridge can do in exactly the same way: one trigger, no conditions, and one thing to do. It doesn't find every automation that does the same, such as one with a template.
+The page offers only automations that the bridge can do in exactly the same way: one trigger, no conditions, and one thing to do. It doesn't find every automation that does the same, such as one with a template. Before version 0.45.0 of the integration, it doesn't look for automations.
 
 ## Good to know
 

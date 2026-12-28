@@ -9,7 +9,7 @@ const MOVES = 3; // automations that could move to direct control, before "Show 
 // What a link does something to, and after what
 export const placeOfLink = (l) => [l.source, l.trigger, l.when, l.target, l.control].join(" ");
 
-// Two limits of the same sensor count as one, because both start on the way up or down
+// Two limits of the same sensor are one here, because both start on the way up or down
 const actTogether = (a, b) => {
   const start = ({ when }) => (/^(above|below) /.test(when) ? when.slice(0, 5) : when);
   return placeOfLink({ ...a, when: start(a) }) === placeOfLink({ ...b, when: start(b) });
@@ -90,25 +90,6 @@ export const Automations = (Base) => class extends Base {
         : nothing}`;
   }
 
-  // Does something, says what it was, and can undo it
-  async _doWithUndo(message, act, undo) {
-    const run = async (action) => {
-      try {
-        await action();
-        return true;
-      } catch (error) {
-        this._fire("hass-notification", { message: error.message });
-        return false;
-      }
-    };
-    if (!(await run(act))) return;
-    this._fire("hass-notification", {
-      message,
-      duration: 8000,
-      action: { text: "Undo", action: () => run(undo) },
-    });
-  }
-
   _hideAutomation({ entity_id }, abouts, message) {
     const hide = async (hidden) => {
       for (const about of abouts) await this._call("hide_automation", { entity_id, about, hidden });
@@ -127,7 +108,7 @@ export const Automations = (Base) => class extends Base {
       <span>
         The automation <b>${automation.name}</b> also acts on
         ${same.map((l) => this._entityName(l.target, l.control)).join(" and ")} then.
-        ${togglesTwice ? "What toggles twice stays as it was." : "Both act."}
+        ${togglesTwice ? "Both toggle, so nothing happens." : "Both act."}
       </span>
       <span class="answers">
         ${canKeep
