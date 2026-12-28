@@ -30,7 +30,7 @@ constexpr uint64_t kCommandLifetimeMs = 60 * 60 * 1000;  // for a device without
 // something is wrong.
 constexpr uint64_t kPromptCommandLifetimeMs = 60 * 1000;
 // What the network, the broker's connection and the queue of the messages may need at once
-constexpr size_t kSpareMemory = 20 * 1024;
+constexpr size_t kSpareMemory = 28 * 1024;
 // How much more than its description a device needs for a moment, measured in a simulation
 constexpr size_t kAnnouncingTakes = 8;
 constexpr size_t kUsualDescription = 700;  // about 10 sensors

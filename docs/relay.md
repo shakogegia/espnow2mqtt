@@ -96,7 +96,7 @@ A weak signal alone is no problem, even with a good relay right next to the devi
 
 **Automatic** is right for almost every device. But if a device changes between two ways and you want it to stay with one, choose it:
 
-1. Open the device on the **ESP-NOW** page, and select **Change connection**. The button is there when the bridge has a relay. It knows an ESP8266 as a relay only after that one has passed something on.
+1. Open the device on the **ESP-NOW** page, select **Settings**, and then **Change** next to **Connection**. It is there when the bridge has a relay. The bridge knows an ESP8266 as a relay only after that one has passed something on. Before version 0.40.0, the button **Change connection** is on the card of the device.
 2. Choose **Straight to the bridge**, or the relay.
 
 To see first which one is better, open **Find a good place** on the same page, and [try them there](range.md#place).
