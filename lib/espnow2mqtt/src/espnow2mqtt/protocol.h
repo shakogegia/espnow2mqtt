@@ -90,6 +90,8 @@ struct Header {
   // How often a device sent the packet before, at most 15. In a PairReq or a
   // CodePairReq, 1 for low power.
   uint8_t tries = 0;
+  // Sent in Espressif's Long Range mode. Each radio on the way writes it for itself.
+  bool long_range = false;
 };
 
 struct Packet {
@@ -108,6 +110,8 @@ struct Frame {
   Rate rate = Rate::Mbit1;
   // How often to send it again if the receiver's radio doesn't confirm it
   uint8_t repeats = 0;
+  // In Espressif's Long Range mode, which has a rate of its own. Set it with set_long_range().
+  bool long_range = false;
 };
 
 // Parses and checks the header without authenticating it.
@@ -119,6 +123,8 @@ bool is_other_pair_req(ByteView frame);
 // Marks a whole frame as sent that often before. Like the ttl, it isn't signed.
 void set_tries(Bytes& frame, size_t tries);
 void set_ttl(Bytes& frame, uint8_t ttl);
+// How the frame goes out. It also says so itself, because not every radio tells how a frame came.
+void set_long_range(Frame& frame, bool long_range);
 // For a Block. It has no tries, so the rate for the relays is in their place.
 void set_relay_rate(Bytes& frame, Rate rate);
 Rate relay_rate(const Header& header);

@@ -333,6 +333,8 @@ class Espnow2MqttDevice final : public Component {
   void set_pairing_code(const char *pairing_code) { this->pairing_code_ = pairing_code; }
   void set_expire_after(uint16_t seconds) { this->expire_after_s_ = seconds; }
   void set_relay(bool relay) { this->relay_ = relay; }
+  /// Sends in Espressif's Long Range mode if the bridge hears that
+  void set_long_range(bool long_range) { this->long_range_ = long_range; }
   /// Lets Home Assistant flash the lights. Older bridges refuse the device then
   void set_flash_lights(bool flash_lights) { this->flash_lights_ = flash_lights; }
 #ifdef USE_ESPNOW2MQTT_LOG
@@ -520,6 +522,7 @@ class Espnow2MqttDevice final : public Component {
   uint16_t expire_after_s_{0};
   const e2m::Updates *updates_{nullptr};
   bool relay_{false};
+  bool long_range_{false};
   bool flash_lights_{false};
 #ifdef USE_SWITCH
   void follow_switches_();

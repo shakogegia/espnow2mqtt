@@ -96,6 +96,7 @@ struct Effects {
   // availability topic, which belongs to the other bridge.
   std::optional<std::string> rename;
   std::optional<bool> led;  // turn the LED on or off, and keep that for the next boot
+  std::optional<bool> long_range;  // keep it for the next boot, and restart
   // Keep these two for restore_links() at the next boot.
   std::optional<std::string> links;
   std::optional<std::string> open_links;
@@ -144,7 +145,7 @@ class Bridge {
 
   // After each frame that has left: how long the radio took, and if the device's radio confirmed
   // it. The bridge finds the rate for a download with it. Returns the rate for a repetition.
-  Rate sent(const Mac& to, Rate rate, uint32_t took_us, bool confirmed);
+  Rate sent(const Frame& frame, uint32_t took_us, bool confirmed);
 
   // If a new device can pair now.
   bool is_pairing() const { return permit_join_until_.has_value(); }
@@ -160,6 +161,10 @@ class Bridge {
   // Lets Home Assistant switch an LED on the bridge's board, or no longer. led is
   // as it is now.
   Effects set_led(const std::optional<BridgeLed>& led);
+
+  // Call it after the constructor if the radio can hear Espressif's Long Range mode, with whether
+  // it does. Home Assistant can then change that.
+  void can_hear_long_range(bool on) { long_range_ = on; }
 
   // For Home Assistant, which knows what the pins of the board do.
   Effects set_antenna(const BridgeAntenna& antenna);
@@ -328,6 +333,7 @@ class Bridge {
     std::optional<Contact> contact;
     bool listening = false;
     bool said_hello = false;  // since the bridge started
+    bool long_range = false;  // its radio sent the last frame in that mode, also as a relay
     bool stays_awake = false;  // the same, but also from before the bridge's last restart
     uint32_t expires_after_ms = 0;  // as its description says, 0 for never
     std::optional<Reachable> reachable;  // what the broker has, on this connection
@@ -499,6 +505,7 @@ class Bridge {
 
   // How devices should reach the bridge, in bridge_connections.cpp
   void on_connections(std::string_view text);
+  bool uses_long_range(const Mac& radio) const;
   bool should_answer(Device& device, const Header& header, const RadioInfo& radio, uint64_t now);
   void note_chosen_way(Device& device, const Header& header, const RadioInfo& radio, uint64_t now,
                        Effects& out);
@@ -661,6 +668,7 @@ class Bridge {
   uint8_t code_answers_ = 0;  // since pairing opened. Each lets the other side try one code
   LastPairing last_pairing_;
   std::optional<BridgeLed> led_;  // none without an LED
+  std::optional<bool> long_range_;  // none if the radio doesn't have it
   BridgeAntenna antenna_;
   bool has_temperature_ = false;
 

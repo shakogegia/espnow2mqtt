@@ -693,10 +693,10 @@ TEST(the_bridge_says_how_it_sent_a_firmware) {
   world.mqtt(kInstall, "INSTALL");
   world.change_answer = [&](std::vector<Frame>& frames) {
     for (const Frame& frame : frames) {
-      if (frame.bytes.size() > kMaxFrame) world.bridge->sent(kDeviceMac, frame.rate, 1500, true);
+      if (frame.bytes.size() > kMaxFrame) world.bridge->sent(frame, 1500, true);
     }
   };
-  world.bridge->sent(kDeviceMac, Rate::Mbit1, 7000, false);  // before the download
+  world.bridge->sent(Frame{kDeviceMac, {}}, 7000, false);  // before the download
   world.wake();
   CHECK_EQ(world.running.build, 2u);
   const auto says = [&](const char* part) { return world.download.find(part) != std::string::npos; };
@@ -726,7 +726,7 @@ TEST(the_bridge_sends_a_firmware_at_the_highest_rate_that_gets_through) {
         }
         const bool gets_through = frame.rate <= highest(count++);
         ++sent[frame.rate];
-        world.bridge->sent(kDeviceMac, frame.rate, 1500, gets_through);
+        world.bridge->sent(frame, 1500, gets_through);
         if (gets_through) arrive.push_back(std::move(frame));
       }
       frames = std::move(arrive);
@@ -772,7 +772,7 @@ TEST(the_bridge_sends_no_long_frames_at_the_lowest_rate) {
     for (Frame& frame : frames) {
       const bool gets_through = frame.rate == Rate::Mbit1;
       if (gets_through && frame.bytes.size() > kMaxFrame) ++slow_and_long;
-      world.bridge->sent(frame.to, frame.rate, 1500, gets_through);
+      world.bridge->sent(frame, 1500, gets_through);
       if (gets_through) arrive.push_back(std::move(frame));
     }
     frames = std::move(arrive);
@@ -825,7 +825,7 @@ TEST(an_update_leaves_a_way_that_only_works_at_the_lowest_rate) {
     std::vector<Frame> arrive;
     for (Frame& frame : frames) {
       const bool gets_through = frame.rate == Rate::Mbit1 || frame.to == kRelayMac;
-      world.bridge->sent(frame.to, frame.rate, 1500, gets_through);
+      world.bridge->sent(frame, 1500, gets_through);
       if (frame.bytes.size() >= kFirmwareChunk) ++sent[frame.to];
       if (gets_through) arrive.push_back(std::move(frame));
     }

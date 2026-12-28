@@ -258,6 +258,12 @@ void Bridge::read_backup(std::string_view text, Effects& out) {
 Effects Bridge::receive(ByteView frame, const RadioInfo& radio, uint64_t now) {
   Effects out;
   if (Result<void> used = handle(frame, radio, now, out); !used) out.refused = used.error();
+  if (const Result<Header> header = peek_header(frame); header) {
+    // In the mode of this very frame, because the device may just look which one works
+    for (Frame& answer : out.send) {
+      if (answer.to == radio.source) set_long_range(answer, header->long_range);
+    }
+  }
   if (!connected()) {
     // The next connect makes up for it
     out.publish.clear();
@@ -337,10 +343,10 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     device->is_relay = false;  // a switch can turn that off, and the device restarts then
   }
   drop_expired(*device, now);
-  if (radio.source == mac) {
-    device->heard_at = now;
-  } else if (const auto relay = devices_.find(radio.source); relay != devices_.end()) {
-    relay->second.is_relay = true;
+  if (radio.source == mac) device->heard_at = now;
+  if (const auto sender = devices_.find(radio.source); sender != devices_.end()) {
+    sender->second.long_range = header.long_range;
+    if (sender->first != mac) sender->second.is_relay = true;
   }
   if (!offline) device->loss.add(header.seq, header.tries, radio.source != mac);
   // A device resends its last packet when the answer was lost.
@@ -479,6 +485,7 @@ Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t
     way.first_relay = two->first;
   }
   way.is_relay = device.is_relay;
+  way.long_range = !way.relay && device.long_range;
   way.choice_failed = choice_failed(header.origin, now);
   // The last of two relays can hear the device too, but the packet didn't come that way
   const std::optional<Mac>& hears_it = way.relays == 2 ? way.first_relay : way.relay;
@@ -787,7 +794,13 @@ Result<void> Bridge::send(PacketType type, const Key& key, uint32_t device_epoch
                             : seal(key, header, payload);
   if (!frame) return frame.error();
   out.send.push_back(Frame{to, std::move(*frame)});
+  set_long_range(out.send.back(), uses_long_range(to));
   return {};
+}
+
+bool Bridge::uses_long_range(const Mac& radio) const {
+  const auto known = devices_.find(radio);
+  return known != devices_.end() && known->second.long_range;
 }
 
 // MQTT
@@ -844,6 +857,13 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     const bool on = payload == "ON";
     if (on != led_->on) out.led = led_->on = on;
     publish_status(out);
+  } else if (long_range_ && own == kLongRangePart) {
+    if (payload != "ON" && payload != "OFF") {
+      out.refused = Error::BadValue;
+      return out;
+    }
+    const bool on = payload == "ON";
+    if (on != *long_range_) out.long_range = long_range_ = on;
   } else if (own == kTimePart) {
     if (Result<void> used = on_time(payload, now); !used) out.refused = used.error();
   } else if (own == kConnectionsPart) {

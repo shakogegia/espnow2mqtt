@@ -1233,10 +1233,10 @@ TEST(health_has_the_chip_temperature) {
   const std::string topic = PREFIX + kHealthPart;
   const std::string &config = chip.retained[bridge_discovery_topic(BRIDGE_MAC)];
   CHECK(config.find("\"name\":\"Chip temperature\"") != std::string::npos);
-  CHECK(chip.retained[topic].find("\"temperature\":42}") != std::string::npos);
+  CHECK(chip.retained[topic].find("\"temperature\":42,") != std::string::npos);
   chip.temperature = -3.4f;
   world.run(60 * 1000);
-  CHECK(chip.retained[topic].find("\"temperature\":-3}") != std::string::npos);
+  CHECK(chip.retained[topic].find("\"temperature\":-3,") != std::string::npos);
   chip.temperature.reset();
   world.run(60 * 1000);
   CHECK(chip.retained[topic].find("temperature") == std::string::npos);
@@ -1991,6 +1991,85 @@ TEST(packet_loss_on_another_channel_does_not_count) {
   world.run(61 * 1000);
   send(1);
   CHECK(last().find(R"("loss":null)") != std::string::npos);
+}
+
+TEST(long_range_mode_is_for_the_devices_that_use_it) {
+  const std::string topic = PREFIX + kLongRangePart;
+  const auto health_has = [](const std::string &part) {
+    const std::string *last = nullptr;
+    for (const Chip::Message &message : chip.published) {
+      if (message.topic == PREFIX + kHealthPart)
+        last = &message.payload;
+    }
+    return last && last->find(part) != std::string::npos;
+  };
+  World world(2);
+  Node &far = world.node(0), &near = world.node(1);
+  CHECK(world.pair(far));
+  CHECK(world.pair(near));
+  CHECK(health_has(R"("long_range":false)"));
+  CHECK(!chip.has_long_range());
+
+  world.from_home(topic, "ON");
+  world.run(5000);
+  CHECK_EQ(world.restarts, 1);
+  CHECK(chip.has_long_range());
+  CHECK(health_has(R"("long_range":true)"));
+  world.from_home(topic, "ON");
+  world.run(5000);
+  CHECK_EQ(world.restarts, 1);
+
+  far.config.long_range = true;
+  far.session.emplace(std::move(*DeviceSession::boot(far.config, far.flash)));
+  std::map<Mac, std::set<bool>> modes;
+  world.hears_bridge = [&](const Frame &frame) { modes[frame.to].insert(chip.sends_long_range(frame)); };
+  world.run(60000);
+  modes.clear();
+  far.commands.clear();
+  world.from_home(far.topic("set/relay"), "ON");
+  world.from_home(near.topic("set/relay"), "ON");
+  world.run(60000);
+  CHECK_EQ(far.commands.size(), 1u);
+  CHECK(modes[far.config.mac] == std::set<bool>{true});
+  CHECK(modes[near.config.mac] == std::set<bool>{false});
+
+  // Without it, the device finds the bridge in the normal mode
+  world.from_home(topic, "OFF");
+  world.run(60000);
+  CHECK_EQ(world.restarts, 2);
+  CHECK(!chip.has_long_range());
+  far.commands.clear();
+  world.from_home(far.topic("set/relay"), "OFF");
+  world.run(60000);
+  CHECK_EQ(far.commands.size(), 1u);
+}
+
+TEST(a_bridge_turns_long_range_mode_off_again_if_it_does_not_get_to_mqtt) {
+  constexpr uint32_t MINUTE = 60 * 1000;
+  const std::string topic = PREFIX + kLongRangePart;
+  World world;
+  chip.broker_up = true;
+  world.run_until([&] { return chip.client_topics.count(topic) > 0; }, 5000);
+  world.from_home(topic, "ON");
+  CHECK(world.run_until([&] { return world.restarts == 1; }, 5000));
+  chip.broker_up = false;
+  world.start();
+  world.run(4 * MINUTE);
+  CHECK(chip.has_long_range());
+  world.run(2 * MINUTE);
+  CHECK_EQ(world.restarts, 2);
+  CHECK(!chip.has_long_range());
+  chip.broker_up = true;
+  world.run(MINUTE);
+
+  // Once it worked, a broker that is away changes nothing
+  world.from_home(topic, "ON");
+  world.run(MINUTE);
+  CHECK_EQ(world.restarts, 3);
+  chip.broker_up = false;
+  world.start();
+  world.run(10 * MINUTE);
+  CHECK(chip.has_long_range());
 }
 
 TEST(a_bridge_goes_back_to_wifi_if_nobody_reaches_it_over_its_new_cable) {

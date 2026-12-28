@@ -1132,3 +1132,19 @@ TEST(bridge_gets_an_led_while_it_runs) {
   CHECK(payload_on(out, kBridgeStateTopic).find("led") == std::string::npos);
   CHECK(!bridge.on_mqtt_message(kLed, "ON", kNow).led.has_value());
 }
+
+TEST(bridge_lets_home_assistant_change_whether_it_hears_long_range_mode) {
+  const std::string kTopic = "espnow2mqtt/bridge/set/long_range";
+  Bridge without(kBridge, kBridgeEpoch, kBooted);
+  const Effects quiet = rig::start(without, kNow);
+  CHECK_EQ(std::count(quiet.subscribe.begin(), quiet.subscribe.end(), kTopic), 0);
+
+  Bridge bridge(kBridge, kBridgeEpoch, kBooted);
+  bridge.can_hear_long_range(false);
+  const Effects started = rig::start(bridge, kNow);
+  CHECK_EQ(std::count(started.subscribe.begin(), started.subscribe.end(), kTopic), 1);
+  CHECK(!bridge.on_mqtt_message(kTopic, "OFF", kNow).long_range.has_value());
+  CHECK(bridge.on_mqtt_message(kTopic, "ON", kNow).long_range == true);
+  CHECK(!bridge.on_mqtt_message(kTopic, "ON", kNow).long_range.has_value());
+  CHECK(bridge.on_mqtt_message(kTopic, "on", kNow).refused == Error::BadValue);
+}

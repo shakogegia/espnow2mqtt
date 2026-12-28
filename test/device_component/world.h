@@ -35,6 +35,8 @@ struct World {
   e2m::WakeReason reason = e2m::WakeReason::Reset;
   bool radio = false;
   uint32_t radio_start_ms = 0;
+  bool long_range = false;  // the radio has it on
+  bool sent_long_range = false;  // the last frame
   uint8_t channel = 0;
 
   World() {
@@ -86,10 +88,14 @@ struct Port final : e2m::DevicePort {
     world->now += world->radio_start_ms;
     return world->radio = true;
   }
-  void stop_radio() override { world->radio = false; }
+  void stop_radio() override { world->radio = world->long_range = false; }
   void set_channel(uint8_t channel) override { world->channel = channel; }
+  bool has_long_range() override { return true; }
+  void use_long_range() override { world->long_range = true; }
   void send(const e2m::Frame &frame) override {
     CHECK(world->radio);
+    CHECK(world->long_range || !frame.long_range);
+    world->sent_long_range = frame.long_range;
     if (world->in_range && world->channel == CHANNEL)
       world->keep(world->bridge->receive(frame.bytes, e2m::RadioInfo{DEVICE_MAC, -40}, world->now));
   }
