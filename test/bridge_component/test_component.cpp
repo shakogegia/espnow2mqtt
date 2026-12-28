@@ -1355,7 +1355,7 @@ TEST(a_full_bridge_listens_to_all_controls) {
   for (uint8_t id = 0; id < kMaxStoredEntities; id++)
     chip.retained["espnow2mqtt/" + mac_text({2, 0, 0, 0, 1, 0}) + "/set/k" + std::to_string(id)] = "ON";
   world.start();
-  world.run(60000);
+  world.run(120000);  // over a cable, the largest descriptions take most of that
   CHECK(chip.client_topics.count(PERMIT_JOIN) == 1);
   CHECK(chip.client_topics.size() < 4 * kMaxDevices);
   for (const auto &[topic, payload] : chip.retained)
