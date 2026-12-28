@@ -165,6 +165,11 @@ def link(when="press", command="TOGGLE", trigger="button", control="lamp"):
             [action("homeassistant.turn_off", "light.lamp"), action("fan.turn_off", "fan.fan")],
             [link(command="OFF"), link(command="OFF", control="fan")],
         ),
+        (
+            PRESSED,
+            [{**action(), "data": {}}],
+            [link()],
+        ),
     ],
 )
 async def test_what_can_move(automate, trigger, actions, links):
@@ -201,6 +206,17 @@ NIGHT = {"condition": "sun", "after": "sunset"}
         # A light that the bridge doesn't know, and one of the button's own device
         {"actions": action(entity=["light.lamp", "light.other"])},
         {"actions": action(entity=["light.lamp", "light.own"])},
+        # A group or a template can be more lights than the ones that the bridge knows
+        {"actions": action(entity=["light.lamp", "group.lights"])},
+        {"actions": action(entity=["light.lamp", "{{ states('input_text.light') }}"])},
+        {
+            "actions": {
+                "action": "light.toggle",
+                "target": {"entity_id": "light.lamp", "device_id": "{{ trigger.id }}"},
+            }
+        },
+        {"actions": [action("light.turn_off"), action("light.turn_off", "all")]},
+        {"actions": {**action("light.turn_on"), "data": "{{ {'transition': 3} }}"}},
         # A link can't toggle after a sensor
         {"triggers": MOTION},
     ],
