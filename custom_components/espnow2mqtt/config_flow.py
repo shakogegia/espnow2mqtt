@@ -103,7 +103,9 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Add it by hand, also before there is a bridge."""
         if not self.hass.config_entries.async_loaded_entries(mqtt.DOMAIN):
-            return self.async_abort(reason="mqtt_missing")
+            return self.async_abort(
+                reason="mqtt_missing", description_placeholders={"guide": f"{DOCS}/start#mqtt"}
+            )
         await self.async_set_unique_id(DOMAIN, raise_on_progress=False)
         # Home Assistant has a button for this on the integration's page. Without the button
         # (single_config_entry), it would not offer another bridge that it finds either.

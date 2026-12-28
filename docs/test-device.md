@@ -6,7 +6,7 @@ This is a quick way to see if your bridge works, before you connect your own dev
 
    <FlashButton firmware="test-device" label="Install the test device" />
 
-2. In Home Assistant, [start pairing](pairing.md): **Pair new device** on the **ESP-NOW** page, or **Pair new devices** on the bridge's own page.
+2. In Home Assistant, [start pairing](pairing.md): **Pair new device** and then **Start pairing** on the **ESP-NOW** page, or **Pair new devices** on the bridge's own page.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">

@@ -18,6 +18,7 @@ A good addition is [a button to pair it again](esphome.md#pair-button). If the d
 
 - Your device got new versions over Wi-Fi before. To get them [over ESP-NOW](updates.md), it needs the public key of your Home Assistant. On the **ESP-NOW** page, select **Pair new device**, **Create it in ESPHome** and **Get the lines for its YAML**, and open this page from there. Then an ESP32 gets the key by itself.
 - Everything else stays as it is, with your comments, the order of the lines, lambdas and `!secret`.
+- On Wi-Fi, the password kept strangers away from the device. Over ESP-NOW, a new device takes the first bridge that answers. So for a device that opens a door or belongs to an alarm, the page asks you for a [pairing code](pairing.md#code).
 - The page sees only what you paste. If your config takes in other files with `!include`, it says so.
 - It follows the rules in [Connect an ESPHome device](esphome.md#change), where you can also read how to do it by hand.
 - Did it get something wrong? [Report it](https://github.com/shakogegia/espnow2mqtt/issues/new/choose), but take your passwords out first.

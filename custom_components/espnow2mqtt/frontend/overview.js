@@ -62,8 +62,8 @@ export const Overview = (Base) => class extends Base {
       return this._renderNotice(
         "access-point-off",
         "No bridge yet",
-        "Set up an ESP-NOW bridge that uses the same MQTT broker as Home Assistant. It appears here by itself.",
-        html`<a class="button primary" href="${DOCS}/flash" target="_blank" rel="noreferrer">
+        "A bridge is a small board that connects your ESP-NOW devices to Home Assistant. You can install it from your browser. When it runs, it shows up here.",
+        html`<a class="button primary" href="${DOCS}/bridges" target="_blank" rel="noreferrer">
             Set up a bridge
           </a>
           <p class="hint">

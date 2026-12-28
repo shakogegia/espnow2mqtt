@@ -50,6 +50,7 @@ from .entities import (
     _entities,
     _is_automatic,
     _own_keys,
+    _too_many,
     _warn_about_the_rest,
     _with_all_entities,
 )
@@ -92,7 +93,7 @@ def _product_of(updates: ConfigType) -> str:
 
 def _final_validate(config: ConfigType) -> ConfigType:
     full_config = fv.full_config.get()
-    if _is_automatic(config):
+    if automatic := _is_automatic(config):
         config = _with_all_entities(config, full_config)
     own = _own_keys(config, full_config)
     for name, index, entity in _entities(config):
@@ -111,10 +112,9 @@ def _final_validate(config: ConfigType) -> ConfigType:
                 path=[CONF_ACTIONS, index, CONF_ACTION],
             )
     if (total := len(_entities(config)) + len(actions) + len(own)) > MAX_ENTITIES:
-        what = "entities and actions" if actions else "entities"
+        names = ", ".join(OWN_ENTITIES[key] for key in sorted(own))
         raise cv.Invalid(
-            f"A device can have {MAX_ENTITIES} {what}, not {total}. "
-            f"It adds {len(own)} by itself: {', '.join(OWN_ENTITIES[key] for key in sorted(own))}"
+            _too_many(total, actions, automatic, f"It adds {len(own)} by itself: {names}. ")
         )
     _warn_about_the_rest(config, full_config)
     _check_watched(config, full_config)

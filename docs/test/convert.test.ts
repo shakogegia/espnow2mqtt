@@ -85,6 +85,7 @@ test('what can’t be changed at all', () => {
   assert.match(problem('a: 1\n---\nb: 1\n')!.text, /multiple documents/)
   assert.match(problem(`${ESP}espnow2mqtt:\n  id: bridge\n`)!.text, /config of a bridge/)
   assert.match(problem('esphome:\n  name: a\nrp2040:\n  board: rpipicow\n')!.text, /`rp2040`/)
+  assert.match(problem('esphome:\n  name: a\nlibretuya:\n  board: generic-bk7231t-qfn32-tuya\n')!.text, /`libretuya`/)
   assert.equal(problem('esphome:\n  name: a\nesp32:\n  variant: esp32h2\n')!.line, 4)
   assert.match(problem('esphome:\n  name: a\nesp32:\n  board: esp32-p4-evboard\n')!.text, /no Wi-Fi radio/)
 })
@@ -278,6 +279,62 @@ test('an action for several entities is one action for each of them', () => {
     assert.match(left.map((todo) => todo.text).join(), /The bridge takes one entity at a time/, actions)
     assert.ok(text.endsWith(actions), actions)
   }
+})
+
+test('a device that opens a door or belongs to an alarm gets a to-do for a pairing code', () => {
+  const config = (more: string) => `${ESP}${WIFI}api:\n${more}`
+  const code = /^(\d+): This device (can open a door|belongs to an alarm)\. On Wi-Fi, the password kept strangers out\. Here, give it a `pairing_code`/
+  const lock = 'lock:\n  - platform: template\n    name: Front door\n    optimistic: true\n'
+  const door = convert(config(lock))
+  assert.match(todos(config(lock))[0], code)
+  assert.equal(door.text.split('\n')[door.todos[0].line! - 1], '  - platform: template')
+  assert.equal(door.todos[0].link?.page, 'pairing#code')
+  const garage = (kind: string) => `cover:\n  - platform: template\n    name: Garage\n    device_class: ${kind}\n    optimistic: true\n`
+  assert.match(todos(config(garage('garage')))[0], /can open a door/)
+  assert.match(todos(config('alarm_control_panel:\n  platform: template\n  name: Alarm\n  codes: ["1234"]\n'))[0], /belongs to an alarm/)
+  // A blind lets nobody in, and neither does what Home Assistant doesn't see
+  assert.deepEqual(todos(config(garage('blind'))), [])
+  assert.deepEqual(todos(config(lock.replace('name: Front door', 'id: front_door'))), [])
+  // With a code, nothing is left
+  const done = door.text.replace('espnow2mqtt_device:\n', 'espnow2mqtt_device:\n  pairing_code: "481516"\n')
+  assert.deepEqual(todos(done), [])
+})
+
+test('a config with more entities than a device can have says so', () => {
+  const relays = (count: number) => Array.from({ length: count }, (_, i) => `  - platform: gpio\n    pin: ${i}\n    name: Relay ${i}\n`).join('')
+  // Without a name, or internal, an entity doesn't count. Nor does a name in an automation
+  const others =
+    'sensor:\n  - platform: dht\n    pin: 4\n    temperature:\n      name: Temperature\n    humidity:\n      id: humidity\n' +
+    '  - platform: uptime\n    name: Uptime\n    internal: true\n' +
+    'button:\n  - platform: template\n    name: Go\n    on_press:\n      - logger.log:\n          format: x\n          name: no entity\n'
+  const config = (count: number) => `${ESP}${WIFI}api:\nswitch:\n${relays(count)}${others}`
+  assert.deepEqual(convert(config(62)).todos, [])
+  const many = convert(config(66))
+  assert.deepEqual(
+    many.todos.map((todo) => todo.text),
+    ['This config has 68 entities for Home Assistant, and a device can have 64. Give `internal: true` to 4 that you don’t need there. A device that needs all of them has to stay on Wi-Fi.'],
+  )
+  assert.equal(many.todos[0].link?.page, 'esphome#options')
+})
+
+test('what used the second clock uses the first one', () => {
+  const uses =
+    'text_sensor:\n  - platform: template\n    name: Now\n    lambda: |-\n      auto t = id(sntp_time).now();\n      return id( sntp_time ).now().strftime("%H");\nsun:\n  time_id: sntp_time\n'
+  const first = uses.replaceAll('sntp_time', 'ha_time').replace('id( ha_time )', 'id(ha_time)')
+  const config = (time: string) => `${ESP}${WIFI}api:\n${time}${uses}`
+  // The first clock has a name of its own
+  const named = convert(config('time:\n  - platform: homeassistant\n    id: ha_time\n  - platform: sntp\n    id: sntp_time\n    timezone: Europe/Amsterdam\n'))
+  assert.ok(named.text.endsWith(`time:\n  - platform: espnow2mqtt_device\n    timezone: Europe/Amsterdam\n    id: ha_time\n${first}`), named.text)
+  assert.deepEqual(named.todos, [])
+  // Without one it takes the name of the second, also for a third
+  const nameless = convert(config('time:\n  - platform: homeassistant\n    timezone: Europe/Berlin\n  - platform: sntp\n    id: sntp_time\n    timezone: Europe/Amsterdam\n  - platform: sntp\n    id: other\n') + 'moon:\n  time_id: other\n')
+  assert.ok(nameless.text.endsWith(`time:\n  - platform: espnow2mqtt_device\n    id: sntp_time\n    timezone: Europe/Berlin\n${uses}moon:\n  time_id: sntp_time\n`), nameless.text)
+  assert.deepEqual(nameless.todos, [])
+  const short = convert(config('time:\n  - {platform: homeassistant}\n  - {platform: sntp, id: sntp_time}\n'))
+  assert.ok(short.text.endsWith(`time:\n  - {platform: espnow2mqtt_device, id: sntp_time}\n${uses}`), short.text)
+  // A name that only reads like the clock stays
+  const other = convert(config('time:\n  - platform: homeassistant\n    id: ha_time\n  - platform: sntp\n    id: sntp_time\n') + 'sensor:\n  - platform: template\n    name: sntp_time\n')
+  assert.ok(other.text.endsWith('    name: sntp_time\n'), other.text)
 })
 
 test('the templates of an action stay, and Home Assistant fills them in', () => {

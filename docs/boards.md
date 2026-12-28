@@ -31,7 +31,7 @@ If you have a small board already and all your devices have a good signal on the
 
 Some boards use the socket only after the firmware switches a pin, such as the Seeed Studio XIAO ESP32-C6 and the Waveshare ESP32-C5-Zero. Connect the antenna while the board has no power, and then tell the bridge:
 
-1. On the **ESP-NOW** page, click the pencil on the bridge's card, and then **Set up** next to **Antenna**.
+1. On the **ESP-NOW** page, select **[Settings](bridge.md#settings)** on the bridge's card, and then **Set up** next to **Antenna**.
 2. Choose your board and the antenna.
 3. Click **Try and save**.
 
@@ -68,6 +68,7 @@ To try a board, install the [bridge](flash.md) or the [test device](test-device.
 | Board | As a bridge | As a device |
 |---|---|---|
 | ESP32-C3 SuperMini | Over Wi-Fi and over USB | Values, a button, an LED, and updates over ESP-NOW |
+| ESP32-C6, with an external antenna | Took over from another bridge, with all its devices | Not yet |
 | ESP32-S3, LilyGO T7-S3 | Not yet | A relay, with two LEDs and its battery level |
 | ESP8266, NodeMCU from AZ-Delivery | Not possible | Values, a button, an LED, updates over ESP-NOW, and a relay |
 

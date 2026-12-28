@@ -60,7 +60,8 @@ export const DirectControl = (Base) => class extends Base {
       if (state.attributes.event_type !== when) return "";
       return `Last time ${ago(state.state, this._now).toLowerCase()}`;
     }
-    return `Now ${this.hass.formatEntityState(state).toLowerCase()}`;
+    const now = this.hass.formatEntityState(state);
+    return `Now ${now.charAt(0).toLowerCase()}${now.slice(1)}`; // but not the C of °C
   }
 
   _renderStateIcon(entity, other) {

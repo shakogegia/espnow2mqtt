@@ -570,6 +570,13 @@ void Espnow2MqttDevice::listen_to_log(bool send_warnings, bool live_log) {
       });
 }
 
+// Warnings of ESPHome that nobody has to act on: a slow step, with a time that is new each time, and the end of
+// a warning or an error
+static bool is_noise(const std::string &text) {
+  return text.find("took a long time for an operation") != std::string::npos ||
+         text.find(" cleared Warning flag") != std::string::npos || text.find(" cleared Error flag") != std::string::npos;
+}
+
 void Espnow2MqttDevice::on_log_(uint8_t level, const char *line, size_t size) {
   const bool live = this->device_.has_value() && this->device_->live_log();
   const bool bad = level == ESPHOME_LOG_LEVEL_ERROR || level == ESPHOME_LOG_LEVEL_WARN;
@@ -577,8 +584,7 @@ void Espnow2MqttDevice::on_log_(uint8_t level, const char *line, size_t size) {
   if (level == 0 || level > ESPHOME_LOG_LEVEL_DEBUG || this->says_packets_ || !(live || (bad && this->send_warnings_)))
     return;
   std::string text = plain_line(std::string_view(line, size));
-  // ESPHome says this after every slow step, with a time that is new each time
-  if (!live && text.find("took a long time for an operation") != std::string::npos)
+  if (!live && is_noise(text))
     return;
   e2m::LogLevel how_bad = level == ESPHOME_LOG_LEVEL_ERROR ? e2m::LogLevel::Error : e2m::LogLevel::Warning;
   if (!bad)
@@ -765,8 +771,12 @@ void Espnow2MqttDevice::loop() {
 }
 
 void Espnow2MqttDevice::warn_without_bridge_() {
-  if (this->stays_awake_())
-    this->status_set_warning(LOG_STR("no bridge answers"));
+  if (!this->stays_awake_())
+    return;
+  // Its line in the log is no reason for a packet either
+  this->says_packets_ = true;
+  this->status_set_warning(LOG_STR("no bridge answers"));
+  this->says_packets_ = false;
 }
 
 void Espnow2MqttDevice::follow_connection_() {

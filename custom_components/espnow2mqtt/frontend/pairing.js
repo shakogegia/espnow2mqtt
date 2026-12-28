@@ -182,6 +182,8 @@ export const Pairing = (Base) => class extends Base {
               controls this Home Assistant, or has one of its backups, can then install firmware on
               the device.
               <a href="${DOCS}/updates" target="_blank" rel="noreferrer">More about it</a>
+            </p>
+            <p>
               <button type="button" class="link" ?disabled=${dialog.busy} @click=${makeKey}>
                 Make a key
               </button>
@@ -344,6 +346,7 @@ export const Pairing = (Base) => class extends Base {
       </div>
       <p class="center">
         Power the device now, close to the bridge. If it was paired before, start pairing on it.
+        <a href="${DOCS}/pairing#pair-a-device-again" target="_blank" rel="noreferrer">Show how</a>
       </p>
       ${bridge.pairing.message === "NeedsCode"
         ? this._renderCodeNeeded()

@@ -87,15 +87,6 @@ export const Device = (Base) => class extends Base {
                   )}
                   ${this._renderDeviceLink(device.device_id)}`
               : nothing}
-            ${this._renderIconButton("swap-horizontal", "Replace", () =>
-              this._openReplaceDevice(device.mac),
-            )}
-            ${this._renderIconButton(
-              "delete-outline",
-              "Forget",
-              () => (this._dialog = { kind: "forget", mac: device.mac, phase: "ask" }),
-              "danger",
-            )}
           </div>
         </div>
         <dl class="facts">
@@ -107,21 +98,28 @@ export const Device = (Base) => class extends Base {
         ${via && rssi === null
           ? html`<p class="hint">${this._whyNoSignal(device, "this device")}</p>`
           : nothing}
-        ${bridge?.online
-          ? html`<div class="buttons">
-              <button class="text" @click=${() => this._openPlace(device.mac)}>
+        <div class="buttons">
+          ${bridge?.online
+            ? html`<button class="text" @click=${() => this._openPlace(device.mac)}>
                 Find a good place
-              </button>
-              ${canChoose
-                ? html`<button
-                    class="text"
-                    @click=${() => (this._dialog = { kind: "connection", mac: device.mac })}
-                  >
-                    Change connection
-                  </button>`
-                : nothing}
-            </div>`
-          : nothing}
+              </button>`
+            : nothing}
+          ${bridge?.online && canChoose
+            ? html`<button
+                class="text"
+                @click=${() => (this._dialog = { kind: "connection", mac: device.mac })}
+              >
+                Change connection
+              </button>`
+            : nothing}
+          <button class="text" @click=${() => this._openReplaceDevice(device.mac)}>Replace</button>
+          <button
+            class="text danger"
+            @click=${() => (this._dialog = { kind: "forget", mac: device.mac, phase: "ask" })}
+          >
+            Forget device
+          </button>
+        </div>
         ${this._renderNewerVersion(device)}
       </section>
       ${firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
@@ -151,7 +149,7 @@ export const Device = (Base) => class extends Base {
           ${life ? `Its battery lasts ${lifeText(life.days)}` : "How long does its battery last?"}
         </h2>
         <button
-          class=${life ? "text" : "primary"}
+          class=${life ? "text" : ""}
           @click=${() => (this._dialog = { kind: "battery", mac: device.mac })}
         >
           ${life ? "Change" : "Estimate"}
