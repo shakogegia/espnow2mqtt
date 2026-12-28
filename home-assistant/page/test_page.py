@@ -520,6 +520,9 @@ def test_it_estimates_how_long_a_battery_lasts(page):
     page.get_by_role("button", name="Estimate").click()
     dialog = page.get_by_role("dialog")
     dialog.get_by_label("Capacity").fill("2000")
+    # A board fills in its usual current, and it can still be changed
+    dialog.get_by_label("Board").select_option("LilyGO T7-S3")
+    expect(dialog.get_by_label("Current in deep sleep")).to_have_value("35")
     dialog.get_by_label("Current in deep sleep").fill("20")
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).to_have_count(0)

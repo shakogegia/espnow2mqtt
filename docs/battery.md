@@ -61,6 +61,23 @@ For the page, the bridge, the device and the integration all need a version that
 - A fault doesn't empty the battery. If the flash or the radio of a device that sleeps stops working, it tries again three times, then sleeps for a minute, then for 10 minutes, and then for an hour before each new try. A press of reset starts the quick tries again.
 - An ESP8266 has [limits](boards.md#esp8266): it needs a wire to wake up, and it sleeps for about 3 hours at most. A weak battery that fails during [an update](updates.md#esp8266) can leave it dead.
 
+## The current in deep sleep {#deep-sleep-current}
+
+The estimate on the page needs this number. The best way is a power meter for small currents, between the battery and the board. If you have none, choose your board under **Estimate** (from version 0.46.0), and the page fills in a usual number:
+
+| Board | In deep sleep | From |
+|---|---|---|
+| Adafruit ESP32-C6 Feather | 72 µA | [Measured by its maker](https://learn.adafruit.com/adafruit-esp32-c6-feather/low-power-use) |
+| LilyGO T7-S3 | 35 µA | [A photo of its maker](https://github.com/Xinyuan-LilyGO/T7-S3#sleep-test) |
+| Seeed Studio XIAO ESP32-C3 | 44 µA | [Its maker](https://www.seeedstudio.com/blog/2026/01/14/xiao-esp32-s3-c3-c6-comparison/) |
+| Seeed Studio XIAO ESP32-C5 and ESP32-C6 | 15 µA | The same |
+| Seeed Studio XIAO ESP32-S3 | 14 µA | The same |
+| WEMOS LOLIN32 | 130 µA | [Measured on a battery](https://github.com/grillbaer/esp32-power-consumption-test) |
+| Another board that is made for a battery | 10 to 150 µA | The page takes 100 |
+| Another board, with a power LED that stays on | 5000 to 10000 µA | The page takes 5000 |
+
+The numbers are for a battery at the board's battery connector, with nothing else on its pins. Through USB or the 5 V pin, a board often needs much more. A sensor that has power all the time comes on top.
+
 ## Show how full the battery is {#battery-level}
 
 The **ESP-NOW** page shows the level of every battery and warns below 15%. For that, a device needs a sensor with the device class `battery`.

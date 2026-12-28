@@ -102,6 +102,19 @@ export const SELF_DISCHARGE = 0.04;
 export const USABLE = 0.8; // the last part has a voltage that is too low
 export const HOURS_PER_MONTH = 730;
 
+// The usual current of boards in deep sleep, in µA. docs/battery.md says where the numbers are from.
+export const SLEEP_CURRENTS = [
+  ["Adafruit ESP32-C6 Feather", 72],
+  ["LilyGO T7-S3", 35],
+  ["Seeed Studio XIAO ESP32-C3", 44],
+  ["Seeed Studio XIAO ESP32-C5", 15],
+  ["Seeed Studio XIAO ESP32-C6", 15],
+  ["Seeed Studio XIAO ESP32-S3", 14],
+  ["WEMOS LOLIN32", 130],
+  ["Another board that is made for a battery", 100],
+  ["Another board, with a power LED that stays on", 5000],
+];
+
 // How long the battery of a device lasts, and how much of it the time awake takes
 export function batteryLife({ awake_ms: awake, wakes_every: every, battery }) {
   if (!awake || !every || !battery) return null;

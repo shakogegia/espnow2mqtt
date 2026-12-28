@@ -4,7 +4,7 @@
 import { html, nothing } from "./lit.js";
 import {
   HOME, DOCS, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, sleepText, batteryLife, lifeText,
-  leftText, macWithColons,
+  leftText, SLEEP_CURRENTS, macWithColons,
 } from "./words.js";
 
 export const Device = (Base) => class extends Base {
@@ -206,6 +206,18 @@ export const Device = (Base) => class extends Base {
         />
       </label>
       <label class="field">
+        <span>Board, if you don't know its current</span>
+        <select
+          id="battery-board"
+          @change=${(event) => {
+            this.renderRoot.querySelector("#sleep-current").value = event.target.value;
+          }}
+        >
+          <option value="">Choose a board</option>
+          ${SLEEP_CURRENTS.map(([name, usual]) => html`<option value=${usual}>${name}</option>`)}
+        </select>
+      </label>
+      <label class="field">
         <span>Current in deep sleep (µA)</span>
         <input
           id="sleep-current"
@@ -217,8 +229,8 @@ export const Device = (Base) => class extends Base {
         />
       </label>
       <p class="hint">
-        If you can't measure the current: a board that is made for a battery needs about 10 to 150 µA, and
-        one with a power LED 5000 to 10000 µA.
+        A board fills in its usual current. A sensor that needs power all the time comes on top.
+        <a href="${DOCS}/battery#deep-sleep-current" target="_blank" rel="noreferrer">More about it</a>
       </p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
