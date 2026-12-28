@@ -6,34 +6,6 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
-## [0.34.0] - 2026-12-28
-
-A device now says why it started, and sends the warnings and errors of its log to the ESP-NOW page. If it is always on, you can read its whole log there without a cable. In ESPHome, a switch, a number, a select, a button or a text can control an entity in Home Assistant. And the bridge can use a [network cable](https://shakogegia.github.io/espnow2mqtt/ethernet) instead of Wi-Fi.
-
-Update the Home Assistant integration first, then the bridge, and then your other devices. What you don't update keeps working, but only an updated device sends its log and says why it started.
-
-The changes to the bridge and the devices have passed all automatic tests, but nobody has tried them on real boards yet.
-
-### Added
-
-- [Print a case](https://shakogegia.github.io/espnow2mqtt/enclosure#external-antenna) for a bridge with an external antenna. It has a hole for an SMA or RP-SMA connector and room for the cable ([#676](https://github.com/shakogegia/espnow2mqtt/issues/676)).
-- The bridge can use a network cable instead of Wi-Fi, on a board with a network socket. It then has a Wi-Fi channel of its own, as on a USB cable, so your devices don't have to search for it when the router changes its channel. You build it in ESPHome, and [the guide](https://shakogegia.github.io/espnow2mqtt/ethernet) has the lines for common boards. [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/541) if it works for you ([#541](https://github.com/shakogegia/espnow2mqtt/issues/541)).
-- A switch, a number, a select, a button or a text in ESPHome can control an entity in Home Assistant: give it `platform: espnow2mqtt_device` and an `entity_id`, as with `platform: homeassistant` on Wi-Fi. It shows the state that Home Assistant has, and runs an action when you change it. [Control an entity](https://shakogegia.github.io/espnow2mqtt/device-actions#control-an-entity) has examples.
-- The ESP-NOW page lists a device under **Needs attention** when it crashed, hung or lost its voltage three times or more in a row ([#539](https://github.com/shakogegia/espnow2mqtt/issues/539)).
-- Settings of ESPHome's entities that got lost before now work in Home Assistant ([#587](https://github.com/shakogegia/espnow2mqtt/issues/587)): `mode: password` of a text, `mode: box` and `mode: slider` of a number, `assumed_state` of a switch, and `disabled_by_default` of every entity. **If a device uses one of them, update the bridge before the device**, because a bridge before 0.32.0 refuses such a device. Arduino has `hints` for them. [Read more](https://shakogegia.github.io/espnow2mqtt/types#hints).
-- The page of a device that is always on shows its log as it is written, without a cable. `live_log: true` in the YAML of an ESPHome device, or `.live_log = true` in an Arduino sketch, gives the device the switch **Live log**. While it is on, the device sends every line, and it turns itself off after 10 minutes. Update the integration, the bridge and the device for this ([#539](https://github.com/shakogegia/espnow2mqtt/issues/539)).
-- A device says why it started: it got power, it was reset, it restarted itself, it crashed, it hung, or its voltage fell too low. The ESP-NOW page lists it in the activity, and each device has an entity **Start** for automations. Update the integration, the bridge and the device for this ([#539](https://github.com/shakogegia/espnow2mqtt/issues/539)).
-- A device sends the warnings and errors of its log, such as a sensor that doesn't answer, and the ESP-NOW page lists them in the activity. ESPHome devices do it by themselves, and `send_warnings: false` turns it off. An Arduino sketch calls `device.warn()` or `device.error()`. Update the integration, the bridge and the device for this ([#539](https://github.com/shakogegia/espnow2mqtt/issues/539)).
-
-### Changed
-
-- [Convert an existing config](https://shakogegia.github.io/espnow2mqtt/convert) keeps a switch, a number, a select, a button or a text that controlled Home Assistant, and only changes its platform. Before, it removed them.
-
-### Fixed
-
-- A light that you turn off with a button while it is out of reach no longer stays on when direct control would have turned it off later. The bridge does it as soon as the light is back ([#674](https://github.com/shakogegia/espnow2mqtt/pull/674)).
-- After a press that a light or a blind has missed, the next press works again. It did nothing before, because the bridge believed that the first one had worked ([#674](https://github.com/shakogegia/espnow2mqtt/pull/674)).
-
 ## [0.33.0] - 2026-12-27
 
 Each row of [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) has a button to try it, and one button can now open, stop and close a blind. **Find a good place** shows live how well a device is heard while you walk around with it. A device can have 64 sensors. And in ESPHome, a sensor can have the state of an entity in Home Assistant.
@@ -952,8 +924,7 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.34.0...HEAD
-[0.34.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.33.0...v0.34.0
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.33.0...HEAD
 [0.33.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.30.0...v0.31.0
