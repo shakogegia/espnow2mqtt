@@ -115,6 +115,7 @@ struct Chip {
   size_t double_subscriptions = 0;  // ESPHome calls back once for each
 
   uint8_t router_channel = 6;
+  bool ethernet = false;  // a network cable instead of Wi-Fi
 
   // The USB cable, for a bridge that has one instead of Wi-Fi
   bool usb = false;
@@ -414,6 +415,7 @@ void run_mqtt_clients();
 // esphome/core
 
 #define USE_API_NOISE
+#define USE_ESPNOW2MQTT_OWN_CHANNEL
 #define USE_ESPNOW2MQTT_USB
 #define USE_OTA
 #define ESPHOME_PROJECT_VERSION chip.version

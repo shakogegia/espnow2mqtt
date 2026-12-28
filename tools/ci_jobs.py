@@ -85,6 +85,7 @@ FIRMWARE = [
     # The original ESP32 has a serial port, the S2 emulates one, and the C3 has a chip for it.
     Job("bridge-usb CHIP=esp32c3", "esphome", BRIDGE),
     *(Job(f"bridge-usb CHIP={chip}", "esphome", BRIDGE, only_main=True) for chip in ("esp32", "esp32s2")),
+    Job("bridge-ethernet", "esphome", BRIDGE, only_main=True),
     *(Job(f"bridge CHIP={chip}", "esphome", BRIDGE, only_main=True)
       for chip in ("esp32s3", "esp32c3", "esp32c6", "esp32s31")),
     # One job for each board, because all of them in one job take 8 minutes.
@@ -244,6 +245,9 @@ def main() -> None:
     print(f"firmware={json.dumps(pick(FIRMWARE, files, on_main))}")
     print(f"installer={json.dumps(pick_installer(files, on_main, release or new_version))}")
     print(f"tools={tools_key()}")
+    # How many firmware jobs run at the same time. A new version takes all runners that it
+    # can get. Other runs leave some for the next push, and for a release that starts later.
+    print(f"parallel={50 if release or new_version else 4}")
     # The commit of a new version, for which ci.yml stops the older runs on main
     print(f"new_version={json.dumps(new_version)}")
 

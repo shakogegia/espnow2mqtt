@@ -27,6 +27,8 @@ bool is_control(EntityKind kind) {
 // A broker can lose what it retained, such as at a restart without persistence. A lamp that
 // nobody switches would stay unknown in Home Assistant.
 constexpr uint32_t kRepeatMs = 60 * 60 * 1000;
+// Then the live log ends by itself
+constexpr uint64_t kLiveLogMs = 10 * 60 * 1000;
 // How long a device that sleeps waits after a start that failed because its flash or its
 // radio didn't work, by how many there were in a row. A fault that goes away costs a few
 // seconds. One that stays would otherwise keep the chip awake until the battery is empty.
@@ -107,7 +109,8 @@ DeviceDriver::DeviceDriver(DevicePort& port, DeviceOptions options)
       pairing_code_(std::move(options.pairing_code)),
       stays_awake_(options.stays_awake),
       relay_(options.relay),
-      accept_update_risk_(options.accept_update_risk) {
+      accept_update_risk_(options.accept_update_risk),
+      wants_live_log_(options.live_log) {
   description_.name = std::move(options.name);
   description_.model = std::move(options.model);
   description_.sw_version = std::move(options.sw_version);
@@ -149,6 +152,18 @@ bool DeviceDriver::begin() {
   if (relay_ && !stays_awake_) {
     log("relay: only a device with stays_awake can be one");
     return false;
+  }
+  if (wants_live_log_ && !stays_awake_) {
+    log("live_log: only a device with stays_awake has one");
+  } else if (wants_live_log_ && !live_entity_) {
+    Entity entity;
+    entity.kind = EntityKind::Switch;
+    entity.key = "live_log";
+    entity.name = "Live log";
+    entity.entity_category = "config";
+    entity.icon = "mdi:text-box-search-outline";
+    live_entity_ = add(std::move(entity),
+                       [this](const Value& value) { set_live_log(std::get<bool>(value)); });
   }
   const std::vector<Entity>& entities = description_.entities;
   if (pairing_code_.empty() &&
@@ -195,6 +210,8 @@ bool DeviceDriver::begin() {
     return false;
   }
   if (!paired() && (stays_awake_ || !woke)) pair();
+  // It is off after every start, whatever Home Assistant remembers
+  if (session_ && live_entity_) set(*live_entity_, false);
   return session_.has_value();
 }
 
@@ -208,6 +225,13 @@ bool DeviceDriver::begin() {
   config.can_lower_power = port_.can_lower_power();
   config.hears_while_storing = port_.hears_while_storing();
   config.takes_long_frames = port_.takes_long_frames();
+  if (!woke) config.start = port_.start_reason();
+  // A button at the reset pin is how somebody wakes a sleeping device by hand, above all on an
+  // ESP8266, where no other pin can. And a timer or a latch that cuts the power gives it power
+  // for every report. Neither is news, and not worth a packet from a battery.
+  if (!stays_awake_ && (config.start == StartReason::Reset || config.start == StartReason::Power)) {
+    config.start = StartReason::None;
+  }
   DeviceRtc rtc = port_.take_rtc();
   failed_starts_ = woke ? failed_starts(rtc) : 0;
   // The sleep after a start that failed stood for a restart, so this start is one after a reset
@@ -242,6 +266,16 @@ bool DeviceDriver::begin() {
 }
 
 void DeviceDriver::loop() {
+  if (live_until_ && port_.now_ms() >= *live_until_) {
+    set_live_log(false);
+    set(*live_entity_, false);  // nobody has turned it off, so most likely nobody reads any more
+  }
+  // Also after the session started again
+  if (session_ && session_->live_log() != live_log()) session_->set_live_log(live_log());
+  if (session_ && !early_lines_.empty()) {
+    for (const LogLine& line : early_lines_) session_->add_log(line.level, line.text, port_.now_ms());
+    early_lines_.clear();
+  }
   for (size_t i = 0; session_ && radio_on_ && i < kFramesPerLoop; ++i) {
     const std::optional<HeardFrame> frame = port_.receive();
     if (!frame) break;
@@ -354,6 +388,17 @@ bool DeviceDriver::send_picture(uint8_t camera, std::shared_ptr<const uint8_t> d
 bool DeviceDriver::call(const Call& call) {
   if (!session_) return accepted("call", Error::NotStarted);
   return accepted("call", session_->add_call(call));
+}
+
+void DeviceDriver::set_live_log(bool on) {
+  live_until_.reset();
+  if (on) live_until_ = port_.now_ms() + kLiveLogMs;
+  if (session_) session_->set_live_log(on);
+}
+
+void DeviceDriver::log(LogLevel level, std::string_view text) {
+  if (session_) return session_->add_log(level, text, port_.now_ms());
+  if (early_lines_.size() < kMaxLogLines) early_lines_.push_back({level, std::string(text)});
 }
 
 void DeviceDriver::pair() {

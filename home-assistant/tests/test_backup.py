@@ -4,8 +4,8 @@ import asyncio
 import base64
 from types import SimpleNamespace
 
-import pytest
 from homeassistant.config_entries import ConfigFlow
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     MockModule,

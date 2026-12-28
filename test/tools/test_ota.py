@@ -1,6 +1,5 @@
 """What tools/ota.py makes, and what it refuses."""
 
-import base64
 from pathlib import Path
 import re
 import struct
@@ -15,6 +14,7 @@ from cryptography.exceptions import InvalidSignature  # noqa: E402
 from cryptography.hazmat.primitives import hashes  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature  # noqa: E402
+
 import ota  # noqa: E402
 from ota import firmware  # noqa: E402
 

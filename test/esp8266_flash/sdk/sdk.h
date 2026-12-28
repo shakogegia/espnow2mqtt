@@ -19,7 +19,14 @@ inline uint64_t micros64() { return 0; }
 struct rst_info {
   uint32_t reason;
 };
+// As in the SDK's user_interface.h
+constexpr uint32_t REASON_DEFAULT_RST = 0;
+constexpr uint32_t REASON_WDT_RST = 1;
+constexpr uint32_t REASON_EXCEPTION_RST = 2;
+constexpr uint32_t REASON_SOFT_WDT_RST = 3;
+constexpr uint32_t REASON_SOFT_RESTART = 4;
 constexpr uint32_t REASON_DEEP_SLEEP_AWAKE = 5;
+constexpr uint32_t REASON_EXT_SYS_RST = 6;
 
 struct EspClass {
   bool flashRead(uint32_t at, uint32_t* out, size_t size) { return chip::read(at, out, size); }

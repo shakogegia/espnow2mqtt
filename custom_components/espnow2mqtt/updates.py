@@ -87,7 +87,7 @@ class FirmwareUpdates:
             kept = await self._async_kept(base)
             if any(kept.get(topic) != block for topic, block in blocks.items()):
                 useless = firmware.useless_topics(before, base, manifest, blocks)
-                await self._async_keep({topic: b"" for topic in useless})
+                await self._async_keep(dict.fromkeys(useless, b""))
                 raise not_kept
             await self._async_keep({base: manifest})
             await self._async_keep(

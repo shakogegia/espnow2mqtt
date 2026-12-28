@@ -39,7 +39,18 @@ struct DeviceConfig {
   // Without it, the session never asks for more before a part is stored.
   bool hears_while_storing = true;
   bool takes_long_frames = false;  // up to kMaxLongFrame
+  // Why the chip started, for a session that doesn't follow a deep sleep. The bridge hears it once.
+  StartReason start = StartReason::None;
 };
+
+// Lines of the log that wait for the bridge. The oldest one makes room.
+constexpr size_t kMaxLogLines = 4;
+// Lines that the bridge has, which the device remembers so that it doesn't say them again
+constexpr size_t kToldLines = 3;
+constexpr uint64_t kSameLineMs = 60 * 60000;
+// With a live log, more lines wait, and a Hello takes them this often
+constexpr size_t kMaxLiveLines = 16;
+constexpr uint64_t kLiveLogGapMs = 250;
 
 // What the device keeps in flash. All zero on a new device. Store it as one
 // blob, and commit it before anything else in the same DeviceEffects.
@@ -88,7 +99,8 @@ struct DeviceRtc {
   uint32_t wakes = 0;
   uint32_t awake_ms = 0;
   uint8_t failed_starts = 0;  // see failed_start()
-  uint8_t unused[3] = {};  // or the check would cover bytes that nobody set
+  uint8_t start = 0;  // a StartReason that the bridge hasn't heard yet
+  uint16_t told_lines[kToldLines] = {};  // see DeviceSession::add_log(). 0 is none
 };
 
 // What a device that sleeps keeps while it waits after a start that failed, because its
@@ -184,6 +196,15 @@ class DeviceSession {
   // The same for an InfraredReceiver, with 1 to kMaxContent bytes.
   Result<void> add_content(uint8_t entity_id, ByteView content);
   Result<void> add_call(Call call);
+  // A warning or an error for the owner, who reads it in Home Assistant without a cable to the
+  // device. At most kMaxLogText bytes, and the rest is cut off. It leaves with the next Hello.
+  // A device that sleeps sends one Hello per wake for such lines. Nobody gets a line again that
+  // the bridge got within the last hour, or in the wake before this one.
+  void add_log(LogLevel level, std::string_view text, uint64_t now);
+  // While it is on, a device that listens sends every line of add_log() as it is, also the ones
+  // that are less bad than a warning, with a Hello a few times a second. Not during an update.
+  void set_live_log(bool on);
+  bool live_log() const { return live_log_; }
   // For a Picture, with a whole JPEG file of up to kMaxPicture bytes. It goes piece by
   // piece, after everything else, and is lost when the bridge doesn't answer. Fails with
   // QueueFull while the last one is on its way.
@@ -232,6 +253,8 @@ class DeviceSession {
     size_t items = 0;                // how many of outbox_ are in it
     std::vector<std::string> asked;  // the paths in a Hello
     bool answered = false;           // but more Blocks of the answer are on their way
+    bool tells_start = false;        // a Hello with the reason for the start
+    size_t lines = 0;                // how many of lines_ are in a Hello
   };
 
   struct Attempt {
@@ -310,6 +333,9 @@ class DeviceSession {
   bool only_measurements() const;
   bool wants_hello(uint64_t now) const;
   bool has_news() const;
+  bool has_wakes_to_tell() const;
+  bool has_lines_to_tell() const;
+  void lines_told(size_t count, uint64_t now);
   void start_picture(uint64_t now, DeviceEffects& out);
   void start_fetch(uint64_t now, DeviceEffects& out);
   void begin(PacketType type, ByteView payload, uint64_t now, DeviceEffects& out);
@@ -407,6 +433,18 @@ class DeviceSession {
   Wakes wakes_;        // before this one
   uint8_t untold_wakes_ = 0;
   uint8_t tell_after_ = 1;
+  StartReason start_ = StartReason::None;  // until the bridge has heard it
+  struct ToldLine {
+    uint16_t hash = 0;
+    uint64_t at = 0;
+    bool seen = false;  // in this session, so a device that sleeps remembers it for the next one
+  };
+  std::vector<LogLine> lines_;         // until the bridge has them
+  std::vector<ToldLine> told_lines_;   // the newest one is last
+  bool lines_sent_ = false;            // a device that sleeps sends one Hello for them per wake
+  bool asked_for_lines_ = false;       // and asks for it once
+  bool live_log_ = false;
+  uint32_t left_out_ = 0;              // lines of a live log that had no room
   uint8_t searches_to_skip_ = 0;
 
   std::optional<Pairing> pairing_;

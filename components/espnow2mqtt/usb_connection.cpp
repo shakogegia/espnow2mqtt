@@ -4,7 +4,6 @@
 
 #include <driver/uart.h>
 #include <esp_wifi.h>
-#include <nvs.h>
 #ifdef USE_LOGGER_UART_SELECTION_USB_SERIAL_JTAG
 #include <driver/usb_serial_jtag.h>
 #endif
@@ -23,12 +22,6 @@
 namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt.usb";
-
-static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
-static constexpr const char *NVS_CHANNEL = "channel";  // u32, from Home Assistant, or from the time on Wi-Fi
-
-// Every country allows these
-static constexpr uint8_t MAX_CHANNEL = 11;
 
 // A message waits in the queue of the bridge above this, where it can still expire
 static constexpr size_t MAX_WAITING = 2 * 1024;
@@ -56,31 +49,16 @@ static std::string text(e2m::ByteView bytes) { return {bytes.begin(), bytes.end(
 
 void UsbConnection::start(ConnectionListener *listener) {
   this->listener_ = listener;
-  nvs_handle_t settings;
-  uint32_t channel = 0;
-  bool is_new = true;
-  if (nvs_open(NVS_SETTINGS, NVS_READONLY, &settings) == ESP_OK) {
-    if (nvs_get_u32(settings, NVS_CHANNEL, &channel) == ESP_OK && channel >= 1 && channel <= MAX_CHANNEL) {
-      this->parent_->set_channel_from_action(channel);
-      is_new = false;
-    }
-    nvs_close(settings);
-  }
-  this->channel_ = this->parent_->get_wifi_channel();
-  // The devices of a bridge are on its channel
-  this->choose_channel_ = this->choose_channel_ && is_new && !this->bridge_->has_devices();
-  if (this->choose_channel_)
-    this->channels_.start();
+  this->channel_->set_why_stay([this]() -> std::string {
+    return this->updater_ != nullptr && this->updater_->is_running() ? "The bridge is getting an update" : "";
+  });
+  this->channel_->set_on_change([this] { this->send_info_(); });
+  this->channel_->start();
 }
 
-void UsbConnection::dump_config() {
-  ESP_LOGCONFIG(TAG,
-                "Connection: USB\n"
-                "  Channel: %u",
-                this->channel_);
-}
+void UsbConnection::dump_config() { ESP_LOGCONFIG(TAG, "Connection: USB"); }
 
-void UsbConnection::describe(e2m::BridgeHealth &health) const { health.channel = this->channel_; }
+void UsbConnection::describe(e2m::BridgeHealth &health) const { health.channel = this->channel_->get(); }
 
 // The port
 
@@ -109,10 +87,9 @@ void UsbConnection::loop() {
     this->handle_(event);
   if (this->led_request_ && this->bridge_->led_done())
     this->answer_(*std::exchange(this->led_request_, std::nullopt), this->bridge_->led_error());
-  this->scan_();
   this->write_();
   // Nothing wakes the main loop when bytes arrive, and a device waits for the next part of its firmware
-  this->fast_loop_.set(this->link_.waiting() > 0 || this->channels_.is_running() || this->bridge_->is_updating());
+  this->fast_loop_.set(this->link_.waiting() > 0 || this->bridge_->is_updating());
 }
 
 void UsbConnection::read_() {
@@ -181,7 +158,7 @@ void UsbConnection::handle_(const e2m::UsbLink::Event &event) {
     case e2m::UsbLink::Event::Kind::Closed:
       ESP_LOGW(TAG, "The computer is gone");
       this->led_request_.reset();
-      this->scan_request_.reset();
+      this->channel_->forget_scan();
       if (this->updater_ != nullptr)
         this->updater_->stop();
       this->stay_();
@@ -262,16 +239,10 @@ void UsbConnection::handle_request_(e2m::Reader &fields) {
       break;
     }
     case e2m::UsbRequest::SetChannel:
-      this->answer_(request, this->set_channel_(fields.u8()));
+      this->answer_(request, this->channel_->set(fields.u8()));
       break;
     case e2m::UsbRequest::ScanChannels:
-      if (this->scan_request_) {
-        this->answer_(request, "The bridge is listening already");
-        break;
-      }
-      this->scan_request_ = request;
-      if (!this->channels_.is_running())
-        this->channels_.start();
+      this->scan_channels_(request);
       break;
     case e2m::UsbRequest::LeaveUsb:
       if (this->updater_ == nullptr) {
@@ -312,87 +283,22 @@ void UsbConnection::stay_() {
     this->bridge_->cancel_switch();
 }
 
-std::string UsbConnection::set_channel_(uint8_t channel) {
-  if (channel < 1 || channel > MAX_CHANNEL)
-    return "The channel must be from 1 to 11";
-  nvs_handle_t settings;
-  esp_err_t err = nvs_open(NVS_SETTINGS, NVS_READWRITE, &settings);
-  if (err == ESP_OK) {
-    err = nvs_set_u32(settings, NVS_CHANNEL, channel);
-    if (err == ESP_OK)
-      err = nvs_commit(settings);
-    nvs_close(settings);
-  }
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "Can't save the channel: %s", esp_err_to_name(err));
-    return "The bridge can't write to its flash";
-  }
-  this->end_scan_("The bridge has a new channel");
-  this->parent_->set_channel_from_action(channel);
-  if (std::exchange(this->channel_, channel) != channel)
-    this->bridge_->changed_channel();
-  this->send_info_();
-  return "";
-}
-
-// The search for a quiet channel
-
-void UsbConnection::scan_() {
-  if (!this->channels_.is_running())
-    return;
-  if (this->channels_.is_away()) {
-    if (this->channels_.come_back(this->channel_))
-      this->bridge_->return_to_channel();
-    return;
-  }
-  std::string busy = this->bridge_->why_stay_on_channel();
-  if (this->updater_ != nullptr && this->updater_->is_running())
-    busy = "The bridge is getting an update";
-  if (!busy.empty()) {
-    this->end_scan_(busy);
-  } else if (!this->channels_.is_done()) {
-    if (this->channels_.is_ready() && this->bridge_->leave_channel()) {
-      this->channels_.leave();
-      if (!this->channels_.is_away())
-        this->bridge_->return_to_channel();
+void UsbConnection::scan_channels_(uint16_t request) {
+  const bool starts = this->channel_->scan([this, request](const std::string &error) {
+    if (error.empty()) {
+      const auto loads = this->channel_->loads();
+      e2m::Writer message(4 * loads.size());
+      for (const e2m::ChannelLoad &load : loads) {
+        message.u8(load.channel);
+        message.u8(load.networks);
+        message.u16(load.busy);
+      }
+      this->link_.send(e2m::UsbToComputer::Channels, message.written());
     }
-  } else if (!this->channels_.worked()) {
-    this->end_scan_("The bridge can't listen for Wi-Fi networks");
-  } else {
-    if (this->scan_request_)
-      this->send_channels_();
-    const bool choose = this->choose_channel_ && !this->bridge_->has_devices();
-    this->end_scan_("");
-    if (choose) {
-      const uint8_t channel = this->channels_.survey().quietest();
-      ESP_LOGI(TAG, "Channel %u is the quietest one here", channel);
-      this->set_channel_(channel);
-    }
-  }
-}
-
-void UsbConnection::end_scan_(const std::string &error) {
-  if (!this->channels_.is_running())
-    return;
-  this->channels_.stop(this->channel_);
-  this->bridge_->return_to_channel();
-  this->choose_channel_ = false;
-  if (this->scan_request_)
-    this->answer_(*std::exchange(this->scan_request_, std::nullopt), error);
-}
-
-void UsbConnection::send_channels_() {
-  std::vector<uint8_t> channels(std::begin(e2m::kSeparateChannels), std::end(e2m::kSeparateChannels));
-  if (std::find(channels.begin(), channels.end(), this->channel_) == channels.end())
-    channels.push_back(this->channel_);
-  e2m::Writer message(4 * channels.size());
-  for (const uint8_t channel : channels) {
-    const e2m::ChannelLoad load = this->channels_.survey().load(channel);
-    message.u8(load.channel);
-    message.u8(load.networks);
-    message.u16(load.busy);
-  }
-  this->link_.send(e2m::UsbToComputer::Channels, message.written());
+    this->answer_(request, error);
+  });
+  if (!starts)
+    this->answer_(request, "The bridge is listening already");
 }
 
 // What goes to the computer
@@ -407,7 +313,7 @@ void UsbConnection::send_info_() {
   info.version = ESPHOME_PROJECT_VERSION;
 #endif
   info.chip = ESPHOME_VARIANT;
-  info.channel = this->channel_;
+  info.channel = this->channel_->get();
   info.works = this->works_;
   if (this->updater_ != nullptr)
     info.manifest = this->updater_->manifest();

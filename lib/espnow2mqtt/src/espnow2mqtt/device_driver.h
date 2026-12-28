@@ -65,6 +65,8 @@ class DevicePort {
   virtual Mac mac() = 0;
   virtual uint64_t now_ms() = 0;
   virtual WakeReason wake_reason() = 0;
+  // Why the chip started, if wake_reason() is Reset. The bridge passes it on to Home Assistant.
+  virtual StartReason start_reason() { return StartReason::None; }
   // The pins that ended the deep sleep, with the level that did it.
   virtual PinLevels wake_pins() { return {}; }
 
@@ -136,6 +138,10 @@ struct DeviceOptions {
   // An ESP8266 takes updates only with this. It copies the new firmware over the old one, so
   // it needs a USB cable if the new one doesn't work, or if the power fails during the copy.
   bool accept_update_risk = false;
+  // Adds a switch "Live log" with the key live_log. While it is on, the device sends every line
+  // of log(), also info() and debug(), as it is written. It turns itself off after 10 minutes.
+  // Needs stays_awake. Anybody who can read the MQTT broker can read these lines.
+  bool live_log = false;
 };
 
 // Any number, text, bool, EnumIndex or AlarmState as a Value. NaN is an unknown value.
@@ -226,6 +232,19 @@ class DeviceDriver {
   bool sending_picture() const { return session_ && session_->sending_picture(); }
   bool call(const Call& call);
 
+  // A warning or an error for the owner, who reads it on the device's page in Home Assistant
+  // without a cable. Up to 120 bytes of text, also before begin(). A device that sleeps sends
+  // one more packet for it before it sleeps, but not for a line that it already said in its
+  // last wake. A device that is always on says a line again after an hour at the earliest.
+  void warn(std::string_view text) { log(LogLevel::Warning, text); }
+  void error(std::string_view text) { log(LogLevel::Error, text); }
+  // These two only leave while the switch "Live log" is on
+  void info(std::string_view text) { log(LogLevel::Info, text); }
+  void debug(std::string_view text) { log(LogLevel::Debug, text); }
+  void log(LogLevel level, std::string_view text);
+  // If somebody reads along, so that a line is worth its text
+  bool live_log() const { return live_until_.has_value(); }
+
   // Looks for a bridge that permits joining, for a minute. An old pairing
   // stays until the new one works.
   void pair();
@@ -297,6 +316,10 @@ class DeviceDriver {
   LogHandler on_log_;
 
   std::optional<DeviceSession> session_;  // from begin() to suspend() or fail()
+  std::vector<LogLine> early_lines_;      // from before that
+  std::optional<uint8_t> live_entity_;    // the switch "Live log"
+  std::optional<uint64_t> live_until_;
+  void set_live_log(bool on);
   bool radio_on_ = false;
   bool talked_ = false;  // sent something since begin()
   uint8_t failed_starts_ = 0;  // before this one, in a row
@@ -308,6 +331,7 @@ class DeviceDriver {
 
   std::string update_key_;  // as in Updates, empty if the device can't update
   bool accept_update_risk_;
+  bool wants_live_log_;
   std::optional<uint64_t> trial_ends_;  // of a new firmware
 };
 

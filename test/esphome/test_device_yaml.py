@@ -45,7 +45,7 @@ ESP8266 = BASE.replace(
 def esphome(
     command: list[str], text: str, files: dict[str, str] | None = None
 ) -> tuple[int, str, str]:
-    """The exit code, the output and the generated main.cpp and defines.h, if any."""
+    """The exit code, the output and the generated main.cpp, defines.h and sdkconfig, if any."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "test.yaml"
         path.write_text(text)
@@ -65,7 +65,8 @@ def esphome(
                 **{name: os.environ[name] for name in NETWORK if name in os.environ},
             },
         )
-        files = [*Path(folder).rglob("src/main.cpp"), *Path(folder).rglob("src/esphome/core/defines.h")]
+        names = ("src/main.cpp", "src/esphome/core/defines.h", "sdkconfig.*.esphomeinternal")
+        files = [path for name in names for path in Path(folder).rglob(name)]
         generated = "\n".join(p.read_text() for p in files)
         # A long message is wrapped
         return run.returncode, " ".join((run.stdout + run.stderr).split()), generated
@@ -94,7 +95,7 @@ class SameLimits(unittest.TestCase):
 
     def test_the_component_has_the_limits_of_the_code(self):
         sys.path.insert(0, str(ROOT / "components"))
-        import espnow2mqtt_device as component
+        import espnow2mqtt_device as component  # noqa: PLC0415
 
         for name, (file, pattern) in self.PLACES.items():
             with self.subTest(name):
@@ -538,6 +539,48 @@ class Relay(unittest.TestCase):
         )
         self.assertEqual(code, 0, output)
         self.assertIn("bridge->set_relay(true);", main)
+
+
+class Warnings(unittest.TestCase):
+    def generated(self, config: str, base: str = BASE) -> str:
+        code, output, main = esphome(["compile", "--only-generate"], base + config)
+        self.assertEqual(code, 0, output)
+        return main
+
+    def test_go_to_home_assistant(self):
+        main = self.generated("espnow2mqtt_device: {id: bridge}")
+        self.assertIn("#define USE_ESPNOW2MQTT_LOG", main)
+        self.assertIn("#define USE_LOG_LISTENERS", main)
+        # Before the setup() of any component, so that it also hears what goes wrong there
+        self.assertLess(main.index("bridge->listen_to_log(true, false);"), main.index("App.setup();"))
+
+    def test_can_be_turned_off(self):
+        main = self.generated("espnow2mqtt_device: {id: bridge, send_warnings: false}")
+        self.assertNotIn("USE_ESPNOW2MQTT_LOG", main)
+        self.assertNotIn("listen_to_log(", main)
+
+    def test_a_live_log(self):
+        main = self.generated("espnow2mqtt_device: {id: bridge, live_log: true, send_warnings: false}")
+        self.assertIn("bridge->listen_to_log(false, true);", main)
+        self.assertIn("#define USE_ESPNOW2MQTT_LOG", main)
+
+    def test_a_live_log_needs_a_device_that_is_always_on(self):
+        code, output, _ = esphome(
+            ["config"],
+            BASE + "deep_sleep: {sleep_duration: 1min}\nespnow2mqtt_device: {live_log: true}",
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("Only a device that is always on has a live log", output)
+        code, output, _ = esphome(
+            ["config"], BASE.replace("\nlogger:\n", "\n") + "espnow2mqtt_device: {live_log: true}"
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("A live log needs ESPHome's 'logger'", output)
+
+    def test_need_a_log(self):
+        main = self.generated("espnow2mqtt_device: {id: bridge}", BASE.replace("\nlogger:\n", "\n"))
+        self.assertNotIn("USE_ESPNOW2MQTT_LOG", main)
+        self.assertNotIn("listen_to_log(", main)
 
 
 class Examples(unittest.TestCase):

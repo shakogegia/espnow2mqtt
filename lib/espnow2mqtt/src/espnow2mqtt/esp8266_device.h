@@ -25,6 +25,7 @@ class Esp8266Port : public DevicePort {
   // Timer for every wake: the timer and a button both wake this chip with a
   // reset, and it can't tell which one it was.
   WakeReason wake_reason() override;
+  StartReason start_reason() override;
 
   DeviceRtc take_rtc() override;
   void keep_rtc(const DeviceRtc& rtc) override;
