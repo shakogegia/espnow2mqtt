@@ -224,14 +224,51 @@
   background: var(--vp-c-default-3);
 }
 
-/* The header has less room on a tablet. */
-@media (max-width: 899px) {
-  .VPNavBarSearch .DocSearch-Button-Keys {
+/* Show the light and dark switch and GitHub in the header itself, not behind a "…" button. A phone has them in its
+   menu. */
+@media (min-width: 768px) {
+  .VPNavBar .content-body > :is(.VPNavBarAppearance, .VPNavBarSocialLinks) {
+    display: flex;
+    align-items: center;
+  }
+  .VPNavBar .content-body > .VPNavBarExtra {
+    display: none;
+  }
+}
+
+/* All of that needs more room than a small window has. So the links move closer together, then the search is only its
+   icon, and then the site's name is only its logo. */
+@media (min-width: 768px) and (max-width: 1139px) {
+  .VPNavBarSearch .DocSearch-Button .DocSearch-Button-Keys {
     display: none;
   }
   .VPNavBarMenu .VPNavBarMenuLink,
   .VPNavBarMenu .VPNavBarMenuGroup .button {
     padding: 0 7px;
+  }
+}
+@media (min-width: 768px) and (max-width: 1039px) {
+  .VPNavBar .content-body > .VPNavBarSearch {
+    padding-left: 24px;
+  }
+  .VPNavBarSearch .DocSearch-Button {
+    justify-content: center;
+    padding: 0;
+    width: 40px;
+  }
+  .VPNavBarSearch .DocSearch-Button .DocSearch-Search-Icon {
+    margin: 0;
+  }
+  .VPNavBarSearch .DocSearch-Button .DocSearch-Button-Placeholder {
+    display: none;
+  }
+}
+@media (min-width: 768px) and (max-width: 859px) {
+  .VPNavBarTitle .title {
+    font-size: 0;
+  }
+  .VPNavBarTitle .title .logo {
+    margin-right: 0;
   }
 }
 
