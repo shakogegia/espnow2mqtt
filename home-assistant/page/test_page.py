@@ -427,6 +427,8 @@ def test_a_device_gets_the_connection_that_somebody_chooses(page):
         page,
         """(data) => {
             const named = (name) => data.devices.find((d) => d.name === name);
+            // Another test can have used it as one
+            for (const d of data.devices) Object.assign(d, { relay: null, first_relay: null });
             named("Desk panel").is_relay = window.relay ?? false;
             Object.assign(named("Garden sensor"), window.choice);
             data.bridges[0].health.connections = window.can;

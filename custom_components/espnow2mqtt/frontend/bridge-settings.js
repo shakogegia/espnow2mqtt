@@ -3,7 +3,7 @@
 
 import { html, nothing } from "./lit.js";
 import {
-  DOCS, DIRECT, number, hasNoWayBack, count, SETTINGS, USB_STEPS, ANTENNA_BOARDS, CHANNELS, CHANNEL_REASONS,
+  DOCS, number, hasNoWayBack, count, SETTINGS, USB_STEPS, ANTENNA_BOARDS, CHANNELS, CHANNEL_REASONS,
 } from "./words.js";
 
 export const BridgeSettings = (Base) => class extends Base {
@@ -326,55 +326,6 @@ export const BridgeSettings = (Base) => class extends Base {
 
   _openBackupKey(phase) {
     this._dialog = { kind: "backup-key", phase };
-  }
-
-  _renderConnection(dialog) {
-    const device = this._dialogDevice(dialog);
-    if (!device) return this._renderGone();
-    const bridge = this._bridge(device.bridge);
-    const canSet = Boolean(bridge?.health.connections);
-    const save = (event) => {
-      event.preventDefault();
-      const connection = this.renderRoot.querySelector("#connection").value || null;
-      this._run(async () => {
-        await this._call("set_connection", { mac: device.mac, connection });
-        return undefined;
-      });
-    };
-    const ways = [
-      ["", "Automatic"],
-      [DIRECT, "Straight to the bridge"],
-      ...this._relaysFor(device).map((relay) => [relay.mac, `Through ${this._name(relay)}`]),
-    ];
-    return html`<form @submit=${save}>
-      <h2 id="dialog-title">Connection of ${this._name(device)}</h2>
-      <p>
-        With <strong>Automatic</strong>, the device finds the best way by itself. That is right for
-        almost every device.
-      </p>
-      <label class="field">
-        <span>Connection</span>
-        <select id="connection" ?disabled=${dialog.busy || !canSet} autofocus>
-          ${ways.map(
-            ([way, text]) => html`<option value=${way} .selected=${way === (device.connection ?? "")}>
-              ${text}
-            </option>`,
-          )}
-        </select>
-      </label>
-      <p class="hint">
-        ${canSet
-          ? `If the way that you choose doesn't work, the device uses another one until it does. ${
-              device.awake ? "The change" : "The device sleeps, so the change"
-            } shows after its next reports. An update always takes the best way.`
-          : `To choose, ${bridge ? this._bridgeName(bridge) : "the bridge"} needs a newer version. Install its update first.`}
-      </p>
-      ${this._renderDialogError(dialog)}
-      <div class="buttons">
-        <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
-        <button class="primary" ?disabled=${dialog.busy || !canSet}>Save</button>
-      </div>
-    </form>`;
   }
 
   async _openChannel(bridge, channel) {
