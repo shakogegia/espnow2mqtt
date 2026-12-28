@@ -9,13 +9,21 @@ import {
 export const Devices = (Base) => class extends Base {
   // Devices
 
+  // Lamp 2 comes before Lamp 10
+  _compareNames(a, b) {
+    return this._name(a).localeCompare(this._name(b), undefined, { numeric: true });
+  }
+
   _byName(devices) {
-    return [...devices].sort((a, b) => this._name(a).localeCompare(this._name(b)));
+    return [...devices].sort((a, b) => this._compareNames(a, b));
   }
 
   _sorted(devices) {
+    if (this._sort.by === "name") {
+      const byName = this._byName(devices);
+      return this._sort.down ? byName.reverse() : byName;
+    }
     const value = {
-      name: (d) => this._name(d).toLowerCase(),
       signal: (d) => this._rssi(d),
       loss: (d) => d.loss,
       battery: (d) => this._battery(d),
@@ -26,7 +34,7 @@ export const Devices = (Base) => class extends Base {
     const compare = (a, b) =>
       (a === null) - (b === null) || (a < b ? -order : a > b ? order : 0);
     return [...devices].sort(
-      (a, b) => compare(value(a), value(b)) || this._name(a).localeCompare(this._name(b)),
+      (a, b) => compare(value(a), value(b)) || this._compareNames(a, b),
     );
   }
 
