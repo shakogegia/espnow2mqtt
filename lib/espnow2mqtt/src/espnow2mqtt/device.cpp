@@ -538,8 +538,15 @@ void DeviceSession::set_live_log(bool on) {
   live_log_ = on && config_.listening;
   if (live_log_) return;
   left_out_ = 0;
-  const auto for_a_cable = [](const LogLine& line) { return line.level > LogLevel::Warning; };
-  lines_.erase(std::remove_if(lines_.begin(), lines_.end(), for_a_cable), lines_.end());
+  for (size_t i = lines_.size(); i-- > 0;) {
+    if (lines_[i].level > LogLevel::Warning) drop_line(i);
+  }
+}
+
+// The Hello on its way can have it. Its answer is only about the ones that stay.
+void DeviceSession::drop_line(size_t index) {
+  lines_.erase(lines_.begin() + index);
+  if (request_ && index < request_->lines) --request_->lines;
 }
 
 void DeviceSession::add_log(LogLevel level, std::string_view text, uint64_t now) {
@@ -568,7 +575,7 @@ void DeviceSession::add_log(LogLevel level, std::string_view text, uint64_t now)
   }
   const auto same = [&](const LogLine& line) { return line.level == level && line.text == text; };
   if (std::any_of(lines_.begin(), lines_.end(), same)) return;
-  if (lines_.size() == kMaxLogLines) lines_.erase(lines_.begin());
+  if (lines_.size() >= kMaxLogLines) drop_line(0);
   lines_.push_back({level, std::string(text)});
   // The bridge of a device that hasn't heard an answer yet may be too old for them. The Hello
   // finds that out, and the next one has the lines. Once per wake, or a line about a bridge
@@ -579,8 +586,9 @@ void DeviceSession::add_log(LogLevel level, std::string_view text, uint64_t now)
 // The first lines are with the bridge, or with one that is too old to take them
 void DeviceSession::lines_told(size_t count, uint64_t now) {
   count = std::min(count, lines_.size());
+  const size_t remembers = config_.listening ? kToldLinesAwake : kToldLines;
   for (size_t i = 0; i < count; ++i) {
-    if (told_lines_.size() == kToldLines) told_lines_.erase(told_lines_.begin());
+    if (told_lines_.size() >= remembers) told_lines_.erase(told_lines_.begin());
     told_lines_.push_back({line_hash(lines_[i].level, lines_[i].text), now, true});
   }
   lines_.erase(lines_.begin(), lines_.begin() + count);

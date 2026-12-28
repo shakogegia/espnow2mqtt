@@ -837,6 +837,54 @@ TEST(driver_keeps_a_warning_while_the_bridge_is_away_from_a_device_that_is_alway
   CHECK_EQ(log[5], std::string(R"({"level":"error","text":"Problem 5"})"));
 }
 
+TEST(driver_doesnt_lose_a_warning_that_comes_while_a_hello_waits_for_its_answer) {
+  for (const bool live : {false, true}) {
+    Air air;
+    Node node(air);
+    node.stays_awake = node.live_log = true;
+    node.permit_join();
+    node.start();
+    node.run();
+    node.pass(2 * 60000);
+    if (live) {
+      air.mqtt(kPrefix + "set/live_log", "ON");
+      while (!node.driver->live_log()) node.pass(5);
+      node.pass(10 * 60000 - 50);
+    }
+
+    // The Hello has these four, and the bridge gets it only when it is sent again
+    air.answers = false;
+    for (int i = 0; i < 4; ++i) {
+      node.driver->log(live ? LogLevel::Info : LogLevel::Error, std::to_string(i));
+    }
+    const size_t sent = air.sent.size();
+    while (air.sent.size() == sent) node.pass(5);
+    CHECK_EQ(node.driver->live_log(), live);
+    while (node.driver->live_log()) node.pass(5);  // it ends in the meantime
+    node.driver->warn("New");
+    air.answers = true;
+    node.pass(2 * 60000);
+    const Strings log = air.on(kPrefix + "log");
+    CHECK(std::count(log.begin(), log.end(), R"({"level":"warning","text":"New"})") == 1);
+  }
+}
+
+TEST(driver_says_none_of_many_warnings_again_within_an_hour) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.permit_join();
+  node.start();
+  node.run();
+  node.pass(5000);
+  // As with several sensors that don't answer
+  for (int minute = 0; minute < 50; ++minute) {
+    for (int i = 0; i < 8; ++i) node.driver->warn("No answer from sensor " + std::to_string(i));
+    node.pass(60000);
+  }
+  CHECK_EQ(air.on(kPrefix + "log").size(), size_t{8});
+}
+
 TEST(driver_sends_every_line_while_the_live_log_is_on) {
   Air air;
   Node node(air);
