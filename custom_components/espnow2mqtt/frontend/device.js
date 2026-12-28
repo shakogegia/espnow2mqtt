@@ -18,8 +18,6 @@ export const Device = (Base) => class extends Base {
     const strength = rssi === null ? null : signal(rssi);
     // After its start, a bridge waits for enough packets before it says how many get lost
     const missing = device.rssi === null ? "Unknown" : "Measuring";
-    // Without a relay, there is only one way
-    const canChoose = device.connection || this._relaysFor(device).length > 0;
     const loss = device.loss === null ? missing : `${device.loss}%`;
     const manyBridges = this._data.bridges.length > 1 && bridge;
     const receiver = manyBridges ? this._bridgeName(bridge) : "Bridge";
@@ -32,7 +30,7 @@ export const Device = (Base) => class extends Base {
       ],
       ["Packet loss", loss, lossTone(device.loss)],
       ["Connected through", this._viaText(device) ?? (device.route ? direct : "Unknown")],
-      canChoose && ["Connection", this._connectionText(device)],
+      this._canChooseConnection(device) && ["Connection", this._connectionText(device)],
       battery !== null && ["Battery", `${battery}%`, battery < LOW_BATTERY ? "bad" : ""],
       device.awake_ms && ["Awake", awakeText(device)],
       (device.update || device.sw_version) && [
@@ -104,15 +102,12 @@ export const Device = (Base) => class extends Base {
                 Find a good place
               </button>`
             : nothing}
-          ${bridge?.online && canChoose
-            ? html`<button
-                class="text"
-                @click=${() => (this._dialog = { kind: "connection", mac: device.mac })}
-              >
-                Change connection
-              </button>`
-            : nothing}
-          <button class="text" @click=${() => this._openReplaceDevice(device.mac)}>Replace</button>
+          <button
+            class="text"
+            @click=${() => (this._dialog = { kind: "device-settings", mac: device.mac })}
+          >
+            Settings
+          </button>
           <button
             class="text danger"
             @click=${() => (this._dialog = { kind: "forget", mac: device.mac, phase: "ask" })}
@@ -220,6 +215,44 @@ export const Device = (Base) => class extends Base {
         <button class="primary" ?disabled=${dialog.busy}>Save</button>
       </div>
     </form>`;
+  }
+
+  // Without a relay, there is only one way
+  _canChooseConnection(device) {
+    return Boolean(device.connection) || this._relaysFor(device).length > 0;
+  }
+
+  _renderDeviceSettings(dialog) {
+    const device = this._dialogDevice(dialog);
+    if (!device) return this._renderGone();
+    const canChoose = this._bridge(device.bridge)?.online && this._canChooseConnection(device);
+    return html`
+      <h2 id="dialog-title">Settings of ${this._name(device)}</h2>
+      ${canChoose
+        ? html`<p class="setting">
+            <span>
+              Connection
+              <span class="secondary">${this._connectionText(device)}</span>
+            </span>
+            <button
+              class="text"
+              @click=${() => (this._dialog = { kind: "connection", mac: device.mac })}
+            >
+              Change
+            </button>
+          </p>`
+        : nothing}
+      <p class="setting">
+        <span>
+          Another board
+          <span class="secondary">A new board takes over the entities and their history</span>
+        </span>
+        <button class="text" @click=${() => this._openReplaceDevice(device.mac)}>Replace</button>
+      </p>
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Close</button>
+      </div>
+    `;
   }
 
   _renderConnection(dialog) {

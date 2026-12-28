@@ -522,23 +522,27 @@ def test_a_device_gets_the_connection_that_somebody_chooses(page):
     def shows(**known):
         panel.evaluate("(panel, known) => { Object.assign(window, known); panel.again(); }", known)
 
-    change = page.get_by_role("button", name="Change connection")
+    dialog = page.get_by_role("dialog")
+    settings = page.locator("section.device").get_by_role("button", name="Settings")
+    change = dialog.get_by_role("button", name="Change")
     fact = page.locator(".facts div").filter(has=page.get_by_text("Connection", exact=True))
     device_row(page, "Garden sensor").click()
     # Without a relay, there is nothing to choose
-    expect(page.get_by_role("button", name="Find a good place")).to_be_visible()
+    settings.click()
+    expect(dialog.get_by_role("button", name="Replace")).to_be_visible()
     expect(change).to_have_count(0)
     expect(fact).to_have_count(0)
 
     shows(relay=True)
     expect(fact).to_contain_text("Automatic")
+    expect(dialog.locator(".setting").first).to_contain_text("Automatic")
     change.click()
-    dialog = page.get_by_role("dialog")
     expect(dialog).to_contain_text("needs a newer version")
     expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
     dialog.get_by_role("button", name="Cancel").click()
 
     shows(can=True)
+    settings.click()
     change.click()
     choice = dialog.get_by_label("Connection")
     ways = ["Automatic", "Straight to the bridge", "Through Desk panel"]
@@ -556,6 +560,7 @@ def test_a_device_gets_the_connection_that_somebody_chooses(page):
     expect(warning).to_contain_text("It doesn't reach the bridge through Desk panel, so")
     shows(choice={"connection": "direct", "choice_failed": True})
     expect(warning).to_contain_text("It doesn't reach the bridge without a relay, so")
+    settings.click()
     change.click()
     expect(choice).to_have_value("direct")
     choice.select_option("Automatic")
@@ -3403,8 +3408,9 @@ def test_a_new_board_takes_the_place_of_a_broken_one(page):
         }"""
     )
     device_row(page, "Garden sensor").first.click()
-    page.get_by_role("button", name="Replace", exact=True).click()
+    page.locator("section.device").get_by_role("button", name="Settings").click()
     dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Replace").click()
     expect(dialog.get_by_role("heading")).to_have_text("Replace Garden sensor")
     # The one with the same name is chosen already
     choice, replace = (
