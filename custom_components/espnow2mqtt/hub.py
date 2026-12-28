@@ -1365,7 +1365,7 @@ class Hub:
             line = {"time": dt_util.utcnow().isoformat(), "level": level, "text": text}
             self._live.setdefault(mac, deque(maxlen=LIVE_LINES)).append(line)
             self._changed()
-        # Devices with a version before 0.38.0 send these
+        # Devices with a version before 0.39.0 send these
         if level not in LEVELS or NOISE.fullmatch(text):
             return
         # A device says a line that stays true once an hour, so its line counts on

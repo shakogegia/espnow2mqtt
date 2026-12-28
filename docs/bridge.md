@@ -39,7 +39,7 @@ Connect the bridge to a computer over USB and use [Connect to Wi-Fi](https://sha
 
 ## Its settings {#settings}
 
-On the **ESP-NOW** page, the bridge's card has the button **Settings**. Before version 0.38.0, the same settings are behind the pencil on the card. You see only those that your bridge has:
+On the **ESP-NOW** page, the bridge's card has the button **Settings**. Before version 0.39.0, the same settings are behind the pencil on the card. You see only those that your bridge has:
 
 - its [built-in LED](led.md) and its [antenna](boards.md#antenna-pin)
 - its [Wi-Fi channel](#its-wi-fi-channel), if it is on a cable
