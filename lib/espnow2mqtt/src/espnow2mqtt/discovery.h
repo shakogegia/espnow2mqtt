@@ -13,7 +13,7 @@
 
 namespace e2m {
 
-constexpr size_t kMaxDevices = 32;  // of one bridge
+constexpr size_t kMaxDevices = 64;  // of one bridge
 
 // The Forget button that the library adds to every device.
 inline constexpr char kForgetKey[] = "e2m_forget";
