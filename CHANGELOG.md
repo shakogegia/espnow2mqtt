@@ -6,6 +6,34 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-28
+
+A bridge that you installed from the browser now takes only updates that this project signed. **Update the bridge while you can reach it**, on every board, because from this version on it checks its firmware at each start.
+
+[Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control) can act only if something else is true, such as that it is dark. It says if an automation of Home Assistant does the same, and simple automations can move to it, so that they also work while Home Assistant is off.
+
+Update the Home Assistant integration first, and then the bridge, which needs this version for **Only if**. Your devices need no update.
+
+### Security
+
+- A bridge that you installed from the browser now takes only updates that this project signed, over Wi-Fi, a network cable and USB. Before, somebody who broke into the website could have put their own firmware on it. You don't have to do anything: this update brings the check, and all later ones are signed. [How it works](https://shakogegia.github.io/espnow2mqtt/design#updates-of-the-bridge) ([#558](https://github.com/shakogegia/espnow2mqtt/issues/558)).
+
+### Added
+
+- Direct control says if an automation of Home Assistant does the same, because then both act and a light that toggles twice stays as it was. You can turn the automation off right there ([#649](https://github.com/shakogegia/espnow2mqtt/issues/649)).
+- Automations that use only ESP-NOW devices can move to direct control, so that they also work while Home Assistant is off. The page lists them and fills in everything ([#649](https://github.com/shakogegia/espnow2mqtt/issues/649)).
+- A row of [direct control](https://shakogegia.github.io/espnow2mqtt/direct-control#only-if) can act **only if** something else is true: it is dark, it is a certain time of the day, something is on or off, or a value is above or below a limit. So a motion sensor turns on the light in the evening and not during the day, also while Home Assistant is off. This needs the update of the bridge, and none of the devices ([#647](https://github.com/shakogegia/espnow2mqtt/issues/647)).
+- The page of a device that sleeps says so next to when it was last seen, and about how often it reports, once it has done that regularly.
+- [Direct control](https://shakogegia.github.io/espnow2mqtt/direct-control#find-the-right-button-and-light) finds the button that you mean: press it while the dialog listens, and select **Use**. **Blink** next to a light or a switch turns it off and on once, so you see which one it is. This needs only the update of the integration ([#646](https://github.com/shakogegia/espnow2mqtt/issues/646)).
+
+### Changed
+
+- **Pair new device** on the **ESP-NOW** page says that you can also press the reset button of a device that is already on, such as a board that you have just connected over USB.
+
+### Fixed
+
+- The estimate of how long a battery lasts no longer says a few days after you have tried the button or the contact of a device many times. It counts how often the device reports regularly, and waits until that is clear.
+
 ## [0.44.0] - 2026-12-28
 
 A device can be a radio remote on 433 MHz: it [sends and hears the signals](https://shakogegia.github.io/espnow2mqtt/types#radio) of remotes for sockets, blinds and cooker hoods.
@@ -1149,7 +1177,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.44.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.45.0...HEAD
+[0.45.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.44.0...v0.45.0
 [0.44.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.43.1...v0.44.0
 [0.43.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.43.0...v0.43.1
 [0.43.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.42.0...v0.43.0
