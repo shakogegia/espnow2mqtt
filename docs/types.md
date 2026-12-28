@@ -252,7 +252,7 @@ data:
 - Each one runs, in the order in which they came. A battery device gets them when it next wakes, unless they waited for longer than an hour or its expiry time.
 - All values together can have 1980 bytes.
 - The name has small letters, digits and `_`, and no entity can have it as its key. Home Assistant shows no entity for an action, and it counts as one of the 64 that a device can have.
-- The bridge needs version 0.34.0 or newer.
+- The bridge needs version 0.35.0 or newer.
 
 For a single value, a `numbers`, `texts` or `buttons` entity is easier, because Home Assistant shows it.
 

@@ -45,8 +45,10 @@ struct DeviceConfig {
 
 // Lines of the log that wait for the bridge. The oldest one makes room.
 constexpr size_t kMaxLogLines = 4;
-// Lines that the bridge has, which the device remembers so that it doesn't say them again
+// Lines that the bridge has, which the device remembers so that it doesn't say them again. One
+// that sleeps has little memory for them.
 constexpr size_t kToldLines = 3;
+constexpr size_t kToldLinesAwake = 16;
 constexpr uint64_t kSameLineMs = 60 * 60000;
 // With a live log, more lines wait, and a Hello takes them this often
 constexpr size_t kMaxLiveLines = 16;
@@ -335,6 +337,7 @@ class DeviceSession {
   bool has_news() const;
   bool has_wakes_to_tell() const;
   bool has_lines_to_tell() const;
+  void drop_line(size_t index);
   void lines_told(size_t count, uint64_t now);
   void start_picture(uint64_t now, DeviceEffects& out);
   void start_fetch(uint64_t now, DeviceEffects& out);

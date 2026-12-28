@@ -8,7 +8,7 @@ the config entry, and with it in Home Assistant's own backups.
 import asyncio
 import base64
 import binascii
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 import logging
 import secrets
 from typing import Any
@@ -45,12 +45,21 @@ class BackupKey:
     """The one key for all bridges."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, usb: UsbBridges, changed: Callable[[], None]
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        usb: UsbBridges,
+        macs: Callable[[], Collection[str]],
+        changed: Callable[[], None],
     ) -> None:
-        """Call "changed" when the page has something new to show."""
+        """Call "changed" when the page has something new to show.
+
+        "macs" returns the addresses of the bridges on MQTT.
+        """
         self._hass = hass
         self._entry = entry
         self._usb = usb
+        self._macs = macs
         self._changed = changed
         self._errors: dict[str, str] = {}  # a bridge's MAC address to what it said
         self._tasks: dict[str, asyncio.Task[None]] = {}  # by ESPHome's config entry or the port
@@ -91,7 +100,8 @@ class BackupKey:
     @callback
     def async_send(self) -> None:
         """Send the key to every bridge. One that has it already does nothing."""
-        for bridge in [*bridges_with_action(self._hass, ACTION), *self._usb.async_all()]:
+        on_wifi = bridges_with_action(self._hass, ACTION, self._macs())
+        for bridge in [*on_wifi, *self._usb.async_all()]:
             place = bridge.port if isinstance(bridge, UsbBridge) else bridge.entry_id
             if self.key is None:
                 self._store(base64.b64encode(secrets.token_bytes(KEY_SIZE)).decode())

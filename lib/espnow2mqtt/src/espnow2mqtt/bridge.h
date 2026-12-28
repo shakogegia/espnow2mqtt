@@ -333,6 +333,7 @@ class Bridge {
     std::optional<Reachable> reachable;  // what the broker has, on this connection
     uint64_t listened_at = 0;  // when it last said so
     bool passes_long_frames = false;  // as a relay
+    bool is_relay = false;            // it has said so, or passed something on
     std::optional<uint64_t> heard_at;  // its own radio, not through a relay
     std::vector<std::string> watched;  // the paths of the last Hello
     // The states that it may read. nullopt if Home Assistant doesn't say it, and then it is all
@@ -392,6 +393,17 @@ class Bridge {
     bool over() const { return back_at || setting_back; }
     std::optional<uint64_t> back_at{};  // since that end
     std::optional<uint8_t> setting_back{};  // the control, until its device has the command
+  };
+
+  // The way that somebody chose for a device. The device takes the way that its answers come
+  // on, so the bridge answers only the packets that came this way, as long as that works.
+  struct Choice {
+    Mac radio{};  // a relay, or the device itself
+    uint32_t trouble = 0;
+    uint32_t pause_ms = 0;        // the last one
+    uint64_t paused_until = 0;    // until then, the device can take any way
+    std::optional<Seq> judged{};  // the last packet that counted
+    bool judged_good = false;
   };
 
   // A value that may have gone into a connection that was dead already.
@@ -484,6 +496,13 @@ class Bridge {
   bool waits_for_mqtt(const Recent& recent) const;
   void drop_recent(const Mac& mac);
   void drop_old_recent(uint64_t now);
+
+  // How devices should reach the bridge, in bridge_connections.cpp
+  void on_connections(std::string_view text);
+  bool should_answer(Device& device, const Header& header, const RadioInfo& radio, uint64_t now);
+  void note_chosen_way(Device& device, const Header& header, const RadioInfo& radio, uint64_t now,
+                       Effects& out);
+  bool choice_failed(const Mac& mac, uint64_t now) const;
 
   // More than one bridge on a broker, in bridge_neighbors.cpp
   bool connected() const { return link_ != Link::Away && link_ != Link::Asking; }
@@ -619,6 +638,7 @@ class Bridge {
   std::map<Mac, Device> devices_;
   // The keys of deleted devices, only to tell them. A restart drops them.
   std::map<Mac, Key> forgotten_;
+  std::map<Mac, Choice> choices_;  // also for devices that aren't paired yet
   StateCache states_;
   uint64_t listens_since_ = 0;  // since the last connect
   std::optional<int64_t> epoch_ms_;  // the time when now_ms was 0

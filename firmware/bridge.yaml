@@ -4,8 +4,7 @@
 #
 # To add a device, turn on "Pair new devices" on the bridge's page in Home Assistant
 # and start pairing on the device. The bridge keeps its devices in flash. If you
-# erase that without a backup_key, see the end of this file, pair every device
-# again.
+# erase that without a backup, pair every device again.
 
 substitutions:
   # Where ESPHome gets the bridge's code. `make bridge` uses the local copy.
@@ -34,6 +33,26 @@ api:
     key: !secret api_encryption_key
   # The bridge works without an API client, so don't reboot when none connects.
   reboot_timeout: 0s
+  # Home Assistant's ESP-NOW integration uses these.
+  actions:
+    # Home Assistant keeps the key of the bridge's backup, and gives it to a new board that takes over.
+    - action: set_backup_key
+      variables:
+        key: string
+      then:
+        - lambda: id(bridge).set_backup_key(key);
+        - api.respond:
+            success: !lambda return id(bridge).backup_key_error().empty();
+            error_message: !lambda return id(bridge).backup_key_error();
+    # For a new board that takes the place of one of several bridges.
+    - action: set_name
+      variables:
+        name: string
+      then:
+        - lambda: id(bridge).rename(name);
+        - api.respond:
+            success: !lambda return id(bridge).rename_error().empty();
+            error_message: !lambda return id(bridge).rename_error();
 
 ota:
   - platform: esphome
@@ -73,6 +92,7 @@ espnow:
   max_payload_size: 1042
 
 espnow2mqtt:
+  id: bridge
   # Only for a second bridge on the same MQTT server. Without a name, it finds one.
   # name: garage
   # Adds a switch for the LED that is built into the board to Home Assistant, without any
@@ -84,7 +104,6 @@ espnow2mqtt:
   #   ignore_strapping_warning: true
   # For a color LED (WS2812), as on many boards with an ESP32-S3 or an ESP32-C6:
   # color_led_pin: GPIO48
-  # Keeps an encrypted backup of the paired devices on the broker. A new board
-  # with the same key takes over from a dead one. Add backup_key to your secrets
-  # and keep a copy: openssl rand -base64 32
+  # The key for the encrypted backup of the paired devices, only if you don't use the ESP-NOW
+  # integration, which makes one. Add backup_key to your secrets and keep a copy: openssl rand -base64 32
   # backup_key: !secret backup_key
