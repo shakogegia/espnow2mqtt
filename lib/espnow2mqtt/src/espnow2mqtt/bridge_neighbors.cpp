@@ -127,6 +127,7 @@ void Bridge::start_work(uint64_t now, Effects& out) {
   }
   out.subscribe.push_back(own_.topic(kTimePart));
   out.subscribe.push_back(own_.topic(kLinksPart));
+  out.subscribe.push_back(own_.topic(kConnectionsPart));
   append(out.subscribe, states_.topics());
   append(out.subscribe, firmware_topics());
   retain(bridge_discovery(own_, led_.has_value(), has_temperature_), out);

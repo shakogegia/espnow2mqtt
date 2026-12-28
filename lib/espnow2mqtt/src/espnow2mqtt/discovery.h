@@ -124,6 +124,7 @@ struct Route {
   std::optional<int> relay_rssi{};  // how well the relay, or the first of two, hears the device
   std::optional<Mac> first_relay{};  // of two, if the last one said it
   unsigned relays = 1;              // how many the packet passed, if there is one. Not authenticated
+  bool choice_failed = false;       // somebody chose another way, and that doesn't work now
 };
 
 // What a device on a battery does on average, as far as the bridge knows

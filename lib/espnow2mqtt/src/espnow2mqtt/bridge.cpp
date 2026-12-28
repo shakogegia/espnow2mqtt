@@ -339,6 +339,8 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   // A device resends its last packet when the answer was lost.
   if (last == header.seq) {
     if (device->refused) return *device->refused;
+    note_chosen_way(*device, header, radio, now, out);
+    if (!should_answer(*device, header, radio, now)) return {};
     const std::optional<Mac> path = path_of_copy(*device, header, radio, now);
     return path ? answer(*device, *packet, *path, now, out) : Result<void>();
   }
@@ -357,6 +359,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     device->refused = used.error();
     return used;
   }
+  if (!should_answer(*device, header, radio, now)) return {};
   return answer(*device, *packet, path_of(*device, *packet, radio, now), now, out);
 }
 
@@ -468,6 +471,7 @@ Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t
       two && way.relays == 2 && way.relay == two->last && now - two->at <= kFirstRelayLapsesMs) {
     way.first_relay = two->first;
   }
+  way.choice_failed = choice_failed(header.origin, now);
   // The last of two relays can hear the device too, but the packet didn't come that way
   const std::optional<Mac>& hears_it = way.relays == 2 ? way.first_relay : way.relay;
   for (const RelaySignal& signal : device.relay_signals) {
@@ -830,6 +834,8 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     publish_status(out);
   } else if (own == kTimePart) {
     if (Result<void> used = on_time(payload, now); !used) out.refused = used.error();
+  } else if (own == kConnectionsPart) {
+    on_connections(payload);
   } else if (own == kLinksPart) {
     on_links(payload, out);
   } else if (own == kTryLinkPart) {
