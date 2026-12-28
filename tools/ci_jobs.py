@@ -166,6 +166,18 @@ def tools_key() -> str:
     return hashlib.sha256("\n".join(pins).encode()).hexdigest()[:16]
 
 
+def objects_key() -> str:
+    """Return a word that changes when most of what a firmware build compiles does.
+
+    That is ESP-IDF, whose files depend on its version and its options. Other changes only
+    make ccache compile a few files again.
+    """
+    options = [file.read_text() for file in sorted((ROOT / "firmware").glob("*.yaml"))]
+    for file in sorted((ROOT / "components").glob("**/*.py")):
+        options += [line for line in file.read_text().splitlines() if "sdkconfig" in line]
+    return hashlib.sha256("\n".join([tools_key(), *options]).encode()).hexdigest()[:16]
+
+
 def pick(jobs: list[Job], files: list[str] | None, main: bool) -> list[dict[str, str]]:
     if files is not None and not matches(files, EVERY_CHIP):
         jobs = [
@@ -245,6 +257,7 @@ def main() -> None:
     print(f"firmware={json.dumps(pick(FIRMWARE, files, on_main))}")
     print(f"installer={json.dumps(pick_installer(files, on_main, release or new_version))}")
     print(f"tools={tools_key()}")
+    print(f"objects={objects_key()}")
     # How many firmware jobs run at the same time. A new version takes all runners that it
     # can get. Other runs leave some for the next push, and for a release that starts later.
     print(f"parallel={50 if release or new_version else 4}")
