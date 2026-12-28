@@ -563,6 +563,31 @@ class Warnings(unittest.TestCase):
         self.assertIn("bridge->listen_to_log(false, true);", main)
         self.assertIn("#define USE_ESPNOW2MQTT_LOG", main)
 
+    def test_a_live_log_keeps_its_key(self):
+        chip = BASE.split("sensor:")[0]
+        more = "switch: {platform: template, name: Live log, optimistic: true}\n"
+        _, _, main = esphome(
+            ["compile", "--only-generate"], chip + more + "espnow2mqtt_device: {live_log: true}"
+        )
+        self.assertIn('->add("live_log_2", ', main)
+
+        more = more.replace("name: Live log", "id: live_log")
+        code, output, _ = esphome(
+            ["config"], chip + more + "espnow2mqtt_device: {live_log: true, switches: live_log}"
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("an entity 'Live log' with the key 'live_log' already", output)
+
+    def test_a_live_log_counts_as_an_entity(self):
+        chip = BASE.split("sensor:")[0]
+        buttons = "".join(f"  - {{platform: template, name: B{i}}}\n" for i in range(64))
+        for live, message in (("true", "not 65. It adds 1 by itself: Live log"), ("false", "")):
+            with self.subTest(live=live):
+                text = f"{chip}button:\n{buttons}espnow2mqtt_device: {{live_log: {live}}}"
+                code, output, _ = esphome(["config"], text)
+                self.assertEqual(code != 0, bool(message), output)
+                self.assertIn(message, output)
+
     def test_a_live_log_needs_a_device_that_is_always_on(self):
         code, output, _ = esphome(
             ["config"],
@@ -838,7 +863,7 @@ espnow2mqtt_device:
         more = more.replace("name: Tag scanner", "id: tag_scanner")
         code, output, _ = esphome(["config"], BASE + more + "  text_sensors: tag_scanner\n")
         self.assertNotEqual(code, 0)
-        self.assertIn("The tag scanner of this device has the key 'tag_scanner' already", output)
+        self.assertIn("an entity 'Tag scanner' with the key 'tag_scanner' already", output)
 
     def test_too_many(self):
         more = "button:\n" + "".join(
@@ -1111,6 +1136,16 @@ text:
         code, output, _ = esphome(["config"], self.START + select + "espnow2mqtt_device:")
         self.assertNotEqual(code, 0, "it was accepted")
         self.assertIn("'options' is a required option", output)
+
+    def test_a_select_has_at_most_255_options(self):
+        for count, accepted in ((255, True), (256, False)):
+            select = (
+                "select: [{platform: template, id: it, name: It, optimistic: true, "
+                f"options: {[str(n) for n in range(count)]}}}]\n"
+            )
+            code, output, _ = esphome(["config"], self.START + select + "espnow2mqtt_device:")
+            self.assertEqual(code == 0, accepted, output)
+            self.assertEqual("'It' has 256 options, but a device can send only 255" in output, not accepted)
 
     def test_their_states_take_room_in_the_packet(self):
         switches = "".join(

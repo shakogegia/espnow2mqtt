@@ -16,6 +16,7 @@ env:
   HOMES: 5000  # in each of four parts
   DAYS: 900  # in each of three parts
   LIVES: 2000  # in each of four parts
+  EVENINGS: 2000  # in each of four parts
 
 jobs:
   simulate:
@@ -53,7 +54,13 @@ jobs:
             parts[part]=$!
           done
           for part in "${parts[@]}"; do wait "$part" || failed=1; done
-          cat homes?.log lives?.log days?.log days_usb.log >> sim.log
+          for part in 0 1 2 3; do
+            E2M_EVENINGS=$EVENINGS E2M_FIRST_EVENING=$(((GITHUB_RUN_NUMBER * 4 + part) * EVENINGS)) \
+              build/host_tests random_evenings > "evenings$part.log" 2>&1 &
+            parts[part]=$!
+          done
+          for part in "${parts[@]}"; do wait "$part" || failed=1; done
+          cat homes?.log lives?.log evenings?.log days?.log days_usb.log >> sim.log
           cat sim.log
           if [ -n "$failed" ]; then
             {
@@ -88,4 +95,4 @@ jobs:
           $FOUND
           \`\`\`
 
-          \`build/sim 0 1 <seed>\` runs one seed again, and says what happens in it. For a random home, that is \`E2M_FIRST_HOME=<number> E2M_HOMES=1 build/host_tests random_homes\`, and for a random day \`E2M_FIRST_DAY=<number> E2M_DAYS=1 build/bridge_sim random_days\`, with \`E2M_USB=1\` for one over USB. For a random life, it is \`E2M_FIRST_LIFE=<number> E2M_LIVES=1 build/host_tests random_lives\`."
+          \`build/sim 0 1 <seed>\` runs one seed again, and says what happens in it. For a random home, that is \`E2M_FIRST_HOME=<number> E2M_HOMES=1 build/host_tests random_homes\`, and for a random day \`E2M_FIRST_DAY=<number> E2M_DAYS=1 build/bridge_sim random_days\`, with \`E2M_USB=1\` for one over USB. For a random life, it is \`E2M_FIRST_LIFE=<number> E2M_LIVES=1 build/host_tests random_lives\`, and for a random evening of direct control \`E2M_FIRST_EVENING=<number> E2M_EVENINGS=1 build/host_tests random_evenings\`."

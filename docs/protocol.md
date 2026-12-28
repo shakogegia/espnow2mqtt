@@ -1048,7 +1048,7 @@ e2m-links-1
 - Only a `Light`, a `Switch`, a `Fan`, a `Siren`, a `Humidifier` and a `Cover` can be controlled, but no `Cover` with the `device_class` `door`, `garage` or `gate`, and nothing with the `entity_category` `config`.
 - The bridge follows the links of an event when it uses the report, after all [checks](#frame-checks), so once per event at most. The event also goes to Home Assistant.
 - The command goes the same way as one from MQTT. It expires after 60 seconds, or earlier if other commands for the entity do.
-- `TOGGLE` is for a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Humidifier`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on.
+- `TOGGLE` is for a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Humidifier`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on. A command that expired before the device had it doesn't count, also for `NEXT` and the two below.
 - `BRIGHTER` and `DARKER` are for a `Light` with `Brightness`. The bridge sends `ON,brightness=` with the next multiple of 51 above or below what it knows, from 13 to 255. If the light is off, `BRIGHTER` turns it on with 51, and `DARKER` does nothing. If the bridge knows no brightness, it starts from 128.
 - `NEXT` is for a `Cover`. It sends `STOP` to one that moves, by its last report. Otherwise it sends `CLOSE` to one that is open or that opened last, and `OPEN` to any other. A cover that stopped on its way goes back to where it came from. A cover that never reports `Motion` opens and closes in turn. After a start, the bridge takes `open`, `opening`, `closed` and `closing` from the state of the cover at the broker, until the cover reports.
 - Both devices must belong to this bridge.
@@ -1065,10 +1065,11 @@ A link with `+` in its command is open from when it has set the control until it
 
 If the link starts again before they are over, they start again at the next end. Then the bridge sends `OFF` after `ON`, `ON` after `OFF`, `CLOSE` after `OPEN` and `OPEN` after `CLOSE`.
 
-A `TOGGLE` with `+` that turns the control on sends `OFF` after the seconds. One that turns it off closes the link, and nothing sets it back. So a press turns a light on for some time, and a press in that time turns it off at once.
+A `TOGGLE` with `+` that turns the control on sends `OFF` after the seconds. One that turns it off ends the link, and nothing sets it back. So a press turns a light on for some time, and a press in that time turns it off at once.
 
 - A link does not open if the control was as it wants it already, except because of another open link.
 - A command from MQTT or from another link for the control closes the link, and nothing sets it back. A link that sets it back to the same is an exception: the last one that ends does it.
+- If such a command wants what an open link does in the end, such as `OFF` in the time of an `ON+300`, it takes the place of that end. It waits as long as the end would for a device that is out of reach, and the link stays open until the device has it.
 - The bridge keeps the open links in flash. After a start, the seconds of an event start again, and a sensor has to say that it is over.
 
 #### Result of a link

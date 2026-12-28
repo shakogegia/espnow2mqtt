@@ -715,6 +715,7 @@ def test_a_battery_that_only_says_if_it_is_low(page, bridge):
 def test_a_phone_sorts_the_devices(page, bridge):
     page.set_viewport_size({"width": 390, "height": 844})
     bridge("more")
+    bridge("report")  # or Home Assistant may not have the signals and the batteries yet
     try:
         devices = card(page, "Devices")
         names = devices.locator(".name strong")
@@ -1329,6 +1330,7 @@ def test_a_row_can_be_off_for_a_while(page):
     dialog.get_by_role("button", name="Add").click()
     expect(dialog).to_be_hidden()
     rows = links.get_by_role("listitem")
+    expect(rows).to_have_count(2)  # the new one goes above the other, which moves its switch
     held, pressed = rows.filter(has_text="hold"), rows.filter(has_text="press")
     switch = pressed.get_by_role("switch", name="On")
     expect(switch).to_be_checked()
@@ -1440,7 +1442,7 @@ def test_the_led_of_the_bridge(page):
             return shown;
         }"""
     )
-    assert without is None
+    assert "LED" not in without
     assert "Not set up" in setting
     dialog = page.get_by_role("dialog")
     dialog.get_by_label("Pin (").fill("9")
@@ -1790,6 +1792,39 @@ def test_a_dead_bridge_is_replaced_step_by_step(page, bridge):
         expect(dialog).to_contain_text("All devices are back")
         dialog.get_by_role("button", name="Done").click()
         expect(bridge_card).to_contain_text("All devices are back")
+    finally:
+        bridge("online")
+
+
+def test_a_bridge_that_still_works_is_replaced(page, bridge):
+    panel = with_data(
+        page,
+        """(data) => {
+            // It has replaced another one itself, some days ago
+            const at = new Date(Date.now() - 86400e3).toISOString();
+            Object.assign(data.bridges[0], { backup_state: "on", restore: { at, done_at: null, missing: [] } });
+            return Object.assign(data, panel.more?.(data));
+        }""",
+    )
+    bridge_card = card(page, "ESP-NOW Bridge")
+    bridge_card.get_by_role("button", name="Edit").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Replace").click()
+    expect(dialog.get_by_role("heading")).to_have_text("Replace ESP-NOW Bridge")
+    expect(dialog).to_contain_text("It is still on. This window shows when it is off.")
+    expect(dialog).to_contain_text("Its devices come back by themselves")
+    try:
+        bridge("offline")
+        expect(dialog).to_contain_text("It is off now.")
+        panel.evaluate(
+            """(panel) => {
+                panel.more = (data) => {
+                    Object.assign(data.bridges[0], { mac: "3485180d0e0f", restore: null, backup_state: "none" });
+                };
+            }"""
+        )
+        bridge("online")
+        expect(dialog).to_contain_text("The new bridge is connected")
     finally:
         bridge("online")
 
