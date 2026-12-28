@@ -140,20 +140,23 @@ export const Device = (Base) => class extends Base {
   }
 
   _renderBatteryLife(device) {
-    if (!device.awake_ms || !(device.wakes_every || device.interval)) return nothing;
+    if (!device.awake_ms) return nothing;
     const life = batteryLife(device);
     const { capacity, sleep_current: current } = device.battery ?? {};
     const awake = life && Math.round(life.awake * 100);
+    const missing = device.battery
+      ? "It isn't clear yet how often the device wakes. The estimate appears after a few more regular reports."
+      : "Say which battery the device has, to see about how many months that is.";
     return html`<section class="card">
       <div class="heading">
         <h2 class="grow">
           ${life ? `Its battery lasts ${lifeText(life.days)}` : "How long does its battery last?"}
         </h2>
         <button
-          class=${life ? "text" : ""}
+          class=${device.battery ? "text" : ""}
           @click=${() => (this._dialog = { kind: "battery", mac: device.mac })}
         >
-          ${life ? "Change" : "Estimate"}
+          ${device.battery ? "Change" : "Estimate"}
         </button>
       </div>
       <p class="hint">
@@ -167,7 +170,7 @@ export const Device = (Base) => class extends Base {
               <a href="${DOCS}/battery#make-the-battery-last" target="_blank" rel="noreferrer"
                 >More about it</a
               >`
-          : "Say which battery the device has, to see about how many months that is."}
+          : missing}
       </p>
     </section>`;
   }
