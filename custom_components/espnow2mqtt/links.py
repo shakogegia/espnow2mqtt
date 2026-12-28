@@ -6,26 +6,38 @@ again, and lib/espnow2mqtt/src/espnow2mqtt/links.h has the same rules.
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime, tzinfo
 import re
 from typing import Any, Final
 
 FORMAT: Final = "e2m-links-1"
+NUMBER = r"-?[0-9]+(?:\.[0-9]+)?"
+CLOCK = r"(?:[01][0-9]|2[0-3]):[0-5][0-9]"
+# What has to be true when something starts a link
+ONLY_IF = (
+    rf"time {CLOCK} {CLOCK}|[0-9a-f]{{12}} [a-z0-9_]+ (?:on|off|above {NUMBER}|below {NUMBER})"
+)
+# A bridge that doesn't know what is behind the bar takes it for a part of what starts the link,
+# and then nothing does
 LINE = re.compile(
     r"(?P<source>[0-9a-f]{12}) (?P<key_mark>[0-9a-f]{16}) (?P<trigger>\S+)"
-    r" (?P<target>[0-9a-f]{12}) (?P<control>\S+) (?P<command>\S+) (?P<when>.+)"
+    r" (?P<target>[0-9a-f]{12}) (?P<control>\S+) (?P<command>\S+) (?P<when>.+?)"
+    rf"(?: \| if (?P<only_if>{ONLY_IF}))?"
 )
-NUMBER = r"-?[0-9]+(?:\.[0-9]+)?"
 LIMITS = re.compile(rf"(?P<side>above|below) (?P<begin>{NUMBER}) (?P<end>{NUMBER})")
 # With the seconds until the bridge undoes it
 ACTION = re.compile(r"(?P<command>.+?)(?:\+(?P<seconds>[0-9]{1,5}))?")
 MAX_SECONDS = 24 * 60 * 60
 # What a bridge says after a link: a word, and the line of the link
 RESULT = re.compile(r"(?P<result>[A-Za-z_]+) (?P<line>.+)")
-# The words for a link that did what it is for, or that had nothing to do. "waits" is for a
-# device that doesn't listen now, and every other word is why the bridge could not do it.
-RAN: Final = ("ran", "back", "nothing")
+# The words for a link that did what it is for, or that had nothing to do. "unmet" says that its
+# condition was not true. "waits" is for a device that doesn't listen now, and every other word
+# is why the bridge could not do it.
+RAN: Final = ("ran", "back", "nothing", "unmet")
 # The bridge says what a link did, and runs one for the page
 RESULTS_VERSION: Final = 4
+# The bridge looks at something before it runs a link, and at the clock on the wall
+ONLY_IF_VERSION: Final = 5
 
 DOORS = ("door", "garage", "gate")
 CAN_END = ("ON", "OFF", "OPEN", "CLOSE")
@@ -48,10 +60,37 @@ class Link:
     target: str
     control: str
     command: str  # "ON+300" is off again 300 seconds after the end of what started it
+    only_if: str = ""  # "a10203040506 lux below 40", "a10203040506 light on", "time 22:00 06:00"
 
     def same_place(self, other: "Link") -> bool:
-        """Return if both are for the same trigger and control, whatever they do to it."""
-        return replace(self, key_mark="", command="") == replace(other, key_mark="", command="")
+        """Return if both are for the same trigger and control, whatever they do to it.
+
+        Two that need something else can share them, such as a bright light in the evening and a
+        dim one at night. But one that always runs would run with every other one.
+        """
+        if self.only_if and other.only_if and self.only_if != other.only_if:
+            return False
+        mine, others = (
+            replace(link, key_mark="", command="", only_if="") for link in (self, other)
+        )
+        return mine == others
+
+    @property
+    def looks_at(self) -> str | None:
+        """Return the MAC address of the device that the condition is about."""
+        device = self.only_if.partition(" ")[0]
+        return device if device and device != "time" else None
+
+    def replace_device(self, old: str, new: str, key_mark: str | None) -> "Link":
+        """Return the same link with another device in place of one."""
+        link = self
+        if key_mark and link.source == old:
+            link = replace(link, source=new, key_mark=key_mark)
+        if link.target == old:
+            link = replace(link, target=new)
+        if link.looks_at == old:
+            link = replace(link, only_if=f"{new}{link.only_if[len(old) :]}")
+        return link
 
 
 def parse_links(text: str) -> list[Link]:
@@ -59,12 +98,19 @@ def parse_links(text: str) -> list[Link]:
     head, *lines = text.split("\n")
     if head != FORMAT:
         return []
-    return [Link(**found.groupdict()) for line in lines if (found := LINE.fullmatch(line))]
+    return [link for line in lines if (link := parse_link(line))]
+
+
+def parse_link(line: str) -> Link | None:
+    """Return the link in a line of the message."""
+    found = LINE.fullmatch(line)
+    return Link(**found.groupdict(default="")) if found else None
 
 
 def link_line(k: Link) -> str:
     """Return the line of a link in the message."""
-    return f"{k.source} {k.key_mark} {k.trigger} {k.target} {k.control} {k.command} {k.when}"
+    line = f"{k.source} {k.key_mark} {k.trigger} {k.target} {k.control} {k.command} {k.when}"
+    return f"{line} | if {k.only_if}" if k.only_if else line
 
 
 def links_text(links: Iterable[Link]) -> str:
@@ -74,8 +120,8 @@ def links_text(links: Iterable[Link]) -> str:
 
 def parse_result(text: str) -> tuple[str, Link] | None:
     """Return what a bridge says that a link did, and the link."""
-    if (found := RESULT.fullmatch(text)) and (line := LINE.fullmatch(found["line"])):
-        return found["result"], Link(**line.groupdict())
+    if (found := RESULT.fullmatch(text)) and (link := parse_link(found["line"])):
+        return found["result"], link
     return None
 
 
@@ -192,9 +238,61 @@ def can_start(component: dict[str, Any], when: str) -> bool:
     return False
 
 
+def check_kind(component: dict[str, Any]) -> str | None:
+    """Return what of an entity a condition can look at: if it is on, or its value.
+
+    A setting counts too, such as a switch that is on while there are guests.
+    """
+    match component.get("platform"):
+        case "light" | "switch" | "fan" | "siren" | "humidifier":
+            return "state"
+        case "sensor" | "binary_sensor":
+            kind = trigger_kind(component)
+            return kind if kind in ("state", "value") else None
+    return None
+
+
+def can_check(only_if: str, component: dict[str, Any]) -> bool:
+    """Return if a condition makes sense. The component is that of its entity, if it has one."""
+    if not re.fullmatch(ONLY_IF, only_if):
+        return False
+    first, *words = only_if.split(" ")
+    if first == "time":
+        return words[0] != words[1]
+    return check_kind(component) == ("state" if words[1] in ("on", "off") else "value")
+
+
 def needs_version(link: Link, trigger: dict[str, Any]) -> int:
     """Return the links_version that a bridge needs for a link."""
+    if link.only_if:
+        return ONLY_IF_VERSION
     if link.command == NEXT or link.command.startswith("TOGGLE+"):
         return 3
     is_old = trigger_kind(trigger) == "event" and "+" not in link.command
     return 1 if is_old and link.command not in CAN_DIM else 2
+
+
+def local_time(now: int, zone: tzinfo) -> str:
+    """Return what a bridge has to add to the time in UTC for the clock on the wall, in seconds.
+
+    If that changes in the next half year, the time of the change and the new seconds follow, so
+    that a bridge without Home Assistant goes along.
+    """
+
+    def offset(seconds: int) -> int:
+        difference = datetime.fromtimestamp(seconds, UTC).astimezone(zone).utcoffset()
+        return round(difference.total_seconds()) if difference else 0
+
+    day = 24 * 60 * 60
+    before = offset(now)
+    after = next((t for t in range(now + day, now + 200 * day, day) if offset(t) != before), None)
+    if after is None:
+        return str(before)
+    first, last = after - day, after
+    while last - first > 1:
+        middle = (first + last) // 2
+        if offset(middle) == before:
+            first = middle
+        else:
+            last = middle
+    return f"{before} {last} {offset(last)}"

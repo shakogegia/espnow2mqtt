@@ -433,6 +433,8 @@ TEST(fuzz_links) {
       {mac, mark, "button", "single", mac, "relay", kToggle},
       {mac, mark, "button", "long press", mac, "relay", "ON+300"},
       {mac, mark, "temperature", "above 60.5 57", mac, "relay", "OFF+0"},
+      {mac, mark, "button", "single", mac, "relay", "ON", mac_text(mac) + " temperature below 40"},
+      {mac, mark, "button", "double", mac, "relay", "ON", "time 22:00 06:00"},
   }))});
   size_t used = 0;
   for (size_t i = rounds(20000); i > 0; --i) {
@@ -450,6 +452,7 @@ TEST(fuzz_links) {
         if (is_met(sensor, link.when, 1e30f) == true) {
           CHECK(is_met(sensor, link.when, -1e30f) != true);
         }
+        CHECK(link.only_if.empty() || parse_only_if(link.only_if).has_value());
       }
       mutator.keep(bytes);
     }
