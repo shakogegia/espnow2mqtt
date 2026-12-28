@@ -6,6 +6,14 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.43.1] - 2026-12-28
+
+A small change to the ESP-NOW page. You only need to update the Home Assistant integration. The bridge and your devices do the same as in 0.43.0.
+
+### Changed
+
+- The button **Pair new device** looks like Home Assistant's own **Add integration**.
+
 ## [0.43.0] - 2026-12-28
 
 You can [move a device to another bridge](https://shakogegia.github.io/espnow2mqtt/another-bridge#move) without pairing it again. Its entities, its history and its permissions stay.
@@ -1131,7 +1139,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.43.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.43.1...HEAD
+[0.43.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.43.0...v0.43.1
 [0.43.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.40.0...v0.41.0
