@@ -1,6 +1,6 @@
 # A bridge on a network cable, with ESPHome
 
-This bridge plugs into your router or switch with a network cable, and uses no Wi-Fi. You build it in ESPHome, for an ESP32 board with a network socket (Ethernet). [Set up a bridge](bridges.md) compares this with Wi-Fi and USB.
+This bridge plugs into your router or switch with a network cable, and uses no Wi-Fi. You build it in ESPHome, for an ESP32 board with a network socket (Ethernet). For some boards, you can also [install it from the browser](ethernet-browser.md). [Set up a bridge](bridges.md) compares this with Wi-Fi and USB.
 
 - **Its radio works only for your devices.** The bridge has a channel of its own, so your devices don't have to search for it when the router changes its channel.
 - **It can be anywhere with a network socket**, such as in the middle of the home. If the board and your switch can do PoE, the network cable also brings the power.
