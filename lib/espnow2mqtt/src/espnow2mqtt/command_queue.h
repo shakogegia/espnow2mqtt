@@ -124,8 +124,15 @@ class CommandQueue {
     if (batch_) shorten(batch_->commands);
   }
 
-  void drop_expired(uint64_t now) {
-    drop_everywhere([now](const Command& c) { return c.life.deadline && now >= *c.life.deadline; });
+  // Returns the entities of the commands that it drops.
+  std::vector<uint8_t> drop_expired(uint64_t now) {
+    std::vector<uint8_t> dropped;
+    drop_everywhere([&](const Command& c) {
+      const bool expired = c.life.deadline && now >= *c.life.deadline;
+      if (expired) dropped.push_back(c.item.entity_id);
+      return expired;
+    });
+    return dropped;
   }
 
   // Drops the commands whose control differs between the two descriptions.

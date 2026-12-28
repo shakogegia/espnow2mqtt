@@ -316,6 +316,7 @@ class Hub:
         # What each bridge last said about a link, and who waits for it to say more
         self._link_results: dict[tuple[str, Link], tuple[str, datetime]] = {}
         self._link_waiters: dict[tuple[str, Link], list[asyncio.Future[str]]] = {}
+        self._links_sent: dict[str, list[str]] = {}  # what the broker hasn't returned yet
         # By the MAC address of the bridge, those that its devices had trouble with
         self._failed_channels: dict[str, set[int]] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
@@ -1136,9 +1137,26 @@ class Hub:
         # At once, because the next change can come before the broker returns this one
         bridge.links = links
         self._changed()
-        await mqtt.async_publish(
-            self._hass, f"{DOMAIN}/{bridge.name}/links", links_text(links), 1, retain=True
-        )
+        text = links_text(links)
+        sent = self._links_sent.setdefault(bridge.name, [])
+        sent.append(text)
+        try:
+            await mqtt.async_publish(
+                self._hass, f"{DOMAIN}/{bridge.name}/links", text, 1, retain=True
+            )
+        except HomeAssistantError:
+            if text in sent:
+                sent.remove(text)
+            raise
+
+    def _is_older_list(self, name: str, msg: mqtt.ReceiveMessage) -> bool:
+        """Return if the broker returns a list of links that a newer one of ours follows."""
+        sent, text = self._links_sent.get(name, []), str(msg.payload)
+        if msg.retain or text not in sent:  # what the broker has now, or somebody else's
+            sent.clear()
+            return False
+        del sent[: sent.index(text) + 1]
+        return bool(sent)
 
     def _has_devices(self, link: Link) -> bool:
         """Return if both are paired. A link waits for one that was forgotten, unseen."""
@@ -1450,6 +1468,8 @@ class Hub:
                 self._send_time(name)
         elif key == "links":
             # An empty message is a deleted one, also of a bridge that is gone
+            if self._is_older_list(name, msg):
+                return
             if msg.payload or name in self._bridges:
                 links = self._bridge(name).links = parse_links(str(msg.payload))
                 for of, link in list(self._link_results):

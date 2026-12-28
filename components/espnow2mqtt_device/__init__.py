@@ -198,7 +198,9 @@ MAX_KEY = 32
 KEY_PATTERN = re.compile(rf"[a-z0-9_]{{1,{MAX_KEY}}}")
 NAME_PATTERN = re.compile(r"[a-z0-9_]+")
 RESERVED_PREFIX = "e2m_"
-TAG_SCANNER = "tag_scanner"  # the key of the entity that a device with a tag reader adds
+# The keys of the entities that the device adds by itself, with their names
+TAG_SCANNER = "tag_scanner"
+OWN_ENTITIES = {TAG_SCANNER: "Tag scanner", CONF_LIVE_LOG: "Live log"}
 
 # What the ESP8266 keeps in ESPHome's preferences, which check their own size
 FLASH_BYTES = 36  # DeviceFlash
@@ -262,6 +264,7 @@ DESCRIBED = (
     CONF_ICON,
 )
 CHOICES = {CONF_SELECTS: CONF_OPTIONS, CONF_EVENTS: CONF_EVENT_TYPES}
+MAX_CHOICES = 255  # their count is one byte
 # The decimals, the range, and the count of the choices
 FIXED_SIZES = {CONF_SENSORS: 3, CONF_NUMBERS: 12, CONF_TEXTS: 12, CONF_SELECTS: 1, CONF_EVENTS: 1}
 
@@ -605,10 +608,16 @@ def _as_infrared(entity: ConfigType) -> ConfigType | None:
     return None  # Another platform than ir_rf_proxy
 
 
+def _own_keys(config: ConfigType, full_config: ConfigType) -> set[str]:
+    """Return the keys of what the device adds to the entities of the user."""
+    keys = {TAG_SCANNER} if _has_action(full_config, "tag_scanned") else set()
+    return keys | ({CONF_LIVE_LOG} if config[CONF_LIVE_LOG] else set())
+
+
 def _with_all_entities(config: ConfigType, full_config: ConfigType) -> ConfigType:
     """Fill the lists with everything that has a name, because the user made none."""
     lists: ConfigType = {name: [] for name in (*ENTITY_LISTS, CONF_INFRARED)}
-    keys = {TAG_SCANNER} if _has_action(full_config, "tag_scanned") else set()
+    keys = _own_keys(config, full_config)
     for entity in _others(full_config):
         name = _full_name(entity, full_config)
         if kind := _kind(entity):
@@ -736,6 +745,8 @@ def _description_size(config: ConfigType, full_config: ConfigType) -> int:
     """
     configs = {entity[CONF_ID].id: entity for entity in _all_entities(full_config)}
     size = HEADER_SIZE + _wire_size(CORE.friendly_name or CORE.name)
+    for key in _own_keys(config, full_config):
+        size += 3 + _wire_size(key) + _wire_size(OWN_ENTITIES[key])
     hints = 0
     for name, _, listed in _entities(config):
         if listed.get(CONF_OPTIONAL):
@@ -751,6 +762,18 @@ def _description_size(config: ConfigType, full_config: ConfigType) -> int:
             or (name == CONF_SWITCHES and entity.get(CONF_ASSUMED_STATE))
         )
     return size + (HINTS_SIZE + 2 * hints if hints else 0)
+
+
+def _check_choices(config: ConfigType, full_config: ConfigType) -> None:
+    configs = {entity[CONF_ID].id: entity for entity in _all_entities(full_config)}
+    for name, index, listed in _entities(config):
+        entity = {**configs.get(listed[CONF_ID].id, {}), **listed}
+        if (count := len(entity.get(CHOICES.get(name), ()))) > MAX_CHOICES:
+            raise cv.Invalid(
+                f"'{_title(entity)}' has {count} options, but a device can send only {MAX_CHOICES}. "
+                "Use fewer, or give it 'internal: true' if you don't need it in Home Assistant",
+                path=[name, index],
+            )
 
 
 def _pairing_code(value: Any) -> str:
@@ -929,16 +952,22 @@ def _final_validate(config: ConfigType) -> ConfigType:
     full_config = fv.full_config.get()
     if _is_automatic(config):
         config = _with_all_entities(config, full_config)
-    elif _has_action(full_config, "tag_scanned"):
-        for name, index, entity in _entities(config):
-            if entity[CONF_KEY] == TAG_SCANNER:
-                raise cv.Invalid(
-                    f"The tag scanner of this device has the key '{TAG_SCANNER}' already. "
-                    "Give this entity another one with 'key:'",
-                    path=[name, index],
-                )
+    own = _own_keys(config, full_config)
+    for name, index, entity in _entities(config):
+        if (key := entity[CONF_KEY]) in own:
+            raise cv.Invalid(
+                f"The device has an entity '{OWN_ENTITIES[key]}' with the key '{key}' already. "
+                "Give this one another key with 'key:'",
+                path=[name, index],
+            )
+    if (total := len(_entities(config)) + len(own)) > MAX_ENTITIES:
+        raise cv.Invalid(
+            f"A device can have {MAX_ENTITIES} entities, not {total}. "
+            f"It adds {len(own)} by itself: {', '.join(OWN_ENTITIES[key] for key in sorted(own))}"
+        )
     _warn_about_the_rest(config, full_config)
     _check_watched(config, full_config)
+    _check_choices(config, full_config)
     if (size := _description_size(config, full_config)) > MAX_DESCRIPTION:
         raise cv.Invalid(
             f"The names, units and so on of {len(_entities(config))} entities take {size} bytes or "
