@@ -60,6 +60,48 @@ espnow2mqtt_device:
             args: [x.c_str()]
 ```
 
+## Control an entity {#control-an-entity}
+
+A switch, a number, a select, a button or a text with the platform `espnow2mqtt_device` controls an entity in Home Assistant. A touch display or a rotary knob then uses it like one of its own:
+
+```yaml
+switch:
+  - platform: espnow2mqtt_device
+    id: desk_light
+    entity_id: light.desk
+
+number:
+  - platform: espnow2mqtt_device
+    id: wanted_temperature
+    entity_id: input_number.wanted_temperature
+
+select:
+  - platform: espnow2mqtt_device
+    id: house_mode
+    entity_id: input_select.house_mode
+    options: [Day, Night, Away]
+
+button:
+  - platform: espnow2mqtt_device
+    id: movie
+    entity_id: scene.movie
+```
+
+| | It controls | With the action |
+|---|---|---|
+| `switch` | A light, a switch, a fan, a siren, a humidifier, a remote, a group, an `input_boolean`, an automation or a script | `homeassistant.turn_on` and `homeassistant.turn_off` |
+| `number` | A `number` or an `input_number` | `set_value` |
+| `select` | A `select` or an `input_select` | `select_option` |
+| `button` | A `button`, an `input_button`, a scene or a script | `press` or `turn_on` |
+| `text` | A `text` or an `input_text`, with up to about 150 letters | `set_value` |
+
+- The first time, Home Assistant asks if the device may read the entity, and if it may run each action on it. A switch has two actions, so it asks for both.
+- The entity shows what Home Assistant says. So a switch turns on when the light is on, a moment after you ask, and it stays off if Home Assistant refuses.
+- A number takes any value unless you give it a `min_value`, a `max_value` and a `step`. Home Assistant knows the real range and refuses what is outside of it.
+- A select needs its `options` here, the same ones that it has in Home Assistant.
+- For everything else, such as a brightness or a blind, use the action [`espnow2mqtt_device.call`](esphome.md#options).
+- A device that sleeps sends the action when it wakes, and sees the new state the next time.
+
 ## Actions and states without the integration {#without-the-integration}
 
 The rest of this page is only for you if you don't use the ESP-NOW integration. Then a blueprint, which is a ready-made automation, runs the actions, and a few lines of YAML share the states.

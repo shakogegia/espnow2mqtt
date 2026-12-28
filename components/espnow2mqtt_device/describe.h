@@ -52,6 +52,8 @@ inline e2m::Entity describe(e2m::EntityKind kind, const char *key, const EntityB
   described.device_class = unless_empty(entity->get_device_class_to(device_class));
   char icon[MAX_ICON_LENGTH];
   described.icon = unless_empty(entity->get_icon_to(icon));
+  if (entity->is_disabled_by_default())
+    described.hints |= e2m::kHintDisabled;
   switch (entity->get_entity_category()) {
     case ENTITY_CATEGORY_CONFIG:
       described.entity_category = "config";
