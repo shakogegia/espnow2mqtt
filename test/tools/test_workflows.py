@@ -62,6 +62,27 @@ class Workflows(unittest.TestCase):
         self.assertNotIn("upload-pages-artifact", docs["build"])
         self.assertIn("upload-pages-artifact", docs["firmware"])
 
+    def test_a_release_stops_the_older_run_on_main_through_its_group(self):
+        ci = (WORKFLOWS / "ci.yml").read_text()
+        room = (WORKFLOWS / "room.yml").read_text()
+        release = "startsWith(github.event.head_commit.message, 'Release ')"
+        # A run of CI on main is in the group CI-push-refs/heads/main, unless it is a release
+        self.assertTrue(ci.startswith("name: CI\n"))
+        self.assertIn(
+            "  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && "
+            + release + " && github.sha || github.ref }}\n",
+            ci,
+        )
+        self.assertIn("  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}\n", ci)
+        # Only a release joins that group, and it cancels what is there
+        self.assertIn("\non:\n  push:\n    branches: [main]\n", room)
+        self.assertIn(
+            "  group: ${{ " + release + " && 'CI-push-refs/heads/main' || format('room-{0}', github.sha) }}\n"
+            "  cancel-in-progress: true\n",
+            room,
+        )
+        self.assertIn("    if: " + release + "\n", jobs(WORKFLOWS / "room.yml")["room"])
+
 
 if __name__ == "__main__":
     unittest.main()

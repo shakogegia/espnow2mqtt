@@ -48,6 +48,21 @@ The bridge has its own copy of the login and the address of your MQTT broker. Th
 - **The signal is weak.** See **Signal strength** and **Packet loss** on the device's page. Some [small boards](boards.md#small-boards) have less range than others. A [relay](relay.md) between the device and the bridge can help.
 - **Its relay is off.** If **Connected through** on the device's page shows another device, check that one.
 
+## A device starts again by itself {#restarts}
+
+The [activity](home-assistant.md#recent-activity) on the ESP-NOW page says why a device started. A device that crashes, hangs or loses its voltage three times in a row is also listed under [what needs attention](home-assistant.md#what-needs-attention). The device has an entity **Start** for it too, among its diagnostics, so an automation can tell you.
+
+- **It crashed.** Its program made a mistake. Connect the device over USB and read its log, which says where. If the device is from this project's examples, [report it](https://github.com/shakogegia/espnow2mqtt/issues/new/choose).
+- **It hung.** Its program was stuck until the chip's watchdog restarted it. Often it waits for a sensor that doesn't answer, so check the wires of the sensors.
+- **Its voltage fell too low.** The battery is empty, or the supply can't give the current for the moments when the radio sends. A capacitor of 100 µF or more between 3.3 V and ground, close to the chip, often helps. An ESP8266 can't tell this.
+- **It restarted itself.** That is normal after an update, after pairing, and after **Restart** in Home Assistant.
+
+A device with older code says nothing. Then the list shows at most that it stopped reporting and reports again.
+
+## A sensor of a device has no value {#no-value}
+
+Look at the [activity](home-assistant.md#recent-activity) on the device's page. A device with code from version 0.34.0 or later sends the warnings and errors of its log, such as `sht4x: Communication with the sensor failed`. That usually means a loose wire, a wrong pin or a wrong address in the YAML. With older code, connect the device over USB and read its log. A device that is always on can also show [its whole log](home-assistant.md#log) on its page.
+
 ## A device paired but has no values
 
 - **Home Assistant can't find it.** Open the options of the MQTT integration. Discovery must be on, with the prefix `homeassistant`. The **ESP-NOW** page says if it isn't.

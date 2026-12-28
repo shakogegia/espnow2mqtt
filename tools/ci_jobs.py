@@ -257,6 +257,9 @@ def main() -> None:
     print(f"installer={json.dumps(pick_installer(files, on_main, release or new_version))}")
     print(f"tools={tools_key()}")
     print(f"objects={objects_key()}")
+    # How many firmware jobs run at the same time. A new version takes all runners that it
+    # can get. Other runs leave some for the next push, and for a release that starts later.
+    print(f"parallel={50 if release or new_version else 4}")
     # The commit of a new version, for which ci.yml stops the older runs on main
     print(f"new_version={json.dumps(new_version)}")
 

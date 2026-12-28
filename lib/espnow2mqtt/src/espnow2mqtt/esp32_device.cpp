@@ -142,6 +142,29 @@ class Esp32Port final : public DevicePort {
     return woken_by(ESP_SLEEP_WAKEUP_TIMER) ? WakeReason::Timer : WakeReason::Pin;
   }
 
+  StartReason start_reason() override {
+    switch (esp_reset_reason()) {
+      case ESP_RST_POWERON:
+        return StartReason::Power;
+      case ESP_RST_EXT:
+        return StartReason::Reset;
+      case ESP_RST_SW:
+        return StartReason::Restart;
+      case ESP_RST_PANIC:
+        return StartReason::Crash;
+      case ESP_RST_INT_WDT:
+      case ESP_RST_TASK_WDT:
+      case ESP_RST_WDT:
+        return StartReason::Watchdog;
+      case ESP_RST_BROWNOUT:
+        return StartReason::Brownout;
+      case ESP_RST_DEEPSLEEP:
+        return StartReason::None;
+      default:
+        return StartReason::Other;
+    }
+  }
+
   PinLevels wake_pins() override {
     if (esp_reset_reason() != ESP_RST_DEEPSLEEP) return {};
 #if E2M_WAKE_GPIO
