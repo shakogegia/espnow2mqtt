@@ -3168,6 +3168,32 @@ TEST(a_bridge_without_a_signature_of_its_own_takes_any_firmware) {
   }
 }
 
+TEST(a_bridge_starts_and_gets_updates_even_if_its_check_crashes) {
+  if (!OVER_USB)
+    return;
+  const Signer project;
+  esphome::espnow2mqtt::trust_update_key(project.public_key());
+  World world;
+  chip.apps[0x10] = signed_firmware(project, "1.2.3");
+  chip.crashes_on_read = true;
+  world.start();
+  CHECK_EQ(world.restarts, 1);
+  world.run(5000);
+  CHECK(world.computer.is_open());
+  CHECK_EQ(install(world, "firmware 9.0.0 x\n"), "");
+  CHECK(world.run_until([&] { return chip.app == 0x11; }, 2000));
+
+  // It tries again at each start, so a crash from something else doesn't turn the check off for good
+  World other;
+  chip.apps[0x10] = signed_firmware(project, "1.2.3");
+  chip.crashes_on_read = true;
+  other.start();
+  chip.crashes_on_read = false;
+  other.start();
+  other.run(5000);
+  CHECK_EQ(install(other, "firmware 9.0.0 x\n"), "The firmware isn't signed, so the bridge doesn't install it");
+}
+
 TEST(a_bridge_goes_back_to_a_firmware_from_before_the_signatures) {
   if (!OVER_USB)
     return;

@@ -156,6 +156,7 @@ struct Chip {
   std::string new_firmware;  // the last update, for after a restart
   // What is in each app partition. The image of a firmware ends with its first line, if it has one
   std::map<uint32_t, std::string> apps;
+  bool crashes_on_read = false;  // of an app partition
 
   // Which app partition runs, and which one starts next
   uint32_t app = 0x10, next_app = 0x10;

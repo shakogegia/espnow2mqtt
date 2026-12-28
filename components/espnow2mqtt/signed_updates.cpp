@@ -6,6 +6,7 @@
 
 #ifdef USE_ESPNOW2MQTT_SIGNED_UPDATES
 
+#include <esp_attr.h>
 #include <esp_image_format.h>
 
 #include <optional>
@@ -37,6 +38,12 @@ static const char *problem_text{nullptr};
 // Whether the firmware that runs now has a right signature
 static bool runs_signed{false};
 
+// If the check crashes or hangs on some chip, the bridge would restart in it again and again. This memory outlives such a
+// restart, but not a power cut. Then the next start goes on without the check.
+static constexpr uint32_t CHECK_RUNS = 0x51C4EC25;
+static __NOINIT_ATTR uint32_t running_check;
+static bool check_works{false};
+
 namespace {
 
 class AppPartition final : public e2m::StoredFirmware {
@@ -65,7 +72,15 @@ static std::optional<e2m::BridgeFirmwareProblem> check(const esp_partition_t *pa
 
 void trust_update_key(const e2m::SigningKey &key) { trusted_keys().push_back(key); }
 
-void check_running_firmware() { runs_signed = !check(esp_ota_get_running_partition(), 0); }
+void check_running_firmware() {
+  check_works = running_check != CHECK_RUNS;
+  runs_signed = false;
+  if (check_works) {
+    running_check = CHECK_RUNS;
+    runs_signed = !check(esp_ota_get_running_partition(), 0);
+  }
+  running_check = 0;
+}
 
 const char *signature_problem() { return problem_text; }
 
@@ -75,6 +90,10 @@ esp_err_t start_again(const esp_partition_t *partition) { return __real_esp_ota_
 
 static bool may_start(const esp_partition_t *partition) {
   problem_text = nullptr;
+  if (!check_works) {
+    ESP_LOGW(TAG, "The bridge restarted while it checked its own firmware, so it installs this one without a check");
+    return true;
+  }
   const auto problem = check(partition, e2m::build_of_version(e2m::kLibraryVersion));
   if (!problem) {
     ESP_LOGI(TAG, "The signature of the new firmware is right");

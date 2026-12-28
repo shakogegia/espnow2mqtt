@@ -212,8 +212,8 @@ class World {
     chip.on_air.clear();
     chip.pins.clear();
     chip.claimed = 0x3f000;
-    esphome::espnow2mqtt::check_running_firmware();
     this->guard_([this] {
+      esphome::espnow2mqtt::check_running_firmware();
       this->program_->antenna.setup();
       this->program_->name.setup();
       this->program_->long_range.setup();
