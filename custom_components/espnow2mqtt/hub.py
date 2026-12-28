@@ -1191,7 +1191,7 @@ class Hub:
         await self._clear(
             DISCOVERY_TOPIC.format(f"{DOMAIN}_{mac}"),
             *(topic for topic in topics if topic.startswith(prefix)),
-            *(f"{DOMAIN}/{mac}/{key}" for key in ("update", "watch", "owner", "reachable")),
+            *(f"{DOMAIN}/{mac}/{key}" for key in ("update", "watch", "owner", "reachable", "actions")),
         )
 
     async def async_find_place(
