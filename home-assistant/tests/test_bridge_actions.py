@@ -24,11 +24,6 @@ MAC = "b10203040506"
 MAC_TEXT = "b1:02:03:04:05:06"
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 async def set_up(hass, entry):
     return True
 

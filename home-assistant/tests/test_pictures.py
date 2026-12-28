@@ -18,11 +18,6 @@ ENTITY = "image.types_camera"
 JPEG = bytes(range(256)) * 20
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 @pytest.fixture(autouse=True)
 def custom_integrations(enable_custom_integrations):
     pass

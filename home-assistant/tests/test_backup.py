@@ -23,11 +23,6 @@ MAC = "b1:02:03:04:05:06"
 OLD_KEY = base64.b64encode(bytes(range(32))).decode()
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 @pytest.fixture(autouse=True)
 def fast(monkeypatch, enable_custom_integrations):
     monkeypatch.setattr(handover, "POLL", 0)

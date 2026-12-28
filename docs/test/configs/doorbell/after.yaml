@@ -24,6 +24,10 @@ switch:
     pin: GPIO5
     id: chime
     name: Chime
+  - platform: espnow2mqtt_device
+    id: hall_light
+    name: Hall light
+    entity_id: switch.hall
 
 binary_sensor:
   - platform: gpio

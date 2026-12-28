@@ -19,11 +19,6 @@ BEFORE = {
 }
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 @pytest.fixture(scope="session")
 def messages():
     out = subprocess.run(
