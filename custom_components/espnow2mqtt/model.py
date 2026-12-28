@@ -61,7 +61,8 @@ class Contact:
     wakes_every: int | None = None  # seconds, for its last few wakes
     # A time, and how often it had woken by then and for how long in all, in ms, since it got power
     totals: list[list[int]] = field(default_factory=list)
-    battery: dict[str, int] | None = None  # what its user says about it, see async_set_battery()
+    # What its user says about it, see Hub.set_battery()
+    battery: dict[str, int | str] | None = None
     quiet: bool = False  # it should have reported since
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
     timer: int | None = None  # the last interval that was known

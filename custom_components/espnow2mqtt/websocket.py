@@ -583,14 +583,18 @@ async def ws_connect_bridge(
         probatio.Required("mac"): str,
         probatio.Required("capacity"): probatio.All(int, probatio.Range(1, 1_000_000)),
         probatio.Required("sleep_current"): probatio.All(int, probatio.Range(1, 1_000_000)),
+        probatio.Optional("board"): probatio.All(str, probatio.Length(min=1, max=64)),
     }
 )
 @callback
 def ws_set_battery(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Remember the capacity of a device's battery in mAh, and its current in deep sleep in µA."""
-    get_hub(hass).set_battery(msg["mac"], msg["capacity"], msg["sleep_current"])
+    """Remember the capacity of a device's battery in mAh, and its current in deep sleep in µA.
+
+    The board is the id of one in frontend/boards.js, if the current comes from there.
+    """
+    get_hub(hass).set_battery(msg["mac"], msg["capacity"], msg["sleep_current"], msg.get("board"))
     connection.send_result(msg["id"])
 
 

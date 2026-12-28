@@ -122,9 +122,12 @@ async def test_a_new_board_gets_what_the_old_one_had(hass, entry, new, ws):
 async def test_the_battery_moves_to_the_new_board(entry, new, ws):
     for wrong in ({"capacity": 0, "sleep_current": 20}, {"capacity": 2000, "sleep_current": 1.5}):
         assert not (await ws("set_battery", mac=BUTTON, **wrong))["success"]
-    battery = {"capacity": 2000, "sleep_current": 20}
-    assert (await ws("set_battery", mac=BUTTON, **battery))["success"]
-    assert devices(entry)[BUTTON]["battery"] == battery
+    own = {"capacity": 2000, "sleep_current": 20}
+    battery = {"capacity": 2000, "sleep_current": 35, "board": "lilygo-t7-s3"}
+    # An own value leaves no board behind
+    for said in (battery, own, battery):
+        assert (await ws("set_battery", mac=BUTTON, **said))["success"]
+        assert devices(entry)[BUTTON]["battery"] == said
     assert entry.runtime_data._saved()[BUTTON]["battery"] == battery
     assert (await ws("replace_device", mac=BUTTON, by=NEW))["success"]
     assert devices(entry)[NEW]["battery"] == battery

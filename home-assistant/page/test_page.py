@@ -520,10 +520,14 @@ def test_it_estimates_how_long_a_battery_lasts(page):
     page.get_by_role("button", name="Estimate").click()
     dialog = page.get_by_role("dialog")
     dialog.get_by_label("Capacity").fill("2000")
-    # A board fills in its usual current, and it can still be changed
-    dialog.get_by_label("Board").select_option("LilyGO T7-S3")
-    expect(dialog.get_by_label("Current in deep sleep")).to_have_value("35")
-    dialog.get_by_label("Current in deep sleep").fill("20")
+    # A board fills in its typical current. Another number is an own one
+    board = dialog.get_by_label("Board")
+    expect(board).to_have_value("")
+    board.select_option("T7-S3")
+    current = dialog.get_by_label("Current in deep sleep")
+    expect(current).to_have_value("35")
+    current.fill("20")
+    expect(board).to_have_value("")
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).to_have_count(0)
     ((kind, sent),) = panel.evaluate("(panel) => panel.calls")
@@ -535,6 +539,22 @@ def test_it_estimates_how_long_a_battery_lasts(page):
         panel.evaluate("(panel, b) => { window.battery = b; panel.again(); }", battery)
         text = card(page, f"Its battery lasts {life}")
         expect(text).to_contain_text(f"uses {awake}% of its power while it is awake")
+
+    # The page remembers the board, and a corrected number in its list counts for it
+    chosen = {"capacity": 2000, "sleep_current": 5000, "board": "lilygo-t7-s3"}
+    shows(chosen, "about 10 months", 70)
+    expect(card(page, "Its battery lasts about 10 months")).to_contain_text("2000 mAh and 35 µA")
+    page.get_by_role("button", name="Change").click()
+    expect(board).to_have_value("lilygo-t7-s3")
+    expect(current).to_have_value("35")
+    # Back to an own value, the number is selected, so that typing replaces it
+    board.select_option("Enter my own value")
+    expect(current).to_be_focused()
+    board.select_option("T7-S3")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_have_count(0)
+    _, (_, sent) = panel.evaluate("(panel) => panel.calls")
+    assert sent == {"mac": "a10203040501", **chosen, "sleep_current": 35}
 
     # 0.5 s of 600 at 100 mA are 0.083 mA, deep sleep 0.02 mA, and the battery loses 0.11 mA
     shows(battery, "about 10 months", 81)

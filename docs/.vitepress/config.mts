@@ -72,7 +72,11 @@ export default defineConfig({
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
   ],
 
-  vite: { plugins: [esp8266Message, visiblePassword] },
+  vite: {
+    plugins: [esp8266Message, visiblePassword],
+    // The list of boards is a file of the integration
+    server: { fs: { allow: ['..'] } },
+  },
 
   vue: {
     template: {

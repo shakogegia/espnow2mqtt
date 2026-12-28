@@ -63,20 +63,35 @@ For the page, the bridge, the device and the integration all need a version that
 
 ## The current in deep sleep {#deep-sleep-current}
 
-The estimate on the page needs this number. The best way is a power meter for small currents, between the battery and the board. If you have none, choose your board under **Estimate** (from version 0.46.0), and the page fills in a usual number:
+The estimate on the page needs this number. The best way is to measure it. If you can't, choose your board under **Estimate** (from version 0.46.0), and the page fills in a typical number. Versions after 0.46.0 have all the boards of [this table](#boards), grouped by maker, and remember which one you chose.
 
-| Board | In deep sleep | From |
-|---|---|---|
-| Adafruit ESP32-C6 Feather | 72 µA | [Measured by its maker](https://learn.adafruit.com/adafruit-esp32-c6-feather/low-power-use) |
-| LilyGO T7-S3 | 35 µA | [A photo of its maker](https://github.com/Xinyuan-LilyGO/T7-S3#sleep-test) |
-| Seeed Studio XIAO ESP32-C3 | 44 µA | [Its maker](https://www.seeedstudio.com/blog/2026/01/14/xiao-esp32-s3-c3-c6-comparison/) |
-| Seeed Studio XIAO ESP32-C5 and ESP32-C6 | 15 µA | The same |
-| Seeed Studio XIAO ESP32-S3 | 14 µA | The same |
-| WEMOS LOLIN32 | 130 µA | [Measured on a battery](https://github.com/grillbaer/esp32-power-consumption-test) |
-| Another board that is made for a battery | 10 to 150 µA | The page takes 100 |
-| Another board, with a power LED that stays on | 5000 to 10000 µA | The page takes 5000 |
+A typical number is a good start, but yours can differ with the version of the board and what you connect to it. A sensor that has power all the time comes on top.
 
-The numbers are for a battery at the board's battery connector, with nothing else on its pins. Through USB or the 5 V pin, a board often needs much more. A sensor that has power all the time comes on top.
+### Measure it {#measure-deep-sleep}
+
+You need a power meter for small currents, or a multimeter with a µA range.
+
+1. Unplug USB. Through USB, a board often needs much more.
+2. Put the meter between the plus of the battery and the board, in series.
+3. With a multimeter, connect a wire across its two leads, because its µA range can't carry the current of a device that is awake.
+4. Wait until the device sleeps. Then take the wire away and read the current.
+5. Put the wire back before the device wakes up.
+
+Leave your sensors connected, so that they count too. Then choose **Enter my own value** and enter the number.
+
+If it is above 1000 µA, look for a power LED on the board, for a serial chip that stays on, or for a sensor that never sleeps.
+
+### Typical values of boards {#boards}
+
+The numbers are for a battery at the board's own connector, with nothing else on its pins, unless the note says something else.
+
+<BoardCurrents />
+
+### Add your board {#add-your-board}
+
+You measured a board, or its maker says a number? Then others can use it too. Open a [board report](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml) with the exact name of the board, the current, and how it got its power.
+
+Or add it yourself. The page and this table both come from one file, [boards.js](https://github.com/shakogegia/espnow2mqtt/blob/main/custom_components/espnow2mqtt/frontend/boards.js), and each board is a few lines in it. Every number needs a link to where it is from, which can be your board report.
 
 ## Show how full the battery is {#battery-level}
 

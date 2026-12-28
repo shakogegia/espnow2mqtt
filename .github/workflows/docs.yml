@@ -3,9 +3,19 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths: [docs/**, CHANGELOG.md, tools/firmware.py, .github/workflows/docs.yml]
+    paths:
+      - docs/**
+      - CHANGELOG.md
+      - custom_components/espnow2mqtt/frontend/boards.js
+      - tools/firmware.py
+      - .github/workflows/docs.yml
   pull_request:
-    paths: [docs/**, CHANGELOG.md, tools/firmware.py, .github/workflows/docs.yml]
+    paths:
+      - docs/**
+      - CHANGELOG.md
+      - custom_components/espnow2mqtt/frontend/boards.js
+      - tools/firmware.py
+      - .github/workflows/docs.yml
   workflow_dispatch:
 
 permissions:

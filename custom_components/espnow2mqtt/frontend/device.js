@@ -1,10 +1,11 @@
 // The page of one device.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
+import { MAKERS, boardOf, sleepCurrent } from "./boards.js";
 import { html, nothing } from "./lit.js";
 import {
   HOME, DOCS, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, sleepText, batteryLife, lifeText,
-  leftText, SLEEP_CURRENTS, macWithColons,
+  leftText, macWithColons,
 } from "./words.js";
 
 export const Device = (Base) => class extends Base {
@@ -142,7 +143,7 @@ export const Device = (Base) => class extends Base {
   _renderBatteryLife(device) {
     if (!device.awake_ms) return nothing;
     const life = batteryLife(device);
-    const { capacity, sleep_current: current } = device.battery ?? {};
+    const current = sleepCurrent(device.battery);
     const awake = life && Math.round(life.awake * 100);
     const left = leftText(device, this._battery(device));
     const missing = device.battery
@@ -162,7 +163,7 @@ export const Device = (Base) => class extends Base {
       </div>
       <p class="hint">
         ${life
-          ? html`This is an estimate for a full lithium battery with ${capacity} mAh and ${current} µA
+          ? html`This is an estimate for a full lithium battery with ${device.battery.capacity} mAh and ${current} µA
               in deep sleep. The device uses ${awake}% of its power while it is awake, and
               ${100 - awake}% in deep sleep.
               ${left ? `The battery is at ${this._battery(device)}%, so it has ${left}.` : nothing}
@@ -182,15 +183,29 @@ export const Device = (Base) => class extends Base {
     if (!device) return this._renderGone();
     const save = (event) => {
       event.preventDefault();
-      const [capacity, sleepCurrent] = ["#capacity", "#sleep-current"].map(
-        (id) => this.renderRoot.querySelector(id).valueAsNumber,
-      );
+      const field = (id) => this.renderRoot.querySelector(id);
+      const battery = {
+        capacity: field("#capacity").valueAsNumber,
+        sleep_current: field("#sleep-current").valueAsNumber,
+      };
+      if (field("#battery-board").value) battery.board = field("#battery-board").value;
       this._run(async () => {
-        await this._call("set_battery", { mac: device.mac, capacity, sleep_current: sleepCurrent });
+        await this._call("set_battery", { mac: device.mac, ...battery });
         return undefined;
       });
     };
-    const { capacity, sleep_current: current } = device.battery ?? {};
+    const chosen = boardOf(device.battery)?.id;
+    // The number belongs to the board, until somebody types another one
+    const pick = ({ target }) => {
+      const field = this.renderRoot.querySelector("#sleep-current");
+      const board = boardOf({ board: target.value });
+      if (board) field.value = board.current;
+      else field.select();
+    };
+    const type = ({ target }) => {
+      const list = this.renderRoot.querySelector("#battery-board");
+      if (boardOf({ board: list.value })?.current !== target.valueAsNumber) list.value = "";
+    };
     return html`<form @submit=${save}>
       <h2 id="dialog-title">Battery of ${this._name(device)}</h2>
       <label class="field">
@@ -201,20 +216,22 @@ export const Device = (Base) => class extends Base {
           min="1"
           max="1000000"
           required
-          .defaultValue=${capacity ?? ""}
+          .defaultValue=${device.battery?.capacity ?? ""}
           autofocus
         />
       </label>
       <label class="field">
-        <span>Board, if you don't know its current</span>
-        <select
-          id="battery-board"
-          @change=${(event) => {
-            this.renderRoot.querySelector("#sleep-current").value = event.target.value;
-          }}
-        >
-          <option value="">Choose a board</option>
-          ${SLEEP_CURRENTS.map(([name, usual]) => html`<option value=${usual}>${name}</option>`)}
+        <span>Board</span>
+        <select id="battery-board" @change=${pick}>
+          <option value="">Enter my own value</option>
+          ${MAKERS.map(
+            ({ maker, boards }) => html`<optgroup label=${maker}>
+              ${boards.map(
+                ({ id, name }) =>
+                  html`<option value=${id} .selected=${id === chosen}>${name}</option>`,
+              )}
+            </optgroup>`,
+          )}
         </select>
       </label>
       <label class="field">
@@ -225,12 +242,13 @@ export const Device = (Base) => class extends Base {
           min="1"
           max="1000000"
           required
-          .defaultValue=${current ?? ""}
+          .defaultValue=${sleepCurrent(device.battery) ?? ""}
+          @input=${type}
         />
       </label>
       <p class="hint">
-        A board fills in its usual current. A sensor that needs power all the time comes on top.
-        <a href="${DOCS}/battery#deep-sleep-current" target="_blank" rel="noreferrer">More about it</a>
+        The value of a board is typical, and yours can differ. For an exact one,
+        <a href="${DOCS}/battery#measure-deep-sleep" target="_blank" rel="noreferrer">measure it</a>.
       </p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
