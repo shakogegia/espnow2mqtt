@@ -142,3 +142,17 @@ def test_pictures(page, bridge):
     expect(first).to_contain_text("Ran just now")
     expect(page.get_by_text("The bridge did this now.")).to_have_count(0, timeout=15_000)
     save(page, "page-direct-control", around(page, links))
+
+    # The dialog has heard a button, and four lamps can blink
+    page.get_by_role("button", name="Back").click()
+    bridge("more")
+    expect(card(page, "Devices")).to_contain_text("Lamp 3")
+    page.wait_for_timeout(1500)  # until the lamps have said how they are
+    links.get_by_role("button", name="Add").click()
+    bridge("change moisture 36")
+    page.wait_for_timeout(1000)
+    bridge("press")
+    heard = dialog.get_by_role("group", name="Press the button now").get_by_role("listitem")
+    expect(heard.first).to_contain_text("3 seconds ago")
+    dialog.get_by_role("heading").click()
+    save(page, "page-direct-control-find", around(page, dialog), radius=28)

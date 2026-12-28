@@ -218,7 +218,7 @@ export const DirectControl = (Base) => class extends Base {
       <div class="heading">
         <h2 class="grow">Direct control${of}</h2>
         ${bridge.health.max_links
-          ? html`<button @click=${() => (this._dialog = { kind: "link", bridge: bridge.name })}>
+          ? html`<button @click=${() => (this._dialog = { kind: "link", bridge: bridge.name, heard: [] })}>
               ${icon("plus")} Add
             </button>`
           : nothing}
@@ -487,6 +487,8 @@ export const DirectControl = (Base) => class extends Base {
     const idOf = (t) => `${t.device.mac} ${t.key} ${t.when}`;
     const from = dialog.from ?? dialog.shown?.from;
     const trigger = triggers.find((t) => idOf(t) === from) ?? triggers[0];
+    // On the first page, nothing has to come from the list while the dialog listens
+    const awaits = Boolean(dialog.heard && !dialog.from);
     const controls = controlsFor(trigger.device);
     // One or more, which all do the same. Without a choice, it is the only one that fits
     const placeOf = (c) => `${c.device.mac} ${c.key}`;
@@ -508,7 +510,9 @@ export const DirectControl = (Base) => class extends Base {
         (c) => isOffered(c) && list.every((other) => other.commands.includes(c)),
       );
     const commands = shared(chosen);
-    const command = commands.includes(dialog.command) ? dialog.command : commands[0];
+    // What it does depends on what starts it
+    const known = awaits ? undefined : commands[0];
+    const command = known && commands.includes(dialog.command) ? dialog.command : known;
     // A light and a blind have nothing that both can do
     const fits = (c) => chosen.includes(c) || shared([...chosen, c]).length > 0;
     const canDim = command === "ON" && chosen.every((c) => c.commands.includes(DIMMING[0]));
@@ -606,12 +610,19 @@ export const DirectControl = (Base) => class extends Base {
       .map((d) => [d, triggers.filter((t) => t.device === d)])
       .filter(([, list]) => list.length);
     const options = (list) =>
-      list.map((t) => html`<option value=${idOf(t)} .selected=${t === trigger}>${t.name}</option>`);
+      list.map((t) => html`<option value=${idOf(t)} .selected=${!awaits && t === trigger}>${t.name}</option>`);
     const pickTrigger = (e) => {
       const from = e.target.value;
       // Back to what Lit knows, so that it sees every change
-      e.target.value = idOf(trigger);
-      change({ from, begin: undefined, end: undefined, seconds: undefined, own: false });
+      e.target.value = awaits ? "" : idOf(trigger);
+      change({ from, begin: undefined, end: undefined, seconds: undefined, own: false, heard: undefined });
+    };
+    const useTrigger = (t) => {
+      const isOther = awaits || t.device !== trigger.device || t.key !== trigger.key;
+      // A value has two sides, and what somebody has typed for one of them stays
+      if (!isOther && t.kind === "value") return change({ heard: undefined });
+      const rest = isOther ? { begin: undefined, end: undefined, seconds: undefined, own: false } : {};
+      return change({ from: idOf(t), ...rest, heard: undefined });
     };
     const pickControl = (control, isOn) =>
       change({
@@ -646,6 +657,8 @@ export const DirectControl = (Base) => class extends Base {
     } else if (trigger.kind === "value" && end !== undefined) {
       endHint = `It happens again only after the value was ${otherSide} ${withUnit(end, trigger.unit)} in between.`;
     }
+    // With a single one, there is nothing to find out
+    const blinks = controls.length > 1 ? controls.filter((c) => this._canBlink(c)) : [];
     const onlyIf = this._onlyIfChoice(dialog, all, trigger, version);
     // The bridge keeps one answer to the same thing for each control
     const edited = (dialog.links ?? []).map(placeOfLink);
@@ -654,10 +667,10 @@ export const DirectControl = (Base) => class extends Base {
       source: trigger.device.mac, trigger: trigger.key, when, target: c.device.mac, control: c.key,
       only_if: onlyIf.text,
     });
-    const replaced = chosen.filter((c) => others.some((l) => samePlace(l, linkTo(c))));
+    const replaced = (command ? chosen : []).filter((c) => others.some((l) => samePlace(l, linkTo(c))));
     const alike = this._automationsLike(
       bridge,
-      chosen.map((c) => ({ ...linkTo(c), command })),
+      command ? chosen.map((c) => ({ ...linkTo(c), command })) : [],
     ).filter(({ automation }) => automation.entity_id !== dialog.moves?.entity_id);
     let note =
       "The bridge does this by itself. If an automation already does the same, turn it off, or both will act.";
@@ -693,7 +706,8 @@ export const DirectControl = (Base) => class extends Base {
       <h2 id="dialog-title">Direct control</h2>
       <label class="field">
         <span>When this happens</span>
-        <select ?disabled=${dialog.busy} @change=${pickTrigger}>
+        <select id="link-when" ?disabled=${dialog.busy} @change=${pickTrigger}>
+          ${awaits ? html`<option value="" disabled .selected=${true}>Choose, or press the button</option>` : nothing}
           ${byDevice.length === 1 && byDevice[0][0] === device
             ? options(triggers)
             : byDevice.map(
@@ -701,7 +715,8 @@ export const DirectControl = (Base) => class extends Base {
               )}
         </select>
       </label>
-      ${trigger.kind === "value"
+      ${this._renderListen(dialog, triggers, useTrigger)}
+      ${trigger.kind === "value" && !awaits
         ? html`${ask(`${capital(trigger.when)}${unit}`, begin, {}, (n) => ({
               begin: n,
               end: undefined,
@@ -713,20 +728,26 @@ export const DirectControl = (Base) => class extends Base {
         <div class="picks" role="group" aria-labelledby="link-controls">
           ${controls.map(
             (c) =>
-              html`<label class="pick" title=${fits(c) ? "" : "It can't do the same as the others"}>
-                <input
-                  type="checkbox"
-                  .checked=${chosen.includes(c)}
-                  ?disabled=${dialog.busy || !fits(c)}
-                  @change=${(e) => pickControl(c, e.target.checked)}
-                />
-                ${this._renderStateIcon(c.entity, "lightbulb-outline")}
-                <span class="grow">${named(c)}</span>
-              </label>`,
+              html`<div class="choice">
+                <label class="pick grow" title=${fits(c) ? "" : "It can't do the same as the others"}>
+                  <input
+                    type="checkbox"
+                    .checked=${chosen.includes(c)}
+                    ?disabled=${dialog.busy || !fits(c)}
+                    @change=${(e) => pickControl(c, e.target.checked)}
+                  />
+                  ${this._renderStateIcon(c.entity, "lightbulb-outline")}
+                  <span class="grow">${named(c)}</span>
+                </label>
+                ${blinks.includes(c) ? this._renderBlink(c, named(c)) : nothing}
+              </div>`,
           )}
         </div>
+        ${blinks.length
+          ? html`<p class="hint">Blink turns it off and on once, so you see which one it is.</p>`
+          : nothing}
       </div>
-      ${chosen.length
+      ${command
         ? chips("Do this", "link-command", commands, command, (c) => COMMANDS[c]?.[0] ?? c, (c) => ({
             command: c,
           }))
@@ -789,7 +810,7 @@ export const DirectControl = (Base) => class extends Base {
               : "Each press opens it or closes it, in turn."}
           </p>`
         : nothing}
-      ${chosen.length
+      ${command
         ? this._renderOnlyIf(onlyIf, { choose, ask, chips, change, named, busy: dialog.busy })
         : nothing}
       ${canEnd

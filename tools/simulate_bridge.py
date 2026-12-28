@@ -10,6 +10,7 @@ them. "renew" gives the button a new key, as if it had paired again. It answers 
 control with "ran", or with what you type after "answer", such as "answer waits".
 "crash" lets the desk panel say that it started after a crash.
 "warn" lets the bedroom climate say a warning of its log.
+"press hold" holds the button, and "change lid ON" lets a sensor say something else.
 "live" gives the desk panel the switch "Live log", which writes some lines when it turns on.
 Needs paho-mqtt.
 """
@@ -121,17 +122,19 @@ LAMPS[2]["entities"].append(
            percentage_command_template="speed={{ value }}", speed_range_max=3)
 )  # fmt: skip
 LAMPS[0]["entities"].append(
-    entity("light", "spot", "Spot", schema="template", command_on_template="ON",
-           command_off_template="OFF", brightness_template="{{ value_json.get('brightness', '') }}",
-           color_temp_template="{{ value_json.get('color_temp', '') }}",
+    entity("light", "spot", "Spot", "OFF", schema="template", command_on_template="ON",
+           command_off_template="OFF", state_template="{{ value.lower() }}",
+           brightness_template="{{ (value_json | default({})).get('brightness', '') }}",
+           color_temp_template="{{ (value_json | default({})).get('color_temp', '') }}",
            min_mireds=153, max_mireds=500,
-           red_template="{{ (value_json.get('color') or [None] * 3)[0] }}",
-           green_template="{{ (value_json.get('color') or [None] * 3)[1] }}",
-           blue_template="{{ (value_json.get('color') or [None] * 3)[2] }}")
+           red_template="{{ ((value_json | default({})).get('color') or [None] * 3)[0] }}",
+           green_template="{{ ((value_json | default({})).get('color') or [None] * 3)[1] }}",
+           blue_template="{{ ((value_json | default({})).get('color') or [None] * 3)[2] }}")
 )  # fmt: skip
 LAMPS[1]["entities"].append(
-    entity("light", "dimmer", "Dimmer", schema="template", command_on_template="ON",
-           command_off_template="OFF", brightness_template="{{ value_json.get('brightness', '') }}")
+    entity("light", "dimmer", "Dimmer", "OFF", schema="template", command_on_template="ON",
+           command_off_template="OFF", state_template="{{ value.lower() }}",
+           brightness_template="{{ (value_json | default({})).get('brightness', '') }}")
 )  # fmt: skip
 NEW_DEVICE = device("a10203040506", "Window contact", "ESP32-C3", -55, 0, [
     entity("binary_sensor", "contact", "Contact", "OFF", device_class="window"),
@@ -420,6 +423,15 @@ class Simulation:
                 "rssi": known["rssi"], "loss": known["loss"], "route": "Bridge", "awake": True,
                 "start": "crash",
             })  # fmt: skip
+        elif line.startswith("change "):
+            _, key, value = line.split(" ", 2)
+            for mac, known in self.devices.items():
+                for e in known["entities"]:
+                    if e["key"] == key:
+                        e["value"] = value
+                        self.report(mac)
+        elif line == "press hold":
+            self.publish("espnow2mqtt/a10203040502/event/button", {"event_type": "hold"})
         elif line == "press":
             self.publish("espnow2mqtt/a10203040502/event/button", {"event_type": "press"})
             self.publish("espnow2mqtt/a10203040502/call", {
