@@ -1,0 +1,49 @@
+# The bridge for the browser installer, for a board with a network socket. It uses no Wi-Fi network, so the install page
+# asks for nothing. The files bridge-ethernet-<board>.yaml add the pins of a board. To build your own bridge from YAML,
+# use bridge-ethernet.yaml instead.
+
+packages:
+  base: !include bridge-installer-base.yaml
+
+api:
+  actions:
+    # The ESP-NOW page finds a good channel and changes it with these two.
+    - action: set_channel
+      description: Changes the channel of the bridge's radio. The devices search for it then.
+      variables:
+        channel:
+          type: int
+          description: From 1 to 11.
+      then:
+        - lambda: id(bridge).set_channel(channel);
+        - api.respond:
+            success: !lambda return id(bridge).channel_error().empty();
+            error_message: !lambda return id(bridge).channel_error();
+    - action: scan_channels
+      description: Listens for a few seconds how busy each channel is.
+      then:
+        - lambda: id(bridge).scan_channels();
+        - wait_until:
+            condition:
+              lambda: return id(bridge).scan_done();
+        - api.respond:
+            success: !lambda return id(bridge).scan_error().empty();
+            error_message: !lambda return id(bridge).scan_error();
+            data: !lambda |-
+              JsonArray loads = root["channels"].to<JsonArray>();
+              for (const auto &load : id(bridge).channel_loads()) {
+                JsonArray channel = loads.add<JsonArray>();
+                for (const auto number : load)
+                  channel.add(number);
+              }
+
+ota:
+  - platform: http_request
+
+espnow:
+  # Until the bridge has chosen one
+  channel: 1
+
+espnow2mqtt:
+  connection: ethernet
+  choose_channel: true

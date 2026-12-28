@@ -1,0 +1,19 @@
+# bridge-installer-ethernet.yaml for the WT32-ETH01
+
+packages:
+  bridge: !include bridge-installer-ethernet.yaml
+
+substitutions:
+  chip: esp32
+  # An update has to be this build again
+  update_manifest: https://shakogegia.github.io/espnow2mqtt/firmware/bridge/manifest-ethernet-wt32-eth01.json
+
+ethernet:
+  type: LAN8720
+  mdc_pin: GPIO23
+  mdio_pin: GPIO18
+  clk:
+    mode: CLK_EXT_IN
+    pin: GPIO0
+  phy_addr: 1
+  power_pin: GPIO16

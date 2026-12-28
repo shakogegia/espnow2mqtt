@@ -1,0 +1,19 @@
+# bridge-installer-ethernet.yaml for the Olimex ESP32-POE
+
+packages:
+  bridge: !include bridge-installer-ethernet.yaml
+
+substitutions:
+  chip: esp32
+  # An update has to be this build again
+  update_manifest: https://shakogegia.github.io/espnow2mqtt/firmware/bridge/manifest-ethernet-olimex-esp32-poe.json
+
+ethernet:
+  type: LAN8720
+  mdc_pin: GPIO23
+  mdio_pin: GPIO18
+  clk:
+    mode: CLK_OUT
+    pin: GPIO17
+  phy_addr: 0
+  power_pin: GPIO12

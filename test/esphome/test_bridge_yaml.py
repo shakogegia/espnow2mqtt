@@ -14,11 +14,24 @@ USB_WITHOUT_UPDATES = USB.replace(
 )
 ETHERNET = (ROOT / "firmware" / "bridge-ethernet.yaml").read_text()
 INSTALLER = (ROOT / "firmware" / "bridge-installer.yaml").read_text()
+INSTALLER_FILES = {
+    name: (ROOT / "firmware" / name).read_text()
+    for name in ("bridge-installer-base.yaml", "bridge-installer-ethernet.yaml")
+}
+INSTALLER_BASE = INSTALLER_FILES["bridge-installer-base.yaml"]
+
+
+def installer_with(old: str, new: str) -> dict[str, str]:
+    """The files that bridge-installer.yaml needs, with a change to what all installers have."""
+    assert old in INSTALLER_BASE
+    return INSTALLER_FILES | {"bridge-installer-base.yaml": INSTALLER_BASE.replace(old, new)}
 
 
 class Installer(unittest.TestCase):
-    def config(self, text: str) -> tuple[int, str]:
-        code, output, _ = esphome(["-s", "source", str(ROOT / "components"), "config"], text)
+    def config(
+        self, files: dict[str, str] = INSTALLER_FILES, text: str = INSTALLER
+    ) -> tuple[int, str]:
+        code, output, _ = esphome(["-s", "source", str(ROOT / "components"), "config"], text, files)
         return code, output
 
     def test_every_chip_with_wifi(self):
@@ -34,32 +47,48 @@ class Installer(unittest.TestCase):
             "esp32s31",
         ):
             with self.subTest(chip=chip):
-                code, output = self.config(INSTALLER.replace("chip: esp32\n", f"chip: {chip}\n"))
+                code, output = self.config(installer_with("chip: esp32\n", f"chip: {chip}\n"))
                 self.assertEqual(code, 0, output)
 
     def test_it_has_no_secrets(self):
-        self.assertNotIn("!secret", INSTALLER)
+        for text in (INSTALLER, *INSTALLER_FILES.values()):
+            self.assertNotIn("!secret", text)
 
     def test_the_client_must_wait_for_a_login(self):
-        code, output = self.config(
-            INSTALLER.replace("enable_on_boot: false", "enable_on_boot: true")
-        )
+        code, output = self.config(installer_with("enable_on_boot: false", "enable_on_boot: true"))
         self.assertNotEqual(code, 0)
         self.assertIn("needs 'enable_on_boot: false' under 'mqtt'", output)
 
     def test_a_login_needs_encryption(self):
-        code, output = self.config(re.sub(r"(?m)^  encryption:\n", "", INSTALLER))
+        code, output = self.config(installer_with("\n  encryption:\n", "\n"))
         self.assertNotEqual(code, 0)
         self.assertIn("needs 'encryption:' under 'api'", output)
 
+    def test_the_boards_with_a_network_socket(self):
+        """They have the pins of the guide, and no Wi-Fi."""
+        page = (ROOT / "docs" / "ethernet.md").read_text()
+        boards = sorted((ROOT / "firmware").glob("bridge-ethernet-*.yaml"))
+        self.assertGreaterEqual(len(boards), 4)
+        for board in boards:
+            with self.subTest(board=board.name):
+                text = board.read_text()
+                self.assertIn(Ethernet.PINS.search(text)[0], page)
+                code, output = self.config(text=text)
+                self.assertEqual(code, 0, output)
+                self.assertIn("connection: ethernet", output)
+                for part in ("use_usb_cable", "improv_serial:", " wifi:"):
+                    self.assertNotIn(part, output)
+                for action in ("set_channel", "scan_channels", "connect_mqtt", "set_backup_key"):
+                    self.assertIn(f" action: {action} ", output)
+
 
 class Usb(unittest.TestCase):
-    def config(self, text: str) -> tuple[int, str]:
-        code, output, _ = esphome(["-s", "source", str(ROOT / "components"), "config"], text)
+    def config(self, text: str, files: dict[str, str] | None = None) -> tuple[int, str]:
+        code, output, _ = esphome(["-s", "source", str(ROOT / "components"), "config"], text, files)
         return code, output
 
-    def refuses(self, text: str, why: str) -> None:
-        code, output = self.config(text)
+    def refuses(self, text: str, why: str, files: dict[str, str] | None = None) -> None:
+        code, output = self.config(text, files)
         self.assertNotEqual(code, 0)
         self.assertIn(why, output)
 
@@ -102,8 +131,9 @@ class Usb(unittest.TestCase):
     def test_only_a_bridge_without_a_router_chooses_its_channel(self):
         self.assertIn("  choose_channel: true\n", USB)
         self.refuses(
-            INSTALLER.replace("  id: bridge\n", "  id: bridge\n  choose_channel: true\n"),
+            INSTALLER,
             "uses the channel of the router",
+            installer_with("  id: bridge\n", "  id: bridge\n  choose_channel: true\n"),
         )
         for text, chooses in ((USB, True), (USB.replace("  choose_channel: true\n", ""), False)):
             with self.subTest(chooses=chooses):
@@ -117,7 +147,11 @@ class Usb(unittest.TestCase):
             "must start with https://",
         )
         ota = "ota:\n  - platform: espnow2mqtt\n    manifest: https://example.com/manifest.json\n"
-        self.refuses(INSTALLER.replace("ota:\n", ota), "for a bridge with 'connection: usb'")
+        self.refuses(
+            INSTALLER.replace("ota:\n", ota),
+            "for a bridge with 'connection: usb'",
+            INSTALLER_FILES,
+        )
         # With your own changes, updates from the website would remove them
         code, output = self.config(USB_WITHOUT_UPDATES)
         self.assertEqual(code, 0, output)
@@ -219,8 +253,10 @@ class Tls(unittest.TestCase):
 
 class Name(unittest.TestCase):
     def config(self, name: str) -> tuple[int, str]:
-        text = INSTALLER.replace("  id: bridge\n", f"  id: bridge\n  name: {name}\n")
-        code, output, _ = esphome(["-s", "source", str(ROOT / "components"), "config"], text)
+        files = installer_with("  id: bridge\n", f"  id: bridge\n  name: {name}\n")
+        code, output, _ = esphome(
+            ["-s", "source", str(ROOT / "components"), "config"], INSTALLER, files
+        )
         return code, output
 
     def test_good_names(self):
@@ -237,7 +273,7 @@ class Name(unittest.TestCase):
                 self.assertRegex(output, "MQTT topics|Take another name")
 
     def test_nobody_has_to_write_the_availability_messages(self):
-        for text in (BRIDGE, INSTALLER):
+        for text in (BRIDGE, INSTALLER_BASE):
             self.assertNotIn("birth_message", text)
 
 

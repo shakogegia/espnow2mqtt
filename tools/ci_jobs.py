@@ -225,6 +225,12 @@ INSTALLERS = [
     Installer(
         "bridge-usb-esp32c3-uart", BRIDGE + FIRMWARE_TOOL, ("firmware/bridge-usb*", *FIRMWARE_TOOL)
     ),
+    # The boards with a network socket differ only in their pins
+    Installer(
+        "bridge-ethernet-wt32-eth01",
+        BRIDGE + FIRMWARE_TOOL,
+        ("firmware/bridge-ethernet-*", "firmware/bridge-installer-*", *FIRMWARE_TOOL),
+    ),
     # The sensor has code of its own, in firmware/sensor_parts.h, that uses the component.
     *(
         Installer(
