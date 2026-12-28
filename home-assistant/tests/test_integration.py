@@ -878,6 +878,40 @@ async def test_it_knows_how_often_a_device_wakes_over_days(entry, ready, send, l
     assert await told(1) == (6 * 3600, 400)
 
 
+async def test_it_learns_how_often_a_device_wakes_after_another_sleep_time(
+    entry, ready, send, later
+):
+    wakes = 0
+
+    async def reports(times, minutes):
+        nonlocal wakes
+        for _ in range(times):
+            await later(minutes=minutes)
+            wakes += 1
+            said = {"awake_ms": 400, "wakes": wakes, "wakes_awake_ms": wakes * 400}
+            await send(topic=f"{BASE}/diagnostics", payload={"rssi": -50, **said})
+        return device(entry)["wakes_every"]
+
+    assert await reports(300, 10) == 600
+    # The device doesn't restart for this
+    await reports(3, 60)
+    await reports(1, 25)  # its door opened, so its interval isn't clear for some time
+    await reports(1, 35)
+    assert device(entry)["interval"] == 600
+    await reports(1, 60)
+    assert device(entry)["interval"] is None
+    assert await reports(6, 60) == 3600
+    assert await reports(40, 60) == 3600
+    # A little more or less is only the clock of the chip
+    (contact,) = entry.runtime_data._contacts.values()
+    known = len(contact.totals)
+    await reports(10, 63)
+    assert len(contact.totals) >= known
+    # And back, which takes until most of the last reports came sooner
+    assert await reports(6, 10) == 600
+    assert await reports(200, 10) == 600
+
+
 async def test_a_device_that_wakes_at_regular_times_is_missed_sooner(entry, ready, send, later):
     async def report(hours):
         await later(hours=hours)
