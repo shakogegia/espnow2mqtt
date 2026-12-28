@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -173,6 +174,11 @@ class Bridge {
   // nothing about this one.
   void changed_channel();
 
+  // Says how many bytes are free. A chip without memory restarts, and would do that again and
+  // again with the same devices. So the bridge refuses a device that leaves too little. Without
+  // a call, there is always enough.
+  void set_free_memory(std::function<size_t()> free) { free_memory_ = std::move(free); }
+
   // Call it after the constructor if the health messages have the chip's temperature.
   void has_temperature() { has_temperature_ = true; }
 
@@ -215,7 +221,9 @@ class Bridge {
   struct Stored {
     Bytes encoded;
     uint16_t hash;
+    std::string product;  // from the description, for what looks at all devices
 
+    // Up to four times as large as encoded, for as long as it is there
     Description decode() const;
   };
 
@@ -526,6 +534,7 @@ class Bridge {
   void own_device(const Mac& mac, Device& device, Effects& out);
   void leave_device(const Mac& mac, Device& device, Effects& out);
   void drop_copy(const Mac& mac, Effects& out);
+  bool has_room_for(size_t description) const;
   void say_what_shows(Device& device, const Header& header, const Result<void>& described,
                       uint64_t now, Effects& out);
   void save_device(const Mac& mac, const Device& device, Bytes description, Effects& out);
@@ -642,6 +651,7 @@ class Bridge {
   uint64_t booted_;
   SeqCounter seq_;
   uint8_t ways_ = 0;  // see can_send()
+  std::function<size_t()> free_memory_;
   Link link_ = Link::Away;
   uint64_t asked_first_ = 0;  // on this connection
   uint64_t asked_last_ = 0;

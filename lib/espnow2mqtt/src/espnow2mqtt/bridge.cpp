@@ -29,6 +29,11 @@ constexpr uint64_t kCommandLifetimeMs = 60 * 60 * 1000;  // for a device without
 // For what opens a door, and for a device that listens: it gets a command at once or
 // something is wrong.
 constexpr uint64_t kPromptCommandLifetimeMs = 60 * 1000;
+// What the network, the broker's connection and the queue of the messages may need at once
+constexpr size_t kSpareMemory = 20 * 1024;
+// How much more than its description a device needs for a moment, measured in a simulation
+constexpr size_t kAnnouncingTakes = 8;
+constexpr size_t kUsualDescription = 700;  // about 10 sensors
 constexpr uint32_t kPlaceLapsesMs = 20 * 1000;  // so that it ends when nobody looks any more
 // Without an answer after this long, the question counts as lost. Older firmware says at most one
 // Hello in a second, so its answer can take that long.
@@ -172,8 +177,8 @@ void Bridge::restore(const DeviceRecord& record, const Bytes& settings) {
   device.key_mark = key_mark(device.key);
   const Bytes& encoded = record.saved.description;
   Result<Description> description = decode_description(encoded);
-  if (description && check_storable(encoded, *description)) {
-    device.stored = Stored{encoded, description_hash(encoded)};
+  if (description && check_storable(encoded, *description) && has_room_for(encoded.size())) {
+    device.stored = Stored{encoded, description_hash(encoded), description->product};
     follow_silence(device, *description, booted_);
     for (ReportItem& item : decode_settings(settings, device.stored->hash)) {
       const Entity* entity = find_entity(*description, item.entity_id);
@@ -679,6 +684,10 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   Result<Description> description = decode_description(encoded);
   Result<void> storable =
       description ? check_storable(encoded, *description) : Result<void>(description.error());
+  const bool grows = !device.stored || encoded.size() > device.stored->encoded.size();
+  if (storable && grows && !has_room_for(encoded.size())) {
+    storable = Error::NoMemory;
+  }
   const bool just_paired = device.newly_paired;
   say_what_shows(device, packet.header, storable, now, out);
   if (just_paired) {
@@ -724,13 +733,25 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   device.known.clear();
   device.known_before.clear();
   restart_links(mac, now, out);
-  device.stored = Stored{std::move(encoded), packet.header.desc_hash};
+  encoded.shrink_to_fit();  // it stays in RAM, and it grew piece by piece
+  device.stored = Stored{std::move(encoded), packet.header.desc_hash, description->product};
   save_device(mac, device, device.stored->encoded, out);
   if (description->build >= device.update.target) device.update = {};
   follow_products(out);
   publish_update(mac, device, out);
   ask_known_states(out);
   return {};
+}
+
+// Whether the memory is enough to take a description, and later for the discovery message of
+// each device.
+bool Bridge::has_room_for(size_t description) const {
+  if (!free_memory_) return true;
+  size_t largest = description;
+  for (const auto& [mac, device] : devices_) {
+    if (device.stored) largest = std::max(largest, device.stored->encoded.size());
+  }
+  return free_memory_() >= kSpareMemory + kAnnouncingTakes * largest;
 }
 
 // With a description that the bridge refuses, Home Assistant goes on with the old entities, and
@@ -1198,13 +1219,18 @@ void Bridge::drop_old_recent(uint64_t now) {
 void Bridge::announce(const Mac& mac, Device& device, uint64_t now, Effects& out) {
   device.to_announce = false;
   // A restored device that never comes back can still be forgotten.
-  const Description description = device.stored ? device.stored->decode() : Description{};
-  append(out.clear, command_topics(mac, description));
+  std::vector<Message> discovery;
+  {
+    // Nothing else is in memory next to the two
+    const Description description = device.stored ? device.stored->decode() : Description{};
+    append(out.clear, command_topics(mac, description));
+    if (device.stored) discovery = device_discovery(mac, own_, description);
+  }
   out.subscribe.push_back(command_filter(mac));
   if (!device.stored) return;
   // An old bridge didn't say it, and then Home Assistant would wait for it
   if (!device.reachable) tell_reachable(mac, device, Reachable::Unknown, out);
-  publish_all(device_discovery(mac, own_, description), true, out);
+  publish_all(std::move(discovery), true, out);
   if (device.told) publish(watch_message(mac, *device.told), true, out);
   follow_products(out);
   publish_update(mac, device, out);
@@ -1298,7 +1324,11 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
     refusal = Error::TooFarAway;
   }
   if (known == devices_.end()) {
-    if (device_count() >= kMaxDevices) refusal = Error::TooManyDevices;
+    if (device_count() >= kMaxDevices) {
+      refusal = Error::TooManyDevices;
+    } else if (!has_room_for(kUsualDescription)) {
+      refusal = Error::NoMemory;
+    }
   } else if (known->second.has_its_key && !known->second.elsewhere) {
     // Anyone can use its address, and would get its name and what the user allowed it
     refusal = Error::AlreadyPaired;

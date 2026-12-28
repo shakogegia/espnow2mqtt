@@ -465,7 +465,7 @@ TEST(device_stays_longer_where_the_bridge_answered_a_moment_ago) {
   CHECK_EQ((std::set<uint8_t>(channels.begin(), channels.end()).size()), 13u);
 
   // After a search that failed, it doesn't wait again
-  rig.tick(4000);
+  rig.tick(6000);
   CHECK(rig.last.send.has_value());
   CHECK(stay() < 400);
 }
@@ -773,7 +773,23 @@ TEST(a_listening_device_tries_again_by_itself) {
   rig.ignore();
   uint64_t waited = 0;
   while (!rig.tick(100).send && waited < 60000) waited += 100;
-  CHECK(waited >= 3000 && waited <= 5000);
+  CHECK(waited >= 3000 && waited <= 6000);
+}
+
+// Or they would only be in each other's way, again and again
+TEST(devices_that_started_together_do_not_try_again_together) {
+  std::set<uint64_t> starts;
+  for (uint8_t i = 0; i < 32; ++i) {
+    DeviceConfig own = config(true);
+    own.mac.back() = i;
+    Rig rig(*DeviceSession::boot(own, paired_flash()));
+    rig.tick();
+    rig.ignore();
+    while (!rig.tick(1).send) {
+    }
+    starts.insert(rig.now / 60);  // about how long all of them need the channel for one try
+  }
+  CHECK(starts.size() >= 16);
 }
 
 // States

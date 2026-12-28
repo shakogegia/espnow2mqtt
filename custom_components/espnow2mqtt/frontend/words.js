@@ -145,6 +145,7 @@ export const macWithColons = (mac) => mac.toUpperCase().match(/../g).join(":");
 export const REFUSALS = {
   TooFarAway: "The device is too far away. Hold it within about a meter of the bridge.",
   TooManyDevices: "The bridge is full. Forget a device that you no longer use.",
+  NoMemory: "The bridge has too little free memory for another device. Add another bridge for it.",
   AlreadyPaired: "The bridge has this device already. If it lost its key, forget it first.",
   BadVersion: "The device and the bridge have different versions of espnow2mqtt. Update both.",
   NeedsCode: "The device has a pairing code. Start again and enter it.",

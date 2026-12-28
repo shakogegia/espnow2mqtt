@@ -830,6 +830,7 @@ def test_repairs_lead_to_the_device(page, bridge):
     [
         ("TooFarAway", "Hold it within about a meter of the bridge."),
         ("TooManyDevices", "Forget a device that you no longer use."),
+        ("NoMemory", "Add another bridge for it."),
         ("AlreadyPaired", "If it lost its key, forget it first."),
         ("BadVersion", "different versions of espnow2mqtt. Update both."),
         ("HasNoCode", "Start again without one."),

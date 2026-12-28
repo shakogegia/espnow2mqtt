@@ -1,6 +1,6 @@
 # Add another bridge
 
-Another bridge is a second connection to Home Assistant, with up to 32 devices of its own. It is for a place with Wi-Fi and many devices, such as a second building. If only a few devices are out of range, [a relay](range.md#relay-or-bridge) is easier.
+Another bridge is a second connection to Home Assistant, with up to 32 devices of its own. It is for a place with Wi-Fi and many devices, such as a second building, or for [many devices with a lot of sensors](boards.md#limits-of-one-bridge). If only a few devices are out of range, [a relay](range.md#relay-or-bridge) is easier.
 
 [Install it](bridges.md) like the first one, on the same MQTT broker. The buttons **Add a Wi-Fi bridge** and **Add a USB bridge** under **Settings > Devices & services > ESP-NOW** help with it.
 

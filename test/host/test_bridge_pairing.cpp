@@ -490,6 +490,60 @@ TEST(bridge_stops_at_32_devices) {
   CHECK(receive(bridge, extra.request()).refused == Error::TooManyDevices);
 }
 
+TEST(a_bridge_with_little_memory_refuses_what_would_not_fit) {
+  size_t free = 100 * 1024;
+  Device big = hall_device();
+  Description many = hall_node();
+  while (many.entities.size() < 60) {
+    many.entities.push_back(many.entities[0]);
+    many.entities.back().id = static_cast<uint8_t>(many.entities.size() + 100);
+    many.entities.back().key = "more_" + std::to_string(many.entities.size());
+  }
+  Bridge bridge = ready_bridge(big);
+  bridge.set_free_memory([&] { return free; });
+  const Bytes small = big.description;
+  big.set(many);
+  const std::string topic = std::string("espnow2mqtt/") + kMac + "/diagnostics";
+
+  // It keeps what it has, and says why it takes no more
+  free = 28 * 1024;
+  const Effects refused = describe(bridge, big);
+  CHECK(refused.refused == Error::NoMemory);
+  CHECK(refused.save.empty());
+  CHECK(payload_on(refused, topic).find("too little free memory") != std::string::npos);
+  const Bytes full = big.description;
+  big.description = small;
+  CHECK(!describe(bridge, big).refused);
+
+  // There is still enough for a small device, but not for one more after that
+  permit(bridge);
+  Joiner extra;
+  extra.device.mac[0] ^= 8;
+  CHECK(!receive(bridge, extra.request()).refused);
+  free = 20 * 1024;
+  Joiner another;
+  another.device.mac[0] ^= 4;
+  permit(bridge);
+  CHECK(receive(bridge, another.request()).refused == Error::NoMemory);
+
+  // The one that it has can always change, if that takes no more memory
+  CHECK(!describe(bridge, big).refused);
+  free = 100 * 1024;
+  big.description = full;
+  CHECK(!describe(bridge, big).refused);
+}
+
+// Or it would restart again and again
+TEST(a_bridge_starts_without_the_descriptions_that_do_not_fit) {
+  Device device = hall_device();
+  Bridge bridge(kBridge, kBridgeEpoch, kBooted);
+  bridge.set_free_memory([] { return size_t{10 * 1024}; });
+  bridge.restore({device.mac, {device.key, device.description}}, {});
+  CHECK_EQ(bridge.device_count(), 1u);
+  connect(bridge);
+  CHECK(describe(bridge, device).refused == Error::NoMemory);
+}
+
 TEST(a_device_that_moved_to_another_bridge_makes_room) {
   std::vector<Device> devices(32, hall_device());
   for (size_t i = 0; i < devices.size(); ++i) devices[i].mac[0] = static_cast<uint8_t>(i);
