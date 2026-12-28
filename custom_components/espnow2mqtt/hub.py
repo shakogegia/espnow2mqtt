@@ -1289,11 +1289,18 @@ class Hub:
             if kept.get(mac) != bridge.connections.get(mac) and mac in self._contacts:
                 self._contacts[mac].choice_failed = False
         # At once, because the next change can come before the broker returns this one
+        before = bridge.connections
         bridge.connections = kept
         self._changed()
-        await mqtt.async_publish(
-            self._hass, f"{DOMAIN}/{bridge.name}/connections", connections_text(kept), 1, retain=True
-        )
+        topic = f"{DOMAIN}/{bridge.name}/connections"
+        try:
+            await mqtt.async_publish(self._hass, topic, connections_text(kept), 1, retain=True)
+        except HomeAssistantError:
+            # The bridge still has its old list, unless somebody changed it meanwhile
+            if bridge.connections is kept:
+                bridge.connections = before
+                self._changed()
+            raise
 
     async def _async_move_connection(self, before: dict[str, str], mac: str, by: str) -> None:
         """Give a device what the one before it had, also as a relay."""
