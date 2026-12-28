@@ -98,8 +98,11 @@ const esp_partition_t *esp_ota_get_running_partition() {
 }
 
 esp_err_t esp_partition_read(const esp_partition_t *partition, size_t offset, void *out, size_t size) {
+  chip.crashed = chip.crashes_on_read;
   if (chip.crashes_on_read)
     throw Restart{"crash"};
+  if (std::exchange(chip.loses_power_on_read, false))
+    throw Restart{"brownout"};
   if (offset + size > partition->size)
     return ESP_FAIL;
   std::string part = offset < chip.apps[partition->subtype].size() ? chip.apps[partition->subtype].substr(offset, size) : "";

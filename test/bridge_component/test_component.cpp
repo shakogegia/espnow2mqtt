@@ -3192,6 +3192,13 @@ TEST(a_bridge_starts_and_gets_updates_even_if_its_check_crashes) {
   other.start();
   other.run(5000);
   CHECK_EQ(install(other, "firmware 9.0.0 x\n"), "The firmware isn't signed, so the bridge doesn't install it");
+
+  // A brownout or the reset button in the middle of it is no crash
+  chip.loses_power_on_read = true;
+  other.start();
+  CHECK_EQ(other.restarts, 2);
+  other.run(5000);
+  CHECK_EQ(install(other, "firmware 9.0.0 x\n"), "The firmware isn't signed, so the bridge doesn't install it");
 }
 
 TEST(a_bridge_goes_back_to_a_firmware_from_before_the_signatures) {

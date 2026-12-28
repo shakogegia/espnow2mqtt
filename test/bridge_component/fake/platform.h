@@ -157,6 +157,8 @@ struct Chip {
   // What is in each app partition. The image of a firmware ends with its first line, if it has one
   std::map<uint32_t, std::string> apps;
   bool crashes_on_read = false;  // of an app partition
+  bool loses_power_on_read = false;
+  bool crashed = false;
 
   // Which app partition runs, and which one starts next
   uint32_t app = 0x10, next_app = 0x10;
@@ -502,8 +504,20 @@ template<typename T> class Parented {
   T *parent_{nullptr};
 };
 
-enum esp_reset_reason_t { ESP_RST_POWERON, ESP_RST_SW };
-inline esp_reset_reason_t esp_reset_reason() { return chip.restarted_itself ? ESP_RST_SW : ESP_RST_POWERON; }
+enum esp_reset_reason_t {
+  ESP_RST_POWERON,
+  ESP_RST_EXT,
+  ESP_RST_SW,
+  ESP_RST_PANIC,
+  ESP_RST_BROWNOUT,
+  ESP_RST_USB,
+  ESP_RST_JTAG,
+};
+inline esp_reset_reason_t esp_reset_reason() {
+  if (chip.crashed)
+    return ESP_RST_PANIC;
+  return chip.restarted_itself ? ESP_RST_SW : ESP_RST_POWERON;
+}
 
 class Component {
  public:

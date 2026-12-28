@@ -8,6 +8,7 @@
 
 #include <esp_attr.h>
 #include <esp_image_format.h>
+#include <esp_system.h>
 
 #include <optional>
 #include <vector>
@@ -41,7 +42,7 @@ static bool runs_signed{false};
 // If the check crashes or hangs on some chip, the bridge would restart in it again and again. This memory outlives such a
 // restart, but not a power cut. Then the next start goes on without the check.
 static constexpr uint32_t CHECK_RUNS = 0x51C4EC25;
-static __NOINIT_ATTR uint32_t running_check;
+static __NOINIT_ATTR volatile uint32_t running_check;
 static bool check_works{false};
 
 namespace {
@@ -72,8 +73,22 @@ static std::optional<e2m::BridgeFirmwareProblem> check(const esp_partition_t *pa
 
 void trust_update_key(const e2m::SigningKey &key) { trusted_keys().push_back(key); }
 
+// Anything else can be a crash, on one chip or another
+static bool restarted_from_outside() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:
+    case ESP_RST_EXT:
+    case ESP_RST_BROWNOUT:
+    case ESP_RST_USB:
+    case ESP_RST_JTAG:
+      return true;
+    default:
+      return false;
+  }
+}
+
 void check_running_firmware() {
-  check_works = running_check != CHECK_RUNS;
+  check_works = running_check != CHECK_RUNS || restarted_from_outside();
   runs_signed = false;
   if (check_works) {
     running_check = CHECK_RUNS;
