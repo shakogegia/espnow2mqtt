@@ -2,8 +2,8 @@
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
 import {
-  LOW_BATTERY, RELAY_SIGNAL_SINCE, FIRST_RELAY_SINCE, FIRST_RELAY_SIGNAL_SINCE, icon, signal, duration, ago, isNewer,
-  count, clock, STARTS, AGAIN, AGAIN_TIMES, AGAIN_WHILE, changes,
+  LOW_BATTERY, RELAY_SIGNAL_SINCE, FIRST_RELAY_SINCE, DIRECT, FIRST_RELAY_SIGNAL_SINCE, icon, signal, duration, ago,
+  isNewer, count, clock, STARTS, AGAIN, AGAIN_TIMES, AGAIN_WHILE, changes,
 } from "./words.js";
 
 export const Status = (Base) => class extends Base {
@@ -122,6 +122,27 @@ export const Status = (Base) => class extends Base {
       : `${via} hasn't said yet how well it hears ${what}. That can take a few reports.`;
   }
 
+  // The relays that a device can use: those that pass something on, or could
+  _relaysFor(device) {
+    const { devices } = this._data;
+    const used = new Set(devices.flatMap((d) => [d.relay, d.first_relay]));
+    return this._byName(
+      devices.filter(
+        (d) =>
+          d !== device &&
+          d.bridge === device.bridge &&
+          (d.is_relay || used.has(d.mac) || d.mac === device.connection),
+      ),
+    );
+  }
+
+  // What the user chose, or how it is without that
+  _connectionText(device) {
+    if (!device.connection) return "Automatic";
+    if (device.connection === DIRECT) return "Straight to the bridge";
+    return `Through ${this._name(this._data.devices.find((d) => d.mac === device.connection))}`;
+  }
+
   _lossAdvice(device, via) {
     const rssi = this._rssi(device);
     const isGood = rssi !== null && signal(rssi).tone === "good";
@@ -168,6 +189,15 @@ export const Status = (Base) => class extends Base {
         advice,
       ];
       problems.push({ symbol: "clock-alert-outline", tone: "warn", text: texts.filter(Boolean).join(" ") });
+    }
+    if (!isQuiet && device.connection && device.choice_failed) {
+      const isDirect = device.connection === DIRECT;
+      const way = isDirect ? "without a relay" : this._connectionText(device).replace("Through", "through");
+      problems.push({
+        symbol: "transit-connection-variant",
+        tone: "warn",
+        text: `It doesn't reach the bridge ${way}, so it uses another way for now. The bridge tries again by itself.`,
+      });
     }
     if (!isQuiet && this._isBatteryLow(device)) {
       const battery = this._battery(device);

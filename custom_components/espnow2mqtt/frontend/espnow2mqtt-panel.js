@@ -325,6 +325,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
       cable: () => this._renderCable(dialog),
       wifi: () => this._renderWifi(dialog),
       channel: () => this._renderChannel(dialog),
+      connection: () => this._renderConnection(dialog),
       "take-over": () => this._renderTakeOver(dialog),
       replace: () => this._renderReplace(dialog),
       connect: () => this._renderConnect(dialog),

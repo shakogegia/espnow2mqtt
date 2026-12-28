@@ -33,6 +33,7 @@ from homeassistant.util.json import json_loads_object
 from .approvals import Approvals, Request
 from .backup import BackupKey
 from .channels import Experience, experience, loads_from, suggest
+from .connections import DIRECT, connections_text, parse_connections
 from .const import (
     CONF_REPORT_PROBLEMS,
     DEVICE_VERSION,
@@ -180,7 +181,7 @@ GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
 
 # Not all of espnow2mqtt/#, because new firmware for devices is there, too, and it is not text
 TOPICS = (
-    *("availability", "state", "health", "links", "link_result"),
+    *("availability", "state", "health", "links", "link_result", "connections"),
     *("state/+", "event/+", "diagnostics", "call", "watch", "update", "download", "owner"),
     "log",
 )
@@ -196,6 +197,7 @@ HEALTH_FIELDS = (
     "max_devices",
     "max_links",
     "links_version",
+    "connections",
     "temperature",
     "low_power",
 )
@@ -552,6 +554,9 @@ class Hub:
             "relays": contact.relays,
             "first_relay": contact.first_relay if contact.first_relay in self._devices else None,
             "relay_rssi": contact.relay_rssi,
+            "is_relay": contact.is_relay,
+            "connection": self._connection(device),
+            "choice_failed": contact.choice_failed,
             "quiet": contact.quiet,
             "low_battery": contact.low_battery,
             "awake": contact.awake,
@@ -678,6 +683,12 @@ class Hub:
             if d.name == contact.route and d.bridge == device.bridge and d is not device
         ]
         return named[0] if len(named) == 1 else None
+
+    def _connection(self, device: Device) -> str | None:
+        """Return what the user chose for a device: DIRECT, or a relay that is still there."""
+        bridge = self._bridges.get(device.bridge)
+        way = bridge.connections.get(device.mac) if bridge else None
+        return way if way in {DIRECT, *self._devices} else None
 
     def _relays(self) -> set[str | None]:
         return {self._relay(device) for device in self._devices.values()}
@@ -1246,10 +1257,53 @@ class Hub:
         before, device_id = self._replaced(mac, by)
         if (old := self._contacts.get(mac)) and old.battery:
             self._contacts.setdefault(by, Contact()).battery = old.battery
+        bridge = self._bridges.get(self._device(mac).bridge)
+        connections = dict(bridge.connections) if bridge else {}
         if not await self.async_forget(mac):
             await self.async_remove_device(mac)  # its bridge doesn't know it any more
         await async_keep_entities(self._hass, before, device_id)
         await self._async_move_links(mac, by)
+        await self._async_move_connection(connections, mac, by)
+
+    async def async_set_connection(self, mac: str, way: str | None) -> None:
+        """Choose how a device reaches its bridge. None lets it choose by itself."""
+        device = self._device(mac)
+        bridge = self._online_bridge(device.bridge)
+        if way and not bridge.health.get("connections"):
+            raise self._error("connections_unsupported")
+        if way not in (None, DIRECT):
+            relay = self._device(way)
+            if relay.bridge != device.bridge or relay is device:
+                raise self._error("invalid_connection")
+        await self._async_publish_connections(bridge, {**bridge.connections, mac: way})
+
+    async def _async_publish_connections(
+        self, bridge: Bridge, connections: Mapping[str, str | None]
+    ) -> None:
+        # Without those that were forgotten or have another bridge now
+        own = {d.mac for d in self._devices.values() if d.bridge == bridge.name}
+        kept = {m: way for m, way in connections.items() if m in own and way in {DIRECT, *own}}
+        if kept == bridge.connections:
+            return
+        for mac in {*kept, *bridge.connections}:
+            if kept.get(mac) != bridge.connections.get(mac) and mac in self._contacts:
+                self._contacts[mac].choice_failed = False
+        # At once, because the next change can come before the broker returns this one
+        bridge.connections = kept
+        self._changed()
+        await mqtt.async_publish(
+            self._hass, f"{DOMAIN}/{bridge.name}/connections", connections_text(kept), 1, retain=True
+        )
+
+    async def _async_move_connection(self, before: dict[str, str], mac: str, by: str) -> None:
+        """Give a device what the one before it had, also as a relay."""
+        moved = {
+            by if device == mac else device: by if way == mac else way
+            for device, way in before.items()
+            if {device, way} != {mac, by}
+        }
+        bridge = self._bridge(self._device(by).bridge)
+        await self._async_publish_connections(bridge, {**bridge.connections, **moved})
 
     @_one_at_a_time
     async def _async_move_links(self, mac: str, by: str) -> None:
@@ -1475,6 +1529,9 @@ class Hub:
                 for of, link in list(self._link_results):
                     if of == name and link not in links:
                         del self._link_results[of, link]
+        elif key == "connections":
+            if msg.payload or name in self._bridges:
+                self._bridge(name).connections = parse_connections(str(msg.payload))
         elif key == "link_result":
             # A retained one says nothing about now, and the bridge sends none
             found = parse_result(str(msg.payload))
@@ -1695,6 +1752,8 @@ class Hub:
                     contact.lossy_since = None
                 elif contact.lossy_since is None:
                     contact.lossy_since = contact.last_seen
+                contact.is_relay = diagnostics.get("is_relay") is True
+                contact.choice_failed = diagnostics.get("choice_failed") is True
                 contact.awake = diagnostics.get("awake") is True
                 # A bridge that has just started doesn't know them until the device says them again
                 if contact.awake or "awake_ms" in diagnostics:
@@ -1888,7 +1947,8 @@ def _is_deletion(data: Mapping[str, Any]) -> bool:
 
 
 def _bridge_topics(name: str) -> list[str]:
-    return [f"{DOMAIN}/{name}/{key}" for key in ("state", "health", "links", "availability")]
+    keys = ("state", "health", "links", "connections", "availability")
+    return [f"{DOMAIN}/{name}/{key}" for key in keys]
 
 
 def _bridge_name(config: dict[str, Any]) -> str | None:

@@ -26,6 +26,7 @@ export const HIGH_LOSS = 30; // percent, also in hub.py
 // The first version of a bridge and of a relay that says how well the relay hears other devices
 export const RELAY_SIGNAL_SINCE = "0.14.0";
 export const FIRST_RELAY_SINCE = "0.21.0"; // on the last of two relays
+export const DIRECT = "direct"; // the choice of a device that should use no relay
 export const FIRST_RELAY_SIGNAL_SINCE = "0.29.0"; // on the bridge
 
 export const icon = (name) => html`<ha-icon icon="mdi:${name}" aria-hidden="true"></ha-icon>`;
