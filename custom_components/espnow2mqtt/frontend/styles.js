@@ -856,20 +856,26 @@ export const styles = css`
     border-radius: 0;
   }
 
+  /* As the button of Home Assistant that adds an integration */
   .fab {
     position: fixed;
     right: calc(16px + var(--safe-area-inset-right, 0px));
     bottom: calc(16px + var(--safe-area-inset-bottom, 0px));
     z-index: 1;
-    min-height: 56px;
-    padding: 0 24px 0 20px;
-    border-radius: var(--ha-border-radius-xl, 16px);
-    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+    gap: var(--ha-space-1, 4px);
+    min-height: 48px;
+    padding: 0 var(--ha-space-4, 16px) 0 var(--ha-space-2, 8px);
+    box-shadow: var(--ha-box-shadow-l, 0 6px 12px -3px rgba(0, 0, 0, 0.12), 0 16px 32px -6px rgba(0, 0, 0, 0.2));
+    font-size: var(--ha-font-size-l, 16px);
+    line-height: 1;
   }
   .fab,
   .fab:hover:not(:disabled) {
     background: var(--primary-color);
     color: var(--text-primary-color, #fff);
+  }
+  .fab:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--primary-color), #000 20%);
   }
   .fab:disabled {
     opacity: 1;
