@@ -134,6 +134,9 @@ struct Route {
   bool choice_failed = false;       // somebody chose another way, and that doesn't work now
 };
 
+// Why the bridge refused the description of a device, for a person.
+const char* description_problem(Error error);
+
 // What a device on a battery does on average, as far as the bridge knows
 struct Wake {
   std::optional<uint32_t> awake_ms{};
@@ -145,7 +148,8 @@ struct Wake {
 // start is why the device has just started. It is in one message only, like an event.
 Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned> loss_percent,
                             const Route& route, bool awake, const Wake& wake = {},
-                            StartReason start = StartReason::None);
+                            StartReason start = StartReason::None,
+                            std::optional<Error> cant_show = {});
 
 // As the diagnostics message and the entity "Start" name it. nullptr for None.
 const char* start_name(StartReason start);

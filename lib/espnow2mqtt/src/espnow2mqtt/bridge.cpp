@@ -453,12 +453,15 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   // If it was announced before, the answer to this packet goes first
   if (device.to_announce && !announced) announce(mac, device, now, out);
   // A packet with another description can be an old one
-  if (device.presence && header.type != PacketType::Describe &&
-      header.desc_hash == device.stored->hash) {
-    tell_presence(mac, device, true, out);
-  }
+  const bool is_as_stored =
+      header.type != PacketType::Describe && header.desc_hash == device.stored->hash;
+  if (device.presence && is_as_stored) tell_presence(mac, device, true, out);
+  // It got its old firmware back
+  const bool shows_again = is_as_stored && device.cant_show;
+  if (shows_again) device.cant_show.reset();
   const bool has_start = device.start_to_tell != StartReason::None;
-  if (has_start || !device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
+  if (has_start || shows_again || !device.diagnostics_at ||
+      now - *device.diagnostics_at >= kDiagnosticsMs) {
     publish_diagnostics(header, device, now, out);
   }
   if (device.place) {
@@ -493,7 +496,7 @@ Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t
     if (hears_it == signal.relay) way.relay_rssi = signal.rssi;
   }
   return diagnostics_message(header.origin, device.contact->rssi, loss, way, device.listening,
-                             device.wakes ? device.wakes->usual : Wake{}, start);
+                             device.wakes ? device.wakes->usual : Wake{}, start, device.cant_show);
 }
 
 // A place for a device
@@ -656,7 +659,12 @@ void Bridge::join_parts(Device& device, Report& report) {
 Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now, Effects& out) {
   Result<std::optional<Bytes>> assembled =
       device.assembler.add(packet.header.desc_hash, packet.payload);
-  if (!assembled) return assembled.error();
+  if (!assembled) {
+    if (assembled.error() == Error::TooLarge) {
+      say_what_shows(device, packet.header, assembled.error(), now, out);
+    }
+    return assembled.error();
+  }
   if (!*assembled) return {};
   Bytes& encoded = **assembled;
   const Mac& mac = packet.header.origin;
@@ -665,6 +673,7 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   Result<void> storable =
       description ? check_storable(encoded, *description) : Result<void>(description.error());
   const bool just_paired = device.newly_paired;
+  say_what_shows(device, packet.header, storable, now, out);
   if (just_paired) {
     device.newly_paired = false;
     const std::string name = " (" + mac_text(mac) + ")";
@@ -672,7 +681,8 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
       set_last_pairing({"Paired " + description->name + name, "paired", mac_text(mac)}, out);
     } else {
       set_last_pairing(
-          {"Paired, but can't show its entities" + name + ": " + error_text(storable.error()),
+          {"Paired, but can't show its entities" + name + ": " +
+               description_problem(storable.error()),
            "paired", mac_text(mac), error_name(storable.error())},
           out);
     }
@@ -714,6 +724,17 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   publish_update(mac, device, out);
   ask_known_states(out);
   return {};
+}
+
+// With a description that the bridge refuses, Home Assistant goes on with the old entities, and
+// they get no values. So the diagnostics say why.
+void Bridge::say_what_shows(Device& device, const Header& header, const Result<void>& described,
+                            uint64_t now, Effects& out) {
+  std::optional<Error> cant_show;
+  if (!described) cant_show = described.error();
+  if (device.cant_show == cant_show) return;
+  device.cant_show = cant_show;
+  if (device.stored && connected()) publish_diagnostics(header, device, now, out);
 }
 
 void Bridge::save_device(const Mac& mac, const Device& device, Bytes description, Effects& out) {

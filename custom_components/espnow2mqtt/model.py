@@ -46,6 +46,7 @@ class Contact:
     relay_rssi: int | None = None  # how well the relay, or the first of two, hears it
     is_relay: bool = False  # it passes on the packets of others itself
     choice_failed: bool = False  # the connection that the user chose doesn't work now
+    problem: str = ""  # why the bridge can't show what the device has now
     awake: bool = False  # it never sleeps
     awake_ms: int | None = None  # one that sleeps, for each time that it wakes
     wakes_every: int | None = None  # seconds

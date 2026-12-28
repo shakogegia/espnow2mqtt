@@ -22,6 +22,7 @@ from homeassistant.core import (
     State,
     callback,
 )
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.json import JSONEncoder
 from homeassistant.helpers.start import async_at_started
@@ -56,6 +57,12 @@ TARGET_NAME = re.compile(
 BLUEPRINT = "device_actions.yaml"
 STATESTREAM = "mqtt_statestream"
 BASE_TOPIC = "statestream/"
+
+# With this in place of an action, a device fires the event that it names in place of an entity.
+# It is the name that ESPHome has for it, and no action of Home Assistant has that name.
+EVENT = "homeassistant.event"
+# A device on Wi-Fi can fire only events of ESPHome, and so can one here
+EVENT_NAME = re.compile(r"esphome\.[a-z0-9_]+")
 
 MAX_WAITING_ACTIONS = 8  # per device, so that a broken one can't fill the page
 BRIDGE_TIME = "bridge.time"  # a bridge that is too old to tell it asks for it here
@@ -230,15 +237,19 @@ class Approvals:
             data = json_loads(call.get("data") or "{}")
         except TypeError, ValueError:
             return "invalid"
-        if not isinstance(data, dict) or TARGETS & data.keys():
+        if not isinstance(data, dict):
             return "invalid"
-        if not entity_id and _names_target(data):
-            return "invalid"
-        if self._has_blueprint(mac):
-            return "blueprint"
-        domain, name = action.split(".")
-        if not self._hass.services.has_service(domain, name):
-            return "missing"
+        if fires := action == EVENT:
+            if not EVENT_NAME.fullmatch(entity_id):
+                return "invalid"
+        else:
+            if TARGETS & data.keys() or (not entity_id and _names_target(data)):
+                return "invalid"
+            if self._has_blueprint(mac):
+                return "blueprint"
+            domain, name = action.split(".")
+            if not self._hass.services.has_service(domain, name):
+                return "missing"
 
         allowed = self._decisions.get(mac, {}).get(request)
         if allowed is None:
@@ -248,6 +259,12 @@ class Approvals:
             return "asked"
         if not allowed:
             return "refused"
+        if fires:
+            # As ESPHome's integration does it, so that an automation can ask which device it was
+            self._hass.bus.async_fire(
+                entity_id, {**data, "device_id": self._device_id(mac)}, context=Context()
+            )
+            return "ran"
         if entity_id:
             data["entity_id"] = entity_id
         try:
@@ -258,6 +275,15 @@ class Approvals:
             _LOGGER.warning("%s asked for %s, which failed: %s", mac, action, err)
             return "failed"
         return "ran"
+
+    def _device_id(self, mac: str) -> str | None:
+        """Return the id that Home Assistant has for a device, which belongs to its MQTT integration."""
+        if not (entries := self._hass.config_entries.async_entries(mqtt.DOMAIN)):
+            return None
+        device = dr.async_get(self._hass).async_get_device_by_identifier(
+            (mqtt.DOMAIN, f"{DOMAIN}_{mac}"), entries[0].entry_id
+        )
+        return device.id if device else None
 
     def _has_blueprint(self, mac: str) -> bool:
         """Return if an automation already runs the device's actions."""

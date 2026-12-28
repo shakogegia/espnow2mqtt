@@ -8,11 +8,13 @@ from homeassistant.components import persistent_notification
 from homeassistant.components.automation import DATA_COMPONENT
 from homeassistant.components.mqtt.const import MQTT_CONNECTION_STATE
 from homeassistant.components.persistent_notification import DOMAIN as NOTIFICATIONS
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
+    async_capture_events,
     async_fire_mqtt_message,
     async_mock_service,
 )
@@ -203,6 +205,82 @@ async def test_an_action_that_fails(hass, entry):
     await decide(hass, entry, ["action", "script.bad", ""], True)
     await call(hass, "script.bad", "")
     assert results(entry) == ["failed"]
+
+
+# Events
+
+RING = ["action", "homeassistant.event", "esphome.doorbell"]
+
+
+async def ring(hass, event="esphome.doorbell", data='{"door": "front", "device_id": "mine"}'):
+    await call(hass, action="homeassistant.event", entity=event, data=data)
+
+
+async def test_a_device_fires_an_event_after_a_person_allowed_it(hass, entry):
+    events = async_capture_events(hass, "esphome.doorbell")
+    await ring(hass)
+    assert events == []
+    assert device(entry)["requests"] == [RING]
+
+    await decide(hass, entry, RING, True)
+    assert events == []  # an old press must not act late
+    await ring(hass)
+    assert [event.data for event in events] == [{"door": "front", "device_id": None}]
+
+    # As with ESPHome on Wi-Fi, the event says which device it was, whatever the device says
+    sensor = {"platform": "sensor", "unique_id": f"{MAC}_t", "state_topic": f"{BASE}/state/t"}
+    described = {
+        "device": {"name": "Button", "identifiers": [f"espnow2mqtt_{MAC}"]},
+        "origin": {"name": "espnow2mqtt"},
+        "components": {"t": sensor},
+    }
+    await send(hass, CONFIG, described)
+    await ring(hass)
+    known = dr.async_get(hass).async_get_device_by_identifier(
+        ("mqtt", f"espnow2mqtt_{MAC}"), hass.config_entries.async_entries("mqtt")[0].entry_id
+    )
+    assert known is not None
+    assert events[1].data == {"door": "front", "device_id": known.id}
+
+    # Each event needs its own yes
+    others = async_capture_events(hass, "esphome.alarm")
+    await ring(hass, event="esphome.alarm", data="")
+    assert others == []
+    assert results(entry) == ["asked", "ran", "ran", "asked"]
+
+
+async def test_a_refused_event_stays_quiet(hass, entry):
+    events = async_capture_events(hass, "esphome.doorbell")
+    await ring(hass)
+    await decide(hass, entry, RING, False)
+    await ring(hass)
+    assert events == []
+    assert results(entry) == ["asked", "refused"]
+
+
+@pytest.mark.parametrize(
+    "event", ["", "homeassistant.stop", "state_changed.x", "call_service.light", "esphome.Door"]
+)
+async def test_a_device_fires_only_events_of_esphome(hass, entry, event):
+    await ring(hass, event=event)
+    assert device(entry)["requests"] == []
+    assert results(entry) == ["invalid"]
+
+
+async def test_an_event_does_not_wait_for_the_blueprint(hass, entry):
+    """The automation from the blueprint can't fire an event, so it doesn't take this."""
+    events = async_capture_events(hass, "esphome.doorbell")
+    config = {
+        "use_blueprint": {"path": "espnow2mqtt/device_actions.yaml", "input": {"device_mac": MAC}}
+    }
+    hass.data[DATA_COMPONENT] = SimpleNamespace(
+        entities=[SimpleNamespace(is_on=True, raw_config=config)]
+    )
+    await decide(hass, entry, RING, True)
+    await ring(hass)
+    del hass.data[DATA_COMPONENT]
+    assert len(events) == 1
+    assert results(entry) == ["ran"]
 
 
 async def test_an_automation_from_the_blueprint_comes_first(hass, entry, toggles, monkeypatch):

@@ -503,6 +503,7 @@ class Hub:
             "is_relay": contact.is_relay,
             "connection": self._connection(device),
             "choice_failed": contact.choice_failed,
+            "problem": contact.problem,
             "quiet": contact.quiet,
             "low_battery": contact.low_battery,
             "awake": contact.awake,
@@ -1286,6 +1287,7 @@ class Hub:
             contact.lossy_since = contact.last_seen
         contact.is_relay = diagnostics.get("is_relay") is True
         contact.choice_failed = diagnostics.get("choice_failed") is True
+        contact.problem = _text(diagnostics.get("problem"))
         contact.awake = diagnostics.get("awake") is True
         # A bridge that has just started doesn't know them until the device says them again
         if contact.awake or "awake_ms" in diagnostics:

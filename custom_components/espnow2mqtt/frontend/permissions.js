@@ -2,7 +2,7 @@
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
 import { html, nothing } from "./lit.js";
-import { icon } from "./words.js";
+import { EVENT_CALL, icon } from "./words.js";
 
 export const Permissions = (Base) => class extends Base {
   // What devices may do
@@ -16,6 +16,7 @@ export const Permissions = (Base) => class extends Base {
     if (kind === "state") {
       return html`read ${rest ? html`<b>${rest}</b> of ` : nothing}${this._renderEntityName(name)}`;
     }
+    if (name === EVENT_CALL) return html`fire the event <b>${rest}</b>`;
     return html`run <b>${name}</b>${rest
         ? html` on ${this._renderEntityName(rest)}`
         : ", with its own choice of details"}`;

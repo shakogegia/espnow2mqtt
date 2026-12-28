@@ -326,6 +326,7 @@ class Bridge {
     std::optional<Stored> stored;
     ReplayGuard replay;
     std::optional<Error> refused;  // why the packet at replay.last() got no answer
+    std::optional<Error> cant_show;  // why the description that it has now was refused
     DescribeAssembler assembler{kMaxStoredDescription};
     PartAssembler parts;  // of its reports
     CommandQueue commands;
@@ -524,6 +525,8 @@ class Bridge {
   void own_device(const Mac& mac, Device& device, Effects& out);
   void leave_device(const Mac& mac, Device& device, Effects& out);
   void drop_copy(const Mac& mac, Effects& out);
+  void say_what_shows(Device& device, const Header& header, const Result<void>& described,
+                      uint64_t now, Effects& out);
   void save_device(const Mac& mac, const Device& device, Bytes description, Effects& out);
   void make_room(Effects& out);
   void send_nudge(Device& device, uint64_t now, Effects& out);

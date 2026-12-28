@@ -100,6 +100,15 @@ async def test_the_bridge_says_that_a_choice_does_not_work(hass, entry, choose):
     assert not devices(entry)[BUTTON]["choice_failed"]
 
 
+async def test_the_bridge_says_why_it_cannot_show_a_device(hass, entry):
+    topic = f"espnow2mqtt/{BUTTON}/diagnostics"
+    heard = {"rssi": -60, "loss": 0, "route": "Bridge"}
+    await send(hass, topic, {**heard, "problem": "it is too large"})
+    assert devices(entry)[BUTTON]["problem"] == "it is too large"
+    await send(hass, topic, {**heard, "problem": 5})
+    assert devices(entry)[BUTTON]["problem"] == ""
+
+
 async def test_a_new_board_gets_the_choice_and_is_the_relay(entry, choose, new, ws, mqtt_mock):
     assert await choose(BUTTON, LAMP) is None
     assert (await ws("replace_device", mac=BUTTON, by=NEW))["success"]

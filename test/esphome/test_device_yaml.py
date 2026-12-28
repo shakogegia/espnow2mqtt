@@ -1099,6 +1099,48 @@ espnow2mqtt_device:
         )
 
 
+class Events(unittest.TestCase):
+    """Events in Home Assistant, as `homeassistant.event` fires them on Wi-Fi."""
+
+    def config(self, event: str) -> str:
+        then = f"espnow2mqtt_device.event: {event}"
+        return f"{BASE}espnow2mqtt_device:\ninterval: [{{interval: 1h, then: [{then}]}}]\n"
+
+    def test_an_event_is_a_call_with_its_name_in_place_of_the_entity(self):
+        data = "{door: front, times: 2, level: !lambda 'return id(humidity).state;'}"
+        code, output, main = esphome(
+            ["compile", "--only-generate"],
+            self.config(f"{{event: esphome.doorbell, data: {data}}}"),
+        )
+        self.assertEqual(code, 0, output)
+        for line in (
+            '->set_action(ESPHOME_F("homeassistant.event"));',
+            '->set_entity_id(ESPHOME_F("esphome.doorbell"));',
+            '->add_json("door", "\\042front\\042");',
+            '->add_json("times", "2");',
+            '->add_data("level", []() {',
+        ):
+            self.assertIn(line, main)
+
+    def test_an_event_without_data(self):
+        code, output, _ = esphome(["config"], self.config("{event: esphome.doorbell}"))
+        self.assertEqual(code, 0, output)
+
+    def test_what_an_event_can_not_be(self):
+        for event, said in (
+            ("{event: doorbell}", "must look like esphome.doorbell"),
+            ("{event: esphome.Door}", "must look like esphome.doorbell"),
+            ("{event: esphome.front.door}", "must look like esphome.doorbell"),
+            ("{event: state_changed.x}", "starts with 'esphome.'"),
+            (f"{{event: esphome.doorbell, data: {{text: {'x' * 200}}}}}", "but only 200 fit"),
+            ("{data: {door: front}}", "'event' is a required option"),
+        ):
+            with self.subTest(event=event):
+                code, output, _ = esphome(["config"], self.config(event))
+                self.assertNotEqual(code, 0, output)
+                self.assertIn(said, output)
+
+
 class Cameras(unittest.TestCase):
     CAMERA = """
 psram:

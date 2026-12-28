@@ -102,6 +102,35 @@ button:
 - For everything else, such as a brightness or a blind, use the action [`espnow2mqtt_device.call`](esphome.md#options).
 - A device that sleeps sends the action when it wakes, and sees the new state the next time.
 
+## Fire an event {#fire-an-event}
+
+On Wi-Fi, `homeassistant.event` fires an event that automations start from. Through the bridge, `espnow2mqtt_device.event` does the same, so those automations stay as they are:
+
+```yaml
+binary_sensor:
+  - platform: gpio
+    pin: GPIO9
+    id: doorbell
+    on_press:
+      - espnow2mqtt_device.event:
+          event: esphome.doorbell
+          data:
+            door: front
+```
+
+- The name starts with `esphome.`, and has small letters, digits and `_` after it.
+- The first time, Home Assistant asks if the device may fire this event. Nothing happens until you allow it, and what the device asked for before is not made up for.
+- `data` takes fixed values and lambdas, up to 200 bytes as JSON. Templates of Home Assistant, which are `data_template` and `variables` on Wi-Fi, don't come through the bridge.
+- The event also has the `device_id` of the device, as on Wi-Fi.
+- It needs the ESP-NOW integration with version 0.36.0 or newer. Any bridge that passes on actions can do it. The blueprint below fires no events.
+- For a new device, an [`event` entity](button-automation.md) is the better choice. It needs no permission and works without the integration.
+
+In Arduino, it is a call with `homeassistant.event` as the action and the name of the event in place of the entity:
+
+```cpp
+device.call({.action = "homeassistant.event", .entity_id = "esphome.doorbell", .data = R"({"door":"front"})"});
+```
+
 ## Actions and states without the integration {#without-the-integration}
 
 The rest of this page is only for you if you don't use the ESP-NOW integration. Then a blueprint, which is a ready-made automation, runs the actions, and a few lines of YAML share the states.

@@ -648,6 +648,8 @@ A device that is always on can have a **live log**. It is a `Switch` with the ke
 
 `action` and `entity_id` must match `[a-z0-9_]+\.[a-z0-9_]+`. Anything else fails with `BadAction`. The bridge doesn't check `data`.
 
+A device fires an event in Home Assistant with the `action` `homeassistant.event`, which no action of Home Assistant is called. `entity_id` then has the name of the event, such as `esphome.doorbell`, and `data` has its data. The bridge passes it on like any other call. The Home Assistant integration fires the event if its name starts with `esphome.`, and adds the `device_id` of the device to the data.
+
 ### Fetch
 
 A device sends this after it saw `update_waiting`. See [Firmware updates](#firmware-updates).
@@ -1364,6 +1366,8 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 `route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. Only then there is also `relay`, which is always the MAC address, such as `"relay":"246f28a1b2c4"`. With two relays in a row, it is the one that the bridge heard, and `"relays":2` says that there are two. The bridge takes that from the `ttl`, which isn't authenticated, so it is only for showing. `"first_relay":"246f28a1b2c5"` is then the other one, if the last relay has said it in a [`Hello`](#hello) within the last 2 minutes. Bridges up to 0.20.0 send neither. `rssi` is then the signal of that relay. `"relay_rssi":-61` says how well this relay hears the device itself, from the relay's last [`Hello`](#hello). With two relays, it is `"first_relay_rssi":-61` and from the first of them, because the device's packet went there. Bridges up to 0.28.1 send `relay_rssi` then too, but it is from the last one. The signal is missing until the relay has said it, and always if the relay is an ESP8266 or runs a version before 0.14.0. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
 
 `"is_relay":true` is there if the device itself is a relay, as far as the bridge knows: it has passed on a packet since its last start, or its last `Hello` said that it can pass on [long frames](#relays-and-updates). `"choice_failed":true` is there while the device can't use the [connection](#connections) that somebody chose for it.
+
+`"problem":"it is too large"` is there while the bridge refuses the [description](#description-validation) that a paired device has now, with the reason for a person. Home Assistant goes on with the entities from before, and they get no values. The bridge sends the message right when that begins or ends, also within the 60 seconds. Bridges up to 0.35.0 only write it to their log.
 
 `"awake":true` is there if the device said `listening` in its last [Hello](#hello). Such a device talks to the bridge at least every 60 seconds, so somebody who doesn't hear from it for longer knows that it is gone. After a restart of the bridge, it is missing until the device's next `Hello`.
 
