@@ -129,7 +129,7 @@ export const Device = (Base) => class extends Base {
       ${takesFiles && !firmwareFirst ? this._renderFirmware(device, bridge) : nothing}
       ${this._renderBatteryLife(device)} ${this._renderLinks(device, bridge)}
       ${takesFiles ? nothing : this._renderFirmwareSetup(device)} ${this._renderDecisions(device)}
-      ${this._renderLog(device)} ${this._renderActivity(activity)}
+      ${this._renderLog(device)} ${this._renderWarnings(activity)} ${this._renderActivity(activity)}
     `;
   }
 

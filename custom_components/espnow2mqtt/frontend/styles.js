@@ -694,7 +694,13 @@ export const styles = css`
     color: var(--secondary-text-color);
   }
   .log li[data-level="warning"] {
-    color: var(--warning-color, #b26a00);
+    /* Home Assistant's orange alone is too light to read on white */
+    color: color-mix(in srgb, var(--warning-color, #ffa600) 50%, var(--primary-text-color));
+  }
+  .log small {
+    display: block;
+    color: var(--secondary-text-color);
+    font-size: inherit;
   }
   .log li[data-level="error"] {
     color: var(--error-color, #b3261e);

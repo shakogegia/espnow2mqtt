@@ -2,7 +2,7 @@
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
 import { html, nothing } from "./lit.js";
-import { ACTIVITY_ROWS, icon, clock, isProblem, ACTIVITY } from "./words.js";
+import { ACTIVITY_ROWS, DOCS, icon, clock, isProblem, ACTIVITY } from "./words.js";
 
 export const Activity = (Base) => class extends Base {
   // In Home Assistant's words, such as "open" for a door that is on
@@ -66,9 +66,40 @@ export const Activity = (Base) => class extends Base {
     </section>`;
   }
 
+  // What a device wrote is for somebody who looks at that device, and not for everybody. Its page
+  // has the lines, and the first page only says once that there are some.
+  _withoutLines(activity) {
+    const lines = new Map();
+    for (const a of activity) if (a.type === "logged") lines.set(a.mac, [...(lines.get(a.mac) ?? []), a]);
+    return activity
+      .filter((a) => a.type !== "logged" || a === lines.get(a.mac).at(-1))
+      .map((a) => (a.type === "logged" ? { ...a, lines: lines.get(a.mac).length } : a));
+  }
+
+  _renderWarnings(activity) {
+    const lines = activity.filter((a) => a.type === "logged").reverse();
+    if (!lines.length) return nothing;
+    return html`<section class="card log">
+      <div class="heading"><h2>Warnings in its log</h2></div>
+      <ol>
+        ${lines.map(
+          (a) => html`<li data-level=${a.level}>
+            <time datetime=${a.time}>${this._when(a.time)}</time> ${a.message}
+            ${a.times ? html`<small>${a.times} times since ${this._when(a.since)}</small>` : nothing}
+          </li>`,
+        )}
+      </ol>
+      <p class="hint">
+        The device wrote these lines. They help if something on it doesn't work, such as
+        <a href="${DOCS}/troubleshooting#no-value" target="_blank" rel="noreferrer">a sensor without a value</a>.
+      </p>
+    </section>`;
+  }
+
   _renderActivity(activity, linked = false) {
     // A tab that is open during an update still has the old page, and gets entries that it doesn't know
-    const newest = activity.filter((entry) => entry.type in ACTIVITY).reverse();
+    const known = activity.filter((entry) => entry.type in ACTIVITY);
+    const newest = (linked ? this._withoutLines(known) : known.filter((a) => a.type !== "logged")).reverse();
     if (!newest.length) return nothing;
     const problems = newest.filter(isProblem);
     const canFilter = problems.length > 0 && problems.length < newest.length;
