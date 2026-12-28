@@ -1827,7 +1827,8 @@ class Hub:
                 product=_text(status.get("title")),
             )
             self.installs.async_on_update(mac)
-            if before and not retained:
+            # Without its description, it has no name yet, and the page doesn't show it
+            if before and not retained and mac in self._devices:
                 self._time_download(mac, before, update)
                 if before.installed != installed:
                     download = self._downloads.pop(mac, None)

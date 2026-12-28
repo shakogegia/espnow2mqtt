@@ -141,6 +141,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
     this._received = Date.now();
     this._now = this._received;
     this._error = undefined;
+    if (this._dialog?.kind === "link") this._dialog = { ...this._dialog, shown: this._shownLink };
     if (this._dialog?.kind !== "pair") return;
     const status = this._bridge(this._dialog.bridge)?.pairing.status;
     if (status === "open") this._dialog = { ...this._dialog, phase: "open", error: undefined };

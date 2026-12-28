@@ -432,13 +432,18 @@ export const DirectControl = (Base) => class extends Base {
       .filter((t) => (t.device === device || hasOwn) && controlsFor(t.device).length);
     if (!triggers.length) return this._renderGone();
     const idOf = (t) => `${t.device.mac} ${t.key} ${t.when}`;
-    const trigger = triggers.find((t) => idOf(t) === dialog.from) ?? triggers[0];
+    const from = dialog.from ?? dialog.shown?.from;
+    const trigger = triggers.find((t) => idOf(t) === from) ?? triggers[0];
     const controls = controlsFor(trigger.device);
     // One or more, which all do the same. Without a choice, it is the only one that fits
     const placeOf = (c) => `${c.device.mac} ${c.key}`;
     const here = controls.filter((c) => c.device === device);
-    const usual = [here, controls].find((list) => list.length === 1) ?? [];
-    const chosen = dialog.to ? controls.filter((c) => dialog.to.includes(placeOf(c))) : usual;
+    const only = [here, controls].find((list) => list.length === 1) ?? [];
+    // What somebody has seen already stays, also if another device comes meanwhile
+    const seen = dialog.shown?.from === idOf(trigger) ? dialog.shown.to : only.map(placeOf);
+    const to = dialog.to ?? seen;
+    const chosen = controls.filter((c) => to.includes(placeOf(c)));
+    this._shownLink = { from: idOf(trigger), to: chosen.map(placeOf) };
     // Toggling and dimming are for a button. What follows a sensor has to know what it does
     const version = bridge.health.links_version ?? 1;
     const isOffered = (c) =>
