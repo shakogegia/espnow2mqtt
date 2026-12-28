@@ -209,7 +209,7 @@ def _with_all_entities(config: ConfigType, full_config: ConfigType) -> ConfigTyp
             lists[CONF_INFRARED].append(
                 {CONF_ID: own, CONF_NAME: name, CONF_KEY: key, CONF_ICON: icon, **remote}
             )
-    return _check_entities({**config, **lists})
+    return _check_entities({**config, **lists}, automatic=True)
 
 
 # The entities of the platform espnow2mqtt_device that follow a state of Home Assistant
@@ -293,13 +293,30 @@ def _entities(config: ConfigType) -> list[tuple[str, int, ConfigType]]:
     ]
 
 
-def _check_entities(config: ConfigType) -> ConfigType:
+def _too_many(count: int, actions: list, automatic: bool, own: str = "") -> str:
+    """Say that the device has more entities than a bridge keeps, and what helps.
+
+    `own` names what the device adds by itself.
+    """
+    what = "entities and actions" if actions else "entities"
+    over = count - MAX_ENTITIES
+    advice = (
+        f"Give 'internal: true' to {over} that you don't need in Home Assistant"
+        if automatic
+        else f"Take {over} out of the lists"
+    )
+    return (
+        f"A device can have {MAX_ENTITIES} {what}, not {count}. {own}{advice}. "
+        "A device that needs all of them has to stay on its network"
+    )
+
+
+def _check_entities(config: ConfigType, automatic: bool = False) -> ConfigType:
     entities = _entities(config)
     # An action takes the place of an entity, though Home Assistant shows none for it
     actions = config[CONF_ACTIONS]
     if (count := len(entities) + len(actions)) > MAX_ENTITIES:
-        what = "entities and actions" if actions else "entities"
-        raise cv.Invalid(f"A device can have {MAX_ENTITIES} {what}, not {count}")
+        raise cv.Invalid(_too_many(count, actions, automatic))
     if sum(entity.get(CONF_OPTIONAL, False) for _, _, entity in entities) > MAX_OPTIONAL:
         raise cv.Invalid(f"A device can have {MAX_OPTIONAL} optional entities")
     if len(config[CONF_PRESENCE]) > 1:

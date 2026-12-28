@@ -967,7 +967,19 @@ espnow2mqtt_device:
         )
         code, output, _ = esphome(["config"], BASE + more + "espnow2mqtt_device:\n")
         self.assertNotEqual(code, 0)
-        self.assertIn("A device can have 64 entities, not 65", output)
+        self.assertIn(
+            "A device can have 64 entities, not 65. Give 'internal: true' to 1 that you don't "
+            "need in Home Assistant. A device that needs all of them has to stay on its network",
+            output,
+        )
+        # With lists, the advice is about the lists
+        more = "button:\n" + "".join(f"  - {{platform: template, id: b{i}}}\n" for i in range(66))
+        listed = ", ".join(f"b{i}" for i in range(66))
+        code, output, _ = esphome(
+            ["config"], f"{BASE}{more}espnow2mqtt_device:\n  buttons: [{listed}]\n"
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("Take 2 out of the lists", output)
 
 
 class Sirens(unittest.TestCase):
@@ -1082,7 +1094,10 @@ espnow2mqtt_device:
         text = f"{chip}\nsensor: [{sensors}]\nespnow2mqtt_device: {{live_log: true, actions: [{actions}]}}\n"
         code, output, _ = esphome(["config"], text)
         self.assertNotEqual(code, 0)
-        self.assertIn("64 entities and actions, not 65. It adds 1 by itself: Live log", output)
+        self.assertIn(
+            "64 entities and actions, not 65. It adds 1 by itself: Live log. Give 'internal: true'",
+            output,
+        )
         code, output, _ = esphome(["config"], text.replace("live_log: true", "live_log: false"))
         self.assertEqual(code, 0, output)
 
