@@ -1,6 +1,6 @@
 """Which version of ESPHome and Home Assistant the weekly tests try.
 
-  python3 test/tools/test_next_versions.py
+python3 test/tools/test_next_versions.py
 """
 
 from pathlib import Path
@@ -20,7 +20,9 @@ class NextVersions(unittest.TestCase):
         self.assertEqual(nv.newest(releases("2026.12.10", "2026.12.9", "2026.2.0")), "2026.12.10")
 
     def test_a_beta_comes_before_its_release(self):
-        self.assertEqual(nv.newest(releases("2026.12.2", "2027.1.0b2", "2027.1.0b10")), "2027.1.0b10")
+        self.assertEqual(
+            nv.newest(releases("2026.12.2", "2027.1.0b2", "2027.1.0b10")), "2027.1.0b10"
+        )
         self.assertEqual(nv.newest(releases("2027.1.0b3", "2027.1.0")), "2027.1.0")
 
     def test_it_skips_what_nobody_can_install(self):

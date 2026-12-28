@@ -85,7 +85,7 @@ async def _async_broker_address(hass: HomeAssistant) -> str | None:
         found = await hass.loop.getaddrinfo(
             _broker(hass)[mqtt.CONF_BROKER], None, family=socket.AF_INET, type=socket.SOCK_STREAM
         )
-    except (OSError, UnicodeError):
+    except OSError, UnicodeError:
         return None
     address = found[0][4][0]
     return None if ipaddress.ip_address(address).is_loopback else address
@@ -250,9 +250,7 @@ async def _async_esphome_entry(
     for flow in entries.flow.async_progress_by_handler(ESPHOME):
         if flow["context"].get("unique_id") == mac:
             entries.flow.async_abort(flow["flow_id"])
-    result = await entries.flow.async_init(
-        ESPHOME, context={"source": SOURCE_ZEROCONF}, data=found
-    )
+    result = await entries.flow.async_init(ESPHOME, context={"source": SOURCE_ZEROCONF}, data=found)
     # At any other step it asks for a key that only the owner of the bridge's YAML has
     if result.get("step_id") != "discovery_confirm":
         raise HandoverError("esphome_failed")

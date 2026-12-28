@@ -63,7 +63,11 @@ class WifiBoard:
         self.heard += os.read(self.master, 4096)
         while DEVICE_INFO in self.heard:
             self.heard = self.heard.split(DEVICE_INFO, 1)[1]
-            for part in (b"[I][wifi:1]: IMPROV\x01 is on\r\n\x1b[0m", self.says[:20], self.says[20:]):
+            for part in (
+                b"[I][wifi:1]: IMPROV\x01 is on\r\n\x1b[0m",
+                self.says[:20],
+                self.says[20:],
+            ):
                 os.write(self.master, part)
 
     def unplug(self):

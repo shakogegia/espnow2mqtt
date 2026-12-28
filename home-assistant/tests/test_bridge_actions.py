@@ -347,7 +347,10 @@ async def test_a_name_that_is_in_use_stays(hass, entry, mqtt_mock, in_use):
         }
         topic = f"{DOMAIN}/bridge/availability"
         if in_use == "devices":
-            device["availability"] = [{"topic": topic}, {"topic": f"{DOMAIN}/a1020304aaaa/reachable"}]
+            device["availability"] = [
+                {"topic": topic},
+                {"topic": f"{DOMAIN}/a1020304aaaa/reachable"},
+            ]
         else:
             device["availability_topic"] = topic
         await say(hass, f"homeassistant/device/{DOMAIN}_a1020304aaaa/config", device)

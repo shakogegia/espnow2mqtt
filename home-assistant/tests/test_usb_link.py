@@ -106,8 +106,10 @@ def test_a_bad_cable_loses_and_repeats_nothing():
     rng = random.Random(1)
     # The bridge's end speaks the same language, apart from the start
     ends = [opened(), opened()]
-    sent = [[Message(rng.randrange(1, 9), rng.randbytes(rng.randrange(400))) for _ in range(60)]
-            for _ in ends]
+    sent = [
+        [Message(rng.randrange(1, 9), rng.randbytes(rng.randrange(400))) for _ in range(60)]
+        for _ in ends
+    ]
     got = [[], []]
     for end, messages in zip(ends, sent, strict=True):
         for message in messages:

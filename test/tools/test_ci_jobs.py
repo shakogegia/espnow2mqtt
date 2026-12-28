@@ -1,6 +1,6 @@
 """Which jobs tools/ci_jobs.py picks for a change.
 
-  python3 test/tools/test_ci_jobs.py
+python3 test/tools/test_ci_jobs.py
 """
 
 from pathlib import Path
@@ -23,7 +23,11 @@ def targets(jobs, files, main=False):
 
 
 def builds(files, main=False, release=False):
-    return [build for row in ci_jobs.pick_installer(files, main, release) for build in row["builds"].split()]
+    return [
+        build
+        for row in ci_jobs.pick_installer(files, main, release)
+        for build in row["builds"].split()
+    ]
 
 
 class Jobs(unittest.TestCase):
@@ -35,16 +39,22 @@ class Jobs(unittest.TestCase):
 
     def test_the_small_tests_run_as_one_job(self):
         rows = ci_jobs.pick(ci_jobs.TESTS, LIBRARY, False)
-        self.assertEqual(rows[0]["target"],
-                         "test bridge-sim device-sim test-entities test-versions test-esp8266-flash")
+        self.assertEqual(
+            rows[0]["target"],
+            "test bridge-sim device-sim test-entities test-versions test-esp8266-flash",
+        )
         self.assertEqual(rows[0]["pip"], "cryptography")
         self.assertEqual(rows[0]["venv"], "esphome")
         self.assertEqual([row["target"] for row in rows[1:]], ["test-ha"])
         # Only the ones that the change can affect
-        self.assertEqual(targets(ci_jobs.TESTS, ["test/versions/sides.h"]), ["bridge-sim test-versions"])
+        self.assertEqual(
+            targets(ci_jobs.TESTS, ["test/versions/sides.h"]), ["bridge-sim test-versions"]
+        )
 
     def test_a_job_names_what_it_installs(self):
-        rows = {row["target"]: row for row in ci_jobs.pick(ci_jobs.TESTS + ci_jobs.FIRMWARE, None, True)}
+        rows = {
+            row["target"]: row for row in ci_jobs.pick(ci_jobs.TESTS + ci_jobs.FIRMWARE, None, True)
+        }
         self.assertEqual(rows["test-ha"]["apt"], "mosquitto")
         self.assertEqual(rows["test-ha"]["venv"], "ha")
         self.assertEqual(rows["test-page"]["venv"], "page")
@@ -68,10 +78,16 @@ class Jobs(unittest.TestCase):
     def test_a_branch_builds_the_installer_firmware_that_only_its_change_affects(self):
         self.assertEqual(builds(LIBRARY), ["bridge-esp32c3"])
         self.assertEqual(builds(["components/espnow2mqtt/espnow2mqtt.cpp"]), ["bridge-esp32c3"])
-        self.assertEqual(builds(["components/espnow2mqtt_device/espnow2mqtt_device.cpp"]),
-                         ["sensor-esp32c3", "sensor-esp8266"])
-        self.assertEqual(builds(["firmware/bridge-usb-uart.yaml"]), ["bridge-esp32c3", "bridge-usb-esp32c3-uart"])
-        self.assertEqual(builds(["firmware/test-device-esp8266.yaml"]), ["bridge-esp32c3", "test-device-esp8266"])
+        self.assertEqual(
+            builds(["components/espnow2mqtt_device/espnow2mqtt_device.cpp"]),
+            ["sensor-esp32c3", "sensor-esp8266"],
+        )
+        self.assertEqual(
+            builds(["firmware/bridge-usb-uart.yaml"]), ["bridge-esp32c3", "bridge-usb-esp32c3-uart"]
+        )
+        self.assertEqual(
+            builds(["firmware/test-device-esp8266.yaml"]), ["bridge-esp32c3", "test-device-esp8266"]
+        )
         self.assertEqual(builds(["custom_components/espnow2mqtt/hub.py"]), [])
         # The tool builds all of them
         self.assertEqual(len(builds(["tools/firmware.py"])), 7)
@@ -80,8 +96,10 @@ class Jobs(unittest.TestCase):
         on_main = builds(LIBRARY, main=True)
         self.assertEqual(len(on_main), 14)
         self.assertEqual(len([name for name in on_main if name.startswith("bridge-esp32")]), 9)
-        self.assertEqual(builds(["components/espnow2mqtt_device/espnow2mqtt_device.cpp"], main=True),
-                         ["sensor-esp32c3", "test-device-esp32c3", "sensor-esp8266", "test-device-esp8266"])
+        self.assertEqual(
+            builds(["components/espnow2mqtt_device/espnow2mqtt_device.cpp"], main=True),
+            ["sensor-esp32c3", "test-device-esp32c3", "sensor-esp8266", "test-device-esp8266"],
+        )
         for installer in ci_jobs.INSTALLERS:
             self.assertIn(installer.build, BUILDS)
 
@@ -91,7 +109,9 @@ class Jobs(unittest.TestCase):
         self.assertEqual(len(rows), 9)
         for row in rows:
             self.assertEqual({BUILDS[name].chip for name in row["builds"].split()}, {row["chip"]})
-            self.assertEqual(row["tools"], "esphome-esp8266" if row["chip"] == "esp8266" else "esphome")
+            self.assertEqual(
+                row["tools"], "esphome-esp8266" if row["chip"] == "esp8266" else "esphome"
+            )
         self.assertEqual(len(ci_jobs.pick(ci_jobs.FIRMWARE, None, True)), len(ci_jobs.FIRMWARE))
         self.assertEqual(len(ci_jobs.pick(ci_jobs.TESTS, None, True)), 5)
 

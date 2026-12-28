@@ -152,7 +152,9 @@ class RunActions:
             services.async_remove(DOMAIN, service)
         for service, (mac, action) in wanted.items():
             variables = self._actions[mac][action]
-            schema = vol.Schema({vol.Required(name): TYPES[kind][0] for name, kind in variables.items()})
+            schema = vol.Schema(
+                {vol.Required(name): TYPES[kind][0] for name, kind in variables.items()}
+            )
             services.async_register(DOMAIN, service, self._run, schema)
             async_set_service_schema(
                 self._hass,

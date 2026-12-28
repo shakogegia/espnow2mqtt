@@ -84,9 +84,7 @@ def _compare(
     device_id: str,
 ) -> Before:
     new = _by_name(
-        er.async_entries_for_device(
-            er.async_get(hass), device_id, include_disabled_entities=True
-        ),
+        er.async_entries_for_device(er.async_get(hass), device_id, include_disabled_entities=True),
         dr.async_get(hass).async_get(device_id),
     )
     old = _by_name(olds, device)
@@ -162,9 +160,7 @@ async def async_keep_entities(hass: HomeAssistant, before: Before, device_id: st
 
 
 @callback
-def _async_keep(
-    entities: er.EntityRegistry, old: er.RegistryEntry, new: er.RegistryEntry
-) -> None:
+def _async_keep(entities: er.EntityRegistry, old: er.RegistryEntry, new: er.RegistryEntry) -> None:
     settings = {key: value for key in SETTINGS if (value := getattr(old, key))}
     if old.disabled_by is er.RegistryEntryDisabler.USER:
         settings["disabled_by"] = old.disabled_by

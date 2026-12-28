@@ -64,7 +64,9 @@ def _opens_a_door(config: ConfigType, full_config: ConfigType) -> bool:
         for cover in full_config.get("cover", [])
         if cover.get(CONF_DEVICE_CLASS) in DOORS
     ]
-    return bool(config[CONF_LOCKS]) or any(entity[CONF_ID] in doors for entity in config[CONF_COVERS])
+    return bool(config[CONF_LOCKS]) or any(
+        entity[CONF_ID] in doors for entity in config[CONF_COVERS]
+    )
 
 
 def _warn_about_analog_pins(config: ConfigType, full_config: ConfigType) -> None:

@@ -9,7 +9,9 @@ import unittest
 from test_device_yaml import BRIDGE, ROOT, SECRETS, esphome
 
 USB = (ROOT / "firmware" / "bridge-usb.yaml").read_text()
-USB_WITHOUT_UPDATES = USB.replace("ota:\n  - platform: espnow2mqtt\n    manifest: ${update_manifest}\n", "")
+USB_WITHOUT_UPDATES = USB.replace(
+    "ota:\n  - platform: espnow2mqtt\n    manifest: ${update_manifest}\n", ""
+)
 ETHERNET = (ROOT / "firmware" / "bridge-ethernet.yaml").read_text()
 INSTALLER = (ROOT / "firmware" / "bridge-installer.yaml").read_text()
 
@@ -20,7 +22,17 @@ class Installer(unittest.TestCase):
         return code, output
 
     def test_every_chip_with_wifi(self):
-        for chip in ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61", "esp32s31"):
+        for chip in (
+            "esp32",
+            "esp32s2",
+            "esp32s3",
+            "esp32c2",
+            "esp32c3",
+            "esp32c5",
+            "esp32c6",
+            "esp32c61",
+            "esp32s31",
+        ):
             with self.subTest(chip=chip):
                 code, output = self.config(INSTALLER.replace("chip: esp32\n", f"chip: {chip}\n"))
                 self.assertEqual(code, 0, output)
@@ -29,7 +41,9 @@ class Installer(unittest.TestCase):
         self.assertNotIn("!secret", INSTALLER)
 
     def test_the_client_must_wait_for_a_login(self):
-        code, output = self.config(INSTALLER.replace("enable_on_boot: false", "enable_on_boot: true"))
+        code, output = self.config(
+            INSTALLER.replace("enable_on_boot: false", "enable_on_boot: true")
+        )
         self.assertNotEqual(code, 0)
         self.assertIn("needs 'enable_on_boot: false' under 'mqtt'", output)
 
@@ -51,7 +65,17 @@ class Usb(unittest.TestCase):
 
     def test_every_chip_with_wifi(self):
         uart = USB.replace("logger:\n", "logger:\n  hardware_uart: UART0\n")
-        for chip in ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61", "esp32s31"):
+        for chip in (
+            "esp32",
+            "esp32s2",
+            "esp32s3",
+            "esp32c2",
+            "esp32c3",
+            "esp32c5",
+            "esp32c6",
+            "esp32c61",
+            "esp32s31",
+        ):
             for text in (USB, uart):
                 with self.subTest(chip=chip, uart=text is uart):
                     code, output = self.config(text.replace("chip: esp32\n", f"chip: {chip}\n"))
@@ -64,15 +88,23 @@ class Usb(unittest.TestCase):
         self.refuses(USB + "\nwifi:\n  ap:\n", "works without 'wifi:'")
 
     def test_the_port_must_be_there(self):
-        self.refuses(USB.replace("logger:\n", "logger:\n  baud_rate: 0\n"), "with a baud rate above 0")
+        self.refuses(
+            USB.replace("logger:\n", "logger:\n  baud_rate: 0\n"), "with a baud rate above 0"
+        )
         self.refuses(USB.replace("logger:\n", ""), "with a baud rate above 0")
 
     def test_a_bridge_on_wifi_still_needs_both(self):
-        self.refuses(USB_WITHOUT_UPDATES.replace("  connection: usb\n", ""), "needs 'wifi:', unless it has 'connection: usb'")
+        self.refuses(
+            USB_WITHOUT_UPDATES.replace("  connection: usb\n", ""),
+            "needs 'wifi:', unless it has 'connection: usb'",
+        )
 
     def test_only_a_bridge_without_a_router_chooses_its_channel(self):
         self.assertIn("  choose_channel: true\n", USB)
-        self.refuses(INSTALLER.replace("  id: bridge\n", "  id: bridge\n  choose_channel: true\n"), "uses the channel of the router")
+        self.refuses(
+            INSTALLER.replace("  id: bridge\n", "  id: bridge\n  choose_channel: true\n"),
+            "uses the channel of the router",
+        )
         for text, chooses in ((USB, True), (USB.replace("  choose_channel: true\n", ""), False)):
             with self.subTest(chooses=chooses):
                 _, generated = generate(self, text, "esp32c3")
@@ -80,7 +112,10 @@ class Usb(unittest.TestCase):
 
     def test_where_updates_come_from(self):
         self.assertIn("\n  update_manifest: https://", USB)
-        self.refuses(USB.replace("update_manifest: https:", "update_manifest: http:"), "must start with https://")
+        self.refuses(
+            USB.replace("update_manifest: https:", "update_manifest: http:"),
+            "must start with https://",
+        )
         ota = "ota:\n  - platform: espnow2mqtt\n    manifest: https://example.com/manifest.json\n"
         self.refuses(INSTALLER.replace("ota:\n", ota), "for a bridge with 'connection: usb'")
         # With your own changes, updates from the website would remove them
@@ -110,7 +145,9 @@ class Ethernet(unittest.TestCase):
         for pins in boards:
             chip = "esp32s3" if "W5500" in pins else "esp32"
             with self.subTest(pins=pins):
-                text = self.PINS.sub(pins, ETHERNET).replace("  variant: esp32\n", f"  variant: {chip}\n")
+                text = self.PINS.sub(pins, ETHERNET).replace(
+                    "  variant: esp32\n", f"  variant: {chip}\n"
+                )
                 code, output = self.config(text)
                 self.assertEqual(code, 0, output)
 
@@ -119,7 +156,9 @@ class Ethernet(unittest.TestCase):
         self.refuses(ETHERNET + "\nwifi:\n  ap:\n", "works without 'wifi:'")
 
     def test_it_needs_the_pins_and_the_broker(self):
-        self.refuses(self.PINS.sub("network:\n", ETHERNET), "needs 'ethernet:', with the pins of your board")
+        self.refuses(
+            self.PINS.sub("network:\n", ETHERNET), "needs 'ethernet:', with the pins of your board"
+        )
         self.refuses(re.sub(r"(?m)^mqtt:\n(?:  .*\n)+", "", ETHERNET), "espnow2mqtt needs 'mqtt:'")
 
     def test_the_line_that_somebody_forgets(self):
@@ -161,7 +200,12 @@ class Tls(unittest.TestCase):
         self.assertIn("  port: 8883\n", found[1])
 
     def test_a_certificate_of_a_public_authority(self):
-        self.has("  tls: true\n", USE_MQTT_TLS=True, USE_MQTT_CERT_BUNDLE=True, USE_MQTT_TLS_INSECURE=False)
+        self.has(
+            "  tls: true\n",
+            USE_MQTT_TLS=True,
+            USE_MQTT_CERT_BUNDLE=True,
+            USE_MQTT_TLS_INSECURE=False,
+        )
 
     def test_websockets(self):
         for transport, tls in (("ws", False), ("wss", True)):
@@ -200,7 +244,9 @@ class Name(unittest.TestCase):
 def generate(test: unittest.TestCase, text: str, chip: str) -> tuple[str, str]:
     code, output, generated = esphome(
         ["-s", "source", str(ROOT / "components"), "compile", "--only-generate"],
-        text.replace("variant: esp32\n", f"variant: {chip}\n").replace("chip: esp32\n", f"chip: {chip}\n"),
+        text.replace("variant: esp32\n", f"variant: {chip}\n").replace(
+            "chip: esp32\n", f"chip: {chip}\n"
+        ),
         {"secrets.yaml": SECRETS},
     )
     test.assertEqual(code, 0, output)

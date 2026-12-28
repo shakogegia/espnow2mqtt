@@ -335,7 +335,11 @@ class Hub:
         self.usb = UsbBridges(hass, entry, self._changed, lambda: self.backup_key.async_send())
         self.usb_updates: dict[str, BridgeUpdate] = {}  # by the MAC address of the bridge
         self.backup_key = BackupKey(
-            hass, entry, self.usb, lambda: {mac for mac, _ in self._bridge_ids.values()}, self._changed
+            hass,
+            entry,
+            self.usb,
+            lambda: {mac for mac, _ in self._bridge_ids.values()},
+            self._changed,
         )
         self._store = stored_contacts(hass)
         self._activity_store = stored_activity(hass)
@@ -379,9 +383,7 @@ class Hub:
             mqtt.async_subscribe_connection_status(hass, self._on_connection),
             hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
             hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),
-            hass.bus.async_listen(
-                dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_deleted, _is_deletion
-            ),
+            hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_deleted, _is_deletion),
             async_track_time_interval(hass, self._find_problems, QUIET_CHECK),
             async_track_time_interval(hass, self.installs.async_look_at_esphome, ESPHOME_CHECK),
         ]
@@ -1193,7 +1195,10 @@ class Hub:
         await self._clear(
             DISCOVERY_TOPIC.format(f"{DOMAIN}_{mac}"),
             *(topic for topic in topics if topic.startswith(prefix)),
-            *(f"{DOMAIN}/{mac}/{key}" for key in ("update", "watch", "owner", "reachable", "actions")),
+            *(
+                f"{DOMAIN}/{mac}/{key}"
+                for key in ("update", "watch", "owner", "reachable", "actions")
+            ),
         )
 
     async def async_find_place(
@@ -1709,8 +1714,7 @@ class Hub:
             for device in self._devices.values()
             if device.bridge == bridge.name
             and not (
-                (last := seen.get(device.mac))
-                and datetime.fromisoformat(last) >= bridge.restore.at
+                (last := seen.get(device.mac)) and datetime.fromisoformat(last) >= bridge.restore.at
             )
         ]
 
@@ -1801,7 +1805,9 @@ class Hub:
                 component = self._devices[mac].components.get(key, {})
                 detail = _text(component.get("name")) or key
                 if component.get("platform") == "tag":
-                    self._log("tag", device=mac, detail=detail)  # without its id, which can be a key
+                    self._log(
+                        "tag", device=mac, detail=detail
+                    )  # without its id, which can be a key
                 elif component.get("platform") == "event":  # an infrared receiver hears too much
                     event_type = _text(_json_object(msg.payload).get("event_type"))
                     self._log("event", device=mac, detail=detail, message=event_type)
@@ -1974,7 +1980,10 @@ def _bridge_name(config: dict[str, Any]) -> str | None:
     inside = components.values() if isinstance(components, dict) else ()
     for part in (config, *(c for c in inside if isinstance(c, dict))):
         listed = part.get("availability")
-        for entry in (part.get("availability_topic"), *(listed if isinstance(listed, list) else ())):
+        for entry in (
+            part.get("availability_topic"),
+            *(listed if isinstance(listed, list) else ()),
+        ):
             topic = _text(entry.get("topic") if isinstance(entry, dict) else entry).split("/")
             if len(topic) == 3 and topic[0] == DOMAIN and topic[2] == "availability":
                 return topic[1]

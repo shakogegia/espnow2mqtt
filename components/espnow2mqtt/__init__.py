@@ -107,7 +107,9 @@ def _name(value: Any) -> str:
             f"a-z, 0-9 and _, and up to {MAX_NAME} of them"
         )
     if value == "firmware" or re.fullmatch(r"[0-9a-f]{12}", value):
-        raise cv.Invalid(f"'{value}' would get the topics of a device or of a firmware. Take another name")
+        raise cv.Invalid(
+            f"'{value}' would get the topics of a device or of a firmware. Take another name"
+        )
     return value
 
 
@@ -197,7 +199,9 @@ def _validate_usb(config: ConfigType, full_config: ConfigType) -> None:
 
 def _validate_ethernet(full_config: ConfigType) -> None:
     if CONF_ETHERNET not in full_config:
-        raise cv.Invalid(f"'{CONF_CONNECTION}: {ETHERNET}' needs '{CONF_ETHERNET}:', with the pins of your board")
+        raise cv.Invalid(
+            f"'{CONF_CONNECTION}: {ETHERNET}' needs '{CONF_ETHERNET}:', with the pins of your board"
+        )
     if CONF_WIFI in full_config:
         raise cv.Invalid(
             f"A bridge with '{CONF_CONNECTION}: {ETHERNET}' works without '{CONF_WIFI}:', so remove that. "
@@ -225,7 +229,9 @@ def _validate_wifi(config: ConfigType, full_config: ConfigType) -> None:
 
 def _validate_mqtt(config: ConfigType, full_config: ConfigType) -> None:
     if CONF_MQTT not in full_config:
-        raise cv.Invalid(f"espnow2mqtt needs '{CONF_MQTT}:', unless it has '{CONF_CONNECTION}: {USB}'")
+        raise cv.Invalid(
+            f"espnow2mqtt needs '{CONF_MQTT}:', unless it has '{CONF_CONNECTION}: {USB}'"
+        )
 
     for key, reason in (
         (
@@ -239,9 +245,7 @@ def _validate_mqtt(config: ConfigType, full_config: ConfigType) -> None:
         ),
     ):
         if full_config[CONF_MQTT].get(key):
-            raise cv.Invalid(
-                f"espnow2mqtt needs '{key}: false' under 'mqtt'. {reason}"
-            )
+            raise cv.Invalid(f"espnow2mqtt needs '{key}: false' under 'mqtt'. {reason}")
 
     if config[CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT]:
         if full_config[CONF_MQTT][CONF_ENABLE_ON_BOOT]:
@@ -272,7 +276,9 @@ async def to_code(config: ConfigType) -> None:
 
     is_usb = config[CONF_CONNECTION] == USB
     has_wifi = config[CONF_CONNECTION] == WIFI
-    connection = cg.new_Pvariable(config[CONF_USB_CONNECTION_ID if is_usb else CONF_MQTT_CONNECTION_ID])
+    connection = cg.new_Pvariable(
+        config[CONF_USB_CONNECTION_ID if is_usb else CONF_MQTT_CONNECTION_ID]
+    )
 
     if not is_usb:
         cg.add(connection.set_reboot_timeout(CORE.config[CONF_MQTT][CONF_REBOOT_TIMEOUT]))
@@ -321,7 +327,10 @@ async def to_code(config: ConfigType) -> None:
         cg.add(var.set_color_led_pin(config[CONF_COLOR_LED_PIN][CONF_NUMBER]))
     include_builtin_idf_component("esp_driver_rmt")
     # The first ESP32 has no driver for its sensor. On the others, only one component can use it.
-    has_own = any(sensor.get(CONF_PLATFORM) == "internal_temperature" for sensor in CORE.config.get(CONF_SENSOR, []))
+    has_own = any(
+        sensor.get(CONF_PLATFORM) == "internal_temperature"
+        for sensor in CORE.config.get(CONF_SENSOR, [])
+    )
     if get_esp32_variant() != VARIANT_ESP32 and not has_own:
         cg.add_define("USE_ESPNOW2MQTT_TEMPERATURE")
     if config[CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT]:

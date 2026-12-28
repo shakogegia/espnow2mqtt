@@ -281,9 +281,7 @@ def _add_updates(var: MockObj, updates: ConfigType) -> None:
         )
     )
     cg.add_global(
-        cg.RawStatement(
-            f"static const e2m::Updates espnow2mqtt_updates = {{{fields}, {build}u}};"
-        )
+        cg.RawStatement(f"static const e2m::Updates espnow2mqtt_updates = {{{fields}, {build}u}};")
     )
     cg.add(var.set_updates(cg.RawExpression("&espnow2mqtt_updates")))
 
@@ -375,11 +373,12 @@ async def to_code(config: ConfigType) -> None:
             path += f"#{watch[CONF_ATTRIBUTE]}"
         trigger = cg.new_Pvariable(watch[CONF_ON_VALUE][CONF_TRIGGER_ID])
         cg.add(var.add_watch(path, trigger))
-        await automation.build_automation(
-            trigger, [(cg.std_string, "x")], watch[CONF_ON_VALUE]
-        )
+        await automation.build_automation(trigger, [(cg.std_string, "x")], watch[CONF_ON_VALUE])
 
-    for name, setter in ((CONF_ON_CONNECT, var.set_on_connect), (CONF_ON_DISCONNECT, var.set_on_disconnect)):
+    for name, setter in (
+        (CONF_ON_CONNECT, var.set_on_connect),
+        (CONF_ON_DISCONNECT, var.set_on_disconnect),
+    ):
         if name in config:
             trigger = cg.new_Pvariable(config[name][CONF_TRIGGER_ID])
             cg.add(setter(trigger))

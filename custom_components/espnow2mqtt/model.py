@@ -43,7 +43,6 @@ class Contact:
     low_battery: bool = False
     lossy_since: str | None = None  # every report since then came with a high packet loss
 
-
     @property
     def is_lossy(self) -> bool:
         """Return if the packet loss has been high for long, and not just in a bad moment."""

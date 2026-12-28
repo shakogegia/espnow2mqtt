@@ -1,6 +1,6 @@
 """Which runs tools/ci_runs.py stops for a release, and which it starts again.
 
-  python3 test/tools/test_ci_runs.py
+python3 test/tools/test_ci_runs.py
 """
 
 from pathlib import Path
@@ -70,8 +70,12 @@ class Runs(unittest.TestCase):
         self.assertEqual(sorted(github.posted), ["1/cancel", "2/cancel", "3/cancel"])
 
     def test_a_dry_run_changes_nothing(self):
-        github = self.use(GitHub([run(1, "feature/a", status="completed", conclusion="cancelled")],
-                                 {"feature/a": "abc"}))
+        github = self.use(
+            GitHub(
+                [run(1, "feature/a", status="completed", conclusion="cancelled")],
+                {"feature/a": "abc"},
+            )
+        )
         github.runs[2] = run(2, "fix/b")
         self.assertEqual(ci_runs.pause(REPO, dry_run=True), [2])
         self.assertEqual(ci_runs.resume(REPO, ["1"], dry_run=True), ["1"])
@@ -107,12 +111,21 @@ class Runs(unittest.TestCase):
         self.assertEqual(github.posted, ["2/rerun-failed-jobs"])
 
     def test_a_run_that_never_got_a_job_starts_as_a_whole(self):
-        stopped = [run(1, "feature/a", "abc", "completed", "cancelled"), run(2, "fix/b", "abc", "completed", "cancelled")]
+        stopped = [
+            run(1, "feature/a", "abc", "completed", "cancelled"),
+            run(2, "fix/b", "abc", "completed", "cancelled"),
+        ]
         heads = {"feature/a": "abc", "fix/b": "abc"}
-        github = self.use(GitHub(stopped, heads, refuses=("1/rerun-failed-jobs", "2/rerun-failed-jobs", "2/rerun")))
+        github = self.use(
+            GitHub(
+                stopped, heads, refuses=("1/rerun-failed-jobs", "2/rerun-failed-jobs", "2/rerun")
+            )
+        )
         # GitHub refuses the second one both ways, and the tool goes on
         self.assertEqual(ci_runs.resume(REPO, ["2", "1"], dry_run=False), ["1"])
-        self.assertEqual(github.posted, ["2/rerun-failed-jobs", "2/rerun", "1/rerun-failed-jobs", "1/rerun"])
+        self.assertEqual(
+            github.posted, ["2/rerun-failed-jobs", "2/rerun", "1/rerun-failed-jobs", "1/rerun"]
+        )
 
 
 if __name__ == "__main__":

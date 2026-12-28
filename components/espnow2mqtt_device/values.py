@@ -56,7 +56,9 @@ def _attribute(value: Any) -> str:
 def _product(value: Any) -> str:
     value = cv.string_strict(value)
     if not KEY_PATTERN.fullmatch(value):
-        raise cv.Invalid(f"'{value}' can't be a product. Use 1 to 32 characters from a-z, 0-9 and _")
+        raise cv.Invalid(
+            f"'{value}' can't be a product. Use 1 to 32 characters from a-z, 0-9 and _"
+        )
     return value
 
 
@@ -79,6 +81,7 @@ def _public_key(value: Any) -> str:
             "yours, or: tools/ota.py key"
         )
     return value
+
 
 RISK = (
     "An ESP8266 can't go back to its old firmware. If the new one doesn't work, or the power fails "

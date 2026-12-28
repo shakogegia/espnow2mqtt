@@ -48,7 +48,9 @@ def control_schema(*domains: str) -> cv.Schema:
         value = _dotted_name(value)
         if value.split(".")[0] not in domains:
             *others, last = domains
-            raise cv.Invalid(f"'{value}' can't be used here. It takes {', '.join(others)} or {last}")
+            raise cv.Invalid(
+                f"'{value}' can't be used here. It takes {', '.join(others)} or {last}"
+            )
         return value
 
     return cv.Schema(
