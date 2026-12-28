@@ -43,8 +43,16 @@ const DEVICE = 'espnow2mqtt_device'
 const SOURCE = 'github://shakogegia/espnow2mqtt'
 const COMPONENT = [`- source: ${SOURCE}@stable`, '  refresh: 0s', `  components: [${DEVICE}]`]
 
+// The kinds of entity that a device can have, and how many of them
+const ENTITIES = [
+  'sensor', 'binary_sensor', 'text_sensor', 'event', 'switch', 'number', 'select', 'button', 'light', 'cover',
+  'valve', 'lock', 'fan', 'climate', 'text', 'datetime', 'water_heater', 'alarm_control_panel',
+]
+const MAX_ENTITIES = 64
+
 const CHIPS = ['esp32', 'esp8266']
-const OTHER_CHIPS = ['bk72xx', 'host', 'libretiny', 'ln882x', 'nrf52', 'rp2', 'rp2040', 'rtl87xx']
+// `libretuya` is how older configs name `libretiny`
+const OTHER_CHIPS = ['bk72xx', 'host', 'libretiny', 'libretuya', 'ln882x', 'nrf52', 'rp2', 'rp2040', 'rtl87xx']
 const NO_WIFI = /esp32-?(h2|h4|h21|p4)/i
 
 /** A package can have these too, and removing one that isn't there does no harm. */
@@ -254,6 +262,11 @@ export function convert(input: string, key?: string): Result {
 
   const left: Entity[] = []
   let clock: Entity | undefined
+  // The id that the first clock gets from the second, if it has none of its own
+  let clockId = ''
+  let clockZone = false
+  /** The ids of what is gone, with the id of what took its place */
+  const renamed = new Map<string, string>()
   for (const entity of entities) {
     const kind = kindOf(entity)
     const { platform, map } = entity
@@ -267,6 +280,24 @@ export function convert(input: string, key?: string): Result {
       // Two of them would both be the bridge's.
       entity.remove()
       change('The second clock is gone, because both would get their time from the bridge.')
+      // What used it uses the first one from now on, in the same time zone
+      const more: string[] = []
+      const id = textAt(map, 'id')
+      if (id) {
+        removedIds.delete(id)
+        const kept = textAt(clock.map, 'id') || clockId
+        if (kept) renamed.set(id, kept)
+        else {
+          more.push(`id: ${id}`)
+          clockId = id
+        }
+      }
+      const zone = pairOf(map, 'timezone')
+      if (zone && !clock.map.has('timezone') && !clockZone) {
+        more.push(blockOf(source, zone))
+        clockZone = true
+      }
+      if (more.length) insertAfter(pairOf(clock.map, 'platform')!, clock.map, more)
       if (map.has('on_time') || map.has('on_time_sync')) {
         lost.push({ text: `The clock \`${platform}\` had its own actions, and they are gone too. Put them under the first clock.` })
       }
@@ -414,6 +445,19 @@ export function convert(input: string, key?: string): Result {
 
   // Actions
 
+  /** Lets what named something that is gone name what took its place: as an id, and as `id(...)` in code */
+  function rename(node: Scalar, key: string | undefined) {
+    const text = node.value as string
+    for (const [old, kept] of renamed) {
+      if (text === old && !NO_ID.test(key ?? '')) replace(node, kept)
+      const from = start(node)
+      const raw = source.slice(from, end(source, node))
+      for (const use of raw.matchAll(new RegExp(`\\bid\\(\\s*${escape(old)}\\s*\\)`, 'g'))) {
+        edits.push({ from: from + use.index, to: from + use.index + use[0].length, text: `id(${kept})` })
+      }
+    }
+  }
+
   const askBridge = (node: Node) => {
     replace(node, `${DEVICE}.connected`)
     change('Conditions that asked for the network ask if the bridge answers.')
@@ -421,6 +465,7 @@ export function convert(input: string, key?: string): Result {
   walk(root, (node, key) => {
     if (removedNodes.has(node)) return false
     if (isScalar(node) && CONNECTED.test(textOf(node)) && !/name$/.test(key ?? '')) askBridge(node)
+    if (isScalar(node) && typeof node.value === 'string') rename(node, key)
     if (!isMap(node)) return
     for (const pair of pairsOf(node)) {
       if (CONNECTED.test(keyOf(pair))) {
@@ -580,6 +625,13 @@ export function convert(input: string, key?: string): Result {
       { text: 'Change the config', page: 'esphome#change' },
     )
   }
+  const count = isMap(after.doc.contents) ? entityCount(after.doc.contents) : 0
+  if (count > MAX_ENTITIES) {
+    lost.push({
+      text: `This config has ${count} entities for Home Assistant, and a device can have ${MAX_ENTITIES}. Give \`internal: true\` to ${count - MAX_ENTITIES} that you don’t need there. A device that needs all of them has to stay on Wi-Fi.`,
+      link: OPTIONS,
+    })
+  }
   result.todos = [
     ...lost,
     ...packageTodos(after.doc.contents, after.lineOf),
@@ -589,6 +641,19 @@ export function convert(input: string, key?: string): Result {
     result.todos.push({ text: 'This is only a part of a config. Change the file that includes it too. If a device on Wi-Fi also uses this part, work on a copy of it.' })
   }
   return result
+}
+
+/** How many entities Home Assistant gets: all that have a name and are not internal, as the device counts them */
+function entityCount(root: YAMLMap): number {
+  let count = 0
+  for (const pair of pairsOf(root)) {
+    if (!ENTITIES.includes(keyOf(pair))) continue
+    walk(pair.value as Node, (node, key) => {
+      if (key && /^(on_.*|then|filters|effects|lambda|.*_action)$/.test(key)) return false
+      if (isMap(node) && textAt(node, 'name') && textAt(node, 'internal') !== 'true') count++
+    })
+  }
+  return count
 }
 
 /** The to-dos for files that this page can't see */
@@ -659,12 +724,15 @@ function leftovers(source: string, root: Node, lineOf: (at: number) => number, r
     }
     for (const id of ids) {
       const inCode = new RegExp(`\\bid\\(\\s*${escape(id)}\\s*\\)`).exec(text)?.[0]
-      const asId = text === id && !/^(name|friendly_name|comment|platform|icon|entity_id|text|format)$/.test(key ?? '')
+      const asId = text === id && !NO_ID.test(key ?? '')
       if (inCode || asId) add(node, `This still uses \`${id}\`, which is gone. Remove this part, or give it another value.`, undefined, inCode)
     }
   })
   return todos
 }
+
+/** Keys with a text of their own, which is no id even if it reads like one */
+const NO_ID = /^(name|friendly_name|comment|platform|icon|entity_id|text|format)$/
 
 const ACTION_NAME = /^(?!e2m_)[a-z0-9_]{1,32}$/
 const VALUE_NAME = /^[A-Za-z0-9_]+$/
