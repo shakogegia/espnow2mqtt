@@ -4,7 +4,7 @@ import esphome.config_validation as cv
 from esphome.const import CONF_DEVICE, CONF_ID
 from esphome.types import ConfigType
 
-from .. import Espnow2MqttDevice, espnow2mqtt_device_ns
+from ..const import Espnow2MqttDevice, espnow2mqtt_device_ns
 
 DEPENDENCIES = ["espnow2mqtt_device"]
 

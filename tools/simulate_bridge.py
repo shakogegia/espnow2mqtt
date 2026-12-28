@@ -376,7 +376,8 @@ class Simulation:
                 self.report(lamp["mac"])
         elif line == "fewer":
             for lamp in LAMPS:
-                self.forget(lamp["mac"])
+                if lamp["mac"] in self.devices:
+                    self.forget(lamp["mac"])
         elif line.startswith("answer "):
             self.answer = line.removeprefix("answer ")
         elif line == "renew":

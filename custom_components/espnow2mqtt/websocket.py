@@ -55,6 +55,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_connect_bridge,
         ws_check_for_update,
         ws_set_battery,
+        ws_set_connection,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -534,9 +535,7 @@ async def ws_check_for_update(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Look for new firmware of a bridge, and return what there is."""
-    connection.send_result(
-        msg["id"], await get_hub(hass).async_check_for_update(msg["bridge"])
-    )
+    connection.send_result(msg["id"], await get_hub(hass).async_check_for_update(msg["bridge"]))
 
 
 @websocket_api.require_admin
@@ -554,4 +553,22 @@ def ws_set_battery(
 ) -> None:
     """Remember the capacity of a device's battery in mAh, and its current in deep sleep in µA."""
     get_hub(hass).set_battery(msg["mac"], msg["capacity"], msg["sleep_current"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_connection",
+        probatio.Required("mac"): str,
+        # "direct" or the MAC address of a relay, and none to let the device choose
+        probatio.Required("connection"): probatio.Any(None, str),
+    }
+)
+@websocket_api.async_response
+async def ws_set_connection(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Choose how a device reaches its bridge."""
+    await get_hub(hass).async_set_connection(msg["mac"], msg["connection"])
     connection.send_result(msg["id"])

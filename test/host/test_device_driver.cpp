@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "check.h"
+#include "espnow2mqtt/action.h"
 #include "espnow2mqtt/bridge.h"
 #include "espnow2mqtt/device_driver.h"
 
@@ -836,6 +837,54 @@ TEST(driver_keeps_a_warning_while_the_bridge_is_away_from_a_device_that_is_alway
   CHECK_EQ(log[5], std::string(R"({"level":"error","text":"Problem 5"})"));
 }
 
+TEST(driver_doesnt_lose_a_warning_that_comes_while_a_hello_waits_for_its_answer) {
+  for (const bool live : {false, true}) {
+    Air air;
+    Node node(air);
+    node.stays_awake = node.live_log = true;
+    node.permit_join();
+    node.start();
+    node.run();
+    node.pass(2 * 60000);
+    if (live) {
+      air.mqtt(kPrefix + "set/live_log", "ON");
+      while (!node.driver->live_log()) node.pass(5);
+      node.pass(10 * 60000 - 50);
+    }
+
+    // The Hello has these four, and the bridge gets it only when it is sent again
+    air.answers = false;
+    for (int i = 0; i < 4; ++i) {
+      node.driver->log(live ? LogLevel::Info : LogLevel::Error, std::to_string(i));
+    }
+    const size_t sent = air.sent.size();
+    while (air.sent.size() == sent) node.pass(5);
+    CHECK_EQ(node.driver->live_log(), live);
+    while (node.driver->live_log()) node.pass(5);  // it ends in the meantime
+    node.driver->warn("New");
+    air.answers = true;
+    node.pass(2 * 60000);
+    const Strings log = air.on(kPrefix + "log");
+    CHECK(std::count(log.begin(), log.end(), R"({"level":"warning","text":"New"})") == 1);
+  }
+}
+
+TEST(driver_says_none_of_many_warnings_again_within_an_hour) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.permit_join();
+  node.start();
+  node.run();
+  node.pass(5000);
+  // As with several sensors that don't answer
+  for (int minute = 0; minute < 50; ++minute) {
+    for (int i = 0; i < 8; ++i) node.driver->warn("No answer from sensor " + std::to_string(i));
+    node.pass(60000);
+  }
+  CHECK_EQ(air.on(kPrefix + "log").size(), size_t{8});
+}
+
 TEST(driver_sends_every_line_while_the_live_log_is_on) {
   Air air;
   Node node(air);
@@ -1466,6 +1515,10 @@ TEST(driver_of_an_alarm_checks_the_code_and_says_the_state) {
   Strings shown;
   driver.add(Node::entity(EntityKind::Notify, "display"),
              [&](const Value& value) { shown.push_back(std::get<std::string>(value)); });
+  Strings run_with;
+  Entity show = Node::entity(EntityKind::Action, "show");
+  show.options = {"line:string", "seconds:int"};
+  driver.add(show, [&](const Value& value) { run_with.push_back(std::get<std::string>(value)); });
   auto run = [&](int ms) {
     for (int i = 0; i < ms; ++i) {
       driver.loop();
@@ -1493,6 +1546,18 @@ TEST(driver_of_an_alarm_checks_the_code_and_says_the_state) {
   air.mqtt(kPrefix + "set/display", story);
   run(2000);
   CHECK(shown == (Strings{"Hi", story}));
+
+  // An action gets its values as they came, each of them, and nothing that doesn't fit
+  const std::string hello = R"({"line": "Hello", "seconds": 5})";
+  const std::string longer = R"({"seconds": 60, "line": ")" + std::string(300, 'l') + "\"}";
+  air.mqtt(kPrefix + "set/show", hello);
+  air.mqtt(kPrefix + "set/show", R"({"line": "Hello"})");
+  air.mqtt(kPrefix + "set/show", longer);
+  run(2000);
+  CHECK(run_with == (Strings{hello, longer}));
+  const Result<ActionValues> values = parse_action_values(run_with.front());
+  REQUIRE_OK(values);
+  CHECK(values->text("line") == std::string("Hello") && values->whole_number("seconds") == 5);
 }
 
 TEST(driver_that_is_only_there_says_so_after_each_sleep) {

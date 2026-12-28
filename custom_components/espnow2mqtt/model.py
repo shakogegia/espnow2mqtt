@@ -32,6 +32,8 @@ class Contact:
     relays: int | None = None  # how many its packet passed, if the bridge says it
     first_relay: str | None = None  # the MAC address of the other one, if there are two
     relay_rssi: int | None = None  # how well the relay, or the first of two, hears it
+    is_relay: bool = False  # it passes on the packets of others itself
+    choice_failed: bool = False  # the connection that the user chose doesn't work now
     awake: bool = False  # it never sleeps
     awake_ms: int | None = None  # one that sleeps, for each time that it wakes
     wakes_every: int | None = None  # seconds
@@ -40,7 +42,6 @@ class Contact:
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
     low_battery: bool = False
     lossy_since: str | None = None  # every report since then came with a high packet loss
-
 
     @property
     def is_lossy(self) -> bool:
@@ -144,3 +145,5 @@ class Bridge:
     antenna_low: list[int] = field(default_factory=list)  # its pins, by their level
     antenna_high: list[int] = field(default_factory=list)
     links: list[Link] = field(default_factory=list)
+    # DIRECT or a relay, by the MAC address of a device. The others choose by themselves
+    connections: dict[str, str] = field(default_factory=dict)

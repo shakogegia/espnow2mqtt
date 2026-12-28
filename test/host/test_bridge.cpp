@@ -47,7 +47,7 @@ std::string hall_only(const std::string& components) {
   return R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node",)"
          R"("model":"HN-1","sw_version":"1.2.0",)"
          R"("via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-         R"("origin":{"name":"espnow2mqtt","sw_version":"0.33.0"},)"
+         R"("origin":{"name":"espnow2mqtt","sw_version":"0.34.0"},)"
          R"("availability":[{"topic":"espnow2mqtt/bridge/availability"},{"topic":)"
          R"("espnow2mqtt/246f28a1b2c3/reachable","value_template":)"
          R"("{{ 'offline' if value == 'offline' else 'online' }}"}],"availability_mode":"all",)"
@@ -705,7 +705,8 @@ TEST(bridge_claims_its_name_and_then_announces_one_device_per_tick) {
                                                        "espnow2mqtt/bridge/set/pairing_code",
                                                        "espnow2mqtt/bridge/set/try_link",
                                                        "espnow2mqtt/bridge/set/time",
-                                                       "espnow2mqtt/bridge/links"}));
+                                                       "espnow2mqtt/bridge/links",
+                                     "espnow2mqtt/bridge/connections"}));
   Effects announced = bridge.tick(kNow);
   CHECK_EQ(payload_on(announced, kHallTopic), hall_payload(kTemperature + "," + kButton));
   CHECK_EQ(announced.subscribe.size(), 1u);

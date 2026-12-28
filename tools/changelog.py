@@ -62,20 +62,30 @@ def release(changelog: str, files: dict[str, str], version: str, date: str) -> s
         if kind in changes:
             parts += [f"### {kind}", "\n".join(changes[kind])]
     repo, last = link[1], link[2]
-    links = (f"[Unreleased]: {repo}/compare/v{version}...HEAD\n"
-             f"[{version}]: {repo}/compare/v{last}...v{version}\n")
-    return (changelog[: match.start()] + "\n\n".join(parts) + "\n\n"
-            + changelog[match.end() : link.start()] + links + changelog[link.end() :])
+    links = (
+        f"[Unreleased]: {repo}/compare/v{version}...HEAD\n"
+        f"[{version}]: {repo}/compare/v{last}...v{version}\n"
+    )
+    return (
+        changelog[: match.start()]
+        + "\n\n".join(parts)
+        + "\n\n"
+        + changelog[match.end() : link.start()]
+        + links
+        + changelog[link.end() :]
+    )
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or not re.fullmatch(VERSION, sys.argv[1]):
         sys.exit(__doc__)
-    CHANGELOG.write_text(release(
-        CHANGELOG.read_text(),
-        read_files(),
-        sys.argv[1],
-        datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-    ))
+    CHANGELOG.write_text(
+        release(
+            CHANGELOG.read_text(),
+            read_files(),
+            sys.argv[1],
+            datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        )
+    )
     for path in paths():
         path.unlink()

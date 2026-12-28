@@ -18,6 +18,7 @@
 #include "../device_component/world.h"
 
 using namespace esphome;
+using espnow2mqtt_device::ActionTrigger;
 using espnow2mqtt_device::Espnow2MqttDevice;
 using espnow2mqtt_device::Humidifier;
 using espnow2mqtt_device::Siren;
@@ -677,6 +678,50 @@ TEST(a_siren) {
   device.set("ON,tone=Fire");
   device.run(5000);
   CHECK_EQ(device.state(), string(R"({"state":"ON","tone":"Fire","volume":40})"));
+}
+
+TEST(an_action_with_values) {
+  ActionTrigger<std::string, int32_t, bool, float> show({"line", "seconds", "bright", "volume"});
+  std::vector<string> shown;
+  struct Show : Action<std::string, int32_t, bool, float> {
+    std::vector<string> *shown;
+    void play(const std::string &line, const int32_t &seconds, const bool &bright, const float &volume) override {
+      this->shown->push_back(line + " " + std::to_string(seconds) + (bright ? " bright " : " dim ") +
+                             std::to_string(std::lround(volume * 100)));
+    }
+  } act;
+  act.shown = &shown;
+  Automation<std::string, int32_t, bool, float> automation(&show);
+  automation.add_action(&act);
+
+  Board device(&show);
+  // Home Assistant has no entity for it, but the bridge knows what it takes
+  CHECK(!device.describes(R"("it")"));
+  device.set(R"({"line": "Caf\u00e9", "seconds": 5, "bright": true, "volume": 0.4})");
+  device.set(R"({"volume": 1, "bright": false, "seconds": -60, "line": ""})");
+  // The bridge refuses these: a value is missing, one too many, and a text for a number
+  device.set(R"({"line": "Hello", "seconds": 5, "bright": true})");
+  device.set(R"({"line": "Hello", "seconds": 5, "bright": true, "volume": 1, "more": 1})");
+  device.set(R"({"line": "Hello", "seconds": "5", "bright": true, "volume": 1})");
+  device.set("Hello");
+  CHECK((shown == std::vector<string>{"Caf\xC3\xA9 5 bright 40", " -60 dim 100"}));
+}
+
+TEST(an_action_without_values) {
+  ActionTrigger<> beep({});
+  int beeps = 0;
+  struct Beep : Action<> {
+    int *beeps;
+    void play() override { ++*this->beeps; }
+  } act;
+  act.beeps = &beeps;
+  Automation<> automation(&beep);
+  automation.add_action(&act);
+
+  Board device(&beep);
+  device.set("{}");
+  device.set("{}");
+  CHECK_EQ(beeps, 2);
 }
 
 TEST(a_binary_sensor_that_finds_out_its_first_state_late) {

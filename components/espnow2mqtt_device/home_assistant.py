@@ -13,7 +13,8 @@ from esphome.const import CONF_ATTRIBUTE, CONF_DEVICE, CONF_ENTITY_ID, CONF_INTE
 from esphome.cpp_generator import MockObj
 from esphome.types import ConfigType
 
-from . import Espnow2MqttDevice, _attribute, _dotted_name, espnow2mqtt_device_ns
+from .const import Espnow2MqttDevice, espnow2mqtt_device_ns
+from .values import _attribute, _dotted_name
 
 StateListener = espnow2mqtt_device_ns.class_("StateListener")
 
@@ -47,7 +48,9 @@ def control_schema(*domains: str) -> cv.Schema:
         value = _dotted_name(value)
         if value.split(".")[0] not in domains:
             *others, last = domains
-            raise cv.Invalid(f"'{value}' can't be used here. It takes {', '.join(others)} or {last}")
+            raise cv.Invalid(
+                f"'{value}' can't be used here. It takes {', '.join(others)} or {last}"
+            )
         return value
 
     return cv.Schema(

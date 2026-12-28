@@ -170,7 +170,9 @@ async def test_a_wrong_password_and_then_the_right_one(hass, entry, bridge, esph
     assert restarts[0].wifi == ("Attic", "")
 
 
-async def test_the_way_back_when_it_does_not_get_to_mqtt(hass, entry, bridge, esphome, restarts, board):
+async def test_the_way_back_when_it_does_not_get_to_mqtt(
+    hass, entry, bridge, esphome, restarts, board
+):
     esphome.answers = [(False, "The MQTT server refused the user name or the password")]
     form = await submit(hass, await open_form(hass, entry))
     assert form["errors"] == {"base": "no_mqtt"}

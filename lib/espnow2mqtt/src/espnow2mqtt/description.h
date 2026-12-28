@@ -48,6 +48,9 @@ enum class EntityKind : uint8_t {
   Vacuum = 28,
   LawnMower = 29,
   Picture = 30,  // from a camera. It has no state, and its pictures have a packet of their own
+  // Runs something on the device with the values that Home Assistant gives it. It has no state
+  // and no entity in Home Assistant. Its values are in action.h
+  Action = 31,
 };
 
 // What happens on such an entity is reported once and never again.
@@ -59,7 +62,7 @@ inline bool happens_once(EntityKind kind) {
 // What goes to it or comes from it can be too long for one packet. No later one replaces it.
 inline bool comes_in_parts(EntityKind kind) {
   return kind == EntityKind::InfraredEmitter || kind == EntityKind::InfraredReceiver ||
-         kind == EntityKind::Notify;
+         kind == EntityKind::Notify || kind == EntityKind::Action;
 }
 
 struct Range {

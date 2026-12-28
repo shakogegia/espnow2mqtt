@@ -169,6 +169,23 @@ void Bridge::note_state(Device& device, const Entity& entity, const Value& value
   }
 }
 
+void Bridge::note_command(Device& device, const Entity& entity, const Value& value) {
+  if (can_toggle(entity.kind) || entity.kind == EntityKind::Cover) {
+    device.known_before.emplace(entity.id, device.known[entity.id]);
+  }
+  note_state(device, entity, value);
+}
+
+// What a device has missed didn't change anything, or the next press would do nothing.
+void Bridge::drop_expired(Device& device, uint64_t now) {
+  for (const uint8_t entity : device.commands.drop_expired(now)) {
+    const auto before = device.known_before.find(entity);
+    if (before == device.known_before.end() || device.commands.waits_for(entity)) continue;
+    device.known[entity] = before->second;
+    device.known_before.erase(before);
+  }
+}
+
 // Where a cover goes, or where it went the last time. A cover that stopped on its way keeps
 // that, so the next press sends it back.
 void Bridge::note_cover(KnownState& known, const Value& value) {
@@ -184,9 +201,15 @@ void Bridge::note_cover(KnownState& known, const Value& value) {
   }
 }
 
+// How a control is without the commands that its device may still miss.
+KnownState& Bridge::said_state(Device& device, uint8_t entity) {
+  const auto before = device.known_before.find(entity);
+  return before == device.known_before.end() ? device.known[entity] : before->second;
+}
+
 // What the bridge has to know of a control before it can run this link.
-bool Bridge::knows_enough(const ControlLink& link, const Entity& entity) const {
-  const KnownState known = known_state(link);
+bool Bridge::knows_enough(const ControlLink& link, const Entity& entity) {
+  const KnownState& known = said_state(devices_.at(link.target), entity.id);
   if (entity.kind == EntityKind::Cover) {
     return parse_action(link.command).command != kNext || known.up.has_value();
   }
@@ -241,9 +264,9 @@ bool Bridge::hear_known_state(std::string_view topic, std::string_view payload, 
     // What the device has said since then is newer. Another link can still need it
     if (entity && knows_enough(running.link, *entity)) continue;
     if (entity) {
-      KnownState known = parse_known_state(payload);
+      KnownState& known = said_state(target->second, entity->id);
+      known = parse_known_state(payload);
       known.from_broker = true;
-      target->second.known[entity->id] = known;
     }
     break;
   }
@@ -260,6 +283,7 @@ void Bridge::follow_links(const Mac& mac, Device& device, const Description& des
       known->second.on.reset();
     }
     note_state(device, entity, item.value);
+    device.known_before.erase(entity.id);
     for (RunningLink& running : links_) {
       if (!is_from(running.link, mac, device, entity)) continue;
       if (is_event(running.link, entity, item.value)) {
@@ -293,6 +317,8 @@ void Bridge::follow_value(RunningLink& running, const Entity& entity, const Valu
 void Bridge::begin(RunningLink& running, Wanted wanted, uint64_t now, Effects& out) {
   const ControlLink& link = running.link;
   const LinkAction action = parse_action(link.command);
+  const auto target = devices_.find(link.target);
+  if (target != devices_.end()) drop_expired(target->second, now);
   const KnownState known = known_state(link);
   const std::string command = command_for(action.command, known);
   if (command.empty()) return tell_result("nothing", link_line(link), out);
@@ -300,11 +326,19 @@ void Bridge::begin(RunningLink& running, Wanted wanted, uint64_t now, Effects& o
   // Without one, nothing sets it back. A toggle that turns it off has nothing to undo
   const bool ends = action.back_after_s && !(action.command == kToggle && command == "OFF");
   const std::string_view back = ends ? opposite(action.command) : "";
-  const Result<void> done = action.back_after_s && !can_end
-                                ? Result<void>(Error::BadValue)
-                                : control(link, command, wanted, now, out);
+  Description description;
+  if (target != devices_.end() && target->second.stored) {
+    description = target->second.stored->decode();
+  }
+  const Entity* entity = find_entity(description, link.control);
+  const bool ends_others = back.empty() && entity && ends_links(link.target, *entity, command);
+  const Result<void> done =
+      action.back_after_s && !can_end
+          ? Result<void>(Error::BadValue)
+          : control(link, command, ends_others ? Wanted::Back : wanted, now, out);
   if (!done) return tell_failure(link, done.error(), out);
   tell_result(listens_now(link.target, now) ? "ran" : "waits", link_line(link), out);
+  if (ends_others) return end_links(link.target, *entity, command, out);
   // What was on already stays on, unless that was a link too. After a power cut, the broker
   // can be wrong, and then nothing would turn it off.
   const bool was_so = known.on && !known.from_broker && *known.on != (back == "ON") &&
@@ -403,9 +437,17 @@ void Bridge::close_links(const Mac& target, std::string_view control, std::strin
   }
 }
 
+// Whether somebody wants what an open link does in the end, only earlier. Then it may not get
+// lost, as nothing would do it any more.
+bool Bridge::ends_links(const Mac& target, const Entity& entity, std::string_view command) const {
+  const std::string_view to = turned_to(entity, command);
+  return can_wait(entity, to) && is_open(target, entity.key, to);
+}
+
 // Somebody has already sent what they set back in the end.
-void Bridge::end_links(const Mac& target, const Entity& entity, std::string_view back,
+void Bridge::end_links(const Mac& target, const Entity& entity, std::string_view command,
                        Effects& out) {
+  const std::string_view back = turned_to(entity, command);
   for (RunningLink& running : links_) {
     if (!running.open || !sets_back(running.link, target, entity.key, back)) continue;
     running.back_at.reset();

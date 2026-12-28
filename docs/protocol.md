@@ -192,7 +192,7 @@ It then sends the frame with a `ttl` that is one lower, and at most 1. All other
 | Device to bridge | The bridge's MAC address if the relay is direct, otherwise broadcast |
 | Bridge to device | Broadcast, except for the [data of a firmware](#relays-and-updates) |
 
-The bridge sends an answer to the radio that the packet came from, and a nudge to the one that the last accepted packet came from. It answers each copy of a packet, also when copies come through several relays. During an update, all answers take [one path](#update-path) instead.
+The bridge sends an answer to the radio that the packet came from, and a nudge to the one that the last accepted packet came from. It answers each copy of a packet, also when copies come through several relays, unless somebody chose the [connection](#connections) of the device. During an update, all answers take [one path](#update-path) instead.
 
 A relay changes nothing about the checks of the bridge and the device. Both ignore from which radio a frame came, except that a device takes from it whether it needs a relay.
 
@@ -431,14 +431,17 @@ This is not a field of its own, because bridges before 0.32.0 refuse a descripti
 | 28 | `Vacuum` | The attribute `Task` |
 | 29 | `LawnMower` | The attribute `Task` |
 | 30 | `Picture` | |
+| 31 | `Action` | Its options name its values, each as `name:type` |
 
-The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, and those from 17 on came after it. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
+The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, those from 17 to 30 came after it, and 31 came after 0.34.0. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
 
 A `Tag` is a scanner for tags. Like an `Event`, it has no state, and each scan is reported once. The same goes for the [signals](#signals) of an `InfraredReceiver`. An `InfraredEmitter` has no state either.
 
 The options of an `AlarmPanel` say what it can do: `arm_home`, `arm_away`, `arm_night`, `arm_vacation`, `arm_custom_bypass` and `trigger`. It can always be disarmed. The option `code` means that disarming needs a code of digits, `code_text` a code of any characters, and `code_to_arm` that arming needs it, too. The description never has the code itself.
 
 A `Notify` gets [messages](#messages) and has no state.
+
+An `Action` runs something on the device with the [values](#values-of-an-action) that Home Assistant gives it. It has no state, and Home Assistant gets no entity for it. Each of its options names a value and its type with a colon between them, such as `line:string`. The name has letters from `a` to `z` in either case, digits and `_`. The type is `bool`, `int`, `float` or `string`. An `Action` without options takes any values.
 
 A `Presence` says that the bridge should tell Home Assistant if the device is near. The device never reports a value for it. The `max` of its `range` is for how many seconds the device can be silent before it is away. Only the first one of a device counts. See [Presence](#presence).
 
@@ -507,7 +510,7 @@ A description comes from a device, so the bridge treats it as untrusted. Decodin
 | Two entities have the same `key` | `DuplicateKey` |
 | An `Event`, `Select` or `AlarmPanel` entity has no options, a `Climate` or `WaterHeater` entity has no `Mode`, a `Vacuum` or `LawnMower` entity has no `Task`, or an attribute that needs options has none | `MissingOptions` |
 | A `Number` entity has no `range`, or the range of an entity with attributes, of a `Text` or of a `Presence` is missing or makes no sense | `MissingRange` |
-| An entity has an attribute twice or one that its kind doesn't have, or an option that it can't have, or a `Humidifier` has no `TargetHumidity` | `BadAttribute` |
+| An entity has an attribute twice or one that its kind doesn't have, or an option that it can't have, or a `Humidifier` has no `TargetHumidity`, or an option of an `Action` is not a name and a type | `BadAttribute` |
 | More than 255 entities or options (encoding only) | `TooLarge` |
 
 The bridge and the device library check two more rules before they use a description.
@@ -574,6 +577,14 @@ A television's signal has about 70 times and fits one packet. That of an air con
 #### Messages
 
 The content for a `Notify` is the text of a message in UTF-8. The bridge cuts a longer one after the last whole character that fits.
+
+#### Values of an action
+
+The content for an `Action` is a JSON object in UTF-8, as it came over MQTT, such as `{"line": "Hello", "seconds": 5}`. Each value is `true`, `false`, a number or a text. An object can have up to 16 values, and no name twice.
+
+The bridge passes it on only if each value that the entity names is there with its type, and no other value is. An `int` is a whole number from -2147483648 to 2147483647. The device checks the same, because it can't know what the bridge checked.
+
+The bridge publishes the actions of a device to `espnow2mqtt/<mac>/actions`, each with the names and types of its values, such as `{"show":{"line":"string","seconds":"int"},"beep":{}}`. So Home Assistant's integration can offer them, although no entity stands for them. A device without actions has no such topic, and the bridge clears it when the last action goes.
 
 ### Hello
 
@@ -901,6 +912,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
 | `espnow2mqtt/<mac>/log` | bridge to Home Assistant's integration | no | [Log message](#log-message) |
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
+| `espnow2mqtt/<mac>/actions` | bridge to Home Assistant's integration | yes | The [actions](#values-of-an-action) of the device, if it has any |
 | `espnow2mqtt/<mac>/place` | bridge to Home Assistant's integration | no | [Place message](#place-message), while somebody looks for a good place |
 | `espnow2mqtt/<mac>/may_read` | Home Assistant's integration to bridge | yes | [Who may read a state](#who-may-read-a-state). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
@@ -918,6 +930,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<name>/set/time` | Home Assistant to bridge | no | The time in seconds since 1970, in UTC, for devices that ask for `bridge.time` |
 | `espnow2mqtt/<name>/health` | bridge to Home Assistant | yes | [Health message](#health-message) |
 | `espnow2mqtt/<name>/links` | Home Assistant to bridge, and back if the broker lost it | yes | [Links](#links) |
+| `espnow2mqtt/<name>/connections` | Home Assistant to bridge | yes | [Connections](#connections) that somebody chose |
 | `espnow2mqtt/<name>/set/try_link` | Home Assistant to bridge | no | A line of the links, which the bridge [runs now](#result-of-a-link) |
 | `espnow2mqtt/<name>/link_result` | bridge to Home Assistant | no | [What a link did](#result-of-a-link) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | [Claim](#bridge-names) |
@@ -977,6 +990,7 @@ A bridge that loses a device after it announced it publishes `announce` on the o
 | `InfraredEmitter` | The frequency in Hz and the times in microseconds, with commas between them, such as `38000,9000,-4500,560`. The light is off for a negative time. Times in a row with the same sign are added up, and what comes before the first light is left out | One `Part` or several |
 | `AlarmPanel` | `DISARM`, or `ARM_HOME`, `ARM_AWAY`, `ARM_NIGHT`, `ARM_VACATION`, `ARM_CUSTOM_BYPASS` or `TRIGGER` if its options have it. After a space, the code that somebody typed, if any. At most 63 bytes in all | `Str`, the same text. The device checks the code |
 | `Notify` | Any text that isn't empty | One `Part` or several |
+| `Action` | A JSON object with the [values](#values-of-an-action) that the entity names, of up to 1980 bytes | One `Part` or several |
 | `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate`, `Siren`, `Humidifier`, `WaterHeater`, `Vacuum`, `LawnMower` | See [below](#commands-with-attributes) | `Attributes` |
 
 The bridge refuses any other text with `BadValue`. It logs that and queues nothing.
@@ -1050,7 +1064,7 @@ e2m-links-1
 - Only a `Light`, a `Switch`, a `Fan`, a `Siren`, a `Humidifier` and a `Cover` can be controlled, but no `Cover` with the `device_class` `door`, `garage` or `gate`, and nothing with the `entity_category` `config`.
 - The bridge follows the links of an event when it uses the report, after all [checks](#frame-checks), so once per event at most. The event also goes to Home Assistant.
 - The command goes the same way as one from MQTT. It expires after 60 seconds, or earlier if other commands for the entity do.
-- `TOGGLE` is for a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Humidifier`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on.
+- `TOGGLE` is for a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Humidifier`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on. A command that expired before the device had it doesn't count, also for `NEXT` and the two below.
 - `BRIGHTER` and `DARKER` are for a `Light` with `Brightness`. The bridge sends `ON,brightness=` with the next multiple of 51 above or below what it knows, from 13 to 255. If the light is off, `BRIGHTER` turns it on with 51, and `DARKER` does nothing. If the bridge knows no brightness, it starts from 128.
 - `NEXT` is for a `Cover`. It sends `STOP` to one that moves, by its last report. Otherwise it sends `CLOSE` to one that is open or that opened last, and `OPEN` to any other. A cover that stopped on its way goes back to where it came from. A cover that never reports `Motion` opens and closes in turn. After a start, the bridge takes `open`, `opening`, `closed` and `closing` from the state of the cover at the broker, until the cover reports.
 - Both devices must belong to this bridge.
@@ -1067,10 +1081,11 @@ A link with `+` in its command is open from when it has set the control until it
 
 If the link starts again before they are over, they start again at the next end. Then the bridge sends `OFF` after `ON`, `ON` after `OFF`, `CLOSE` after `OPEN` and `OPEN` after `CLOSE`.
 
-A `TOGGLE` with `+` that turns the control on sends `OFF` after the seconds. One that turns it off closes the link, and nothing sets it back. So a press turns a light on for some time, and a press in that time turns it off at once.
+A `TOGGLE` with `+` that turns the control on sends `OFF` after the seconds. One that turns it off ends the link, and nothing sets it back. So a press turns a light on for some time, and a press in that time turns it off at once.
 
 - A link does not open if the control was as it wants it already, except because of another open link.
 - A command from MQTT or from another link for the control closes the link, and nothing sets it back. A link that sets it back to the same is an exception: the last one that ends does it.
+- If such a command wants what an open link does in the end, such as `OFF` in the time of an `ON+300`, it takes the place of that end. It waits as long as the end would for a device that is out of reach, and the link stays open until the device has it.
 - The bridge keeps the open links in flash. After a start, the seconds of an event start again, and a sensor has to say that it is over.
 
 #### Result of a link
@@ -1109,6 +1124,24 @@ It answers any other `Hello`, any `Describe`, and a `Report` that has only value
 Everything else gets no answer, because the device drops it when it gives up. This way, it tries for as long as it can. A copy of a packet that the bridge has used before gets no answer either, because its message may be stuck.
 
 An event that arrives then is not published later, and neither is a value that expires and came with it more than 30 seconds before the connect.
+
+### Connections
+
+How devices should reach the bridge, if somebody doesn't leave that to them. The payload has a word for each such device, with a space in between:
+
+```text
+246f28a1b2c3=246f28a1b2c4 246f28a1b2c5=direct
+```
+
+Before the `=` is the MAC address of the device. After it is that of a relay with the same bridge, or `direct` for the bridge's own radio. With two relays in a row, it is the one that the bridge hears. The bridge skips a word that it can't read, and everything after 64 devices. A new message replaces the one before it, and an empty one removes all choices. So does a broker that has none 3 seconds after a connect, because the empty one can come while the bridge is away. Home Assistant sends the list again after each of its own reconnects, for a broker that loses its retained messages.
+
+A device takes the way on which its answers come, so it needs to know nothing about this. The bridge uses each packet at once, whichever copy comes first. But it answers only the copy from the chosen radio, and sends nudges there.
+
+- With `tries` of 2 or more, the chosen way didn't work for this packet. The bridge then answers every copy. So the device needs about 0.1 seconds longer, and no packet gets lost.
+- Each such packet adds 2 to the *trouble* of the device, and each one that is answered on the chosen way at once takes 1 away. At 4, the bridge lets the device use any way for 10 minutes. After that, the trouble is 2, so one more bad packet is enough for a pause of 20 minutes, then 40 and then 60. When the trouble is back at 0, the next pause has 10 minutes again.
+- In a pause, the [diagnostics](#diagnostics-message) of the device have `"choice_failed":true`.
+- A relay that isn't paired with the bridge is no choice.
+- During an [update](#update-path), the bridge ignores the choice.
 
 ### Reachable devices
 
@@ -1162,6 +1195,7 @@ Each entity kind maps to one platform.
 | `Picture` | `image` | none. `image_topic` is the image topic | no | `content_type` is `image/jpeg` | no |
 | `AlarmPanel` | `alarm_control_panel` | state topic | yes | `supported_features`, `code`, `code_arm_required`, `code_trigger_required`, `command_template` | no |
 | `Notify` | `notify` | none | yes | | no |
+| `Action` | none: it is no component, and the bridge only listens on its command topic | | | | |
 | `Presence` | `device_tracker` | state topic | no | `source_type` is `router`, and its own `availability` | no |
 | `Climate` | `climate` | none, because each attribute has its own key | none, for the same reason | The same, and `modes`, `min_temp`, `max_temp`, `temp_step`, `temperature_unit` | no |
 | `WaterHeater` | `water_heater` | none, for the same reason | none, for the same reason | The same, and `modes`, `min_temp`, `max_temp`, `temperature_unit` | no |
@@ -1286,9 +1320,9 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 ### Health message
 
-The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"links_version":4,"temperature":42}`.
+The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"links_version":4,"connections":true,"temperature":42}`.
 
-`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
+`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `connections` is `true` if the bridge follows the [connections](#connections) that somebody chose, and missing in older ones. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
 
 ### Backup message
 
@@ -1328,6 +1362,8 @@ Every device gets these entities in addition to those in its description.
 The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted packet, at most once per 60 seconds and device. `rssi` is in dBm. `loss` is the share of the device's transmissions that did not reach the bridge, in percent, over about the last 100 to 200. `tries` shows the bridge how often a packet was sent before it arrived. Only the four sends on the bridge's own channel count, because the bridge can't hear the ones of a channel search. A packet that never arrived counts as four. While MQTT is away the bridge measures nothing. Until 20 packets have arrived since the bridge started, `loss` is `null`, because one lost packet would look like a bad connection.
 
 `route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. Only then there is also `relay`, which is always the MAC address, such as `"relay":"246f28a1b2c4"`. With two relays in a row, it is the one that the bridge heard, and `"relays":2` says that there are two. The bridge takes that from the `ttl`, which isn't authenticated, so it is only for showing. `"first_relay":"246f28a1b2c5"` is then the other one, if the last relay has said it in a [`Hello`](#hello) within the last 2 minutes. Bridges up to 0.20.0 send neither. `rssi` is then the signal of that relay. `"relay_rssi":-61` says how well this relay hears the device itself, from the relay's last [`Hello`](#hello). With two relays, it is `"first_relay_rssi":-61` and from the first of them, because the device's packet went there. Bridges up to 0.28.1 send `relay_rssi` then too, but it is from the last one. The signal is missing until the relay has said it, and always if the relay is an ESP8266 or runs a version before 0.14.0. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
+
+`"is_relay":true` is there if the device itself is a relay, as far as the bridge knows: it has passed on a packet since its last start, or its last `Hello` said that it can pass on [long frames](#relays-and-updates). `"choice_failed":true` is there while the device can't use the [connection](#connections) that somebody chose for it.
 
 `"awake":true` is there if the device said `listening` in its last [Hello](#hello). Such a device talks to the bridge at least every 60 seconds, so somebody who doesn't hear from it for longer knows that it is gone. After a restart of the bridge, it is missing until the device's next `Hello`.
 

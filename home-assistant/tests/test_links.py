@@ -23,7 +23,9 @@ LINK = {
 
 
 def dump(*args):
-    return subprocess.run([os.environ["DUMP_MESSAGES"], *args], capture_output=True, text=True).stdout
+    return subprocess.run(
+        [os.environ["DUMP_MESSAGES"], *args], capture_output=True, text=True
+    ).stdout
 
 
 async def send(hass, topic, payload):
@@ -126,7 +128,9 @@ async def remove(change_links):
 
 
 def shown(entry):
-    return next(b for b in entry.runtime_data.snapshot()["bridges"] if b["name"] == "bridge")["links"]
+    return next(b for b in entry.runtime_data.snapshot()["bridges"] if b["name"] == "bridge")[
+        "links"
+    ]
 
 
 def last_list(mqtt_mock):
@@ -324,7 +328,10 @@ async def test_a_link_can_be_off_for_a_while(entry, add, change_links, mqtt_mock
     assert await change_links(remove=[link], add=[link]) == "too_many_links"
     assert [k["paused"] for k in shown(entry)] == [False, False, True]
     assert await change_links(remove=[link, {**link, "control": "relay"}], add=[link]) is None
-    assert [(k["control"], k["paused"]) for k in shown(entry)] == [("dimmer", False), ("light", False)]
+    assert [(k["control"], k["paused"]) for k in shown(entry)] == [
+        ("dimmer", False),
+        ("light", False),
+    ]
     assert line in last_list(mqtt_mock)
     assert hass_storage[f"{DOMAIN}.paused_links"]["data"] == {}
 
@@ -361,6 +368,22 @@ async def test_two_can_be_turned_off_at_once(hass, entry, add):
             *(hub.async_change_links("bridge", [link], [link], paused=True) for link in links)
         )
     assert {k["control"]: k["paused"] for k in shown(entry)} == {"light": True, "dimmer": True}
+
+
+async def test_an_older_list_from_the_broker_changes_nothing(hass, entry, add, mqtt_mock):
+    assert await add("ON") is None  # the mock returns the first one by itself
+    lists = []
+    for command in ("ON", "OFF", "TOGGLE"):
+        assert await add(command, control="dimmer") is None
+        lists.append(last_list(mqtt_mock))
+    now = shown(entry)
+    # The broker returns each one, and the first two only after the last change
+    for text in lists:
+        await send(hass, "espnow2mqtt/bridge/links", text)
+        assert shown(entry) == now
+    # A change of somebody else counts, also if it is the same as an earlier one
+    await send(hass, "espnow2mqtt/bridge/links", lists[0])
+    assert [k["command"] for k in shown(entry)] == ["ON", "ON"]
 
 
 async def test_nothing_is_lost_if_the_broker_fails(hass, entry, add, mqtt_mock, hass_storage):
@@ -446,7 +469,9 @@ async def test_a_new_key_ends_the_links_of_a_button(hass, entry, add, change_lin
     # Somebody says that it is still the same button
     link = {**LINK, "command": "ON"}
     assert await change_links(remove=[link], add=[link]) is None
-    assert last_list(mqtt_mock) == f"{FORMAT}\n{BUTTON} {OTHER_MARK} button {LAMP} light ON long press"
+    assert (
+        last_list(mqtt_mock) == f"{FORMAT}\n{BUTTON} {OTHER_MARK} button {LAMP} light ON long press"
+    )
     assert [(k["new_key"], k["works"]) for k in shown(entry)] == [(False, True)]
 
 
@@ -472,7 +497,9 @@ async def test_links_of_forgotten_devices_make_room(hass, entry, add, mqtt_mock)
 
 
 async def test_the_broker_has_the_list(hass, entry):
-    await send(hass, f"{BRIDGE}/links", f"{FORMAT}\n{BUTTON} {MARK} button {LAMP} light ON a b\n???")
+    await send(
+        hass, f"{BRIDGE}/links", f"{FORMAT}\n{BUTTON} {MARK} button {LAMP} light ON a b\n???"
+    )
     assert [k["when"] for k in shown(entry)] == ["a b"]
     assert not shown(entry)[0]["works"]  # the button has no such event
     for broken in ("e2m-links-2\nnews", "\xff", ""):
@@ -482,7 +509,9 @@ async def test_the_broker_has_the_list(hass, entry):
 
 def test_the_page_offers_what_the_bridge_accepts():
     config = next(
-        json.loads(line.split("\t")[2]) for line in dump().splitlines() if line.startswith("types\t")
+        json.loads(line.split("\t")[2])
+        for line in dump().splitlines()
+        if line.startswith("types\t")
     )
     commands = {key: commands_for(c) for key, c in config["components"].items()}
     offered = {key: known for key, known in commands.items() if known}
@@ -529,7 +558,9 @@ async def test_the_page_tries_a_link(hass, entry, add, start_try, mqtt_mock):
     assert await add("ON+300") is None
     assert await add("ON", control="relay") is None
     assert [link["last"] for link in shown(entry)] == [None, None]
-    answer = await start_try({**LINK, "command": "ON+300"}, {**LINK, "command": "ON", "control": "relay"})
+    answer = await start_try(
+        {**LINK, "command": "ON+300"}, {**LINK, "command": "ON", "control": "relay"}
+    )
     sent = [c.args for c in mqtt_mock.async_publish.call_args_list[-2:]]
     other = f"{BUTTON} {MARK} button {LAMP} relay ON long press"
     assert sent == [

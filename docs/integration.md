@@ -44,7 +44,7 @@ The bridge always needs MQTT. All your devices reach Home Assistant through it. 
 The bridge can still be listed as discovered under **ESPHome**. What to do there depends on how you installed it:
 
 - **From the browser:** leave it. Adding **ESP-NOW** adds it for you, and updates and backups need it.
-- **Built in ESPHome:** select **Ignore**. ESPHome already updates this bridge, and its settings are in your YAML.
+- **Built in ESPHome:** add it too, with the `key` under `api` in its config. The [backup](backup.md) and the channel of a bridge on a network cable need it. If you select **Ignore**, everything else still works.
 
 ## Without the integration
 

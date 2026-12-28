@@ -322,7 +322,7 @@ class UsbBridge(asyncio.Protocol):
         try:
             info = json_loads_object(body)
             topic = info["availability_topic"]
-        except (ValueError, KeyError):
+        except ValueError, KeyError:
             _LOGGER.warning("The bridge on %s says something that is no JSON", self.port)
             return
         if not _is_of_a_bridge(topic):
@@ -374,7 +374,9 @@ class UsbBridge(asyncio.Protocol):
             return
         self._send(ToBridge.DISCONNECTED)
         # Another bridge has the topic if this one is quiet
-        task = self._hass.async_create_task(broker.async_stop(None if self._is_quiet else "offline"))
+        task = self._hass.async_create_task(
+            broker.async_stop(None if self._is_quiet else "offline")
+        )
         self._stopping.add(task)
         task.add_done_callback(self._stopping.discard)
 

@@ -22,7 +22,9 @@ class Starter(unittest.TestCase):
         def run(case: tuple[str, str | None]) -> tuple[int, str, str]:
             text = starter.starter_yaml("my-sensor", TITLE, *case)
             self.assertIn(GITHUB, text)
-            return esphome(["compile", "--only-generate"], text.replace(GITHUB, str(ROOT / "components")))
+            return esphome(
+                ["compile", "--only-generate"], text.replace(GITHUB, str(ROOT / "components"))
+            )
 
         cases = [(chip, key) for chip in starter.BOOT_PINS for key in (None, PUBLIC_KEY)]
         with ThreadPoolExecutor() as pool:

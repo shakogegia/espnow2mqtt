@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """The project's version, which several files repeat.
 
-  tools/version.py                checks that they agree, and prints it
-  tools/version.py 0.2.0          sets it everywhere, and says if it brings devices
-                                  something new since the last release
-  tools/version.py --notes        prints the changelog of this version, or fails
-                                  if the changelog has no dated section for it
-  tools/version.py --to-release   prints it if this commit releases it: the commit sets
-                                  it, the changelog has that section, and there is no
-                                  tag on GitHub yet
+tools/version.py                checks that they agree, and prints it
+tools/version.py 0.2.0          sets it everywhere, and says if it brings devices
+                                something new since the last release
+tools/version.py --notes        prints the changelog of this version, or fails
+                                if the changelog has no dated section for it
+tools/version.py --to-release   prints it if this commit releases it: the commit sets
+                                it, the changelog has that section, and there is no
+                                tag on GitHub yet
 """
 
 import json
@@ -34,7 +34,12 @@ PLACES = {
 # The integration offers a new version for devices only if it changed one of these files
 DEVICE_VERSION = "custom_components/espnow2mqtt/const.py"
 LIBRARY = "lib/espnow2mqtt/src"
-DEVICE_FILES = (LIBRARY, "components/espnow2mqtt_device", "firmware/sensor*", "firmware/test-device*")
+DEVICE_FILES = (
+    LIBRARY,
+    "components/espnow2mqtt_device",
+    "firmware/sensor*",
+    "firmware/test-device*",
+)
 BRIDGE_ONLY = (
     "backup.*", "bridge*", "channels.*", "command_queue.h", "discovery.*",
     "links.*", "ownership.*", "usb_link.*",
@@ -114,14 +119,18 @@ def to_release() -> str | None:
     # firmware again, and could overtake the release.
     before = subprocess.run(
         ["git", "show", "HEAD^:lib/espnow2mqtt/library.json"],
-        cwd=ROOT, check=True, capture_output=True, text=True,
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout
     if json.loads(before)["version"] == version or find_notes(version) is None:
         return None
     # git exits with 2 if there is no such tag, and with another code if it can't tell.
     result = subprocess.run(
         ["git", "ls-remote", "--exit-code", "--tags", "origin", f"refs/tags/v{version}"],
-        cwd=ROOT, stdout=subprocess.DEVNULL,
+        cwd=ROOT,
+        stdout=subprocess.DEVNULL,
     ).returncode
     if result not in (0, 2):
         sys.exit(f"Can't see whether v{version} has a tag")

@@ -58,6 +58,7 @@ const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/
 const TARGETS = ['device_id', 'area_id', 'floor_id', 'label_id', 'target']
 
 const OPTIONS: Link = { text: 'Options', page: 'esphome#options' }
+const ACTIONS: Link = { text: 'Actions with values', page: 'types#actions' }
 const STATES: Link = { text: 'Read a state', page: 'device-actions#read-a-state' }
 const CONTROL: Link = { text: 'Control an entity', page: 'device-actions#control-an-entity' }
 /** What an entity of the platform `espnow2mqtt_device` can control in Home Assistant. A light is not among them. */
@@ -68,7 +69,6 @@ const CONTROLS: Record<string, string[]> = {
   switch: ['automation', 'fan', 'group', 'humidifier', 'input_boolean', 'light', 'remote', 'script', 'siren', 'switch'],
   text: ['input_text', 'text'],
 }
-const TYPES: Link = { text: 'Device types', page: 'types' }
 const DIRECT: Link = { text: 'Control without Home Assistant', page: 'direct-control' }
 
 const LEFT_ACTIONS: [RegExp, string, Link?][] = [
@@ -163,6 +163,11 @@ export function convert(input: string, key?: string): Result {
   const isPart = isSeq(root) || !(packages.length || ['esphome', ...CHIPS].some(find))
   const device = find(DEVICE)
 
+  // The actions that Home Assistant can call move to the bridge's own section, if this page writes it
+  const api = find('api')?.value
+  const called = isMap(api) && !api.flow ? pairsOf(api).find((pair) => /^(actions|services)$/.test(keyOf(pair))) : undefined
+  const moved = !device && !isPart && called && canMove(called.value) ? called : undefined
+
   // Sections
 
   const gone = top.filter((pair) => PARTS[keyOf(pair)] && !removes(pair.value))
@@ -172,6 +177,13 @@ export function convert(input: string, key?: string): Result {
   for (const pair of gone) {
     drop(pair, root as YAMLMap)
     describeSection(keyOf(pair), pair.value)
+  }
+  if (moved && isMap(api)) {
+    // The rest of `api` is gone, but these stay, so the page still changes what is inside them
+    removedNodes.delete(api)
+    for (const pair of pairsOf(api)) if (pair !== moved && pair.value) removedNodes.add(pair.value)
+    idsIn(moved.value).forEach((id) => removedIds.delete(id))
+    for (const pair of pairsOf(api)) if (pair !== moved) idsIn(pair.value).forEach((id) => removedIds.add(id))
   }
 
   function describeSection(name: string, value: Node | null) {
@@ -190,10 +202,16 @@ export function convert(input: string, key?: string): Result {
     const services = pairsOf(value).find((pair) => /^(actions|services)$/.test(keyOf(pair)))
     if (name === 'api' && isSeq(services?.value)) {
       const names = services.value.items.flatMap((item) => (isMap(item) ? textAt(item, 'action') || textAt(item, 'service') || [] : []))
-      lost.push({
-        text: `Home Assistant could call ${list(names)} on this device. Make a button, a number or a text with a name for that, and change the automations that use it.`,
-        link: TYPES,
-      })
+      const them = names.length > 1 ? 'them' : 'it'
+      if (services === moved) {
+        change(`Home Assistant can still call ${list(names)}. ${names.length > 1 ? 'They are' : 'It is'} under \`actions\` of \`${DEVICE}\` now.`)
+        lost.push({ text: `In Home Assistant, ${list(names)} ${names.length > 1 ? 'have new names' : 'has a new name'}. Change the automations that use ${them}.`, link: ACTIONS })
+      } else {
+        lost.push({
+          text: `Home Assistant could call ${list(names)} on this device. Put ${them} under \`actions\` of \`${DEVICE}\`, and change the automations that use ${them}. For a single value, a button, a number or a text with a name is easier.`,
+          link: ACTIONS,
+        })
+      }
     }
     if (['ota', 'safe_mode'].includes(name)) return
     const triggers = pairsOf(value).map(keyOf).filter((key) => key.startsWith('on_'))
@@ -451,6 +469,22 @@ export function convert(input: string, key?: string): Result {
     result.asks = true
   }
 
+  /** The lines of the actions of `api`, as they go under the device, with all that this page changed in them */
+  function movedActions(pair: MapPair): string[] {
+    replace(pair.key, 'actions')
+    for (const item of (pair.value as YAMLSeq).items) {
+      const service = pairOf(item as YAMLMap, 'service')
+      if (service) replace(service.key, 'action')
+    }
+    const from = start(pair.key)
+    const to = lineEnd(source, pairEnd(source, pair))
+    const inner = edits
+      .filter((edit) => from <= edit.from && edit.to <= to)
+      .map((edit) => ({ ...edit, from: edit.from - from, to: edit.to - from }))
+    const text = shift(apply(source.slice(from, to), inner), 2 - columnOf(source, from))
+    return text.split('\n').map((line, index) => (index ? line : `  ${line}`))
+  }
+
   function replace(node: Node, text: string) {
     edits.push({ from: start(node), to: end(source, node), text })
   }
@@ -491,7 +525,7 @@ export function convert(input: string, key?: string): Result {
     // An ESP8266 can't go back to its old firmware, so its owner has to decide that
     const updates = key && !isPart && find('esp32') ? ['  updates:', `    public_key: "${key}"`] : []
     if (updates.length) change('`updates` is new. With the key of your Home Assistant, new versions come over ESP-NOW and need no cable.')
-    block.push(`${DEVICE}:`, ...updates, '')
+    block.push(`${DEVICE}:`, ...updates, ...(moved ? movedActions(moved) : []), '')
   }
   if (packages.length) {
     const own = top.filter((pair) => !PARTS[keyOf(pair)] || removes(pair.value)).map(keyOf)
@@ -607,6 +641,30 @@ function leftovers(source: string, root: Node, lineOf: (at: number) => number, r
     }
   })
   return todos
+}
+
+const ACTION_NAME = /^(?!e2m_)[a-z0-9_]{1,32}$/
+const VALUE_NAME = /^[A-Za-z0-9_]+$/
+const VALUE_TYPES = ['bool', 'int', 'float', 'string']
+const MAX_VALUES = 16
+
+/** If the actions of `api` can go under the device as they are: names and types that it takes, and nothing that answers */
+function canMove(actions: Node | null): boolean {
+  if (!isSeq(actions) || actions.flow || !actions.items.length) return false
+  const names = new Set<string>()
+  return actions.items.every((item) => {
+    if (!isMap(item) || !pairsOf(item).every((pair) => /^(action|service|variables|then)$/.test(keyOf(pair)))) return false
+    const name = textAt(item, 'action') || textAt(item, 'service')
+    if (!ACTION_NAME.test(name) || names.has(name) || !item.has('then')) return false
+    names.add(name)
+    const variables = pairOf(item, 'variables')?.value
+    if (isEmpty(variables)) return true
+    return (
+      isMap(variables) &&
+      variables.items.length <= MAX_VALUES &&
+      pairsOf(variables).every((pair) => VALUE_NAME.test(keyOf(pair)) && VALUE_TYPES.includes(textOf(pair.value)))
+    )
+  })
 }
 
 const isCall = (pair: MapPair) => /^homeassistant\.(action|service)$/.test(keyOf(pair))

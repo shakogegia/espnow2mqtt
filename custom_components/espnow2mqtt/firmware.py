@@ -195,7 +195,8 @@ def read_manifest(manifest: bytes) -> tuple[int, bytes] | None:
         for _ in range(2):
             at += 1 + manifest[at]
         build, _, digest = struct.unpack_from("<II32s", manifest, at)
-    except (IndexError, struct.error):
+    # tools/ota.py runs this file with Pythons that need the brackets, which ruff format would take
+    except (IndexError, struct.error):  # fmt: skip
         return None
     return build, digest
 

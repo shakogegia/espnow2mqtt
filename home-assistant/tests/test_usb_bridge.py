@@ -111,7 +111,10 @@ class Mosquitto:
         )
         async with asyncio.timeout(TIMEOUT):
             while True:
-                with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", self.port)):
+                with (
+                    contextlib.suppress(OSError),
+                    socket.create_connection(("127.0.0.1", self.port)),
+                ):
                     return
                 await asyncio.sleep(0.02)
 
@@ -376,9 +379,7 @@ async def test_an_update_of_the_bridge(hass, entry, bridge, update):
     assert update == "update.usb_bridge_0d0e0f_firmware"
 
     seen = []
-    async_track_state_change_event(
-        hass, update, lambda event: seen.append(event.data["new_state"])
-    )
+    async_track_state_change_event(hass, update, lambda event: seen.append(event.data["new_state"]))
     await install(hass, update)
     shown = [s.attributes["update_percentage"] for s in seen if s.attributes["in_progress"]]
     assert list(dict.fromkeys(shown)) == [0, 41, 82, 100]
@@ -426,7 +427,9 @@ async def test_a_release_since_the_last_look(hass, entry, bridge, update, aiocli
 
 
 async def test_an_update_that_does_not_start(hass, bridge, update, aioclient_mock):
-    publish_firmware(aioclient_mock, b"firmware 1.2.3 " + bytes(5000))  # as if the old one came back
+    publish_firmware(
+        aioclient_mock, b"firmware 1.2.3 " + bytes(5000)
+    )  # as if the old one came back
     with pytest.raises(HomeAssistantError, match="the bridge went back to the old one"):
         await install(hass, update)
     state = hass.states.get(update)
@@ -441,7 +444,11 @@ async def test_no_internet_and_no_firmware(hass, services, bridge, update, aiocl
         )
         return hass.states.get(update).attributes["latest_version"]
 
-    for answer in ({"exc": TimeoutError()}, {"text": "<html>"}, {"json": {"version": "2.0.0", "builds": []}}):
+    for answer in (
+        {"exc": TimeoutError()},
+        {"text": "<html>"},
+        {"json": {"version": "2.0.0", "builds": []}},
+    ):
         aioclient_mock.clear_requests()
         aioclient_mock.get(MANIFEST, **answer)
         assert await look() == "1.3.0"  # what it knows already
@@ -524,7 +531,9 @@ async def test_the_entry_from_its_time_on_wifi(hass, entry, bridge):
     issues = ir.async_get(hass)
     other = MockConfigEntry(domain="esphome", unique_id="34:85:18:99:99:99")
     other.add_to_hass(hass)
-    old = MockConfigEntry(domain="esphome", unique_id="34:85:18:0d:0e:0f", title="ESP-NOW Bridge 0d0e0f")
+    old = MockConfigEntry(
+        domain="esphome", unique_id="34:85:18:0d:0e:0f", title="ESP-NOW Bridge 0d0e0f"
+    )
     old.runtime_data = SimpleNamespace(available=True)
     old.add_to_hass(hass)
 
@@ -625,8 +634,15 @@ async def test_the_cable_brings_only_messages_of_a_bridge(hass, entry, bridge, m
         "homeassistant/device/espnow2mqtt_a10203040506/config",
         "statestream/light/desk/state",
     ]
-    for topic in (*allowed, "zigbee2mqtt/door/set", "homeassistant/lock/door/config", "", "#",
-                  "espnow2mqtt/#", "espnow2mqtt/+/set/pairing_code"):
+    for topic in (
+        *allowed,
+        "zigbee2mqtt/door/set",
+        "homeassistant/lock/door/config",
+        "",
+        "#",
+        "espnow2mqtt/#",
+        "espnow2mqtt/+/set/pairing_code",
+    ):
         data = topic.encode()
         cable._on_message(usb_link.FromBridge.SUBSCRIBE, data)
         cable._on_message(
@@ -635,8 +651,13 @@ async def test_the_cable_brings_only_messages_of_a_bridge(hass, entry, bridge, m
     assert calls == [topic for topic in allowed for _ in range(2)]
     # One subscription for all commands of a device, but no message
     calls.clear()
-    for topic in ("espnow2mqtt/a10203040506/set/+", "espnow2mqtt/+/set/+", "espnow2mqtt/bridge/set/+",
-                  "espnow2mqtt/a10203040506/set/#", "espnow2mqtt/a10203040506/+"):
+    for topic in (
+        "espnow2mqtt/a10203040506/set/+",
+        "espnow2mqtt/+/set/+",
+        "espnow2mqtt/bridge/set/+",
+        "espnow2mqtt/a10203040506/set/#",
+        "espnow2mqtt/a10203040506/+",
+    ):
         data = topic.encode()
         cable._on_message(usb_link.FromBridge.SUBSCRIBE, data)
         cable._on_message(
@@ -724,7 +745,9 @@ async def test_a_message_on_its_way_when_the_broker_goes(hass, entry, broker, bo
     device = "homeassistant/device/espnow2mqtt_020000000009/config"
     (port,) = entry.runtime_data.usb.async_all()
     seen = []
-    await mqtt.async_subscribe(hass, "homeassistant/device/+/config", lambda m: seen.append(m.topic))
+    await mqtt.async_subscribe(
+        hass, "homeassistant/device/+/config", lambda m: seen.append(m.topic)
+    )
     broker.stop()
     await until(lambda: usb(entry)["state"] == "no_broker")
 
@@ -743,7 +766,9 @@ async def test_a_message_on_its_way_when_the_broker_goes(hass, entry, broker, bo
 
 async def test_the_login_of_the_mqtt_integration(hass, tmp_path, monkeypatch):
     def client(**config):
-        nothing = {f"on_{what}": lambda *_: None for what in ("connected", "disconnected", "message")}
+        nothing = {
+            f"on_{what}": lambda *_: None for what in ("connected", "disconnected", "message")
+        }
         config = {"broker": "nas", **config}
         return usb_broker.Broker(hass, config, "a/availability", **nothing)._new_client()
 

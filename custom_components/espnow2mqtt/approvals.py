@@ -228,7 +228,7 @@ class Approvals:
         try:
             request = valid_request([ACTION, action, entity_id])
             data = json_loads(call.get("data") or "{}")
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return "invalid"
         if not isinstance(data, dict) or TARGETS & data.keys():
             return "invalid"

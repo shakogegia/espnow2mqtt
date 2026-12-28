@@ -61,6 +61,11 @@ inline bool operator==(const Message& a, const Message& b) {
 // publishes them. An empty list deletes the retained message.
 Message watch_message(const Mac& device, const std::vector<std::string>& paths);
 
+// The actions of a device with the names and types of their values, such as
+// {"show":{"line":"string","seconds":"int"}}, for whatever wants to offer them. Home Assistant
+// has no entity for an Action. An empty payload clears the topic of a device without one.
+Message actions_message(const Mac& device, const Description& description);
+
 Message bridge_discovery(const BridgeId& bridge, bool has_led = false, bool has_temperature = false);
 
 // The device's discovery message, with the entities that the library adds. If
@@ -124,6 +129,8 @@ struct Route {
   std::optional<int> relay_rssi{};  // how well the relay, or the first of two, hears the device
   std::optional<Mac> first_relay{};  // of two, if the last one said it
   unsigned relays = 1;              // how many the packet passed, if there is one. Not authenticated
+  bool is_relay = false;            // the device passes on the packets of others itself
+  bool choice_failed = false;       // somebody chose another way, and that doesn't work now
 };
 
 // What a device on a battery does on average, as far as the bridge knows

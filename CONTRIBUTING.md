@@ -31,7 +31,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 | `examples/` | `make examples` | PlatformIO |
 | `enclosure/` | `make -j4 enclosure` and `make test-enclosure` | OpenSCAD |
 | `docs/` | `npm ci && npm test && npm run build` in `docs` | Node.js 22 |
-| Any Python file | `ruff check` | [Ruff](https://docs.astral.sh/ruff/) |
+| Any Python file | `ruff format` and `ruff check` | [Ruff](https://docs.astral.sh/ruff/) 0.16.9, the version that the checks use |
 
 ## All checks
 
@@ -51,7 +51,7 @@ These are all the commands, for when you want to run more than the table above a
 | `make target` | Builds the library on its own for a chip |
 | `npm ci && npm run dev` in `docs` | Shows the website on this computer. Needs Node.js 22 |
 
-The tests need `g++`, `make`, `curl` and Python 3. `make test-ha` needs Python 3.14 or later: it uses `python3.14` if that is on the `PATH`, and otherwise `python3`. To use another interpreter, run `make test-ha HA_PYTHON=/path/to/python3.14`. The firmware builds need PlatformIO, and the first ESPHome build downloads several GB of tools. `E2M_SIM_SEEDS=5000 make -j3 sim` runs the simulation for longer.
+The tests need `g++`, `make`, `curl` and Python 3. `make test-ha` needs Python 3.14 or later: it uses `python3.14` if that is on the `PATH`, and otherwise `python3`. To use another interpreter, run `make test-ha HA_PYTHON=/path/to/python3.14`. `make test-ha` and `make test-page` run four tests at a time. With `TEST_PROCESSES=0` they run them one after another. The firmware builds need PlatformIO, and the first ESPHome build downloads several GB of tools. `E2M_SIM_SEEDS=5000 make -j3 sim` runs the simulation for longer.
 
 ## Where things are
 

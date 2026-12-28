@@ -133,7 +133,9 @@ async def test_the_battery_moves_to_the_new_board(entry, new, ws):
 async def test_what_it_controls_goes_on(hass, entry, new, ws, add, mqtt_mock):
     assert await add("TOGGLE") is None
     assert (await ws("replace_device", mac=BUTTON, by=NEW))["success"]
-    assert last_list(mqtt_mock) == f"{FORMAT}\n{NEW} {NEW_MARK} button {LAMP} light TOGGLE long press"
+    assert (
+        last_list(mqtt_mock) == f"{FORMAT}\n{NEW} {NEW_MARK} button {LAMP} light TOGGLE long press"
+    )
     (link,) = shown(entry)
     assert link["works"]
 
@@ -141,7 +143,9 @@ async def test_what_it_controls_goes_on(hass, entry, new, ws, add, mqtt_mock):
     other = "a40203040506"
     await describe(hass, other, "Lamp", LIGHT)
     assert (await ws("replace_device", mac=LAMP, by=other))["success"]
-    assert last_list(mqtt_mock) == f"{FORMAT}\n{NEW} {NEW_MARK} button {other} light TOGGLE long press"
+    assert (
+        last_list(mqtt_mock) == f"{FORMAT}\n{NEW} {NEW_MARK} button {other} light TOGGLE long press"
+    )
 
 
 async def test_what_is_turned_off_goes_to_the_new_device_too(hass, entry, new, ws, change_links):
@@ -151,7 +155,9 @@ async def test_what_is_turned_off_goes_to_the_new_device_too(hass, entry, new, w
     assert (await ws("replace_device", mac=BUTTON, by=NEW))["success"]
     assert [(k["source"], k["paused"], k["works"]) for k in shown(entry)] == [(NEW, True, True)]
     # It is for the key of the new one
-    assert await change_links(remove=[{**link, "source": NEW}], add=[{**link, "source": NEW}]) is None
+    assert (
+        await change_links(remove=[{**link, "source": NEW}], add=[{**link, "source": NEW}]) is None
+    )
     assert [(k["paused"], k["new_key"]) for k in shown(entry)] == [(False, False)]
 
 
@@ -175,7 +181,9 @@ async def test_a_link_that_the_new_one_cannot_have_goes(hass, entry, new, ws, ad
     assert last_list(mqtt_mock) == FORMAT
 
 
-async def test_a_bridge_that_does_not_know_the_old_one(hass, entry, new, ws, mqtt_mock, monkeypatch):
+async def test_a_bridge_that_does_not_know_the_old_one(
+    hass, entry, new, ws, mqtt_mock, monkeypatch
+):
     monkeypatch.setattr(hub_module, "FORGET_TIMEOUT", 0.01)
 
     async def clear(topic, payload, *_, **__):

@@ -42,6 +42,7 @@ Effects Bridge::on_mqtt_connected(uint64_t now) {
   Effects out;
   link_ = Link::Asking;
   heard_links_.reset();
+  heard_choices_ = false;
   out.unsubscribe = std::exchange(asked_states_, {});
   asked_first_ = now;
   listens_since_ = now;
@@ -127,6 +128,7 @@ void Bridge::start_work(uint64_t now, Effects& out) {
   }
   out.subscribe.push_back(own_.topic(kTimePart));
   out.subscribe.push_back(own_.topic(kLinksPart));
+  out.subscribe.push_back(own_.topic(kConnectionsPart));
   append(out.subscribe, states_.topics());
   append(out.subscribe, firmware_topics());
   retain(bridge_discovery(own_, led_.has_value(), has_temperature_), out);
@@ -136,6 +138,8 @@ void Bridge::settle(Effects& out) {
   link_ = Link::Settled;
   start_backup(out);
   settle_links(out);
+  // The broker has none, so the last one was removed while the bridge was away
+  if (!heard_choices_) choices_.clear();
   publish_status(out);
 }
 

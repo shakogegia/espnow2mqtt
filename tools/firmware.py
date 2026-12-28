@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Builds the firmware for the browser installer, and describes the builds.
 
-  tools/firmware.py --matrix               the builds, as JSON for GitHub Actions
-  tools/firmware.py build <build> <folder> compiles one, such as bridge-esp32s3-uart
-  tools/firmware.py manifests <folder>     writes the manifests for all builds in it
-  tools/firmware.py site <out> <release>...
-                                           puts the files of releases where the website has
-                                           them. The first folder is the newest release
+tools/firmware.py --matrix               the builds, as JSON for GitHub Actions
+tools/firmware.py build <build> <folder> compiles one, such as bridge-esp32s3-uart
+tools/firmware.py manifests <folder>     writes the manifests for all builds in it
+tools/firmware.py site <out> <release>...
+                                         puts the files of releases where the website has
+                                         them. The first folder is the newest release
 """
 
 from dataclasses import dataclass
@@ -63,7 +63,9 @@ def bridge(product: str, config: str, esphome_name: str) -> list[Build]:
             builds.append(Build(product, chip, f"firmware/{config}.yaml", esphome_name))
         elif chip not in DEVICE_ONLY:
             builds.append(Build(product, chip, f"firmware/{config}.yaml", esphome_name, "cdc"))
-            builds.append(Build(product, chip, f"firmware/{config}-uart.yaml", esphome_name, "uart"))
+            builds.append(
+                Build(product, chip, f"firmware/{config}-uart.yaml", esphome_name, "uart")
+            )
     return builds
 
 
@@ -143,18 +145,41 @@ def write_manifests(folder: Path) -> None:
     # An updating bridge takes the first build for its chip, so cdc comes before uart
     # here, and the uart builds have a manifest of their own.
     write_manifest(folder, "manifest.json", "ESP-NOW Bridge", BRIDGE, new_install_prompt_erase=True)
-    write_manifest(folder, "manifest-uart.json", "ESP-NOW Bridge",
-                   [b for b in BRIDGE if b.serial == "uart"])
+    write_manifest(
+        folder, "manifest-uart.json", "ESP-NOW Bridge", [b for b in BRIDGE if b.serial == "uart"]
+    )
     # These have no Wi-Fi to ask for. Both kinds of USB ports need the right build here, also for
     # an update, so firmware/bridge-usb-uart.yaml has the address of the second one.
-    write_manifest(folder, "manifest-usb.json", "ESP-NOW USB bridge", USB_BRIDGE,
-                   new_install_prompt_erase=True, new_install_improv_wait_time=0)
-    write_manifest(folder, "manifest-usb-uart.json", "ESP-NOW USB bridge",
-                   [b for b in USB_BRIDGE if b.serial == "uart"])
-    write_manifest(folder, "manifest-test-device.json", "ESP-NOW test device", TEST_DEVICE,
-                   new_install_prompt_erase=True, new_install_improv_wait_time=0)
-    write_manifest(folder, "manifest-sensor.json", "ESP-NOW sensor", SENSOR,
-                   new_install_prompt_erase=True, new_install_improv_wait_time=0)
+    write_manifest(
+        folder,
+        "manifest-usb.json",
+        "ESP-NOW USB bridge",
+        USB_BRIDGE,
+        new_install_prompt_erase=True,
+        new_install_improv_wait_time=0,
+    )
+    write_manifest(
+        folder,
+        "manifest-usb-uart.json",
+        "ESP-NOW USB bridge",
+        [b for b in USB_BRIDGE if b.serial == "uart"],
+    )
+    write_manifest(
+        folder,
+        "manifest-test-device.json",
+        "ESP-NOW test device",
+        TEST_DEVICE,
+        new_install_prompt_erase=True,
+        new_install_improv_wait_time=0,
+    )
+    write_manifest(
+        folder,
+        "manifest-sensor.json",
+        "ESP-NOW sensor",
+        SENSOR,
+        new_install_prompt_erase=True,
+        new_install_improv_wait_time=0,
+    )
 
 
 def write_site(out: Path, releases: list[Path]) -> None:
@@ -162,7 +187,12 @@ def write_site(out: Path, releases: list[Path]) -> None:
     products = {
         "bridge": {
             name: name
-            for name in ("manifest.json", "manifest-uart.json", "manifest-usb.json", "manifest-usb-uart.json")
+            for name in (
+                "manifest.json",
+                "manifest-uart.json",
+                "manifest-usb.json",
+                "manifest-usb-uart.json",
+            )
         },
         "test-device": {"manifest-test-device.json": "manifest.json"},
         "sensor": {"manifest-sensor.json": "manifest.json"},

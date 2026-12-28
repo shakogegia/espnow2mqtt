@@ -187,8 +187,9 @@ class DeviceDriver {
   // of a Select, the text of a Text, a Date, a Time or a DateTime, or true for a Button. For an
   // InfraredEmitter, signal_of() has what to send. For an AlarmPanel, it gets a text, and
   // parse_alarm_command() has the action and the code in it: check the code. For a Notify,
-  // it gets the message, which can be longer than any other text. For a light and the
-  // other kinds with attributes, it gets the Attributes that change. The driver then reports
+  // it gets the message, which can be longer than any other text. For an Action, it gets the
+  // values as JSON, and parse_action_values() reads them. For a light and the other kinds with
+  // attributes, it gets the Attributes that change. The driver then reports
   // that value as the new state, unless on_command calls set() with another one. A cover,
   // a valve, a lock, a robot or an alarm decides itself, so it reports nothing for them: call set().
   uint8_t add(Entity entity, CommandHandler on_command = {});

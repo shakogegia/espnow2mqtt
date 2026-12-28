@@ -191,6 +191,9 @@
     "bridge_offline": {
       "message": "The bridge is offline, so it can't do this now"
     },
+    "values_too_long": {
+      "message": "The values have {size} bytes together, and {most} are the limit. Use a shorter text"
+    },
     "unknown_device": {
       "message": "There is no paired device with the address {mac}"
     },
@@ -235,6 +238,12 @@
     },
     "links_unsupported": {
       "message": "The bridge can't do this yet. Install its update first, and then press a button of the device once"
+    },
+    "connections_unsupported": {
+      "message": "The bridge can't do this yet. Install its update first"
+    },
+    "invalid_connection": {
+      "message": "This device can't be a relay for the other one"
     },
     "invalid_link": {
       "message": "This can't control that. Both devices need the same bridge, and it must be a light, a switch, a fan or a cover that is no door"

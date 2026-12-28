@@ -181,7 +181,11 @@ async def test_a_changed_description_removes_and_moves_entities(hass, send, mess
 
 
 async def test_removing_the_retained_values_changes_no_state(hass, send, messages):
-    assert [topic.rsplit("/")[-1] for topic, _ in messages["removals"]] == ["level", "relay", "mode"]
+    assert [topic.rsplit("/")[-1] for topic, _ in messages["removals"]] == [
+        "level",
+        "relay",
+        "mode",
+    ]
     await send("full")
     await send("removals")
     assert states(hass, BEFORE) == BEFORE

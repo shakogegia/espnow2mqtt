@@ -162,7 +162,9 @@ async def test_the_page_goes_and_comes_with_the_entry(hass, entry):
     assert DOMAIN in hass.data["frontend_panels"]
 
 
-async def test_home_assistants_pages_link_to_the_page_only_while_it_is_there(hass, entry, ready, send):
+async def test_home_assistants_pages_link_to_the_page_only_while_it_is_there(
+    hass, entry, ready, send
+):
     registry = dr.async_get(hass)
 
     def links():
@@ -316,7 +318,9 @@ async def test_the_devices_come_back_after_a_replacement(hass, entry, ready, sen
         "availability_topic": f"{BRIDGE}/availability",
         "components": {"level": {"platform": "sensor", "unique_id": "second_level"}},
     }
-    await send(topic=f"homeassistant/device/espnow2mqtt_{second}/config", payload=config, retain=True)
+    await send(
+        topic=f"homeassistant/device/espnow2mqtt_{second}/config", payload=config, retain=True
+    )
     await send("diagnostics")
     await backup("on", retain=True)
     assert bridge(entry)["restore"] is None
@@ -332,7 +336,9 @@ async def test_the_devices_come_back_after_a_replacement(hass, entry, ready, sen
     assert bridge(entry)["restore"]["missing"] == [second]
     assert await hass.config_entries.async_reload(entry.entry_id)
     await send("device", retain=True)
-    await send(topic=f"homeassistant/device/espnow2mqtt_{second}/config", payload=config, retain=True)
+    await send(
+        topic=f"homeassistant/device/espnow2mqtt_{second}/config", payload=config, retain=True
+    )
     await backup("on", retain=True)
     assert bridge(entry)["restore"]["missing"] == [second]
     assert "all_back" not in log()
@@ -403,7 +409,9 @@ async def test_activity_survives_a_restart(hass, entry, ready, send):
 
 
 async def test_what_an_infrared_receiver_hears_is_no_activity(entry, ready, send):
-    await described(send, eye={"platform": "infrared", "schema": "receiver", "state_topic": f"{BASE}/event/eye"})
+    await described(
+        send, eye={"platform": "infrared", "schema": "receiver", "state_topic": f"{BASE}/event/eye"}
+    )
     await send(topic=f"{BASE}/event/eye", payload={"timings": [9000, -4500, 560]})
     snapshot = entry.runtime_data.snapshot()
     assert snapshot["activity"] == []
@@ -446,7 +454,11 @@ async def described(send, **components):
     ("component", "payloads", "expected"),
     [
         ({"platform": "switch"}, ["OFF", "OFF", "ON", "ON"], ["on"]),
-        ({"platform": "binary_sensor", "device_class": "door"}, ["OFF", "ON", "OFF"], ["on", "off"]),
+        (
+            {"platform": "binary_sensor", "device_class": "door"},
+            ["OFF", "ON", "OFF"],
+            ["on", "off"],
+        ),
         ({"platform": "binary_sensor", "device_class": "motion"}, ["OFF", "ON", "OFF"], ["on"]),
         (
             {"platform": "light"},
@@ -472,14 +484,24 @@ async def described(send, **components):
         ),
         (
             {"platform": "vacuum"},
-            ['{"state":"docked"}', '{"state":"cleaning"}', '{"state":"cleaning","fan_speed":"Turbo"}',
-             '{"state":"returning"}', '{"state":null}', '{"state":"docked"}'],
+            [
+                '{"state":"docked"}',
+                '{"state":"cleaning"}',
+                '{"state":"cleaning","fan_speed":"Turbo"}',
+                '{"state":"returning"}',
+                '{"state":null}',
+                '{"state":"docked"}',
+            ],
             ["cleaning", "docked"],
         ),
         ({"platform": "lawn_mower"}, ['{"state":"mowing"}', "{}", '{"state":"error"}'], ["error"]),
         ({"platform": "device_tracker"}, ["home", "home", "not_home"], ["not_home"]),
         # In the time zone of the tests, which is that of San Diego
-        ({"platform": "datetime"}, ["2026-12-25T07:30:00Z", "2026-12-26T07:30:00Z"], ["2026-12-25 23:30:00"]),
+        (
+            {"platform": "datetime"},
+            ["2026-12-25T07:30:00Z", "2026-12-26T07:30:00Z"],
+            ["2026-12-25 23:30:00"],
+        ),
         ({"platform": "sensor"}, ["1", "2"], []),
     ],
 )
@@ -602,9 +624,7 @@ async def test_a_device_can_not_be_heard_without_its_bridge(entry, ready, send, 
     assert device(entry)["quiet"]
 
 
-async def test_only_a_device_that_never_sleeps_has_to_report_often(
-    hass, entry, ready, send, later
-):
+async def test_only_a_device_that_never_sleeps_has_to_report_often(hass, entry, ready, send, later):
     """Both have no expire_after. One is behind the other, as an older bridge says it."""
     plug, button = "a10203040511", "a10203040512"
     await send(topic=f"homeassistant/device/espnow2mqtt_{plug}/config", payload=config("Plug"))
@@ -956,7 +976,9 @@ async def test_repairs_drop_a_battery_that_new_firmware_leaves_out(ready, send, 
     assert repairs() == set()
 
 
-async def test_a_message_that_only_removes_entities_leaves_the_rest(entry, ready, send, later, repairs):
+async def test_a_message_that_only_removes_entities_leaves_the_rest(
+    entry, ready, send, later, repairs
+):
     full = config("Test", device_class="battery")
     await send(topic=CONFIG, payload=full)
     await send(topic=f"{BASE}/state/value", payload="9")
@@ -1193,7 +1215,8 @@ async def test_removing_a_device_clears_its_messages(ws, mqtt_mock):
     assert cleared[0] == (CONFIG, "")
     assert (f"{BASE}/state/level", "") in cleared
     others = {topic for topic, _ in cleared if not topic.startswith(f"{BASE}/state/")}
-    assert others == {CONFIG, *(f"{BASE}/{key}" for key in ("update", "watch", "owner", "reachable"))}
+    keys = ("update", "watch", "owner", "reachable", "actions")
+    assert others == {CONFIG, *(f"{BASE}/{key}" for key in keys)}
 
 
 @pytest.mark.parametrize(
@@ -1244,6 +1267,11 @@ async def test_firmware_updates(entry, ws, send, messages, mqtt_mock):
     assert update()["latest"] == update()["installed"]
     status = {"installed_version": "1.3.0 (build 5)", "latest_version": "1.3.0 (build 5)"}
     await send(topic=f"{BASE}/update", payload=status)
+    assert activity(entry) == ["update_failed", "updated"]
+
+    # One without a description has no name to show
+    for build in ("4", "5"):
+        await send(topic="espnow2mqtt/a10203040599/update", payload={"installed_version": build})
     assert activity(entry) == ["update_failed", "updated"]
 
     assert (await ws("remove_device", mac=MAC))["success"]
