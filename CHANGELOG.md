@@ -6,6 +6,38 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-28
+
+**If you allowed a device to run actions or fire events, update the Home Assistant integration.** Templates that such a device sends could do more than the page said. This is about the versions 0.37.0 to 0.40.0.
+
+**Find a good place** can now try each connection of a device, straight to the bridge or through a relay. A bridge on USB is found again when its port gets another name. And the ESP-NOW page says what to do when the MQTT broker is gone.
+
+Update the integration first, and then the bridge, which needs this version to try each connection. Your devices keep working without an update. One that sends its log to Home Assistant needs this version to keep hidden texts out of that log.
+
+This has passed all automatic tests, but nobody has tried it on real boards yet.
+
+### Security
+
+- A [template that a device sends](https://shakogegia.github.io/espnow2mqtt/device-actions#templates) with an action could do more in Home Assistant than the page of the device and the guide said. This affects the Home Assistant integration in the versions 0.37.0 to 0.40.0, and only a paired device with bad firmware could use it, if you had allowed it at least one action or event. If you allowed any, update the integration. The firmware of the bridge and of your devices can stay for this. Templates have no loops, `set` or macros any more.
+- A new device with the same name as an older one no longer takes over the older one's actions in Home Assistant.
+- The log that a device sends to Home Assistant leaves out what ESPHome hides, such as the name of the Wi-Fi network, and says `(hidden)`. Install new firmware on a device that sends its log.
+
+### Added
+
+- **Find a good place** can try each way at the same place: straight to the bridge, or through one of your relays. It says if the device doesn't reach the bridge that way. It is only a test, so the device keeps its own connection. The bridge needs this version, and the devices need no new firmware ([#745](https://github.com/shakogegia/espnow2mqtt/issues/745)).
+
+### Changed
+
+- If Home Assistant loses the MQTT broker, the ESP-NOW page says what to check and links to the MQTT integration. The activity lists when the broker went and came back.
+- After a window closes, the keyboard goes on at the button that opened it. A device's page starts at its title, and on the way back, the list starts at that device.
+- The activity of the ESP-NOW page says only once that a device has warnings in its log, and leads to the device. The lines themselves are on its page, under **Warnings in its log**, so they no longer push out what happened.
+
+### Fixed
+
+- After a restart of the MQTT broker, the ESP-NOW page no longer says that the bridge went offline, and no longer offers to replace it.
+- A device that should report several times a minute is no longer said to report `at least every less than a minute`.
+- A bridge on USB is found again when its port gets another name, such as `/dev/ttyACM1` instead of `/dev/ttyACM0` after a restart of the computer. This works for boards whose chip has USB built in, such as an ESP32-S3, C3 or C6. Before, you had to select **Change the port**. ([guide](https://shakogegia.github.io/espnow2mqtt/troubleshooting#usb-bridge))
+
 ## [0.40.0] - 2026-12-28
 
 One bridge holds up to 64 devices, in place of 32. And the card of a device has a button **Settings**, as the bridge has one, with its connection and **Replace** in a window.
@@ -1094,7 +1126,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.40.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.41.0...HEAD
+[0.41.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.37.0...v0.38.0
