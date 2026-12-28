@@ -1,7 +1,7 @@
 """How a device reaches the bridge, if the user chooses it."""
 
-import pytest
 from homeassistant.exceptions import HomeAssistantError
+import pytest
 
 from custom_components.espnow2mqtt.connections import connections_text, parse_connections
 
