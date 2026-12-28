@@ -50,11 +50,11 @@ Until you pair it, the device doesn't show up in Home Assistant.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">
-     <img width="260" src="./images/page-pairing-light.webp" alt="The page looks for a device for two minutes, and says to power the device now, close to the bridge.">
+     <img width="260" src="./images/page-pairing-light.webp" alt="The page looks for a device for two minutes, and says to power the device now, close to the bridge, or to press its reset button.">
    </picture>
 
 3. Wait a few seconds. A new device finds the bridge by itself, so you don't press anything on it.
-4. If nothing happens, unplug the device and plug it in again while the countdown runs.
+4. If nothing happens, press the reset button of the board (**RST** or **EN**) while the countdown runs, or unplug it and plug it in again.
 
 It worked when the page says that the device **is paired**. The device is then listed there, and also under the MQTT integration. For the test device, turn on its **LED** switch to see the board react.
 

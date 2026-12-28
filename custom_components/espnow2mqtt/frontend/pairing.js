@@ -50,8 +50,9 @@ export const Pairing = (Base) => class extends Base {
         <li>Hold the device within about a meter of the bridge.</li>
         <li>Press <b>Start pairing</b>.</li>
         <li>
-          Power the device. A new one looks for the bridge by itself. If it was paired before,
-          start pairing on it, for example with its BOOT button.
+          Power the device, or press its reset button (RST or EN) if it is already on. A new one
+          then looks for the bridge by itself. If it was paired before, start pairing on it, for
+          example with its BOOT button.
         </li>
       </ol>
       ${online.length > 1
@@ -352,7 +353,8 @@ export const Pairing = (Base) => class extends Base {
         <span>${left === null ? icon("link-variant") : clock(left)}</span>
       </div>
       <p class="center">
-        Power the device now, close to the bridge. If it was paired before, start pairing on it.
+        Power the device now, close to the bridge, or press its reset button (RST or EN) if it is
+        already on. If it was paired before, start pairing on it.
         <a href="${DOCS}/pairing#pair-a-device-again" target="_blank" rel="noreferrer">Show how</a>
       </p>
       ${bridge.pairing.message === "NeedsCode"
@@ -402,7 +404,7 @@ export const Pairing = (Base) => class extends Base {
         {
           timeout: mac
             ? `The device ${macWithColons(mac)} didn't finish pairing. If it has a pairing code, enter the same one here. Then try again, and take the device's power off and on.`
-            : "No device asked to pair within 2 minutes. Check that it has power and is close to the bridge. If it was paired before, it doesn't look for a bridge by itself, so start pairing on it, for example with its BOOT button.",
+            : "No device asked to pair within 2 minutes. Check that it is close to the bridge. Then try again, and take the device's power off and on, or press its reset button (RST or EN). If it was paired before, it doesn't look for a bridge by itself, so start pairing on it, for example with its BOOT button.",
           refused: this._refusal(bridge, message),
         }[status] ?? "Pairing was stopped.",
       );

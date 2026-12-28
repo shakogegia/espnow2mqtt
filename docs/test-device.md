@@ -10,10 +10,10 @@ This is a quick way to see if your bridge works, before you connect your own dev
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">
-     <img width="260" src="./images/page-pairing-light.webp" alt="The page looks for a device for two minutes, and says to power the device now, close to the bridge.">
+     <img width="260" src="./images/page-pairing-light.webp" alt="The page looks for a device for two minutes, and says to power the device now, close to the bridge, or to press its reset button.">
    </picture>
 
-3. Hold the board within about a meter of the bridge.
+3. Hold the board within about a meter of the bridge. If nothing happens, press its reset button (**RST** or **EN**).
 
 **ESP-NOW test device** appears in Home Assistant. Turn on its **LED** switch, and the LED on the board follows. Press **BOOT** on the board briefly, or **FLASH** on a NodeMCU, and its **Button** event fires. An [automation can start from it](button-automation.md). With **Identify** in Home Assistant, the LED blinks for 5 seconds, which helps if you have several boards. If it doesn't appear, see [A device doesn't pair](pairing.md#a-device-doesn-t-pair).
 

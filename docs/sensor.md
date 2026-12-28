@@ -48,7 +48,7 @@ Connect the board to a computer with Chrome, Edge, or Firefox 151 or later, and 
 ## 3. Pair it {#pair}
 
 1. In Home Assistant, [start pairing](pairing.md): **Pair new device** on the **ESP-NOW** page.
-2. Hold the board within about a meter of the bridge, and wait a few seconds. A new board finds the bridge by itself.
+2. Hold the board within about a meter of the bridge, and wait a few seconds. A new board finds the bridge by itself. If nothing happens, press **RESET** on it.
 
 **ESP-NOW sensor** appears with what it measures, and a new value comes every 30 seconds. A contact appears after it was closed once, so close the door.
 

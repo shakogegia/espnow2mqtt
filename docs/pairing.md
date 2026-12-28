@@ -6,10 +6,10 @@ Pairing gives a device its own key and tells it which bridge is its own. You do 
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">
-     <img width="260" src="./images/page-pairing-light.webp" alt="The page looks for a device for two minutes, and says to power the device now, close to the bridge.">
+     <img width="260" src="./images/page-pairing-light.webp" alt="The page looks for a device for two minutes, and says to power the device now, close to the bridge, or to press its reset button.">
    </picture>
 
-2. Hold the device within about a meter of the bridge and turn it on. A new device looks for a bridge by itself: on mains power until it finds one, and on a battery for a minute after its power comes on.
+2. Hold the device within about a meter of the bridge and turn it on. If it is already on, press its reset button, which is called **RST** or **EN** on most boards. A new device looks for a bridge by itself: on mains power until it finds one, and on a battery for a minute after it starts. A device that was paired before needs [its button](#pair-a-device-again).
 
 The device appears in Home Assistant within a few seconds. The **ESP-NOW** page then asks for its name and its area. The name helps if you have more devices with the same firmware. A device that names its area is in it already, with `area` under `esphome:` in ESPHome or with `.area` next to `.name` in Arduino. After that you can put it where you need it.
 

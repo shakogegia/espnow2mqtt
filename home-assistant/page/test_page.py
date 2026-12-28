@@ -33,8 +33,11 @@ def open_device(page: Page, name: str) -> None:
 def start_pairing(page: Page):
     page.get_by_role("button", name="Pair new device").click()
     dialog = page.get_by_role("dialog")
+    # A board that got its firmware over USB is on already
+    expect(dialog).to_contain_text("or press its reset button (RST or EN) if it is already on")
     dialog.get_by_role("button", name="Start pairing").click()
     expect(dialog).to_contain_text("Looking for a device")
+    expect(dialog).to_contain_text("or press its reset button (RST or EN) if it is already on")
     return dialog
 
 
@@ -470,6 +473,37 @@ def test_it_says_how_long_a_device_is_awake(page):
     ):
         panel.evaluate("(panel, wakes) => { window.wakes = wakes; panel.again(); }", wakes)
         expect(fact).to_contain_text(text)
+
+
+def test_it_says_what_a_device_does_between_its_reports(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            Object.assign(data.devices.find((d) => d.name === "Garden sensor"), window.facts);
+            return data;
+        }""",
+    )
+    device_row(page, "Garden sensor").click()
+    status = page.locator(".device .status")
+    known = {"awake": False, "awake_ms": 423, "wakes_every": 200, "interval": None, "quiet": False}
+    for change, text in (
+        # A door can wake it too, so the average of its wakes is not when it reports
+        ({}, "Sleeps between reports"),
+        ({"interval": 597}, "Sleeps, and reports about every 10 min"),
+        # It has not said that it slept
+        ({"interval": 603, "awake_ms": None}, None),
+        ({"interval": 603, "awake": True, "awake_ms": None}, None),
+        # It should have reported by now
+        ({"interval": 603, "quiet": True}, None),
+    ):
+        panel.evaluate(
+            "(panel, facts) => { window.facts = facts; panel.again(); }", {**known, **change}
+        )
+        if text:
+            expect(status).to_contain_text(text)
+        else:
+            expect(status).not_to_contain_text("Sleeps")
+        expect(status).to_contain_text("Seen ")
 
 
 def test_it_estimates_how_long_a_battery_lasts(page):

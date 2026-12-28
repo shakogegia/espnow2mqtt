@@ -3,7 +3,8 @@
 
 import { html, nothing } from "./lit.js";
 import {
-  HOME, DOCS, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, batteryLife, lifeText, macWithColons,
+  HOME, DOCS, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, sleepText, batteryLife, lifeText,
+  macWithColons,
 } from "./words.js";
 
 export const Device = (Base) => class extends Base {
@@ -71,6 +72,7 @@ export const Device = (Base) => class extends Base {
                 device.last_seen
                   ? `Seen ${ago(device.last_seen, this._now).toLowerCase()}`
                   : "Not seen yet",
+                !this._isQuiet(device) && sleepText(device),
                 this._area(device),
               ]
                 .filter(Boolean)
