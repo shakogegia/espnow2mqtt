@@ -106,6 +106,8 @@ LIVE_LEVELS = (*LEVELS, "info", "debug")
 LIVE_KEY = "live_log"
 LIVE_LINES = 100
 LINE_WHILE = timedelta(days=1)
+# A broker that stops says that all bridges are offline, and then its connection ends
+BROKER_STOPS = timedelta(seconds=5)
 # ESPHome warns that a warning is over, too. The other line is about the bridge that was away
 NOISE = re.compile(
     r"component: .* cleared (Warning|Error) flag"
@@ -272,6 +274,8 @@ class Hub:
         self._downloads: dict[str, Download] = {}
         self._bridge_ids: dict[str, tuple[str, str]] = {}  # bridge name to its MAC and title
         self._activity: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
+        self._broker_gone = False
+        self._cut_off: set[str] = set()  # the bridges that only lost the broker
         self._doings: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._changes: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._lines: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)  # of the logs of devices
@@ -430,7 +434,8 @@ class Hub:
             "mac": mac,
             "title": title or "ESP-NOW Bridge",
             "device_id": self._registry_id(f"{DOMAIN}_bridge_{mac}"),
-            "online": bridge.online,
+            # Without the broker, nobody hears it
+            "online": bridge.online and mqtt.is_connected(self._hass),
             "since": bridge.since.isoformat(),
             "offline_since": bridge.offline_since and bridge.offline_since.isoformat(),
             "restore": self._restore_snapshot(bridge),
@@ -966,6 +971,9 @@ class Hub:
     @callback
     def _on_connection(self, connected: bool) -> None:
         if connected:
+            if self._broker_gone:
+                self._broker_gone = False
+                self._log("broker_back")
             self._approvals.async_share_again()
             for bridge in self._bridges.values():
                 bridge.since = dt_util.utcnow()
@@ -974,7 +982,23 @@ class Hub:
                     topic = f"{DOMAIN}/{bridge.name}/connections"
                     publish = mqtt.async_publish(self._hass, topic, text, 1, retain=True)
                     self._hass.async_create_task(publish)
+        elif not self._broker_gone and not self._hass.is_stopping:
+            self._broker_gone = True
+            self._forget_offline(dt_util.utcnow() - BROKER_STOPS)
+            self._log("broker_gone")
         self._changed()
+
+    def _forget_offline(self, since: datetime) -> None:
+        """Remove what the broker said about the bridges when it stopped. They are fine."""
+        for bridge in self._bridges.values():
+            if bridge.online or not bridge.offline_since or bridge.offline_since < since:
+                continue
+            self._cut_off.add(bridge.name)
+            bridge.offline_since = None  # it counts from when the broker is back
+            for entry in reversed(self._activity):
+                if entry["type"] == "offline" and entry["bridge"] == bridge.name:
+                    self._activity.remove(entry)
+                    break
 
     @callback
     def _on_registry(self, event: Event[Any]) -> None:
@@ -1135,7 +1159,9 @@ class Hub:
 
     def _on_availability(self, bridge: Bridge, msg: mqtt.ReceiveMessage) -> None:
         online = msg.payload == "online"
-        if online != bridge.online and not msg.retain:
+        if online and bridge.name in self._cut_off:
+            self._cut_off.discard(bridge.name)
+        elif online != bridge.online and not msg.retain:
             self._log("online" if online else "offline", bridge=bridge.name)
         if online != bridge.online:
             bridge.since = dt_util.utcnow()

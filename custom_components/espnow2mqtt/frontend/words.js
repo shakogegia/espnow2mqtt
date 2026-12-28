@@ -169,6 +169,7 @@ export const USB_PROBLEMS = {
   switching:
     "The bridge changes to Wi-Fi, which takes a few minutes. Leave it plugged in. If it can't get online, it uses its cable again.",
 };
+export const MQTT_SETTINGS = "/config/integrations/integration/mqtt";
 export const SETTINGS = "/config/integrations/integration/espnow2mqtt";
 // starter.py has the same ones
 export const NEW_CHIPS = {
@@ -443,7 +444,7 @@ export const AGAIN_TIMES = 3;
 export const AGAIN_WHILE = 60 * 60 * 1000;
 
 export const isProblem = (a) =>
-  ["offline", "refused", "quiet", "low_battery", "update_failed", "link_failed"].includes(a.type) ||
+  ["offline", "broker_gone", "refused", "quiet", "low_battery", "update_failed", "link_failed"].includes(a.type) ||
   (a.type === "started" && ["crash", "watchdog", "brownout"].includes(a.message)) ||
   a.type === "logged" ||
   (a.type === "call" && CALL_PROBLEMS.includes(a.result));
@@ -458,6 +459,12 @@ export const ACTIVITY = {
     (a) => `${a.bridge} went offline`,
     () => "No device can report without it. Check its power and Wi-Fi.",
   ],
+  broker_gone: [
+    "lan-disconnect",
+    () => "Home Assistant lost the MQTT broker",
+    () => "Nothing arrives without it. It may only have restarted.",
+  ],
+  broker_back: ["lan-connect", () => "The MQTT broker is back"],
   restored: [
     "backup-restore",
     (a) => `${a.bridge} got its devices from the backup`,
