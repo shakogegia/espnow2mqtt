@@ -290,7 +290,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
       aria-label="Open in Home Assistant"
       @click=${(event) => this._link(event, path)}
     >
-      ${icon("cog-outline")}
+      ${icon("home-assistant")}
     </a>`;
   }
 
@@ -311,6 +311,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
       create: () => (dialog.file ? this._renderCreated(dialog) : this._renderCreate(dialog)),
       prepare: () => this._renderPrepare(dialog),
       rename: () => this._renderRename(dialog),
+      settings: () => this._renderSettings(dialog),
       battery: () => this._renderBatteryDialog(dialog),
       forget: () => this._renderForget(dialog),
       before: () => this._renderReplaceOld(dialog),

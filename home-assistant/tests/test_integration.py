@@ -142,6 +142,7 @@ async def test_a_bridge_on_mqtt_offers_the_integration(hass, mqtt_mock):
 async def test_adding_it_by_hand_needs_mqtt(hass):
     flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert flow["reason"] == "mqtt_missing"
+    assert flow["description_placeholders"]["guide"].endswith("/start#mqtt")
 
 
 async def test_adding_it_by_hand(hass, mqtt_mock):
@@ -704,6 +705,10 @@ async def test_a_line_of_the_log_of_a_device_is_in_the_activity(entry, ready, se
     assert len(await lines(level="info", text="Started")) == 2
     assert len(await lines(level="warning")) == 2
     assert len(await lines(level="warning", text=7)) == 2
+    # Good news that ESPHome has as a warning
+    assert len(await lines(level="warning", text="component: sht4x cleared Warning flag")) == 2
+    away = "component: espnow2mqtt_device set Warning flag: no bridge answers"
+    assert len(await lines(level="warning", text=away)) == 2
 
     # A device says a line that stays true once an hour, and its line counts on
     first = entry.runtime_data.snapshot()["activity"][-2]
@@ -712,6 +717,7 @@ async def test_a_line_of_the_log_of_a_device_is_in_the_activity(entry, ready, se
     assert len(await lines(level="warning", text="sht4x: No answer")) == 2
     last = entry.runtime_data.snapshot()["activity"][-1]
     assert (last["level"], last["times"], last["since"]) == ("warning", 3, first["time"])
+    assert len(await lines(level="warning", text="component: x set Warning flag: No answer")) == 3
 
 
 async def test_the_page_gets_the_live_log_of_a_device(entry, ready, send):

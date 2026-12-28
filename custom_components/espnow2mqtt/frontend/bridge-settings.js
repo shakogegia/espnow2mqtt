@@ -7,12 +7,38 @@ import {
 } from "./words.js";
 
 export const BridgeSettings = (Base) => class extends Base {
+  // Only what this bridge can do. Without anything, its card has no button for them
+  _settings(bridge) {
+    return [
+      this._renderLedSetting(bridge),
+      this._renderAntennaSetting(bridge),
+      this._renderChannelSetting(bridge),
+      this._renderLongRangeSetting(bridge),
+      this._renderCableSetting(bridge),
+      this._renderWifiSetting(bridge),
+      this._data.has_backup_key ? this._renderBackupSetting() : nothing,
+      this._renderReplaceSetting(bridge),
+    ].filter((setting) => setting !== nothing);
+  }
+
+  _renderSettings(dialog) {
+    const bridge = this._bridge(dialog.bridge);
+    if (!bridge) return this._renderGone();
+    return html`
+      <h2 id="dialog-title">Settings of ${this._bridgeName(bridge)}</h2>
+      ${this._settings(bridge)}
+      <div class="buttons">
+        <button class="text" @click=${() => this._close()}>Close</button>
+      </div>
+    `;
+  }
+
   _openLed({ name, led }) {
     this._dialog = { ...led, kind: "led", bridge: name };
   }
 
   _renderLedSetting(bridge) {
-    if (!bridge?.online || !bridge.led?.can_set) return nothing;
+    if (!bridge.online || !bridge.led?.can_set) return nothing;
     const { pin, color } = bridge.led;
     return html`<p class="setting">
       <span>
@@ -43,7 +69,7 @@ export const BridgeSettings = (Base) => class extends Base {
   }
 
   _renderAntennaSetting(bridge) {
-    if (!bridge?.online || !bridge.antenna?.can_set) return nothing;
+    if (!bridge.online || !bridge.antenna?.can_set) return nothing;
     const { board, external, pin, isHigh, isSet } = this._antennaChoice(bridge.antenna);
     let text = "Only for boards with a built-in antenna and a socket";
     if (isSet && board >= 0) text = external ? "External, in the socket" : "Built-in";
@@ -149,7 +175,7 @@ export const BridgeSettings = (Base) => class extends Base {
   }
 
   _renderChannelSetting(bridge) {
-    if (!bridge?.online || !bridge.can_set_channel) return nothing;
+    if (!bridge.online || !bridge.can_set_channel) return nothing;
     const { channel } = bridge.health;
     return html`<p class="setting">
       <span>
@@ -168,7 +194,7 @@ export const BridgeSettings = (Base) => class extends Base {
 
   // Only a newer firmware says it, and only on a chip that has this mode
   _renderLongRangeSetting(bridge) {
-    if (!bridge?.online || typeof bridge.health.long_range !== "boolean") return nothing;
+    if (!bridge.online || typeof bridge.health.long_range !== "boolean") return nothing;
     const isOn = bridge.health.long_range;
     return html`<p class="setting">
       <span>
@@ -221,13 +247,11 @@ export const BridgeSettings = (Base) => class extends Base {
   }
 
   _renderCableSetting(bridge) {
-    if (!bridge?.online || !bridge.can_use_cable) return nothing;
+    if (!bridge.online || !bridge.can_use_cable) return nothing;
     return html`<p class="setting">
       <span>
         USB cable
-        <span class="secondary">
-          Works without Wi-Fi, if the bridge is plugged into the computer with Home Assistant
-        </span>
+        <span class="secondary">Works without Wi-Fi, at the computer that runs Home Assistant</span>
       </span>
       <button
         type="button"
@@ -240,7 +264,7 @@ export const BridgeSettings = (Base) => class extends Base {
   }
 
   _renderWifiSetting(bridge) {
-    if (!bridge?.online || !this._usb(bridge)?.can_use_wifi) return nothing;
+    if (!bridge.online || !this._usb(bridge)?.can_use_wifi) return nothing;
     return html`<p class="setting">
       <span>
         Wi-Fi
@@ -357,7 +381,7 @@ export const BridgeSettings = (Base) => class extends Base {
 
   // The card has a button for it only while the bridge is offline
   _renderReplaceSetting(bridge) {
-    if (!bridge || !this._deviceCount(bridge)) return nothing;
+    if (!this._deviceCount(bridge)) return nothing;
     return html`<p class="setting">
       <span>
         Another board

@@ -567,10 +567,10 @@ class Espnow2MqttDevice final : public Component {
   BridgeTime *time_{nullptr};
 #endif
   std::vector<e2m::Call> early_calls_;  // from automations that ran before setup()
+  bool says_packets_ = false;  // a line about packets or the bridge, which is no reason for a packet
 #ifdef USE_ESPNOW2MQTT_LOG
   void on_log_(uint8_t level, const char *line, size_t size);
   std::vector<e2m::LogLine> early_lines_;  // the same, of the log
-  bool says_packets_ = false;  // a line of the library about its packets, which is no reason for a packet
   bool send_warnings_ = false;
   bool live_log_ = false;
 #endif

@@ -505,6 +505,7 @@ TEST(home_assistant_gets_the_warnings_and_errors_of_the_log) {
   // ESPHome says this after every slow step, and nobody needs it without a cable
   boot.log.write(ESPHOME_LOG_LEVEL_WARN, "component", "sht4x took a long time for an operation (63 ms), max is 30 ms");
   boot.log.write(ESPHOME_LOG_LEVEL_WARN, "sht4x", "No answer");
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "component", "sht4x cleared Warning flag");
   boot.log.write(3, "sht4x", "For the cable only");
   boot.run(70000);
   CHECK(world->on(PREFIX + "log") == (Strings{R"({"level":"error","text":"component: sht4x was marked as failed"})",

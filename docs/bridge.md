@@ -37,6 +37,18 @@ You can also install a new version [from the browser](flash.md). If it asks, don
 
 Connect the bridge to a computer over USB and use [Connect to Wi-Fi](https://shakogegia.github.io/espnow2mqtt/flash#_2-connect-it-to-wi-fi). It keeps its devices. For a bridge that you built in ESPHome, change ESPHome's secrets and install it again.
 
+## Its settings {#settings}
+
+On the **ESP-NOW** page, the bridge's card has the button **Settings**. Before version 0.38.0, the same settings are behind the pencil on the card. You see only those that your bridge has:
+
+- its [built-in LED](led.md) and its [antenna](boards.md#antenna-pin)
+- its [Wi-Fi channel](#its-wi-fi-channel), if it is on a cable
+- [Long Range mode](range.md#long-range-mode)
+- the [connection](switch-connection.md), over Wi-Fi or a USB cable
+- the [backup key](backup.md#backup-of-the-bridge), and how to [replace the bridge](backup.md#replace-a-broken-bridge)
+
+The pencil changes its name and its area.
+
 ## Change the connection
 
 A bridge can [switch between Wi-Fi and USB](switch-connection.md) from Home Assistant. It keeps its paired devices, its name and its backup.
@@ -48,7 +60,7 @@ A Wi-Fi channel is a number from 1 to 13. The bridge and its devices only hear e
 - **A bridge on Wi-Fi** uses the channel of your router.
 - **A bridge on a USB cable or a [network cable](ethernet.md)** has its own, from 1 to 11. A new one listens for the Wi-Fi networks around it when it starts, and takes the quietest of 1, 6 and 11, which don't overlap. If it was on Wi-Fi before, it stays on your router's channel. Once it has devices, only you change its channel.
 
-To change it, click the pencil on the bridge's card, and then **Change** next to **Wi-Fi channel**. The bridge listens for a few seconds, and the page suggests a channel and says why. Your devices keep working meanwhile.
+To change it, select **Settings** on the bridge's card, and then **Change** next to **Wi-Fi channel**. The bridge listens for a few seconds, and the page suggests a channel and says why. Your devices keep working meanwhile.
 
 The bridge hears only Wi-Fi. It can't hear Zigbee, a microwave, or a board that sends badly on one channel. So the page also looks at your devices: if they get through well, it suggests to stay, and if many of their packets get lost or they are all gone, it suggests another channel.
 

@@ -46,7 +46,7 @@ This shows that the bridge works before you change your own devices. [Install th
 Until you pair it, the device doesn't show up in Home Assistant.
 
 1. Put the device within about a meter of the bridge, and leave it on. Any USB power will do.
-2. In Home Assistant, open **ESP-NOW** in the sidebar and select **Pair new device**. A countdown of 2 minutes starts.
+2. In Home Assistant, open **ESP-NOW** in the sidebar, and select **Pair new device** and then **Start pairing**. A countdown of 2 minutes starts.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">

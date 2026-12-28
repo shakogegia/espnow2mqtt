@@ -106,6 +106,11 @@ LIVE_LEVELS = (*LEVELS, "info", "debug")
 LIVE_KEY = "live_log"
 LIVE_LINES = 100
 LINE_WHILE = timedelta(days=1)
+# ESPHome warns that a warning is over, too. The other line is about the bridge that was away
+NOISE = re.compile(
+    r"component: .* cleared (Warning|Error) flag"
+    r"|component: espnow2mqtt_device set Warning flag: no bridge answers"
+)
 
 # A button would soon push everything else out, so what devices do has its own list
 DOINGS = ("event", "tag", "call")
@@ -1360,7 +1365,8 @@ class Hub:
             line = {"time": dt_util.utcnow().isoformat(), "level": level, "text": text}
             self._live.setdefault(mac, deque(maxlen=LIVE_LINES)).append(line)
             self._changed()
-        if level not in LEVELS:
+        # Devices with a version before 0.38.0 send these
+        if level not in LEVELS or NOISE.fullmatch(text):
             return
         # A device says a line that stays true once an hour, so its line counts on
         more: dict[str, Any] = {}

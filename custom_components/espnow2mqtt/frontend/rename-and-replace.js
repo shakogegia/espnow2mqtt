@@ -11,8 +11,8 @@ export const RenameAndReplace = (Base) => class extends Base {
     return this._data.devices.find((d) => d.mac === dialog.mac);
   }
 
-  _openRename(id, name, ownName, bridge) {
-    this._dialog = { kind: "rename", id, name, ownName, bridge };
+  _openRename(id, name, ownName) {
+    this._dialog = { kind: "rename", id, name, ownName };
   }
 
   // What the user changed in the fields for the name and the area.
@@ -71,14 +71,6 @@ export const RenameAndReplace = (Base) => class extends Base {
       </label>
       <p class="hint">Leave it empty to use its own name, ${dialog.ownName}.</p>
       ${this._renderArea(dialog.id)}
-      ${this._renderLedSetting(this._bridge(dialog.bridge))}
-      ${this._renderAntennaSetting(this._bridge(dialog.bridge))}
-      ${this._renderChannelSetting(this._bridge(dialog.bridge))}
-      ${this._renderLongRangeSetting(this._bridge(dialog.bridge))}
-      ${this._renderCableSetting(this._bridge(dialog.bridge))}
-      ${this._renderWifiSetting(this._bridge(dialog.bridge))}
-      ${dialog.bridge && this._data.has_backup_key ? this._renderBackupSetting() : nothing}
-      ${this._renderReplaceSetting(this._bridge(dialog.bridge))}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
