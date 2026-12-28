@@ -388,6 +388,10 @@ export const styles = css`
   .row:focus-visible {
     outline-offset: -2px;
   }
+  /* It only gets the focus so that Tab goes on from there */
+  h1:focus-visible {
+    outline: none;
+  }
   .name strong,
   .name small {
     display: block;

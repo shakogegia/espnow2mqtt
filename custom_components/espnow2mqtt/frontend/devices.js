@@ -272,10 +272,11 @@ export const Devices = (Base) => class extends Base {
           }
           const direct = ways.get("") ?? [];
           ways.delete("");
+          const known = this._data.mqtt_connected; // without the broker, nobody knows
           return html`<div class="root">
-              <span class="tint ${bridge.online ? "good" : "bad"}">${icon("access-point")}</span>
+              <span class="tint ${bridge.online ? "good" : known ? "bad" : ""}">${icon("access-point")}</span>
               <strong class="grow">${this._bridgeName(bridge)}</strong>
-              ${bridge.online ? nothing : html`<small>Offline</small>`}
+              ${bridge.online || !known ? nothing : html`<small>Offline</small>`}
             </div>
             <ul>
               ${nodes(direct)}

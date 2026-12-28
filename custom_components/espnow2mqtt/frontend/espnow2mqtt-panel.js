@@ -4,7 +4,7 @@
 
 import { LitElement, html, nothing } from "./lit.js";
 import { styles } from "./styles.js";
-import { DOMAIN, HOME, DOCS, icon, changes } from "./words.js";
+import { DOMAIN, HOME, DOCS, MQTT_SETTINGS, icon, changes } from "./words.js";
 import { Status } from "./status.js";
 import { Firmware } from "./firmware.js";
 import { Bridge } from "./bridge.js";
@@ -86,13 +86,23 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
 
   updated(changed) {
     const dialog = this.renderRoot.querySelector("dialog");
-    if (dialog && !dialog.open) dialog.showModal();
+    if (dialog && !dialog.open) {
+      this._opener = this.renderRoot.activeElement;
+      dialog.showModal();
+    }
+    const title = this.renderRoot.querySelector("h1");
+    const lostFocus = [null, title].includes(this.renderRoot.activeElement);
+    if (changed.get("_dialog") && !this._dialog && lostFocus) this._opener?.focus({ preventScroll: true });
     // Home Assistant leaves the window where it was
     const from = changed.get("route")?.path;
     const mac = this._macIn(this.route?.path);
     if (from !== undefined && this._macIn(from) !== mac) {
       window.scrollTo(0, mac === undefined ? (this._listAt ?? 0) : 0);
       this._follows = undefined;
+      // Someone who uses the keyboard goes on from the new page, or from the device that was open
+      const row = `.devices a[href="${HOME}/device/${this._macIn(from)}"]`;
+      const next = (mac === undefined && this.renderRoot.querySelector(row)) || title;
+      if (lostFocus) next?.focus({ preventScroll: true });
     }
     // The button for it can be far below on a phone
     const progress = this._follows === mac && this.renderRoot.querySelector(".progress");
@@ -209,7 +219,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
     }
     return html`<header>
       ${button}
-      <h1>${mac ? (device ? this._name(device) : "Device") : "ESP-NOW"}</h1>
+      <h1 tabindex="-1">${mac ? (device ? this._name(device) : "Device") : "ESP-NOW"}</h1>
       <a class="icon" href=${DOCS} target="_blank" rel="noreferrer" aria-label="Help">
         ${icon("help-circle-outline")}
       </a>
@@ -238,18 +248,27 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
     return html`
       ${data.mqtt_connected
         ? nothing
-        : this._renderAlert("bad", "Home Assistant is not connected to the MQTT broker. This page shows what it knew last.")}
+        : this._renderNoBroker()}
       ${data.finds_devices ? nothing : this._renderNoDiscovery()}
       ${device ? this._renderDevice(device) : this._renderOverview(data)}
     `;
   }
 
+  _renderNoBroker() {
+    return this._renderAlert(
+      "bad",
+      html`Home Assistant is not connected to the MQTT broker, so nothing new arrives. Check if the
+        broker runs, and if its address and login are right in
+        <a href=${MQTT_SETTINGS} @click=${(event) => this._link(event, MQTT_SETTINGS)}>the MQTT integration</a>. Until
+        then, this page shows what it knew last.`,
+    );
+  }
+
   _renderNoDiscovery() {
-    const path = "/config/integrations/integration/mqtt";
     return this._renderAlert(
       "bad",
       html`Devices get no entities, because Home Assistant doesn't look for them. In the options of
-        <a href=${path} @click=${(event) => this._link(event, path)}>the MQTT integration</a>, turn on
+        <a href=${MQTT_SETTINGS} @click=${(event) => this._link(event, MQTT_SETTINGS)}>the MQTT integration</a>, turn on
         discovery and set the discovery prefix to homeassistant.`,
     );
   }
