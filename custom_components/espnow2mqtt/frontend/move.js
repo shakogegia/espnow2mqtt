@@ -10,6 +10,7 @@ export const Move = (Base) => class extends Base {
     const { moves, devices, max_devices: most } = bridge.health;
     if (!bridge.online) return "offline";
     if (!moves) return "needs its update";
+    if (bridge.backup_state === "unreadable") return "needs its backup key";
     return most && devices >= most ? "full" : "";
   }
 
@@ -64,6 +65,7 @@ export const Move = (Base) => class extends Base {
       hint = {
         offline: `${this._bridgeName(to)} is offline.`,
         full: `${this._bridgeName(to)} has no room for another device.`,
+        "needs its backup key": `${this._bridgeName(to)} found a backup of earlier devices that it can't open. Enter the key of that backup on its page first.`,
       }[this._moveObstacle(to)] ?? `${this._bridgeName(to)} needs a newer version for this. Install its update first.`;
     }
     return html`<form @submit=${save}>

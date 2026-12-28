@@ -19,6 +19,10 @@ constexpr uint32_t kSayAgainMs = 1000;
 constexpr uint32_t kAskForMs = 5000;    // until the other bridge is ready
 constexpr uint32_t kGiveForMs = 6000;   // until it has the device
 constexpr uint32_t kExpectForMs = 15000;
+// A question within this time is the same one again, and a later one is for another try
+constexpr uint32_t kSameQuestionMs = 6000;
+static_assert(kAskForMs < kSameQuestionMs);
+static_assert(kSameQuestionMs + kRequestLifetimeMs + kGiveForMs <= kExpectForMs);
 // With the description. A bridge on a USB cable can't get more in one message
 constexpr size_t kMaxSettings = 5000;
 
@@ -31,22 +35,6 @@ constexpr uint8_t kAsksBack = 3;
 constexpr size_t kMaxMoved = 16;
 
 constexpr std::string_view kIfSilent = "if_silent";
-
-std::string challenge_text(const Challenge& challenge) {
-  uint64_t number = 0;
-  for (const uint8_t byte : challenge) number = number << 8 | byte;
-  return mark_text(number);
-}
-
-std::optional<Challenge> parse_challenge(std::string_view text) {
-  const std::optional<uint64_t> number = parse_mark(text);
-  if (!number) return std::nullopt;
-  Challenge challenge;
-  for (size_t i = 0; i < challenge.size(); ++i) {
-    challenge[i] = static_cast<uint8_t>(*number >> (8 * (challenge.size() - 1 - i)));
-  }
-  return challenge;
-}
 
 void say(const std::string& bridge, std::string text, Effects& out) {
   out.publish.push_back(Publish{BridgeId({}, bridge).topic(kMovePart), std::move(text), false, true});
@@ -114,7 +102,7 @@ void Bridge::continue_move(uint64_t now, Effects& out) {
 Result<std::string> Bridge::handover_of(const Mac& mac, const Device& device) const {
   Handover handover;
   handover.challenge = *move_->challenge;
-  handover.epoch = reserved_epoch_;
+  handover.epoch = move_->epoch;
   handover.mac = mac;
   handover.key = device.key;
   handover.stays_awake = device.stays_awake;
@@ -125,10 +113,28 @@ Result<std::string> Bridge::handover_of(const Mac& mac, const Device& device) co
   return seal_handover(*backup_key_, handover);
 }
 
-void Bridge::on_move_ready(const Challenge& challenge, uint64_t now, Effects& out) {
+// Only the first answer counts, or somebody who sends more of them could keep this bridge silent.
+void Bridge::on_move_ready(std::string_view text, uint64_t now, Effects& out) {
+  const Result<Offer> offer = open_offer(*backup_key_, text);
+  if (!offer) return end_move(error_name(offer.error()), out);
+  if (offer->mac != move_->mac) return;
+  uint32_t random = 0;
+  if (!fill_random(reinterpret_cast<uint8_t*>(&random), sizeof random)) {
+    return end_move(error_name(Error::CryptoFailed), out);
+  }
+  const uint32_t highest = std::max(reserved_epoch_, given_epoch_);
+  const Result<uint32_t> epoch = epoch_after_handover(highest, *offer, random);
+  if (!epoch) return end_move(error_name(epoch.error()), out);
   // So one that listens notices at once that it has to search, and not at its next Hello
-  if (!move_->challenge) nudge(devices_.at(move_->mac), now, out);
-  move_->challenge = challenge;
+  nudge(devices_.at(move_->mac), now, out);
+  move_->challenge = offer->challenge;
+  move_->epoch = *epoch;
+  // In the flash and in the backup before the other bridge has the key. If this one never hears
+  // of that, it has to know it for the next move.
+  move_->given_before = given_epoch_;
+  given_epoch_ = std::max({given_epoch_, *epoch, offer->highest});
+  out.given_epoch = given_epoch_;
+  publish_backup(out);
   // The device may still repeat a packet that this bridge has used. The other bridge would
   // use it too, and one press would count twice.
   const std::optional<Contact>& contact = devices_.at(move_->mac).contact;
@@ -155,6 +161,10 @@ void Bridge::device_left(const Mac& mac, const Key& key, std::optional<Seq> last
   if (!move_ || move_->mac != mac) return;
   if (moved_.size() >= kMaxMoved) moved_.erase(moved_.begin());
   moved_.insert_or_assign(mac, Moved{key, move_->to, epoch_, last});
+  if (move_->challenge) {
+    given_epoch_ = move_->given_before;
+    out.given_epoch = given_epoch_;
+  }
   end_move("moved", out);
 }
 
@@ -212,10 +222,8 @@ void Bridge::on_move(std::string_view text, uint64_t now, Effects& out) {
       return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
     });
     end_move(is_name ? std::string(text).c_str() : "BadValue", out);
-  } else if (word == "ready") {
-    const std::optional<Challenge> challenge = parse_challenge(text);
-    // The same one is the answer to a question that was asked twice
-    if (challenge && move_->challenge != challenge) on_move_ready(*challenge, now, out);
+  } else if (word == "ready" && !move_->challenge) {
+    on_move_ready(text, now, out);
   }
 }
 
@@ -226,17 +234,21 @@ void Bridge::on_move_asked(const Mac& mac, const std::string& by, uint64_t now, 
   std::optional<Error> refusal;
   if (!backup_key_) {
     refusal = Error::NoBackupKey;
+  } else if (!unreadable_backup_.empty()) {
+    refusal = Error::UnreadableBackup;  // or the first device would push out the backup of others
   } else if (known != devices_.end() && !known->second.elsewhere) {
     refusal = Error::AlreadyPaired;
+  } else if (expected_ && expected_->from != by && now - expected_->since < kExpectForMs) {
+    refusal = Error::Busy;
   } else if (device_count() >= kMaxDevices) {
     refusal = Error::TooManyDevices;
   } else if (!has_room_for(kUsualDescription)) {
     refusal = Error::NoMemory;
   }
   const bool same = expected_ && expected_->mac == mac && expected_->from == by &&
-                    now < expected_->until;
+                    now - expected_->since < kSameQuestionMs;
   if (!refusal && !same) {
-    Expected expected{mac, by, {}, 0};
+    Expected expected{mac, by, {}, now};
     if (fill_random(expected.challenge.data(), expected.challenge.size())) {
       expected_ = std::move(expected);
     } else {
@@ -245,13 +257,17 @@ void Bridge::on_move_asked(const Mac& mac, const std::string& by, uint64_t now, 
   }
   const std::string start = own_.name + " " + mac_text(mac) + " ";
   if (refusal) return say(by, "refused " + start + error_name(*refusal), out);
-  expected_->until = now + kExpectForMs;
-  say(by, "ready " + start + challenge_text(expected_->challenge), out);
+  const Result<std::string> offer = seal_offer(
+      *backup_key_,
+      {expected_->challenge, mac, epoch_, std::max(reserved_epoch_, given_epoch_)});
+  if (!offer) return say(by, "refused " + start + error_name(offer.error()), out);
+  say(by, "ready " + start + *offer, out);
 }
 
 void Bridge::on_handover(const std::string& by, std::string_view text, uint64_t now,
                          Effects& out) {
-  if (!expected_ || expected_->from != by || now >= expected_->until || !backup_key_) return;
+  if (!expected_ || expected_->from != by || !backup_key_) return;
+  if (now - expected_->since >= kExpectForMs) return;
   const Mac mac = expected_->mac;
   const auto refuse = [&](Error reason) {
     out.refused = reason;
@@ -268,13 +284,11 @@ void Bridge::on_handover(const std::string& by, std::string_view text, uint64_t 
   if (!has_room_for(std::max(kUsualDescription, handover->description.size()))) {
     return refuse(Error::NoMemory);
   }
-  uint32_t random = 0;
-  if (!fill_random(reinterpret_cast<uint8_t*>(&random), sizeof random)) {
-    return refuse(Error::CryptoFailed);
+  // It is either the epoch that this bridge has, or far above all that it may use
+  if (handover->epoch > epoch_ && handover->epoch <= std::max(reserved_epoch_, given_epoch_)) {
+    return refuse(Error::BadValue);
   }
-  const Result<uint32_t> epoch = epoch_after_handover(handover->epoch, epoch_, random);
-  if (!epoch) return refuse(epoch.error());
-  take_device(*handover, *epoch, now, out);
+  take_device(*handover, std::max(handover->epoch, epoch_), now, out);
 }
 
 void Bridge::take_device(const Handover& handover, uint32_t epoch, uint64_t now, Effects& out) {

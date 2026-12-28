@@ -10,6 +10,7 @@ namespace {
 
 constexpr std::string_view kBackupMark = "e2m-backup-1:";
 constexpr std::string_view kHandoverMark = "e2m-move-1:";
+constexpr std::string_view kOfferMark = "e2m-ready-1:";
 constexpr size_t kSaltSize = 16;
 constexpr size_t kMaxPlain = 4096;
 constexpr uint32_t kMinEpochJump = 0x1000000;
@@ -117,6 +118,29 @@ Result<uint32_t> epoch_after_restore(uint32_t in_backup, uint32_t own, uint32_t 
   return highest + jump;
 }
 
+Result<std::string> seal_offer(const BackupKey& key, const Offer& offer) {
+  Writer w(64);
+  w.bytes(offer.challenge);
+  w.bytes(offer.mac);
+  w.u32(offer.epoch);
+  w.u32(offer.highest);
+  Result<Bytes> plain = std::move(w).finish();
+  return plain ? seal_text(key, kOfferMark, *plain) : plain.error();
+}
+
+Result<Offer> open_offer(const BackupKey& key, std::string_view text) {
+  Result<Bytes> plain = open_text(key, kOfferMark, text);
+  if (!plain) return plain.error();
+  Reader r(*plain);
+  Offer offer;
+  offer.challenge = r.array<8>();
+  offer.mac = r.array<6>();
+  offer.epoch = r.u32();
+  offer.highest = r.u32();
+  if (Result<void> status = r.finish(); !status) return status.error();
+  return offer;
+}
+
 Result<std::string> seal_handover(const BackupKey& key, const Handover& handover) {
   Writer w(kMaxHandover);
   w.bytes(handover.challenge);
@@ -149,15 +173,14 @@ Result<Handover> open_handover(const BackupKey& key, std::string_view text) {
   return handover;
 }
 
-Result<uint32_t> epoch_after_handover(uint32_t of_old_bridge, uint32_t own, uint32_t random) {
+Result<uint32_t> epoch_after_handover(uint32_t highest, const Offer& offer, uint32_t random) {
   const uint32_t jump = kMinHandoverJump + (random & kRandomHandoverEpochs);
+  const uint32_t above = std::max(highest, offer.highest);
   // Room for a restore of the backup after it
-  if (of_old_bridge >= UINT32_MAX - 2 * kMinEpochJump - kRandomEpochs - jump) {
-    return Error::OutOfCounters;
-  }
-  // Without a distance to the old bridge, the epochs that it reserves next would be the same
-  if (own >= of_old_bridge && own - of_old_bridge >= kMinHandoverJump) return own;
-  return of_old_bridge + jump;
+  if (above >= UINT32_MAX - 2 * kMinEpochJump - kRandomEpochs - jump) return Error::OutOfCounters;
+  // Many devices that move one after the other need only one jump
+  if (offer.epoch >= highest && offer.epoch - highest >= kMinHandoverJump) return offer.epoch;
+  return above + jump;
 }
 
 }  // namespace e2m

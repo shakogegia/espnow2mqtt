@@ -1001,16 +1001,22 @@ A device moves without a new pairing when its bridge gives its key to another on
 | Sent by | Message | Meaning |
 |---|---|---|
 | Old bridge | `ask <from> <mac>` | Can you take this device? Every second, for at most 5 seconds |
-| New bridge | `ready <from> <mac> <challenge>` | Yes. The challenge is 8 random bytes in hex. It counts once and for 15 seconds |
-| New bridge | `refused <from> <mac> <error>` | No, with the name of the error, such as `TooManyDevices` |
+| New bridge | `ready <from> <mac> <text>` | Yes, with its challenge and its epochs |
+| New bridge | `refused <from> <mac> <error>` | No, with the name of the error, such as `TooManyDevices`, `Busy` while it waits for the device of another bridge, or `UnreadableBackup` while there is a backup under its name that it can't open |
 | Old bridge | `give <from> <text>` | The device. Every second, for at most 6 seconds |
 
-1. After `ready`, the old bridge sends the device a [`Nudge`](#nudge) and is silent for it from then on: it sends the device nothing and accepts nothing from it. It waits until 3 seconds have passed since the last packet that it accepted, so that the new bridge can't accept the same one again.
-2. `give` has the device, encrypted like a [backup](#backup-message) with `e2m-move-1:` as the prefix. The plaintext is the challenge (8 bytes), the highest `epoch` that the old bridge has reserved (`u32`), the device's MAC address (6) and key (16), a byte with bit 0 set if the device is always on, the length of the settings that wait for it (`u16`), these settings, and its description if the bridge has one.
-3. The new bridge checks the challenge and the MAC address. If its own epoch isn't at least 1048576 higher than the one in the message, it goes on with the epoch in the message plus 1048576 plus a random number of 20 bits, for all of its devices. It saves the epoch, then the device, and then publishes itself as the [owner](#owner-of-a-device) and announces the device.
-4. The old bridge sees the same mark with a higher epoch, deletes the key and publishes `<mac> <new bridge> moved` to `espnow2mqtt/<name>/move_result`. If the move doesn't work, it publishes the name of the error in place of `moved`, such as `NoAnswer`, `NoBackupKey` or `AuthFailed`.
+The texts of `ready` and `give` are encrypted like a [backup](#backup-message), with `e2m-ready-1:` and `e2m-move-1:` as the prefixes.
 
-If the old bridge hears no owner in time, it serves the device again. The message can still come later, and until then the distance between the epochs keeps the nonces of the two apart.
+1. The new bridge makes a challenge of 8 random bytes. It counts once, and only for 15 seconds, however often the old bridge asks. The plaintext of `ready` is the challenge, the device's MAC address (6), the `epoch` that the new bridge uses now (`u32`), and the highest one that it has reserved or knows from an earlier move (`u32`).
+2. Only the first `ready` counts. The old bridge chooses the `epoch` with which the new one has to begin, as described below. It saves this epoch and publishes its own backup with it before it gives the key away.
+3. The old bridge sends the device a [`Nudge`](#nudge) and is silent for it from then on, for at most 9 seconds: it sends the device nothing and accepts nothing from it. It waits until 3 seconds have passed since the last packet that it accepted, so that the new bridge can't accept the same one again.
+4. The plaintext of `give` is the challenge (8 bytes), the `epoch` for the new bridge (`u32`), the device's MAC address (6) and key (16), a byte with bit 0 set if the device is always on, the length of the settings that wait for it (`u16`), these settings, and its description if the bridge has one.
+5. The new bridge checks the challenge and the MAC address. If the epoch in the message is higher than its own, it goes on with that one for all of its devices. It saves the epoch, then the device, and then publishes itself as the [owner](#owner-of-a-device) and announces the device.
+6. The old bridge sees the same mark with a higher epoch, deletes the key and publishes `<mac> <new bridge> moved` to `espnow2mqtt/<name>/move_result`. If the move doesn't work, it publishes the name of the error in place of `moved`, such as `NoAnswer`, `NoBackupKey` or `AuthFailed`.
+
+**The epoch.** If the old bridge hears no owner in time, it serves the device again, while the new one may have the key too. The user may then move the device to a third bridge. So each bridge that gets the key begins far above all that may have had it before. The old bridge knows the highest `epoch` of those: the higher one of what it has reserved and what it saved in an earlier move that got no answer. If the new bridge already uses an epoch that is at least 1048576 higher, it keeps that one. Otherwise, it gets the highest `epoch` that either of the two knows, plus 1048576, plus a random number of 20 bits. When the old bridge hears that the move worked, it saves the value from before this move again, because it has deleted its own copy of the key.
+
+The message of the new owner can still come later. The one with the highest epoch keeps the device, and that is the one of the last move.
 
 The device notices that its bridge doesn't answer and [searches](#finding-the-bridge) for it. Half of its tries are broadcasts, and the new bridge answers one with the device's key, as after a restore. So this works with every device that can follow a restored backup.
 
@@ -1373,7 +1379,7 @@ A bridge with a backup key publishes this text, retained, after every connect an
 "e2m-backup-1:" | base64(salt | ciphertext | tag)
 ```
 
-The plaintext is the bridge's MAC address (6 bytes), the highest `epoch` that it has reserved (`u32`), the number of devices (`u8`), and for each device its MAC address (6) and key (16).
+The plaintext is the bridge's MAC address (6 bytes), the highest `epoch` that it has reserved or knows from an earlier [move](#move-to-another-bridge) (`u32`), the number of devices (`u8`), and for each device its MAC address (6) and key (16).
 
 ```
 prefix = "e2m-backup-1:"

@@ -26,6 +26,7 @@ struct Board {
   bool may_rename = true;
   bool backup = false;
   uint32_t epoch = 10;  // the highest that a boot has reserved
+  uint32_t given_epoch = 0;
   std::map<Mac, SavedDevice> devices{};
 
   std::unique_ptr<Bridge> bridge{};
@@ -52,6 +53,7 @@ struct Broker {
 
   void boot(Board& board) {
     board.bridge = std::make_unique<Bridge>(board.id, board.epoch + 1, now, board.may_rename);
+    board.bridge->set_given_epoch(board.given_epoch);
     board.epoch += kEpochBlock;
     for (const auto& [mac, saved] : board.devices) board.bridge->restore({mac, saved});
     if (board.backup) board.bridge->enable_backup(kKey, board.devices.empty());
@@ -87,6 +89,7 @@ struct Broker {
 
   void carry_out(Board& board, const Effects& effects) {
     if (effects.epoch) board.epoch = *effects.epoch;
+    if (effects.given_epoch) board.given_epoch = *effects.given_epoch;
     board.news.insert(board.news.end(), effects.news.begin(), effects.news.end());
     for (const DeviceRecord& record : effects.save) board.devices[record.mac] = record.saved;
     for (const Mac& mac : effects.erase) board.devices.erase(mac);

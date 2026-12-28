@@ -3635,6 +3635,11 @@ def test_it_says_what_a_move_changes_and_why_it_can_not_be(page):
             "Garage (full)",
             "Garage has no room for another device.",
         ),
+        (
+            {"backup_state": "unreadable"},
+            "Garage (needs its backup key)",
+            "Enter the key of that backup on its page first.",
+        ),
     ):
         shows(garage=garage)
         expect(dialog.get_by_role("option")).to_have_text(option)

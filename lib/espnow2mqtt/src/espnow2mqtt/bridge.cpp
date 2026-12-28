@@ -229,7 +229,7 @@ void Bridge::publish_backup(Effects& out) {
     publish({own_.topic(kOldBackupPart), std::move(unreadable_backup_)}, true, out);
     unreadable_backup_.clear();
   }
-  Backup backup{own_.mac, reserved_epoch_, {}};
+  Backup backup{own_.mac, std::max(reserved_epoch_, given_epoch_), {}};
   for (const auto& [mac, device] : devices_) backup.devices.push_back({mac, device.key});
   Result<std::string> sealed = seal_backup(*backup_key_, backup);
   backup_error_.reset();

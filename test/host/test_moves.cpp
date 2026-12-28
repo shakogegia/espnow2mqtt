@@ -477,10 +477,203 @@ TEST(a_bridge_says_why_a_device_can_not_move) {
            std::string("TooManyDevices"));
 }
 
-TEST(the_epoch_after_a_move_is_above_what_the_old_bridge_uses) {
-  CHECK(*epoch_after_handover(5000, 11, 0) == 5000u + 0x100000);
-  CHECK(*epoch_after_handover(5000, 11, 0xFFFFFFFF) == 5000u + 0x1FFFFF);
+TEST(the_epoch_after_a_move_is_above_all_that_had_the_key) {
+  const auto after = [](uint32_t highest, uint32_t epoch, uint32_t may_use, uint32_t random) {
+    return epoch_after_handover(highest, Offer{{}, {}, epoch, may_use}, random);
+  };
+  CHECK(*after(5000, 11, 1034, 0) == 5000u + 0x100000);
+  CHECK(*after(5000, 11, 1034, 0xFFFFFFFF) == 5000u + 0x1FFFFF);
   // Many devices that move one after the other need only one jump
-  CHECK(*epoch_after_handover(5000, 5000 + 0x100000, 7) == 5000u + 0x100000);
-  CHECK_ERROR(epoch_after_handover(0xFE000000, 1, 0), Error::OutOfCounters);
+  CHECK(*after(5000, 5000 + 0x100000, 5000 + 0x100000 + 1023, 7) == 5000u + 0x100000);
+  // Too close, so it has to be above what the new bridge may use too
+  CHECK(*after(5000, 6000, 7023, 0) == 7023u + 0x100000);
+  CHECK_ERROR(after(0xFE000000, 1, 1, 0), Error::OutOfCounters);
+  CHECK_ERROR(after(1, 1, 0xFE000000, 0), Error::OutOfCounters);
+}
+
+// Three bridges, and messages that somebody holds back or makes up
+
+namespace {
+
+const Mac kAttic = {0x34, 0x85, 0x18, 0x00, 0x00, 0x03};
+const std::string kToGarage = "espnow2mqtt/garage/move";
+
+struct Three {
+  Broker broker;
+  rig::Device device = hall_device();
+  Board* house;
+  Board* garage;
+  Board* attic;
+
+  Three() {
+    house = &broker.add(kHouse, {device});
+    garage = &broker.add(kGarage, {}, "garage");
+    attic = &broker.add(kAttic, {}, "attic");
+    house->epoch = 5000;
+    for (Board* board : {house, garage, attic}) {
+      board->backup = true;
+      broker.boot(*board);
+    }
+    broker.run(8000);
+  }
+
+  bool has(const Board* board) const { return board->devices.count(device.mac) != 0; }
+  void order(const std::string& to) { broker.publish({kNode + "set/e2m_move", to, false, true}); }
+
+  std::string last(const std::string& topic) const {
+    std::string text;
+    for (const Publish& p : broker.log) {
+      if (p.topic == topic) text = p.payload;
+    }
+    return text;
+  }
+  std::string result() const { return last("espnow2mqtt/bridge/move_result"); }
+
+  // Its messages about it, and those that the house would get, are lost
+  void take_and_vanish(Board& taker, const std::string& name) {
+    const std::string owner = broker.retained[owner_topic(device.mac)];
+    order(name);
+    for (int i = 0; i < 2000 && !has(&taker); ++i) broker.run(10);
+    CHECK(has(&taker));
+    broker.retained[owner_topic(device.mac)] = owner;
+    house->inbox.clear();
+    taker.connected = false;
+    taker.bridge->on_mqtt_disconnected();
+    broker.run(20000);
+    CHECK_EQ(result(), "246f28a1b2c3 " + name + " NoAnswer");
+    CHECK(has(house));
+  }
+};
+
+}  // namespace
+
+TEST(a_bridge_that_took_a_device_unheard_never_shares_an_epoch_with_the_next_one) {
+  for (const bool power_cut : {false, true}) {
+    Three home;
+    home.take_and_vanish(*home.garage, "garage");
+    if (power_cut) {
+      home.broker.boot(*home.house);
+      home.broker.run(8000);
+    }
+    home.order("attic");
+    home.broker.run(20000);
+    CHECK_EQ(home.result(), std::string("246f28a1b2c3 attic moved"));
+    CHECK(home.has(home.attic) && !home.has(home.house));
+    CHECK(home.attic->epoch > home.garage->epoch);
+    CHECK(home.attic->epoch - home.garage->epoch >= 0x100000 - kEpochBlock);
+    // The last move counts, also for the one that comes back
+    home.broker.connect(*home.garage);
+    home.broker.run(20000);
+    CHECK(home.has(home.attic) && !home.has(home.garage));
+    CHECK_EQ(home.broker.owner_of(home.device), mac_text(kAttic));
+  }
+}
+
+TEST(a_bridge_with_a_high_epoch_goes_above_one_that_took_the_device_unheard) {
+  // Without the epochs of the attic, the house couldn't know that this one is too close
+  Three home;
+  home.take_and_vanish(*home.garage, "garage");
+  home.attic->epoch = home.garage->epoch + 100;
+  home.broker.boot(*home.attic);
+  home.broker.run(8000);
+  home.order("attic");
+  home.broker.run(20000);
+  CHECK(home.has(home.attic) && !home.has(home.house));
+  CHECK(home.attic->epoch - home.garage->epoch >= 0x100000 - kEpochBlock);
+}
+
+TEST(a_new_bridge_from_the_backup_goes_above_one_that_took_the_device_unheard) {
+  Three home;
+  home.take_and_vanish(*home.garage, "garage");
+  const std::string text = home.broker.retained["espnow2mqtt/bridge/backup"];
+  const Result<Backup> backup = open_backup(kKey, text);
+  REQUIRE_OK(backup);
+  CHECK(backup->epoch + kEpochBlock > home.garage->epoch);
+}
+
+TEST(a_move_that_worked_costs_the_old_bridge_no_epochs) {
+  Three home;
+  const uint32_t before = home.house->epoch;
+  home.order("garage");
+  home.broker.run(20000);
+  CHECK_EQ(home.result(), std::string("246f28a1b2c3 garage moved"));
+  CHECK(home.house->epoch == before && home.house->given_epoch == 0);
+  const Result<Backup> backup =
+      open_backup(kKey, home.broker.retained["espnow2mqtt/bridge/backup"]);
+  REQUIRE_OK(backup);
+  CHECK(backup->epoch == before && backup->devices.empty());
+}
+
+TEST(a_handover_that_comes_late_is_of_no_use_however_often_somebody_asks) {
+  Three home;
+  home.order("garage");
+  while (home.last("espnow2mqtt/bridge/move").rfind("ready", 0) != 0) home.broker.run(10);
+  home.garage->subscribed.erase(kToGarage);  // somebody keeps each one back
+  home.broker.run(12000);
+  const std::string give = home.last(kToGarage);
+  CHECK_EQ(give.substr(0, 5), std::string("give "));
+  home.garage->subscribed.insert(kToGarage);
+  for (int i = 0; i < 20; ++i) {
+    home.broker.publish({kToGarage, "ask bridge 246f28a1b2c3", false, true});
+    home.broker.run(1000);
+  }
+  home.broker.publish({kToGarage, give, false, true});
+  home.broker.run(1000);
+  CHECK(!home.has(home.garage) && home.has(home.house));
+}
+
+TEST(nobody_can_keep_a_bridge_silent) {
+  Three home;
+  home.garage->subscribed.erase(kToGarage);
+  const auto ready = [](uint8_t number, const BackupKey& key) {
+    const Offer offer{{number}, hall_device().mac, 1, 1024};
+    return Publish{"espnow2mqtt/bridge/move", "ready garage 246f28a1b2c3 " + *seal_offer(key, offer),
+                   false, true};
+  };
+  // Without the key, it only ends the move
+  home.order("garage");
+  home.broker.run(500);
+  home.broker.publish(ready(1, BackupKey{9}));
+  home.broker.run(500);
+  CHECK_EQ(home.result(), std::string("246f28a1b2c3 garage AuthFailed"));
+  CHECK(home.house->given_epoch == 0);
+  // With one that somebody kept, it takes no longer than any other move
+  home.order("garage");
+  home.broker.run(500);
+  for (uint8_t i = 1; i <= 4; ++i) {
+    home.broker.publish(ready(i, kKey));
+    home.broker.run(3000);
+  }
+  CHECK_EQ(home.result(), std::string("246f28a1b2c3 garage NoAnswer"));
+  const size_t before = home.broker.sent.size();
+  home.broker.hears(*home.house, home.device, 42);
+  CHECK(home.broker.sent.size() > before);
+}
+
+TEST(a_bridge_expects_one_device_at_a_time) {
+  Three home;
+  home.order("garage");
+  while (home.last("espnow2mqtt/bridge/move").rfind("ready", 0) != 0) home.broker.run(10);
+  home.broker.publish({kToGarage, "ask attic 246f28a1b2ff", false, true});
+  home.broker.run(500);
+  CHECK_EQ(home.last("espnow2mqtt/attic/move"), std::string("refused garage 246f28a1b2ff Busy"));
+  home.broker.run(15000);
+  CHECK_EQ(home.result(), std::string("246f28a1b2c3 garage moved"));
+}
+
+TEST(a_bridge_that_can_not_read_its_backup_takes_no_device) {
+  Three home;
+  Board& shed = home.broker.add({0x34, 0x85, 0x18, 0x00, 0x00, 0x09}, {}, "shed");
+  shed.backup = true;
+  const std::string topic = "espnow2mqtt/shed/backup";
+  const Backup of_dead_bridge{{1, 2, 3, 4, 5, 6}, 77, {{other_device().mac, other_device().key}}};
+  const std::string text = *seal_backup(BackupKey{9}, of_dead_bridge);
+  home.broker.retained[topic] = text;
+  home.broker.boot(shed);
+  home.broker.run(8000);
+  home.order("shed");
+  home.broker.run(15000);
+  CHECK_EQ(home.result(), std::string("246f28a1b2c3 shed UnreadableBackup"));
+  CHECK_EQ(home.broker.retained[topic], text);
+  CHECK(home.has(home.house));
 }

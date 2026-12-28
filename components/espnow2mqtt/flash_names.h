@@ -4,7 +4,7 @@
 
 namespace esphome::espnow2mqtt {
 
-// NVS layout: "epoch", "boots", "keys_state", "led", "led_pin" and "way_back" are u32, "antenna", "backup_key", "links" and "open_links" are blobs and "name" is a string. In the other namespace, each
+// NVS layout: "epoch", "given_epoch", "boots", "keys_state", "led", "led_pin" and "way_back" are u32, "antenna", "backup_key", "links" and "open_links" are blobs and "name" is a string. In the other namespace, each
 // device has a blob under its MAC address: the key, then the encoded description. 64 devices with 4 KB each need 8512 entries, or 276 KB with the page that NVS keeps free.
 // ESPHome's partition has 448 KB. In a third namespace, a device has a small blob while settings wait for it.
 inline constexpr const char *NVS_SETTINGS = "espnow2mqtt";
@@ -12,6 +12,8 @@ inline constexpr const char *NVS_DEVICES = "e2m_devices";
 inline constexpr const char *NVS_WAITING = "e2m_waiting";
 // The highest epoch that a boot may have used
 inline constexpr const char *NVS_EPOCH = "epoch";
+// See e2m::Bridge::set_given_epoch()
+inline constexpr const char *NVS_GIVEN_EPOCH = "given_epoch";
 inline constexpr const char *NVS_BOOTS = "boots";
 // Whose device keys are in flash. A new bridge has no value here.
 inline constexpr const char *NVS_KEYS = "keys_state";

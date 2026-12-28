@@ -101,6 +101,7 @@ MOVE_ERRORS = {
     "NoMemory": "move_full",
     "Updating": "update_running",
     "Busy": "move_running",
+    "UnreadableBackup": "move_unreadable_backup",
 }
 PLACE_AGAIN = timedelta(seconds=5)  # the bridge stops after 20 seconds without it
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
