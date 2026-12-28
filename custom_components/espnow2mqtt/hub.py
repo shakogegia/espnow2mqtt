@@ -565,6 +565,7 @@ class Hub:
             "awake": contact.awake,
             "awake_ms": awake_ms,
             "wakes_every": wakes_every,
+            "learns_wakes": contact.learns_wakes,
             "battery": contact.battery,
             "update": vars(update) if update else None,
             **self.installs.device_snapshot(device, update),
@@ -1473,10 +1474,14 @@ class Hub:
         if contact.awake or "wakes_every_s" in diagnostics:
             contact.wakes_every = integer(diagnostics.get("wakes_every_s"))
         wakes, all_awake_ms = map(integer, map(diagnostics.get, ("wakes", "wakes_awake_ms")))
+        news = True
         if contact.awake:
             contact.totals = []
+            contact.awake_times = []
         elif wakes is not None and all_awake_ms is not None:
-            contact.add_total(int(dt_util.utcnow().timestamp()), wakes, all_awake_ms)
+            news = contact.add_total(int(dt_util.utcnow().timestamp()), wakes, all_awake_ms)
+        if news and not contact.awake and (awake_ms := integer(diagnostics.get("awake_ms"))):
+            contact.add_wake(awake_ms)
         # Only in the message right after the start
         if (start := _text(diagnostics.get("start"))) in STARTS:
             self._on_start(mac, start)
