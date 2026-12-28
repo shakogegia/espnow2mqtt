@@ -21,6 +21,8 @@ class WayBack {
   /// The next firmware has the other connection, and this one is the way back. Returns why it can't, in words for the
   /// user, or an empty text.
   std::string leave();
+  /// A download overwrites the old firmware. Only for the one that leave() has saved, the way back stays.
+  void overwrite_old();
   /// This firmware stays
   void stay();
 

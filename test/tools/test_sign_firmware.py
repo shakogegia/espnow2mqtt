@@ -195,6 +195,8 @@ class Keys(unittest.TestCase):
                 git("commit", "--allow-empty", "-m", tag)
                 git("tag", tag)
             self.assertEqual(tool.released_keys(root), {"v0.3.0": [b"\x04" + bytes(64)]})
+            with mock.patch.object(tool, "UPDATES_FROM", "0.4.0"):
+                self.assertEqual(tool.released_keys(root), {})
 
     def test_making_them(self):
         with tempfile.TemporaryDirectory() as name, contextlib.chdir(name):

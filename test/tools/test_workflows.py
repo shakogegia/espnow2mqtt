@@ -65,7 +65,9 @@ class Workflows(unittest.TestCase):
         self.assertIn("          name: signed-firmware\n", release["package"])
         self.assertNotIn("firmware-*", release["package"])
         before = release["release"].split("gh release create")[0]
-        self.assertIn("run: tools/sign_firmware.py check dist\n", before)
+        self.assertIn("files: ${{ steps.sums.outputs.files }}\n", sign)
+        self.assertIn("FILES: ${{ needs.sign.outputs.files }}\n", before)
+        self.assertIn('echo "$FILES" | (cd dist && sha256sum --check --strict --quiet)\n', before)
 
     def test_the_website_build_never_has_the_firmware(self):
         # The build runs npm packages. If the firmware were there, one of them could change what

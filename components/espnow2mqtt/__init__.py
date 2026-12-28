@@ -358,6 +358,7 @@ async def to_code(config: ConfigType) -> None:
         cg.add_build_flag("-Wl,--undefined=__wrap_esp_ota_set_boot_partition")
         for key in keys:
             cg.add(espnow2mqtt_ns.trust_update_key(cg.ArrayInitializer(*key)))
+        cg.add(espnow2mqtt_ns.check_running_firmware())
     if CONF_BACKUP_KEY in config:
         cg.add(var.set_config_backup_key(config[CONF_BACKUP_KEY]))
     if CONF_LED_PIN in config:

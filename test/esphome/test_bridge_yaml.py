@@ -317,6 +317,10 @@ class SignedUpdates(unittest.TestCase):
         _, generated = generate(self, USB, "esp32c3", source)
         self.assertIn(self.DEFINE, generated)
         self.assertEqual(generated.count("trust_update_key({4, "), 2)
+        # Nobody can disturb it before the network is there
+        check = generated.index("check_running_firmware();")
+        self.assertLess(generated.rindex("trust_update_key("), check)
+        self.assertLess(check, generated.index("App.setup();"))
 
     def test_without_keys_it_checks_nothing(self):
         self.assertNotIn(self.DEFINE, generate(self, USB, "esp32c3", self.source())[1])

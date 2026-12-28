@@ -121,6 +121,8 @@ class Espnow2MqttComponent final : public Component,
   /// It is on another channel for good
   void changed_channel();
   bool has_devices() { return !this->saved_devices_().empty(); }
+  /// Before the download of any new firmware
+  void begin_update() { this->way_back_.overwrite_old(); }
   /// The other firmware didn't arrive
   void cancel_switch() { this->way_back_.stay(); }
 

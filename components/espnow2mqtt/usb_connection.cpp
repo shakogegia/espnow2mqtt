@@ -270,6 +270,8 @@ std::string UsbConnection::update_(e2m::UsbRequest request, e2m::Reader &fields)
       this->is_leaving_ = false;  // it has left, and the way back has to outlive the end of the session
   } else {
     const uint32_t number = fields.u32();
+    if (request == e2m::UsbRequest::StartUpdate)
+      this->bridge_->begin_update();
     error = request == e2m::UsbRequest::StartUpdate ? this->updater_->start(number, text(fields.rest()))
                                                     : this->updater_->write(number, fields.rest());
   }

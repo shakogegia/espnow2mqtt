@@ -3118,6 +3118,8 @@ TEST(a_bridge_with_a_signed_firmware_takes_only_signed_updates) {
   const std::string unsigned_firmware = "firmware 9.0.0 " + std::string(5000, 'x') + "\n";
   World world;
   chip.apps[0x10] = signed_firmware(project, kLibraryVersion);
+  world.start();
+  world.run(5000);
 
   CHECK_EQ(ask(world, UsbRequest::LeaveUsb, {}), "");
   CHECK_EQ(install(world, unsigned_firmware), "The firmware isn't signed, so the bridge doesn't install it");
@@ -3130,6 +3132,10 @@ TEST(a_bridge_with_a_signed_firmware_takes_only_signed_updates) {
   changed[100]++;
   CHECK_EQ(install(world, changed), "Somebody changed the firmware after it was signed, or it arrived damaged");
   CHECK_EQ(install(world, signed_firmware(project, "0.1.0")), "The firmware is older than the one on the bridge");
+  // Also if the bridge can't check its own firmware any more
+  const std::string own = std::exchange(chip.apps[0x10], "");
+  CHECK_EQ(install(world, unsigned_firmware), "The firmware isn't signed, so the bridge doesn't install it");
+  chip.apps[0x10] = own;
   world.run(10000);
   CHECK_EQ(world.restarts, 0);
 
@@ -3153,6 +3159,8 @@ TEST(a_bridge_without_a_signature_of_its_own_takes_any_firmware) {
     for (const std::string &next : {std::string("firmware 1.3.0 x\n"), signed_firmware(project, "1.3.0")}) {
       World world;
       chip.apps[0x10] = own;
+      world.start();
+      world.run(5000);
       CHECK_EQ(install(world, next), "");
       CHECK(world.run_until([&] { return world.restarts == 1; }, 2000));
       CHECK_EQ(chip.app, 0x11u);
@@ -3175,6 +3183,57 @@ TEST(a_bridge_goes_back_to_a_firmware_from_before_the_signatures) {
   CHECK_EQ(chip.app, 0x11u);
   CHECK(world.run_until([&] { return world.restarts == 2; }, 6 * 60 * 1000));
   CHECK_EQ(chip.app, 0x10u);
+}
+
+TEST(a_bridge_does_not_go_back_to_what_it_downloaded_over_the_old_firmware) {
+  if (!OVER_USB)
+    return;
+  const auto has_way_back = [] { return chip.flash.count("espnow2mqtt/way_back") == 1; };
+  World world;
+  chip.usb = false;
+  world.start();
+  CHECK(world.program().component.prepare_switch());
+  world.program().component.begin_update();  // of the firmware for USB, which goes to the other half
+  CHECK(has_way_back());
+  chip.usb = true;
+  chip.next_app = 0x11;
+  world.start();
+  world.run(5000);
+  CHECK(has_way_back());
+  // The next one goes to where the old firmware is
+  Writer start(4 + 32);
+  start.u32(5000);
+  start.bytes(check::text(std::string(32, '0')));
+  CHECK_EQ(ask(world, UsbRequest::StartUpdate, *std::move(start).finish()), "");
+  CHECK(!has_way_back());
+  chip.cable = false;
+  world.start();  // a power cut
+  world.run(20 * 60 * 1000);
+  CHECK_EQ(world.restarts, 0);
+  CHECK_EQ(chip.app, 0x11u);
+}
+
+TEST(a_bridge_can_change_back_at_once) {
+  if (!OVER_USB)
+    return;
+  World world;
+  chip.usb = false;
+  world.start();
+  CHECK(world.program().component.prepare_switch());
+  chip.usb = true;
+  chip.next_app = 0x11;
+  world.start();
+  world.run(5000);
+  // Before it is sure of the cable. This one is the old firmware now
+  CHECK_EQ(ask(world, UsbRequest::LeaveUsb, {}), "");
+  CHECK_EQ(install(world, "firmware 1.3.0 x\n"), "");
+  CHECK_EQ(chip.flash.count("espnow2mqtt/way_back"), 1u);
+  chip.usb = false;
+  chip.broker_up = false;
+  CHECK(world.run_until([&] { return world.restarts == 1; }, 2000));
+  CHECK_EQ(chip.app, 0x10u);
+  CHECK(world.run_until([&] { return world.restarts == 2; }, 6 * 60 * 1000));
+  CHECK_EQ(chip.app, 0x11u);
 }
 
 TEST(devices_get_their_answers_at_once) {

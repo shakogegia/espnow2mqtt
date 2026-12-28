@@ -34,6 +34,9 @@ static std::vector<e2m::SigningKey> &trusted_keys() {
 
 static const char *problem_text{nullptr};
 
+// Whether the firmware that runs now has a right signature
+static bool runs_signed{false};
+
 namespace {
 
 class AppPartition final : public e2m::StoredFirmware {
@@ -62,6 +65,8 @@ static std::optional<e2m::BridgeFirmwareProblem> check(const esp_partition_t *pa
 
 void trust_update_key(const e2m::SigningKey &key) { trusted_keys().push_back(key); }
 
+void check_running_firmware() { runs_signed = !check(esp_ota_get_running_partition(), 0); }
+
 const char *signature_problem() { return problem_text; }
 
 void clear_signature_problem() { problem_text = nullptr; }
@@ -78,7 +83,7 @@ static bool may_start(const esp_partition_t *partition) {
   const char *const text = e2m::bridge_firmware_problem_text(*problem);
   // Every firmware with these keys has a signature that fits them. If the running one has none, somebody built it
   // without the project's key, or the check itself doesn't work. Then it must not keep the bridge from its next update.
-  if (check(esp_ota_get_running_partition(), 0)) {
+  if (!runs_signed) {
     ESP_LOGW(TAG, "%s. The firmware that runs now has no right signature either, so the bridge installs it anyway", text);
     return true;
   }

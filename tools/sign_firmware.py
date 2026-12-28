@@ -26,6 +26,9 @@ from version import ROOT, check
 
 KEYS = "components/espnow2mqtt/update-keys.txt"
 VARIABLE = "FIRMWARE_SIGNING_KEY"
+# The oldest release from which a bridge has to get every new one. Raise it only if no key is left
+# that the older ones trust: their bridges then need a cable
+UPDATES_FROM = "0.0.0"
 KEY_FILES = ("bridge-signing-key.pem", "bridge-spare-key.pem")
 
 # These match lib/espnow2mqtt/src/espnow2mqtt/firmware.h and bridge_firmware.h
@@ -107,7 +110,7 @@ def trusted_keys() -> list[bytes]:
 
 
 def released_keys(root: Path = ROOT) -> dict[str, list[bytes]]:
-    """Return the keys that the bridges of each release trust, without the releases that had none."""
+    """Return the keys that the bridges of each release trust, since UPDATES_FROM. Some had none."""
 
     def git(*command: str) -> subprocess.CompletedProcess:
         return subprocess.run(["git", *command], cwd=root, capture_output=True, text=True)
@@ -115,6 +118,8 @@ def released_keys(root: Path = ROOT) -> dict[str, list[bytes]]:
     tags = git("tag", "--list", "v*").stdout.split()
     if not tags:
         sys.exit("There are no tags here, to see which keys the released bridges trust")
+    oldest = build_number(UPDATES_FROM)
+    tags = [tag for tag in tags if build_number(tag.removeprefix("v")) >= oldest]
     found = {tag: git("show", f"{tag}:{KEYS}") for tag in tags}
     keys = {tag: parse_keys(shown.stdout) for tag, shown in found.items() if not shown.returncode}
     return {tag: some for tag, some in keys.items() if some}

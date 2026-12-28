@@ -50,6 +50,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: firmware-signing
+    outputs:
+      files: ${{ steps.sums.outputs.files }}
     permissions:
       contents: read
       actions: read  # to download CI's firmware
@@ -70,6 +72,11 @@ jobs:
         env:
           FIRMWARE_SIGNING_KEY: ${{ secrets.FIRMWARE_SIGNING_KEY }}
         run: tools/sign_firmware.py sign firmware-to-sign
+      - name: Note what is in each file
+        id: sums
+        run: |
+          cd firmware-to-sign
+          { echo "files<<END"; sha256sum -- *; echo END; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: signed-firmware
@@ -135,7 +142,7 @@ jobs:
 
   release:
     name: Publish
-    needs: [check, package]
+    needs: [check, sign, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -154,8 +161,10 @@ jobs:
           name: release
           path: dist
       # The job before ran the code of others next to these files
-      - name: The firmware still has its signature
-        run: tools/sign_firmware.py check dist
+      - name: The firmware is still what the job above signed
+        env:
+          FILES: ${{ needs.sign.outputs.files }}
+        run: echo "$FILES" | (cd dist && sha256sum --check --strict --quiet)
 
       - name: Publish the release
         id: publish

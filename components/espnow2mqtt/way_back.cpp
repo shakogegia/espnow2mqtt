@@ -77,10 +77,18 @@ std::string WayBack::leave() {
   esp_err_t err = nvs_set_u32(this->settings_, NVS_WAY_BACK, old);
   if (err == ESP_OK)
     err = nvs_commit(this->settings_);
-  if (err == ESP_OK)
+  if (err == ESP_OK) {
+    this->old_ = nullptr;  // the next firmware takes its place
     return "";
+  }
   ESP_LOGE(TAG, "Can't save the way back: %s", esp_err_to_name(err));
   return "The bridge can't write to its flash";
+}
+
+void WayBack::overwrite_old() {
+  // Before the first byte: after a power cut, the bridge must not start what it hasn't checked
+  if (this->old_ != nullptr)
+    this->stay();
 }
 
 void WayBack::stay() {

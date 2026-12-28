@@ -99,9 +99,9 @@ The job **Sign the firmware of the bridge** in the release workflow signs with t
 
 **If the spare key is lost or stolen**, replace only its line, the second one, in `update-keys.txt` with a new one, and release. After a theft, do that at once: bridges trust the stolen key until they have the update.
 
-Never replace both lines at once, and never publish a release that the key of an older one can't sign. The job fails if the secret isn't the first key in the file, or if bridges with any older release would refuse the new firmware.
+Never replace both lines at once, and never publish a release that the key of an older one can't sign. The job fails if the secret isn't the first key in the file, or if bridges with any older release would refuse the new firmware. If you lost a key after you had replaced the other one, no key may be left for the oldest releases. Then raise `UPDATES_FROM` in `tools/sign_firmware.py`, and say in the changelog that bridges with an older version need a USB cable once.
 
-If you publish your own version of this project, put your own two keys there. Without any key in the file, releases aren't signed and bridges check nothing.
+If you publish your own version of this project, put your own two keys there, and set `UPDATES_FROM` to your first release. Without any key in the file, releases aren't signed and bridges check nothing.
 
 ## License
 
