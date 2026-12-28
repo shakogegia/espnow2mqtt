@@ -7,7 +7,15 @@ from esphome import automation
 import esphome.codegen as cg
 from esphome.components import esp32_camera
 import esphome.config_validation as cv
-from esphome.const import CONF_ACTION, CONF_DATA, CONF_ENTITY_ID, CONF_ID, CONF_STATE, CONF_TAG
+from esphome.const import (
+    CONF_ACTION,
+    CONF_DATA,
+    CONF_ENTITY_ID,
+    CONF_EVENT,
+    CONF_ID,
+    CONF_STATE,
+    CONF_TAG,
+)
 from esphome.core import ID, Lambda
 from esphome.cpp_generator import MockObj, TemplateArgsType
 from esphome.types import ConfigType
@@ -58,6 +66,14 @@ def _call_data(value: Any) -> dict[str, Any]:
     return value
 
 
+async def _add_data(var: MockObj, config: ConfigType, args: TemplateArgsType) -> None:
+    for key, value in config[CONF_DATA].items():
+        if isinstance(value, Lambda):
+            cg.add(var.add_data(key, await cg.process_lambda(value, args)))
+        else:
+            cg.add(var.add_json(key, _json_text(value)))
+
+
 CALL_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.use_id(Espnow2MqttDevice),
@@ -78,11 +94,46 @@ async def call_to_code(
     if CONF_ENTITY_ID in config:
         entity_id = await cg.templatable(config[CONF_ENTITY_ID], args, cg.std_string)
         cg.add(var.set_entity_id(entity_id))
-    for key, value in config[CONF_DATA].items():
-        if isinstance(value, Lambda):
-            cg.add(var.add_data(key, await cg.process_lambda(value, args)))
-        else:
-            cg.add(var.add_json(key, _json_text(value)))
+    await _add_data(var, config, args)
+    return var
+
+
+# A device fires an event with a call that has this in place of an action. It is ESPHome's name
+# for it, and no action of Home Assistant has that name
+EVENT_CALL = "homeassistant.event"
+EVENT_PREFIX = "esphome."
+
+
+def _event_name(value: Any) -> str:
+    value = cv.string_strict(value)
+    try:
+        _dotted_name(value)
+    except cv.Invalid as err:
+        raise cv.Invalid(f"'{value}' must look like esphome.doorbell, in lowercase") from err
+    if not value.startswith(EVENT_PREFIX):
+        raise cv.Invalid(f"The name of an event starts with '{EVENT_PREFIX}', as on Wi-Fi")
+    return value
+
+
+EVENT_SCHEMA = cv.Schema(
+    {
+        cv.GenerateID(): cv.use_id(Espnow2MqttDevice),
+        cv.Required(CONF_EVENT): cv.templatable(_event_name),
+        cv.Optional(CONF_DATA, default={}): _call_data,
+    }
+)
+
+
+@automation.register_action("espnow2mqtt_device.event", CallAction, EVENT_SCHEMA, synchronous=True)
+async def event_to_code(
+    config: ConfigType, action_id: ID, template_arg: cg.TemplateArguments, args: TemplateArgsType
+) -> MockObj:
+    """Fire an event in Home Assistant, as `homeassistant.event` does on Wi-Fi."""
+    var = cg.new_Pvariable(action_id, template_arg)
+    await cg.register_parented(var, config[CONF_ID])
+    cg.add(var.set_action(await cg.templatable(EVENT_CALL, args, cg.std_string)))
+    cg.add(var.set_entity_id(await cg.templatable(config[CONF_EVENT], args, cg.std_string)))
+    await _add_data(var, config, args)
     return var
 
 

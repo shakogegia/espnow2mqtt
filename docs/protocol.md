@@ -648,6 +648,8 @@ A device that is always on can have a **live log**. It is a `Switch` with the ke
 
 `action` and `entity_id` must match `[a-z0-9_]+\.[a-z0-9_]+`. Anything else fails with `BadAction`. The bridge doesn't check `data`.
 
+A device fires an event in Home Assistant with the `action` `homeassistant.event`, which no action of Home Assistant is called. `entity_id` then has the name of the event, such as `esphome.doorbell`, and `data` has its data. The bridge passes it on like any other call. The Home Assistant integration fires the event if its name starts with `esphome.`, and adds the `device_id` of the device to the data.
+
 ### Fetch
 
 A device sends this after it saw `update_waiting`. See [Firmware updates](#firmware-updates).

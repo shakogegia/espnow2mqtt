@@ -44,7 +44,7 @@ binary_sensor:
           condition:
             espnow2mqtt_device.connected:
           then:
-            - homeassistant.event:
+            - espnow2mqtt_device.event:
                 event: esphome.doorbell
                 data:
                   door: front

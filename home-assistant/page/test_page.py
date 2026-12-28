@@ -1420,6 +1420,33 @@ def test_the_user_decides_what_a_device_may_read(page):
     expect(decisions.filter(has_text="light.desk")).to_have_text(re.compile(r"^\s*May not\s+read"))
 
 
+def test_the_user_decides_if_a_device_may_fire_an_event(page):
+    with_data(
+        page,
+        """(data) => {
+            const button = data.devices.find((d) => d.name === "Hall button");
+            const ring = ["action", "homeassistant.event", "esphome.doorbell"];
+            button.requests = [ring];
+            button.decisions = [[["action", "homeassistant.event", "esphome.alarm"], false]];
+            const call = { type: "call", mac: button.mac, name: "Hall button" };
+            const event = { ...call, detail: "homeassistant.event", message: "esphome.doorbell" };
+            data.activity = [
+                { ...event, time: "2026-01-01T10:00:02+00:00", result: "ran" },
+                { ...event, time: "2026-01-01T10:00:01+00:00", result: "asked" },
+            ];
+            return data;
+        }""",
+    )
+    activity = card(page, "Recent activity")
+    expect(activity).to_contain_text("Hall button fired the event esphome.doorbell")
+    expect(activity).to_contain_text("Hall button asked to fire the event esphome.doorbell")
+    open_device(page, "Hall button")
+    request = card(page, "Waiting for your permission").get_by_role("listitem")
+    expect(request).to_contain_text("Allow Hall button to fire the event esphome.doorbell?")
+    decision = card(page, "Permissions").get_by_role("listitem")
+    expect(decision).to_have_text(re.compile(r"^\s*May not\s+fire the event\s+esphome\.alarm"))
+
+
 def test_without_the_bridge_nothing_pairs_and_a_device_only_leaves_home_assistant(page, bridge):
     bridge("offline")
     try:

@@ -59,7 +59,8 @@ Everything that has a `name` shows up in Home Assistant, with its unit and icon.
 | `platform: homeassistant` under `switch`, `number`, `select`, `button` or `text` | Change it to `platform: espnow2mqtt_device`, which [controls the entity](device-actions.md#control-an-entity) through the bridge. A select also needs its `options` |
 | `platform: homeassistant` under `light` | Remove it. A `switch` as above turns the light on and off |
 | `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options) |
-| `actions` under `api` | Move them to the [`actions`](types.md#actions) of `espnow2mqtt_device`, and give them their values over MQTT |
+| `homeassistant.event` | Use [`espnow2mqtt_device.event`](device-actions.md#fire-an-event), which fires the same event |
+| `actions` under `api` | Move them to the [`actions`](types.md#actions) of `espnow2mqtt_device`. In Home Assistant they get a new name |
 | `api.connected` or `wifi.connected` in a condition | Ask [if the bridge answers](#connected) with `espnow2mqtt_device.connected` |
 | `platform: homeassistant` or `sntp` under `time` | [Take the time from the bridge](types.md#dates-and-times) with `platform: espnow2mqtt_device` |
 
@@ -242,7 +243,7 @@ espnow2mqtt_device:
 - A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, the away mode and the two targets of a water heater, and everything after the first 63 bytes of a text.
 - With a `pairing_code`, the device pairs only with a bridge that has the same code. [Use a pairing code](pairing.md#code) says how.
 - `watch` gives a state of Home Assistant to an automation. A sensor can also [have that state](device-actions.md#read-a-state).
-- The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
+- The action `espnow2mqtt_device.call` runs a Home Assistant action, `espnow2mqtt_device.event` [fires an event](device-actions.md#fire-an-event) there, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
 - `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts. `relay_switch` does the same for a [relay](relay.md#set-it-up).
 - An entity in `sensors`, `binary_sensors` or `text_sensors` with `optional: true`, such as `- {id: pressure, optional: true}`, reaches Home Assistant only after its first value. So one firmware fits boards with different sensors. The device remembers what it has found until you pair it again.
