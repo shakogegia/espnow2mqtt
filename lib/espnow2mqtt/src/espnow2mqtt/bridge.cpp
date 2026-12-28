@@ -35,7 +35,9 @@ constexpr size_t kSpareMemory = 20 * 1024;
 constexpr size_t kAnnouncingTakes = 8;
 constexpr size_t kUsualDescription = 700;  // about 10 sensors
 constexpr uint32_t kPlaceLapsesMs = 20 * 1000;  // so that it ends when nobody looks any more
-constexpr uint32_t kPlaceGapMs = 1250;          // a device says at most one Hello in a second
+// Without an answer after this long, the question counts as lost. Older firmware says at most one
+// Hello in a second, so its answer can take that long.
+constexpr uint32_t kPlaceAnswerMs = 1500;
 constexpr uint8_t kPlaceAsks = 10;              // the last ones count
 constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the second nudge
 
@@ -470,7 +472,7 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
     publish_diagnostics(header, device, now, out);
   }
   if (device.place) {
-    if (header.type == PacketType::Hello) device.place->answers |= 1;
+    if (header.type == PacketType::Hello && device.place->asked > 0) device.place->answers |= 1;
     tell_place(mac, *device.place, diagnostics(header, device, now), out);
   }
 }
@@ -508,9 +510,11 @@ Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t
 
 // Home Assistant says it again and again while somebody looks at the signal. The answer tells it
 // that this bridge can do it, long before a device that sleeps says something.
-void Bridge::find_place(const Mac& mac, Device& device, uint64_t now, Effects& out) {
+void Bridge::find_place(const Mac& mac, Device& device, uint8_t per_second, uint64_t now,
+                        Effects& out) {
   if (!device.place) device.place = Place{};
   device.place->until = now + kPlaceLapsesMs;
+  device.place->per_second = per_second;
   tell_place(mac, *device.place, std::nullopt, out);
 }
 
@@ -521,8 +525,11 @@ void Bridge::ask_from_place(Device& device, uint64_t now, Effects& out) {
     device.place.reset();
     return;
   }
-  if (!device.listening || now < place.next) return;
-  place.next = now + kPlaceGapMs;
+  if (!device.listening) return;
+  // So a device gets the next question only when it can answer it, however old its firmware is
+  const uint32_t gap = place.answers & 1 ? 1000 / place.per_second : kPlaceAnswerMs;
+  if (place.asked_at && now - *place.asked_at < gap) return;
+  place.asked_at = now;
   if (!nudge(device, now, out)) return;
   place.answers = static_cast<uint16_t>(place.answers << 1 & ((1 << kPlaceAsks) - 1));
   place.asked = std::min<uint8_t>(place.asked + 1, kPlaceAsks);
@@ -537,7 +544,7 @@ void Bridge::ask_from_place(Device& device, uint64_t now, Effects& out) {
 void Bridge::tell_place(const Mac& mac, const Place& place, const std::optional<Message>& heard,
                         Effects& out) {
   const size_t answers = std::bitset<kPlaceAsks>(place.answers).count();
-  publish(place_message(mac, heard, place.asked, answers), false, out);
+  publish(place_message(mac, heard, place.asked, answers, place.per_second), false, out);
 }
 
 // The device says totals since it got power. What changed since the last time tells what it
@@ -950,8 +957,8 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
     return payload == "INSTALL" ? install(target.device, device, now, out) : Error::BadValue;
   }
   if (target.key == kPlaceKey) {
-    if (payload != "ON") return Error::BadValue;
-    find_place(target.device, device, now, out);
+    if (payload != "ON" && payload != "SLOW") return Error::BadValue;
+    find_place(target.device, device, payload == "SLOW" ? 1 : 2, now, out);
     return {};
   }
   const Description description = device.stored->decode();
