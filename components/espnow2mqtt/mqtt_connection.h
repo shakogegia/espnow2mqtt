@@ -5,14 +5,23 @@
 #if defined(USE_ESP32) && defined(USE_MQTT)
 
 #include "connection.h"
+#ifdef USE_ESPNOW2MQTT_OWN_CHANNEL
+#include "own_channel.h"
+#endif
 
 namespace esphome::espnow2mqtt {
 
-/// ESPHome's MQTT client, over Wi-Fi
+/// ESPHome's MQTT client, over Wi-Fi or a network cable
 class MqttConnection final : public Connection {
  public:
   /// The one in the YAML, which ESPHome sets too
   void set_reboot_timeout(uint32_t reboot_timeout) { this->reboot_timeout_ = reboot_timeout; }
+
+#ifdef USE_ESPNOW2MQTT_OWN_CHANNEL
+  /// For a network cable
+  void set_channel(OwnChannel *channel) { this->channel_ = channel; }
+  OwnChannel *own_channel() const override { return this->channel_; }
+#endif
 
   void set_availability_topic(const std::string &topic) override;
   void start(ConnectionListener *listener) override;
@@ -31,6 +40,9 @@ class MqttConnection final : public Connection {
   uint32_t reboot_timeout_{0};
   std::string availability_topic_;
   ConnectionListener *listener_{nullptr};
+#ifdef USE_ESPNOW2MQTT_OWN_CHANNEL
+  OwnChannel *channel_{nullptr};
+#endif
 };
 
 }  // namespace esphome::espnow2mqtt

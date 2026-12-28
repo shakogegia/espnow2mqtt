@@ -1,12 +1,11 @@
 """Runs the integration behind the ESP-NOW page in Home Assistant, on the bridge's messages."""
 
+from datetime import timedelta
 import json
 import os
-import subprocess
-from datetime import timedelta
 from pathlib import Path
+import subprocess
 
-import pytest
 from homeassistant.components.mqtt.const import MQTT_CONNECTION_STATE
 from homeassistant.config_entries import (
     SOURCE_MQTT,
@@ -15,12 +14,12 @@ from homeassistant.config_entries import (
     ConfigFlow,
 )
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.json import json_bytes
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from homeassistant.util import dt as dt_util
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     MockModule,
@@ -673,6 +672,88 @@ async def test_only_a_device_that_never_sleeps_has_to_report_often(
     for payload, signal in (({"relay_rssi": -52}, None), ({"first_relay_rssi": -64}, -64)):
         await send(topic=f"espnow2mqtt/{button}/diagnostics", payload={**two, **payload})
         assert signals() == (-50, signal)
+
+
+async def test_a_line_of_the_log_of_a_device_is_in_the_activity(entry, ready, send):
+    async def lines(**said):
+        await send(topic=f"espnow2mqtt/{MAC}/log", payload=said)
+        log = entry.runtime_data.snapshot()["activity"]
+        return [(a["name"], a["level"], a["message"]) for a in log if a["type"] == "logged"]
+
+    assert await lines(level="warning", text="sht4x: No answer") == [
+        ("Test", "warning", "sht4x: No answer")
+    ]
+    assert len(await lines(level="error", text="sht4x: No answer")) == 2
+    # What is for somebody with a cable, or from a bridge that is newer than this integration
+    assert len(await lines(level="info", text="Started")) == 2
+    assert len(await lines(level="warning")) == 2
+    assert len(await lines(level="warning", text=7)) == 2
+
+    # A device says a line that stays true once an hour, and its line counts on
+    first = entry.runtime_data.snapshot()["activity"][-2]
+    assert first["level"] == "warning" and "times" not in first
+    assert len(await lines(level="warning", text="sht4x: No answer")) == 2
+    assert len(await lines(level="warning", text="sht4x: No answer")) == 2
+    last = entry.runtime_data.snapshot()["activity"][-1]
+    assert (last["level"], last["times"], last["since"]) == ("warning", 3, first["time"])
+
+
+async def test_the_page_gets_the_live_log_of_a_device(entry, ready, send):
+    async def says(level, text):
+        await send(topic=f"{BASE}/log", payload={"level": level, "text": text})
+        return [(line["level"], line["text"]) for line in device(entry)["live_log"]["lines"]]
+
+    # The device of these tests has no such switch
+    assert device(entry)["live_log"] is None
+    await described(send, live_log={"platform": "switch", "state_topic": f"{BASE}/state/live_log"})
+    assert device(entry)["live_log"] == {"on": False, "lines": []}
+
+    # A line that is only for somebody who reads along, while nobody does
+    assert await says("debug", "sensor: Sending state 20.5") == []
+    await send(topic=f"{BASE}/state/live_log", payload="ON")
+    assert device(entry)["live_log"]["on"]
+    assert await says("debug", "sensor: Sending state 20.5") == [
+        ("debug", "sensor: Sending state 20.5")
+    ]
+    assert len(await says("warning", "sht4x: No answer")) == 2
+    assert len(await says("moon", "From a newer bridge")) == 2
+    # A warning is in the activity as well, the rest is not
+    logged = [a for a in entry.runtime_data.snapshot()["activity"] if a["type"] == "logged"]
+    assert [a["message"] for a in logged] == ["sht4x: No answer"]
+
+    # The lines stay to read when it is off again, and only the last ones are kept
+    await send(topic=f"{BASE}/state/live_log", payload="OFF")
+    assert not device(entry)["live_log"]["on"]
+    assert len(await says("info", "Not for anybody")) == 2
+    await send(topic=f"{BASE}/state/live_log", payload="ON")
+    for number in range(120):
+        lines = await says("info", f"Line {number}")
+    assert len(lines) == 100 and lines[-1] == ("info", "Line 119")
+
+
+async def test_a_start_of_a_device_is_in_the_activity(entry, ready, send):
+    async def starts(**said):
+        await send(topic=f"espnow2mqtt/{MAC}/diagnostics", payload={"rssi": -50, **said})
+        log = entry.runtime_data.snapshot()["activity"]
+        return [(a["name"], a["message"]) for a in log if a["type"] == "started"]
+
+    assert await starts() == []
+    assert await starts(start="crash") == [("Test", "crash")]
+    # The bridge says it once, so the next message is no second start
+    assert await starts() == [("Test", "crash")]
+    assert await starts(start="power") == [("Test", "crash"), ("Test", "power")]
+    # From a bridge that is newer than this integration
+    assert len(await starts(start="moon")) == 2
+    assert len(await starts(start=7)) == 2
+
+    # A device that crashes at every start keeps one line, which counts on
+    assert await starts(start="crash") == [("Test", "crash"), ("Test", "power"), ("Test", "crash")]
+    first = entry.runtime_data.snapshot()["activity"][-1]
+    assert "times" not in first
+    assert len(await starts(start="crash")) == 3
+    assert len(await starts(start="crash")) == 3
+    last = entry.runtime_data.snapshot()["activity"][-1]
+    assert (last["times"], last["since"]) == (3, first["time"])
 
 
 async def test_it_knows_how_long_a_device_is_awake(entry, ready, send):

@@ -21,8 +21,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_DISCOVERY
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_component import async_update_entity
 from homeassistant.helpers.event import async_track_time_interval
@@ -33,7 +32,7 @@ from homeassistant.util.json import json_loads_object
 
 from .approvals import Approvals, Request
 from .backup import BackupKey
-from .channels import Experience, experience, suggest
+from .channels import Experience, experience, loads_from, suggest
 from .const import (
     CONF_REPORT_PROBLEMS,
     DEVICE_VERSION,
@@ -113,6 +112,17 @@ SAVE_DELAY = 5 * 60  # seconds
 MAX_ACTIVITY = 100
 MAX_PAUSED_LINKS = 64  # of a bridge, before those of forgotten devices go
 
+# Why a device started, as the bridge names it
+STARTS = ("power", "reset", "restart", "crash", "watchdog", "brownout", "other")
+
+# What a device has in its log, as the bridge names it. The page lists these two
+LEVELS = ("error", "warning")
+# With the switch "Live log" on, a device sends every line. The page of the device shows the last ones
+LIVE_LEVELS = (*LEVELS, "info", "debug")
+LIVE_KEY = "live_log"
+LIVE_LINES = 100
+LINE_WHILE = timedelta(days=1)
+
 # A button would soon push everything else out, so what devices do has its own list
 DOINGS = ("event", "tag", "call")
 
@@ -173,6 +183,7 @@ GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
 TOPICS = (
     *("availability", "state", "health", "links", "link_result"),
     *("state/+", "event/+", "diagnostics", "call", "watch", "update", "download", "owner"),
+    "log",
 )
 
 HEALTH_FIELDS = (
@@ -299,6 +310,8 @@ class Hub:
         self._activity: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._doings: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
         self._changes: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)
+        self._lines: deque[dict[str, Any]] = deque(maxlen=MAX_ACTIVITY)  # of the logs of devices
+        self._live: dict[str, deque[dict[str, str]]] = {}  # gone after a restart of Home Assistant
         self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
         # What each bridge last said about a link, and who waits for it to say more
@@ -477,7 +490,7 @@ class Hub:
             "can_take_over": self._has_action(mac, NAME_ACTION),
             # Wi-Fi gives a bridge the channel of the router
             "port": usb.port if usb else None,
-            "can_set_channel": usb is not None,
+            "can_set_channel": self._has_action(mac, CHANNEL_ACTION),
             # Over Wi-Fi, if it can install the other firmware by itself
             "can_use_cable": bridge_with_action(self._hass, mac, CABLE_ACTION) is not None,
             "pairing": {
@@ -547,6 +560,7 @@ class Hub:
             "update": vars(update) if update else None,
             **self.installs.device_snapshot(device, update),
             "requests": self._approvals.requests(device.mac),
+            "live_log": self._live_log(device),
             "decisions": self._approvals.decisions(device.mac),
             "entities": [
                 {
@@ -569,6 +583,15 @@ class Hub:
                 for key, component in device.components.items()
                 if not key.startswith(LIBRARY_KEY_PREFIX)
             ],
+        }
+
+    def _live_log(self, device: Device) -> dict[str, Any] | None:
+        """What a device with the switch "Live log" wrote while it was on."""
+        if device.components.get(LIVE_KEY, {}).get("platform") != "switch":
+            return None
+        return {
+            "on": self._settings.get(device.mac, {}).get(LIVE_KEY) == "ON",
+            "lines": list(self._live.get(device.mac, ())),
         }
 
     def _registry_device(self, identifier: str) -> dr.DeviceEntry | None:
@@ -617,6 +640,8 @@ class Hub:
             self._doings.append(entry)
         elif entry["type"] in CHANGES:
             self._changes.append(entry)
+        elif entry["type"] == "logged":
+            self._lines.append(entry)
         else:
             self._activity.append(entry)
 
@@ -635,7 +660,7 @@ class Hub:
                     restore.done_at = at
 
     def _all_activity(self) -> list[dict[str, Any]]:
-        entries = [*self._activity, *self._doings, *self._changes]
+        entries = [*self._activity, *self._doings, *self._changes, *self._lines]
         return sorted(entries, key=lambda entry: entry["time"])
 
     # Who connects how, and who is quiet
@@ -819,10 +844,9 @@ class Hub:
     async def async_set_channel(self, bridge_name: str, channel: int) -> None:
         """Move a bridge without Wi-Fi to another channel. Its devices look for it and follow."""
         bridge = self._online_bridge(bridge_name)
-        usb = self._usb(bridge)
-        old = usb.info["channel"] if usb else None
-        if usb and old != channel:
-            self._judge_channel(usb.mac, old, bridge)
+        mac, old = self._channel_of(bridge)
+        if old and old != channel:
+            self._judge_channel(mac, old, bridge)
         await self._async_ask_bridge(bridge, CHANNEL_ACTION, {"channel": channel})
         if old != channel:
             for contact in self._contacts_of(bridge):
@@ -832,23 +856,31 @@ class Hub:
     async def async_suggest_channel(self, bridge_name: str) -> dict[str, Any]:
         """Let a bridge without Wi-Fi listen for some seconds, and return which channel is good."""
         bridge = self._online_bridge(bridge_name)
-        await self._async_ask_bridge(bridge, SCAN_ACTION, {})
-        if (usb := self._usb(bridge)) is None:
-            raise self._error("usb_unreachable")
-        current = usb.info["channel"]
+        answer = await self._async_ask_bridge(bridge, SCAN_ACTION, {}, has_answer=True)
+        mac, current = self._channel_of(bridge)
+        if current is None:
+            raise self._error("bridge_unreachable")
+        usb = self._usb(bridge)
+        loads = usb.channels if usb else loads_from(_json_object(answer))
         suggestion = suggest(
             current,
-            usb.channels,
-            self._judge_channel(usb.mac, current, bridge),
+            loads,
+            self._judge_channel(mac, current, bridge),
             has_devices=bool(self._contacts_of(bridge)),
-            failed=self._failed_channels.get(usb.mac, ()),
+            failed=self._failed_channels.get(mac, ()),
         )
         return {
             "channel": suggestion and suggestion.channel,
             "reason": suggestion and suggestion.reason,
             "current": current,
-            "networks": {load.channel: load.networks for load in usb.channels},
+            "networks": {load.channel: load.networks for load in loads},
         }
+
+    def _channel_of(self, bridge: Bridge) -> tuple[str | None, int | None]:
+        """Return the MAC address of a bridge, and the channel that it uses."""
+        mac, _ = self._bridge_ids.get(bridge.name, (None, None))
+        usb = self.usb.async_get(mac)
+        return mac, usb.info["channel"] if usb else integer(bridge.health.get("channel"))
 
     def _judge_channel(self, mac: str, channel: int, bridge: Bridge) -> Experience:
         """Return how the devices get along with the channel, and remember it if it is bad."""
@@ -943,7 +975,9 @@ class Hub:
             raise self._error("bridge_refused", reason=err.detail) from err
         update.async_write_ha_state()
 
-    async def _async_ask_bridge(self, bridge: Bridge, action: str, values: dict[str, Any]) -> None:
+    async def _async_ask_bridge(
+        self, bridge: Bridge, action: str, values: dict[str, Any], *, has_answer: bool = False
+    ) -> bytes:
         mac, _ = self._bridge_ids.get(bridge.name, (None, None))
         usb = self.usb.async_get(mac)
         entry = bridge_with_action(self._hass, mac, action)
@@ -955,11 +989,14 @@ class Hub:
             elif action == LOGIN_ACTION:
                 await async_give_login(self._hass, entry, values)
             else:
-                await async_call_bridge(self._hass, entry, action, values)
+                return await async_call_bridge(
+                    self._hass, entry, action, values, has_answer=has_answer
+                )
         except HandoverError as err:
             if err.key == "refused":
                 raise self._error("bridge_refused", reason=err.detail) from err
             raise self._error("usb_unreachable" if usb else "bridge_unreachable") from err
+        return b""
 
     def set_battery(self, mac: str, capacity: int, sleep_current: int) -> None:
         """Remember what the page needs to estimate how long a battery lasts, in mAh and µA."""
@@ -1367,10 +1404,11 @@ class Hub:
             return
         self._log("forgotten", device=mac)
         # A device has no name yet when it pairs, and nobody can look it up after this
-        for entry in (*self._activity, *self._doings, *self._changes):
+        for entry in (*self._activity, *self._doings, *self._changes, *self._lines):
             if entry["mac"] == mac:
                 entry["name"] = self._devices[mac].name
         del self._devices[mac]
+        self._live.pop(mac, None)
         self._contacts.pop(mac, None)
         self._check_restores()
         self._updates.pop(mac, None)
@@ -1458,9 +1496,9 @@ class Hub:
         if bridge.health.get("links_version", 1) < RESULTS_VERSION:
             raise self._error("links_unsupported")
         links = []
-        for fields in wanted:
-            mark = self._approvals.key_mark(fields["source"])
-            link = Link(key_mark=mark or "", **fields)
+        for row in wanted:
+            mark = self._approvals.key_mark(row["source"])
+            link = Link(key_mark=mark or "", **row)
             if link not in bridge.links:
                 raise self._error("unknown_link")
             links.append(link)
@@ -1641,6 +1679,9 @@ class Hub:
                     contact.awake_ms = integer(diagnostics.get("awake_ms"))
                 if contact.awake or "wakes_every_s" in diagnostics:
                     contact.wakes_every = integer(diagnostics.get("wakes_every_s"))
+                # Only in the message right after the start
+                if (start := _text(diagnostics.get("start"))) in STARTS:
+                    self._on_start(mac, start)
             case ["download"]:
                 if download := self._downloads.get(mac):
                     report = _json_object(msg.payload)
@@ -1668,6 +1709,9 @@ class Hub:
                     self._log("event", device=mac, detail=detail, message=event_type)
             case ["call"]:
                 self._hass.async_create_task(self._async_call(mac, _json_object(msg.payload)))
+            case ["log"]:
+                line = _json_object(msg.payload)
+                self._on_line(mac, _text(line.get("level")), _text(line.get("text")))
         self._save_later()
         self._changed()
 
@@ -1699,6 +1743,36 @@ class Hub:
             message=state,
             **more,
         )
+
+    def _on_line(self, mac: str, level: str, text: str) -> None:
+        if level not in LIVE_LEVELS or not text:
+            return
+        if self._settings.get(mac, {}).get(LIVE_KEY) == "ON":
+            line = {"time": dt_util.utcnow().isoformat(), "level": level, "text": text}
+            self._live.setdefault(mac, deque(maxlen=LIVE_LINES)).append(line)
+            self._changed()
+        if level not in LEVELS:
+            return
+        # A device says a line that stays true once an hour, so its line counts on
+        more: dict[str, Any] = {}
+        for last in reversed(self._lines):
+            if (last["mac"], last["level"], last["message"]) != (mac, level, text):
+                continue
+            if dt_util.utcnow() - datetime.fromisoformat(last["time"]) < LINE_WHILE:
+                self._lines.remove(last)
+                more = {"times": last.get("times", 1) + 1, "since": last.get("since", last["time"])}
+            break
+        self._log("logged", device=mac, level=level, message=text, **more)
+
+    def _on_start(self, mac: str, reason: str) -> None:
+        # A device that crashes at every start would soon push everything else out
+        more: dict[str, Any] = {}
+        last = next((e for e in reversed(self._activity) if e["mac"] == mac), None)
+        if last and last["type"] == "started" and last["message"] == reason:
+            if dt_util.utcnow() - datetime.fromisoformat(last["time"]) < CHANGE_WHILE:
+                self._activity.remove(last)
+                more = {"times": last.get("times", 1) + 1, "since": last.get("since", last["time"])}
+        self._log("started", device=mac, message=reason, **more)
 
     def _on_battery(self, mac: str, contact: Contact, payload: str, *, is_binary: bool) -> None:
         if is_binary:  # only says if it is low

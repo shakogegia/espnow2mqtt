@@ -186,6 +186,8 @@ esp_err_t esp_wifi_get_mac(wifi_interface_t, uint8_t *mac) {
 }
 
 esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router) {
+  if (chip.usb || chip.ethernet)
+    return ESP_FAIL;
   *router = {{}, chip.router_channel, WIFI_SECOND_CHAN_NONE, -55};
   return ESP_OK;
 }

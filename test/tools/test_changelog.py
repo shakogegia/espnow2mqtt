@@ -1,5 +1,6 @@
 """How tools/changelog.py puts the files in changes/ into the changelog."""
 
+from itertools import pairwise
 from pathlib import Path
 import re
 import sys
@@ -90,7 +91,7 @@ class Release(unittest.TestCase):
         for name, section in zip(versions, sections[1::2]):
             self.assertIn("\n- ", section, f"{name} has no changes")
         compared = re.findall(rf"(?m)^\[({VERSION})\]: .+/compare/v({VERSION})\.\.\.v\1$", links)
-        self.assertEqual(compared, list(zip(versions, versions[1:])))
+        self.assertEqual(compared, list(pairwise(versions)))
 
 
 if __name__ == "__main__":

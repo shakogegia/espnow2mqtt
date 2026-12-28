@@ -31,6 +31,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 | `examples/` | `make examples` | PlatformIO |
 | `enclosure/` | `make -j4 enclosure` and `make test-enclosure` | OpenSCAD |
 | `docs/` | `npm ci && npm test && npm run build` in `docs` | Node.js 22 |
+| Any Python file | `ruff check` | [Ruff](https://docs.astral.sh/ruff/) |
 
 ## All checks
 
