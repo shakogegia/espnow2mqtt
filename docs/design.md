@@ -390,4 +390,11 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 
 ## ESP-NOW Long Range mode
 
-The ESP32-C3 and ESP32-S3 support Espressif's Long Range mode, at about 2 to 2.5 times the range of 802.11b. Both ends must enable it. ESPHome's `long_range` option is not in a release yet (it is on the development branch as of 2026-12-22). The protocol doesn't depend on it.
+Every ESP32 with Wi-Fi but the ESP32-C2 has Espressif's Long Range mode. Espressif says that it reaches [2 to 2.5 times as far](https://docs.espressif.com/projects/esp-idf/en/v5.3/esp32/api-guides/wifi.html) as 802.11b. Both ends must turn it on. [Extend the range](range.md#long-range-mode) shows how to use it, and the [protocol](protocol.md#long-range-mode) says who sends in which mode.
+
+- **It is off until somebody turns it on**, for the bridge and for each device. Packets are in the air for about four times as long, so it costs battery and air time, and it is only useful for a device that is out of range otherwise.
+- **The bridge hears both modes at once**, so all other devices stay as they are. Its Wi-Fi stays 802.11b/g/n for the router.
+- **A bridge that can't come back turns it off.** Some routers may not like a station with this mode. The bridge keeps it only after it has reached MQTT with it, and otherwise turns it off after 5 minutes.
+- **The frame says its mode**, in a bit that isn't signed. What the radio says about a frame differs from chip to chip, so the bridge can't always get the mode from there. Somebody who changes the bit can only make one answer go out in the wrong mode, which is the same as disturbing the radio.
+- **The device finds out by itself which mode works.** So the order of the steps doesn't matter, and turning it off for the bridge doesn't lose a device that is close enough.
+- **An update stays in the mode of the device.** Long and fast frames don't exist in Long Range mode, so it takes several times as long.

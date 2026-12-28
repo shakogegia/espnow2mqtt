@@ -115,9 +115,7 @@ The bridge's ESPHome component is in `components/espnow2mqtt` and the one for de
 
 ## Roadmap
 
-Everything above is built. **ESP-NOW Long Range mode**, for devices that are far away, isn't yet.
-
-[Open an issue](https://github.com/shakogegia/espnow2mqtt/issues) if you miss something else.
+Everything above is built. The [open issues](https://github.com/shakogegia/espnow2mqtt/issues) have what may come next. Open one if you miss something.
 
 ## Contributing
 

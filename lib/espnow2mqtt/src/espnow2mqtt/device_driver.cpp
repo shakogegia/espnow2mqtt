@@ -155,7 +155,7 @@ bool DeviceDriver::begin() {
     return false;
   }
   if (long_range_ && !port_.has_long_range()) {
-    log("long_range: this chip doesn't have it, so the device uses the normal mode");
+    log("long_range: only an ESP32 with ESP-IDF 5.4 or later has it, and not the ESP32-C2");
     long_range_ = false;
   }
   if (wants_live_log_ && !stays_awake_) {
