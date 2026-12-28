@@ -653,6 +653,7 @@ def test_a_battery_that_only_says_if_it_is_low(page, bridge):
 def test_a_phone_sorts_the_devices(page, bridge):
     page.set_viewport_size({"width": 390, "height": 844})
     bridge("more")
+    bridge("report")  # or Home Assistant may not have the signals and the batteries yet
     try:
         devices = card(page, "Devices")
         names = devices.locator(".name strong")
