@@ -68,6 +68,8 @@ export const Firmware = (Base) => class extends Base {
     const newest = this._newerVersion(device);
     if (!newest) return nothing;
     if (this._buildsHere(device)) {
+      // The card for new firmware brings both then
+      if (device.changed_file) return nothing;
       const { ready } = this._toBuild([device]);
       return html`<div class="newer">
         <p class="hint grow">
@@ -291,7 +293,7 @@ export const Firmware = (Base) => class extends Base {
     if (other) {
       text = `${this._name(other)} already has the new version, ${this._version(latest)}. The bridge sends it to this device too, which then restarts.`;
     }
-    if (problem) text = `The last try failed. ${problem}.`;
+    if (problem) text = `The last try failed. ${problem}. The device still runs ${this._version(device.update.installed)}.`;
     return html`<section class="card">
       <div class="heading">
         <h2 class="grow">
@@ -359,7 +361,12 @@ export const Firmware = (Base) => class extends Base {
     const { file, percent, sending, running, error } = build ?? {};
     if (!running) {
       return html`<section class="card progress">
-        <div class="heading"><h2>Nothing was installed</h2></div>
+        <div class="heading">
+          <h2 class="grow">Nothing was installed</h2>
+          ${file && this._data.esphome_page
+            ? this._renderESPHomeLink(file, "Open in ESPHome", "button")
+            : nothing}
+        </div>
         <p class="error" role="alert">${refused || error}.</p>
       </section>`;
     }
@@ -426,7 +433,6 @@ export const Firmware = (Base) => class extends Base {
     >
       <div class="heading">
         <h2 class="grow">Install new firmware</h2>
-        <button class="text" @click=${() => this._openFirmwareKey(device)}>Key</button>
         <button ?disabled=${!bridge?.online || busy} @click=${choose}>Choose file</button>
         ${hasESPHome
           ? html`<button
@@ -457,7 +463,11 @@ export const Firmware = (Base) => class extends Base {
         ? nothing
         : html`<p class="hint">
               ${hasESPHome && device.changed_file
-                ? html`<b>Changed in ESPHome.</b> Your latest changes aren't on this device yet.`
+                ? html`<b>Changed in ESPHome.</b> Your latest changes aren't on this device yet.
+                    ${version
+                      ? html`It also gets espnow2mqtt ${version}. ${this._bridgeFirst([device])}
+                          <a href="${DOCS}/changelog" target="_blank" rel="noreferrer">What's new</a>.`
+                      : nothing}`
                 : hasESPHome && device.not_in_esphome
                   ? html`ESPHome has no device with the product
                       <b>${device.update.product}</b>. If you build this one in the Arduino IDE or
@@ -469,7 +479,7 @@ export const Firmware = (Base) => class extends Base {
                 : hasESPHome
                   ? device.up_to_date && !this._newerVersion(device)
                     ? "Up to date with ESPHome."
-                    : "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also drop a file here."
+                    : "ESPHome builds the YAML of this device, and the bridge sends the new firmware. You can also choose a file, or drop it here."
                   : html`In ESPHome, select <b>Install</b> and <b>Download firmware binary</b>,
                       and take the <b>${hasNoWayBack(device) ? "Standard" : "OTA"} format</b>. Then
                       drop the file here. For one button that does all of this, tell Home Assistant

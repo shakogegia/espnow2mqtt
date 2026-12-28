@@ -253,6 +253,15 @@ export const Device = (Base) => class extends Base {
         </span>
         <button class="text" @click=${() => this._openReplaceDevice(device.mac)}>Replace</button>
       </p>
+      ${device.update && this._data.firmware_key
+        ? html`<p class="setting">
+            <span>
+              Key for updates
+              <span class="secondary">What the device has in its YAML to take updates without a cable</span>
+            </span>
+            <button class="text" @click=${() => this._openFirmwareKey(device)}>Show</button>
+          </p>`
+        : nothing}
       <div class="buttons">
         <button class="text" @click=${() => this._close()}>Close</button>
       </div>

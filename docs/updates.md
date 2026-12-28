@@ -38,7 +38,7 @@ On an ESP8266, the lines also have [`accept_risk: true`](#esp8266). After the in
 
 All your devices can have the same key. For the next one, only steps 3 and 4 are left. A new device can [get the key with its first firmware](esphome.md#_2-install-it), so it needs the cable only once.
 
-The public key isn't secret. The private one is in Home Assistant's backups. Without it, you can only update over USB, so select **Save key** if you have no backups.
+The public key isn't secret. The private one is in Home Assistant's backups. Without it, you can only update over USB, so select **Save key** if you have no backups. To see both again later, open the device, select **Settings**, and then **Show** next to **Key for updates**. Before version 0.41.0, select **Key** next to **Install new firmware**.
 
 ## Install new firmware
 
@@ -61,7 +61,7 @@ You need [the setup](#set-it-up-once) for both ways. Leave the `name` and the `p
 1. Change the device's YAML in ESPHome and save it. The device's page has a link to it under **Install new firmware**.
 2. On the **ESP-NOW** page, open the device and select **Install from ESPHome**.
 
-ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so, and ESPHome shows why when you open the device there.
+ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so and links to the device in ESPHome, which shows why.
 
 If the YAML has changes that the device doesn't have yet, the list of devices says **Update available**, and the page of the device says **Changed in ESPHome**. As in ESPHome, every saved edit counts, even a comment. Select **Update them** below the list to update all of these devices, one after the other.
 
