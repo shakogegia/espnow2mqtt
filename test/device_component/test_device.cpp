@@ -620,6 +620,24 @@ TEST(pairing_keeps_a_device_awake) {
   CHECK(world->states("temperature") == Strings{"18"});
 }
 
+TEST(the_area_of_the_config_reaches_home_assistant) {
+  const auto device_of = [](const char *area) -> std::string {
+    Test test;
+    world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+    Boot boot;
+    boot.add_all();
+    if (area)
+      boot.device.set_area(area);
+    boot.device.setup();
+    boot.run(3000);
+    const Strings configs = world->on("homeassistant/device/espnow2mqtt_246f28a1b2c3/config");
+    CHECK(!configs.empty());
+    return configs.empty() ? "" : configs.back().substr(0, configs.back().find("\"origin\""));
+  };
+  CHECK(device_of("Kitchen").find(R"("suggested_area":"Kitchen")") != std::string::npos);
+  CHECK(device_of(nullptr).find("suggested_area") == std::string::npos);
+}
+
 TEST(an_action_from_before_the_start_still_runs) {
   Test test;
   pair(false);
