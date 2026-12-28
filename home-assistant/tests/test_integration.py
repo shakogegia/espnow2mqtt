@@ -1246,6 +1246,11 @@ async def test_firmware_updates(entry, ws, send, messages, mqtt_mock):
     await send(topic=f"{BASE}/update", payload=status)
     assert activity(entry) == ["update_failed", "updated"]
 
+    # One without a description has no name to show
+    for build in ("4", "5"):
+        await send(topic="espnow2mqtt/a10203040599/update", payload={"installed_version": build})
+    assert activity(entry) == ["update_failed", "updated"]
+
     assert (await ws("remove_device", mac=MAC))["success"]
     assert (f"{BASE}/update", "") in published(mqtt_mock)
     await send(topic=f"{BASE}/update")
