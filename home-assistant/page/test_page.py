@@ -2155,6 +2155,7 @@ def test_an_update_of_a_device_that_failed(page):
     )
     expect(page.get_by_text("The update to 2 failed. The device didn't answer.")).to_be_visible()
     open_device(page, "Mailbox")
+    expect(page.get_by_text("The device still runs 1.")).to_be_visible()
     page.get_by_role("button", name="Try again").click()
     calls = panel.evaluate("(panel) => panel.calls")
     assert [kind for kind, _ in calls] == ["install"]
@@ -2722,6 +2723,11 @@ def test_a_firmware_from_a_file_is_signed_and_installed(page):
     saved = download.value.path().read_bytes()
     assert firmware.public_text(firmware.load_key(saved)) == public_key
     dialog.get_by_role("button", name="Close").click()
+    # Later, the key is with the other settings
+    page.locator("section.device").get_by_role("button", name="Settings").click()
+    dialog.get_by_role("button", name="Show").click()
+    expect(dialog.get_by_label("For the YAML")).to_have_value(lines)
+    dialog.get_by_role("button", name="Close").click()
 
     files = card(page, "Install new firmware")
     choose = files.get_by_label("Firmware file")
@@ -2767,6 +2773,7 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
         page,
         """(data) => {
             data.has_esphome = window.esphome ?? true;
+            data.esphome_page = "http://192.0.2.10:6052";
             data.firmware_key = "key";
             const panel = data.devices.find((d) => d.name === "Desk panel");
             // The firmware of the test before may still be on its way
@@ -2816,8 +2823,13 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
     panel.evaluate("(panel) => { window.update = { latest: '9.0.0' }; panel.again(); }")
     expect(building).to_be_visible()
     expect(install).to_be_hidden()
-    esphome_says(running=False, error="ESPHome couldn't build desk-panel.yaml")
+    esphome_says(
+        file="desk-panel.yaml", running=False, error="ESPHome couldn't build desk-panel.yaml"
+    )
     expect(failed.get_by_role("alert")).to_have_text("ESPHome couldn't build desk-panel.yaml.")
+    expect(failed.get_by_role("link", name="Open in ESPHome")).to_have_attribute(
+        "href", "http://192.0.2.10:6052/device/desk-panel.yaml"
+    )
     expect(build).to_be_enabled()
     expect(building).to_be_hidden()
     expect(install).to_be_visible()
@@ -2915,6 +2927,10 @@ def test_it_says_what_has_changed_in_esphome(page):
     expect(new).not_to_contain_text("ESPHome builds the YAML of this device")
     install = new.get_by_role("button", name="Install from ESPHome")
     expect(install).to_have_class("primary")
+    # One button brings a new version too
+    say(library="0.1.0")
+    expect(new).to_contain_text(re.compile(r"It also gets espnow2mqtt \d+\.\d+\.\d+\."))
+    expect(page.get_by_role("button", name="Update", exact=True)).to_be_hidden()
     say(changed_file=None, up_to_date=True)
     expect(new).to_contain_text("Up to date with ESPHome.")
     panel.evaluate("(panel) => { window.problem = 'ESPHome asks for a password'; }")

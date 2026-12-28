@@ -116,9 +116,9 @@ const char* update_problem_text(UpdateProblem problem) {
     case UpdateProblem::BadSignature:
       return "it is not signed with the key that the device trusts";
     case UpdateProblem::Incomplete:
-      return "a part of the firmware is missing on the MQTT server, so publish it again";
+      return "a part of the firmware is missing on the MQTT server, so install it again";
     case UpdateProblem::WrongContent:
-      return "the firmware on the MQTT server is damaged, so publish it again";
+      return "the firmware on the MQTT server is damaged, so install it again";
     case UpdateProblem::NoRoom:
       return "the device has no room for it. An ESP32 needs a partition table with two apps, and an "
              "ESP8266 needs as much free flash as the new firmware is big";
