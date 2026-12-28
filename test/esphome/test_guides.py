@@ -9,7 +9,7 @@ import unittest
 
 from test_device_yaml import ROOT, esphome
 
-GUIDES = ("battery", "boards", "device-actions", "relay", "types")
+GUIDES = ("battery", "boards", "button-automation", "device-actions", "relay", "types")
 
 # What the configs use, but leave to the reader
 REST = f"""
@@ -68,7 +68,7 @@ def configs() -> list[tuple[str, str]]:
         text = (ROOT / f"docs/{guide}.md").read_text()
         for block in re.finditer(r"^```yaml\n(.*?)^```", text, re.DOTALL | re.MULTILINE):
             config = block[1].replace("  # and the pins of your board", CAMERA_PINS)
-            if re.match(r"action:|mqtt_statestream:", config):
+            if re.match(r"action:|triggers:|mqtt_statestream:", config):
                 continue
             if not re.search(r"^espnow2mqtt_device:", config, re.MULTILINE):
                 config += "\nespnow2mqtt_device:\n"
