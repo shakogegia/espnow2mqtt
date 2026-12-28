@@ -549,38 +549,64 @@ TEST(the_bridge_asks_a_device_again_and_again_while_somebody_looks_for_a_place) 
   Lamp lamp;
   lamp.say(kListening);
   CHECK_EQ(payload_on(lamp.command(kPlaceKey, "ON"), kPlaceTopic),
-           std::string(R"({"diagnostics":null,"asked":0,"answers":0})"));
+           std::string(R"({"diagnostics":null,"asked":0,"answers":0,"per_second":2})"));
 
   uint64_t now = kNow;
   CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
   CHECK_EQ(payload_on(lamp.say(kListening, now), kPlaceTopic),
            std::string(R"({"diagnostics":{"rssi":-50,"loss":null,"route":"Bridge","awake":true},)"
-                       R"("asked":1,"answers":1})"));
-  // Only once each time, so an answer that gets lost counts
-  for (int i = 0; i < 2; ++i) {
-    CHECK(lamp.bridge.tick(now + 1249).send.empty());
-    now += 1250;
-    CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
-  }
+                       R"("asked":1,"answers":1,"per_second":2})"));
+  CHECK(lamp.bridge.tick(now + 499).send.empty());
+  now += 500;
+  CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
+  // It asks only once and waits, because the device may be slow. Then the answer counts as lost.
+  CHECK(lamp.bridge.tick(now + 1499).send.empty());
+  now += 1500;
+  CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
   const auto count = [&] {
     const std::string text = payload_on(lamp.say(kListening, now), kPlaceTopic);
     return text.substr(text.find("\"asked\""));
   };
-  CHECK_EQ(count(), std::string(R"("asked":3,"answers":2})"));
-  CHECK_EQ(count(), std::string(R"("asked":3,"answers":2})"));  // two answers count as one
+  CHECK_EQ(count(), std::string(R"("asked":3,"answers":2,"per_second":2})"));
+  CHECK_EQ(count(), std::string(R"("asked":3,"answers":2,"per_second":2})"));  // two answers count as one
   CHECK_EQ(payload_on(lamp.command(kPlaceKey, "ON", now), kPlaceTopic),  // it goes on
-           std::string(R"({"diagnostics":null,"asked":3,"answers":2})"));
+           std::string(R"({"diagnostics":null,"asked":3,"answers":2,"per_second":2})"));
   for (int i = 0; i < 9; ++i) {
-    now += 1250;
+    now += 500;
     CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
     count();
   }
-  CHECK_EQ(count(), std::string(R"("asked":10,"answers":10})"));  // the first two are too old
+  // The first two are too old
+  CHECK_EQ(count(), std::string(R"("asked":10,"answers":10,"per_second":2})"));
+
+  // Somebody wants it once a second
+  lamp.command(kPlaceKey, "SLOW", now);
+  CHECK(lamp.bridge.tick(now + 999).send.empty());
+  now += 1000;
+  CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
+  CHECK_EQ(count(), std::string(R"("asked":10,"answers":10,"per_second":1})"));
 
   // Nobody looks any more
-  CHECK(lamp.bridge.tick(kNow + 2500 + 20000).send.empty());
+  CHECK(lamp.bridge.tick(now + 20000).send.empty());
   CHECK_EQ(payload_on(lamp.say(kListening, now), kPlaceTopic), std::string("(nothing)"));
   CHECK(lamp.command(kPlaceKey, "PRESS").refused == Error::BadValue);
+}
+
+// Up to 0.37.0, a device says at most one Hello in a second
+TEST(an_older_device_misses_no_answer_while_somebody_looks_for_a_place) {
+  Lamp lamp;
+  lamp.say(kListening);
+  lamp.command(kPlaceKey, "ON");
+  uint64_t now = kNow;
+  CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
+  std::string text;
+  for (int i = 0; i < 12; ++i) {
+    CHECK(lamp.bridge.tick(now + 999).send.empty());
+    now += 1000;
+    text = payload_on(lamp.say(kListening, now), kPlaceTopic);
+    CHECK(lamp.is_nudge(lamp.bridge.tick(now)));  // the next question goes right after the answer
+  }
+  CHECK(text.find(R"("asked":10,"answers":10)") != std::string::npos);
 }
 
 TEST(a_device_that_sleeps_shows_its_signal_at_each_wake) {
@@ -590,7 +616,7 @@ TEST(a_device_that_sleeps_shows_its_signal_at_each_wake) {
   for (int i = 0; i < 2; ++i) {
     CHECK_EQ(payload_on(receive(lamp.bridge, lamp.device.report(Report{})), kPlaceTopic),
              std::string(R"({"diagnostics":{"rssi":-50,"loss":null,"route":"Bridge"},)"
-                         R"("asked":0,"answers":0})"));
+                         R"("asked":0,"answers":0,"per_second":2})"));
   }
 }
 

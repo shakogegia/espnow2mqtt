@@ -256,7 +256,7 @@ The bridge sets `describe_again` in its answer to a `Report` or a `Hello` when i
 
 A nudge reaches only a device that said `listening` in its last `Hello`, and only within 3 minutes of its last packet. The bridge sends one when Home Assistant sets a control of the device, or when a state that the device watches changes. It repeats the nudge after 1 second and after 2 more seconds, until a new `Hello` arrives.
 
-A device answers with at most one `Hello` per second. If it can't send one now, it remembers the nudge and sends the `Hello` later. A replayed nudge costs one `Hello` and has no other effect.
+A device answers with at most two `Hello`s per second, and with one per second up to version 0.37.0. If it can't send one now, it remembers the nudge and sends the `Hello` later. A replayed nudge costs one `Hello` and has no other effect.
 
 ### State
 
@@ -1396,11 +1396,11 @@ The bridge publishes `{"level":"warning","text":"sht4x: No answer"}` to `espnow2
 
 ### Place message
 
-While somebody looks for a good place for a device, the bridge publishes `{"diagnostics":{"rssi":-58,"loss":3,"route":"Bridge","awake":true},"asked":10,"answers":9}` to `espnow2mqtt/<mac>/place` after each packet of the device. `diagnostics` is a [diagnostics message](#diagnostics-message).
+While somebody looks for a good place for a device, the bridge publishes `{"diagnostics":{"rssi":-58,"loss":3,"route":"Bridge","awake":true},"asked":10,"answers":9,"per_second":2}` to `espnow2mqtt/<mac>/place` after each packet of the device. `diagnostics` is a [diagnostics message](#diagnostics-message).
 
-`ON` on `espnow2mqtt/<mac>/set/e2m_place` starts that. It ends 20 seconds after the last `ON`, so Home Assistant's integration sends one every 5 seconds. The bridge also answers each `ON` with such a message, in which `diagnostics` is `null`. An older bridge doesn't answer.
+`ON` on `espnow2mqtt/<mac>/set/e2m_place` starts that, with two questions per second. With `SLOW`, it is one per second, and `per_second` says which of the two it is. Bridges up to 0.37.0 refuse `SLOW`, send no `per_second` and ask every 1.25 seconds. It ends 20 seconds after the last of these messages, so Home Assistant's integration sends one every 5 seconds. The bridge also answers each of them with such a message, in which `diagnostics` is `null`. An older bridge doesn't answer.
 
-The bridge sends a [nudge](#ack) to a device that said `listening` every 1.25 seconds in that time, without the usual repetition. `asked` says how many of the last nudges count, at most 10, and `answers` how many of them a `Hello` followed. If the last packet came through a relay, the relay gets a nudge too, because its `Hello` says how well it hears the device. A device that sleeps gets no nudge, and then `asked` is 0.
+In that time, the bridge asks a device that said `listening` with a [nudge](#ack), without the usual repetition. The next one follows 500 ms after the last one, or 1000 ms with `SLOW`, but not before the device's `Hello`. Without a `Hello`, it follows after 1500 ms, and the question counts as lost. So a device that says only one `Hello` per second misses none. `asked` says how many of the last nudges count, at most 10, and `answers` how many of them a `Hello` followed. If the last packet came through a relay, the relay gets a nudge too, because its `Hello` says how well it hears the device. A device that sleeps gets no nudge, and then `asked` is 0.
 
 ### Call message
 
