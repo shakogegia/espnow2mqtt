@@ -29,6 +29,7 @@ void Bridge::on_connections(std::string_view text) {
         old != choices_.end() && old->second.radio == radio ? old->second : Choice{radio};
   }
   choices_ = std::move(choices);
+  heard_choices_ = true;
 }
 
 // An update finds its best way itself, because a slow one can make it take many minutes.

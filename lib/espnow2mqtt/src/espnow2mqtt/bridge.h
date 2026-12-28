@@ -639,6 +639,7 @@ class Bridge {
   // The keys of deleted devices, only to tell them. A restart drops them.
   std::map<Mac, Key> forgotten_;
   std::map<Mac, Choice> choices_;  // also for devices that aren't paired yet
+  bool heard_choices_ = false;  // on this connection
   StateCache states_;
   uint64_t listens_since_ = 0;  // since the last connect
   std::optional<int64_t> epoch_ms_;  // the time when now_ms was 0

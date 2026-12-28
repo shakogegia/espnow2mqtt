@@ -548,6 +548,26 @@ TEST(choices_in_a_circle_do_no_harm) {
   }
 }
 
+TEST(a_choice_that_was_removed_while_the_bridge_was_away_is_over) {
+  Line line({kPlug, kFar}, {true, false});
+  line.reach = 2;  // it needs no relay
+  const std::string through_plug = mac_text(kFar) + "=" + mac_text(kPlug);
+  choose(line, through_plug);
+  const auto reconnect = [&line](const std::string& kept_by_broker) {
+    line.bridge.on_mqtt_disconnected();
+    line.keep(rig::connect(line.bridge, line.now));
+    if (!kept_by_broker.empty()) choose(line, kept_by_broker);
+    line.run(5000);
+    for (int i = 0; i < 9; ++i) tries_of_a_report(line, 2, i);
+    line.run(61 * 1000);
+    tries_of_a_report(line, 2, 10);
+  };
+  reconnect(through_plug);
+  CHECK(uses(line, kFar, kPlug));
+  reconnect("");  // the broker sends nothing then
+  CHECK(!uses(line, kFar, kPlug));
+}
+
 TEST(connections_skip_what_they_can_not_read) {
   const std::string far = mac_text(kFar), plug = mac_text(kPlug);
   using Connections = std::vector<std::pair<Mac, Mac>>;

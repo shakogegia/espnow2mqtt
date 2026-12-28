@@ -1,7 +1,7 @@
 from esphome.components import switch
 from esphome.types import ConfigType
 
-from .. import espnow2mqtt_device_ns
+from ..const import espnow2mqtt_device_ns
 from ..home_assistant import StateListener, control, control_schema
 
 DEPENDENCIES = ["espnow2mqtt_device"]

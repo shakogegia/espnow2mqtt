@@ -76,6 +76,7 @@ from .model import Bridge, Contact, Device, Download, Pairing, Restore, Update, 
 from .moved_device import Before, async_find_before, async_find_replaced, async_keep_entities
 from .pictures import Pictures
 from .problems import Problem, Problems
+from .run_actions import RunActions
 from .updates import FirmwareUpdates
 from .usb_bridge import UsbBridge
 from .usb_bridges import UsbBridges, async_ask
@@ -371,6 +372,7 @@ class Hub:
                 for topic in TOPICS
             ],
             await Pictures(hass).async_subscribe(),
+            await RunActions(hass).async_subscribe(),
             await mqtt.async_subscribe(
                 hass, LEFTOVERS_TOPIC, self._leftovers.async_on_message, qos=1
             ),
@@ -1289,11 +1291,18 @@ class Hub:
             if kept.get(mac) != bridge.connections.get(mac) and mac in self._contacts:
                 self._contacts[mac].choice_failed = False
         # At once, because the next change can come before the broker returns this one
+        before = bridge.connections
         bridge.connections = kept
         self._changed()
-        await mqtt.async_publish(
-            self._hass, f"{DOMAIN}/{bridge.name}/connections", connections_text(kept), 1, retain=True
-        )
+        topic = f"{DOMAIN}/{bridge.name}/connections"
+        try:
+            await mqtt.async_publish(self._hass, topic, connections_text(kept), 1, retain=True)
+        except HomeAssistantError:
+            # The bridge still has its old list, unless somebody changed it meanwhile
+            if bridge.connections is kept:
+                bridge.connections = before
+                self._changed()
+            raise
 
     async def _async_move_connection(self, before: dict[str, str], mac: str, by: str) -> None:
         """Give a device what the one before it had, also as a relay."""

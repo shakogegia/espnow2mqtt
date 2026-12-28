@@ -108,7 +108,7 @@ struct Totals {
   uint64_t device_crashes = 0, mqtt_drops = 0, pairings = 0, forgets = 0;
   uint64_t events = 0, events_acked = 0, events_unsure = 0, events_unsure_seen = 0;
   uint64_t commands = 0, applied = 0, gave_up = 0, states = 0, nudges = 0;
-  uint64_t passed_on = 0, far_answered = 0;
+  uint64_t passed_on = 0, far_answered = 0, choices = 0;
   uint64_t low_power = 0, distorted = 0;
   uint64_t releases = 0, updates = 0, update_starts = 0, long_frames = 0, fast_frames = 0;
   uint64_t notes = 0, signals = 0, pictures = 0;
@@ -139,6 +139,7 @@ const std::string kStateTopic = "espnow2mqtt/bridge/state";
 const std::string kPermitJoinTopic = "espnow2mqtt/bridge/set/permit_join";
 const std::string kPairingCodeTopic = "espnow2mqtt/bridge/set/pairing_code";
 const std::string kLinksTopic = "espnow2mqtt/bridge/links";
+const std::string kConnectionsTopic = "espnow2mqtt/bridge/connections";
 const std::string kBackupTopic = "espnow2mqtt/bridge/backup";
 constexpr BackupKey kBackupKey = {9, 9, 9};
 
@@ -267,6 +268,7 @@ class World {
     settings_.busy = random_.below(3) * 0.0002;
     settings_.delay_ms = random_.between(1, 60);
     settings_.hold = random_.below(3) * 0.02;
+    chooses_ = random_.below(3) * 0.0002;
     fast_loss_ = random_.below(3) * 0.5;
     long_loss_ = random_.below(3) * 0.5;
     code_ = random_.chance(0.5) ? "204816" : "";
@@ -368,6 +370,24 @@ class World {
     there = text;
     trace("the user sets %zu links", links.size());
     if (listens_to(subscriptions_, kLinksTopic)) tell_bridge(kLinksTopic, text);
+  }
+
+  // The user chooses how some devices reach the bridge. That can be a way that doesn't work.
+  void choose_connections() {
+    std::string text;
+    for (const Node& node : nodes_) {
+      if (random_.chance(0.3)) continue;
+      const Mac& radio = nodes_[random_.below(static_cast<uint32_t>(nodes_.size()))].config.mac;
+      text += mac_text(node.config.mac) + "=" + (radio == node.config.mac ? "direct" : mac_text(radio)) + " ";
+    }
+    ++g_totals.choices;
+    set_connections(text);
+  }
+
+  void set_connections(const std::string& text) {
+    broker_[kConnectionsTopic] = text;
+    trace("the user chooses the connections %s", text.c_str());
+    if (listens_to(subscriptions_, kConnectionsTopic)) tell_bridge(kConnectionsTopic, text);
   }
 
   void free_lamps() {
@@ -579,7 +599,11 @@ class World {
     if (lose_first_answers_ && answered_.insert(bytes).second) effects.send.clear();
     // A refusal only tells the user about it
     const bool told = effects.refused == Error::AlreadyPaired || effects.refused == Error::NeedsCode;
-    if (used && !told && (!effects.publish.empty() || !effects.settings.empty() || !effects.save.empty() || !effects.erase.empty())) {
+    // The second copy can come the way that the user chose, and Home Assistant shows that one
+    const bool shows = std::any_of(effects.publish.begin(), effects.publish.end(), [](const Publish& p) {
+      return p.topic.size() < 12 || p.topic.compare(p.topic.size() - 12, 12, "/diagnostics") != 0;
+    });
+    if (used && !told && (shows || !effects.settings.empty() || !effects.save.empty() || !effects.erase.empty())) {
       violated("a frame that the bridge had used had an effect again");
     }
     if (!effects.refused) used_by_bridge_.insert(bytes);
@@ -1302,6 +1326,7 @@ class World {
       connect_at_ = g_now + random_.between(50, random_.chance(0.3) ? 25000 : 3000);
     }
     if (random_.chance(0.0001)) cold_boot(node, random_.below(2000));
+    if (random_.chance(chooses_)) choose_connections();
     if (random_.chance(settings_.busy)) node.busy_until = g_now + random_.between(100, 5000);
     if (random_.chance(0.00001)) {
       tell_bridge(command_topic(node.config.mac, kForgetKey), "PRESS");
@@ -1485,6 +1510,8 @@ class World {
 
   // With no new input, only the heartbeats of the listening devices are left.
   void check_silence() {
+    // The bridge keeps trying a way that doesn't work, which costs a few frames now and then
+    if (!broker_[kConnectionsTopic].empty()) set_connections("");
     quiet_ = true;
     // The first heartbeat may still find out that the bridge rebooted.
     run_quietly(60000);
@@ -1560,6 +1587,7 @@ class World {
   bool quiet_ = false;  // and no inputs
   bool lamps_follow_ = false;  // no device starts any more, so they are as the doors
   std::string code_;
+  double chooses_ = 0;  // how often the user chooses connections
 
   std::optional<Bridge> bridge_;
   Mac bridge_mac_ = {0x02, 0xBB, 0, 0, 0, 0};
@@ -1632,7 +1660,7 @@ int main(int argc, char** argv) {
               "%llu cold boots, %llu crashes, %llu pairings, %llu forgotten, %llu gave up\n"
               "  events: %llu, %llu answered, %llu unsure of which %llu arrived. commands: %llu, "
               "%llu applied. %llu states, %llu nudges, %llu seals\n"
-              "  relays: %llu frames passed on, %llu events of far devices answered\n"
+              "  relays: %llu frames passed on, %llu events of far devices answered, %llu times other connections chosen\n"
               "  power: %llu frames at low power, %llu distorted at full power\n"
               "  firmware: %llu releases, %llu downloads started, %llu installed, %llu long and %llu fast frames\n"
               "  held back: %llu packets, %llu refused because they were late. refused to pair: "
@@ -1653,7 +1681,7 @@ int main(int argc, char** argv) {
               (unsigned long long)t.commands, (unsigned long long)t.applied,
               (unsigned long long)t.states, (unsigned long long)t.nudges,
               (unsigned long long)t.seals, (unsigned long long)t.passed_on,
-              (unsigned long long)t.far_answered, (unsigned long long)t.low_power,
+              (unsigned long long)t.far_answered, (unsigned long long)t.choices, (unsigned long long)t.low_power,
               (unsigned long long)t.distorted, (unsigned long long)t.releases,
               (unsigned long long)t.update_starts, (unsigned long long)t.updates,
               (unsigned long long)t.long_frames, (unsigned long long)t.fast_frames,
