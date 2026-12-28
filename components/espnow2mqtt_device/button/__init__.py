@@ -2,7 +2,7 @@ import esphome.codegen as cg
 from esphome.components import button
 from esphome.types import ConfigType
 
-from .. import espnow2mqtt_device_ns
+from ..const import espnow2mqtt_device_ns
 from ..home_assistant import control, control_schema, domain_of
 
 DEPENDENCIES = ["espnow2mqtt_device"]
