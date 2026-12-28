@@ -63,7 +63,7 @@ export const Pairing = (Base) => class extends Base {
             >
               ${online.map(
                 (b) =>
-                  html`<option value=${b.name} ?selected=${b.name === bridge.name}>
+                  html`<option value=${b.name} .selected=${b.name === bridge.name}>
                     ${this._bridgeName(b)}
                   </option>`,
               )}
@@ -144,7 +144,7 @@ export const Pairing = (Base) => class extends Base {
         <select ?disabled=${dialog.busy} @change=${(event) => change({ chip: event.target.value })}>
           ${Object.entries(NEW_CHIPS).map(
             ([chip, name]) =>
-              html`<option value=${chip} ?selected=${chip === dialog.chip}>${name}</option>`,
+              html`<option value=${chip} .selected=${chip === dialog.chip}>${name}</option>`,
           )}
         </select>
       </label>
@@ -156,13 +156,13 @@ export const Pairing = (Base) => class extends Base {
               ?disabled=${dialog.busy}
               @change=${(event) => change({ example: event.target.value })}
             >
-              <option value="" ?selected=${!dialog.example}>Something else</option>
+              <option value="" .selected=${!dialog.example}>Something else</option>
               ${Object.entries(EXAMPLES).map(
                 ([power, examples]) =>
                   html`<optgroup label=${power}>
                     ${Object.entries(examples).map(
                       ([example, text]) =>
-                        html`<option value=${example} ?selected=${example === dialog.example}>
+                        html`<option value=${example} .selected=${example === dialog.example}>
                           ${text}
                         </option>`,
                     )}

@@ -3046,6 +3046,7 @@ def test_a_new_board_takes_the_place_of_a_broken_one(page):
             const old = data.devices.find((d) => d.name === "Garden sensor");
             const twin = { ...old, mac: "a90203040506", device_id: null };
             data.devices = data.devices.filter((d) => !window.gone || d !== old);
+            if (window.more) data.devices.push({ ...twin, mac: "a90203040507", name: "Attic" });
             return { ...data, devices: [...data.devices, twin] };
         }""",
     )
@@ -3078,11 +3079,15 @@ def test_a_new_board_takes_the_place_of_a_broken_one(page):
     expect(choice.locator("option:checked")).to_have_text("Garden sensor (A9:02:03:04:05:06)")
     expect(dialog).to_contain_text("One entity takes over the old ID")
     expect(dialog).to_contain_text("they go away: Status.")
-    choice.select_option(label="Mailbox")
+    choice.select_option(label="Hall button")
     expect(dialog.get_by_role("alert")).to_have_text("Not this one")
     expect(dialog).not_to_contain_text("One entity")
     expect(replace).to_be_disabled()
     choice.select_option("a90203040506")
+    # The list still shows what it is about if another device comes
+    panel.evaluate("(panel) => { window.more = true; panel.again(); }")
+    expect(choice.get_by_role("option", name="Attic")).to_be_attached()
+    expect(choice).to_have_value("a90203040506")
     replace.click()
     expect(dialog.get_by_role("heading")).to_have_text("The old device is replaced")
     expect(dialog.get_by_role("listitem")).to_have_text("Too hot")

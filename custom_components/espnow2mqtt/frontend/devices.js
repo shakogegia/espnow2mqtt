@@ -106,7 +106,7 @@ export const Devices = (Base) => class extends Base {
                 >
                   ${SORTS.map(
                     ([by, text]) =>
-                      html`<option ?selected=${this._sort.by === by}>${text}</option>`,
+                      html`<option .selected=${this._sort.by === by}>${text}</option>`,
                   )}
                 </select>
               </label>`

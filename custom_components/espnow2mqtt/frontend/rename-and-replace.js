@@ -205,9 +205,9 @@ export const RenameAndReplace = (Base) => class extends Base {
               ?disabled=${dialog.busy}
               @change=${(event) => this._chooseReplacement(event.target.value)}
             >
-              <option value="" ?selected=${!by}>Choose</option>
+              <option value="" .selected=${!by}>Choose</option>
               ${others.map(
-                (d) => html`<option value=${d.mac} ?selected=${d.mac === by}>${label(d)}</option>`,
+                (d) => html`<option value=${d.mac} .selected=${d.mac === by}>${label(d)}</option>`,
               )}
             </select>
           </label>`
@@ -441,7 +441,7 @@ export const RenameAndReplace = (Base) => class extends Base {
             >
               ${found.map(
                 (b) =>
-                  html`<option value=${b.name} ?selected=${b === successor}>
+                  html`<option value=${b.name} .selected=${b === successor}>
                     ${this._bridgeName(b)}
                   </option>`,
               )}
