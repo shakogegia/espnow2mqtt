@@ -1035,6 +1035,104 @@ TEST(a_restore_that_can_not_be_saved_starts_over) {
   CHECK(is_useful(world, world.node(1)));
 }
 
+// Moves to another bridge
+
+namespace {
+
+std::string last_said(const std::string &topic) {
+  for (auto message = chip.published.rbegin(); message != chip.published.rend(); ++message) {
+    if (message->topic == topic)
+      return message->payload;
+  }
+  return "";
+}
+
+// The part after the name of the bridge and the device
+Challenge challenge_in(const std::string &ready) {
+  const std::string text = ready.substr(ready.rfind(' ') + 1);
+  Challenge challenge{};
+  CHECK_EQ(text.size(), 2 * challenge.size());
+  for (size_t i = 0; i < challenge.size() && 2 * i + 2 <= text.size(); i++)
+    challenge[i] = static_cast<uint8_t>(std::stoul(text.substr(2 * i, 2), nullptr, 16));
+  return challenge;
+}
+
+const std::string MOVE = "espnow2mqtt/bridge/move";
+
+}  // namespace
+
+TEST(a_device_leaves_for_another_bridge) {
+  World world(2, true, false, BACKUP_KEY);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  REQUIRE(world.pair(world.node(1)));
+  world.from_home(node.topic("set/e2m_move"), "garage");
+  world.run(100);
+  CHECK_EQ(last_said("espnow2mqtt/garage/move"), "ask bridge " + node.id());
+  world.from_home(MOVE, "ready garage " + node.id() + " 0123456789abcdef");
+  world.run(4500);
+  const std::string given = last_said("espnow2mqtt/garage/move");
+  const std::string start = "give bridge ";
+  REQUIRE(given.compare(0, start.size(), start) == 0);
+  const Result<Handover> handover = open_handover(*parse_backup_key(BACKUP_KEY), given.substr(start.size()));
+  REQUIRE(handover.ok());
+  CHECK(handover->mac == node.config.mac);
+  CHECK(handover->key.bytes == node.flash.key.bytes);
+  CHECK(chip.flash.count(node.record()) == 1);  // until the other one has it
+
+  std::optional<Owner> owner = parse_owner(chip.retained[node.topic("owner")]);
+  REQUIRE(owner.has_value());
+  owner->bridge = NEW_BOARD;
+  owner->epoch = handover->epoch + (1u << 20);
+  world.from_home(node.topic("owner"), owner_text(*owner), true);
+  world.run(200);
+  CHECK_EQ(last_said("espnow2mqtt/bridge/move_result"), node.id() + " garage moved");
+  CHECK(chip.flash.count(node.record()) == 0);
+  CHECK(chip.client_topics.count(node.topic("set/+")) == 0);
+  CHECK(is_useful(world, world.node(1)));
+}
+
+TEST(a_device_of_another_bridge_arrives) {
+  World world(2, true, false, BACKUP_KEY);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  REQUIRE(world.pair(world.node(1)));
+  // What its bridge would say, which is this one with another flash
+  Handover handover;
+  handover.mac = node.config.mac;
+  handover.key = node.flash.key;
+  handover.epoch = 5000;
+  handover.stays_awake = true;
+  handover.description = *encode(node.config.description);
+  DeviceFlash flash = node.flash;
+  flash.bridge = NEW_BOARD;
+  world.forget(node);
+  CHECK(chip.flash.count(node.record()) == 0);
+  world.start();  // so that it doesn't tell the device that it forgot it
+  world.run(4000);
+  node.flash = flash;
+  node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+
+  world.from_home(MOVE, "ask garage " + node.id());
+  world.run(100);
+  const std::string ready = last_said("espnow2mqtt/garage/move");
+  REQUIRE(ready.find("ready bridge " + node.id()) == 0);
+  handover.challenge = challenge_in(ready);
+  world.from_home(MOVE, "give garage " + *seal_handover(*parse_backup_key(BACKUP_KEY), handover));
+  world.run(200);
+  REQUIRE(chip.flash.count(node.record()) == 1);
+  const std::optional<Owner> owner = parse_owner(chip.retained[node.topic("owner")]);
+  REQUIRE(owner.has_value());
+  CHECK(owner->bridge == BRIDGE_MAC);
+  CHECK(owner->epoch >= 5000 + (1u << 20));
+  CHECK(is_useful(world, node));
+  CHECK(is_useful(world, world.node(1)));
+  // Everything is in the flash
+  world.start();
+  world.run(7000);
+  CHECK(is_useful(world, node));
+}
+
 TEST(a_forgotten_device_does_not_come_back_with_the_backup) {
   World world(1, true, false, BACKUP_KEY);
   Node &node = world.node();

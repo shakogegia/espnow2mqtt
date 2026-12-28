@@ -15,14 +15,15 @@ import { DirectControl } from "./direct-control.js";
 import { Device } from "./device.js";
 import { Activity } from "./activity.js";
 import { Place } from "./place.js";
+import { Move } from "./move.js";
 import { Pairing } from "./pairing.js";
 import { RenameAndReplace } from "./rename-and-replace.js";
 import { BridgeSettings } from "./bridge-settings.js";
 
 // Each part adds its methods to the class before it
 const PARTS = [
-  Status, Firmware, Bridge, Overview, Devices, Permissions, DirectControl, Device, Activity, Place, Pairing,
-  RenameAndReplace, BridgeSettings,
+  Status, Firmware, Bridge, Overview, Devices, Permissions, DirectControl, Device, Activity, Place, Move,
+  Pairing, RenameAndReplace, BridgeSettings,
 ];
 
 class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitElement) {
@@ -347,6 +348,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
       wifi: () => this._renderWifi(dialog),
       channel: () => this._renderChannel(dialog),
       connection: () => this._renderConnection(dialog),
+      move: () => this._renderMove(dialog),
       "take-over": () => this._renderTakeOver(dialog),
       replace: () => this._renderReplace(dialog),
       connect: () => this._renderConnect(dialog),

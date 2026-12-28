@@ -56,6 +56,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_connect_bridge,
         ws_set_battery,
         ws_set_connection,
+        ws_move_device,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -588,4 +589,21 @@ async def ws_set_connection(
 ) -> None:
     """Choose how a device reaches its bridge."""
     await get_hub(hass).async_set_connection(msg["mac"], msg["connection"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/move_device",
+        probatio.Required("mac"): str,
+        probatio.Required("bridge"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_move_device(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Give a device to another bridge."""
+    await get_hub(hass).async_move_device(msg["mac"], msg["bridge"])
     connection.send_result(msg["id"])

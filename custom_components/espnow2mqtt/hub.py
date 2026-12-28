@@ -91,6 +91,17 @@ VERSIONS = re.compile(r"(?:(?P<own>.*) \()?espnow2mqtt (?P<library>[^ ()]+)\)?")
 _LOGGER = logging.getLogger(__name__)
 
 FORGET_TIMEOUT = 10  # seconds
+MOVE_TIMEOUT = 20  # seconds. The bridges give up before that
+# Why a bridge can't move a device, by the name of the error in the firmware
+MOVE_ERRORS = {
+    "NoAnswer": "move_no_answer",
+    "NoBackupKey": "move_other_key",
+    "AuthFailed": "move_other_key",
+    "TooManyDevices": "move_full",
+    "NoMemory": "move_full",
+    "Updating": "update_running",
+    "Busy": "move_running",
+}
 PLACE_AGAIN = timedelta(seconds=5)  # the bridge stops after 20 seconds without it
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
 SAVE_DELAY = 5 * 60  # seconds
@@ -171,7 +182,7 @@ GOOD_BATTERY = 20  # it has to rise to this before it counts as low again
 
 # Not all of espnow2mqtt/#, because new firmware for devices is there, too, and it is not text
 TOPICS = (
-    *("availability", "state", "health", "links", "link_result", "connections"),
+    *("availability", "state", "health", "links", "link_result", "connections", "move_result"),
     *("state/+", "event/+", "diagnostics", "call", "watch", "update", "download", "owner"),
     "log",
 )
@@ -188,6 +199,7 @@ HEALTH_FIELDS = (
     "max_links",
     "links_version",
     "connections",
+    "moves",
     "temperature",
     "low_power",
     "long_range",
@@ -282,6 +294,9 @@ class Hub:
         self._live: dict[str, deque[dict[str, str]]] = {}  # gone after a restart of Home Assistant
         self._settings: dict[str, dict[str, str]] = {}  # MAC and key to the last state
         self._forgetting: dict[str, asyncio.Future[None]] = {}
+        # The bridge that a device is on its way to, and the one that it came from
+        self._moving: dict[str, tuple[str, asyncio.Future[str]]] = {}
+        self._moved: dict[str, tuple[str, str | None]] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._notify_timer: asyncio.TimerHandle | None = None
         self._approvals = Approvals(hass)
@@ -887,6 +902,70 @@ class Hub:
         await self.direct.async_move(mac, by)
         await self._async_move_connection(connections, mac, by)
 
+    async def async_move_device(self, mac: str, to: str) -> None:
+        """Let the bridge of a device give it to another one, without a new pairing.
+
+        The other bridge announces the device when it has it, so that message tells when it is
+        done. The one that has it says why it can't.
+        """
+        device = self._device(mac)
+        old, new = self._online_bridge(device.bridge), self._online_bridge(to)
+        if old is new:
+            return
+        for bridge in (old, new):
+            if not bridge.health.get("moves"):
+                raise self._error("move_unsupported", name=self._bridge_title(bridge.name))
+        if mac in self._moving:
+            raise self._error("move_running")
+        done: asyncio.Future[str] = self._hass.loop.create_future()
+        self._moving[mac] = to, done
+        try:
+            topic = f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}move"
+            await mqtt.async_publish(self._hass, topic, to, 1)
+            async with asyncio.timeout(MOVE_TIMEOUT):
+                result = await done
+        except TimeoutError:
+            raise self._error("move_unconfirmed") from None
+        finally:
+            del self._moving[mac]
+        if result != "moved":
+            raise self._error(
+                MOVE_ERRORS.get(result, "move_failed"),
+                name=self._bridge_title(to),
+                reason=result,
+            )
+        # The old bridge has no use any more for what the user chose there
+        await self._async_publish_connections(old, old.connections)
+
+    def _bridge_title(self, name: str) -> str:
+        mac, title = self._bridge_ids.get(name, ("", ""))
+        return self._title(f"bridge_{mac}", title or name)
+
+    @callback
+    def _on_other_bridge(self, mac: str, old: str) -> None:
+        """Note that a device has another bridge than before."""
+        new, mark = self._devices[mac].bridge, self._approvals.key_mark(mac)
+        if contact := self._contacts.get(mac):
+            contact.forget_signal()
+        to, done = self._moving.get(mac, ("", None))
+        before = self._moved.pop(mac, None)
+        if done and to == new:
+            self._moved[mac] = old, mark
+            self._log("moved", device=mac, bridge=new)
+            if not done.done():
+                done.set_result("moved")
+        elif before == (new, mark):  # with another key, somebody paired it
+            self._log("moved_back", device=mac, bridge=new)
+        self._hass.async_create_task(self.direct.async_follow(mac))
+
+    def _on_move_result(self, text: str) -> None:
+        mac, _, rest = text.partition(" ")
+        to, _, result = rest.partition(" ")
+        wanted, done = self._moving.get(mac, ("", None))
+        # When it has moved, the message of its new bridge says so
+        if done and to == wanted and result != "moved" and not done.done():
+            done.set_result(result)
+
     async def async_set_connection(self, mac: str, way: str | None) -> None:
         """Choose how a device reaches its bridge. None lets it choose by itself."""
         device = self._device(mac)
@@ -1075,6 +1154,7 @@ class Hub:
         if components and not stay:
             return
         sw_version, library = _versions(_text(info.get("sw_version")))
+        before = self._devices.get(mac)
         self._devices[mac] = Device(
             mac=mac,
             bridge=_bridge_name(config) or "bridge",
@@ -1084,6 +1164,8 @@ class Hub:
             library=library,
             components=stay,
         )
+        if before and before.bridge != self._devices[mac].bridge:
+            self._on_other_bridge(mac, before.bridge)
         # New firmware can leave the battery out, and then nothing says that it is good again
         if not any(c.get("device_class") == "battery" for c in stay.values()):
             if contact := self._contacts.get(mac):
@@ -1099,6 +1181,7 @@ class Hub:
             if entry["mac"] == mac:
                 entry["name"] = self._devices[mac].name
         del self._devices[mac]
+        self._moved.pop(mac, None)
         self._live.pop(mac, None)
         self._contacts.pop(mac, None)
         self._check_restores()
@@ -1152,6 +1235,8 @@ class Hub:
             if msg.retain or found is None or name not in self._bridges:
                 return
             self.direct.on_result(self._bridges[name], *found)
+        elif key == "move_result" and not msg.retain:
+            self._on_move_result(str(msg.payload))
         else:
             return
         self._changed()

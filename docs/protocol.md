@@ -951,6 +951,8 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<name>/set/try_link` | Home Assistant to bridge | no | A line of the links, which the bridge [runs now](#result-of-a-link) |
 | `espnow2mqtt/<name>/link_result` | bridge to Home Assistant | no | [What a link did](#result-of-a-link) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | [Claim](#bridge-names) |
+| `espnow2mqtt/<name>/move` | another bridge to this one | no | [A device that moves](#move-to-another-bridge) |
+| `espnow2mqtt/<name>/move_result` | bridge to Home Assistant's integration | no | [What came of a move](#move-to-another-bridge) |
 | `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | [Owner](#owner-of-a-device), also for Home Assistant's integration, which ends all permissions when the key changes. Empty after **Forget device** |
 | `statestream/<domain>/<object>/state` | Home Assistant to bridge | yes | The state of an entity, from `mqtt_statestream` |
 | `statestream/<domain>/<object>/<attribute>` | Home Assistant to bridge | yes | An attribute as JSON, from `mqtt_statestream` |
@@ -985,12 +987,34 @@ A bridge publishes its state and its backup, looks for a backup, and takes over 
 A bridge publishes it with the first packet that it accepts from a device after a connect, unless the topic already has its own. When it sees the message of another bridge for one of its devices:
 
 - **Another mark:** the device was paired there. The bridge stops announcing it and unsubscribes from its commands, but keeps the key. If a packet arrives that this key opens, the bridge publishes itself as the owner and announces the device again. It also announces the device again when its own message arrives after the other one. That happens right after a pairing, because the broker first sends the owner that it had. If the message goes away, the other bridge forgot the device, and this one erases its key.
-- **The same mark and a higher epoch than its own** (or the same epoch and a lower MAC address): the other bridge has restored a backup. This one deletes the key.
+- **The same mark and a higher epoch than its own** (or the same epoch and a lower MAC address): the other bridge has restored a backup, or the device [moved](#move-to-another-bridge) there. This one deletes the key.
 - **The same mark otherwise:** this bridge publishes itself as the owner.
 
 A bridge that becomes the owner while the topic has no message, or another bridge's, sends the discovery message again, because another bridge could have sent one.
 
 A bridge that loses a device after it announced it publishes `announce` on the owner topic, not retained. The owner then sends the discovery message again, because the two may have crossed.
+
+### Move to another bridge
+
+A device moves without a new pairing when its bridge gives its key to another one that has the same backup key. The integration publishes the name of the new bridge to `espnow2mqtt/<mac>/set/e2m_move`. The two bridges then talk on each other's `move` topic. `<from>` is the name of the bridge that sends the message. None of the messages is retained.
+
+| Sent by | Message | Meaning |
+|---|---|---|
+| Old bridge | `ask <from> <mac>` | Can you take this device? Every second, for at most 5 seconds |
+| New bridge | `ready <from> <mac> <challenge>` | Yes. The challenge is 8 random bytes in hex. It counts once and for 15 seconds |
+| New bridge | `refused <from> <mac> <error>` | No, with the name of the error, such as `TooManyDevices` |
+| Old bridge | `give <from> <text>` | The device. Every second, for at most 6 seconds |
+
+1. After `ready`, the old bridge sends the device a [`Nudge`](#nudge) and is silent for it from then on: it sends the device nothing and accepts nothing from it. It waits until 3 seconds have passed since the last packet that it accepted, so that the new bridge can't accept the same one again.
+2. `give` has the device, encrypted like a [backup](#backup-message) with `e2m-move-1:` as the prefix. The plaintext is the challenge (8 bytes), the highest `epoch` that the old bridge has reserved (`u32`), the device's MAC address (6) and key (16), a byte with bit 0 set if the device is always on, the length of the settings that wait for it (`u16`), these settings, and its description if the bridge has one.
+3. The new bridge checks the challenge and the MAC address. If its own epoch isn't at least 1048576 higher than the one in the message, it goes on with the epoch in the message plus 1048576 plus a random number of 20 bits, for all of its devices. It saves the epoch, then the device, and then publishes itself as the [owner](#owner-of-a-device) and announces the device.
+4. The old bridge sees the same mark with a higher epoch, deletes the key and publishes `<mac> <new bridge> moved` to `espnow2mqtt/<name>/move_result`. If the move doesn't work, it publishes the name of the error in place of `moved`, such as `NoAnswer`, `NoBackupKey` or `AuthFailed`.
+
+If the old bridge hears no owner in time, it serves the device again. The message can still come later, and until then the distance between the epochs keeps the nonces of the two apart.
+
+The device notices that its bridge doesn't answer and [searches](#finding-the-bridge) for it. Half of its tries are broadcasts, and the new bridge answers one with the device's key, as after a restore. So this works with every device that can follow a restored backup.
+
+**Back again.** The old bridge keeps the key of up to 16 devices that moved in its RAM. If it hears new packets of such a device over at least 6 seconds that still name an old `peer_epoch`, the device has not found the new bridge. The old one then publishes `<its own name> if_silent` to `espnow2mqtt/<mac>/set/e2m_move`, at most three times. The new bridge gives the device back in the same way, but only if it has never heard it.
 
 ### Commands
 
@@ -1337,9 +1361,9 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 ### Health message
 
-The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":64,"max_links":64,"links_version":4,"connections":true,"temperature":42}`.
+The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":64,"max_links":64,"links_version":4,"connections":true,"moves":true,"temperature":42}`.
 
-`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `connections` is `true` if the bridge follows the [connections](#connections) that somebody chose, and missing in older ones. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `long_range` says if [Long Range mode](#long-range-mode) is on, and is missing if the chip or the firmware doesn't have it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
+`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `connections` is `true` if the bridge follows the [connections](#connections) that somebody chose, and missing in older ones. `moves` is `true` if the bridge can [give a device to another one](#move-to-another-bridge) and take one, and missing in older ones. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `long_range` says if [Long Range mode](#long-range-mode) is on, and is missing if the chip or the firmware doesn't have it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
 
 ### Backup message
 

@@ -3543,6 +3543,114 @@ def test_a_new_board_takes_the_place_of_a_broken_one(page):
     assert page.url.endswith("/device/a90203040506")
 
 
+def two_bridges(page: Page):
+    """Two bridges that can move a device. A test changes window.at, .device, .garage and .links."""
+    panel = with_data(
+        page,
+        """(data) => {
+            const garage = { name: "garage", mac: "3485180d0e0f", title: "Garage", links: [], online: true };
+            data.bridges[0].health.moves = true;
+            data.bridges[0].links = window.links ?? [];
+            const { health } = data.bridges[0];
+            const own = { ...garage, health: { ...health, devices: 0 }, ...window.garage };
+            data.bridges.push({ ...data.bridges[0], ...own });
+            const device = data.devices.find((d) => d.name === "Garden sensor");
+            Object.assign(device, { bridge: window.at ?? "bridge", awake: false }, window.device);
+            data.devices.find((d) => d.name === "Desk panel").awake = true;
+            return data;
+        }""",
+    )
+
+    def shows(**known):
+        panel.evaluate("(panel, known) => { Object.assign(window, known); panel.again(); }", known)
+
+    return panel, shows
+
+
+def open_move(page: Page):
+    page.locator("section.device").get_by_role("button", name="Settings").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Move").click()
+    return dialog
+
+
+def test_a_device_moves_to_another_bridge(page):
+    device_row(page, "Garden sensor").click()
+    page.locator("section.device").get_by_role("button", name="Settings").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("button", name="Replace")).to_be_visible()
+    # There is no other bridge
+    expect(dialog.get_by_role("button", name="Move")).to_have_count(0)
+    dialog.get_by_role("button", name="Close").click()
+
+    panel, shows = two_bridges(page)
+    dialog = open_move(page)
+    expect(dialog.get_by_role("heading")).to_have_text("Move Garden sensor")
+    expect(dialog.get_by_label("New bridge").get_by_role("option")).to_have_text(["Garage"])
+    expect(dialog).to_contain_text("it uses the new bridge after it next wakes")
+    expect(dialog).to_contain_text("it goes back by itself")
+    dialog.get_by_role("button", name="Move").click()
+    call = ["move_device", {"mac": "a10203040501", "bridge": "garage"}]
+    expect(dialog.get_by_role("heading")).not_to_have_text("Move Garden sensor")
+    assert panel.evaluate("(panel) => panel.calls") == [call]
+
+    shows(at="garage", device={"route": None, "rssi": None, "relay": None, "relays": None})
+    title, status = dialog.get_by_role("heading"), dialog.get_by_role("status")
+    expect(title).to_have_text("Garden sensor moved to Garage")
+    expect(status).to_contain_text("The device sleeps, and uses Garage after it next wakes")
+    shows(device={"route": None, "rssi": None, "relay": None, "awake": True})
+    expect(status).to_contain_text("Garage waits for its first report")
+    shows(device={"route": "Bridge", "rssi": -64, "relay": None, "relays": 0, "awake": True})
+    expect(status).to_have_text("Garage hears it. The signal is good, -64 dBm.")
+    shows(at="bridge")
+    expect(title).to_have_text("Garden sensor is back at ESP-NOW Bridge")
+    expect(status).to_contain_text("It didn't reach Garage")
+    dialog.get_by_role("button", name="Done").click()
+    expect(dialog).to_have_count(0)
+
+
+def test_it_says_what_a_move_changes_and_why_it_can_not_be(page):
+    device_row(page, "Desk panel").first.click()
+    panel, shows = two_bridges(page)
+    # The sensor goes through it, and controls its LED, as its own button does
+    desk, garden = "a10203040504", "a10203040501"
+    row = {"trigger": "x", "when": "press", "target": desk, "control": "led", "command": "ON"}
+    links = [{**row, "source": source, "works": True} for source in (garden, desk)]
+    shows(device={"relay": desk, "relays": 1}, links=links)
+    dialog = open_move(page)
+    expect(dialog).to_contain_text("1 device reaches ESP-NOW Bridge through it")
+    expect(dialog).to_contain_text("Its direct control with Garden sensor stops until both")
+    expect(dialog).not_to_contain_text("after it next wakes")  # it is always on
+
+    move, hints = dialog.get_by_role("button", name="Move"), dialog.locator(".hint")
+    for garage, option, hint in (
+        ({"online": False}, "Garage (offline)", "Garage is offline."),
+        (
+            {"health": {"version": "0.20.0"}},
+            "Garage (needs its update)",
+            "Install its update first.",
+        ),
+        (
+            {"health": {"moves": True, "devices": 20, "max_devices": 20}},
+            "Garage (full)",
+            "Garage has no room for another device.",
+        ),
+    ):
+        shows(garage=garage)
+        expect(dialog.get_by_role("option")).to_have_text(option)
+        expect(hints).to_contain_text(hint)
+        expect(move).to_be_disabled()
+    shows(garage={})
+    expect(move).to_be_enabled()
+
+    panel.evaluate(
+        "(panel) => { panel._call = async () => { throw new Error('No room there'); }; }"
+    )
+    move.click()
+    expect(dialog.get_by_role("alert")).to_have_text("No room there")
+    expect(move).to_be_enabled()
+
+
 def test_pairing_offers_the_place_of_one_that_went_silent(page, bridge):
     dialog = start_pairing(page)
     with_data(
