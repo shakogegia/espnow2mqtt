@@ -5,7 +5,7 @@ key, and then the bridge accepts the login through its action connect_mqtt.
 """
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 import ipaddress
 import socket
 from typing import Any
@@ -159,9 +159,18 @@ def wifi_bridge(hass: HomeAssistant, mac_end: str) -> ConfigEntry | None:
 
 
 @callback
-def bridges_with_action(hass: HomeAssistant, name: str) -> list[ConfigEntry]:
-    """Return the bridges in ESPHome's integration that have this action."""
-    return [entry for entry in _bridges(hass) if _action(entry.runtime_data, name)]
+def bridges_with_action(
+    hass: HomeAssistant, name: str, macs: Collection[str] = ()
+) -> list[ConfigEntry]:
+    """Return the bridges in ESPHome's integration that have this action.
+
+    One with its own YAML has another project, so it counts only if its address is in macs.
+    """
+    entries = {entry.entry_id: entry for entry in _bridges(hass)}
+    for mac in macs:
+        if entry := _with_mac(hass.config_entries.async_loaded_entries(ESPHOME), mac):
+            entries[entry.entry_id] = entry
+    return [e for e in entries.values() if _action(getattr(e, "runtime_data", None), name)]
 
 
 @callback

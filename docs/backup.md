@@ -6,13 +6,18 @@ The bridge saves its paired devices by itself. If the board breaks, or Home Assi
 
 The bridge keeps an encrypted backup of its devices on your MQTT broker. A new board can [take over](#replace-a-broken-bridge) with it.
 
-If you installed the bridge from the browser and use the ESP-NOW integration, there is nothing to set up. Home Assistant makes the key and keeps it in its own backups. The **ESP-NOW** page shows how many devices are saved, and says so if something is wrong with the backup. The bridge renews the backup each time you pair or remove a device, so it is always complete.
+With the ESP-NOW integration, there is nothing to set up. Home Assistant makes the key and keeps it in its own backups. The **ESP-NOW** page shows how many devices are saved, and says so if something is wrong with the backup. The bridge renews the backup each time you pair or remove a device, so it is always complete.
 
 To copy the key, in case you ever start over without a backup of Home Assistant, click the pencil on the bridge's card, and then **Show** next to **Backup key**.
 
 ### If you built it in ESPHome {#back-up-the-bridge-s-keys}
 
-This backup is optional.
+Home Assistant does the same for this bridge if two things are true:
+
+- The bridge is added under **ESPHome** in **Settings > Devices & services**, and not only under **ESP-NOW**.
+- Its config has the action `set_backup_key`. A config that you copied before version 0.35.0 doesn't. Copy the lines under `actions:` from [`bridge.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/stable/firmware/bridge.yaml), add `id: bridge` under `espnow2mqtt:`, and install the bridge again.
+
+Without the integration, or to keep the key in your YAML, use a key of your own:
 
 1. Make a key of 32 random bytes with `openssl rand -base64 32`, for example in Home Assistant's Terminal app. The bridge refuses a password.
 2. Add it to ESPHome's **Secrets** as `backup_key: "the key"`, and keep a copy outside Home Assistant.
@@ -46,7 +51,9 @@ If you started over with a new Home Assistant, the page says that the bridge can
 
 ### A bridge built in ESPHome {#replace-yaml}
 
-Unplug the old bridge. Flash another board with the same config and the same secrets, with the [backup key](#back-up-the-bridge-s-keys) in them. Change `variant` if the chip is different. If the bridge has a `name`, keep it.
+Unplug the old bridge. Flash another board with the same config and the same secrets. Change `variant` if the chip is different. If the bridge has a `name`, keep it. If Home Assistant keeps the [backup key](#back-up-the-bridge-s-keys), add the new board under **ESPHome** when it is discovered, and wait about a minute.
+
+The new board can also have another config, such as the one for [a network cable](ethernet.md), or [the firmware from the browser](#a-bridge-from-the-browser).
 
 ### If the devices don't come back
 

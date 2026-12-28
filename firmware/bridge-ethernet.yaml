@@ -31,8 +31,27 @@ api:
     key: !secret api_encryption_key
   # The bridge works without an API client, so don't reboot when none connects.
   reboot_timeout: 0s
-  # Home Assistant's ESP-NOW page uses these to find a good channel and to change it.
+  # Home Assistant's ESP-NOW integration uses these.
   actions:
+    # Home Assistant keeps the key of the bridge's backup, and gives it to a new board that takes over.
+    - action: set_backup_key
+      variables:
+        key: string
+      then:
+        - lambda: id(bridge).set_backup_key(key);
+        - api.respond:
+            success: !lambda return id(bridge).backup_key_error().empty();
+            error_message: !lambda return id(bridge).backup_key_error();
+    # For a new board that takes the place of one of several bridges.
+    - action: set_name
+      variables:
+        name: string
+      then:
+        - lambda: id(bridge).rename(name);
+        - api.respond:
+            success: !lambda return id(bridge).rename_error().empty();
+            error_message: !lambda return id(bridge).rename_error();
+    # The ESP-NOW page finds a good channel and changes it with these two.
     - action: set_channel
       variables:
         channel: int
@@ -99,7 +118,6 @@ espnow2mqtt:
   choose_channel: true
   # Only for a second bridge on the same MQTT server. Without a name, it finds one.
   # name: garage
-  # Keeps an encrypted backup of the paired devices on the broker. A new board
-  # with the same key takes over from a dead one. Add backup_key to your secrets
-  # and keep a copy: openssl rand -base64 32
+  # The key for the encrypted backup of the paired devices, only if you don't use the ESP-NOW
+  # integration, which makes one. Add backup_key to your secrets and keep a copy: openssl rand -base64 32
   # backup_key: !secret backup_key

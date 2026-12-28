@@ -331,7 +331,9 @@ class Hub:
         )
         self.usb = UsbBridges(hass, entry, self._changed, lambda: self.backup_key.async_send())
         self.usb_updates: dict[str, BridgeUpdate] = {}  # by the MAC address of the bridge
-        self.backup_key = BackupKey(hass, entry, self.usb, self._changed)
+        self.backup_key = BackupKey(
+            hass, entry, self.usb, lambda: {mac for mac, _ in self._bridge_ids.values()}, self._changed
+        )
         self._store = stored_contacts(hass)
         self._activity_store = stored_activity(hass)
         # The links that the user turned off, by the name of the bridge. The bridge never
@@ -1380,6 +1382,8 @@ class Hub:
                     self._forget_name(old)
             title = _text(info.get("name")) if isinstance(info, dict) else ""
             self._bridge_ids[name] = (mac, title)
+            if not before:
+                self.backup_key.async_send()
         self._changed()
 
     def _forget_name(self, name: str) -> None:
