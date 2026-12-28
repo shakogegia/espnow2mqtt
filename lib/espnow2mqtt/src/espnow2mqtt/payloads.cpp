@@ -19,7 +19,9 @@ constexpr uint8_t kHasExtras = 1 << 3;
 // The types of the extras
 constexpr uint8_t kFirstRelay = 1;
 constexpr uint8_t kPassesLong = 2;
-constexpr uint8_t kWakes = 4;  // 3 is taken by the reason for the last start
+constexpr uint8_t kStart = 3;
+constexpr uint8_t kWakes = 4;
+constexpr uint8_t kLogLine = 5;
 
 constexpr uint8_t kUnknownYet = 0;
 constexpr uint8_t kHasValue = 1;
@@ -140,7 +142,10 @@ Result<Bytes> encode(const Hello& hello) {
   Writer w(kMaxSealedPayload);
   w.u8((hello.listening ? kListening : 0) | (hello.confirm ? kHasConfirm : 0) |
        (hello.signals.empty() ? 0 : kHasSignals) |
-       (hello.first_relays.empty() && !hello.passes_long_frames && !hello.wakes ? 0 : kHasExtras));
+       (hello.first_relays.empty() && !hello.passes_long_frames && !hello.wakes &&
+                hello.start == StartReason::None && hello.lines.empty()
+            ? 0
+            : kHasExtras));
   if (hello.confirm) write_seq(w, *hello.confirm);
   w.u8(static_cast<uint8_t>(hello.paths.size()));
   for (const std::string& path : hello.paths) {
@@ -170,6 +175,18 @@ Result<Bytes> encode(const Hello& hello) {
     w.u32(hello.wakes->count);
     w.u32(hello.wakes->awake_ms);
   }
+  if (hello.start != StartReason::None) {
+    w.u8(kStart);
+    w.u8(kStartSize - 2);
+    w.u8(static_cast<uint8_t>(hello.start));
+  }
+  for (const LogLine& line : hello.lines) {
+    if (line.text.empty() || line.text.size() > kMaxLogText) return Error::TooLarge;
+    w.u8(kLogLine);
+    w.u8(static_cast<uint8_t>(kLogLineSize - 2 + line.text.size()));
+    w.u8(static_cast<uint8_t>(line.level));
+    w.bytes(ByteView(reinterpret_cast<const uint8_t*>(line.text.data()), line.text.size()));
+  }
   return std::move(w).finish();
 }
 
@@ -198,6 +215,23 @@ Result<Hello> decode_hello(ByteView payload) {
       const uint32_t wakes = extra.u32();
       const uint32_t awake_ms = extra.u32();
       if (!extra.failed()) hello.wakes = Wakes{wakes, awake_ms};
+    }
+    if (type == kStart) {
+      const uint8_t reason = extra.u8();
+      // A newer device can know more reasons
+      const bool known = reason <= static_cast<uint8_t>(StartReason::Other);
+      if (!extra.failed()) hello.start = known ? StartReason{reason} : StartReason::Other;
+    }
+    if (type == kLogLine) {
+      const uint8_t level = extra.u8();
+      const ByteView text = extra.rest();
+      // A newer device can know more levels, which are less bad than these
+      const bool known = level >= 1 && level <= static_cast<uint8_t>(LogLevel::Debug);
+      if (!text.empty() && text.size() <= kMaxLogText) {
+        hello.lines.push_back({known ? LogLevel{level} : LogLevel::Debug,
+                               std::string(reinterpret_cast<const char*>(text.data()), text.size())});
+      }
+      continue;
     }
     if (type != kFirstRelay) continue;  // from a newer device
     const Mac device = extra.array<6>();

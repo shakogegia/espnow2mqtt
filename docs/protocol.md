@@ -590,11 +590,26 @@ A [relay](#relays) says in `signals` how well it hears other devices. It names a
 |---|---|---|
 | 1 | MAC address of a device, MAC address of a relay | This relay passed on a packet of the device to the bridge since the last `Hello`, and got it from that other relay |
 | 2 | None | This relay can [pass on long frames](#relays-and-updates) |
+| 3 | `u8` | Why the device started: 1 power, 2 reset, 3 restart by its program, 4 crash, 5 watchdog, 6 brownout, 7 another reason |
 | 4 | `u32`, `u32` | How often the device has woken from deep sleep since it got power, and for how many milliseconds it was awake in all of these wakes |
+| 5 | `u8`, then 1 to 120 bytes | A line of the device's log: 1 for an error or 2 for a warning, and its text in UTF-8. Once for each line |
 
-Type 3 is kept for the reason of the last start.
+A device says type 3 once after a start that was not a wake from deep sleep. With `takes_extras` in an answer, it sends a `Hello` for it right away, and it says it again in every `Hello` until the bridge has answered one. A device that sleeps keeps it over its sleeps until then. Such a device says neither 1 nor 2, because a reset button is how somebody wakes it by hand, and a timer that cuts its power starts it for every report. The bridge takes a number that it doesn't know as 7. If a `Hello` has no room for it, the device drops it.
 
 A device that sleeps often needs no `Hello`. With `takes_extras` in an answer, it sends one in the same wake to say type 4, after 1, 2, 4 and 8 wakes, and then after every 16. It names only the wakes that are over. The time counts from the start of its program, so the start of the chip before that is missing. The time after a reset, such as for pairing, doesn't count.
+
+A device says type 5 for the warnings and errors that its owner would otherwise need a cable for. It keeps the last 4 lines that the bridge doesn't have, and cuts a text after 120 bytes. A line leaves with the next `Hello` that has room for it, and the device forgets it when the bridge has answered that `Hello`. A relay says one line in each `Hello`. The bridge takes a level that it doesn't know as less bad than a warning. It publishes each line as a [log message](#log-message). A bridge without a connection to the MQTT server drops the lines that it gets, and the device doesn't say them again.
+
+- A device that is always on sends no packet for a line, because its next `Hello` is a minute away at most. It doesn't say a line again that the bridge got within the last hour.
+- A device that sleeps sends one `Hello` per wake for its lines. Without an answer in this wake, it first sends one without them, to see if the bridge sets `takes_extras`. It remembers the last 3 lines that the bridge has over its sleep, and says none of them again while each wake has it. A line that was missing in a wake counts as new.
+- A bridge that doesn't set `takes_extras` gets no lines. The device then treats them as said.
+
+A device that is always on can have a **live log**. It is a `Switch` with the key `live_log` in the device's own description, so it needs nothing new in the protocol. While the switch is on:
+
+- The device says every line with type 5, also those with the levels 3 and 4, and the same line as often as it is written.
+- It sends a `Hello` for its lines 250 ms after the last one at the earliest, and not during an update. A relay may say more than one line in a `Hello`.
+- It keeps up to 16 lines that the bridge doesn't have. When more arrive, it drops them and counts them. As soon as there is room, it says a line with level 3 and the text `3 lines left out`, with their number.
+- The device turns the switch off after 10 minutes, and after every start it is off. It then drops the lines of the levels 3 and 4 that it still has.
 
 ### Call
 
@@ -840,7 +855,7 @@ A device that listens hears this at once, because the bridge nudges it. If the b
 | Flash | Key, bridge MAC | Committed when pairing succeeds. The MAC also when a bridge with the same key answers from another one, after a [restore](#backup-message) |
 | Flash | Id of the last batch | Committed before its commands are applied |
 | Flash | Wi-Fi channel | When the bridge answered on another one |
-| RTC memory | `counter`, bridge epoch, search backoff, wins of low power, sleeps with late values, number and time of the wakes, and a copy of the above | Written before deep sleep, cleared on wake |
+| RTC memory | `counter`, bridge epoch, search backoff, wins of low power, sleeps with late values, number and time of the wakes, the reason for the start if no bridge has heard it, a hash of each of the last 3 lines of the log that the bridge has, and a copy of the above | Written before deep sleep, cleared on wake |
 
 If a commit fails, the device must not send or apply anything. It restarts.
 
@@ -868,6 +883,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/image/<key>` | Home Assistant's integration to Home Assistant | no | A whole [picture](#pictures) |
 | `espnow2mqtt/<mac>/reachable` | bridge to Home Assistant, and to itself after a restart | yes | [Whether the device is there](#reachable-devices). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
+| `espnow2mqtt/<mac>/log` | bridge to Home Assistant's integration | no | [Log message](#log-message) |
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
 | `espnow2mqtt/<mac>/place` | bridge to Home Assistant's integration | no | [Place message](#place-message), while somebody looks for a good place |
 | `espnow2mqtt/<mac>/may_read` | Home Assistant's integration to bridge | yes | [Who may read a state](#who-may-read-a-state). Empty after **Forget device** |
@@ -1286,6 +1302,7 @@ Every device gets these entities in addition to those in its description.
 | `e2m_loss` | `sensor` | Packet loss | `loss` of the diagnostics message |
 | `e2m_route` | `sensor` | Connected through | `route` of the diagnostics message |
 | `e2m_last_seen` | `sensor` | Last seen | `{{ now().isoformat() }}`. Home Assistant evaluates it when a diagnostics message arrives, and only then |
+| `e2m_start` | `event` | Start | An event with `start` of the diagnostics message as its type, only if the message has it |
 
 ### Diagnostics message
 
@@ -1296,6 +1313,12 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 `"awake":true` is there if the device said `listening` in its last [Hello](#hello). Such a device talks to the bridge at least every 60 seconds, so somebody who doesn't hear from it for longer knows that it is gone. After a restart of the bridge, it is missing until the device's next `Hello`.
 
 `"awake_ms":420,"wakes_every_s":600` is there for a device that sleeps, if it said type 4 in the extras of a [Hello](#hello). It was awake for 420 ms each time on average, and woke every 600 seconds. Both are about the wakes since it said so before. `wakes_every_s` is missing until the bridge has heard it twice. The bridge sends the message right after such a `Hello`, also within the 60 seconds.
+
+`"start":"crash"` is there once, in the message right after a `Hello` in which the device said type 3 in the extras. It is `power`, `reset`, `restart`, `crash`, `watchdog`, `brownout` or `other`. The message is not retained, so who subscribes later doesn't get it. While the bridge has no connection to the MQTT server, it keeps the last reason of each device, and says it with the next packet of that device after the connection is back.
+
+### Log message
+
+The bridge publishes `{"level":"warning","text":"sht4x: No answer"}` to `espnow2mqtt/<mac>/log` for each line of the log that a device says in the extras of a [Hello](#hello). `level` is `error`, `warning`, `info` or `debug`. `text` has no control characters, and nothing that isn't UTF-8. The message is not retained, and no entity reads it. The integration lists errors and warnings in the activity of the ESP-NOW page. While the state of the device's switch `live_log` is `ON`, it also keeps the last 100 lines of any level for the device's page.
 
 ### Place message
 
