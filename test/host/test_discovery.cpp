@@ -175,6 +175,29 @@ TEST(discovery_payload_maps_every_kind) {
   CHECK_EQ(discovery_payload(kDevice, kBridge, every_kind()), expected);
 }
 
+TEST(discovery_payload_passes_hints_on) {
+  const auto with = [](EntityKind kind, uint8_t hints) {
+    Description d;
+    Entity e = make_entity(1, kind, "it", "It");
+    e.hints = hints;
+    if (kind == EntityKind::Number) e.range = Range{0, 10, 1};
+    d.entities.push_back(e);
+    const std::string all = discovery_payload(kDevice, kBridge, d);
+    const size_t start = all.find("/set/it");
+    return all.substr(start, all.find('}', start) - start);
+  };
+  CHECK_EQ(with(EntityKind::Text, kHintPassword | kHintDisabled),
+           std::string(R"(/set/it","min":0,"max":63,"enabled_by_default":false,"mode":"password")"));
+  CHECK_EQ(with(EntityKind::Number, kHintBox),
+           std::string(R"(/set/it","min":0,"max":10,"step":1,"mode":"box")"));
+  CHECK_EQ(with(EntityKind::Number, kHintSlider),
+           std::string(R"(/set/it","min":0,"max":10,"step":1,"mode":"slider")"));
+  CHECK_EQ(with(EntityKind::Switch, kHintAssumed),
+           std::string(R"(/set/it","optimistic":true)"));
+  // What doesn't fit, and what a later version adds
+  CHECK_EQ(with(EntityKind::Switch, kHintPassword | kHintBox | 0xE0), std::string(R"(/set/it")"));
+}
+
 TEST(home_assistant_takes_a_sensor_with_the_wrong_unit) {
   Description d;
   d.entities.resize(1);

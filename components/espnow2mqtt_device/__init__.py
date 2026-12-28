@@ -65,12 +65,14 @@ import esphome.config_validation as cv
 from esphome.const import (
     CONF_ACTION,
     CONF_ACTIONS,
+    CONF_ASSUMED_STATE,
     CONF_ATTRIBUTE,
     CONF_BINARY_SENSORS,
     CONF_DATA,
     CONF_DEVICE_CLASS,
     CONF_DEVICE_ID,
     CONF_DEVICES,
+    CONF_DISABLED_BY_DEFAULT,
     CONF_ENTITY_CATEGORY,
     CONF_ENTITY_ID,
     CONF_ESPHOME,
@@ -266,6 +268,9 @@ DESCRIBED = (
 CHOICES = {CONF_SELECTS: CONF_OPTIONS, CONF_EVENTS: CONF_EVENT_TYPES}
 # The decimals, the range, and the count of the choices
 FIXED_SIZES = {CONF_SENSORS: 3, CONF_NUMBERS: 12, CONF_TEXTS: 12, CONF_SELECTS: 1, CONF_EVENTS: 1}
+
+HINTS = {CONF_NUMBERS: ("BOX", "SLIDER"), CONF_TEXTS: ("PASSWORD",)}  # the modes that take a hint
+HINTS_SIZE = 8  # what is in front of all hints
 
 # Only these have no value until something measures it
 READING_LISTS = (CONF_SENSORS, CONF_BINARY_SENSORS, CONF_TEXT_SENSORS)
@@ -746,6 +751,7 @@ def _description_size(config: ConfigType, full_config: ConfigType) -> int:
     """
     configs = {entity[CONF_ID].id: entity for entity in _all_entities(full_config)}
     size = HEADER_SIZE + _wire_size(CORE.friendly_name or CORE.name)
+    hints = 0
     for name, _, listed in _entities(config):
         if listed.get(CONF_OPTIONAL):
             continue
@@ -754,11 +760,16 @@ def _description_size(config: ConfigType, full_config: ConfigType) -> int:
         size += sum(_wire_size(entity[field]) for field in DESCRIBED if entity.get(field))
         size += FIXED_SIZES.get(name, 0)
         size += sum(_wire_size(choice) for choice in entity.get(CHOICES.get(name), ()))
+        hints += bool(
+            entity.get(CONF_DISABLED_BY_DEFAULT)
+            or str(entity.get(CONF_MODE)) in HINTS.get(name, ())
+            or (name == CONF_SWITCHES and entity.get(CONF_ASSUMED_STATE))
+        )
     for action in config[CONF_ACTIONS]:
         # The name of an action is its key
         size += 3 + 2 * _wire_size(action[CONF_ACTION]) + 1
         size += sum(_wire_size(f"{name}:{kind}") for name, kind in action[CONF_VARIABLES].items())
-    return size
+    return size + (HINTS_SIZE + 2 * hints if hints else 0)
 
 
 def _pairing_code(value: Any) -> str:

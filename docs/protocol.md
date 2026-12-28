@@ -369,12 +369,26 @@ An `options` field with a count of 0 means no options. A `Sensor` has no options
 
 #### Extras of a description {#description-extras}
 
-`extras` has room for the fields that later versions add. No type has a meaning yet.
+`extras` has room for the fields that later versions add.
 
 - The bridge skips an extra with a type below 128 that it doesn't know. The device works then, without what that field is for.
 - The bridge refuses a description with an extra from type 128 on that it doesn't know, with `Unsupported`. Those are for a field that a device can't do without.
 
 A bridge before 0.32.0 refuses every extra with `TrailingBytes`. So a device sends an extra only for something that its user has set, and never one for all devices. The guide of what the field is for says which bridge it needs.
+
+| Type | Name | Bytes |
+|---|---|---|
+| 1 | `hints` | For each entity with hints, its `id` as a `u8` and its hints as a `u8` |
+
+A hint says how Home Assistant shows an entity. The [discovery message](#discovery-payload) passes it on. The bridge ignores a hint that doesn't fit the kind of the entity, or that it doesn't know.
+
+| Bit | Hint | Kind |
+|---|---|---|
+| 0 | The text is a password, so Home Assistant shows dots | `Text` |
+| 1 | The entity is off until the user enables it | Every kind |
+| 2 | Show a field to type in | `Number` |
+| 3 | Show a slider | `Number` |
+| 4 | The device can't know the state for sure | `Switch` |
 
 #### Firmware version
 
@@ -1046,7 +1060,7 @@ e2m-links-1
 - Only a `Light`, a `Switch`, a `Fan`, a `Siren`, a `Humidifier` and a `Cover` can be controlled, but no `Cover` with the `device_class` `door`, `garage` or `gate`, and nothing with the `entity_category` `config`.
 - The bridge follows the links of an event when it uses the report, after all [checks](#frame-checks), so once per event at most. The event also goes to Home Assistant.
 - The command goes the same way as one from MQTT. It expires after 60 seconds, or earlier if other commands for the entity do.
-- `TOGGLE` is for a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Humidifier`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on.
+- `TOGGLE` is for a `Light`, a `Switch`, a `Fan`, a `Siren` and a `Humidifier`. It turns off what is on, by the last report or the last command since the bridge started. Otherwise it turns on. A command that expired before the device had it doesn't count, also for `NEXT` and the two below.
 - `BRIGHTER` and `DARKER` are for a `Light` with `Brightness`. The bridge sends `ON,brightness=` with the next multiple of 51 above or below what it knows, from 13 to 255. If the light is off, `BRIGHTER` turns it on with 51, and `DARKER` does nothing. If the bridge knows no brightness, it starts from 128.
 - `NEXT` is for a `Cover`. It sends `STOP` to one that moves, by its last report. Otherwise it sends `CLOSE` to one that is open or that opened last, and `OPEN` to any other. A cover that stopped on its way goes back to where it came from. A cover that never reports `Motion` opens and closes in turn. After a start, the bridge takes `open`, `opening`, `closed` and `closing` from the state of the cover at the broker, until the cover reports.
 - Both devices must belong to this bridge.
@@ -1063,10 +1077,11 @@ A link with `+` in its command is open from when it has set the control until it
 
 If the link starts again before they are over, they start again at the next end. Then the bridge sends `OFF` after `ON`, `ON` after `OFF`, `CLOSE` after `OPEN` and `OPEN` after `CLOSE`.
 
-A `TOGGLE` with `+` that turns the control on sends `OFF` after the seconds. One that turns it off closes the link, and nothing sets it back. So a press turns a light on for some time, and a press in that time turns it off at once.
+A `TOGGLE` with `+` that turns the control on sends `OFF` after the seconds. One that turns it off ends the link, and nothing sets it back. So a press turns a light on for some time, and a press in that time turns it off at once.
 
 - A link does not open if the control was as it wants it already, except because of another open link.
 - A command from MQTT or from another link for the control closes the link, and nothing sets it back. A link that sets it back to the same is an exception: the last one that ends does it.
+- If such a command wants what an open link does in the end, such as `OFF` in the time of an `ON+300`, it takes the place of that end. It waits as long as the end would for a device that is out of reach, and the link stays open until the device has it.
 - The bridge keeps the open links in flash. After a start, the seconds of an event start again, and a sensor has to say that it is over.
 
 #### Result of a link
@@ -1186,6 +1201,9 @@ Every component has these keys, in this order, when they apply.
 | `entity_category` | Entity `entity_category` | When present |
 | `icon` | Entity `icon` | When present |
 | `suggested_display_precision` | The digit in the `options` | `Sensor`, when present |
+| `enabled_by_default` | `false` for hint 1 | When present |
+| `mode` | `password`, `box` or `slider` for the hints 0, 2 and 3 | `Text` and `Number`, when present |
+| `optimistic` | `true` for hint 4 | `Switch`, when present |
 | `expire_after` | `expire_after_s` | When the kind table says yes and `expire_after_s` is above 0 |
 
 - Only the `sensor` and `binary_sensor` platforms accept `expire_after`.

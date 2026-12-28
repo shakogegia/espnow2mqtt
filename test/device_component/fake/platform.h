@@ -256,6 +256,7 @@ class EntityBase {
   const char *get_device_class_to(char (&)[MAX_DEVICE_CLASS_LENGTH]) const { return this->device_class.c_str(); }
   const char *get_icon_to(char (&)[MAX_ICON_LENGTH]) const { return this->icon.c_str(); }
   EntityCategory get_entity_category() const { return this->category; }
+  bool is_disabled_by_default() const { return false; }
   bool has_state() const { return this->has_state_; }
 
  protected:
@@ -321,6 +322,7 @@ class BinarySensor : public StatefulEntity<bool> {
 namespace switch_ {
 class Switch : public StatefulEntity<bool> {
  public:
+  bool assumed_state() { return false; }
   /// A real one decides what it does with a command
   std::function<void(bool)> write_state = [this](bool on) { this->publish_state(on); };
   void control(bool on) { this->write_state(on); }
@@ -328,10 +330,12 @@ class Switch : public StatefulEntity<bool> {
 }  // namespace switch_
 
 namespace number {
+enum NumberMode : uint8_t { NUMBER_MODE_AUTO, NUMBER_MODE_BOX, NUMBER_MODE_SLIDER };
 struct Traits {
   float min{0}, max{100}, step{1};
   float get_min_value() const { return this->min; }
   float get_max_value() const { return this->max; }
+  NumberMode get_mode() const { return NUMBER_MODE_AUTO; }
   float get_step() const { return this->step; }
 };
 class Number;
