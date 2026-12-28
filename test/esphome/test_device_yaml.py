@@ -1137,6 +1137,16 @@ text:
         self.assertNotEqual(code, 0, "it was accepted")
         self.assertIn("'options' is a required option", output)
 
+    def test_a_select_has_at_most_255_options(self):
+        for count, accepted in ((255, True), (256, False)):
+            select = (
+                "select: [{platform: template, id: it, name: It, optimistic: true, "
+                f"options: {[str(n) for n in range(count)]}}}]\n"
+            )
+            code, output, _ = esphome(["config"], self.START + select + "espnow2mqtt_device:")
+            self.assertEqual(code == 0, accepted, output)
+            self.assertEqual("'It' has 256 options, but a device can send only 255" in output, not accepted)
+
     def test_their_states_take_room_in_the_packet(self):
         switches = "".join(
             f"  - {{platform: espnow2mqtt_device, id: s{n}, entity_id: switch.living_room_{n:03}}}\n"
