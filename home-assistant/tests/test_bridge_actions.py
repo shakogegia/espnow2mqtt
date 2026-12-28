@@ -17,7 +17,7 @@ from pytest_homeassistant_custom_component.common import (
     mock_platform,
 )
 
-from custom_components.espnow2mqtt import handover, hub as hub_module, usb_update
+from custom_components.espnow2mqtt import bridge_actions, handover, hub as hub_module, usb_update
 from custom_components.espnow2mqtt.const import DOMAIN
 
 MAC = "b10203040506"
@@ -163,7 +163,7 @@ async def test_a_bridge_that_is_not_there(hass, entry, ask):
 
 @pytest.fixture
 async def choose(hass, entry, hass_ws_client, monkeypatch):
-    monkeypatch.setattr(hub_module, "ANTENNA_TEST", 0)
+    monkeypatch.setattr(bridge_actions, "ANTENNA_TEST", 0)
     client = await hass_ws_client(hass)
 
     async def choose(low, high):
@@ -365,7 +365,7 @@ async def test_a_name_that_is_in_use_stays(hass, entry, mqtt_mock, in_use):
 async def test_a_bridge_gets_the_login_again(hass, entry, hass_ws_client, monkeypatch):
     bridge = await Bridge("b1:02:03:04:05:06", action="connect_mqtt").add(hass)
     login = {"host": "192.0.2.7", "port": 1883, "username": "me", "password": "new"}
-    monkeypatch.setattr(hub_module, "broker_for_bridge", lambda hass: login)
+    monkeypatch.setattr(bridge_actions, "broker_for_bridge", lambda hass: login)
     client = await hass_ws_client(hass)
 
     async def connect(name="bridge"):
@@ -384,7 +384,7 @@ async def test_a_bridge_gets_the_login_again(hass, entry, hass_ws_client, monkey
     def refuse(hass):
         raise handover.HandoverError("mqtt_unsupported")
 
-    monkeypatch.setattr(hub_module, "broker_for_bridge", refuse)
+    monkeypatch.setattr(bridge_actions, "broker_for_bridge", refuse)
     assert (await connect())["error"]["translation_key"] == "mqtt_unsupported"
 
 
@@ -392,8 +392,8 @@ async def test_a_bridge_gets_the_login_again(hass, entry, hass_ws_client, monkey
 
 
 async def test_look_for_an_update(hass, entry, hass_ws_client, aioclient_mock, monkeypatch):
-    monkeypatch.setattr(hub_module, "LOOK_TIMEOUT", 0.1)
-    monkeypatch.setattr(hub_module, "LOOK_POLL", 0)
+    monkeypatch.setattr(bridge_actions, "LOOK_TIMEOUT", 0.1)
+    monkeypatch.setattr(bridge_actions, "LOOK_POLL", 0)
     client = await hass_ws_client(hass)
 
     async def look():
@@ -415,7 +415,7 @@ async def test_look_for_an_update(hass, entry, hass_ws_client, aioclient_mock, m
         if finds:
             firmware(finds)
 
-    monkeypatch.setattr(hub_module, "async_update_entity", ask_bridge)
+    monkeypatch.setattr(bridge_actions, "async_update_entity", ask_bridge)
     website(json={"version": "1.2.0"})
     assert (await look())["error"]["translation_key"] == "no_update_entity"
     bridge = await Bridge(MAC_TEXT).add(hass)

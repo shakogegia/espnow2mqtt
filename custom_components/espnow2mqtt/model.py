@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.util import dt as dt_util
+from homeassistant.util.json import json_loads_object
 
 from .links import Link
 
@@ -18,6 +19,17 @@ GAPS_ALIKE = 5  # of those, so that a door that opens in between doesn't matter
 def integer(value: Any) -> int | None:
     """Return a whole number of a message as it is, and nothing for anything else."""
     return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def json_object(payload: Any) -> dict[str, Any]:
+    """Return the JSON object of a message, or an empty one if it is something else.
+
+    Unlike Python's own, it takes nothing that Home Assistant can't send to the page.
+    """
+    try:
+        return json_loads_object(payload)
+    except ValueError:
+        return {}
 
 
 @dataclass

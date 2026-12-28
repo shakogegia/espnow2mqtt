@@ -267,7 +267,7 @@ async def test_a_new_bridge_comes_online(hass, entry, board, bridge):
 
 async def test_a_device_works_through_the_cable(hass, entry, board, bridge):
     hub = entry.runtime_data
-    await hub.async_pair("bridge", "")
+    await hub.bridge_actions.async_pair("bridge", "")
     await until(lambda: bridge()["pairing"]["status"] == "open")
     board.happens("pair")
     await until(lambda: hub.snapshot()["devices"])
@@ -297,7 +297,7 @@ async def test_what_the_page_sets(hass, entry, board, bridge, hass_ws_client, mo
     await until(lambda: bridge()["health"]["channel"] == 11)
     assert not (await ask("set_channel", channel=12))["success"]
 
-    monkeypatch.setattr("custom_components.espnow2mqtt.hub.ANTENNA_TEST", 0)
+    monkeypatch.setattr("custom_components.espnow2mqtt.bridge_actions.ANTENNA_TEST", 0)
     assert bridge()["antenna"]["can_set"]
     assert (await ask("set_antenna", low=[3], high=[10]))["success"]
     await until(lambda: (bridge()["antenna"]["low"], bridge()["antenna"]["high"]) == ([3], [10]))
@@ -476,7 +476,7 @@ async def test_it_looks_again_soon_after_a_failure(
 
 async def test_it_looks_when_the_bridge_is_back(hass, entry, board, bridge, update):
     """The bridge was away when it was time to look for the first time."""
-    entity = entry.runtime_data.usb_updates[MAC]
+    entity = entry.runtime_data.bridge_actions.usb_updates[MAC]
     board.unplug()
     await until(lambda: hass.states.get(update).state == "unavailable")
     entity._release = entity._attr_latest_version = None
