@@ -1115,6 +1115,20 @@ def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
     bridge("fewer")
 
 
+def test_a_new_device_changes_nothing_in_an_open_dialog(page, bridge):
+    open_device(page, "Hall button")
+    card(page, "Direct control").get_by_role("button", name="Add").click()
+    dialog = page.get_by_role("dialog")
+    light = dialog.get_by_label("Desk panel: LED")
+    expect(light).to_be_checked()  # the only one that there is
+    bridge("more")
+    expect(dialog.get_by_label("Lamp 3: Blind")).to_be_visible()
+    expect(light).to_be_checked()
+    expect(dialog.get_by_role("button", name="Add")).to_be_enabled()
+    dialog.get_by_role("button", name="Cancel").click()
+    bridge("fewer")
+
+
 def test_one_button_runs_a_light_for_the_stairs_and_a_blind(page, bridge):
     bridge("more")
     open_device(page, "Hall button")
