@@ -305,6 +305,49 @@ async def test_since_when_a_bridge_is_offline(hass, entry, ready, send, freezer)
     assert bridge(entry)["offline_since"] is None
 
 
+async def test_a_broker_that_restarts_is_not_the_fault_of_the_bridge(
+    hass, entry, ready, send, mqtt_mock, freezer
+):
+    async def connected(is_connected):
+        mqtt_mock.connected = is_connected
+        async_dispatcher_send(hass, MQTT_CONNECTION_STATE, is_connected)
+        await hass.async_block_till_done()
+
+    # It says that the bridge is gone, and then its connection ends
+    freezer.move_to("2026-12-25T08:00:00Z")
+    await send(topic=f"{BRIDGE}/availability", payload="offline")
+    assert activity(entry) == ["offline"]
+    await connected(False)
+    assert activity(entry) == ["broker_gone"]
+    await connected(False)
+    assert activity(entry) == ["broker_gone"]
+    freezer.move_to("2026-12-25T10:00:00Z")
+    await connected(True)
+    assert activity(entry) == ["broker_gone", "broker_back"]
+    # The bridge gets the same time to come back as after its own restart
+    assert not bridge(entry)["online"]
+    assert bridge(entry)["offline_since"] is None
+    assert bridge(entry)["since"] == "2026-12-25T10:00:00+00:00"
+    await send(topic=f"{BRIDGE}/availability", payload="online")
+    assert bridge(entry)["online"]
+    assert activity(entry) == ["broker_gone", "broker_back"]
+
+    # A bridge that was off before is its own problem
+    await send(topic=f"{BRIDGE}/availability", payload="offline")
+    freezer.move_to("2026-12-25T10:01:00Z")
+    await connected(False)
+    await connected(True)
+    assert activity(entry)[2:] == ["offline", "broker_gone", "broker_back"]
+    await send(topic=f"{BRIDGE}/availability", payload="online")
+    assert activity(entry)[-1] == "online"
+
+    # If only Home Assistant loses the broker, nobody knows how the bridge is
+    await connected(False)
+    assert not bridge(entry)["online"]
+    await connected(True)
+    assert bridge(entry)["online"]
+
+
 async def test_the_devices_come_back_after_a_replacement(hass, entry, ready, send):
     second = "a10203040507"
 
@@ -945,7 +988,7 @@ async def test_a_broker_that_was_away_gives_devices_time_to_report(
     async_dispatcher_send(hass, MQTT_CONNECTION_STATE, False)
     await later(hours=3)
     assert not entry.runtime_data.snapshot()["mqtt_connected"]
-    assert (activity(entry), repairs()) == ([], set())
+    assert (activity(entry), repairs()) == (["broker_gone"], set())
 
     mqtt_mock.connected = True
     async_dispatcher_send(hass, MQTT_CONNECTION_STATE, True)

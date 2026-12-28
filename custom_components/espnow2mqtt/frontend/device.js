@@ -3,7 +3,7 @@
 
 import { html, nothing } from "./lit.js";
 import {
-  DOCS, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, batteryLife, lifeText, macWithColons,
+  HOME, DOCS, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, batteryLife, lifeText, macWithColons,
 } from "./words.js";
 
 export const Device = (Base) => class extends Base {
@@ -48,8 +48,12 @@ export const Device = (Base) => class extends Base {
     if (this._isQuiet(device)) tone = "warn";
     else if (!device.last_seen || !bridge?.online) tone = "idle";
     return html`
-      ${bridge && !bridge.online
-        ? this._renderAlert("bad", "The bridge is offline, so nothing new arrives from this device.")
+      ${bridge && !bridge.online && this._data.mqtt_connected
+        ? this._renderAlert(
+            "bad",
+            html`The bridge is offline, so nothing new arrives from this device.
+              <a href=${HOME} @click=${(event) => this._link(event, HOME)}>What to do</a>`,
+          )
         : nothing}
       ${this._problems(device)
         .filter(({ update }) => !update) // the card for the update says it

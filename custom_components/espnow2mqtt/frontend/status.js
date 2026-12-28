@@ -193,7 +193,9 @@ export const Status = (Base) => class extends Base {
       const texts = [
         `No report for ${silence}.`,
         device.expire_after
-          ? `It should report at least every ${duration(device.expire_after)}.`
+          ? device.expire_after < 60
+            ? "It should report more than once a minute."
+            : `It should report at least every ${duration(device.expire_after)}.`
           : device.interval && !device.awake && `Before that, it reported every ${duration(device.interval)}.`,
         advice,
       ];
