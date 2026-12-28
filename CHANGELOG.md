@@ -6,6 +6,29 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-28
+
+A device can [fire an event in Home Assistant](https://shakogegia.github.io/espnow2mqtt/device-actions#fire-an-event), so automations that start from an ESPHome event stay as they are. And the page of a device says why the bridge can't use its new firmware.
+
+Update the Home Assistant integration first, and then the bridge. Your devices keep working without an update. A device that fires events needs a build with this version.
+
+The changes to the bridge and the devices have passed all automatic tests, but nobody has tried them on real boards yet.
+
+### Added
+
+- A device can [fire an event in Home Assistant](https://shakogegia.github.io/espnow2mqtt/device-actions#fire-an-event) with `espnow2mqtt_device.event`, as `homeassistant.event` does on Wi-Fi ([#712](https://github.com/shakogegia/espnow2mqtt/issues/712)). So the automations that start from such an event stay as they are. Home Assistant asks first if the device may do it. This needs the integration, and any bridge can do it.
+- The [page that converts a config](https://shakogegia.github.io/espnow2mqtt/convert) changes `homeassistant.event` by itself.
+- The page of a paired device says why the bridge can't use its new firmware, such as with a kind of entity that needs a newer bridge. Until now, its values just stopped.
+- The ESP-NOW page says to update the bridge first, before a device gets a version that is newer than its bridge.
+
+### Changed
+
+- The [page that converts a config](https://shakogegia.github.io/espnow2mqtt/convert) writes a `homeassistant.action` for several entities as one `espnow2mqtt_device.call` for each of them ([#715](https://github.com/shakogegia/espnow2mqtt/issues/715)). Before, it left that to you.
+
+### Fixed
+
+- The robot vacuum in [Types](https://shakogegia.github.io/espnow2mqtt/types) works with ESPHome, which refused the ID `pause`.
+
 ## [0.35.0] - 2026-12-28
 
 Home Assistant can run [actions with values](https://shakogegia.github.io/espnow2mqtt/types#actions) on a device and flash a light. You can choose if a device connects straight to the bridge or through a relay. You can move to another board while the old bridge still works. And a bridge that you built in ESPHome gets a backup without a key in your YAML.
@@ -981,7 +1004,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.32.0...v0.33.0
