@@ -4,10 +4,9 @@ import logging
 import os
 import subprocess
 
-import pytest
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
+import pytest
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message, async_mock_service
 
 BEFORE = {

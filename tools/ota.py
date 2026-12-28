@@ -76,7 +76,7 @@ def load_key(path: Path):
 
 class Server:
     def __init__(self, args: argparse.Namespace) -> None:
-        import paho.mqtt.client as mqtt
+        import paho.mqtt.client as mqtt  # noqa: PLC0415
 
         self._messages: queue.Queue = queue.Queue()
         self._connected: queue.Queue = queue.Queue()
@@ -157,7 +157,7 @@ def publish(server: Server, image: bytes, updates: firmware.Updates, manifest: b
     kept = server.retained(updates.product)
     if any(kept.get(topic) != block for topic, block in blocks.items()):
         useless = firmware.useless_topics(before, base, manifest, blocks)
-        server.keep({topic: b"" for topic in useless})
+        server.keep(dict.fromkeys(useless, b""))
         raise not_kept
     server.keep({base: manifest})
     server.keep({topic: b"" for topic in before if topic != base and topic not in blocks})

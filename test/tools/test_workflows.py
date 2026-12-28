@@ -83,6 +83,22 @@ class Workflows(unittest.TestCase):
         )
         self.assertIn("    if: " + release + "\n", jobs(WORKFLOWS / "room.yml")["room"])
 
+    def test_a_release_starts_the_runs_of_branches_that_it_stopped(self):
+        room = jobs(WORKFLOWS / "ci.yml")["room"]
+        resume = jobs(WORKFLOWS / "release.yml")["resume"]
+        # Both go by the title of the commit, so that nothing stops without a start
+        stops = "        if: startsWith(github.event.head_commit.message, 'Release ')\n"
+        self.assertIn(stops + "        env:\n          GH_TOKEN: ${{ github.token }}\n"
+                      "        run: tools/ci_runs.py pause | tee paused-runs.txt\n", room)
+        self.assertIn(stops + "        with:\n          name: paused-runs\n          path: paused-runs.txt\n", room)
+        self.assertIn("      startsWith(github.event.workflow_run.head_commit.message, 'Release ')\n", resume)
+        # Also after a failure, and the release never fails because of it
+        self.assertIn("    needs: [check, package, release]\n    if: >-\n      always() &&\n", resume)
+        self.assertIn("    continue-on-error: true\n", re.sub(r" +#.*", "", resume))
+        self.assertIn("          run-id: ${{ github.event.workflow_run.id }}\n", resume)
+        self.assertIn("          name: paused-runs\n          path: paused\n", resume)
+        self.assertIn("xargs tools/ci_runs.py resume < paused/paused-runs.txt\n", resume)
+
 
 if __name__ == "__main__":
     unittest.main()
