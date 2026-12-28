@@ -98,6 +98,14 @@ class Runs(unittest.TestCase):
         self.assertEqual(started, ["1"])
         self.assertEqual(github.posted, ["1/rerun-failed-jobs"])
 
+    def test_the_run_of_a_release_branch_stays_stopped(self):
+        github = self.use(GitHub(
+            [run(1, "release/v0.34.0", conclusion="cancelled"), run(2, "feature/a", conclusion="cancelled")],
+            heads={"release/v0.34.0": "abc", "feature/a": "abc"},
+        ))  # fmt: skip
+        self.assertEqual(ci_runs.resume(REPO, ["1", "2"], dry_run=False), ["2"])
+        self.assertEqual(github.posted, ["2/rerun-failed-jobs"])
+
     def test_a_run_that_never_got_a_job_starts_as_a_whole(self):
         stopped = [run(1, "feature/a", "abc", "completed", "cancelled"), run(2, "fix/b", "abc", "completed", "cancelled")]
         heads = {"feature/a": "abc", "fix/b": "abc"}

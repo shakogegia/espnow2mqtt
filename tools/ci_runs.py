@@ -20,6 +20,8 @@ from urllib.parse import quote
 
 # In these, GitHub has not finished a run
 ACTIVE = ("queued", "in_progress", "pending", "waiting", "requested")
+# The branch of a release stays where it was after its merge, and the release checks the same
+MERGED = "release/"
 
 
 def api(path: str, post: bool = False) -> dict | None:
@@ -63,6 +65,9 @@ def resume(repo: str, ids: list[str], dry_run: bool) -> list[str]:
         branch = run["head_branch"]
         if run.get("conclusion") != "cancelled":
             print(f"Leaves run {run_id} of {branch}: it runs again or has finished", file=sys.stderr)
+            continue
+        if branch.startswith(MERGED):
+            print(f"Leaves run {run_id} of {branch}: the release has what this branch has", file=sys.stderr)
             continue
         head = (api(f"repos/{repo}/git/ref/heads/{quote(branch)}") or {}).get("object", {}).get("sha")
         if head != run["head_sha"]:
