@@ -123,25 +123,26 @@ class RunActions:
         if self._actions:
             self._refresh()
 
-    def _device_name(self, mac: str) -> str | None:
+    def _device(self, mac: str) -> dr.DeviceEntry | None:
         # The devices of a bridge belong to Home Assistant's MQTT integration
         if not (entries := self._hass.config_entries.async_entries(mqtt.DOMAIN)):
             return None
-        device = dr.async_get(self._hass).async_get_device_by_identifier(
+        return dr.async_get(self._hass).async_get_device_by_identifier(
             (mqtt.DOMAIN, f"{DOMAIN}_{mac}"), entries[0].entry_id
         )
-        return (device.name_by_user or device.name) if device else None
 
     @callback
     def _refresh(self) -> None:
         """Make the actions of Home Assistant match what the devices have."""
         wanted: dict[str, tuple[str, str]] = {}
         names: dict[str, str] = {}
-        for mac, actions in sorted(self._actions.items()):
-            # Home Assistant hears of the device and of its actions in any order
-            if not (device := self._device_name(mac)):
+        # Home Assistant hears of a device and of its actions in any order
+        found = [(entry, mac) for mac in self._actions if (entry := self._device(mac))]
+        # The oldest first, so that a new device never takes over the action of another one
+        for entry, mac in sorted(found, key=lambda one: (one[0].created_at, one[1])):
+            if not (device := entry.name_by_user or entry.name):
                 continue
-            for action in actions:
+            for action in self._actions[mac]:
                 service = slugify(f"{device}_{action}")
                 if service in wanted:
                     service = f"{service}_{mac[-6:]}"  # two devices with the same name

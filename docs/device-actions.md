@@ -152,8 +152,10 @@ binary_sensor:
 ```
 
 - A variable is a lambda, as on Wi-Fi. A number stays a number, so a template can calculate with it.
-- A template can use the variables and everything that a template can do by itself, such as `round`, `int` or `now()`. It can't read states with `states(...)` or `state_attr(...)`, because a device reads only [what you allowed](#read-a-state). Read the state on the device and hand it over as a variable.
-- A template can't say what the action is for. `entity_id` has its own line, and it takes a lambda.
+- A template can use the variables, calculate with numbers, choose with `if`, and use what changes a text or a number, such as `round`, `int`, `upper`, `replace` or `now()`.
+- A template can't read states, because a device reads only [what you allowed](#read-a-state). Read the state on the device and hand it over as a variable.
+- From version 0.41.0, a template can't have a loop, `set`, a macro or an import either. The integration of the versions 0.37.0 to 0.40.0 let templates do more than this page said, so update it if you allowed actions to a device.
+- A template can't say what the action is for, also not inside a list or an object. `entity_id` has its own line, and it takes a lambda.
 - The templates and the variables count toward the 200 bytes of the data.
 - If a template fails, the action doesn't run, and the page of the device says that it failed. The log of Home Assistant has the reason.
 - It needs the ESP-NOW integration with version 0.37.0 or newer, and any bridge that passes on actions can do it. The blueprint below fills in no templates.

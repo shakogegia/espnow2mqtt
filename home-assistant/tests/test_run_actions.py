@@ -189,6 +189,19 @@ async def test_an_action_has_the_name_that_the_person_gave_the_device(hass, mqtt
     assert sent(mqtt_mock) == [(f"{SET}/show", {"line": "Hello", "seconds": 5})]
 
 
+async def test_a_new_device_does_not_take_the_action_of_an_older_one(hass, mqtt_mock, types):
+    """The first of two devices with the same name keeps its action, whatever their addresses are."""
+    other = "a00000000001"
+    for name, topic, payload in dumped():
+        if name == "types":
+            await say(hass, topic.replace(MAC, other), payload.replace(MAC, other))
+    values = {"line": "Hello", "seconds": 5}
+    await hass.services.async_call(DOMAIN, "types_show", values, blocking=True)
+    assert sent(mqtt_mock) == [(f"{SET}/show", values)]
+    await hass.services.async_call(DOMAIN, "types_show_000001", values, blocking=True)
+    assert mqtt_mock.async_publish.call_args.args[0] == f"espnow2mqtt/{other}/set/show"
+
+
 async def test_what_a_bridge_can_not_have_said_is_left_out(hass, mqtt_mock, types):
     for payload in ("[1]", "{", '"show"'):
         await say(hass, ACTIONS, payload)

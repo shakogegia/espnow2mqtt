@@ -536,11 +536,22 @@ void Espnow2MqttDevice::follow_switches_() {
 
 #ifdef USE_ESPNOW2MQTT_LOG
 /// What a line of ESPHome's log says, without its level, its line number and the colors for a terminal:
-/// "sht4x: No answer" for "\033[0;33m[W][sht4x:123]: No answer\033[0m"
+/// "sht4x: No answer" for "\033[0;33m[W][sht4x:123]: No answer\033[0m". What ESPHome hides from a terminal, such
+/// as a password, stays on the device.
 static std::string plain_line(std::string_view line) {
   std::string plain;
   plain.reserve(line.size());
+  static constexpr std::string_view HIDE = "\033[8m";
+  static constexpr std::string_view SHOW = "\033[28m";
   for (size_t i = 0; i < line.size(); ++i) {
+    if (line.substr(i, HIDE.size()) == HIDE) {
+      plain += "(hidden)";
+      const size_t end = line.find(SHOW, i);
+      if (end == std::string_view::npos)
+        break;
+      i = end + SHOW.size() - 1;
+      continue;
+    }
     if (line[i] == '\033' && i + 1 < line.size() && line[i + 1] == '[') {
       i += 2;
       while (i < line.size() && (line[i] < '@' || line[i] > '~'))

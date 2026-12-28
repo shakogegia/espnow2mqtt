@@ -363,6 +363,22 @@ async def test_templates_in_another_form_are_refused(hass, entry, templates):
     assert results(entry) == ["invalid"]
 
 
+@pytest.mark.parametrize(
+    "templates",
+    [
+        [{"entities": "{{ room }}"}, {"room": "hall"}],
+        [{"more": "{{ room }}"}, {"room": {"entity_id": "light.hall"}}],
+    ],
+)
+async def test_a_template_names_no_target_that_nobody_allowed(hass, entry, templates):
+    """As without a template: an action without an entity must not get one in its data."""
+    calls = async_mock_service(hass, "notify", "phone")
+    await decide(hass, entry, ["action", "notify.phone", ""], True)
+    await call(hass, "notify.phone", "", json.dumps({"data_template": templates}))
+    assert calls == []
+    assert results(entry) == ["invalid"]
+
+
 async def test_an_event_takes_templates_too(hass, entry):
     events = async_capture_events(hass, "esphome.doorbell")
     await decide(hass, entry, RING, True)
