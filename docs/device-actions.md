@@ -136,15 +136,19 @@ device.call({.action = "homeassistant.event", .entity_id = "esphome.doorbell", .
 On Wi-Fi, an action or an event can have a template that Home Assistant fills in, with `data_template` and `variables`. Through the bridge, `espnow2mqtt_device.call` and `espnow2mqtt_device.event` take both in the same way:
 
 ```yaml
-on_press:
-  - espnow2mqtt_device.call:
-      action: notify.phone
-      data:
-        title: Air
-      data_template:
-        message: "It is {{ humidity | round(1) }} % in the hall"
-      variables:
-        humidity: return id(humidity).state;
+binary_sensor:
+  - platform: gpio
+    pin: GPIO9
+    id: air_button
+    on_press:
+      - espnow2mqtt_device.call:
+          action: notify.phone
+          data:
+            title: Air
+          data_template:
+            message: "It is {{ humidity | round(1) }} % in the hall"
+          variables:
+            humidity: return id(humidity).state;
 ```
 
 - A variable is a lambda, as on Wi-Fi. A number stays a number, so a template can calculate with it.
