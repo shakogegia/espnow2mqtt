@@ -10,6 +10,7 @@
 #include <iterator>
 #include <utility>
 
+#include "espnow2mqtt/action.h"
 #include "espnow2mqtt/alarm.h"
 #include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/date_time.h"
@@ -68,6 +69,8 @@ constexpr Platform kPlatforms[] = {
     {EntityKind::Vacuum,       "vacuum",        Feed::State, true,   false,  false, false},
     {EntityKind::LawnMower,    "lawn_mower",    Feed::Other, true,   false,  false, false},
     {EntityKind::Picture,      "image",         Feed::None,  false,  false,  false, false},
+    // Home Assistant has no entity for it, so it gets a topic for its values and nothing else
+    {EntityKind::Action,       "",              Feed::None,  true,   false,  false, false},
 };
 
 constexpr bool rows_follow_kind_values() {
@@ -601,7 +604,10 @@ bool same_component(const Entity& a, const Entity& b) {
   return a.key == b.key && platform(a.kind).name == platform(b.kind).name && same_schema;
 }
 
+// If Home Assistant keeps what it has for an entity of the description before. For an entity
+// that it never had, such as an Action, there is nothing to take away.
 bool has_component(const Description& description, const Entity& entity) {
+  if (platform(entity.kind).name.empty()) return true;
   return std::any_of(description.entities.begin(), description.entities.end(),
                      [&](const Entity& e) { return same_component(e, entity); });
 }
@@ -810,9 +816,35 @@ std::string discovery_payload(const Mac& device, const BridgeId& bridge,
                               const Description& description) {
   JsonObject json = open_payload(device, bridge, description, description.entities.size());
   for (const Entity& entity : description.entities) {
+    if (platform(entity.kind).name.empty()) continue;
     json.raw(entity.key, component(device, bridge, description, entity));
   }
   return close_payload(device, bridge, description, json);
+}
+
+namespace {
+
+bool has_actions(const Description& description) {
+  return std::any_of(description.entities.begin(), description.entities.end(),
+                     [](const Entity& e) { return e.kind == EntityKind::Action; });
+}
+
+}  // namespace
+
+Message actions_message(const Mac& device, const Description& description) {
+  const std::string topic = "espnow2mqtt/" + mac_text(device) + "/actions";
+  if (!has_actions(description)) return {topic, ""};
+  JsonObject actions;
+  for (const Entity& entity : description.entities) {
+    if (entity.kind != EntityKind::Action) continue;
+    JsonObject values;
+    for (const std::string& option : entity.options) {
+      const size_t colon = option.find(':');
+      values.string(option.substr(0, colon), option.substr(colon + 1));
+    }
+    actions.raw(entity.key, values.str());
+  }
+  return {topic, actions.str()};
 }
 
 Message watch_message(const Mac& device, const std::vector<std::string>& paths) {
@@ -914,6 +946,7 @@ std::vector<Message> device_discovery(const Mac& device, const BridgeId& bridge,
     messages.push_back({topic, removal_payload(device, bridge, description, *previous)});
   }
   messages.push_back({topic, discovery_payload(device, bridge, description)});
+  if (has_actions(description)) messages.push_back(actions_message(device, description));
   return messages;
 }
 
@@ -962,6 +995,9 @@ std::vector<Message> state_removals(const Mac& device, const Description& previo
   }
   if (!previous.product.empty() && (!next || next->product.empty())) {
     messages.push_back({update_topic(device), ""});
+  }
+  if (has_actions(previous) && (!next || !has_actions(*next))) {
+    messages.push_back(actions_message(device, Description{}));
   }
   return messages;
 }
@@ -1149,6 +1185,14 @@ Result<Value> parse_command(const Entity& entity, std::string_view payload) {
   if (entity.kind == EntityKind::Notify) {
     if (payload.empty()) return Error::BadValue;
     payload = cut(payload, kMaxContent);  // the start of a long message is better than nothing
+    return Value(Part{0, 1, Bytes(payload.begin(), payload.end())});
+  }
+  if (entity.kind == EntityKind::Action) {
+    // Half of the values are worse than none, so a long one is refused and not cut
+    if (payload.size() > kMaxContent) return Error::TooLarge;
+    Result<ActionValues> values = parse_action_values(payload);
+    if (!values) return values.error();
+    if (Result<void> checked = check_action_values(entity.options, *values); !checked) return checked.error();
     return Value(Part{0, 1, Bytes(payload.begin(), payload.end())});
   }
   if (entity.kind == EntityKind::AlarmPanel) {

@@ -58,6 +58,7 @@ const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/
 const TARGETS = ['device_id', 'area_id', 'floor_id', 'label_id', 'target']
 
 const OPTIONS: Link = { text: 'Options', page: 'esphome#options' }
+const ACTIONS: Link = { text: 'Actions with values', page: 'types#actions' }
 const STATES: Link = { text: 'Read a state', page: 'device-actions#read-a-state' }
 const CONTROL: Link = { text: 'Control an entity', page: 'device-actions#control-an-entity' }
 /** What an entity of the platform `espnow2mqtt_device` can control in Home Assistant. A light is not among them. */
@@ -68,7 +69,6 @@ const CONTROLS: Record<string, string[]> = {
   switch: ['automation', 'fan', 'group', 'humidifier', 'input_boolean', 'light', 'remote', 'script', 'siren', 'switch'],
   text: ['input_text', 'text'],
 }
-const TYPES: Link = { text: 'Device types', page: 'types' }
 const DIRECT: Link = { text: 'Control without Home Assistant', page: 'direct-control' }
 
 const LEFT_ACTIONS: [RegExp, string, Link?][] = [
@@ -191,8 +191,8 @@ export function convert(input: string, key?: string): Result {
     if (name === 'api' && isSeq(services?.value)) {
       const names = services.value.items.flatMap((item) => (isMap(item) ? textAt(item, 'action') || textAt(item, 'service') || [] : []))
       lost.push({
-        text: `Home Assistant could call ${list(names)} on this device. Make a button, a number or a text with a name for that, and change the automations that use it.`,
-        link: TYPES,
+        text: `Home Assistant could call ${list(names)} on this device. Put ${names.length > 1 ? 'them' : 'it'} under \`actions\` of \`${DEVICE}\`, and change the automations that use ${names.length > 1 ? 'them' : 'it'}. For a single value, a button, a number or a text with a name is easier.`,
+        link: ACTIONS,
       })
     }
     if (['ota', 'safe_mode'].includes(name)) return

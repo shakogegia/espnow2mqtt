@@ -20,7 +20,8 @@ bool is_control(EntityKind kind) {
          kind == EntityKind::Button || kind == EntityKind::Text || is_date_or_time(kind) ||
          kind == EntityKind::InfraredEmitter || kind == EntityKind::AlarmPanel ||
          // It controls nothing, but the bridge has to hear of the device now and then
-         kind == EntityKind::Notify || kind == EntityKind::Presence || has_attributes(kind);
+         kind == EntityKind::Notify || kind == EntityKind::Presence || has_attributes(kind) ||
+         kind == EntityKind::Action;
 }
 
 // A broker can lose what it retained, such as at a restart without persistence. A lamp that
@@ -58,6 +59,7 @@ bool fits(EntityKind kind, const Value& value) {
     case EntityKind::AlarmPanel:
       return std::holds_alternative<std::string>(value);
     case EntityKind::Notify:
+    case EntityKind::Action:
       return std::holds_alternative<Part>(value);
     case EntityKind::InfraredEmitter:
       return signal_of(value).has_value();
@@ -514,7 +516,7 @@ void DeviceDriver::obey(const ReportItem& command) {
   }
   const CommandHandler& on_command = on_command_[command.entity_id - 1];
   if (!on_command) return;
-  if (entity->kind == EntityKind::Notify) {
+  if (entity->kind == EntityKind::Notify || entity->kind == EntityKind::Action) {
     const Bytes& text = std::get<Part>(command.value).data;
     on_command(std::string(text.begin(), text.end()));
   } else {

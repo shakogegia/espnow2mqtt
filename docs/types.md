@@ -29,13 +29,14 @@ This is what a device can be, how it appears in Home Assistant, and the name of 
 | Infrared remote for a television, an air conditioner or a fan | Infrared, which Home Assistant's integrations for these brands use | [`infrared`](#infrared) |
 | Alarm system | Alarm panel with a keypad for the code | [`alarm_control_panels`](#alarm-panels) |
 | Display or speaker for messages | Notify, which the action `notify.send_message` writes to | [`messages`](#messages) |
+| Something to run with several values, such as a text and for how long to show it | Nothing, an automation [gives it the values](#actions) | [`actions`](#actions) |
 | Tag for keys, a bag or a car | Device tracker, home or away | [`presence`](#presence) |
 | Any text that the device reports | Sensor | `text_sensors` |
 | Display with a temperature or a door from Home Assistant | Nothing, it [only reads](device-actions.md#read-a-state) | `platform: espnow2mqtt_device` of a sensor, or `watch` |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
-Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates, times, infrared, alarm panels, messages, presence, robots and cameras need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
+Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates, times, infrared, alarm panels, messages, presence, robots, cameras and actions need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
 
 A light, a blind, a lock, a siren, a robot, an alarm panel or an infrared remote should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
 
@@ -211,6 +212,41 @@ data: {message: The washing machine is done}
 A `texts` entity is better for a text that stays, because Home Assistant shows what is in it.
 
 In Arduino, add an entity of the kind `EntityKind::Notify`. Its handler gets the text.
+
+## Actions with values {#actions}
+
+A device can run something with several values that belong together, such as a text and for how long to show it. It works like an action under `api:` on Wi-Fi, so those lines only move here:
+
+```yaml
+espnow2mqtt_device:
+  actions:
+    - action: show
+      variables:
+        line: string
+        seconds: int
+      then:
+        - lambda: id(screen).show(line, seconds);
+```
+
+An automation gives it the values over MQTT. The topic has the address of the device, which its page in Home Assistant shows, and the name of the action:
+
+```yaml
+action: mqtt.publish
+data:
+  topic: espnow2mqtt/246f28a1b2c3/set/show
+  payload: '{"line": "The washing machine is done", "seconds": 30}'
+```
+
+- A variable is a `bool`, an `int`, a `float` or a `string`. A list can't come through the bridge.
+- The action runs only when every variable has a value of its type, and nothing else is in the payload. The bridge refuses anything else and writes that to its log.
+- Each one runs, in the order in which they came. A battery device gets them when it next wakes, unless they waited for longer than an hour or its expiry time.
+- All values together can have 1980 bytes.
+- The name has small letters, digits and `_`, and no entity can have it as its key. Home Assistant shows no entity for an action, and it counts as one of the 64 that a device can have.
+- The bridge needs version 0.35.0 or newer.
+
+For a single value, a `numbers`, `texts` or `buttons` entity is easier, because Home Assistant shows it.
+
+In Arduino, add an entity of the kind `EntityKind::Action`, with its values in `options`, such as `line:string`. Its handler gets the JSON, and `parse_action_values()` reads it.
 
 ## Presence
 
