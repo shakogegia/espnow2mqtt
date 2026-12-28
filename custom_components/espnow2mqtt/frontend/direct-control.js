@@ -1,6 +1,7 @@
 // Direct control: what a bridge does by itself when a device says something.
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
+import { placeOfLink } from "./automations.js";
 import { html, nothing } from "./lit.js";
 import {
   DOCS, LINK_ROWS, icon, number, duration, ago, capital, count, macWithColons, COMMANDS, ONE_BUTTON_VERSION,
@@ -158,6 +159,25 @@ export const DirectControl = (Base) => class extends Base {
     });
   }
 
+  // Does something, says what it was, and can undo it
+  async _doWithUndo(message, act, undo) {
+    const run = async (action) => {
+      try {
+        await action();
+        return true;
+      } catch (error) {
+        this._fire("hass-notification", { message: error.message });
+        return false;
+      }
+    };
+    if (!(await run(act))) return;
+    this._fire("hass-notification", {
+      message,
+      duration: 8000,
+      action: { text: "Undo", action: () => run(undo) },
+    });
+  }
+
   // One row for everything that does the same after the same thing has happened
   _linkRows(device, bridge) {
     const rows = new Map();
@@ -191,7 +211,7 @@ export const DirectControl = (Base) => class extends Base {
   // The first page has everything that a bridge does by itself
   _renderAllLinks(bridge) {
     const rows = this._linkRows(undefined, bridge);
-    if (!rows.length) return nothing;
+    if (!rows.length && !this._movable(undefined, bridge).length) return nothing;
     const of = this._data.bridges.length > 1 ? ` of ${this._bridgeName(bridge)}` : "";
     const shown = this._allLinks ? rows : rows.slice(0, LINK_ROWS);
     return html`<section class="card requests">
@@ -211,6 +231,7 @@ export const DirectControl = (Base) => class extends Base {
             Show all ${rows.length}
           </button>`
         : nothing}
+      ${this._renderMovable(undefined, bridge)}
     </section>`;
   }
 
@@ -260,6 +281,7 @@ export const DirectControl = (Base) => class extends Base {
             ${canAdd ? "The bridge does it, so it also works while Home Assistant restarts." : nothing}
             <a href="${DOCS}/direct-control" target="_blank" rel="noreferrer">More about it</a>
           </p>`}
+      ${this._renderMovable(device, bridge)}
     </section>`;
   }
 
@@ -413,6 +435,9 @@ export const DirectControl = (Base) => class extends Base {
           : nothing}
         ${this._renderIconButton("close", "Remove", () => this._removeLinks(bridge, links))}
       </span>
+      ${link.works && !link.paused
+        ? this._automationsLike(bridge, links).map((like) => this._renderSameAutomation(like, true))
+        : nothing}
     </li>`;
   }
 
@@ -623,24 +648,31 @@ export const DirectControl = (Base) => class extends Base {
     }
     const onlyIf = this._onlyIfChoice(dialog, all, trigger, version);
     // The bridge keeps one answer to the same thing for each control
-    const edited = (dialog.links ?? []).map((l) => JSON.stringify(plainLink(l)));
-    const others = (bridge.links ?? []).filter((l) => !edited.includes(JSON.stringify(plainLink(l))));
-    const placeFor = (control) => ({
-      source: trigger.device.mac,
-      trigger: trigger.key,
-      when,
-      target: control.device.mac,
-      control: control.key,
+    const edited = (dialog.links ?? []).map(placeOfLink);
+    const others = (bridge.links ?? []).filter((l) => !edited.includes(placeOfLink(l)));
+    const linkTo = (c) => ({
+      source: trigger.device.mac, trigger: trigger.key, when, target: c.device.mac, control: c.key,
       only_if: onlyIf.text,
     });
-    const replaced = chosen.filter((c) => others.some((l) => samePlace(l, placeFor(c))));
+    const replaced = chosen.filter((c) => others.some((l) => samePlace(l, linkTo(c))));
+    const alike = this._automationsLike(
+      bridge,
+      chosen.map((c) => ({ ...linkTo(c), command })),
+    ).filter(({ automation }) => automation.entity_id !== dialog.moves?.entity_id);
+    let note =
+      "The bridge does this by itself. If an automation already does the same, turn it off, or both will act.";
+    if (alike.length) note = "The bridge does this by itself.";
+    if (dialog.moves) {
+      note = `The bridge does this instead of the automation ${dialog.moves.name}, which is turned off then. It is not deleted.`;
+    }
+    if (dialog.paused) note = "This is turned off for now, and stays off.";
 
     const save = (submit) => {
       submit.preventDefault();
       this._run(async () => {
         if (onlyIf.kind === "time" && onlyIf.start === onlyIf.stop) throw new Error("Choose two different times.");
         const links = chosen.map((control) => ({
-          ...placeFor(control),
+          ...linkTo(control),
           command: joinCommand({
             command,
             percent,
@@ -652,6 +684,8 @@ export const DirectControl = (Base) => class extends Base {
           }),
         }));
         await this._changeLinks(bridge, dialog.links ?? [], links, dialog.paused);
+        // If this fails, the new row says that both act
+        if (dialog.moves) this._turnAutomationOff(dialog.moves);
         return undefined;
       });
     };
@@ -802,16 +836,13 @@ export const DirectControl = (Base) => class extends Base {
             ${this._name(c.device)} seems to sleep. It does this only if it wakes up within a minute.
           </p>`,
         )}
-      <p class="hint">
-        ${dialog.paused
-          ? "This is turned off for now, and stays off."
-          : "The bridge does this by itself. If an automation already does the same, turn it off, or both will act."}
-      </p>
+      ${dialog.paused ? nothing : alike.map((like) => this._renderSameAutomation(like, false))}
+      <p class="hint">${note}</p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
         <button class="primary" ?disabled=${dialog.busy || !command}>
-          ${dialog.links ? "Save" : "Add"}
+          ${dialog.moves ? "Move" : dialog.links ? "Save" : "Add"}
         </button>
       </div>
     </form>`;

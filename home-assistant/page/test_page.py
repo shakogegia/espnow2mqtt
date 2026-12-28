@@ -1642,6 +1642,124 @@ def test_the_first_page_lists_all_direct_control(page):
     expect(links).to_be_hidden()
 
 
+@pytest.fixture
+def hall_automation(home):
+    """An automation that toggles the LED of the desk panel after a press of the hall button."""
+    config = {
+        "alias": "LED with the button",
+        "initial_state": True,  # also after a test that has turned it off
+        "triggers": {
+            "trigger": "event.received",
+            "target": {"entity_id": "event.hall_button_button"},
+            "options": {"event_type": ["press"]},
+        },
+        "actions": {"action": "switch.toggle", "target": {"entity_id": "switch.desk_panel_led"}},
+    }
+    home.save_automation("hall", config)
+    yield config
+    home.save_automation("hall", None)
+
+
+def test_an_automation_moves_to_direct_control(page, hall_automation):
+    links = card(page, "Direct control")
+    offers = links.get_by_role("list", name="Automations").get_by_role("listitem")
+    uses = r"LED with the button\s+It uses only Hall button: Button and Desk panel: LED"
+    expect(offers).to_have_text([re.compile(uses)])
+    offers.get_by_role("button", name="Not now").click()
+    expect(links).to_be_hidden()
+    page.get_by_role("button", name="Undo").click()
+    offers.get_by_role("button", name="Move to direct control").click()
+
+    dialog = page.get_by_role("dialog")
+    expect(chosen_option(dialog.get_by_label("When this happens"))).to_have_text("Button: press")
+    expect(dialog.get_by_label("Desk panel: LED")).to_be_checked()
+    toggle = dialog.get_by_role("group", name="Do this").get_by_role("button", name="Toggle")
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(dialog).to_contain_text("instead of the automation LED with the button")
+    expect(dialog).not_to_contain_text("also acts on Desk panel: LED then")
+    dialog.get_by_role("button", name="Move").click()
+    expect(dialog).to_be_hidden()
+    expect(page.get_by_text("LED with the button is turned off").first).to_be_visible()
+    expect(offers).to_have_count(0)
+    rows = links.get_by_role("listitem")
+    expect(rows).to_have_count(1)
+    expect(rows).not_to_contain_text("also acts on Desk panel: LED then")
+    # Then both act
+    page.get_by_role("button", name="Undo").click()
+    expect(rows).to_contain_text(
+        "The automation LED with the button also acts on Desk panel: LED then."
+    )
+    expect(rows).to_contain_text("Both toggle, so nothing happens.")
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows.get_by_role("button", name="Move to direct control")).to_be_visible()
+
+
+def test_an_automation_that_does_the_same(page, hall_automation):
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    links.get_by_role("button", name="Add").click()
+    same = "The automation LED with the button also acts on Desk panel: LED then."
+    expect(dialog).to_contain_text(same)
+    dialog.get_by_label("When this happens").select_option("Button: hold")
+    expect(dialog).not_to_contain_text(same)
+    dialog.get_by_label("When this happens").select_option("Button: press")
+    dialog.get_by_role("group", name="Do this").get_by_role("button", name="Turn on").click()
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+
+    row = links.get_by_role("listitem")
+    expect(row).to_contain_text(f"{same} Both act.")
+    row.get_by_role("button", name="Keep both").click()
+    expect(row).not_to_contain_text(same)
+    page.get_by_role("button", name="Undo").click()
+    expect(row).to_contain_text(same)
+    # Nothing acts twice while the row is off
+    row.get_by_role("switch", name="On").click()
+    expect(row).not_to_contain_text(same)
+    row.get_by_role("switch", name="On").click()
+    row.get_by_role("button", name="Turn the automation off").click()
+    expect(row).not_to_contain_text(same)
+    row.get_by_role("button", name="Remove").click()
+    expect(links.get_by_role("listitem")).to_have_count(0)
+
+
+def test_an_automation_acts_also_if_a_condition_is_not_true(page, hall_automation):
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    rows = links.get_by_role("listitem")
+    then = "Otherwise only the automation acts."
+    for number, button in enumerate(("Something is on or off", "At certain times"), start=1):
+        links.get_by_role("button", name="Add").click()
+        dialog.get_by_role("group", name="Only if").get_by_role("button", name=button).click()
+        expect(dialog).to_contain_text(then)
+        expect(dialog).not_to_contain_text("This takes its place.")
+        dialog.get_by_role("button", name="Add").click()
+        expect(dialog).to_be_hidden()
+        expect(rows).to_have_count(number)
+    timed = rows.filter(has_text="Only if it is between")
+    looks = rows.filter(has_text="Only if Desk panel: LED is on")
+    both = "Both toggle, so nothing happens if"
+    expect(timed).to_contain_text(f"{both} it is between 10:00 PM and 6:00 AM. {then}")
+    expect(looks).to_contain_text(f"{both} Desk panel: LED is on. {then}")
+    # Each row has its own answer
+    timed.get_by_role("button", name="Keep both").click()
+    expect(timed).not_to_contain_text(then)
+    expect(looks).to_contain_text(then)
+    page.get_by_role("button", name="Undo").click()
+    expect(timed).to_contain_text(then)
+
+    # One without a condition takes the place of both
+    links.get_by_role("button", name="Add").click()
+    expect(dialog).to_contain_text("This takes its place.")
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_count(1)
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows.get_by_role("button", name="Move to direct control")).to_be_visible()
+
+
 def test_a_row_can_be_off_for_a_while(page):
     open_device(page, "Hall button")
     links = card(page, "Direct control")

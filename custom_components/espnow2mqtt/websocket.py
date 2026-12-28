@@ -35,6 +35,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_build,
         ws_decide,
         ws_change_links,
+        ws_hide_automation,
         ws_try_links,
         ws_remove_device,
         ws_find_place,
@@ -244,6 +245,25 @@ async def ws_change_links(
     await get_hub(hass).direct.async_change(
         msg["bridge"], msg["remove"], msg["add"], paused=msg["paused"]
     )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/hide_automation",
+        probatio.Required("entity_id"): str,
+        # What the page would say about it: a link, or that it can move
+        probatio.Required("about"): probatio.All(str, probatio.Length(max=300)),
+        probatio.Required("hidden"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_hide_automation(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Say no more about an automation next to direct control, or do so again."""
+    await get_hub(hass).automations.async_hide(msg["entity_id"], msg["about"], hidden=msg["hidden"])
     connection.send_result(msg["id"])
 
 
