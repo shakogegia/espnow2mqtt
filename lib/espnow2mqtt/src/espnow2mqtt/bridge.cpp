@@ -471,10 +471,8 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
       now - *device.diagnostics_at >= kDiagnosticsMs) {
     publish_diagnostics(header, device, now, out);
   }
-  if (device.place) {
-    if (header.type == PacketType::Hello && device.place->asked > 0) device.place->answers |= 1;
-    tell_place(mac, *device.place, diagnostics(header, device, now), out);
-  }
+  const std::optional<Mac> chosen = chosen_radio(mac, device, now);
+  if (!chosen || *chosen == radio.source) hear_in_place(header, device, now, out);
 }
 
 void Bridge::publish_diagnostics(const Header& header, Device& device, uint64_t now,
@@ -510,16 +508,40 @@ Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t
 
 // Home Assistant says it again and again while somebody looks at the signal. The answer tells it
 // that this bridge can do it, long before a device that sleeps says something.
-void Bridge::find_place(const Mac& mac, Device& device, uint8_t per_second, uint64_t now,
-                        Effects& out) {
-  if (!device.place) device.place = Place{};
+Result<void> Bridge::find_place(const Mac& mac, Device& device, std::string_view order,
+                                uint64_t now, Effects& out) {
+  const std::string_view speed = next_word(order);
+  if (speed != "ON" && speed != "SLOW") return Error::BadValue;
+  PlaceWay way;
+  if (!order.empty()) {
+    way.is_chosen = true;
+    if (order == "direct") {
+      way.radio = mac;
+    } else if (order != "auto") {
+      way.radio = parse_mac(order);
+      if (!way.radio || *way.radio == mac || devices_.count(*way.radio) == 0) {
+        return Error::BadValue;
+      }
+    }
+  }
+  // The answers to the questions before say nothing about another way
+  if (!device.place || !(device.place->way == way)) device.place = Place{};
+  device.place->way = way;
   device.place->until = now + kPlaceLapsesMs;
-  device.place->per_second = per_second;
+  device.place->per_second = speed == "SLOW" ? 1 : 2;
   tell_place(mac, *device.place, std::nullopt, out);
+  return {};
+}
+
+// The device sent something, and it came the way that counts
+void Bridge::hear_in_place(const Header& header, Device& device, uint64_t now, Effects& out) {
+  if (!device.place) return;
+  if (header.type == PacketType::Hello && device.place->asked > 0) device.place->answers |= 1;
+  tell_place(header.origin, *device.place, diagnostics(header, device, now), out);
 }
 
 // One that sleeps says something only when it wakes, such as after a press of its button.
-void Bridge::ask_from_place(Device& device, uint64_t now, Effects& out) {
+void Bridge::ask_from_place(const Mac& mac, Device& device, uint64_t now, Effects& out) {
   Place& place = *device.place;
   if (now >= place.until) {
     device.place.reset();
@@ -527,24 +549,33 @@ void Bridge::ask_from_place(Device& device, uint64_t now, Effects& out) {
   }
   if (!device.listening) return;
   // So a device gets the next question only when it can answer it, however old its firmware is
-  const uint32_t gap = place.answers & 1 ? 1000 / place.per_second : kPlaceAnswerMs;
+  const bool answered = place.answers & 1;
+  const uint32_t gap = answered ? 1000 / place.per_second : kPlaceAnswerMs;
   if (place.asked_at && now - *place.asked_at < gap) return;
   place.asked_at = now;
   if (!nudge(device, now, out)) return;
+  const Mac last = device.contact->source;
+  if (place.asked > 0 && !answered) {
+    // The way of its last packet may be one that doesn't work any more
+    const Mac way = place.way.radio.value_or(mac);
+    if (last != mac) nudge(device, mac, now, out);
+    if (way != last && way != mac) nudge(device, way, now, out);
+  }
   place.answers = static_cast<uint16_t>(place.answers << 1 & ((1 << kPlaceAsks) - 1));
   place.asked = std::min<uint8_t>(place.asked + 1, kPlaceAsks);
   // A relay says in its Hello how well it hears the device, and the last of two which one is first
-  const Mac last = device.contact->source;
   const Mac first = device.two_relays ? device.two_relays->first : last;
-  for (const auto& [mac, relay] : devices_) {
-    if (&relay != &device && (mac == last || mac == first)) nudge(relay, now, out);
+  for (const auto& [radio, relay] : devices_) {
+    if (&relay != &device && (radio == last || radio == first)) nudge(relay, now, out);
   }
 }
 
 void Bridge::tell_place(const Mac& mac, const Place& place, const std::optional<Message>& heard,
                         Effects& out) {
   const size_t answers = std::bitset<kPlaceAsks>(place.answers).count();
-  publish(place_message(mac, heard, place.asked, answers, place.per_second), false, out);
+  publish(place_message(mac, heard, place.asked, answers, place.per_second,
+                        place.way.is_chosen, place.way.radio),
+          false, out);
 }
 
 // The device says totals since it got power. What changed since the last time tells what it
@@ -957,9 +988,7 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
     return payload == "INSTALL" ? install(target.device, device, now, out) : Error::BadValue;
   }
   if (target.key == kPlaceKey) {
-    if (payload != "ON" && payload != "SLOW") return Error::BadValue;
-    find_place(target.device, device, payload == "SLOW" ? 1 : 2, now, out);
-    return {};
+    return find_place(target.device, device, payload, now, out);
   }
   const Description description = device.stored->decode();
   const Entity* entity = find_entity(description, target.key);
@@ -1262,7 +1291,7 @@ Effects Bridge::tick(uint64_t now) {
   }
   for (auto& [mac, device] : devices_) {
     if (device.nudge && now >= device.nudge->next) send_nudge(device, now, out);
-    if (device.place) ask_from_place(device, now, out);
+    if (device.place) ask_from_place(mac, device, now, out);
   }
   if (download_ && now - download_->used_at >= kDownloadLapsesMs) end_download(out);
   tick_link(now, out);
@@ -1289,13 +1318,17 @@ void Bridge::send_nudge(Device& device, uint64_t now, Effects& out) {
 }
 
 bool Bridge::nudge(const Device& device, uint64_t now, Effects& out) {
+  return device.contact && nudge(device, device.contact->source, now, out);
+}
+
+bool Bridge::nudge(const Device& device, const Mac& through, uint64_t now, Effects& out) {
   if (!device.listening || !device.contact) return false;
   if (now - device.contact->at > kListeningLapsesMs) return false;
   Ack ack;
   ack.nudge = true;
   const uint16_t desc_hash = device.stored ? device.stored->hash : 0;
   return send(PacketType::Ack, device.key, device.contact->epoch, desc_hash, encode(ack),
-              device.contact->source, out)
+              through, out)
       .ok();
 }
 

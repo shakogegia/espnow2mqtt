@@ -101,6 +101,8 @@ A weak signal alone is no problem, even with a good relay right next to the devi
 
 The device keeps to that from its next reports on. The bridge needs version 0.35.0 or later. The device and the relay need no new firmware.
 
+To compare the ways before you choose, open **Find a good place** on the same page, and [try them there](range.md#place).
+
 If the way doesn't work, such as when the relay is off, nothing gets lost: the device uses another way, and the **ESP-NOW** page says so. The bridge tries your choice again after 10 minutes, and later once an hour. An [update](updates.md) always takes the best way.
 
 With two relays in a row, you choose the one that is next to the bridge.

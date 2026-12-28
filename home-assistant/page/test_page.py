@@ -2219,6 +2219,43 @@ def test_the_page_helps_to_find_a_good_place(page):
     expect(dialog.get_by_label("Check the signal")).to_have_count(0)  # nobody asks it
 
 
+def test_a_connection_can_be_tried_while_looking_for_a_good_place(page):
+    find = page.get_by_role("button", name="Find a good place")
+    dialog = page.get_by_role("dialog")
+    choice = dialog.get_by_label("Try a connection")
+    open_device(page, "Desk panel")
+    find.click()
+    expect(dialog.get_by_label("Check the signal")).to_be_visible()
+    expect(choice).to_have_count(0)  # nothing helps the relay itself
+    dialog.get_by_role("button", name="Done").click()
+
+    page.go_back()
+    change = "data.devices.forEach((d) => (d.awake = true)); return data;"
+    panel = with_data(page, f"(data) => {{ {change} }}")
+    device_row(page, "Garden sensor").click()
+    find.click()
+    expect(choice.get_by_role("option")).to_have_text(
+        ["Automatic", "Straight to the bridge", "Through Desk panel"]
+    )
+    expect(choice).to_have_value("")
+    choice.select_option("Straight to the bridge")
+    # It shows nothing of the relay, and says why
+    expect(dialog).to_contain_text("It doesn't reach the bridge without a relay here.")
+    expect(dialog).to_contain_text("Waiting for the first answer")
+    choice.select_option("Through Desk panel")
+    expect(dialog).not_to_contain_text("Waiting for the first answer")
+    expect(dialog).not_to_contain_text("It doesn't reach")
+    dialog.get_by_label("Check the signal").select_option("Once a second")
+    page.wait_for_function("(panel) => panel._dialog.perSecond === 1", arg=panel.element_handle())
+    expect(choice).to_have_value(panel.evaluate("(panel) => panel._dialog.way"))
+
+    # The device keeps its own connection
+    dialog.get_by_role("button", name="Done").click()
+    assert panel.evaluate("(panel) => panel._data.devices.every((d) => !d.connection)")
+    find.click()
+    expect(choice).to_have_value("")
+
+
 def test_the_page_checks_the_signal_as_often_as_you_choose(page):
     change = "data.devices.forEach((d) => Object.assign(d, { library, awake: true })); return data;"
     page.evaluate("window.library = '99.0.0'")

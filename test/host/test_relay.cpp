@@ -556,6 +556,97 @@ TEST(choices_in_a_circle_do_no_harm) {
   }
 }
 
+// Somebody looks for a good place, and compares the ways there. Home Assistant says it again and
+// again. Returns the readings of that time.
+namespace {
+
+std::vector<std::string> try_way(Line& line, const Mac& mac, const std::string& way, int seconds) {
+  const std::string topic = "espnow2mqtt/" + mac_text(mac) + "/place";
+  std::vector<std::string> readings;
+  for (int i = 0; i < seconds; ++i) {
+    if (i % 5 == 0) {
+      const std::string order = way.empty() ? "ON" : "ON " + way;
+      line.keep(line.bridge.on_mqtt_message(command_topic(mac, kPlaceKey), order, line.now));
+    }
+    line.published.clear();
+    line.run(1000);
+    for (const Publish& p : line.published) {
+      const bool is_reading = p.payload.find(R"("diagnostics":null)") == std::string::npos;
+      if (p.topic == topic && is_reading) readings.push_back(p.payload);
+    }
+  }
+  return readings;
+}
+
+bool all_have(const std::vector<std::string>& texts, const std::string& part) {
+  return std::all_of(texts.begin(), texts.end(), [&](const std::string& text) {
+    return text.find(part) != std::string::npos;
+  });
+}
+
+}  // namespace
+
+TEST(somebody_can_try_each_way_and_the_choice_of_the_device_stays) {
+  Line line({kPlug, kLamp, kFar}, {true, true, true});
+  line.reach = 3;
+  choose(line, mac_text(kFar) + "=" + mac_text(kPlug));
+  const std::string plug = R"("relay":")" + mac_text(kPlug) + '"';
+  const std::string lamp = R"("relay":")" + mac_text(kLamp) + '"';
+  try_way(line, kFar, "", 5);
+
+  // As it was chosen, and one reading for each packet
+  std::vector<std::string> readings = try_way(line, kFar, "", 10);
+  CHECK(readings.size() >= 18 && readings.size() <= 22);
+  CHECK(all_have(readings, plug));
+  CHECK(all_have(readings, R"("way":null)"));
+
+  readings = try_way(line, kFar, mac_text(kLamp), 10);
+  CHECK(readings.size() >= 18 && readings.size() <= 22);
+  CHECK(all_have(readings, lamp));
+  CHECK(all_have(readings, R"("way":")" + mac_text(kLamp) + '"'));
+  CHECK(readings.back().find(R"("asked":10,"answers":10)") != std::string::npos);
+  CHECK(readings.back().find(R"("relay_rssi":-61)") != std::string::npos);
+
+  readings = try_way(line, kFar, "direct", 10);
+  CHECK(readings.size() >= 18);
+  for (const std::string& text : readings) CHECK(text.find("relay\"") == std::string::npos);
+  CHECK(all_have(readings, R"("way":"direct")"));
+  CHECK(try_way(line, kFar, "auto", 10).size() >= 18);
+
+  // Nobody looks any more
+  line.run(25 * 1000);
+  for (int i = 0; i < 4; ++i) tries_of_a_report(line, 3, i);
+  line.run(61 * 1000);
+  tries_of_a_report(line, 3, 10);
+  CHECK(uses(line, kFar, kPlug));
+}
+
+TEST(a_way_that_somebody_tries_shows_nothing_if_it_does_not_reach_the_device) {
+  Line line({kPlug, kLamp, kFar}, {true, true, true});
+  line.reach = 3;
+  try_way(line, kFar, mac_text(kPlug), 5);
+  line.off = {1};
+  CHECK(try_way(line, kFar, mac_text(kPlug), 10).empty());
+  // Its values still arrive, and also after a time in which others would give up
+  for (int i = 0; i < 10; ++i) {
+    CHECK(line.nodes[2].session->set_value(1, i).ok());
+    CHECK(try_way(line, kFar, mac_text(kPlug), 1).empty());
+    CHECK_EQ(line.value_of(3), std::to_string(i));
+  }
+  // It works again at the next place
+  line.off = {};
+  CHECK(try_way(line, kFar, mac_text(kPlug), 10).size() >= 16);
+
+  // The relay is gone, and any other way will do
+  line.off = {1};
+  CHECK(try_way(line, kFar, "auto", 10).size() >= 14);
+
+  for (const char* wrong : {"ON plug", "ON 246f28000009", "ON direct ", "FAST", "SLOW  auto"}) {
+    CHECK(line.bridge.on_mqtt_message(command_topic(kFar, kPlaceKey), wrong, line.now).refused ==
+          Error::BadValue);
+  }
+}
+
 TEST(a_choice_that_was_removed_while_the_bridge_was_away_is_over) {
   Line line({kPlug, kFar}, {true, false});
   line.reach = 2;  // it needs no relay

@@ -311,7 +311,8 @@ class Simulation:
         if key == "e2m_update":
             threading.Thread(target=self.install, daemon=True).start()
         if key == "e2m_place":
-            self.find_place(mac, 1 if payload == "SLOW" else 2)
+            speed, _, way = payload.partition(" ")
+            self.find_place(mac, 1 if speed == "SLOW" else 2, way or None)
             return
         if key == "e2m_forget":
             self.forget(mac)
@@ -324,19 +325,28 @@ class Simulation:
             for level, text in LIVE_LINES:
                 self.publish(f"espnow2mqtt/{mac}/log", {"level": level, "text": text})
 
-    def find_place(self, mac, per_second):
-        """Answers once instead of again and again, a little better each time."""
+    def find_place(self, mac, per_second, way):
+        """Answers once instead of again and again, a little better each time.
+
+        The device that needs the relay is silent if somebody tries it without that.
+        """
         known = self.devices[mac]
         looks = known["looks"] = known.get("looks", 0) + 1
         heard = {"rssi": min(known["rssi"] + 4 * looks, -40), "loss": 0, "route": "Bridge"}
+        relay = self.devices.get(way) or (mac == FAR_MAC and self.devices[RELAY_MAC])
+        if relay:
+            heard |= {"rssi": relay["rssi"], "route": relay["name"]}
+            heard |= {"relay": relay["mac"], "relay_rssi": min(known["rssi"] + 4 * looks, -40)}
         asleep = any(e["key"] == "battery" for e in known["entities"])
         asked = 0 if asleep else min(looks, 10)
-        for diagnostics in (None, heard):
+        silent = mac == FAR_MAC and way == "direct"
+        for diagnostics in (None,) if silent else (None, heard):
             place = {
                 "diagnostics": diagnostics,
                 "asked": asked,
-                "answers": asked,
+                "answers": 0 if silent else asked,
                 "per_second": per_second,
+                "way": way,
             }
             self.publish(f"espnow2mqtt/{mac}/place", place)
 

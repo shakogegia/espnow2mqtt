@@ -1151,14 +1151,22 @@ async def test_the_page_sees_live_how_well_a_device_is_heard(hass, ws, send, mqt
 
     await send(topic=f"{BASE}/place", payload={"diagnostics": None, "asked": 0, "answers": 0})
     event = (await ws.client.receive_json())["event"]
-    assert event == {"heard": None, "asked": 0, "answers": 0, "per_second": None}
+    assert event == {
+        "heard": None,
+        "asked": 0,
+        "answers": 0,
+        "per_second": None,
+        "way": None,
+        "can_try": False,
+    }
     heard = {"rssi": -40, "loss": None, "route": "Plug", "relay": "246f28a1b2c4", "relay_rssi": -71}
-    place = {"diagnostics": heard, "asked": 10, "answers": 9, "per_second": 2}
+    place = {"diagnostics": heard, "asked": 10, "answers": 9, "per_second": 2, "way": None}
     await send(topic=f"{BASE}/place", payload=place)
     event = (await ws.client.receive_json())["event"]
     assert event["heard"]["relay_rssi"] == -71
     assert event["heard"]["route"] == "Plug"
     assert (event["asked"], event["answers"], event["per_second"]) == (10, 9, 2)
+    assert event["can_try"]
 
     # The bridge needs it again and again, until the page is closed
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=6))
@@ -1174,6 +1182,12 @@ async def test_the_page_sees_live_how_well_a_device_is_heard(hass, ws, send, mqt
 
     assert (await ws("find_place", mac=MAC, slow=True))["success"]
     assert published(mqtt_mock) == [ask, ask, (f"{BASE}/set/e2m_place", "SLOW")]
+    mqtt_mock.async_publish.reset_mock()
+    assert (await ws("find_place", mac=MAC, way="auto"))["success"]
+    assert (await ws("find_place", mac=MAC, way="direct", slow=True))["success"]
+    assert published(mqtt_mock) == [(ask[0], "ON auto"), (ask[0], "SLOW direct")]
+    answer = await ws("find_place", mac=MAC, way="246f28a1b2ff")
+    assert answer["error"]["translation_key"] == "invalid_connection"
 
     await send(topic=f"{BRIDGE}/availability", payload="offline")
     assert (await ws("find_place", mac=MAC))["error"]["translation_key"] == "bridge_offline"

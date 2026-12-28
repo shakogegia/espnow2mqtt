@@ -35,8 +35,14 @@ void Bridge::on_connections(std::string_view text) {
 // An update finds its best way itself, because a slow one can make it take many minutes.
 bool Bridge::should_answer(Device& device, const Header& header, const RadioInfo& radio,
                            uint64_t now) {
+  if (device.update.target != 0) return true;
+  // While somebody tries a way, there is no pause. They want to know if it works at each place.
+  if (device.place && device.place->way.is_chosen) {
+    const std::optional<Mac>& way = device.place->way.radio;
+    return !way || radio.source == *way || header.tries >= kTriesForChoice;
+  }
   const auto found = choices_.find(header.origin);
-  if (found == choices_.end() || device.update.target != 0) return true;
+  if (found == choices_.end()) return true;
   Choice& choice = found->second;
   const bool is_direct = choice.radio == header.origin;
   if (now < choice.paused_until || (!is_direct && devices_.count(choice.radio) == 0)) return true;
@@ -68,16 +74,24 @@ bool Bridge::should_answer(Device& device, const Header& header, const RadioInfo
 // what Home Assistant shows, and where a nudge goes.
 void Bridge::note_chosen_way(Device& device, const Header& header, const RadioInfo& radio,
                              uint64_t now, Effects& out) {
-  const auto found = choices_.find(header.origin);
-  if (found == choices_.end() || found->second.radio != radio.source || !device.contact ||
-      device.contact->source == radio.source || now < found->second.paused_until) {
+  if (chosen_radio(header.origin, device, now) != radio.source || !device.contact ||
+      device.contact->source == radio.source) {
     return;
   }
   device.contact->source = radio.source;
   device.contact->rssi = radio.rssi;
   if (!connected() || !device.stored) return;
   if (device.diagnostics_at == device.contact->at) publish_diagnostics(header, device, now, out);
-  if (device.place) tell_place(header.origin, *device.place, diagnostics(header, device, now), out);
+  hear_in_place(header, device, now, out);
+}
+
+std::optional<Mac> Bridge::chosen_radio(const Mac& mac, const Device& device,
+                                        uint64_t now) const {
+  if (device.place && device.place->way.is_chosen) return device.place->way.radio;
+  const auto found = choices_.find(mac);
+  if (found == choices_.end() || now < found->second.paused_until) return std::nullopt;
+  const Mac& radio = found->second.radio;
+  return radio == mac || devices_.count(radio) > 0 ? std::optional(radio) : std::nullopt;
 }
 
 bool Bridge::choice_failed(const Mac& mac, uint64_t now) const {

@@ -15,6 +15,7 @@ To try places, open the device on the **ESP-NOW** page and select **Find a good 
 - The bridge asks a device that is always on twice a second. **Last answers** says how many of the last 10 questions it answered. Under **Check the signal**, you can choose once a second.
 - A device on a battery sends something only when it wakes. At each place, press its button or its reset button.
 - Turn on **Sound** to look at the device and not at the phone. You hear a beep for each answer, and it gets higher with a better signal. If you hear nothing, see if the phone is on silent.
+- If the bridge has a relay, you can compare the ways at the same place: under **Try a connection**, choose **Straight to the bridge** or a relay. If the device doesn't reach the bridge that way, the window says so. This is only a test, and the device keeps [its own connection](relay.md#choose). The bridge needs version 0.41.0 or later for it, and the device needs nothing new.
 
 It ends when you close it, so it costs no battery and no radio time afterwards. To choose how often it checks, and to get two answers a second, the bridge and the device need version 0.38.0 or later. An older device answers about once a second.
 
