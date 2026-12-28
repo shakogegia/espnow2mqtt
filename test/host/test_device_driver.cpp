@@ -84,6 +84,7 @@ struct Chip final : DevicePort {
   DeviceFlash flash;
   DeviceRtc memory;
   WakeReason reason = WakeReason::Reset;
+  StartReason start = StartReason::None;  // of a real chip, after a reset
   PinLevels woken_by;
 
   // What doesn't.
@@ -127,6 +128,7 @@ struct Chip final : DevicePort {
   Mac mac() override { return kDeviceMac; }
   uint64_t now_ms() override { return air.now - started; }
   WakeReason wake_reason() override { return reason; }
+  StartReason start_reason() override { return start; }
   PinLevels wake_pins() override { return woken_by; }
   DeviceRtc take_rtc() override { return std::exchange(memory, DeviceRtc{}); }
   void keep_rtc(const DeviceRtc& rtc) override { memory = rtc; }
@@ -200,6 +202,7 @@ struct Node {
   bool stays_awake = false;
   std::string code;
   bool has_controls = true;
+  bool live_log = false;
   std::vector<std::string> watched;
   uint16_t expire_after_s = 0;
 
@@ -229,6 +232,7 @@ struct Node {
     options.pairing_code = code;
     options.stays_awake = stays_awake;
     options.expire_after_s = expire_after_s;
+    options.live_log = live_log;
     driver = std::make_unique<DeviceDriver>(chip, options);
     temperature = driver->add(entity(EntityKind::Sensor, "temperature"));
     Entity e = entity(EntityKind::Event, "button");
@@ -590,6 +594,342 @@ TEST(driver_does_not_trust_the_rtc_memory_after_a_reset) {
   node.start(WakeReason::Reset);
   node.run(100);
   CHECK_EQ(node.chip.flash.epoch, epoch + 1);
+}
+
+// What Home Assistant heard about the starts of the device, in order
+std::vector<std::string> starts(const Air& air) {
+  std::vector<std::string> all;
+  for (const std::string& message : air.on(kPrefix + "diagnostics")) {
+    const size_t at = message.find("\"start\":\"");
+    if (at != std::string::npos) all.push_back(message.substr(at + 9, message.find('"', at + 9) - at - 9));
+  }
+  return all;
+}
+
+TEST(driver_says_once_why_a_sleeping_device_started) {
+  Air air;
+  Node node(air);
+  node.pair();
+  const auto wake = [&](WakeReason why, StartReason start) {
+    air.now += 10 * 60000;
+    node.chip.start = start;
+    node.start(why);
+    node.driver->set(node.temperature, 20);
+    node.driver->sleep({10 * 60000, {}});
+    node.run();
+    CHECK(node.chip.asleep.has_value());
+  };
+  // It crashed in its sleep or while it was awake, and says so in the same wake
+  wake(WakeReason::Reset, StartReason::Crash);
+  CHECK(starts(air) == (std::vector<std::string>{"crash"}));
+  // A wake from deep sleep is no start, whatever the chip says
+  wake(WakeReason::Timer, StartReason::Crash);
+  wake(WakeReason::Pin, StartReason::Power);
+  CHECK(starts(air) == (std::vector<std::string>{"crash"}));
+
+  // A new battery, or a timer that gives it power for every report
+  wake(WakeReason::Reset, StartReason::Power);
+  // Its reset button is how somebody wakes it by hand
+  wake(WakeReason::Reset, StartReason::Reset);
+  // A chip that doesn't know
+  wake(WakeReason::Reset, StartReason::None);
+  CHECK(starts(air) == (std::vector<std::string>{"crash"}));
+  wake(WakeReason::Reset, StartReason::Brownout);
+  CHECK(starts(air) == (std::vector<std::string>{"crash", "brownout"}));
+}
+
+TEST(driver_keeps_the_reason_for_a_start_until_the_bridge_has_heard_it) {
+  Air air;
+  Node node(air);
+  node.pair();
+  // The bridge is out of reach when the device comes back from a watchdog reset
+  node.chip.start = StartReason::Watchdog;
+  air.answers = false;
+  node.start(WakeReason::Reset);
+  node.driver->set(node.temperature, 20);
+  node.driver->sleep({60000, {}});
+  node.run();
+  REQUIRE(node.chip.asleep.has_value());
+  CHECK(starts(air).empty());
+
+  // It says so after its next wake, which is no start itself
+  air.answers = true;
+  node.chip.start = StartReason::None;
+  for (int i = 0; i < 2; ++i) {
+    air.now += 60000;
+    node.start(WakeReason::Timer);
+    node.driver->set(node.temperature, 21 + i);
+    node.driver->sleep({60000, {}});
+    node.run();
+    REQUIRE(node.chip.asleep.has_value());
+    CHECK(starts(air) == (std::vector<std::string>{"watchdog"}));
+  }
+}
+
+TEST(driver_says_why_a_device_that_is_always_on_started) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.permit_join();
+  node.start();
+  node.run();
+  CHECK(starts(air).empty());  // the chip of this test gave no reason
+  const size_t before = air.on(kPrefix + "diagnostics").size();
+  node.chip.start = StartReason::Reset;
+  node.start(WakeReason::Reset);
+  node.run();
+  node.pass(1000);
+  // Right after the first answer, and not with the Hello a minute later
+  CHECK(starts(air) == (std::vector<std::string>{"reset"}));
+  node.pass(3 * 60000);
+  CHECK(starts(air) == (std::vector<std::string>{"reset"}));
+  CHECK(air.on(kPrefix + "diagnostics").size() > before + 1);
+}
+
+std::string last_line(const Air& air) {
+  const Strings log = air.on(kPrefix + "log");
+  return log.empty() ? "(nothing)" : log.back();
+}
+
+TEST(driver_says_a_warning_of_a_sleeping_device_once) {
+  Air air;
+  Node node(air);
+  node.pair();
+  // How many lines Home Assistant has after a wake with these warnings, and how many packets it took
+  size_t packets = 0;
+  const auto wake = [&](const Strings& warnings) {
+    air.now += 10 * 60000;
+    const size_t before = air.sent.size();
+    node.start(WakeReason::Timer);
+    for (const std::string& warning : warnings) node.driver->warn(warning);
+    node.driver->set(node.temperature, 20);
+    node.driver->sleep({10 * 60000, {}});
+    node.run();
+    CHECK(node.chip.asleep.has_value());
+    packets = air.sent.size() - before;
+    return air.on(kPrefix + "log").size();
+  };
+  // Wakes that tell the time awake take a packet more, so first get past these
+  for (int i = 0; i < 16; ++i) wake({});
+  CHECK(wake({}) == 0);
+  CHECK_EQ(packets, 1u);
+  CHECK(wake({"No answer from the sensor"}) == 1);
+  CHECK_EQ(packets, 2u);
+  CHECK_EQ(last_line(air),
+           std::string(R"({"level":"warning","text":"No answer from the sensor"})"));
+  // The same in the next wakes is no news, and takes no packet
+  CHECK(wake({"No answer from the sensor"}) == 1);
+  CHECK_EQ(packets, 1u);
+  CHECK(wake({"No answer from the sensor", "No answer from the sensor"}) == 1);
+  CHECK_EQ(packets, 1u);
+  // Another one next to it, in one packet with whatever else is new
+  CHECK(wake({"No answer from the sensor", "The battery is low", "The display is gone"}) == 3);
+  CHECK_EQ(packets, 2u);
+  CHECK(wake({"The display is gone", "No answer from the sensor", "The battery is low"}) == 3);
+  CHECK_EQ(packets, 1u);
+  // It was fine for a wake, and then it comes back
+  CHECK(wake({"The battery is low"}) == 3);
+  CHECK(wake({}) == 3);
+  CHECK(wake({"No answer from the sensor"}) == 4);
+  CHECK(wake({"The battery is low"}) == 5);
+  // An error with the same text is another line
+  node.start(WakeReason::Timer);
+  node.driver->error("The battery is low");
+  node.driver->set(node.temperature, 21);
+  node.driver->sleep({10 * 60000, {}});
+  node.run();
+  CHECK_EQ(last_line(air),
+           std::string(R"({"level":"error","text":"The battery is low"})"));
+}
+
+TEST(driver_says_a_warning_of_a_sleeping_device_that_has_nothing_else_to_say) {
+  Air air;
+  Node node(air);
+  node.pair();
+  air.now += 60000;
+  node.start(WakeReason::Timer);
+  node.driver->warn("The door sensor is gone");
+  node.driver->sleep({60000, {}});
+  node.run();
+  REQUIRE(node.chip.asleep.has_value());
+  CHECK(air.on(kPrefix + "log").size() == 1);
+
+  // A long line is cut, at a whole character
+  air.now += 60000;
+  node.start(WakeReason::Timer);
+  node.driver->warn(std::string(118, 'a') + "\xC3\xA4\xC3\xA4");
+  node.driver->warn("");
+  node.driver->sleep({60000, {}});
+  node.run();
+  REQUIRE(air.on(kPrefix + "log").size() == 2);
+  CHECK_EQ(last_line(air),
+           R"({"level":"warning","text":")" + std::string(118, 'a') + "\xC3\xA4\"}");
+}
+
+TEST(driver_sleeps_with_a_warning_that_the_bridge_didnt_get) {
+  Air air;
+  Node node(air);
+  node.pair();
+  air.answers = false;
+  air.now += 60000;
+  node.start(WakeReason::Timer);
+  node.driver->set(node.temperature, 22);
+  node.driver->sleep({60000, {}});
+  // Something that warns whenever the bridge doesn't answer
+  const size_t before = air.sent.size();
+  const uint64_t since = air.now;
+  for (int i = 0; i < 2000 && node.running(); ++i) {
+    node.driver->warn("No answer " + std::to_string(i / 100));
+    node.pass(50);
+  }
+  REQUIRE(node.chip.asleep.has_value());
+  CHECK(air.sent.size() - before <= 2);
+  CHECK(air.now - since < 30000);
+
+  // The next wake says what it has then
+  air.answers = true;
+  air.now += 60000;
+  node.start(WakeReason::Timer);
+  node.driver->warn("The sensor is gone");
+  node.driver->set(node.temperature, 23);
+  node.driver->sleep({60000, {}});
+  node.run();
+  CHECK_EQ(last_line(air), std::string(R"({"level":"warning","text":"The sensor is gone"})"));
+  CHECK(air.on(kPrefix + "log").size() == 1);
+}
+
+TEST(driver_keeps_a_warning_while_the_bridge_is_away_from_a_device_that_is_always_on) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.permit_join();
+  node.start();
+  node.run();
+  node.pass(2 * 60000);
+  CHECK(air.on(kPrefix + "log").empty());
+
+  // With the next Hello, which is a minute away at most
+  node.driver->warn("No answer from the sensor");
+  node.pass(61000);
+  CHECK(air.on(kPrefix + "log").size() == 1);
+  // The same line again and again says nothing new for an hour
+  for (int i = 0; i < 30; ++i) {
+    node.driver->warn("No answer from the sensor");
+    node.pass(60000);
+  }
+  CHECK(air.on(kPrefix + "log").size() == 1);
+  node.pass(31 * 60000);
+  node.driver->warn("No answer from the sensor");
+  node.pass(61000);
+  CHECK(air.on(kPrefix + "log").size() == 2);
+
+  // Of many lines the last ones stay, until the bridge is back
+  air.answers = false;
+  for (int i = 0; i < 6; ++i) node.driver->error("Problem " + std::to_string(i));
+  node.pass(3 * 60000);
+  CHECK(air.on(kPrefix + "log").size() == 2);
+  air.answers = true;
+  node.pass(3 * 60000);
+  const Strings log = air.on(kPrefix + "log");
+  REQUIRE(log.size() == 6);
+  CHECK_EQ(log[2], std::string(R"({"level":"error","text":"Problem 2"})"));
+  CHECK_EQ(log[5], std::string(R"({"level":"error","text":"Problem 5"})"));
+}
+
+TEST(driver_sends_every_line_while_the_live_log_is_on) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.live_log = true;
+  node.permit_join();
+  node.start();
+  node.run();
+  node.pass(5000);
+  const auto log = [&] { return air.on(kPrefix + "log"); };
+  const auto line = [](const char* level, const std::string& text) {
+    return std::string(R"({"level":")") + level + R"(","text":")" + text + "\"}";
+  };
+  const auto is_live = [&] {
+    const Strings states = air.on(kPrefix + "state/live_log");
+    return states.empty() ? std::string("(nothing)") : states.back();
+  };
+  // The switch is there and off, and what is for a cable stays on the device
+  CHECK_EQ(is_live(), std::string("OFF"));
+  CHECK(!node.driver->live_log());
+  node.driver->info("Started");
+  node.driver->debug("Reading 21.5");
+  node.pass(61000);
+  CHECK(log().empty());
+
+  air.mqtt(kPrefix + "set/live_log", "ON");
+  node.pass(3000);
+  CHECK(node.driver->live_log());
+  CHECK_EQ(is_live(), std::string("ON"));
+  // Within a second, in the order of the device, and the same line as often as the device says it
+  node.driver->info("Started");
+  node.driver->debug("Reading 21.5");
+  node.driver->warn("No answer");
+  node.driver->warn("No answer");
+  node.driver->error("Gone");
+  node.pass(1000);
+  CHECK(log() == (Strings{line("info", "Started"), line("debug", "Reading 21.5"),
+                         line("warning", "No answer"), line("warning", "No answer"),
+                         line("error", "Gone")}));
+
+  // Long lines don't fit into one packet together. None of them loses its end for that.
+  const std::string wide(70, 'w');
+  for (const char* number : {"1 ", "2 ", "3 "}) node.driver->info(number + wide);
+  node.pass(2000);
+  const Strings long_ones = log();
+  REQUIRE(long_ones.size() == 8);
+  CHECK_EQ(long_ones[5], line("info", "1 " + wide));
+  CHECK_EQ(long_ones[6], line("info", "2 " + wide));
+  CHECK_EQ(long_ones[7], line("info", "3 " + wide));
+
+  // More than it can keep: it says how many are missing, where they are missing
+  for (int i = 0; i < 40; ++i) node.driver->debug("Burst " + std::to_string(i));
+  node.pass(5000);
+  node.driver->debug("After");
+  node.pass(1000);
+  Strings all = log();
+  all.erase(all.begin() + 5, all.begin() + 8);  // the long ones
+  REQUIRE(all.size() == 5 + kMaxLiveLines + 2);
+  CHECK_EQ(all[5], line("debug", "Burst 0"));
+  CHECK_EQ(all[5 + kMaxLiveLines - 1], line("debug", "Burst " + std::to_string(kMaxLiveLines - 1)));
+  CHECK_EQ(all[5 + kMaxLiveLines],
+           line("info", std::to_string(40 - kMaxLiveLines) + " lines left out"));
+  CHECK_EQ(all.back(), line("debug", "After"));
+
+  // Off again
+  air.mqtt(kPrefix + "set/live_log", "OFF");
+  node.pass(3000);
+  CHECK(!node.driver->live_log());
+  node.driver->debug("Reading 21.6");
+  node.pass(61000);
+  CHECK(log().size() == all.size() + 3);
+
+  // It ends by itself, because a page that was closed doesn't turn it off
+  air.mqtt(kPrefix + "set/live_log", "ON");
+  node.pass(9 * 60000);
+  CHECK(node.driver->live_log());
+  node.pass(2 * 60000);
+  CHECK(!node.driver->live_log());
+  CHECK_EQ(is_live(), std::string("OFF"));
+  // And a warning from then is told once an hour again
+  node.driver->warn("No answer");
+  node.pass(61000);
+  node.driver->warn("No answer");
+  node.pass(61000);
+  CHECK(log().size() == all.size() + 3 + 1);
+}
+
+TEST(driver_has_no_live_log_on_a_device_that_sleeps) {
+  Air air;
+  Node node(air);
+  node.live_log = true;
+  node.pair();
+  CHECK(air.on(kPrefix + "state/live_log").empty());
+  CHECK(!node.driver->live_log());
 }
 
 TEST(driver_says_after_some_wakes_how_long_it_was_awake) {

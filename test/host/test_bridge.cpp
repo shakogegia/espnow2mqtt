@@ -32,6 +32,13 @@ const std::string kLibraryEntities =
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)" kBridgeThere
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ now().isoformat() }}","device_class":"timestamp",)"
+    R"("entity_category":"diagnostic"},)"
+    R"("e2m_start":{"platform":"event","name":"Start",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_start",)" kBridgeThere
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{% if value_json.start is defined %})"
+    R"({{ {'event_type': value_json.start} | tojson }}{% endif %}",)"
+    R"("event_types":["power","reset","restart","crash","watchdog","brownout","other"],)"
     R"("entity_category":"diagnostic"})";
 
 // The payload Home Assistant gets for a device named like hall_node().
@@ -820,6 +827,75 @@ TEST(bridge_publishes_diagnostics_once_a_minute) {
   for (int i = 5; i < 20; ++i) diagnostics(kNow + 61000, -70);
   CHECK_EQ(diagnostics(kNow + 120000, -70),
            std::string(R"({"rssi":-70,"loss":58,"route":"Bridge"})"));  // 28 of 48
+}
+
+TEST(bridge_says_once_why_a_device_started) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  uint64_t now = kNow;
+  const auto diagnostics = [&](const Hello& hello) {
+    return payload_on(exchange(bridge, device, [&] { return device.hello(hello); }, now), kDiagnostics);
+  };
+  Hello hello;
+  hello.start = StartReason::Crash;
+  CHECK(diagnostics(hello).find(R"("start":"crash")") != std::string::npos);
+  // At once also within the minute, because it says it only once
+  now += 1000;
+  hello.start = StartReason::Power;
+  CHECK(diagnostics(hello).find(R"("start":"power")") != std::string::npos);
+  // The messages after it don't repeat it
+  now += 60000;
+  CHECK(diagnostics(Hello{}).find("start") == std::string::npos);
+  now += 60000;
+  CHECK(payload_on(exchange(bridge, device, [&] { return device.report(Report{}); }, now),
+                   kDiagnostics).find("start") == std::string::npos);
+}
+
+TEST(bridge_keeps_the_start_of_a_device_until_mqtt_is_back) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  uint64_t now = kNow + 5000;
+  bridge.on_mqtt_disconnected();
+  // The bridge answers, so the device has said it and won't say it again
+  Hello hello;
+  hello.start = StartReason::Brownout;
+  const Effects offline = exchange(bridge, device, [&] { return device.hello(hello); }, now);
+  CHECK_EQ(payload_on(offline, kDiagnostics), std::string("(nothing)"));
+  CHECK(!offline.send.empty());
+
+  now += 30000;
+  connect(bridge, now);
+  now += 1000;
+  const Effects next = exchange(bridge, device, [&] { return device.hello(Hello{}); }, now);
+  CHECK(payload_on(next, kDiagnostics).find(R"("start":"brownout")") != std::string::npos);
+  now += 1000;
+  const Effects later = exchange(bridge, device, [&] { return device.hello(Hello{}); }, now);
+  CHECK_EQ(payload_on(later, kDiagnostics), std::string("(nothing)"));
+}
+
+TEST(bridge_passes_on_the_lines_of_a_log) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  Hello hello;
+  // With a color for a terminal, and a text that was cut in the middle of a character
+  hello.lines = {{LogLevel::Warning, "[sht4x] No answer at 21 \xC2\xB0""C"},
+                 {LogLevel::Error, "\x1b[0;31m\"Tür\" kl\xC3"},
+                 {LogLevel::Debug, "\xED\xA0\x80\xC0\x80\xE0\x80\x80\xF4\x90\x80\x80\xFF ok \xF0\x9F\x94\x8B"}};
+  const Effects effects = exchange(bridge, device, [&] { return device.hello(hello); }, kNow);
+  std::vector<std::string> lines;
+  for (const Publish& p : effects.publish) {
+    if (p.topic != "espnow2mqtt/246f28a1b2c3/log") continue;
+    CHECK(!p.retain);
+    lines.push_back(p.payload);
+  }
+  CHECK(lines == (std::vector<std::string>{
+                     R"({"level":"warning","text":"[sht4x] No answer at 21 °C"})",
+                     R"({"level":"error","text":"[0;31m\"Tür\" kl"})",
+                     R"({"level":"debug","text":" ok 🔋"})",
+                 }));
+  // A Hello without lines says nothing
+  const Effects quiet = exchange(bridge, device, [&] { return device.hello(Hello{}); }, kNow + 1000);
+  CHECK_EQ(payload_on(quiet, "espnow2mqtt/246f28a1b2c3/log"), std::string("(nothing)"));
 }
 
 TEST(bridge_says_how_long_a_device_is_awake_and_how_often) {
