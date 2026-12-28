@@ -60,7 +60,7 @@ The new board can also have another config, such as the one for [a network cable
 - The devices find the new bridge without pairing. You can send a command to a device once it has reported.
 - **Backup** says `Not readable, made with another backup key` if the new board has a different key. Give it the old one. If you already paired a device on it, it no longer restores. The old backup is then kept in the retained MQTT message `espnow2mqtt/<name>/backup_old`. The name is `bridge`, unless you have several bridges.
 - To start without the old devices but with the same key, first delete the retained MQTT message `espnow2mqtt/<name>/backup`.
-- A bridge before version 0.38.0 doesn't restore a backup with more than 32 devices. **Backup** then says `Failed, TooManyDevices`. Update that bridge.
+- A bridge before version 0.39.0 doesn't restore a backup with more than 32 devices. **Backup** then says `Failed, TooManyDevices`. Update that bridge.
 - Without a backup, [pair every device again](pairing.md#pair-a-device-again).
 
 ## Move Home Assistant to another computer {#move-home-assistant}
