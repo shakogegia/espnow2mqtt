@@ -94,6 +94,11 @@ class DevicePort {
   virtual void set_low_power(bool) {}
   virtual std::optional<HeardFrame> receive() = 0;  // the oldest frame that waits, if any
   virtual bool takes_long_frames() { return false; }  // more than kMaxFrame
+  // Espressif's Long Range mode. A chip without it has nothing to change here. After
+  // use_long_range(), which comes right after start_radio(), the radio hears both modes, and
+  // send() uses it for the frames that say so.
+  virtual bool has_long_range() { return false; }
+  virtual void use_long_range() {}
 
   // A new firmware. A chip that can't update has nothing to change here.
   virtual bool can_update() { return false; }
@@ -124,6 +129,9 @@ struct DeviceOptions {
   std::string name{};
   std::string model{};
   std::string sw_version{};
+  // Where the device is, such as "Kitchen". Home Assistant puts the device there when it sees
+  // it for the first time. With it, the device needs a bridge from 0.32.0 on
+  std::string area{};
   std::string pairing_code{};   // such as 6 random digits, which the user enters to pair it; may be empty
   // Then its values become unavailable; 0 for never. A device that stays_awake repeats
   // the last value of a BinarySensor and a TextSensor before that, but not of a Sensor.
@@ -132,6 +140,10 @@ struct DeviceOptions {
   bool stays_awake = false;
   // Passes on the packets of devices that are too far from the bridge. Needs stays_awake.
   bool relay = false;
+  // For a device that is far away. It sends in Espressif's Long Range mode, which reaches farther
+  // and is much slower, if the bridge hears that: somebody has to turn it on for the bridge.
+  // Else it uses the normal mode. An ESP8266 and an ESP32-C2 don't have it.
+  bool long_range = false;
   // Lets the device get new firmware through the bridge. A constant that lives as
   // long as the program. Its version replaces sw_version.
   const Updates* updates = nullptr;
@@ -254,6 +266,8 @@ class DeviceDriver {
   // minute. Without Home Assistant or MQTT, the bridge still answers.
   bool connected() const { return session_ && session_->connected(); }
   bool pairing() const { return session_ && pairing_; }
+  // If it sends in Long Range mode now, see DeviceOptions
+  bool uses_long_range() const { return session_ && session_->uses_long_range(); }
   bool idle() const { return !session_ || session_->idle(); }
   WakeReason wake_reason() const { return port_.wake_reason(); }
   // True if this pin woke the device by going to this level. A short press is
@@ -306,6 +320,7 @@ class DeviceDriver {
   std::string pairing_code_;
   bool stays_awake_;
   bool relay_;
+  bool long_range_;
   std::vector<CommandHandler> on_command_;  // in the order of the entities
   std::vector<Attributes> attributes_;      // in the same order
   std::vector<Watch> watches_;

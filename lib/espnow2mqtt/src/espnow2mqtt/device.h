@@ -39,6 +39,8 @@ struct DeviceConfig {
   // Without it, the session never asks for more before a part is stored.
   bool hears_while_storing = true;
   bool takes_long_frames = false;  // up to kMaxLongFrame
+  // The radio also sends and hears in Espressif's Long Range mode, and the device prefers that.
+  bool long_range = false;
   // Why the chip started, for a session that doesn't follow a deep sleep. The bridge hears it once.
   StartReason start = StartReason::None;
 };
@@ -103,6 +105,8 @@ struct DeviceRtc {
   uint8_t failed_starts = 0;  // see failed_start()
   uint8_t start = 0;  // a StartReason that the bridge hasn't heard yet
   uint16_t told_lines[kToldLines] = {};  // see DeviceSession::add_log(). 0 is none
+  uint8_t normal_answers = 0;  // see DeviceSession::learn_mode()
+  uint8_t unused[3] = {};
 };
 
 // What a device that sleeps keeps while it waits after a start that failed, because its
@@ -235,6 +239,9 @@ class DeviceSession {
   // True while the bridge hears the device better at low power than at full power.
   bool prefers_low_power() const;
 
+  // True if this device has Long Range mode and the bridge answered in it, or hasn't answered yet.
+  bool uses_long_range() const { return config_.long_range && normal_answers_ == 0; }
+
   // from is the MAC address of the radio that sent the frame, and rssi its signal in dBm,
   // if the chip measures it.
   DeviceEffects receive(ByteView frame, const Mac& from, uint64_t now_ms,
@@ -263,6 +270,7 @@ class DeviceSession {
     uint8_t channel;
     uint32_t wait_ms;
     bool low_power;
+    bool long_range;
   };
 
   struct Watched {
@@ -347,6 +355,7 @@ class DeviceSession {
   void tune(uint8_t channel, bool low_power, DeviceEffects& out);
   void compare_powers();
   void learn_way();
+  void learn_mode(bool long_range);
   bool starts_with_broadcast() const;
   void be_forgotten(DeviceEffects& out);
   void stop_update();
@@ -404,6 +413,7 @@ class DeviceSession {
   std::optional<Confirmed> confirmed_;  // the last packet that the bridge has used
   bool relayed_ = false;       // the last answer came through a relay
   uint8_t relay_first_ = 0;    // for so many more answers of the bridge itself, see learn_way()
+  uint8_t normal_answers_ = 0;  // since the last one in Long Range mode, see learn_mode()
   bool wants_signals_ = false;  // what the last answer said
   bool takes_extras_ = false;
   uint8_t radio_channel_ = 0;  // 0 until the first tune()

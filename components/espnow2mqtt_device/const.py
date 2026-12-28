@@ -68,6 +68,7 @@ CONF_FLASH_LIGHTS = "flash_lights"
 CONF_LIGHTS = "lights"
 CONF_LOCATE_ACTION = "locate_action"
 CONF_LOCKS = "locks"
+CONF_LONG_RANGE = "long_range"
 CONF_MESSAGES = "messages"
 CONF_OPTIONAL = "optional"
 CONF_NUMBERS = "numbers"
@@ -129,7 +130,7 @@ OWN_ENTITIES = {TAG_SCANNER: "Tag scanner", CONF_LIVE_LOG: "Live log"}
 
 # What the ESP8266 keeps in ESPHome's preferences, which check their own size
 FLASH_BYTES = 36  # DeviceFlash
-RTC_BYTES = 72  # DeviceRtc
+RTC_BYTES = 76  # DeviceRtc
 FOUND_BYTES = 4  # which optional entities had a value
 
 espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")

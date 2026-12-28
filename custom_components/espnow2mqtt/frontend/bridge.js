@@ -48,6 +48,7 @@ export const Bridge = (Base) => class extends Base {
       ["Wi-Fi signal", wifi !== null && `${signal(wifi).word}, ${wifi} dBm`],
       ["Connection", bridge.port && "USB"],
       ["Channel", health.channel],
+      ["Long Range mode", health.long_range && "On"],
       ["Transmit power", health.low_power && "Low, so its range is shorter"],
       ["Running for", number(health.uptime) !== null && capital(duration(health.uptime))],
       ["Free memory", number(health.free_heap) !== null && `${Math.round(health.free_heap / 1024)} KB`],

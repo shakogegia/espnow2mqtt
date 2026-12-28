@@ -121,6 +121,9 @@ struct Description {
   // The firmware, if the device can get updates through the bridge.
   std::string product{};  // empty if it can't
   uint32_t build = 0;
+  // Where the device is, such as "Kitchen", with up to kMaxString bytes. Home Assistant puts a
+  // device there that it sees for the first time. A bridge before 0.37.0 leaves it out
+  std::string area{};
 };
 
 bool operator==(const Range& a, const Range& b);
@@ -141,6 +144,7 @@ Result<Description> decode_description(ByteView encoded);
 // set, and never one for all devices.
 constexpr uint8_t kFirstNeededExtra = 128;
 constexpr uint8_t kHintsExtra = 1;  // for each entity with hints, its id and Entity::hints
+constexpr uint8_t kAreaExtra = 2;   // the bytes of Description::area
 
 // The version of a device's firmware with that of this library behind it, such as
 // "1.2.0 (espnow2mqtt 0.8.1)". It has no field of its own, because an older bridge

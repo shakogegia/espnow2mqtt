@@ -113,6 +113,7 @@ void Bridge::give_up_name(Effects& out) {
   out.unsubscribe.push_back(own_.topic(kPairingCodePart));
   out.unsubscribe.push_back(own_.topic(kTryLinkPart));
   if (led_) out.unsubscribe.push_back(own_.topic(kLedPart));
+  if (long_range_) out.unsubscribe.push_back(own_.topic(kLongRangePart));
 }
 
 void Bridge::start_work(uint64_t now, Effects& out) {
@@ -125,6 +126,7 @@ void Bridge::start_work(uint64_t now, Effects& out) {
     out.subscribe.push_back(own_.topic(kPairingCodePart));
     out.subscribe.push_back(own_.topic(kTryLinkPart));
     if (led_) out.subscribe.push_back(own_.topic(kLedPart));
+    if (long_range_) out.subscribe.push_back(own_.topic(kLongRangePart));
   }
   out.subscribe.push_back(own_.topic(kTimePart));
   out.subscribe.push_back(own_.topic(kLinksPart));

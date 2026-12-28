@@ -71,6 +71,9 @@ constexpr uint8_t kMaxUntoldWakes = 16;
 // In a row, until a device that needed a relay sends to the bridge's address first again. A
 // bridge that misses a third of the broadcasts seldom gives so many.
 constexpr uint8_t kDirectAnswers = 8;
+// After so many answers in the normal mode, one try goes out in Long Range mode again. It costs
+// a device 50 ms if the bridge doesn't hear that.
+constexpr uint8_t kNormalAnswers = 32;
 
 constexpr uint32_t kRtcMark = 0xE2D1;
 
@@ -181,6 +184,7 @@ Result<DeviceSession> DeviceSession::wake(const DeviceConfig& config, DeviceRtc&
   session->searches_to_skip_ = saved.searches_to_skip;
   session->relayed_ = saved.relayed != 0;
   session->relay_first_ = saved.relay_first;
+  session->normal_answers_ = saved.normal_answers;
   session->low_power_wins_ = saved.low_power_wins;
   session->late_sleeps_ = saved.late_sleeps;
   session->woke_ = true;
@@ -211,6 +215,7 @@ DeviceRtc DeviceSession::sleep(uint32_t awake_ms) {
   rtc.searches_to_skip = searches_to_skip_;
   rtc.relayed = relayed_;
   rtc.relay_first = relay_first_;
+  rtc.normal_answers = normal_answers_;
   rtc.low_power_wins = low_power_wins_;
   // The time after a reset can be long, such as for pairing, and says nothing about a wake
   const bool counts = woke_ && awake_ms > 0;
@@ -418,6 +423,7 @@ DeviceEffects DeviceSession::receive(ByteView frame, const Mac& from, uint64_t n
     } else if (to && relay_) {
       if (rssi) relay_->hear(*header, from, *rssi);
       out.pass_on = relay_->pass_on(frame, from, config_.mac, to->bridge, !relayed_, now);
+      if (out.pass_on && !down) set_long_range(*out.pass_on, uses_long_range());
     }
   }
   if (!request_) start(now, out);
@@ -701,7 +707,7 @@ void DeviceSession::start_fetch(uint64_t now, DeviceEffects& out) {
     const uint32_t received = update_->received;
     uint32_t left = kFirmwareBlock - received % kFirmwareBlock;
     if (!update_->later.empty()) left = std::min(left, update_->later.begin()->first - received);
-    uint8_t ways = can_be_faster() ? update_->ways : 0;
+    uint8_t ways = can_be_faster() && !uses_long_range() ? update_->ways : 0;
     uint32_t chunks = std::min<uint32_t>(update_->chunks, left / kFirmwareChunk);
     // Through a relay, only for a whole block, because the bridge may have to send short ones
     if (left < (relayed_ ? kFirmwareBlock : kLongFirmwareChunk)) ways &= ~kLongChunks;
@@ -734,20 +740,30 @@ void DeviceSession::begin(PacketType type, ByteView payload, uint64_t now, Devic
 
 std::optional<DeviceSession::Attempt> DeviceSession::attempt(size_t sends) const {
   const bool usual = prefers_low_power();
+  const bool far = uses_long_range();
   if (sends < kKnownChannelSends) {
-    return Attempt{flash_.channel, kKnownChannelWaitsMs[sends], usual};
+    // Not with a Fetch, whose answer can be too long for that mode
+    const bool looks = config_.long_range && sends == 0 && normal_answers_ > kNormalAnswers &&
+                       request_->type != PacketType::Fetch;
+    return Attempt{flash_.channel, kKnownChannelWaitsMs[sends], usual, far || looks};
   }
   if (searches_to_skip_ > 0) return std::nullopt;
   sends -= kKnownChannelSends;
   if (config_.can_lower_power) {
     if (sends < kKnownChannelSends) {
-      return Attempt{flash_.channel, kKnownChannelWaitsMs[sends], !usual};
+      return Attempt{flash_.channel, kKnownChannelWaitsMs[sends], !usual, far};
+    }
+    sends -= kKnownChannelSends;
+  }
+  if (config_.long_range) {
+    if (sends < kKnownChannelSends) {
+      return Attempt{flash_.channel, kKnownChannelWaitsMs[sends], usual, !far};
     }
     sends -= kKnownChannelSends;
   }
   size_t round = 0;
   if (heard_at_ && request_->first_sent - *heard_at_ < kHeardLatelyMs) {
-    if (sends < kPatientSends) return Attempt{flash_.channel, kPatientWaitMs, usual};
+    if (sends < kPatientSends) return Attempt{flash_.channel, kPatientWaitMs, usual, far};
     sends -= kPatientSends;
     round = 1;
   }
@@ -755,9 +771,12 @@ std::optional<DeviceSession::Attempt> DeviceSession::attempt(size_t sends) const
   round += searched / std::size(kChannels);
   if (round >= kSearchRounds) return std::nullopt;
   // The first search is for a bridge that moved to another channel. After that, it may be
-  // the power too.
-  const bool other = config_.can_lower_power && failed_searches_ > 0 && round % 2 == 1;
-  return Attempt{kChannels[searched % std::size(kChannels)], kSearchWaitMs, usual != other};
+  // the power too. With Long Range mode, there is only time for the other mode.
+  const bool other_mode = config_.long_range && round % 2 == 1;
+  const bool other_power = config_.can_lower_power && !config_.long_range &&
+                           failed_searches_ > 0 && round % 2 == 1;
+  return Attempt{kChannels[searched % std::size(kChannels)], kSearchWaitMs, usual != other_power,
+                 far != other_mode};
 }
 
 bool DeviceSession::prefers_low_power() const {
@@ -794,6 +813,18 @@ void DeviceSession::learn_way() {
   }
 }
 
+// Call it when the bridge has answered. The bridge and relays answer in the mode of the packet, so
+// the device stays in the one that works. An older bridge, or one where Long Range mode is off,
+// hears only the normal one. The device tries now and then if that has changed.
+void DeviceSession::learn_mode(bool long_range) {
+  if (!config_.long_range) return;
+  if (long_range) {
+    normal_answers_ = 0;
+  } else if (++normal_answers_ > kNormalAnswers + 1) {
+    normal_answers_ = 1;
+  }
+}
+
 void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   const std::optional<Attempt> next = attempt(request_->sends);
   if (!next || now - request_->first_sent >= kRequestLifetimeMs) return give_up(now, out);
@@ -807,6 +838,7 @@ void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   }
   set_tries(request_->frame, request_->sends);
   out.send = Frame{broadcast ? kBroadcast : link()->bridge, request_->frame};
+  set_long_range(*out.send, next->long_range);
   request_->next_send = now + next->wait_ms;
   if (request_->type == PacketType::Fetch && update_) {
     const uint32_t least = relayed_ ? kRelayedAnswerMs : next->wait_ms;
@@ -970,6 +1002,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   searches_to_skip_ = 0;
   learn_way();
   compare_powers();
+  learn_mode(packet.header.long_range);
 
   if (ack->resync || ack->describe_again) {
     if (++unused_answers_ > kMaxUnusedAnswers) return give_up(now, out);
@@ -1419,6 +1452,8 @@ void DeviceSession::try_key(const Link& link) {
   bridge_epoch_ = 0;
   relayed_ = false;
   relay_first_ = 0;
+  // Pairing is in the normal mode. Now the first packet looks if the bridge hears the other one
+  normal_answers_ = kNormalAnswers + 1;
   // A bridge is near, even if the last search found none. It may hear only one of the powers.
   stalled_ = false;
   searches_to_skip_ = 0;

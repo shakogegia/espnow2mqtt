@@ -74,6 +74,7 @@ export const RenameAndReplace = (Base) => class extends Base {
       ${this._renderLedSetting(this._bridge(dialog.bridge))}
       ${this._renderAntennaSetting(this._bridge(dialog.bridge))}
       ${this._renderChannelSetting(this._bridge(dialog.bridge))}
+      ${this._renderLongRangeSetting(this._bridge(dialog.bridge))}
       ${this._renderCableSetting(this._bridge(dialog.bridge))}
       ${this._renderWifiSetting(this._bridge(dialog.bridge))}
       ${dialog.bridge && this._data.has_backup_key ? this._renderBackupSetting() : nothing}

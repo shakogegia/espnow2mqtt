@@ -1126,6 +1126,18 @@ async def test_the_page_sees_live_how_well_a_device_is_heard(hass, ws, send, mqt
     assert (await ws("find_place", mac=MAC))["error"]["translation_key"] == "bridge_offline"
 
 
+async def test_long_range_mode_of_the_bridge(entry, send, ws, mqtt_mock):
+    await send(topic=f"{BRIDGE}/health", payload='{"long_range":false}')
+    assert bridge(entry)["health"] == {"long_range": False}
+    mqtt_mock.async_publish.reset_mock()
+    assert (await ws("set_long_range", bridge="bridge", on=True))["success"]
+    assert (await ws("set_long_range", bridge="bridge", on=False))["success"]
+    topic = f"{BRIDGE}/set/long_range"
+    assert published(mqtt_mock) == [(topic, "ON"), (topic, "OFF")]
+    answer = await ws("set_long_range", bridge="nope", on=True)
+    assert answer["error"]["translation_key"] == "unknown_bridge"
+
+
 async def test_the_pairing_code_goes_first(ws, mqtt_mock):
     mqtt_mock.async_publish.reset_mock()
     assert (await ws("pair", bridge="bridge", code="s3cret"))["success"]
@@ -1303,6 +1315,7 @@ async def test_only_administrators_get_in(hass, entry, hass_ws_client, hass_read
         {"type": f"{DOMAIN}/subscribe"},
         {"type": f"{DOMAIN}/pair", "bridge": "bridge"},
         {"type": f"{DOMAIN}/stop_pairing", "bridge": "bridge"},
+        {"type": f"{DOMAIN}/set_long_range", "bridge": "bridge", "on": True},
         {"type": f"{DOMAIN}/forget", "mac": MAC},
         {"type": f"{DOMAIN}/remove_device", "mac": MAC},
         {"type": f"{DOMAIN}/remove_bridge", "name": "bridge"},

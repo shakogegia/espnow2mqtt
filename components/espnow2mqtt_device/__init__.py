@@ -24,6 +24,7 @@ from esphome.components.esp32 import (
     require_mbedtls_sha512,
     require_mbedtls_tls_extras,
 )
+from esphome.components.esp32.const import VARIANT_ESP32C2
 from esphome.components.esp8266.const import reserve_preferences
 from esphome.components.logger import request_log_listener
 from esphome.components.wifi import NO_WIFI_VARIANTS
@@ -63,6 +64,7 @@ from .const import (
     CONF_INFRARED,
     CONF_LAWN_MOWERS,
     CONF_LIVE_LOG,
+    CONF_LONG_RANGE,
     CONF_MESSAGES,
     CONF_OPTIONAL,
     CONF_PAIRING_CODE,
@@ -213,6 +215,15 @@ def _chip_with_wifi(config: ConfigType) -> ConfigType:
     return only_on_variant(unsupported=list(NO_WIFI_VARIANTS), msg_prefix="ESP-NOW")(config)
 
 
+def _long_range(value: object) -> bool:
+    value = cv.boolean(value)
+    if not value:
+        return value
+    if CORE.is_esp8266:
+        raise cv.Invalid("An ESP8266 doesn't have Long Range mode. Any ESP32 but the ESP32-C2 does")
+    return only_on_variant(unsupported=[VARIANT_ESP32C2], msg_prefix="Long Range mode")(value)
+
+
 CONFIG_SCHEMA = cv.All(
     _no_network,
     cv.Schema(
@@ -232,6 +243,7 @@ CONFIG_SCHEMA = cv.All(
                 for name, schema in OWN_ENTITY_LISTS.items()
             },
             cv.Optional(CONF_RELAY, default=False): cv.boolean,
+            cv.Optional(CONF_LONG_RANGE, default=False): _long_range,
             cv.Optional(CONF_FLASH_LIGHTS, default=False): cv.boolean,
             cv.Optional(CONF_RELAY_SWITCH): cv.use_id(switch.Switch),
             cv.Optional(CONF_UPDATES): cv.All(UPDATES_SCHEMA, _accept_risk),
@@ -307,6 +319,9 @@ async def to_code(config: ConfigType) -> None:
 
     if CONF_PAIRING_CODE in config:
         cg.add(var.set_pairing_code(config[CONF_PAIRING_CODE]))
+    # The `area` of `esphome:`, which Home Assistant suggests for a new device as on Wi-Fi
+    if CORE.area:
+        cg.add(var.set_area(CORE.area))
     if CONF_EXPIRE_AFTER in config:
         cg.add(var.set_expire_after(config[CONF_EXPIRE_AFTER].total_seconds))
     if CONF_DEEP_SLEEP_ID in config:
@@ -329,6 +344,8 @@ async def to_code(config: ConfigType) -> None:
 
     if config[CONF_RELAY]:
         cg.add(var.set_relay(True))
+    if config[CONF_LONG_RANGE]:
+        cg.add(var.set_long_range(True))
     if config[CONF_FLASH_LIGHTS]:
         cg.add(var.set_flash_lights(True))
     if CONF_RELAY_SWITCH in config:

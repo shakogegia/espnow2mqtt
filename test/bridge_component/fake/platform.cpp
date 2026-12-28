@@ -202,6 +202,18 @@ esp_err_t esp_wifi_set_max_tx_power(int8_t power) {
   return ESP_OK;
 }
 
+esp_err_t esp_wifi_get_protocol(wifi_interface_t, uint8_t *modes) {
+  if (!chip.radio_on)
+    return ESP_FAIL;
+  *modes = chip.modes;
+  return ESP_OK;
+}
+
+esp_err_t esp_wifi_set_protocol(wifi_interface_t, uint8_t modes) {
+  chip.modes = modes;
+  return ESP_OK;
+}
+
 namespace {
 
 void (*scan_handler)(void *, const char *, int32_t, void *);

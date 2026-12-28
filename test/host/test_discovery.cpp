@@ -175,6 +175,20 @@ TEST(discovery_payload_maps_every_kind) {
   CHECK_EQ(discovery_payload(kDevice, kBridge, every_kind()), expected);
 }
 
+TEST(discovery_payload_suggests_the_area_of_the_device) {
+  Description d;
+  d.name = "Lamp";
+  d.entities.push_back(make_entity(1, EntityKind::Sensor, "it", "It"));
+  const auto device = [&] {
+    const std::string all = discovery_payload(kDevice, kBridge, d);
+    const size_t start = all.find("\"via_device\"");
+    return all.substr(start, all.find('}', start) - start);
+  };
+  CHECK(device().find("suggested_area") == std::string::npos);
+  d.area = "Living \"room\"";
+  CHECK(device().find(R"(,"suggested_area":"Living \"room\"")") != std::string::npos);
+}
+
 TEST(discovery_payload_passes_hints_on) {
   const auto with = [](EntityKind kind, uint8_t hints) {
     Description d;

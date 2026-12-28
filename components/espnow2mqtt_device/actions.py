@@ -10,11 +10,13 @@ import esphome.config_validation as cv
 from esphome.const import (
     CONF_ACTION,
     CONF_DATA,
+    CONF_DATA_TEMPLATE,
     CONF_ENTITY_ID,
     CONF_EVENT,
     CONF_ID,
     CONF_STATE,
     CONF_TAG,
+    CONF_VARIABLES,
 )
 from esphome.core import ID, Lambda
 from esphome.cpp_generator import MockObj, TemplateArgsType
@@ -66,21 +68,63 @@ def _call_data(value: Any) -> dict[str, Any]:
     return value
 
 
+# What a call or an event is for is a part of what the person allowed, so no template names it
+TARGETS = {"entity_id", "device_id", "area_id", "floor_id", "label_id", "target"}
+
+
+def _with_templates(config: ConfigType) -> ConfigType:
+    """Check the templates and their variables, as data_template and variables on Wi-Fi."""
+    templates = config[CONF_DATA_TEMPLATE]
+    if config[CONF_VARIABLES] and not templates:
+        raise cv.Invalid(f"'{CONF_VARIABLES}' are for the templates under '{CONF_DATA_TEMPLATE}'")
+    if named := TARGETS & templates.keys():
+        raise cv.Invalid(
+            f"A template can't say what the action is for. Give '{sorted(named)[0]}' a value",
+            path=[CONF_DATA_TEMPLATE],
+        )
+    if both := templates.keys() & config[CONF_DATA].keys():
+        raise cv.Invalid(f"'{sorted(both)[0]}' is under '{CONF_DATA}' and '{CONF_DATA_TEMPLATE}'")
+    fixed = {key: item for key, item in config[CONF_DATA].items() if not isinstance(item, Lambda)}
+    if templates:
+        texts = {key: text for key, text in templates.items() if not isinstance(text, Lambda)}
+        fixed[CONF_DATA_TEMPLATE] = [texts, dict.fromkeys(config[CONF_VARIABLES], 0)]
+    if (size := len(_json_text(fixed).encode())) > MAX_CALL_DATA:
+        raise cv.Invalid(f"The data has {size} bytes as JSON, but only {MAX_CALL_DATA} fit")
+    return config
+
+
+# The data of a call or an event. The templates are for Home Assistant to fill in
+DATA_SCHEMA = {
+    cv.Optional(CONF_DATA, default={}): _call_data,
+    cv.Optional(CONF_DATA_TEMPLATE, default={}): cv.Schema(
+        {cv.string_strict: cv.templatable(cv.string)}
+    ),
+    cv.Optional(CONF_VARIABLES, default={}): cv.Schema({cv.validate_id_name: cv.returning_lambda}),
+}
+
+
 async def _add_data(var: MockObj, config: ConfigType, args: TemplateArgsType) -> None:
     for key, value in config[CONF_DATA].items():
         if isinstance(value, Lambda):
             cg.add(var.add_data(key, await cg.process_lambda(value, args)))
         else:
             cg.add(var.add_json(key, _json_text(value)))
+    for key, text in config[CONF_DATA_TEMPLATE].items():
+        cg.add(var.add_template(key, await cg.templatable(text, args, cg.std_string)))
+    for key, value in config[CONF_VARIABLES].items():
+        cg.add(var.add_variable(key, await cg.process_lambda(value, args)))
 
 
-CALL_SCHEMA = cv.Schema(
-    {
-        cv.GenerateID(): cv.use_id(Espnow2MqttDevice),
-        cv.Required(CONF_ACTION): cv.templatable(_dotted_name),
-        cv.Optional(CONF_ENTITY_ID): cv.templatable(_dotted_name),
-        cv.Optional(CONF_DATA, default={}): _call_data,
-    }
+CALL_SCHEMA = cv.All(
+    cv.Schema(
+        {
+            cv.GenerateID(): cv.use_id(Espnow2MqttDevice),
+            cv.Required(CONF_ACTION): cv.templatable(_dotted_name),
+            cv.Optional(CONF_ENTITY_ID): cv.templatable(_dotted_name),
+            **DATA_SCHEMA,
+        }
+    ),
+    _with_templates,
 )
 
 
@@ -115,12 +159,15 @@ def _event_name(value: Any) -> str:
     return value
 
 
-EVENT_SCHEMA = cv.Schema(
-    {
-        cv.GenerateID(): cv.use_id(Espnow2MqttDevice),
-        cv.Required(CONF_EVENT): cv.templatable(_event_name),
-        cv.Optional(CONF_DATA, default={}): _call_data,
-    }
+EVENT_SCHEMA = cv.All(
+    cv.Schema(
+        {
+            cv.GenerateID(): cv.use_id(Espnow2MqttDevice),
+            cv.Required(CONF_EVENT): cv.templatable(_event_name),
+            **DATA_SCHEMA,
+        }
+    ),
+    _with_templates,
 )
 
 

@@ -45,6 +45,7 @@ class Contact:
     first_relay: str | None = None  # the MAC address of the other one, if there are two
     relay_rssi: int | None = None  # how well the relay, or the first of two, hears it
     is_relay: bool = False  # it passes on the packets of others itself
+    long_range: bool = False  # it reaches the bridge itself, in Long Range mode
     choice_failed: bool = False  # the connection that the user chose doesn't work now
     problem: str = ""  # why the bridge can't show what the device has now
     awake: bool = False  # it never sleeps

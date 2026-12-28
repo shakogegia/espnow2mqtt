@@ -584,6 +584,26 @@ class Esp8266(unittest.TestCase):
         self.assertIn("don't update with a weak battery", output)
 
 
+class LongRange(unittest.TestCase):
+    CONFIG = "espnow2mqtt_device: {id: bridge, long_range: true}"
+
+    def test_is_generated(self):
+        code, output, main = esphome(["compile", "--only-generate"], BASE + self.CONFIG)
+        self.assertEqual(code, 0, output)
+        self.assertIn("bridge->set_long_range(true);", main)
+
+    def test_a_chip_without_it(self):
+        for base, reason in (
+            (ESP8266, "An ESP8266 doesn't have Long Range mode"),
+            (BASE.replace("esp32c3", "esp32c2"), "Long Range mode is not available on ESP32C2"),
+        ):
+            code, output, _ = esphome(["config"], base + self.CONFIG)
+            self.assertNotEqual(code, 0)
+            self.assertIn(reason, output)
+            code, output, _ = esphome(["config"], base + self.CONFIG.replace("true", "false"))
+            self.assertEqual(code, 0, output)
+
+
 class Relay(unittest.TestCase):
     def test_is_generated(self):
         config = "espnow2mqtt_device: {id: bridge, relay: true}"
@@ -1117,6 +1137,77 @@ class Events(unittest.TestCase):
         ):
             with self.subTest(event=event):
                 code, output, _ = esphome(["config"], self.config(event))
+                self.assertNotEqual(code, 0, output)
+                self.assertIn(said, output)
+
+
+class Areas(unittest.TestCase):
+    """The `area` of `esphome:`, which Home Assistant suggests for a new device."""
+
+    def main(self, esphome_section: str) -> str:
+        config = BASE.replace("{name: test}", esphome_section) + "espnow2mqtt_device:\n"
+        self.assertNotEqual(config, BASE + "espnow2mqtt_device:\n")
+        code, output, main = esphome(["compile", "--only-generate"], config)
+        self.assertEqual(code, 0, output)
+        return main
+
+    def test_the_area_of_the_device_reaches_the_code(self):
+        self.assertIn('->set_area("Living room");', self.main("{name: test, area: Living room}"))
+        # With an id, as for the areas of sub devices
+        named = "{name: test, area: {id: hall, name: Hall}}"
+        self.assertIn('->set_area("Hall");', self.main(named))
+
+    def test_a_device_without_an_area_says_nothing(self):
+        self.assertNotIn("set_area", self.main("{name: test, friendly_name: Panel}"))
+
+
+class Templates(unittest.TestCase):
+    """Templates that Home Assistant fills in, as `data_template` and `variables` on Wi-Fi."""
+
+    def config(self, action: str) -> str:
+        return f"{BASE}espnow2mqtt_device:\ninterval: [{{interval: 1h, then: [{action}]}}]\n"
+
+    def call(self, more: str) -> str:
+        return self.config(f"espnow2mqtt_device.call: {{action: notify.phone, {more}}}")
+
+    def test_a_call_and_an_event_take_templates_with_their_variables(self):
+        more = (
+            "data: {title: Air}, "
+            "data_template: {message: 'It is {{ now }} %', level: !lambda 'return \"{{ now }}\";', "
+            "brightness: 100}, "
+            "variables: {now: return id(humidity).state;}"
+        )
+        for config in (
+            self.call(more),
+            self.config(f"espnow2mqtt_device.event: {{event: esphome.air, {more}}}"),
+        ):
+            code, output, main = esphome(["compile", "--only-generate"], config)
+            self.assertEqual(code, 0, output)
+            for line in (
+                '->add_json("title", "\\042Air\\042");',
+                '->add_template("message", ESPHOME_F("It is {{ now }} %"));',
+                '->add_template("level", []() -> std::string {',
+                '->add_template("brightness", ESPHOME_F("100"));',
+                # As on Wi-Fi, a variable is code also without !lambda
+                '->add_variable("now", []() {',
+            ):
+                self.assertIn(line, main)
+
+    def test_what_templates_can_not_be(self):
+        for more, said in (
+            ("variables: {now: return 1;}", "'variables' are for the templates"),
+            ("data_template: {entity_id: 'light.{{ x }}'}", "can't say what the action is for"),
+            ("data_template: {area_id: '{{ x }}'}", "can't say what the action is for"),
+            ("data: {message: a}, data_template: {message: '{{ x }}'}", "'message' is under"),
+            ("data_template: {a: b}, variables: {the-room: return 1;}", "the-room"),
+            (f"data_template: {{message: '{'x' * 180}'}}", "but only 200 fit"),
+            (
+                f"data: {{title: {'x' * 100}}}, data_template: {{message: {'x' * 80}}}",
+                "but only 200 fit",
+            ),
+        ):
+            with self.subTest(more=more):
+                code, output, _ = esphome(["config"], self.call(more))
                 self.assertNotEqual(code, 0, output)
                 self.assertIn(said, output)
 

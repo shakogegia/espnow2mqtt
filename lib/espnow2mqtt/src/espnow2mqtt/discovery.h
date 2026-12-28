@@ -130,6 +130,7 @@ struct Route {
   std::optional<Mac> first_relay{};  // of two, if the last one said it
   unsigned relays = 1;              // how many the packet passed, if there is one. Not authenticated
   bool is_relay = false;            // the device passes on the packets of others itself
+  bool long_range = false;         // directly, in Espressif's Long Range mode
   bool choice_failed = false;       // somebody chose another way, and that doesn't work now
 };
 
@@ -207,6 +208,7 @@ struct BridgeHealth {
   size_t devices = 0;
   std::optional<int> temperature{};  // of the chip in °C, if it has a sensor
   bool low_power = false;            // of the radio, so the range is shorter
+  std::optional<bool> long_range{};  // if it hears that mode, none if the radio can't
 };
 
 // What a bridge on a USB cable tells the computer first.

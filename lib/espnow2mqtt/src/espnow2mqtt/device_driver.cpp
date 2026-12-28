@@ -109,11 +109,13 @@ DeviceDriver::DeviceDriver(DevicePort& port, DeviceOptions options)
       pairing_code_(std::move(options.pairing_code)),
       stays_awake_(options.stays_awake),
       relay_(options.relay),
+      long_range_(options.long_range),
       accept_update_risk_(options.accept_update_risk),
       wants_live_log_(options.live_log) {
   description_.name = std::move(options.name);
   description_.model = std::move(options.model);
   description_.sw_version = std::move(options.sw_version);
+  description_.area = std::move(options.area);
   description_.expire_after_s = options.expire_after_s;
   if (options.updates) {
     description_.product = text_of(options.updates->product);
@@ -152,6 +154,10 @@ bool DeviceDriver::begin() {
   if (relay_ && !stays_awake_) {
     log("relay: only a device with stays_awake can be one");
     return false;
+  }
+  if (long_range_ && !port_.has_long_range()) {
+    log("long_range: only an ESP32 with ESP-IDF 5.4 or later has it, and not the ESP32-C2");
+    long_range_ = false;
   }
   if (wants_live_log_ && !stays_awake_) {
     log("live_log: only a device with stays_awake has one");
@@ -222,6 +228,7 @@ bool DeviceDriver::begin() {
   DeviceConfig config{port_.mac(), description_, pairing_code_, stays_awake_};
   config.update_key = update_key;
   config.relay = relay_;
+  config.long_range = long_range_;
   config.can_lower_power = port_.can_lower_power();
   config.hears_while_storing = port_.hears_while_storing();
   config.takes_long_frames = port_.takes_long_frames();
@@ -465,6 +472,7 @@ bool DeviceDriver::start_radio() {
   if (radio_on_) return true;
   radio_on_ = port_.start_radio(relay_);
   if (!radio_on_) fail("can't start the radio");
+  if (radio_on_ && long_range_) port_.use_long_range();
   return radio_on_;
 }
 

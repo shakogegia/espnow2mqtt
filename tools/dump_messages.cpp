@@ -59,6 +59,7 @@ Description every_kind() {
 
 constexpr Mac kTypes = {0xa2, 0x02, 0x03, 0x04, 0x05, 0x06};
 constexpr Mac kHints = {0xa3, 0x02, 0x03, 0x04, 0x05, 0x06};
+constexpr Mac kPlaced = {0xa4, 0x02, 0x03, 0x04, 0x05, 0x06};
 
 // Every kind with attributes, once with all of them and once with as few as possible.
 Description types() {
@@ -306,6 +307,12 @@ int main(int argc, char** argv) {
   hint(EntityKind::Light, "lamp", kHintFlash);
   print("hints", device_discovery(kHints, kBridge, hints));
   print("hints", kHints, Reachable::Unknown);
+  // A device that says where it is
+  Description placed;
+  placed.name = "Meter";
+  placed.area = "Kitchen";
+  placed.entities.push_back(entity(1, EntityKind::Sensor, "power"));
+  print("placed", device_discovery(kPlaced, kBridge, placed));
   Description updating = all;
   updating.product = "test";
   updating.build = 4;

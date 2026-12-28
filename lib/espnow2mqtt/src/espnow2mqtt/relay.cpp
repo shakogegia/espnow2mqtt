@@ -62,8 +62,18 @@ std::optional<Frame> Relay::pass_on(ByteView frame, const Mac& from, const Mac& 
   set_ttl(copy, static_cast<uint8_t>(std::min(header->ttl, kTtl) - 1));
   // Radios confirm a frame to one address and repeat it if it gets lost, unlike a broadcast.
   // Any other answer has to be one, because only its receiver can tell for whom it is.
-  if (way) return Frame{*way, std::move(copy), relay_rate(*header)};
-  return Frame{up && direct ? bridge : kBroadcast, std::move(copy)};
+  Frame passed{kBroadcast, std::move(copy)};
+  if (way) {
+    passed.to = *way;
+    passed.rate = relay_rate(*header);
+  } else if (up && direct) {
+    passed.to = bridge;
+  }
+  // A device hears an answer in the mode that it used itself. If another one took the other mode in
+  // between, it asks again.
+  if (up) far_ = header->long_range;
+  set_long_range(passed, !up && far_);
+  return passed;
 }
 
 void Relay::hear(const Header& header, const Mac& from, int8_t rssi) {
