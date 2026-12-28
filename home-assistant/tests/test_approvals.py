@@ -301,6 +301,75 @@ async def test_an_automation_from_the_blueprint_comes_first(hass, entry, toggles
     assert results(entry) == ["blueprint", "ran"]
 
 
+# Templates
+
+
+def templated(templates, variables=None, **data):
+    return json.dumps({**data, "data_template": [templates, variables or {}]})
+
+
+async def test_home_assistant_fills_in_the_templates_of_a_call(hass, entry):
+    calls = async_mock_service(hass, "notify", "phone")
+    request = ["action", "notify.phone", ""]
+    data = templated(
+        {"message": "It is {{ humidity | round(1) }} % in the {{ room }}", "level": "{{ level }}"},
+        {"humidity": 45.26, "room": "hall", "level": 3},
+        title="Air",
+    )
+    await call(hass, "notify.phone", "", data)
+    assert calls == []
+    await decide(hass, entry, request, True)
+    await call(hass, "notify.phone", "", data)
+    # A template that is a number alone gives a number, as with ESPHome on Wi-Fi
+    assert [dict(call.data) for call in calls] == [
+        {"title": "Air", "message": "It is 45.3 % in the hall", "level": 3}
+    ]
+    assert results(entry) == ["asked", "ran"]
+
+
+async def test_a_template_of_a_device_reads_no_states(hass, entry):
+    calls = async_mock_service(hass, "notify", "phone")
+    hass.states.async_set("lock.front_door", "locked", {"code": "1234"})
+    await decide(hass, entry, ["action", "notify.phone", ""], True)
+    for template in (
+        "{{ states('lock.front_door') }}",
+        "{{ state_attr('lock.front_door', 'code') }}",
+        "{{ states.lock.front_door.state }}",
+        "{{ is_state('lock.front_door', 'locked') }}",
+        "{{ 1 / 0 }}",
+        "{{ open",
+    ):
+        await call(hass, "notify.phone", "", templated({"message": template}))
+    assert calls == []
+    assert set(results(entry)) == {"failed"}
+
+
+@pytest.mark.parametrize(
+    "templates",
+    [
+        {"message": "x"},
+        [{"message": "x"}],
+        [{"message": 1}, {}],
+        [{"message": "x"}, []],
+        [{"entity_id": "light.{{ name }}"}, {"name": "hall"}],
+        [{"area_id": "{{ name }}"}, {"name": "hall"}],
+    ],
+)
+async def test_templates_in_another_form_are_refused(hass, entry, templates):
+    calls = async_mock_service(hass, "light", "toggle")
+    await decide(hass, entry, ["action", "light.toggle", "light.desk"], True)
+    await call(hass, data=json.dumps({"data_template": templates}))
+    assert calls == []
+    assert results(entry) == ["invalid"]
+
+
+async def test_an_event_takes_templates_too(hass, entry):
+    events = async_capture_events(hass, "esphome.doorbell")
+    await decide(hass, entry, RING, True)
+    await ring(hass, data=templated({"times": "{{ presses + 1 }}"}, {"presses": 1}, door="front"))
+    assert [event.data for event in events] == [{"door": "front", "times": 2, "device_id": None}]
+
+
 # States
 
 

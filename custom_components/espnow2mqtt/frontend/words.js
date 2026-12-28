@@ -254,6 +254,7 @@ const EVENT_RESULTS = {
   ran: (event) => `fired the event ${event}`,
   asked: (event) => `asked to fire the event ${event}`,
   refused: (event) => `wanted to fire the event ${event}, which is not allowed`,
+  failed: (event) => `wanted to fire the event ${event}, but a template in it failed. The log says why`,
   invalid: (event) => `wanted to fire ${event || "an event without a name"}. Only names like esphome.doorbell work`,
 };
 

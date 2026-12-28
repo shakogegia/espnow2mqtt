@@ -15,6 +15,16 @@ interval:
   - interval: 1min
     then:
       - espnow2mqtt_device.tag_scanned: 04-A2-B3
+      # Templates that Home Assistant fills in, in a call and in an event
+      - espnow2mqtt_device.call:
+          action: notify.phone
+          data: {title: Air}
+          data_template: {message: "It is {{ humidity }} %"}
+          variables: {humidity: return 48.2f;}
+      - espnow2mqtt_device.event:
+          event: esphome.air
+          data_template: {text: !lambda 'return "{{ room }}";'}
+          variables: {room: 'return "hall";'}
 
 espnow2mqtt_device:
   id: bridge

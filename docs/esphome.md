@@ -58,7 +58,7 @@ Everything that has a `name` shows up in Home Assistant, with its unit and icon.
 | `platform: homeassistant` under `sensor`, `text_sensor` or `binary_sensor` | Change it to `platform: espnow2mqtt_device`, which [reads the state](device-actions.md#read-a-state) through the bridge |
 | `platform: homeassistant` under `switch`, `number`, `select`, `button` or `text` | Change it to `platform: espnow2mqtt_device`, which [controls the entity](device-actions.md#control-an-entity) through the bridge. A select also needs its `options` |
 | `platform: homeassistant` under `light` | Remove it. A `switch` as above turns the light on and off |
-| `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options). It takes one entity, so an action for several entities becomes one for each |
+| `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options). It takes one entity, so an action for several entities becomes one for each. `data_template` and `variables` [stay as they are](device-actions.md#templates) |
 | `homeassistant.event` | Use [`espnow2mqtt_device.event`](device-actions.md#fire-an-event), which fires the same event |
 | `actions` under `api` | Move them to the [`actions`](types.md#actions) of `espnow2mqtt_device`. In Home Assistant they get a new name |
 | `api.connected` or `wifi.connected` in a condition | Ask [if the bridge answers](#connected) with `espnow2mqtt_device.connected` |
