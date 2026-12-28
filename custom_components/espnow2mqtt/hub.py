@@ -1239,6 +1239,31 @@ class Hub:
                 self._on_setting(mac, rest[1], component, str(msg.payload))
                 self._changed()
                 return
+        contact = self._on_heard(mac)
+        self._check_restores()
+        match rest:
+            case ["diagnostics"]:
+                self._on_diagnostics(mac, contact, json_object(msg.payload))
+            case ["download"]:
+                self._on_download_report(mac, msg)
+            case ["state", key]:
+                component = self._devices[mac].components.get(key, {})
+                if component.get("device_class") == "battery":
+                    is_binary = component.get("platform") == "binary_sensor"
+                    self._on_battery(mac, contact, str(msg.payload), is_binary=is_binary)
+                self._on_setting(mac, key, component, str(msg.payload))
+            case ["event", key]:
+                self._on_event(mac, key, msg)
+            case ["call"]:
+                self._hass.async_create_task(self._async_call(mac, json_object(msg.payload)))
+            case ["log"]:
+                line = json_object(msg.payload)
+                self._on_line(mac, _text(line.get("level")), _text(line.get("text")))
+        self._save_later()
+        self._changed()
+
+    def _on_heard(self, mac: str) -> Contact:
+        """Note that a device said something now, and return what is known of its contact."""
         contact = self._contacts.setdefault(mac, Contact())
         now = dt_util.utcnow()
         if contact.last_seen:
@@ -1249,62 +1274,50 @@ class Hub:
                 self._log("back", device=mac, seconds=silence)
         contact.quiet = False
         contact.last_seen = now.isoformat()
-        self._check_restores()
-        match rest:
-            case ["diagnostics"]:
-                diagnostics = json_object(msg.payload)
-                for name, value in _signal(diagnostics).items():
-                    setattr(contact, name, value)
-                contact.loss = integer(diagnostics.get("loss"))
-                if contact.loss is None or contact.loss < HIGH_LOSS:
-                    contact.lossy_since = None
-                elif contact.lossy_since is None:
-                    contact.lossy_since = contact.last_seen
-                contact.is_relay = diagnostics.get("is_relay") is True
-                contact.choice_failed = diagnostics.get("choice_failed") is True
-                contact.awake = diagnostics.get("awake") is True
-                # A bridge that has just started doesn't know them until the device says them again
-                if contact.awake or "awake_ms" in diagnostics:
-                    contact.awake_ms = integer(diagnostics.get("awake_ms"))
-                if contact.awake or "wakes_every_s" in diagnostics:
-                    contact.wakes_every = integer(diagnostics.get("wakes_every_s"))
-                # Only in the message right after the start
-                if (start := _text(diagnostics.get("start"))) in STARTS:
-                    self._on_start(mac, start)
-            case ["download"]:
-                if download := self._downloads.get(mac):
-                    report = json_object(msg.payload)
-                    download.report = {
-                        "storing": round((integer(report.get("storing_ms")) or 0) / 1000),
-                        "waiting": round((integer(report.get("waiting_ms")) or 0) / 1000),
-                        "lost": integer(report.get("lost")) or 0,
-                    }
-                    for key in DELIVERY:
-                        if (number := integer(report.get(key))) is not None:
-                            download.report[key] = number
-            case ["state", key]:
-                component = self._devices[mac].components.get(key, {})
-                if component.get("device_class") == "battery":
-                    is_binary = component.get("platform") == "binary_sensor"
-                    self._on_battery(mac, contact, str(msg.payload), is_binary=is_binary)
-                self._on_setting(mac, key, component, str(msg.payload))
-            case ["event", key]:
-                component = self._devices[mac].components.get(key, {})
-                detail = _text(component.get("name")) or key
-                if component.get("platform") == "tag":
-                    self._log(
-                        "tag", device=mac, detail=detail
-                    )  # without its id, which can be a key
-                elif component.get("platform") == "event":  # an infrared receiver hears too much
-                    event_type = _text(json_object(msg.payload).get("event_type"))
-                    self._log("event", device=mac, detail=detail, message=event_type)
-            case ["call"]:
-                self._hass.async_create_task(self._async_call(mac, json_object(msg.payload)))
-            case ["log"]:
-                line = json_object(msg.payload)
-                self._on_line(mac, _text(line.get("level")), _text(line.get("text")))
-        self._save_later()
-        self._changed()
+        return contact
+
+    def _on_diagnostics(self, mac: str, contact: Contact, diagnostics: dict[str, Any]) -> None:
+        for name, value in _signal(diagnostics).items():
+            setattr(contact, name, value)
+        contact.loss = integer(diagnostics.get("loss"))
+        if contact.loss is None or contact.loss < HIGH_LOSS:
+            contact.lossy_since = None
+        elif contact.lossy_since is None:
+            contact.lossy_since = contact.last_seen
+        contact.is_relay = diagnostics.get("is_relay") is True
+        contact.choice_failed = diagnostics.get("choice_failed") is True
+        contact.awake = diagnostics.get("awake") is True
+        # A bridge that has just started doesn't know them until the device says them again
+        if contact.awake or "awake_ms" in diagnostics:
+            contact.awake_ms = integer(diagnostics.get("awake_ms"))
+        if contact.awake or "wakes_every_s" in diagnostics:
+            contact.wakes_every = integer(diagnostics.get("wakes_every_s"))
+        # Only in the message right after the start
+        if (start := _text(diagnostics.get("start"))) in STARTS:
+            self._on_start(mac, start)
+
+    def _on_download_report(self, mac: str, msg: mqtt.ReceiveMessage) -> None:
+        """Take what a device says about the firmware that it has just fetched."""
+        if download := self._downloads.get(mac):
+            report = json_object(msg.payload)
+            download.report = {
+                "storing": round((integer(report.get("storing_ms")) or 0) / 1000),
+                "waiting": round((integer(report.get("waiting_ms")) or 0) / 1000),
+                "lost": integer(report.get("lost")) or 0,
+            }
+            for key in DELIVERY:
+                if (number := integer(report.get(key))) is not None:
+                    download.report[key] = number
+
+    def _on_event(self, mac: str, key: str, msg: mqtt.ReceiveMessage) -> None:
+        component = self._devices[mac].components.get(key, {})
+        detail = _text(component.get("name")) or key
+        if component.get("platform") == "tag":
+            # Without its id, which can be a key
+            self._log("tag", device=mac, detail=detail)
+        elif component.get("platform") == "event":  # an infrared receiver hears too much
+            event_type = _text(json_object(msg.payload).get("event_type"))
+            self._log("event", device=mac, detail=detail, message=event_type)
 
     def _on_setting(self, mac: str, key: str, component: dict[str, Any], payload: str) -> None:
         state = _setting(component, payload)
