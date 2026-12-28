@@ -1,5 +1,6 @@
 """How a device reaches the bridge, if the user chooses it."""
 
+from homeassistant.exceptions import HomeAssistantError
 import pytest
 
 from custom_components.espnow2mqtt.connections import connections_text, parse_connections
@@ -59,6 +60,19 @@ async def test_only_what_can_work_can_be_chosen(hass, entry, choose, mqtt_mock):
     await send(hass, f"{BRIDGE}/availability", "offline")
     assert await choose(BUTTON, LAMP) == "bridge_offline"
     assert published(mqtt_mock) == []
+
+
+async def test_a_choice_that_was_not_sent_is_not_shown(entry, choose, mqtt_mock):
+    assert await choose(BUTTON, LAMP) is None
+    sent = mqtt_mock.async_publish.side_effect
+    mqtt_mock.async_publish.side_effect = HomeAssistantError("no connection")
+    await choose(BUTTON, "direct")
+    assert devices(entry)[BUTTON]["connection"] == LAMP
+    # The second try sends it
+    mqtt_mock.async_publish.side_effect = sent
+    assert await choose(BUTTON, "direct") is None
+    assert published(mqtt_mock)[-1] == f"{BUTTON}=direct"
+    assert devices(entry)[BUTTON]["connection"] == "direct"
 
 
 async def test_the_broker_keeps_it(hass, entry, choose, mqtt_mock):

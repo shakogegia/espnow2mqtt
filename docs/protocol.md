@@ -1130,7 +1130,7 @@ How devices should reach the bridge, if somebody doesn't leave that to them. The
 246f28a1b2c3=246f28a1b2c4 246f28a1b2c5=direct
 ```
 
-Before the `=` is the MAC address of the device. After it is that of a relay with the same bridge, or `direct` for the bridge's own radio. With two relays in a row, it is the one that the bridge hears. The bridge skips a word that it can't read, and everything after 64 devices. A new message replaces the one before it, and an empty one removes all choices.
+Before the `=` is the MAC address of the device. After it is that of a relay with the same bridge, or `direct` for the bridge's own radio. With two relays in a row, it is the one that the bridge hears. The bridge skips a word that it can't read, and everything after 64 devices. A new message replaces the one before it, and an empty one removes all choices. So does a broker that has none 3 seconds after a connect, because the empty one can come while the bridge is away.
 
 A device takes the way on which its answers come, so it needs to know nothing about this. The bridge uses each packet at once, whichever copy comes first. But it answers only the copy from the chosen radio, and sends nudges there.
 
