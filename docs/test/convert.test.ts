@@ -207,6 +207,13 @@ test('several things that go from the end of a line in the short form', () => {
   assert.equal(line('{platform: adc, qos: 1, pin: 3, retain: false, state_topic: a/b }'), '{platform: adc, pin: 3 }')
 })
 
+test('actions of the API go under the device', () => {
+  const api = (more: string) => `${ESP}${WIFI}api:\n  actions:\n    - action: show\n      then:\n        - logger.log: x\n${more}`
+  assert.match(todos(api('')).join(), /could call `show` on this device. Put it under `actions` of `espnow2mqtt_device`/)
+  const two = api('    - service: beep\n      then:\n        - logger.log: y\n')
+  assert.match(todos(two).join(), /could call `show`, `beep` on this device. Put them under `actions`/)
+})
+
 test('levels for the log of the network', () => {
   const logger = 'logger:\n  logs:\n    mqtt.component: WARN\n    api.service: ERROR\n    http_request.arduino: NONE\n'
   assert.deepEqual(todos(`${ESP}${WIFI}${logger}`), [])

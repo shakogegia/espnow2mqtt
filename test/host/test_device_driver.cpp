@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "check.h"
+#include "espnow2mqtt/action.h"
 #include "espnow2mqtt/bridge.h"
 #include "espnow2mqtt/device_driver.h"
 
@@ -1514,6 +1515,10 @@ TEST(driver_of_an_alarm_checks_the_code_and_says_the_state) {
   Strings shown;
   driver.add(Node::entity(EntityKind::Notify, "display"),
              [&](const Value& value) { shown.push_back(std::get<std::string>(value)); });
+  Strings run_with;
+  Entity show = Node::entity(EntityKind::Action, "show");
+  show.options = {"line:string", "seconds:int"};
+  driver.add(show, [&](const Value& value) { run_with.push_back(std::get<std::string>(value)); });
   auto run = [&](int ms) {
     for (int i = 0; i < ms; ++i) {
       driver.loop();
@@ -1541,6 +1546,18 @@ TEST(driver_of_an_alarm_checks_the_code_and_says_the_state) {
   air.mqtt(kPrefix + "set/display", story);
   run(2000);
   CHECK(shown == (Strings{"Hi", story}));
+
+  // An action gets its values as they came, each of them, and nothing that doesn't fit
+  const std::string hello = R"({"line": "Hello", "seconds": 5})";
+  const std::string longer = R"({"seconds": 60, "line": ")" + std::string(300, 'l') + "\"}";
+  air.mqtt(kPrefix + "set/show", hello);
+  air.mqtt(kPrefix + "set/show", R"({"line": "Hello"})");
+  air.mqtt(kPrefix + "set/show", longer);
+  run(2000);
+  CHECK(run_with == (Strings{hello, longer}));
+  const Result<ActionValues> values = parse_action_values(run_with.front());
+  REQUIRE_OK(values);
+  CHECK(values->text("line") == std::string("Hello") && values->whole_number("seconds") == 5);
 }
 
 TEST(driver_that_is_only_there_says_so_after_each_sleep) {

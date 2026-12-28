@@ -430,14 +430,17 @@ This is not a field of its own, because bridges before 0.32.0 refuse a descripti
 | 28 | `Vacuum` | The attribute `Task` |
 | 29 | `LawnMower` | The attribute `Task` |
 | 30 | `Picture` | |
+| 31 | `Action` | Its options name its values, each as `name:type` |
 
-The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, and those from 17 on came after it. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
+The kinds 9 to 15 came after version 0.3.1, 16 came with 0.10.0, those from 17 to 30 came after it, and 31 came after 0.34.0. An older bridge refuses a description that has one with `UnknownKind`. All other descriptions have the same bytes as before.
 
 A `Tag` is a scanner for tags. Like an `Event`, it has no state, and each scan is reported once. The same goes for the [signals](#signals) of an `InfraredReceiver`. An `InfraredEmitter` has no state either.
 
 The options of an `AlarmPanel` say what it can do: `arm_home`, `arm_away`, `arm_night`, `arm_vacation`, `arm_custom_bypass` and `trigger`. It can always be disarmed. The option `code` means that disarming needs a code of digits, `code_text` a code of any characters, and `code_to_arm` that arming needs it, too. The description never has the code itself.
 
 A `Notify` gets [messages](#messages) and has no state.
+
+An `Action` runs something on the device with the [values](#values-of-an-action) that Home Assistant gives it. It has no state, and Home Assistant gets no entity for it. Each of its options names a value and its type with a colon between them, such as `line:string`. The name has letters from `a` to `z` in either case, digits and `_`. The type is `bool`, `int`, `float` or `string`. An `Action` without options takes any values.
 
 A `Presence` says that the bridge should tell Home Assistant if the device is near. The device never reports a value for it. The `max` of its `range` is for how many seconds the device can be silent before it is away. Only the first one of a device counts. See [Presence](#presence).
 
@@ -505,7 +508,7 @@ A description comes from a device, so the bridge treats it as untrusted. Decodin
 | Two entities have the same `key` | `DuplicateKey` |
 | An `Event`, `Select` or `AlarmPanel` entity has no options, a `Climate` or `WaterHeater` entity has no `Mode`, a `Vacuum` or `LawnMower` entity has no `Task`, or an attribute that needs options has none | `MissingOptions` |
 | A `Number` entity has no `range`, or the range of an entity with attributes, of a `Text` or of a `Presence` is missing or makes no sense | `MissingRange` |
-| An entity has an attribute twice or one that its kind doesn't have, or an option that it can't have, or a `Humidifier` has no `TargetHumidity` | `BadAttribute` |
+| An entity has an attribute twice or one that its kind doesn't have, or an option that it can't have, or a `Humidifier` has no `TargetHumidity`, or an option of an `Action` is not a name and a type | `BadAttribute` |
 | More than 255 entities or options (encoding only) | `TooLarge` |
 
 The bridge and the device library check two more rules before they use a description.
@@ -572,6 +575,14 @@ A television's signal has about 70 times and fits one packet. That of an air con
 #### Messages
 
 The content for a `Notify` is the text of a message in UTF-8. The bridge cuts a longer one after the last whole character that fits.
+
+#### Values of an action
+
+The content for an `Action` is a JSON object in UTF-8, as it came over MQTT, such as `{"line": "Hello", "seconds": 5}`. Each value is `true`, `false`, a number or a text. An object can have up to 16 values, and no name twice.
+
+The bridge passes it on only if each value that the entity names is there with its type, and no other value is. An `int` is a whole number from -2147483648 to 2147483647. The device checks the same, because it can't know what the bridge checked.
+
+The bridge publishes the actions of a device to `espnow2mqtt/<mac>/actions`, each with the names and types of its values, such as `{"show":{"line":"string","seconds":"int"},"beep":{}}`. So Home Assistant's integration can offer them, although no entity stands for them. A device without actions has no such topic, and the bridge clears it when the last action goes.
 
 ### Hello
 
@@ -899,6 +910,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<mac>/diagnostics` | bridge to Home Assistant | no | [Diagnostics message](#diagnostics-message) |
 | `espnow2mqtt/<mac>/log` | bridge to Home Assistant's integration | no | [Log message](#log-message) |
 | `espnow2mqtt/<mac>/watch` | bridge to Home Assistant | yes | [Watched states](#watched-states) |
+| `espnow2mqtt/<mac>/actions` | bridge to Home Assistant's integration | yes | The [actions](#values-of-an-action) of the device, if it has any |
 | `espnow2mqtt/<mac>/place` | bridge to Home Assistant's integration | no | [Place message](#place-message), while somebody looks for a good place |
 | `espnow2mqtt/<mac>/may_read` | Home Assistant's integration to bridge | yes | [Who may read a state](#who-may-read-a-state). Empty after **Forget device** |
 | `espnow2mqtt/<mac>/set/<key>` | Home Assistant to bridge | no | [Command](#commands) |
@@ -976,6 +988,7 @@ A bridge that loses a device after it announced it publishes `announce` on the o
 | `InfraredEmitter` | The frequency in Hz and the times in microseconds, with commas between them, such as `38000,9000,-4500,560`. The light is off for a negative time. Times in a row with the same sign are added up, and what comes before the first light is left out | One `Part` or several |
 | `AlarmPanel` | `DISARM`, or `ARM_HOME`, `ARM_AWAY`, `ARM_NIGHT`, `ARM_VACATION`, `ARM_CUSTOM_BYPASS` or `TRIGGER` if its options have it. After a space, the code that somebody typed, if any. At most 63 bytes in all | `Str`, the same text. The device checks the code |
 | `Notify` | Any text that isn't empty | One `Part` or several |
+| `Action` | A JSON object with the [values](#values-of-an-action) that the entity names, of up to 1980 bytes | One `Part` or several |
 | `Light`, `Cover`, `Valve`, `Lock`, `Fan`, `Climate`, `Siren`, `Humidifier`, `WaterHeater`, `Vacuum`, `LawnMower` | See [below](#commands-with-attributes) | `Attributes` |
 
 The bridge refuses any other text with `BadValue`. It logs that and queues nothing.
@@ -1179,6 +1192,7 @@ Each entity kind maps to one platform.
 | `Picture` | `image` | none. `image_topic` is the image topic | no | `content_type` is `image/jpeg` | no |
 | `AlarmPanel` | `alarm_control_panel` | state topic | yes | `supported_features`, `code`, `code_arm_required`, `code_trigger_required`, `command_template` | no |
 | `Notify` | `notify` | none | yes | | no |
+| `Action` | none: it is no component, and the bridge only listens on its command topic | | | | |
 | `Presence` | `device_tracker` | state topic | no | `source_type` is `router`, and its own `availability` | no |
 | `Climate` | `climate` | none, because each attribute has its own key | none, for the same reason | The same, and `modes`, `min_temp`, `max_temp`, `temp_step`, `temperature_unit` | no |
 | `WaterHeater` | `water_heater` | none, for the same reason | none, for the same reason | The same, and `modes`, `min_temp`, `max_temp`, `temperature_unit` | no |

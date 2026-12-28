@@ -333,6 +333,24 @@ void Espnow2MqttDevice::add(const char *key, Notifier *notifier) {
   this->entries_.push_back(std::move(entry));
 }
 
+void Espnow2MqttDevice::add(const char *key, ActionEntity *action) {
+  Entry entry{};
+  entry.describe = [key, action] {
+    // It has no name of its own: Home Assistant shows no entity for it
+    e2m::Entity described = describe_own(e2m::EntityKind::Action, key, key, "");
+    described.options = action->variables();
+    return described;
+  };
+  entry.obey = [key, action](const e2m::Value &value) {
+    const e2m::Result<e2m::ActionValues> values = e2m::parse_action_values(std::get<std::string>(value));
+    // The bridge checks them too, so this is a bridge that got another description
+    if (!values || !action->run(*values)) {
+      ESP_LOGW(TAG, "The action '%s' got values that don't fit it, so it didn't run", key);
+    }
+  };
+  this->entries_.push_back(std::move(entry));
+}
+
 e2m::Entity Presence::describe(const char *key) const {
   e2m::Entity described = describe_own(e2m::EntityKind::Presence, key, this->name_, this->icon_);
   described.range = e2m::Range{0, static_cast<float>(this->away_after_s_), 0};

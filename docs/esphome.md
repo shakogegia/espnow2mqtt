@@ -59,6 +59,7 @@ Everything that has a `name` shows up in Home Assistant, with its unit and icon.
 | `platform: homeassistant` under `switch`, `number`, `select`, `button` or `text` | Change it to `platform: espnow2mqtt_device`, which [controls the entity](device-actions.md#control-an-entity) through the bridge. A select also needs its `options` |
 | `platform: homeassistant` under `light` | Remove it. A `switch` as above turns the light on and off |
 | `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options) |
+| `actions` under `api` | Move them to the [`actions`](types.md#actions) of `espnow2mqtt_device`, and give them their values over MQTT |
 | `api.connected` or `wifi.connected` in a condition | Ask [if the bridge answers](#connected) with `espnow2mqtt_device.connected` |
 | `platform: homeassistant` or `sntp` under `time` | [Take the time from the bridge](types.md#dates-and-times) with `platform: espnow2mqtt_device` |
 
