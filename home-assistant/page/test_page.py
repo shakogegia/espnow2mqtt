@@ -1466,6 +1466,7 @@ def test_the_user_decides_if_a_device_may_fire_an_event(page):
             data.activity = [
                 { ...event, time: "2026-01-01T10:00:02+00:00", result: "ran" },
                 { ...event, time: "2026-01-01T10:00:01+00:00", result: "asked" },
+                { ...event, time: "2026-01-01T10:00:00+00:00", result: "failed" },
             ];
             return data;
         }""",
@@ -1473,6 +1474,7 @@ def test_the_user_decides_if_a_device_may_fire_an_event(page):
     activity = card(page, "Recent activity")
     expect(activity).to_contain_text("Hall button fired the event esphome.doorbell")
     expect(activity).to_contain_text("Hall button asked to fire the event esphome.doorbell")
+    expect(activity).to_contain_text("but a template in it failed. The log says why")
     open_device(page, "Hall button")
     request = card(page, "Waiting for your permission").get_by_role("listitem")
     expect(request).to_contain_text("Allow Hall button to fire the event esphome.doorbell?")

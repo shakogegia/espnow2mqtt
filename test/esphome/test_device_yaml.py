@@ -1141,6 +1141,57 @@ class Areas(unittest.TestCase):
         self.assertNotIn("set_area", self.main("{name: test, friendly_name: Panel}"))
 
 
+class Templates(unittest.TestCase):
+    """Templates that Home Assistant fills in, as `data_template` and `variables` on Wi-Fi."""
+
+    def config(self, action: str) -> str:
+        return f"{BASE}espnow2mqtt_device:\ninterval: [{{interval: 1h, then: [{action}]}}]\n"
+
+    def call(self, more: str) -> str:
+        return self.config(f"espnow2mqtt_device.call: {{action: notify.phone, {more}}}")
+
+    def test_a_call_and_an_event_take_templates_with_their_variables(self):
+        more = (
+            "data: {title: Air}, "
+            "data_template: {message: 'It is {{ now }} %', level: !lambda 'return \"{{ now }}\";', "
+            "brightness: 100}, "
+            "variables: {now: return id(humidity).state;}"
+        )
+        for config in (
+            self.call(more),
+            self.config(f"espnow2mqtt_device.event: {{event: esphome.air, {more}}}"),
+        ):
+            code, output, main = esphome(["compile", "--only-generate"], config)
+            self.assertEqual(code, 0, output)
+            for line in (
+                '->add_json("title", "\\042Air\\042");',
+                '->add_template("message", ESPHOME_F("It is {{ now }} %"));',
+                '->add_template("level", []() -> std::string {',
+                '->add_template("brightness", ESPHOME_F("100"));',
+                # As on Wi-Fi, a variable is code also without !lambda
+                '->add_variable("now", []() {',
+            ):
+                self.assertIn(line, main)
+
+    def test_what_templates_can_not_be(self):
+        for more, said in (
+            ("variables: {now: return 1;}", "'variables' are for the templates"),
+            ("data_template: {entity_id: 'light.{{ x }}'}", "can't say what the action is for"),
+            ("data_template: {area_id: '{{ x }}'}", "can't say what the action is for"),
+            ("data: {message: a}, data_template: {message: '{{ x }}'}", "'message' is under"),
+            ("data_template: {a: b}, variables: {the-room: return 1;}", "the-room"),
+            (f"data_template: {{message: '{'x' * 180}'}}", "but only 200 fit"),
+            (
+                f"data: {{title: {'x' * 100}}}, data_template: {{message: {'x' * 80}}}",
+                "but only 200 fit",
+            ),
+        ):
+            with self.subTest(more=more):
+                code, output, _ = esphome(["config"], self.call(more))
+                self.assertNotEqual(code, 0, output)
+                self.assertIn(said, output)
+
+
 class Cameras(unittest.TestCase):
     CAMERA = """
 psram:

@@ -120,7 +120,7 @@ binary_sensor:
 
 - The name starts with `esphome.`, and has small letters, digits and `_` after it.
 - The first time, Home Assistant asks if the device may fire this event. Nothing happens until you allow it, and what the device asked for before is not made up for.
-- `data` takes fixed values and lambdas, up to 200 bytes as JSON. Templates of Home Assistant, which are `data_template` and `variables` on Wi-Fi, don't come through the bridge.
+- `data` takes fixed values and lambdas, up to 200 bytes as JSON. It also takes [templates](#templates).
 - The event also has the `device_id` of the device, as on Wi-Fi.
 - It needs the ESP-NOW integration with version 0.36.0 or newer. Any bridge that passes on actions can do it. The blueprint below fires no events.
 - For a new device, an [`event` entity](button-automation.md) is the better choice. It needs no permission and works without the integration.
@@ -130,6 +130,34 @@ In Arduino, it is a call with `homeassistant.event` as the action and the name o
 ```cpp
 device.call({.action = "homeassistant.event", .entity_id = "esphome.doorbell", .data = R"({"door":"front"})"});
 ```
+
+## Let Home Assistant fill in a template {#templates}
+
+On Wi-Fi, an action or an event can have a template that Home Assistant fills in, with `data_template` and `variables`. Through the bridge, `espnow2mqtt_device.call` and `espnow2mqtt_device.event` take both in the same way:
+
+```yaml
+binary_sensor:
+  - platform: gpio
+    pin: GPIO9
+    id: air_button
+    on_press:
+      - espnow2mqtt_device.call:
+          action: notify.phone
+          data:
+            title: Air
+          data_template:
+            message: "It is {{ humidity | round(1) }} % in the hall"
+          variables:
+            humidity: return id(humidity).state;
+```
+
+- A variable is a lambda, as on Wi-Fi. A number stays a number, so a template can calculate with it.
+- A template can use the variables and everything that a template can do by itself, such as `round`, `int` or `now()`. It can't read states with `states(...)` or `state_attr(...)`, because a device reads only [what you allowed](#read-a-state). Read the state on the device and hand it over as a variable.
+- A template can't say what the action is for. `entity_id` has its own line, and it takes a lambda.
+- The templates and the variables count toward the 200 bytes of the data.
+- If a template fails, the action doesn't run, and the page of the device says that it failed. The log of Home Assistant has the reason.
+- It needs the ESP-NOW integration with version 0.37.0 or newer, and any bridge that passes on actions can do it. The blueprint below fills in no templates.
+- For a new device, a lambda under `data` does the same without a template.
 
 ## Actions and states without the integration {#without-the-integration}
 
