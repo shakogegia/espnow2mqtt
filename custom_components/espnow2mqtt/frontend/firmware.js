@@ -45,6 +45,12 @@ export const Firmware = (Base) => class extends Base {
     return !this._hasUpdate(device) && isOlder ? this._newest() : undefined;
   }
 
+  // A bridge refuses a device with something that came after its own version
+  _bridgeFirst(devices) {
+    const isOlder = ({ bridge }) => isNewer(this._newest(), this._bridge(bridge)?.health.version);
+    return devices.some(isOlder) ? "Update the bridge first." : nothing;
+  }
+
   // Whether ESPHome builds a new version for the device after one click
   _buildsHere(device) {
     const { cable, elsewhere } = this._toBuild([device]);
@@ -65,7 +71,7 @@ export const Firmware = (Base) => class extends Base {
       const { ready } = this._toBuild([device]);
       return html`<div class="newer">
         <p class="hint grow">
-          espnow2mqtt ${newest} is out. This device works without it.
+          espnow2mqtt ${newest} is out. This device works without it. ${this._bridgeFirst([device])}
           <a href="${DOCS}/changelog" target="_blank" rel="noreferrer">What's new</a>
         </p>
         <button
@@ -82,7 +88,8 @@ export const Firmware = (Base) => class extends Base {
       how = `build its firmware again and install it ${this._data.firmware_key ? "below" : "over ESP-NOW"}`;
     }
     return html`<p class="hint">
-      espnow2mqtt ${newest} is out. This device works without it. To update, ${how}.
+      espnow2mqtt ${newest} is out. This device works without it. ${this._bridgeFirst([device])}
+      To update, ${how}.
       <a href="${DOCS}/updates#new-version" target="_blank" rel="noreferrer">Show how</a>
     </p>`;
   }

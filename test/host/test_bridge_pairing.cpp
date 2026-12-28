@@ -520,3 +520,48 @@ TEST(a_refused_description_shows_up_as_the_pairing_result) {
                   {"Paired, but can't show its entities (246f28a1b2c3): a key can't start with e2m_",
                    "paired", kMac, "ReservedKey"}));
 }
+
+TEST(a_paired_device_says_why_its_new_description_is_refused) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  const std::string topic = std::string("espnow2mqtt/") + kMac + "/diagnostics";
+  const Bytes good = device.description;
+
+  // The kind is in front of the key and its length
+  const std::string key = hall_node().entities[0].key;
+  const auto at = std::search(device.description.begin(), device.description.end(), key.begin(), key.end());
+  *(at - 2) = 200;
+  Effects refused = describe(bridge, device);
+  CHECK(refused.refused == Error::UnknownKind);
+  CHECK(payload_on(refused, topic)
+            .find("\"problem\":\"it has a kind of entity that this version of the bridge doesn't know, "
+                  "update the bridge\"") != std::string::npos);
+  // It tries again and again, and later messages say it too
+  CHECK_EQ(payload_on(describe(bridge, device), topic), std::string("(nothing)"));
+  CHECK(payload_on(describe(bridge, device, kNow + 61 * 1000), topic).find("problem") != std::string::npos);
+
+  device.description = Bytes(4097, 1);
+  CHECK(payload_on(describe(bridge, device, kNow + 62 * 1000), topic).find("\"it is too large\"") !=
+        std::string::npos);
+
+  // An extra that the bridge has to know, after a product and its build
+  device.description = good;
+  for (uint8_t byte : {1, 0x61, 9, 0, 0, 0, 0x80, 0, 0}) device.description.push_back(byte);
+  CHECK(payload_on(describe(bridge, device, kNow + 63 * 1000), topic)
+            .find("it has something that this version") != std::string::npos);
+
+  // It got its old firmware back, and the bridge knows that one without a description
+  device.description = good;
+  const Effects back = receive(bridge, device.report(Report{}), kNow + 63 * 1000);
+  CHECK(payload_on(back, topic) != "(nothing)");
+  CHECK(payload_on(back, topic).find("problem") == std::string::npos);
+
+  // Or a corrected one
+  device.description = Bytes(4097, 1);
+  CHECK(payload_on(describe(bridge, device, kNow + 63 * 1000), topic).find("problem") != std::string::npos);
+  device.description = good;
+  const Effects shown = describe(bridge, device, kNow + 63 * 1000);
+  CHECK(!shown.refused);
+  CHECK(payload_on(shown, topic) != "(nothing)");
+  CHECK(payload_on(shown, topic).find("problem") == std::string::npos);
+}

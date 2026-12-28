@@ -115,7 +115,7 @@ def test_it_says_how_a_device_gets_a_newer_version(page):
             """(panel, device) => {
                 const known = panel._data.devices.find((d) => d.name === "Garden sensor");
                 const hint = panel._renderNewerVersion({ ...known, ...device });
-                return hint.values?.[1];
+                return hint.values?.[2];
             }""",
             device,
         )
@@ -128,6 +128,39 @@ def test_it_says_how_a_device_gets_a_newer_version(page):
     for library in ("0.99.0", "1.0.0", "", "dev"):
         assert text(library=library) is None
     assert text(update={**update, "latest": "build 2"}) is None  # that one comes first
+
+
+def test_it_says_to_update_an_older_bridge_first(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            data.device_version = data.version = "0.99.0";
+            for (const bridge of data.bridges) bridge.health.version = window.bridge ?? "0.98.0";
+            const old = { update: null, library: "0.12.0", sw_version: "1.0.0" };
+            Object.assign(data.devices.find((d) => d.name === "Garden sensor"), old);
+            return data;
+        }""",
+    )
+    device_row(page, "Garden sensor").click()
+    hint = page.get_by_text("espnow2mqtt 0.99.0 is out")
+    expect(hint).to_contain_text("This device works without it. Update the bridge first.")
+    panel.evaluate("(panel) => { window.bridge = '0.99.0'; panel.again(); }")
+    expect(hint).to_contain_text("This device works without it.")
+    expect(hint).not_to_contain_text("Update the bridge first")
+
+
+def test_it_says_why_the_bridge_cannot_use_a_device(page):
+    with_data(
+        page,
+        """(data) => {
+            data.devices.find((d) => d.name === "Garden sensor").problem = "it is too large";
+            return data;
+        }""",
+    )
+    device_row(page, "Garden sensor").click()
+    expect(page.get_by_text("The bridge can't use")).to_have_text(
+        "The bridge can't use what this device sends, because it is too large."
+    )
 
 
 def test_it_says_that_a_bridge_sends_with_low_power(page):
