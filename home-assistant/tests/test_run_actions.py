@@ -21,11 +21,6 @@ ACTIONS = f"espnow2mqtt/{MAC}/actions"
 SET = f"espnow2mqtt/{MAC}/set"
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 @pytest.fixture(autouse=True)
 def custom_integrations(enable_custom_integrations):
     pass
