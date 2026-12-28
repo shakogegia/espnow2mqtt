@@ -323,6 +323,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
       led: () => this._renderLed(dialog),
       antenna: () => this._renderAntenna(dialog),
       cable: () => this._renderCable(dialog),
+      "long-range": () => this._renderLongRange(dialog),
       wifi: () => this._renderWifi(dialog),
       channel: () => this._renderChannel(dialog),
       connection: () => this._renderConnection(dialog),

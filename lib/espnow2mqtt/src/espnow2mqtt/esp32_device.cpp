@@ -88,6 +88,15 @@ constexpr bool kTakesLongFrames = true;
 constexpr bool kTakesLongFrames = false;  // ESP-IDF before 5.4
 #endif
 
+// The rate of a single receiver needs ESP-IDF 5.4 too
+#if defined(ESP_NOW_MAX_DATA_LEN_V2) && !CONFIG_IDF_TARGET_ESP32C2
+#define E2M_LONG_RANGE 1
+constexpr bool kHasLongRange = true;
+#else
+#define E2M_LONG_RANGE 0
+constexpr bool kHasLongRange = false;
+#endif
+
 // How much to erase at once. A flash needs only about three times as long for it as for 4 KB,
 // but nothing else runs in the meantime.
 constexpr uint32_t kEraseBlock = 64 * 1024;
@@ -220,6 +229,8 @@ class Esp32Port final : public DevicePort {
     }
     while (RadioFrame* old = next_radio_frame()) std::free(old);
     peers_ = {};
+    broadcasts_ = {};
+    long_range_ = false;
 
     // The Wi-Fi driver posts events, but it needs no network stack.
     const esp_err_t loop = esp_event_loop_create_default();
@@ -249,6 +260,24 @@ class Esp32Port final : public DevicePort {
     worked("esp_wifi_deinit", esp_wifi_deinit());
   }
 
+  bool has_long_range() override { return kHasLongRange; }
+  void use_long_range() override {
+#if E2M_LONG_RANGE
+#if CONFIG_SOC_WIFI_SUPPORT_5G
+    wifi_protocols_t modes{};
+    long_range_ = worked("esp_wifi_get_protocols", esp_wifi_get_protocols(WIFI_IF_STA, &modes));
+    modes.ghz_2g |= WIFI_PROTOCOL_LR;
+    long_range_ = long_range_ &&
+                  worked("esp_wifi_set_protocols", esp_wifi_set_protocols(WIFI_IF_STA, &modes));
+#else
+    uint8_t modes = 0;
+    long_range_ = worked("esp_wifi_get_protocol", esp_wifi_get_protocol(WIFI_IF_STA, &modes)) &&
+                  worked("esp_wifi_set_protocol",
+                         esp_wifi_set_protocol(WIFI_IF_STA, modes | WIFI_PROTOCOL_LR));
+#endif
+#endif
+  }
+
   void set_channel(uint8_t channel) override {
     worked("esp_wifi_set_channel", esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE));
   }
@@ -266,7 +295,9 @@ class Esp32Port final : public DevicePort {
 
   // The session sends again if this fails.
   void send(const Frame& frame) override {
-    if (frame.to != kBroadcast && !use_peer(frame.to, frame.rate)) return;
+    // Once the radio has that mode, a peer without a rate of its own may get it for everything
+    if (frame.to != kBroadcast && !use_peer(frame.to)) return;
+    set_rate(frame.to == kBroadcast ? broadcasts_ : peers_[0].air, frame);
     worked("esp_now_send", esp_now_send(frame.to.data(), frame.bytes.data(), frame.bytes.size()));
   }
 
@@ -362,7 +393,7 @@ class Esp32Port final : public DevicePort {
   }
 
   // Frames to one can still wait when a relay sends the first one to the other.
-  bool use_peer(const Mac& mac, Rate rate) {
+  bool use_peer(const Mac& mac) {
     if (peers_[0].mac != mac) std::swap(peers_[0], peers_[1]);  // the one used last is the first
     Peer& peer = peers_[0];
     if (peer.mac != mac) {
@@ -371,21 +402,30 @@ class Esp32Port final : public DevicePort {
       if (!add_peer(mac)) return false;
       peer.mac = mac;
     }
-    if (peer.rate != rate) set_rate(mac, rate);
-    peer.rate = rate;
     return true;
   }
 
+  // How frames to one address go out
+  struct Air {
+    Rate rate = Rate::Mbit1;
+    bool long_range = false;
+    bool is_set = false;  // or the driver chooses it
+  };
+
   // Without it, the frames only take longer.
-  static void set_rate(const Mac& mac, Rate rate) {
+  void set_rate(Air& air, const Frame& frame) const {
+    const bool far = frame.long_range && long_range_;
+    const bool same = air.rate == frame.rate && air.long_range == far;
+    if (same && (air.is_set || !long_range_)) return;
+    air = {frame.rate, far, true};
 #ifdef ESP_NOW_MAX_DATA_LEN_V2
     // All of 802.11b
     constexpr wifi_phy_rate_t kPhyRates[kRates] = {WIFI_PHY_RATE_1M_L, WIFI_PHY_RATE_5M_L,
                                                    WIFI_PHY_RATE_11M_L};
     esp_now_rate_config_t config{};
-    config.phymode = WIFI_PHY_MODE_11B;
-    config.rate = kPhyRates[static_cast<size_t>(rate)];
-    worked("esp_now_set_peer_rate_config", esp_now_set_peer_rate_config(mac.data(), &config));
+    config.phymode = far ? WIFI_PHY_MODE_LR : WIFI_PHY_MODE_11B;
+    config.rate = far ? WIFI_PHY_RATE_LORA_250K : kPhyRates[static_cast<size_t>(frame.rate)];
+    worked("esp_now_set_peer_rate_config", esp_now_set_peer_rate_config(frame.to.data(), &config));
 #endif
   }
 
@@ -514,9 +554,11 @@ class Esp32Port final : public DevicePort {
   const esp_partition_t* target_ = nullptr;
   struct Peer {
     std::optional<Mac> mac;
-    Rate rate = Rate::Mbit1;
+    Air air;
   };
   std::array<Peer, 2> peers_;
+  Air broadcasts_;
+  bool long_range_ = false;
   int8_t full_power_ = 0;  // in quarters of a dBm, from the last switch to low power
 };
 

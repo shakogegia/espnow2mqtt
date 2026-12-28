@@ -584,6 +584,26 @@ class Esp8266(unittest.TestCase):
         self.assertIn("don't update with a weak battery", output)
 
 
+class LongRange(unittest.TestCase):
+    CONFIG = "espnow2mqtt_device: {id: bridge, long_range: true}"
+
+    def test_is_generated(self):
+        code, output, main = esphome(["compile", "--only-generate"], BASE + self.CONFIG)
+        self.assertEqual(code, 0, output)
+        self.assertIn("bridge->set_long_range(true);", main)
+
+    def test_a_chip_without_it(self):
+        for base, reason in (
+            (ESP8266, "An ESP8266 doesn't have Long Range mode"),
+            (BASE.replace("esp32c3", "esp32c2"), "Long Range mode is not available on ESP32C2"),
+        ):
+            code, output, _ = esphome(["config"], base + self.CONFIG)
+            self.assertNotEqual(code, 0)
+            self.assertIn(reason, output)
+            code, output, _ = esphome(["config"], base + self.CONFIG.replace("true", "false"))
+            self.assertEqual(code, 0, output)
+
+
 class Relay(unittest.TestCase):
     def test_is_generated(self):
         config = "espnow2mqtt_device: {id: bridge, relay: true}"

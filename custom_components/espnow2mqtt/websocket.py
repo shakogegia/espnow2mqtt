@@ -29,6 +29,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_subscribe,
         ws_pair,
         ws_stop_pairing,
+        ws_set_long_range,
         ws_forget,
         ws_install,
         ws_build,
@@ -136,6 +137,23 @@ async def ws_stop_pairing(
 ) -> None:
     """Stop pairing before the time is up."""
     await get_hub(hass).bridge_actions.async_stop_pairing(msg["bridge"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_long_range",
+        probatio.Required("bridge"): str,
+        probatio.Required("on"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_set_long_range(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Turn Long Range mode of a bridge on or off."""
+    await get_hub(hass).bridge_actions.async_set_long_range(msg["bridge"], msg["on"])
     connection.send_result(msg["id"])
 
 

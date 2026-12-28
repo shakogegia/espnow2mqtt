@@ -384,6 +384,20 @@ TEST(a_switch_decides_if_the_device_sleeps) {
   CHECK_EQ(world->state("relay"), std::string("OFF"));
 }
 
+TEST(a_device_can_send_in_long_range_mode) {
+  Test test;
+  pair(false);
+  for (const bool long_range : {false, true}) {
+    Boot boot;
+    boot.add_all();
+    boot.device.set_long_range(long_range);
+    boot.device.setup();
+    boot.run(2000);
+    CHECK_EQ(world->long_range, long_range);
+    CHECK_EQ(world->sent_long_range, long_range);
+  }
+}
+
 TEST(a_switch_decides_if_the_device_is_a_relay) {
   Test test;
   const auto start = [](Boot &boot, bool relays, bool sleeps) {

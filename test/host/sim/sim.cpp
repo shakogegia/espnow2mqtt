@@ -2,7 +2,8 @@
 // doubles, delays and reorders frames, while an attacker replays recorded
 // frames and holds others back until later, every node crashes at any point and the applications block their
 // loop. In half of the runs, some devices are out of the bridge's range and reach it
-// through one or two others. Some boards are heard only or mostly at low power. Checks
+// through one or two others. Some boards are heard only or mostly at low power, and some have
+// Long Range mode, which not every bridge hears. Checks
 // after every step that
 //
 //   - no nonce seals two different contents under one key,
@@ -109,7 +110,7 @@ struct Totals {
   uint64_t events = 0, events_acked = 0, events_unsure = 0, events_unsure_seen = 0;
   uint64_t commands = 0, applied = 0, gave_up = 0, states = 0, nudges = 0;
   uint64_t passed_on = 0, far_answered = 0, choices = 0;
-  uint64_t low_power = 0, distorted = 0;
+  uint64_t low_power = 0, distorted = 0, long_range = 0;
   uint64_t releases = 0, updates = 0, update_starts = 0, long_frames = 0, fast_frames = 0;
   uint64_t notes = 0, signals = 0, pictures = 0;
   uint64_t lamps_on = 0, lamps_checked = 0;
@@ -125,6 +126,7 @@ struct Air {
   Mac from;
   Mac to;
   Bytes bytes;
+  bool long_range = false;
 };
 
 struct Settings {
@@ -249,11 +251,13 @@ constexpr uint32_t kMaxSimPicture = 3000;
 
 std::string text(const Bytes& bytes) { return std::string(bytes.begin(), bytes.end()); }
 
-// The copies of a packet differ only in the tries and the ttl.
-std::string packet_text(Bytes bytes) {
-  set_tries(bytes, 0);
-  set_ttl(bytes, 0);
-  return text(bytes);
+// The copies of a packet differ only in the tries, the ttl and the mode.
+std::string packet_text(const Bytes& bytes) {
+  Frame frame{{}, bytes};
+  set_tries(frame.bytes, 0);
+  set_ttl(frame.bytes, 0);
+  set_long_range(frame, false);
+  return text(frame.bytes);
 }
 
 class World {
@@ -285,10 +289,12 @@ class World {
       node.config.can_lower_power = random_.chance(0.7);
       node.config.hears_while_storing = random_.chance(0.5);
       node.config.takes_long_frames = random_.chance(0.6);
+      node.config.long_range = random_.chance(0.3);
       if (node.config.can_lower_power && random_.chance(0.4)) {
         node.lost_at_full_power = random_.chance(0.7) ? 1 : 0.8;
       }
     }
+    bridge_hears_far_ = random_.chance(0.7);
     if (random_.chance(0.5)) spread_out();
     for (int i = 0; i < 6; ++i) set_home_state(i);
     if (random_.chance(0.6)) plan_links();
@@ -313,7 +319,7 @@ class World {
  private:
   // Who hears whom
 
-  // Everybody hears the places next to their own. The bridge is at 0, and device 1 at 1
+  // Everybody hears the places next to their own, and one more in Long Range mode. The bridge is at 0, and device 1 at 1
   // is the relay for those at 2. With four devices, one of those is a relay too.
   void spread_out() {
     nodes_[0].place = 2;
@@ -329,13 +335,13 @@ class World {
   // A user pairs a device near the bridge and then takes it to its place.
   static int place_of(const Node& node) { return node.wants_pairing ? 0 : node.place; }
 
-  bool in_range(const Mac& from, int place) const {
+  bool in_range(const Mac& from, int place, bool long_range) const {
     if (from == kAttacker) return true;
     int other = 0;
     for (const Node& node : nodes_) {
       if (node.config.mac == from) other = place_of(node);
     }
-    return std::abs(other - place) <= 1;
+    return std::abs(other - place) <= (long_range ? 2 : 1);
   }
 
   // The lamps of the devices that listen follow the doors of others.
@@ -1176,6 +1182,9 @@ class World {
   // Returns true if it doesn't get lost on the way
   bool transmit(const Mac& from, uint8_t channel, const Frame& frame) {
     ++g_totals.frames;
+    if (frame.long_range) ++g_totals.long_range;
+    if (frame.long_range && frame.rate != Rate::Mbit1) violated("a rate that Long Range mode doesn't have");
+    if (peek_header(frame.bytes)->long_range != frame.long_range) violated("a frame says the wrong mode");
     const bool is_long = frame.bytes.size() > kMaxFrame;
     if (is_long) {
       ++g_totals.long_frames;
@@ -1194,7 +1203,7 @@ class World {
         ++g_totals.held;
         held_.insert(packet);
         const uint64_t at = g_now + random_.between(100, 20000);
-        air_.push_back(Air{at, channel, kAttacker, frame.to, frame.bytes});
+        air_.push_back(Air{at, channel, kAttacker, frame.to, frame.bytes, frame.long_range});
         // Nothing newer must arrive before it
         if (random_.chance(0.5)) silenced_until_[from] = at + 1;
         return false;
@@ -1209,7 +1218,7 @@ class World {
       }
       uint32_t delay = random_.between(1, settings_.delay_ms);
       if (random_.chance(settings_.slow)) delay += random_.below(4000);
-      air_.push_back(Air{g_now + delay, channel, from, frame.to, frame.bytes});
+      air_.push_back(Air{g_now + delay, channel, from, frame.to, frame.bytes, frame.long_range});
       arrives = true;
     }
     return arrives;
@@ -1218,16 +1227,18 @@ class World {
   // Like the component, sends the last frame of an answer again if the radio doesn't confirm it
   void send_from_bridge(Frame& frame, bool is_last) {
     for (;;) {
-      const bool arrived = transmit(bridge_mac_, bridge_channel_, frame) && hears_bridge(frame.to);
-      frame.rate = bridge_->sent(frame.to, frame.rate, 0, arrived);
+      const bool arrived = transmit(bridge_mac_, bridge_channel_, frame) && hears_bridge(frame);
+      frame.rate = bridge_->sent(frame, 0, arrived);
       if (arrived || !is_last || frame.repeats == 0) return;
       --frame.repeats;
     }
   }
 
-  bool hears_bridge(const Mac& mac) const {
+  bool hears_bridge(const Frame& frame) const {
     return std::any_of(nodes_.begin(), nodes_.end(), [&](const Node& node) {
-      return node.config.mac == mac && node.channel == bridge_channel_ && in_range(bridge_mac_, place_of(node));
+      return node.config.mac == frame.to && node.channel == bridge_channel_ &&
+             (node.config.long_range || !frame.long_range) &&
+             in_range(bridge_mac_, place_of(node), frame.long_range);
     });
   }
 
@@ -1242,12 +1253,13 @@ class World {
       air_.pop_back();
       const bool all = air.to == kBroadcast;
       if (air.from != bridge_mac_ && (all || air.to == bridge_mac_) && air.channel == bridge_channel_ &&
-          in_range(air.from, 0)) {
+          (bridge_hears_far_ || !air.long_range) && in_range(air.from, 0, air.long_range)) {
         bridge_hears(air);
       }
       for (Node& node : nodes_) {
         if (air.from != node.config.mac && (all || air.to == node.config.mac) &&
-            air.channel == node.channel && in_range(air.from, place_of(node))) {
+            air.channel == node.channel && (node.config.long_range || !air.long_range) &&
+            in_range(air.from, place_of(node), air.long_range)) {
           device_hears(node, air);
         }
       }
@@ -1268,10 +1280,10 @@ class World {
           static_cast<uint8_t>(1 << random_.below(8));
     }
     ++g_totals.replays;
-    air_.push_back(Air{g_now, bridge_channel_, kAttacker, frame.to, frame.bytes});
+    air_.push_back(Air{g_now, bridge_channel_, kAttacker, frame.to, frame.bytes, frame.long_range});
     for (const Node& node : nodes_) {
       if (node.session && node.channel != bridge_channel_ && frame.to == node.config.mac) {
-        air_.push_back(Air{g_now, node.channel, kAttacker, frame.to, frame.bytes});
+        air_.push_back(Air{g_now, node.channel, kAttacker, frame.to, frame.bytes, frame.long_range});
       }
     }
   }
@@ -1537,11 +1549,19 @@ class World {
     }
     run_quietly(kHeartbeatMs);
     uint64_t expected = 0;  // there and back over every hop
+    uint64_t fewest = 0;
+    uint64_t looks = 0;
     for (const Node& node : nodes_) {
-      if (node.config.listening) expected += 2 * std::max(1, node.place);
+      if (!node.config.listening) continue;
+      const int hops = std::max(1, node.place);
+      expected += 2 * hops;
+      // One hop can be enough in Long Range mode. In the other one, a try looks now and then if that
+      // works. If it doesn't, the next one is a broadcast, which takes each way through a relay too.
+      fewest += 2 * (node.config.long_range ? 1 : hops);
+      if (node.config.long_range) looks += 6 * hops;
     }
     const uint64_t sent = g_totals.frames - frames;
-    if (sent != expected) {
+    if (sent < fewest || sent > expected + looks) {
       violated("%llu frames in a quiet heartbeat instead of %llu",
                static_cast<unsigned long long>(sent), static_cast<unsigned long long>(expected));
     }
@@ -1578,6 +1598,7 @@ class World {
 
   Random random_;
   // Of the faster ways to send a firmware, also at the end: a device can be too far away for them
+  bool bridge_hears_far_ = false;
   double fast_loss_ = 0;
   double long_loss_ = 0;
   Settings settings_{};
@@ -1661,7 +1682,7 @@ int main(int argc, char** argv) {
               "  events: %llu, %llu answered, %llu unsure of which %llu arrived. commands: %llu, "
               "%llu applied. %llu states, %llu nudges, %llu seals\n"
               "  relays: %llu frames passed on, %llu events of far devices answered, %llu times other connections chosen\n"
-              "  power: %llu frames at low power, %llu distorted at full power\n"
+              "  power: %llu frames at low power, %llu distorted at full power, %llu in Long Range mode\n"
               "  firmware: %llu releases, %llu downloads started, %llu installed, %llu long and %llu fast frames\n"
               "  held back: %llu packets, %llu refused because they were late. refused to pair: "
               "%llu\n"
@@ -1682,7 +1703,7 @@ int main(int argc, char** argv) {
               (unsigned long long)t.states, (unsigned long long)t.nudges,
               (unsigned long long)t.seals, (unsigned long long)t.passed_on,
               (unsigned long long)t.far_answered, (unsigned long long)t.choices, (unsigned long long)t.low_power,
-              (unsigned long long)t.distorted, (unsigned long long)t.releases,
+              (unsigned long long)t.distorted, (unsigned long long)t.long_range, (unsigned long long)t.releases,
               (unsigned long long)t.update_starts, (unsigned long long)t.updates,
               (unsigned long long)t.long_frames, (unsigned long long)t.fast_frames,
               (unsigned long long)t.held, (unsigned long long)t.refused_late,

@@ -26,7 +26,7 @@ Every frame starts with a 25-byte header.
 | 14 | 4 | `counter` | `u32` | Sender's packet count within the epoch |
 | 18 | 4 | `peer_epoch` | `u32` | The newest epoch that the sender knows of the receiver, or 0 if it knows none |
 | 22 | 2 | `desc_hash` | `u16` | [Description hash](#description-hash) of the device |
-| 24 | 1 | `ttl`, `tries` | `u8` | Low 4 bits: hops left, which relays lower. High 4 bits: how often the device has already sent this packet, at most 15. In a `Block` through a relay, they are the [rate for the relay](#relays-and-updates) |
+| 24 | 1 | `ttl`, `tries` | `u8` | Low 3 bits: hops left, which relays lower. The next bit, `0x08`: the frame was sent in [Long Range mode](#long-range-mode). High 4 bits: how often the device has already sent this packet, at most 15. In a `Block` through a relay, they are the [rate for the relay](#relays-and-updates) |
 
 In a packet from the bridge, `origin` is the bridge's MAC address, and `epoch` and `counter` are the bridge's own. `peer_epoch` is the epoch of the packet that it answers. `desc_hash` is the hash of the description that the bridge has stored for the device, or 0 if it has none. `ttl` is 2 in every new packet. `tries` is 0 in a packet from the bridge.
 
@@ -43,7 +43,7 @@ The ciphertext is as long as the payload.
 
 Sealed frames use AES-128-CCM as defined in RFC 3610, with an 8-byte tag and a 13-byte nonce. Each device has its own 16-byte key. [Pairing](#pairing) creates it.
 
-The additional authenticated data (AAD) is header bytes 0 to 23, so every header field except `ttl` and `tries` is authenticated. `ttl` stays outside so that relays can lower it, and `tries` so that a resent packet doesn't have to be sealed again. The bridge uses `tries` only for the [packet loss](#diagnostics-message).
+The additional authenticated data (AAD) is header bytes 0 to 23, so every header field except the byte with `ttl` and `tries` is authenticated. That byte stays outside so that relays can change it, and so that a resent packet doesn't have to be sealed again. The bridge uses `tries` only for the [packet loss](#diagnostics-message).
 
 The nonce is 13 bytes.
 
@@ -174,6 +174,17 @@ Some boards distort their own signal at full power, and nobody understands it. A
 Step 3 uses the usual power. If the last search failed too, the second round uses the other power. The count survives deep sleep, but not a reset.
 
 A bridge on a USB or a network cable has the same two powers, and learns from what the radio of the receiver confirms. When it gets no confirmation for the last frame of an answer, it sends that frame once more with the other power, if it answers a request to pair or a packet with `tries` above 0. Each confirmation of the other power counts for it, and each one of the usual power against it. With 3 more, the other power becomes the usual one. The bridge keeps that in its flash until it gets another channel, where it starts with full power again. On Wi-Fi, a bridge finds its power when it joins the network.
+
+### Long Range mode
+
+This is Espressif's own radio mode, which is slower and reaches farther. An ESP8266 and an ESP32-C2 don't have it. A radio hears it only if it is turned on there, and then hears the normal mode too. A device uses it only if its firmware asks for it, and a bridge hears it only if somebody turned it on. All frames in this mode are at 250 kbit/s, and have the bit `0x08` in the last header byte, because the receiver can't ask its radio for the mode. The others are in the normal mode, which is 802.11b.
+
+- **The bridge answers in the mode of the packet.** For a nudge, it takes the mode of the last frame that it accepted from that radio.
+- **The device stays in the mode of the last answer.** If its four frames, and those with the other [power](#transmit-power), get no answer, it sends four more in the other mode before it tries other channels. The two rounds over the channels take turns: the first one is in the mode that it used, the second one in the other.
+- After pairing, and after every 32 answers in the normal mode, it sends the first frame of one packet in Long Range mode, because somebody may have turned it on for the bridge since.
+- Pairing is always in the normal mode, so it only works near the bridge.
+- **A relay uses its own mode towards the bridge.** For an answer, it uses the mode in which it last heard a frame of the device. So each part of the way can have another mode.
+- While a device uses this mode, an update sends only [single packets](#long-and-fast), of at most 250 bytes.
 
 ## Relays
 
@@ -931,6 +942,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<name>/set/permit_join` | Home Assistant to bridge | no | `ON` or `OFF` |
 | `espnow2mqtt/<name>/set/pairing_code` | Home Assistant to bridge | no | The pairing code, at most 32 bytes |
 | `espnow2mqtt/<name>/set/led` | Home Assistant to bridge | no | `ON` or `OFF`, only if the bridge has an LED to switch |
+| `espnow2mqtt/<name>/set/long_range` | Home Assistant to bridge | no | `ON` or `OFF`, for [Long Range mode](#long-range-mode). Only if the bridge's chip has it. The bridge restarts after a change |
 | `espnow2mqtt/<name>/set/time` | Home Assistant to bridge | no | The time in seconds since 1970, in UTC, for devices that ask for `bridge.time` |
 | `espnow2mqtt/<name>/health` | bridge to Home Assistant | yes | [Health message](#health-message) |
 | `espnow2mqtt/<name>/links` | Home Assistant to bridge, and back if the broker lost it | yes | [Links](#links) |
@@ -1264,7 +1276,7 @@ The bridge adds how it sent the firmware. Older bridges leave this out.
 |---|---|
 | `size` | Of the firmware, in bytes |
 | `long_fast`, `long`, `fast`, `normal` | How many `Fetch` packets it answered with data in each of the [ways](#long-and-fast) |
-| `mbit_11`, `mbit_5`, `mbit_1` | How many packets the radio of the device or the relay confirmed at 11, 5.5 and 1 Mbit/s |
+| `mbit_11`, `mbit_5`, `mbit_1` | How many packets the radio of the device or the relay confirmed at 11, 5.5 and 1 Mbit/s. Those in [Long Range mode](#long-range-mode) count as 1 Mbit/s |
 | `unconfirmed` | How many it didn't |
 | `again` | How many of these it had sent before, because the device asked again or the bridge answered a copy |
 | `relayed` | How many of the answers went through a relay |
@@ -1326,7 +1338,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"links_version":4,"connections":true,"temperature":42}`.
 
-`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `connections` is `true` if the bridge follows the [connections](#connections) that somebody chose, and missing in older ones. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
+`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `connections` is `true` if the bridge follows the [connections](#connections) that somebody chose, and missing in older ones. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `long_range` says if [Long Range mode](#long-range-mode) is on, and is missing if the chip or the firmware doesn't have it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
 
 ### Backup message
 
@@ -1367,7 +1379,7 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 
 `route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. Only then there is also `relay`, which is always the MAC address, such as `"relay":"246f28a1b2c4"`. With two relays in a row, it is the one that the bridge heard, and `"relays":2` says that there are two. The bridge takes that from the `ttl`, which isn't authenticated, so it is only for showing. `"first_relay":"246f28a1b2c5"` is then the other one, if the last relay has said it in a [`Hello`](#hello) within the last 2 minutes. Bridges up to 0.20.0 send neither. `rssi` is then the signal of that relay. `"relay_rssi":-61` says how well this relay hears the device itself, from the relay's last [`Hello`](#hello). With two relays, it is `"first_relay_rssi":-61` and from the first of them, because the device's packet went there. Bridges up to 0.28.1 send `relay_rssi` then too, but it is from the last one. The signal is missing until the relay has said it, and always if the relay is an ESP8266 or runs a version before 0.14.0. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
 
-`"is_relay":true` is there if the device itself is a relay, as far as the bridge knows: it has passed on a packet since its last start, or its last `Hello` said that it can pass on [long frames](#relays-and-updates). `"choice_failed":true` is there while the device can't use the [connection](#connections) that somebody chose for it.
+`"is_relay":true` is there if the device itself is a relay, as far as the bridge knows: it has passed on a packet since its last start, or its last `Hello` said that it can pass on [long frames](#relays-and-updates). `"long_range":true` is there if the bridge heard the packet from the device itself, in [Long Range mode](#long-range-mode). `"choice_failed":true` is there while the device can't use the [connection](#connections) that somebody chose for it.
 
 `"problem":"it is too large"` is there while the bridge refuses the [description](#description-validation) that a paired device has now, with the reason for a person. Home Assistant goes on with the entities from before, and they get no values. The bridge sends the message right when that begins or ends, also within the 60 seconds. Bridges up to 0.35.0 only write it to their log.
 

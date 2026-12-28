@@ -166,6 +166,60 @@ export const BridgeSettings = (Base) => class extends Base {
     </p>`;
   }
 
+  // Only a newer firmware says it, and only on a chip that has this mode
+  _renderLongRangeSetting(bridge) {
+    if (!bridge?.online || typeof bridge.health.long_range !== "boolean") return nothing;
+    const isOn = bridge.health.long_range;
+    return html`<p class="setting">
+      <span>
+        Long Range mode
+        <span class="secondary">${isOn ? "On" : "Off. For devices that are far away"}</span>
+      </span>
+      <button
+        type="button"
+        class="text"
+        @click=${() => (this._dialog = { kind: "long-range", bridge: bridge.name, turnOn: !isOn })}
+      >
+        ${isOn ? "Turn off" : "Turn on"}
+      </button>
+    </p>`;
+  }
+
+  _renderLongRange({ bridge, turnOn, ...dialog }) {
+    const set = () =>
+      this._run(async () => {
+        await this._call("set_long_range", { bridge, on: turnOn });
+        return undefined;
+      });
+    return html`
+      <h2 id="dialog-title">Turn Long Range mode ${turnOn ? "on" : "off"}?</h2>
+      ${turnOn
+        ? html`<p>
+              Most ESP32s have a slow radio mode that reaches about twice as far. The bridge then
+              also hears devices that send in it. All other devices work as before.
+            </p>
+            <p>
+              A device only uses it if its own firmware asks for it.
+              <a href="${DOCS}/range#long-range-mode" target="_blank" rel="noreferrer">How to do that</a>
+            </p>`
+        : html`<p>
+            Devices that use this mode go back to the normal one by themselves. Some of them may then
+            be too far away.
+          </p>`}
+      <p class="hint">
+        The bridge restarts, which takes about a minute.
+        ${turnOn ? "If it can't connect again with this mode, it turns the mode off after 5 minutes." : nothing}
+      </p>
+      ${this._renderDialogError(dialog)}
+      <div class="buttons">
+        <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
+        <button class="primary" ?disabled=${dialog.busy} @click=${set}>
+          ${turnOn ? "Turn on" : "Turn off"}
+        </button>
+      </div>
+    `;
+  }
+
   _renderCableSetting(bridge) {
     if (!bridge?.online || !bridge.can_use_cable) return nothing;
     return html`<p class="setting">
