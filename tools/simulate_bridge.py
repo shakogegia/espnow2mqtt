@@ -181,10 +181,11 @@ class Simulation:
 
     def publish_state(self):
         result, mac, error = self.result
+        count = f"{len(self.devices)} device{'' if len(self.devices) == 1 else 's'}"
         self.publish(f"{BRIDGE}/state", {
             "permit_join": "ON" if self.pairing else "OFF", "pairing_code": "set" if self.code else "",
             "last_pairing": result, "pairing_result": result, "pairing_device": mac,
-            "pairing_error": error, "backup": f"{len(self.devices)} devices", "backup_state": "on",
+            "pairing_error": error, "backup": count, "backup_state": "on",
         }, True)  # fmt: skip
 
     def publish_health(self):
