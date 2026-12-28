@@ -6,6 +6,31 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-28
+
+After a power cut, devices behind relays come back within half a minute, also when there are many. A bridge on a network cable can be [installed from the browser](https://shakogegia.github.io/espnow2mqtt/ethernet-browser). A device that is far away can use [Long Range mode](https://shakogegia.github.io/espnow2mqtt/range#long-range-mode), which is an experiment and off until you turn it on. And the area of an ESPHome device comes to Home Assistant.
+
+Update the Home Assistant integration first, then the bridge, and then the devices that are to use something new. Devices behind relays need the new version to come back faster. The others keep working without an update.
+
+Everything here has passed all automatic tests, but nobody has tried it on real boards yet, also not Long Range mode or a bridge on a network cable.
+
+### Added
+
+- The `area` under `esphome:` puts a new device into that area of Home Assistant, as on Wi-Fi ([#723](https://github.com/shakogegia/espnow2mqtt/issues/723)). In Arduino it is `.area` next to `.name`. This needs a bridge with version 0.37.0 or newer. One from 0.32.0 on leaves the area out, and an older one refuses the device, so update the bridge first.
+- A bridge on a network cable can be [installed from the browser](https://shakogegia.github.io/espnow2mqtt/ethernet-browser), for the WT32-ETH01, the Olimex ESP32-POE, the LilyGO T-ETH-Lite and the Waveshare ESP32-S3-ETH. It needs no YAML, and gets its updates in Home Assistant. Nobody has tried it on a board yet ([#541](https://github.com/shakogegia/espnow2mqtt/issues/541)).
+- A device that is far away can use the ESP32's [Long Range mode](https://shakogegia.github.io/espnow2mqtt/range#long-range-mode), which is slower and reaches about twice as far. Turn it on for the bridge on the ESP-NOW page and for the device with `long_range: true`. It is an experiment, and off until you turn it on ([#542](https://github.com/shakogegia/espnow2mqtt/issues/542)).
+- `espnow2mqtt_device.call` and `espnow2mqtt_device.event` take [`data_template` and `variables`](https://shakogegia.github.io/espnow2mqtt/device-actions#templates), as `homeassistant.action` does on Wi-Fi ([#717](https://github.com/shakogegia/espnow2mqtt/issues/717)). Home Assistant fills the templates in with the variables of the device. A template can't read states. This needs the integration, and any bridge can do it.
+- The [page that converts a config](https://shakogegia.github.io/espnow2mqtt/convert) keeps `data_template` and `variables`. Before, it left such an action to you.
+
+### Changed
+
+- Devices with many sensors take less memory on the bridge, and [the guide](https://shakogegia.github.io/espnow2mqtt/boards#limits-of-one-bridge) says how many devices one bridge can take.
+
+### Fixed
+
+- After a power cut, devices behind relays come back within half a minute. They all tried again at the same moment, so with many of them it took minutes or didn't work at all. The devices need the new version for this.
+- A bridge that has too little free memory for another device refuses it and says so. Before, it could run out of memory and restart again and again.
+
 ## [0.36.0] - 2026-12-28
 
 A device can [fire an event in Home Assistant](https://shakogegia.github.io/espnow2mqtt/device-actions#fire-an-event), so automations that start from an ESPHome event stay as they are. And the page of a device says why the bridge can't use its new firmware.
@@ -1004,7 +1029,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.33.0...v0.34.0
