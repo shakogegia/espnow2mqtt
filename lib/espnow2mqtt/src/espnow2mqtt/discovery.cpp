@@ -662,8 +662,10 @@ JsonObject open_payload(const Mac& device, const BridgeId& bridge, const Descrip
       .string("name", description.name)
       .string("model", description.model)
       .string("sw_version", description.sw_version)
-      .string("via_device", bridge_id(bridge.mac))
-      .close()
+      .string("via_device", bridge_id(bridge.mac));
+  // Home Assistant uses it only for a device that it sees for the first time
+  if (!description.area.empty()) json.string("suggested_area", description.area);
+  json.close()
       .raw("origin", origin_info())
       .raw("availability", device_availability(device, bridge))
       .string("availability_mode", "all")

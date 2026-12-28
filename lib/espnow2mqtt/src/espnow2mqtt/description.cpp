@@ -76,6 +76,7 @@ bool valid_key(const std::string& key) {
 Result<void> check_rules(const Description& description) {
   if (description.entities.size() > 255) return Error::TooLarge;
   if (!description.product.empty() && !valid_product(description.product)) return Error::BadKey;
+  if (description.area.size() > kMaxString) return Error::BadString;
   std::array<bool, 256> ids{};
   std::set<std::string_view> keys;
   for (const Entity& entity : description.entities) {
@@ -237,9 +238,9 @@ bool operator==(const Entity& a, const Entity& b) {
 }
 
 bool operator==(const Description& a, const Description& b) {
-  return std::tie(a.name, a.model, a.sw_version, a.expire_after_s, a.entities, a.product,
-                  a.build) == std::tie(b.name, b.model, b.sw_version, b.expire_after_s, b.entities,
-                                       b.product, b.build);
+  return std::tie(a.name, a.model, a.sw_version, a.expire_after_s, a.entities, a.product, a.build,
+                  a.area) == std::tie(b.name, b.model, b.sw_version, b.expire_after_s, b.entities,
+                                      b.product, b.build, b.area);
 }
 
 std::string with_library_version(std::string sw_version) {
@@ -266,7 +267,8 @@ Result<Bytes> encode(const Description& description) {
   w.u8(static_cast<uint8_t>(description.entities.size()));
   for (const Entity& entity : description.entities) write_entity(w, entity);
   const Bytes hints = hints_of(description.entities);
-  if (!description.product.empty() || !hints.empty()) {
+  const std::string& area = description.area;
+  if (!description.product.empty() || !hints.empty() || !area.empty()) {
     w.str(description.product);
     w.u32(description.product.empty() ? 0 : description.build);
   }
@@ -274,6 +276,11 @@ Result<Bytes> encode(const Description& description) {
     w.u8(kHintsExtra);
     w.u16(static_cast<uint16_t>(hints.size()));
     w.bytes(hints);
+  }
+  if (!area.empty()) {
+    w.u8(kAreaExtra);
+    w.u16(static_cast<uint16_t>(area.size()));
+    w.bytes(ByteView(reinterpret_cast<const uint8_t*>(area.data()), area.size()));
   }
   return std::move(w).finish();
 }
@@ -308,6 +315,10 @@ Result<Description> decode_description(ByteView encoded) {
     const ByteView extra = r.bytes(r.u16());
     if (r.failed()) break;
     if (type == kHintsExtra) take_hints(description.entities, extra);
+    // The device works without its area, so one that is too long only goes away
+    if (type == kAreaExtra && extra.size() <= kMaxString) {
+      description.area.assign(reinterpret_cast<const char*>(extra.data()), extra.size());
+    }
     // The others are from a newer device
     if (type >= kFirstNeededExtra) return Error::Unsupported;
   }

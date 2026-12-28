@@ -331,6 +331,7 @@ class Espnow2MqttDevice final : public Component {
   Espnow2MqttDevice();
 #endif
   void set_pairing_code(const char *pairing_code) { this->pairing_code_ = pairing_code; }
+  void set_area(const char *area) { this->area_ = area; }
   void set_expire_after(uint16_t seconds) { this->expire_after_s_ = seconds; }
   void set_relay(bool relay) { this->relay_ = relay; }
   /// Lets Home Assistant flash the lights. Older bridges refuse the device then
@@ -517,6 +518,7 @@ class Espnow2MqttDevice final : public Component {
 #endif
 
   const char *pairing_code_{""};
+  const char *area_{""};
   uint16_t expire_after_s_{0};
   const e2m::Updates *updates_{nullptr};
   bool relay_{false};

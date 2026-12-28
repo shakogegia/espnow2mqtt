@@ -114,6 +114,7 @@ DeviceDriver::DeviceDriver(DevicePort& port, DeviceOptions options)
   description_.name = std::move(options.name);
   description_.model = std::move(options.model);
   description_.sw_version = std::move(options.sw_version);
+  description_.area = std::move(options.area);
   description_.expire_after_s = options.expire_after_s;
   if (options.updates) {
     description_.product = text_of(options.updates->product);

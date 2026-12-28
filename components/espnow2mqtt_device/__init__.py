@@ -307,6 +307,9 @@ async def to_code(config: ConfigType) -> None:
 
     if CONF_PAIRING_CODE in config:
         cg.add(var.set_pairing_code(config[CONF_PAIRING_CODE]))
+    # The `area` of `esphome:`, which Home Assistant suggests for a new device as on Wi-Fi
+    if CORE.area:
+        cg.add(var.set_area(CORE.area))
     if CONF_EXPIRE_AFTER in config:
         cg.add(var.set_expire_after(config[CONF_EXPIRE_AFTER].total_seconds))
     if CONF_DEEP_SLEEP_ID in config:

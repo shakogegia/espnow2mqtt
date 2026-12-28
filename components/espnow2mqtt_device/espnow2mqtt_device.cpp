@@ -631,6 +631,7 @@ void Espnow2MqttDevice::start_() {
   options.name = cut(view(name));
   options.model = ESPHOME_VARIANT;
   options.sw_version = cut(SW_VERSION);
+  options.area = cut(this->area_);
   options.pairing_code = this->pairing_code_;
   options.expire_after_s = this->expire_after_s_;
   options.updates = this->updates_;

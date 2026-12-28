@@ -124,6 +124,9 @@ struct DeviceOptions {
   std::string name{};
   std::string model{};
   std::string sw_version{};
+  // Where the device is, such as "Kitchen". Home Assistant puts the device there when it sees
+  // it for the first time. With it, the device needs a bridge from 0.32.0 on
+  std::string area{};
   std::string pairing_code{};   // such as 6 random digits, which the user enters to pair it; may be empty
   // Then its values become unavailable; 0 for never. A device that stays_awake repeats
   // the last value of a BinarySensor and a TextSensor before that, but not of a Sensor.

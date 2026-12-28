@@ -4,7 +4,11 @@ import logging
 import os
 import subprocess
 
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+)
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message, async_mock_service
@@ -306,6 +310,26 @@ async def test_the_chip_temperature_that_somebody_enabled(hass, send):
     # The bridge can't read it, or the message is from before an update
     await send("bridge_health_cold")
     assert hass.states.get(sensor).state == "unknown"
+
+
+async def test_a_new_device_goes_to_the_area_that_it_names(hass, send):
+    await send("placed")
+    devices, areas = dr.async_get(hass), ar.async_get(hass)
+    (device,) = (device for device in devices.devices if device.name == "Meter")
+    # Home Assistant makes the area if it isn't there, and names the entity after it
+    assert [area.name for area in areas.async_list_areas()] == ["Kitchen"]
+    assert areas.async_get_area(device.area_id).name == "Kitchen"
+    assert hass.states.get("sensor.kitchen_meter_power")
+
+    # The person has the last word: what the device says later changes nothing
+    hall = areas.async_create("Hall")
+    devices.async_update_device(device.id, area_id=hall.id)
+    await send("placed")
+    assert devices.async_get(device.id).area_id == hall.id
+    # And a device without an area gets none
+    await send("hints")
+    (other,) = (device for device in devices.devices if device.name == "Hints")
+    assert other.area_id is None
 
 
 async def test_settings_of_an_entity(hass, send, mqtt_mock):
