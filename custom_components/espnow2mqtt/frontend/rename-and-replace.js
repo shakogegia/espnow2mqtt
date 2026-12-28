@@ -185,7 +185,7 @@ export const RenameAndReplace = (Base) => class extends Base {
     if (!dialog.busy && !devices.some((d) => d.mac === old.mac)) return this._renderGone();
     const others = devices
       .filter((d) => d.mac !== old.mac)
-      .sort((a, b) => this._name(a).localeCompare(this._name(b)));
+      .sort((a, b) => this._compareNames(a, b));
     // Two boards with the same firmware have the same name
     const label = (d) =>
       others.some((other) => other !== d && this._name(other) === this._name(d)) ||

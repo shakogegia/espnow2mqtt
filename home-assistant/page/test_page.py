@@ -816,6 +816,22 @@ def test_a_phone_sorts_the_devices(page, bridge, lamps):
     expect(devices.get_by_label("Sort devices")).to_be_hidden()
 
 
+def test_numbers_in_names_are_in_order(page, lamps):
+    lamps()
+    with_data(
+        page,
+        """(data) => {
+            for (const d of data.devices) d.name = d.name.replace("Lamp 1", "Lamp 10");
+            return data;
+        }""",
+    )
+    names = card(page, "Devices").locator(".name strong")
+    lamps_shown = names.filter(has_text="Lamp")
+    expect(lamps_shown).to_have_text(["Lamp 0", "Lamp 2", "Lamp 3", "Lamp 10"])
+    page.get_by_role("button", name="Name").click()
+    expect(lamps_shown).to_have_text(["Lamp 10", "Lamp 3", "Lamp 2", "Lamp 0"])
+
+
 def test_repairs_lead_to_the_device(page, bridge):
     bridge("report")
     page.goto("/config/repairs")
