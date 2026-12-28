@@ -21,8 +21,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_DISCOVERY
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_component import async_update_entity
 from homeassistant.helpers.event import async_track_time_interval
@@ -1495,9 +1494,9 @@ class Hub:
         if bridge.health.get("links_version", 1) < RESULTS_VERSION:
             raise self._error("links_unsupported")
         links = []
-        for fields in wanted:
-            mark = self._approvals.key_mark(fields["source"])
-            link = Link(key_mark=mark or "", **fields)
+        for row in wanted:
+            mark = self._approvals.key_mark(row["source"])
+            link = Link(key_mark=mark or "", **row)
             if link not in bridge.links:
                 raise self._error("unknown_link")
             links.append(link)
