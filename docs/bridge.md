@@ -21,6 +21,8 @@ The bridge looks for a new version when it starts and every 6 hours. Home Assist
 
 **On a USB cable**, Home Assistant downloads the new version and sends it over the cable, which takes a few minutes. The bridge works during that time, and then restarts.
 
+**A bridge that you installed from the browser takes only updates that this project signed**, over Wi-Fi, a network cable or USB. So somebody who breaks into this website can't put their own firmware on it. You don't have to do anything for that. [How it works](design.md#updates-of-the-bridge).
+
 **Built in ESPHome**, the bridge is updated there: install it again. If it is on a USB cable, disable ESP-NOW under **Settings > Devices & services** while you do that, or plug the bridge into another computer. Otherwise both use the port.
 
 ### Your devices keep working {#devices-keep-working}

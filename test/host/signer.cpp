@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "espnow2mqtt/bridge_firmware.h"
+
 using namespace e2m;
 
 namespace {
@@ -43,5 +45,28 @@ Signature Signer::sign(ByteView message) const {
   size_t written = 0;
   must(psa_sign_message(key_, kAlgorithm, message.data(), message.size(), out.data(), out.size(),
                          &written));
+  return out;
+}
+
+Manifest bridge_manifest(const Bytes& image, std::string_view version) {
+  Manifest m;
+  m.product = "bridge_usb";
+  m.version = version;
+  m.build = build_of_version(version);
+  m.size = static_cast<uint32_t>(image.size());
+  Sha256 hash;
+  hash.add(image);
+  m.sha256 = *hash.finish();
+  return m;
+}
+
+Bytes sealed(const Bytes& image, Manifest manifest, const Signer& signer) {
+  Bytes signed_part = *encode(manifest);
+  signed_part.resize(signed_part.size() - manifest.signature.size());
+  manifest.signature = signer.sign(signed_part);
+  const Bytes encoded = *encode(manifest);
+  Bytes out = image;
+  out.push_back(static_cast<uint8_t>(encoded.size()));
+  out.insert(out.end(), encoded.begin(), encoded.end());
   return out;
 }

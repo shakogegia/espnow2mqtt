@@ -54,6 +54,8 @@ api:
 
 ota:
   - platform: http_request
+    on_begin:
+      - lambda: id(bridge).begin_update();
     on_abort: &keep_wifi
       - script.execute: keep_wifi
     on_error: *keep_wifi

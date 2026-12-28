@@ -243,6 +243,20 @@ The bridge never has the key. The page doesn't sign in the browser, because brow
 
 The signature is ECDSA with P-256, because the crypto libraries of every ESP32 and of the ESP8266 have it. An Ed25519 signature would be shorter to handle, but mbedTLS can't check one.
 
+### Updates of the bridge {#updates-of-the-bridge}
+
+A bridge that was installed from the browser gets its updates from this project's website. GitHub signs that firmware when it makes a release, and the bridge checks the signature before it starts the new firmware. So a changed website or a changed download can't put other firmware on a bridge, which has the keys of all its devices and the login for MQTT.
+
+- **The signature is behind the firmware, in the same file.** The chip ignores what follows a firmware. So the file is also right for an older bridge, which gets its first signed update like any other. And an older Home Assistant integration can send it over a USB cable, because it doesn't have to know about signatures.
+- **One check for every way in.** ESPHome writes a new firmware to the free half of the flash, and then calls one function to start it with the next restart. The bridge's check is in front of that function, for Wi-Fi, a network cable and USB. A power loss at any moment leaves the old firmware running. The bridge also erases the start of a firmware that it refuses.
+- **No way back to an old one.** The version is part of what is signed, and a bridge refuses a lower one than its own. So an old firmware with a known hole can't come back from the website. When a bridge changes between Wi-Fi and USB and the new firmware doesn't get through, it still goes back to the one before. That one is in its flash already and was in use, so nothing checks it. As soon as another download starts to overwrite it, the bridge forgets this way back.
+- **Two keys.** Each bridge knows two public keys, and one signature is enough. GitHub has the private part of the first one, in a place that only the release job can use, and that job runs nothing from outside the project. The maintainer has the second one, which GitHub never sees. If the first one is lost or stolen, the next release is signed with the second one and brings a new pair, and no bridge needs a cable. The release fails if its key is one that any released bridge doesn't know.
+- **The check can't lock a bridge out.** Each time it starts, the bridge also checks the firmware that runs. If that one has no right signature, somebody built it without the project's key, or the check itself doesn't work. Then the bridge installs any update, and its log says so. If that check ever crashes, the next start goes on without it. An attacker can't use this: a firmware without a right signature would have to be on the bridge first, and the check is over before the bridge is in the network, so nobody can disturb it from there.
+
+A bridge that you build in ESPHome checks nothing here. It gets its updates from your ESPHome, which has its own password or key for that.
+
+The signature is the same as for [a device](#firmware-updates), because it works on every chip. ESPHome can check signed updates too, but how depends on the chip. The first ESP32 needs another kind of signature than an ESP32-S3, and there it can't know a second key.
+
 ### What this does not protect against
 
 - **Mistakes in the design.** Nobody outside the project has reviewed it yet. Don't use it for locks, alarms or anything that can hurt someone.
@@ -259,7 +273,7 @@ The signature is ECDSA with P-256, because the crypto libraries of every ESP32 a
 - **The broker is trusted.** Anyone who can publish to `espnow2mqtt/#` can control the devices and permit joining. Use a separate MQTT user with access rules.
 - **A new bridge is trusted when Home Assistant first connects it.** Home Assistant finds it in your network and gives it the MQTT login after you agree. Another device in your network could pretend to be a new bridge, and would then get that login. Agree only when you have just installed a bridge.
 - **A bridge on a USB cable uses the login of Home Assistant.** So Home Assistant passes on only the topics that a bridge needs: `espnow2mqtt/…`, `statestream/…` and the discovery of its own devices. Within those, it can do what every bridge can.
-- **The bridge's own updates aren't signed.** They come over HTTPS from this project's website and its releases on GitHub. Whoever takes over the project there could change them. The packages that build the pages of the website can't: the firmware of a release is added after they have run.
+- **Whoever takes over the project on GitHub.** The [signature of the bridge's updates](#updates-of-the-bridge) protects against a changed website or download, but GitHub has one of the keys. The Home Assistant integration comes from GitHub too, without a signature. The first installation from the browser isn't checked either, because a new board has no key yet. And a changed website could still offer a bridge the signed firmware of another kind of bridge, such as the one for USB. The bridge would then need a cable, but nobody would get its keys.
 
 ### Known gaps in delivery
 

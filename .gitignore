@@ -19,3 +19,7 @@ docs/public/firmware/
 
 # The key that signs firmware for your devices
 firmware-key.pem
+
+# The keys that sign the firmware of the bridge
+bridge-signing-key.pem
+bridge-spare-key.pem

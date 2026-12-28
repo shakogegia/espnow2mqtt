@@ -8,6 +8,8 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
+#include "signed_updates.h"
+
 namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt.way_back";
@@ -59,7 +61,7 @@ void WayBack::loop(bool is_connected) {
   this->connected_since_.reset();
   if (millis() - this->since_ < PATIENCE_MS)
     return;
-  const esp_err_t err = esp_ota_set_boot_partition(this->old_);
+  const esp_err_t err = start_again(this->old_);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "The firmware for %s is gone: %s", name(!this->on_cable_), esp_err_to_name(err));
     this->stay();
@@ -75,10 +77,18 @@ std::string WayBack::leave() {
   esp_err_t err = nvs_set_u32(this->settings_, NVS_WAY_BACK, old);
   if (err == ESP_OK)
     err = nvs_commit(this->settings_);
-  if (err == ESP_OK)
+  if (err == ESP_OK) {
+    this->old_ = nullptr;  // the next firmware takes its place
     return "";
+  }
   ESP_LOGE(TAG, "Can't save the way back: %s", esp_err_to_name(err));
   return "The bridge can't write to its flash";
+}
+
+void WayBack::overwrite_old() {
+  // Before the first byte: after a power cut, the bridge must not start what it hasn't checked
+  if (this->old_ != nullptr)
+    this->stay();
 }
 
 void WayBack::stay() {

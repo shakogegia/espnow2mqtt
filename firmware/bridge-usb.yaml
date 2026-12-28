@@ -50,3 +50,5 @@ espnow2mqtt:
   connection: usb
   # A new bridge takes the quietest of the channels 1, 6 and 11. Remove this line to stay on the one above.
   choose_channel: true
+  # Only takes new firmware that this project signed, unless you built the one that runs now yourself
+  signed_updates: true

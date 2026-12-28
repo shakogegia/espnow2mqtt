@@ -3,8 +3,15 @@
 Run it with ESPHome's Python: `make test-yaml`.
 """
 
+import base64
+import inspect
+from pathlib import Path
 import re
+import shutil
+import tempfile
 import unittest
+
+from esphome.components import ota
 
 from test_device_yaml import BRIDGE, ROOT, SECRETS, esphome
 
@@ -277,9 +284,11 @@ class Name(unittest.TestCase):
             self.assertNotIn("birth_message", text)
 
 
-def generate(test: unittest.TestCase, text: str, chip: str) -> tuple[str, str]:
+def generate(
+    test: unittest.TestCase, text: str, chip: str, source: Path = ROOT / "components"
+) -> tuple[str, str]:
     code, output, generated = esphome(
-        ["-s", "source", str(ROOT / "components"), "compile", "--only-generate"],
+        ["-s", "source", str(source), "compile", "--only-generate"],
         text.replace("variant: esp32\n", f"variant: {chip}\n").replace(
             "chip: esp32\n", f"chip: {chip}\n"
         ),
@@ -287,6 +296,57 @@ def generate(test: unittest.TestCase, text: str, chip: str) -> tuple[str, str]:
     )
     test.assertEqual(code, 0, output)
     return output, generated
+
+
+class SignedUpdates(unittest.TestCase):
+    DEFINE = "USE_ESPNOW2MQTT_SIGNED_UPDATES"
+
+    def source(self, *keys: bytes) -> Path:
+        """The components with other public keys."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        source = Path(folder.name) / "components"
+        shutil.copytree(ROOT / "components", source)
+        (Path(folder.name) / "lib").symlink_to(ROOT / "lib")
+        lines = ["# A comment", *(base64.b64encode(key).decode() for key in keys), ""]
+        (source / "espnow2mqtt/update-keys.txt").write_text("\n".join(lines))
+        return source
+
+    def test_the_firmware_of_a_release_has_the_keys(self):
+        source = self.source(b"\x04" + bytes(range(64)), b"\x04" + bytes(64))
+        _, generated = generate(self, USB, "esp32c3", source)
+        self.assertIn(self.DEFINE, generated)
+        self.assertEqual(generated.count("trust_update_key({4, "), 2)
+        # Nobody can disturb it before the network is there
+        check = generated.index("check_running_firmware();")
+        self.assertLess(generated.rindex("trust_update_key("), check)
+        self.assertLess(check, generated.index("App.setup();"))
+
+    def test_without_keys_it_checks_nothing(self):
+        self.assertNotIn(self.DEFINE, generate(self, USB, "esp32c3", self.source())[1])
+
+    def test_your_own_bridge_checks_nothing(self):
+        source = self.source(b"\x04" + bytes(64))
+        self.assertNotIn(self.DEFINE, generate(self, BRIDGE, "esp32c3", source)[1])
+
+    def test_every_config_of_the_installer_asks_for_them(self):
+        for text in (USB, INSTALLER_BASE):
+            self.assertIn("\nespnow2mqtt:\n", text)
+            self.assertTrue(text.endswith("\n  signed_updates: true\n"))
+
+    def test_what_esphome_builds_has_no_signature(self):
+        text = BRIDGE.replace("\nespnow2mqtt:\n", "\nespnow2mqtt:\n  signed_updates: true\n")
+        command = ["-s", "source", str(ROOT / "components"), "config"]
+        code, output, _ = esphome(command, text, {"secrets.yaml": SECRETS})
+        self.assertNotEqual(code, 0)
+        self.assertIn("With 'signed_updates: true', the bridge would refuse", output)
+
+    def test_esphome_still_starts_a_new_firmware_in_this_way(self):
+        """The bridge checks the signature in the place of this function, so ESPHome has to call it."""
+        backend = Path(inspect.getfile(ota)).parent / "ota_backend_esp_idf.cpp"
+        end = backend.read_text().split("::end() {")[1].split("\n}\n")[0]
+        self.assertEqual(end.count("esp_ota_set_boot_partition(this->partition_)"), 1)
+        self.assertLess(end.index("esp_ota_end("), end.index("esp_ota_set_boot_partition("))
 
 
 class Temperature(unittest.TestCase):

@@ -173,3 +173,5 @@ espnow:
 espnow2mqtt:
   id: bridge
   mqtt_login_from_home_assistant: true
+  # Only takes new firmware that this project signed, unless you built the one that runs now yourself
+  signed_updates: true
