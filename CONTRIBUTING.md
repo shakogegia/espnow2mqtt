@@ -95,11 +95,11 @@ A bridge that was installed from the browser takes only updates that one of the 
 
 The job **Sign the firmware of the bridge** in the release workflow signs with the first one. A release without a right signature doesn't go out, because bridges would refuse it.
 
-**If the first key is lost or stolen**, make a new pair with `tools/sign_firmware.py keys`. Its first key becomes the new spare key. In `update-keys.txt`, replace the public part of the lost key with the public part of the new spare key. Put the old spare key into the secret, and release. The other new key isn't needed.
+**If the first key is lost or stolen**, make a new pair with `tools/sign_firmware.py keys`. Its first key becomes the new spare key. In `update-keys.txt`, remove the first line, which is the lost key, and add the public part of the new spare key at the end. So the old spare key is now the first one. Put its private part into the secret, and release. The other new key isn't needed.
 
-**If the spare key is lost or stolen**, replace only its line in `update-keys.txt` with a new one, and release. After a theft, do that at once: bridges trust the stolen key until they have the update.
+**If the spare key is lost or stolen**, replace only its line, the second one, in `update-keys.txt` with a new one, and release. After a theft, do that at once: bridges trust the stolen key until they have the update.
 
-Never replace both lines at once, and never publish a release that the key of an older one can't sign. The job compares the secret with the public keys of every release, and fails if bridges with one of them would refuse the new firmware.
+Never replace both lines at once, and never publish a release that the key of an older one can't sign. The job fails if the secret isn't the first key in the file, or if bridges with any older release would refuse the new firmware.
 
 If you publish your own version of this project, put your own two keys there. Without any key in the file, releases aren't signed and bridges check nothing.
 

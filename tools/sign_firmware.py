@@ -207,7 +207,9 @@ def sign(folder: Path) -> None:
         sys.exit(f"{VARIABLE} is empty, and without a signature bridges would refuse this release")
     public = public_key(private)
     if public not in keys:
-        sys.exit(f"The key in {VARIABLE} is not in {KEYS}")
+        sys.exit(f"The key in {VARIABLE} is not in {KEYS}, so bridges would refuse this release")
+    if public != keys[0]:
+        sys.exit(f"{VARIABLE} has the spare key. The first key in {KEYS} signs releases")
     # Somebody may update from any of them, without the releases in between
     if left_behind := [tag for tag, old in released_keys().items() if public not in old]:
         sys.exit(f"Bridges with {', '.join(left_behind)} don't trust the key in {VARIABLE}")

@@ -91,7 +91,10 @@ class Signing(unittest.TestCase):
         # A device has a key of its owner
         self.assertEqual(self.file("sensor-esp32").read_bytes(), make_image(b"sensor-esp32"))
 
-    def test_the_spare_key_works_too(self):
+    def test_the_spare_key_signs_only_after_it_becomes_the_first_one(self):
+        self.assertIn("has the spare key", self.sign(1)[0])
+        self.assertTrue(self.run_tool(tool.check_folder)[1])
+        self.trust(self.public[1:], v1=self.public[:2])
         self.assertFalse(self.sign(1)[1])
         self.assertFalse(self.run_tool(tool.check_folder)[1])
 
@@ -107,11 +110,13 @@ class Signing(unittest.TestCase):
         self.assertIn("is empty", self.run_tool(tool.sign)[0])
         self.assertIn("is not in components/", self.sign(2)[0])
         # Bridges with 0.44.0 would need a cable
-        self.trust(self.public[1:], v1=self.public[:2], v2=self.public[1:])
+        released = {"v1": self.public[:2], "v2": self.public[1:]}
+        self.trust([self.public[2], self.public[1]], **released)
         text, failed = self.sign(2)
         self.assertTrue(failed)
         self.assertIn("Bridges with v1 don't trust", text)
         self.assertEqual(self.file("bridge-esp32c3").read_bytes(), before)
+        self.trust(self.public[1:], **released)
         self.assertFalse(self.sign(1)[1])
 
     def test_it_signs_only_once(self):
