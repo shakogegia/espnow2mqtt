@@ -58,7 +58,7 @@ The dialog hears only devices that have the same bridge. A sensor that measures 
 
 If the switch runs something else than a light, such as a pump, **Blink** starts or stops that for a second.
 
-Both need version 0.46.0 or later of the integration, and nothing new on the bridge or the devices.
+Both need version 0.45.0 or later of the integration, and nothing new on the bridge or the devices.
 
 ## What it can do
 
