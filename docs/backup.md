@@ -27,15 +27,16 @@ This backup is optional.
 
 **Backup** on the bridge's page now shows how many devices are saved, or `None yet` before you pair one.
 
-## Replace a broken bridge
+## Replace the bridge {#replace-a-broken-bridge}
 
-A new board can take over with all devices, if the bridge made a [backup](#backup-of-the-bridge). Turn off the old board first, and don't use it as a bridge again.
+A new board can take over with all devices, if the bridge made a [backup](#backup-of-the-bridge). That works for a bridge that broke, and for one that still works, such as to use a better board. Unplug the old board first, and don't use it as a bridge again.
 
 ### A bridge from the browser
 
-1. On the **ESP-NOW** page, press **Replace** on the card of the old bridge. It shows these steps too, and what is next.
-2. [Install the bridge](flash.md) on another board, and add it when Home Assistant finds it. If it is on a USB cable, plug it in and select its port. If the port has the same name as before, such as in Docker, Home Assistant finds it without that.
-3. Wait about a minute. Home Assistant gives the new bridge the backup key, and the bridge restores its devices.
+1. Unplug the old bridge, and wait about two minutes. Its card on the **ESP-NOW** page then says that it is offline, and gets the button **Replace**. The button isn't there while the bridge is on, or while the page takes it for a restart.
+2. Press **Replace**. It shows these steps too, and what is next.
+3. [Install the bridge](flash.md) on another board, and add it when Home Assistant finds it. If it is on a USB cable, plug it in and select its port. If the port has the same name as before, such as in Docker, Home Assistant finds it without that.
+4. Wait about a minute. Home Assistant gives the new bridge the backup key, and the bridge restores its devices.
 
 The card then lists the devices that haven't reported yet, and says when all are back. A device that sleeps comes back when it next wakes.
 
@@ -45,7 +46,7 @@ If you started over with a new Home Assistant, the page says that the bridge can
 
 ### A bridge built in ESPHome {#replace-yaml}
 
-Flash another board with the same config and the same secrets, with the [backup key](#back-up-the-bridge-s-keys) in them. Change `variant` if the chip is different. If the bridge has a `name`, keep it.
+Unplug the old bridge. Flash another board with the same config and the same secrets, with the [backup key](#back-up-the-bridge-s-keys) in them. Change `variant` if the chip is different. If the bridge has a `name`, keep it.
 
 ### If the devices don't come back
 
